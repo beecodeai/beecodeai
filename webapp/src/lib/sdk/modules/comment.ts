@@ -1,0 +1,24 @@
+/**
+ * Comment 模块 — Comment 资源 list + create
+ *
+ * POST /api/comment/{action}
+ */
+
+import type { CommentResponse, CreateCommentParams } from '../../schemas/index.js'
+import type { HttpClient } from '../http-transport.js'
+
+export class CommentModule {
+  readonly #http: HttpClient
+
+  constructor(http: HttpClient) {
+    this.#http = http
+  }
+
+  list(params: { task_id: string }): Promise<CommentResponse[]> {
+    return this.#http.post('comment/list', { ...params })
+  }
+
+  create(params: CreateCommentParams): Promise<CommentResponse> {
+    return this.#http.post('comment/create', { ...params })
+  }
+}

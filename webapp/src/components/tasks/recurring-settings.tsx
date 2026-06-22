@@ -1,0 +1,233 @@
+/**
+ * RecurringSettings — 重复任务配置面板（嵌入 TaskForm）
+ *
+ * 两层结构：
+ * - 重复设置（不重复 / 手动触发 / 定时触发）
+ * - 定时触发时显示「触发规则」入口 → 打开 RRuleBuilder Drawer 可视化构造 RRULE
+ *
+ * 状态用 RRuleDraft 承载定时规则。手动触发 / 不重复时 draft 强制为 manual。
+ */
+
+import { Clock, Repeat, User } from 'lucide-react'
+import { useState } from 'react'
+import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
+import { RRuleBuilder } from '@/components/tasks/rrule-builder'
+import { createDefaultDraft, draftToPreview, type RRuleDraft } from '@/lib/rrule-draft'
+import { cn } from '@/lib/utils'
+import type { AgentConfig } from '@/services/agent-store'
+
+// ─── Types ─────────────────────────────────────────────────────────
+
+export type TriggerMode = 'manual' | 'scheduled'
+
+export interface RecurringFormState {
+  isRecurring: boolean
+  triggerMode: TriggerMode
+  /** RRuleDraft；triggerMode='manual' 时强制为 { kind: 'manual' } */
+  draft: RRuleDraft
+  recurringAgentId: string | null
+}
+
+interface RecurringSettingsProps {
+  state: RecurringFormState
+  onChange: (state: RecurringFormState) => void
+  agents: AgentConfig[]
+  disabled?: boolean
+}
+
+// ─── Helpers ───────────────────────────────────────────────────────
+
+/** 校验表单状态，返回错误消息或 null */
+export function validateRecurringState(state: RecurringFormState): string | null {
+  if (!state.isRecurring) return null
+  if (!state.recurringAgentId) return '请选择默认执行 Agent'
+  return null
+}
+
+export const DEFAULT_RECURRING_STATE: RecurringFormState = {
+  isRecurring: false,
+  triggerMode: 'manual',
+  draft: { kind: 'manual' },
+  recurringAgentId: null,
+}
+
+// ─── Component ─────────────────────────────────────────────────────
+
+export function RecurringSettings({
+  state,
+  onChange,
+  agents,
+  disabled = false,
+}: RecurringSettingsProps) {
+  const [agentSheetOpen, setAgentSheetOpen] = useState(false)
+  const [builderOpen, setBuilderOpen] = useState(false)
+
+  const update = (patch: Partial<RecurringFormState>) => {
+    onChange({ ...state, ...patch })
+  }
+
+  const selectedAgent = agents.find((a) => a.id === state.recurringAgentId)
+  const draftForBuilder = state.triggerMode === 'scheduled' ? state.draft : null
+  const preview = draftToPreview(state.draft)
+
+  return (
+    <div className="px-4 py-3.5">
+      {/* ── 重复设置 ── */}
+      <div className="text-[13px] text-muted-foreground mb-2">重复设置</div>
+      <div className="flex gap-2 mb-3">
+        <RadioPill
+          label="不重复"
+          selected={!state.isRecurring}
+          onClick={() =>
+            update({
+              isRecurring: false,
+              triggerMode: 'manual',
+              draft: { kind: 'manual' },
+              recurringAgentId: null,
+            })
+          }
+          disabled={disabled}
+        />
+        <RadioPill
+          label="手动触发"
+          selected={state.isRecurring && state.triggerMode === 'manual'}
+          onClick={() =>
+            update({
+              isRecurring: true,
+              triggerMode: 'manual',
+              draft: { kind: 'manual' },
+            })
+          }
+          disabled={disabled}
+          icon={<User size={14} />}
+        />
+        <RadioPill
+          label="定时触发"
+          selected={state.isRecurring && state.triggerMode === 'scheduled'}
+          onClick={() =>
+            update({
+              isRecurring: true,
+              triggerMode: 'scheduled',
+              draft: state.draft.kind === 'manual' ? createDefaultDraft() : state.draft,
+            })
+          }
+          disabled={disabled}
+          icon={<Clock size={14} />}
+        />
+      </div>
+
+      {/* ── 重复任务展开区域 ── */}
+      {state.isRecurring && (
+        <div className="space-y-3 pl-1">
+          {/* 触发规则入口（仅定时触发） */}
+          {state.triggerMode === 'scheduled' && (
+            <div>
+              <div className="text-[12px] text-muted-foreground mb-1.5">触发规则</div>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => setBuilderOpen(true)}
+                className={cn(
+                  'w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition-colors',
+                  'border-border bg-background',
+                  !disabled && 'active:bg-muted/40',
+                  disabled && 'opacity-60 cursor-not-allowed',
+                )}
+              >
+                <span className="flex-1 text-[14px] text-foreground truncate">{preview}</span>
+                <Repeat size={14} className="text-muted-foreground shrink-0" />
+              </button>
+            </div>
+          )}
+
+          {/* 默认执行 Agent */}
+          <div>
+            <div className="text-[12px] text-muted-foreground mb-1.5">
+              默认执行 Agent <span className="text-destructive">*</span>
+            </div>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => setAgentSheetOpen(true)}
+              className={cn(
+                'w-full flex items-center gap-2 px-3 py-2.5 rounded-xl border text-left transition-colors',
+                state.recurringAgentId ? 'border-primary/30 bg-primary/5' : 'border-border',
+                !disabled && 'active:bg-muted/50',
+                disabled && 'opacity-60 cursor-not-allowed',
+              )}
+            >
+              <User size={16} className="text-muted-foreground shrink-0" />
+              <span
+                className={cn(
+                  'flex-1 text-[15px] truncate',
+                  state.recurringAgentId ? 'text-foreground' : 'text-muted-foreground',
+                )}
+              >
+                {selectedAgent ? selectedAgent.id : '选择 Agent'}
+              </span>
+              {selectedAgent && (
+                <span className="text-[12px] text-muted-foreground shrink-0">
+                  {selectedAgent.providerId}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Agent 选择 Modal（单选） */}
+      <PickerModal
+        visible={agentSheetOpen}
+        title="选择默认执行 Agent"
+        items={agents.map((a): PickerItem => ({ id: a.id, label: a.id, subtitle: a.providerId }))}
+        selectedId={state.recurringAgentId}
+        onSelect={(item) => update({ recurringAgentId: item.id })}
+        onClose={() => setAgentSheetOpen(false)}
+        emptyText="还没有 Agent"
+      />
+
+      {/* RRuleBuilder Drawer */}
+      <RRuleBuilder
+        open={builderOpen}
+        initialValue={draftForBuilder}
+        onClose={() => setBuilderOpen(false)}
+        onConfirm={(newDraft) => {
+          update({ draft: newDraft })
+          setBuilderOpen(false)
+        }}
+      />
+    </div>
+  )
+}
+
+// ─── RadioPill — 胶囊单选按钮 ─────────────────────────────────────
+
+function RadioPill({
+  label,
+  selected,
+  onClick,
+  disabled,
+  icon,
+}: {
+  label: string
+  selected: boolean
+  onClick: () => void
+  disabled?: boolean
+  icon?: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'flex items-center gap-1 px-3.5 py-1.5 rounded-full text-[14px] transition-colors shrink-0',
+        selected ? 'bg-foreground text-background' : 'border border-border text-foreground',
+        disabled ? 'opacity-60 cursor-not-allowed' : !selected && 'active:bg-muted/50',
+      )}
+    >
+      {icon}
+      {label}
+    </button>
+  )
+}

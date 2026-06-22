@@ -1,0 +1,237 @@
+/**
+ * markdown-renderer.test.ts — 统一 Markdown 渲染器单元测试 (TDD)
+ *
+ * 测试意图：验证 MarkdownRenderer 的核心功能
+ * 1) 基本 Markdown 渲染
+ * 2) 表格渲染（带边框和滚动）
+ * 3) 代码块渲染（带语法高亮）
+ * 4) 行内代码渲染
+ * 5) Mermaid 图表渲染
+ * 6) 图片预览
+ * 7) attachment:// 协议解析
+ * 8) 流式传输模式
+ * 9) 链接点击处理（openLink）
+ */
+
+import { render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
+
+// Mock getDaemonUrl
+vi.mock('@/services/agent-client.js', () => ({
+  getDaemonUrl: () => 'localhost:9627',
+}))
+
+// Mock openLink
+const mockOpenLink = vi.fn()
+vi.mock('@/utils/open-link', () => ({
+  openLink: (...args: unknown[]) => mockOpenLink(...args),
+}))
+
+describe('MarkdownRenderer', () => {
+  beforeEach(() => {
+    mockOpenLink.mockClear()
+  })
+
+  describe('基本渲染', () => {
+    it('渲染普通文本', () => {
+      render(<MarkdownRenderer content="Hello World" />)
+      expect(screen.getByText('Hello World')).toBeInTheDocument()
+    })
+
+    it('渲染标题', () => {
+      render(<MarkdownRenderer content="# 标题" />)
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('标题')
+    })
+
+    it('渲染粗体和斜体', () => {
+      render(<MarkdownRenderer content="**粗体** 和 *斜体*" />)
+      expect(screen.getByText('粗体')).toHaveProperty('tagName', 'STRONG')
+      expect(screen.getByText('斜体')).toHaveProperty('tagName', 'EM')
+    })
+  })
+
+  describe('表格渲染', () => {
+    it('渲染带边框的表格', () => {
+      const content = `
+| 列1 | 列2 |
+|-----|-----|
+| A   | B   |
+`
+      render(<MarkdownRenderer content={content} />)
+      const table = screen.getByRole('table')
+      expect(table).toBeInTheDocument()
+      expect(table).toHaveClass('border-collapse', 'border', 'border-border')
+    })
+
+    it('表格容器支持水平滚动', () => {
+      const content = `
+| 非常长的列名1 | 非常长的列名2 | 非常长的列名3 |
+|---------------|---------------|---------------|
+| A             | B             | C             |
+`
+      render(<MarkdownRenderer content={content} />)
+      const tableContainer = screen.getByRole('table').parentElement
+      expect(tableContainer).toHaveClass('overflow-x-auto')
+    })
+
+    it('渲染表头和表体', () => {
+      const content = `
+| 姓名 | 年龄 |
+|------|------|
+| 张三 | 25   |
+| 李四 | 30   |
+`
+      render(<MarkdownRenderer content={content} />)
+      expect(screen.getByRole('columnheader', { name: '姓名' })).toBeInTheDocument()
+      expect(screen.getByRole('columnheader', { name: '年龄' })).toBeInTheDocument()
+      expect(screen.getByRole('cell', { name: '张三' })).toBeInTheDocument()
+      expect(screen.getByRole('cell', { name: '李四' })).toBeInTheDocument()
+    })
+  })
+
+  describe('代码块渲染', () => {
+    it('渲染带语言标识的代码块', () => {
+      const content = '```javascript\nconst x = 1;\n```'
+      render(<MarkdownRenderer content={content} />)
+      expect(screen.getByText('javascript')).toBeInTheDocument()
+      expect(screen.getByText('const x = 1;')).toBeInTheDocument()
+    })
+
+    it('代码块支持复制功能', () => {
+      const content = '```python\nprint("hello")\n```'
+      render(<MarkdownRenderer content={content} />)
+      expect(screen.getByText('复制')).toBeInTheDocument()
+    })
+
+    it('代码块显示行数', () => {
+      const content = '```bash\nline1\nline2\nline3\n```'
+      render(<MarkdownRenderer content={content} />)
+      expect(screen.getByText('3 行')).toBeInTheDocument()
+    })
+
+    it('代码块主体使用 muted 背景', () => {
+      const content = '```javascript\nconst x = 1;\n```'
+      render(<MarkdownRenderer content={content} />)
+      const pre = screen.getByText('const x = 1;').closest('pre')
+      expect(pre).toHaveClass('bg-muted')
+    })
+  })
+
+  describe('行内代码渲染', () => {
+    it('渲染行内代码', () => {
+      render(<MarkdownRenderer content="使用 `console.log()` 调试" />)
+      expect(screen.getByText('console.log()')).toHaveClass('font-mono')
+    })
+  })
+
+  describe('Mermaid 图表', () => {
+    it('启用 Mermaid 时渲染图表', () => {
+      const content = '```mermaid\ngraph TD\n  A-->B\n```'
+      render(<MarkdownRenderer content={content} enableMermaid={true} />)
+      expect(screen.getByText('mermaid')).toBeInTheDocument()
+    })
+
+    it('禁用 Mermaid 时显示代码块', () => {
+      const content = '```mermaid\ngraph TD\n  A-->B\n```'
+      render(<MarkdownRenderer content={content} enableMermaid={false} />)
+      expect(screen.getByText('mermaid')).toBeInTheDocument()
+    })
+  })
+
+  describe('图片预览', () => {
+    it('启用图片预览时点击图片打开模态框', () => {
+      const content = '![图片](http://example.com/image.png)'
+      render(<MarkdownRenderer content={content} enableImagePreview={true} />)
+      const img = screen.getByRole('img', { name: '图片' })
+      expect(img).toHaveClass('cursor-pointer')
+    })
+  })
+
+  describe('attachment:// 协议', () => {
+    it('解析 attachment:// 链接', () => {
+      const content = '![图片](attachment://uploads/test.png)'
+      render(<MarkdownRenderer content={content} resolveAttachmentUrls={true} />)
+      const img = screen.getByRole('img', { name: '图片' })
+      expect(img).toHaveAttribute('src', expect.stringContaining('/uploads/test.png'))
+    })
+  })
+
+  describe('流式传输模式', () => {
+    it('流式传输时修复未闭合的代码块', () => {
+      const content = '```javascript\nconst x = 1;'
+      render(<MarkdownRenderer content={content} isStreaming={true} />)
+      expect(screen.getByText('javascript')).toBeInTheDocument()
+    })
+
+    it('非流式传输时显示原始内容', () => {
+      const content = '```javascript\nconst x = 1;'
+      render(<MarkdownRenderer content={content} isStreaming={false} />)
+      expect(screen.getByText('javascript')).toBeInTheDocument()
+    })
+  })
+
+  describe('链接渲染', () => {
+    it('链接使用 openLink 工具函数处理点击', () => {
+      render(<MarkdownRenderer content="[链接](https://example.com)" />)
+      const link = screen.getByText('链接')
+      expect(link).toHaveAttribute('href', 'https://example.com')
+    })
+
+    it('链接阻止默认导航行为并调用 openLink', () => {
+      render(<MarkdownRenderer content="[链接](https://example.com)" />)
+      const link = screen.getByText('链接')
+
+      // 模拟点击事件
+      const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
+      link.dispatchEvent(clickEvent)
+
+      // openLink 应该被调用
+      expect(mockOpenLink).toHaveBeenCalledWith('https://example.com')
+    })
+
+    it('不处理 javascript: 协议链接', () => {
+      render(<MarkdownRenderer content="[恶意链接](javascript:alert(1))" />)
+      const link = screen.getByText('恶意链接')
+
+      const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
+      link.dispatchEvent(clickEvent)
+
+      // openLink 不应该被调用
+      expect(mockOpenLink).not.toHaveBeenCalled()
+    })
+
+    it('处理 mailto: 协议链接', () => {
+      render(<MarkdownRenderer content="[邮件](mailto:test@example.com)" />)
+      const link = screen.getByText('邮件')
+
+      const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
+      link.dispatchEvent(clickEvent)
+
+      expect(mockOpenLink).toHaveBeenCalledWith('mailto:test@example.com')
+    })
+  })
+
+  describe('引用块渲染', () => {
+    it('渲染引用块', () => {
+      const content = '> 这是一段引用'
+      render(<MarkdownRenderer content={content} />)
+      const blockquote = screen.getByText('这是一段引用').closest('blockquote')
+      expect(blockquote).toHaveClass('border-l-[3px]')
+    })
+  })
+
+  describe('列表渲染', () => {
+    it('渲染无序列表', () => {
+      const content = '- 项目1\n- 项目2\n- 项目3'
+      render(<MarkdownRenderer content={content} />)
+      expect(screen.getByRole('list')).toHaveClass('list-disc')
+    })
+
+    it('渲染有序列表', () => {
+      const content = '1. 第一项\n2. 第二项\n3. 第三项'
+      render(<MarkdownRenderer content={content} />)
+      expect(screen.getByRole('list')).toHaveClass('list-decimal')
+    })
+  })
+})

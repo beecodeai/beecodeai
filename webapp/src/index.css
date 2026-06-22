@@ -1,0 +1,263 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css";
+@import "react-day-picker/style.css";
+
+@theme {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius: var(--radius);
+  --touch-target-min: var(--touch-target-min);
+}
+
+:root {
+  /* Semantic design tokens */
+  --background: #ffffff;
+  --foreground: #333333;
+  --primary: #1976d2;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #333333;
+  --muted: #f5f5f5;
+  --muted-foreground: #666666;
+  --accent: #ebf4ff;
+  --accent-foreground: #1565c0;
+  --destructive: #f44336;
+  --destructive-foreground: #ffffff;
+  --success: #4caf50;
+  --success-foreground: #ffffff;
+  --border: #e5e7eb;
+  --input: #d1d5db;
+  --ring: #1976d2;
+  --radius: 0.5rem;
+
+  /* Mobile touch target minimum */
+  --touch-target-min: 44px;
+
+  /* Typography scale — aligned with WeChat (17px body, 24px line-height) */
+  --text-body: 17px;
+  --text-body-compact: 16px;
+  --text-caption: 14px;
+  --text-label: 13px;
+  --text-micro: 12px;
+
+  /* Line heights — WeChat standard: 17px body → 24px line-height (ratio 1.41) */
+  --leading-body: 24px;
+  --leading-caption: 20px;
+  --leading-label: 18px;
+  --leading-micro: 16px;
+
+  /* Avatar color palette — deterministic per-agent coloring */
+  --avatar-1: #e57373;
+  --avatar-1-fg: #ffffff;
+  --avatar-2: #64b5f6;
+  --avatar-2-fg: #ffffff;
+  --avatar-3: #81c784;
+  --avatar-3-fg: #ffffff;
+  --avatar-4: #ffb74d;
+  --avatar-4-fg: #ffffff;
+  --avatar-5: #ba68c8;
+  --avatar-5-fg: #ffffff;
+  --avatar-6: #4db6ac;
+  --avatar-6-fg: #ffffff;
+  --avatar-7: #f06292;
+  --avatar-7-fg: #ffffff;
+  --avatar-8: #7986cb;
+  --avatar-8-fg: #ffffff;
+}
+
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow-x: hidden;
+    font-family:
+      -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--foreground);
+    background: var(--background);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Safe area for mobile */
+  :root {
+    --safe-area-top: env(safe-area-inset-top, 0px);
+    --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-area-left: env(safe-area-inset-left, 0px);
+    --safe-area-right: env(safe-area-inset-right, 0px);
+  }
+}
+
+/* Page-level fade-in transition */
+@keyframes page-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Message item enter animation */
+@keyframes message-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-page-enter {
+  animation: page-fade-in 0.2s ease-out both;
+}
+
+.animate-message-enter {
+  animation: message-enter 0.25s ease-out both;
+}
+
+/* Agent running status — icon breathe + name shimmer */
+@keyframes agent-icon-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes agent-name-shimmer {
+  0% {
+    left: -70%;
+  }
+  100% {
+    left: 160%;
+  }
+}
+
+/* 仅活跃状态（turn-running / preparing / opening）启用 breathe + shimmer 动画 */
+.agent-status-row[data-state="turn-running"] .agent-status-icon,
+.agent-status-row[data-state="preparing"] .agent-status-icon,
+.agent-status-row[data-state="opening"] .agent-status-icon {
+  animation: agent-icon-breathe 1.2s ease-in-out infinite;
+}
+
+.agent-status-row[data-state="turn-running"] .agent-status-name,
+.agent-status-row[data-state="preparing"] .agent-status-name,
+.agent-status-row[data-state="opening"] .agent-status-name {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+}
+
+.agent-status-row[data-state="turn-running"] .agent-status-name::after,
+.agent-status-row[data-state="preparing"] .agent-status-name::after,
+.agent-status-row[data-state="opening"] .agent-status-name::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -70%;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+  animation: agent-name-shimmer 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* --- Mention Editor Styles --- */
+
+.mention-editor-wrapper {
+  border-radius: 8px;
+}
+
+.mention-editor-content {
+  outline: none;
+  min-height: 44px;
+  max-height: 128px;
+  overflow-y: auto;
+  font-size: 17px;
+  line-height: 24px;
+  padding: 0;
+}
+
+.mention-editor-content p {
+  margin: 0;
+}
+
+/* Mention chip style */
+.mention-editor-content .mention-chip {
+  background: #eef2ff;
+  color: #4f46e5;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-weight: 500;
+  cursor: default;
+  white-space: nowrap;
+}
+
+/* Placeholder */
+.mention-editor-content p.is-editor-empty:first-child::before {
+  color: #bbbbbb;
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* --- RRuleBuilder: 滚轮时间选择器 + 日期选择器 --- */
+
+.rrule-wheel {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.rrule-wheel::-webkit-scrollbar {
+  display: none;
+}
+
+/* react-day-picker 自定义样式（对齐项目视觉） */
+.rrule-end-calendar .rdp-root {
+  --rdp-accent-color: var(--primary);
+  --rdp-day_button-height: 36px;
+  --rdp-day_button-width: 36px;
+  --rdp-month_caption-font-size: 14px;
+  --rdp-weekday-font-size: 12px;
+  --rdp-day-font-size: 13px;
+  margin: 0;
+}
+
+.rrule-end-calendar .rdp-caption {
+  margin-bottom: 8px;
+}
+
+.rrule-end-calendar .rdp-day_selected {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}

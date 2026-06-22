@@ -1,0 +1,101 @@
+/**
+ * HttpClient — HTTP POST 客户端
+ *
+ * Wire protocol v4:
+ * - 所有 RPC: POST /api/{module}/{action}
+ * - 请求体 = 参数对象（无信封）
+ * - 成功: 200 + JSON body（无信封）
+ * - 错误: 非 2xx + {code, message, data?}
+ * - X-Request-Id 头支持
+ */
+
+import { nanoid } from 'nanoid'
+import { SdkError } from './errors.js'
+import type { Logger } from './logger.js'
+
+export interface HttpClientConfig {
+  baseUrl: string
+  logger: Logger
+  timeoutMs?: number
+}
+
+const DEFAULT_TIMEOUT_MS = 30_000
+
+function generateRequestId(): string {
+  return `app-${nanoid()}`
+}
+
+export class HttpClient {
+  readonly #baseUrl: string
+  readonly #logger: Logger
+  readonly #timeoutMs: number
+
+  constructor(config: HttpClientConfig) {
+    this.#baseUrl = config.baseUrl
+    this.#logger = config.logger
+    this.#timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  }
+
+  async post<T = unknown>(
+    method: string,
+    params: Record<string, unknown> = {},
+    timeoutMs?: number,
+  ): Promise<T> {
+    const url = `${this.#baseUrl}/api/${method}`
+    const effectiveTimeout = timeoutMs ?? this.#timeoutMs
+    const requestId = generateRequestId()
+
+    this.#logger.debug(`HTTP POST ${method}`, { url, requestId })
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), effectiveTimeout)
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Request-Id': requestId,
+        },
+        body: JSON.stringify(params),
+        signal: controller.signal,
+      })
+
+      clearTimeout(timer)
+
+      if (!response.ok) {
+        const errorBody = await response.text()
+        let code: string
+        let message: string
+        let data: unknown
+        try {
+          const parsed = JSON.parse(errorBody)
+          code = String(parsed.code ?? 'HttpError')
+          message = parsed.message ?? `HTTP ${response.status}`
+          data = parsed.data
+        } catch {
+          code = 'HttpError'
+          message = errorBody || `HTTP ${response.status}`
+          data = undefined
+        }
+        throw new SdkError(message, response.status, code, data)
+      }
+
+      if (response.status === 204) return undefined as T
+
+      const data = await response.json()
+      this.#logger.debug(`HTTP POST ${method} response`, { status: response.status })
+      return data as T
+    } catch (err) {
+      clearTimeout(timer)
+
+      if (err instanceof SdkError) throw err
+
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new SdkError(`Request timeout: ${method} (${effectiveTimeout}ms)`, 408, 'Timeout')
+      }
+
+      throw new SdkError(err instanceof Error ? err.message : String(err), 0, 'NetworkError')
+    }
+  }
+}

@@ -1,0 +1,26 @@
+/**
+ * Stage 类型 — daemon REST API 的 Stage 响应
+ */
+
+export interface StageResponse {
+  id: string
+  auto_comment: string | null
+  mentioned_agent_ids: string[]
+  created_at: number
+  updated_at: number
+}
+
+export interface CreateStageParams {
+  id: string
+  auto_comment?: string
+  mentioned_agent_ids?: string[]
+}
+
+export interface UpdateStageParams {
+  auto_comment?: string
+  mentioned_agent_ids?: string[]
+}
+
+export interface DeleteStageParams {
+  id: string
+}

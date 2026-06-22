@@ -1,0 +1,40 @@
+import { ArrowLeft } from 'lucide-react'
+import { useNavigate } from 'react-router'
+import { Button } from '@/components/ui'
+import { cn } from '@/lib/utils'
+
+interface PageHeaderProps {
+  title: string
+  backButton?: boolean | string
+  rightAction?: React.ReactNode
+  className?: string
+}
+
+export function PageHeader({ title, backButton, rightAction, className }: PageHeaderProps) {
+  const navigate = useNavigate()
+
+  const handleBack = () => {
+    if (typeof backButton === 'string') {
+      navigate(backButton)
+    } else {
+      navigate(-1)
+    }
+  }
+
+  return (
+    <header
+      className={cn(
+        'flex items-center gap-3 px-4 py-3 border-b border-border shrink-0 bg-background',
+        className,
+      )}
+    >
+      {backButton && (
+        <Button variant="ghost" size="icon" onClick={handleBack}>
+          <ArrowLeft size={20} />
+        </Button>
+      )}
+      <h1 className="text-lg font-bold text-foreground">{title}</h1>
+      {rightAction && <div className="ml-auto">{rightAction}</div>}
+    </header>
+  )
+}

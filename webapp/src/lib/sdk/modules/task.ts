@@ -1,0 +1,75 @@
+/**
+ * Task 模块 — Task 资源 CRUD + 状态/标签/分配操作
+ *
+ * POST /api/task/{action}
+ */
+
+import type { CreateTaskParams, TaskResponse, UpdateTaskParams } from '../../schemas/index.js'
+import type { TaskEvent } from '../../schemas/task-events.js'
+import type { HttpClient } from '../http-transport.js'
+
+export class TaskModule {
+  readonly #http: HttpClient
+
+  constructor(http: HttpClient) {
+    this.#http = http
+  }
+
+  list(params?: {
+    repo_id?: string
+    status?: 'open' | 'closed'
+    is_recurring?: boolean
+  }): Promise<TaskResponse[]> {
+    return this.#http.post('task/list', { ...params })
+  }
+
+  get(params: { id: string }): Promise<TaskResponse> {
+    return this.#http.post('task/get', { ...params })
+  }
+
+  create(params: CreateTaskParams): Promise<TaskResponse> {
+    return this.#http.post('task/create', { ...params })
+  }
+
+  update(params: UpdateTaskParams): Promise<TaskResponse> {
+    return this.#http.post('task/update', { ...params })
+  }
+
+  close(params: {
+    id: string
+    author_id: string
+    author_type: 'human' | 'agent'
+  }): Promise<TaskResponse> {
+    return this.#http.post('task/close', { ...params })
+  }
+
+  reopen(params: {
+    id: string
+    author_id: string
+    author_type: 'human' | 'agent'
+  }): Promise<TaskResponse> {
+    return this.#http.post('task/reopen', { ...params })
+  }
+
+  updateAgents(params: {
+    id: string
+    add?: string[]
+    remove?: string[]
+    author_id: string
+    author_type: 'human' | 'agent'
+  }): Promise<TaskResponse> {
+    return this.#http.post('task/updateAgents', { ...params })
+  }
+
+  getEvents(params: { task_id: string; after_id?: number }): Promise<TaskEvent[]> {
+    return this.#http.post('task/getEvents', { ...params })
+  }
+
+  trigger(params: {
+    id: string
+    author_id: string
+    author_type: 'human' | 'agent'
+  }): Promise<TaskResponse> {
+    return this.#http.post('task/trigger', { ...params })
+  }
+}

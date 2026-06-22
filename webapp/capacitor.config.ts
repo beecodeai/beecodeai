@@ -1,0 +1,32 @@
+import type { CapacitorConfig } from '@capacitor/cli'
+
+const config: CapacitorConfig = {
+  appId: 'com.beecodeai.app',
+  appName: '艺爪编程',
+  webDir: 'dist',
+  server: {
+    androidScheme: 'http',
+  },
+  android: {
+    allowMixedContent: true,
+    loggingBehavior: 'production', // release 构建也能通过 logcat 看到 JS console 输出
+    webContentsDebuggingEnabled: true, // release 构建也能用 chrome://inspect 调试
+  },
+  plugins: {
+    Preferences: {},
+    // @capacitor-community/safe-area 插件配置
+    SafeArea: {
+      // 初始假设 viewport-fit=cover 已设置，避免布局跳动
+      initialViewportFitCover: true,
+      // 检测 viewport-fit=cover meta 标签变化
+      detectViewportFitCoverChanges: true,
+    },
+    // 禁用 Capacitor 内置的 SystemBars CSS 变量注入
+    // 因为 safe-area 插件已处理，且 SystemBars 注入会在 DOM ready 前执行导致 null 错误
+    SystemBars: {
+      insetsHandling: 'disable',
+    },
+  },
+}
+
+export default config

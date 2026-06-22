@@ -1,0 +1,178 @@
+/**
+ * Provider Edit Page — 编辑模型配置
+ *
+ * 表单页风格：Header + 表单区域 + 底部保存按钮 + 删除按钮。
+ * ID 只读 + env key-value 编辑器 + 删除确认 Dialog。
+ */
+
+import { Loader2, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
+import { EnvKvEditor } from '@/components/env-kv-editor'
+import { PageFooter } from '@/components/page-footer'
+import { PageHeader } from '@/components/page-header'
+import { PageLayout } from '@/components/page-layout'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+} from '@/components/ui'
+import { useProviderStore } from '@/services/provider-store'
+
+export function ProviderEdit() {
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const { providers, updateProvider, removeProvider, fetchProviders } = useProviderStore()
+
+  const [env, setEnv] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+
+  const provider = providers.find((p) => p.id === id)
+
+  useEffect(() => {
+    if (providers.length === 0) {
+      fetchProviders()
+    }
+  }, [providers.length, fetchProviders])
+
+  useEffect(() => {
+    if (provider) {
+      setEnv({ ...provider.env })
+    }
+  }, [provider])
+
+  if (!id) {
+    return (
+      <PageLayout>
+        <PageHeader title="编辑模型" backButton />
+        <div className="flex-1 flex items-center justify-center text-muted-foreground">
+          Provider ID 无效
+        </div>
+      </PageLayout>
+    )
+  }
+
+  if (!provider && providers.length > 0) {
+    return (
+      <PageLayout>
+        <PageHeader title="编辑模型" backButton />
+        <div className="flex-1 flex items-center justify-center text-muted-foreground">
+          模型配置不存在
+        </div>
+      </PageLayout>
+    )
+  }
+
+  async function handleSave() {
+    if (!id) return
+    setError('')
+    setSaving(true)
+    try {
+      await updateProvider(id, env)
+      toast.success('模型配置已更新')
+      navigate(-1)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '更新失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!id) return
+    setDeleting(true)
+    try {
+      await removeProvider(id)
+      toast.success('模型配置已删除')
+      setDeleteDialogOpen(false)
+      navigate('/models', { replace: true })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '删除失败')
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <PageLayout>
+      <PageHeader title={`编辑 ${id}`} backButton />
+
+      {/* Form */}
+      <div className="flex-1 overflow-auto">
+        <div className="mt-2 divide-y divide-border">
+          <FormField label="ID">
+            <div className="py-2.5 text-[17px] text-foreground">{id}</div>
+            <p className="text-xs text-muted-foreground">Provider ID 不可修改</p>
+          </FormField>
+
+          <FormField label="环境变量">
+            <EnvKvEditor value={env} onChange={setEnv} disabled={saving || deleting} />
+          </FormField>
+        </div>
+      </div>
+
+      <PageFooter>
+        {error && (
+          <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-destructive/10 text-destructive text-sm mb-3">
+            <span className="shrink-0 mt-0.5">⚠</span>
+            <span>{error}</span>
+          </div>
+        )}
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          onClick={handleSave}
+          disabled={saving || deleting}
+        >
+          {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
+          保存
+        </Button>
+        <Button
+          variant="ghost"
+          size="lg"
+          className="w-full mt-2 text-destructive hover:text-destructive"
+          onClick={() => setDeleteDialogOpen(true)}
+          disabled={saving || deleting}
+        >
+          <Trash2 size={16} className="mr-1.5" />
+          删除模型配置
+        </Button>
+      </PageFooter>
+
+      {/* Delete confirmation dialog */}
+      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>确认删除</DialogTitle>
+            <DialogDescription>
+              确定要删除模型配置 &quot;{id}&quot; 吗？引用此配置的 Agent 将无法正常工作。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeleteDialogOpen(false)} disabled={deleting}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              className="bg-destructive hover:bg-destructive/90"
+              onClick={handleDelete}
+              disabled={deleting}
+            >
+              {deleting && <Loader2 size={16} className="animate-spin mr-1.5" />}
+              删除
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </PageLayout>
+  )
+}

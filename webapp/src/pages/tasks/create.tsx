@@ -1,0 +1,97 @@
+/**
+ * TaskCreate — Task 创建页面
+ *
+ * 全屏表单页面，用于创建新 Task。
+ * 创建成功后跳转到 Task 详情页。
+ */
+
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { PageHeader } from '@/components/page-header.js'
+import { PageLayout } from '@/components/page-layout.js'
+import { TaskForm } from '@/components/tasks/task-form.js'
+import { useAgentStore } from '@/services/agent-store.js'
+import { useCollectionStore } from '@/services/collection-store.js'
+import { useRepoStore } from '@/services/repo-store.js'
+import { useTaskStore } from '@/services/task-store.js'
+
+export function TaskCreate() {
+  const navigate = useNavigate()
+  const { repos, fetchRepos } = useRepoStore()
+  const { addTask } = useTaskStore()
+  const { agents, fetchAgents } = useAgentStore()
+  const activeCollectionId = useCollectionStore((s) => s.activeCollectionId)
+  const collections = useCollectionStore((s) => s.collections)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // 初始加载
+  useEffect(() => {
+    fetchRepos()
+    fetchAgents()
+  }, [fetchRepos, fetchAgents])
+
+  // 根据当前清单过滤可选项目
+  const availableRepos = useMemo(() => {
+    // 默认清单（id=1）：显示全部
+    if (activeCollectionId === 1) return repos
+    const collection = collections.find((c) => c.id === activeCollectionId)
+    if (!collection || collection.repoIds.length === 0) return repos
+    return repos.filter((r) => collection.repoIds.includes(r.id))
+  }, [repos, activeCollectionId, collections])
+
+  const handleSubmit = async (data: {
+    title: string
+    description?: string
+    repoId: string
+    isRecurring?: boolean
+    recurrenceRule?: string | null
+    dtstart?: number | null
+    recurringAgentIds?: string[]
+  }) => {
+    if (submitting) return
+    setSubmitting(true)
+
+    try {
+      const task = await addTask({
+        repoId: data.repoId,
+        title: data.title,
+        description: data.description,
+        isRecurring: data.isRecurring,
+        recurrenceRule: data.recurrenceRule,
+        dtstart: data.dtstart,
+        recurringAgentIds: data.recurringAgentIds,
+      })
+      navigate(`/home/tasks/${task.id}`, { replace: true })
+    } catch (e) {
+      console.error('[TaskCreate] create failed:', e)
+      setError(e instanceof Error ? e.message : '创建失败，请重试')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <PageLayout>
+      <PageHeader title="创建任务" backButton />
+      {error && (
+        <div className="mx-4 mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md">
+          <p className="text-sm text-destructive">{error}</p>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-xs text-destructive/70 hover:text-destructive mt-1"
+          >
+            关闭
+          </button>
+        </div>
+      )}
+      <TaskForm
+        availableRepos={availableRepos}
+        agents={agents}
+        onSubmit={handleSubmit}
+        submitting={submitting}
+      />
+    </PageLayout>
+  )
+}

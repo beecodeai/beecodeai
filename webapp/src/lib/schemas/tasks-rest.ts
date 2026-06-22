@@ -1,0 +1,54 @@
+/**
+ * Task 类型 — 任务驱动 APP 的 Task REST API
+ */
+
+export interface TaskResponse {
+  id: string
+  num: number
+  repo_id: string
+  title: string
+  status: 'open' | 'closed'
+  labels: string[]
+  agent_ids: string[]
+  stage: string | null
+  last_event_id: number | null
+  parent_id?: string | null
+  related_ids?: string[]
+  created_at: number
+  updated_at: number
+  closed_at: number | null
+  is_recurring?: boolean
+  recurrence_rule?: string | null
+  dtstart?: number | null
+  next_run_at?: number | null
+  last_triggered_at?: number | null
+  recurring_agent_ids?: string[]
+}
+
+export interface CreateTaskParams {
+  repo_id: string
+  title: string
+  description?: string
+  labels?: string[]
+  stage?: string
+  author_id: string
+  author_type: 'human' | 'agent'
+  is_recurring?: boolean
+  recurrence_rule?: string | null
+  dtstart?: number | null
+  recurring_agent_ids?: string[]
+}
+
+export interface UpdateTaskParams {
+  id: string
+  title?: string
+  labels?: string[]
+  stage?: string | null
+  author_id: string
+  author_type: 'human' | 'agent'
+  /** 以下 recurring 字段依赖 daemon 扩展 task/update 接口 */
+  is_recurring?: boolean
+  recurrence_rule?: string | null
+  dtstart?: number | null
+  recurring_agent_ids?: string[]
+}

@@ -1,0 +1,118 @@
+/**
+ * daemon-sdk — 公共入口
+ *
+ * v4 模块化 SDK：createClient(config) → SdkClient
+ */
+
+// ─── v4.2 SDK ──────────────────────────────────────────────────────────
+
+export type { SdkClientConfig } from './client.js'
+export { createClient, SdkClient } from './client.js'
+
+// ─── 模块类型 ──────────────────────────────────────────────────────────
+
+export type { AgentModule } from './modules/agent.js'
+export type { CommentModule } from './modules/comment.js'
+export type { DaemonModule } from './modules/daemon.js'
+export type { ModelProviderModule } from './modules/provider.js'
+export type { RepoModule } from './modules/repo.js'
+export type { SessionModule } from './modules/session.js'
+export type { StageModule } from './modules/stage.js'
+export type { TaskModule } from './modules/task.js'
+
+// ─── 错误类型 ──────────────────────────────────────────────────────────
+
+export type { SdkErrorCode } from './errors.js'
+export {
+  ErrorCode,
+  isConflictError,
+  isInvalidParams,
+  isNetworkError,
+  isNotFoundError,
+  isSdkError,
+  isSessionDead,
+  isTimeoutError,
+  isTurnInProgress,
+  SdkError,
+} from './errors.js'
+
+// ─── StreamEvent 类型 ─────────────────────────────────────────────────
+
+export type { StreamEvent } from '../schemas/index.js'
+
+// ─── 日志 ──────────────────────────────────────────────────────────────
+
+export type { Logger } from './logger.js'
+
+// ─── Schemas 类型重导出 ───────────────────────────────────────────────
+
+export type {
+  AccountInfo,
+  AgentDefinition,
+  AgentInfo,
+  AgentResponse,
+  CommentResponse,
+  ConnectionStatus,
+  CreateAgentParams,
+  CreateCommentParams,
+  CreateRepoParams,
+  CreateTaskParams,
+  EffortLevel,
+  ElicitationRequest,
+  McpServerConfig,
+  McpServerStatus,
+  ModelInfo,
+  Options,
+  OutputFormat,
+  PermissionMode,
+  PermissionResult,
+  PermissionUpdate,
+  RepoResponse,
+  RewindFilesResult,
+  SDKAPIRetryMessage,
+  SDKAssistantMessage,
+  SDKAuthStatusMessage,
+  SDKCompactBoundaryMessage,
+  SDKControlGetContextUsageResponse,
+  SDKControlInitializeResponse,
+  SDKControlReadFileResponse,
+  SDKControlReloadPluginsResponse,
+  SDKElicitationCompleteMessage,
+  SDKFilesPersistedEvent,
+  SDKHookProgressMessage,
+  SDKHookResponseMessage,
+  SDKHookStartedMessage,
+  SDKLocalCommandOutputMessage,
+  SDKMemoryRecallMessage,
+  SDKMessage,
+  SDKMirrorErrorMessage,
+  SDKNotificationMessage,
+  SDKPartialAssistantMessage,
+  SDKPermissionDeniedMessage,
+  SDKPluginInstallMessage,
+  SDKPromptSuggestionMessage,
+  SDKRateLimitEvent,
+  SDKResultError,
+  SDKResultMessage,
+  SDKResultSuccess,
+  SDKSessionStateChangedMessage,
+  SDKStatusMessage,
+  SDKSystemMessage,
+  SDKTaskNotificationMessage,
+  SDKTaskProgressMessage,
+  SDKTaskStartedMessage,
+  SDKTaskUpdatedMessage,
+  SDKToolProgressMessage,
+  SDKToolUseSummaryMessage,
+  SDKUserMessage,
+  SDKUserMessageReplay,
+  SdkPluginConfig,
+  SessionMessage,
+  SlashCommand,
+  StatusResponse,
+  TaskResponse,
+  ThinkingConfig,
+  UpdateAgentParams,
+  UpdateRepoParams,
+  UpdateTaskParams,
+} from '../schemas/index.js'

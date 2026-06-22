@@ -1,0 +1,175 @@
+/**
+ * Repo Detail/Edit Page — 代码库详情/编辑
+ *
+ * 表单页风格：Header + 表单区域 + 底部保存按钮，使用 shadcn Input。
+ */
+
+import { GitBranch, Loader2, Save, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
+import { PageFooter } from '@/components/page-footer'
+import { PageHeader } from '@/components/page-header'
+import { PageLayout } from '@/components/page-layout'
+import { Button, FormField, Input, Textarea } from '@/components/ui'
+import { useRepoStore } from '@/services/repo-store'
+
+export function RepoDetail() {
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const { repos, updateRepo, removeRepo, fetchRepos } = useRepoStore()
+  const repo = repos.find((r) => r.id === id)
+
+  const [description, setDescription] = useState(() => repo?.description ?? '')
+  const [gitUrl, setGitUrl] = useState(() => repo?.gitUrl ?? '')
+  const [branch, setBranch] = useState(() => repo?.branch ?? '')
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    fetchRepos()
+  }, [fetchRepos])
+
+  useEffect(() => {
+    if (repo) {
+      setDescription(repo.description ?? '')
+      setGitUrl(repo.gitUrl ?? '')
+      setBranch(repo.branch)
+    }
+  }, [repo])
+
+  if (!repo) {
+    return (
+      <PageLayout>
+        <PageHeader title="代码库" backButton />
+        <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
+          <p className="text-muted-foreground text-sm">代码库不存在</p>
+          <Button variant="ghost" size="sm" onClick={() => navigate('/repos')}>
+            返回列表
+          </Button>
+        </div>
+      </PageLayout>
+    )
+  }
+
+  async function handleSave() {
+    setSaving(true)
+    setError('')
+    try {
+      await updateRepo(id!, {
+        gitUrl: gitUrl || undefined,
+        branch: branch || undefined,
+        description: description || undefined,
+      })
+      toast.success('保存成功')
+      navigate(-1)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete() {
+    const confirmed = window.confirm(`确定删除代码库 "${repo?.id}" 吗？此操作不可撤销。`)
+    if (!confirmed) return
+    setDeleting(true)
+    setError('')
+    try {
+      await removeRepo(id!)
+      toast.success('代码库已删除')
+      navigate('/repos', { replace: true })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '删除失败')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const hasChanges =
+    description !== (repo.description ?? '') ||
+    gitUrl !== (repo.gitUrl ?? '') ||
+    branch !== repo.branch
+
+  return (
+    <PageLayout>
+      <PageHeader title={repo.id} backButton />
+
+      {/* Form */}
+      <div className="flex-1 overflow-auto">
+        <div className="mt-2 divide-y divide-border">
+          <FormField label="ID">
+            <Input type="text" value={repo.id} readOnly className="bg-muted/30" />
+          </FormField>
+
+          <FormField label="描述">
+            <Textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="代码库描述（可选）"
+              autoHeight
+            />
+          </FormField>
+
+          <FormField label="Git 仓库地址">
+            <div className="flex items-center gap-2">
+              <GitBranch size={16} className="text-muted-foreground shrink-0" />
+              <Input
+                type="text"
+                value={gitUrl}
+                onChange={(e) => setGitUrl(e.target.value)}
+                placeholder="https://github.com/user/repo.git"
+                className="flex-1"
+              />
+            </div>
+          </FormField>
+
+          <FormField label="默认分支">
+            <Input
+              type="text"
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              placeholder="main"
+            />
+          </FormField>
+        </div>
+
+        <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
+          配置 Git 仓库后，Agent 可以自动克隆并管理代码
+        </p>
+      </div>
+
+      <PageFooter className="space-y-2">
+        {error && (
+          <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-destructive/10 text-destructive text-sm">
+            <span className="shrink-0 mt-0.5">⚠</span>
+            <span>{error}</span>
+          </div>
+        )}
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          onClick={handleSave}
+          disabled={!hasChanges || saving}
+        >
+          {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
+          <Save size={16} className="mr-1.5" />
+          保存
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          className="w-full border-destructive/30 text-destructive"
+          onClick={handleDelete}
+          disabled={deleting}
+        >
+          {deleting && <Loader2 size={16} className="animate-spin mr-1.5" />}
+          <Trash2 size={16} className="mr-1.5" />
+          删除代码库
+        </Button>
+      </PageFooter>
+    </PageLayout>
+  )
+}

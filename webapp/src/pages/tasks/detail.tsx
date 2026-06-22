@@ -1,0 +1,338 @@
+/**
+ * TaskDetail — 任务详情页
+ *
+ * 标题区域 + Agent 按钮行 + Comments 列表 + 底部操作区域
+ * 默认滚动到页面底部，进入页面时 markAsRead
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
+import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
+import { PageLayout } from '@/components/page-layout'
+import { AgentButtonRow } from '@/components/tasks/agent-button-row'
+import { CommentCard } from '@/components/tasks/comment-card'
+import { StageSelectorSheet } from '@/components/tasks/stage-selector-sheet'
+import { SystemEventCard } from '@/components/tasks/system-event-card'
+import { TaskDetailHeader } from '@/components/tasks/task-detail-header'
+import { TaskDetailSheet } from '@/components/tasks/task-detail-sheet'
+import { TaskInputBar } from '@/components/tasks/task-input-bar'
+import { Button } from '@/components/ui'
+import { PerformanceProfiler } from '@/lib/performance-profiler'
+import { useAgentStore } from '@/services/agent-store'
+import { useSessionStore } from '@/services/session-store'
+import { useStageStore } from '@/services/stage-store'
+import { useTaskStore } from '@/services/task-store'
+import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
+
+/** 从评论内容中提取 mentioned agent IDs */
+function extractMentionedAgentIds(content: string): string[] {
+  const mentionRegex = /\[@([^\]]+)\]\(mention:\/\/agent\/([^)]+)\)/g
+  const agentIds: string[] = []
+  let match: RegExpExecArray | null = mentionRegex.exec(content)
+  while (match !== null) {
+    const agentId = decodeURIComponent(match[2])
+    if (!agentIds.includes(agentId)) {
+      agentIds.push(agentId)
+    }
+    match = mentionRegex.exec(content)
+  }
+  return agentIds
+}
+
+export function TaskDetail() {
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+
+  const {
+    tasks,
+    eventLogs,
+    sending,
+    loadTask,
+    closeTask,
+    reopenTask,
+    updateAgents,
+    updateTask,
+    triggerTask,
+    markAsRead,
+    addComment,
+    removeOptimisticComment,
+  } = useTaskStore()
+  const { fetchSessions, sessions: sessionsMap } = useSessionStore()
+  const { agents, fetchAgents } = useAgentStore()
+  const { stages, fetchStages } = useStageStore()
+
+  const [detailSheetOpen, setDetailSheetOpen] = useState(false)
+  const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
+  const [triggering, setTriggering] = useState(false)
+
+  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const hasScrolledOnLoad = useRef(false)
+  const prevEventCount = useRef(0)
+
+  const task = tasks[id ?? '']
+
+  // 初始加载
+  useEffect(() => {
+    if (!id) return
+    loadTask(id)
+    fetchAgents()
+    fetchStages()
+    fetchSessions(id)
+    // 标记已读
+    markAsRead(id)
+  }, [id, loadTask, fetchAgents, fetchStages, fetchSessions, markAsRead])
+
+  // 用户在详情页期间，新事件到达时自动标记已读
+  useEffect(() => {
+    if (id && task?.lastEventId) {
+      markAsRead(id)
+    }
+  }, [task?.lastEventId, id, markAsRead])
+
+  // 获取所有事件（用于渲染事件流）
+  const allEvents = useMemo(() => {
+    return eventLogs[id ?? ''] ?? []
+  }, [eventLogs, id])
+
+  // 滚动到底部：初始加载 + 新消息到达
+  useEffect(() => {
+    const count = allEvents.length
+    // 初始加载时滚动一次
+    if (!hasScrolledOnLoad.current && count > 0) {
+      hasScrolledOnLoad.current = true
+      prevEventCount.current = count
+      requestAnimationFrame(() => {
+        messagesEndRef.current?.scrollIntoView()
+      })
+      return
+    }
+    // 新消息到达时滚动
+    if (count > prevEventCount.current) {
+      prevEventCount.current = count
+      requestAnimationFrame(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      })
+    }
+  }, [allEvents])
+
+  /** 发送评论（乐观更新：立即显示，后台发送） */
+  const handleSend = useCallback(
+    async (content: string) => {
+      if (!content || !id) return
+      const mentionedAgentIds = extractMentionedAgentIds(content)
+      const result = await addComment({
+        task_id: id,
+        content,
+        author_type: 'human',
+        mentioned_agent_ids: mentionedAgentIds.length > 0 ? mentionedAgentIds : undefined,
+      })
+      if (!result.ok) {
+        toast.error(result.error)
+      }
+    },
+    [id, addComment],
+  )
+
+  /** 重试失败的评论 */
+  const handleRetry = useCallback(
+    async (comment: { content: string; optimisticKey?: string }) => {
+      if (!id || !comment.optimisticKey) return
+      // 移除失败的乐观事件，重新发送
+      removeOptimisticComment(comment.optimisticKey)
+      const mentionedAgentIds = extractMentionedAgentIds(comment.content)
+      const result = await addComment({
+        task_id: id,
+        content: comment.content,
+        author_type: 'human',
+        mentioned_agent_ids: mentionedAgentIds.length > 0 ? mentionedAgentIds : undefined,
+      })
+      if (!result.ok) {
+        toast.error(result.error)
+      }
+    },
+    [id, addComment, removeOptimisticComment],
+  )
+
+  const handleClose = useCallback(async () => {
+    if (!id) return
+    try {
+      await closeTask(id)
+    } catch (e) {
+      console.error('[TaskDetail] closeTask failed:', e)
+    }
+  }, [id, closeTask])
+
+  const handleReopen = useCallback(async () => {
+    if (!id) return
+    try {
+      await reopenTask(id)
+    } catch (e) {
+      console.error('[TaskDetail] reopenTask failed:', e)
+    }
+  }, [id, reopenTask])
+
+  const handleStageChange = useCallback(
+    async (stageId: string | null) => {
+      if (!id) return
+      try {
+        await updateTask(id, { stage: stageId })
+      } catch (e) {
+        console.error('[TaskDetail] handleStageChange failed:', e)
+        toast.error(e instanceof Error ? e.message : '切换阶段失败')
+      }
+    },
+    [id, updateTask],
+  )
+
+  /** 从任务详情 Sheet 移除单个 Agent */
+  const handleRemoveAgent = useCallback(
+    async (agentId: string) => {
+      if (!id) return
+      try {
+        await updateAgents(id, [], [agentId])
+        await fetchSessions(id)
+        toast.success(`已移除 Agent: ${agentId}`)
+      } catch (e) {
+        console.error('[TaskDetail] handleRemoveAgent failed:', e)
+        toast.error(e instanceof Error ? e.message : '移除 Agent 失败')
+      }
+    },
+    [id, updateAgents, fetchSessions],
+  )
+
+  const handleAgentClick = useCallback(
+    (sessionId: string) => {
+      navigate(`/home/tasks/${id}/sessions/${sessionId}`)
+    },
+    [id, navigate],
+  )
+
+  const handleMentionClick = useCallback(
+    (mention: MentionInfo) => {
+      if (mention.type === 'agent') {
+        navigate(`/agents/${mention.id}`)
+      } else if (mention.type === 'task') {
+        if (mention.id === id) {
+          toast.info('你已在当前任务页面')
+          return
+        }
+        navigate(`/home/tasks/${mention.id}`)
+      }
+    },
+    [id, navigate],
+  )
+
+  const getAgentName = useCallback((agentId: string) => agentId, [])
+
+  const handleSetDetailSheetOpen = useCallback((open: boolean) => {
+    setDetailSheetOpen(open)
+  }, [])
+
+  /** 重复任务触发 */
+  const handleTrigger = useCallback(async () => {
+    if (!id) return
+    try {
+      setTriggering(true)
+      await triggerTask(id)
+      toast.success('已触发')
+    } catch (e) {
+      toast.error(getTriggerErrorMessage(e))
+    } finally {
+      setTriggering(false)
+    }
+  }, [id, triggerTask])
+
+  // 判断是否有 Session（执行中）
+  const hasSessions = useMemo(() => {
+    const sessions = sessionsMap[id ?? ''] ?? []
+    return sessions.length > 0
+  }, [sessionsMap, id])
+
+  // 404 处理
+  if (!task) {
+    return (
+      <PageLayout>
+        <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
+          <p className="text-muted-foreground text-sm">任务不存在</p>
+          <Button variant="ghost" size="sm" onClick={() => navigate('/home')}>
+            返回首页
+          </Button>
+        </div>
+      </PageLayout>
+    )
+  }
+
+  const isClosed = task?.status === 'closed'
+
+  return (
+    <PerformanceProfiler id="TaskDetail">
+      <PageLayout className="bg-muted/30">
+        {/* 标题区域（两行标题，水平居中） */}
+        <TaskDetailHeader task={task} onClick={() => handleSetDetailSheetOpen(true)} />
+
+        {/* Agent 按钮行（可横向滚动） */}
+        <AgentButtonRow taskId={id ?? ''} onAgentClick={handleAgentClick} />
+
+        {/* Comments 列表 */}
+        <div className="flex-1 overflow-auto px-3 py-3 space-y-4 bg-muted/30">
+          {/* 事件流：Comments + 系统事件 */}
+          {allEvents.map((event) => {
+            if (event.type === 'comment') {
+              return (
+                <CommentCard
+                  key={event.optimisticKey ?? event.id}
+                  comment={event}
+                  agentDisplayName={event.author_id ?? undefined}
+                  onMentionClick={handleMentionClick}
+                  onRetry={handleRetry}
+                />
+              )
+            }
+            if (event.type === 'task_created') {
+              // task_created 不展示，信息已在 header
+              return null
+            }
+            return <SystemEventCard key={event.id} event={event} getAgentName={getAgentName} />
+          })}
+
+          {/* Scroll anchor */}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* 底部操作区域 */}
+        <TaskInputBar
+          taskId={id!}
+          onSend={handleSend}
+          onCloseTask={handleClose}
+          onReopenTask={handleReopen}
+          onTrigger={handleTrigger}
+          onStageClick={() => setStageSelectorOpen(true)}
+          sending={sending}
+          isClosed={isClosed}
+          isRecurring={task?.isRecurring ?? false}
+          hasSessions={hasSessions}
+          triggering={triggering}
+          agents={agents}
+        />
+
+        {/* 任务详情 Bottom Sheet */}
+        <TaskDetailSheet
+          task={task}
+          eventLogs={allEvents}
+          open={detailSheetOpen}
+          onClose={() => handleSetDetailSheetOpen(false)}
+          onRemoveAgent={handleRemoveAgent}
+        />
+
+        {/* 阶段选择 Sheet */}
+        <StageSelectorSheet
+          open={stageSelectorOpen}
+          stages={stages}
+          currentStage={task?.stage ?? null}
+          onClose={() => setStageSelectorOpen(false)}
+          onConfirm={handleStageChange}
+        />
+      </PageLayout>
+    </PerformanceProfiler>
+  )
+}

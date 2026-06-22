@@ -1,0 +1,272 @@
+/**
+ * MentionEditor — TipTap-based rich text editor with @mention support
+ *
+ * Features:
+ * - @ mention trigger via external PickerModal (not inline dropdown)
+ * - Inline mention chips (blue badges)
+ * - Markdown serialization for backward compatibility
+ * - Integration with existing draft store
+ */
+
+import Mention from '@tiptap/extension-mention'
+import { EditorContent, useEditor } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+
+// --- Types ---
+
+export interface MentionEditorProps {
+  /** Initial content (markdown format with mention syntax) */
+  content?: string
+  /** Called when content changes, receives serialized text */
+  onChange?: (value: string) => void
+  /** Called when user types @ character */
+  onTriggerMention?: () => void
+  /** Placeholder text */
+  placeholder?: string
+  /** Whether the editor is disabled */
+  disabled?: boolean
+  /** Additional CSS class for the editor */
+  className?: string
+}
+
+export interface MentionEditorRef {
+  /** Insert a mention chip at the current cursor position */
+  insertMention: (agentId: string) => void
+  /** Set content programmatically */
+  setContent: (content: string) => void
+  /** Focus the editor */
+  focus: () => void
+}
+
+// --- Mention serialization ---
+
+interface TipTapNode {
+  type?: string
+  text?: string
+  content?: TipTapNode[]
+  attrs?: Record<string, string>
+}
+
+interface TipTapJSON {
+  content?: TipTapNode[]
+}
+
+/** Serialize TipTap JSON to markdown with mention syntax */
+function serializeToMarkdown(json: TipTapJSON): string {
+  const parts: string[] = []
+
+  function walk(nodes: TipTapNode[]) {
+    for (const node of nodes) {
+      if (node.type === 'mention') {
+        parts.push(`[@${node.attrs?.label}](mention://agent/${node.attrs?.id})`)
+      } else if (node.type === 'text') {
+        parts.push(node.text || '')
+      } else if (node.content) {
+        walk(node.content)
+      }
+    }
+  }
+
+  walk(json.content || [])
+  return parts.join('')
+}
+
+/** Parse markdown with mention syntax to TipTap JSON */
+function parseMarkdownToNodes(text: string): TipTapNode[] {
+  const nodes: TipTapNode[] = []
+  const mentionRegex = /\[(@[^\]]+)\]\(mention:\/\/agent\/([^)]+)\)/g
+  let lastIndex = 0
+  let match: RegExpExecArray | null = mentionRegex.exec(text)
+
+  while (match !== null) {
+    // Add text before mention
+    if (match.index > lastIndex) {
+      const textContent = text.slice(lastIndex, match.index)
+      if (textContent) {
+        nodes.push({ type: 'text', text: textContent })
+      }
+    }
+
+    // Add mention node
+    const label = match[1] // e.g. "@Claude"
+    const id = match[2] // e.g. "agent-1"
+    nodes.push({
+      type: 'mention',
+      attrs: { id, label },
+    })
+
+    lastIndex = match.index + match[0].length
+    match = mentionRegex.exec(text)
+  }
+
+  // Add remaining text
+  if (lastIndex < text.length) {
+    const remaining = text.slice(lastIndex)
+    if (remaining) {
+      nodes.push({ type: 'text', text: remaining })
+    }
+  }
+
+  return nodes.length > 0 ? nodes : [{ type: 'text', text: '' }]
+}
+
+// --- Main Component ---
+
+export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
+  (
+    {
+      content = '',
+      onChange,
+      onTriggerMention,
+      placeholder = '输入指令...',
+      disabled = false,
+      className,
+    },
+    ref,
+  ) => {
+    const [isFocused, setIsFocused] = useState(false)
+    const containerRef = useRef<HTMLDivElement>(null)
+    const lastContentRef = useRef(content)
+
+    const editor = useEditor({
+      extensions: [
+        StarterKit,
+        Mention.configure({
+          HTMLAttributes: {
+            class: 'mention-chip',
+          },
+          // Delete mention + @ together on Backspace (default leaves @ behind)
+          deleteTriggerWithBackspace: true,
+          // No suggestion — we use external PickerModal
+          suggestion: {
+            char: '@',
+            // Disable the built-in suggestion menu
+            allowSpaces: true,
+            items: () => [],
+            render: () => ({
+              onStart: () => {
+                /* noop */
+              },
+              onUpdate: () => {
+                /* noop */
+              },
+              onKeyDown: () => false,
+              onExit: () => {
+                /* noop */
+              },
+            }),
+            command: () => {
+              /* noop */
+            },
+          },
+        }),
+      ],
+      content: content
+        ? { type: 'doc', content: [{ type: 'paragraph', content: parseMarkdownToNodes(content) }] }
+        : '<p></p>',
+      editorProps: {
+        attributes: {
+          class: 'mention-editor-content',
+          'data-placeholder': placeholder,
+        },
+      },
+      editable: !disabled,
+      onUpdate: ({ editor, transaction }) => {
+        const markdown = serializeToMarkdown(editor.getJSON())
+        onChange?.(markdown)
+
+        // Detect if user just typed @ character
+        if (onTriggerMention) {
+          const { selection } = transaction
+          const { $from } = selection
+          const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
+          // Check if the last character is @
+          if (textBefore.endsWith('@') && !lastContentRef.current.endsWith('@')) {
+            onTriggerMention()
+          }
+        }
+
+        lastContentRef.current = markdown
+      },
+      onFocus: () => setIsFocused(true),
+      onBlur: () => setIsFocused(false),
+    })
+
+    // Expose editor methods
+    useImperativeHandle(ref, () => ({
+      insertMention: (agentId: string) => {
+        if (!editor) return
+        // Delete the @ character that triggered the mention (if present)
+        const { from } = editor.state.selection
+        if (from > 0) {
+          const charBefore = editor.state.doc.textBetween(from - 1, from)
+          if (charBefore === '@') {
+            editor
+              .chain()
+              .deleteRange({ from: from - 1, to: from })
+              .run()
+          }
+        }
+        // Add a space before the mention if needed
+        const { $from } = editor.state.selection
+        const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
+        if (textBefore && !/\s$/.test(textBefore)) {
+          editor.chain().insertContent(' ').run()
+        }
+        // Insert mention chip (+ trailing space only if next char is not whitespace)
+        const { $from: $fromAfter } = editor.state.selection
+        const textAfter = $fromAfter.parent.textContent.slice($fromAfter.parentOffset)
+        const addTrailingSpace = !textAfter || !/^\s/.test(textAfter)
+        editor
+          .chain()
+          .focus()
+          .insertContent([
+            {
+              type: 'mention',
+              attrs: {
+                id: agentId,
+                label: agentId,
+              },
+            },
+            ...(addTrailingSpace ? [{ type: 'text' as const, text: ' ' }] : []),
+          ])
+          .run()
+      },
+      setContent: (newContent: string) => {
+        if (editor) {
+          const json = {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: parseMarkdownToNodes(newContent) }],
+          }
+          editor.commands.setContent(json)
+        }
+      },
+      focus: () => editor?.commands.focus(),
+    }))
+
+    // Sync external content changes
+    useEffect(() => {
+      if (editor && content !== undefined) {
+        const currentMarkdown = serializeToMarkdown(editor.getJSON())
+        if (currentMarkdown !== content) {
+          const json = {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: parseMarkdownToNodes(content) }],
+          }
+          editor.commands.setContent(json)
+        }
+      }
+    }, [content, editor])
+
+    return (
+      <div
+        ref={containerRef}
+        className={`mention-editor-wrapper ${isFocused ? 'focused' : ''} ${className || ''}`}
+      >
+        <EditorContent editor={editor} />
+      </div>
+    )
+  },
+)
+MentionEditor.displayName = 'MentionEditor'

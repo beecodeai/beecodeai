@@ -1,0 +1,69 @@
+/**
+ * SystemEventCard — 系统事件卡片
+ *
+ * 渲染非 comment 的 Task 事件（title_changed, stage_changed, agents_updated 等）。
+ * 紧凑、居中、灰色样式，区别于 CommentCard 的卡片式布局。
+ */
+
+import { memo } from 'react'
+import type { TaskEvent } from '@/lib/schemas/task-events.js'
+import { useStageStore } from '@/services/stage-store.js'
+import { formatDateTime } from '@/utils/time-format.js'
+
+interface SystemEventCardProps {
+  event: TaskEvent
+  getAgentName: (agentId: string) => string
+}
+
+/**
+ * 将事件转换为人类可读的中文文本
+ */
+function formatEventText(event: TaskEvent, getAgentName: (id: string) => string): string {
+  switch (event.type) {
+    case 'title_changed':
+      return `标题从「${event.old_title}」改为「${event.new_title}」`
+    case 'stage_changed': {
+      const getStageName = (id: string) => useStageStore.getState().getStage(id)?.id ?? id
+      const oldStage = event.old_stage ? getStageName(event.old_stage) : '未设置'
+      const newStage = event.new_stage ? getStageName(event.new_stage) : '未设置'
+      return `阶段从「${oldStage}」变为「${newStage}」`
+    }
+    case 'agents_updated': {
+      const parts: string[] = []
+      if (event.add.length > 0) {
+        parts.push(`分配了 Agent: ${event.add.map(getAgentName).join(', ')}`)
+      }
+      if (event.remove.length > 0) {
+        parts.push(`取消分配 Agent: ${event.remove.map(getAgentName).join(', ')}`)
+      }
+      return parts.join('；')
+    }
+    case 'task_closed':
+      return '关闭了任务'
+    case 'task_reopened':
+      return '重新打开了任务'
+    case 'tasks_linked':
+      return `关联了 Task #${event.related_task_id}`
+    case 'task_created':
+      return `创建了任务: ${event.title}`
+    default:
+      return ''
+  }
+}
+
+export const SystemEventCard = memo(function SystemEventCard({
+  event,
+  getAgentName,
+}: SystemEventCardProps) {
+  const text = formatEventText(event, getAgentName)
+  if (!text) return null
+
+  return (
+    <div className="flex items-center justify-center gap-2 py-2">
+      <span className="text-[14px] text-slate-400 break-words">{text}</span>
+      <span className="text-[12px] text-slate-300 shrink-0">
+        {formatDateTime(event.created_at)}
+      </span>
+    </div>
+  )
+})
