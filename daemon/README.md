@@ -1,7 +1,5 @@
 # 艺爪编程 (beecodeai)
 
-[![CI](https://github.com/beecodeai/beecodeai-daemon/actions/workflows/ci.yml/badge.svg)](https://github.com/beecodeai/beecodeai-daemon/actions/workflows/ci.yml)
-
 **指挥你的 AI 编程团队**: 在手机上跟电脑上的 AI Agent 随时随地沟通。
 
 - 手机上就能看到你的 AI Agent 在干活、发指令
@@ -50,7 +48,7 @@ daemon 监听 `0.0.0.0:9627`，通过 `PORT` 和 `HOST` 环境变量调整。
 ## 项目结构
 
 ```
-beecodeai-daemon/
+daemon/
 ├── src/
 │   ├── server.ts            HTTP + WebSocket 服务器
 │   ├── app-builder.ts       Hono 路由表
@@ -145,7 +143,7 @@ daemon 升级流程：
 > 以下命令假设项目已克隆到本地，先 `cd` 到项目目录。
 
 ```bash
-cd /path/to/beecodeai-daemon
+cd /path/to/beecodeai/daemon
 git pull
 npx tsx src/cli/index.ts daemon install --port 9687    # 重写 unit + daemon-reload + restart
 npx tsx src/cli/index.ts daemon status                 # 确认在跑

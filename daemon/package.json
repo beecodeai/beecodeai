@@ -25,12 +25,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/beecodeai/beecodeai-daemon.git"
+    "url": "git+https://github.com/beecodeai/beecodeai.git"
   },
   "bugs": {
-    "url": "https://github.com/beecodeai/beecodeai-daemon/issues"
+    "url": "https://github.com/beecodeai/beecodeai/issues"
   },
-  "homepage": "https://github.com/beecodeai/beecodeai-daemon#readme",
+  "homepage": "https://github.com/beecodeai/beecodeai#readme",
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.138",
     "better-sqlite3": "^12.9.0",
