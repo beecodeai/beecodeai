@@ -1,0 +1,160 @@
+/**
+ * Drizzle ORM schema — agents + repos + tasks + comments + task_events + sessions 表定义
+ *
+ * 字段名使用 camelCase（drizzle 惯例），映射到 snake_case 列名。
+ * 时间戳存储为 integer epoch ms，不使用 drizzle 的 Date 转换。
+ * JSON 数组字段（labels, agentIds）存储为 JSON 字符串，手动 parse/stringify。
+ */
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+
+export const agents = sqliteTable('agents', {
+  id: text('id').primaryKey(),
+  displayName: text('display_name').notNull().default(''),
+  providerId: text('provider_id').notNull().default(''),
+  /** Agent 描述，注入系统提示作为身份信息 */
+  description: text('description').notNull().default(''),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+})
+
+export const repos = sqliteTable(
+  'repos',
+  {
+    id: text('id').primaryKey(),
+    gitUrl: text('git_url'),
+    branch: text('branch').default('main'),
+    description: text('description'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('idx_repos_created_at').on(table.createdAt)],
+)
+
+export const tasks = sqliteTable(
+  'tasks',
+  {
+    id: text('id').primaryKey(),
+    num: integer('num').notNull(),
+    repoId: text('repo_id').notNull(),
+    title: text('title').notNull(),
+    status: text('status').notNull().default('open'),
+    /** JSON 数组字符串，存储标签列表 */
+    labels: text('labels').notNull().default('[]'),
+    /** JSON 数组字符串，存储分配的 agent ID 列表 */
+    agentIds: text('agent_ids').notNull().default('[]'),
+    /** 最新事件 ID */
+    lastEventId: integer('last_event_id'),
+    /** JSON 数组字符串，关联 Task ID 列表 */
+    relatedIds: text('related_ids').notNull().default('[]'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    closedAt: integer('closed_at'),
+    /** 是否为重复任务 */
+    isRecurring: integer('is_recurring').notNull().default(0),
+    /** RRULE 规则部分（RFC 5545，不含 DTSTART），null 表示手动触发 */
+    recurrenceRule: text('recurrence_rule'),
+    /** 起始时间（UTC epoch ms），与 recurrenceRule 分离存储；每次触发后推进到上次 occurrence */
+    dtstart: integer('dtstart'),
+    /** 上次触发时间戳（epoch ms） */
+    lastTriggeredAt: integer('last_triggered_at'),
+    /** JSON 数组字符串，重复任务预定义的 agent ID 列表（模板配置，trigger 时复制到 agent_ids） */
+    recurringAgentIds: text('recurring_agent_ids').notNull().default('[]'),
+    /** 下次触发时间（UTC epoch ms），调度器扫描字段；null 表示不再触发 */
+    nextRunAt: integer('next_run_at'),
+    /** 当前阶段 slug，引用 stages.id；null 表示未设置阶段 */
+    stage: text('stage'),
+  },
+  (table) => [
+    index('idx_tasks_repo_id').on(table.repoId),
+    index('idx_tasks_status').on(table.status),
+    index('idx_tasks_created_at').on(table.createdAt),
+    index('idx_tasks_updated_at').on(table.updatedAt),
+    index('idx_tasks_last_event_id').on(table.lastEventId),
+    index('idx_tasks_is_recurring').on(table.isRecurring),
+    index('idx_tasks_next_run_at').on(table.nextRunAt),
+    index('idx_tasks_stage').on(table.stage),
+  ],
+)
+
+export const taskEvents = sqliteTable(
+  'task_events',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    taskId: text('task_id').notNull(),
+    type: text('type').notNull(),
+    /** agent 时为 slug，human 时为 null */
+    authorId: text('author_id'),
+    authorType: text('author_type').notNull(),
+    createdAt: integer('created_at').notNull(),
+    /** comment 内容 */
+    content: text('content'),
+    /** title_changed */
+    oldTitle: text('old_title'),
+    newTitle: text('new_title'),
+    /** labels_updated — JSON 数组，本次添加的标签 */
+    labelsAdded: text('labels_added'),
+    /** labels_updated — JSON 数组，本次移除的标签 */
+    labelsRemoved: text('labels_removed'),
+    /** agents_updated — JSON 数组，本次添加的 agent */
+    agentsAdded: text('agents_added'),
+    /** agents_updated — JSON 数组，本次移除的 agent */
+    agentsRemoved: text('agents_removed'),
+    /** tasks_linked */
+    relatedTaskId: text('related_task_id'),
+    /** stage_changed — 变更前的阶段 */
+    oldStage: text('old_stage'),
+    /** stage_changed — 变更后的阶段 */
+    newStage: text('new_stage'),
+  },
+  (table) => [
+    index('idx_task_events_task_id').on(table.taskId),
+    index('idx_task_events_type').on(table.type),
+    index('idx_task_events_created_at').on(table.createdAt),
+  ],
+)
+
+export const collections = sqliteTable('collections', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  /** JSON 数组字符串，存储关联的 repo ID 列表；空数组表示显示全部任务 */
+  repoIds: text('repo_ids').notNull().default('[]'),
+  order: integer('order').notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+})
+
+export const stages = sqliteTable('stages', {
+  id: text('id').primaryKey(),
+  /** 自动评论：任务进入此 stage 时自动发送的评论，纯文本 + @mention，无变量替换 */
+  autoComment: text('auto_comment'),
+  /** JSON 数组字符串，前端解析 auto_comment 后传入；B2 自动化触发时直接读取 */
+  mentionedAgentIds: text('mentioned_agent_ids').notNull().default('[]'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+})
+
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id').notNull(),
+    agentId: text('agent_id').notNull(),
+    workdir: text('workdir').notNull(),
+    /** 最近一次传给 SDK 的事件 ID（消费点）。新建 session 默认 0 = 从头拉 */
+    lastConsumedEventId: integer('last_consumed_event_id').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [
+    index('idx_sessions_task_id').on(table.taskId),
+    index('idx_sessions_agent_id').on(table.agentId),
+  ],
+)
+
+export const modelProviders = sqliteTable('model_providers', {
+  id: text('id').primaryKey(),
+  /** JSON 字符串，存储 env 配置（ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL 等） */
+  env: text('env').notNull().default('{}'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+})

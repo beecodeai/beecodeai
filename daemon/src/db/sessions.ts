@@ -1,0 +1,164 @@
+/**
+ * Sessions 数据库操作 — CRUD
+ *
+ * Session ID 使用 UUID，关联 task 和 agent。
+ * 用 ended_at IS NULL/NOT NULL 区分活跃与已结束。
+ * 运行时状态由 Registry 管理（唯一状态源）。
+ */
+import { and, desc, eq, isNull } from 'drizzle-orm'
+import type { DrizzleDb } from './database'
+import { sessions } from './schema'
+
+export interface SessionRow {
+  id: string
+  task_id: string
+  agent_id: string
+  workdir: string
+  last_consumed_event_id: number
+  created_at: number
+  ended_at: number | null
+}
+
+/** drizzle 查询结果行类型 */
+type SessionDbRow = {
+  id: string
+  taskId: string
+  agentId: string
+  workdir: string
+  lastConsumedEventId: number
+  createdAt: number
+  endedAt: number | null
+}
+
+/** 将 drizzle 查询结果映射为 SessionRow（snake_case） */
+function toSessionRow(row: SessionDbRow): SessionRow {
+  return {
+    id: row.id,
+    task_id: row.taskId,
+    agent_id: row.agentId,
+    workdir: row.workdir,
+    last_consumed_event_id: row.lastConsumedEventId ?? 0,
+    created_at: row.createdAt,
+    ended_at: row.endedAt,
+  }
+}
+
+export interface SessionFilters {
+  taskId?: string
+  agentId?: string
+}
+
+export function listSessions(db: DrizzleDb, filters?: SessionFilters): SessionRow[] {
+  const conditions = []
+  if (filters?.taskId) {
+    conditions.push(eq(sessions.taskId, filters.taskId))
+  }
+  if (filters?.agentId) {
+    conditions.push(eq(sessions.agentId, filters.agentId))
+  }
+
+  const query =
+    conditions.length > 0
+      ? db
+          .select()
+          .from(sessions)
+          .where(and(...conditions))
+      : db.select().from(sessions)
+
+  const rows = query.orderBy(desc(sessions.createdAt)).all() as SessionDbRow[]
+  return rows.map(toSessionRow)
+}
+
+export function getSession(db: DrizzleDb, id: string): SessionRow | undefined {
+  const row = db.select().from(sessions).where(eq(sessions.id, id)).get() as
+    | SessionDbRow
+    | undefined
+  return row ? toSessionRow(row) : undefined
+}
+
+interface CreateSessionData {
+  id: string
+  task_id: string
+  agent_id: string
+  workdir: string
+}
+
+export function createSession(db: DrizzleDb, data: CreateSessionData): SessionRow {
+  const now = Date.now()
+  db.insert(sessions)
+    .values({
+      id: data.id,
+      taskId: data.task_id,
+      agentId: data.agent_id,
+      workdir: data.workdir,
+      createdAt: now,
+    })
+    .run()
+  return getSession(db, data.id)!
+}
+
+export function closeSession(db: DrizzleDb, id: string): SessionRow | undefined {
+  const existing = getSession(db, id)
+  if (!existing) return undefined
+
+  db.update(sessions).set({ endedAt: Date.now() }).where(eq(sessions.id, id)).run()
+  return getSession(db, id)
+}
+
+/** 重新打开已关闭的 session（清除 ended_at） */
+export function openSession(db: DrizzleDb, id: string): SessionRow | undefined {
+  const existing = getSession(db, id)
+  if (!existing) return undefined
+
+  db.update(sessions).set({ endedAt: null }).where(eq(sessions.id, id)).run()
+  return getSession(db, id)
+}
+
+/** 查询所有未结束的 session（ended_at IS NULL） */
+export function listUnfinishedSessions(db: DrizzleDb): SessionRow[] {
+  const rows = db
+    .select()
+    .from(sessions)
+    .where(isNull(sessions.endedAt))
+    .orderBy(desc(sessions.createdAt))
+    .all() as SessionDbRow[]
+  return rows.map(toSessionRow)
+}
+
+/** 按 agent+task 查询未结束的 session */
+export function listUnfinishedSessionsByAgentTask(
+  db: DrizzleDb,
+  agentId: string,
+  taskId: string,
+): SessionRow[] {
+  const rows = db
+    .select()
+    .from(sessions)
+    .where(
+      and(eq(sessions.agentId, agentId), eq(sessions.taskId, taskId), isNull(sessions.endedAt)),
+    )
+    .orderBy(desc(sessions.createdAt))
+    .all() as SessionDbRow[]
+  return rows.map(toSessionRow)
+}
+
+/**
+ * 更新 session 的消费点（last_consumed_event_id）
+ *
+ * 语义：标记"这个 event 已经传给 SDK 了"。
+ * 时机：consumeEvents 把事件即将传给 SDK 的那一刻（不是入队时，不是 SDK 执行完后）。
+ * 崩溃恢复时从 last_consumed_event_id + 1 开始拉，不会重复投递已传给 SDK 的事件。
+ */
+export function updateConsumedEventId(db: DrizzleDb, id: string, eventId: number): void {
+  db.update(sessions).set({ lastConsumedEventId: eventId }).where(eq(sessions.id, id)).run()
+}
+
+/** 获取 session 的消费点（新建默认 0 = 从头拉历史） */
+export function getLastConsumedEventId(db: DrizzleDb, id: string): number {
+  const row = db
+    .select({ lastConsumedEventId: sessions.lastConsumedEventId })
+    .from(sessions)
+    .where(eq(sessions.id, id))
+    .get() as { lastConsumedEventId: number } | undefined
+  return row?.lastConsumedEventId ?? 0
+}

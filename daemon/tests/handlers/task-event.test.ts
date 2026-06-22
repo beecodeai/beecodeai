@@ -1,0 +1,162 @@
+/**
+ * handlers/task-event.ts 集成测试
+ *
+ * 验证 task_created 事件在事件源表里正确持久化 new_title 字段（复用 newTitle 列），
+ * 以及 listTaskEvents 能从 tasks 表查 repo_id 回填到事件对象。
+ *
+ * 用真实 SQLite 数据库（不用 mock），覆盖完整的持久化 → 读取链路。
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const DB_PATH_ENV = 'BEECODEAI_DB_PATH'
+
+describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
+  let tmpDir: string
+  let prevEnv: string | undefined
+  let dbModule: typeof import('../../src/db/database.js')
+  let taskEventModule: typeof import('../../src/handlers/task-event.js')
+  let taskDbModule: typeof import('../../src/db/tasks.js')
+
+  beforeEach(async () => {
+    vi.resetModules()
+    tmpDir = mkdtempSync(join(tmpdir(), 'beecodeai-evt-'))
+    prevEnv = process.env[DB_PATH_ENV]
+    process.env[DB_PATH_ENV] = join(tmpDir, 'test.db')
+    dbModule = await import('../../src/db/database.js')
+    taskEventModule = await import('../../src/handlers/task-event.js')
+    taskDbModule = await import('../../src/db/tasks.js')
+  })
+
+  afterEach(() => {
+    dbModule.closeDatabase()
+    if (prevEnv === undefined) delete process.env[DB_PATH_ENV]
+    else process.env[DB_PATH_ENV] = prevEnv
+    rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('task_created 事件持久化 new_title，读出来时还原', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'myrepo',
+      title: '初始标题',
+      labels: [],
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'task_created',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      new_title: '初始标题',
+      repo_id: 'myrepo',
+    })
+
+    const events = taskEventModule.listTaskEvents(task.id)
+    expect(events).toHaveLength(1)
+    const created = events[0]
+    expect(created.type).toBe('task_created')
+    expect((created as { new_title: string }).new_title).toBe('初始标题')
+    expect((created as { repo_id: string }).repo_id).toBe('myrepo')
+  })
+
+  it('task_created 事件 repo_id 从 tasks 表查回填（事件本身不持久化 repo_id 列）', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'special-repo',
+      title: 'T',
+      labels: [],
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'task_created',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      new_title: 'T',
+      repo_id: 'special-repo',
+    })
+
+    // 改 task 的 repo_id（raw SQL），验证事件读出来时是从 tasks 表实时查的
+    const sqlite = (db as unknown as { $client: { exec: (sql: string) => void } }).$client
+    sqlite.exec(`UPDATE tasks SET repo_id = 'changed-repo' WHERE id = '${task.id}'`)
+
+    const events = taskEventModule.listTaskEvents(task.id)
+    expect(events[0].type).toBe('task_created')
+    expect((events[0] as { repo_id: string }).repo_id).toBe('changed-repo')
+  })
+
+  it('title_changed 事件和 task_created 共用 newTitle 列', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'myrepo',
+      title: '旧标题',
+      labels: [],
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'task_created',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: 1000,
+      new_title: '旧标题',
+      repo_id: 'myrepo',
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'title_changed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: 2000,
+      old_title: '旧标题',
+      new_title: '新标题',
+    })
+
+    const events = taskEventModule.listTaskEvents(task.id)
+    expect(events).toHaveLength(2)
+    expect(events[0].type).toBe('task_created')
+    expect((events[0] as { new_title: string }).new_title).toBe('旧标题')
+    expect(events[1].type).toBe('title_changed')
+    const titleChanged = events[1] as { old_title: string; new_title: string }
+    expect(titleChanged.old_title).toBe('旧标题')
+    expect(titleChanged.new_title).toBe('新标题')
+  })
+
+  it('applyEventToTask 投影 task_created 时用 new_title 写 tasks 表', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'myrepo',
+      title: 'placeholder',
+      labels: [],
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'task_created',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      new_title: '真实标题',
+      repo_id: 'myrepo',
+    })
+
+    const updated = taskDbModule.getTask(db, task.id)
+    expect(updated?.title).toBe('真实标题')
+    expect(updated?.repo_id).toBe('myrepo')
+  })
+})

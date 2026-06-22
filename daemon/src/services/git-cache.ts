@@ -1,0 +1,119 @@
+/**
+ * Git 基准仓库缓存管理
+ *
+ * 维护一个本地基准仓库（cache），用于优化 Git clone 性能。
+ * 并发安全：使用进程内 Mutex 按 repo_id 互斥。
+ */
+
+import { existsSync } from 'node:fs'
+import { mkdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { CACHE_CLONE_TIMEOUT_MS, CACHE_DIR, execFileAsync } from './exec-utils'
+
+// 进程内锁，按 repoId 互斥。export 用于测试验证锁清理。
+export const locks = new Map<string, Promise<unknown>>()
+
+/**
+ * 按 repo_id 维度的进程内互斥锁。
+ * 同一 repo 的克隆/更新操作串行化，不同 repo 并行。
+ */
+export async function withRepoLock<T>(repoId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = locks.get(repoId) ?? Promise.resolve()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const chained = prev.then(() => gate)
+  locks.set(repoId, chained)
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+    if (locks.get(repoId) === chained) {
+      locks.delete(repoId)
+    }
+  }
+}
+
+async function gitClone(url: string, target: string, branch: string): Promise<void> {
+  await execFileAsync('git', ['clone', '--single-branch', '--branch', branch, url, target], {
+    timeout: CACHE_CLONE_TIMEOUT_MS,
+  })
+}
+
+async function gitFetchAndReset(repoPath: string, branch: string): Promise<void> {
+  await execFileAsync('git', ['fetch', 'origin', branch], {
+    cwd: repoPath,
+    timeout: CACHE_CLONE_TIMEOUT_MS,
+  })
+  await execFileAsync('git', ['reset', '--hard', `origin/${branch}`], { cwd: repoPath })
+  await execFileAsync('git', ['clean', '-fdx'], { cwd: repoPath })
+}
+
+async function getCurrentBranch(repoPath: string): Promise<string> {
+  const { stdout } = await execFileAsync('git', ['symbolic-ref', '--short', 'HEAD'], {
+    cwd: repoPath,
+  })
+  return stdout.trim()
+}
+
+async function rebuildCache(cachePath: string, gitUrl: string, branch: string): Promise<void> {
+  await rm(cachePath, { recursive: true, force: true })
+  await gitClone(gitUrl, cachePath, branch)
+}
+
+/**
+ * 确保基准仓库存在且最新。
+ *
+ * 方案 A：fetch 失败时保留旧 cache + 返回 warning。
+ *
+ * @returns cache 目录路径，以及可能的 warning 信息
+ * @throws 首次克隆失败或主分支变更重建失败时抛异常
+ */
+export async function ensureRepoCached(
+  repoId: string,
+  gitUrl: string,
+  branch: string,
+): Promise<{ cachePath: string; warning?: string }> {
+  const cachePath = join(CACHE_DIR, repoId)
+
+  if (!existsSync(cachePath)) {
+    await mkdir(CACHE_DIR, { recursive: true })
+    await gitClone(gitUrl, cachePath, branch)
+    return { cachePath }
+  }
+
+  // 检测主分支是否变更
+  let currentBranch: string
+  try {
+    currentBranch = await getCurrentBranch(cachePath)
+  } catch (err) {
+    // detached HEAD 或其他异常，记录原因后重建
+    console.error(
+      `[git-cache] Failed to read branch of cache ${cachePath}:`,
+      err instanceof Error ? err.message : String(err),
+    )
+    await rebuildCache(cachePath, gitUrl, branch)
+    return { cachePath }
+  }
+
+  if (currentBranch !== branch) {
+    console.log(
+      `[git-cache] Branch changed (${currentBranch} → ${branch}), rebuilding cache ${cachePath}`,
+    )
+    await rebuildCache(cachePath, gitUrl, branch)
+    return { cachePath }
+  }
+
+  // 更新 cache
+  try {
+    await gitFetchAndReset(cachePath, branch)
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error)
+    console.error(`[git-cache] Cache update failed for ${cachePath}: ${msg}`)
+    return { cachePath, warning: `Cache update failed, using stale cache: ${msg}` }
+  }
+
+  return { cachePath }
+}

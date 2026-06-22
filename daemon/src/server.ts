@@ -1,0 +1,225 @@
+/**
+ * HTTP + WebSocket 服务器 — Hono 实现（v4.1 协议）
+ *
+ * - GET  /api/status                — 健康检查 + SDK 版本（唯一 GET 端点特例）
+ * - POST /api/{module}/{action}     — 所有 RPC 入口；module ∈ daemon|agent|project|query|session|subagent
+ * - GET  /ws/stream                 — WebSocket 流式推送端点（按 sessionId 订阅）
+ * - CORS 全开（局域网环境）
+ * - WebSocket 心跳检测（60s 间隔）
+ */
+
+import { createServer, type Server } from 'node:http'
+// 从 package.json 读取版本号
+import { createRequire } from 'node:module'
+import { WebSocketServer } from 'ws'
+import { buildApp } from './app-builder'
+import { closeDatabase, getDatabase } from './db/database'
+import { closeSession, getSession, listUnfinishedSessions } from './db/sessions'
+import { getRecurringSchedulerIntervalMs, isRecurringSchedulerEnabled } from './env-config'
+import { broadcastSessionUpdated } from './handlers/broadcast'
+import { handleStreamWebSocket } from './handlers/ws-stream'
+import { MAX_BODY_BYTES, toNodeHandler } from './http-bridge'
+import type { Router } from './router'
+import { createRouter } from './router-setup'
+import { makeHandlerCtx } from './rpc'
+import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
+import { ensureSessionOpen } from './services/session-lifecycle'
+import { toSessionRowOut } from './services/session-status'
+import type { SessionRegistry } from './session/registry'
+import { initRegistry } from './session/registry-instance'
+
+const require = createRequire(import.meta.url)
+const pkg = require('../package.json') as { version: string; dependencies: Record<string, string> }
+
+export interface ServerConfig {
+  port: number
+  host: string
+  /** idle 自动关闭超时（ms）；未指定时从 env BEECODEAI_IDLE_TIMEOUT_MS 读取；<=0 关闭 idle TTL */
+  idleTimeoutMs?: number
+  /** buffer 保留最近 N 个 turn；未指定时从 env BEECODEAI_KEEP_RECENT_TURNS 读取 */
+  keepRecentTurns?: number
+}
+
+const DEFAULT_CONFIG: Pick<ServerConfig, 'port' | 'host'> = {
+  port: 9627,
+  host: '0.0.0.0',
+}
+
+const KEEPALIVE_INTERVAL_MS = 60_000
+
+export class AgentServer {
+  private config: ServerConfig
+  private httpServer: Server
+  private streamWss: WebSocketServer
+  private registry: SessionRegistry
+  private router: Router
+  private keepaliveTimer: ReturnType<typeof setInterval> | null = null
+
+  constructor(config?: Partial<ServerConfig>) {
+    this.config = { ...DEFAULT_CONFIG, ...config }
+    const registryOpts: ConstructorParameters<typeof SessionRegistry>[0] = {}
+    if (this.config.idleTimeoutMs !== undefined) {
+      registryOpts.idleTimeoutMs = this.config.idleTimeoutMs
+    }
+    if (this.config.keepRecentTurns !== undefined) {
+      registryOpts.buffer = { keepRecentTurns: this.config.keepRecentTurns }
+    }
+    // SDK 死亡时关闭 session（设置 ended_at + 广播）
+    registryOpts.onSessionDead = (sessionId, _error) => {
+      try {
+        const db = getDatabase()
+        const updated = closeSession(db, sessionId)
+        if (updated) {
+          broadcastSessionUpdated(toSessionRowOut(this.registry, updated))
+        }
+        console.log(`[server] session ${sessionId} closed in DB after SDK death`)
+      } catch (e) {
+        console.error(`[server] Failed to clean up dead session ${sessionId}:`, e)
+      }
+    }
+    // 状态变更时广播 session.updated（覆盖所有 registry 状态转换）
+    registryOpts.onStatusChange = (sessionId) => {
+      try {
+        const db = getDatabase()
+        const session = getSession(db, sessionId)
+        if (session) {
+          broadcastSessionUpdated(toSessionRowOut(this.registry, session))
+        }
+      } catch (e) {
+        console.error(`[server] Failed to broadcast status change for ${sessionId}:`, e)
+      }
+    }
+    this.registry = initRegistry(registryOpts)
+    this.router = createRouter()
+
+    const app = buildApp({
+      registry: this.registry,
+      router: this.router,
+      pkg,
+    })
+
+    this.httpServer = createServer(toNodeHandler(app))
+
+    // 流式 WS 端点（沿用 ws-stream handler，挂在同一个 http server 上）
+    this.streamWss = new WebSocketServer({
+      server: this.httpServer,
+      path: '/ws/stream',
+      maxPayload: MAX_BODY_BYTES,
+    })
+    this.streamWss.on('connection', (ws, req) => {
+      handleStreamWebSocket(ws, req, this.registry)
+    })
+  }
+
+  /** 启动服务器 */
+  async start(): Promise<void> {
+    // 初始化数据库（同步，在 listen 之前完成）
+    getDatabase()
+
+    await new Promise<void>((resolve) => {
+      this.httpServer.listen(this.config.port, this.config.host, () => {
+        console.log(`Agent daemon listening on http://${this.config.host}:${this.config.port}`)
+        this.startKeepalive()
+        resolve()
+      })
+    })
+
+    // 启动恢复：daemon 重启后，DB 中 ended_at IS NULL 的 session 内存已清空
+    // 按 (agent_id, task_id) 分组，每组只恢复最新的 session
+    await this.restoreUnfinishedSessions()
+
+    // 启动重复任务调度器（默认关闭，等稳定后再通过环境变量开启）
+    if (isRecurringSchedulerEnabled()) {
+      const interval = getRecurringSchedulerIntervalMs()
+      const schedulerCtx = makeHandlerCtx(this.registry, 'recurring-scheduler')
+      startRecurringScheduler(schedulerCtx, interval)
+    } else {
+      console.log(
+        '[server] Recurring scheduler disabled (set BEECODEAI_RECURRING_SCHEDULER_ENABLED=1 to enable)',
+      )
+    }
+  }
+
+  /**
+   * 恢复 DB 中未结束的 session（ended_at IS NULL）。
+   *
+   * 按 (agent_id, task_id) 分组，每组只恢复最新的 session（created_at 最大）。
+   * 旧 session 不恢复（它们可能已过时）。
+   * 恢复失败只记录日志，不修改 DB。
+   */
+  private async restoreUnfinishedSessions(): Promise<void> {
+    const db = getDatabase()
+    const sessions = listUnfinishedSessions(db)
+    if (sessions.length === 0) return
+
+    // 按 (agent_id, task_id) 分组，每组取最新
+    const groups = new Map<string, typeof sessions>()
+    for (const s of sessions) {
+      const key = `${s.agent_id}:${s.task_id}`
+      const group = groups.get(key)
+      if (!group) {
+        groups.set(key, [s])
+      } else {
+        // 已按 created_at DESC 排序，第一个就是最新的
+        // 但保险起见还是比较一下
+        if (s.created_at > group[0].created_at) {
+          group.unshift(s)
+        } else {
+          group.push(s)
+        }
+      }
+    }
+
+    const toRestore = [...groups.values()].map((g) => g[0])
+    console.log(`[startup] Restoring ${toRestore.length} unfinished session(s)`)
+
+    for (const session of toRestore) {
+      try {
+        await ensureSessionOpen(this.registry, session.id)
+        console.log(`[startup] Restored session ${session.id}`)
+      } catch (e) {
+        const errMsg = e instanceof Error ? e.message : String(e)
+        console.error(`[startup] Failed to restore session ${session.id}: ${errMsg}`)
+        // 失败只记录日志，不修改 DB
+      }
+    }
+  }
+
+  /** 停止服务器 */
+  stop(): Promise<void> {
+    this.stopKeepalive()
+    stopRecurringScheduler()
+    closeDatabase()
+    return new Promise((resolve, reject) => {
+      for (const ws of this.streamWss.clients) {
+        ws.terminate()
+      }
+      this.streamWss.close((err) => {
+        if (err) console.error('Stream WSS close error:', err.message)
+      })
+      this.httpServer.close((err) => {
+        if (err) reject(err)
+        else resolve()
+      })
+    })
+  }
+
+  // ── 心跳 ─────────────────────────────────────────────────────────
+
+  private startKeepalive(): void {
+    this.keepaliveTimer = setInterval(() => {
+      for (const ws of this.streamWss.clients) {
+        if (ws.readyState === ws.OPEN) {
+          ws.ping()
+        }
+      }
+    }, KEEPALIVE_INTERVAL_MS)
+  }
+
+  private stopKeepalive(): void {
+    if (this.keepaliveTimer) {
+      clearInterval(this.keepaliveTimer)
+      this.keepaliveTimer = null
+    }
+  }
+}

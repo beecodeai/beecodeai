@@ -1,0 +1,95 @@
+/**
+ * Wire 协议 v4 方法表 — 两段式 {module}/{action}
+ *
+ * 替代 v3 平铺的 method 字符串。详见 docs/wire-protocol-v4.md §1.4 + §11.4。
+ */
+
+export const Methods = {
+  daemon: {
+    ping: 'daemon/ping',
+    getProvidersConfig: 'daemon/getProvidersConfig',
+  },
+  modelProvider: {
+    list: 'model-provider/list',
+    get: 'model-provider/get',
+    create: 'model-provider/create',
+    update: 'model-provider/update',
+    delete: 'model-provider/delete',
+    sync: 'model-provider/sync',
+  },
+  agent: {
+    list: 'agent/list',
+    get: 'agent/get',
+    create: 'agent/create',
+    update: 'agent/update',
+    delete: 'agent/delete',
+  },
+  repo: {
+    list: 'repo/list',
+    get: 'repo/get',
+    create: 'repo/create',
+    update: 'repo/update',
+    delete: 'repo/delete',
+  },
+  task: {
+    list: 'task/list',
+    get: 'task/get',
+    create: 'task/create',
+    update: 'task/update',
+    close: 'task/close',
+    reopen: 'task/reopen',
+    updateLabel: 'task/updateLabel',
+    updateAgents: 'task/updateAgents',
+    updateStage: 'task/updateStage',
+    link: 'task/link',
+    getEvents: 'task/getEvents',
+    trigger: 'task/trigger',
+  },
+  comment: {
+    list: 'comment/list',
+    create: 'comment/create',
+  },
+  session: {
+    list: 'session/list',
+    get: 'session/get',
+    getMessages: 'session/getMessages',
+    interrupt: 'session/interrupt',
+    close: 'session/close',
+    getContextUsage: 'session/getContextUsage',
+    gitStatus: 'session/gitStatus',
+  },
+  subagent: {
+    list: 'subagent/list',
+    getMessages: 'subagent/getMessages',
+  },
+  collection: {
+    list: 'collection/list',
+    get: 'collection/get',
+    create: 'collection/create',
+    update: 'collection/update',
+    delete: 'collection/delete',
+  },
+  stage: {
+    list: 'stage/list',
+    get: 'stage/get',
+    create: 'stage/create',
+    update: 'stage/update',
+    delete: 'stage/delete',
+  },
+} as const
+
+/** 所有合法 method 路径的扁平类型 */
+export type MethodPath =
+  | (typeof Methods.daemon)[keyof typeof Methods.daemon]
+  | (typeof Methods.modelProvider)[keyof typeof Methods.modelProvider]
+  | (typeof Methods.agent)[keyof typeof Methods.agent]
+  | (typeof Methods.repo)[keyof typeof Methods.repo]
+  | (typeof Methods.task)[keyof typeof Methods.task]
+  | (typeof Methods.comment)[keyof typeof Methods.comment]
+  | (typeof Methods.session)[keyof typeof Methods.session]
+  | (typeof Methods.subagent)[keyof typeof Methods.subagent]
+  | (typeof Methods.collection)[keyof typeof Methods.collection]
+  | (typeof Methods.stage)[keyof typeof Methods.stage]
+
+/** 合法模块名 */
+export type ModuleName = keyof typeof Methods

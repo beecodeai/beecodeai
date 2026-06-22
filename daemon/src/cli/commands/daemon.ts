@@ -1,0 +1,245 @@
+/**
+ * daemon 子命令组 — 管理 daemon 服务
+ *
+ * beecodeai daemon run [--port PORT]
+ * beecodeai daemon install [--port PORT]
+ * beecodeai daemon uninstall
+ * beecodeai daemon start
+ * beecodeai daemon stop
+ * beecodeai daemon restart
+ * beecodeai daemon status
+ * beecodeai daemon logs [-n N] [-f]
+ */
+
+import { execSync } from 'node:child_process'
+import type { Command } from 'commander'
+import { output, resolveDaemonPort } from '../shared'
+
+const SERVICE_NAME = 'beecodeai-daemon'
+const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
+
+/**
+ * 生成 systemd service 文件内容
+ *
+ * ExecStart 统一走 CLI 入口（src/cli/index.ts daemon run），让前台/后台运行用同一份代码路径。
+ * 端口通过 --port 命令行参数下传，不再用 Environment=PORT（冗余，且会让人误以为 systemd 控制端口）。
+ *
+ * 用项目内 `node_modules/.bin/tsx` 而非 `node --import tsx`：后者用 bare specifier `tsx`，
+ * Node.js 从 CWD 向上查找 node_modules，CWD 不在项目目录下时会解析失败。
+ * 改用绝对路径调用项目内 tsx CLI，CWD 无关，与 bin/beecodeai 保持一致。
+ */
+export function generateServiceFile(port: number): string {
+  const cwd = process.cwd()
+
+  return `[Unit]
+Description=BeeCodeAI Daemon — AI 编程助手会话管理服务
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=${process.env.USER ?? 'root'}
+Group=${process.env.USER ?? 'root'}
+WorkingDirectory=${cwd}
+Environment=HOME=${process.env.HOME ?? '/root'}
+Environment=PATH=${process.env.PATH}
+Environment=HOST=0.0.0.0
+ExecStart=${cwd}/node_modules/.bin/tsx ${cwd}/src/cli/index.ts daemon run --port ${port}
+KillMode=control-group
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+MemoryMax=8G
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=${SERVICE_NAME}
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+export function registerDaemonCommands(program: Command): void {
+  const daemon = program.command('daemon').description('管理 daemon 服务')
+
+  // daemon run [--port PORT]
+  daemon
+    .command('run')
+    .description('前台运行 daemon（开发用）')
+    .option('-p, --port <port>', '监听端口', '9627')
+    .action((opts: { port: string }) => {
+      process.env.PORT = opts.port
+      import('../../index.js')
+    })
+
+  // daemon install [--port PORT]
+  daemon
+    .command('install')
+    .description('安装 systemd 服务')
+    .option('-p, --port <port>', '监听端口', '9687')
+    .action((opts: { port: string }) => {
+      const port = parseInt(opts.port, 10)
+      const serviceContent = generateServiceFile(port)
+
+      try {
+        // 写入 service 文件
+        execSync(`sudo tee ${SERVICE_FILE} > /dev/null`, {
+          input: serviceContent,
+          stdio: ['pipe', 'inherit', 'inherit'],
+        })
+
+        // 重新加载 + 启用 + 重启
+        // 用 restart 而非 start：start 对已运行服务是 no-op，升级部署时新代码不会生效；
+        // restart 在服务未运行时等价于 start（systemd 保证），两种场景都正确。
+        execSync('sudo systemctl daemon-reload', { stdio: 'inherit' })
+        execSync(`sudo systemctl enable ${SERVICE_NAME}`, { stdio: 'inherit' })
+        execSync(`sudo systemctl restart ${SERVICE_NAME}`, { stdio: 'inherit' })
+
+        console.log(`服务已安装并启动 (端口: ${port})`)
+        console.log(`服务文件: ${SERVICE_FILE}`)
+        console.log(`查看日志: beecodeai daemon logs -f`)
+      } catch (err) {
+        console.error('安装服务失败:', err instanceof Error ? err.message : err)
+        console.error('请确保有 sudo 权限')
+        process.exit(1)
+      }
+    })
+
+  // daemon uninstall
+  daemon
+    .command('uninstall')
+    .description('卸载 systemd 服务')
+    .action(() => {
+      try {
+        execSync(`sudo systemctl stop ${SERVICE_NAME}`, { stdio: 'inherit' })
+        execSync(`sudo systemctl disable ${SERVICE_NAME}`, { stdio: 'inherit' })
+        execSync(`sudo rm -f ${SERVICE_FILE}`, { stdio: 'inherit' })
+        execSync('sudo systemctl daemon-reload', { stdio: 'inherit' })
+
+        console.log('服务已卸载')
+      } catch (err) {
+        console.error('卸载服务失败:', err instanceof Error ? err.message : err)
+        process.exit(1)
+      }
+    })
+
+  // daemon start
+  daemon
+    .command('start')
+    .description('启动 daemon 服务')
+    .action(() => {
+      try {
+        execSync(`sudo systemctl start ${SERVICE_NAME}`, { stdio: 'inherit' })
+        console.log('服务已启动')
+      } catch (err) {
+        console.error('启动服务失败:', err instanceof Error ? err.message : err)
+        process.exit(1)
+      }
+    })
+
+  // daemon stop
+  daemon
+    .command('stop')
+    .description('停止 daemon 服务')
+    .action(() => {
+      try {
+        execSync(`sudo systemctl stop ${SERVICE_NAME}`, { stdio: 'inherit' })
+        console.log('服务已停止')
+      } catch (err) {
+        console.error('停止服务失败:', err instanceof Error ? err.message : err)
+        process.exit(1)
+      }
+    })
+
+  // daemon restart
+  daemon
+    .command('restart')
+    .description('重启 daemon 服务')
+    .action(() => {
+      try {
+        execSync(`sudo systemctl restart ${SERVICE_NAME}`, { stdio: 'inherit' })
+        console.log('服务已重启')
+      } catch (err) {
+        console.error('重启服务失败:', err instanceof Error ? err.message : err)
+        process.exit(1)
+      }
+    })
+
+  // daemon status
+  daemon
+    .command('status')
+    .description('查看 daemon 状态')
+    .action(async () => {
+      let isActive = false
+      try {
+        const result = execSync(`systemctl is-active ${SERVICE_NAME}`, { encoding: 'utf-8' }).trim()
+        isActive = result === 'active'
+      } catch {
+        isActive = false
+      }
+
+      const statusData: Record<string, unknown> = {
+        service: SERVICE_NAME,
+        active: isActive,
+      }
+
+      if (isActive) {
+        // 复用统一的端口解析（BEECODEAI_PORT > systemd > 默认 9627）
+        const port = resolveDaemonPort()
+        statusData.port = port
+        const url = `http://localhost:${port}/api/status`
+        try {
+          const response = await fetch(url, { signal: AbortSignal.timeout(3000) })
+          if (response.ok) {
+            const data = (await response.json()) as Record<string, unknown>
+            statusData.version = data.version
+            statusData.sdk_version = data.sdk_version
+            statusData.active_queries = data.active_queries
+          } else {
+            statusData.http_status = response.status
+          }
+        } catch {
+          statusData.http_error = `无法连接 daemon (端口 ${port})`
+        }
+      }
+
+      output(statusData, (data) => {
+        const d = data as Record<string, unknown>
+        console.log(`服务: ${d.service}`)
+        console.log(`状态: ${d.active ? '运行中' : '未运行'}`)
+        if (d.port) {
+          console.log(`端口: ${d.port}`)
+          console.log(`版本: ${d.version}`)
+          console.log(`SDK 版本: ${d.sdk_version}`)
+          console.log(`活跃查询: ${d.active_queries}`)
+        }
+        if (d.http_error) {
+          console.log(`HTTP: ${d.http_error}`)
+        }
+        if (d.http_status) {
+          console.log(`HTTP 状态: ${d.http_status}`)
+        }
+      })
+    })
+
+  // daemon logs [-n N] [-f]
+  daemon
+    .command('logs')
+    .description('查看 daemon 日志')
+    .option('-n, --lines <n>', '显示行数', '50')
+    .option('-f, --follow', '实时跟踪日志')
+    .action((opts: { lines: string; follow?: boolean }) => {
+      const args = [`-u ${SERVICE_NAME}`, `-n ${opts.lines}`]
+      if (opts.follow) args.push('-f')
+
+      try {
+        execSync(`journalctl ${args.join(' ')}`, { stdio: 'inherit' })
+      } catch {
+        // Ctrl+C 时 journalctl 会退出非零，忽略
+      }
+    })
+}

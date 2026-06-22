@@ -1,0 +1,63 @@
+/**
+ * Git clone 策略测试
+ */
+
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { detectCoWSupport, replaceWorkdir } from '../../src/services/clone-strategy'
+
+describe('detectCoWSupport', () => {
+  // 注意：detectCoWSupport 的结果是缓存的，测试中无法重置。
+  // 完整测试需要在进程启动时执行，这里只验证函数存在且可调用。
+
+  it('返回 boolean 值', async () => {
+    const result = await detectCoWSupport()
+    expect(typeof result).toBe('boolean')
+  })
+})
+
+describe('replaceWorkdir', () => {
+  const tempBase = mkdtempSync(join(tmpdir(), 'beecodeai-replace-test-'))
+
+  afterEach(() => {
+    rmSync(tempBase, { recursive: true, force: true })
+  })
+
+  it('空目录替换成功', async () => {
+    const src = join(tempBase, 'src')
+    const dst = join(tempBase, 'dst')
+
+    // 创建 src 目录和文件
+    mkdirSync(src, { recursive: true })
+    writeFileSync(join(src, 'test.txt'), 'hello')
+
+    // 创建 dst 空目录
+    mkdirSync(dst, { recursive: true })
+
+    await replaceWorkdir(src, dst)
+
+    expect(existsSync(join(dst, 'test.txt'))).toBe(true)
+    expect(existsSync(src)).toBe(false)
+  })
+
+  it('非空目录替换成功（先删后 rename）', async () => {
+    const src = join(tempBase, 'src2')
+    const dst = join(tempBase, 'dst2')
+
+    // 创建 src 目录和文件
+    mkdirSync(src, { recursive: true })
+    writeFileSync(join(src, 'new.txt'), 'new content')
+
+    // 创建 dst 非空目录
+    mkdirSync(dst, { recursive: true })
+    writeFileSync(join(dst, 'old.txt'), 'old content')
+
+    await replaceWorkdir(src, dst)
+
+    expect(existsSync(join(dst, 'new.txt'))).toBe(true)
+    expect(existsSync(join(dst, 'old.txt'))).toBe(false)
+    expect(existsSync(src)).toBe(false)
+  })
+})

@@ -1,0 +1,120 @@
+/**
+ * Agents 数据库操作 — CRUD + 硬删除
+ *
+ * slug 即主键 id，创建后不可变。
+ * Agent 删除为硬删除，工位目录由上层管理。
+ */
+import { desc, eq } from 'drizzle-orm'
+import type { DrizzleDb } from './database'
+import { agents } from './schema'
+
+/** slug 正则：字母数字开头结尾，中间可有点/下划线/连字符，1-64 字符 */
+export const SLUG_RE = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
+
+export interface AgentRow {
+  id: string
+  display_name: string
+  provider_id: string
+  description: string
+  created_at: number
+  updated_at: number
+}
+
+/** 将 drizzle 查询结果映射为 AgentRow（snake_case） */
+function toAgentRow(row: {
+  id: string
+  displayName: string
+  providerId: string
+  description: string
+  createdAt: number
+  updatedAt: number
+}): AgentRow {
+  return {
+    id: row.id,
+    display_name: row.displayName,
+    provider_id: row.providerId,
+    description: row.description,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }
+}
+
+/** slug 校验 */
+export function validateSlug(slug: string): string | null {
+  if (slug === '.' || slug === '..') return '标识符不能为 "." 或 ".."'
+  if (slug.startsWith('.')) return '标识符不能以点开头'
+  if (slug.endsWith('.')) return '标识符不能以点结尾'
+  if (!SLUG_RE.test(slug))
+    return '标识符仅支持字母、数字、点、下划线、连字符，1-64 个字符，首尾须为字母或数字'
+  return null
+}
+
+function getAgentById(db: DrizzleDb, id: string): AgentRow | undefined {
+  const row = db.select().from(agents).where(eq(agents.id, id)).get()
+  return row ? toAgentRow(row) : undefined
+}
+
+export function listAgents(db: DrizzleDb): AgentRow[] {
+  const rows = db.select().from(agents).orderBy(desc(agents.createdAt)).all()
+  return rows.map(toAgentRow)
+}
+
+export function getAgent(db: DrizzleDb, id: string): AgentRow | undefined {
+  const row = db.select().from(agents).where(eq(agents.id, id)).get()
+  return row ? toAgentRow(row) : undefined
+}
+
+interface CreateAgentData {
+  id: string
+  display_name?: string
+  provider_id?: string
+  description?: string
+}
+
+export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
+  const now = Date.now()
+  db.insert(agents)
+    .values({
+      id: data.id,
+      displayName: data.display_name ?? '',
+      providerId: data.provider_id ?? '',
+      description: data.description ?? '',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run()
+  return getAgentById(db, data.id)!
+}
+
+interface UpdateAgentData {
+  display_name?: string
+  provider_id?: string
+  description?: string
+}
+
+export function updateAgent(
+  db: DrizzleDb,
+  id: string,
+  data: UpdateAgentData,
+): AgentRow | undefined {
+  const existing = db.select().from(agents).where(eq(agents.id, id)).get()
+  if (!existing) return undefined
+
+  const now = Date.now()
+  const sets: Record<string, unknown> = { updatedAt: now }
+
+  if (data.display_name !== undefined) sets.displayName = data.display_name
+  if (data.provider_id !== undefined) sets.providerId = data.provider_id
+  if (data.description !== undefined) sets.description = data.description
+
+  db.update(agents).set(sets).where(eq(agents.id, id)).run()
+  return getAgentById(db, id)
+}
+
+export function deleteAgent(db: DrizzleDb, id: string): boolean {
+  const existing = db.select().from(agents).where(eq(agents.id, id)).get()
+  if (!existing) return false
+
+  db.delete(agents).where(eq(agents.id, id)).run()
+  return true
+}

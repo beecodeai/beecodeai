@@ -1,0 +1,110 @@
+/**
+ * CLI 输出格式化模块
+ *
+ * 提供表格和详情两种输出格式，支持 --json 全局选项。
+ */
+
+/**
+ * 表格列定义
+ */
+export interface TableColumn {
+  /** 列标题 */
+  header: string
+  /** 从行数据中取值的键名 */
+  key: string
+  /** 自定义格式化（可选） */
+  format?: (value: unknown, row: Record<string, unknown>) => string
+}
+
+/**
+ * 格式化表格输出
+ *
+ * 自动计算列宽，左对齐文本列，右对齐数字列。
+ *
+ * @param rows 数据行数组
+ * @param columns 列定义
+ */
+export function formatTable(rows: Record<string, unknown>[], columns: TableColumn[]): void {
+  if (rows.length === 0) {
+    console.log('(无数据)')
+    return
+  }
+
+  // 计算每列的最大宽度
+  const widths = columns.map((col) => {
+    const headerLen = col.header.length
+    const maxDataLen = rows.reduce((max, row) => {
+      const raw = row[col.key]
+      const val = col.format ? col.format(raw, row) : formatValue(raw)
+      return Math.max(max, val.length)
+    }, 0)
+    return Math.max(headerLen, maxDataLen)
+  })
+
+  // 打印表头
+  const headerLine = columns.map((col, i) => col.header.padEnd(widths[i])).join('  ')
+  console.log(headerLine)
+
+  // 打印数据行
+  for (const row of rows) {
+    const line = columns
+      .map((col, i) => {
+        const raw = row[col.key]
+        const val = col.format ? col.format(raw, row) : formatValue(raw)
+        return val.padEnd(widths[i])
+      })
+      .join('  ')
+    console.log(line)
+  }
+}
+
+/**
+ * 格式化详情输出（key-value 对）
+ *
+ * @param obj 数据对象
+ * @param fields 字段定义 [key, label] 数组
+ */
+export function formatDetail(obj: Record<string, unknown>, fields: [string, string][]): void {
+  // 计算 label 最大宽度
+  const maxLabelLen = fields.reduce((max, [, label]) => Math.max(max, label.length), 0)
+
+  for (const [key, label] of fields) {
+    const raw = obj[key]
+    const val = formatValue(raw)
+    console.log(`${label.padEnd(maxLabelLen + 2)}${val}`)
+  }
+}
+
+/**
+ * 格式化单个值为人类友好的字符串
+ */
+function formatValue(value: unknown): string {
+  if (value === null || value === undefined) return '-'
+  if (Array.isArray(value)) return value.join(', ')
+  if (typeof value === 'number') return String(value)
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  return String(value)
+}
+
+/**
+ * 格式化时间戳为本地时间字符串
+ */
+export function formatTimestamp(ts: unknown): string {
+  if (typeof ts !== 'number' || ts === 0) return '-'
+  return new Date(ts).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+}
+
+/**
+ * 截断字符串到指定长度
+ */
+export function truncate(str: string, maxLen: number): string {
+  if (str.length <= maxLen) return str
+  return `${str.slice(0, maxLen - 3)}...`
+}

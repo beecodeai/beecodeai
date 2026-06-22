@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# beecodeai CLI 包装脚本
+# 让 Agent 子进程能够直接调用 beecodeai 命令
+#
+# 直接调用项目内 .bin/tsx 而非 `node --import tsx`：
+# 后者用 bare specifier `tsx`，Node.js 从 CWD 向上查找 node_modules，
+# agent 子进程 CWD 是 workdir（~/.beecodeai/workdirs/...），找不到 tsx 会报错。
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+
+exec "$PROJECT_DIR/node_modules/.bin/tsx" "$PROJECT_DIR/src/cli/index.ts" "$@"

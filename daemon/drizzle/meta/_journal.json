@@ -1,0 +1,97 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1781351447720,
+      "tag": "0000_yielding_gateway",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1781421838234,
+      "tag": "0001_slim_wilson_fisk",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1781448693470,
+      "tag": "0002_remarkable_stepford_cuckoos",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1781576917770,
+      "tag": "0003_fuzzy_reptil",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1781615972838,
+      "tag": "0004_condemned_tenebrous",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1781716791699,
+      "tag": "0005_lucky_arachne",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1781720000000,
+      "tag": "0006_rename_issue_to_task",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1781806680768,
+      "tag": "0007_lazy_adam_warlock",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1781889862185,
+      "tag": "0008_bouncy_multiple_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1781890971077,
+      "tag": "0009_busy_sway",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1781922500721,
+      "tag": "0010_odd_komodo",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1781946270621,
+      "tag": "0011_recurring_scheduler_fe3525",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1781961600000,
+      "tag": "0012_add_model_providers",
+      "breakpoints": true
+    }
+  ]
+}

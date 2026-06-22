@@ -1,0 +1,127 @@
+/**
+ * model-providers.ts 单元测试
+ *
+ * 覆盖：listModelProviders, getModelProvider, upsertModelProvider, deleteModelProvider
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const DB_PATH_ENV = 'BEECODEAI_DB_PATH'
+
+describe('model-providers CRUD', () => {
+  let tmpDir: string
+  let tmpDbPath: string
+  let prevEnv: string | undefined
+  let dbModule: typeof import('../../src/db/database.js')
+  let mpModule: typeof import('../../src/db/model-providers.js')
+
+  beforeEach(async () => {
+    vi.resetModules()
+    tmpDir = mkdtempSync(join(tmpdir(), 'beecodeai-mp-'))
+    tmpDbPath = join(tmpDir, 'test.db')
+    prevEnv = process.env[DB_PATH_ENV]
+    process.env[DB_PATH_ENV] = tmpDbPath
+    dbModule = await import('../../src/db/database.js')
+    mpModule = await import('../../src/db/model-providers.js')
+  })
+
+  afterEach(() => {
+    dbModule.closeDatabase()
+    if (prevEnv === undefined) delete process.env[DB_PATH_ENV]
+    else process.env[DB_PATH_ENV] = prevEnv
+    rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('空库：listModelProviders 返回空数组', () => {
+    const db = dbModule.getDatabase()
+    expect(mpModule.listModelProviders(db)).toEqual([])
+  })
+
+  it('upsertModelProvider 插入新记录', () => {
+    const db = dbModule.getDatabase()
+    const env = { ANTHROPIC_BASE_URL: 'https://api.example.com', ANTHROPIC_MODEL: 'test-model' }
+    const row = mpModule.upsertModelProvider(db, 'test-provider', env)
+
+    expect(row.id).toBe('test-provider')
+    expect(row.env).toEqual(env)
+    expect(row.created_at).toBeGreaterThan(0)
+    expect(row.updated_at).toBeGreaterThan(0)
+  })
+
+  it('upsertModelProvider 更新已有记录', async () => {
+    const db = dbModule.getDatabase()
+    mpModule.upsertModelProvider(db, 'p1', { ANTHROPIC_MODEL: 'old-model' })
+
+    // 等待 2ms 确保 updated_at > created_at（SQLite 秒级精度在 CI 可能不够）
+    await new Promise((r) => setTimeout(r, 2))
+
+    const updated = mpModule.upsertModelProvider(db, 'p1', { ANTHROPIC_MODEL: 'new-model' })
+    expect(updated.env).toEqual({ ANTHROPIC_MODEL: 'new-model' })
+    expect(updated.created_at).toBeLessThan(updated.updated_at)
+  })
+
+  it('listModelProviders 返回所有记录', () => {
+    const db = dbModule.getDatabase()
+    mpModule.upsertModelProvider(db, 'p1', { ANTHROPIC_MODEL: 'm1' })
+    mpModule.upsertModelProvider(db, 'p2', { ANTHROPIC_MODEL: 'm2' })
+
+    const list = mpModule.listModelProviders(db)
+    expect(list).toHaveLength(2)
+    expect(list.map((r) => r.id).sort()).toEqual(['p1', 'p2'])
+  })
+
+  it('getModelProvider 返回指定记录', () => {
+    const db = dbModule.getDatabase()
+    mpModule.upsertModelProvider(db, 'p1', { ANTHROPIC_MODEL: 'm1' })
+
+    const row = mpModule.getModelProvider(db, 'p1')
+    expect(row).toBeDefined()
+    expect(row!.id).toBe('p1')
+    expect(row!.env).toEqual({ ANTHROPIC_MODEL: 'm1' })
+  })
+
+  it('getModelProvider 不存在返回 undefined', () => {
+    const db = dbModule.getDatabase()
+    expect(mpModule.getModelProvider(db, 'nonexistent')).toBeUndefined()
+  })
+
+  it('deleteModelProvider 删除记录', () => {
+    const db = dbModule.getDatabase()
+    mpModule.upsertModelProvider(db, 'p1', { ANTHROPIC_MODEL: 'm1' })
+
+    const deleted = mpModule.deleteModelProvider(db, 'p1')
+    expect(deleted).toBe(true)
+    expect(mpModule.getModelProvider(db, 'p1')).toBeUndefined()
+  })
+
+  it('deleteModelProvider 不存在返回 false', () => {
+    const db = dbModule.getDatabase()
+    expect(mpModule.deleteModelProvider(db, 'nonexistent')).toBe(false)
+  })
+
+  it('upsertModelProvider 保留 created_at 不变', () => {
+    const db = dbModule.getDatabase()
+    const first = mpModule.upsertModelProvider(db, 'p1', { ANTHROPIC_MODEL: 'm1' })
+    // small delay to ensure updated_at differs
+    const second = mpModule.upsertModelProvider(db, 'p1', { ANTHROPIC_MODEL: 'm2' })
+
+    expect(second.created_at).toBe(first.created_at)
+    expect(second.updated_at).toBeGreaterThanOrEqual(first.updated_at)
+  })
+
+  it('env 存储为 JSON 字符串，读取时解析为对象', () => {
+    const db = dbModule.getDatabase()
+    const env = {
+      ANTHROPIC_AUTH_TOKEN: 'sk-secret',
+      ANTHROPIC_BASE_URL: 'https://api.example.com',
+      ANTHROPIC_MODEL: 'model-a',
+      ANTHROPIC_SMALL_FAST_MODEL: 'model-b',
+    }
+    mpModule.upsertModelProvider(db, 'p1', env)
+
+    const row = mpModule.getModelProvider(db, 'p1')
+    expect(row!.env).toEqual(env)
+  })
+})

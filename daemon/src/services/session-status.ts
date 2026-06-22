@@ -1,0 +1,43 @@
+/**
+ * Session status 派生逻辑
+ *
+ * 从 registry（内存状态）+ DB session 记录计算统一的派生 status。
+ * 所有返回 session 信息的 API 和 WS 推送都使用此函数。
+ */
+import type { SessionRow } from '../db/sessions'
+import type { DerivedStatus } from '../schemas/wire-outbound/sessions'
+import { type SessionRowOut, SessionRowSchema } from '../schemas/wire-outbound/sessions'
+import type { SessionRegistry } from '../session/registry'
+
+/**
+ * 从 registry + DB 派生统一的 session status。
+ *
+ * 优先级：registry entry > ended_at > 默认 failed
+ * - registry 有 entry → 用 registry status（preparing/idle/turn-running/closing）
+ * - ended_at !== null → 'ended'（正常结束）
+ * - 其他 → 'failed'（启动失败或 daemon 重启未恢复）
+ */
+export function deriveSessionStatus(
+  registry: SessionRegistry,
+  dbSession: SessionRow,
+): DerivedStatus {
+  const entry = registry.get(dbSession.id)
+  if (entry) return entry.status
+  if (dbSession.ended_at !== null) return 'ended'
+  return 'failed'
+}
+
+/**
+ * 从 DB session 构建带派生 status 的 SessionRowOut（用于 API 返回和 WS 推送）。
+ */
+export function toSessionRowOut(registry: SessionRegistry, dbSession: SessionRow): SessionRowOut {
+  return SessionRowSchema.parse({
+    id: dbSession.id,
+    task_id: dbSession.task_id,
+    agent_id: dbSession.agent_id,
+    workdir: dbSession.workdir,
+    status: deriveSessionStatus(registry, dbSession),
+    created_at: dbSession.created_at,
+    ended_at: dbSession.ended_at,
+  })
+}

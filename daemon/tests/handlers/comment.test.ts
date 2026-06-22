@@ -1,0 +1,225 @@
+/**
+ * handlers/comment.ts 单元测试 — list/create
+ *
+ * 新设计：mentioned_agent_ids 由后端从 content 中自动提取（mention:// 协议链接）。
+ * 任务引用也由后端自动提取并创建 tasks_linked 事件。
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../src/db/tasks.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/tasks.js')>()
+  return {
+    ...actual,
+    getTask: vi.fn(),
+  }
+})
+
+vi.mock('../../src/db/database.js', () => ({
+  getDatabase: vi.fn(() => ({})),
+}))
+
+vi.mock('../../src/handlers/task-event.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/handlers/task-event.js')>()
+  return {
+    ...actual,
+    handleTaskEvent: vi.fn().mockImplementation(async (event) => {
+      // Simulate event getting an id
+      event.id = 1
+    }),
+    listCommentEvents: vi.fn(),
+  }
+})
+
+vi.mock('../../src/services/session-service.js', () => ({
+  ensureAgentSessionsStarted: vi.fn().mockResolvedValue(undefined),
+}))
+
+import { getTask } from '../../src/db/tasks'
+import { handleCommentCreate, handleCommentList } from '../../src/handlers/comment'
+import { handleTaskEvent, listCommentEvents } from '../../src/handlers/task-event'
+import type { HandlerCtx } from '../../src/rpc'
+import { ensureAgentSessionsStarted } from '../../src/services/session-service'
+import type { SessionRegistry } from '../../src/session/registry'
+
+function makeCtx(): HandlerCtx {
+  return {
+    registry: {
+      registerPlaceholder: vi.fn(),
+    } as unknown as SessionRegistry,
+    requestId: 'test-request-id',
+  }
+}
+
+function makeComment(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 1,
+    repo_id: 'repo1',
+    task_id: 'repo1_1',
+    author_id: null,
+    author_type: 'human',
+    content: 'Hello',
+    created_at: 0,
+    ...overrides,
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+describe('handleCommentList', () => {
+  it('missing task_id → InvalidParams', async () => {
+    await expect(handleCommentList(makeCtx(), {})).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
+
+  it('task not found → TaskNotFound', async () => {
+    vi.mocked(getTask).mockReturnValue(undefined)
+    await expect(handleCommentList(makeCtx(), { task_id: 'x' })).rejects.toMatchObject({
+      code: 'TaskNotFound',
+    })
+  })
+
+  it('returns comments', async () => {
+    vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1' } as any)
+    vi.mocked(listCommentEvents).mockReturnValue([makeComment()])
+    const r = await handleCommentList(makeCtx(), { task_id: 'repo1_1' })
+    expect(r).toHaveLength(1)
+    expect((r as any[])[0].id).toBe(1)
+  })
+})
+
+describe('handleCommentCreate', () => {
+  it('task not found → TaskNotFound', async () => {
+    vi.mocked(getTask).mockReturnValue(undefined)
+    await expect(
+      handleCommentCreate(makeCtx(), {
+        task_id: 'x',
+        author_type: 'human',
+        content: 'Hello',
+      }),
+    ).rejects.toMatchObject({ code: 'TaskNotFound' })
+  })
+
+  it('success returns comment', async () => {
+    vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1' } as any)
+    const r = await handleCommentCreate(makeCtx(), {
+      task_id: 'repo1_1',
+      author_type: 'human',
+      content: 'Test',
+    })
+    expect((r as any).id).toBe(1)
+    expect((r as any).content).toBe('Test')
+  })
+
+  it('creates agent comment with author_id', async () => {
+    vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1' } as any)
+    const r = await handleCommentCreate(makeCtx(), {
+      task_id: 'repo1_1',
+      author_id: 'agent1',
+      author_type: 'agent',
+      content: 'Agent comment',
+    })
+    expect((r as any).author_id).toBe('agent1')
+    expect((r as any).author_type).toBe('agent')
+  })
+
+  describe('auto-extracted mentioned_agent_ids', () => {
+    it('extracts agent mentions from content', async () => {
+      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+
+      const ctx = makeCtx()
+      await handleCommentCreate(ctx, {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '[@agent-a](mention://agent/agent-a) please check',
+      })
+
+      // Should create agents_updated event with agent-a in add
+      expect(handleTaskEvent).toHaveBeenCalledTimes(2)
+      const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
+      expect(agentsEvent.type).toBe('agents_updated')
+      expect((agentsEvent as any).add).toEqual(['agent-a'])
+
+      // Should call ensureAgentSessionsStarted
+      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
+        ctx.registry,
+        expect.anything(),
+        'repo1_1',
+        ['agent-a'],
+      )
+    })
+
+    it('does not assign already assigned agents', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: ['agent-a'],
+      } as any)
+      await handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '[@agent-a](mention://agent/agent-a) please check',
+      })
+      // Should only create comment event, not agents_updated
+      expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+      const commentEvent = vi.mocked(handleTaskEvent).mock.calls[0][0]
+      expect(commentEvent.type).toBe('comment')
+      // Should not start agent sessions
+      expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
+    })
+
+    it('handles multiple agents with partial assignment', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: ['agent-a'],
+      } as any)
+
+      const ctx = makeCtx()
+      await handleCommentCreate(ctx, {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content:
+          '[@agent-a](mention://agent/agent-a) [@agent2](mention://agent/agent2) please check',
+      })
+
+      // Should create agents_updated event only for agent2
+      expect(handleTaskEvent).toHaveBeenCalledTimes(2)
+      const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
+      expect(agentsEvent.type).toBe('agents_updated')
+      expect((agentsEvent as any).add).toEqual(['agent2'])
+
+      // Should start agent2
+      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
+        ctx.registry,
+        expect.anything(),
+        'repo1_1',
+        ['agent2'],
+      )
+    })
+
+    it('no mentions in content → no agents_updated event', async () => {
+      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      await handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: 'Hello, no mentions here',
+      })
+      // Should only create comment event
+      expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+      const commentEvent = vi.mocked(handleTaskEvent).mock.calls[0][0]
+      expect(commentEvent.type).toBe('comment')
+    })
+
+    it('ignores non-mention links', async () => {
+      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      await handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '[Google](https://google.com) no agent mentions',
+      })
+      // Should only create comment event
+      expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+    })
+  })
+})

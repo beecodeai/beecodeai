@@ -1,0 +1,32 @@
+/**
+ * Wire outbound — task CRUD 返回值 schema
+ *
+ * 校验 listTasks/getTask/createTask/updateTask 等出口。
+ * 形状与 src/db/tasks.ts TaskRow 对齐。
+ */
+
+import { z } from 'zod'
+
+export const TaskRowSchema = z.object({
+  id: z.string(),
+  num: z.number(),
+  repo_id: z.string(),
+  title: z.string(),
+  status: z.enum(['open', 'closed']),
+  labels: z.array(z.string()),
+  agent_ids: z.array(z.string()),
+  last_event_id: z.number().nullable(),
+  created_at: z.number(),
+  updated_at: z.number(),
+  closed_at: z.number().nullable(),
+  is_recurring: z.boolean(),
+  recurrence_rule: z.string().nullable(),
+  dtstart: z.number().nullable(),
+  last_triggered_at: z.number().nullable(),
+  recurring_agent_ids: z.array(z.string()),
+  next_run_at: z.number().nullable(),
+  /** 当前阶段 slug；null 表示未设置阶段 */
+  stage: z.string().nullable(),
+})
+
+export type TaskRowOut = z.infer<typeof TaskRowSchema>

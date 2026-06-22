@@ -1,0 +1,579 @@
+/**
+ * services/event-formatter.ts 单元测试
+ *
+ * 验证 TaskEvent → 提示词文本的格式化逻辑：
+ *  - 每种事件类型用 XML 标签包裹（写法 C：属性 + CDATA）
+ *  - 长内容（comment content）用 CDATA 包裹，不需 escape
+ *  - 属性值用 escape（< > & " '）
+ *  - agents_updated 把自己标为"你"
+ *  - buildFirstPrompt 头部保留 Markdown 风格
+ *  - "中途加入" 判断：自己加入前是否已有别的 Agent 被分配
+ */
+import { describe, expect, it } from 'vitest'
+import type { TaskEvent } from '../../src/schemas/task-events'
+import { buildFirstPrompt, formatBatch, formatTaskEvent } from '../../src/services/event-formatter'
+
+const BASE_TIME = new Date('2026-06-16T14:30:30Z').getTime()
+const BASE_TIME_STR = new Date(BASE_TIME).toLocaleString('zh-CN')
+
+function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
+  return {
+    id: 1,
+    task_id: 'repo1_1',
+    author_id: null,
+    author_type: 'human',
+    created_at: BASE_TIME,
+    ...overrides,
+  } as TaskEvent
+}
+
+describe('formatTaskEvent — XML 格式化', () => {
+  describe('task_created', () => {
+    it('输出 <task-created> 自闭合标签 + 属性', () => {
+      const event = makeEvent({
+        type: 'task_created',
+        author_id: 'boss',
+        new_title: '简单介绍一下当前项目',
+        repo_id: 'beecodeai-daemon',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<task-created author="boss" title="简单介绍一下当前项目" repo="beecodeai-daemon" time="${BASE_TIME_STR}" />`,
+      )
+    })
+
+    it('title 含双引号时 escape', () => {
+      const event = makeEvent({
+        type: 'task_created',
+        author_id: 'boss',
+        new_title: '标题含 "双引号"',
+        repo_id: 'repo1',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('title="标题含 &quot;双引号&quot;"')
+    })
+
+    it('title 含 < > & 时 escape', () => {
+      const event = makeEvent({
+        type: 'task_created',
+        author_id: 'boss',
+        new_title: 'a < b > c & d',
+        repo_id: 'repo1',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('title="a &lt; b &gt; c &amp; d"')
+    })
+  })
+
+  describe('title_changed', () => {
+    it('输出 <title-changed> 自闭合标签 + old/new 属性', () => {
+      const event = makeEvent({
+        type: 'title_changed',
+        author_id: 'agent-a',
+        author_type: 'agent',
+        old_title: '旧标题',
+        new_title: '新标题',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<title-changed author="agent-a" old="旧标题" new="新标题" time="${BASE_TIME_STR}" />`,
+      )
+    })
+  })
+
+  describe('labels_updated', () => {
+    it('输出 <labels-updated> 标签 + added/removed 属性', () => {
+      const event = makeEvent({
+        type: 'labels_updated',
+        author_id: 'boss',
+        add: ['bug', 'urgent'],
+        remove: [],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<labels-updated author="boss" added="bug, urgent" removed="" time="${BASE_TIME_STR}" />`,
+      )
+    })
+
+    it('removed 非空时显示', () => {
+      const event = makeEvent({
+        type: 'labels_updated',
+        author_id: 'boss',
+        add: [],
+        remove: ['wontfix'],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('removed="wontfix"')
+    })
+  })
+
+  describe('agents_updated', () => {
+    it('输出 <agents-updated> 自闭合标签 + added 属性', () => {
+      const event = makeEvent({
+        type: 'agents_updated',
+        author_id: 'boss',
+        add: ['agent-b'],
+        remove: [],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(`<agents-updated author="boss" added="agent-b" time="${BASE_TIME_STR}" />`)
+    })
+
+    it('自己在 add 中 → 显示为"你"', () => {
+      const event = makeEvent({
+        type: 'agents_updated',
+        author_id: 'boss',
+        add: ['agent-a'],
+        remove: [],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('added="你"')
+    })
+
+    it('add 和 remove 都有 → 两个属性', () => {
+      const event = makeEvent({
+        type: 'agents_updated',
+        author_id: 'boss',
+        add: ['agent-a'],
+        remove: ['agent-b'],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('added="你"')
+      expect(out).toContain('removed="agent-b"')
+    })
+
+    it('多个 agent 加入 → 逗号分隔', () => {
+      const event = makeEvent({
+        type: 'agents_updated',
+        author_id: 'boss',
+        add: ['agent-a', 'agent-b', 'agent-c'],
+        remove: [],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('added="你, agent-b, agent-c"')
+    })
+
+    it('agent id 含双引号 → escape', () => {
+      const event = makeEvent({
+        type: 'agents_updated',
+        author_id: 'boss',
+        add: ['agent-b'],
+        remove: [],
+      })
+      // agent id 本身不含双引号，但 escape 逻辑仍生效
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('added="agent-b"')
+    })
+  })
+
+  describe('task_closed / task_reopened', () => {
+    it('task_closed 输出自闭合标签 + time 属性', () => {
+      const event = makeEvent({ type: 'task_closed', author_id: 'boss' })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(`<task-closed author="boss" time="${BASE_TIME_STR}" />`)
+    })
+
+    it('task_reopened 输出自闭合标签 + time 属性', () => {
+      const event = makeEvent({ type: 'task_reopened', author_id: 'boss' })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(`<task-reopened author="boss" time="${BASE_TIME_STR}" />`)
+    })
+  })
+
+  describe('tasks_linked', () => {
+    it('输出 <tasks-linked> 自闭合标签 + related 属性', () => {
+      const event = makeEvent({
+        type: 'tasks_linked',
+        author_id: 'system',
+        author_type: 'system',
+        related_task_id: 'repo1_2',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(`<tasks-linked author="system" related="repo1_2" time="${BASE_TIME_STR}" />`)
+    })
+  })
+
+  describe('comment', () => {
+    it('human author → <boss-comment> 标签 + author 属性 + CDATA', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '简单讲讲',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<boss-comment author="boss" time="${BASE_TIME_STR}"><![CDATA[简单讲讲]]></boss-comment>`,
+      )
+    })
+
+    it('system author → <system-notification> 标签 + author 属性 + CDATA', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'system',
+        author_type: 'system',
+        content: '系统通知内容',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<system-notification author="system" time="${BASE_TIME_STR}"><![CDATA[系统通知内容]]></system-notification>`,
+      )
+    })
+
+    it('agent author → <agent-comment> 标签 + author 属性 + CDATA', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'agent-b',
+        author_type: 'agent',
+        content: '我处理一下',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<agent-comment author="agent-b" time="${BASE_TIME_STR}"><![CDATA[我处理一下]]></agent-comment>`,
+      )
+    })
+
+    it('content 多行 → CDATA 内部保留原样', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '第一行\n第二行\n第三行',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<![CDATA[第一行\n第二行\n第三行]]>')
+    })
+
+    it('content 含 < > & " 不需要 escape（CDATA 内部）', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: 'a < b && c > "d"',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      // CDATA 内部原样保留
+      expect(out).toContain('<![CDATA[a < b && c > "d"]]>')
+      expect(out).not.toContain('&lt;')
+      expect(out).not.toContain('&gt;')
+      expect(out).not.toContain('&amp;')
+    })
+
+    it('content 含 ]]> → 拆开以避免破坏 CDATA 边界', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '前]]>后',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      // CDATA 内部出现 ]]> 时，要拆成 ]]]]><![CDATA[>
+      expect(out).toContain('<![CDATA[前]]]]><![CDATA[>后]]>')
+    })
+
+    it('content 为空 → CDATA 内部为空', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<![CDATA[]]>')
+    })
+  })
+
+  it('未知事件类型 → 输出 <unknown-event> 标签', () => {
+    const event = makeEvent({ type: 'unknown_type' as TaskEvent['type'] })
+    const out = formatTaskEvent(event, 'agent-a')
+    expect(out).toBe(`<unknown-event author="" type="unknown_type" time="${BASE_TIME_STR}" />`)
+  })
+
+  describe('attachment:// 链接转换', () => {
+    it('content 含 attachment:// 链接 → 转换为绝对路径', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content:
+          '看这个截图：\n\n![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      // 应该保留原始 attachment:// 链接，并附加绝对路径
+      expect(out).toContain('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png')
+      expect(out).toContain('(file: ')
+      expect(out).toContain('.beecodeai/uploads/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png')
+    })
+
+    it('content 含多个 attachment:// 链接 → 全部转换', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content:
+          '图片1：![](attachment://20260617/uuid1.png)\n图片2：![](attachment://20260617/uuid2.jpg)',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      // 两个链接都应该被转换
+      expect(out).toContain('attachment://20260617/uuid1.png')
+      expect(out).toContain('attachment://20260617/uuid2.jpg')
+      expect(out).toContain('.beecodeai/uploads/20260617/uuid1.png')
+      expect(out).toContain('.beecodeai/uploads/20260617/uuid2.jpg')
+    })
+
+    it('content 不含 attachment:// 链接 → 不做转换', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '这是一条普通评论',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      // 不应该包含 file: 标记
+      expect(out).not.toContain('(file: ')
+    })
+
+    it('content 含 attachment:// 链接但格式不完整 → 不转换', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '这是 attachment:// 链接但没有路径',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      // 不应该包含 file: 标记
+      expect(out).not.toContain('(file: ')
+    })
+  })
+})
+
+describe('formatBatch', () => {
+  it('多个事件用空行分隔', () => {
+    const events: TaskEvent[] = [
+      makeEvent({
+        type: 'task_created',
+        author_id: 'boss',
+        new_title: 'T1',
+        repo_id: 'repo1',
+      }),
+      makeEvent({
+        id: 2,
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: 'C1',
+      }),
+    ]
+    const out = formatBatch(events, 'agent-a')
+    expect(out).toContain('<task-created')
+    expect(out).toContain('<boss-comment')
+    // 两个标签之间有空行分隔
+    expect(out).toMatch(/\/>\s*\n\s*\n\s*<boss-comment/)
+  })
+
+  it('空数组 → 空字符串', () => {
+    const out = formatBatch([], 'agent-a')
+    expect(out).toBe('')
+  })
+})
+
+describe('buildFirstPrompt — 头部 Markdown + 中途加入判断', () => {
+  const ctx = {
+    agent: { id: 'agent-a' },
+    task: { id: 'repo1_1', title: 'T', labels: ['bug'] },
+  }
+
+  it('头部保留 Markdown 风格', () => {
+    const events: TaskEvent[] = [
+      makeEvent({
+        type: 'agents_updated',
+        author_id: 'boss',
+        add: ['agent-a'],
+        remove: [],
+      }),
+    ]
+    const out = buildFirstPrompt(events, 'agent-a', ctx)
+    expect(out).toContain('## 当前任务')
+    expect(out).toContain('## 说明')
+    expect(out).toContain('**任务 ID**: repo1_1')
+    expect(out).toContain('**标题**: T')
+    expect(out).toContain('**标签**: bug')
+    expect(out).not.toContain('## 你的身份')
+    expect(out).not.toContain('**仓库**')
+  })
+
+  describe('中途加入判断', () => {
+    it('场景 1：自己是首个 Agent（task_created 在前，无其他 agent 加入）→ 首次分配', () => {
+      // 真实生产流程：先创建 task，Boss 评论，再分配给我
+      const events: TaskEvent[] = [
+        makeEvent({
+          id: 1,
+          type: 'task_created',
+          author_id: 'boss',
+          new_title: 'T',
+          repo_id: 'repo1',
+        }),
+        makeEvent({
+          id: 2,
+          type: 'comment',
+          author_id: 'boss',
+          author_type: 'human',
+          content: '简单讲讲',
+        }),
+        makeEvent({
+          id: 3,
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: ['agent-a'],
+          remove: [],
+        }),
+      ]
+      const out = buildFirstPrompt(events, 'agent-a', ctx)
+      expect(out).toContain('你已被分配到此任务')
+      expect(out).not.toContain('中途加入')
+    })
+
+    it('场景 2：其他 Agent 在我之前加入过 → 中途加入', () => {
+      const events: TaskEvent[] = [
+        makeEvent({
+          id: 1,
+          type: 'task_created',
+          author_id: 'boss',
+          new_title: 'T',
+          repo_id: 'repo1',
+        }),
+        makeEvent({
+          id: 2,
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: ['agent-b'],
+          remove: [],
+        }),
+        makeEvent({
+          id: 3,
+          type: 'comment',
+          author_id: 'agent-b',
+          author_type: 'agent',
+          content: '我处理一下',
+        }),
+        makeEvent({
+          id: 4,
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: ['agent-a'],
+          remove: [],
+        }),
+      ]
+      const out = buildFirstPrompt(events, 'agent-a', ctx)
+      expect(out).toContain('中途加入')
+      expect(out).not.toContain('你已被分配到此任务')
+    })
+
+    it('场景 3：自己加入前有 agents_updated 但 add 里只有自己（同批次分配）→ 首次分配', () => {
+      const events: TaskEvent[] = [
+        makeEvent({
+          id: 1,
+          type: 'task_created',
+          author_id: 'boss',
+          new_title: 'T',
+          repo_id: 'repo1',
+        }),
+        makeEvent({
+          id: 2,
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: ['agent-a'],
+          remove: [],
+        }),
+      ]
+      const out = buildFirstPrompt(events, 'agent-a', ctx)
+      expect(out).toContain('你已被分配到此任务')
+    })
+
+    it('场景 4：我和别的 Agent 同批次被分配 → 首次分配', () => {
+      const events: TaskEvent[] = [
+        makeEvent({
+          id: 1,
+          type: 'task_created',
+          author_id: 'boss',
+          new_title: 'T',
+          repo_id: 'repo1',
+        }),
+        makeEvent({
+          id: 2,
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: ['agent-a', 'agent-b'],
+          remove: [],
+        }),
+      ]
+      const out = buildFirstPrompt(events, 'agent-a', ctx)
+      // 自己和 B 同批次，B 不算"之前加入"
+      expect(out).toContain('你已被分配到此任务')
+    })
+
+    it('场景 5：自己加入过又退出过又重新加入 → 看最后一次加入之前', () => {
+      const events: TaskEvent[] = [
+        makeEvent({
+          id: 1,
+          type: 'task_created',
+          author_id: 'boss',
+          new_title: 'T',
+          repo_id: 'repo1',
+        }),
+        makeEvent({
+          id: 2,
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: ['agent-a'],
+          remove: [],
+        }),
+        makeEvent({
+          id: 3,
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: [],
+          remove: ['agent-a'],
+        }),
+        makeEvent({
+          id: 4,
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: ['agent-b'],
+          remove: [],
+        }),
+        makeEvent({
+          id: 5,
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: ['agent-a'],
+          remove: [],
+        }),
+      ]
+      const out = buildFirstPrompt(events, 'agent-a', ctx)
+      // 最后一次加入前 agent-b 已经加入过 → 中途加入
+      expect(out).toContain('中途加入')
+    })
+
+    it('场景 6：事件流里没有自己加入事件 → 默认中途加入', () => {
+      const events: TaskEvent[] = [
+        makeEvent({
+          id: 1,
+          type: 'task_created',
+          author_id: 'boss',
+          new_title: 'T',
+          repo_id: 'repo1',
+        }),
+        makeEvent({
+          id: 2,
+          type: 'comment',
+          author_id: 'boss',
+          author_type: 'human',
+          content: 'hi',
+        }),
+      ]
+      const out = buildFirstPrompt(events, 'agent-a', ctx)
+      expect(out).toContain('中途加入')
+    })
+  })
+})

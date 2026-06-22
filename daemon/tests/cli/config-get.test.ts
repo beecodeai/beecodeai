@@ -1,0 +1,65 @@
+/**
+ * config get 命令测试
+ *
+ * 验证 config get 显示正确的端口（来自 resolveDaemonPort，不读 process.env.PORT）
+ * 和当前 agent id（来自 BEECODEAI_AGENT_ID）。
+ */
+
+import { execSync } from 'node:child_process'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('node:child_process', () => ({
+  execSync: vi.fn(),
+}))
+
+describe('config get', () => {
+  beforeEach(() => {
+    vi.mocked(execSync).mockReset()
+    delete process.env.BEECODEAI_PORT
+    delete process.env.BEECODEAI_AGENT_ID
+    delete process.env.PORT
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    delete process.env.BEECODEAI_PORT
+    delete process.env.BEECODEAI_AGENT_ID
+    delete process.env.PORT
+  })
+
+  it('端口来自 resolveDaemonPort（不读 process.env.PORT）', async () => {
+    process.env.PORT = '5555' // 应该被忽略
+    vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run --port 9687')
+    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
+
+    const { getConfigData } = await import('../../src/cli/commands/config.js')
+    const data = getConfigData()
+    expect(data.port).toBe(9687)
+    expect(data.port).not.toBe(5555)
+  })
+
+  it('显示当前 agent id', async () => {
+    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
+    const { getConfigData } = await import('../../src/cli/commands/config.js')
+    const data = getConfigData()
+    expect(data.agentId).toBe('claude-dev')
+  })
+
+  it('未设置 agent id 时显示未设置', async () => {
+    delete process.env.BEECODEAI_AGENT_ID
+    const { getConfigData } = await import('../../src/cli/commands/config.js')
+    const data = getConfigData()
+    expect(data.agentId).toMatch(/未设置|unset/i)
+  })
+
+  it('包含必要的路径字段', async () => {
+    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
+    const { getConfigData } = await import('../../src/cli/commands/config.js')
+    const data = getConfigData()
+    expect(data).toHaveProperty('dataDir')
+    expect(data).toHaveProperty('host')
+    expect(data).toHaveProperty('database')
+    expect(data).toHaveProperty('uploads')
+    expect(data).toHaveProperty('workdirs')
+  })
+})

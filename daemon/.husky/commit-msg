@@ -1,0 +1,59 @@
+#!/usr/bin/env sh
+
+# commit-msg hook: 检查 commit message 是否包含 ALL_TESTS_PASSED 标记
+
+COMMIT_MSG_FILE="$1"
+
+if [ -z "$COMMIT_MSG_FILE" ]; then
+  echo "Error: No commit message file provided"
+  exit 1
+fi
+
+# 环境变量跳过
+if [ "$SKIP_TEST_CHECK" = "1" ]; then
+  exit 0
+fi
+
+# 读取 commit message（去掉注释行）
+COMMIT_MSG=$(sed '/^#/d' "$COMMIT_MSG_FILE")
+SUBJECT=$(echo "$COMMIT_MSG" | head -n1)
+
+# 跳过 Merge commit
+if echo "$SUBJECT" | grep -qE "^Merge( |$)"; then
+  exit 0
+fi
+
+# 跳过 fixup!/squash! commit
+if echo "$SUBJECT" | grep -qE "^(fixup|squash)! "; then
+  exit 0
+fi
+
+# 跳过 Revert commit
+if echo "$SUBJECT" | grep -qE "^Revert "; then
+  exit 0
+fi
+
+# 检查是否包含 ALL_TESTS_PASSED 标记（独立一行）
+if ! echo "$COMMIT_MSG" | grep -qxE "ALL_TESTS_PASSED"; then
+  cat <<'ERROR'
+
+Error: Commit message must include ALL_TESTS_PASSED marker on its own line.
+
+This confirms you have run all tests and they passed.
+
+Example:
+  feat(scope): short description
+
+  Detailed description (optional)
+
+  ALL_TESTS_PASSED
+
+Skip:
+  SKIP_TEST_CHECK=1 git commit -m "..."
+  git commit --no-verify -m "..." (not recommended)
+
+ERROR
+  exit 1
+fi
+
+exit 0

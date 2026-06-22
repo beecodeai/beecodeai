@@ -1,0 +1,155 @@
+/**
+ * Task Event Sourcing — 事件类型定义
+ *
+ * 所有 Task 变更都建模为不可变事件。
+ * 事件存储在 task_events 表，实时投影到 tasks 表。
+ */
+
+export type TaskEvent =
+  | TaskCreatedEvent
+  | TitleChangedEvent
+  | LabelsUpdatedEvent
+  | AgentsUpdatedEvent
+  | TaskClosedEvent
+  | TaskReopenedEvent
+  | CommentEvent
+  | TasksLinkedEvent
+  | StageChangedEvent
+  | TaskTriggeredEvent
+
+export interface TaskCreatedEvent {
+  id: number
+  task_id: string
+  type: 'task_created'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+  // 操作数
+  // new_title 复用 task_events.newTitle 列持久化（与 title_changed 共用列）
+  // repo_id 不持久化（不可变字段），listTaskEvents 时从 tasks 表查回填
+  new_title: string
+  repo_id: string
+}
+
+export interface TitleChangedEvent {
+  id: number
+  task_id: string
+  type: 'title_changed'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+  // 操作数
+  old_title: string
+  new_title: string
+}
+
+export interface AgentsUpdatedEvent {
+  id: number
+  task_id: string
+  type: 'agents_updated'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+  // 操作数
+  add: string[]
+  remove: string[]
+}
+
+export interface TaskClosedEvent {
+  id: number
+  task_id: string
+  type: 'task_closed'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+}
+
+export interface TaskReopenedEvent {
+  id: number
+  task_id: string
+  type: 'task_reopened'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+}
+
+export interface CommentEvent {
+  id: number
+  task_id: string
+  type: 'comment'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+  // 操作数
+  content: string
+}
+
+export interface LabelsUpdatedEvent {
+  id: number
+  task_id: string
+  type: 'labels_updated'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+  // 操作数
+  add: string[]
+  remove: string[]
+}
+
+export interface TasksLinkedEvent {
+  id: number
+  task_id: string
+  type: 'tasks_linked'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+  // 操作数
+  related_task_id: string
+}
+
+export interface StageChangedEvent {
+  id: number
+  task_id: string
+  type: 'stage_changed'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+  // 操作数（null 表示未设置阶段）
+  old_stage: string | null
+  new_stage: string | null
+}
+
+export interface TaskTriggeredEvent {
+  id: number
+  task_id: string
+  type: 'task_triggered'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
+}
+
+/**
+ * Task 配置类型（从事件投影的快照）
+ */
+export interface TaskConfig {
+  id: string
+  num: number
+  repoId: string
+  title: string
+  status: 'open' | 'closed'
+  labels: string[]
+  agentIds: string[]
+  lastEventId: number | null
+  relatedIds: string[]
+  createdAt: number
+  updatedAt: number
+  closedAt: number | null
+  isRecurring: boolean
+  recurrenceRule: string | null
+  dtstart: number | null
+  lastTriggeredAt: number | null
+  recurringAgentIds: string[]
+  nextRunAt: number | null
+  /** 当前阶段 slug；null 表示未设置阶段 */
+  stage: string | null
+}

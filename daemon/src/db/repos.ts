@@ -1,0 +1,100 @@
+/**
+ * Repos 数据库操作 — CRUD
+ *
+ * slug 即主键 id，创建后不可变。
+ * 硬删除。
+ */
+import { desc, eq } from 'drizzle-orm'
+import type { DrizzleDb } from './database'
+import { repos } from './schema'
+
+export interface RepoRow {
+  id: string
+  git_url: string | null
+  branch: string
+  description: string | null
+  created_at: number
+  updated_at: number
+}
+
+/** drizzle 查询结果行类型 */
+type RepoDbRow = {
+  id: string
+  gitUrl: string | null
+  branch: string | null
+  description: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+/** 将 drizzle 查询结果映射为 RepoRow（snake_case） */
+function toRepoRow(row: RepoDbRow): RepoRow {
+  return {
+    id: row.id,
+    git_url: row.gitUrl,
+    branch: row.branch ?? 'main',
+    description: row.description,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }
+}
+
+interface CreateRepoData {
+  id: string
+  git_url?: string
+  branch?: string
+  description?: string
+}
+
+interface UpdateRepoData {
+  git_url?: string
+  branch?: string
+  description?: string
+}
+
+export function listRepos(db: DrizzleDb): RepoRow[] {
+  const rows = db.select().from(repos).orderBy(desc(repos.createdAt)).all() as RepoDbRow[]
+  return rows.map(toRepoRow)
+}
+
+export function getRepo(db: DrizzleDb, id: string): RepoRow | undefined {
+  const row = db.select().from(repos).where(eq(repos.id, id)).get() as RepoDbRow | undefined
+  return row ? toRepoRow(row) : undefined
+}
+
+export function createRepo(db: DrizzleDb, data: CreateRepoData): RepoRow {
+  const now = Date.now()
+  db.insert(repos)
+    .values({
+      id: data.id,
+      gitUrl: data.git_url ?? null,
+      branch: data.branch ?? 'main',
+      description: data.description ?? null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run()
+  return getRepo(db, data.id)!
+}
+
+export function updateRepo(db: DrizzleDb, id: string, data: UpdateRepoData): RepoRow | undefined {
+  const existing = getRepo(db, id)
+  if (!existing) return undefined
+
+  const now = Date.now()
+  const sets: Record<string, unknown> = { updatedAt: now }
+
+  if (data.git_url !== undefined) sets.gitUrl = data.git_url
+  if (data.branch !== undefined) sets.branch = data.branch
+  if (data.description !== undefined) sets.description = data.description
+
+  db.update(repos).set(sets).where(eq(repos.id, id)).run()
+  return getRepo(db, id)
+}
+
+export function deleteRepo(db: DrizzleDb, id: string): boolean {
+  const existing = getRepo(db, id)
+  if (!existing) return false
+  db.delete(repos).where(eq(repos.id, id)).run()
+  return true
+}

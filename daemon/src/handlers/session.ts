@@ -1,0 +1,207 @@
+/**
+ * RPC Handlers — Session 管理
+ *
+ * 只读操作：
+ * 1. session/list — 查询 SQLite（按派生 status 过滤）
+ * 2. session/get — 获取单个 session 详情
+ * 3. session/getMessages — 获取消息历史（含容错重启）
+ *
+ * 生命周期操作：
+ * 4. session/interrupt — 中断当前 turn
+ * 5. session/close — 关闭 session（设置 ended_at + 广播）
+ */
+
+import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
+import { parseInbound } from '../api-helpers'
+import { getDatabase } from '../db/database'
+import { closeSession, getSession, listSessions } from '../db/sessions'
+import type { RpcHandler } from '../rpc'
+import { RpcError } from '../rpc'
+import {
+  SessionCloseParamsSchema,
+  SessionGetContextUsageParamsSchema,
+  SessionGetMessagesParamsSchema,
+  SessionGetParamsSchema,
+  SessionGitStatusParamsSchema,
+  SessionInterruptParamsSchema,
+  SessionListParamsSchema,
+} from '../schemas/wire-inbound/session'
+import {
+  SessionGitStatusResponseSchema,
+  SessionInterruptResponseSchema,
+  SessionMessagesEnvelopeSchema,
+} from '../schemas/wire-outbound/sessions'
+import { ensureSessionOpen } from '../services/session-lifecycle'
+import { deriveSessionStatus, toSessionRowOut } from '../services/session-status'
+import { injectSubagentMessages } from '../session/subagent-injector'
+import { broadcastSessionUpdated } from './broadcast'
+import { getGitInfo } from './git-status'
+
+// ============================================================================
+// session/list — 按条件筛选 session
+// ============================================================================
+
+export const handleSessionList: RpcHandler = async (ctx, rawParams) => {
+  const params = parseInbound('session/list', SessionListParamsSchema, rawParams)
+  const db = getDatabase()
+  const sessions = listSessions(db, {
+    taskId: params.task_id,
+    agentId: params.agent_id,
+  })
+
+  // 先派生 status，再按 status 过滤
+  const withStatus = sessions.map((s) => ({
+    row: s,
+    status: deriveSessionStatus(ctx.registry, s),
+  }))
+
+  const filtered = params.status ? withStatus.filter((s) => s.status === params.status) : withStatus
+
+  return filtered.map((s) => toSessionRowOut(ctx.registry, s.row))
+}
+
+// ============================================================================
+// session/get — 获取单个 session 详情
+// ============================================================================
+
+export const handleSessionGet: RpcHandler = async (ctx, rawParams) => {
+  const params = parseInbound('session/get', SessionGetParamsSchema, rawParams)
+  const db = getDatabase()
+  const session = getSession(db, params.id)
+  if (!session) {
+    throw new RpcError('SessionNotFound', 'Session 不存在')
+  }
+  return toSessionRowOut(ctx.registry, session)
+}
+
+// ============================================================================
+// session/getMessages — 获取消息历史
+// ============================================================================
+
+export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
+  const params = parseInbound('session/getMessages', SessionGetMessagesParamsSchema, rawParams)
+  const db = getDatabase()
+
+  // 检查 session 存在
+  const session = getSession(db, params.session_id)
+  if (!session) {
+    throw new RpcError('SessionNotFound', 'Session 不存在')
+  }
+
+  // 容错重启：DB 中 ended_at IS NULL 但 registry 内存里没有 entry
+  // 场景：daemon 重启 / SDK 死亡后被 onSessionDead 回调清理（但可能尚未触发）
+  // 重新拉起 SDK 以便 getMessages 能读到新生成的消息
+  if (session.ended_at === null && !ctx.registry.get(params.session_id)) {
+    try {
+      await ensureSessionOpen(ctx.registry, params.session_id)
+    } catch (e) {
+      // 重启失败不阻塞，继续返回历史消息（如果 SDK 之前产生过 transcript）
+      console.warn(
+        `[session/getMessages] Failed to restart session ${params.session_id}:`,
+        e instanceof Error ? e.message : String(e),
+      )
+    }
+  }
+
+  // 获取消息历史（委托给 SDK）
+  // 必传 dir（= session.workdir）让 SDK 精确定位 transcript 文件
+  // 不传时 SDK 会扫描所有 project 目录，可能找不到或性能差
+  const rawMessages = await getSessionMessages(params.session_id, {
+    dir: session.workdir,
+    limit: params.limit,
+    offset: params.offset,
+    includeSystemMessages: params.includeSystemMessages,
+  })
+
+  // 注入 subagent 消息
+  const messages = await injectSubagentMessages(params.session_id, rawMessages)
+  return SessionMessagesEnvelopeSchema.parse({ messages })
+}
+
+// ============================================================================
+// session/interrupt — 中断当前 turn
+// ============================================================================
+
+export const handleSessionInterrupt: RpcHandler = async (ctx, rawParams) => {
+  const params = parseInbound('session/interrupt', SessionInterruptParamsSchema, rawParams)
+  const db = getDatabase()
+
+  // 检查 session 存在且未结束
+  const session = getSession(db, params.session_id)
+  if (!session) {
+    throw new RpcError('SessionNotFound', 'Session 不存在')
+  }
+  if (session.ended_at !== null) {
+    throw new RpcError('SessionNotOpened', 'Session 已结束')
+  }
+
+  // 中断当前 turn
+  await ctx.registry.interrupt(params.session_id)
+
+  return SessionInterruptResponseSchema.parse({ interrupted: true })
+}
+
+// ============================================================================
+// session/close — 关闭 session
+// ============================================================================
+
+export const handleSessionClose: RpcHandler = async (ctx, rawParams) => {
+  const params = parseInbound('session/close', SessionCloseParamsSchema, rawParams)
+  const db = getDatabase()
+
+  // 检查 session 存在
+  const session = getSession(db, params.id)
+  if (!session) {
+    throw new RpcError('SessionNotFound', 'Session 不存在')
+  }
+
+  // 关闭 SDK session（如果未结束）
+  if (session.ended_at === null) {
+    try {
+      await ctx.registry.close(params.id)
+    } catch {
+      // 忽略已关闭的 session
+    }
+  }
+
+  // 关闭数据库记录（设置 ended_at）
+  const updated = closeSession(db, params.id)
+  if (!updated) {
+    throw new RpcError('SessionUpdateFailed', '更新 Session 状态失败')
+  }
+
+  broadcastSessionUpdated(toSessionRowOut(ctx.registry, updated))
+  return toSessionRowOut(ctx.registry, updated)
+}
+
+// ============================================================================
+// session/getContextUsage — 获取上下文用量
+// ============================================================================
+
+export const handleSessionGetContextUsage: RpcHandler = async (ctx, rawParams) => {
+  const params = parseInbound(
+    'session/getContextUsage',
+    SessionGetContextUsageParamsSchema,
+    rawParams,
+  )
+  const entry = ctx.registry.get(params.session_id)
+  if (!entry) {
+    throw new RpcError('SessionNotFound', 'Session 不存在或未打开')
+  }
+  return entry.session.getContextUsage()
+}
+
+// ============================================================================
+// session/gitStatus — 获取 session 工作目录的 Git 状态
+// ============================================================================
+
+export const handleSessionGitStatus: RpcHandler = async (_ctx, rawParams) => {
+  const params = parseInbound('session/gitStatus', SessionGitStatusParamsSchema, rawParams)
+  const db = getDatabase()
+  const session = getSession(db, params.session_id)
+  if (!session) {
+    throw new RpcError('SessionNotFound', 'Session 不存在')
+  }
+  const gitInfo = getGitInfo(session.workdir) ?? null
+  return SessionGitStatusResponseSchema.parse({ gitInfo })
+}

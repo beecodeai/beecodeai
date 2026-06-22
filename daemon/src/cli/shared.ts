@@ -1,0 +1,178 @@
+/**
+ * CLI 共享工具 — apiCall 和 daemon 连接配置
+ */
+
+import { execSync } from 'node:child_process'
+
+const SERVICE_NAME = 'beecodeai-daemon'
+const DEFAULT_PORT = 9627
+
+/**
+ * 从 ExecStart 字符串解析 --port 参数
+ *
+ * 接受 `systemctl show -p ExecStart --value <service>` 的输出，形如：
+ *   { path=/usr/bin/node ; argv[]=/usr/bin/node --import tsx /cli.ts daemon run --port 9687 ; ... }
+ *
+ * 支持 `--port 9687`（空格）和 `--port=9687`（等号）两种格式。
+ */
+export function parsePortFromExecStart(execStart: string): number | null {
+  if (!execStart) return null
+  const match = execStart.match(/--port[=\s]+(\d+)/)
+  return match ? parseInt(match[1], 10) : null
+}
+
+/**
+ * 从 systemd 服务定义读 daemon 实际监听端口
+ *
+ * 返回 null 表示：未安装 systemd 服务，或 ExecStart 里没有 --port 参数。
+ */
+function detectServicePort(): number | null {
+  try {
+    const execStart = execSync(`systemctl show -p ExecStart --value ${SERVICE_NAME}`, {
+      encoding: 'utf-8',
+    }).trim()
+    return parsePortFromExecStart(execStart)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 解析 daemon 端口 — 三级 fallback
+ *
+ * 优先级：
+ * 1. BEECODEAI_PORT 环境变量（用户显式覆盖，跨机器/多实例场景）
+ * 2. systemd ExecStart 解析（生产环境自动发现）
+ * 3. 默认 9627（开发场景 fallback）
+ */
+export function resolveDaemonPort(): number {
+  if (process.env.BEECODEAI_PORT) {
+    return parseInt(process.env.BEECODEAI_PORT, 10)
+  }
+  return detectServicePort() ?? DEFAULT_PORT
+}
+
+/**
+ * 读取当前调用者的 agent id
+ *
+ * CLI 是 Agent 专用工具，调用前必须设置 BEECODEAI_AGENT_ID 环境变量。
+ */
+export function getAgentId(): string {
+  const id = process.env.BEECODEAI_AGENT_ID
+  if (!id) {
+    throw new Error('BEECODEAI_AGENT_ID 环境变量未设置')
+  }
+  return id
+}
+
+const DAEMON_OPS_COMMANDS = [
+  'run',
+  'install',
+  'uninstall',
+  'start',
+  'stop',
+  'restart',
+  'status',
+  'logs',
+]
+
+/**
+ * 判断命令路径是否是 daemon 运维子命令（豁免 BEECODEAI_AGENT_ID 检查）
+ *
+ * daemon run/install/uninstall/start/stop/restart/status/logs 是开发者运维用，
+ * 不需要 agent 身份。
+ */
+export function isDaemonOpsCommand(commandPath: string): boolean {
+  if (!commandPath.startsWith('daemon ')) return false
+  const subcommand = commandPath.slice('daemon '.length).trim().split(/\s+/)[0]
+  return DAEMON_OPS_COMMANDS.includes(subcommand)
+}
+
+/**
+ * 强制要求 BEECODEAI_AGENT_ID 环境变量
+ *
+ * CLI 是 Agent 专用工具，所有非 daemon 运维命令必须设置此环境变量。
+ * 未设置时打印错误信息和退出码 1。
+ */
+export function assertAgentId(): void {
+  if (process.env.BEECODEAI_AGENT_ID) return
+  console.error('错误：必须设置 BEECODEAI_AGENT_ID 环境变量')
+  console.error('提示：CLI 是 Agent 专用工具，调用前请设置自己的 agent id')
+  process.exit(1)
+}
+
+/**
+ * 调用 daemon API
+ *
+ * 所有 RPC 走 POST /api/{method}，请求体即参数对象，响应体即裸结果。
+ */
+export async function apiCall(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<unknown> {
+  const port = resolveDaemonPort()
+  const response = await fetch(`http://localhost:${port}/api/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ message: `HTTP ${response.status}` }))
+    throw new Error(error.message ?? `API call failed: ${response.status}`)
+  }
+
+  return response.json()
+}
+
+/**
+ * 输出结果：--json 模式输出原始 JSON，否则输出格式化内容
+ *
+ * @param result API 返回结果
+ * @param humanize 格式化函数，接收结果并打印人类友好的输出
+ */
+export function output(result: unknown, humanize: (data: unknown) => void): void {
+  const opts = getGlobalOpts()
+  if (opts.json) {
+    console.log(JSON.stringify(result, null, 2))
+  } else {
+    humanize(result)
+  }
+}
+
+/**
+ * 获取全局选项（延迟初始化，避免循环依赖）
+ */
+let _globalOpts: Record<string, unknown> | null = null
+
+export function setGlobalOpts(opts: Record<string, unknown>): void {
+  _globalOpts = opts
+}
+
+function getGlobalOpts(): Record<string, unknown> {
+  return _globalOpts ?? {}
+}
+
+/**
+ * 处理 CLI action 的通用错误处理包装
+ */
+export function withErrorHandling<T extends (...args: never[]) => Promise<void>>(
+  action: T,
+): (...args: Parameters<T>) => Promise<void> {
+  return async (...args: Parameters<T>) => {
+    try {
+      await action(...args)
+    } catch (err) {
+      console.error('错误:', err instanceof Error ? err.message : err)
+      process.exit(1)
+    }
+  }
+}
+
+/**
+ * 执行系统命令（带 sudo），stdio 继承以支持交互式密码输入
+ */
+export function execSudo(cmd: string): void {
+  const { execSync } = require('node:child_process') as typeof import('node:child_process')
+  execSync(cmd, { stdio: 'inherit' })
+}

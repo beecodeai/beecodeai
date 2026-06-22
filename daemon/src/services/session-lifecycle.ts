@@ -1,0 +1,294 @@
+/**
+ * Session 生命周期管理
+ *
+ * 提供 ensureSessionOpen 原语：确保 DB session 对应的 SDK session 正在运行。
+ * 同时导出 markSessionFailed 用于 session 失败处理。
+ */
+
+import { getAgent } from '../db/agents'
+import { getDatabase } from '../db/database'
+import { getModelProvider } from '../db/model-providers'
+import { getRepo } from '../db/repos'
+import {
+  closeSession,
+  getLastConsumedEventId,
+  getSession,
+  openSession as openSessionDb,
+} from '../db/sessions'
+import { getTask } from '../db/tasks'
+import { broadcastSessionUpdated } from '../handlers/broadcast'
+import { listTaskEvents } from '../handlers/task-event'
+import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
+import type { SessionRegistry } from '../session/registry'
+import { getRegistry } from '../session/registry-instance'
+import { buildAgentSdkOptions } from './agent-options'
+import type { FirstPromptContext } from './event-formatter'
+import { toSessionRowOut } from './session-status'
+import type { AgentContext } from './system-prompt'
+
+/**
+ * 确保 session 的 SDK 进程正在运行（幂等，通过 registry 的 'opening' 状态实现并发控制）。
+ *
+ * 逻辑：registry 幂等检查 → DB 查询 → reopen（已关闭）/ open（正常）。
+ * SDK spawn 失败是异步的，失败清理由 registry 的 onSessionDead 回调处理。
+ */
+export async function ensureSessionOpen(
+  registry: SessionRegistry,
+  sessionId: string,
+): Promise<void> {
+  // ═══ 第一层：Registry 幂等 ═══
+  const existing = registry.get(sessionId)
+  if (existing) {
+    if (existing.status === 'opening') {
+      // 正在被 open → 等待完成后返回
+      if (existing.openingPromise) {
+        await existing.openingPromise
+      }
+      return
+    }
+    if (existing.status === 'closing') {
+      // 正在关闭 → 跳过（等关闭完成后由下次事件触发 reopen）
+      return
+    }
+    if (existing.status !== 'preparing') {
+      // idle / turn-running → 已打开，直接返回
+      return
+    }
+    // preparing → 继续（完成 openSession）
+  }
+
+  // ═══ 第二层：DB 检查 ═══
+  const db = getDatabase()
+  const session = getSession(db, sessionId)
+  if (!session) {
+    throw new Error(`Session ${sessionId} not found in database`)
+  }
+
+  // ═══ 第三层：Reopen（session 已关闭）═══
+  if (session.ended_at !== null) {
+    // 注册 'opening' 占位（如果 entry 已存在则跳过）
+    if (!existing) {
+      try {
+        registry.registerPlaceholder(sessionId)
+      } catch {
+        // 并发调用已注册 → 等待或继续
+        const entry = registry.get(sessionId)
+        if (entry?.openingPromise) {
+          // 正在被 open → 等待
+          await entry.openingPromise
+          return
+        }
+        if (entry?.status === 'preparing') {
+          // registerPlaceholder 由 startAgentAsync 注册 → 继续完成 openSession
+        } else {
+          // 其他状态 → 无需操作
+          return
+        }
+      }
+      // 设置为 'opening' 状态
+      const entry = registry.get(sessionId)
+      if (entry && entry.status !== 'opening') entry.status = 'opening'
+    }
+
+    // 创建 opening Promise（存到 entry 上，供并发调用 await）
+    const entry = registry.get(sessionId)
+    if (!entry) {
+      throw new Error(`Session ${sessionId} entry disappeared after registration`)
+    }
+
+    const promise = doReopen(registry, sessionId, session, db)
+    entry.openingPromise = promise
+
+    try {
+      await promise
+    } catch (error) {
+      // 失败：标记 failed（entry 可能已被 close 删除，markSessionFailed 会处理）
+      markSessionFailed(sessionId, String(error))
+      throw error
+    } finally {
+      // 清理 openingPromise
+      const e = registry.get(sessionId)
+      if (e) e.openingPromise = undefined
+    }
+    return
+  }
+
+  // ═══ 第四层：正常 openSession ═══
+  // session 未关闭，正常打开
+  // 如果有 preparing entry，设置为 'opening' 状态
+  if (existing?.status === 'preparing') {
+    existing.status = 'opening'
+    existing.openingPromise = doOpen(registry, sessionId, session, db)
+    try {
+      await existing.openingPromise
+    } finally {
+      const e = registry.get(sessionId)
+      if (e) e.openingPromise = undefined
+    }
+    return
+  }
+
+  // 没有 entry（不应在正常路径中到达，但防御性处理）
+  await doOpen(registry, sessionId, session, db)
+}
+
+/**
+ * 执行 reopen：清除 ended_at + 构建 options + openSession（resume 模式）。
+ * 如果 entry 在 async 期间被 close 删除，回滚 ended_at 并抛错。
+ */
+async function doReopen(
+  registry: SessionRegistry,
+  sessionId: string,
+  session: { task_id: string; agent_id: string; workdir: string },
+  db: ReturnType<typeof getDatabase>,
+): Promise<void> {
+  // 清除 ended_at
+  openSessionDb(db, sessionId)
+
+  try {
+    await doOpen(registry, sessionId, session, db)
+  } catch (error) {
+    // openSession 失败 → 回滚 ended_at
+    try {
+      closeSession(db, sessionId)
+    } catch {
+      // ignore rollback errors
+    }
+    throw error
+  }
+
+  // openSession 后检查 entry 是否被 close 删除
+  const entry = registry.get(sessionId)
+  if (!entry) {
+    // entry 被 close 删除 → 回滚 ended_at
+    try {
+      closeSession(db, sessionId)
+    } catch {
+      // ignore rollback errors
+    }
+    throw new Error(`Session ${sessionId} was closed during reopen`)
+  }
+}
+
+/**
+ * 执行 open：构建 AgentContext + SDK options + initialEvents + registry.openSession。
+ * 不区分新 session 和 reopen（SDK resume 决策由 buildAgentSdkOptions 内部处理）。
+ */
+async function doOpen(
+  registry: SessionRegistry,
+  sessionId: string,
+  session: { task_id: string; agent_id: string; workdir: string },
+  db: ReturnType<typeof getDatabase>,
+): Promise<void> {
+  // 查询 Agent、Task 和 Repo 信息，构建 AgentContext
+  const agent = getAgent(db, session.agent_id)
+  const task = getTask(db, session.task_id)
+  if (!agent) {
+    throw new Error(`Agent "${session.agent_id}" not found in database`)
+  }
+  if (!task) {
+    throw new Error(`Task "${session.task_id}" not found in database`)
+  }
+  const repo = getRepo(db, task.repo_id)
+
+  // 校验 provider_id（每个 Agent 必须配置 provider）
+  if (!agent.provider_id) {
+    throw new Error(`Agent "${session.agent_id}" 未配置 provider_id`)
+  }
+
+  // 从数据库获取 provider env（含 ANTHROPIC_BASE_URL/AUTH_TOKEN/MODEL 等）
+  const provider = getModelProvider(db, agent.provider_id)
+  if (!provider) {
+    throw new Error(
+      `Provider "${agent.provider_id}" 不存在（agent: ${agent.id}），请先同步 provider 配置`,
+    )
+  }
+  const providerEnv: Record<string, string> = provider.env
+
+  // 构建 AgentContext（系统提示词用：Agent 身份 + Repo 信息）
+  let context: AgentContext | undefined
+  if (agent && repo) {
+    context = {
+      agent: {
+        id: agent.id,
+        display_name: agent.display_name,
+        description: agent.description,
+      },
+      repo: {
+        id: repo.id,
+        git_url: repo.git_url,
+        branch: repo.branch,
+        description: repo.description,
+      },
+    }
+  }
+
+  const options = await buildAgentSdkOptions(
+    session.workdir,
+    context,
+    { env: providerEnv },
+    sessionId,
+    session.agent_id,
+  )
+
+  // 拉历史事件（新建 session 从头拉，恢复 session 从消费点之后拉）
+  const lastConsumedId = getLastConsumedEventId(db, sessionId)
+  const initialEvents = listTaskEvents(session.task_id, lastConsumedId)
+
+  // 构建 firstPromptContext（首次提示词用：任务信息）
+  const firstPromptContext: FirstPromptContext = {
+    agent: {
+      id: agent.id,
+    },
+    task: {
+      id: task.id,
+      title: task.title,
+      labels: task.labels,
+    },
+  }
+
+  // 打开 SDK session
+  registry.openSession({
+    sessionId,
+    agentId: session.agent_id,
+    taskId: session.task_id,
+    options,
+    firstPromptContext,
+    initialEvents,
+  })
+}
+
+/**
+ * 标记 session 为 failed（关闭 DB + 清理 registry + 广播）。
+ */
+export function markSessionFailed(sessionId: string, _errorMessage: string): void {
+  try {
+    const db = getDatabase()
+    const updated = closeSession(db, sessionId)
+    if (updated) {
+      try {
+        const registry = getRegistry()
+        broadcastSessionUpdated(toSessionRowOut(registry, updated))
+      } catch {
+        // registry 未初始化，用简单格式广播
+        broadcastSessionUpdated(
+          SessionRowSchema.parse({
+            ...updated,
+            status: 'failed',
+          }),
+        )
+      }
+    }
+    // 清理 registry 中的占位 entry
+    try {
+      const registry = getRegistry()
+      void registry.close(sessionId).catch(() => {
+        // ignore close errors
+      })
+    } catch {
+      // registry 未初始化（测试环境），忽略
+    }
+  } catch (e) {
+    console.error(`[session-lifecycle] Failed to mark session ${sessionId} as failed:`, e)
+  }
+}

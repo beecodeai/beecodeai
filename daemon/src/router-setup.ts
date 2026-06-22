@@ -1,0 +1,155 @@
+/**
+ * Router 注册 — v4.2：统一 Session API
+ *
+ * v4.1 → v4.2 变化：
+ *  - query 模块删除，功能合并到 session 模块
+ *  - taskSession 模块删除，功能合并到 session 模块
+ *  - session 模块提供统一的 Session 生命周期管理
+ *  - 删除 callback response handler，SDK 配置 bypassPermissions
+ *
+ * v4.3 扩展：
+ *  - 添加 session/interrupt 和 session/close 支持前端会话控制
+ */
+
+import {
+  handleAgentCreate,
+  handleAgentDelete,
+  handleAgentGet,
+  handleAgentList,
+  handleAgentUpdate,
+} from './handlers/agent'
+import {
+  handleCollectionCreate,
+  handleCollectionDelete,
+  handleCollectionGet,
+  handleCollectionList,
+  handleCollectionUpdate,
+} from './handlers/collection'
+import { handleCommentCreate, handleCommentList } from './handlers/comment'
+import { handlePing } from './handlers/heartbeat'
+import {
+  handleModelProviderCreate,
+  handleModelProviderDelete,
+  handleModelProviderGet,
+  handleModelProviderList,
+  handleModelProviderSync,
+  handleModelProviderUpdate,
+} from './handlers/model-provider'
+import { handleGetProvidersConfig } from './handlers/providers'
+import {
+  handleRepoCreate,
+  handleRepoDelete,
+  handleRepoGet,
+  handleRepoList,
+  handleRepoUpdate,
+} from './handlers/repo'
+import {
+  handleSessionClose,
+  handleSessionGet,
+  handleSessionGetContextUsage,
+  handleSessionGetMessages,
+  handleSessionGitStatus,
+  handleSessionInterrupt,
+  handleSessionList,
+} from './handlers/session'
+import {
+  handleStageCreate,
+  handleStageDelete,
+  handleStageGet,
+  handleStageList,
+  handleStageUpdate,
+} from './handlers/stage'
+import { handleGetSubagentMessages, handleListSubagents } from './handlers/subagent'
+import {
+  handleTaskClose,
+  handleTaskCreate,
+  handleTaskGet,
+  handleTaskGetEvents,
+  handleTaskLink,
+  handleTaskList,
+  handleTaskReopen,
+  handleTaskTrigger,
+  handleTaskUpdate,
+  handleTaskUpdateAgents,
+  handleTaskUpdateLabel,
+  handleTaskUpdateStage,
+} from './handlers/task'
+import { Methods } from './protocol'
+import { Router } from './router'
+
+export function createRouter(): Router {
+  const router = new Router()
+
+  // daemon
+  router.register(Methods.daemon.ping, handlePing)
+  router.register(Methods.daemon.getProvidersConfig, handleGetProvidersConfig)
+
+  // model-provider CRUD + sync
+  router.register(Methods.modelProvider.list, handleModelProviderList)
+  router.register(Methods.modelProvider.get, handleModelProviderGet)
+  router.register(Methods.modelProvider.create, handleModelProviderCreate)
+  router.register(Methods.modelProvider.update, handleModelProviderUpdate)
+  router.register(Methods.modelProvider.delete, handleModelProviderDelete)
+  router.register(Methods.modelProvider.sync, handleModelProviderSync)
+
+  // agent CRUD
+  router.register(Methods.agent.list, handleAgentList)
+  router.register(Methods.agent.get, handleAgentGet)
+  router.register(Methods.agent.create, handleAgentCreate)
+  router.register(Methods.agent.update, handleAgentUpdate)
+  router.register(Methods.agent.delete, handleAgentDelete)
+
+  // repo CRUD
+  router.register(Methods.repo.list, handleRepoList)
+  router.register(Methods.repo.get, handleRepoGet)
+  router.register(Methods.repo.create, handleRepoCreate)
+  router.register(Methods.repo.update, handleRepoUpdate)
+  router.register(Methods.repo.delete, handleRepoDelete)
+
+  // task CRUD + operations
+  router.register(Methods.task.list, handleTaskList)
+  router.register(Methods.task.get, handleTaskGet)
+  router.register(Methods.task.create, handleTaskCreate)
+  router.register(Methods.task.update, handleTaskUpdate)
+  router.register(Methods.task.close, handleTaskClose)
+  router.register(Methods.task.reopen, handleTaskReopen)
+  router.register(Methods.task.updateLabel, handleTaskUpdateLabel)
+  router.register(Methods.task.updateAgents, handleTaskUpdateAgents)
+  router.register(Methods.task.updateStage, handleTaskUpdateStage)
+  router.register(Methods.task.link, handleTaskLink)
+  router.register(Methods.task.getEvents, handleTaskGetEvents)
+  router.register(Methods.task.trigger, handleTaskTrigger)
+
+  // comment
+  router.register(Methods.comment.list, handleCommentList)
+  router.register(Methods.comment.create, handleCommentCreate)
+
+  // session — 查询 + 生命周期管理
+  router.register(Methods.session.list, handleSessionList)
+  router.register(Methods.session.get, handleSessionGet)
+  router.register(Methods.session.getMessages, handleSessionGetMessages)
+  router.register(Methods.session.interrupt, handleSessionInterrupt)
+  router.register(Methods.session.close, handleSessionClose)
+  router.register(Methods.session.getContextUsage, handleSessionGetContextUsage)
+  router.register(Methods.session.gitStatus, handleSessionGitStatus)
+
+  // subagent
+  router.register(Methods.subagent.list, handleListSubagents)
+  router.register(Methods.subagent.getMessages, handleGetSubagentMessages)
+
+  // collection CRUD
+  router.register(Methods.collection.list, handleCollectionList)
+  router.register(Methods.collection.get, handleCollectionGet)
+  router.register(Methods.collection.create, handleCollectionCreate)
+  router.register(Methods.collection.update, handleCollectionUpdate)
+  router.register(Methods.collection.delete, handleCollectionDelete)
+
+  // stage CRUD
+  router.register(Methods.stage.list, handleStageList)
+  router.register(Methods.stage.get, handleStageGet)
+  router.register(Methods.stage.create, handleStageCreate)
+  router.register(Methods.stage.update, handleStageUpdate)
+  router.register(Methods.stage.delete, handleStageDelete)
+
+  return router
+}

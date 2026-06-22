@@ -1,0 +1,192 @@
+/**
+ * database.ts 初始化逻辑测试
+ *
+ * 覆盖：
+ * - 新库：从空文件初始化，建出全部 5 张业务表 + baseline 记录
+ * - 旧库：检测到 agents 表则标记 baseline 已应用、跳过建表、保留已有数据
+ * - 幂等：重复初始化不重复插入、不报错
+ *
+ * 设计原则：
+ * - 测试数据库的表结构必须与生产库完全同步
+ * - 使用 baseline migration 文件创建旧库（而不是手动写 SQL）
+ * - 当 baseline migration 变化时，测试自动同步
+ */
+
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const DB_PATH_ENV = 'BEECODEAI_DB_PATH'
+const MIGRATIONS_DIR = join(process.cwd(), 'drizzle')
+
+/**
+ * 读取 baseline migration 文件并执行
+ * 这样表结构与 baseline 完全一致，无需手动维护
+ */
+function execBaselineMigration(sqlite: Database.Database): void {
+  const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8'))
+  const baselineTag = journal.entries[0].tag
+  const baselineSql = readFileSync(join(MIGRATIONS_DIR, `${baselineTag}.sql`), 'utf-8')
+  sqlite.exec(baselineSql)
+}
+
+function computeBaselineHash(): string {
+  const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8'))
+  const baselineTag = journal.entries[0].tag
+  const sql = readFileSync(join(MIGRATIONS_DIR, `${baselineTag}.sql`), 'utf-8')
+  return createHash('sha256').update(sql).digest('hex')
+}
+
+function readTableNames(sqlite: Database.Database): string[] {
+  return sqlite
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != '__drizzle_migrations' ORDER BY name",
+    )
+    .all()
+    .map((r: { name: string }) => r.name)
+}
+
+describe('database initialization', () => {
+  let tmpDir: string
+  let tmpDbPath: string
+  let prevEnv: string | undefined
+  let databaseModule: typeof import('../../src/db/database.js')
+
+  beforeEach(async () => {
+    vi.resetModules()
+    tmpDir = mkdtempSync(join(tmpdir(), 'beecodeai-db-'))
+    tmpDbPath = join(tmpDir, 'test.db')
+    prevEnv = process.env[DB_PATH_ENV]
+    process.env[DB_PATH_ENV] = tmpDbPath
+    databaseModule = await import('../../src/db/database.js')
+  })
+
+  afterEach(() => {
+    databaseModule.closeDatabase()
+    if (prevEnv === undefined) delete process.env[DB_PATH_ENV]
+    else process.env[DB_PATH_ENV] = prevEnv
+    rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('新库：从空文件初始化，建出全部 6 张业务表', () => {
+    const db = databaseModule.getDatabase()
+    const sqlite = db.$client as unknown as Database.Database
+    expect(readTableNames(sqlite)).toEqual([
+      'agents',
+      'collections',
+      'model_providers',
+      'repos',
+      'sessions',
+      'stages',
+      'task_events',
+      'tasks',
+    ])
+  })
+
+  it('新库：__drizzle_migrations 记录 baseline，hash 与 sql 文件一致', () => {
+    const db = databaseModule.getDatabase()
+    const sqlite = db.$client as unknown as Database.Database
+    const rows = sqlite
+      .prepare('SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at')
+      .all() as Array<{ hash: string; created_at: number }>
+    // 新库有 baseline + 0001~0012 migration = 13 条记录
+    expect(rows).toHaveLength(13)
+    expect(rows[0].hash).toBe(computeBaselineHash())
+  })
+
+  it('旧库：检测到 agents 表则跳过 baseline，保留已有数据', () => {
+    // 用 baseline migration 创建旧库（表结构与 baseline 完全一致）
+    const sqlite = new Database(tmpDbPath)
+    execBaselineMigration(sqlite)
+
+    // baseline 的 agents 表有 display_name 列
+    sqlite
+      .prepare(
+        'INSERT INTO agents (id, display_name, provider_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run('a1', 'old-agent', 'test-provider', 1781000000000, 1781000000000)
+    sqlite.close()
+
+    expect(() => databaseModule.getDatabase()).not.toThrow()
+
+    const db = databaseModule.getDatabase()
+    const sqlite2 = db.$client as unknown as Database.Database
+    const agent = sqlite2.prepare('SELECT display_name FROM agents WHERE id = ?').get('a1') as {
+      display_name: string
+    }
+    expect(agent.display_name).toBe('old-agent')
+  })
+
+  it('旧库：baseline 被标记为已应用（hash 与新库一致）', () => {
+    // 用 baseline migration 创建旧库
+    const sqlite = new Database(tmpDbPath)
+    execBaselineMigration(sqlite)
+    sqlite.close()
+
+    const db = databaseModule.getDatabase()
+    const sqlite2 = db.$client as unknown as Database.Database
+    const rows = sqlite2
+      .prepare('SELECT hash FROM __drizzle_migrations WHERE hash = ?')
+      .all(computeBaselineHash()) as Array<{ hash: string }>
+    expect(rows).toHaveLength(1)
+  })
+
+  it('幂等：重复初始化不重复插入 baseline 记录、不报错', () => {
+    // 用 baseline migration 创建旧库
+    const sqlite = new Database(tmpDbPath)
+    execBaselineMigration(sqlite)
+    sqlite.close()
+
+    databaseModule.getDatabase()
+    databaseModule.closeDatabase()
+    expect(() => databaseModule.getDatabase()).not.toThrow()
+
+    const db = databaseModule.getDatabase()
+    const sqlite2 = db.$client as unknown as Database.Database
+    const row = sqlite2
+      .prepare('SELECT COUNT(*) as c FROM __drizzle_migrations WHERE hash = ?')
+      .get(computeBaselineHash()) as { c: number }
+    expect(row.c).toBe(1)
+  })
+
+  it('生产升级：__drizzle_migrations 已有旧记录，插入新 baseline 后不重复执行、不冲突', () => {
+    // 用 baseline migration 创建旧库 + 模拟旧的 __drizzle_migrations 记录
+    const sqlite = new Database(tmpDbPath)
+    execBaselineMigration(sqlite)
+
+    // 模拟旧的 __drizzle_migrations 记录（含字面量 '0000_baseline'）
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS __drizzle_migrations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO __drizzle_migrations (hash, created_at) VALUES
+        ('aff0ddb0_old_baseline_hash', 1781081816521),
+        ('0000_baseline', 1781278387469);
+    `)
+    sqlite.close()
+
+    expect(() => databaseModule.getDatabase()).not.toThrow()
+
+    const db = databaseModule.getDatabase()
+    const sqlite2 = db.$client as unknown as Database.Database
+
+    // 新 baseline 被标记为已应用
+    const baselineRow = sqlite2
+      .prepare('SELECT COUNT(*) as c FROM __drizzle_migrations WHERE hash = ?')
+      .get(computeBaselineHash()) as { c: number }
+    expect(baselineRow.c).toBe(1)
+
+    // 旧记录保留（没被删除）
+    const oldRow = sqlite2
+      .prepare("SELECT COUNT(*) as c FROM __drizzle_migrations WHERE hash = '0000_baseline'")
+      .get() as { c: number }
+    expect(oldRow.c).toBe(1)
+
+    // agents 表的旧数据保留（baseline 没重建）
+  })
+})

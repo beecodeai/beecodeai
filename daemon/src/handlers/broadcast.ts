@@ -1,0 +1,45 @@
+/**
+ * WebSocket 事件广播 — 便捷函数（v4.3 三类事件模型）
+ *
+ * 两类广播机制：
+ *  1. 全局通知（无需订阅）：通过 broadcastToAll 推送 GlobalStreamEvent
+ *     - broadcastTaskCreated: task.created
+ *     - broadcastSessionCreated: session.created
+ *     - broadcastSessionUpdated: session.updated（替代 status_changed）
+ *  2. per-task 推送（按订阅推送）：通过 broadcastToTaskSubscribers
+ *     - broadcastTaskEvent: 推送完整 TaskEvent（8 种类型）给所有订阅了该 task 的客户端
+ */
+
+import type { TaskEvent } from '../schemas/task-events'
+import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
+import type { TaskRowOut } from '../schemas/wire-outbound/tasks'
+import { broadcastToAll, broadcastToTaskSubscribers } from './ws-stream.js'
+
+// ─── 全局通知（无需订阅） ────────────────────────────────────────────
+
+/** 广播 task.created 全局通知（新 task 进入 list） */
+export function broadcastTaskCreated(task: TaskRowOut): void {
+  broadcastToAll({ type: 'task.created', task })
+}
+
+/** 广播 session.created 全局通知（新 session 创建） */
+export function broadcastSessionCreated(session: SessionRowOut): void {
+  broadcastToAll({ type: 'session.created', session })
+}
+
+/** 广播 session.updated 全局通知（session 任何字段变化） */
+export function broadcastSessionUpdated(session: SessionRowOut): void {
+  broadcastToAll({ type: 'session.updated', session })
+}
+
+// ─── per-task 推送 ──────────────────────────────────────────────────
+
+/**
+ * 推送 TaskEvent 给所有订阅了该 task 的客户端。
+ *
+ * 替代旧的「全局广播 + 只处理 comment」临时方案。
+ * 所有 8 种 TaskEvent 都会通过 per-task 推送。
+ */
+export function broadcastTaskEvent(event: TaskEvent): void {
+  broadcastToTaskSubscribers(event.task_id, event)
+}

@@ -1,0 +1,59 @@
+{
+  "name": "beecodeai-daemon",
+  "version": "0.1.0",
+  "description": "Claude Agent SDK remote proxy daemon for beecodeai",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "test": "vitest run --project=unit",
+    "test:all": "vitest run",
+    "test:watch": "vitest --project=unit",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src/ tests/",
+    "lint:fix": "biome check --write src/ tests/",
+    "format": "biome format --write src/ tests/",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:push": "drizzle-kit push",
+    "prepare": "husky"
+  },
+  "keywords": ["claude", "ai-agent", "claude-code", "agent-sdk", "daemon"],
+  "author": "beecodeai <noreply@beecodeai.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beecodeai/beecodeai-daemon.git"
+  },
+  "bugs": {
+    "url": "https://github.com/beecodeai/beecodeai-daemon/issues"
+  },
+  "homepage": "https://github.com/beecodeai/beecodeai-daemon#readme",
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.2.138",
+    "better-sqlite3": "^12.9.0",
+    "commander": "^15.0.0",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.12.19",
+    "marked": "^18.0.5",
+    "rrule": "^2.8.1",
+    "uuid": "^14.0.0",
+    "ws": "^8.20.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.4.16",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.15.0",
+    "@types/rrule": "^2.1.7",
+    "@types/uuid": "^10.0.0",
+    "@types/ws": "^8.18.0",
+    "drizzle-kit": "^0.31.10",
+    "husky": "^9.1.7",
+    "tsx": "^4.19.0",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8"
+  }
+}

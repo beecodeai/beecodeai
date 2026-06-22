@@ -1,0 +1,21 @@
+/**
+ * Wire inbound params schemas — comment handlers
+ *
+ * mentioned_agent_ids 由后端从 content 中自动提取（mention:// 协议链接），
+ * 前端无需传入。
+ */
+
+import { z } from 'zod'
+
+export const CommentListParamsSchema = z.object({
+  task_id: z.string().min(1, '缺少 Task ID'),
+})
+export type CommentListParams = z.infer<typeof CommentListParamsSchema>
+
+export const CommentCreateParamsSchema = z.object({
+  task_id: z.string().min(1, '缺少 Task ID'),
+  author_id: z.string().optional(),
+  author_type: z.enum(['agent', 'human']),
+  content: z.string().min(1, '内容不能为空'),
+})
+export type CommentCreateParams = z.infer<typeof CommentCreateParamsSchema>
