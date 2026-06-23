@@ -26,7 +26,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/wire-inbound/comment'
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
 import { ensureAgentSessionsStarted } from '../services/session-service'
-import { EXCLUDED_MENTION_AGENT_IDS, extractMentions } from '../utils/markdown-mentions'
+import { extractMentionedAgentIds, extractMentionedTaskIds } from '../utils/markdown-mentions'
 import { handleTaskEvent, listCommentEvents } from './task-event'
 
 export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
@@ -50,10 +50,9 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('TaskNotFound', '任务 不存在')
   }
 
-  // 从 content 中自动提取 mentions
-  const { agent_ids: rawAgentIds, task_ids: mentionedTaskIds } = extractMentions(params.content)
-  // 排除不应自动分配的 agent（如 @boss 仅表示通知，不是分配）
-  const mentionedAgentIds = rawAgentIds.filter((id) => !EXCLUDED_MENTION_AGENT_IDS.has(id))
+  // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
+  const mentionedAgentIds = extractMentionedAgentIds(params.content)
+  const mentionedTaskIds = extractMentionedTaskIds(params.content)
 
   // 创建 comment 事件（handleTaskEvent 内部会双写 push 到各 session TurnQueue）
   const commentEvent: TaskEvent = {

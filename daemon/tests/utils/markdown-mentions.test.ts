@@ -92,6 +92,16 @@ describe('extractMentionedAgentIds', () => {
     const content = '[@agent](mention://agent/agent) [#task](mention://task/task)'
     expect(extractMentionedAgentIds(content)).toEqual(['agent'])
   })
+
+  it('excludes boss from extracted agent ids', () => {
+    const content = '[@boss](mention://agent/boss) [@agent-a](mention://agent/agent-a)'
+    expect(extractMentionedAgentIds(content)).toEqual(['agent-a'])
+  })
+
+  it('returns empty array when only boss is mentioned', () => {
+    const content = '[@boss](mention://agent/boss) please review'
+    expect(extractMentionedAgentIds(content)).toEqual([])
+  })
 })
 
 describe('extractMentionedTaskIds', () => {

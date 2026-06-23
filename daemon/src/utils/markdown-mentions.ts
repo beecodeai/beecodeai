@@ -60,10 +60,14 @@ export function extractMentions(content: string): ExtractedMentions {
 }
 
 /**
- * 仅提取 agent IDs（便捷方法）
+ * 仅提取可分配的 agent IDs（便捷方法）
+ *
+ * 自动排除 EXCLUDED_MENTION_AGENT_IDS 中的 ID（如 @boss 仅表示通知，不是分配）。
  */
 export function extractMentionedAgentIds(content: string): string[] {
-  return extractMentions(content).agent_ids
+  return extractMentions(content).agent_ids.filter(
+    (id) => !EXCLUDED_MENTION_AGENT_IDS.has(id),
+  )
 }
 
 /**
