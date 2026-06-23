@@ -152,13 +152,13 @@ export async function buildAgentSdkOptions(
       'replay-user-messages': null,
     },
 
-    // 流式输出配置：包含增量消息和子 agent 文本
-    // 前端需要这些来实时渲染 Agent 的输出
-    includePartialMessages: true,
+    // 子 agent 文本转发：让前端能看到子 agent 的完整对话
     forwardSubagentText: true,
 
-    // 包含 hook 事件：让前端能看到 hook 生命周期事件
-    includeHookEvents: true,
+    // 关闭流式增量消息和 hook 事件，减少 websocket 数据传输量
+    // 最终完整消息（assistant/result/system 等）仍然正常推送
+    includePartialMessages: false,
+    includeHookEvents: false,
   }
 
   // 防御性深度校验：resume/sessionId 是 daemon-internal 字段，不允许出现在 overrides 里。

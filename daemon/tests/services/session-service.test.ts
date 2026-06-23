@@ -312,9 +312,9 @@ describe('buildAgentSdkOptions', () => {
       expect(opts.extraArgs).toEqual({ 'replay-user-messages': null })
     })
 
-    it('enables includePartialMessages for streaming output', async () => {
+    it('disables includePartialMessages to reduce websocket traffic', async () => {
       const opts = await buildAgentSdkOptions('/tmp/workdir')
-      expect(opts.includePartialMessages).toBe(true)
+      expect(opts.includePartialMessages).toBe(false)
     })
 
     it('enables forwardSubagentText for subagent content', async () => {
@@ -322,9 +322,9 @@ describe('buildAgentSdkOptions', () => {
       expect(opts.forwardSubagentText).toBe(true)
     })
 
-    it('enables includeHookEvents for hook lifecycle visibility', async () => {
+    it('disables includeHookEvents to reduce websocket traffic', async () => {
       const opts = await buildAgentSdkOptions('/tmp/workdir')
-      expect(opts.includeHookEvents).toBe(true)
+      expect(opts.includeHookEvents).toBe(false)
     })
   })
 
