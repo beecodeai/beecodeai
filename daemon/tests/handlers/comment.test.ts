@@ -221,5 +221,41 @@ describe('handleCommentCreate', () => {
       // Should only create comment event
       expect(handleTaskEvent).toHaveBeenCalledTimes(1)
     })
+
+    it('excludes @boss from agent assignment', async () => {
+      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      await handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'agent',
+        content: '[@boss](mention://agent/boss) please review',
+      })
+      // Should only create comment event, not agents_updated (boss excluded)
+      expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+      const commentEvent = vi.mocked(handleTaskEvent).mock.calls[0][0]
+      expect(commentEvent.type).toBe('comment')
+      expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
+    })
+
+    it('excludes @boss but still assigns other agents', async () => {
+      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      const ctx = makeCtx()
+      await handleCommentCreate(ctx, {
+        task_id: 'repo1_1',
+        author_type: 'agent',
+        content:
+          '[@boss](mention://agent/boss) [@agent-a](mention://agent/agent-a) please check',
+      })
+      // Should create agents_updated event only for agent-a (boss excluded)
+      expect(handleTaskEvent).toHaveBeenCalledTimes(2)
+      const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
+      expect(agentsEvent.type).toBe('agents_updated')
+      expect((agentsEvent as any).add).toEqual(['agent-a'])
+      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
+        ctx.registry,
+        expect.anything(),
+        'repo1_1',
+        ['agent-a'],
+      )
+    })
   })
 })

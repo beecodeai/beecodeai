@@ -24,6 +24,13 @@ export interface ExtractedMentions {
 }
 
 /**
+ * 不应被自动分配为 Agent 的 mention ID 列表。
+ *
+ * 例如 Agent 评论中 `@boss` 仅表示通知 Boss，不是分配 Agent。
+ */
+export const EXCLUDED_MENTION_AGENT_IDS: ReadonlySet<string> = new Set(['boss'])
+
+/**
  * 从 markdown 内容中提取所有 mention:// 协议链接
  *
  * @param content — markdown 文本
@@ -53,10 +60,14 @@ export function extractMentions(content: string): ExtractedMentions {
 }
 
 /**
- * 仅提取 agent IDs（便捷方法）
+ * 仅提取可分配的 agent IDs（便捷方法）
+ *
+ * 自动排除 EXCLUDED_MENTION_AGENT_IDS 中的 ID（如 @boss 仅表示通知，不是分配）。
  */
 export function extractMentionedAgentIds(content: string): string[] {
-  return extractMentions(content).agent_ids
+  return extractMentions(content).agent_ids.filter(
+    (id) => !EXCLUDED_MENTION_AGENT_IDS.has(id),
+  )
 }
 
 /**
