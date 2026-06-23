@@ -123,6 +123,13 @@
   }
 }
 
+/* Performance: skip rendering off-screen list items (Android WebView Chrome 85+) */
+.comment-card-container,
+.turn-view-container {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
+}
+
 /* Message item enter animation */
 @keyframes message-enter {
   from {
