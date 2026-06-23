@@ -1,4 +1,4 @@
-name: CI
+name: daemon CI
 
 on:
   push:
@@ -9,18 +9,16 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: daemon
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
-
+          cache-dependency-path: daemon/package-lock.json
       - run: npm ci
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Biome check
-        run: npm run lint
+      - run: npm run lint
+      - run: npm run typecheck
