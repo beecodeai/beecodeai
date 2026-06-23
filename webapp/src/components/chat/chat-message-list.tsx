@@ -4,6 +4,8 @@
  * 加载状态 / 空状态 / TurnView 列表 / 建议提示按钮
  */
 import { AlertCircle, Loader2, MessageSquare } from 'lucide-react'
+import { useMemo } from 'react'
+import { Virtuoso } from 'react-virtuoso'
 import type { Turn } from '@/types/chat'
 import { TurnView } from './turn-view'
 
@@ -26,7 +28,6 @@ interface ChatMessageListProps {
   onApproveForQuestion: (blockId: string, answers: Record<string, string>) => void
   onElicitation: (blockId: string, value: string) => void
   onUseSuggestedPrompt: (prompt: string) => void
-  messagesEndRef: React.RefObject<HTMLDivElement | null>
 }
 
 export function ChatMessageList({
@@ -44,8 +45,24 @@ export function ChatMessageList({
   onApproveForQuestion,
   onElicitation,
   onUseSuggestedPrompt,
-  messagesEndRef,
 }: ChatMessageListProps) {
+  const Footer = useMemo(() => {
+    if (!suggestedPrompt || isStreaming) return undefined
+    const FooterComp = () => (
+      <div className="px-3 pt-2 pb-3">
+        <button
+          type="button"
+          onClick={() => onUseSuggestedPrompt(suggestedPrompt)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-accent-foreground bg-accent hover:bg-accent/70 rounded-full transition-colors"
+        >
+          <MessageSquare size={12} />
+          {suggestedPrompt}
+        </button>
+      </div>
+    )
+    return FooterComp
+  }, [suggestedPrompt, isStreaming, onUseSuggestedPrompt])
+
   if (loading && turns.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm gap-2">
@@ -82,37 +99,29 @@ export function ChatMessageList({
   }
 
   return (
-    <div className="flex-1 overflow-auto py-3 px-1 bg-muted/30 space-y-3">
-      {turns.map((turn, idx) => (
-        <TurnView
-          key={turn.id}
-          turn={turn}
-          expanded={expandedTurns.has(turn.id)}
-          onToggleTurn={onToggleTurn}
-          isStreaming={isStreaming && idx === turns.length - 1}
-          expandedBlocks={expandedBlocks}
-          onToggleExpand={onToggleExpand}
-          onApprove={onApprove}
-          onDeny={onDeny}
-          onApproveForQuestion={onApproveForQuestion}
-          onElicitation={onElicitation}
-        />
-      ))}
-      <div ref={messagesEndRef} />
-
-      {/* Suggested prompt */}
-      {suggestedPrompt && !isStreaming && (
-        <div className="px-3 pt-2">
-          <button
-            type="button"
-            onClick={() => onUseSuggestedPrompt(suggestedPrompt)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-accent-foreground bg-accent hover:bg-accent/70 rounded-full transition-colors"
-          >
-            <MessageSquare size={12} />
-            {suggestedPrompt}
-          </button>
+    <Virtuoso
+      className="flex-1 bg-muted/30"
+      data={turns}
+      initialTopMostItemIndex={999999}
+      followOutput={isStreaming ? 'smooth' : undefined}
+      computeItemKey={(_index, turn) => turn.id}
+      components={{ Footer }}
+      itemContent={(index, turn) => (
+        <div className="turn-view-container">
+          <TurnView
+            turn={turn}
+            expanded={expandedTurns.has(turn.id)}
+            onToggleTurn={onToggleTurn}
+            isStreaming={isStreaming && index === turns.length - 1}
+            expandedBlocks={expandedBlocks}
+            onToggleExpand={onToggleExpand}
+            onApprove={onApprove}
+            onDeny={onDeny}
+            onApproveForQuestion={onApproveForQuestion}
+            onElicitation={onElicitation}
+          />
         </div>
       )}
-    </div>
+    />
   )
 }

@@ -4,7 +4,7 @@
  * 从 Store 读取 turns 和 isStreaming，不再自己管理 Generator。
  * 页面只做展示，数据统一在 store 和状态机中管理。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { ChatMessageList } from '@/components/chat/chat-message-list'
@@ -39,9 +39,6 @@ export function SessionDetail() {
   // 展开/折叠状态
   const [expandedTurns, setExpandedTurns] = useState<Set<string>>(new Set())
   const [expandedBlocks, setExpandedBlocks] = useState<Set<string>>(new Set())
-
-  const messagesEndRef = useRef<HTMLDivElement>(null)
-  const hasScrolledOnLoad = useRef(false)
 
   // Stores — 选择原始 state，避免 store 方法作为 selector 导致无限重渲染
   const tasks = useTaskStore((s) => s.tasks)
@@ -158,17 +155,6 @@ export function SessionDetail() {
       setSessionFailed(currentSession.status === 'failed')
     }
   }, [sessionId, taskId])
-
-  // ─── 滚动到底部 ──────────────────────────────────────────────────
-
-  useEffect(() => {
-    if (!hasScrolledOnLoad.current && turns.length > 0) {
-      hasScrolledOnLoad.current = true
-      requestAnimationFrame(() => {
-        messagesEndRef.current?.scrollIntoView()
-      })
-    }
-  }, [turns])
 
   // ─── Callback handlers (no-ops for read-only mode) ────────────────
 
@@ -297,7 +283,6 @@ export function SessionDetail() {
         onApproveForQuestion={noop}
         onElicitation={noop}
         onUseSuggestedPrompt={noop}
-        messagesEndRef={messagesEndRef}
       />
 
       {/* 底部操作栏 - 卡片式设计（所有非终态状态都显示，包括 turn-error 让用户能强制关闭） */}

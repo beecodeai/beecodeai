@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { Virtuoso } from 'react-virtuoso'
 import { toast } from 'sonner'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { PageLayout } from '@/components/page-layout'
@@ -65,9 +66,8 @@ export function TaskDetail() {
   const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
   const [triggering, setTriggering] = useState(false)
 
-  const messagesEndRef = useRef<HTMLDivElement>(null)
-  const hasScrolledOnLoad = useRef(false)
-  const prevEventCount = useRef(0)
+  // Virtuoso 实例引用，用于手动控制滚动
+  const virtuosoRef = useRef(null)
 
   const task = tasks[id ?? '']
 
@@ -94,25 +94,9 @@ export function TaskDetail() {
     return eventLogs[id ?? ''] ?? []
   }, [eventLogs, id])
 
-  // 滚动到底部：初始加载 + 新消息到达
-  useEffect(() => {
-    const count = allEvents.length
-    // 初始加载时滚动一次
-    if (!hasScrolledOnLoad.current && count > 0) {
-      hasScrolledOnLoad.current = true
-      prevEventCount.current = count
-      requestAnimationFrame(() => {
-        messagesEndRef.current?.scrollIntoView()
-      })
-      return
-    }
-    // 新消息到达时滚动
-    if (count > prevEventCount.current) {
-      prevEventCount.current = count
-      requestAnimationFrame(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-      })
-    }
+  // 过滤掉 task_created 事件（信息已在 header 展示），只保留需要渲染的事件
+  const displayEvents = useMemo(() => {
+    return allEvents.filter((event) => event.type !== 'task_created')
   }, [allEvents])
 
   /** 发送评论（乐观更新：立即显示，后台发送） */
@@ -273,31 +257,36 @@ export function TaskDetail() {
         {/* Agent 按钮行（可横向滚动） */}
         <AgentButtonRow taskId={id ?? ''} onAgentClick={handleAgentClick} />
 
-        {/* Comments 列表 */}
-        <div className="flex-1 overflow-auto px-3 py-3 space-y-4 bg-muted/30">
-          {/* 事件流：Comments + 系统事件 */}
-          {allEvents.map((event) => {
+        {/* Comments 列表 — 虚拟滚动，只渲染可视区域 */}
+        <Virtuoso
+          ref={virtuosoRef}
+          className="flex-1 bg-muted/30"
+          data={displayEvents}
+          initialTopMostItemIndex={999999}
+          followOutput="smooth"
+          computeItemKey={(_index, event) =>
+            event.type === 'comment' ? (event.optimisticKey ?? event.id) : event.id
+          }
+          itemContent={(_index, event) => {
             if (event.type === 'comment') {
               return (
-                <CommentCard
-                  key={event.optimisticKey ?? event.id}
-                  comment={event}
-                  agentDisplayName={event.author_id ?? undefined}
-                  onMentionClick={handleMentionClick}
-                  onRetry={handleRetry}
-                />
+                <div className="px-3 py-2 comment-card-container">
+                  <CommentCard
+                    comment={event}
+                    agentDisplayName={event.author_id ?? undefined}
+                    onMentionClick={handleMentionClick}
+                    onRetry={handleRetry}
+                  />
+                </div>
               )
             }
-            if (event.type === 'task_created') {
-              // task_created 不展示，信息已在 header
-              return null
-            }
-            return <SystemEventCard key={event.id} event={event} getAgentName={getAgentName} />
-          })}
-
-          {/* Scroll anchor */}
-          <div ref={messagesEndRef} />
-        </div>
+            return (
+              <div className="px-3 py-2">
+                <SystemEventCard event={event} getAgentName={getAgentName} />
+              </div>
+            )
+          }}
+        />
 
         {/* 底部操作区域 */}
         <TaskInputBar
