@@ -15,7 +15,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "check:zustand": "node scripts/check-zustand-selectors.mjs",
-    "prepare": "husky"
+    "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg"
   },
   "dependencies": {
     "@capacitor-community/safe-area": "^8.0.1",
@@ -79,19 +79,12 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
     "babel-plugin-react-compiler": "^1.0.0",
-    "husky": "^9.1.7",
     "jsdom": "^29.1.1",
-    "lint-staged": "^17.0.7",
     "playwright": "^1.61.0",
     "react-compiler-runtime": "^19.0.0-beta-af1b7da-20250417",
     "tailwindcss": "^4.1.7",
     "typescript": "~6.0.2",
     "vite": "^8.0.12",
     "vitest": "^4.1.8"
-  },
-  "lint-staged": {
-    "*.{js,ts,cjs,mjs,jsx,tsx,json,jsonc}": [
-      "biome check --write --no-errors-on-unmatched --staged"
-    ]
   }
 }

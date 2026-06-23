@@ -65,9 +65,7 @@ export function extractMentions(content: string): ExtractedMentions {
  * 自动排除 EXCLUDED_MENTION_AGENT_IDS 中的 ID（如 @boss 仅表示通知，不是分配）。
  */
 export function extractMentionedAgentIds(content: string): string[] {
-  return extractMentions(content).agent_ids.filter(
-    (id) => !EXCLUDED_MENTION_AGENT_IDS.has(id),
-  )
+  return extractMentions(content).agent_ids.filter((id) => !EXCLUDED_MENTION_AGENT_IDS.has(id))
 }
 
 /**

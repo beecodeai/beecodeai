@@ -18,7 +18,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
-    "prepare": "husky"
+    "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg"
   },
   "keywords": ["claude", "ai-agent", "claude-code", "agent-sdk", "daemon"],
   "author": "beecodeai <noreply@beecodeai.com>",
@@ -51,7 +51,6 @@
     "@types/uuid": "^10.0.0",
     "@types/ws": "^8.18.0",
     "drizzle-kit": "^0.31.10",
-    "husky": "^9.1.7",
     "tsx": "^4.19.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.8"
