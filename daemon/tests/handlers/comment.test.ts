@@ -242,8 +242,7 @@ describe('handleCommentCreate', () => {
       await handleCommentCreate(ctx, {
         task_id: 'repo1_1',
         author_type: 'agent',
-        content:
-          '[@boss](mention://agent/boss) [@agent-a](mention://agent/agent-a) please check',
+        content: '[@boss](mention://agent/boss) [@agent-a](mention://agent/agent-a) please check',
       })
       // Should create agents_updated event only for agent-a (boss excluded)
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
