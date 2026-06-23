@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  EXCLUDED_MENTION_AGENT_IDS,
   extractMentionedAgentIds,
   extractMentionedTaskIds,
   extractMentions,
@@ -97,5 +98,11 @@ describe('extractMentionedTaskIds', () => {
   it('returns only task ids', () => {
     const content = '[@agent](mention://agent/agent) [#task](mention://task/task)'
     expect(extractMentionedTaskIds(content)).toEqual(['task'])
+  })
+})
+
+describe('EXCLUDED_MENTION_AGENT_IDS', () => {
+  it('contains boss', () => {
+    expect(EXCLUDED_MENTION_AGENT_IDS.has('boss')).toBe(true)
   })
 })

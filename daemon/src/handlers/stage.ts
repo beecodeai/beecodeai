@@ -24,7 +24,7 @@ import {
 } from '../schemas/wire-inbound/stage'
 import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
 import { StageRowSchema } from '../schemas/wire-outbound/stages'
-import { extractMentionedAgentIds } from '../utils/markdown-mentions'
+import { EXCLUDED_MENTION_AGENT_IDS, extractMentionedAgentIds } from '../utils/markdown-mentions'
 
 export const handleStageList: RpcHandler = async (_ctx, rawParams) => {
   parseInbound('stage/list', StageListParamsSchema, rawParams)
@@ -43,9 +43,11 @@ export const handleStageGet: RpcHandler = async (_ctx, rawParams) => {
 export const handleStageCreate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('stage/create', StageCreateParamsSchema, rawParams)
 
-  // 从 auto_comment 中自动提取 mentioned_agent_ids
+  // 从 auto_comment 中自动提取 mentioned_agent_ids，排除不应自动分配的 agent
   const mentioned_agent_ids = params.auto_comment
-    ? extractMentionedAgentIds(params.auto_comment)
+    ? extractMentionedAgentIds(params.auto_comment).filter(
+        (id) => !EXCLUDED_MENTION_AGENT_IDS.has(id),
+      )
     : []
 
   try {
@@ -73,9 +75,11 @@ export const handleStageUpdate: RpcHandler = async (_ctx, rawParams) => {
   } = {}
   if (params.auto_comment !== undefined) {
     cleanUpdates.auto_comment = params.auto_comment
-    // 从 auto_comment 中自动提取 mentioned_agent_ids
+    // 从 auto_comment 中自动提取 mentioned_agent_ids，排除不应自动分配的 agent
     cleanUpdates.mentioned_agent_ids = params.auto_comment
-      ? extractMentionedAgentIds(params.auto_comment)
+      ? extractMentionedAgentIds(params.auto_comment).filter(
+          (id) => !EXCLUDED_MENTION_AGENT_IDS.has(id),
+        )
       : []
   }
   if (Object.keys(cleanUpdates).length === 0) {
