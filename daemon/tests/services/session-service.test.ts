@@ -322,9 +322,9 @@ describe('buildAgentSdkOptions', () => {
       expect(opts.forwardSubagentText).toBe(true)
     })
 
-    it('disables includeHookEvents to reduce websocket traffic', async () => {
+    it('enables includeHookEvents for hook lifecycle visibility', async () => {
       const opts = await buildAgentSdkOptions('/tmp/workdir')
-      expect(opts.includeHookEvents).toBe(false)
+      expect(opts.includeHookEvents).toBe(true)
     })
   })
 
