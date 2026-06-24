@@ -1,0 +1,20 @@
+# 依赖与缓存
+node_modules/
+.vite/
+
+# 构建产物
+dist/
+build/
+
+# 测试与覆盖率
+coverage/
+
+# 运行时 SQLite
+*.db
+*.db-journal
+*.db-wal
+*.sqlite
+
+# 日志与临时
+*.log
+tmp/
