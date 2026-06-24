@@ -172,6 +172,11 @@ export function SessionDetail() {
       const { lastUUID, lastSeq } = getIncrementalAnchor(sid)
       try {
         const result = await client.subscribeSession(sid, { lastSeq, lastUUID })
+        // 竞态保护：订阅完成时已切换到其他 session → 清理本次订阅
+        if (subscribedSidRef.current !== sid) {
+          client.unsubscribeSession(sid).catch(() => undefined)
+          return
+        }
         subscriptionRegistry.registerSession(sid)
 
         // 3. Gap 检测：buffer 截断 vs store 已有数据
@@ -191,7 +196,10 @@ export function SessionDetail() {
         }
       } catch (err) {
         console.error('[SessionDetail] subscribe failed:', err)
-        subscribedSidRef.current = null
+        // 仅当仍是当前目标时才清空（避免覆盖新 session 的订阅状态）
+        if (subscribedSidRef.current === sid) {
+          subscribedSidRef.current = null
+        }
       }
     })()
   }, [sessionId, session, session?.status])
