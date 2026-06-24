@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import type { VirtuosoHandle } from 'react-virtuoso'
 import { Virtuoso } from 'react-virtuoso'
 import { toast } from 'sonner'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
@@ -67,8 +68,8 @@ export function TaskDetail() {
   const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
   const [triggering, setTriggering] = useState(false)
 
-  // Virtuoso 实例引用，用于手动控制滚动
-  const virtuosoRef = useRef(null)
+  // Virtuoso 实例引用，用于首次数据加载后滚到底部
+  const virtuosoRef = useRef<VirtuosoHandle>(null)
 
   const task = tasks[id ?? '']
 
@@ -102,6 +103,14 @@ export function TaskDetail() {
 
   // 逐条预估 item 高度，让 Virtuoso 初始总滚动高度更准，减少"测量修正跳动"
   const heightEstimates = useMemo(() => estimateEventHeights(displayEvents), [displayEvents])
+
+  // 数据首次加载完成后滚到底部（最新评论）
+  // 不能用 initialTopMostItemIndex 因为首次渲染时数据为空（异步加载），会导致定位在顶部
+  useEffect(() => {
+    if (displayEvents.length > 0 && virtuosoRef.current) {
+      virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end' })
+    }
+  }, [displayEvents.length])
 
   /** 发送评论（乐观更新：立即显示，后台发送） */
   const handleSend = useCallback(
@@ -271,7 +280,6 @@ export function TaskDetail() {
           increaseViewportBy={{ top: 800, bottom: 800 }}
           minOverscanItemCount={4}
           skipAnimationFrameInResizeObserver
-          initialTopMostItemIndex={displayEvents.length > 0 ? displayEvents.length - 1 : 0}
           followOutput="smooth"
           computeItemKey={(_index, event) =>
             event.type === 'comment' ? (event.optimisticKey ?? event.id) : event.id

@@ -4,7 +4,10 @@
  * 验证高度预估函数的逻辑正确性，覆盖各类 Markdown 内容形态和边界情况。
  */
 import { describe, expect, it } from 'vitest'
-import { estimateCommentHeight, estimateEventHeights } from '../../src/utils/comment-height-estimate'
+import {
+  estimateCommentHeight,
+  estimateEventHeights,
+} from '../../src/utils/comment-height-estimate'
 
 describe('estimateCommentHeight', () => {
   it('空内容返回基础 chrome 高度', () => {
