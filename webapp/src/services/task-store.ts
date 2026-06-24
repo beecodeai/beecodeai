@@ -88,6 +88,8 @@ interface TaskActions {
   ) => Promise<void>
   /** 触发重复任务（幂等，返回触发后的最新任务） */
   triggerTask: (taskId: string) => Promise<TaskConfig>
+  /** 复制任务到另一个代码库，返回新任务 */
+  copyTask: (id: string, targetRepoId: string) => Promise<TaskConfig>
   closeTask: (id: string) => Promise<void>
   reopenTask: (id: string) => Promise<void>
   updateAgents: (id: string, add?: string[], remove?: string[]) => Promise<void>
@@ -379,6 +381,21 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     })
     const config = fromApi(res)
     set((s) => ({ tasks: { ...s.tasks, [taskId]: config } }))
+    return config
+  },
+
+  copyTask: async (id, targetRepoId) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 daemon')
+    const res = await client.task.copy({
+      id,
+      target_repo_id: targetRepoId,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    const config = fromApi(res)
+    // 将新任务加入缓存
+    set((s) => ({ tasks: { ...s.tasks, [config.id]: config } }))
     return config
   },
 

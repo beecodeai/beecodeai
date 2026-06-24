@@ -8,6 +8,7 @@ import { Copy, Pencil, X } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { describeRrule } from '@/lib/rrule'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
@@ -39,6 +40,7 @@ export function TaskDetailSheet({
   const stageConfig = task.stage ? useStageStore.getState().getStage(task.stage) : null
   const isOrphaned = task.stage !== null && stageConfig === undefined
   const [removingId, setRemovingId] = useState<string | null>(null)
+  const [copyDialogOpen, setCopyDialogOpen] = useState(false)
 
   // 统计：评论数、事件数
   const commentCount = eventLogs.filter((e) => e.type === 'comment').length
@@ -208,6 +210,16 @@ export function TaskDetailSheet({
             <p>更新于 {formatDateTime(task.updatedAt)}</p>
           </div>
 
+          {/* 操作按钮 */}
+          <button
+            type="button"
+            onClick={() => setCopyDialogOpen(true)}
+            className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg text-[14px] text-slate-600 hover:bg-slate-50 active:scale-[0.98] transition-all"
+          >
+            <Copy size={16} className="text-slate-400" />
+            复制到其他项目...
+          </button>
+
           {/* 重复任务配置 */}
           {task.isRecurring && (
             <div className="border-t border-slate-100 pt-4 space-y-2">
@@ -240,6 +252,14 @@ export function TaskDetailSheet({
           )}
         </div>
       </DrawerContent>
+
+      {/* 复制任务对话框 */}
+      <CopyTaskDialog
+        open={copyDialogOpen}
+        onClose={() => setCopyDialogOpen(false)}
+        taskId={task.id}
+        currentRepoId={task.repoId}
+      />
     </Drawer>
   )
 }

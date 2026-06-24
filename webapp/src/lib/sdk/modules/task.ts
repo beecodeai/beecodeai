@@ -72,4 +72,13 @@ export class TaskModule {
   }): Promise<TaskResponse> {
     return this.#http.post('task/trigger', { ...params })
   }
+
+  copy(params: {
+    id: string
+    target_repo_id: string
+    author_id: string
+    author_type: 'human' | 'agent'
+  }): Promise<TaskResponse> {
+    return this.#http.post('task/copy', { ...params })
+  }
 }
