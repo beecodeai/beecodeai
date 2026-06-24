@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { isSdkError } from '@/lib/sdk/errors'
 import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
@@ -34,12 +35,12 @@ type Step = 'select' | 'confirm'
 
 export function CopyTaskDialog({ open, onClose, taskId, currentRepoId }: CopyTaskDialogProps) {
   const navigate = useNavigate()
-  const { repos, fetchRepos } = useRepoStore()
+  const { repos, loading: reposLoading, fetchRepos } = useRepoStore()
   const { copyTask } = useTaskStore()
 
   const [step, setStep] = useState<Step>('select')
   const [selectedRepoId, setSelectedRepoId] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [copying, setCopying] = useState(false)
 
   // 可选 repo 列表：排除当前 repo
   const availableRepos = repos.filter((r) => r.id !== currentRepoId)
@@ -50,7 +51,7 @@ export function CopyTaskDialog({ open, onClose, taskId, currentRepoId }: CopyTas
       fetchRepos()
       setStep('select')
       setSelectedRepoId(null)
-      setLoading(false)
+      setCopying(false)
     }
   }, [open, fetchRepos])
 
@@ -69,7 +70,7 @@ export function CopyTaskDialog({ open, onClose, taskId, currentRepoId }: CopyTas
 
   const handleCopy = useCallback(async () => {
     if (!selectedRepoId) return
-    setLoading(true)
+    setCopying(true)
     try {
       const newTask = await copyTask(taskId, selectedRepoId)
       toast.success('任务已复制')
@@ -77,25 +78,24 @@ export function CopyTaskDialog({ open, onClose, taskId, currentRepoId }: CopyTas
       // 跳转到新任务详情页
       navigate(`/home/tasks/${newTask.id}`)
     } catch (e) {
-      const message = e instanceof Error ? e.message : '复制失败'
-      // 特殊错误码处理
-      if (message.includes('TaskHasActiveSessions')) {
+      if (isSdkError(e) && e.code === 'TaskHasActiveSessions') {
         toast.error('请先关闭 Agent 后再复制')
       } else {
+        const message = e instanceof Error ? e.message : '复制失败'
         toast.error(message)
       }
     } finally {
-      setLoading(false)
+      setCopying(false)
     }
   }, [selectedRepoId, taskId, copyTask, onClose, navigate])
 
   const handleClose = useCallback(() => {
-    if (!loading) {
+    if (!copying) {
       onClose()
     }
-  }, [loading, onClose])
+  }, [copying, onClose])
 
-  const selectedRepo = repos.find((r) => r.id === selectedRepoId)
+  const selectedRepoId_display = selectedRepoId ?? '未知项目'
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
@@ -108,7 +108,11 @@ export function CopyTaskDialog({ open, onClose, taskId, currentRepoId }: CopyTas
             </DialogHeader>
 
             <div className="py-4">
-              {availableRepos.length === 0 ? (
+              {reposLoading ? (
+                <div className="flex items-center justify-center py-6">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : availableRepos.length === 0 ? (
                 <p className="text-sm text-muted-foreground text-center py-6">没有其他可用项目</p>
               ) : (
                 <div className="flex flex-wrap gap-2">
@@ -144,7 +148,7 @@ export function CopyTaskDialog({ open, onClose, taskId, currentRepoId }: CopyTas
           <>
             <DialogHeader>
               <DialogTitle>确认复制</DialogTitle>
-              <DialogDescription>将在 {selectedRepo?.id} 创建新任务</DialogDescription>
+              <DialogDescription>将在 {selectedRepoId_display} 创建新任务</DialogDescription>
             </DialogHeader>
 
             <div className="py-3 text-sm text-muted-foreground space-y-1.5">
@@ -153,11 +157,11 @@ export function CopyTaskDialog({ open, onClose, taskId, currentRepoId }: CopyTas
             </div>
 
             <DialogFooter>
-              <Button variant="ghost" onClick={handleBack} disabled={loading}>
+              <Button variant="ghost" onClick={handleBack} disabled={copying}>
                 返回
               </Button>
-              <Button variant="primary" onClick={handleCopy} disabled={loading}>
-                {loading ? (
+              <Button variant="primary" onClick={handleCopy} disabled={copying}>
+                {copying ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     复制中...
