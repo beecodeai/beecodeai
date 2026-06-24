@@ -33,12 +33,15 @@ import { useTaskStore } from '@/services/task-store'
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** 从 store 的 messages 中获取 session 最后收到的 seq（用于增量重订阅） */
-function getLastSeq(sessionId: string): number {
+/** 从 store 的 messages 中获取增量定位锚点（uuid 优先于 seq） */
+function getIncrementalAnchor(sessionId: string): { lastUUID?: string; lastSeq: number } {
   const messages = useSessionStore.getState().messages[sessionId]
-  if (!messages || messages.length === 0) return -1
-  const last = messages[messages.length - 1] as { seq?: number }
-  return last?.seq ?? -1
+  if (!messages || messages.length === 0) return { lastSeq: -1 }
+  const last = messages[messages.length - 1] as Record<string, unknown>
+  // UUID 兼容两种来源：WS StreamEvent 在 data.uuid，HTTP SessionMessage 直接有 uuid
+  const lastUUID = (last.data as Record<string, unknown>)?.uuid ?? last.uuid
+  const lastSeq = (last.seq as number) ?? -1
+  return { lastUUID: typeof lastUUID === 'string' ? lastUUID : undefined, lastSeq }
 }
 
 // ---------------------------------------------------------------------------
@@ -179,10 +182,10 @@ export function SessionDetail() {
         }
       }
 
-      // 2. 从 store 获取 lastSeq 做增量订阅
-      const lastSeq = getLastSeq(sid)
+      // 2. 从 store 获取增量定位锚点（uuid 优先，seq 兜底）
+      const { lastUUID, lastSeq } = getIncrementalAnchor(sid)
       try {
-        const result = await client.subscribeSession(sid, { lastSeq })
+        const result = await client.subscribeSession(sid, { lastSeq, lastUUID })
         subscriptionRegistry.registerSession(sid)
 
         // 3. Gap 检测：buffer 截断导致 lastSeq+1 < firstAvailableSeq
