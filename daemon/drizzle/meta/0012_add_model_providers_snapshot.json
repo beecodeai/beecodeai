@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": "6",
   "dialect": "sqlite",
   "id": "0012_add_model_providers",
   "prevId": "0011_recurring_scheduler_fe3525",
