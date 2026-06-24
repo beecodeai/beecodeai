@@ -54,7 +54,7 @@ export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
         git_url,
         branch,
         description,
-        subdirectory: subdirectory ?? undefined,
+        subdirectory: subdirectory || undefined,
       }),
     )
   } catch (e: unknown) {
