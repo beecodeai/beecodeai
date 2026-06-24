@@ -177,9 +177,9 @@ export function SessionDetail() {
         // 3. Gap 检测：buffer 截断 vs store 已有数据
         // seq 路径：lastSeq+1 < firstAvailableSeq → 中间有截断丢失
         const seqGap = lastSeq >= 0 && lastSeq + 1 < result.firstAvailableSeq
-        // UUID 路径：store 有数据但无 seq（HTTP 来源），无法用 seq 验证 → 保守重载
-        const uuidFallback = lastSeq < 0 && lastUUID
-        if (seqGap || uuidFallback) {
+        // UUID 路径：effectiveLastSeq===-1 表示 lastUUID 在 buffer 中未命中（已截断）
+        const uuidMiss = lastSeq < 0 && lastUUID && result.effectiveLastSeq === -1
+        if (seqGap || uuidMiss) {
           console.warn(
             `[SessionDetail] gap detected for ${sid}: lastSeq=${lastSeq} lastUUID=${lastUUID ?? '-'} firstAvailable=${result.firstAvailableSeq}`,
           )

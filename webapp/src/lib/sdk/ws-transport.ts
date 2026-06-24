@@ -39,6 +39,8 @@ export interface WsTransportConfig {
 /** subscribe RPC 应答内容（subscribe-response.result）。 */
 export interface SubscribeResult {
   firstAvailableSeq: number
+  /** daemon 实际解析到的起始 seq（lastUUID 命中则为命中 seq，否则为 lastSeq） */
+  effectiveLastSeq: number
   status: AgentState
 }
 
