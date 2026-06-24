@@ -73,7 +73,10 @@ export const handleRepoUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.git_url !== undefined) cleanUpdates.git_url = params.git_url
   if (params.branch !== undefined) cleanUpdates.branch = params.branch
   if (params.description !== undefined) cleanUpdates.description = params.description
-  if (params.subdirectory !== undefined) cleanUpdates.subdirectory = params.subdirectory
+  if (params.subdirectory !== undefined) {
+    const val = params.subdirectory
+    cleanUpdates.subdirectory = val === '' || val === null ? null : val
+  }
   if (Object.keys(cleanUpdates).length === 0) {
     throw new RpcError('InvalidParams', '请求体为空')
   }

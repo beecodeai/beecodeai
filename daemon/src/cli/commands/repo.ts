@@ -57,7 +57,7 @@ export function registerRepoCommands(program: Command): void {
           }
           if (opts.gitUrl) params.git_url = opts.gitUrl
           if (opts.description) params.description = opts.description
-          if (opts.subdirectory) params.subdirectory = opts.subdirectory
+          if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
 
           const result = await apiCall('repo/create', params)
           output(result, (data) => {

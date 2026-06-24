@@ -63,7 +63,7 @@ export function RepoDetail() {
         gitUrl: gitUrl || undefined,
         branch: branch || undefined,
         description: description || undefined,
-        subdirectory: subdirectory || undefined,
+        subdirectory: subdirectory || null,
       })
       toast.success('保存成功')
       navigate(-1)

@@ -57,7 +57,7 @@ export function RepoCreate() {
         gitUrl: gitUrl || undefined,
         branch: branch || undefined,
         description: description || undefined,
-        subdirectory: subdirectory || undefined,
+        subdirectory: subdirectory || null,
       })
       toast.success('代码库已创建')
       navigate(-1)
