@@ -194,7 +194,7 @@ describe('ReconnectHandler', () => {
     expect(subscriptionRegistryMock.registerTask).toHaveBeenCalledWith('task-new', 5)
   })
 
-  it('重连时发现新 active session 并自动订阅', async () => {
+  it('重连时不自动订阅 registry 外的 session（页面级按需管理）', async () => {
     const { initReconnectHandler } = await import('@/services/reconnect-handler.js')
     sessionStoreMock.getAllActiveSessions.mockReturnValue([{ id: 'session-new' }])
     subscriptionRegistryMock.hasSession.mockImplementation((id: string) => id !== 'session-new')
@@ -209,12 +209,12 @@ describe('ReconnectHandler', () => {
     emitStatus('connected')
     await flush()
 
-    expect(clientMock.session.getMessages).toHaveBeenCalledWith({
+    // session 订阅改为页面级管理，不再在重连时自动订阅新 session
+    expect(clientMock.session.getMessages).not.toHaveBeenCalledWith({
       sessionId: 'session-new',
     })
-    expect(sessionStoreMock.setMessages).toHaveBeenCalledWith('session-new', [{ id: 'm1' }])
-    expect(clientMock.subscribeSession).toHaveBeenCalledWith('session-new')
-    expect(subscriptionRegistryMock.registerSession).toHaveBeenCalledWith('session-new')
+    expect(clientMock.subscribeSession).not.toHaveBeenCalledWith('session-new')
+    expect(subscriptionRegistryMock.registerSession).not.toHaveBeenCalledWith('session-new')
   })
 
   it('cleanup 后不再响应 status 变化', async () => {

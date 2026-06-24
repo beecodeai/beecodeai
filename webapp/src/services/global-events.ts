@@ -3,22 +3,17 @@
  *
  * Daemon 通过 WebSocket global-event 帧推送 3 种全局通知：
  *  - task.created: 新 task 创建 → 加入 taskStore + 立即 subscribe-task
- *  - session.created: 新 session 创建 → 加入 sessionStore + 立即 subscribe-session
- *  - session.updated: session 字段变化 → 更新 sessionStore + 终态时 unsubscribe
+ *  - session.created: 新 session 创建 → 加入 sessionStore（订阅由页面级管理）
+ *  - session.updated: session 字段变化 → 更新 sessionStore + 终态时防御性 unsubscribe
  *
  * ws-transport.ts 的 dispatchGlobalEvent 已抽取 `msg.event` 字段。
  *
  * 全局通知不保证可靠性（无序列号），客户端丢失后通过拉快照恢复。
  */
 
-import { toast } from 'sonner'
 import type { GlobalStreamEvent, SessionRow, TaskResponse } from '@/lib/schemas/index.js'
 import { getClient } from '@/services/agent-client.js'
-import {
-  isActiveSessionStatus,
-  isTerminalSessionStatus,
-  useSessionStore,
-} from '@/services/session-store.js'
+import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store.js'
 import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
 
@@ -83,31 +78,8 @@ function handleSessionCreated(session: SessionRow | undefined): void {
     console.warn('[GlobalEvents] session.created missing session')
     return
   }
-  // 1. 加入 sessionStore
+  // 加入 sessionStore（订阅由页面级生命周期管理，进入详情页时按需订阅）
   useSessionStore.getState().addSessionFromApi(session)
-
-  // 2. 异步：拉历史 messages + subscribe-session
-  void (async () => {
-    const client = getClient()
-    if (!client) {
-      console.warn('[GlobalEvents] no client, skip subscribe-session', session.id)
-      return
-    }
-    try {
-      const res = await client.session.getMessages({ sessionId: session.id })
-      const messages = res && Array.isArray(res.messages) ? res.messages : []
-      useSessionStore.getState().setMessages(session.id, messages as unknown[])
-      // 计算 turns
-      useSessionStore.getState().buildTurns(session.id)
-      // 订阅 session（只发 RPC，不创建 Generator）
-      await client.subscribeSession(session.id)
-      subscriptionRegistry.registerSession(session.id)
-    } catch (err) {
-      console.warn(`[GlobalEvents] session.created subscribe failed for ${session.id}`, err)
-      // 显示错误信息给用户
-      toast.error(`Session 订阅失败: ${err instanceof Error ? err.message : '未知错误'}`)
-    }
-  })()
 }
 
 function handleSessionUpdated(session: SessionRow | undefined): void {
@@ -116,16 +88,10 @@ function handleSessionUpdated(session: SessionRow | undefined): void {
     return
   }
 
-  // 获取更新前的状态，用于判断是否从终态变为 active
-  const state = useSessionStore.getState()
-  const sessions = state.sessions ?? {}
-  const prevSession = sessions[session.task_id]?.find((s) => s.id === session.id)
-  const wasEnded = prevSession && isTerminalSessionStatus(prevSession.status)
-
   // 1. 更新 sessionStore
-  state.updateSessionFromApi(session)
+  useSessionStore.getState().updateSessionFromApi(session)
 
-  // 2. 终态时 unsubscribe（保留 messages 历史记录）
+  // 2. 终态时 unsubscribe（防御性清理，保留 messages 历史记录）
   if (isTerminalSessionStatus(session.status)) {
     void (async () => {
       const client = getClient()
@@ -137,31 +103,8 @@ function handleSessionUpdated(session: SessionRow | undefined): void {
         console.warn(`[GlobalEvents] session.updated unsubscribe failed for ${session.id}`, err)
       }
     })()
-    return
   }
-
-  // 3. 从终态变为 active：重新订阅 + 加载消息
-  if (wasEnded && isActiveSessionStatus(session.status)) {
-    void (async () => {
-      const client = getClient()
-      if (!client) {
-        console.warn('[GlobalEvents] no client, skip re-subscribe for resumed session', session.id)
-        return
-      }
-      try {
-        // 拉历史消息并构建 turns
-        const res = await client.session.getMessages({ sessionId: session.id })
-        const messages = res && Array.isArray(res.messages) ? res.messages : []
-        useSessionStore.getState().setMessages(session.id, messages as unknown[])
-        useSessionStore.getState().buildTurns(session.id)
-        // 重新订阅 session
-        await client.subscribeSession(session.id)
-        subscriptionRegistry.registerSession(session.id)
-      } catch (err) {
-        console.warn(`[GlobalEvents] session.updated re-subscribe failed for ${session.id}`, err)
-      }
-    })()
-  }
+  // 注：从终态恢复为 active 时，由当前查看的页面组件负责重新订阅
 }
 
 // ---------------------------------------------------------------------------

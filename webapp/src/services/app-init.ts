@@ -1,15 +1,17 @@
 /**
- * App 初始化 — 仪表盘模式全量加载 (v4.3 三类事件模型)
+ * 仪表盘模式启动数据加载 + 订阅（v4.3 三类事件模型）
  *
- * 启动时拉全量历史 + 订阅增量更新：
+ * 启动时拉全量历史 + 订阅 task 增量更新：
  *  1. 全局资源：agents / repos / tasks / sessions
  *  2. 对每个 task: 拉全量 events + subscribe-task
- *  3. 对每个 active session: 拉 messages + subscribe-session
  *
  * 实时事件通过全局监听器分发：
  *  - global-event → global-events.ts (3 种全局通知)
  *  - task-event → task-events.ts (8 种业务事件)
  *  - session-event → session-events.ts (SDK 消息 → 派生状态)
+ *
+ * 注意：session 订阅改为页面级生命周期管理（进入详情页订阅、离开取消），
+ * 不再在启动时全量订阅。详见 session-detail.tsx。
  *
  * 局域网环境，数据量不是瓶颈；功能完整性优先。
  */
@@ -30,7 +32,9 @@ import { useTaskStore } from '@/services/task-store.js'
  * 步骤：
  *  1. fetchAgents / fetchRepos / fetchTasks / fetchAllSessions
  *  2. 对每个 task：拉 events + subscribe-task
- *  3. 对每个 active session：拉 messages + subscribe
+ *
+ * 注意：session 订阅改为页面级生命周期管理（进入详情页订阅、离开取消），
+ * 不再在启动时全量订阅。详见 session-detail.tsx。
  *
  * 失败的子任务用 warn 跳过，不阻塞整体启动。
  *
@@ -69,24 +73,7 @@ export async function initAppData(): Promise<void> {
     }),
   )
 
-  // 3. 对每个 active session 拉 messages + subscribe-session
-  const activeSessions = useSessionStore.getState().getAllActiveSessions()
-  await Promise.all(
-    activeSessions.map(async (s) => {
-      try {
-        const res = await client.session.getMessages({ sessionId: s.id })
-        const messages = res && Array.isArray(res.messages) ? res.messages : []
-        useSessionStore.getState().setMessages(s.id, messages as unknown[])
-        // 计算 turns
-        useSessionStore.getState().buildTurns(s.id)
-        // 订阅 session（只发 RPC，不创建 Generator）
-        await client.subscribeSession(s.id)
-        subscriptionRegistry.registerSession(s.id)
-      } catch (err) {
-        console.warn(`initAppData: subscribe session ${s.id} failed`, err)
-      }
-    }),
-  )
+  // 3. Session 消息改为按需加载（进入详情页时），不再启动时全量订阅
 }
 
 /**
