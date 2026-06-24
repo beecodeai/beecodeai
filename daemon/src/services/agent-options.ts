@@ -5,6 +5,10 @@
  * 供 session-lifecycle 使用。
  */
 
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
 import { getSessionInfo, type Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../env-utils'
 import { findClaudeCodePath } from './claude-path'
@@ -24,6 +28,52 @@ export const DEFAULT_DISABLED_TOOLS = [
   'ExitWorktree',
   'AskUserQuestion',
 ] as const
+
+/**
+ * 读取 settings.json 中的 env，找出 provider 未定义的
+ * ANTHROPIC_* / CLAUDE_* key，将其设为空字符串，
+ * 防止 settings.json 中上一个 provider 的旧值泄漏到当前 session。
+ *
+ * 类似 claude-code-config-switcher PR #86 的 buildProviderSettingsJSON 逻辑：
+ * - provider 定义了的 key → 保留 provider 值
+ * - provider 未定义的 ANTHROPIC_* / CLAUDE_* key → 设为 ""，让 Claude Code 回退默认值
+ * - 非 ANTHROPIC_ / CLAUDE_ 前缀的 key → 不处理（由 settings.json 层保留）
+ *
+ * @param userEnv - provider 定义的 env 变量
+ * @param settingsPath - settings.json 路径（测试注入用，默认 ~/.claude/settings.json）
+ * @returns 合并了空白覆盖后的 env 对象
+ */
+export function resolveStaleEnvOverrides(
+  userEnv: Record<string, string>,
+  settingsPath?: string,
+): Record<string, string> {
+  const path = settingsPath ?? join(homedir(), '.claude', 'settings.json')
+
+  let settingsJson: unknown
+  try {
+    const raw = readFileSync(path, 'utf-8')
+    settingsJson = JSON.parse(raw)
+  } catch {
+    // settings.json 不存在或无法解析 → 无需覆盖，直接返回原值
+    return userEnv
+  }
+
+  const settingsEnv = (settingsJson as Record<string, unknown>)?.env as
+    | Record<string, string>
+    | undefined
+  if (!settingsEnv || typeof settingsEnv !== 'object') {
+    return userEnv
+  }
+
+  const result = { ...userEnv }
+  for (const key of Object.keys(settingsEnv)) {
+    if ((key.startsWith('ANTHROPIC_') || key.startsWith('CLAUDE_')) && !(key in userEnv)) {
+      result[key] = ''
+    }
+  }
+
+  return result
+}
 
 /**
  * 构造 Agent SDK Options — 强制 bypassPermissions + 默认禁用交互式工具。
@@ -84,7 +134,13 @@ export async function buildAgentSdkOptions(
   // 原因：~/.claude/settings.json 的 env 优先级高于命令行环境变量（options.env），
   // 如果直接放 options.env 会被 settings.json 覆盖，导致切换 provider 时第三方 API 返回 400。
   // settings.env 属于 "flag settings" 层，优先级最高（见 SDK sdk.d.ts:1618-1634）。
-  const userEnv = (user.env as Record<string, string> | undefined) ?? {}
+  //
+  // resolveStaleEnvOverrides 确保 provider 未定义的 ANTHROPIC_*/CLAUDE_* key 被设为空字符串，
+  // 防止 settings.json 中上一个 provider 的旧值（如 ANTHROPIC_MODEL）泄漏到当前 session。
+  // 仅在有 provider env 时才调用（无 provider env 时不需处理 stale key）。
+  const rawUserEnv = (user.env as Record<string, string> | undefined) ?? {}
+  const hasProviderEnv = Object.keys(rawUserEnv).length > 0
+  const userEnv = hasProviderEnv ? resolveStaleEnvOverrides(rawUserEnv) : rawUserEnv
   let settings = user.settings as Record<string, unknown> | undefined
   if (Object.keys(userEnv).length > 0) {
     settings = { ...(settings ?? {}), env: userEnv }
