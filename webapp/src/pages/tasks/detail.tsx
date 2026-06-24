@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import type { VirtuosoHandle } from 'react-virtuoso'
 import { Virtuoso } from 'react-virtuoso'
 import { toast } from 'sonner'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
@@ -23,6 +24,7 @@ import { useAgentStore } from '@/services/agent-store'
 import { useSessionStore } from '@/services/session-store'
 import { useStageStore } from '@/services/stage-store'
 import { useTaskStore } from '@/services/task-store'
+import { estimateEventHeights } from '@/utils/comment-height-estimate'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 
 /** 从评论内容中提取 mentioned agent IDs */
@@ -66,8 +68,8 @@ export function TaskDetail() {
   const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
   const [triggering, setTriggering] = useState(false)
 
-  // Virtuoso 实例引用，用于手动控制滚动
-  const virtuosoRef = useRef(null)
+  // Virtuoso 实例引用，用于首次数据加载后滚到底部
+  const virtuosoRef = useRef<VirtuosoHandle>(null)
 
   const task = tasks[id ?? '']
 
@@ -98,6 +100,19 @@ export function TaskDetail() {
   const displayEvents = useMemo(() => {
     return allEvents.filter((event) => event.type !== 'task_created')
   }, [allEvents])
+
+  // 逐条预估 item 高度，让 Virtuoso 初始总滚动高度更准，减少"测量修正跳动"
+  const heightEstimates = useMemo(() => estimateEventHeights(displayEvents), [displayEvents])
+
+  // 数据首次加载完成后滚到底部（最新评论）
+  // 用 boolean 依赖（而非 length 数值），确保只在"空→有"触发一次，
+  // 后续新事件到达由 followOutput 处理（用户在底部才跟随，读历史不打扰）
+  const hasData = displayEvents.length > 0
+  useEffect(() => {
+    if (hasData && virtuosoRef.current) {
+      virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end' })
+    }
+  }, [hasData])
 
   /** 发送评论（乐观更新：立即显示，后台发送） */
   const handleSend = useCallback(
@@ -262,7 +277,11 @@ export function TaskDetail() {
           ref={virtuosoRef}
           className="flex-1 bg-muted/30"
           data={displayEvents}
-          initialTopMostItemIndex={999999}
+          heightEstimates={heightEstimates}
+          defaultItemHeight={120}
+          increaseViewportBy={{ top: 800, bottom: 800 }}
+          minOverscanItemCount={4}
+          skipAnimationFrameInResizeObserver
           followOutput="smooth"
           computeItemKey={(_index, event) =>
             event.type === 'comment' ? (event.optimisticKey ?? event.id) : event.id
