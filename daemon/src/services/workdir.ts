@@ -8,7 +8,7 @@
 import { exec } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, normalize } from 'node:path'
+import { isAbsolute, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { cloneRepoOptimized } from './clone-strategy'
 import { BIN_DIR } from './exec-utils'
@@ -189,9 +189,9 @@ export function ensureAgentCwd(
   }
 
   // 子目录不存在 → fallback 到仓库根
-  const relative = agentCwd.slice(cloneRoot.length + 1) // 去掉 cloneRoot/ 前缀
+  const relPath = relative(cloneRoot, agentCwd)
   return {
     cwd: cloneRoot,
-    warning: `配置的工作子目录 \`${relative}\` 在仓库中不存在，已回退到仓库根目录。请检查 Repo 配置中的子目录路径是否正确。`,
+    warning: `配置的工作子目录 \`${relPath}\` 在仓库中不存在，已回退到仓库根目录。请检查 Repo 配置中的子目录路径是否正确。`,
   }
 }

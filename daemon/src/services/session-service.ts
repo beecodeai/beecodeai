@@ -7,8 +7,9 @@
 
 import { randomUUID } from 'node:crypto'
 import type { DrizzleDb } from '../db/database'
+import { getDatabase } from '../db/database'
 import { getRepo } from '../db/repos'
-import { createSession, listSessions } from '../db/sessions'
+import { createSession, listSessions, updateSessionWorkdir } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import { broadcastSessionCreated } from '../handlers/broadcast'
 import { handleTaskEvent } from '../handlers/task-event'
@@ -36,22 +37,30 @@ import { ensureAgentCwd, prepareWorkdir, prepareWorkdirForAgent, resolveSubdir }
 export async function startAgentAsync(
   registry: SessionRegistry,
   sessionId: string,
-  agentCwd: string,
   cloneRoot: string,
+  agentCwd: string,
   repo: { id: string; git_url: string | null; branch: string },
   agentId: string,
   taskId: string,
 ): Promise<void> {
-  // 1. 在 cloneRoot 中 clone + init
+  // 1. 在 cloneRoot 中 clone + init（clone 和 init 始终在仓库根执行）
   const errors = await prepareWorkdirForAgent(cloneRoot, repo, agentId, taskId)
 
-  // 2. clone 后检查子目录是否存在，不存在则 fallback
-  let cwd = agentCwd
+  // 2. clone 后检查子目录是否存在，存在则更新 session.workdir
+  //    DB 里存 cloneRoot（保证存在），这里确认子目录有效后才升级成最终 cwd
   if (agentCwd !== cloneRoot) {
     const result = ensureAgentCwd(agentCwd, cloneRoot)
-    cwd = result.cwd
     if (result.warning) {
+      // 子目录不存在 → 保持 cloneRoot（fallback 自然生效）+ 发 warning
       errors.push(result.warning)
+    } else {
+      // 子目录存在 → 更新 DB，让 doOpen 读到真实 cwd
+      try {
+        updateSessionWorkdir(getDatabase(), sessionId, agentCwd)
+      } catch (e) {
+        console.error(`[session-service] Failed to update session workdir:`, e)
+        errors.push(`更新工作目录失败: ${e instanceof Error ? e.message : String(e)}`)
+      }
     }
   }
 
@@ -64,18 +73,8 @@ export async function startAgentAsync(
     }
   }
 
-  // 注意：如果 cwd 被 fallback 到 cloneRoot，需要更新 session.workdir
-  // 但目前 session.workdir 已写入 DB，这里仅影响 agent 实际运行的 cwd
-  // agent-options 的 cwd 取 session.workdir，所以需要处理这个差异
-  // 简单方案：cwd fallback 不影响 DB 存储，只在 log 里体现
-  if (cwd !== agentCwd) {
-    console.warn(
-      `[session-service] Agent cwd fallback: ${agentCwd} -> ${cwd} (subdirectory not found)`,
-    )
-  }
-
   try {
-    // 4. 启动 Agent（不管 prepare 成功还是失败）
+    // 4. 启动 Agent（此时 session.workdir 已是最终有效路径）
     await ensureSessionOpen(registry, sessionId)
   } catch (error) {
     // 5. 启动失败：标记 session 为 failed
@@ -122,15 +121,12 @@ export async function ensureAgentSessionsStarted(
     let sessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
     if (sessions.length === 0) {
       const cloneRoot = prepareWorkdir(agentId, taskId)
-      const task = getTask(db, taskId)
-      const repo = task ? getRepo(db, task.repo_id) : undefined
-      const subdirectory = repo?.subdirectory ?? null
-      const agentCwd = resolveSubdir(cloneRoot, subdirectory)
+      // 先存 cloneRoot（保证存在），clone 后检查子目录存在再 update 成最终 cwd
       const session = createSession(db, {
         id: randomUUID(),
         task_id: taskId,
         agent_id: agentId,
-        workdir: agentCwd,
+        workdir: cloneRoot,
       })
 
       // 先注册占位 entry，再广播
@@ -149,11 +145,13 @@ export async function ensureAgentSessionsStarted(
       const repo = task ? getRepo(db, task.repo_id) : undefined
       // cloneRoot 由 agentId + taskId 确定性推导，不依赖 session.workdir
       const cloneRoot = prepareWorkdir(agentId, taskId)
+      const subdirectory = repo?.subdirectory ?? null
+      const agentCwd = resolveSubdir(cloneRoot, subdirectory)
       startAgentAsync(
         registry,
         session.id,
-        session.workdir, // agent cwd（可能含子目录）
         cloneRoot, // clone 和 init 始终在仓库根执行
+        agentCwd, // 目标 cwd（子目录路径），clone 后校验存在再更新 session.workdir
         repo ?? { id: 'unknown', git_url: null, branch: 'main' },
         agentId,
         taskId,
