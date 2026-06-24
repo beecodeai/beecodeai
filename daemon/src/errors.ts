@@ -58,6 +58,9 @@ export const ErrorCode = {
 
   // Session 状态
   SessionNotReady: 'SessionNotReady',
+
+  // Task 操作
+  TaskHasActiveSessions: 'TaskHasActiveSessions',
 } as const
 
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
@@ -113,6 +116,8 @@ export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
       return 400
     case 'SessionNotReady':
       return 400
+    case 'TaskHasActiveSessions':
+      return 409
     case 'InvalidFileType':
     case 'ConfigInvalid':
       return 400

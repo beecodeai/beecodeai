@@ -116,6 +116,7 @@ import {
 } from '../../src/handlers/broadcast'
 import {
   handleTaskClose,
+  handleTaskCopy,
   handleTaskCreate,
   handleTaskGet,
   handleTaskList,
@@ -1660,5 +1661,434 @@ describe('handleTaskClose — 重复任务链式创建', () => {
     )
     expect(createTask).not.toHaveBeenCalled()
     expect(broadcastTaskCreated).not.toHaveBeenCalled()
+  })
+})
+
+describe('handleTaskCopy', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getTask).mockReset()
+    vi.mocked(getRepo).mockReset()
+    vi.mocked(createTask).mockReset()
+    vi.mocked(listUnfinishedSessions).mockReset()
+    vi.mocked(listUnfinishedSessions).mockReturnValue([])
+    vi.mocked(listTaskEvents).mockReturnValue([])
+    vi.mocked(handleTaskEventSync).mockClear()
+    vi.mocked(broadcastTaskCreated).mockClear()
+    vi.mocked(broadcastTaskEvent).mockClear()
+  })
+
+  it('missing id → InvalidParams', async () => {
+    await expect(
+      handleTaskCopy(makeCtx(), {
+        target_repo_id: 'repoB',
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
+
+  it('missing target_repo_id → InvalidParams', async () => {
+    await expect(
+      handleTaskCopy(makeCtx(), { id: 'repoA_1', author_id: 'boss', author_type: 'human' }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
+
+  it('task not found → TaskNotFound', async () => {
+    vi.mocked(getTask).mockReturnValue(undefined)
+    await expect(
+      handleTaskCopy(makeCtx(), {
+        id: 'repoA_1',
+        target_repo_id: 'repoB',
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'TaskNotFound' })
+  })
+
+  it('target repo not found → RepoNotFound', async () => {
+    vi.mocked(getTask).mockReturnValue(makeTask({ repo_id: 'repoA' }))
+    vi.mocked(getRepo).mockReturnValue(undefined)
+    await expect(
+      handleTaskCopy(makeCtx(), {
+        id: 'repoA_1',
+        target_repo_id: 'repoB',
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'RepoNotFound' })
+  })
+
+  it('same repo → InvalidParams', async () => {
+    vi.mocked(getTask).mockReturnValue(makeTask({ id: 'repoA_1', repo_id: 'repoA' }))
+    vi.mocked(getRepo).mockReturnValue({ id: 'repoA' } as any)
+    await expect(
+      handleTaskCopy(makeCtx(), {
+        id: 'repoA_1',
+        target_repo_id: 'repoA',
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
+
+  it('active sessions → TaskHasActiveSessions', async () => {
+    vi.mocked(getTask).mockReturnValue(makeTask({ id: 'repoA_1', repo_id: 'repoA' }))
+    vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
+    vi.mocked(listUnfinishedSessions).mockReturnValue([makeSession({ task_id: 'repoA_1' })])
+    await expect(
+      handleTaskCopy(makeCtx(), {
+        id: 'repoA_1',
+        target_repo_id: 'repoB',
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'TaskHasActiveSessions' })
+  })
+
+  it('recurring task → InvalidParams', async () => {
+    vi.mocked(getTask).mockReturnValue(
+      makeTask({
+        id: 'repoA_1',
+        repo_id: 'repoA',
+        is_recurring: true,
+        recurring_agent_ids: ['a1'],
+      }),
+    )
+    vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
+    await expect(
+      handleTaskCopy(makeCtx(), {
+        id: 'repoA_1',
+        target_repo_id: 'repoB',
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
+
+  it('success: open task → creates new task, copies comments, links, closes old', async () => {
+    const sourceTask = makeTask({
+      id: 'repoA_1',
+      num: 1,
+      repo_id: 'repoA',
+      title: 'Test task',
+      labels: ['bug'],
+    })
+    const newTask = makeTask({
+      id: 'repoB_1',
+      num: 1,
+      repo_id: 'repoB',
+      title: 'Test task',
+      labels: [],
+    })
+
+    vi.mocked(getTask)
+      .mockReturnValueOnce(sourceTask) // initial check
+      .mockReturnValueOnce(sourceTask) // inside transaction: getTask for old task (optional)
+    vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    vi.mocked(listTaskEvents).mockReturnValue([
+      {
+        id: 1,
+        task_id: 'repoA_1',
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 100,
+        content: '第一条评论',
+      } as any,
+      {
+        id: 2,
+        task_id: 'repoA_1',
+        type: 'comment',
+        author_id: 'agent-1',
+        author_type: 'agent',
+        created_at: 200,
+        content: 'Agent 回复',
+      } as any,
+    ])
+
+    const result = await handleTaskCopy(makeCtx(), {
+      id: 'repoA_1',
+      target_repo_id: 'repoB',
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // 返回新任务
+    expect(result.id).toBe('repoB_1')
+    expect(result.title).toBe('Test task')
+
+    // createTask 被调用：标题复制，标签不复制
+    expect(createTask).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        repo_id: 'repoB',
+        title: 'Test task',
+      }),
+    )
+
+    // 验证事件写入顺序：
+    // 1. task_created (新任务)
+    // 2-3. 2 条 comment 复制
+    // 4. system comment → 新任务
+    // 5. system comment → 旧任务
+    // 6-7. 2 × tasks_linked
+    // 8. task_closed (旧任务)
+    // = 8 次 handleTaskEventSync
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(8)
+
+    // 1st: task_created
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ type: 'task_created', task_id: 'repoB_1' }),
+      expect.anything(),
+    )
+
+    // 2nd-3rd: copied comments
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        type: 'comment',
+        task_id: 'repoB_1',
+        content: '第一条评论',
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+      expect.anything(),
+    )
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        type: 'comment',
+        task_id: 'repoB_1',
+        content: 'Agent 回复',
+        author_id: 'agent-1',
+        author_type: 'agent',
+      }),
+      expect.anything(),
+    )
+
+    // 4th: system comment → 新任务
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      4,
+      expect.objectContaining({
+        type: 'comment',
+        task_id: 'repoB_1',
+        author_id: null,
+        author_type: 'system',
+      }),
+      expect.anything(),
+    )
+
+    // 5th: system comment → 旧任务
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      5,
+      expect.objectContaining({
+        type: 'comment',
+        task_id: 'repoA_1',
+        author_id: null,
+        author_type: 'system',
+      }),
+      expect.anything(),
+    )
+
+    // 6th-7th: tasks_linked
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      6,
+      expect.objectContaining({
+        type: 'tasks_linked',
+        task_id: 'repoA_1',
+        related_task_id: 'repoB_1',
+      }),
+      expect.anything(),
+    )
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      7,
+      expect.objectContaining({
+        type: 'tasks_linked',
+        task_id: 'repoB_1',
+        related_task_id: 'repoA_1',
+      }),
+      expect.anything(),
+    )
+
+    // 8th: task_closed
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      8,
+      expect.objectContaining({
+        type: 'task_closed',
+        task_id: 'repoA_1',
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+      expect.anything(),
+    )
+
+    // 广播
+    expect(broadcastTaskCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'repoB_1' }))
+    expect(broadcastTaskEvent).toHaveBeenCalledTimes(8)
+  })
+
+  it('success: already closed task → does not emit task_closed again', async () => {
+    const sourceTask = makeTask({
+      id: 'repoA_1',
+      repo_id: 'repoA',
+      title: 'Closed task',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
+    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'Closed task' })
+
+    vi.mocked(getTask).mockReturnValueOnce(sourceTask)
+    vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    vi.mocked(listTaskEvents).mockReturnValue([])
+
+    await handleTaskCopy(makeCtx(), {
+      id: 'repoA_1',
+      target_repo_id: 'repoB',
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // task_created + system comment × 2 + tasks_linked × 2 = 5 次
+    // 没有 task_closed（已关闭）
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(5)
+
+    const eventTypes = (handleTaskEventSync as any).mock.calls.map((c: any) => c[0].type)
+    expect(eventTypes).not.toContain('task_closed')
+  })
+
+  it('success: no comments → only creates task + system comments + links', async () => {
+    const sourceTask = makeTask({ id: 'repoA_1', repo_id: 'repoA', title: 'No comments' })
+    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'No comments' })
+
+    vi.mocked(getTask).mockReturnValueOnce(sourceTask)
+    vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    vi.mocked(listTaskEvents).mockReturnValue([])
+
+    await handleTaskCopy(makeCtx(), {
+      id: 'repoA_1',
+      target_repo_id: 'repoB',
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // task_created + system comment × 2 + tasks_linked × 2 + task_closed = 6
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(6)
+  })
+
+  it('system comments contain task mention links', async () => {
+    const sourceTask = makeTask({ id: 'repoA_1', repo_id: 'repoA', title: 'Test' })
+    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'Test' })
+
+    vi.mocked(getTask).mockReturnValueOnce(sourceTask)
+    vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    vi.mocked(listTaskEvents).mockReturnValue([])
+
+    await handleTaskCopy(makeCtx(), {
+      id: 'repoA_1',
+      target_repo_id: 'repoB',
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // 新任务上的系统评论：引用旧任务
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        type: 'comment',
+        task_id: 'repoB_1',
+        content: expect.stringContaining('#repoA_1') as unknown,
+      }),
+      expect.anything(),
+    )
+
+    // 旧任务上的系统评论：引用新任务
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        type: 'comment',
+        task_id: 'repoA_1',
+        content: expect.stringContaining('#repoB_1') as unknown,
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('comment events preserve original timestamps', async () => {
+    const sourceTask = makeTask({ id: 'repoA_1', repo_id: 'repoA', title: 'Test' })
+    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'Test' })
+
+    vi.mocked(getTask).mockReturnValueOnce(sourceTask)
+    vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    vi.mocked(listTaskEvents).mockReturnValue([
+      {
+        id: 1,
+        task_id: 'repoA_1',
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 999888777,
+        content: 'Original timestamp',
+      } as any,
+    ])
+
+    await handleTaskCopy(makeCtx(), {
+      id: 'repoA_1',
+      target_repo_id: 'repoB',
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // 复制的评论保留了原始时间戳（未超过 now，不需 clamp）
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        type: 'comment',
+        task_id: 'repoB_1',
+        content: 'Original timestamp',
+        created_at: 999888777,
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('comment with future timestamp clamped to now - 1', async () => {
+    const now = Date.now()
+    const futureTs = now + 999999
+
+    const sourceTask = makeTask({ id: 'repoA_1', repo_id: 'repoA', title: 'Test' })
+    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'Test' })
+
+    vi.mocked(getTask).mockReturnValueOnce(sourceTask)
+    vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    vi.mocked(listTaskEvents).mockReturnValue([
+      {
+        id: 1,
+        task_id: 'repoA_1',
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: futureTs,
+        content: 'Future timestamp',
+      } as any,
+    ])
+
+    await handleTaskCopy(makeCtx(), {
+      id: 'repoA_1',
+      target_repo_id: 'repoB',
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // 复制的评论时间戳被 clamp 到 now - 1（不超过系统评论）
+    const clampedTs = (handleTaskEventSync as any).mock.calls[1][0].created_at
+    expect(clampedTs).toBeLessThanOrEqual(now - 1)
   })
 })

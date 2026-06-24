@@ -255,3 +255,11 @@ export const TaskTriggerParamsSchema = z.object({
   author_type: authorTypeField,
 })
 export type TaskTriggerParams = z.infer<typeof TaskTriggerParamsSchema>
+
+export const TaskCopyParamsSchema = z.object({
+  id: z.string().min(1, '缺少 Task ID'),
+  target_repo_id: z.string().min(1, '缺少目标项目 ID'),
+  author_id: authorIdField,
+  author_type: authorTypeField,
+})
+export type TaskCopyParams = z.infer<typeof TaskCopyParamsSchema>

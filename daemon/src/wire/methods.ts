@@ -42,6 +42,7 @@ export const Methods = {
     updateAgents: 'task/updateAgents',
     updateStage: 'task/updateStage',
     link: 'task/link',
+    copy: 'task/copy',
     getEvents: 'task/getEvents',
     trigger: 'task/trigger',
   },

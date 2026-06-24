@@ -62,6 +62,7 @@ import {
 import { handleGetSubagentMessages, handleListSubagents } from './handlers/subagent'
 import {
   handleTaskClose,
+  handleTaskCopy,
   handleTaskCreate,
   handleTaskGet,
   handleTaskGetEvents,
@@ -117,6 +118,7 @@ export function createRouter(): Router {
   router.register(Methods.task.updateAgents, handleTaskUpdateAgents)
   router.register(Methods.task.updateStage, handleTaskUpdateStage)
   router.register(Methods.task.link, handleTaskLink)
+  router.register(Methods.task.copy, handleTaskCopy)
   router.register(Methods.task.getEvents, handleTaskGetEvents)
   router.register(Methods.task.trigger, handleTaskTrigger)
 

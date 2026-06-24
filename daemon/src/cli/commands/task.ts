@@ -259,6 +259,25 @@ export function registerTaskCommands(program: Command): void {
       }),
     )
 
+  // task copy
+  task
+    .command('copy')
+    .description('复制任务到另一个代码库（复制标题和评论，关闭旧任务，双向链接）')
+    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--target-repo-id <repo>', '目标项目 ID')
+    .action(
+      withErrorHandling(async (opts: { id: string; targetRepoId: string }) => {
+        const result = await apiCall('task/copy', {
+          id: opts.id,
+          target_repo_id: opts.targetRepoId,
+          ...author(),
+        })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+        })
+      }),
+    )
+
   // task events
   task
     .command('events')
