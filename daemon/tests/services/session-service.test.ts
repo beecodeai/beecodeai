@@ -153,10 +153,7 @@ describe('resolveStaleEnvOverrides', () => {
     expect(result.MY_CUSTOM_VAR).toBeUndefined()
     expect(result.DISABLE_COST_WARNINGS).toBeUndefined()
 
-    // CLAUDE_CODE_THEME starts with CLAUDE_ but NOT CLAUDE_* (it's CLAUDE_CODE_)
-    // Wait, it starts with CLAUDE_ so it SHOULD be overridden
-    // Actually "CLAUDE_CODE_THEME" starts with "CLAUDE_" → matches the prefix
-    // This is intentional behavior per PR #86
+    // CLAUDE_CODE_THEME starts with CLAUDE_ → matches the prefix, overridden to ""
     expect(result.CLAUDE_CODE_THEME).toBe('')
   })
 
