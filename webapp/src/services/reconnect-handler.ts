@@ -20,6 +20,7 @@ import { getClient } from '@/services/agent-client.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
+import { getIncrementalAnchor } from '@/utils/session-anchor.js'
 
 let _lastStatus: ConnectionStatus = 'disconnected'
 let _hasConnectedOnce = false
@@ -99,13 +100,14 @@ async function resubscribeAll(): Promise<void> {
       }),
     )
 
-    // 2. 重新订阅所有已注册 session（lastSeq 由 daemon buffer 兜底）
+    // 2. 重新订阅所有已注册 session（带增量锚点，uuid 优先）
     const sessionIds = subscriptionRegistry.getSessionSubscriptions()
     await Promise.all(
       sessionIds.map(async (sid) => {
         try {
-          await client.subscribeSession(sid)
-          console.debug(`[Reconnect] re-subscribed session ${sid}`)
+          const { lastUUID, lastSeq } = getIncrementalAnchor(sid)
+          await client.subscribeSession(sid, { lastSeq, lastUUID })
+          console.debug(`[Reconnect] re-subscribed session ${sid} (lastSeq=${lastSeq})`)
         } catch (err) {
           console.warn(`[Reconnect] subscribe session ${sid} failed`, err)
         }

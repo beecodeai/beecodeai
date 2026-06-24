@@ -35,6 +35,7 @@ const sessionStoreMock = {
   getAllActiveSessions: vi.fn(() => [] as { id: string }[]),
   setMessages: vi.fn(),
   buildTurns: vi.fn(),
+  messages: {} as Record<string, unknown[]>,
 }
 
 const clientMock = {
@@ -168,7 +169,10 @@ describe('ReconnectHandler', () => {
     expect(clientMock.subscribeTask).toHaveBeenCalledWith('task-1', {
       lastEventId: 100,
     })
-    expect(clientMock.subscribeSession).toHaveBeenCalledWith('session-1')
+    expect(clientMock.subscribeSession).toHaveBeenCalledWith('session-1', {
+      lastSeq: -1,
+      lastUUID: undefined,
+    })
   })
 
   it('重连时发现新 task 并自动订阅', async () => {

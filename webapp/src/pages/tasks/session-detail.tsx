@@ -28,21 +28,7 @@ import { useProviderStore } from '@/services/provider-store'
 import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store'
 import { subscriptionRegistry } from '@/services/subscription-registry'
 import { useTaskStore } from '@/services/task-store'
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** 从 store 的 messages 中获取增量定位锚点（uuid 优先于 seq） */
-function getIncrementalAnchor(sessionId: string): { lastUUID?: string; lastSeq: number } {
-  const messages = useSessionStore.getState().messages[sessionId]
-  if (!messages || messages.length === 0) return { lastSeq: -1 }
-  const last = messages[messages.length - 1] as Record<string, unknown>
-  // UUID 兼容两种来源：WS StreamEvent 在 data.uuid，HTTP SessionMessage 直接有 uuid
-  const lastUUID = (last.data as Record<string, unknown>)?.uuid ?? last.uuid
-  const lastSeq = (last.seq as number) ?? -1
-  return { lastUUID: typeof lastUUID === 'string' ? lastUUID : undefined, lastSeq }
-}
+import { getIncrementalAnchor } from '@/utils/session-anchor'
 
 // ---------------------------------------------------------------------------
 // SessionDetail Page
@@ -144,11 +130,11 @@ export function SessionDetail() {
     const isTerminal = isTerminalSessionStatus(session.status)
     const client = getClient()
 
-    // 终态 → 取消订阅
+    // 终态 → 取消所有订阅（包括从活跃 session 导航过来的旧订阅）
     if (isTerminal) {
-      if (subscribedSidRef.current === sid && client) {
-        client.unsubscribeSession(sid).catch(() => undefined)
-        subscriptionRegistry.unregisterSession(sid)
+      if (client && subscribedSidRef.current) {
+        client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
+        subscriptionRegistry.unregisterSession(subscribedSidRef.current)
         subscribedSidRef.current = null
       }
       return
@@ -188,10 +174,14 @@ export function SessionDetail() {
         const result = await client.subscribeSession(sid, { lastSeq, lastUUID })
         subscriptionRegistry.registerSession(sid)
 
-        // 3. Gap 检测：buffer 截断导致 lastSeq+1 < firstAvailableSeq
-        if (lastSeq >= 0 && lastSeq + 1 < result.firstAvailableSeq) {
+        // 3. Gap 检测：buffer 截断 vs store 已有数据
+        // seq 路径：lastSeq+1 < firstAvailableSeq → 中间有截断丢失
+        const seqGap = lastSeq >= 0 && lastSeq + 1 < result.firstAvailableSeq
+        // UUID 路径：store 有数据但无 seq（HTTP 来源），无法用 seq 验证 → 保守重载
+        const uuidFallback = lastSeq < 0 && lastUUID
+        if (seqGap || uuidFallback) {
           console.warn(
-            `[SessionDetail] gap detected for ${sid}: lastSeq=${lastSeq}, firstAvailable=${result.firstAvailableSeq}`,
+            `[SessionDetail] gap detected for ${sid}: lastSeq=${lastSeq} lastUUID=${lastUUID ?? '-'} firstAvailable=${result.firstAvailableSeq}`,
           )
           // 重新 HTTP 加载完整历史补齐 gap
           const res = await client.session.getMessages({ sessionId: sid })
