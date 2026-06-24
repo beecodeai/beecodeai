@@ -105,12 +105,14 @@ export function TaskDetail() {
   const heightEstimates = useMemo(() => estimateEventHeights(displayEvents), [displayEvents])
 
   // 数据首次加载完成后滚到底部（最新评论）
-  // 不能用 initialTopMostItemIndex 因为首次渲染时数据为空（异步加载），会导致定位在顶部
+  // 用 boolean 依赖（而非 length 数值），确保只在"空→有"触发一次，
+  // 后续新事件到达由 followOutput 处理（用户在底部才跟随，读历史不打扰）
+  const hasData = displayEvents.length > 0
   useEffect(() => {
-    if (displayEvents.length > 0 && virtuosoRef.current) {
+    if (hasData && virtuosoRef.current) {
       virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end' })
     }
-  }, [displayEvents.length])
+  }, [hasData])
 
   /** 发送评论（乐观更新：立即显示，后台发送） */
   const handleSend = useCallback(
