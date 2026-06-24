@@ -11,7 +11,7 @@ import { execSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // mock SDK 的 getSessionInfo（buildAgentSdkOptions 用它判断 transcript 是否存在）
 vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
@@ -24,13 +24,175 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
 
 // 在 mock 之后 import，确保拿到的是 mock 版本
 import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
-import { buildAgentSdkOptions, DEFAULT_DISABLED_TOOLS } from '../../src/services/agent-options'
+import {
+  buildAgentSdkOptions,
+  DEFAULT_DISABLED_TOOLS,
+  resolveStaleEnvOverrides,
+} from '../../src/services/agent-options'
 import {
   cloneRepo,
   prepareWorkdir,
   prepareWorkdirForAgent,
   runInitScript,
 } from '../../src/services/workdir'
+
+describe('resolveStaleEnvOverrides', () => {
+  const tempHome = mkdtempSync(path.join(tmpdir(), 'beecodeai-stale-test-'))
+  const settingsDir = path.join(tempHome, '.claude')
+  const settingsPath = path.join(settingsDir, 'settings.json')
+
+  beforeAll(() => {
+    mkdirSync(settingsDir, { recursive: true })
+  })
+
+  afterAll(() => {
+    rmSync(tempHome, { recursive: true, force: true })
+  })
+
+  beforeEach(() => {
+    try {
+      rmSync(settingsPath, { force: true })
+    } catch {
+      // ignore
+    }
+  })
+
+  it('returns userEnv unchanged when settings.json does not exist', () => {
+    const userEnv = {
+      ANTHROPIC_AUTH_TOKEN: 'token',
+      ANTHROPIC_BASE_URL: 'https://example.com',
+    }
+    const result = resolveStaleEnvOverrides(userEnv, settingsPath)
+    expect(result).toEqual(userEnv)
+  })
+
+  it('returns userEnv unchanged when settings.json has no env block', () => {
+    writeFileSync(settingsPath, JSON.stringify({ permissions: { allow: ['Bash(*)'] } }))
+    const userEnv = { ANTHROPIC_AUTH_TOKEN: 'token' }
+    const result = resolveStaleEnvOverrides(userEnv, settingsPath)
+    expect(result).toEqual(userEnv)
+  })
+
+  it('sets stale ANTHROPIC_MODEL to empty string when provider does not define it', () => {
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        env: {
+          ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: 'mimo-v2.5[1m]',
+          ANTHROPIC_AUTH_TOKEN: 'old-token',
+        },
+      }),
+    )
+
+    // example-like provider: only AUTH_TOKEN and BASE_URL
+    const userEnv = {
+      ANTHROPIC_AUTH_TOKEN: 'new-token',
+      ANTHROPIC_BASE_URL: 'https://api.example.com',
+    }
+    const result = resolveStaleEnvOverrides(userEnv, settingsPath)
+
+    // Provider-defined keys preserved
+    expect(result.ANTHROPIC_AUTH_TOKEN).toBe('new-token')
+    expect(result.ANTHROPIC_BASE_URL).toBe('https://api.example.com')
+
+    // Stale keys overridden to empty string
+    expect(result.ANTHROPIC_MODEL).toBe('')
+    expect(result.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('')
+  })
+
+  it('does not override ANTHROPIC_MODEL when provider defines it', () => {
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        env: {
+          ANTHROPIC_MODEL: 'old-model',
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: 'old-haiku',
+        },
+      }),
+    )
+
+    // glm52-like provider: defines all model keys
+    const userEnv = {
+      ANTHROPIC_AUTH_TOKEN: 'glm-token',
+      ANTHROPIC_BASE_URL: 'https://open.bigmodel.cn/api/anthropic',
+      ANTHROPIC_MODEL: 'glm-5.2[1m]',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'glm-4.7',
+    }
+    const result = resolveStaleEnvOverrides(userEnv, settingsPath)
+
+    // Provider values preserved, not overridden
+    expect(result.ANTHROPIC_MODEL).toBe('glm-5.2[1m]')
+    expect(result.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('glm-4.7')
+    expect(result.ANTHROPIC_AUTH_TOKEN).toBe('glm-token')
+  })
+
+  it('does not add non-ANTHROPIC/CLAUDE keys from settings.json', () => {
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        env: {
+          ANTHROPIC_MODEL: 'stale',
+          MY_CUSTOM_VAR: 'keep-me',
+          DISABLE_COST_WARNINGS: '1',
+          CLAUDE_CODE_THEME: 'dark',
+        },
+      }),
+    )
+
+    const userEnv = {
+      ANTHROPIC_AUTH_TOKEN: 'new-token',
+      ANTHROPIC_BASE_URL: 'https://example.com',
+    }
+    const result = resolveStaleEnvOverrides(userEnv, settingsPath)
+
+    // ANTHROPIC_MODEL was stale → overridden
+    expect(result.ANTHROPIC_MODEL).toBe('')
+
+    // Non-ANTHROPIC/CLAUDE keys should NOT appear
+    expect(result.MY_CUSTOM_VAR).toBeUndefined()
+    expect(result.DISABLE_COST_WARNINGS).toBeUndefined()
+
+    // CLAUDE_CODE_THEME starts with CLAUDE_ but NOT CLAUDE_* (it's CLAUDE_CODE_)
+    // Wait, it starts with CLAUDE_ so it SHOULD be overridden
+    // Actually "CLAUDE_CODE_THEME" starts with "CLAUDE_" → matches the prefix
+    // This is intentional behavior per PR #86
+    expect(result.CLAUDE_CODE_THEME).toBe('')
+  })
+
+  it('handles malformed settings.json gracefully', () => {
+    writeFileSync(settingsPath, 'not valid json {{{')
+    const userEnv = { ANTHROPIC_AUTH_TOKEN: 'token' }
+    const result = resolveStaleEnvOverrides(userEnv, settingsPath)
+    expect(result).toEqual(userEnv)
+  })
+
+  it('handles CLAUDE_* prefix keys the same as ANTHROPIC_*', () => {
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        env: {
+          CLAUDE_MODEL: 'old-claude-model',
+          CLAUDE_BASE_URL: 'http://old',
+        },
+      }),
+    )
+
+    const userEnv = {
+      ANTHROPIC_AUTH_TOKEN: 'new-token',
+      ANTHROPIC_BASE_URL: 'https://new.example.com',
+    }
+    const result = resolveStaleEnvOverrides(userEnv, settingsPath)
+
+    // CLAUDE_MODEL was stale → overridden
+    expect(result.CLAUDE_MODEL).toBe('')
+    // CLAUDE_BASE_URL was in settings.json but not in userEnv → overridden
+    expect(result.CLAUDE_BASE_URL).toBe('')
+    // Provider keys preserved
+    expect(result.ANTHROPIC_AUTH_TOKEN).toBe('new-token')
+    expect(result.ANTHROPIC_BASE_URL).toBe('https://new.example.com')
+  })
+})
 
 describe('buildAgentSdkOptions', () => {
   beforeEach(() => {
@@ -164,11 +326,17 @@ describe('buildAgentSdkOptions', () => {
       // provider env 必须走 settings.env（flag settings 层，最高优先级）
       expect(opts.settings).toBeDefined()
       const settings = opts.settings as Record<string, unknown>
-      expect(settings.env).toEqual({
-        ANTHROPIC_BASE_URL: 'https://api.example.com',
-        ANTHROPIC_AUTH_TOKEN: 'sk-test-token',
-        ANTHROPIC_MODEL: 'glm-5',
-      })
+      const env = settings.env as Record<string, string>
+      // Provider-defined keys preserved
+      expect(env.ANTHROPIC_BASE_URL).toBe('https://api.example.com')
+      expect(env.ANTHROPIC_AUTH_TOKEN).toBe('sk-test-token')
+      expect(env.ANTHROPIC_MODEL).toBe('glm-5')
+      // Any extra ANTHROPIC_* keys from real settings.json must be overridden to ""
+      for (const key of Object.keys(env)) {
+        if (!['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL'].includes(key)) {
+          expect(env[key]).toBe('')
+        }
+      }
     })
 
     it('does NOT merge user.env into options.env (only process.env + daemon injection)', async () => {
@@ -223,6 +391,115 @@ describe('buildAgentSdkOptions', () => {
       expect(settings.permissions).toEqual({ allow: ['Bash(*)'] })
       // provider env 合并进去
       expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('glm-5')
+    })
+
+    describe('stale settings.json env cleanup (resolveStaleEnvOverrides integration)', () => {
+      const tempHome = mkdtempSync(path.join(tmpdir(), 'beecodeai-options-stale-test-'))
+      const settingsDir = path.join(tempHome, '.claude')
+      const settingsPath = path.join(settingsDir, 'settings.json')
+      let originalHome: string | undefined
+
+      beforeAll(() => {
+        mkdirSync(settingsDir, { recursive: true })
+        originalHome = process.env.HOME
+        process.env.HOME = tempHome
+      })
+
+      afterAll(() => {
+        if (originalHome !== undefined) {
+          process.env.HOME = originalHome
+        } else {
+          delete process.env.HOME
+        }
+        rmSync(tempHome, { recursive: true, force: true })
+      })
+
+      beforeEach(() => {
+        try {
+          rmSync(settingsPath, { force: true })
+        } catch {
+          // ignore
+        }
+      })
+
+      it('overrides stale ANTHROPIC_MODEL to "" when provider does not define it', async () => {
+        writeFileSync(
+          settingsPath,
+          JSON.stringify({
+            env: {
+              ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
+              ANTHROPIC_DEFAULT_HAIKU_MODEL: 'mimo-v2.5[1m]',
+              ANTHROPIC_AUTH_TOKEN: 'old-token',
+            },
+          }),
+        )
+
+        const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+          env: {
+            ANTHROPIC_AUTH_TOKEN: 'new-token',
+            ANTHROPIC_BASE_URL: 'https://api.example.com',
+          },
+        })
+
+        const settings = opts.settings as Record<string, unknown>
+        const env = settings.env as Record<string, string>
+
+        // Provider keys preserved
+        expect(env.ANTHROPIC_AUTH_TOKEN).toBe('new-token')
+        expect(env.ANTHROPIC_BASE_URL).toBe('https://api.example.com')
+
+        // Stale keys overridden to empty string
+        expect(env.ANTHROPIC_MODEL).toBe('')
+        expect(env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('')
+      })
+
+      it('does not override model keys when provider defines them all', async () => {
+        writeFileSync(
+          settingsPath,
+          JSON.stringify({
+            env: {
+              ANTHROPIC_MODEL: 'old-model',
+              ANTHROPIC_DEFAULT_HAIKU_MODEL: 'old-haiku',
+            },
+          }),
+        )
+
+        const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+          env: {
+            ANTHROPIC_AUTH_TOKEN: 'glm-token',
+            ANTHROPIC_BASE_URL: 'https://open.bigmodel.cn/api/anthropic',
+            ANTHROPIC_MODEL: 'glm-5.2[1m]',
+            ANTHROPIC_DEFAULT_HAIKU_MODEL: 'glm-4.7',
+          },
+        })
+
+        const settings = opts.settings as Record<string, unknown>
+        const env = settings.env as Record<string, string>
+
+        // Provider values preserved
+        expect(env.ANTHROPIC_MODEL).toBe('glm-5.2[1m]')
+        expect(env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('glm-4.7')
+      })
+
+      it('does not override anything when settings.json has no env block', async () => {
+        writeFileSync(settingsPath, JSON.stringify({ permissions: { allow: ['Bash(*)'] } }))
+
+        const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+          env: {
+            ANTHROPIC_AUTH_TOKEN: 'token',
+            ANTHROPIC_BASE_URL: 'https://example.com',
+          },
+        })
+
+        const settings = opts.settings as Record<string, unknown>
+        const env = settings.env as Record<string, string>
+
+        // Provider keys passed through unchanged
+        expect(env.ANTHROPIC_AUTH_TOKEN).toBe('token')
+        expect(env.ANTHROPIC_BASE_URL).toBe('https://example.com')
+        // No stale keys added since there's no env block
+        expect(Object.keys(env)).toHaveLength(2)
+      })
     })
   })
 
