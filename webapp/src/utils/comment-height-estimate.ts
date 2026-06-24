@@ -1,0 +1,64 @@
+/**
+ * 评论/事件高度预估 — 用于 react-virtuoso heightEstimates
+ *
+ * 基于内容特征（长度、代码块、图片、表格）逐条预估 item 渲染高度，
+ * 让 Virtuoso 在 item 进入视口前就能计算出接近真实值的 scrollHeight，
+ * 减少"首次渲染测量 → 修正总高度 → 滚动位置跳动"的连锁反应。
+ *
+ * 预估不需要完全精确——Virtuoso 在 item 渲染后会通过 ResizeObserver 用
+ * 真实高度替换预估值。关键是让初始估计足够接近，避免大幅修正。
+ */
+
+/** 每条事件渲染时固定的 chrome 高度（padding + 头像行 + 气泡 padding） */
+const FIXED_CHROME = 48
+
+/** 手机屏幕宽度下每行约容纳的中文字符数（17px 字体, ~375px 内容宽度） */
+const CHAR_PER_LINE = 22
+
+/** 行高（项目使用 leading-relaxed, 约 24px） */
+const LINE_HEIGHT = 24
+
+/** 每个代码块额外高度（代码块 chrome + 行内 padding） */
+const CODE_BLOCK_EXTRA = 60
+
+/** 每张图片额外高度（max-height 200px + margin） */
+const IMAGE_EXTRA = 208
+
+/** 每个表格行额外高度 */
+const TABLE_ROW_EXTRA = 36
+
+/**
+ * 预估一条评论事件的渲染高度
+ *
+ * 策略：纯文本按字符数估算行数；代码块、图片、表格按数量叠加额外高度。
+ * 所有正则匹配都是轻量操作，在 useMemo 中批量执行不会阻塞渲染。
+ */
+export function estimateCommentHeight(content: string): number {
+  const text = content ?? ''
+  const charCount = text.length
+  const lines = Math.max(1, Math.ceil(charCount / CHAR_PER_LINE))
+  let height = FIXED_CHROME + lines * LINE_HEIGHT
+
+  // 代码块：每对 ``` 计为一个代码块
+  const codeBlockCount = Math.floor((text.match(/```/g) || []).length / 2)
+  height += codeBlockCount * CODE_BLOCK_EXTRA
+
+  // 图片：每个 ![...](...) 为一个图片
+  const imageCount = (text.match(/!\[/g) || []).length
+  height += imageCount * IMAGE_EXTRA
+
+  // 表格行：每行以 |...| 形式
+  const tableRowCount = (text.match(/^\|.*\|$/gm) || []).length
+  height += tableRowCount * TABLE_ROW_EXTRA
+
+  return Math.round(height)
+}
+
+/**
+ * 预估 displayEvents 中每条 item 的高度
+ *
+ * 系统事件高度固定较小（~56px），评论事件按内容预估。
+ */
+export function estimateEventHeights(events: { type: string; content?: string }[]): number[] {
+  return events.map((e) => (e.type === 'comment' ? estimateCommentHeight(e.content ?? '') : 56))
+}

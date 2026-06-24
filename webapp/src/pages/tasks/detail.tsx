@@ -23,6 +23,7 @@ import { useAgentStore } from '@/services/agent-store'
 import { useSessionStore } from '@/services/session-store'
 import { useStageStore } from '@/services/stage-store'
 import { useTaskStore } from '@/services/task-store'
+import { estimateEventHeights } from '@/utils/comment-height-estimate'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 
 /** 从评论内容中提取 mentioned agent IDs */
@@ -98,6 +99,9 @@ export function TaskDetail() {
   const displayEvents = useMemo(() => {
     return allEvents.filter((event) => event.type !== 'task_created')
   }, [allEvents])
+
+  // 逐条预估 item 高度，让 Virtuoso 初始总滚动高度更准，减少"测量修正跳动"
+  const heightEstimates = useMemo(() => estimateEventHeights(displayEvents), [displayEvents])
 
   /** 发送评论（乐观更新：立即显示，后台发送） */
   const handleSend = useCallback(
@@ -262,7 +266,12 @@ export function TaskDetail() {
           ref={virtuosoRef}
           className="flex-1 bg-muted/30"
           data={displayEvents}
-          initialTopMostItemIndex={999999}
+          heightEstimates={heightEstimates}
+          defaultItemHeight={120}
+          increaseViewportBy={{ top: 800, bottom: 800 }}
+          minOverscanItemCount={4}
+          skipAnimationFrameInResizeObserver
+          initialTopMostItemIndex={displayEvents.length > 0 ? displayEvents.length - 1 : 0}
           followOutput="smooth"
           computeItemKey={(_index, event) =>
             event.type === 'comment' ? (event.optimisticKey ?? event.id) : event.id
