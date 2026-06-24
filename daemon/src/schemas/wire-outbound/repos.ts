@@ -12,6 +12,8 @@ export const RepoRowSchema = z.object({
   git_url: z.string().nullable(),
   branch: z.string(),
   description: z.string().nullable(),
+  /** 工作子目录（相对路径），用于 Monorepo 支持；null 表示使用仓库根目录 */
+  subdirectory: z.string().nullable(),
   created_at: z.number(),
   updated_at: z.number(),
 })

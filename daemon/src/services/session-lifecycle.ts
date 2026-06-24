@@ -219,6 +219,7 @@ async function doOpen(
         git_url: repo.git_url,
         branch: repo.branch,
         description: repo.description,
+        subdirectory: repo.subdirectory,
       },
     }
   }

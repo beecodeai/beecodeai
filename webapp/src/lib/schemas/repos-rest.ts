@@ -7,6 +7,7 @@ export interface RepoResponse {
   git_url: string | null
   branch: string
   description: string | null
+  subdirectory: string | null
   created_at: number
   updated_at: number
 }
@@ -16,6 +17,7 @@ export interface CreateRepoParams {
   git_url?: string
   branch?: string
   description?: string
+  subdirectory?: string | null
 }
 
 export interface UpdateRepoParams {
@@ -23,4 +25,5 @@ export interface UpdateRepoParams {
   git_url?: string
   branch?: string
   description?: string
+  subdirectory?: string | null
 }

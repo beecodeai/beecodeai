@@ -15,6 +15,7 @@ describe('RepoRowSchema', () => {
       git_url: 'https://github.com/user/repo.git',
       branch: 'main',
       description: 'A test repo',
+      subdirectory: 'packages/core',
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })
@@ -27,6 +28,7 @@ describe('RepoRowSchema', () => {
       git_url: null,
       branch: 'main',
       description: null,
+      subdirectory: null,
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })

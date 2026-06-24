@@ -17,6 +17,7 @@ export interface RepoConfig {
   gitUrl: string | null
   branch: string
   description: string | null
+  subdirectory: string | null
   createdAt: number
   updatedAt: number
 }
@@ -34,10 +35,16 @@ interface RepoActions {
     gitUrl?: string
     branch?: string
     description?: string
+    subdirectory?: string | null
   }) => Promise<RepoConfig>
   updateRepo: (
     id: string,
-    updates: { gitUrl?: string; branch?: string; description?: string },
+    updates: {
+      gitUrl?: string
+      branch?: string
+      description?: string
+      subdirectory?: string | null
+    },
   ) => Promise<void>
   removeRepo: (id: string) => Promise<void>
   getRepo: (id: string) => RepoConfig | undefined
@@ -56,6 +63,7 @@ function fromApi(r: RepoResponse): RepoConfig {
     gitUrl: r.git_url,
     branch: r.branch,
     description: r.description,
+    subdirectory: r.subdirectory,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -91,6 +99,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       git_url: data.gitUrl,
       branch: data.branch,
       description: data.description,
+      subdirectory: data.subdirectory,
     })
     const config = fromApi(res)
     set((s) => ({ repos: [...s.repos, config] }))
@@ -105,6 +114,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       git_url: updates.gitUrl,
       branch: updates.branch,
       description: updates.description,
+      subdirectory: updates.subdirectory,
     })
     const config = fromApi(res)
     set((s) => ({

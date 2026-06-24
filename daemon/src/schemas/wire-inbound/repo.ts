@@ -18,6 +18,7 @@ export const RepoCreateParamsSchema = z.object({
   git_url: z.string().optional(),
   branch: z.string().optional(),
   description: z.string().optional(),
+  subdirectory: z.string().nullable().optional(),
 })
 export type RepoCreateParams = z.infer<typeof RepoCreateParamsSchema>
 
@@ -26,6 +27,7 @@ export const RepoUpdateParamsSchema = z.object({
   git_url: z.string().optional(),
   branch: z.string().optional(),
   description: z.string().optional(),
+  subdirectory: z.string().nullable().optional(),
 })
 export type RepoUpdateParams = z.infer<typeof RepoUpdateParamsSchema>
 

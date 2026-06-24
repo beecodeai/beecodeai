@@ -23,6 +23,7 @@ export function RepoDetail() {
   const [description, setDescription] = useState(() => repo?.description ?? '')
   const [gitUrl, setGitUrl] = useState(() => repo?.gitUrl ?? '')
   const [branch, setBranch] = useState(() => repo?.branch ?? '')
+  const [subdirectory, setSubdirectory] = useState(() => repo?.subdirectory ?? '')
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -36,6 +37,7 @@ export function RepoDetail() {
       setDescription(repo.description ?? '')
       setGitUrl(repo.gitUrl ?? '')
       setBranch(repo.branch)
+      setSubdirectory(repo.subdirectory ?? '')
     }
   }, [repo])
 
@@ -61,6 +63,7 @@ export function RepoDetail() {
         gitUrl: gitUrl || undefined,
         branch: branch || undefined,
         description: description || undefined,
+        subdirectory: subdirectory || undefined,
       })
       toast.success('保存成功')
       navigate(-1)
@@ -90,7 +93,8 @@ export function RepoDetail() {
   const hasChanges =
     description !== (repo.description ?? '') ||
     gitUrl !== (repo.gitUrl ?? '') ||
-    branch !== repo.branch
+    branch !== repo.branch ||
+    subdirectory !== (repo.subdirectory ?? '')
 
   return (
     <PageLayout>
@@ -133,10 +137,19 @@ export function RepoDetail() {
               placeholder="main"
             />
           </FormField>
+
+          <FormField label="工作子目录">
+            <Input
+              type="text"
+              value={subdirectory}
+              onChange={(e) => setSubdirectory(e.target.value)}
+              placeholder="留空表示仓库根目录"
+            />
+          </FormField>
         </div>
 
         <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-          配置 Git 仓库后，Agent 可以自动克隆并管理代码
+          配置 Git 仓库后，Agent 自动克隆代码并在工作子目录下执行（Monorepo 支持）
         </p>
       </div>
 

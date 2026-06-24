@@ -40,7 +40,7 @@ export const handleRepoGet: RpcHandler = async (_ctx, rawParams) => {
 
 export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('repo/create', RepoCreateParamsSchema, rawParams)
-  const { id, git_url, branch, description } = params
+  const { id, git_url, branch, description, subdirectory } = params
 
   const slugErr = validateSlug(id)
   if (slugErr) {
@@ -48,7 +48,15 @@ export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
   }
 
   try {
-    return RepoRowSchema.parse(createRepo(getDatabase(), { id, git_url, branch, description }))
+    return RepoRowSchema.parse(
+      createRepo(getDatabase(), {
+        id,
+        git_url,
+        branch,
+        description,
+        subdirectory: subdirectory ?? undefined,
+      }),
+    )
   } catch (e: unknown) {
     const err = e as { code?: string }
     if (err.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
@@ -65,6 +73,7 @@ export const handleRepoUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.git_url !== undefined) cleanUpdates.git_url = params.git_url
   if (params.branch !== undefined) cleanUpdates.branch = params.branch
   if (params.description !== undefined) cleanUpdates.description = params.description
+  if (params.subdirectory !== undefined) cleanUpdates.subdirectory = params.subdirectory
   if (Object.keys(cleanUpdates).length === 0) {
     throw new RpcError('InvalidParams', '请求体为空')
   }
