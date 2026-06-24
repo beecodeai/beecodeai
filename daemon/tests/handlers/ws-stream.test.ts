@@ -149,7 +149,7 @@ describe('handleStreamWebSocket — subscribe', () => {
       type: 'subscribe-response',
       requestId: 'r1',
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'idle' },
+      result: { effectiveLastSeq: -1, firstAvailableSeq: 0, status: 'idle' },
     })
   })
 

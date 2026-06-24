@@ -237,7 +237,7 @@ function handleSubscribe(
     `[stream-ws] subscribe: requestId=${requestId} sessionId=${sessionId} lastSeq=${lastSeq} lastUUID=${lastUUID ?? '-'} effectiveLastSeq=${effectiveLastSeq}`,
   )
 
-  // 发送 subscribe-response.ok（携带 firstAvailableSeq + status）
+  // 发送 subscribe-response.ok（携带 firstAvailableSeq + effectiveLastSeq + status）
   ws.send(
     JSON.stringify({
       type: 'subscribe-response',
@@ -245,6 +245,7 @@ function handleSubscribe(
       ok: true,
       result: {
         firstAvailableSeq: buffer.firstAvailableSeq,
+        effectiveLastSeq,
         status: subscribedStatusFor(entry.status),
       },
     }),

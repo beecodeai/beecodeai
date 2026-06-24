@@ -4,7 +4,7 @@
  * 从 Store 读取 turns 和 isStreaming，不再自己管理 Generator。
  * 页面只做展示，数据统一在 store 和状态机中管理。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { ChatMessageList } from '@/components/chat/chat-message-list'
@@ -26,7 +26,9 @@ import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
 import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store'
+import { subscriptionRegistry } from '@/services/subscription-registry'
 import { useTaskStore } from '@/services/task-store'
+import { getIncrementalAnchor } from '@/utils/session-anchor'
 
 // ---------------------------------------------------------------------------
 // SessionDetail Page
@@ -117,30 +119,104 @@ export function SessionDetail() {
     })()
   }, [sessionId])
 
-  // ─── 加载 Session 消息（历史回放） ─────────────────────────────────
+  // ─── 页面级生命周期：进入订阅 / 离开取消 / 状态变化 ──────────────
+
+  const subscribedSidRef = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!sessionId) return
+    if (!sessionId || !session) return
 
-    // 检查 store 中是否已有 turns（已加载过）
-    const existingTurns = useSessionStore.getState().turns[sessionId]
-    if (existingTurns && existingTurns.length > 0) return
+    const sid = sessionId
+    const isTerminal = isTerminalSessionStatus(session.status)
+    const client = getClient()
 
-    // 加载消息并构建 turns
+    // 终态 → 取消所有订阅（包括从活跃 session 导航过来的旧订阅）
+    if (isTerminal) {
+      if (client && subscribedSidRef.current) {
+        client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
+        subscriptionRegistry.unregisterSession(subscribedSidRef.current)
+        subscribedSidRef.current = null
+      }
+      return
+    }
+
+    // 已订阅同一个 session → 跳过
+    if (subscribedSidRef.current === sid) return
+
+    if (!client) return
+
+    // 清理旧的 session 订阅（页面在 session 间导航时）
+    if (subscribedSidRef.current) {
+      client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
+      subscriptionRegistry.unregisterSession(subscribedSidRef.current)
+    }
+
+    subscribedSidRef.current = sid
+
     void (async () => {
-      const client = getClient()
-      if (!client) return
+      // 1. 如果 store 中没有消息，先 HTTP 加载完整历史
+      const store = useSessionStore.getState()
+      const hasMessages = store.messages[sid] && store.messages[sid].length > 0
+      if (!hasMessages) {
+        try {
+          const res = await client.session.getMessages({ sessionId: sid })
+          const msgs = res && Array.isArray(res.messages) ? res.messages : []
+          useSessionStore.getState().setMessages(sid, msgs as unknown[])
+          useSessionStore.getState().buildTurns(sid)
+        } catch (err) {
+          console.error('[SessionDetail] load messages failed:', err)
+        }
+      }
 
+      // 2. 从 store 获取增量定位锚点（uuid 优先，seq 兜底）
+      const { lastUUID, lastSeq } = getIncrementalAnchor(sid)
       try {
-        const res = await client.session.getMessages({ sessionId })
-        const messages = res && Array.isArray(res.messages) ? res.messages : []
-        useSessionStore.getState().setMessages(sessionId, messages as unknown[])
-        useSessionStore.getState().buildTurns(sessionId)
+        const result = await client.subscribeSession(sid, { lastSeq, lastUUID })
+        // 竞态保护：订阅完成时已切换到其他 session → 清理本次订阅
+        if (subscribedSidRef.current !== sid) {
+          client.unsubscribeSession(sid).catch(() => undefined)
+          return
+        }
+        subscriptionRegistry.registerSession(sid)
+
+        // 3. Gap 检测：buffer 截断 vs store 已有数据
+        // seq 路径：lastSeq+1 < firstAvailableSeq → 中间有截断丢失
+        const seqGap = lastSeq >= 0 && lastSeq + 1 < result.firstAvailableSeq
+        // UUID 路径：effectiveLastSeq===-1 表示 lastUUID 在 buffer 中未命中（已截断）
+        const uuidMiss = lastSeq < 0 && lastUUID && result.effectiveLastSeq === -1
+        if (seqGap || uuidMiss) {
+          console.warn(
+            `[SessionDetail] gap detected for ${sid}: lastSeq=${lastSeq} lastUUID=${lastUUID ?? '-'} firstAvailable=${result.firstAvailableSeq}`,
+          )
+          // 重新 HTTP 加载完整历史补齐 gap
+          const res = await client.session.getMessages({ sessionId: sid })
+          const msgs = res && Array.isArray(res.messages) ? res.messages : []
+          useSessionStore.getState().setMessages(sid, msgs as unknown[])
+          useSessionStore.getState().buildTurns(sid)
+        }
       } catch (err) {
-        console.error('[SessionDetail] Failed to load session messages:', err)
+        console.error('[SessionDetail] subscribe failed:', err)
+        // 仅当仍是当前目标时才清空（避免覆盖新 session 的订阅状态）
+        if (subscribedSidRef.current === sid) {
+          subscribedSidRef.current = null
+        }
       }
     })()
-  }, [sessionId])
+  }, [sessionId, session, session?.status])
+
+  // 组件卸载时取消订阅
+  useEffect(() => {
+    return () => {
+      const sid = subscribedSidRef.current
+      if (!sid) return
+      const c = getClient()
+      if (c) {
+        c.unsubscribeSession(sid).catch(() => undefined)
+        subscriptionRegistry.unregisterSession(sid)
+      }
+      subscribedSidRef.current = null
+    }
+  }, [])
 
   // ─── 监听 SessionTerminated 事件 ──────────────────────────────────
 

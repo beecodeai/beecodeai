@@ -106,3 +106,4 @@ tests/e2e/screenshots/
 .gstack/
 __pycache__/
 .claude-worktrees/
+node_modules/.vite

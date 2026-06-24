@@ -122,7 +122,7 @@ describe('handleGlobalEvent', () => {
     expect(taskStoreMock.addTaskFromApi).not.toHaveBeenCalled()
   })
 
-  it('session.created → addSessionFromApi + getMessages + setMessages', async () => {
+  it('session.created → 只加入 sessionStore，不再自动订阅', async () => {
     const { handleGlobalEvent } = await import('@/services/global-events.js')
     const session = {
       id: 'sess-1',
@@ -138,7 +138,9 @@ describe('handleGlobalEvent', () => {
 
     expect(sessionStoreMock.addSessionFromApi).toHaveBeenCalledTimes(1)
     expect(sessionStoreMock.addSessionFromApi).toHaveBeenCalledWith(session)
-    expect(clientMock.session.getMessages).toHaveBeenCalledWith({ sessionId: 'sess-1' })
+    // 订阅改为页面级管理，不再 auto-subscribe
+    expect(clientMock.session.getMessages).not.toHaveBeenCalled()
+    expect(clientMock.subscribeSession).not.toHaveBeenCalled()
   })
 
   it('session.created 缺 session 字段时跳过但不抛错', async () => {

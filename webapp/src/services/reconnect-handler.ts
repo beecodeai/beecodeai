@@ -20,6 +20,7 @@ import { getClient } from '@/services/agent-client.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
+import { getIncrementalAnchor } from '@/utils/session-anchor.js'
 
 let _lastStatus: ConnectionStatus = 'disconnected'
 let _hasConnectedOnce = false
@@ -99,13 +100,14 @@ async function resubscribeAll(): Promise<void> {
       }),
     )
 
-    // 2. 重新订阅所有已注册 session（lastSeq 由 daemon buffer 兜底）
+    // 2. 重新订阅所有已注册 session（带增量锚点，uuid 优先）
     const sessionIds = subscriptionRegistry.getSessionSubscriptions()
     await Promise.all(
       sessionIds.map(async (sid) => {
         try {
-          await client.subscribeSession(sid)
-          console.debug(`[Reconnect] re-subscribed session ${sid}`)
+          const { lastUUID, lastSeq } = getIncrementalAnchor(sid)
+          await client.subscribeSession(sid, { lastSeq, lastUUID })
+          console.debug(`[Reconnect] re-subscribed session ${sid} (lastSeq=${lastSeq})`)
         } catch (err) {
           console.warn(`[Reconnect] subscribe session ${sid} failed`, err)
         }
@@ -161,25 +163,6 @@ async function refreshSnapshotsAndDiscoverNew(): Promise<void> {
     }),
   )
 
-  // 发现新 session：未在 registry 中的 active session 需要 subscribe
-  const activeSessions = useSessionStore.getState().getAllActiveSessions()
-  const newSessionIds = activeSessions
-    .map((s) => s.id)
-    .filter((id) => !subscriptionRegistry.hasSession(id))
-  await Promise.all(
-    newSessionIds.map(async (sid) => {
-      try {
-        const res = await client.session.getMessages({ sessionId: sid })
-        const messages = res && Array.isArray(res.messages) ? res.messages : []
-        useSessionStore.getState().setMessages(sid, messages as unknown[])
-        // 计算 turns
-        useSessionStore.getState().buildTurns(sid)
-        // 订阅 session（只发 RPC，不创建 Generator）
-        await client.subscribeSession(sid)
-        subscriptionRegistry.registerSession(sid)
-      } catch (err) {
-        console.warn(`[Reconnect] subscribe new session ${sid} failed`, err)
-      }
-    }),
-  )
+  // 发现新 session：只记录到 registry 不自动订阅（页面级按需订阅）
+  // 当前已订阅的 session（registry 中）已在上述步骤中重新订阅
 }
