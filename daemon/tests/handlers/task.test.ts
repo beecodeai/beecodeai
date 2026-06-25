@@ -2059,6 +2059,10 @@ describe('handleTaskCopy', () => {
   })
 
   it('comment with future timestamp clamped to now - 1', async () => {
+    // Mock Date.now() 消除 1ms 时间戳竞态：测试和被测代码各调用一次 Date.now()，
+    // 若两者相差 ≥1ms，被测代码的 Math.min(futureTs, now-1) 可能 >= 测试中捕获的 now。
+    const fixedNow = 1_000_000_000
+    vi.spyOn(Date, 'now').mockReturnValue(fixedNow)
     const now = Date.now()
     const futureTs = now + 999999
 
