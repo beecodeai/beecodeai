@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SDKMessage } from '@/lib/schemas/messages.js'
 import {
   applyEvent,
@@ -7,6 +7,8 @@ import {
   createInitialSMContext,
 } from '@/services/chat-state-machine/index.js'
 import type { SubagentBlock, TextBlock, ToolUseBlock } from '@/types/chat.js'
+
+vi.mock('sonner', () => ({ toast: { warning: vi.fn() } }))
 
 describe('chat-state-machine: TC-01 simple conversation (no tools)', () => {
   it('groups one user + one assistant + result into a single complete turn', () => {
@@ -1512,5 +1514,103 @@ describe('chat-state-machine: history replay without result messages', () => {
 
     // 第二个 turn：用户输入 "改成 Python"（必须是 userInput，不能是 assistantResponse 的 block）
     expect(data.turns[1].userInput?.text).toBe('改成 Python')
+  })
+})
+
+// api_retry: toast 应包含具体错误信息（error 类型、HTTP 状态码、重试次数）
+describe('chat-state-machine: api_retry toast with error details', () => {
+  it('shows error type and status code in toast message', async () => {
+    const { toast } = await import('sonner')
+    const mockWarning = vi.mocked(toast.warning)
+
+    const session = createInitialSessionData('')
+    const ctx = createInitialSMContext()
+
+    mockWarning.mockClear()
+    applyEvent(
+      {
+        type: 'system',
+        subtype: 'api_retry',
+        attempt: 2,
+        max_retries: 3,
+        retry_delay_ms: 5000,
+        error_status: 529,
+        error: 'server_error',
+        uuid: 'ar1',
+        session_id: 's1',
+      } as unknown as SDKMessage,
+      session,
+      ctx,
+    )
+
+    expect(mockWarning).toHaveBeenCalledOnce()
+    const msg = mockWarning.mock.calls[0][0] as string
+    expect(msg).toContain('API 重试')
+    expect(msg).toContain('2/3')
+    expect(msg).toContain('服务端错误')
+    expect(msg).toContain('HTTP 529')
+  })
+
+  it('falls back gracefully when only error type is available', async () => {
+    const { toast } = await import('sonner')
+    const mockWarning = vi.mocked(toast.warning)
+
+    const session = createInitialSessionData('')
+    const ctx = createInitialSMContext()
+
+    mockWarning.mockClear()
+    applyEvent(
+      {
+        type: 'system',
+        subtype: 'api_retry',
+        attempt: 1,
+        max_retries: 3,
+        retry_delay_ms: 1000,
+        error_status: null,
+        error: 'rate_limit',
+        uuid: 'ar2',
+        session_id: 's1',
+      } as unknown as SDKMessage,
+      session,
+      ctx,
+    )
+
+    expect(mockWarning).toHaveBeenCalledOnce()
+    const msg = mockWarning.mock.calls[0][0] as string
+    expect(msg).toContain('API 重试')
+    expect(msg).toContain('1/3')
+    expect(msg).toContain('频率限制')
+    expect(msg).not.toContain('HTTP')
+  })
+
+  it('uses raw error value when label is unknown', async () => {
+    const { toast } = await import('sonner')
+    const mockWarning = vi.mocked(toast.warning)
+
+    const session = createInitialSessionData('')
+    const ctx = createInitialSMContext()
+
+    mockWarning.mockClear()
+    applyEvent(
+      {
+        type: 'system',
+        subtype: 'api_retry',
+        attempt: 1,
+        max_retries: 1,
+        retry_delay_ms: 0,
+        error_status: 500,
+        error: 'unknown',
+        uuid: 'ar3',
+        session_id: 's1',
+      } as unknown as SDKMessage,
+      session,
+      ctx,
+    )
+
+    expect(mockWarning).toHaveBeenCalledOnce()
+    const msg = mockWarning.mock.calls[0][0] as string
+    expect(msg).toContain('API 重试')
+    expect(msg).toContain('unknown')
+    expect(msg).toContain('HTTP 500')
   })
 })
