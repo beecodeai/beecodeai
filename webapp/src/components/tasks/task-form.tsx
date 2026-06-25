@@ -106,7 +106,10 @@ export function TaskForm({
     }
 
     if (!recurringState.isRecurring) {
-      await onSubmit(base)
+      await onSubmit({
+        ...base,
+        isRecurring: false,
+      })
       return
     }
 
