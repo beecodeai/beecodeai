@@ -54,7 +54,7 @@ export function TaskDetail() {
     closeTask,
     reopenTask,
     updateAgents,
-    updateTask,
+    setStage,
     triggerTask,
     markAsRead,
     addComment,
@@ -174,13 +174,13 @@ export function TaskDetail() {
     async (stageId: string | null) => {
       if (!id) return
       try {
-        await updateTask(id, { stage: stageId })
+        await setStage(id, stageId)
       } catch (e) {
         console.error('[TaskDetail] handleStageChange failed:', e)
         toast.error(e instanceof Error ? e.message : '切换阶段失败')
       }
     },
-    [id, updateTask],
+    [id, setStage],
   )
 
   /** 从任务详情 Sheet 移除单个 Agent */

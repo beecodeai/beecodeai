@@ -8,6 +8,14 @@ import type { CreateTaskParams, TaskResponse, UpdateTaskParams } from '../../sch
 import type { TaskEvent } from '../../schemas/task-events.js'
 import type { HttpClient } from '../http-transport.js'
 
+/** 任务阶段更新参数 */
+export interface TaskUpdateStageParams {
+  id: string
+  stage: string | null
+  author_id: string
+  author_type: 'human' | 'agent'
+}
+
 export class TaskModule {
   readonly #http: HttpClient
 
@@ -33,6 +41,10 @@ export class TaskModule {
 
   update(params: UpdateTaskParams): Promise<TaskResponse> {
     return this.#http.post('task/update', { ...params })
+  }
+
+  updateStage(params: TaskUpdateStageParams): Promise<TaskResponse> {
+    return this.#http.post('task/updateStage', { ...params })
   }
 
   close(params: {
