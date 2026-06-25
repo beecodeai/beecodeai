@@ -53,6 +53,17 @@ if [ "$run_daemon" = 1 ]; then
     exit 1
   }
 
+  echo "  -> drizzle schema check..."
+  npx drizzle-kit generate
+  if ! git diff --exit-code --quiet -- drizzle/; then
+    echo ""
+    echo "Error: Database schema has changed but migrations were not generated."
+    echo "Run 'npm run db:generate' and commit the generated migration files."
+    echo ""
+    git checkout -- drizzle/
+    exit 1
+  fi
+
   cd ..
   echo "  daemon checks passed."
 fi
