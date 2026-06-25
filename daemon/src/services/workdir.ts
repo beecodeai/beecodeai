@@ -8,7 +8,7 @@
 import { exec } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { cloneRepoOptimized } from './clone-strategy'
 import { BIN_DIR } from './exec-utils'
@@ -119,4 +119,79 @@ export async function prepareWorkdirForAgent(
   }
 
   return errors
+}
+
+/**
+ * 解析 Agent 的实际工作目录。
+ *
+ * 从 clone 根目录和子目录配置计算出 Agent 应该使用的 cwd。
+ * 纯函数，不执行任何 I/O（存在性检查由调用方在 clone 后做）。
+ *
+ * 安全校验：
+ * - null/空字符串 → 返回 cloneRoot（仓库根）
+ * - 拒绝绝对路径（防止逃逸）
+ * - 拒绝包含 `..` 段的路径（防止目录穿越）
+ * - 解析后校验结果仍在 cloneRoot 内
+ *
+ * @param cloneRoot - clone 的根目录（如 ~/.beecodeai/workdirs/agent/task）
+ * @param subdirectory - Repo 配置的子目录（相对路径，可空）
+ * @returns Agent 的实际工作目录绝对路径
+ * @throws {Error} 子目录不安全时抛出
+ */
+export function resolveSubdir(cloneRoot: string, subdirectory: string | null): string {
+  if (!subdirectory || subdirectory.trim() === '') {
+    return cloneRoot
+  }
+
+  // 拒绝绝对路径（在 strip 之前判断，防止 /etc/passwd 被 strip 成相对路径绕过）
+  const trimmed = subdirectory.trim()
+  if (isAbsolute(trimmed)) {
+    throw new Error(`子目录不能是绝对路径: ${trimmed}`)
+  }
+
+  // 去除首尾斜杠（用户可能输入 "/daemon/"）
+  const cleaned = trimmed.replace(/^\/+/, '').replace(/\/+$/, '')
+
+  if (cleaned === '') {
+    return cloneRoot
+  }
+
+  // 拒绝包含 .. 的段（防目录穿越）
+  if (cleaned.split('/').some((seg) => seg === '..' || seg === '.')) {
+    throw new Error(`子目录不能包含 ".." 或 "." 段: ${cleaned}`)
+  }
+
+  const normalized = normalize(join(cloneRoot, cleaned))
+
+  // 双重校验：解析后仍在 cloneRoot 内
+  if (!normalized.startsWith(`${cloneRoot}/`) && normalized !== cloneRoot) {
+    throw new Error(`子目录超出仓库范围: ${cleaned}`)
+  }
+
+  return normalized
+}
+
+/**
+ * 检查 Agent cwd 是否存在，不存在则返回 fallback 到 cloneRoot 及错误信息。
+ *
+ * 应在 clone 完成后调用（clone 前子目录还不存在）。
+ *
+ * @param agentCwd - resolveSubdir 计算出的目标工作目录
+ * @param cloneRoot - clone 根目录（fallback 用）
+ * @returns { cwd: string, warning: string | null } — cwd 总是有效路径，warning 非空时表示已 fallback
+ */
+export function ensureAgentCwd(
+  agentCwd: string,
+  cloneRoot: string,
+): { cwd: string; warning: string | null } {
+  if (existsSync(agentCwd)) {
+    return { cwd: agentCwd, warning: null }
+  }
+
+  // 子目录不存在 → fallback 到仓库根
+  const relPath = relative(cloneRoot, agentCwd)
+  return {
+    cwd: cloneRoot,
+    warning: `配置的工作子目录 \`${relPath}\` 在仓库中不存在，已回退到仓库根目录。请检查 Repo 配置中的子目录路径是否正确。`,
+  }
 }

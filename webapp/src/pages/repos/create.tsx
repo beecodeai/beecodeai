@@ -32,6 +32,7 @@ export function RepoCreate() {
   const [description, setDescription] = useState('')
   const [gitUrl, setGitUrl] = useState('')
   const [branch, setBranch] = useState('main')
+  const [subdirectory, setSubdirectory] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -56,6 +57,7 @@ export function RepoCreate() {
         gitUrl: gitUrl || undefined,
         branch: branch || undefined,
         description: description || undefined,
+        subdirectory: subdirectory || null,
       })
       toast.success('代码库已创建')
       navigate(-1)
@@ -116,10 +118,19 @@ export function RepoCreate() {
               placeholder="main"
             />
           </FormField>
+
+          <FormField label="工作子目录">
+            <Input
+              type="text"
+              value={subdirectory}
+              onChange={(e) => setSubdirectory(e.target.value)}
+              placeholder="留空表示仓库根目录"
+            />
+          </FormField>
         </div>
 
         <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-          配置 Git 仓库后，Agent 可以自动克隆并管理代码
+          配置 Git 仓库后，Agent 自动克隆代码并在工作子目录下执行（Monorepo 支持）
         </p>
       </div>
 

@@ -24,6 +24,8 @@ export const repos = sqliteTable(
     gitUrl: text('git_url'),
     branch: text('branch').default('main'),
     description: text('description'),
+    /** 工作子目录（相对路径），用于 Monorepo 支持；null 表示使用仓库根目录 */
+    subdirectory: text('subdirectory'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

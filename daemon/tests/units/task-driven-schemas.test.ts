@@ -4,9 +4,84 @@
  * 验证 RepoRowSchema、TaskRowSchema、CommentRowSchema 的运行时校验。
  */
 import { describe, expect, it } from 'vitest'
+import { RepoCreateParamsSchema, RepoUpdateParamsSchema } from '../../src/schemas/wire-inbound/repo'
 import { CommentRowSchema } from '../../src/schemas/wire-outbound/comments'
 import { RepoRowSchema } from '../../src/schemas/wire-outbound/repos'
 import { TaskRowSchema } from '../../src/schemas/wire-outbound/tasks'
+
+describe('SubdirectoryFieldSchema (via create/update)', () => {
+  const validBase = { id: 'test' }
+
+  describe('normalize', () => {
+    it('undefined → pass through (create defaults to null, update skips)', () => {
+      const r = RepoCreateParamsSchema.safeParse(validBase)
+      expect(r.success).toBe(true)
+      if (r.success) expect(r.data.subdirectory).toBeUndefined()
+    })
+
+    it('null → explicit clear', () => {
+      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: null })
+      expect(r.success).toBe(true)
+      if (r.success) expect(r.data.subdirectory).toBeNull()
+    })
+
+    it('"" → normalize to null', () => {
+      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: '' })
+      expect(r.success).toBe(true)
+      if (r.success) expect(r.data.subdirectory).toBeNull()
+    })
+
+    it('"  " → normalize to null', () => {
+      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: '  ' })
+      expect(r.success).toBe(true)
+      if (r.success) expect(r.data.subdirectory).toBeNull()
+    })
+
+    it('" daemon " → trim to "daemon"', () => {
+      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: ' daemon ' })
+      expect(r.success).toBe(true)
+      if (r.success) expect(r.data.subdirectory).toBe('daemon')
+    })
+
+    it('"daemon" → keep as-is', () => {
+      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: 'daemon' })
+      expect(r.success).toBe(true)
+      if (r.success) expect(r.data.subdirectory).toBe('daemon')
+    })
+
+    it('"null" string → kept as literal string, not special-cased', () => {
+      const r = RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: 'null' })
+      expect(r.success).toBe(true)
+      if (r.success) expect(r.data.subdirectory).toBe('null')
+    })
+  })
+
+  describe('type safety — reject non-string', () => {
+    it('number', () => {
+      expect(RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: 123 }).success).toBe(
+        false,
+      )
+    })
+
+    it('object', () => {
+      expect(RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: {} }).success).toBe(
+        false,
+      )
+    })
+
+    it('array', () => {
+      expect(RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: ['x'] }).success).toBe(
+        false,
+      )
+    })
+
+    it('boolean', () => {
+      expect(RepoUpdateParamsSchema.safeParse({ ...validBase, subdirectory: true }).success).toBe(
+        false,
+      )
+    })
+  })
+})
 
 describe('RepoRowSchema', () => {
   it('parses valid repo with all fields', () => {
@@ -15,6 +90,7 @@ describe('RepoRowSchema', () => {
       git_url: 'https://github.com/user/repo.git',
       branch: 'main',
       description: 'A test repo',
+      subdirectory: 'packages/core',
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })
@@ -27,6 +103,7 @@ describe('RepoRowSchema', () => {
       git_url: null,
       branch: 'main',
       description: null,
+      subdirectory: null,
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })

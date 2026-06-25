@@ -44,6 +44,7 @@ function makeRepo(overrides: Partial<RepoRow> = {}): RepoRow {
     git_url: null,
     branch: 'main',
     description: null,
+    subdirectory: null,
     created_at: 0,
     updated_at: 0,
     ...overrides,

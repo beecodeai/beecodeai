@@ -13,6 +13,8 @@ export interface RepoRow {
   git_url: string | null
   branch: string
   description: string | null
+  /** 工作子目录（相对路径），用于 Monorepo 支持；null 表示使用仓库根目录 */
+  subdirectory: string | null
   created_at: number
   updated_at: number
 }
@@ -23,6 +25,7 @@ type RepoDbRow = {
   gitUrl: string | null
   branch: string | null
   description: string | null
+  subdirectory: string | null
   createdAt: number
   updatedAt: number
 }
@@ -34,6 +37,7 @@ function toRepoRow(row: RepoDbRow): RepoRow {
     git_url: row.gitUrl,
     branch: row.branch ?? 'main',
     description: row.description,
+    subdirectory: row.subdirectory ?? null,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -44,12 +48,14 @@ interface CreateRepoData {
   git_url?: string
   branch?: string
   description?: string
+  subdirectory?: string | null
 }
 
 interface UpdateRepoData {
   git_url?: string
   branch?: string
   description?: string
+  subdirectory?: string | null
 }
 
 export function listRepos(db: DrizzleDb): RepoRow[] {
@@ -70,6 +76,7 @@ export function createRepo(db: DrizzleDb, data: CreateRepoData): RepoRow {
       gitUrl: data.git_url ?? null,
       branch: data.branch ?? 'main',
       description: data.description ?? null,
+      subdirectory: data.subdirectory ?? null,
       createdAt: now,
       updatedAt: now,
     })
@@ -87,6 +94,7 @@ export function updateRepo(db: DrizzleDb, id: string, data: UpdateRepoData): Rep
   if (data.git_url !== undefined) sets.gitUrl = data.git_url
   if (data.branch !== undefined) sets.branch = data.branch
   if (data.description !== undefined) sets.description = data.description
+  if (data.subdirectory !== undefined) sets.subdirectory = data.subdirectory
 
   db.update(repos).set(sets).where(eq(repos.id, id)).run()
   return getRepo(db, id)

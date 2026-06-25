@@ -153,6 +153,16 @@ export function updateConsumedEventId(db: DrizzleDb, id: string, eventId: number
   db.update(sessions).set({ lastConsumedEventId: eventId }).where(eq(sessions.id, id)).run()
 }
 
+/**
+ * 更新 session 的 workdir。
+ *
+ * 用于子目录 fallback 场景：clone 后子目录不存在时，把 session.workdir
+ * 从含子目录的路径更新为 cloneRoot，保证 DB 中的 workdir 始终是有效路径。
+ */
+export function updateSessionWorkdir(db: DrizzleDb, id: string, workdir: string): void {
+  db.update(sessions).set({ workdir }).where(eq(sessions.id, id)).run()
+}
+
 /** 获取 session 的消费点（新建默认 0 = 从头拉历史） */
 export function getLastConsumedEventId(db: DrizzleDb, id: string): number {
   const row = db
