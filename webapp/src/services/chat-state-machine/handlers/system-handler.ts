@@ -53,9 +53,33 @@ export function handleSystemMessage(
     case 'status':
       appendStatusText(session, (msg.status as string) || (msg.message as string))
       return
-    case 'api_retry':
-      toast.warning((msg.message as string) || 'API 重试中...')
+    case 'api_retry': {
+      const attempt = msg.attempt as number | undefined
+      const maxRetries = msg.max_retries as number | undefined
+      const errorType = msg.error as string | undefined
+      const errorStatus = msg.error_status as number | null | undefined
+      const parts: string[] = ['API 重试']
+      if (attempt != null && maxRetries != null) {
+        parts.push(`(${attempt}/${maxRetries})`)
+      }
+      if (errorType) {
+        const labels: Record<string, string> = {
+          authentication_failed: '认证失败',
+          oauth_org_not_allowed: 'OAuth 组织不允许',
+          billing_error: '计费错误',
+          rate_limit: '频率限制',
+          invalid_request: '请求无效',
+          server_error: '服务端错误',
+          max_output_tokens: '输出 token 超限',
+        }
+        parts.push(`— ${labels[errorType] ?? errorType}`)
+      }
+      if (errorStatus != null) {
+        parts.push(`(HTTP ${errorStatus})`)
+      }
+      toast.warning(parts.join(' '))
       return
+    }
     case 'permission_denied':
       handlePermissionDenied(msg, session, ctx)
       return
