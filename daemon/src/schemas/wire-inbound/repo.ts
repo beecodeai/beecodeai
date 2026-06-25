@@ -22,11 +22,15 @@ export type RepoGetParams = z.infer<typeof RepoGetParamsSchema>
  * - " daemon " → 归一为 "daemon"（去除首尾空白）
  * - 不做 "null" 字符串特殊处理（它是合法子目录名）
  */
-const SubdirectoryFieldSchema = z.preprocess((v) => {
-  if (v == null) return v
-  const t = String(v).trim()
-  return t === '' ? null : t
-}, z.string().nullable().optional())
+const SubdirectoryFieldSchema = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((v) => {
+    if (v == null) return v
+    const t = v.trim()
+    return t === '' ? null : t
+  })
 
 export const RepoCreateParamsSchema = z.object({
   id: SlugSchema,
