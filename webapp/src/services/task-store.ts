@@ -86,6 +86,15 @@ interface TaskActions {
       recurringAgentIds?: string[]
     },
   ) => Promise<void>
+  /**
+   * 设置任务阶段（调用 task/updateStage 端点）。
+   *
+   * 后端 handleTaskUpdateStage 会：
+   * - 发射 stage_changed 事件
+   * - 如果目标 stage 有 auto_comment，自动创建 system comment
+   * - 如果目标 stage 有 mentioned_agent_ids，自动分配 agent
+   */
+  setStage: (id: string, stage: string | null) => Promise<void>
   /** 触发重复任务（幂等，返回触发后的最新任务） */
   triggerTask: (taskId: string) => Promise<TaskConfig>
   /** 复制任务到另一个代码库，返回新任务 */
@@ -364,6 +373,19 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       recurrence_rule: updates.recurrenceRule,
       dtstart: updates.dtstart,
       recurring_agent_ids: updates.recurringAgentIds,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    const config = fromApi(res)
+    set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
+  },
+
+  setStage: async (id, stage) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 daemon')
+    const res = await client.task.updateStage({
+      id,
+      stage,
       author_id: 'boss',
       author_type: 'human',
     })
