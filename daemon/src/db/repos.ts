@@ -48,14 +48,14 @@ interface CreateRepoData {
   git_url?: string
   branch?: string
   description?: string
-  subdirectory?: string
+  subdirectory?: string | null
 }
 
 interface UpdateRepoData {
   git_url?: string
   branch?: string
   description?: string
-  subdirectory?: string
+  subdirectory?: string | null
 }
 
 export function listRepos(db: DrizzleDb): RepoRow[] {

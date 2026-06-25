@@ -13,12 +13,27 @@ export const RepoGetParamsSchema = z.object({
 })
 export type RepoGetParams = z.infer<typeof RepoGetParamsSchema>
 
+/**
+ * 工作子目录字段 schema — 所有入口共用归一逻辑。
+ *
+ * - undefined（字段缺失）→ 透传，update 不更新 / create 用默认 null
+ * - null → 显式清空
+ * - "" → 归一为 null（等价清空）
+ * - " daemon " → 归一为 "daemon"（去除首尾空白）
+ * - 不做 "null" 字符串特殊处理（它是合法子目录名）
+ */
+const SubdirectoryFieldSchema = z.preprocess((v) => {
+  if (v == null) return v
+  const t = String(v).trim()
+  return t === '' ? null : t
+}, z.string().nullable().optional())
+
 export const RepoCreateParamsSchema = z.object({
   id: SlugSchema,
   git_url: z.string().optional(),
   branch: z.string().optional(),
   description: z.string().optional(),
-  subdirectory: z.string().nullable().optional(),
+  subdirectory: SubdirectoryFieldSchema,
 })
 export type RepoCreateParams = z.infer<typeof RepoCreateParamsSchema>
 
@@ -27,7 +42,7 @@ export const RepoUpdateParamsSchema = z.object({
   git_url: z.string().optional(),
   branch: z.string().optional(),
   description: z.string().optional(),
-  subdirectory: z.string().nullable().optional(),
+  subdirectory: SubdirectoryFieldSchema,
 })
 export type RepoUpdateParams = z.infer<typeof RepoUpdateParamsSchema>
 
