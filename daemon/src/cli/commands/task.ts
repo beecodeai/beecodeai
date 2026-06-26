@@ -5,6 +5,7 @@
  * beecodeai task list [--status open|closed] [--repo-id <repo>]
  * beecodeai task get --id <id>
  * beecodeai task update --id <id> [--title <title>]
+ * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
  * beecodeai task update-agents --id <id> [--add <a1,a2>] [--remove <a3,a4>]
  * beecodeai task update-stage --id <id> --stage <stage-id>
@@ -117,6 +118,25 @@ export function registerTaskCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { id: string }) => {
         const result = await apiCall('task/get', { id: opts.id })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+        })
+      }),
+    )
+
+  // task close
+  task
+    .command('close')
+    .description('关闭任务')
+    .requiredOption('--id <id>', '任务 ID')
+    .option('--permanent', '永久关闭重复任务（不再自动创建下一个实例）')
+    .action(
+      withErrorHandling(async (opts: { id: string; permanent?: boolean }) => {
+        const params: Record<string, unknown> = { id: opts.id, ...author() }
+        if (opts.permanent) {
+          params.permanent = true
+        }
+        const result = await apiCall('task/close', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
         })

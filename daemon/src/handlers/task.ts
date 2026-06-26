@@ -215,6 +215,8 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('TaskNotFound', '任务 不存在')
   }
 
+  const isPermanent = params.permanent === true
+
   // 1. 关闭所有关联的未结束 session（涉及 registry 异步操作，放事务外）
   await closeTaskSessions(ctx, db, params.id)
 
@@ -223,12 +225,22 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   const createdAt = Date.now()
   const closeEvent = buildCloseEvent(params, createdAt)
   const eventsToBroadcast: TaskEvent[] = [closeEvent]
-  const description = task.is_recurring ? collectUserCommentsBeforeAgent(params.id) : undefined
+  const shouldChain = task.is_recurring && !isPermanent
+  const description = shouldChain ? collectUserCommentsBeforeAgent(params.id) : undefined
 
   const newTask = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb // drizzle tx 类型缺少 $client，实际可用
     handleTaskEventSync(closeEvent, txa)
-    return task.is_recurring
+
+    // 永久关闭：清除 is_recurring + next_run_at，保留其他 recurring 字段便于后续复用
+    if (isPermanent && task.is_recurring) {
+      updateTask(txa, params.id, {
+        isRecurring: false,
+        nextRunAt: null,
+      })
+    }
+
+    return shouldChain
       ? createNextRecurringInstance(txa, task, closeEvent, description, eventsToBroadcast)
       : undefined
   })

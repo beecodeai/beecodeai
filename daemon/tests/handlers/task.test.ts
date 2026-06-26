@@ -1563,6 +1563,164 @@ describe('handleTaskClose — 重复任务链式创建', () => {
   })
 })
 
+describe('handleTaskClose — 永久关闭重复任务', () => {
+  it('permanent close recurring 任务 → 不创建新实例，清除 is_recurring + next_run_at', async () => {
+    const dtstart = Date.now()
+    const task = makeTask({
+      id: 'repo1_1',
+      is_recurring: true,
+      recurrence_rule: 'FREQ=DAILY',
+      dtstart,
+      recurring_agent_ids: ['agent-1'],
+      last_triggered_at: 1700000000000,
+      next_run_at: 1800000000000,
+    })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+      is_recurring: false,
+      recurrence_rule: 'FREQ=DAILY',
+      dtstart,
+      recurring_agent_ids: ['agent-1'],
+      last_triggered_at: 1700000000000,
+      next_run_at: null,
+    })
+
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
+
+    const result = await handleTaskClose(makeCtx(), {
+      id: 'repo1_1',
+      permanent: true,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // 不应创建新任务
+    expect(createTask).not.toHaveBeenCalled()
+    expect(broadcastTaskCreated).not.toHaveBeenCalled()
+
+    // 只写 task_closed 事件
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
+    expect(handleTaskEventSync).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'task_closed', task_id: 'repo1_1' }),
+      expect.anything(),
+    )
+
+    // updateTask 被调用：清除 isRecurring 和 nextRunAt，但保留其他字段
+    expect(updateTask).toHaveBeenCalledWith(
+      expect.anything(),
+      'repo1_1',
+      expect.objectContaining({
+        isRecurring: false,
+        nextRunAt: null,
+      }),
+    )
+    // 不应清除 recurrenceRule, dtstart, recurringAgentIds
+    const updateCall = vi.mocked(updateTask).mock.calls[0][2]
+    expect(updateCall).not.toHaveProperty('recurrenceRule')
+    expect(updateCall).not.toHaveProperty('dtstart')
+    expect(updateCall).not.toHaveProperty('recurringAgentIds')
+
+    expect(result.status).toBe('closed')
+  })
+
+  it('permanent close 保留 recurring 字段便于复用', async () => {
+    const dtstart = Date.now()
+    const task = makeTask({
+      id: 'repo1_1',
+      is_recurring: true,
+      recurrence_rule: 'FREQ=WEEKLY',
+      dtstart,
+      recurring_agent_ids: ['agent-1', 'agent-2'],
+      last_triggered_at: 1700000000000,
+    })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+      is_recurring: false,
+      recurrence_rule: 'FREQ=WEEKLY',
+      dtstart,
+      recurring_agent_ids: ['agent-1', 'agent-2'],
+      last_triggered_at: 1700000000000,
+      next_run_at: null,
+    })
+
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
+
+    const result = await handleTaskClose(makeCtx(), {
+      id: 'repo1_1',
+      permanent: true,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // 返回的 task 中 is_recurring 为 false，next_run_at 为 null
+    expect(result.is_recurring).toBe(false)
+    expect(result.next_run_at).toBeNull()
+    // 但其他 recurring 字段保留
+    expect(result.recurrence_rule).toBe('FREQ=WEEKLY')
+    expect(result.dtstart).toBe(dtstart)
+    expect(result.recurring_agent_ids).toEqual(['agent-1', 'agent-2'])
+    expect(result.last_triggered_at).toBe(1700000000000)
+  })
+
+  it('permanent close 非 recurring 任务 → 正常关闭（无额外操作）', async () => {
+    const task = makeTask({ id: 'repo1_1', is_recurring: false })
+    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
+
+    await handleTaskClose(makeCtx(), {
+      id: 'repo1_1',
+      permanent: true,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // 普通任务 + permanent: 行为和普通关闭一样
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
+    expect(handleTaskEventSync).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'task_closed' }),
+      expect.anything(),
+    )
+    expect(createTask).not.toHaveBeenCalled()
+    // 非 recurring 任务不会调用 updateTask 清除 recurring 字段
+    expect(updateTask).not.toHaveBeenCalled()
+  })
+
+  it('permanent=false（或不传）重复任务 → 保持链式创建行为', async () => {
+    const dtstart = Date.now()
+    const task = makeTask({
+      id: 'repo1_1',
+      is_recurring: true,
+      recurrence_rule: 'FREQ=DAILY',
+      dtstart,
+      recurring_agent_ids: ['agent-1'],
+    })
+    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const newTask = makeTask({ id: 'repo1_2', num: 2 })
+
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    vi.mocked(listTaskEvents).mockReturnValue([])
+
+    // permanent=false
+    await handleTaskClose(makeCtx(), {
+      id: 'repo1_1',
+      permanent: false,
+      author_id: 'claude-dev',
+      author_type: 'agent',
+    })
+
+    // 仍创建新任务
+    expect(createTask).toHaveBeenCalled()
+    expect(broadcastTaskCreated).toHaveBeenCalled()
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(4) // task_closed + task_created + 2 tasks_linked
+  })
+})
+
 describe('handleTaskCopy', () => {
   beforeEach(() => {
     vi.clearAllMocks()
