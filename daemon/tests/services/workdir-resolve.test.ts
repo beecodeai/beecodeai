@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { CACHE_DIR } from '../../src/services/exec-utils'
 import { cloneRepo, ensureAgentCwd, resolveSubdir } from '../../src/services/workdir'
 
 describe('resolveSubdir', () => {
@@ -132,6 +133,8 @@ describe('cloneRepo URL 变更检测', () => {
 
   afterEach(() => {
     rmSync(tmpDir, { recursive: true, force: true })
+    // 清理 cloneRepo 测试创建的全局缓存（git-cache 按 repoId 索引到 CACHE_DIR）
+    rmSync(join(CACHE_DIR, 'test-repo'), { recursive: true, force: true })
   })
 
   it('首次克隆（工作目录不存在）', async () => {

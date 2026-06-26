@@ -67,7 +67,13 @@ export async function cloneRepo(
       console.log(
         `[workdir] Remote URL changed (${currentRemoteUrl} → ${repo.git_url}), re-cloning to ${workdir}`,
       )
-      await rm(workdir, { recursive: true, force: true })
+      try {
+        await rm(workdir, { recursive: true, force: true })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        console.error(`[workdir] Failed to remove old workdir ${workdir}:`, message)
+        return message
+      }
       // 继续执行克隆逻辑
     } else {
       return null
