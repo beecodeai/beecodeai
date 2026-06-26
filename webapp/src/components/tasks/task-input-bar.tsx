@@ -182,7 +182,7 @@ export function TaskInputBar({
       >
         {/* Row 1: Quick action pills */}
         <div className="flex items-center gap-2 px-4 pt-3 pb-2">
-          {/* 重复任务空闲：只有执行按钮 */}
+          {/* 重复任务空闲：执行按钮 */}
           {isRecurring && !hasSessions && !isClosed && (
             <button
               type="button"
@@ -230,9 +230,9 @@ export function TaskInputBar({
               重新打开
             </button>
           ) : (
-            /* 重复任务执行中 或 普通任务：显示关闭按钮 */
-            (!isRecurring || hasSessions) && (
-              <>
+            <>
+              {/* 普通任务 或 重复任务执行中：显示关闭按钮 */}
+              {(!isRecurring || hasSessions) && (
                 <button
                   type="button"
                   onClick={onCloseTask}
@@ -241,19 +241,19 @@ export function TaskInputBar({
                   <XCircle size={13} />
                   关闭任务
                 </button>
-                {/* 重复任务额外显示永久关闭按钮 */}
-                {isRecurring && onPermanentCloseTask && (
-                  <button
-                    type="button"
-                    onClick={onPermanentCloseTask}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#FF6B6B] hover:bg-[#FDE8E8] active:scale-95 transition-all"
-                  >
-                    <XCircle size={13} />
-                    永久关闭
-                  </button>
-                )}
-              </>
-            )
+              )}
+              {/* 所有 open 状态的重复任务：显示永久关闭按钮（包括空闲状态） */}
+              {isRecurring && onPermanentCloseTask && (
+                <button
+                  type="button"
+                  onClick={onPermanentCloseTask}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA] active:scale-95 transition-all"
+                >
+                  <XCircle size={13} />
+                  永久关闭
+                </button>
+              )}
+            </>
           )}
         </div>
 
