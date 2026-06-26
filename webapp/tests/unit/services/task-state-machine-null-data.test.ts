@@ -83,5 +83,4 @@ describe('task-state-machine: 空值/非数组数据防护', () => {
       expect(() => buildTaskFromEvents(events)).not.toThrow()
     })
   })
-
 })
