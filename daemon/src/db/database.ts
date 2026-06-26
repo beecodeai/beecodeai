@@ -52,7 +52,7 @@ const PROD_DEFAULT_DB = join(homedir(), '.beecodeai', 'beecodeai.db')
  *
  * 防呆守卫：非 prod 环境若显式指定 DB_PATH 指向生产默认路径，拒绝启动。
  */
-function resolveDbPath(): { dataDir: string; dbPath: string } {
+export function resolveDbPath(): { dataDir: string; dbPath: string } {
   const envPath = process.env.BEECODEAI_DB_PATH
   const env = (process.env.BEECODEAI_ENV || 'dev').toLowerCase()
 
