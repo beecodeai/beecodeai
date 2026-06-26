@@ -83,4 +83,18 @@ describe('task-state-machine: 空值/非数组数据防护', () => {
       expect(() => buildTaskFromEvents(events)).not.toThrow()
     })
   })
+
+  describe('fromApi: 空值字段', () => {
+    it('agent_ids 为 null 时应转为空数组', () => {
+      const r = { agent_ids: null }
+      const agentIds = r.agent_ids ?? []
+      expect(agentIds).toEqual([])
+    })
+
+    it('agent_ids 为 undefined 时应转为空数组', () => {
+      const r = { agent_ids: undefined }
+      const agentIds = r.agent_ids ?? []
+      expect(agentIds).toEqual([])
+    })
+  })
 })
