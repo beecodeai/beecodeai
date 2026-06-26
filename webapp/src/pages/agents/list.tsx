@@ -79,11 +79,13 @@ export function AgentsList() {
               .map((agent) => {
                 const status = getAgentStatus(agent, providers)
                 return (
-                  <button
-                    type="button"
+                  <div
+                    role="button"
+                    tabIndex={0}
                     key={agent.id}
                     onClick={() => navigate(`/agents/${agent.id}`)}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors"
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/agents/${agent.id}`) } }}
+                    className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
                   >
                     <AgentAvatar agentId={agent.id} className="rounded-lg" />
 
@@ -98,7 +100,7 @@ export function AgentsList() {
                     </div>
 
                     <ChevronRight size={18} className="text-muted-foreground shrink-0" />
-                  </button>
+                  </div>
                 )
               })}
           </div>

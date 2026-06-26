@@ -103,11 +103,13 @@ export function CollectionsList() {
                 {customCollections.map((collection) => {
                   const taskCount = getCollectionTaskCount(collection.id, tasks)
                   return (
-                    <button
-                      type="button"
+                    <div
+                      role="button"
+                      tabIndex={0}
                       key={collection.id}
                       onClick={() => navigate(`/collections/${collection.id}`)}
-                      className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors"
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/collections/${collection.id}`) } }}
+                      className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
                     >
                       <div className="w-12 h-12 rounded-lg bg-blue-100 flex items-center justify-center shrink-0">
                         <FolderOpen size={22} className="text-blue-600" />
@@ -130,7 +132,7 @@ export function CollectionsList() {
                       </div>
 
                       <ChevronRight size={18} className="text-muted-foreground shrink-0" />
-                    </button>
+                    </div>
                   )
                 })}
               </div>

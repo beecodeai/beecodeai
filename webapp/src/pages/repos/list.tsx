@@ -89,11 +89,13 @@ export function ReposList() {
             {repos.map((repo) => {
               const color = FOLDER_COLORS[folderColorIndex(repo.id)]
               return (
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
                   key={repo.id}
                   onClick={() => navigate(`/repos/${repo.id}`)}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors"
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/repos/${repo.id}`) } }}
+                  className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
                 >
                   {/* Icon */}
                   <div
@@ -121,7 +123,7 @@ export function ReposList() {
                   </div>
 
                   <ChevronRight size={18} className="text-muted-foreground shrink-0" />
-                </button>
+                </div>
               )
             })}
           </div>

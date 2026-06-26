@@ -71,11 +71,13 @@ export function StageList() {
               .slice()
               .sort((a, b) => a.id.localeCompare(b.id))
               .map((stage) => (
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
                   key={stage.id}
                   onClick={() => navigate(`/stages/${stage.id}/edit`)}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors"
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/stages/${stage.id}/edit`) } }}
+                  className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
                 >
                   <div
                     className="w-3 h-3 rounded-full shrink-0"
@@ -94,7 +96,7 @@ export function StageList() {
                   </div>
 
                   <ChevronRight size={18} className="text-muted-foreground shrink-0" />
-                </button>
+                </div>
               ))}
           </div>
         )}
