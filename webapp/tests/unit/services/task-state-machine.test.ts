@@ -68,7 +68,6 @@ describe('task-state-machine: task_triggered 事件', () => {
       ...createInitialTaskConfig(),
       id: 'task-1',
       title: 'My Task',
-      labels: ['bug'],
       agentIds: ['agent-1'],
       isRecurring: true,
       recurrenceRule: 'FREQ=DAILY;INTERVAL=1',
@@ -80,7 +79,6 @@ describe('task-state-machine: task_triggered 事件', () => {
     const result = applyEvent(event, task)
     expect(result.id).toBe('task-1')
     expect(result.title).toBe('My Task')
-    expect(result.labels).toEqual(['bug'])
     expect(result.agentIds).toEqual(['agent-1'])
     expect(result.isRecurring).toBe(true)
     expect(result.recurrenceRule).toBe('FREQ=DAILY;INTERVAL=1')

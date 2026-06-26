@@ -11,7 +11,6 @@ function makeTask(id: string, title: string): TaskConfig {
     repoId: 'repo-a',
     title,
     status: 'open',
-    labels: [],
     agentIds: [],
     lastEventId: null,
     parentId: null,

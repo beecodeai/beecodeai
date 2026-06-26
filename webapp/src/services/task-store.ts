@@ -51,7 +51,6 @@ interface TaskActions {
     repoId: string
     title: string
     description?: string
-    labels?: string[]
     stage?: string
     isRecurring?: boolean
     recurrenceRule?: string | null
@@ -78,7 +77,6 @@ interface TaskActions {
     id: string,
     updates: {
       title?: string
-      labels?: string[]
       stage?: string | null
       isRecurring?: boolean
       recurrenceRule?: string | null
@@ -132,7 +130,6 @@ function fromApi(r: TaskResponse): TaskConfig {
     repoId: r.repo_id,
     title: r.title,
     status: r.status,
-    labels: r.labels ?? [],
     agentIds: r.agent_ids ?? [],
     stage: r.stage ?? null,
     lastEventId: r.last_event_id ?? null,
@@ -244,7 +241,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       repo_id: data.repoId,
       title: data.title,
       description: data.description,
-      labels: data.labels,
       stage: data.stage,
       author_id: 'boss',
       author_type: 'human',
@@ -367,7 +363,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const res = await client.task.update({
       id,
       title: updates.title,
-      labels: updates.labels,
       stage: updates.stage,
       is_recurring: updates.isRecurring,
       recurrence_rule: updates.recurrenceRule,

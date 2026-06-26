@@ -326,8 +326,6 @@ interface TaskEventDbRow {
   content: string | null
   oldTitle: string | null
   newTitle: string | null
-  labelsAdded: string | null
-  labelsRemoved: string | null
   agentsAdded: string | null
   agentsRemoved: string | null
   relatedTaskId: string | null
