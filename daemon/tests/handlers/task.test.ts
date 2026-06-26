@@ -433,7 +433,7 @@ describe('handleTaskUpdate — recurring 字段', () => {
     expect(r.is_recurring).toBe(true)
   })
 
-  it('重复任务 → 普通任务', async () => {
+  it('重复任务 → 普通任务（保留配置字段以便复用）', async () => {
     const now = Date.now()
     const task = makeTask({
       id: 'repo1_1',
@@ -459,12 +459,14 @@ describe('handleTaskUpdate — recurring 字段', () => {
       'repo1_1',
       expect.objectContaining({
         isRecurring: false,
-        recurrenceRule: null,
-        dtstart: null,
-        recurringAgentIds: [],
         nextRunAt: null,
       }),
     )
+    // 不应清除配置字段
+    const updateCall = vi.mocked(updateTask).mock.calls[0][2]
+    expect(updateCall).not.toHaveProperty('recurrenceRule')
+    expect(updateCall).not.toHaveProperty('dtstart')
+    expect(updateCall).not.toHaveProperty('recurringAgentIds')
     expect(r.is_recurring).toBe(false)
   })
 
@@ -1718,6 +1720,55 @@ describe('handleTaskClose — 永久关闭重复任务', () => {
     expect(createTask).toHaveBeenCalled()
     expect(broadcastTaskCreated).toHaveBeenCalled()
     expect(handleTaskEventSync).toHaveBeenCalledTimes(4) // task_closed + task_created + 2 tasks_linked
+  })
+
+  it('复活闭环：永久关闭后 update is_recurring=true 从保留配置恢复', async () => {
+    const dtstart = Date.now()
+    // 模拟永久关闭后的任务状态
+    const task = makeTask({
+      id: 'repo1_1',
+      is_recurring: false,
+      recurrence_rule: 'FREQ=WEEKLY',
+      dtstart,
+      recurring_agent_ids: ['agent-1', 'agent-2'],
+      last_triggered_at: 1700000000000,
+      next_run_at: null,
+    })
+    const updatedTask = makeTask({
+      id: 'repo1_1',
+      is_recurring: true,
+      recurrence_rule: 'FREQ=WEEKLY',
+      dtstart,
+      recurring_agent_ids: ['agent-1', 'agent-2'],
+      last_triggered_at: 1700000000000,
+      next_run_at: 9999999999,
+    })
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
+    vi.mocked(updateTask).mockReturnValue(updatedTask)
+    mockCalculateNextRunAt.mockReturnValue(9999999999)
+
+    const r = (await handleTaskUpdate(makeCtx(), {
+      id: 'repo1_1',
+      is_recurring: true,
+      author_id: 'boss',
+      author_type: 'human',
+    })) as TaskRow
+
+    // 应从保留的配置字段恢复
+    expect(updateTask).toHaveBeenCalledWith(
+      expect.anything(),
+      'repo1_1',
+      expect.objectContaining({
+        isRecurring: true,
+        recurrenceRule: 'FREQ=WEEKLY',
+        dtstart,
+        recurringAgentIds: ['agent-1', 'agent-2'],
+        nextRunAt: 9999999999,
+      }),
+    )
+    expect(r.is_recurring).toBe(true)
+    expect(r.recurrence_rule).toBe('FREQ=WEEKLY')
+    expect(r.recurring_agent_ids).toEqual(['agent-1', 'agent-2'])
   })
 })
 

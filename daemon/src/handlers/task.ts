@@ -161,22 +161,22 @@ export const handleTaskUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.is_recurring !== undefined && params.is_recurring !== task.is_recurring) {
     // is_recurring 状态变更
     if (params.is_recurring) {
-      // 普通 → 重复
-      const nextRunAt = computeInitialNextRunAt(params.recurrence_rule ?? null, params.dtstart)
+      // 普通 → 重复：优先用传参，fallback 到保留的配置字段（支持永久关闭后复活）
+      const rule = params.recurrence_rule ?? task.recurrence_rule ?? null
+      const start = params.dtstart ?? task.dtstart ?? null
+      const agentIds = params.recurring_agent_ids ?? task.recurring_agent_ids
+      const nextRunAt = computeInitialNextRunAt(rule, start)
       updateTask(db, params.id, {
         isRecurring: true,
-        recurrenceRule: params.recurrence_rule ?? null,
-        dtstart: params.dtstart ?? null,
-        recurringAgentIds: params.recurring_agent_ids ?? [],
+        recurrenceRule: rule,
+        dtstart: start,
+        recurringAgentIds: agentIds,
         nextRunAt,
       })
     } else {
-      // 重复 → 普通：清空 recurring 字段（保留 last_triggered_at 历史）
+      // 重复 → 普通：保留配置字段以便复用（与永久关闭行为一致）
       updateTask(db, params.id, {
         isRecurring: false,
-        recurrenceRule: null,
-        dtstart: null,
-        recurringAgentIds: [],
         nextRunAt: null,
       })
     }

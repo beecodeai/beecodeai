@@ -22,6 +22,7 @@ interface TaskInputBarProps {
   taskId: string
   onSend: (content: string) => void
   onCloseTask: () => void
+  onPermanentCloseTask?: () => void
   onReopenTask: () => void
   onTrigger?: () => void
   onStageClick?: () => void
@@ -38,6 +39,7 @@ export function TaskInputBar({
   taskId,
   onSend,
   onCloseTask,
+  onPermanentCloseTask,
   onReopenTask,
   onTrigger,
   onStageClick,
@@ -230,14 +232,27 @@ export function TaskInputBar({
           ) : (
             /* 重复任务执行中 或 普通任务：显示关闭按钮 */
             (!isRecurring || hasSessions) && (
-              <button
-                type="button"
-                onClick={onCloseTask}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#DC3545] hover:bg-[#FDE8E8] active:scale-95 transition-all"
-              >
-                <XCircle size={13} />
-                关闭任务
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onCloseTask}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#DC3545] hover:bg-[#FDE8E8] active:scale-95 transition-all"
+                >
+                  <XCircle size={13} />
+                  关闭任务
+                </button>
+                {/* 重复任务额外显示永久关闭按钮 */}
+                {isRecurring && onPermanentCloseTask && (
+                  <button
+                    type="button"
+                    onClick={onPermanentCloseTask}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#FF6B6B] hover:bg-[#FDE8E8] active:scale-95 transition-all"
+                  >
+                    <XCircle size={13} />
+                    永久关闭
+                  </button>
+                )}
+              </>
             )
           )}
         </div>

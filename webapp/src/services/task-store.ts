@@ -97,7 +97,7 @@ interface TaskActions {
   triggerTask: (taskId: string) => Promise<TaskConfig>
   /** 复制任务到另一个代码库，返回新任务 */
   copyTask: (id: string, targetRepoId: string) => Promise<TaskConfig>
-  closeTask: (id: string) => Promise<void>
+  closeTask: (id: string, permanent?: boolean) => Promise<void>
   reopenTask: (id: string) => Promise<void>
   updateAgents: (id: string, add?: string[], remove?: string[]) => Promise<void>
   markAsRead: (taskId: string) => void
@@ -416,13 +416,14 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     return config
   },
 
-  closeTask: async (id) => {
+  closeTask: async (id, permanent?: boolean) => {
     const client = getClient()
     if (!client) throw new Error('未连接 daemon')
     const res = await client.task.close({
       id,
       author_id: 'boss',
       author_type: 'human',
+      permanent,
     })
     const config = fromApi(res)
     set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
