@@ -1,7 +1,11 @@
 /**
  * SQLite 数据库单例 — drizzle-orm + better-sqlite3
  *
- * 数据库文件默认: ~/.beecodeai/beecodeai.db，可通过 BEECODEAI_DB_PATH 环境变量覆盖（测试用）。
+ * 环境隔离（Secure by Default）：
+ * - BEECODEAI_ENV 默认 = dev，数据库 = <daemon>/data/beecodeai-dev.db（workdir-local，跨副本隔离）
+ * - BEECODEAI_ENV=prod 时数据库 = ~/.beecodeai/beecodeai.db（生产环境需显式 opt-in）
+ * - BEECODEAI_DB_PATH 可覆盖路径（测试用），但 dev 环境不允许指向生产默认路径
+ *
  * WAL 模式提升并发读性能。
  * 不使用外键约束（应用层保证引用完整性，符合项目规范）。
  * 使用 drizzle-kit 管理迁移，migrate() 在启动时自动执行。
@@ -26,6 +30,8 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import * as schema from './schema'
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../../drizzle')
+/** dev 库目录：<daemon>/data/（workdir-local，跨 worktree 隔离） */
+const DEV_DATA_DIR = join(import.meta.dirname, '../../data')
 
 export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
 
@@ -33,18 +39,42 @@ let db: DrizzleDb | null = null
 let lastHealthCheck = 0
 const HEALTH_CHECK_INTERVAL = 30_000 // 30 秒
 
+/** 生产库默认路径，用于防呆守卫检查 */
+const PROD_DEFAULT_DB = join(homedir(), '.beecodeai', 'beecodeai.db')
+
 /**
- * 解析数据库路径
+ * 解析数据库路径（Secure by Default）
  *
- * 默认 ~/.beecodeai/beecodeai.db；可用 BEECODEAI_DB_PATH 环境变量覆盖（测试用）。
+ * 优先级：
+ * 1. BEECODEAI_DB_PATH 显式指定（测试/自定义路径）
+ * 2. BEECODEAI_ENV=prod → ~/.beecodeai/beecodeai.db（显式 opt-in）
+ * 3. 默认（未设置或 dev）→ <daemon>/data/beecodeai-dev.db（workdir-local）
+ *
+ * 防呆守卫：非 prod 环境若显式指定 DB_PATH 指向生产默认路径，拒绝启动。
  */
 function resolveDbPath(): { dataDir: string; dbPath: string } {
   const envPath = process.env.BEECODEAI_DB_PATH
+  const env = (process.env.BEECODEAI_ENV || 'dev').toLowerCase()
+
   if (envPath) {
+    // 防呆守卫：dev 环境下不允许手动指向生产库默认路径
+    if (env !== 'prod' && envPath === PROD_DEFAULT_DB) {
+      console.error(
+        `[database] 拒绝启动: BEECODEAI_ENV=${env} 但 BEECODEAI_DB_PATH 指向生产库 ${PROD_DEFAULT_DB}\n` +
+          '  开发环境请用 npm run dev（默认使用 dev 库）\n' +
+          '  生产环境请设置 BEECODEAI_ENV=prod（systemd 已自动设置）',
+      )
+      process.exit(1)
+    }
     return { dataDir: dirname(envPath), dbPath: envPath }
   }
-  const dataDir = join(homedir(), '.beecodeai')
-  return { dataDir, dbPath: join(dataDir, 'beecodeai.db') }
+
+  if (env === 'prod') {
+    const dataDir = join(homedir(), '.beecodeai')
+    return { dataDir, dbPath: join(dataDir, 'beecodeai.db') }
+  }
+  // 默认 dev → workdir-local data 目录
+  return { dataDir: DEV_DATA_DIR, dbPath: join(DEV_DATA_DIR, 'beecodeai-dev.db') }
 }
 
 /**

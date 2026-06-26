@@ -85,6 +85,7 @@ Temporary Items
 *.db
 *.db-journal
 *.db-wal
+*.db-shm
 
 .husky/_/
 .claude/
