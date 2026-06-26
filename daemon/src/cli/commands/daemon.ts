@@ -46,6 +46,7 @@ WorkingDirectory=${cwd}
 Environment=HOME=${process.env.HOME ?? '/root'}
 Environment=PATH=${process.env.PATH}
 Environment=HOST=0.0.0.0
+Environment=BEECODEAI_ENV=prod
 ExecStart=${cwd}/node_modules/.bin/tsx ${cwd}/src/cli/index.ts daemon run --port ${port}
 KillMode=control-group
 KillSignal=SIGTERM
