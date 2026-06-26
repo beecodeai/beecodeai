@@ -1,15 +1,12 @@
 # 艺爪编程 (beecodeai)
 
+- 📝 [AI 编程控制系统 — 设计思路与实践](https://code.ezboti.com/notes/ai-coding-control-system)
+- 🎬 [BeeCodeAI 演示视频](https://code.ezboti.com/2026-06-27/beecodeai-intro.mp4)
+
 **指挥你的 AI 编程团队**：在手机上随时随地跟电脑上的 AI Agent 沟通。
 
 - 手机上就能看到你的 AI Agent 在干活、发指令
 - 不需要服务器，不需要云账号，数据不出你的设备
-
-
-## 了解更多
-
-- 📝 [AI 编程控制系统 — 设计思路与实践](https://code.ezboti.com/notes/ai-coding-control-system)
-- 🎬 [BeeCodeAI 演示视频](https://code.ezboti.com/2026-06-27/beecodeai-intro.mp4)
 
 
 ## 架构
