@@ -140,7 +140,6 @@ describe('TaskRowSchema', () => {
       repo_id: 'repo1',
       title: 'Bug report',
       status: 'open',
-      labels: ['bug', 'urgent'],
       agent_ids: ['agent1'],
       last_event_id: 0,
       created_at: 1700000000000,
@@ -164,7 +163,6 @@ describe('TaskRowSchema', () => {
       repo_id: 'repo1',
       title: 'Fixed bug',
       status: 'closed',
-      labels: [],
       agent_ids: [],
       last_event_id: 100001,
       created_at: 1700000000000,
@@ -188,29 +186,6 @@ describe('TaskRowSchema', () => {
       repo_id: 'repo1',
       title: 'Bug',
       status: 'invalid',
-      labels: [],
-      agent_ids: [],
-      last_event_id: 0,
-      created_at: 1700000000000,
-      updated_at: 1700000000000,
-      closed_at: null,
-      is_recurring: false,
-      recurrence_rule: null,
-      dtstart: null,
-      last_triggered_at: null,
-      recurring_agent_ids: [],
-    })
-    expect(result.success).toBe(false)
-  })
-
-  it('rejects non-array labels', () => {
-    const result = TaskRowSchema.safeParse({
-      id: 'repo1_1',
-      num: 1,
-      repo_id: 'repo1',
-      title: 'Bug',
-      status: 'open',
-      labels: 'not-array',
       agent_ids: [],
       last_event_id: 0,
       created_at: 1700000000000,

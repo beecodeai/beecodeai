@@ -8,9 +8,6 @@
 export type TaskEvent =
   | TaskCreatedEvent
   | TitleChangedEvent
-  | LabelAddedEvent
-  | LabelRemovedEvent
-  | LabelsUpdatedEvent
   | AgentsUpdatedEvent
   | StageChangedEvent
   | TaskClosedEvent
@@ -41,40 +38,6 @@ export interface TitleChangedEvent {
   // 操作数
   old_title: string
   new_title: string
-}
-
-export interface LabelAddedEvent {
-  id: number
-  task_id: string
-  type: 'label_added'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
-  // 操作数
-  label: string
-}
-
-export interface LabelRemovedEvent {
-  id: number
-  task_id: string
-  type: 'label_removed'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
-  // 操作数
-  label: string
-}
-
-export interface LabelsUpdatedEvent {
-  id: number
-  task_id: string
-  type: 'labels_updated'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
-  // 操作数
-  add: string[]
-  remove: string[]
 }
 
 export interface AgentsUpdatedEvent {
@@ -163,7 +126,6 @@ export interface TaskConfig {
   repoId: string
   title: string
   status: 'open' | 'closed'
-  labels: string[]
   agentIds: string[]
   stage: string | null
   lastEventId: number | null

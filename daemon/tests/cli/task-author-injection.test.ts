@@ -78,16 +78,6 @@ describe('task CLI author 注入', () => {
     })
   })
 
-  it('task update-label 注入 author', async () => {
-    await runTaskCommand(['update-label', '--id', 'i1', '--add', 'bug'])
-    expect(apiCall).toHaveBeenCalledWith('task/updateLabel', {
-      id: 'i1',
-      add: ['bug'],
-      author_id: 'claude-dev',
-      author_type: 'agent',
-    })
-  })
-
   it('task link 注入 author', async () => {
     await runTaskCommand(['link', '--id', 'i1', '--related-id', 'i2'])
     expect(apiCall).toHaveBeenCalledWith('task/link', {

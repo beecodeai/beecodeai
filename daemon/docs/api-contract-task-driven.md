@@ -10,7 +10,7 @@
 - 请求/响应均为 JSON
 - 时间戳使用 integer (epoch ms)
 - ID 使用 slug 格式（小写字母+连字符）
-- labels 和 agent_ids 使用 JSON 数组存储
+- agent_ids 使用 JSON 数组存储
 
 ---
 
@@ -91,14 +91,6 @@ interface UpdateRepoParams {
 请求: `{ id: string }`
 响应: `TaskResponse`
 
-### POST /api/task/addLabel
-请求: `{ id: string, label: string }`
-响应: `TaskResponse`
-
-### POST /api/task/removeLabel
-请求: `{ id: string, label: string }`
-响应: `TaskResponse`
-
 ### POST /api/task/assignAgent
 请求: `{ id: string, agent_id: string }`
 响应: `TaskResponse`
@@ -116,7 +108,6 @@ interface TaskResponse {
   repo_id: string
   title: string
   status: 'open' | 'closed'
-  labels: string[]     // JSON array
   agent_ids: string[]  // JSON array
   last_event_id: number | null
   created_at: number
@@ -127,13 +118,11 @@ interface TaskResponse {
 interface CreateTaskParams {
   repo_id: string
   title: string
-  labels?: string[]
 }
 
 interface UpdateTaskParams {
   id: string
   title?: string
-  labels?: string[]
 }
 ```
 

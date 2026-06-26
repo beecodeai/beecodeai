@@ -2,8 +2,7 @@
  * task-events 单元测试 (v4.3 三类事件模型 — per-task)
  *
  * 验证 daemon 推送的 task-event 帧分发到 taskStore.applyEvent 的逻辑：
- * - 所有 8 种 TaskEvent 类型（task_created / title_changed / labels_updated /
- *   agents_updated / task_closed / task_reopened / comment / tasks_linked）
+ * - 所有 8 种 TaskEvent 类型（task_created / title_changed / *   agents_updated / task_closed / task_reopened / comment / tasks_linked）
  *   都直接走 taskStore.applyEvent（状态机投影）
  * - label_added / label_removed 已废弃（兼容历史数据但不期望产生）
  * - 缺失 task_id 字段时不抛错（warn 后跳过）
@@ -55,14 +54,6 @@ describe('handleTaskEvent', () => {
     handleTaskEvent({ ...baseEvent, type: 'title_changed', old_title: 'a', new_title: 'b' })
     expect(taskStoreMock.applyEvent).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'title_changed' }),
-    )
-  })
-
-  it('labels_updated → applyEvent', async () => {
-    const { handleTaskEvent } = await import('@/services/task-events.js')
-    handleTaskEvent({ ...baseEvent, type: 'labels_updated', add: ['bug'], remove: [] })
-    expect(taskStoreMock.applyEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'labels_updated' }),
     )
   })
 

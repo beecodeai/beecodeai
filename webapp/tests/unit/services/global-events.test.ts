@@ -95,7 +95,6 @@ describe('handleGlobalEvent', () => {
       repo_id: 'repo-1',
       title: 'fix bug',
       status: 'open' as const,
-      labels: [],
       agent_ids: [],
       last_event_id: null,
       parent_id: null,

@@ -8,7 +8,6 @@ export interface TaskResponse {
   repo_id: string
   title: string
   status: 'open' | 'closed'
-  labels: string[]
   agent_ids: string[]
   stage: string | null
   last_event_id: number | null
@@ -29,7 +28,6 @@ export interface CreateTaskParams {
   repo_id: string
   title: string
   description?: string
-  labels?: string[]
   stage?: string
   author_id: string
   author_type: 'human' | 'agent'
@@ -42,7 +40,6 @@ export interface CreateTaskParams {
 export interface UpdateTaskParams {
   id: string
   title?: string
-  labels?: string[]
   stage?: string | null
   author_id: string
   author_type: 'human' | 'agent'

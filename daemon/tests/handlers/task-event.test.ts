@@ -43,7 +43,6 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     const task = taskDbModule.createTask(db, {
       repo_id: 'myrepo',
       title: '初始标题',
-      labels: [],
     })
 
     await taskEventModule.handleTaskEvent({
@@ -71,7 +70,6 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     const task = taskDbModule.createTask(db, {
       repo_id: 'special-repo',
       title: 'T',
-      labels: [],
     })
 
     await taskEventModule.handleTaskEvent({
@@ -100,7 +98,6 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     const task = taskDbModule.createTask(db, {
       repo_id: 'myrepo',
       title: '旧标题',
-      labels: [],
     })
 
     await taskEventModule.handleTaskEvent({
@@ -141,7 +138,6 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     const task = taskDbModule.createTask(db, {
       repo_id: 'myrepo',
       title: 'placeholder',
-      labels: [],
     })
 
     await taskEventModule.handleTaskEvent({

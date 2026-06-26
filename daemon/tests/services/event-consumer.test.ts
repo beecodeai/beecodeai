@@ -40,7 +40,7 @@ function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }):
 function makeCtx(overrides: Partial<FirstPromptContext> = {}): FirstPromptContext {
   return {
     agent: { id: SELF },
-    task: { id: 'repo1_1', title: 'T', labels: ['bug'] },
+    task: { id: 'repo1_1', title: 'T' },
     ...overrides,
   }
 }

@@ -8,7 +8,6 @@
 export type TaskEvent =
   | TaskCreatedEvent
   | TitleChangedEvent
-  | LabelsUpdatedEvent
   | AgentsUpdatedEvent
   | TaskClosedEvent
   | TaskReopenedEvent
@@ -84,18 +83,6 @@ export interface CommentEvent {
   content: string
 }
 
-export interface LabelsUpdatedEvent {
-  id: number
-  task_id: string
-  type: 'labels_updated'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
-  // 操作数
-  add: string[]
-  remove: string[]
-}
-
 export interface TasksLinkedEvent {
   id: number
   task_id: string
@@ -137,7 +124,6 @@ export interface TaskConfig {
   repoId: string
   title: string
   status: 'open' | 'closed'
-  labels: string[]
   agentIds: string[]
   lastEventId: number | null
   relatedIds: string[]

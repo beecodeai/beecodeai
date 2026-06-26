@@ -72,7 +72,6 @@ import {
   handleTaskTrigger,
   handleTaskUpdate,
   handleTaskUpdateAgents,
-  handleTaskUpdateLabel,
   handleTaskUpdateStage,
 } from './handlers/task'
 import { Methods } from './protocol'
@@ -114,7 +113,6 @@ export function createRouter(): Router {
   router.register(Methods.task.update, handleTaskUpdate)
   router.register(Methods.task.close, handleTaskClose)
   router.register(Methods.task.reopen, handleTaskReopen)
-  router.register(Methods.task.updateLabel, handleTaskUpdateLabel)
   router.register(Methods.task.updateAgents, handleTaskUpdateAgents)
   router.register(Methods.task.updateStage, handleTaskUpdateStage)
   router.register(Methods.task.link, handleTaskLink)

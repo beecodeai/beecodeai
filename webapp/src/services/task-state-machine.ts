@@ -7,9 +7,6 @@
 
 import type {
   AgentsUpdatedEvent,
-  LabelAddedEvent,
-  LabelRemovedEvent,
-  LabelsUpdatedEvent,
   StageChangedEvent,
   TaskConfig,
   TaskCreatedEvent,
@@ -25,9 +22,6 @@ type EventHandler = (event: TaskEvent, task: TaskConfig) => TaskConfig
 const eventHandlers: Record<string, EventHandler> = {
   task_created: handleTaskCreated,
   title_changed: handleTitleChanged,
-  label_added: handleLabelAdded,
-  label_removed: handleLabelRemoved,
-  labels_updated: handleLabelsUpdated,
   agents_updated: handleAgentsUpdated,
   stage_changed: handleStageChanged,
   task_closed: handleTaskClosed,
@@ -67,7 +61,6 @@ export function createInitialTaskConfig(): TaskConfig {
     repoId: '',
     title: '',
     status: 'open',
-    labels: [],
     agentIds: [],
     stage: null,
     lastEventId: null,
@@ -108,49 +101,6 @@ function handleTitleChanged(event: TaskEvent, task: TaskConfig): TaskConfig {
     lastEventId: e.id,
   }
 }
-
-function handleLabelAdded(event: TaskEvent, task: TaskConfig): TaskConfig {
-  const e = event as LabelAddedEvent
-  const labels = [...task.labels]
-  if (!labels.includes(e.label)) {
-    labels.push(e.label)
-  }
-  return {
-    ...task,
-    labels,
-    updatedAt: e.created_at,
-    lastEventId: e.id,
-  }
-}
-
-function handleLabelRemoved(event: TaskEvent, task: TaskConfig): TaskConfig {
-  const e = event as LabelRemovedEvent
-  return {
-    ...task,
-    labels: task.labels.filter((l) => l !== e.label),
-    updatedAt: e.created_at,
-    lastEventId: e.id,
-  }
-}
-
-function handleLabelsUpdated(event: TaskEvent, task: TaskConfig): TaskConfig {
-  const e = event as LabelsUpdatedEvent
-  let labels = [...task.labels]
-  const add = Array.isArray(e.add) ? e.add : []
-  const remove = Array.isArray(e.remove) ? e.remove : []
-  for (const label of add) {
-    if (!labels.includes(label)) labels.push(label)
-  }
-  const removeSet = new Set(remove)
-  labels = labels.filter((l) => !removeSet.has(l))
-  return {
-    ...task,
-    labels,
-    updatedAt: e.created_at,
-    lastEventId: e.id,
-  }
-}
-
 function handleAgentsUpdated(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as AgentsUpdatedEvent
   const agentIds = [...task.agentIds]

@@ -20,7 +20,6 @@ function makeTask(overrides: Partial<TaskConfig>): TaskConfig {
     repoId: 'test-repo',
     title: 'Test Task',
     status: 'open',
-    labels: [],
     agentIds: [],
     stage: null,
     lastEventId: null,

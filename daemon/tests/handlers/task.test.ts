@@ -123,7 +123,6 @@ import {
   handleTaskReopen,
   handleTaskUpdate,
   handleTaskUpdateAgents,
-  handleTaskUpdateLabel,
   handleTaskUpdateStage,
 } from '../../src/handlers/task'
 import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from '../../src/handlers/task-event'
@@ -148,7 +147,6 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     repo_id: 'repo1',
     title: 'Test task',
     status: 'open',
-    labels: [],
     agent_ids: [],
     last_event_id: 0,
     created_at: 0,
@@ -342,23 +340,7 @@ describe('handleTaskUpdate', () => {
     )
   })
 
-  it('updates labels via event sourcing', async () => {
-    const task = makeTask({ id: 'repo1_1', labels: [] })
-    const updatedTask = makeTask({ id: 'repo1_1', labels: ['bug'] })
-    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
-    const r = (await handleTaskUpdate(makeCtx(), {
-      id: 'repo1_1',
-      labels: ['bug'],
-      author_id: 'claude-dev',
-      author_type: 'agent',
-    })) as TaskRow
-    expect(r.labels).toContain('bug')
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'labels_updated', add: ['bug'], remove: [] }),
-    )
-  })
-
-  it('no title or labels change skips event', async () => {
+  it('no title change skips event', async () => {
     const task = makeTask({ id: 'repo1_1' })
     vi.mocked(getTask).mockReturnValue(task)
     await handleTaskUpdate(makeCtx(), {
@@ -756,68 +738,6 @@ describe('handleTaskReopen', () => {
   })
 })
 
-describe('handleTaskUpdateLabel', () => {
-  it('not found → TaskNotFound', async () => {
-    vi.mocked(getTask).mockReturnValue(undefined)
-    await expect(
-      handleTaskUpdateLabel(makeCtx(), {
-        id: 'x',
-        add: ['bug'],
-        author_id: 'claude-dev',
-        author_type: 'agent',
-      }),
-    ).rejects.toMatchObject({
-      code: 'TaskNotFound',
-    })
-  })
-
-  it('empty add and remove → InvalidParams', async () => {
-    vi.mocked(getTask).mockReturnValue(makeTask())
-    await expect(
-      handleTaskUpdateLabel(makeCtx(), {
-        id: 'repo1_1',
-        author_id: 'claude-dev',
-        author_type: 'agent',
-      }),
-    ).rejects.toMatchObject({
-      code: 'InvalidParams',
-    })
-  })
-
-  it('adds labels via event sourcing', async () => {
-    const task = makeTask({ id: 'repo1_1', labels: [] })
-    const updatedTask = makeTask({ id: 'repo1_1', labels: ['bug'] })
-    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
-    const r = (await handleTaskUpdateLabel(makeCtx(), {
-      id: 'repo1_1',
-      add: ['bug'],
-      author_id: 'claude-dev',
-      author_type: 'agent',
-    })) as TaskRow
-    expect(r.labels).toContain('bug')
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'labels_updated', add: ['bug'], remove: [] }),
-    )
-  })
-
-  it('removes labels via event sourcing', async () => {
-    const task = makeTask({ id: 'repo1_1', labels: ['bug', 'urgent'] })
-    const updatedTask = makeTask({ id: 'repo1_1', labels: ['urgent'] })
-    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
-    const r = (await handleTaskUpdateLabel(makeCtx(), {
-      id: 'repo1_1',
-      remove: ['bug'],
-      author_id: 'claude-dev',
-      author_type: 'agent',
-    })) as TaskRow
-    expect(r.labels).not.toContain('bug')
-    expect(r.labels).toContain('urgent')
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'labels_updated', add: [], remove: ['bug'] }),
-    )
-  })
-})
-
 describe('handleTaskUpdateAgents', () => {
   it('not found → TaskNotFound', async () => {
     vi.mocked(getTask).mockReturnValue(undefined)
@@ -1043,24 +963,6 @@ describe('task handlers 透传 author', () => {
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'task_reopened',
-        author_id: 'claude-dev',
-        author_type: 'agent',
-      }),
-    )
-  })
-
-  it('handleTaskUpdateLabel 透传 author', async () => {
-    vi.mocked(getTask).mockReturnValue(makeTask())
-    vi.mocked(getTask).mockReturnValue(makeTask({ labels: ['bug'] }))
-    await handleTaskUpdateLabel(makeCtx(), {
-      id: 'repo1_1',
-      add: ['bug'],
-      author_id: 'claude-dev',
-      author_type: 'agent',
-    })
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'labels_updated',
         author_id: 'claude-dev',
         author_type: 'agent',
       }),
@@ -1386,7 +1288,6 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       recurrence_rule: 'FREQ=DAILY',
       dtstart,
       recurring_agent_ids: ['agent-1'],
-      labels: ['bug'],
     })
     const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
     const newTask = makeTask({
@@ -1397,7 +1298,6 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       recurrence_rule: 'FREQ=DAILY',
       dtstart,
       recurring_agent_ids: ['agent-1'],
-      labels: ['bug'],
     })
 
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
@@ -1416,7 +1316,6 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       expect.objectContaining({
         repo_id: 'repo1',
         title: task.title,
-        labels: ['bug'],
         is_recurring: true,
         recurrence_rule: 'FREQ=DAILY',
         dtstart,
@@ -1772,14 +1671,12 @@ describe('handleTaskCopy', () => {
       num: 1,
       repo_id: 'repoA',
       title: 'Test task',
-      labels: ['bug'],
     })
     const newTask = makeTask({
       id: 'repoB_1',
       num: 1,
       repo_id: 'repoB',
       title: 'Test task',
-      labels: [],
     })
 
     vi.mocked(getTask)
