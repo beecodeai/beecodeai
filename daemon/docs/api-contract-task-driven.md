@@ -84,8 +84,10 @@ interface UpdateRepoParams {
 响应: `TaskResponse`
 
 ### POST /api/task/close
-请求: `{ id: string }`
+请求: `{ id: string, permanent?: boolean }`
 响应: `TaskResponse`
+
+`permanent: true` 永久关闭重复任务（不创建下一个实例，设置 `is_recurring=false`，保留配置字段以便后续复用）。仅对重复任务生效。
 
 ### POST /api/task/reopen
 请求: `{ id: string }`

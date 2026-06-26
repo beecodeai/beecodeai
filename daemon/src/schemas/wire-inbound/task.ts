@@ -194,6 +194,8 @@ export type TaskUpdateParams = z.infer<typeof TaskUpdateParamsSchema>
 
 export const TaskCloseParamsSchema = z.object({
   id: z.string().min(1, '缺少 Task ID'),
+  /** 永久关闭（不再自动创建下一个重复实例），仅对重复任务生效 */
+  permanent: z.boolean().optional(),
   author_id: authorIdField,
   author_type: authorTypeField,
 })

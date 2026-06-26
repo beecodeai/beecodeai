@@ -161,22 +161,22 @@ export const handleTaskUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.is_recurring !== undefined && params.is_recurring !== task.is_recurring) {
     // is_recurring 状态变更
     if (params.is_recurring) {
-      // 普通 → 重复
-      const nextRunAt = computeInitialNextRunAt(params.recurrence_rule ?? null, params.dtstart)
+      // 普通 → 重复：优先用传参，fallback 到保留的配置字段（支持永久关闭后复活）
+      const rule = params.recurrence_rule ?? task.recurrence_rule ?? null
+      const start = params.dtstart ?? task.dtstart ?? null
+      const agentIds = params.recurring_agent_ids ?? task.recurring_agent_ids
+      const nextRunAt = computeInitialNextRunAt(rule, start)
       updateTask(db, params.id, {
         isRecurring: true,
-        recurrenceRule: params.recurrence_rule ?? null,
-        dtstart: params.dtstart ?? null,
-        recurringAgentIds: params.recurring_agent_ids ?? [],
+        recurrenceRule: rule,
+        dtstart: start,
+        recurringAgentIds: agentIds,
         nextRunAt,
       })
     } else {
-      // 重复 → 普通：清空 recurring 字段（保留 last_triggered_at 历史）
+      // 重复 → 普通：保留配置字段以便复用（与永久关闭行为一致）
       updateTask(db, params.id, {
         isRecurring: false,
-        recurrenceRule: null,
-        dtstart: null,
-        recurringAgentIds: [],
         nextRunAt: null,
       })
     }
@@ -215,6 +215,8 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('TaskNotFound', '任务 不存在')
   }
 
+  const isPermanent = params.permanent === true
+
   // 1. 关闭所有关联的未结束 session（涉及 registry 异步操作，放事务外）
   await closeTaskSessions(ctx, db, params.id)
 
@@ -223,12 +225,22 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   const createdAt = Date.now()
   const closeEvent = buildCloseEvent(params, createdAt)
   const eventsToBroadcast: TaskEvent[] = [closeEvent]
-  const description = task.is_recurring ? collectUserCommentsBeforeAgent(params.id) : undefined
+  const shouldChain = task.is_recurring && !isPermanent
+  const description = shouldChain ? collectUserCommentsBeforeAgent(params.id) : undefined
 
   const newTask = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb // drizzle tx 类型缺少 $client，实际可用
     handleTaskEventSync(closeEvent, txa)
-    return task.is_recurring
+
+    // 永久关闭：清除 is_recurring + next_run_at，保留其他 recurring 字段便于后续复用
+    if (isPermanent && task.is_recurring) {
+      updateTask(txa, params.id, {
+        isRecurring: false,
+        nextRunAt: null,
+      })
+    }
+
+    return shouldChain
       ? createNextRecurringInstance(txa, task, closeEvent, description, eventsToBroadcast)
       : undefined
   })
