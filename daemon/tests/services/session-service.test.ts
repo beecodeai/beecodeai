@@ -897,7 +897,7 @@ describe('ensureSessionOpen provider resolution', () => {
         repo_id: 'repo1',
         title: 'Test',
         status: 'open',
-        labels: [],
+
         agent_ids: [],
         last_event_id: 0,
         related_ids: [],
@@ -960,7 +960,7 @@ describe('ensureSessionOpen provider resolution', () => {
         repo_id: 'repo1',
         title: 'Test',
         status: 'open',
-        labels: [],
+
         agent_ids: [],
         last_event_id: 0,
         related_ids: [],

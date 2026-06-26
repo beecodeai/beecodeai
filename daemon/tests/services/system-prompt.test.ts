@@ -108,7 +108,7 @@ describe('buildSystemPrompt', () => {
     it('包含任务管理命令', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('beecodeai task get')
-      expect(result).toContain('beecodeai task update-label')
+      expect(result).toContain('beecodeai task update-stage')
     })
 
     it('包含评论命令', () => {
@@ -127,8 +127,7 @@ describe('buildSystemPrompt', () => {
     it('包含工作流程约定', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('## 工作流程')
-      expect(result).toContain('dev:in-progress')
-      expect(result).toContain('dev:done')
+      expect(result).toContain('完成任务后，发评论报告完成')
     })
 
     it('包含任务评论沟通机制', () => {

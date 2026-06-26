@@ -1,13 +1,12 @@
 /**
  * task 子命令组 — 任务管理
  *
- * beecodeai task create --repo-id <repo> --title <title> [--labels <label1>,<label2>]
+ * beecodeai task create --repo-id <repo> --title <title>
  * beecodeai task list [--status open|closed] [--repo-id <repo>]
  * beecodeai task get --id <id>
- * beecodeai task update --id <id> [--title <title>] [--labels <label1>,<label2>]
+ * beecodeai task update --id <id> [--title <title>]
  * beecodeai task reopen --id <id>
  * beecodeai task update-agents --id <id> [--add <a1,a2>] [--remove <a3,a4>]
- * beecodeai task update-label --id <id> [--add <l1,l2>] [--remove <l3,l4>]
  * beecodeai task update-stage --id <id> --stage <stage-id>
  * beecodeai task link --id <id> --related-id <related>
  * beecodeai task events --id <id> [--after-id <id>]
@@ -30,11 +29,6 @@ const TASK_LIST_COLUMNS = [
   { header: 'TITLE', key: 'title' },
   { header: 'STATUS', key: 'status' },
   {
-    header: 'LABELS',
-    key: 'labels',
-    format: (v: unknown) => (Array.isArray(v) ? v.join(', ') : '-'),
-  },
-  {
     header: 'AGENTS',
     key: 'agent_ids',
     format: (v: unknown) => (Array.isArray(v) ? v.join(', ') : '-'),
@@ -48,7 +42,6 @@ const TASK_DETAIL_FIELDS: [string, string][] = [
   ['title', '标题'],
   ['status', '状态'],
   ['stage', '阶段'],
-  ['labels', '标签'],
   ['agent_ids', 'Agent'],
   ['last_event_id', '最后事件ID'],
   ['created_at', '创建时间'],
@@ -67,9 +60,6 @@ const EVENT_DETAIL_FIELDS: [string, string][] = [
   ['title', '标题'],
   ['old_title', '旧标题'],
   ['new_title', '新标题'],
-  ['label', '标签'],
-  ['add', '添加标签'],
-  ['remove', '移除标签'],
   ['agent_id', 'Agent'],
   ['related_task_id', '关联任务'],
 ]
@@ -84,27 +74,21 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--repo-id <repo>', '项目 ID')
     .requiredOption('--title <title>', '任务标题')
     .option('--description <description>', '任务描述（自动创建为第一条评论）')
-    .option('--labels <labels>', '标签（逗号分隔）')
     .action(
-      withErrorHandling(
-        async (opts: { repoId: string; title: string; description?: string; labels?: string }) => {
-          const params: Record<string, unknown> = {
-            repo_id: opts.repoId,
-            title: opts.title,
-            ...author(),
-          }
-          if (opts.description) {
-            params.description = opts.description
-          }
-          if (opts.labels) {
-            params.labels = opts.labels.split(',').map((l: string) => l.trim())
-          }
-          const result = await apiCall('task/create', params)
-          output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
-          })
-        },
-      ),
+      withErrorHandling(async (opts: { repoId: string; title: string; description?: string }) => {
+        const params: Record<string, unknown> = {
+          repo_id: opts.repoId,
+          title: opts.title,
+          ...author(),
+        }
+        if (opts.description) {
+          params.description = opts.description
+        }
+        const result = await apiCall('task/create', params)
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+        })
+      }),
     )
 
   // task list
@@ -145,14 +129,10 @@ export function registerTaskCommands(program: Command): void {
     .description('更新任务')
     .requiredOption('--id <id>', '任务 ID')
     .option('--title <title>', '新标题')
-    .option('--labels <labels>', '新标签（逗号分隔）')
     .action(
-      withErrorHandling(async (opts: { id: string; title?: string; labels?: string }) => {
+      withErrorHandling(async (opts: { id: string; title?: string }) => {
         const params: Record<string, unknown> = { id: opts.id, ...author() }
         if (opts.title) params.title = opts.title
-        if (opts.labels) {
-          params.labels = opts.labels.split(',').map((l: string) => l.trim())
-        }
         const result = await apiCall('task/update', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
@@ -191,29 +171,6 @@ export function registerTaskCommands(program: Command): void {
           params.remove = opts.remove.split(',').map((a: string) => a.trim())
         }
         const result = await apiCall('task/updateAgents', params)
-        output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
-        })
-      }),
-    )
-
-  // task update-label
-  task
-    .command('update-label')
-    .description('更新标签（增量添加/移除）')
-    .requiredOption('--id <id>', '任务 ID')
-    .option('--add <labels>', '添加的标签（逗号分隔）')
-    .option('--remove <labels>', '移除的标签（逗号分隔）')
-    .action(
-      withErrorHandling(async (opts: { id: string; add?: string; remove?: string }) => {
-        const params: Record<string, unknown> = { id: opts.id, ...author() }
-        if (opts.add) {
-          params.add = opts.add.split(',').map((l: string) => l.trim())
-        }
-        if (opts.remove) {
-          params.remove = opts.remove.split(',').map((l: string) => l.trim())
-        }
-        const result = await apiCall('task/updateLabel', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
         })

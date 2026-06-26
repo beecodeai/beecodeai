@@ -3,7 +3,7 @@
  *
  * 字段名使用 camelCase（drizzle 惯例），映射到 snake_case 列名。
  * 时间戳存储为 integer epoch ms，不使用 drizzle 的 Date 转换。
- * JSON 数组字段（labels, agentIds）存储为 JSON 字符串，手动 parse/stringify。
+ * JSON 数组字段（agentIds 等）存储为 JSON 字符串，手动 parse/stringify。
  */
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
@@ -40,8 +40,6 @@ export const tasks = sqliteTable(
     repoId: text('repo_id').notNull(),
     title: text('title').notNull(),
     status: text('status').notNull().default('open'),
-    /** JSON 数组字符串，存储标签列表 */
-    labels: text('labels').notNull().default('[]'),
     /** JSON 数组字符串，存储分配的 agent ID 列表 */
     agentIds: text('agent_ids').notNull().default('[]'),
     /** 最新事件 ID */
@@ -93,10 +91,6 @@ export const taskEvents = sqliteTable(
     /** title_changed */
     oldTitle: text('old_title'),
     newTitle: text('new_title'),
-    /** labels_updated — JSON 数组，本次添加的标签 */
-    labelsAdded: text('labels_added'),
-    /** labels_updated — JSON 数组，本次移除的标签 */
-    labelsRemoved: text('labels_removed'),
     /** agents_updated — JSON 数组，本次添加的 agent */
     agentsAdded: text('agents_added'),
     /** agents_updated — JSON 数组，本次移除的 agent */

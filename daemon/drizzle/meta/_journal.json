@@ -99,6 +99,13 @@
       "when": 1782321197111,
       "tag": "0013_fine_dragon_lord",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1782477600000,
+      "tag": "0014_remove_labels",
+      "breakpoints": true
     }
   ]
 }

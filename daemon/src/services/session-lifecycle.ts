@@ -244,7 +244,6 @@ async function doOpen(
     task: {
       id: task.id,
       title: task.title,
-      labels: task.labels,
     },
   }
 

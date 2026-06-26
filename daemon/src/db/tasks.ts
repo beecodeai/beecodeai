@@ -1,8 +1,8 @@
 /**
- * Tasks 数据库操作 — CRUD + 状态管理 + labels/agentIds JSON 操作
+ * Tasks 数据库操作 — CRUD + 状态管理 + agentIds JSON 操作
  *
  * Task ID 格式: `{repoId}_{num}`，num 在 repo 内自增。
- * labels 和 agentIds 存储为 JSON 数组字符串，读取时解析。
+ * agentIds 存储为 JSON 数组字符串，读取时解析。
  */
 import { and, desc, eq, isNotNull, lte, sql } from 'drizzle-orm'
 import type { DrizzleDb } from './database'
@@ -14,7 +14,6 @@ export interface TaskRow {
   repo_id: string
   title: string
   status: 'open' | 'closed'
-  labels: string[]
   agent_ids: string[]
   last_event_id: number | null
   created_at: number
@@ -37,7 +36,6 @@ type TaskDbRow = {
   repoId: string
   title: string
   status: string
-  labels: string
   agentIds: string
   lastEventId: number | null
   createdAt: number
@@ -69,7 +67,6 @@ function toTaskRow(row: TaskDbRow): TaskRow {
     repo_id: row.repoId,
     title: row.title,
     status: row.status as 'open' | 'closed',
-    labels: parseJsonArray(row.labels),
     agent_ids: parseJsonArray(row.agentIds),
     last_event_id: row.lastEventId ?? null,
     created_at: row.createdAt,
@@ -127,7 +124,6 @@ export function getTask(db: DrizzleDb, id: string): TaskRow | undefined {
 interface CreateTaskData {
   repo_id: string
   title: string
-  labels?: string[]
   is_recurring?: boolean
   recurrence_rule?: string | null
   dtstart?: number | null
@@ -159,7 +155,6 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
       repoId: data.repo_id,
       title: data.title,
       status: 'open',
-      labels: JSON.stringify(data.labels ?? []),
       agentIds: '[]',
       lastEventId: null,
       createdAt: now,
@@ -179,7 +174,6 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
 
 interface UpdateTaskData {
   title?: string
-  labels?: string[]
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
@@ -195,7 +189,6 @@ export function updateTask(db: DrizzleDb, id: string, data: UpdateTaskData): Tas
   const sets: Record<string, unknown> = { updatedAt: now }
 
   if (data.title !== undefined) sets.title = data.title
-  if (data.labels !== undefined) sets.labels = JSON.stringify(data.labels)
   if (data.isRecurring !== undefined) sets.isRecurring = data.isRecurring ? 1 : 0
   if (data.recurrenceRule !== undefined) sets.recurrenceRule = data.recurrenceRule
   if (data.dtstart !== undefined) sets.dtstart = data.dtstart
@@ -232,43 +225,6 @@ export function reopenTask(db: DrizzleDb, id: string): TaskRow | undefined {
     .set({
       status: 'open',
       closedAt: null,
-      updatedAt: now,
-    })
-    .where(eq(tasks.id, id))
-    .run()
-  return getTask(db, id)
-}
-
-export function addTaskLabel(db: DrizzleDb, id: string, label: string): TaskRow | undefined {
-  const existing = getTask(db, id)
-  if (!existing) return undefined
-
-  const labels = existing.labels
-  if (labels.includes(label)) return existing
-
-  labels.push(label)
-  const now = Date.now()
-  db.update(tasks)
-    .set({
-      labels: JSON.stringify(labels),
-      updatedAt: now,
-    })
-    .where(eq(tasks.id, id))
-    .run()
-  return getTask(db, id)
-}
-
-export function removeTaskLabel(db: DrizzleDb, id: string, label: string): TaskRow | undefined {
-  const existing = getTask(db, id)
-  if (!existing) return undefined
-
-  const labels = existing.labels.filter((l) => l !== label)
-  if (labels.length === existing.labels.length) return existing
-
-  const now = Date.now()
-  db.update(tasks)
-    .set({
-      labels: JSON.stringify(labels),
       updatedAt: now,
     })
     .where(eq(tasks.id, id))

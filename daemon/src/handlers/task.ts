@@ -1,5 +1,5 @@
 /**
- * RPC Handlers — Task CRUD + 状态管理 + labels/agentIds 操作 + Session 集成
+ * RPC Handlers — Task CRUD + 状态管理 + agentIds 操作 + Session 集成
  *
  * Handler 错误约定：
  * - 主动抛 RpcError 表达业务错误（特定错误码 + message）
@@ -34,7 +34,6 @@ import {
   TaskReopenParamsSchema,
   TaskTriggerParamsSchema,
   TaskUpdateAgentsParamsSchema,
-  TaskUpdateLabelParamsSchema,
   TaskUpdateParamsSchema,
   TaskUpdateStageParamsSchema,
 } from '../schemas/wire-inbound/task'
@@ -92,7 +91,6 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
   const task = createTask(db, {
     repo_id: params.repo_id,
     title: params.title,
-    labels: params.labels,
     is_recurring: params.is_recurring,
     recurrence_rule: params.recurrence_rule,
     dtstart: params.dtstart,
@@ -157,28 +155,6 @@ export const handleTaskUpdate: RpcHandler = async (_ctx, rawParams) => {
       new_title: params.title,
     }
     await handleTaskEvent(event)
-  }
-
-  // 创建 label 事件
-  if (params.labels !== undefined) {
-    const oldLabels = task.labels
-    const newLabels = params.labels
-    const add = newLabels.filter((l) => !oldLabels.includes(l))
-    const remove = oldLabels.filter((l) => !newLabels.includes(l))
-
-    if (add.length > 0 || remove.length > 0) {
-      const event: TaskEvent = {
-        id: 0,
-        task_id: params.id,
-        type: 'labels_updated',
-        author_id: params.author_id,
-        author_type: params.author_type,
-        created_at: Date.now(),
-        add,
-        remove,
-      }
-      await handleTaskEvent(event)
-    }
   }
 
   // recurring 字段处理（直接 DB 更新，不走事件溯源）
@@ -341,7 +317,6 @@ function createNextRecurringInstance(
   const newTask = createTask(tx, {
     repo_id: task.repo_id,
     title: task.title,
-    labels: task.labels,
     is_recurring: task.is_recurring,
     recurrence_rule: task.recurrence_rule,
     dtstart: task.dtstart,
@@ -427,36 +402,6 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
 
   // 重新启动已分配的 Agent session
   await ensureAgentSessionsStarted(ctx.registry, db, params.id, task.agent_ids)
-
-  const updatedTask = getTask(db, params.id)
-  return TaskRowSchema.parse(updatedTask)
-}
-
-export const handleTaskUpdateLabel: RpcHandler = async (_ctx, rawParams) => {
-  const params = parseInbound('task/updateLabel', TaskUpdateLabelParamsSchema, rawParams)
-  const db = getDatabase()
-  const task = getTask(db, params.id)
-  if (!task) {
-    throw new RpcError('TaskNotFound', '任务 不存在')
-  }
-
-  const add = params.add ?? []
-  const remove = params.remove ?? []
-  if (add.length === 0 && remove.length === 0) {
-    throw new RpcError('InvalidParams', 'add 和 remove 不能同时为空')
-  }
-
-  const event: TaskEvent = {
-    id: 0,
-    task_id: params.id,
-    type: 'labels_updated',
-    author_id: params.author_id,
-    author_type: params.author_type,
-    created_at: Date.now(),
-    add,
-    remove,
-  }
-  await handleTaskEvent(event)
 
   const updatedTask = getTask(db, params.id)
   return TaskRowSchema.parse(updatedTask)
@@ -714,7 +659,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
   const newTask = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb
 
-    // 1. 创建新任务（只复制标题，不复制标签）
+    // 1. 创建新任务（仅复制标题）
     const created = createTask(txa, {
       repo_id: params.target_repo_id,
       title: sourceTask.title,

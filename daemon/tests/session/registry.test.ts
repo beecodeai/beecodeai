@@ -176,7 +176,7 @@ describe('SessionRegistry (事件驱动重构后)', () => {
       agentId: 'a1',
       firstPromptContext: {
         agent: { id: 'a1', display_name: 'A1', description: '' },
-        task: { id: 'i1', title: 'T', labels: [] },
+        task: { id: 'i1', title: 'T' },
         repo: undefined,
       },
       initialEvents: [
@@ -220,7 +220,7 @@ describe('SessionRegistry (事件驱动重构后)', () => {
       agentId: 'a1',
       firstPromptContext: {
         agent: { id: 'a1', display_name: 'A1', description: '' },
-        task: { id: 'i1', title: 'T', labels: [] },
+        task: { id: 'i1', title: 'T' },
         repo: undefined,
       },
       initialEvents: [
@@ -263,7 +263,7 @@ describe('SessionRegistry (事件驱动重构后)', () => {
       agentId: 'a1',
       firstPromptContext: {
         agent: { id: 'a1', display_name: 'A1', description: '' },
-        task: { id: 'i1', title: 'T', labels: [] },
+        task: { id: 'i1', title: 'T' },
         repo: undefined,
       },
       initialEvents: [

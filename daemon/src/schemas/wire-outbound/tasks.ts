@@ -13,7 +13,6 @@ export const TaskRowSchema = z.object({
   repo_id: z.string(),
   title: z.string(),
   status: z.enum(['open', 'closed']),
-  labels: z.array(z.string()),
   agent_ids: z.array(z.string()),
   last_event_id: z.number().nullable(),
   created_at: z.number(),

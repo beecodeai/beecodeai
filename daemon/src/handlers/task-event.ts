@@ -38,8 +38,6 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
       content: 'content' in event ? event.content : null,
       oldTitle: 'old_title' in event ? event.old_title : null,
       newTitle: 'new_title' in event ? event.new_title : null,
-      labelsAdded: event.type === 'labels_updated' ? JSON.stringify(event.add) : null,
-      labelsRemoved: event.type === 'labels_updated' ? JSON.stringify(event.remove) : null,
       agentsAdded: event.type === 'agents_updated' ? JSON.stringify(event.add) : null,
       agentsRemoved: event.type === 'agents_updated' ? JSON.stringify(event.remove) : null,
       relatedTaskId: 'related_task_id' in event ? event.related_task_id : null,
@@ -162,7 +160,6 @@ function applyEventToTask(
   event: TaskEvent,
   task: {
     id: string
-    labels: string
     agentIds: string
     relatedIds?: string | null
   },
@@ -186,19 +183,6 @@ function applyEventToTask(
         ...base,
         title: event.new_title,
       }
-
-    case 'labels_updated': {
-      const labels = JSON.parse(task.labels) as string[]
-      for (const l of event.add) {
-        if (!labels.includes(l)) labels.push(l)
-      }
-      const removeSet = new Set(event.remove)
-      const filtered = labels.filter((l) => !removeSet.has(l))
-      return {
-        ...base,
-        labels: JSON.stringify(filtered),
-      }
-    }
 
     case 'agents_updated': {
       const agentIds = JSON.parse(task.agentIds) as string[]
@@ -377,15 +361,6 @@ function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): TaskEvent
       type: 'task_created',
       new_title: row.newTitle ?? '',
       repo_id: taskRepoId,
-    }
-  }
-
-  if (row.type === 'labels_updated') {
-    return {
-      ...base,
-      type: 'labels_updated',
-      add: row.labelsAdded ? JSON.parse(row.labelsAdded) : [],
-      remove: row.labelsRemoved ? JSON.parse(row.labelsRemoved) : [],
     }
   }
 

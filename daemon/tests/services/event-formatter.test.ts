@@ -81,32 +81,6 @@ describe('formatTaskEvent — XML 格式化', () => {
     })
   })
 
-  describe('labels_updated', () => {
-    it('输出 <labels-updated> 标签 + added/removed 属性', () => {
-      const event = makeEvent({
-        type: 'labels_updated',
-        author_id: 'boss',
-        add: ['bug', 'urgent'],
-        remove: [],
-      })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toBe(
-        `<labels-updated author="boss" added="bug, urgent" removed="" time="${BASE_TIME_STR}" />`,
-      )
-    })
-
-    it('removed 非空时显示', () => {
-      const event = makeEvent({
-        type: 'labels_updated',
-        author_id: 'boss',
-        add: [],
-        remove: ['wontfix'],
-      })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('removed="wontfix"')
-    })
-  })
-
   describe('agents_updated', () => {
     it('输出 <agents-updated> 自闭合标签 + added 属性', () => {
       const event = makeEvent({
@@ -380,7 +354,7 @@ describe('formatBatch', () => {
 describe('buildFirstPrompt — 头部 Markdown + 中途加入判断', () => {
   const ctx = {
     agent: { id: 'agent-a' },
-    task: { id: 'repo1_1', title: 'T', labels: ['bug'] },
+    task: { id: 'repo1_1', title: 'T' },
   }
 
   it('头部保留 Markdown 风格', () => {
@@ -397,7 +371,6 @@ describe('buildFirstPrompt — 头部 Markdown + 中途加入判断', () => {
     expect(out).toContain('## 说明')
     expect(out).toContain('**任务 ID**: repo1_1')
     expect(out).toContain('**标题**: T')
-    expect(out).toContain('**标签**: bug')
     expect(out).not.toContain('## 你的身份')
     expect(out).not.toContain('**仓库**')
   })

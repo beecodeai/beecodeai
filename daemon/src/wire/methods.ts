@@ -38,7 +38,6 @@ export const Methods = {
     update: 'task/update',
     close: 'task/close',
     reopen: 'task/reopen',
-    updateLabel: 'task/updateLabel',
     updateAgents: 'task/updateAgents',
     updateStage: 'task/updateStage',
     link: 'task/link',

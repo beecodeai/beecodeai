@@ -96,7 +96,6 @@ export const TaskCreateParamsSchema = z
     repo_id: z.string().min(1, '缺少 Repo ID'),
     title: z.string().min(1, '标题不能为空'),
     description: z.string().optional(),
-    labels: z.array(z.string()).optional(),
     is_recurring: z.boolean().optional(),
     /** RRULE 规则部分（不含 DTSTART），如 "FREQ=DAILY;INTERVAL=1" */
     recurrence_rule: z.string().nullable().optional(),
@@ -146,7 +145,6 @@ export const TaskUpdateParamsSchema = z
   .object({
     id: z.string().min(1, '缺少 Task ID'),
     title: z.string().min(1).optional(),
-    labels: z.array(z.string()).optional(),
     is_recurring: z.boolean().optional(),
     /** RRULE 规则部分（不含 DTSTART），如 "FREQ=DAILY;INTERVAL=1" */
     recurrence_rule: z.string().nullable().optional(),
@@ -207,15 +205,6 @@ export const TaskReopenParamsSchema = z.object({
   author_type: authorTypeField,
 })
 export type TaskReopenParams = z.infer<typeof TaskReopenParamsSchema>
-
-export const TaskUpdateLabelParamsSchema = z.object({
-  id: z.string().min(1, '缺少 Task ID'),
-  add: z.array(z.string()).optional(),
-  remove: z.array(z.string()).optional(),
-  author_id: authorIdField,
-  author_type: authorTypeField,
-})
-export type TaskUpdateLabelParams = z.infer<typeof TaskUpdateLabelParamsSchema>
 
 export const TaskUpdateAgentsParamsSchema = z.object({
   id: z.string().min(1, '缺少 Task ID'),

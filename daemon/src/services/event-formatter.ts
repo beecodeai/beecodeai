@@ -86,12 +86,6 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
     case 'title_changed':
       return `<title-changed author="${author}" old="${escapeAttr(event.old_title)}" new="${escapeAttr(event.new_title)}" time="${escapeAttr(time)}" />`
 
-    case 'labels_updated': {
-      const add = event.add.join(', ')
-      const remove = event.remove.join(', ')
-      return `<labels-updated author="${author}" added="${escapeAttr(add)}" removed="${escapeAttr(remove)}" time="${escapeAttr(time)}" />`
-    }
-
     case 'agents_updated': {
       const addIds = (event.add || []).map((id) => (id === selfAgentId ? '你' : id))
       const removeIds = (event.remove || []).map((id) => (id === selfAgentId ? '你' : id))
@@ -142,7 +136,7 @@ export function formatBatch(events: TaskEvent[], selfAgentId: string): string {
 
 export interface FirstPromptContext {
   agent: { id: string }
-  task: Pick<TaskRow, 'id' | 'title' | 'labels'>
+  task: Pick<TaskRow, 'id' | 'title'>
 }
 
 /**
@@ -192,7 +186,6 @@ export function buildFirstPrompt(
   ctx: FirstPromptContext,
 ): string {
   const { task } = ctx
-  const labelsStr = task.labels.length > 0 ? task.labels.join(', ') : '(无)'
 
   const assigned = isAssignedAtStart(events, selfAgentId)
   const assignmentLine = assigned
@@ -203,7 +196,6 @@ export function buildFirstPrompt(
 
 - **任务 ID**: ${task.id}
 - **标题**: ${task.title}
-- **标签**: ${labelsStr}
 
 ## 说明
 

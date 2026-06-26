@@ -58,8 +58,7 @@ ${subdirLine}
 ### 任务管理
 
 - \`beecodeai task get --id <task-id> --json\` — 获取任务详情
-- \`beecodeai task update-label --id <task-id> --add <label>\` — 添加标签
-- \`beecodeai task update-label --id <task-id> --remove <label>\` — 移除标签
+- \`beecodeai task update-stage --id <task-id> --stage <stage>\` — 更新阶段
 
 ### 评论
 
@@ -115,15 +114,6 @@ MDEOF
 )"
 \`\`\`
 
-### 常用标签
-
-- \`dev:in-progress\` — 开发中
-- \`dev:done\` — 开发完成
-- \`blocked\` — 阻塞
-- \`review:needed\` — 需要 review
-- \`bug\` — Bug
-- \`feature\` — 新功能
-
 ## 重要原则
 
 - **以 BOSS 的评论意见为准**，BOSS 是任务下达者和最终决策者
@@ -134,10 +124,10 @@ MDEOF
 ## 工作流程
 
 1. 收到任务后，先分析需求，理解任务内容
-2. 开始工作时，添加标签 \`dev:in-progress\`
-3. 遇到问题或阻塞时，发评论说明情况，添加标签 \`blocked\`
-4. 完成任务后，添加标签 \`dev:done\`，发评论报告完成
-5. 需要 Boss review 时，添加标签 \`review:needed\`
+2. 开始工作时，发评论说明计划
+3. 遇到问题或阻塞时，发评论说明情况
+4. 完成任务后，发评论报告完成
+5. 需要 Boss review 时，发评论请求审核
 
 ## 任务评论沟通机制
 
