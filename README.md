@@ -6,6 +6,12 @@
 - 不需要服务器，不需要云账号，数据不出你的设备
 
 
+## 了解更多
+
+- 📝 [AI 编程控制系统 — 设计思路与实践](https://code.ezboti.com/notes/ai-coding-control-system)
+- 🎬 [BeeCodeAI 演示视频](https://code.ezboti.com/2026-06-27/beecodeai-intro.mp4)
+
+
 ## 架构
 
 手机 APP 通过局域网 WebSocket 直连电脑上的 daemon，由 daemon 驱动本地的 Claude Code Agent。
