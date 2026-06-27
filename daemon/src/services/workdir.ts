@@ -7,11 +7,12 @@
 
 import { exec } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { cloneRepoOptimized } from './clone-strategy'
-import { BIN_DIR } from './exec-utils'
+import { BIN_DIR, execFileAsync } from './exec-utils'
 
 const execAsync = promisify(exec)
 
@@ -28,9 +29,25 @@ export function prepareWorkdir(agentId: string, taskId: string): string {
 }
 
 /**
+ * 获取工作目录的 origin remote URL。
+ * 读取失败时返回 null（如 .git 损坏或没有 origin）。
+ */
+async function getWorkdirRemoteUrl(workdir: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync('git', ['remote', 'get-url', 'origin'], {
+      cwd: workdir,
+    })
+    return stdout.trim()
+  } catch {
+    return null
+  }
+}
+
+/**
  * 克隆代码库到工作目录。
  *
  * 使用优化的克隆策略（CoW → 引用克隆 → 完整克隆），自动降级。
+ * 当工作目录已存在但 remote URL 不匹配时，删除旧目录重新克隆。
  * 失败时返回错误信息字符串，不抛出异常。
  *
  * @returns 成功返回 null，失败返回错误信息（包括 cache 更新失败的 warning）
@@ -42,7 +59,26 @@ export async function cloneRepo(
   if (!repo.git_url) return null
 
   const gitDir = join(workdir, '.git')
-  if (existsSync(gitDir)) return null
+
+  // 检测 remote URL 是否变更
+  if (existsSync(gitDir)) {
+    const currentRemoteUrl = await getWorkdirRemoteUrl(workdir)
+    if (currentRemoteUrl !== null && currentRemoteUrl !== repo.git_url) {
+      console.log(
+        `[workdir] Remote URL changed (${currentRemoteUrl} → ${repo.git_url}), re-cloning to ${workdir}`,
+      )
+      try {
+        await rm(workdir, { recursive: true, force: true })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        console.error(`[workdir] Failed to remove old workdir ${workdir}:`, message)
+        return message
+      }
+      // 继续执行克隆逻辑
+    } else {
+      return null
+    }
+  }
 
   try {
     const warning = await cloneRepoOptimized(workdir, repo.id, repo.git_url, repo.branch)

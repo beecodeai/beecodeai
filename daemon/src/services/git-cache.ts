@@ -51,6 +51,17 @@ async function gitFetchAndReset(repoPath: string, branch: string): Promise<void>
   await execFileAsync('git', ['clean', '-fdx'], { cwd: repoPath })
 }
 
+async function getCurrentRemoteUrl(repoPath: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync('git', ['remote', 'get-url', 'origin'], {
+      cwd: repoPath,
+    })
+    return stdout.trim()
+  } catch {
+    return null
+  }
+}
+
 async function getCurrentBranch(repoPath: string): Promise<string> {
   const { stdout } = await execFileAsync('git', ['symbolic-ref', '--short', 'HEAD'], {
     cwd: repoPath,
@@ -81,6 +92,16 @@ export async function ensureRepoCached(
   if (!existsSync(cachePath)) {
     await mkdir(CACHE_DIR, { recursive: true })
     await gitClone(gitUrl, cachePath, branch)
+    return { cachePath }
+  }
+
+  // 检测 remote URL 是否变更
+  const currentRemoteUrl = await getCurrentRemoteUrl(cachePath)
+  if (currentRemoteUrl && currentRemoteUrl !== gitUrl) {
+    console.log(
+      `[git-cache] Remote URL changed (${currentRemoteUrl} → ${gitUrl}), rebuilding cache ${cachePath}`,
+    )
+    await rebuildCache(cachePath, gitUrl, branch)
     return { cachePath }
   }
 

@@ -2,8 +2,14 @@
  * Git 基准仓库缓存管理测试
  */
 
-import { describe, expect, it } from 'vitest'
-import { locks, withRepoLock } from '../../src/services/git-cache'
+import { execSync } from 'node:child_process'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { CACHE_DIR } from '../../src/services/exec-utils'
+import { ensureRepoCached, locks, withRepoLock } from '../../src/services/git-cache'
 
 describe('withRepoLock', () => {
   it('同一 repoId 串行执行', async () => {
@@ -80,6 +86,95 @@ describe('withRepoLock', () => {
   })
 })
 
-// ensureRepoCached 的实际测试需要网络访问（git clone），
-// 这里只测试 withRepoLock 的逻辑。
-// 完整的集成测试在 e2e 中覆盖。
+// ensureRepoCached URL 变更检测集成测试
+// 使用临时 Git 仓库模拟 URL 变更场景
+describe('ensureRepoCached URL 变更检测', () => {
+  let tempBase: string
+  let repo1Path: string
+  let repo2Path: string
+  const testRepoId = 'test-url-change-repo'
+  const testBranch = 'main'
+
+  beforeEach(async () => {
+    // 创建临时基础目录
+    tempBase = join(tmpdir(), `beecodeai-cache-test-${Date.now()}`)
+    await mkdir(tempBase, { recursive: true })
+
+    // 创建两个不同的测试仓库（模拟不同 URL 指向不同内容）
+    repo1Path = join(tempBase, 'repo1')
+    mkdirSync(repo1Path, { recursive: true })
+    execSync('git init -b main', { cwd: repo1Path })
+    execSync('git config user.email test@test.com', { cwd: repo1Path })
+    execSync('git config user.name test', { cwd: repo1Path })
+    writeFileSync(join(repo1Path, 'README.md'), '# Repo 1')
+    execSync('git add README.md', { cwd: repo1Path })
+    execSync('git commit -m "init repo1"', { cwd: repo1Path })
+
+    repo2Path = join(tempBase, 'repo2')
+    mkdirSync(repo2Path, { recursive: true })
+    execSync('git init -b main', { cwd: repo2Path })
+    execSync('git config user.email test@test.com', { cwd: repo2Path })
+    execSync('git config user.name test', { cwd: repo2Path })
+    writeFileSync(join(repo2Path, 'README.md'), '# Repo 2')
+    execSync('git add README.md', { cwd: repo2Path })
+    execSync('git commit -m "init repo2"', { cwd: repo2Path })
+
+    // 清理可能遗留的缓存
+    const cachePath = join(CACHE_DIR, testRepoId)
+    await rm(cachePath, { recursive: true, force: true })
+  })
+
+  afterEach(async () => {
+    // 清理缓存
+    const cachePath = join(CACHE_DIR, testRepoId)
+    await rm(cachePath, { recursive: true, force: true })
+    // 清理临时文件
+    await rm(tempBase, { recursive: true, force: true })
+  })
+
+  it('首次克隆创建缓存', async () => {
+    const result = await ensureRepoCached(testRepoId, repo1Path, testBranch)
+    expect(result.cachePath).toBe(join(CACHE_DIR, testRepoId))
+    expect(result.warning).toBeUndefined()
+    expect(existsSync(result.cachePath)).toBe(true)
+    // 验证内容来自 repo1
+    const readme = execSync('cat README.md', { cwd: result.cachePath }).toString().trim()
+    expect(readme).toBe('# Repo 1')
+  })
+
+  it('URL 未变时复用缓存（不重建）', async () => {
+    // 首次克隆
+    await ensureRepoCached(testRepoId, repo1Path, testBranch)
+    const cachePath = join(CACHE_DIR, testRepoId)
+
+    // 修改缓存中的文件（模拟 fetch 之外的状态）
+    writeFileSync(join(cachePath, 'EXTRA.md'), '# extra')
+
+    // 再次调用，URL 一致
+    await ensureRepoCached(testRepoId, repo1Path, testBranch)
+
+    // 缓存应仍存在，且 fetch+reset 会删除未追踪文件
+    expect(existsSync(cachePath)).toBe(true)
+  })
+
+  it('URL 变更时重建缓存', async () => {
+    // 用 repo1 的路径作为 URL 首次克隆
+    await ensureRepoCached(testRepoId, repo1Path, testBranch)
+    const cachePath = join(CACHE_DIR, testRepoId)
+    expect(existsSync(cachePath)).toBe(true)
+
+    // 标记文件以验证缓存被重建
+    writeFileSync(join(cachePath, 'MARKER'), 'old')
+
+    // URL 变更为 repo2
+    const result = await ensureRepoCached(testRepoId, repo2Path, testBranch)
+    expect(result.warning).toBeUndefined()
+
+    // 缓存应被重建，内容来自 repo2
+    const readme = execSync('cat README.md', { cwd: cachePath }).toString().trim()
+    expect(readme).toBe('# Repo 2')
+
+    // 旧标记文件应不存在（缓存已重建）
+    expect(existsSync(join(cachePath, 'MARKER'))).toBe(false)
+  })
+})
