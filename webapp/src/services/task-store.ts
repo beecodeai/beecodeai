@@ -131,6 +131,7 @@ function fromApi(r: TaskResponse): TaskConfig {
     title: r.title,
     status: r.status,
     agentIds: r.agent_ids ?? [],
+    pausedAgentIds: r.paused_agent_ids ?? [],
     stage: r.stage ?? null,
     lastEventId: r.last_event_id ?? null,
     parentId: r.parent_id ?? null,
@@ -498,7 +499,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         closed.push(task)
       } else if (task.isRecurring) {
         recurring.push(task)
-      } else if (task.agentIds.length > 0) {
+      } else if (task.agentIds.length > 0 || task.pausedAgentIds.length > 0) {
         inProgress.push(task)
       } else {
         backlog.push(task)
