@@ -4,13 +4,15 @@
  * 架构：
  * - 真值在 DB（next_run_at 字段）
  * - 调度器只消费 next_run_at（扫描 next_run_at <= now 的任务）
- * - 触发委托给 triggerRecurringTask（单一入口，内部推进 dtstart/next_run_at）
+ * - 空闲判断基于 session 状态（registry 中的 turn-running/preparing/opening 视为忙）
+ * - 空闲时关闭当前任务 → 链式创建下一个任务实例（与手动 close 行为一致）
  *
  * 决策实现：
- * - 错过触发：最多补偿一次（next_run_at <= now 即触发，触发后 next_run_at 跳到未来）
+ * - 错过触发：最多补偿一次（next_run_at <= now 即触发）
+ * - 忙碌跳过：有 session 正在运行时推进 next_run_at 但不触发
  * - 不用 CAS：单实例 + better-sqlite3 同步事务已足够；未来多实例时再加
  * - 错误隔离：单个任务失败不影响其他任务
- * - 失败兜底：triggerRecurringTask 抛异常时，调度器直接调用 calculateNextRunAt 推进 next_run_at
+ * - 失败兜底：close 失败时调用 calculateNextRunAt 推进 next_run_at
  *
  * 生命周期：
  * - startRecurringScheduler：启动 setInterval
@@ -19,9 +21,10 @@
 
 import { getDatabase } from '../db/database'
 import { getTask, listDueRecurringTasks, updateTaskNextRunAt } from '../db/tasks'
+import { closeAndChainRecurringTask } from '../handlers/task'
 import type { HandlerCtx } from '../rpc'
 import { calculateNextRunAt } from './recurring-rule'
-import { triggerRecurringTask } from './recurring-task'
+import { hasRunningSessionsForTask } from './recurring-task'
 
 let timer: ReturnType<typeof setInterval> | null = null
 let tickRunning = false
@@ -96,20 +99,34 @@ const tick = runOnce
 /**
  * 处理单个到期任务。
  *
- * 策略：调用 triggerRecurringTask（内部推进 next_run_at）。
- * 如果 triggerRecurringTask 抛异常（事务已提交但 ensureAgentSessionsStarted 失败等情况），
- * 调度器兜底直接计算下一个 next_run_at，避免死循环。
+ * 策略：
+ * 1. 检查 task 是否有正在运行的 session（busy）
+ * 2. 忙碌 → 只推进 next_run_at（跳过本次触发，等下一次）
+ * 3. 空闲 → 关闭当前任务（handleTaskClose），自动链式创建下一个任务实例
+ *    （与 Agent 手动 close 行为一致，新任务 agent_ids 默认为空）
  *
- * 注意：triggerRecurringTask 内部用事务保证 next_run_at 总是被推进（无论成功失败）。
- * 这里的兜底是处理 triggerInTransaction 本身抛异常（前置检查失败等）的边缘场景。
+ * 错误兜底：close 失败时调用 calculateNextRunAt 推进 next_run_at
  */
 async function processDueTask(ctx: HandlerCtx, taskId: string, now: number): Promise<void> {
+  const db = getDatabase()
+
+  // 检查是否有 session 正在运行
+  if (hasRunningSessionsForTask(ctx.registry, db, taskId)) {
+    // 忙碌：只推进 next_run_at，不触发
+    const task = getTask(db, taskId)
+    if (task?.recurrence_rule && task.dtstart !== null && task.status === 'open') {
+      const nextRunAt = calculateNextRunAt(task.recurrence_rule, task.dtstart, now)
+      updateTaskNextRunAt(db, taskId, nextRunAt)
+    }
+    return
+  }
+
+  // 空闲：关闭任务（链式创建下一个重复任务实例）
   try {
-    await triggerRecurringTask(ctx, taskId, null, 'system')
+    await closeAndChainRecurringTask(ctx, taskId)
   } catch (e) {
-    console.error(`[recurring-scheduler] trigger ${taskId} failed, fallback:`, e)
-    // 兜底：triggerRecurringTask 在前置检查阶段失败（如任务已被 close）
-    // 直接推进 next_run_at 到下次，避免调度器死循环
+    console.error(`[recurring-scheduler] close ${taskId} failed, fallback:`, e)
+    // 兜底：推进 next_run_at 到下次，避免调度器死循环
     fallbackAdvanceNextRunAt(taskId, now)
   }
 }
