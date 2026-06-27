@@ -107,7 +107,7 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
             <span
               className="px-1.5 py-0.5 rounded text-[11px] shrink-0 font-medium"
               style={{
-                backgroundColor: getStageColor(stage.id) + '15',
+                backgroundColor: `${getStageColor(stage.id)}15`,
                 color: getStageColor(stage.id),
               }}
             >
@@ -118,7 +118,7 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
             <span
               className="px-1.5 py-0.5 rounded text-[11px] shrink-0 line-through opacity-60 font-medium"
               style={{
-                backgroundColor: ORPHANED_STAGE_COLOR + '15',
+                backgroundColor: `${ORPHANED_STAGE_COLOR}15`,
                 color: ORPHANED_STAGE_COLOR,
               }}
             >
