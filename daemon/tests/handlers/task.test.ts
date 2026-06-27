@@ -276,7 +276,7 @@ describe('handleTaskCreate', () => {
     )
   })
 
-  it('with description: creates task_created + comment events', async () => {
+  it('with description: creates task_created event with content', async () => {
     vi.mocked(getRepo).mockReturnValue({ id: 'repo1' } as any)
     vi.mocked(createTask).mockReturnValue(makeTask({ id: 'repo1_1', title: 'New task' }))
     await handleTaskCreate(makeCtx(), {
@@ -286,14 +286,13 @@ describe('handleTaskCreate', () => {
       author_id: 'boss',
       author_type: 'human',
     })
-    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
-    expect(handleTaskEvent).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({ type: 'task_created', new_title: 'New task' }),
-    )
-    expect(handleTaskEvent).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ type: 'comment', content: '详细描述内容' }),
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+    expect(handleTaskEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'task_created',
+        new_title: 'New task',
+        content: '详细描述内容',
+      }),
     )
   })
 
@@ -1196,7 +1195,7 @@ describe('handleTaskUpdateStage', () => {
     expect(getStage).not.toHaveBeenCalled()
   })
 
-  it('auto_comment 触发 system comment 事件', async () => {
+  it('auto_comment 嵌入 stage_changed 事件的 content 字段', async () => {
     const taskInitial = makeTask({ stage: null })
     const taskUpdated = makeTask({ stage: 'review' })
     let callCount = 0
@@ -1219,18 +1218,12 @@ describe('handleTaskUpdateStage', () => {
       author_type: 'human',
     })
 
-    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
-    expect(handleTaskEvent).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({ type: 'stage_changed', new_stage: 'review' }),
-    )
-    expect(handleTaskEvent).toHaveBeenNthCalledWith(
-      2,
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+    expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'comment',
+        type: 'stage_changed',
+        new_stage: 'review',
         content: '任务已进入 review 阶段',
-        author_id: null,
-        author_type: 'system',
       }),
     )
   })
@@ -1352,18 +1345,14 @@ describe('handleTaskUpdateStage', () => {
       author_type: 'human',
     })
 
-    // 3 个事件: stage_changed + comment + agents_updated
-    expect(handleTaskEvent).toHaveBeenCalledTimes(3)
+    // 2 个事件: stage_changed (含 content) + agents_updated
+    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
     expect(handleTaskEvent).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ type: 'stage_changed' }),
+      expect.objectContaining({ type: 'stage_changed', content: '进入 QA 阶段' }),
     )
     expect(handleTaskEvent).toHaveBeenNthCalledWith(
       2,
-      expect.objectContaining({ type: 'comment', content: '进入 QA 阶段' }),
-    )
-    expect(handleTaskEvent).toHaveBeenNthCalledWith(
-      3,
       expect.objectContaining({ type: 'agents_updated', add: ['qa-agent'] }),
     )
   })

@@ -80,8 +80,18 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
   const author = escapeAttr(event.author_id ?? '')
 
   switch (event.type) {
-    case 'task_created':
-      return `<task-created author="${author}" title="${escapeAttr(event.new_title)}" repo="${escapeAttr(event.repo_id)}" time="${escapeAttr(time)}" />`
+    case 'task_created': {
+      const attrs = [
+        `author="${author}"`,
+        `title="${escapeAttr(event.new_title)}"`,
+        `repo="${escapeAttr(event.repo_id)}"`,
+        `time="${escapeAttr(time)}"`,
+      ]
+      if (event.content) {
+        return `<task-created ${attrs.join(' ')}>${cdata(resolveAttachmentLinks(event.content))}</task-created>`
+      }
+      return `<task-created ${attrs.join(' ')} />`
+    }
 
     case 'title_changed':
       return `<title-changed author="${author}" old="${escapeAttr(event.old_title)}" new="${escapeAttr(event.new_title)}" time="${escapeAttr(time)}" />`
@@ -121,7 +131,16 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       // null 表示未设置阶段，格式化时显示为"(无)"
       const oldStage = event.old_stage ?? '(无)'
       const newStage = event.new_stage ?? '(无)'
-      return `<stage-changed author="${author}" old="${escapeAttr(oldStage)}" new="${escapeAttr(newStage)}" time="${escapeAttr(time)}" />`
+      const attrs = [
+        `author="${author}"`,
+        `old="${escapeAttr(oldStage)}"`,
+        `new="${escapeAttr(newStage)}"`,
+        `time="${escapeAttr(time)}"`,
+      ]
+      if (event.content) {
+        return `<stage-changed ${attrs.join(' ')}>${cdata(resolveAttachmentLinks(event.content))}</stage-changed>`
+      }
+      return `<stage-changed ${attrs.join(' ')} />`
     }
 
     default:

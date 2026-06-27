@@ -155,4 +155,86 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     expect(updated?.title).toBe('真实标题')
     expect(updated?.repo_id).toBe('myrepo')
   })
+
+  it('task_created 事件持久化 content 字段（description 嵌入）', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'myrepo',
+      title: '新任务',
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'task_created',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      new_title: '新任务',
+      repo_id: 'myrepo',
+      content: '这是任务描述',
+    })
+
+    const events = taskEventModule.listTaskEvents(task.id)
+    expect(events).toHaveLength(1)
+    const created = events[0]
+    expect(created.type).toBe('task_created')
+    expect((created as { content?: string }).content).toBe('这是任务描述')
+  })
+
+  it('stage_changed 事件持久化 content 字段（auto_comment 嵌入）', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'myrepo',
+      title: '测试任务',
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'stage_changed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      old_stage: null,
+      new_stage: 'review',
+      content: '任务已进入 review 阶段',
+    })
+
+    const events = taskEventModule.listTaskEvents(task.id)
+    expect(events).toHaveLength(1)
+    const stageEvent = events[0]
+    expect(stageEvent.type).toBe('stage_changed')
+    expect((stageEvent as { content?: string }).content).toBe('任务已进入 review 阶段')
+    expect((stageEvent as { old_stage: string | null }).old_stage).toBeNull()
+    expect((stageEvent as { new_stage: string | null }).new_stage).toBe('review')
+  })
+
+  it('stage_changed 事件无 content 时返回 undefined', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'myrepo',
+      title: '测试任务',
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'stage_changed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      old_stage: null,
+      new_stage: 'in-progress',
+    })
+
+    const events = taskEventModule.listTaskEvents(task.id)
+    expect(events).toHaveLength(1)
+    const stageEvent = events[0]
+    expect(stageEvent.type).toBe('stage_changed')
+    expect((stageEvent as { content?: string }).content).toBeUndefined()
+  })
 })

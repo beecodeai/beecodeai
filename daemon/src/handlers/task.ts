@@ -99,7 +99,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
     next_run_at: computeInitialNextRunAt(params.recurrence_rule ?? null, params.dtstart),
   })
 
-  // 创建 task_created 事件
+  // 创建 task_created 事件（description 嵌入 content 字段，避免拆分为两个事件）
   const createdAt = Date.now()
   const event: TaskEvent = {
     id: 0, // 会在 handleTaskEvent 中更新
@@ -110,23 +110,10 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
     created_at: createdAt,
     new_title: params.title,
     repo_id: params.repo_id,
+    ...(params.description ? { content: params.description } : {}),
   }
 
   await handleTaskEvent(event)
-
-  // 如果有描述，自动创建 comment 事件作为第一条评论
-  if (params.description) {
-    const commentEvent: TaskEvent = {
-      id: 0,
-      task_id: task.id,
-      type: 'comment',
-      author_id: params.author_id,
-      author_type: params.author_type,
-      created_at: createdAt + 1,
-      content: params.description,
-    }
-    await handleTaskEvent(commentEvent)
-  }
 
   // DB 提交后广播全局通知（task.created）
   const parsedTask = TaskRowSchema.parse(task)
@@ -638,7 +625,7 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
 
   const createdAt = Date.now()
 
-  // 1. 发射 stage_changed 事件
+  // 1. 发射 stage_changed 事件（auto_comment 嵌入 content 字段，避免拆分为两个事件）
   const event: TaskEvent = {
     id: 0,
     task_id: params.id,
@@ -648,45 +635,29 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     created_at: createdAt,
     old_stage: task.stage,
     new_stage: params.stage,
+    ...(stageRow?.auto_comment ? { content: stageRow.auto_comment } : {}),
   }
   await handleTaskEvent(event)
 
-  // 2. 自动化触发
-  if (stageRow) {
-    // 2a. 自动评论
-    if (stageRow.auto_comment) {
-      const commentEvent: TaskEvent = {
+  // 2. 自动分配 mentioned agents
+  if (stageRow && stageRow.mentioned_agent_ids.length > 0) {
+    const currentAgents = getTask(db, params.id)?.agent_ids ?? []
+    const agentsToAdd = stageRow.mentioned_agent_ids.filter(
+      (agentId) => !currentAgents.includes(agentId),
+    )
+    if (agentsToAdd.length > 0) {
+      const agentsEvent: TaskEvent = {
         id: 0,
         task_id: params.id,
-        type: 'comment',
+        type: 'agents_updated',
         author_id: null,
         author_type: 'system',
         created_at: createdAt,
-        content: stageRow.auto_comment,
+        add: agentsToAdd,
+        remove: [],
       }
-      await handleTaskEvent(commentEvent)
-    }
-
-    // 2b. 自动分配 mentioned agents
-    if (stageRow.mentioned_agent_ids.length > 0) {
-      const currentAgents = getTask(db, params.id)?.agent_ids ?? []
-      const agentsToAdd = stageRow.mentioned_agent_ids.filter(
-        (agentId) => !currentAgents.includes(agentId),
-      )
-      if (agentsToAdd.length > 0) {
-        const agentsEvent: TaskEvent = {
-          id: 0,
-          task_id: params.id,
-          type: 'agents_updated',
-          author_id: null,
-          author_type: 'system',
-          created_at: createdAt,
-          add: agentsToAdd,
-          remove: [],
-        }
-        await handleTaskEvent(agentsEvent)
-        await ensureAgentSessionsStarted(ctx.registry, db, params.id, agentsToAdd)
-      }
+      await handleTaskEvent(agentsEvent)
+      await ensureAgentSessionsStarted(ctx.registry, db, params.id, agentsToAdd)
     }
   }
 

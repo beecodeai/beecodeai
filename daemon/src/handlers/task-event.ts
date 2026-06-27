@@ -393,6 +393,7 @@ function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): TaskEvent
       type: 'task_created',
       new_title: row.newTitle ?? '',
       repo_id: taskRepoId,
+      ...(row.content ? { content: row.content } : {}),
     }
   }
 
@@ -420,6 +421,7 @@ function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): TaskEvent
       type: 'stage_changed',
       old_stage: row.oldStage ?? null,
       new_stage: row.newStage ?? null,
+      ...(row.content ? { content: row.content } : {}),
     }
   }
 

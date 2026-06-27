@@ -63,6 +63,33 @@ describe('formatTaskEvent — XML 格式化', () => {
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toContain('title="a &lt; b &gt; c &amp; d"')
     })
+
+    it('有 content 时输出带 CDATA 的标签', () => {
+      const event = makeEvent({
+        type: 'task_created',
+        author_id: 'boss',
+        new_title: '新任务',
+        repo_id: 'repo1',
+        content: '这是任务描述',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<task-created author="boss" title="新任务" repo="repo1" time="${BASE_TIME_STR}"><![CDATA[这是任务描述]]></task-created>`,
+      )
+    })
+
+    it('无 content 时输出自闭合标签', () => {
+      const event = makeEvent({
+        type: 'task_created',
+        author_id: 'boss',
+        new_title: '新任务',
+        repo_id: 'repo1',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<task-created author="boss" title="新任务" repo="repo1" time="${BASE_TIME_STR}" />`,
+      )
+    })
   })
 
   describe('title_changed', () => {
@@ -319,6 +346,60 @@ describe('formatTaskEvent — XML 格式化', () => {
       const out = formatTaskEvent(event, 'agent-a')
       // 不应该包含 file: 标记
       expect(out).not.toContain('(file: ')
+    })
+  })
+
+  describe('stage_changed', () => {
+    it('无 content 时输出自闭合标签', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'in-progress',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<stage-changed author="boss" old="(无)" new="in-progress" time="${BASE_TIME_STR}" />`,
+      )
+    })
+
+    it('有 content 时输出带 CDATA 的标签', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'review',
+        content: '任务已进入 review 阶段',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<stage-changed author="boss" old="(无)" new="review" time="${BASE_TIME_STR}"><![CDATA[任务已进入 review 阶段]]></stage-changed>`,
+      )
+    })
+
+    it('content 含特殊字符时不需要 escape（CDATA 内部）', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: 'dev',
+        new_stage: 'qa',
+        content: '请 <qa-agent> 测试 & 验证',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<![CDATA[请 <qa-agent> 测试 & 验证]]>')
+    })
+
+    it('content 含 attachment:// 链接 → 转换为绝对路径', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'review',
+        content: '截图: ![img](attachment://20260617/uuid.png)',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('attachment://20260617/uuid.png')
+      expect(out).toContain('.beecodeai/uploads/20260617/uuid.png')
     })
   })
 })
