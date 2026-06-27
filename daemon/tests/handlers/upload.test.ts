@@ -59,7 +59,7 @@ describe('getExtFromName', () => {
       expect(getExtFromName('file.abcdefghijklm')).toBe('bin')
     })
 
-    it('扩展名含特殊字符返回 bin', () => {
+    it('多段扩展名取最后一段', () => {
       expect(getExtFromName('file.tar.gz')).toBe('gz')
     })
 
