@@ -31,7 +31,7 @@ describe('AssistantBubble', () => {
         onElicitation={noop}
       />,
     )
-    const button = screen.getByText('Agent 文本消息').closest('button')
+    const button = screen.getByText('Agent 文本消息').closest('[role="button"]')
     const container = button?.parentElement
     expect(container).toHaveClass('bg-white')
     expect(container).not.toHaveClass('border')
@@ -50,7 +50,7 @@ describe('AssistantBubble', () => {
         onElicitation={noop}
       />,
     )
-    const button = screen.getByText('思考过程内容').closest('button')
+    const button = screen.getByText('思考过程内容').closest('[role="button"]')
     const container = button?.parentElement
     expect(container).toHaveClass('bg-white')
     expect(container).not.toHaveClass('border')

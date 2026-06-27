@@ -42,7 +42,12 @@ export function TaskGroup({
         role="button"
         tabIndex={0}
         onClick={() => setOpen(!open)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open) } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setOpen(!open)
+          }
+        }}
         className="flex items-center justify-between w-full px-4 py-3 active:bg-slate-50 transition-colors duration-100 cursor-pointer"
       >
         <span className="text-[15px] font-semibold text-slate-900">{title}</span>

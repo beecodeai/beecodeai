@@ -76,7 +76,12 @@ export function StageList() {
                   tabIndex={0}
                   key={stage.id}
                   onClick={() => navigate(`/stages/${stage.id}/edit`)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/stages/${stage.id}/edit`) } }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      navigate(`/stages/${stage.id}/edit`)
+                    }
+                  }}
                   className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
                 >
                   <div

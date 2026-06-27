@@ -81,7 +81,12 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
       role="button"
       tabIndex={0}
       onClick={onClick}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onClick()
+        }
+      }}
       className="w-full text-left active:bg-slate-50 transition-colors duration-100 cursor-pointer"
     >
       <div className="flex flex-col gap-1 px-4 py-3">
