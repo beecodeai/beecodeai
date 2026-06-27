@@ -143,17 +143,19 @@ export function Profile() {
 
       {/* 设备分组 */}
       <div className="divide-y divide-border">
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           onClick={handleSwitchDevice}
-          className="w-full flex items-center justify-between px-4 py-3.5 text-left active:bg-muted transition-colors"
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSwitchDevice() } }}
+          className="w-full flex items-center justify-between px-4 py-3.5 text-left active:bg-muted transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-3">
             <RefreshCw size={20} className="text-muted-foreground shrink-0" />
             <span className="text-[17px] text-foreground">更换设备</span>
           </div>
           <ArrowRight size={18} className="text-muted-foreground/50" />
-        </button>
+        </div>
       </div>
 
       {/* 底部安全区域 */}
@@ -178,10 +180,12 @@ function ListItem({
   onClick: () => void
 }) {
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onClick}
-      className="w-full flex items-center justify-between px-4 py-3.5 text-left active:bg-muted transition-colors"
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}
+      className="w-full flex items-center justify-between px-4 py-3.5 text-left active:bg-muted transition-colors cursor-pointer"
     >
       <div className="flex items-center gap-3">
         <Icon size={20} className="text-muted-foreground shrink-0" />
@@ -193,6 +197,6 @@ function ListItem({
         )}
         <ArrowRight size={18} className="text-muted-foreground/50" />
       </div>
-    </button>
+    </div>
   )
 }

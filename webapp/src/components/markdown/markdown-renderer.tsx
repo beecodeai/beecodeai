@@ -112,16 +112,23 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           const mentionType = mentionMatch[1] as 'agent' | 'task'
           const mentionId = decodeURIComponent(mentionMatch[2])
           return (
-            <button
-              type="button"
+            <span
+              role="link"
+              tabIndex={0}
               onClick={(e) => {
                 e.preventDefault()
                 onMentionClick?.({ type: mentionType, id: mentionId })
               }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onMentionClick?.({ type: mentionType, id: mentionId })
+                }
+              }}
               className="text-primary cursor-pointer align-baseline"
             >
               {props.children}
-            </button>
+            </span>
           )
         }
 

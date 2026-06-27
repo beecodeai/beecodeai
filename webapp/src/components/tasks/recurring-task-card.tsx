@@ -114,10 +114,12 @@ export function RecurringTaskCard({
       }}
     >
       {/* 行 1：状态点 + 标题 + 触发规则胶囊（全宽） */}
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => onClickTask(task)}
-        className="col-span-full row-start-1 flex items-center gap-2 px-4 pt-3 pb-0 text-left active:bg-slate-50 transition-colors duration-100 min-w-0"
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClickTask(task) } }}
+        className="col-span-full row-start-1 flex items-center gap-2 px-4 pt-3 pb-0 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
       >
         <span
           className="w-2 h-2 rounded-full shrink-0 mt-[2px]"
@@ -141,13 +143,15 @@ export function RecurringTaskCard({
           <RuleIcon size={12} strokeWidth={2.25} />
           {triggerLabel}
         </span>
-      </button>
+      </div>
 
       {/* 行 2：repo#num + Agent 徽章（只占左列） */}
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => onClickTask(task)}
-        className="col-start-1 row-start-2 flex items-center gap-1.5 pl-4 pr-2 pt-1 text-left active:bg-slate-50 transition-colors duration-100 min-w-0"
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClickTask(task) } }}
+        className="col-start-1 row-start-2 flex items-center gap-1.5 pl-4 pr-2 pt-1 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
       >
         <span className="text-[12px] text-slate-400 shrink-0 font-medium tabular-nums">
           {task.repoId}#{task.num}
@@ -162,17 +166,19 @@ export function RecurringTaskCard({
             </span>
           </>
         )}
-      </button>
+      </div>
 
       {/* 行 3：Comment 预览（只占左列） */}
       {commentPreview && (
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           onClick={() => onClickTask(task)}
-          className="col-start-1 row-start-3 pl-4 pr-2 pb-3 text-left active:bg-slate-50 transition-colors duration-100 min-w-0"
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClickTask(task) } }}
+          className="col-start-1 row-start-3 pl-4 pr-2 pb-3 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
         >
           <p className="text-[13px] text-slate-400 font-normal truncate">{commentPreview}</p>
-        </button>
+        </div>
       )}
       {!commentPreview && <div className="col-start-1 row-start-3 pb-3" />}
 

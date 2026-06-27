@@ -320,32 +320,36 @@ function TextBlockView({ block, isStreaming, expanded, onToggle }: TextBlockView
   if (!expanded) {
     return (
       <div className="rounded-xl overflow-hidden bg-white">
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           onClick={onToggle}
-          className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/60 transition-colors"
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+          className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/60 transition-colors cursor-pointer"
         >
           <MessageSquare size={14} className="text-muted-foreground shrink-0" />
           <span className="truncate text-foreground flex-1 text-left">
             {content.slice(0, 60).replace(/\n/g, ' ') || ' '}
           </span>
           <ChevronRight size={14} className="text-muted-foreground shrink-0" />
-        </button>
+        </div>
       </div>
     )
   }
 
   return (
     <div className="rounded-xl overflow-hidden bg-white">
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onToggle}
-        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/60 transition-colors"
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/60 transition-colors cursor-pointer"
       >
         <MessageSquare size={14} className="text-muted-foreground shrink-0" />
         <span className="text-muted-foreground">消息内容</span>
         <ChevronDown size={14} className="text-muted-foreground shrink-0" />
-      </button>
+      </div>
       <div className="px-4 py-3 text-[16px] leading-[24px]">
         <MarkdownRenderer content={content} isStreaming={isStreaming} enableMermaid={true} />
       </div>
@@ -401,10 +405,12 @@ function ThinkingBlockView({ block, expanded, onToggle }: ThinkingBlockViewProps
   const preview = block.content.slice(0, 60).replace(/\n/g, ' ')
   return (
     <div className="rounded-xl overflow-hidden bg-white">
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onToggle}
-        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/60 transition-colors"
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/60 transition-colors cursor-pointer"
       >
         <Lightbulb size={14} className="text-amber-500 shrink-0" />
         {!expanded && preview && (
@@ -416,7 +422,7 @@ function ThinkingBlockView({ block, expanded, onToggle }: ThinkingBlockViewProps
         ) : (
           <ChevronRight size={14} className="text-muted-foreground shrink-0" />
         )}
-      </button>
+      </div>
       {expanded && (
         <div className="px-3 pb-3 text-xs text-muted-foreground font-mono whitespace-pre-wrap break-words max-h-60 overflow-auto">
           {block.content}
@@ -475,11 +481,13 @@ function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockViewProps) 
         isError ? 'border-destructive/40 bg-destructive/10' : 'border-border/60 bg-accent/30',
       )}
     >
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onToggle}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
         className={cn(
-          'w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors',
+          'w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors cursor-pointer',
           isError ? 'hover:bg-destructive/10' : 'hover:bg-accent/50',
         )}
       >
@@ -519,7 +527,7 @@ function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockViewProps) 
         ) : (
           <ChevronRight size={14} className="text-muted-foreground shrink-0" />
         )}
-      </button>
+      </div>
       {expanded && (
         <div className="px-3.5 pb-3 space-y-2 text-xs border-t border-border/30">
           {renderExpandedContent()}
@@ -626,10 +634,12 @@ function PlanBlockView({ block, expanded, onToggle, onApprove, onDeny }: PlanBlo
 
   return (
     <div className={cn('rounded-xl overflow-hidden border', statusConfig.bg, statusConfig.border)}>
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onToggle}
-        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-black/5 transition-colors"
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-black/5 transition-colors cursor-pointer"
       >
         <ClipboardList size={14} className="text-primary shrink-0" />
         <span className="truncate text-foreground flex-1 text-left">
@@ -649,7 +659,7 @@ function PlanBlockView({ block, expanded, onToggle, onApprove, onDeny }: PlanBlo
         ) : (
           <ChevronRight size={14} className="text-muted-foreground shrink-0" />
         )}
-      </button>
+      </div>
       {expanded && (
         <div className="px-3.5 pb-3 space-y-2 text-xs border-t border-border/30">
           <pre className="bg-muted rounded-lg p-2.5 overflow-auto max-h-60 font-mono text-foreground text-[12px] whitespace-pre-wrap">
@@ -716,10 +726,12 @@ function PermissionBlockView({
 
   return (
     <div className={cn('rounded-xl overflow-hidden border', statusConfig.bg, statusConfig.border)}>
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onToggle}
-        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-black/5 transition-colors"
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-black/5 transition-colors cursor-pointer"
       >
         <Lock size={14} className="text-primary shrink-0" />
         <span className="truncate text-foreground flex-1 text-left">
@@ -730,7 +742,7 @@ function PermissionBlockView({
         ) : (
           <ChevronRight size={14} className="text-muted-foreground shrink-0" />
         )}
-      </button>
+      </div>
       {expanded && (
         <div className="px-3.5 pb-3 space-y-2 text-xs border-t border-border/30">
           {block.description && <div className="text-foreground">{block.description}</div>}
@@ -807,10 +819,12 @@ function SubagentBlockView({ block, expanded, onToggle }: SubagentBlockViewProps
 
   return (
     <div className={cn('rounded-xl overflow-hidden border', statusConfig.bg, statusConfig.border)}>
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onToggle}
-        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-black/5 transition-colors"
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-black/5 transition-colors cursor-pointer"
       >
         <Bot size={14} className="text-muted-foreground shrink-0" />
         <span className="truncate text-foreground flex-1 text-left">
@@ -824,7 +838,7 @@ function SubagentBlockView({ block, expanded, onToggle }: SubagentBlockViewProps
         ) : (
           <ChevronRight size={14} className="text-muted-foreground shrink-0" />
         )}
-      </button>
+      </div>
       {expanded && (
         <>
           {/* Progress bar for running state */}

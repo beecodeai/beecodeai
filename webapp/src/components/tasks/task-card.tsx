@@ -77,10 +77,12 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
   const isOrphaned = task.stage !== null && stage === undefined
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onClick}
-      className="w-full text-left active:bg-slate-50 transition-colors duration-100"
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}
+      className="w-full text-left active:bg-slate-50 transition-colors duration-100 cursor-pointer"
     >
       <div className="flex flex-col gap-1 px-4 py-3">
         {/* 行1: 状态点 + 标题 + stage */}
@@ -144,6 +146,6 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
           <p className="text-[13px] text-slate-400 font-normal pl-4 truncate">{commentPreview}</p>
         )}
       </div>
-    </button>
+    </div>
   )
 }

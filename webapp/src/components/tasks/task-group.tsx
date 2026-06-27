@@ -38,17 +38,19 @@ export function TaskGroup({
 
   return (
     <div className="mx-3 mb-3 rounded-2xl bg-white overflow-hidden">
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => setOpen(!open)}
-        className="flex items-center justify-between w-full px-4 py-3 active:bg-slate-50 transition-colors duration-100"
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open) } }}
+        className="flex items-center justify-between w-full px-4 py-3 active:bg-slate-50 transition-colors duration-100 cursor-pointer"
       >
         <span className="text-[15px] font-semibold text-slate-900">{title}</span>
         <div className="flex items-center gap-1.5 text-slate-400">
           <span className="text-[14px] font-medium">{count}</span>
           <Icon size={16} />
         </div>
-      </button>
+      </div>
 
       {open && tasks.length > 0 && (
         <div>

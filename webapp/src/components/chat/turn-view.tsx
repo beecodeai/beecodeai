@@ -61,14 +61,16 @@ function StatsBar({ blocks, expanded, onToggle }: StatsBarProps) {
 
   return (
     <div className="flex items-center gap-2 text-xs text-muted-foreground px-1 mt-2">
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onToggle}
-        className="flex items-center gap-1 hover:text-foreground transition-colors"
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        className="flex items-center gap-1 hover:text-foreground transition-colors cursor-pointer"
       >
         {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         <span>{summary}</span>
-      </button>
+      </div>
     </div>
   )
 }
