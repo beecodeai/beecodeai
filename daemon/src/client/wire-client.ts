@@ -173,14 +173,4 @@ export class HttpWireClient {
   async sessionClose(params: { session_id: string }): Promise<void> {
     await this.http.post('session/close', params)
   }
-
-  // ─── Daemon 扩展：Provider 配置 ──────────────────────────────────────
-
-  async getProvidersConfig(): Promise<{
-    providers: Record<string, { env: Record<string, string> }>
-    currentProvider: string | null
-    settingsEnv: Record<string, string>
-  }> {
-    return this.http.post('daemon/getProvidersConfig')
-  }
 }

@@ -35,7 +35,6 @@ import {
   handleModelProviderSync,
   handleModelProviderUpdate,
 } from './handlers/model-provider'
-import { handleGetProvidersConfig } from './handlers/providers'
 import {
   handleRepoCreate,
   handleRepoDelete,
@@ -82,7 +81,6 @@ export function createRouter(): Router {
 
   // daemon
   router.register(Methods.daemon.ping, handlePing)
-  router.register(Methods.daemon.getProvidersConfig, handleGetProvidersConfig)
 
   // model-provider CRUD + sync
   router.register(Methods.modelProvider.list, handleModelProviderList)

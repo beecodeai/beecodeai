@@ -219,7 +219,6 @@ export {
   AckRenamedSchema,
   AckTaggedSchema,
 } from './wire-outbound/flags'
-export { ProvidersConfigSchema } from './wire-outbound/providers'
 export { SessionMessagesEnvelopeSchema } from './wire-outbound/sessions'
 export type {
   Pong,

@@ -81,15 +81,6 @@ export { createClient, SdkClientImpl } from './sdk-client'
 export type { SdkQuery as RemoteQuery } from './sdk-query'
 export { SdkQuery } from './sdk-query'
 
-// ─── Daemon 扩展类型 ─────────────────────────────────────────────────
-
-/** Daemon 的 Provider 配置响应 */
-export interface ProvidersConfigResponse {
-  providers: Record<string, { env: Record<string, string> }>
-  currentProvider: string | null
-  settingsEnv: Record<string, string>
-}
-
 // ─── 实体 CRUD wire 类型 (Agent, Project, Status) ─────────────────────
 
 export type {

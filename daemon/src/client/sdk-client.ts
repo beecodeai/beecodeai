@@ -192,16 +192,6 @@ export class SdkClientImpl {
     return this.wireClient.getSubagentMessages(sessionId, agentId, options)
   }
 
-  // ─── Daemon 扩展 ──────────────────────────────────────────────────
-
-  async getProvidersConfig(): Promise<{
-    providers: Record<string, { env: Record<string, string> }>
-    currentProvider: string | null
-    settingsEnv: Record<string, string>
-  }> {
-    return this.wireClient.getProvidersConfig()
-  }
-
   // ─── Status ─────────────────────────────────────────────────────────
 
   async getStatus(): Promise<StatusResponse> {

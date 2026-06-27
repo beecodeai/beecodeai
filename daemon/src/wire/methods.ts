@@ -7,7 +7,6 @@
 export const Methods = {
   daemon: {
     ping: 'daemon/ping',
-    getProvidersConfig: 'daemon/getProvidersConfig',
   },
   modelProvider: {
     list: 'model-provider/list',
