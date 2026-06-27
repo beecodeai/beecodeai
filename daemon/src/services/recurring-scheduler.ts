@@ -21,7 +21,7 @@
 
 import { getDatabase } from '../db/database'
 import { getTask, listDueRecurringTasks, updateTaskNextRunAt } from '../db/tasks'
-import { handleTaskClose } from '../handlers/task'
+import { closeAndChainRecurringTask } from '../handlers/task'
 import type { HandlerCtx } from '../rpc'
 import { calculateNextRunAt } from './recurring-rule'
 import { hasRunningSessionsForTask } from './recurring-task'
@@ -123,11 +123,7 @@ async function processDueTask(ctx: HandlerCtx, taskId: string, now: number): Pro
 
   // 空闲：关闭任务（链式创建下一个重复任务实例）
   try {
-    await handleTaskClose(ctx, {
-      id: taskId,
-      author_id: null,
-      author_type: 'system',
-    })
+    await closeAndChainRecurringTask(ctx, taskId)
   } catch (e) {
     console.error(`[recurring-scheduler] close ${taskId} failed, fallback:`, e)
     // 兜底：推进 next_run_at 到下次，避免调度器死循环

@@ -279,7 +279,7 @@ async function closeTaskSessions(ctx: HandlerCtx, db: DrizzleDb, taskId: string)
 
 /** 构造 task_closed 事件 */
 function buildCloseEvent(
-  params: { id: string; author_id: string; author_type: 'human' | 'agent' },
+  params: { id: string; author_id: string | null; author_type: 'human' | 'agent' | 'system' },
   createdAt: number,
 ): TaskEvent {
   return {
@@ -392,6 +392,52 @@ function createNextRecurringInstance(
   eventsToBroadcast.push(linkEvent2)
 
   return newTask
+}
+
+/**
+ * 供调度器调用的内部函数：关闭当前重复任务并链式创建下一个实例。
+ *
+ * 与 handleTaskClose 的区别：
+ * - 不走 RPC 层（无 parseInbound / Zod 校验）
+ * - author 固定为 system（系统自动触发）
+ * - 仅处理重复任务（非重复任务应由用户手动 close）
+ *
+ * @param ctx Handler 上下文（需要 registry 关闭 session）
+ * @param taskId 要关闭的任务 ID
+ */
+export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string): Promise<void> {
+  const db = getDatabase()
+  const task = getTask(db, taskId)
+  if (!task || !task.is_recurring || task.status !== 'open') return
+
+  // 1. 关闭所有关联的未结束 session
+  await closeTaskSessions(ctx, db, taskId)
+
+  // 2. 事件写入（task_closed + 链式创建）
+  const createdAt = Date.now()
+  const closeEvent: TaskEvent = {
+    id: 0,
+    task_id: taskId,
+    type: 'task_closed',
+    author_id: null,
+    author_type: 'system',
+    created_at: createdAt,
+  }
+  const eventsToBroadcast: TaskEvent[] = [closeEvent]
+
+  const newTask = db.transaction((tx) => {
+    const txa = tx as unknown as DrizzleDb
+    handleTaskEventSync(closeEvent, txa)
+    return createNextRecurringInstance(txa, task, closeEvent, undefined, eventsToBroadcast)
+  })
+
+  // 3. 事务提交后统一广播
+  for (const event of eventsToBroadcast) {
+    broadcastTaskEvent(event)
+  }
+  if (newTask) {
+    broadcastTaskCreated(TaskRowSchema.parse(newTask))
+  }
 }
 
 export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
