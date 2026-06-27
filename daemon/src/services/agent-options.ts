@@ -9,7 +9,11 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-import { getSessionInfo, type Options } from '@anthropic-ai/claude-agent-sdk'
+import {
+  getSessionInfo,
+  type HookCallbackMatcher,
+  type Options,
+} from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../env-utils'
 import { findClaudeCodePath } from './claude-path'
 import { BIN_DIR } from './exec-utils'
@@ -107,6 +111,7 @@ export function resolveStaleEnvOverrides(
  *  - 设置 env 确保 PATH 包含 beecodeai 的 bin 目录（process.env 传给子进程）
  *  - 设置 stderr 回调把 SDK 子进程 stderr 流到 daemon 日志
  *  - 当提供 agentId 时，注入 BEECODEAI_AGENT_ID 环境变量
+ *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook（如 image-read-guard）
  */
 export async function buildAgentSdkOptions(
   workdir: string,
@@ -114,6 +119,7 @@ export async function buildAgentSdkOptions(
   overrides?: Record<string, unknown>,
   sessionId?: string,
   agentId?: string,
+  hooks?: Partial<Record<string, HookCallbackMatcher[]>>,
 ): Promise<Options> {
   const user = overrides ?? {}
   const userDisabled = Array.isArray(user.disallowedTools) ? user.disallowedTools : []
@@ -217,6 +223,12 @@ export async function buildAgentSdkOptions(
 
     // 包含 hook 事件：让前端能看到 hook 生命周期事件
     includeHookEvents: true,
+  }
+
+  // daemon 注入的 hooks（如 image-read-guard PreToolUse hook）
+  // 与 overrides 中用户传入的可能 hooks 合并，daemon hooks 优先级更高
+  if (hooks && Object.keys(hooks).length > 0) {
+    ;(result as Record<string, unknown>).hooks = hooks
   }
 
   // 防御性深度校验：resume/sessionId 是 daemon-internal 字段，不允许出现在 overrides 里。

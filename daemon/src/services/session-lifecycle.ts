@@ -23,6 +23,7 @@ import type { SessionRegistry } from '../session/registry'
 import { getRegistry } from '../session/registry-instance'
 import { buildAgentSdkOptions } from './agent-options'
 import type { FirstPromptContext } from './event-formatter'
+import { buildImageReadGuardHooks } from './image-read-guard'
 import { toSessionRowOut } from './session-status'
 import type { AgentContext } from './system-prompt'
 
@@ -230,6 +231,7 @@ async function doOpen(
     { env: providerEnv },
     sessionId,
     session.agent_id,
+    { PreToolUse: buildImageReadGuardHooks(providerEnv) },
   )
 
   // 拉历史事件（新建 session 从头拉，恢复 session 从消费点之后拉）
