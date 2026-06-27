@@ -146,7 +146,7 @@ MDEOF
 
 - 所有命令支持 \`--json\` 选项输出 JSON 格式，便于解析
 - 评论中可以使用 Markdown 格式
-- 图片使用 \`attachment://\` 协议引用，不要使用 HTTP URL
+- 图片/文件使用 \`attachment://\` 协议引用，不要使用 HTTP URL
 
 ## 评论引用规则
 

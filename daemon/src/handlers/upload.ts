@@ -26,7 +26,7 @@ function getTodayDir(): string {
   return `${y}${m}${d}`
 }
 
-/** 从 MIME 类型获取文件扩展名 */
+/** 从 MIME 类型获取文件扩展名（回退用，仅在文件名无扩展名时使用） */
 function getExtFromMime(mimeType: string): string {
   const map: Record<string, string> = {
     // 图片
@@ -42,6 +42,9 @@ function getExtFromMime(mimeType: string): string {
     'text/css': 'css',
     'text/javascript': 'js',
     'text/csv': 'csv',
+    'text/yaml': 'yaml',
+    'text/x-python': 'py',
+    'text/x-typescript': 'ts',
     // 文档
     'application/json': 'json',
     'application/pdf': 'pdf',
@@ -49,18 +52,17 @@ function getExtFromMime(mimeType: string): string {
     'application/zip': 'zip',
     'application/gzip': 'gz',
     'application/x-tar': 'tar',
-    // 代码
-    'application/x-python-code': 'py',
     'application/typescript': 'ts',
+    'application/x-python-code': 'py',
   }
   return map[mimeType] ?? 'bin'
 }
 
 /**
- * 从原始文件名推断扩展名（当 MIME 无法识别时回退）。
+ * 从原始文件名推断扩展名（首选，因为文件名来自用户本地文件系统，最可靠）。
  * 后端自行从文件名提取，不依赖前端传 name。
  */
-function getExtFromName(name: string): string {
+export function getExtFromName(name: string): string {
   const ext = extname(name).toLowerCase().slice(1)
   // 过滤掉过长的、不合理的扩展名
   if (ext && ext.length <= 10 && /^[a-zA-Z0-9]+$/.test(ext)) {
@@ -78,13 +80,11 @@ export async function handleUpload(c: HonoContext): Promise<Response> {
       return Response.json({ code: 'InvalidParams', message: '缺少 file 参数' }, { status: 400 })
     }
 
-    // 生成文件路径：优先从 MIME 类型推导扩展名，回退到文件名
+    // 生成文件路径：优先用文件名扩展名（最可靠），MIME 仅作回退
     const todayDir = getTodayDir()
-    const ext =
-      file.type && file.type !== 'application/octet-stream'
-        ? getExtFromMime(file.type)
-        : getExtFromName(file.name)
-    const filename = `${uuidv7()}.${ext}`
+    const ext = getExtFromName(file.name)
+    const finalExt = ext !== 'bin' ? ext : getExtFromMime(file.type)
+    const filename = `${uuidv7()}.${finalExt}`
     const relativePath = `${todayDir}/${filename}`
 
     // 确保目录存在

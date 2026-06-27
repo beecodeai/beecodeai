@@ -46,12 +46,12 @@ function resolveAttachmentUrls(content: string): string {
     content
       // 图片: ![alt](attachment://path)
       .replace(
-        /!\[([^\]]*)\]\(attachment:\/\/([^)]+)\)/g,
+        /!\[([^\]]*)\]\(attachment:\/\/([^)\s]+)\)/g,
         (_match, alt, path) => `![${alt}](http://${daemonUrl}/uploads/${path})`,
       )
       // 通用文件链接: [text](attachment://path)
       .replace(
-        /(?<!!)\[([^\]]*)\]\(attachment:\/\/([^)]+)\)/g,
+        /(?<!!)\[([^\]]*)\]\(attachment:\/\/([^)\s]+)\)/g,
         (_match, text, path) => `[${text}](http://${daemonUrl}/uploads/${path})`,
       )
   )
