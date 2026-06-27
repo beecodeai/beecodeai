@@ -49,8 +49,8 @@ Markdown	react-markdown + remark-gfm	latest
 
 | Flavor | 包名 (applicationId) | 应用名 |
 |--------|----------------------|--------|
-| **prod** | `com.beecodeai.app` | 艺爪编程 |
-| **dev** | `com.beecodeai.app.debug` | 艺爪编程DEV |
+| **prod** | `com.beecodeai.app.v4` | 艺爪编程 4 |
+| **dev** | `com.beecodeai.app.v4.debug` | 艺爪编程 4DEV |
 
 ### 一键打包
 
@@ -85,13 +85,13 @@ adb devices                                    # 查看已连接设备
 
 # 正式包
 adb install -r android/app/build/outputs/apk/prod/debug/app-prod-debug.apk
-adb shell am start -n com.beecodeai.app/com.beecodeai.app.MainActivity
-adb uninstall com.beecodeai.app
+adb shell am start -n com.beecodeai.app.v4/com.beecodeai.app.v4.MainActivity
+adb uninstall com.beecodeai.app.v4
 
 # 测试包
 adb install -r android/app/build/outputs/apk/dev/debug/app-dev-debug.apk
-adb shell am start -n com.beecodeai.app.debug/com.beecodeai.app.MainActivity
-adb uninstall com.beecodeai.app.debug
+adb shell am start -n com.beecodeai.app.v4.debug/com.beecodeai.app.v4.MainActivity
+adb uninstall com.beecodeai.app.v4.debug
 ```
 
 ## 真机调试
@@ -106,11 +106,11 @@ adb devices
 adb install -r app-dev-release.apk
 
 # 3. 启动 APP
-adb shell am start -n com.beecodeai.app/com.beecodeai.app.MainActivity
+adb shell am start -n com.beecodeai.app.v4/com.beecodeai.app.v4.MainActivity
 
 # 4. Chrome DevTools 调试 WebView（正式包和测试包均可）
 #    打开 chrome://inspect/#devices
-#    找到 "com.beecodeai.app" → 点击 "inspect"
+#    找到 "com.beecodeai.app.v4" → 点击 "inspect"
 #    可查看 console 日志、DOM 结构、Network 请求
 ```
 

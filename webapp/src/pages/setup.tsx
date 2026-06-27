@@ -10,7 +10,7 @@ interface SetupScreenProps {
 
 export function SetupScreen({ onComplete }: SetupScreenProps) {
   const [ip, setIp] = useState('localhost')
-  const [port, setPort] = useState('9627')
+  const [port, setPort] = useState('9628')
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
   const [visible, setVisible] = useState(false)
@@ -75,7 +75,7 @@ export function SetupScreen({ onComplete }: SetupScreenProps) {
         }`}
       >
         <h1 className="text-xl font-bold text-foreground mb-1.5">连接你的电脑</h1>
-        <p className="text-sm text-muted-foreground">输入运行 beecodeai-daemon 的电脑 IP 地址</p>
+        <p className="text-sm text-muted-foreground">输入运行 beecodeai-daemon-v4 的电脑 IP 地址</p>
       </div>
 
       {/* Input fields with fade-in */}

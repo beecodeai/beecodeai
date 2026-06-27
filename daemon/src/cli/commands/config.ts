@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { Command } from 'commander'
 import { output, resolveDaemonPort } from '../shared'
 
-const BEECODEAI_DIR = join(homedir(), '.beecodeai')
+const BEECODEAI_DIR = join(homedir(), '.beecodeai-v4')
 
 export interface ConfigData {
   dataDir: string
@@ -23,7 +23,7 @@ export interface ConfigData {
 }
 
 export function getConfigData(): ConfigData {
-  const dbPath = join(BEECODEAI_DIR, 'beecodeai.db')
+  const dbPath = join(BEECODEAI_DIR, 'beecodeai-v4.db')
   const uploadsDir = join(BEECODEAI_DIR, 'uploads')
   const workdirsDir = join(BEECODEAI_DIR, 'workdirs')
 

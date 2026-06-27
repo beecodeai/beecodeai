@@ -19,7 +19,7 @@ import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 
 // Mock getDaemonUrl
 vi.mock('@/services/agent-client.js', () => ({
-  getDaemonUrl: () => 'localhost:9627',
+  getDaemonUrl: () => 'localhost:9628',
 }))
 
 // Mock openLink

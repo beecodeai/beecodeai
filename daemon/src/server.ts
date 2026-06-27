@@ -41,7 +41,7 @@ export interface ServerConfig {
 }
 
 const DEFAULT_CONFIG: Pick<ServerConfig, 'port' | 'host'> = {
-  port: 9627,
+  port: 9628,
   host: '0.0.0.0',
 }
 

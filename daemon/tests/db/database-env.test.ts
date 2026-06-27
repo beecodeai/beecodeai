@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const DB_PATH_ENV = 'BEECODEAI_DB_PATH'
-const PROD_DEFAULT_DB = join(homedir(), '.beecodeai', 'beecodeai.db')
+const PROD_DEFAULT_DB = join(homedir(), '.beecodeai-v4', 'beecodeai-v4.db')
 
 describe('resolveDbPath 环境隔离', () => {
   let prevDbPath: string | undefined
@@ -54,8 +54,8 @@ describe('resolveDbPath 环境隔离', () => {
 
     const result = await callResolveDbPath()
     expect(result.dbPath).toContain('/data/beecodeai-dev.db')
-    // 确认不是 home 全局生产路径（~/.beecodeai/beecodeai.db）
-    expect(result.dbPath).not.toContain('/.beecodeai/beecodeai.db')
+    // 确认不是 home 全局生产路径（~/.beecodeai-v4/beecodeai-v4.db）
+    expect(result.dbPath).not.toContain('/.beecodeai-v4/beecodeai-v4.db')
   })
 
   it('3. ENV=dev → workdir-local data 目录', async () => {
@@ -66,7 +66,7 @@ describe('resolveDbPath 环境隔离', () => {
     expect(result.dbPath).toContain('/data/beecodeai-dev.db')
   })
 
-  it('4. ENV=prod → ~/.beecodeai/beecodeai.db', async () => {
+  it('4. ENV=prod → ~/.beecodeai-v4/beecodeai-v4.db', async () => {
     delete process.env[DB_PATH_ENV]
     process.env.BEECODEAI_ENV = 'prod'
 

@@ -37,7 +37,7 @@
 需要 Node.js 24+。分别进入对应目录安装依赖并开发：
 
 ```bash
-# daemon（默认监听 0.0.0.0:9627）
+# daemon（默认监听 0.0.0.0:9628）
 cd daemon
 npm ci
 npm run dev

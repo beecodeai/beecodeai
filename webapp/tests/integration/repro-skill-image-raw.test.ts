@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createClient } from '@/lib/sdk/client.js'
 
-const DAEMON_HOST = process.env.BEECODEAI_DAEMON_HOST ?? '127.0.0.1:9687'
+const DAEMON_HOST = process.env.BEECODEAI_DAEMON_HOST ?? '127.0.0.1:9688'
 const DAEMON_URL = `http://${DAEMON_HOST}`
 const TEST_AGENT_ID = 'sdktest'
 const TEST_PROVIDER_ID = 'ds'

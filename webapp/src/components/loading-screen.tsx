@@ -40,7 +40,7 @@ export function LoadingScreen() {
           visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
         }`}
       >
-        <h1 className="text-2xl font-bold text-foreground tracking-tight">艺爪编程</h1>
+        <h1 className="text-2xl font-bold text-foreground tracking-tight">艺爪编程 4</h1>
         <p className="text-sm text-muted-foreground mt-1.5">指挥你的 AI 编程团队</p>
       </div>
 

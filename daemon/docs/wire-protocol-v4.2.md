@@ -1,6 +1,6 @@
 # Wire Protocol v4.2 — Session-scoped 长生命周期 Query
 
-beecodeai-daemon ↔ 客户端（SDK / app）传输协议的 v4.2 升级。
+beecodeai-daemon-v4 ↔ 客户端（SDK / app）传输协议的 v4.2 升级。
 
 - **版本**：v4.2
 - **日期**：2026-05-22

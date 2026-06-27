@@ -2,7 +2,7 @@
  * beecodeai-daemon 入口 — 启动 HTTP + WebSocket 服务
  *
  * 环境变量：
- *   PORT — 监听端口（默认 9627）
+ *   PORT — 监听端口（默认 9628）
  *   HOST — 绑定地址（默认 0.0.0.0）
  */
 
@@ -30,7 +30,7 @@ if (!process.stdout.isTTY) {
 
 import { AgentServer } from './server'
 
-const port = parseInt(process.env.PORT ?? '9627', 10)
+const port = parseInt(process.env.PORT ?? '9628', 10)
 const host = process.env.HOST ?? '0.0.0.0'
 
 const server = new AgentServer({ port, host })

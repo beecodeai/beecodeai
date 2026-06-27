@@ -3,7 +3,7 @@
  *
  * 环境隔离（Secure by Default）：
  * - BEECODEAI_ENV 默认 = dev，数据库 = <daemon>/data/beecodeai-dev.db（workdir-local，跨副本隔离）
- * - BEECODEAI_ENV=prod 时数据库 = ~/.beecodeai/beecodeai.db（生产环境需显式 opt-in）
+ * - BEECODEAI_ENV=prod 时数据库 = ~/.beecodeai-v4/beecodeai-v4.db（生产环境需显式 opt-in）
  * - BEECODEAI_DB_PATH 可覆盖路径（测试用），但 dev 环境不允许指向生产默认路径
  *
  * WAL 模式提升并发读性能。
@@ -40,14 +40,14 @@ let lastHealthCheck = 0
 const HEALTH_CHECK_INTERVAL = 30_000 // 30 秒
 
 /** 生产库默认路径，用于防呆守卫检查 */
-const PROD_DEFAULT_DB = join(homedir(), '.beecodeai', 'beecodeai.db')
+const PROD_DEFAULT_DB = join(homedir(), '.beecodeai-v4', 'beecodeai-v4.db')
 
 /**
  * 解析数据库路径（Secure by Default）
  *
  * 优先级：
  * 1. BEECODEAI_DB_PATH 显式指定（测试/自定义路径）
- * 2. BEECODEAI_ENV=prod → ~/.beecodeai/beecodeai.db（显式 opt-in）
+ * 2. BEECODEAI_ENV=prod → ~/.beecodeai-v4/beecodeai-v4.db（显式 opt-in）
  * 3. 默认（未设置或 dev）→ <daemon>/data/beecodeai-dev.db（workdir-local）
  *
  * 防呆守卫：非 prod 环境若显式指定 DB_PATH 指向生产默认路径，拒绝启动。
@@ -70,8 +70,8 @@ export function resolveDbPath(): { dataDir: string; dbPath: string } {
   }
 
   if (env === 'prod') {
-    const dataDir = join(homedir(), '.beecodeai')
-    return { dataDir, dbPath: join(dataDir, 'beecodeai.db') }
+    const dataDir = join(homedir(), '.beecodeai-v4')
+    return { dataDir, dbPath: join(dataDir, 'beecodeai-v4.db') }
   }
   // 默认 dev → workdir-local data 目录
   return { dataDir: DEV_DATA_DIR, dbPath: join(DEV_DATA_DIR, 'beecodeai-dev.db') }

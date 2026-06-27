@@ -61,7 +61,7 @@ export function Models() {
             variant="ghost"
             size="sm"
             onClick={() => {
-              localStorage.removeItem('beecodeai_daemon_url')
+              localStorage.removeItem('beecodeai_v4_daemon_url')
               window.location.reload()
             }}
           >
