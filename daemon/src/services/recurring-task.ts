@@ -3,28 +3,64 @@
  *
  * 设计原则：
  * 1. 单一入口：手动触发（task/trigger handler）和定时触发（调度器）共用此函数
- * 2. 幂等：同一任务正在执行中（agent_ids 非空）时，跳过启动 agent，但仍推进 next_run_at
+ * 2. 基于 session 状态判断空闲：检查该 task 所有 session 的 registry 状态，
+ *    turn-running / preparing / opening 视为"忙"，其余视为"空闲"
  * 3. 原子性：前置检查 + 写事件 + 更新 dtstart/next_run_at 在一个事务内
  * 4. 统一推进：无论何种触发方式，dtstart 和 next_run_at 都正确推进
  * 5. 错误隔离：触发失败不影响 next_run_at（事务内已提交），调度器下次不会重复扫描
  * 6. dtstart 自维护：每次触发后推进 dtstart 到上次 occurrence（性能保证）
  *
  * 触发逻辑：
- * - 空闲（agent_ids=[]）：真触发，写 task_triggered + agents_updated 事件，启动 agent
- * - 执行中（agent_ids 非空）：幂等返回，不启动 agent，但仍推进 next_run_at
+ * - 空闲（无 running session）：写 task_triggered + agents_updated 事件（重置 agent_ids），启动 agent
+ * - 执行中（有 running session）：幂等返回，不写事件不启动 agent，但仍推进 next_run_at
  */
 
 import { eq } from 'drizzle-orm'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
+import { listSessions } from '../db/sessions'
 import { getTask, type TaskRow } from '../db/tasks'
 import { handleTaskEventSync } from '../handlers/task-event'
 import type { HandlerCtx } from '../rpc'
 import { RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
+import type { SessionRegistry } from '../session/registry'
 import { advanceAndCalcNext } from './recurring-rule'
 import { ensureAgentSessionsStarted } from './session-service'
+
+/**
+ * 检查 task 是否有正在运行的 session（busy 状态）。
+ *
+ * "运行中"定义：registry entry 状态为 turn-running（Agent 正在处理 turn）、
+ * preparing（正在准备 workdir）或 opening（正在启动 SDK 进程）。
+ *
+ * idle / turn-error / closing 状态或 registry 中没有 entry 均视为"空闲"。
+ *
+ * @param registry SessionRegistry 实例（in-memory 状态源）
+ * @param db 数据库连接
+ * @param taskId 任务 ID
+ * @returns true 表示有 session 正在运行（忙），不应触发
+ */
+export function hasRunningSessionsForTask(
+  registry: SessionRegistry,
+  db: DrizzleDb,
+  taskId: string,
+): boolean {
+  const sessions = listSessions(db, { taskId }).filter((s) => s.ended_at === null)
+  for (const session of sessions) {
+    const entry = registry.get(session.id)
+    if (!entry) continue
+    if (
+      entry.status === 'turn-running' ||
+      entry.status === 'preparing' ||
+      entry.status === 'opening'
+    ) {
+      return true
+    }
+  }
+  return false
+}
 
 /**
  * 触发重复任务（幂等）。
@@ -46,10 +82,13 @@ export async function triggerRecurringTask(
   const db = getDatabase()
   const now = Date.now()
 
+  // 事务前检查：是否有 session 正在运行（in-memory registry 状态）
+  const isBusy = hasRunningSessionsForTask(ctx.registry, db, taskId)
+
   // 同步事务：检查 + 写事件（如有）+ 推进 dtstart/next_run_at
   const { shouldStartAgents, recurringAgentIds } = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb
-    return triggerInTransaction(txa, taskId, authorId, authorType, now)
+    return triggerInTransaction(txa, taskId, authorId, authorType, now, isBusy)
   })
 
   // 异步启动 agent（事务外，不阻塞 RPC；幂等场景跳过）
@@ -67,8 +106,8 @@ export async function triggerRecurringTask(
  *
  * 步骤：
  * 1. 读取 task，前置检查
- * 2. 判断空闲/执行中
- * 3. 空闲：写 task_triggered + agents_updated 事件
+ * 2. 根据 isBusy（事务前已检查 session 状态）判断空闲/执行中
+ * 3. 空闲：写 task_triggered + agents_updated 事件（重置 agent_ids）
  * 4. 推进 dtstart + 更新 next_run_at + last_triggered_at
  */
 function triggerInTransaction(
@@ -77,6 +116,7 @@ function triggerInTransaction(
   authorId: string | null,
   authorType: 'human' | 'agent' | 'system',
   now: number,
+  isBusy: boolean,
 ): { shouldStartAgents: boolean; recurringAgentIds: string[] } {
   const task = getTask(db, taskId)
   if (!task) {
@@ -92,37 +132,48 @@ function triggerInTransaction(
     throw new RpcError('InvalidParams', '重复任务未配置 agent')
   }
 
-  const isIdle = task.agent_ids.length === 0
-
-  if (isIdle) {
-    // 空闲 → 真触发：写 task_triggered + agents_updated 事件
-    const triggeredEvent: TaskEvent = {
-      id: 0,
-      task_id: taskId,
-      type: 'task_triggered',
-      author_id: authorId,
-      author_type: authorType,
-      created_at: now,
-    }
-    handleTaskEventSync(triggeredEvent, db)
-
-    const agentsEvent: TaskEvent = {
-      id: 0,
-      task_id: taskId,
-      type: 'agents_updated',
-      author_id: authorId,
-      author_type: authorType,
-      created_at: now + 1,
-      add: task.recurring_agent_ids,
-      remove: [],
-    }
-    handleTaskEventSync(agentsEvent, db)
+  if (isBusy) {
+    // 执行中 → 只推进 next_run_at，不写事件不启动 agent
+    advanceNextRunAtInTx(db, task, now)
+    return { shouldStartAgents: false, recurringAgentIds: task.recurring_agent_ids }
   }
-  // 幂等场景：不写事件，但仍推进 next_run_at
+
+  // 空闲 → 真触发：写 task_triggered + agents_updated 事件（重置 agent_ids）
+  const triggeredEvent: TaskEvent = {
+    id: 0,
+    task_id: taskId,
+    type: 'task_triggered',
+    author_id: authorId,
+    author_type: authorType,
+    created_at: now,
+  }
+  handleTaskEventSync(triggeredEvent, db)
+
+  const agentsEvent: TaskEvent = {
+    id: 0,
+    task_id: taskId,
+    type: 'agents_updated',
+    author_id: authorId,
+    author_type: authorType,
+    created_at: now + 1,
+    add: task.recurring_agent_ids,
+    remove: task.agent_ids,
+  }
+  handleTaskEventSync(agentsEvent, db)
 
   // 推进 dtstart + 更新 next_run_at + last_triggered_at
-  // 定时触发模式（有 recurrence_rule）：推进 dtstart 到 next occurrence
-  // 手动触发模式（无 recurrence_rule）：next_run_at 保持 null
+  advanceNextRunAtInTx(db, task, now)
+
+  return { shouldStartAgents: true, recurringAgentIds: task.recurring_agent_ids }
+}
+
+/**
+ * 在事务内推进 dtstart 和 next_run_at（公共子函数）。
+ *
+ * 定时触发模式（有 recurrence_rule）：推进 dtstart 到 next occurrence
+ * 手动触发模式（无 recurrence_rule）：next_run_at 保持 null
+ */
+function advanceNextRunAtInTx(db: DrizzleDb, task: TaskRow, now: number): void {
   let newDtstart = task.dtstart
   let nextRunAt: number | null = null
 
@@ -141,8 +192,6 @@ function triggerInTransaction(
       lastTriggeredAt: now,
       updatedAt: now,
     })
-    .where(eq(tasks.id, taskId))
+    .where(eq(tasks.id, task.id))
     .run()
-
-  return { shouldStartAgents: isIdle, recurringAgentIds: task.recurring_agent_ids }
 }

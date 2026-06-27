@@ -5,8 +5,9 @@
  * - startRecurringScheduler / stopRecurringScheduler 幂等性
  * - isRecurringSchedulerRunning 状态
  * - tick 防重入（tickRunning）
- * - 调度器调用 triggerRecurringTask
- * - 失败兜底（triggerRecurringTask 抛异常时调用 calculateNextRunAt）
+ * - 空闲时调用 handleTaskClose（关闭 + 链式创建）
+ * - 忙碌时推进 next_run_at（不触发）
+ * - 失败兜底
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskRow } from '../../src/db/tasks'
@@ -21,8 +22,18 @@ vi.mock('../../src/db/tasks.js', () => ({
   updateTaskNextRunAt: vi.fn(),
 }))
 
+const { mockHasRunningSessionsForTask } = vi.hoisted(() => ({
+  mockHasRunningSessionsForTask: vi.fn((): boolean => false),
+}))
 vi.mock('../../src/services/recurring-task.js', () => ({
-  triggerRecurringTask: vi.fn(),
+  hasRunningSessionsForTask: mockHasRunningSessionsForTask,
+}))
+
+const { mockHandleTaskClose } = vi.hoisted(() => ({
+  mockHandleTaskClose: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('../../src/handlers/task.js', () => ({
+  handleTaskClose: mockHandleTaskClose,
 }))
 
 vi.mock('../../src/services/recurring-rule.js', () => ({
@@ -38,7 +49,6 @@ import {
   startRecurringScheduler,
   stopRecurringScheduler,
 } from '../../src/services/recurring-scheduler'
-import { triggerRecurringTask } from '../../src/services/recurring-task'
 import type { SessionRegistry } from '../../src/session/registry'
 
 function makeCtx(): HandlerCtx {
@@ -68,6 +78,7 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     recurring_agent_ids: ['agent-1'],
     next_run_at: 1700000000000,
     stage: null,
+    paused_agent_ids: [],
     ...overrides,
   }
 }
@@ -75,6 +86,7 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
 beforeEach(() => {
   vi.clearAllMocks()
   stopRecurringScheduler()
+  mockHasRunningSessionsForTask.mockReturnValue(false)
 })
 
 afterEach(() => {
@@ -107,46 +119,69 @@ describe('startRecurringScheduler / stopRecurringScheduler', () => {
   })
 })
 
-describe('tick — 扫描 + 触发', () => {
-  it('到期任务被 triggerRecurringTask 触发', async () => {
+describe('tick — 扫描 + 处理', () => {
+  it('空闲时调用 handleTaskClose（关闭 + 链式创建）', async () => {
     const task = makeTask()
     vi.mocked(listDueRecurringTasks).mockReturnValue([task])
-    vi.mocked(triggerRecurringTask).mockResolvedValue(task)
+    mockHasRunningSessionsForTask.mockReturnValue(false)
 
     await runOnce(makeCtx())
 
-    expect(triggerRecurringTask).toHaveBeenCalledWith(expect.anything(), 'repo1_1', null, 'system')
+    expect(mockHasRunningSessionsForTask).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'repo1_1',
+    )
+    expect(mockHandleTaskClose).toHaveBeenCalledWith(expect.anything(), {
+      id: 'repo1_1',
+      author_id: null,
+      author_type: 'system',
+    })
+  })
+
+  it('忙碌时推进 next_run_at 但不触发', async () => {
+    const task = makeTask()
+    vi.mocked(listDueRecurringTasks).mockReturnValue([task])
+    vi.mocked(getTask).mockReturnValue(task)
+    mockHasRunningSessionsForTask.mockReturnValue(true)
+    vi.mocked(calculateNextRunAt).mockReturnValue(9999999999)
+
+    await runOnce(makeCtx())
+
+    // 不应调用 handleTaskClose
+    expect(mockHandleTaskClose).not.toHaveBeenCalled()
+    // 应推进 next_run_at
+    expect(updateTaskNextRunAt).toHaveBeenCalledWith(expect.anything(), 'repo1_1', 9999999999)
   })
 
   it('单个任务失败不影响其他任务', async () => {
     const task1 = makeTask({ id: 'repo1_1' })
     const task2 = makeTask({ id: 'repo1_2' })
     vi.mocked(listDueRecurringTasks).mockReturnValue([task1, task2])
-    vi.mocked(triggerRecurringTask)
-      .mockRejectedValueOnce(new Error('network'))
-      .mockResolvedValueOnce(task2)
+    mockHasRunningSessionsForTask.mockReturnValue(false) // both idle
+    mockHandleTaskClose.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(undefined)
     // 兜底路径：getTask 返回 task1（用于 calculateNextRunAt）
     vi.mocked(getTask).mockReturnValue(task1)
 
     await runOnce(makeCtx())
 
-    // 两个任务都被调用
-    expect(triggerRecurringTask).toHaveBeenCalledTimes(2)
-    // 失败任务进入兜底（getTask + calculateNextRunAt + updateTaskNextRunAt）
+    // 两个任务都被处理
+    expect(mockHandleTaskClose).toHaveBeenCalledTimes(2)
+    // 失败任务进入兜底（calculateNextRunAt + updateTaskNextRunAt）
     expect(calculateNextRunAt).toHaveBeenCalled()
     expect(updateTaskNextRunAt).toHaveBeenCalled()
   })
 
-  it('无到期任务时不调用 triggerRecurringTask', async () => {
+  it('无到期任务时不调用 handleTaskClose', async () => {
     vi.mocked(listDueRecurringTasks).mockReturnValue([])
     await runOnce(makeCtx())
-    expect(triggerRecurringTask).not.toHaveBeenCalled()
+    expect(mockHandleTaskClose).not.toHaveBeenCalled()
   })
 
   it('兜底跳过已关闭任务', async () => {
     const task = makeTask({ status: 'closed' })
     vi.mocked(listDueRecurringTasks).mockReturnValue([task])
-    vi.mocked(triggerRecurringTask).mockRejectedValue(new Error('trigger failed'))
+    mockHandleTaskClose.mockRejectedValue(new Error('close failed'))
     vi.mocked(getTask).mockReturnValue(task)
 
     await runOnce(makeCtx())
