@@ -22,7 +22,6 @@ interface TaskInputBarProps {
   taskId: string
   onSend: (content: string) => void
   onCloseTask: () => void
-  onPermanentCloseTask?: () => void
   onReopenTask: () => void
   onTrigger?: () => void
   onStageClick?: () => void
@@ -39,7 +38,6 @@ export function TaskInputBar({
   taskId,
   onSend,
   onCloseTask,
-  onPermanentCloseTask,
   onReopenTask,
   onTrigger,
   onStageClick,
@@ -240,17 +238,6 @@ export function TaskInputBar({
                 >
                   <XCircle size={13} />
                   关闭任务
-                </button>
-              )}
-              {/* 所有 open 状态的重复任务：显示永久关闭按钮（包括空闲状态） */}
-              {isRecurring && onPermanentCloseTask && (
-                <button
-                  type="button"
-                  onClick={onPermanentCloseTask}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA] active:scale-95 transition-all"
-                >
-                  <XCircle size={13} />
-                  永久关闭
                 </button>
               )}
             </>
