@@ -193,14 +193,17 @@ function applyEventToTask(
 
     case 'agents_updated': {
       const agentIds = JSON.parse(task.agentIds) as string[]
+      const pausedIds = JSON.parse(task.pausedAgentIds ?? '[]') as string[]
+      const addSet = new Set(event.add)
+      const removeSet = new Set(event.remove)
       for (const id of event.add) {
         if (!agentIds.includes(id)) agentIds.push(id)
       }
-      const removeSet = new Set(event.remove)
-      const filtered = agentIds.filter((id) => !removeSet.has(id))
       return {
         ...base,
-        agentIds: JSON.stringify(filtered),
+        agentIds: JSON.stringify(agentIds.filter((id) => !removeSet.has(id))),
+        // add 时同步从 paused 清理，保证互斥（防御 stage/recurring 等入口误用）
+        pausedAgentIds: JSON.stringify(pausedIds.filter((id) => !addSet.has(id))),
       }
     }
 

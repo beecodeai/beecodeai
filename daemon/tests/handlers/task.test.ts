@@ -97,6 +97,19 @@ vi.mock('../../src/services/session-service.js', async (importOriginal) => {
   }
 })
 
+// Mock session-lifecycle 的 ensureSessionOpen
+const { mockEnsureSessionOpen } = vi.hoisted(() => ({
+  mockEnsureSessionOpen: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('../../src/services/session-lifecycle.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/session-lifecycle.js')>()
+  return {
+    ...actual,
+    ensureSessionOpen: mockEnsureSessionOpen,
+    markSessionFailed: vi.fn(),
+  }
+})
+
 // Mock recurring-rule 的 calculateNextRunAt
 const { mockCalculateNextRunAt } = vi.hoisted(() => ({
   mockCalculateNextRunAt: vi.fn((_rule: string, _dtstart: number, _now: number) => 9999999999),
@@ -872,6 +885,77 @@ describe('handleTaskUpdateAgents', () => {
     )
     expect(ctx.registry.close).toHaveBeenCalledWith('s1')
     expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
+  })
+
+  it('resume paused agent: reopen closed session', async () => {
+    const task = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a1'],
+      paused_agent_ids: ['a2'],
+    })
+    const updatedTask = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a1', 'a2'],
+      paused_agent_ids: [],
+    })
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
+    // Return a closed session for the paused agent
+    const closedSession = makeSession({
+      id: 's-a2-old',
+      agent_id: 'a2',
+      task_id: 'repo1_1',
+    })
+    closedSession.ended_at = 1000
+    vi.mocked(listSessions).mockReturnValue([closedSession])
+    mockEnsureSessionOpen.mockClear()
+    mockEnsureAgentSessionsStarted.mockClear()
+
+    const r = (await handleTaskUpdateAgents(makeCtx(), {
+      id: 'repo1_1',
+      add: ['a2'],
+      author_id: 'claude-dev',
+      author_type: 'agent',
+    })) as TaskRow
+
+    expect(r.agent_ids).toContain('a2')
+    expect(r.paused_agent_ids).not.toContain('a2')
+    // Should emit agents_paused with remove (resume)
+    expect(handleTaskEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'agents_paused', add: [], remove: ['a2'] }),
+    )
+    // Should reopen the closed session (not create new)
+    expect(mockEnsureSessionOpen).toHaveBeenCalledWith(expect.anything(), 's-a2-old')
+    expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
+  })
+
+  it('mutual exclusion: agents_updated.add cleans up paused_agent_ids', async () => {
+    // If stage/recurring incorrectly uses agents_updated to add a paused agent,
+    // the projection layer should still maintain mutual exclusion
+    const task = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a1'],
+      paused_agent_ids: ['a2'],
+    })
+    const updatedTask = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a1', 'a2'],
+      paused_agent_ids: [],
+    })
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
+    vi.mocked(listSessions).mockReturnValue([])
+    mockEnsureSessionOpen.mockClear()
+    mockEnsureAgentSessionsStarted.mockClear()
+
+    const r = (await handleTaskUpdateAgents(makeCtx(), {
+      id: 'repo1_1',
+      add: ['a2'],
+      author_id: 'claude-dev',
+      author_type: 'agent',
+    })) as TaskRow
+
+    // a2 should be in agent_ids and NOT in paused_agent_ids
+    expect(r.agent_ids).toContain('a2')
+    expect(r.paused_agent_ids).not.toContain('a2')
   })
 })
 
