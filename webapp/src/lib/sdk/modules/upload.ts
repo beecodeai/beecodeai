@@ -1,7 +1,7 @@
 /**
- * Upload SDK 模块 — 图片/附件上传
+ * Upload SDK 模块 — 文件上传（统一接口）
  *
- * POST /api/upload/image
+ * POST /api/upload
  * Content-Type: multipart/form-data
  * Body: { file: File }
  *
@@ -21,15 +21,15 @@ export class UploadModule {
   }
 
   /**
-   * 上传图片文件
+   * 上传文件（统一接口，支持任意文件类型）
    * @param file 要上传的文件
    * @returns 上传结果，包含相对路径
    */
-  async uploadImage(file: File): Promise<UploadResult> {
+  async upload(file: File): Promise<UploadResult> {
     const formData = new FormData()
     formData.append('file', file)
 
-    const url = `${this.baseUrl}/api/upload/image`
+    const url = `${this.baseUrl}/api/upload`
     const response = await fetch(url, {
       method: 'POST',
       body: formData,

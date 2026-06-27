@@ -1,7 +1,7 @@
 /**
- * Upload handler — 图片/附件上传
+ * Upload handler — 文件上传（统一接口，支持任意文件类型）
  *
- * POST /api/upload/image
+ * POST /api/upload
  * Content-Type: multipart/form-data
  * Body: { file: File }
  *
@@ -12,7 +12,7 @@
  */
 
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import type { Context as HonoContext } from 'hono'
 import { v7 as uuidv7 } from 'uuid'
 import { getBeecodeaiDir } from '../env-config'
@@ -26,19 +26,52 @@ function getTodayDir(): string {
   return `${y}${m}${d}`
 }
 
-/** 从 MIME 类型获取文件扩展名 */
+/** 从 MIME 类型获取文件扩展名（回退用，仅在文件名无扩展名时使用） */
 function getExtFromMime(mimeType: string): string {
   const map: Record<string, string> = {
+    // 图片
     'image/png': 'png',
     'image/jpeg': 'jpg',
     'image/gif': 'gif',
     'image/webp': 'webp',
     'image/svg+xml': 'svg',
+    // 文本
+    'text/plain': 'txt',
+    'text/markdown': 'md',
+    'text/html': 'html',
+    'text/css': 'css',
+    'text/javascript': 'js',
+    'text/csv': 'csv',
+    'text/yaml': 'yaml',
+    'text/x-python': 'py',
+    'text/x-typescript': 'ts',
+    // 文档
+    'application/json': 'json',
+    'application/pdf': 'pdf',
+    'application/xml': 'xml',
+    'application/zip': 'zip',
+    'application/gzip': 'gz',
+    'application/x-tar': 'tar',
+    'application/typescript': 'ts',
+    'application/x-python-code': 'py',
   }
   return map[mimeType] ?? 'bin'
 }
 
-export async function handleUploadImage(c: HonoContext): Promise<Response> {
+/**
+ * 从原始文件名推断扩展名（首选，因为文件名来自用户本地文件系统，最可靠）。
+ * 后端自行从文件名提取，不依赖前端传 name。
+ */
+export function getExtFromName(name: string): string {
+  const ext = extname(name).toLowerCase().slice(1)
+  // 过滤掉过长的、不合理的扩展名
+  if (ext && ext.length <= 10 && /^[a-zA-Z0-9]+$/.test(ext)) {
+    return ext
+  }
+  return 'bin'
+}
+
+export async function handleUpload(c: HonoContext): Promise<Response> {
   try {
     const body = await c.req.parseBody()
     const file = body.file
@@ -47,15 +80,11 @@ export async function handleUploadImage(c: HonoContext): Promise<Response> {
       return Response.json({ code: 'InvalidParams', message: '缺少 file 参数' }, { status: 400 })
     }
 
-    // 验证文件类型
-    if (!file.type.startsWith('image/')) {
-      return Response.json({ code: 'InvalidFileType', message: '只支持图片文件' }, { status: 400 })
-    }
-
-    // 生成文件路径
+    // 生成文件路径：优先用文件名扩展名（最可靠），MIME 仅作回退
     const todayDir = getTodayDir()
-    const ext = getExtFromMime(file.type)
-    const filename = `${uuidv7()}.${ext}`
+    const ext = getExtFromName(file.name)
+    const finalExt = ext !== 'bin' ? ext : getExtFromMime(file.type)
+    const filename = `${uuidv7()}.${finalExt}`
     const relativePath = `${todayDir}/${filename}`
 
     // 确保目录存在

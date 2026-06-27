@@ -149,11 +149,27 @@ describe('MarkdownRenderer', () => {
   })
 
   describe('attachment:// 协议', () => {
-    it('解析 attachment:// 链接', () => {
+    it('解析图片 attachment:// 链接', () => {
       const content = '![图片](attachment://uploads/test.png)'
       render(<MarkdownRenderer content={content} resolveAttachmentUrls={true} />)
       const img = screen.getByRole('img', { name: '图片' })
       expect(img).toHaveAttribute('src', expect.stringContaining('/uploads/test.png'))
+    })
+
+    it('解析文件 attachment:// 链接', () => {
+      const content = '[查看结果](attachment://uploads/result.json)'
+      render(<MarkdownRenderer content={content} resolveAttachmentUrls={true} />)
+      const link = screen.getByText('查看结果')
+      expect(link).toHaveAttribute('href', expect.stringContaining('/uploads/result.json'))
+    })
+
+    it('同时处理图片和文件链接', () => {
+      const content = '![截图](attachment://a.png)  [报告](attachment://b.md)'
+      render(<MarkdownRenderer content={content} resolveAttachmentUrls={true} />)
+      const img = screen.getByAltText('截图')
+      expect(img).toHaveAttribute('src', expect.stringContaining('/uploads/a.png'))
+      const link = screen.getByText('报告')
+      expect(link).toHaveAttribute('href', expect.stringContaining('/uploads/b.md'))
     })
   })
 

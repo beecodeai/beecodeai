@@ -118,7 +118,12 @@ export function RecurringTaskCard({
         role="button"
         tabIndex={0}
         onClick={() => onClickTask(task)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClickTask(task) } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onClickTask(task)
+          }
+        }}
         className="col-span-full row-start-1 flex items-center gap-2 px-4 pt-3 pb-0 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
       >
         <span
@@ -150,7 +155,12 @@ export function RecurringTaskCard({
         role="button"
         tabIndex={0}
         onClick={() => onClickTask(task)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClickTask(task) } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onClickTask(task)
+          }
+        }}
         className="col-start-1 row-start-2 flex items-center gap-1.5 pl-4 pr-2 pt-1 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
       >
         <span className="text-[12px] text-slate-400 shrink-0 font-medium tabular-nums">
@@ -174,7 +184,12 @@ export function RecurringTaskCard({
           role="button"
           tabIndex={0}
           onClick={() => onClickTask(task)}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClickTask(task) } }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onClickTask(task)
+            }
+          }}
           className="col-start-1 row-start-3 pl-4 pr-2 pb-3 text-left active:bg-slate-50 transition-colors duration-100 min-w-0 cursor-pointer"
         >
           <p className="text-[13px] text-slate-400 font-normal truncate">{commentPreview}</p>

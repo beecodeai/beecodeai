@@ -65,7 +65,12 @@ function StatsBar({ blocks, expanded, onToggle }: StatsBarProps) {
         role="button"
         tabIndex={0}
         onClick={onToggle}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onToggle()
+          }
+        }}
         className="flex items-center gap-1 hover:text-foreground transition-colors cursor-pointer"
       >
         {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}

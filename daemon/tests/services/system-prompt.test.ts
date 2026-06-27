@@ -119,7 +119,7 @@ describe('buildSystemPrompt', () => {
 
     it('包含上传命令', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('beecodeai upload image')
+      expect(result).toContain('beecodeai upload')
     })
   })
 

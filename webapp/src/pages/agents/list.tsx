@@ -84,7 +84,12 @@ export function AgentsList() {
                     tabIndex={0}
                     key={agent.id}
                     onClick={() => navigate(`/agents/${agent.id}`)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/agents/${agent.id}`) } }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        navigate(`/agents/${agent.id}`)
+                      }
+                    }}
                     className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
                   >
                     <AgentAvatar agentId={agent.id} className="rounded-lg" />

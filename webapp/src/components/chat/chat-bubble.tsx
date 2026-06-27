@@ -324,7 +324,12 @@ function TextBlockView({ block, isStreaming, expanded, onToggle }: TextBlockView
           role="button"
           tabIndex={0}
           onClick={onToggle}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onToggle()
+            }
+          }}
           className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/60 transition-colors cursor-pointer"
         >
           <MessageSquare size={14} className="text-muted-foreground shrink-0" />
@@ -343,7 +348,12 @@ function TextBlockView({ block, isStreaming, expanded, onToggle }: TextBlockView
         role="button"
         tabIndex={0}
         onClick={onToggle}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onToggle()
+          }
+        }}
         className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/60 transition-colors cursor-pointer"
       >
         <MessageSquare size={14} className="text-muted-foreground shrink-0" />
@@ -409,7 +419,12 @@ function ThinkingBlockView({ block, expanded, onToggle }: ThinkingBlockViewProps
         role="button"
         tabIndex={0}
         onClick={onToggle}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onToggle()
+          }
+        }}
         className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/60 transition-colors cursor-pointer"
       >
         <Lightbulb size={14} className="text-amber-500 shrink-0" />
@@ -485,7 +500,12 @@ function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockViewProps) 
         role="button"
         tabIndex={0}
         onClick={onToggle}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onToggle()
+          }
+        }}
         className={cn(
           'w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors cursor-pointer',
           isError ? 'hover:bg-destructive/10' : 'hover:bg-accent/50',
@@ -638,7 +658,12 @@ function PlanBlockView({ block, expanded, onToggle, onApprove, onDeny }: PlanBlo
         role="button"
         tabIndex={0}
         onClick={onToggle}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onToggle()
+          }
+        }}
         className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-black/5 transition-colors cursor-pointer"
       >
         <ClipboardList size={14} className="text-primary shrink-0" />
@@ -730,7 +755,12 @@ function PermissionBlockView({
         role="button"
         tabIndex={0}
         onClick={onToggle}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onToggle()
+          }
+        }}
         className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-black/5 transition-colors cursor-pointer"
       >
         <Lock size={14} className="text-primary shrink-0" />
@@ -823,7 +853,12 @@ function SubagentBlockView({ block, expanded, onToggle }: SubagentBlockViewProps
         role="button"
         tabIndex={0}
         onClick={onToggle}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onToggle()
+          }
+        }}
         className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-black/5 transition-colors cursor-pointer"
       >
         <Bot size={14} className="text-muted-foreground shrink-0" />

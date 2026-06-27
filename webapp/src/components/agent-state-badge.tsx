@@ -57,7 +57,12 @@ export function AgentStateBadge({ state, name, size = 'sm', onClick }: AgentStat
         className={className}
         style={style}
         onClick={onClick}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onClick()
+          }
+        }}
         title={meta.label}
       >
         {content}
