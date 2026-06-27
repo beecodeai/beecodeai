@@ -161,15 +161,6 @@ export function TaskDetail() {
     }
   }, [id, closeTask])
 
-  const handlePermanentClose = useCallback(async () => {
-    if (!id) return
-    try {
-      await closeTask(id, true)
-    } catch (e) {
-      console.error('[TaskDetail] permanent close failed:', e)
-    }
-  }, [id, closeTask])
-
   const handleReopen = useCallback(async () => {
     if (!id) return
     try {
@@ -337,7 +328,6 @@ export function TaskDetail() {
           taskId={id!}
           onSend={handleSend}
           onCloseTask={handleClose}
-          onPermanentCloseTask={handlePermanentClose}
           onReopenTask={handleReopen}
           onTrigger={handleTrigger}
           onStageClick={() => setStageSelectorOpen(true)}

@@ -48,6 +48,8 @@ interface TaskFormProps {
     dtstart?: number | null
     recurringAgentIds?: string[]
   }) => Promise<void>
+  /** 永久关闭回调（仅编辑模式且是重复任务时显示） */
+  onPermanentClose?: () => Promise<void>
   /** 是否为编辑模式 */
   isEdit?: boolean
   /** 提交中 */
@@ -75,6 +77,7 @@ export function TaskForm({
   availableRepos,
   agents,
   onSubmit,
+  onPermanentClose,
   isEdit = false,
   submitting = false,
 }: TaskFormProps) {
@@ -84,6 +87,7 @@ export function TaskForm({
   const [recurringState, setRecurringState] = useState<RecurringFormState>(
     initialData ? initStateFromData(initialData) : DEFAULT_RECURRING_STATE,
   )
+  const [closingPermanent, setClosingPermanent] = useState(false)
 
   // 只有一个 repo 时自动选中
   useEffect(() => {
@@ -94,6 +98,18 @@ export function TaskForm({
 
   const recurringError = validateRecurringState(recurringState)
   const canSubmit = title.trim() && repoId && !recurringError
+
+  const handlePermanentClose = async () => {
+    if (!onPermanentClose || closingPermanent) return
+    setClosingPermanent(true)
+    try {
+      await onPermanentClose()
+    } catch (e) {
+      console.error('[TaskForm] permanent close failed:', e)
+    } finally {
+      setClosingPermanent(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -183,6 +199,19 @@ export function TaskForm({
 
       {/* 底部提交按钮 */}
       <PageFooter className="bg-transparent border-0 pb-6">
+        {/* 永久关闭按钮（仅编辑模式且是重复任务时显示） */}
+        {isEdit && recurringState.isRecurring && onPermanentClose && (
+          <div className="mb-3">
+            <button
+              type="button"
+              onClick={handlePermanentClose}
+              disabled={closingPermanent}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[15px] font-medium bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA] active:scale-[0.98] transition-all disabled:opacity-50"
+            >
+              {closingPermanent ? '关闭中...' : '永久关闭'}
+            </button>
+          </div>
+        )}
         <Button
           type="submit"
           variant="primary"

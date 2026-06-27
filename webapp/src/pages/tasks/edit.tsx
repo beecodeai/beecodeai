@@ -20,7 +20,7 @@ import { useTaskStore } from '@/services/task-store.js'
 export function TaskEdit() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { tasks, fetchTasks, updateTask } = useTaskStore()
+  const { tasks, fetchTasks, updateTask, closeTask } = useTaskStore()
   const { repos, fetchRepos } = useRepoStore()
   const { agents, fetchAgents } = useAgentStore()
   const [submitting, setSubmitting] = useState(false)
@@ -40,6 +40,18 @@ export function TaskEdit() {
     fetchRepos()
     fetchAgents()
   }, [fetchTasks, fetchRepos, fetchAgents])
+
+  /** 永久关闭重复任务 */
+  const handlePermanentClose = async () => {
+    if (!id) return
+    try {
+      await closeTask(id, true)
+      navigate(-1)
+    } catch (e) {
+      console.error('[TaskEdit] permanent close failed:', e)
+      toast.error(e instanceof Error ? e.message : '永久关闭失败')
+    }
+  }
 
   // 404 处理
   if (!task) {
@@ -98,6 +110,7 @@ export function TaskEdit() {
         availableRepos={editRepos}
         agents={agents}
         onSubmit={handleSubmit}
+        onPermanentClose={task.isRecurring ? handlePermanentClose : undefined}
         isEdit
         submitting={submitting}
       />
