@@ -226,7 +226,8 @@ export async function buildAgentSdkOptions(
   }
 
   // daemon 注入的 hooks（如 image-read-guard PreToolUse hook）
-  // 与 overrides 中用户传入的可能 hooks 合并，daemon hooks 优先级更高
+  // TODO: 当前是覆盖而非合并。如果未来 wire 协议支持用户自定义 hooks，
+  // 需要改为 merge 逻辑（daemon hooks 优先级更高），避免覆盖用户 hooks。
   if (hooks && Object.keys(hooks).length > 0) {
     ;(result as Record<string, unknown>).hooks = hooks
   }
