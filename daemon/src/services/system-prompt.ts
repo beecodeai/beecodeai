@@ -154,12 +154,15 @@ MDEOF
 
 1. 引用 Agent：[@agent_id](mention://agent/agent_id)
    - 例如：[@agent-a](mention://agent/agent-a) 请查看这个 issue
-   - 这会通知 agent-a Agent 执行任务
+   - 这会在讨论中提及该 Agent，作为通知/引用
+   - **注意**：Boss 的 @ 才会分配任务；Agent 之间 @ 只是讨论引用，不会自动分配或唤醒待命的 Agent
+   - 如果你需要拉新同事帮忙，可以 @ 一个尚未参与任务的 Agent，系统会将其加入协作
 
 2. 引用任务：[#task_id](mention://task/task_id)
    - 例如：参见 [#beecodeai-web_27](mention://task/beecodeai-web_27)
    - 这会创建一个可点击的链接跳转到任务详情
 
 当你收到 @ 你的指令时，应该理解这是在指定你执行任务。
-当你看到 @ 其他 Agent 的指令时，不应该抢话，让被 @ 的 Agent 处理。`
+当你看到 @ 其他 Agent 的指令时，不应该抢话，让被 @ 的 Agent 处理。
+**注意**：待命状态（paused）的 Agent 只有 Boss 能唤醒，Agent 之间的 @ 不会唤醒待命的同事。`
 }

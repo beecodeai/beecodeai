@@ -120,22 +120,32 @@ export async function ensureAgentSessionsStarted(
     // 查找或创建 DB session（只看未结束的）
     let sessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
     if (sessions.length === 0) {
-      const cloneRoot = prepareWorkdir(agentId, taskId)
-      // 先存 cloneRoot（保证存在），clone 后检查子目录存在再 update 成最终 cwd
-      const session = createSession(db, {
-        id: randomUUID(),
-        task_id: taskId,
-        agent_id: agentId,
-        workdir: cloneRoot,
-      })
+      // 优先 reopen 最近已关闭的 session（保留上下文）而非新建
+      const closedSessions = listSessions(db, { taskId, agentId }).filter(
+        (s) => s.ended_at !== null,
+      )
+      if (closedSessions.length > 0) {
+        // reopen 最近一个已关闭的 session（listSessions 按 createdAt DESC 排序）
+        await ensureSessionOpen(registry, closedSessions[0].id)
+        sessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
+      } else {
+        const cloneRoot = prepareWorkdir(agentId, taskId)
+        // 先存 cloneRoot（保证存在），clone 后检查子目录存在再 update 成最终 cwd
+        const session = createSession(db, {
+          id: randomUUID(),
+          task_id: taskId,
+          agent_id: agentId,
+          workdir: cloneRoot,
+        })
 
-      // 先注册占位 entry，再广播
-      // 解决时序竞争问题：APP 收到 session.created 后立即尝试 subscribe，
-      // 此时 session 必须已在 registry 中注册，否则会导致 SessionNotFound 错误
-      registry.registerPlaceholder(session.id)
+        // 先注册占位 entry，再广播
+        // 解决时序竞争问题：APP 收到 session.created 后立即尝试 subscribe，
+        // 此时 session 必须已在 registry 中注册，否则会导致 SessionNotFound 错误
+        registry.registerPlaceholder(session.id)
 
-      broadcastSessionCreated(toSessionRowOut(registry, session))
-      sessions = [session]
+        broadcastSessionCreated(toSessionRowOut(registry, session))
+        sessions = [session]
+      }
     }
 
     // 异步执行 prepare + 启动 Agent（不阻塞 RPC）

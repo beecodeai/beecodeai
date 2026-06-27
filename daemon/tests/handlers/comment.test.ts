@@ -34,10 +34,24 @@ vi.mock('../../src/services/session-service.js', () => ({
   ensureAgentSessionsStarted: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('../../src/services/session-lifecycle.js', () => ({
+  ensureSessionOpen: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('../../src/db/sessions.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/sessions.js')>()
+  return {
+    ...actual,
+    listSessions: vi.fn(() => []),
+  }
+})
+
+import { listSessions } from '../../src/db/sessions'
 import { getTask } from '../../src/db/tasks'
 import { handleCommentCreate, handleCommentList } from '../../src/handlers/comment'
 import { handleTaskEvent, listCommentEvents } from '../../src/handlers/task-event'
 import type { HandlerCtx } from '../../src/rpc'
+import { ensureSessionOpen } from '../../src/services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../../src/services/session-service'
 import type { SessionRegistry } from '../../src/session/registry'
 
@@ -125,7 +139,12 @@ describe('handleCommentCreate', () => {
 
   describe('auto-extracted mentioned_agent_ids', () => {
     it('extracts agent mentions from content', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
 
       const ctx = makeCtx()
       await handleCommentCreate(ctx, {
@@ -154,6 +173,7 @@ describe('handleCommentCreate', () => {
         id: 'repo1_1',
         repo_id: 'repo1',
         agent_ids: ['agent-a'],
+        paused_agent_ids: [],
       } as any)
       await handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
@@ -173,6 +193,7 @@ describe('handleCommentCreate', () => {
         id: 'repo1_1',
         repo_id: 'repo1',
         agent_ids: ['agent-a'],
+        paused_agent_ids: [],
       } as any)
 
       const ctx = makeCtx()
@@ -199,7 +220,12 @@ describe('handleCommentCreate', () => {
     })
 
     it('no mentions in content → no agents_updated event', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
       await handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
         author_type: 'human',
@@ -212,7 +238,12 @@ describe('handleCommentCreate', () => {
     })
 
     it('ignores non-mention links', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
       await handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
         author_type: 'human',
@@ -223,7 +254,12 @@ describe('handleCommentCreate', () => {
     })
 
     it('excludes @boss from agent assignment', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
       await handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
         author_type: 'agent',
@@ -237,7 +273,12 @@ describe('handleCommentCreate', () => {
     })
 
     it('excludes @boss but still assigns other agents', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
       const ctx = makeCtx()
       await handleCommentCreate(ctx, {
         task_id: 'repo1_1',
@@ -255,6 +296,116 @@ describe('handleCommentCreate', () => {
         'repo1_1',
         ['agent-a'],
       )
+    })
+  })
+
+  describe('Boss rules: pause/resume via @mention', () => {
+    beforeEach(() => {
+      vi.mocked(listSessions).mockReturnValue([])
+      vi.mocked(ensureSessionOpen).mockClear()
+    })
+
+    it('Boss @ paused agent → wakes up (agents_paused remove + reopen)', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: ['agent-a'],
+        paused_agent_ids: ['agent-paused'],
+      } as any)
+      vi.mocked(listSessions).mockReturnValue([
+        { id: 's-paused', task_id: 'repo1_1', agent_id: 'agent-paused', ended_at: 1 } as any,
+      ])
+
+      await handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '[@agent-paused](mention://agent/agent-paused) come back',
+      })
+
+      // Should emit agents_paused with remove (resume)
+      expect(handleTaskEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'agents_paused',
+          add: [],
+          remove: ['agent-paused'],
+        }),
+      )
+      // Should reopen the closed session
+      expect(ensureSessionOpen).toHaveBeenCalledWith(expect.anything(), 's-paused')
+    })
+
+    it('Agent @ paused agent → does NOT wake (paused is protected)', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: ['agent-a'],
+        paused_agent_ids: ['agent-paused'],
+      } as any)
+
+      await handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_id: 'agent-a',
+        author_type: 'agent',
+        content: '[@agent-paused](mention://agent/agent-paused) what do you think?',
+      })
+
+      // Should only create comment event, nothing else
+      expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+      const callTypes = vi.mocked(handleTaskEvent).mock.calls.map((c) => (c[0] as any).type)
+      expect(callTypes).toEqual(['comment'])
+      expect(ensureSessionOpen).not.toHaveBeenCalled()
+    })
+
+    it('Agent @ new agent → assigns (new agent can be added by anyone)', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: ['agent-a'],
+        paused_agent_ids: [],
+      } as any)
+
+      const ctx = makeCtx()
+      await handleCommentCreate(ctx, {
+        task_id: 'repo1_1',
+        author_id: 'agent-a',
+        author_type: 'agent',
+        content: '[@agent-new](mention://agent/agent-new) help me',
+      })
+
+      // Should assign new agent
+      expect(handleTaskEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'agents_updated',
+          add: ['agent-new'],
+          remove: [],
+        }),
+      )
+      expect(ensureAgentSessionsStarted).toHaveBeenCalled()
+    })
+
+    it('Boss @ new agent → assigns (same as existing behavior)', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
+
+      const ctx = makeCtx()
+      await handleCommentCreate(ctx, {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '[@agent-new](mention://agent/agent-new) take this',
+      })
+
+      expect(handleTaskEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'agents_updated',
+          add: ['agent-new'],
+          remove: [],
+        }),
+      )
+      expect(ensureAgentSessionsStarted).toHaveBeenCalled()
     })
   })
 })
