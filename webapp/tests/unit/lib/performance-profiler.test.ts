@@ -16,13 +16,13 @@ describe('PerformanceCollector', () => {
 
     const report = collector.getReport()
 
-    expect(report['TestComponent']).toBeDefined()
-    expect(report['TestComponent'].totalRenders).toBe(3)
-    expect(report['TestComponent'].mountCount).toBe(1)
-    expect(report['TestComponent'].updateCount).toBe(2)
-    expect(report['TestComponent'].nestedUpdateCount).toBe(0)
-    expect(report['TestComponent'].totalActualDuration).toBeCloseTo(21.9)
-    expect(report['TestComponent'].averageActualDuration).toBeCloseTo(7.3)
+    expect(report.TestComponent).toBeDefined()
+    expect(report.TestComponent.totalRenders).toBe(3)
+    expect(report.TestComponent.mountCount).toBe(1)
+    expect(report.TestComponent.updateCount).toBe(2)
+    expect(report.TestComponent.nestedUpdateCount).toBe(0)
+    expect(report.TestComponent.totalActualDuration).toBeCloseTo(21.9)
+    expect(report.TestComponent.averageActualDuration).toBeCloseTo(7.3)
   })
 
   it('should collect multiple components', () => {
@@ -35,8 +35,8 @@ describe('PerformanceCollector', () => {
     const report = collector.getReport()
 
     expect(Object.keys(report)).toHaveLength(2)
-    expect(report['ComponentA'].totalRenders).toBe(2)
-    expect(report['ComponentB'].totalRenders).toBe(1)
+    expect(report.ComponentA.totalRenders).toBe(2)
+    expect(report.ComponentB.totalRenders).toBe(1)
   })
 
   it('should get component stats', () => {
@@ -68,8 +68,8 @@ describe('PerformanceCollector', () => {
     collector.clear('ComponentA')
 
     const report = collector.getReport()
-    expect(report['ComponentA']).toBeUndefined()
-    expect(report['ComponentB']).toBeDefined()
+    expect(report.ComponentA).toBeUndefined()
+    expect(report.ComponentB).toBeDefined()
   })
 
   it('should clear all components', () => {
@@ -96,8 +96,8 @@ describe('PerformanceCollector', () => {
     collector.onRender('TestComponent', 'update', 5, 4, 2000, 2005)
 
     expect(reports).toHaveLength(2)
-    expect(reports[0]['TestComponent'].totalRenders).toBe(1)
-    expect(reports[1]['TestComponent'].totalRenders).toBe(2)
+    expect(reports[0].TestComponent.totalRenders).toBe(1)
+    expect(reports[1].TestComponent.totalRenders).toBe(2)
 
     unsubscribe()
   })
@@ -109,7 +109,7 @@ describe('PerformanceCollector', () => {
     collector.onRender('TestComponent', 'nested-update', 3, 2, 2000, 2003)
 
     const report = collector.getReport()
-    expect(report['TestComponent'].nestedUpdateCount).toBe(1)
+    expect(report.TestComponent.nestedUpdateCount).toBe(1)
   })
 })
 
