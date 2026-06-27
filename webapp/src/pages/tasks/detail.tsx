@@ -192,17 +192,33 @@ export function TaskDetail() {
     [id, setStage],
   )
 
-  /** 从任务详情 Sheet 移除单个 Agent */
-  const handleRemoveAgent = useCallback(
+  /** 待命单个 Agent（暂停，保留上下文） */
+  const handlePauseAgent = useCallback(
     async (agentId: string) => {
       if (!id) return
       try {
         await updateAgents(id, [], [agentId])
         await fetchSessions(id)
-        toast.success(`已移除 Agent: ${agentId}`)
+        toast.success(`已待命: ${agentId}`)
       } catch (e) {
-        console.error('[TaskDetail] handleRemoveAgent failed:', e)
-        toast.error(e instanceof Error ? e.message : '移除 Agent 失败')
+        console.error('[TaskDetail] handlePauseAgent failed:', e)
+        toast.error(e instanceof Error ? e.message : '待命 Agent 失败')
+      }
+    },
+    [id, updateAgents, fetchSessions],
+  )
+
+  /** 恢复单个待命 Agent */
+  const handleResumeAgent = useCallback(
+    async (agentId: string) => {
+      if (!id) return
+      try {
+        await updateAgents(id, [agentId], [])
+        await fetchSessions(id)
+        toast.success(`已恢复: ${agentId}`)
+      } catch (e) {
+        console.error('[TaskDetail] handleResumeAgent failed:', e)
+        toast.error(e instanceof Error ? e.message : '恢复 Agent 失败')
       }
     },
     [id, updateAgents, fetchSessions],
@@ -339,7 +355,8 @@ export function TaskDetail() {
           eventLogs={allEvents}
           open={detailSheetOpen}
           onClose={() => handleSetDetailSheetOpen(false)}
-          onRemoveAgent={handleRemoveAgent}
+          onPauseAgent={handlePauseAgent}
+          onResumeAgent={handleResumeAgent}
         />
 
         {/* 阶段选择 Sheet */}

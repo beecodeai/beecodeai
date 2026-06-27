@@ -1,10 +1,10 @@
 /**
  * TaskDetailSheet — 任务详情 Bottom Sheet
  *
- * 信息分组：标题 / 任务 ID（可复制）/ 状态 / 阶段（纯展示）/ Agent（可移除）/ 统计 / 时间 / 重复配置
+ * 信息分组：标题 / 任务 ID（可复制）/ 状态 / 阶段（纯展示）/ Agent（可待命/恢复）/ 统计 / 时间 / 重复配置
  * 点击 DrawerHeader 右上角铅笔图标跳转 Task 编辑页。
  */
-import { Copy, Pencil, X } from 'lucide-react'
+import { Copy, Pause, Pencil, Play } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -23,8 +23,10 @@ interface TaskDetailSheetProps {
   eventLogs: TaskEvent[]
   open: boolean
   onClose: () => void
-  /** 移除单个 Agent */
-  onRemoveAgent: (agentId: string) => Promise<void>
+  /** 待命单个 Agent（暂停，保留上下文） */
+  onPauseAgent: (agentId: string) => Promise<void>
+  /** 恢复单个待命 Agent */
+  onResumeAgent: (agentId: string) => Promise<void>
 }
 
 export function TaskDetailSheet({
@@ -32,14 +34,15 @@ export function TaskDetailSheet({
   eventLogs,
   open,
   onClose,
-  onRemoveAgent,
+  onPauseAgent,
+  onResumeAgent,
 }: TaskDetailSheetProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
   const stageColor = task.stage ? getStageColor(task.stage) : null
   const stageConfig = task.stage ? useStageStore.getState().getStage(task.stage) : null
   const isOrphaned = task.stage !== null && stageConfig === undefined
-  const [removingId, setRemovingId] = useState<string | null>(null)
+  const [actionId, setActionId] = useState<string | null>(null)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
 
   // 统计：评论数、事件数
@@ -61,12 +64,21 @@ export function TaskDetailSheet({
     }
   }
 
-  const handleRemoveAgent = async (agentId: string) => {
-    setRemovingId(agentId)
+  const handlePauseAgent = async (agentId: string) => {
+    setActionId(agentId)
     try {
-      await onRemoveAgent(agentId)
+      await onPauseAgent(agentId)
     } finally {
-      setRemovingId(null)
+      setActionId(null)
+    }
+  }
+
+  const handleResumeAgent = async (agentId: string) => {
+    setActionId(agentId)
+    try {
+      await onResumeAgent(agentId)
+    } finally {
+      setActionId(null)
     }
   }
 
@@ -170,10 +182,12 @@ export function TaskDetailSheet({
             )}
           </div>
 
-          {/* Agent 列表 */}
+          {/* Agent 列表（在岗 + 待命） */}
           <div className="space-y-2">
-            <div className="text-[14px] text-slate-500">Agent ({task.agentIds.length})</div>
-            {task.agentIds.length === 0 ? (
+            <div className="text-[14px] text-slate-500">
+              Agent（{task.agentIds.length + task.pausedAgentIds.length}）
+            </div>
+            {task.agentIds.length === 0 && task.pausedAgentIds.length === 0 ? (
               <p className="text-[13px] text-slate-400 py-2">未分配 Agent</p>
             ) : (
               <div className="space-y-1.5">
@@ -184,12 +198,32 @@ export function TaskDetailSheet({
                     </span>
                     <button
                       type="button"
-                      onClick={() => handleRemoveAgent(agentId)}
-                      disabled={removingId === agentId}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[13px] font-medium text-red-500 hover:bg-red-50 active:scale-95 transition-all shrink-0 disabled:opacity-50"
+                      onClick={() => handlePauseAgent(agentId)}
+                      disabled={actionId === agentId}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[13px] font-medium text-slate-500 hover:bg-slate-200 active:scale-95 transition-all shrink-0 disabled:opacity-50"
                     >
-                      <X size={14} />
-                      移除
+                      <Pause size={14} />
+                      待命
+                    </button>
+                  </div>
+                ))}
+                {task.pausedAgentIds.map((agentId) => (
+                  <div
+                    key={agentId}
+                    className="flex items-center gap-3 p-2 rounded-lg bg-slate-50 opacity-60"
+                  >
+                    <span className="flex-1 text-[15px] font-medium text-slate-500 truncate">
+                      {agentId}
+                      <span className="ml-2 text-[11px] text-slate-400 font-normal">待命</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleResumeAgent(agentId)}
+                      disabled={actionId === agentId}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[13px] font-medium text-green-600 hover:bg-green-50 active:scale-95 transition-all shrink-0 disabled:opacity-50"
+                    >
+                      <Play size={14} />
+                      恢复
                     </button>
                   </div>
                 ))}

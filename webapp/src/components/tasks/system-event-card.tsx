@@ -38,6 +38,16 @@ function formatEventText(event: TaskEvent, getAgentName: (id: string) => string)
       }
       return parts.join('；')
     }
+    case 'agents_paused': {
+      const parts: string[] = []
+      if (event.add.length > 0) {
+        parts.push(`${event.add.map(getAgentName).join(', ')} 待命`)
+      }
+      if (event.remove.length > 0) {
+        parts.push(`${event.remove.map(getAgentName).join(', ')} 恢复`)
+      }
+      return parts.join('；')
+    }
     case 'task_closed':
       return '关闭了任务'
     case 'task_reopened':

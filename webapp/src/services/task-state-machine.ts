@@ -6,6 +6,7 @@
  */
 
 import type {
+  AgentsPausedEvent,
   AgentsUpdatedEvent,
   StageChangedEvent,
   TaskConfig,
@@ -23,6 +24,7 @@ const eventHandlers: Record<string, EventHandler> = {
   task_created: handleTaskCreated,
   title_changed: handleTitleChanged,
   agents_updated: handleAgentsUpdated,
+  agents_paused: handleAgentsPaused,
   stage_changed: handleStageChanged,
   task_closed: handleTaskClosed,
   task_reopened: handleTaskReopened,
@@ -62,6 +64,7 @@ export function createInitialTaskConfig(): TaskConfig {
     title: '',
     status: 'open',
     agentIds: [],
+    pausedAgentIds: [],
     stage: null,
     lastEventId: null,
     parentId: null,
@@ -104,8 +107,10 @@ function handleTitleChanged(event: TaskEvent, task: TaskConfig): TaskConfig {
 function handleAgentsUpdated(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as AgentsUpdatedEvent
   const agentIds = [...task.agentIds]
+  const pausedIds = [...(task.pausedAgentIds ?? [])]
   const add = Array.isArray(e.add) ? e.add : []
   const remove = Array.isArray(e.remove) ? e.remove : []
+  const addSet = new Set(add)
   for (const id of add) {
     if (!agentIds.includes(id)) agentIds.push(id)
   }
@@ -113,6 +118,33 @@ function handleAgentsUpdated(event: TaskEvent, task: TaskConfig): TaskConfig {
   return {
     ...task,
     agentIds: agentIds.filter((id) => !removeSet.has(id)),
+    // add 时同步从 paused 清理，保证互斥（与 daemon 投影对齐）
+    pausedAgentIds: pausedIds.filter((id) => !addSet.has(id)),
+    updatedAt: e.created_at,
+    lastEventId: e.id,
+  }
+}
+
+function handleAgentsPaused(event: TaskEvent, task: TaskConfig): TaskConfig {
+  const e = event as AgentsPausedEvent
+  const agentIds = [...task.agentIds]
+  const pausedIds = [...(task.pausedAgentIds ?? [])]
+  const add = Array.isArray(e.add) ? e.add : []
+  const remove = Array.isArray(e.remove) ? e.remove : []
+  const addSet = new Set(add)
+  const removeSet = new Set(remove)
+  // 暂停：add 从 active 移到 paused（互斥）
+  for (const id of add) {
+    if (!pausedIds.includes(id)) pausedIds.push(id)
+  }
+  // 恢复：remove 从 paused 移回 active（互斥）
+  for (const id of remove) {
+    if (!agentIds.includes(id)) agentIds.push(id)
+  }
+  return {
+    ...task,
+    agentIds: agentIds.filter((id) => !addSet.has(id)),
+    pausedAgentIds: pausedIds.filter((id) => !removeSet.has(id)),
     updatedAt: e.created_at,
     lastEventId: e.id,
   }
