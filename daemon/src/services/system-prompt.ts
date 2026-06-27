@@ -93,23 +93,26 @@ beecodeai comment create --task-id X --content '代码: \`npm run dev\`'
 
 **统一规则**：不区分内容长短、是否有特殊字符，一律用 heredoc。使用 \`MDEOF\` 作为标记符（避免与内容中的 \`EOF\` 冲突）。
 
-### 文件上传和图片引用
+### 文件上传和引用
 
-- \`beecodeai upload image --file <path> --json\` — 上传图片，返回 \`{ "path": "yyyymmdd/uuid.ext" }\`
+- \`beecodeai upload --file <path> --json\` — 上传文件（支持图片、文档、代码等任意类型），返回 \`{ "path": "yyyymmdd/uuid.ext" }\`
 - 在评论中引用图片：\`![](attachment://yyyymmdd/uuid.ext)\`
+- 在评论中引用文件：\`[文件名](attachment://yyyymmdd/uuid.ext)\`
 
-**图片引用示例**：
+**文件引用示例**：
 
 \`\`\`bash
-# 1. 上传图片
-beecodeai upload image --file screenshot.png --json
-# 输出: { "path": "20260614/0197e1a2-b3c4-7568-9abc-def012345678.png" }
+# 1. 上传文件
+beecodeai upload --file result.json --json
+# 输出: { "path": "20260614/0197e1a2-b3c4-7568-9abc-def012345678.json" }
 
-# 2. 在评论中引用图片（使用 heredoc）
+# 2. 在评论中引用文件（使用 heredoc）
 beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF'
-看这个截图：
+生成的结果文件：[result.json](attachment://20260614/0197e1a2-b3c4-7568-9abc-def012345678.json)
 
-![](attachment://20260614/0197e1a2-b3c4-7568-9abc-def012345678.png)
+截图如下：
+
+![](attachment://20260614/0197e1a2-b3c4-7568-9abc-def012345679.png)
 MDEOF
 )"
 \`\`\`

@@ -37,14 +37,23 @@ interface MarkdownRendererProps {
   onMentionClick?: (mention: MentionInfo) => void
 }
 
-/** 将 attachment:// scheme 替换为实际 URL */
+/** 将 attachment:// scheme 替换为实际 URL（图片和通用文件链接） */
 function resolveAttachmentUrls(content: string): string {
   const daemonUrl = getDaemonUrl()
   if (!daemonUrl) return content
 
-  return content.replace(
-    /!\[([^\]]*)\]\(attachment:\/\/([^)]+)\)/g,
-    (_match, alt, path) => `![${alt}](http://${daemonUrl}/uploads/${path})`,
+  return (
+    content
+      // 图片: ![alt](attachment://path)
+      .replace(
+        /!\[([^\]]*)\]\(attachment:\/\/([^)]+)\)/g,
+        (_match, alt, path) => `![${alt}](http://${daemonUrl}/uploads/${path})`,
+      )
+      // 通用文件链接: [text](attachment://path)
+      .replace(
+        /(?<!!)\[([^\]]*)\]\(attachment:\/\/([^)]+)\)/g,
+        (_match, text, path) => `[${text}](http://${daemonUrl}/uploads/${path})`,
+      )
   )
 }
 

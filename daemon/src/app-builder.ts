@@ -17,7 +17,7 @@ import { cors } from 'hono/cors'
 import { getBeecodeaiDir } from './env-config'
 import { errorMessage } from './error-utils'
 import type { ErrorCodeValue } from './errors'
-import { handleUploadImage } from './handlers/upload'
+import { handleUpload, handleUploadImage } from './handlers/upload'
 import { parseHonoJsonBody } from './http-bridge'
 import { logHttpIn, logHttpOut } from './request-logger'
 import type { Router } from './router'
@@ -68,7 +68,10 @@ export function buildApp(deps: AppDeps): Hono {
     return c.json(body, 200, { 'X-Request-Id': requestId })
   })
 
-  // POST /api/upload/image — 图片上传
+  // POST /api/upload — 文件上传（统一接口）
+  app.post('/api/upload', handleUpload)
+
+  // POST /api/upload/image — 向后兼容别名
   app.post('/api/upload/image', handleUploadImage)
 
   // GET /uploads/:date/:filename — 静态文件服务
@@ -92,12 +95,33 @@ export function buildApp(deps: AppDeps): Hono {
       const content = await readFile(filePath)
       const ext = filename.split('.').pop()?.toLowerCase() ?? ''
       const mimeMap: Record<string, string> = {
+        // 图片
         png: 'image/png',
         jpg: 'image/jpeg',
         jpeg: 'image/jpeg',
         gif: 'image/gif',
         webp: 'image/webp',
         svg: 'image/svg+xml',
+        // 文本（浏览器可直接显示）
+        txt: 'text/plain; charset=utf-8',
+        md: 'text/markdown; charset=utf-8',
+        html: 'text/html; charset=utf-8',
+        css: 'text/css; charset=utf-8',
+        js: 'text/javascript; charset=utf-8',
+        ts: 'text/javascript; charset=utf-8',
+        tsx: 'text/javascript; charset=utf-8',
+        json: 'application/json; charset=utf-8',
+        xml: 'application/xml; charset=utf-8',
+        csv: 'text/csv; charset=utf-8',
+        yaml: 'text/yaml; charset=utf-8',
+        yml: 'text/yaml; charset=utf-8',
+        py: 'text/x-python; charset=utf-8',
+        log: 'text/plain; charset=utf-8',
+        // 二进制
+        pdf: 'application/pdf',
+        zip: 'application/zip',
+        gz: 'application/gzip',
+        tar: 'application/x-tar',
       }
       const contentType = mimeMap[ext] ?? 'application/octet-stream'
 
