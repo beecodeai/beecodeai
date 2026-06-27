@@ -125,7 +125,12 @@ describe('handleCommentCreate', () => {
 
   describe('auto-extracted mentioned_agent_ids', () => {
     it('extracts agent mentions from content', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
 
       const ctx = makeCtx()
       await handleCommentCreate(ctx, {
@@ -154,6 +159,7 @@ describe('handleCommentCreate', () => {
         id: 'repo1_1',
         repo_id: 'repo1',
         agent_ids: ['agent-a'],
+        paused_agent_ids: [],
       } as any)
       await handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
@@ -173,6 +179,7 @@ describe('handleCommentCreate', () => {
         id: 'repo1_1',
         repo_id: 'repo1',
         agent_ids: ['agent-a'],
+        paused_agent_ids: [],
       } as any)
 
       const ctx = makeCtx()
@@ -199,7 +206,12 @@ describe('handleCommentCreate', () => {
     })
 
     it('no mentions in content → no agents_updated event', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
       await handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
         author_type: 'human',
@@ -212,7 +224,12 @@ describe('handleCommentCreate', () => {
     })
 
     it('ignores non-mention links', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
       await handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
         author_type: 'human',
@@ -223,7 +240,12 @@ describe('handleCommentCreate', () => {
     })
 
     it('excludes @boss from agent assignment', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
       await handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
         author_type: 'agent',
@@ -237,7 +259,12 @@ describe('handleCommentCreate', () => {
     })
 
     it('excludes @boss but still assigns other agents', async () => {
-      vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1', agent_ids: [] } as any)
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: [],
+        paused_agent_ids: [],
+      } as any)
       const ctx = makeCtx()
       await handleCommentCreate(ctx, {
         task_id: 'repo1_1',

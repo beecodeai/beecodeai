@@ -159,6 +159,7 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     recurring_agent_ids: [],
     next_run_at: null,
     stage: null,
+    paused_agent_ids: [],
     ...overrides,
   }
 }
@@ -806,9 +807,13 @@ describe('handleTaskUpdateAgents', () => {
     )
   })
 
-  it('only remove: returns task without removed agent_ids and closes session', async () => {
-    const task = makeTask({ id: 'repo1_1', agent_ids: ['a1', 'a2'] })
-    const updatedTask = makeTask({ id: 'repo1_1', agent_ids: ['a2'] })
+  it('only remove: pauses agent (moves to paused_agent_ids) and closes session', async () => {
+    const task = makeTask({ id: 'repo1_1', agent_ids: ['a1', 'a2'], paused_agent_ids: [] })
+    const updatedTask = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a2'],
+      paused_agent_ids: ['a1'],
+    })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     vi.mocked(listSessions).mockReturnValue([makeSession()])
     mockEnsureAgentSessionsStarted.mockClear()
@@ -821,17 +826,22 @@ describe('handleTaskUpdateAgents', () => {
     })) as TaskRow
     expect(r.agent_ids).not.toContain('a1')
     expect(r.agent_ids).toContain('a2')
+    expect(r.paused_agent_ids).toContain('a1')
     expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'agents_updated', add: [], remove: ['a1'] }),
+      expect.objectContaining({ type: 'agents_paused', add: ['a1'], remove: [] }),
     )
     expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
     expect(ctx.registry.close).toHaveBeenCalledWith('s1')
     expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
   })
 
-  it('both add and remove: correctly processes both', async () => {
-    const task = makeTask({ id: 'repo1_1', agent_ids: ['a1'] })
-    const updatedTask = makeTask({ id: 'repo1_1', agent_ids: ['a2'] })
+  it('both add and remove: pauses removed agent, adds new agent', async () => {
+    const task = makeTask({ id: 'repo1_1', agent_ids: ['a1'], paused_agent_ids: [] })
+    const updatedTask = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a2'],
+      paused_agent_ids: ['a1'],
+    })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     vi.mocked(listSessions).mockReturnValue([makeSession()])
     mockEnsureAgentSessionsStarted.mockClear()
@@ -845,8 +855,14 @@ describe('handleTaskUpdateAgents', () => {
     })) as TaskRow
     expect(r.agent_ids).toContain('a2')
     expect(r.agent_ids).not.toContain('a1')
+    expect(r.paused_agent_ids).toContain('a1')
+    // remove → agents_paused
     expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'agents_updated', add: ['a2'], remove: ['a1'] }),
+      expect.objectContaining({ type: 'agents_paused', add: ['a1'], remove: [] }),
+    )
+    // add (new) → agents_updated
+    expect(handleTaskEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'agents_updated', add: ['a2'], remove: [] }),
     )
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
       expect.anything(),
@@ -972,8 +988,8 @@ describe('task handlers 透传 author', () => {
   })
 
   it('handleTaskUpdateAgents 透传 author', async () => {
-    vi.mocked(getTask).mockReturnValue(makeTask({ agent_ids: [] }))
-    vi.mocked(getTask).mockReturnValue(makeTask({ agent_ids: ['a1'] }))
+    vi.mocked(getTask).mockReturnValueOnce(makeTask({ agent_ids: [], paused_agent_ids: [] }))
+    vi.mocked(getTask).mockReturnValue(makeTask({ agent_ids: ['a1'], paused_agent_ids: [] }))
     mockEnsureAgentSessionsStarted.mockClear()
     await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',

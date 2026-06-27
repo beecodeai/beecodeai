@@ -63,6 +63,8 @@ export const tasks = sqliteTable(
     nextRunAt: integer('next_run_at'),
     /** 当前阶段 slug，引用 stages.id；null 表示未设置阶段 */
     stage: text('stage'),
+    /** JSON 数组字符串，暂停的 agent ID 列表。与 agent_ids 互斥，不在 agent_ids 中 */
+    pausedAgentIds: text('paused_agent_ids').notNull().default('[]'),
   },
   (table) => [
     index('idx_tasks_repo_id').on(table.repoId),

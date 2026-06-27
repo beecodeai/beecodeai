@@ -19,12 +19,14 @@ import { eq } from 'drizzle-orm'
 import { parseInbound } from '../api-helpers'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
+import { listSessions } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/wire-inbound/comment'
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
+import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { extractMentionedAgentIds, extractMentionedTaskIds } from '../utils/markdown-mentions'
 import { handleTaskEvent, listCommentEvents } from './task-event'
@@ -67,11 +69,33 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
 
   await handleTaskEvent(commentEvent)
 
-  // 处理 mentioned agents：自动分配未分配的 agents
+  // 处理 mentioned agents 自动分配/恢复
+  // 规则（Boss 拍板）：
+  //   Boss @agent → 分配新 agent + 唤醒待命 agent
+  //   Agent @agent → 分配新 agent（不能唤醒待命 agent）
   if (mentionedAgentIds.length > 0) {
     const currentAgents = task.agent_ids
-    const agentsToAdd = mentionedAgentIds.filter((agentId) => !currentAgents.includes(agentId))
+    const pausedAgents = task.paused_agent_ids
+    const isBoss = params.author_type === 'human'
+    const createdAt = Date.now()
 
+    const agentsToAdd: string[] = []
+    const agentsToResume: string[] = []
+
+    for (const agentId of mentionedAgentIds) {
+      if (currentAgents.includes(agentId)) continue // 已 active，跳过
+
+      if (pausedAgents.includes(agentId)) {
+        if (isBoss) {
+          agentsToResume.push(agentId) // 只有 Boss 能唤醒待命 agent
+        }
+        // Agent @ 待命 agent → 静默忽略（Boss 设的保护）
+      } else {
+        agentsToAdd.push(agentId) // 新 agent，谁都能分配
+      }
+    }
+
+    // 分配新 agent
     if (agentsToAdd.length > 0) {
       const agentsEvent: TaskEvent = {
         id: 0,
@@ -79,14 +103,45 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         type: 'agents_updated',
         author_id: params.author_id ?? null,
         author_type: params.author_type,
-        created_at: Date.now(),
+        created_at: createdAt,
         add: agentsToAdd,
         remove: [],
       }
       await handleTaskEvent(agentsEvent)
-
-      // 为新分配的 agent 创建 session 并启动
       await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd)
+    }
+
+    // Boss 唤醒待命 agent
+    if (agentsToResume.length > 0) {
+      const resumeEvent: TaskEvent = {
+        id: 0,
+        task_id: params.task_id,
+        type: 'agents_paused',
+        author_id: params.author_id ?? null,
+        author_type: params.author_type,
+        created_at: createdAt,
+        add: [],
+        remove: agentsToResume,
+      }
+      await handleTaskEvent(resumeEvent)
+
+      // reopen 最近已关闭的 session（保留上下文）
+      for (const agentId of agentsToResume) {
+        const closedSessions = listSessions(db, { taskId: params.task_id, agentId }).filter(
+          (s) => s.ended_at !== null,
+        )
+        const latest = closedSessions[0]
+        if (latest) {
+          try {
+            await ensureSessionOpen(ctx.registry, latest.id)
+          } catch (e) {
+            console.error(
+              `[comment] Failed to reopen session ${latest.id} for agent ${agentId}:`,
+              e,
+            )
+          }
+        }
+      }
     }
   }
 

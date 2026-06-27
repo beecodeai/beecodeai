@@ -26,6 +26,8 @@ export const TaskRowSchema = z.object({
   next_run_at: z.number().nullable(),
   /** 当前阶段 slug；null 表示未设置阶段 */
   stage: z.string().nullable(),
+  /** 暂停的 agent ID 列表，与 agent_ids 互斥 */
+  paused_agent_ids: z.array(z.string()).optional().default([]),
 })
 
 export type TaskRowOut = z.infer<typeof TaskRowSchema>

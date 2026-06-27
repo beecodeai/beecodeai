@@ -27,6 +27,8 @@ export interface TaskRow {
   next_run_at: number | null
   /** 当前阶段 slug；null 表示未设置阶段 */
   stage: string | null
+  /** 暂停的 agent ID 列表。与 agent_ids 互斥 */
+  paused_agent_ids: string[]
 }
 
 /** drizzle 查询结果行类型 */
@@ -48,6 +50,7 @@ type TaskDbRow = {
   recurringAgentIds: string
   nextRunAt: number | null
   stage: string | null
+  pausedAgentIds: string
 }
 
 /** 安全解析 JSON 数组字符串 */
@@ -79,6 +82,7 @@ function toTaskRow(row: TaskDbRow): TaskRow {
     recurring_agent_ids: parseJsonArray(row.recurringAgentIds),
     next_run_at: row.nextRunAt ?? null,
     stage: row.stage ?? null,
+    paused_agent_ids: parseJsonArray(row.pausedAgentIds),
   }
 }
 

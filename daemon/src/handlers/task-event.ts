@@ -38,8 +38,14 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
       content: 'content' in event ? event.content : null,
       oldTitle: 'old_title' in event ? event.old_title : null,
       newTitle: 'new_title' in event ? event.new_title : null,
-      agentsAdded: event.type === 'agents_updated' ? JSON.stringify(event.add) : null,
-      agentsRemoved: event.type === 'agents_updated' ? JSON.stringify(event.remove) : null,
+      agentsAdded:
+        event.type === 'agents_updated' || event.type === 'agents_paused'
+          ? JSON.stringify(event.add)
+          : null,
+      agentsRemoved:
+        event.type === 'agents_updated' || event.type === 'agents_paused'
+          ? JSON.stringify(event.remove)
+          : null,
       relatedTaskId: 'related_task_id' in event ? event.related_task_id : null,
       oldStage: event.type === 'stage_changed' ? event.old_stage : null,
       newStage: event.type === 'stage_changed' ? event.new_stage : null,
@@ -161,6 +167,7 @@ function applyEventToTask(
   task: {
     id: string
     agentIds: string
+    pausedAgentIds?: string | null
     relatedIds?: string | null
   },
 ): Record<string, unknown> {
@@ -194,6 +201,25 @@ function applyEventToTask(
       return {
         ...base,
         agentIds: JSON.stringify(filtered),
+      }
+    }
+
+    case 'agents_paused': {
+      // 互斥双写：agent_ids（active）与 paused_agent_ids（paused）始终互斥
+      const agentIds = JSON.parse(task.agentIds) as string[]
+      const pausedIds = JSON.parse(task.pausedAgentIds ?? '[]') as string[]
+      const addSet = new Set(event.add) // 暂停：移出 active，入 paused
+      const removeSet = new Set(event.remove) // 恢复：移出 paused，回 active
+      for (const id of event.add) {
+        if (!pausedIds.includes(id)) pausedIds.push(id)
+      }
+      for (const id of event.remove) {
+        if (!agentIds.includes(id)) agentIds.push(id)
+      }
+      return {
+        ...base,
+        agentIds: JSON.stringify(agentIds.filter((id) => !addSet.has(id))),
+        pausedAgentIds: JSON.stringify(pausedIds.filter((id) => !removeSet.has(id))),
       }
     }
 
@@ -366,6 +392,15 @@ function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): TaskEvent
     return {
       ...base,
       type: 'agents_updated',
+      add: row.agentsAdded ? JSON.parse(row.agentsAdded) : [],
+      remove: row.agentsRemoved ? JSON.parse(row.agentsRemoved) : [],
+    }
+  }
+
+  if (row.type === 'agents_paused') {
+    return {
+      ...base,
+      type: 'agents_paused',
       add: row.agentsAdded ? JSON.parse(row.agentsAdded) : [],
       remove: row.agentsRemoved ? JSON.parse(row.agentsRemoved) : [],
     }
