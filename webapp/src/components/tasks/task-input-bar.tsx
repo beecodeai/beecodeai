@@ -89,7 +89,7 @@ export function TaskInputBar({
       const newImages: TaskDraftImage[] = []
       for (const file of Array.from(files)) {
         try {
-          const result = await client.upload.uploadImage(file)
+          const result = await client.upload.upload(file)
           const previewData = await new Promise<string>((resolve) => {
             const reader = new FileReader()
             reader.onload = () => resolve(reader.result as string)

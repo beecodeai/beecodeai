@@ -42,9 +42,4 @@ export class UploadModule {
 
     return response.json()
   }
-
-  /** @deprecated 向后兼容别名，请使用 upload() */
-  async uploadImage(file: File): Promise<UploadResult> {
-    return this.upload(file)
-  }
 }

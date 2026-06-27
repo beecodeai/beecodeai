@@ -47,7 +47,7 @@ export function ImageUpload({ images, onImagesChange, disabled }: ImageUploadPro
 
       for (const file of Array.from(files)) {
         try {
-          const result = await client.upload.uploadImage(file)
+          const result = await client.upload.upload(file)
           newImages.push({
             path: result.path,
             name: file.name,

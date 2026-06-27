@@ -17,7 +17,7 @@ import { cors } from 'hono/cors'
 import { getBeecodeaiDir } from './env-config'
 import { errorMessage } from './error-utils'
 import type { ErrorCodeValue } from './errors'
-import { handleUpload, handleUploadImage } from './handlers/upload'
+import { handleUpload } from './handlers/upload'
 import { parseHonoJsonBody } from './http-bridge'
 import { logHttpIn, logHttpOut } from './request-logger'
 import type { Router } from './router'
@@ -68,11 +68,8 @@ export function buildApp(deps: AppDeps): Hono {
     return c.json(body, 200, { 'X-Request-Id': requestId })
   })
 
-  // POST /api/upload — 文件上传（统一接口）
+  // POST /api/upload — 文件上传
   app.post('/api/upload', handleUpload)
-
-  // POST /api/upload/image — 向后兼容别名
-  app.post('/api/upload/image', handleUploadImage)
 
   // GET /uploads/:date/:filename — 静态文件服务
   app.get('/uploads/:date/:filename', async (c) => {

@@ -9,8 +9,6 @@
  * path 格式: {yyyymmdd}/{uuidv7}.{ext}
  *
  * 存储路径: ~/.beecodeai/uploads/{yyyymmdd}/{uuidv7}.{ext}
- *
- * POST /api/upload/image 保留作为向后兼容别名，行为与 /api/upload 一致。
  */
 
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -107,6 +105,3 @@ export async function handleUpload(c: HonoContext): Promise<Response> {
     return Response.json({ code: 'InternalError', message }, { status: 500 })
   }
 }
-
-/** @deprecated 向后兼容别名，等同于 handleUpload */
-export const handleUploadImage = handleUpload

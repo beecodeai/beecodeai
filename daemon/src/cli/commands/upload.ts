@@ -2,8 +2,6 @@
  * upload 命令 — 文件上传（统一接口）
  *
  * beecodeai upload --file <path>
- *
- * 向后兼容: beecodeai upload-image --file <path>
  */
 
 import { readFileSync } from 'node:fs'
@@ -70,21 +68,9 @@ async function doUpload(filePath: string): Promise<void> {
 }
 
 export function registerUploadCommands(program: Command): void {
-  // 统一命令: beecodeai upload --file <path>
   program
     .command('upload')
     .description('上传文件')
-    .requiredOption('--file <path>', '文件路径')
-    .action(
-      withErrorHandling(async (opts: { file: string }) => {
-        await doUpload(opts.file)
-      }),
-    )
-
-  // 向后兼容别名: beecodeai upload-image --file <path>（旧的 upload image）
-  program
-    .command('upload-image')
-    .description('上传文件（upload 的别名，向后兼容）')
     .requiredOption('--file <path>', '文件路径')
     .action(
       withErrorHandling(async (opts: { file: string }) => {
