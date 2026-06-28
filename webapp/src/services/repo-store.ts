@@ -20,6 +20,7 @@ export interface RepoConfig {
   description: string | null
   subdirectory: string | null
   localPath: string | null
+  allowInitScript: boolean
   createdAt: number
   updatedAt: number
 }
@@ -40,6 +41,7 @@ interface RepoActions {
     description?: string
     subdirectory?: string | null
     localPath?: string | null
+    allowInitScript?: boolean
   }) => Promise<RepoConfig>
   updateRepo: (
     id: string,
@@ -50,6 +52,7 @@ interface RepoActions {
       description?: string
       subdirectory?: string | null
       localPath?: string | null
+      allowInitScript?: boolean
     },
   ) => Promise<void>
   removeRepo: (id: string) => Promise<void>
@@ -72,6 +75,7 @@ function fromApi(r: RepoResponse): RepoConfig {
     description: r.description,
     subdirectory: r.subdirectory,
     localPath: r.local_path,
+    allowInitScript: r.allow_init_script,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -110,6 +114,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       description: data.description,
       subdirectory: data.subdirectory,
       local_path: data.localPath,
+      allow_init_script: data.allowInitScript,
     })
     const config = fromApi(res)
     set((s) => ({ repos: [...s.repos, config] }))
@@ -127,6 +132,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       description: updates.description,
       subdirectory: updates.subdirectory,
       local_path: updates.localPath,
+      allow_init_script: updates.allowInitScript,
     })
     const config = fromApi(res)
     set((s) => ({

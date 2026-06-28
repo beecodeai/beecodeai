@@ -724,7 +724,7 @@ describe('runInitScript', () => {
     const scriptPath = path.join(workdir, '.beecodeai', 'init.sh')
     writeFileSync(scriptPath, '#!/bin/bash\necho "hello"')
     chmodSync(scriptPath, 0o755)
-    const result = await runInitScript(workdir, 'agent-1', 'task-1')
+    const result = await runInitScript(workdir, 'agent-1', 'task-1', true)
     expect(result).toBeNull()
   })
 
@@ -734,9 +734,20 @@ describe('runInitScript', () => {
     const scriptPath = path.join(workdir, '.beecodeai', 'init.sh')
     writeFileSync(scriptPath, '#!/bin/bash\nexit 1')
     chmodSync(scriptPath, 0o755)
-    const result = await runInitScript(workdir, 'agent-1', 'task-1')
+    const result = await runInitScript(workdir, 'agent-1', 'task-1', true)
     expect(result).not.toBeNull()
     expect(typeof result).toBe('string')
+  })
+
+  it('allow_init_script=false 时不执行 init.sh', async () => {
+    const workdir = path.join(tempBase, 'test-disabled')
+    mkdirSync(path.join(workdir, '.beecodeai'), { recursive: true })
+    const scriptPath = path.join(workdir, '.beecodeai', 'init.sh')
+    writeFileSync(scriptPath, '#!/bin/bash\ntouch .beecodeai/init-ran')
+    chmodSync(scriptPath, 0o755)
+    const result = await runInitScript(workdir, 'agent-1', 'task-1', false)
+    expect(result).toBeNull()
+    expect(existsSync(path.join(workdir, '.beecodeai', 'init-ran'))).toBe(false)
   })
 })
 
@@ -790,7 +801,7 @@ describe('prepareWorkdirForAgent', () => {
     mkdirSync(workdir2, { recursive: true })
     await prepareWorkdirForAgent(
       workdir2,
-      { id: repoId, git_url: originRepo, branch: 'main' },
+      { id: repoId, git_url: originRepo, branch: 'main', allow_init_script: true },
       'agent-1',
       'task-1',
     )

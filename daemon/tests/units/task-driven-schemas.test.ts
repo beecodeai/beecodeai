@@ -93,6 +93,7 @@ describe('RepoRowSchema', () => {
       description: 'A test repo',
       subdirectory: 'packages/core',
       local_path: null,
+      allow_init_script: false,
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })
@@ -108,6 +109,7 @@ describe('RepoRowSchema', () => {
       description: null,
       subdirectory: null,
       local_path: null,
+      allow_init_script: false,
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })
@@ -123,6 +125,7 @@ describe('RepoRowSchema', () => {
       description: null,
       subdirectory: null,
       local_path: '~/my-deploy-dir',
+      allow_init_script: false,
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })

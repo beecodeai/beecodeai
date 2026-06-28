@@ -48,6 +48,7 @@ export function registerRepoCommands(program: Command): void {
     .option('--branch <branch>', '默认分支', 'main')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
+    .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
     .action(
       withErrorHandling(
         async (opts: {
@@ -58,6 +59,7 @@ export function registerRepoCommands(program: Command): void {
           branch?: string
           description?: string
           subdirectory?: string
+          allowInitScript?: boolean
         }) => {
           const params: Record<string, unknown> = {
             id: opts.id,
@@ -68,6 +70,7 @@ export function registerRepoCommands(program: Command): void {
           if (opts.localPath) params.local_path = opts.localPath
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
+          if (opts.allowInitScript !== undefined) params.allow_init_script = opts.allowInitScript
 
           const result = await apiCall('repo/create', params)
           output(result, (data) => {
@@ -115,6 +118,7 @@ export function registerRepoCommands(program: Command): void {
     .option('--branch <branch>', '分支')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
+    .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
     .action(
       withErrorHandling(
         async (opts: {
@@ -125,6 +129,7 @@ export function registerRepoCommands(program: Command): void {
           branch?: string
           description?: string
           subdirectory?: string
+          allowInitScript?: boolean
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
           if (opts.repoType) params.repo_type = opts.repoType
@@ -133,6 +138,7 @@ export function registerRepoCommands(program: Command): void {
           if (opts.branch) params.branch = opts.branch
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
+          if (opts.allowInitScript !== undefined) params.allow_init_script = opts.allowInitScript
 
           const result = await apiCall('repo/update', params)
           output(result, (data) => {

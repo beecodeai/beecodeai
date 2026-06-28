@@ -45,6 +45,7 @@ export function RepoCreate() {
   const [branch, setBranch] = useState('main')
   const [subdirectory, setSubdirectory] = useState('')
   const [localPath, setLocalPath] = useState('')
+  const [allowInitScript, setAllowInitScript] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -96,6 +97,7 @@ export function RepoCreate() {
             gitUrl: gitUrl || undefined,
             branch: branch || undefined,
             subdirectory: subdirectory || null,
+            allowInitScript,
           }
         : {
             ...base,
@@ -209,6 +211,32 @@ export function RepoCreate() {
                   onChange={(e) => setSubdirectory(e.target.value)}
                   placeholder="留空表示仓库根目录"
                 />
+              </FormField>
+
+              <FormField label="初始化脚本">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm">允许执行 .beecodeai/init.sh</p>
+                    <p className="text-xs text-muted-foreground">
+                      开启后仓库中的初始化脚本将自动执行
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={allowInitScript}
+                    onClick={() => setAllowInitScript(!allowInitScript)}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                      allowInitScript ? 'bg-primary' : 'bg-input'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        allowInitScript ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
               </FormField>
             </>
           ) : (

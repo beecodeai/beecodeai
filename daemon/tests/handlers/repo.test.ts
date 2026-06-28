@@ -47,6 +47,7 @@ function makeRepo(overrides: Partial<RepoRow> = {}): RepoRow {
     description: null,
     subdirectory: null,
     local_path: null,
+    allow_init_script: false,
     created_at: 0,
     updated_at: 0,
     ...overrides,
@@ -113,6 +114,38 @@ describe('handleRepoCreate', () => {
     const r = (await handleRepoCreate(makeCtx(), { id: 'r1', description: 'Test repo' })) as RepoRow
     expect(r.id).toBe('r1')
     expect(r.description).toBe('Test repo')
+  })
+
+  it('rejects ext:: git_url (RCE prevention)', async () => {
+    await expect(
+      handleRepoCreate(makeCtx(), { id: 'r1', git_url: 'ext::sh -c "whoami"' }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
+
+  it('rejects -开头的 git_url (option injection prevention)', async () => {
+    await expect(
+      handleRepoCreate(makeCtx(), { id: 'r1', git_url: '--upload-pack=malicious' }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
+
+  it('accepts valid https git_url', async () => {
+    vi.mocked(createRepo).mockReturnValue(
+      makeRepo({ id: 'r1', git_url: 'https://github.com/user/repo.git' }),
+    )
+    const r = (await handleRepoCreate(makeCtx(), {
+      id: 'r1',
+      git_url: 'https://github.com/user/repo.git',
+    })) as RepoRow
+    expect(r.git_url).toBe('https://github.com/user/repo.git')
+  })
+
+  it('accepts valid local path git_url', async () => {
+    vi.mocked(createRepo).mockReturnValue(makeRepo({ id: 'r1', git_url: '/path/to/repo.git' }))
+    const r = (await handleRepoCreate(makeCtx(), {
+      id: 'r1',
+      git_url: '/path/to/repo.git',
+    })) as RepoRow
+    expect(r.git_url).toBe('/path/to/repo.git')
   })
 })
 

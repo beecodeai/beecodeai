@@ -30,6 +30,8 @@ export const repos = sqliteTable(
     subdirectory: text('subdirectory'),
     /** 固定本地路径（仅 repo_type='local_path' 时使用），支持 ~ 展开为 home 目录 */
     localPath: text('local_path'),
+    /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
+    allowInitScript: integer('allow_init_script').notNull().default(0),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

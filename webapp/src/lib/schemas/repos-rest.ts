@@ -12,6 +12,7 @@ export interface RepoResponse {
   description: string | null
   subdirectory: string | null
   local_path: string | null
+  allow_init_script: boolean
   created_at: number
   updated_at: number
 }
@@ -24,6 +25,7 @@ export interface CreateRepoParams {
   description?: string
   subdirectory?: string | null
   local_path?: string | null
+  allow_init_script?: boolean
 }
 
 export interface UpdateRepoParams {
@@ -34,4 +36,5 @@ export interface UpdateRepoParams {
   description?: string
   subdirectory?: string | null
   local_path?: string | null
+  allow_init_script?: boolean
 }

@@ -62,6 +62,7 @@ export const RepoCreateParamsSchema = z.object({
   description: z.string().optional(),
   subdirectory: SubdirectoryFieldSchema,
   local_path: LocalPathFieldSchema,
+  allow_init_script: z.boolean().optional(),
 })
 export type RepoCreateParams = z.infer<typeof RepoCreateParamsSchema>
 
@@ -73,6 +74,7 @@ export const RepoUpdateParamsSchema = z.object({
   description: z.string().optional(),
   subdirectory: SubdirectoryFieldSchema,
   local_path: LocalPathFieldSchema,
+  allow_init_script: z.boolean().optional(),
 })
 export type RepoUpdateParams = z.infer<typeof RepoUpdateParamsSchema>
 

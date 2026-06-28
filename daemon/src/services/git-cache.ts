@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CACHE_CLONE_TIMEOUT_MS, CACHE_DIR, execFileAsync } from './exec-utils'
+import { CACHE_CLONE_TIMEOUT_MS, CACHE_DIR, execFileAsync, validateGitUrl } from './exec-utils'
 
 // 进程内锁，按 repoId 互斥。export 用于测试验证锁清理。
 export const locks = new Map<string, Promise<unknown>>()
@@ -37,7 +37,8 @@ export async function withRepoLock<T>(repoId: string, fn: () => Promise<T>): Pro
 }
 
 async function gitClone(url: string, target: string, branch: string): Promise<void> {
-  await execFileAsync('git', ['clone', '--single-branch', '--branch', branch, url, target], {
+  // 使用 -- 分隔选项和参数，防止 URL 被解析为命令行选项
+  await execFileAsync('git', ['clone', '--single-branch', '--branch', branch, '--', url, target], {
     timeout: CACHE_CLONE_TIMEOUT_MS,
   })
 }
@@ -87,6 +88,12 @@ export async function ensureRepoCached(
   gitUrl: string,
   branch: string,
 ): Promise<{ cachePath: string; warning?: string }> {
+  // Layer 3: 深度防御，校验 git_url 安全性
+  const urlError = validateGitUrl(gitUrl)
+  if (urlError) {
+    throw new Error(urlError)
+  }
+
   const cachePath = join(CACHE_DIR, repoId)
 
   if (!existsSync(cachePath)) {
