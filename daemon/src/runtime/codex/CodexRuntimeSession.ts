@@ -31,6 +31,8 @@ export interface CodexSessionInit {
   input: AsyncIterable<SDKUserMessage>
   /** model 名称 */
   model?: string
+  /** reasoning effort: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' */
+  effort?: string
 }
 
 export class CodexRuntimeSession implements IRuntimeSession {
@@ -39,6 +41,7 @@ export class CodexRuntimeSession implements IRuntimeSession {
   private readonly threadId: string
   private readonly input: AsyncIterable<SDKUserMessage>
   private readonly model: string
+  private readonly effort: string | undefined
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _abortController: AbortController | null = null
@@ -51,6 +54,7 @@ export class CodexRuntimeSession implements IRuntimeSession {
     this.threadId = init.threadId
     this.input = init.input
     this.model = init.model ?? 'codex'
+    this.effort = init.effort
   }
 
   get status(): SessionStatus {
@@ -84,6 +88,16 @@ export class CodexRuntimeSession implements IRuntimeSession {
             {
               threadId: this.threadId,
               input: [{ type: 'text', text, text_elements: [] }],
+              ...(this.effort
+                ? {
+                    effort: this.effort as
+                      | 'minimal'
+                      | 'low'
+                      | 'medium'
+                      | 'high'
+                      | 'xhigh',
+                  }
+                : {}),
             },
             {
               signal: this._abortController.signal,

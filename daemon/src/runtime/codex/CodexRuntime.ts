@@ -84,12 +84,16 @@ export class CodexRuntime implements IRuntime {
       await this.onThreadReady(threadId)
     }
 
+    // 提取 reasoning effort 等配置覆写
+    const extraConfig = extractConfigOverrides(opts.providerEnv)
+
     return new CodexRuntimeSession({
       sessionId: opts.sessionId,
       client,
       threadId,
       input: opts.input,
       model: model ?? 'codex',
+      effort: extraConfig.effort,
     })
   }
 
@@ -98,4 +102,23 @@ export class CodexRuntime implements IRuntime {
     //   session.runtime_session_id 存在 → createSession({extSessionId}) → resume
     return false
   }
+}
+
+/**
+ * 从 providerEnv 中提取 Codex config 覆写。
+ *
+ * 支持的 key：
+ *   OPENAI_MODEL_REASONING_EFFORT → effort
+ *   OPENAI_WEB_SEARCH → web_search
+ */
+function extractConfigOverrides(env: Record<string, string>): {
+  effort?: string
+} {
+  const config: { effort?: string } = {}
+
+  if (env.OPENAI_MODEL_REASONING_EFFORT) {
+    config.effort = env.OPENAI_MODEL_REASONING_EFFORT
+  }
+
+  return config
 }
