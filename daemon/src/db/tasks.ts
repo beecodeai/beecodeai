@@ -137,43 +137,53 @@ interface CreateTaskData {
 
 /**
  * 创建 Task，自动生成 id = `{repoId}_{num}`，num = MAX(num)+1。
+ *
+ * 整个 SELECT MAX(num)+1 → INSERT 包裹在 transaction 中防止并发竞态。
+ * 当从已有事务内调用时，drizzle-orm 转为 savepoint，安全兼容。
+ * (repo_id, num) 上的 UNIQUE 索引提供数据库层面的兜底保护。
  */
 export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
   const now = Date.now()
 
-  const maxNumRow = db
-    .select({
-      maxNum: sql<number>`COALESCE(MAX(${tasks.num}), 0)`,
-    })
-    .from(tasks)
-    .where(eq(tasks.repoId, data.repo_id))
-    .get() as { maxNum: number } | undefined
+  return db.transaction((tx) => {
+    const txa = tx as unknown as DrizzleDb
 
-  const num = (maxNumRow?.maxNum ?? 0) + 1
-  const id = `${data.repo_id}_${num}`
+    const maxNumRow = txa
+      .select({
+        maxNum: sql<number>`COALESCE(MAX(${tasks.num}), 0)`,
+      })
+      .from(tasks)
+      .where(eq(tasks.repoId, data.repo_id))
+      .get() as { maxNum: number } | undefined
 
-  db.insert(tasks)
-    .values({
-      id,
-      num,
-      repoId: data.repo_id,
-      title: data.title,
-      status: 'open',
-      agentIds: '[]',
-      lastEventId: null,
-      createdAt: now,
-      updatedAt: now,
-      isRecurring: data.is_recurring ? 1 : 0,
-      recurrenceRule: data.recurrence_rule ?? null,
-      dtstart: data.dtstart ?? null,
-      lastTriggeredAt: null,
-      recurringAgentIds: JSON.stringify(data.recurring_agent_ids ?? []),
-      nextRunAt: data.next_run_at ?? null,
-      stage: null,
-    })
-    .run()
+    const num = (maxNumRow?.maxNum ?? 0) + 1
+    const id = `${data.repo_id}_${num}`
 
-  return getTask(db, id)!
+    txa
+      .insert(tasks)
+      .values({
+        id,
+        num,
+        repoId: data.repo_id,
+        title: data.title,
+        status: 'open',
+        agentIds: '[]',
+        lastEventId: null,
+        createdAt: now,
+        updatedAt: now,
+        isRecurring: data.is_recurring ? 1 : 0,
+        recurrenceRule: data.recurrence_rule ?? null,
+        dtstart: data.dtstart ?? null,
+        lastTriggeredAt: null,
+        recurringAgentIds: JSON.stringify(data.recurring_agent_ids ?? []),
+        nextRunAt: data.next_run_at ?? null,
+        stage: null,
+        pausedAgentIds: '[]',
+      })
+      .run()
+
+    return getTask(txa, id)!
+  })
 }
 
 interface UpdateTaskData {

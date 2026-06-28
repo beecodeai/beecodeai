@@ -134,6 +134,13 @@
       "when": 1782644321178,
       "tag": "0018_cold_pixie",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1782655905306,
+      "tag": "0019_thick_drax",
+      "breakpoints": true
     }
   ]
 }
