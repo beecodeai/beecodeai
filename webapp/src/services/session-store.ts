@@ -143,8 +143,8 @@ export function getAgentStateFromSessions(
   const agentSessions = sessionList.filter((s) => s.agentId === agentId)
   if (agentSessions.length === 0) return 'idle'
   // 按 createdAt 降序，取最新 session（与详情页排序逻辑一致）
-  agentSessions.sort((a, b) => b.createdAt - a.createdAt)
-  return agentSessions[0].status
+  const sorted = agentSessions.toSorted((a, b) => b.createdAt - a.createdAt)
+  return sorted[0].status
 }
 
 // ---------------------------------------------------------------------------

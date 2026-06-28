@@ -216,22 +216,25 @@ export function TaskList() {
   )
 
   // Comment preview 派生函数：从已订阅的 eventLogs 取最后一条 comment
-  const getCommentPreview = (task: TaskConfig): string | null => {
-    const logs = eventLogs[task.id] ?? []
-    for (let i = logs.length - 1; i >= 0; i--) {
-      const ev = logs[i]
-      if (ev.type === 'comment' && ev.content) {
-        return ev.content.slice(0, 80)
+  const getCommentPreview = useCallback(
+    (task: TaskConfig): string | null => {
+      const logs = eventLogs[task.id] ?? []
+      for (let i = logs.length - 1; i >= 0; i--) {
+        const ev = logs[i]
+        if (ev.type === 'comment' && ev.content) {
+          return ev.content.slice(0, 80)
+        }
+        if (
+          (ev.type === 'stage_changed' || ev.type === 'task_created') &&
+          (ev as { content?: string }).content
+        ) {
+          return (ev as { content: string }).content.slice(0, 80)
+        }
       }
-      if (
-        (ev.type === 'stage_changed' || ev.type === 'task_created') &&
-        (ev as { content?: string }).content
-      ) {
-        return (ev as { content: string }).content.slice(0, 80)
-      }
-    }
-    return null
-  }
+      return null
+    },
+    [eventLogs],
+  )
 
   return (
     <div className="flex-1 overflow-auto bg-[#f2f3f5]">
