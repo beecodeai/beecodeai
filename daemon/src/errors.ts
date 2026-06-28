@@ -61,6 +61,9 @@ export const ErrorCode = {
 
   // Task 操作
   TaskHasActiveSessions: 'TaskHasActiveSessions',
+
+  // 权限
+  PermissionDenied: 'PermissionDenied',
 } as const
 
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
@@ -129,6 +132,8 @@ export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
       return 413
     case 'CallbackTimeout':
       return 504
+    case 'PermissionDenied':
+      return 403
     default:
       return 500
   }

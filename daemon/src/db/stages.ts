@@ -18,6 +18,7 @@ export interface StageRow {
   id: string
   auto_comment: string | null
   mentioned_agent_ids: string[]
+  boss_only: boolean
   created_at: number
   updated_at: number
 }
@@ -26,6 +27,7 @@ type StageDbRow = {
   id: string
   autoComment: string | null
   mentionedAgentIds: string | null
+  bossOnly: number
   createdAt: number
   updatedAt: number
 }
@@ -43,6 +45,7 @@ function toStageRow(row: StageDbRow): StageRow {
     id: row.id,
     auto_comment: row.autoComment,
     mentioned_agent_ids: parseJsonArray(row.mentionedAgentIds ?? '[]'),
+    boss_only: row.bossOnly === 1,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -62,6 +65,7 @@ interface CreateStageData {
   id: string
   auto_comment?: string | null
   mentioned_agent_ids?: string[]
+  boss_only?: boolean
 }
 
 export function createStage(db: DrizzleDb, data: CreateStageData): StageRow {
@@ -71,6 +75,7 @@ export function createStage(db: DrizzleDb, data: CreateStageData): StageRow {
       id: data.id,
       autoComment: data.auto_comment ?? null,
       mentionedAgentIds: JSON.stringify(data.mentioned_agent_ids ?? []),
+      bossOnly: data.boss_only ? 1 : 0,
       createdAt: now,
       updatedAt: now,
     })
@@ -81,6 +86,7 @@ export function createStage(db: DrizzleDb, data: CreateStageData): StageRow {
 interface UpdateStageData {
   auto_comment?: string | null
   mentioned_agent_ids?: string[]
+  boss_only?: boolean
 }
 
 export function updateStage(
@@ -98,6 +104,7 @@ export function updateStage(
   if (data.mentioned_agent_ids !== undefined) {
     sets.mentionedAgentIds = JSON.stringify(data.mentioned_agent_ids)
   }
+  if (data.boss_only !== undefined) sets.bossOnly = data.boss_only ? 1 : 0
 
   db.update(stages).set(sets).where(eq(stages.id, id)).run()
   return getStage(db, id)

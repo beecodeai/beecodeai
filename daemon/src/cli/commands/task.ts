@@ -203,12 +203,16 @@ export function registerTaskCommands(program: Command): void {
     .description('更新阶段')
     .requiredOption('--id <id>', '任务 ID')
     .requiredOption('--stage <stage>', '阶段 slug（传 null 清除阶段）')
+    .option('--comment <text>', '自定义评论（覆盖阶段的 auto_comment）')
     .action(
-      withErrorHandling(async (opts: { id: string; stage: string }) => {
+      withErrorHandling(async (opts: { id: string; stage: string; comment?: string }) => {
         const params: Record<string, unknown> = {
           id: opts.id,
           stage: opts.stage === 'null' ? null : opts.stage,
           ...author(),
+        }
+        if (opts.comment) {
+          params.comment = opts.comment
         }
         const result = await apiCall('task/updateStage', params)
         output(result, (data) => {
