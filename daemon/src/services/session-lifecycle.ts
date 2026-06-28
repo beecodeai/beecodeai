@@ -18,7 +18,7 @@ import {
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import { broadcastSessionUpdated } from '../handlers/broadcast'
-import { listTaskEvents } from '../handlers/task-event'
+import { handleTaskEvent, listTaskEvents } from '../handlers/task-event'
 import { CodexRuntime } from '../runtime/codex/CodexRuntime'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import type { TaskEvent } from '../schemas/task-events'
@@ -351,11 +351,20 @@ async function openCodexSession(
 }
 
 /**
- * 标记 session 为 failed（关闭 DB + 清理 registry + 广播）。
+ * 标记 session 为 failed（写 task comment + 关闭 DB + 清理 registry + 广播）。
+ *
+ * 先读 session 获取 task_id，再关闭并写 system comment，
+ * 确保错误信息在任务时间线中对用户可见。
  */
-export function markSessionFailed(sessionId: string, _errorMessage: string): void {
+export function markSessionFailed(sessionId: string, errorMessage: string): void {
   try {
     const db = getDatabase()
+
+    // 先读取 session 信息（关闭前，确保拿到 task_id）
+    const session = getSession(db, sessionId)
+    const taskId = session?.task_id
+
+    // 关闭数据库记录
     const updated = closeSession(db, sessionId)
     if (updated) {
       try {
@@ -371,6 +380,26 @@ export function markSessionFailed(sessionId: string, _errorMessage: string): voi
         )
       }
     }
+
+    // 写 system comment 到任务时间线
+    if (taskId) {
+      try {
+        void handleTaskEvent({
+          id: 0,
+          task_id: taskId,
+          type: 'comment',
+          author_id: null,
+          author_type: 'system',
+          created_at: Date.now(),
+          content: `❌ Agent session 启动失败：${errorMessage}`,
+        }).catch(() => {
+          // best-effort, 不阻塞 session 清理
+        })
+      } catch {
+        // best-effort
+      }
+    }
+
     // 清理 registry 中的占位 entry
     try {
       const registry = getRegistry()

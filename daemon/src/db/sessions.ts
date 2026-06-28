@@ -89,6 +89,8 @@ interface CreateSessionData {
   task_id: string
   agent_id: string
   workdir: string
+  /** Runtime 类型（冗余 agents.runtime_type，默认 'claude'） */
+  runtime_type?: string
 }
 
 export function createSession(db: DrizzleDb, data: CreateSessionData): SessionRow {
@@ -99,6 +101,7 @@ export function createSession(db: DrizzleDb, data: CreateSessionData): SessionRo
       taskId: data.task_id,
       agentId: data.agent_id,
       workdir: data.workdir,
+      runtimeType: data.runtime_type ?? 'claude',
       createdAt: now,
     })
     .run()

@@ -10,6 +10,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { getAgent } from '../db/agents'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import type { RepoRow } from '../db/repos'
@@ -163,6 +164,7 @@ export async function ensureAgentSessionsStarted(
       } else {
         const task = getTask(db, taskId)
         const repo = task ? getRepo(db, task.repo_id) : undefined
+        const agent = getAgent(db, agentId)
 
         // 根据 repo 类型确定初始 workdir
         let workdir: string
@@ -180,6 +182,7 @@ export async function ensureAgentSessionsStarted(
           task_id: taskId,
           agent_id: agentId,
           workdir,
+          runtime_type: agent?.runtime_type ?? 'claude',
         })
 
         // 先注册占位 entry，再广播
