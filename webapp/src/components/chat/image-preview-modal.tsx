@@ -45,13 +45,20 @@ export function ImagePreviewModal({ url, onClose }: ImagePreviewModalProps) {
 
     return () => {
       window.removeEventListener('popstate', handlePopState)
-      // 关闭时清理：如果还有 pushState，弹出它
-      if (hasPushedState.current) {
-        hasPushedState.current = false
-        window.history.back()
-      }
     }
   }, [url, onClose])
+
+  // 清理 history entry：当弹窗关闭时，如果还有未清理的 pushState，弹出它
+  useEffect(() => {
+    if (!isCapacitor()) return
+    if (url) return
+
+    // 弹窗已关闭，清理可能残留的 history entry
+    if (hasPushedState.current) {
+      hasPushedState.current = false
+      window.history.back()
+    }
+  }, [url])
 
   return (
     <DialogPrimitive.Root open={!!url} onOpenChange={(open) => !open && onClose()}>
