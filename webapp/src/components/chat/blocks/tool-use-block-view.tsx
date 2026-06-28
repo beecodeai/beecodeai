@@ -95,6 +95,7 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
         title={summary}
         badge={badge}
         isError={isError}
+        showDivider
         className={cn(
           isError
             ? 'border border-destructive/40 bg-destructive/10'

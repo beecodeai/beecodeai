@@ -29,6 +29,8 @@ interface CollapsibleCardProps {
   headerClassName?: string
   /** 是否为错误状态 */
   isError?: boolean
+  /** 展开内容区是否显示顶部分隔线 */
+  showDivider?: boolean
 }
 
 export function CollapsibleCard({
@@ -42,6 +44,7 @@ export function CollapsibleCard({
   className,
   headerClassName,
   isError,
+  showDivider,
 }: CollapsibleCardProps) {
   return (
     <div
@@ -79,7 +82,9 @@ export function CollapsibleCard({
         )}
       </div>
       {expanded && children && (
-        <div className="px-3.5 pb-3 space-y-2 text-xs border-t border-border/30">{children}</div>
+        <div className={cn('px-3.5 pb-3 space-y-2 text-xs', showDivider && 'border-t border-border/30')}>
+          {children}
+        </div>
       )}
     </div>
   )

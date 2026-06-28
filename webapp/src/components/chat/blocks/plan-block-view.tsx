@@ -45,6 +45,7 @@ export function PlanBlockView({
       onToggle={onToggle}
       icon={<ClipboardList size={14} className="text-primary shrink-0" />}
       title={block.plan.slice(0, 60).replace(/\n/g, ' ')}
+      showDivider
       badge={
         <span
           className={cn(

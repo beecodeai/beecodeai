@@ -36,12 +36,13 @@ export function SubagentBlockView({ block, expanded, onToggle }: SubagentBlockVi
       icon={<Bot size={14} className="text-muted-foreground shrink-0" />}
       title={block.status === 'completed' && block.summary ? block.summary : block.description}
       badge={badge}
+      showDivider
       className={cn('border', statusConfig.bg, statusConfig.border)}
       headerClassName="hover:bg-black/5"
     >
       {/* Progress bar for running state */}
       {block.status === 'running' && (
-        <div className="h-0.5 bg-border -mx-3.5 -mt-3">
+        <div className="h-0.5 bg-border -mx-3.5">
           <div className="h-full bg-primary animate-pulse rounded-full" style={{ width: '60%' }} />
         </div>
       )}

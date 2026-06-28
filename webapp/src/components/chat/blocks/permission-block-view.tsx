@@ -35,6 +35,7 @@ export function PermissionBlockView({
       onToggle={onToggle}
       icon={<Lock size={14} className="text-primary shrink-0" />}
       title={block.displayName || block.description || '权限请求'}
+      showDivider
       className={cn('border', statusConfig.bg, statusConfig.border)}
       headerClassName="hover:bg-black/5"
     >
