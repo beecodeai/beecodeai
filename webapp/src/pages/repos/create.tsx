@@ -1,17 +1,18 @@
 /**
  * Repo Create Page — 创建代码库
  *
- * 表单页风格：Header + 表单区域 + 底部保存按钮，使用 shadcn Input。
+ * 表单页风格：Header + 类型选择 + 表单区域 + 底部保存按钮。
+ * 支持两种类型：Git 仓库 和 固定路径。
  */
 
-import { GitBranch, Loader2 } from 'lucide-react'
+import { FolderOpen, GitBranch, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button, FormField, Input } from '@/components/ui'
+import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { useRepoStore } from '@/services/repo-store'
 
 const SLUG_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
@@ -28,18 +29,21 @@ export function RepoCreate() {
   const navigate = useNavigate()
   const { addRepo, repos } = useRepoStore()
 
+  const [repoType, setRepoType] = useState<'git' | 'local_path'>('git')
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
   const [gitUrl, setGitUrl] = useState('')
   const [branch, setBranch] = useState('main')
   const [subdirectory, setSubdirectory] = useState('')
+  const [localPath, setLocalPath] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   const slugError = slug ? validateSlug(slug) : null
   const slugDuplicate = repos.some((r) => r.id === slug)
 
-  async function handleSave() {
+  function handleSave() {
+    // 前置校验
     const slugErr = validateSlug(slug)
     if (slugErr) {
       setError(slugErr)
@@ -49,26 +53,40 @@ export function RepoCreate() {
       setError('该 Slug 已存在')
       return
     }
+    if (repoType === 'local_path' && !localPath.trim()) {
+      setError('请输入固定路径')
+      return
+    }
     setError('')
     setSaving(true)
-    try {
-      await addRepo({
-        id: slug,
-        gitUrl: gitUrl || undefined,
-        branch: branch || undefined,
-        description: description || undefined,
-        subdirectory: subdirectory || null,
+
+    addRepo({
+      id: slug,
+      repoType,
+      gitUrl: gitUrl || undefined,
+      branch: branch || undefined,
+      description: description || undefined,
+      subdirectory: subdirectory || null,
+      localPath: localPath || null,
+    })
+      .then(() => {
+        toast.success('代码库已创建')
+        navigate(-1)
       })
-      toast.success('代码库已创建')
-      navigate(-1)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '创建失败')
-    } finally {
-      setSaving(false)
-    }
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : '创建失败')
+      })
+      .finally(() => {
+        setSaving(false)
+      })
   }
 
-  const canSave = slug && !validateSlug(slug) && !slugDuplicate && !saving
+  const canSave =
+    slug &&
+    !validateSlug(slug) &&
+    !slugDuplicate &&
+    !saving &&
+    (repoType === 'git' || localPath.trim() !== '')
 
   return (
     <PageLayout>
@@ -77,6 +95,36 @@ export function RepoCreate() {
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
+          {/* 类型选择 */}
+          <FormField label="代码库类型">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setRepoType('git')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
+                  repoType === 'git'
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-card text-muted-foreground border-border hover:bg-accent'
+                }`}
+              >
+                <GitBranch size={15} />
+                Git 仓库
+              </button>
+              <button
+                type="button"
+                onClick={() => setRepoType('local_path')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
+                  repoType === 'local_path'
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-card text-muted-foreground border-border hover:bg-accent'
+                }`}
+              >
+                <FolderOpen size={15} />
+                固定路径
+              </button>
+            </div>
+          </FormField>
+
           <FormField label="Slug" required>
             <Input
               type="text"
@@ -89,49 +137,73 @@ export function RepoCreate() {
           </FormField>
 
           <FormField label="描述">
-            <Input
-              type="text"
+            <Textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="代码库描述（可选）"
+              autoHeight
             />
           </FormField>
 
-          <FormField label="Git 仓库地址">
-            <div className="flex items-center gap-2">
-              <GitBranch size={16} className="text-muted-foreground shrink-0" />
-              <Input
-                type="text"
-                value={gitUrl}
-                onChange={(e) => setGitUrl(e.target.value)}
-                placeholder="https://github.com/user/repo.git"
-                className="flex-1"
-              />
-            </div>
-          </FormField>
+          {repoType === 'git' ? (
+            <>
+              <FormField label="Git 仓库地址">
+                <div className="flex items-center gap-2">
+                  <GitBranch size={16} className="text-muted-foreground shrink-0" />
+                  <Input
+                    type="text"
+                    value={gitUrl}
+                    onChange={(e) => setGitUrl(e.target.value)}
+                    placeholder="https://github.com/user/repo.git"
+                    className="flex-1"
+                  />
+                </div>
+              </FormField>
 
-          <FormField label="默认分支">
-            <Input
-              type="text"
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              placeholder="main"
-            />
-          </FormField>
+              <FormField label="默认分支">
+                <Input
+                  type="text"
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  placeholder="main"
+                />
+              </FormField>
 
-          <FormField label="工作子目录">
-            <Input
-              type="text"
-              value={subdirectory}
-              onChange={(e) => setSubdirectory(e.target.value)}
-              placeholder="留空表示仓库根目录"
-            />
-          </FormField>
+              <FormField label="工作子目录">
+                <Input
+                  type="text"
+                  value={subdirectory}
+                  onChange={(e) => setSubdirectory(e.target.value)}
+                  placeholder="留空表示仓库根目录"
+                />
+              </FormField>
+            </>
+          ) : (
+            <FormField label="固定路径" required>
+              <div className="flex items-center gap-2">
+                <FolderOpen size={16} className="text-muted-foreground shrink-0" />
+                <Input
+                  type="text"
+                  value={localPath}
+                  onChange={(e) => setLocalPath(e.target.value)}
+                  placeholder="~/my-project 或 /home/user/my-project"
+                  className="flex-1"
+                />
+              </div>
+            </FormField>
+          )}
         </div>
 
-        <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-          配置 Git 仓库后，Agent 自动克隆代码并在工作子目录下执行（Monorepo 支持）
-        </p>
+        {repoType === 'git' ? (
+          <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
+            配置 Git 仓库后，Agent 自动克隆代码并在工作子目录下执行（Monorepo 支持）
+          </p>
+        ) : (
+          <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
+            固定路径类型不使用 Git，Agent 直接在该目录下工作。支持 ~ 表示用户目录。
+            目录不存在时自动创建。
+          </p>
+        )}
       </div>
 
       <PageFooter>

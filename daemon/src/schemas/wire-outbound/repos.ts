@@ -9,11 +9,14 @@ import { z } from 'zod'
 
 export const RepoRowSchema = z.object({
   id: z.string(),
+  repo_type: z.string(),
   git_url: z.string().nullable(),
   branch: z.string(),
   description: z.string().nullable(),
   /** 工作子目录（相对路径），用于 Monorepo 支持；null 表示使用仓库根目录 */
   subdirectory: z.string().nullable(),
+  /** 固定本地路径（仅 repo_type='local_path' 时使用） */
+  local_path: z.string().nullable(),
   created_at: z.number(),
   updated_at: z.number(),
 })

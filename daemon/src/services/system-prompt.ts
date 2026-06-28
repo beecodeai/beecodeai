@@ -15,7 +15,10 @@ import type { RepoRow } from '../db/repos'
 /** Agent 上下文信息 */
 export interface AgentContext {
   agent: Pick<AgentRow, 'id' | 'display_name' | 'description'>
-  repo: Pick<RepoRow, 'id' | 'git_url' | 'branch' | 'description' | 'subdirectory'>
+  repo: Pick<
+    RepoRow,
+    'id' | 'repo_type' | 'git_url' | 'branch' | 'description' | 'subdirectory' | 'local_path'
+  >
 }
 
 /**
@@ -28,9 +31,24 @@ export function buildSystemPrompt(context: AgentContext): string {
   const { agent, repo } = context
   const descPart = agent.description ? `，${agent.description}` : ''
   const repoDescLine = repo.description ? `- **描述**: ${repo.description}` : ''
-  const subdirLine = repo.subdirectory
-    ? `- **工作子目录**: ${repo.subdirectory}\n- **主工作目录已自动设为**: 仓库根目录下的 \`${repo.subdirectory}/\` 子目录\n`
-    : ''
+
+  // 根据 repo 类型构建代码库信息
+  let repoSection: string
+  if (repo.repo_type === 'local_path') {
+    repoSection = `- **Repo ID**: ${repo.id}
+- **Repo 类型**: 固定路径
+- **工作目录**: ${repo.local_path || '(未配置)'}
+${repoDescLine}`
+  } else {
+    const subdirLine = repo.subdirectory
+      ? `- **工作子目录**: ${repo.subdirectory}\n- **主工作目录已自动设为**: 仓库根目录下的 \`${repo.subdirectory}/\` 子目录\n`
+      : ''
+    repoSection = `- **Repo ID**: ${repo.id}
+- **Git URL**: ${repo.git_url || '(未配置)'}
+- **默认分支**: ${repo.branch}
+${repoDescLine}
+${subdirLine}`
+  }
 
   return `## 核心约束
 
@@ -46,11 +64,7 @@ export function buildSystemPrompt(context: AgentContext): string {
 
 ## 代码库
 
-- **Repo ID**: ${repo.id}
-- **Git URL**: ${repo.git_url || '(未配置)'}
-- **默认分支**: ${repo.branch}
-${repoDescLine}
-${subdirLine}
+${repoSection}
 ## 工具：beecodeai CLI
 
 你可以使用 \`beecodeai\` 命令行工具与系统交互。

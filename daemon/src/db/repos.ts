@@ -3,6 +3,7 @@
  *
  * slug 即主键 id，创建后不可变。
  * 硬删除。
+ * 支持两种类型：'git'（Git 仓库克隆）和 'local_path'（固定本地路径）。
  */
 import { desc, eq } from 'drizzle-orm'
 import type { DrizzleDb } from './database'
@@ -10,11 +11,14 @@ import { repos } from './schema'
 
 export interface RepoRow {
   id: string
+  repo_type: string
   git_url: string | null
   branch: string
   description: string | null
   /** 工作子目录（相对路径），用于 Monorepo 支持；null 表示使用仓库根目录 */
   subdirectory: string | null
+  /** 固定本地路径（仅 repo_type='local_path' 时使用） */
+  local_path: string | null
   created_at: number
   updated_at: number
 }
@@ -22,10 +26,12 @@ export interface RepoRow {
 /** drizzle 查询结果行类型 */
 type RepoDbRow = {
   id: string
+  repoType: string
   gitUrl: string | null
   branch: string | null
   description: string | null
   subdirectory: string | null
+  localPath: string | null
   createdAt: number
   updatedAt: number
 }
@@ -34,10 +40,12 @@ type RepoDbRow = {
 function toRepoRow(row: RepoDbRow): RepoRow {
   return {
     id: row.id,
+    repo_type: row.repoType,
     git_url: row.gitUrl,
     branch: row.branch ?? 'main',
     description: row.description,
     subdirectory: row.subdirectory ?? null,
+    local_path: row.localPath ?? null,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -45,17 +53,21 @@ function toRepoRow(row: RepoDbRow): RepoRow {
 
 interface CreateRepoData {
   id: string
+  repo_type?: string
   git_url?: string
   branch?: string
   description?: string
   subdirectory?: string | null
+  local_path?: string | null
 }
 
 interface UpdateRepoData {
+  repo_type?: string
   git_url?: string
   branch?: string
   description?: string
   subdirectory?: string | null
+  local_path?: string | null
 }
 
 export function listRepos(db: DrizzleDb): RepoRow[] {
@@ -73,10 +85,12 @@ export function createRepo(db: DrizzleDb, data: CreateRepoData): RepoRow {
   db.insert(repos)
     .values({
       id: data.id,
+      repoType: data.repo_type ?? 'git',
       gitUrl: data.git_url ?? null,
       branch: data.branch ?? 'main',
       description: data.description ?? null,
       subdirectory: data.subdirectory ?? null,
+      localPath: data.local_path ?? null,
       createdAt: now,
       updatedAt: now,
     })
@@ -91,10 +105,12 @@ export function updateRepo(db: DrizzleDb, id: string, data: UpdateRepoData): Rep
   const now = Date.now()
   const sets: Record<string, unknown> = { updatedAt: now }
 
+  if (data.repo_type !== undefined) sets.repoType = data.repo_type
   if (data.git_url !== undefined) sets.gitUrl = data.git_url
   if (data.branch !== undefined) sets.branch = data.branch
   if (data.description !== undefined) sets.description = data.description
   if (data.subdirectory !== undefined) sets.subdirectory = data.subdirectory
+  if (data.local_path !== undefined) sets.localPath = data.local_path
 
   db.update(repos).set(sets).where(eq(repos.id, id)).run()
   return getRepo(db, id)

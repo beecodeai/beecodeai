@@ -1,10 +1,10 @@
 /**
  * repo 子命令组 — 项目管理
  *
- * beecodeai repo create --id <slug> --git-url <url> [--branch <branch>]
+ * beecodeai repo create --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>]
  * beecodeai repo list
  * beecodeai repo get --id <slug>
- * beecodeai repo update --id <slug> [--git-url <url>] [--branch <branch>]
+ * beecodeai repo update --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>]
  */
 
 import type { Command } from 'commander'
@@ -13,7 +13,9 @@ import { apiCall, output, withErrorHandling } from '../shared'
 
 const REPO_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
+  { header: 'TYPE', key: 'repo_type' },
   { header: 'GIT_URL', key: 'git_url', format: (v: unknown) => (v ? String(v) : '-') },
+  { header: 'LOCAL_PATH', key: 'local_path', format: (v: unknown) => (v ? String(v) : '-') },
   { header: 'BRANCH', key: 'branch' },
   { header: 'SUBDIR', key: 'subdirectory', format: (v: unknown) => (v ? String(v) : '-') },
   { header: 'DESCRIPTION', key: 'description', format: (v: unknown) => (v ? String(v) : '-') },
@@ -22,7 +24,9 @@ const REPO_LIST_COLUMNS = [
 
 const REPO_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
+  ['repo_type', '类型'],
   ['git_url', 'Git URL'],
+  ['local_path', '本地路径'],
   ['branch', '分支'],
   ['subdirectory', '工作子目录'],
   ['description', '描述'],
@@ -38,7 +42,9 @@ export function registerRepoCommands(program: Command): void {
     .command('create')
     .description('创建项目')
     .requiredOption('--id <slug>', '项目 ID（slug 格式）')
+    .option('--repo-type <type>', '代码库类型（git | local_path）', 'git')
     .option('--git-url <url>', 'Git 仓库地址')
+    .option('--local-path <path>', '固定本地路径（仅 local_path 类型）')
     .option('--branch <branch>', '默认分支', 'main')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
@@ -46,7 +52,9 @@ export function registerRepoCommands(program: Command): void {
       withErrorHandling(
         async (opts: {
           id: string
+          repoType?: string
           gitUrl?: string
+          localPath?: string
           branch?: string
           description?: string
           subdirectory?: string
@@ -55,7 +63,9 @@ export function registerRepoCommands(program: Command): void {
             id: opts.id,
             branch: opts.branch,
           }
+          if (opts.repoType) params.repo_type = opts.repoType
           if (opts.gitUrl) params.git_url = opts.gitUrl
+          if (opts.localPath) params.local_path = opts.localPath
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
 
@@ -99,7 +109,9 @@ export function registerRepoCommands(program: Command): void {
     .command('update')
     .description('更新项目')
     .requiredOption('--id <slug>', '项目 ID')
+    .option('--repo-type <type>', '代码库类型（git | local_path）')
     .option('--git-url <url>', 'Git 仓库地址')
+    .option('--local-path <path>', '固定本地路径（仅 local_path 类型）')
     .option('--branch <branch>', '分支')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
@@ -107,13 +119,17 @@ export function registerRepoCommands(program: Command): void {
       withErrorHandling(
         async (opts: {
           id: string
+          repoType?: string
           gitUrl?: string
+          localPath?: string
           branch?: string
           description?: string
           subdirectory?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
+          if (opts.repoType) params.repo_type = opts.repoType
           if (opts.gitUrl) params.git_url = opts.gitUrl
+          if (opts.localPath) params.local_path = opts.localPath
           if (opts.branch) params.branch = opts.branch
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory

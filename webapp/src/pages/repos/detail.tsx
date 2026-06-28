@@ -1,10 +1,11 @@
 /**
  * Repo Detail/Edit Page — 代码库详情/编辑
  *
- * 表单页风格：Header + 表单区域 + 底部保存按钮，使用 shadcn Input。
+ * 表单页风格：Header + 类型显示 + 表单区域 + 底部保存按钮。
+ * 根据 repo_type 显示不同的字段集合。
  */
 
-import { GitBranch, Loader2, Save, Trash2 } from 'lucide-react'
+import { FolderOpen, GitBranch, Loader2, Save, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -24,6 +25,7 @@ export function RepoDetail() {
   const [gitUrl, setGitUrl] = useState(() => repo?.gitUrl ?? '')
   const [branch, setBranch] = useState(() => repo?.branch ?? '')
   const [subdirectory, setSubdirectory] = useState(() => repo?.subdirectory ?? '')
+  const [localPath, setLocalPath] = useState(() => repo?.localPath ?? '')
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -38,6 +40,7 @@ export function RepoDetail() {
       setGitUrl(repo.gitUrl ?? '')
       setBranch(repo.branch)
       setSubdirectory(repo.subdirectory ?? '')
+      setLocalPath(repo.localPath ?? '')
     }
   }, [repo])
 
@@ -55,46 +58,54 @@ export function RepoDetail() {
     )
   }
 
-  async function handleSave() {
+  const isLocalPath = repo.repoType === 'local_path'
+
+  function handleSave() {
     setSaving(true)
     setError('')
-    try {
-      await updateRepo(id!, {
-        gitUrl: gitUrl || undefined,
-        branch: branch || undefined,
-        description: description || undefined,
-        subdirectory: subdirectory || null,
+    updateRepo(id!, {
+      gitUrl: gitUrl || undefined,
+      branch: branch || undefined,
+      description: description || undefined,
+      subdirectory: subdirectory || null,
+      localPath: localPath || null,
+    })
+      .then(() => {
+        toast.success('保存成功')
+        navigate(-1)
       })
-      toast.success('保存成功')
-      navigate(-1)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '保存失败')
-    } finally {
-      setSaving(false)
-    }
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : '保存失败')
+      })
+      .finally(() => {
+        setSaving(false)
+      })
   }
 
-  async function handleDelete() {
+  function handleDelete() {
     const confirmed = window.confirm(`确定删除代码库 "${repo?.id}" 吗？此操作不可撤销。`)
     if (!confirmed) return
     setDeleting(true)
     setError('')
-    try {
-      await removeRepo(id!)
-      toast.success('代码库已删除')
-      navigate('/repos', { replace: true })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '删除失败')
-    } finally {
-      setDeleting(false)
-    }
+    removeRepo(id!)
+      .then(() => {
+        toast.success('代码库已删除')
+        navigate('/repos', { replace: true })
+      })
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : '删除失败')
+      })
+      .finally(() => {
+        setDeleting(false)
+      })
   }
 
-  const hasChanges =
-    description !== (repo.description ?? '') ||
-    gitUrl !== (repo.gitUrl ?? '') ||
-    branch !== repo.branch ||
-    subdirectory !== (repo.subdirectory ?? '')
+  const hasChanges = isLocalPath
+    ? localPath !== (repo.localPath ?? '') || description !== (repo.description ?? '')
+    : description !== (repo.description ?? '') ||
+      gitUrl !== (repo.gitUrl ?? '') ||
+      branch !== repo.branch ||
+      subdirectory !== (repo.subdirectory ?? '')
 
   return (
     <PageLayout>
@@ -107,6 +118,22 @@ export function RepoDetail() {
             <Input type="text" value={repo.id} readOnly className="bg-muted/30" />
           </FormField>
 
+          <FormField label="类型">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              {isLocalPath ? (
+                <>
+                  <FolderOpen size={16} />
+                  固定路径
+                </>
+              ) : (
+                <>
+                  <GitBranch size={16} />
+                  Git 仓库
+                </>
+              )}
+            </div>
+          </FormField>
+
           <FormField label="描述">
             <Textarea
               value={description}
@@ -116,41 +143,64 @@ export function RepoDetail() {
             />
           </FormField>
 
-          <FormField label="Git 仓库地址">
-            <div className="flex items-center gap-2">
-              <GitBranch size={16} className="text-muted-foreground shrink-0" />
-              <Input
-                type="text"
-                value={gitUrl}
-                onChange={(e) => setGitUrl(e.target.value)}
-                placeholder="https://github.com/user/repo.git"
-                className="flex-1"
-              />
-            </div>
-          </FormField>
+          {isLocalPath ? (
+            <FormField label="固定路径">
+              <div className="flex items-center gap-2">
+                <FolderOpen size={16} className="text-muted-foreground shrink-0" />
+                <Input
+                  type="text"
+                  value={localPath}
+                  onChange={(e) => setLocalPath(e.target.value)}
+                  placeholder="~/my-project 或 /home/user/my-project"
+                  className="flex-1"
+                />
+              </div>
+            </FormField>
+          ) : (
+            <>
+              <FormField label="Git 仓库地址">
+                <div className="flex items-center gap-2">
+                  <GitBranch size={16} className="text-muted-foreground shrink-0" />
+                  <Input
+                    type="text"
+                    value={gitUrl}
+                    onChange={(e) => setGitUrl(e.target.value)}
+                    placeholder="https://github.com/user/repo.git"
+                    className="flex-1"
+                  />
+                </div>
+              </FormField>
 
-          <FormField label="默认分支">
-            <Input
-              type="text"
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              placeholder="main"
-            />
-          </FormField>
+              <FormField label="默认分支">
+                <Input
+                  type="text"
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  placeholder="main"
+                />
+              </FormField>
 
-          <FormField label="工作子目录">
-            <Input
-              type="text"
-              value={subdirectory}
-              onChange={(e) => setSubdirectory(e.target.value)}
-              placeholder="留空表示仓库根目录"
-            />
-          </FormField>
+              <FormField label="工作子目录">
+                <Input
+                  type="text"
+                  value={subdirectory}
+                  onChange={(e) => setSubdirectory(e.target.value)}
+                  placeholder="留空表示仓库根目录"
+                />
+              </FormField>
+            </>
+          )}
         </div>
 
-        <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-          配置 Git 仓库后，Agent 自动克隆代码并在工作子目录下执行（Monorepo 支持）
-        </p>
+        {isLocalPath ? (
+          <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
+            固定路径类型不使用 Git，Agent 直接在该目录下工作。目录不存在时自动创建。
+          </p>
+        ) : (
+          <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
+            配置 Git 仓库后，Agent 自动克隆代码并在工作子目录下执行（Monorepo 支持）
+          </p>
+        )}
       </div>
 
       <PageFooter className="space-y-2">

@@ -41,10 +41,12 @@ function makeCtx(): HandlerCtx {
 function makeRepo(overrides: Partial<RepoRow> = {}): RepoRow {
   return {
     id: 'r1',
+    repo_type: 'git',
     git_url: null,
     branch: 'main',
     description: null,
     subdirectory: null,
+    local_path: null,
     created_at: 0,
     updated_at: 0,
     ...overrides,
@@ -128,13 +130,14 @@ describe('handleRepoUpdate', () => {
   })
 
   it('not found → RepoNotFound', async () => {
-    vi.mocked(updateRepo).mockReturnValue(undefined)
+    vi.mocked(getRepo).mockReturnValue(undefined)
     await expect(handleRepoUpdate(makeCtx(), { id: 'r1', branch: 'dev' })).rejects.toMatchObject({
       code: 'RepoNotFound',
     })
   })
 
   it('returns updated repo', async () => {
+    vi.mocked(getRepo).mockReturnValue(makeRepo({ id: 'r1' }))
     vi.mocked(updateRepo).mockReturnValue(makeRepo({ id: 'r1', branch: 'dev' }))
     const r = (await handleRepoUpdate(makeCtx(), { id: 'r1', branch: 'dev' })) as RepoRow
     expect(r.branch).toBe('dev')

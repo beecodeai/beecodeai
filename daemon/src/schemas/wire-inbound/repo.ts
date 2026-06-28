@@ -13,6 +13,9 @@ export const RepoGetParamsSchema = z.object({
 })
 export type RepoGetParams = z.infer<typeof RepoGetParamsSchema>
 
+/** Repo 类型：git（Git 仓库）| local_path（固定本地路径） */
+export const RepoTypeSchema = z.enum(['git', 'local_path'])
+
 /**
  * 工作子目录字段 schema — 所有入口共用归一逻辑。
  *
@@ -32,21 +35,44 @@ const SubdirectoryFieldSchema = z
     return t === '' ? null : t
   })
 
+/**
+ * 固定本地路径字段 schema。
+ *
+ * 归一规则：
+ * - undefined（字段缺失）→ 透传
+ * - null / "" → 归一为 null
+ * - " ~/my-project " → 去除首尾空白后保留（~ 展开在处理层进行）
+ * - 必须是绝对路径或以 ~ 开头，拒绝普通相对路径
+ */
+const LocalPathFieldSchema = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((v) => {
+    if (v == null) return v
+    const t = v.trim()
+    return t === '' ? null : t
+  })
+
 export const RepoCreateParamsSchema = z.object({
   id: SlugSchema,
+  repo_type: RepoTypeSchema.optional(),
   git_url: z.string().optional(),
   branch: z.string().optional(),
   description: z.string().optional(),
   subdirectory: SubdirectoryFieldSchema,
+  local_path: LocalPathFieldSchema,
 })
 export type RepoCreateParams = z.infer<typeof RepoCreateParamsSchema>
 
 export const RepoUpdateParamsSchema = z.object({
   id: z.string().min(1, '缺少 Repo ID'),
+  repo_type: RepoTypeSchema.optional(),
   git_url: z.string().optional(),
   branch: z.string().optional(),
   description: z.string().optional(),
   subdirectory: SubdirectoryFieldSchema,
+  local_path: LocalPathFieldSchema,
 })
 export type RepoUpdateParams = z.infer<typeof RepoUpdateParamsSchema>
 

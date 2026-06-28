@@ -4,7 +4,7 @@
  * 列表风格：白色背景、连续列表项、底部分割线、左侧彩色方块图标。
  */
 
-import { ChevronRight, Code, GitBranch, Plus } from 'lucide-react'
+import { ChevronRight, Code, FolderOpen, GitBranch, Plus } from 'lucide-react'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
@@ -115,7 +115,12 @@ export function ReposList() {
                       {repo.id}
                     </div>
                     <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5 truncate">
-                      {repo.gitUrl ? (
+                      {repo.repoType === 'local_path' ? (
+                        <>
+                          <FolderOpen size={12} className="shrink-0" />
+                          <span className="truncate">{repo.localPath || '未配置路径'}</span>
+                        </>
+                      ) : repo.gitUrl ? (
                         <>
                           <GitBranch size={12} className="shrink-0" />
                           <span className="truncate">{repo.gitUrl}</span>

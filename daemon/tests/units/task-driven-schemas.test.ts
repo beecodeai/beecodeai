@@ -87,10 +87,12 @@ describe('RepoRowSchema', () => {
   it('parses valid repo with all fields', () => {
     const result = RepoRowSchema.safeParse({
       id: 'my-repo',
+      repo_type: 'git',
       git_url: 'https://github.com/user/repo.git',
       branch: 'main',
       description: 'A test repo',
       subdirectory: 'packages/core',
+      local_path: null,
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })
@@ -100,10 +102,27 @@ describe('RepoRowSchema', () => {
   it('parses repo with null optional fields', () => {
     const result = RepoRowSchema.safeParse({
       id: 'my-repo',
+      repo_type: 'git',
       git_url: null,
       branch: 'main',
       description: null,
       subdirectory: null,
+      local_path: null,
+      created_at: 1700000000000,
+      updated_at: 1700000000000,
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('parses local_path repo', () => {
+    const result = RepoRowSchema.safeParse({
+      id: 'deploy-repo',
+      repo_type: 'local_path',
+      git_url: null,
+      branch: 'main',
+      description: null,
+      subdirectory: null,
+      local_path: '~/my-deploy-dir',
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })
@@ -112,9 +131,11 @@ describe('RepoRowSchema', () => {
 
   it('rejects missing id', () => {
     const result = RepoRowSchema.safeParse({
+      repo_type: 'git',
       git_url: null,
       branch: 'main',
       description: null,
+      local_path: null,
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })
@@ -124,9 +145,11 @@ describe('RepoRowSchema', () => {
   it('rejects missing timestamps', () => {
     const result = RepoRowSchema.safeParse({
       id: 'my-repo',
+      repo_type: 'git',
       git_url: null,
       branch: 'main',
       description: null,
+      local_path: null,
     })
     expect(result.success).toBe(false)
   })

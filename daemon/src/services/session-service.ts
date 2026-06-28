@@ -3,11 +3,16 @@
  *
  * 编排 Agent 的完整启动流程：准备 workdir → 写 system comment → 启动 → 失败处理。
  * 提供 ensureAgentSessionsStarted 供 RPC handler 和 recurring-task 共用。
+ *
+ * 支持两种 Repo 类型：
+ * - git: clone + init.sh 后启动 Agent
+ * - local_path: 直接使用配置的固定路径，跳过 clone/init.sh
  */
 
 import { randomUUID } from 'node:crypto'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
+import type { RepoRow } from '../db/repos'
 import { getRepo } from '../db/repos'
 import { createSession, listSessions, updateSessionWorkdir } from '../db/sessions'
 import { getTask } from '../db/tasks'
@@ -16,50 +21,77 @@ import { handleTaskEvent } from '../handlers/task-event'
 import type { SessionRegistry } from '../session/registry'
 import { ensureSessionOpen, markSessionFailed } from './session-lifecycle'
 import { toSessionRowOut } from './session-status'
-import { ensureAgentCwd, prepareWorkdir, prepareWorkdirForAgent, resolveSubdir } from './workdir'
+import {
+  ensureAgentCwd,
+  prepareLocalPath,
+  prepareWorkdir,
+  prepareWorkdirForAgent,
+  resolveSubdir,
+} from './workdir'
 
 /**
  * 异步启动 Agent，保证 session 最终有终态（opened=true 或 status='failed'）。
  *
- * 流程：
- * 1. 在 cloneRoot 中 clone + init（clone 和 init 始终在仓库根执行）
+ * 流程（git 类型）：
+ * 1. 在 cloneRoot 中 clone + init
  * 2. 检查 agentCwd 是否存在，不存在则 fallback 到 cloneRoot
- * 3. 如果有错误，写 system comment（失败不阻塞）
- * 4. 启动 Agent（ensureSessionOpen）— Agent 的 cwd 是 agentCwd（session.workdir）
- * 5. 如果启动失败，标记 session 为 failed
+ * 3. 如果有错误，写 system comment
+ * 4. 启动 Agent
+ *
+ * 流程（local_path 类型）：
+ * 1. 展开 ~ + 自动创建目录（如不存在）
+ * 2. 如果有错误，写 system comment
+ * 3. 启动 Agent（workdir = expanded local_path）
  *
  * 设计原则：
  * - session 必须有终态，不允许永远卡在 preparing
- * - clone/init 在仓库根，agent cwd 在子目录（或根），职责分离
  * - prepare 失败不阻止 start，Agent 基于当前 workdir 启动
- * - system comment 在 Agent 启动之前写入，Agent 的第一批事件就看到错误通知
+ * - system comment 在 Agent 启动之前写入
  */
 export async function startAgentAsync(
   registry: SessionRegistry,
   sessionId: string,
   cloneRoot: string,
   agentCwd: string,
-  repo: { id: string; git_url: string | null; branch: string },
+  repo: RepoRow,
   agentId: string,
   taskId: string,
 ): Promise<void> {
-  // 1. 在 cloneRoot 中 clone + init（clone 和 init 始终在仓库根执行）
-  const errors = await prepareWorkdirForAgent(cloneRoot, repo, agentId, taskId)
+  const errors: string[] = []
 
-  // 2. clone 后检查子目录是否存在，存在则更新 session.workdir
-  //    DB 里存 cloneRoot（保证存在），这里确认子目录有效后才升级成最终 cwd
-  if (agentCwd !== cloneRoot) {
-    const result = ensureAgentCwd(agentCwd, cloneRoot)
-    if (result.warning) {
-      // 子目录不存在 → 保持 cloneRoot（fallback 自然生效）+ 发 warning
-      errors.push(result.warning)
-    } else {
-      // 子目录存在 → 更新 DB，让 doOpen 读到真实 cwd
-      try {
-        updateSessionWorkdir(getDatabase(), sessionId, agentCwd)
-      } catch (e) {
-        console.error(`[session-service] Failed to update session workdir:`, e)
-        errors.push(`更新工作目录失败: ${e instanceof Error ? e.message : String(e)}`)
+  if (repo.repo_type === 'local_path' && repo.local_path) {
+    // ─── local_path 类型 ───
+    // 展开 ~ → 自动创建目录（如不存在）
+    const { workdir: expandedPath, error } = prepareLocalPath(repo.local_path)
+    if (error) {
+      errors.push(error)
+    }
+
+    // 更新 session.workdir 为展开后的最终路径
+    try {
+      updateSessionWorkdir(getDatabase(), sessionId, expandedPath)
+    } catch (e) {
+      console.error(`[session-service] Failed to update session workdir:`, e)
+      errors.push(`更新工作目录失败: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  } else {
+    // ─── git 类型（默认）───
+    // 1. 在 cloneRoot 中 clone + init
+    const prepareErrors = await prepareWorkdirForAgent(cloneRoot, repo, agentId, taskId)
+    errors.push(...prepareErrors)
+
+    // 2. clone 后检查子目录是否存在，存在则更新 session.workdir
+    if (agentCwd !== cloneRoot) {
+      const result = ensureAgentCwd(agentCwd, cloneRoot)
+      if (result.warning) {
+        errors.push(result.warning)
+      } else {
+        try {
+          updateSessionWorkdir(getDatabase(), sessionId, agentCwd)
+        } catch (e) {
+          console.error(`[session-service] Failed to update session workdir:`, e)
+          errors.push(`更新工作目录失败: ${e instanceof Error ? e.message : String(e)}`)
+        }
       }
     }
   }
@@ -74,7 +106,7 @@ export async function startAgentAsync(
   }
 
   try {
-    // 4. 启动 Agent（此时 session.workdir 已是最终有效路径）
+    // 4. 启动 Agent
     await ensureSessionOpen(registry, sessionId)
   } catch (error) {
     // 5. 启动失败：标记 session 为 failed
@@ -125,22 +157,32 @@ export async function ensureAgentSessionsStarted(
         (s) => s.ended_at !== null,
       )
       if (closedSessions.length > 0) {
-        // reopen 最近一个已关闭的 session（listSessions 按 createdAt DESC 排序）
+        // reopen 最近一个已关闭的 session
         await ensureSessionOpen(registry, closedSessions[0].id)
         sessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
       } else {
-        const cloneRoot = prepareWorkdir(agentId, taskId)
-        // 先存 cloneRoot（保证存在），clone 后检查子目录存在再 update 成最终 cwd
+        const task = getTask(db, taskId)
+        const repo = task ? getRepo(db, task.repo_id) : undefined
+
+        // 根据 repo 类型确定初始 workdir
+        let workdir: string
+        if (repo?.repo_type === 'local_path' && repo.local_path) {
+          // local_path: 展开 ~ 后作为 workdir
+          const { workdir: expandedPath } = prepareLocalPath(repo.local_path)
+          workdir = expandedPath
+        } else {
+          // git（默认）: cloneRoot
+          workdir = prepareWorkdir(agentId, taskId)
+        }
+
         const session = createSession(db, {
           id: randomUUID(),
           task_id: taskId,
           agent_id: agentId,
-          workdir: cloneRoot,
+          workdir,
         })
 
         // 先注册占位 entry，再广播
-        // 解决时序竞争问题：APP 收到 session.created 后立即尝试 subscribe，
-        // 此时 session 必须已在 registry 中注册，否则会导致 SessionNotFound 错误
         registry.registerPlaceholder(session.id)
 
         broadcastSessionCreated(toSessionRowOut(registry, session))
@@ -153,21 +195,45 @@ export async function ensureAgentSessionsStarted(
       if (session.ended_at !== null) continue
       const task = getTask(db, taskId)
       const repo = task ? getRepo(db, task.repo_id) : undefined
-      // cloneRoot 由 agentId + taskId 确定性推导，不依赖 session.workdir
-      const cloneRoot = prepareWorkdir(agentId, taskId)
-      const subdirectory = repo?.subdirectory ?? null
-      const agentCwd = resolveSubdir(cloneRoot, subdirectory)
-      startAgentAsync(
-        registry,
-        session.id,
-        cloneRoot, // clone 和 init 始终在仓库根执行
-        agentCwd, // 目标 cwd（子目录路径），clone 后校验存在再更新 session.workdir
-        repo ?? { id: 'unknown', git_url: null, branch: 'main' },
-        agentId,
-        taskId,
-      ).catch((error) => {
-        console.error(`[session-service] Failed to start agent ${agentId}:`, error)
-      })
+      const repoData =
+        repo ??
+        ({
+          id: 'unknown',
+          repo_type: 'git',
+          git_url: null,
+          branch: 'main',
+          description: null,
+          subdirectory: null,
+          local_path: null,
+          created_at: 0,
+          updated_at: 0,
+        } as RepoRow)
+
+      if (repo?.repo_type === 'local_path') {
+        // local_path: cloneRoot 和 agentCwd 都是展开后的路径
+        const { workdir: expandedPath } = prepareLocalPath(repo.local_path!)
+        startAgentAsync(
+          registry,
+          session.id,
+          expandedPath,
+          expandedPath,
+          repoData,
+          agentId,
+          taskId,
+        ).catch((error) => {
+          console.error(`[session-service] Failed to start agent ${agentId}:`, error)
+        })
+      } else {
+        // git: 现有逻辑
+        const cloneRoot = prepareWorkdir(agentId, taskId)
+        const subdirectory = repo?.subdirectory ?? null
+        const agentCwd = resolveSubdir(cloneRoot, subdirectory)
+        startAgentAsync(registry, session.id, cloneRoot, agentCwd, repoData, agentId, taskId).catch(
+          (error) => {
+            console.error(`[session-service] Failed to start agent ${agentId}:`, error)
+          },
+        )
+      }
     }
   }
 }
