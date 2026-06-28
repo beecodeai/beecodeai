@@ -96,14 +96,12 @@ export class LongLivedSession implements IRuntimeSession {
 
   /** IRuntimeSession.messages() — 消息输出流（拉模型） */
   async *messages(): AsyncGenerator<SDKMessage> {
-    // Route S: 代理到 runtimeSession
-    if (this.runtimeSession) {
-      yield* this.runtimeSession.messages()
-      return
-    }
-    // 测试兼容路径：直接消费 SDK query
+    // 统一消息源：Route S 代理到 runtimeSession，兼容路径直接消费 SDK query
+    const source = this.runtimeSession ? this.runtimeSession.messages() : this.query!
+
     try {
-      for await (const msg of this.query!) {
+      for await (const msg of source) {
+        // 统一触发 events（两条路径共享同一段逻辑，修复 Route S 裸代理缺陷）
         this.events.onMessage?.(msg)
 
         const m = msg as unknown as {

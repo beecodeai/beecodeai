@@ -14,14 +14,19 @@ import {
   getLastConsumedEventId,
   getSession,
   openSession as openSessionDb,
+  updateRuntimeSessionId,
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import { broadcastSessionUpdated } from '../handlers/broadcast'
 import { listTaskEvents } from '../handlers/task-event'
+import { CodexRuntime } from '../runtime/codex/CodexRuntime'
+import type { TaskEvent } from '../schemas/task-events'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import type { SessionRegistry } from '../session/registry'
 import { getRegistry } from '../session/registry-instance'
+import { TurnQueue } from '../session/turn-queue'
 import { buildAgentSdkOptions } from './agent-options'
+import { consumeEvents } from './event-consumer'
 import type { FirstPromptContext } from './event-formatter'
 import { buildImageReadGuardHooks } from './image-read-guard'
 import { toSessionRowOut } from './session-status'
@@ -227,15 +232,6 @@ async function doOpen(
     }
   }
 
-  const options = await buildAgentSdkOptions(
-    session.workdir,
-    context,
-    { env: providerEnv },
-    sessionId,
-    session.agent_id,
-    { PreToolUse: buildImageReadGuardHooks(providerEnv) },
-  )
-
   // 拉历史事件（新建 session 从头拉，恢复 session 从消费点之后拉）
   const lastConsumedId = getLastConsumedEventId(db, sessionId)
   const initialEvents = listTaskEvents(session.task_id, lastConsumedId)
@@ -251,7 +247,34 @@ async function doOpen(
     },
   }
 
-  // 打开 SDK session
+  // ═══ 按 runtime_type 选择路径 ═══
+  const runtimeType = agent.runtime_type || 'claude'
+
+  if (runtimeType === 'codex') {
+    // ── Codex 路径（Route S）─────────────────────────────────────────
+    await openCodexSession(
+      registry,
+      sessionId,
+      session,
+      context,
+      providerEnv,
+      firstPromptContext,
+      initialEvents,
+      db,
+    )
+    return
+  }
+
+  // ── Claude 路径（现有逻辑，一字不改）───────────────────────────────
+  const options = await buildAgentSdkOptions(
+    session.workdir,
+    context,
+    { env: providerEnv },
+    sessionId,
+    session.agent_id,
+    { PreToolUse: buildImageReadGuardHooks(providerEnv) },
+  )
+
   registry.openSession({
     sessionId,
     agentId: session.agent_id,
@@ -259,6 +282,68 @@ async function doOpen(
     options,
     firstPromptContext,
     initialEvents,
+  })
+}
+
+/**
+ * Codex session 创建（Route S 路径）。
+ *
+ * 在 doOpen 外部独立函数，避免 Claude 路径受 Codex 依赖影响。
+ * 流程：TurnQueue → consumeEvents 流 → runtime.createSession() → registry.openSession()
+ */
+async function openCodexSession(
+  registry: SessionRegistry,
+  sessionId: string,
+  session: { task_id: string; agent_id: string; workdir: string },
+  context: AgentContext | undefined,
+  providerEnv: Record<string, string>,
+  firstPromptContext: FirstPromptContext,
+  initialEvents: ReturnType<typeof listTaskEvents>,
+  db: ReturnType<typeof getDatabase>,
+): Promise<void> {
+  const turnQueue = new TurnQueue<TaskEvent>()
+  for (const event of initialEvents) {
+    turnQueue.push(event)
+  }
+
+  // onThreadReady: 首次 turn 后持久化 runtime_session_id
+  const runtime = new CodexRuntime(async (threadId: string) => {
+    updateRuntimeSessionId(db, sessionId, threadId)
+  })
+
+  const promptStream = consumeEvents({
+    sessionId,
+    agentId: session.agent_id,
+    turnQueue,
+    firstPromptContext,
+    onTurnStart: () => {
+      registry.markTurnRunning(sessionId)
+    },
+  })
+
+  // 若 session 已有 runtime_session_id（reopen），则 resume Codex thread
+  const existingSession = getSession(db, sessionId)
+  const extSessionId = existingSession?.runtime_session_id || undefined
+
+  const runtimeSession = await runtime.createSession({
+    sessionId,
+    workdir: session.workdir,
+    agentId: session.agent_id,
+    agentContext: context,
+    providerEnv,
+    input: promptStream,
+    ...(extSessionId ? { extSessionId } : {}),
+  })
+
+  registry.openSession({
+    sessionId,
+    agentId: session.agent_id,
+    taskId: session.task_id,
+    runtimeSession,
+    runtimeType: 'codex',
+    turnQueue,
+    firstPromptContext,
+    initialEvents: [], // 已在 openCodexSession 中预填充到 turnQueue
   })
 }
 

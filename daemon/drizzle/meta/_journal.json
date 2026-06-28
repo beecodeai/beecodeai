@@ -127,6 +127,13 @@
       "when": 1782641584922,
       "tag": "0017_next_captain_marvel",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1782644321178,
+      "tag": "0018_cold_pixie",
+      "breakpoints": true
     }
   ]
 }
