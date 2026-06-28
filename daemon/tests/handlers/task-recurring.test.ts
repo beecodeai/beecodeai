@@ -50,7 +50,9 @@ vi.mock('../../src/db/sessions.js', async (importOriginal) => {
 })
 
 vi.mock('../../src/db/database.js', () => ({
-  getDatabase: vi.fn(() => ({})),
+  getDatabase: vi.fn(() => ({
+    transaction: vi.fn((cb: (tx: unknown) => unknown) => cb({})),
+  })),
 }))
 
 vi.mock('../../src/handlers/task-event.js', async (importOriginal) => {
@@ -58,6 +60,7 @@ vi.mock('../../src/handlers/task-event.js', async (importOriginal) => {
   return {
     ...actual,
     handleTaskEvent: vi.fn().mockResolvedValue(undefined),
+    handleTaskEventSync: vi.fn(),
     listTaskEvents: vi.fn(() => []),
   }
 })

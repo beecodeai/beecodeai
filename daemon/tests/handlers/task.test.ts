@@ -271,6 +271,10 @@ describe('handleTaskCreate', () => {
     })) as TaskRow
     expect(r.id).toBe('repo1_1')
     expect(r.title).toBe('New task')
+    expect(handleTaskEventSync).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'task_created', new_title: 'New task' }),
+      expect.anything(),
+    )
     expect(broadcastTaskCreated).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'repo1_1', title: 'New task' }),
     )
@@ -286,13 +290,14 @@ describe('handleTaskCreate', () => {
       author_id: 'boss',
       author_type: 'human',
     })
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
+    expect(handleTaskEventSync).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'task_created',
         new_title: 'New task',
         content: '详细描述内容',
       }),
+      expect.anything(),
     )
   })
 
@@ -305,8 +310,11 @@ describe('handleTaskCreate', () => {
       author_id: 'boss',
       author_type: 'human',
     })
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'task_created' }))
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
+    expect(handleTaskEventSync).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'task_created' }),
+      expect.anything(),
+    )
   })
 
   it('with empty description: only creates task_created event', async () => {
@@ -319,7 +327,7 @@ describe('handleTaskCreate', () => {
       author_id: 'boss',
       author_type: 'human',
     })
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -969,12 +977,13 @@ describe('task handlers 透传 author', () => {
       author_id: 'claude-dev',
       author_type: 'agent',
     })
-    expect(handleTaskEvent).toHaveBeenCalledWith(
+    expect(handleTaskEventSync).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'task_created',
         author_id: 'claude-dev',
         author_type: 'agent',
       }),
+      expect.anything(),
     )
   })
 
@@ -987,11 +996,12 @@ describe('task handlers 透传 author', () => {
       author_id: 'boss',
       author_type: 'human',
     })
-    expect(handleTaskEvent).toHaveBeenCalledWith(
+    expect(handleTaskEventSync).toHaveBeenCalledWith(
       expect.objectContaining({
         author_id: 'boss',
         author_type: 'human',
       }),
+      expect.anything(),
     )
   })
 

@@ -5,7 +5,7 @@
  * 时间戳存储为 integer epoch ms，不使用 drizzle 的 Date 转换。
  * JSON 数组字段（agentIds 等）存储为 JSON 字符串，手动 parse/stringify。
  */
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 export const agents = sqliteTable('agents', {
   id: text('id').primaryKey(),
@@ -76,6 +76,7 @@ export const tasks = sqliteTable(
   },
   (table) => [
     index('idx_tasks_repo_id').on(table.repoId),
+    uniqueIndex('idx_tasks_repo_id_num').on(table.repoId, table.num),
     index('idx_tasks_status').on(table.status),
     index('idx_tasks_created_at').on(table.createdAt),
     index('idx_tasks_updated_at').on(table.updatedAt),
