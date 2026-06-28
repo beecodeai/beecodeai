@@ -75,9 +75,11 @@ export interface AgentContext {
   agent: { id: string; display_name: string; description: string }
   repo: {
     id: string
+    repo_type: string
     git_url: string | null
     branch: string
     description: string | null
     subdirectory: string | null
+    local_path: string | null
   }
 }

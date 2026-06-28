@@ -21,11 +21,15 @@ export const repos = sqliteTable(
   'repos',
   {
     id: text('id').primaryKey(),
+    /** 代码库类型：'git'（默认）| 'local_path'（固定路径） */
+    repoType: text('repo_type').notNull().default('git'),
     gitUrl: text('git_url'),
     branch: text('branch').default('main'),
     description: text('description'),
     /** 工作子目录（相对路径），用于 Monorepo 支持；null 表示使用仓库根目录 */
     subdirectory: text('subdirectory'),
+    /** 固定本地路径（仅 repo_type='local_path' 时使用），支持 ~ 展开为 home 目录 */
+    localPath: text('local_path'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

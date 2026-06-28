@@ -217,10 +217,12 @@ async function doOpen(
       },
       repo: {
         id: repo.id,
+        repo_type: repo.repo_type,
         git_url: repo.git_url,
         branch: repo.branch,
         description: repo.description,
         subdirectory: repo.subdirectory,
+        local_path: repo.local_path,
       },
     }
   }

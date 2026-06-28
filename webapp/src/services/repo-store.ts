@@ -5,7 +5,7 @@
  * 通过 SDK client.repo.* 读写，启动时调用 fetchRepos() 同步。
  */
 import { create } from 'zustand'
-import type { RepoResponse } from '@/lib/schemas/repos-rest.js'
+import type { RepoResponse, RepoType } from '@/lib/schemas/repos-rest.js'
 import { getClient } from '@/services/agent-client.js'
 
 // ---------------------------------------------------------------------------
@@ -14,10 +14,12 @@ import { getClient } from '@/services/agent-client.js'
 
 export interface RepoConfig {
   id: string
+  repoType: RepoType
   gitUrl: string | null
   branch: string
   description: string | null
   subdirectory: string | null
+  localPath: string | null
   createdAt: number
   updatedAt: number
 }
@@ -32,18 +34,22 @@ interface RepoActions {
   fetchRepos: () => Promise<void>
   addRepo: (data: {
     id: string
+    repoType?: RepoType
     gitUrl?: string
     branch?: string
     description?: string
     subdirectory?: string | null
+    localPath?: string | null
   }) => Promise<RepoConfig>
   updateRepo: (
     id: string,
     updates: {
+      repoType?: RepoType
       gitUrl?: string
       branch?: string
       description?: string
       subdirectory?: string | null
+      localPath?: string | null
     },
   ) => Promise<void>
   removeRepo: (id: string) => Promise<void>
@@ -60,10 +66,12 @@ export type RepoStore = RepoState & RepoActions
 function fromApi(r: RepoResponse): RepoConfig {
   return {
     id: r.id,
+    repoType: r.repo_type as RepoType,
     gitUrl: r.git_url,
     branch: r.branch,
     description: r.description,
     subdirectory: r.subdirectory,
+    localPath: r.local_path,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -96,10 +104,12 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (!client) throw new Error('未连接 daemon')
     const res = await client.repo.create({
       id: data.id,
+      repo_type: data.repoType,
       git_url: data.gitUrl,
       branch: data.branch,
       description: data.description,
       subdirectory: data.subdirectory,
+      local_path: data.localPath,
     })
     const config = fromApi(res)
     set((s) => ({ repos: [...s.repos, config] }))
@@ -111,10 +121,12 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (!client) throw new Error('未连接 daemon')
     const res = await client.repo.update({
       id,
+      repo_type: updates.repoType,
       git_url: updates.gitUrl,
       branch: updates.branch,
       description: updates.description,
       subdirectory: updates.subdirectory,
+      local_path: updates.localPath,
     })
     const config = fromApi(res)
     set((s) => ({
