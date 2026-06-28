@@ -30,6 +30,7 @@
 | [`webapp`](./webapp) | 手机客户端 | React 19 + Capacitor + WebSocket | 打包成 Android APK，通过局域网连接 daemon |
 
 各组件的安装、开发、构建、部署说明见各自目录下的 README。
+架构决策记录见 [docs/architecture-decisions.md](./docs/architecture-decisions.md)。
 
 
 ## 快速开始
