@@ -19,6 +19,7 @@ export interface AgentConfig {
   id: string
   providerId: string
   description: string
+  runtimeType: string
   createdAt: number
   updatedAt: number
 }
@@ -35,6 +36,7 @@ interface AgentActions {
     id: string
     providerId?: string
     description?: string
+    runtimeType?: string
   }) => Promise<AgentConfig>
   updateAgent: (
     id: string,
@@ -60,6 +62,7 @@ function fromApi(api: AgentResponse): AgentConfig {
     id: api.id,
     providerId: api.provider_id,
     description: api.description,
+    runtimeType: api.runtime_type,
     createdAt: api.created_at,
     updatedAt: api.updated_at,
   }
@@ -96,6 +99,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       id: data.id,
       provider_id: data.providerId,
       description: data.description,
+      runtime_type: data.runtimeType,
     })
     const config = fromApi(agent)
     set((state) => ({ agents: [...state.agents, config] }))

@@ -18,7 +18,7 @@ export class AgentModule {
     return this.#http.post('agent/list')
   }
 
-  create(params: CreateAgentParams): Promise<AgentResponse> {
+  create(params: CreateAgentParams & { runtime_type?: string }): Promise<AgentResponse> {
     return this.#http.post('agent/create', { ...params })
   }
 

@@ -45,7 +45,7 @@ export const handleAgentGet: RpcHandler = async (_ctx, rawParams) => {
 
 export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('agent/create', AgentCreateParamsSchema, rawParams)
-  const { id, display_name, provider_id, description } = params
+  const { id, display_name, provider_id, description, runtime_type } = params
 
   const slugErr = validateSlug(id)
   if (slugErr) {
@@ -56,7 +56,7 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
   mkdirSync(dir, { recursive: true })
 
   try {
-    return createAgent(getDatabase(), { id, display_name, provider_id, description })
+    return createAgent(getDatabase(), { id, display_name, provider_id, description, runtime_type })
   } catch (e: unknown) {
     try {
       rmSync(dir, { recursive: true, force: true })

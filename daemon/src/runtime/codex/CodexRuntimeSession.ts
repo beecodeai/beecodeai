@@ -90,12 +90,7 @@ export class CodexRuntimeSession implements IRuntimeSession {
               input: [{ type: 'text', text, text_elements: [] }],
               ...(this.effort
                 ? {
-                    effort: this.effort as
-                      | 'minimal'
-                      | 'low'
-                      | 'medium'
-                      | 'high'
-                      | 'xhigh',
+                    effort: this.effort as 'minimal' | 'low' | 'medium' | 'high' | 'xhigh',
                   }
                 : {}),
             },
