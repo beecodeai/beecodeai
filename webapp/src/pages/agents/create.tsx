@@ -37,10 +37,12 @@ export function AgentCreate() {
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
   const [providerId, setProviderId] = useState('')
+  const [runtimeType, setRuntimeType] = useState('claude')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   const [showModelPicker, setShowModelPicker] = useState(false)
+  const [showRuntimePicker, setShowRuntimePicker] = useState(false)
 
   useEffect(() => {
     if (providers.length === 0) {
@@ -57,6 +59,16 @@ export function AgentCreate() {
         ? `${providerId} (${getProviderModel(providerId, providers)})`
         : providerId
       : ''
+
+  const runtimeLabelMap: Record<string, string> = {
+    claude: 'Claude Code',
+    codex: 'Codex',
+  }
+
+  const runtimeItems: PickerItem[] = [
+    { id: 'claude', label: 'Claude Code', subtitle: 'Anthropic Claude Agent SDK' },
+    { id: 'codex', label: 'Codex', subtitle: 'OpenAI Codex CLI' },
+  ]
 
   const modelItems: PickerItem[] = providers.map((p) => ({
     id: p.id,
@@ -85,6 +97,7 @@ export function AgentCreate() {
         id: slug,
         description: description || undefined,
         providerId,
+        runtimeType,
       })
       toast.success('Agent 已创建')
       navigate(`/agents/${slug}`, { replace: true })
@@ -122,6 +135,20 @@ export function AgentCreate() {
               onChange={(e) => setDescription(e.target.value)}
               placeholder="可选，Agent 的描述信息"
             />
+          </FormField>
+
+          <FormField label="Runtime">
+            <button
+              type="button"
+              onClick={() => setShowRuntimePicker(true)}
+              className={cn(
+                'w-full flex items-center justify-between py-2.5 text-sm',
+                runtimeType ? 'text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              <span>{runtimeLabelMap[runtimeType] || '选择 Runtime'}</span>
+              <ChevronRight size={16} className="text-muted-foreground" />
+            </button>
           </FormField>
 
           <FormField label="模型" required>
@@ -166,6 +193,14 @@ export function AgentCreate() {
         selectedId={providerId}
         onSelect={(item) => setProviderId(item.id)}
         onClose={() => setShowModelPicker(false)}
+      />
+      <PickerModal
+        visible={showRuntimePicker}
+        title="选择 Runtime"
+        items={runtimeItems}
+        selectedId={runtimeType}
+        onSelect={(item) => setRuntimeType(item.id)}
+        onClose={() => setShowRuntimePicker(false)}
       />
     </PageLayout>
   )

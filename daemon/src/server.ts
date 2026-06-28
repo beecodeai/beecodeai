@@ -22,6 +22,8 @@ import { MAX_BODY_BYTES, toNodeHandler } from './http-bridge'
 import type { Router } from './router'
 import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
+import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
+import { getRuntimeManager } from './runtime/manager'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
@@ -91,6 +93,14 @@ export class AgentServer {
     }
     this.registry = initRegistry(registryOpts)
     this.router = createRouter()
+
+    // 注册 ClaudeRuntime 单例到 RuntimeManager
+    try {
+      getRuntimeManager().register(new ClaudeRuntime())
+      console.log('[server] Registered ClaudeRuntime to RuntimeManager')
+    } catch (e) {
+      console.warn('[server] Failed to register ClaudeRuntime:', e)
+    }
 
     const app = buildApp({
       registry: this.registry,
