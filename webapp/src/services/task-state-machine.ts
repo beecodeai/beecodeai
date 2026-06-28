@@ -152,12 +152,25 @@ function handleAgentsPaused(event: TaskEvent, task: TaskConfig): TaskConfig {
 
 function handleStageChanged(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as StageChangedEvent
-  return {
+  const result: TaskConfig = {
     ...task,
     stage: e.new_stage,
     updatedAt: e.created_at,
     lastEventId: e.id,
   }
+  // 处理 add_agents（与 handleAgentsUpdated 逻辑一致）
+  if (e.add_agents && e.add_agents.length > 0) {
+    const agentIds = [...task.agentIds]
+    const pausedIds = [...(task.pausedAgentIds ?? [])]
+    const addSet = new Set(e.add_agents)
+    for (const id of e.add_agents) {
+      if (!agentIds.includes(id)) agentIds.push(id)
+    }
+    result.agentIds = agentIds
+    // add 时同步从 paused 清理，保证互斥
+    result.pausedAgentIds = pausedIds.filter((id) => !addSet.has(id))
+  }
+  return result
 }
 
 function handleTaskClosed(event: TaskEvent, task: TaskConfig): TaskConfig {

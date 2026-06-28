@@ -63,6 +63,33 @@ describe('formatTaskEvent — XML 格式化', () => {
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toContain('title="a &lt; b &gt; c &amp; d"')
     })
+
+    it('有 content 时输出带 CDATA 的标签', () => {
+      const event = makeEvent({
+        type: 'task_created',
+        author_id: 'boss',
+        new_title: '新任务',
+        repo_id: 'repo1',
+        content: '这是任务描述',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<task-created author="boss" title="新任务" repo="repo1" time="${BASE_TIME_STR}"><![CDATA[这是任务描述]]></task-created>`,
+      )
+    })
+
+    it('无 content 时输出自闭合标签', () => {
+      const event = makeEvent({
+        type: 'task_created',
+        author_id: 'boss',
+        new_title: '新任务',
+        repo_id: 'repo1',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<task-created author="boss" title="新任务" repo="repo1" time="${BASE_TIME_STR}" />`,
+      )
+    })
   })
 
   describe('title_changed', () => {
@@ -321,6 +348,100 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).not.toContain('(file: ')
     })
   })
+
+  describe('stage_changed', () => {
+    it('无 content 时输出自闭合标签', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'in-progress',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<stage-changed author="boss" old="(无)" new="in-progress" time="${BASE_TIME_STR}" />`,
+      )
+    })
+
+    it('有 content 时输出带 CDATA 的标签', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'review',
+        content: '任务已进入 review 阶段',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<stage-changed author="boss" old="(无)" new="review" time="${BASE_TIME_STR}"><![CDATA[任务已进入 review 阶段]]></stage-changed>`,
+      )
+    })
+
+    it('content 含特殊字符时不需要 escape（CDATA 内部）', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: 'dev',
+        new_stage: 'qa',
+        content: '请 <qa-agent> 测试 & 验证',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<![CDATA[请 <qa-agent> 测试 & 验证]]>')
+    })
+
+    it('content 含 attachment:// 链接 → 转换为绝对路径', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'review',
+        content: '截图: ![img](attachment://20260617/uuid.png)',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('attachment://20260617/uuid.png')
+      expect(out).toContain('.beecodeai-v4/uploads/20260617/uuid.png')
+    })
+
+    it('有 add_agents 时输出 added 属性', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'deploy',
+        add_agents: ['deploy-agent', 'monitor-agent'],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<stage-changed author="boss" old="(无)" new="deploy" time="${BASE_TIME_STR}" added="deploy-agent, monitor-agent" />`,
+      )
+    })
+
+    it('add_agents 含自己时翻译为"你"', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'deploy',
+        add_agents: ['agent-a', 'other-agent'],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('added="你, other-agent"')
+    })
+
+    it('content + add_agents 同时存在', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'qa',
+        content: '进入 QA 阶段',
+        add_agents: ['qa-agent'],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('added="qa-agent"')
+      expect(out).toContain('<![CDATA[进入 QA 阶段]]>')
+    })
+  })
 })
 
 describe('formatBatch', () => {
@@ -545,6 +666,74 @@ describe('buildFirstPrompt — 头部 Markdown + 中途加入判断', () => {
           author_id: 'boss',
           author_type: 'human',
           content: 'hi',
+        }),
+      ]
+      const out = buildFirstPrompt(events, 'agent-a', ctx)
+      expect(out).toContain('中途加入')
+    })
+
+    it('场景 7：通过 stage_changed.add_agents 首次分配 → 首次分配', () => {
+      const events: TaskEvent[] = [
+        makeEvent({
+          type: 'task_created',
+          author_id: 'boss',
+          new_title: 'T',
+          repo_id: 'r',
+        }),
+        makeEvent({
+          type: 'stage_changed',
+          author_id: 'boss',
+          old_stage: null,
+          new_stage: 'in-progress',
+          add_agents: ['agent-a'],
+        }),
+      ]
+      const out = buildFirstPrompt(events, 'agent-a', ctx)
+      expect(out).toContain('你已被分配到此任务')
+      expect(out).not.toContain('中途加入')
+    })
+
+    it('场景 8：stage_changed.add_agents 含多个 agent，自己是其中之一 → 首次分配', () => {
+      const events: TaskEvent[] = [
+        makeEvent({
+          type: 'task_created',
+          author_id: 'boss',
+          new_title: 'T',
+          repo_id: 'r',
+        }),
+        makeEvent({
+          type: 'stage_changed',
+          author_id: 'boss',
+          old_stage: null,
+          new_stage: 'deploy',
+          add_agents: ['agent-a', 'agent-b'],
+        }),
+      ]
+      const out = buildFirstPrompt(events, 'agent-a', ctx)
+      expect(out).toContain('你已被分配到此任务')
+      expect(out).not.toContain('中途加入')
+    })
+
+    it('场景 9：stage_changed.add_agents 在其他 agent 之后 → 中途加入', () => {
+      const events: TaskEvent[] = [
+        makeEvent({
+          type: 'task_created',
+          author_id: 'boss',
+          new_title: 'T',
+          repo_id: 'r',
+        }),
+        makeEvent({
+          type: 'agents_updated',
+          author_id: 'boss',
+          add: ['agent-b'],
+          remove: [],
+        }),
+        makeEvent({
+          type: 'stage_changed',
+          author_id: 'boss',
+          old_stage: null,
+          new_stage: 'qa',
+          add_agents: ['agent-a', 'qa-agent'],
         }),
       ]
       const out = buildFirstPrompt(events, 'agent-a', ctx)

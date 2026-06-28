@@ -45,8 +45,16 @@ export function TaskDetailSheet({
   const [actionId, setActionId] = useState<string | null>(null)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
 
-  // 统计：评论数、事件数
-  const commentCount = eventLogs.filter((e) => e.type === 'comment').length
+  // 统计：评论数（含 stage_changed/task_created 的 content）、事件数
+  const commentCount = eventLogs.filter((e) => {
+    if (e.type === 'comment') return true
+    if (
+      (e.type === 'stage_changed' || e.type === 'task_created') &&
+      (e as { content?: string }).content
+    )
+      return true
+    return false
+  }).length
   const eventCount = eventLogs.length
 
   const handleEdit = () => {

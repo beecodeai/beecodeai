@@ -29,6 +29,8 @@ export interface TaskCreatedEvent {
   // repo_id 不持久化（不可变字段），listTaskEvents 时从 tasks 表查回填
   new_title: string
   repo_id: string
+  /** 任务描述（合并自 description → comment 事件，避免拆分为两个事件） */
+  content?: string
 }
 
 export interface TitleChangedEvent {
@@ -117,6 +119,10 @@ export interface StageChangedEvent {
   // 操作数（null 表示未设置阶段）
   old_stage: string | null
   new_stage: string | null
+  /** 阶段自动评论（合并自 stage auto_comment → comment 事件，避免拆分为两个事件） */
+  content?: string
+  /** 自动分配的 agent（合并自 mentioned_agent_ids → agents_updated 事件，避免拆分为两个事件） */
+  add_agents?: string[]
 }
 
 export interface TaskTriggeredEvent {

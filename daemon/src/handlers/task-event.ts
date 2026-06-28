@@ -41,7 +41,9 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
       agentsAdded:
         event.type === 'agents_updated' || event.type === 'agents_paused'
           ? JSON.stringify(event.add)
-          : null,
+          : event.type === 'stage_changed' && event.add_agents
+            ? JSON.stringify(event.add_agents)
+            : null,
       agentsRemoved:
         event.type === 'agents_updated' || event.type === 'agents_paused'
           ? JSON.stringify(event.remove)
@@ -255,11 +257,22 @@ function applyEventToTask(
       }
     }
 
-    case 'stage_changed':
-      return {
-        ...base,
-        stage: event.new_stage,
+    case 'stage_changed': {
+      const result: Record<string, unknown> = { ...base, stage: event.new_stage }
+      // add_agents: 自动分配 mentioned agents（与 agents_updated 投影逻辑一致）
+      if (event.add_agents && event.add_agents.length > 0) {
+        const agentIds = JSON.parse(task.agentIds) as string[]
+        const pausedIds = JSON.parse(task.pausedAgentIds ?? '[]') as string[]
+        const addSet = new Set(event.add_agents)
+        for (const id of event.add_agents) {
+          if (!agentIds.includes(id)) agentIds.push(id)
+        }
+        result.agentIds = JSON.stringify(agentIds)
+        // add 时同步从 paused 清理，保证互斥
+        result.pausedAgentIds = JSON.stringify(pausedIds.filter((id) => !addSet.has(id)))
       }
+      return result
+    }
 
     case 'task_triggered':
       // task_triggered 不修改 Task 字段（last_triggered_at 由 triggerRecurringTask 直接更新）
@@ -393,6 +406,7 @@ function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): TaskEvent
       type: 'task_created',
       new_title: row.newTitle ?? '',
       repo_id: taskRepoId,
+      ...(row.content ? { content: row.content } : {}),
     }
   }
 
@@ -420,6 +434,8 @@ function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): TaskEvent
       type: 'stage_changed',
       old_stage: row.oldStage ?? null,
       new_stage: row.newStage ?? null,
+      ...(row.content ? { content: row.content } : {}),
+      ...(row.agentsAdded ? { add_agents: JSON.parse(row.agentsAdded) } : {}),
     }
   }
 
