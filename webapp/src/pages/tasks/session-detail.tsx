@@ -3,8 +3,10 @@
  *
  * 从 Store 读取 turns 和 isStreaming，不再自己管理 Generator。
  * 页面只做展示，数据统一在 store 和状态机中管理。
+ *
+ * 订阅逻辑已提取到 useSessionSubscription hook。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { ChatMessageList } from '@/components/chat/chat-message-list'
@@ -12,23 +14,15 @@ import { SessionInfoSheet } from '@/components/chat/session-info-sheet'
 import { PageLayout } from '@/components/page-layout'
 import { SessionDetailHeader } from '@/components/tasks/session-detail-header'
 import { Button } from '@/components/ui'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import type { GitInfo } from '@/lib/schemas/agents-rest'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
 import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store'
-import { subscriptionRegistry } from '@/services/subscription-registry'
 import { useTaskStore } from '@/services/task-store'
-import { getIncrementalAnchor } from '@/utils/session-anchor'
+import { SessionConfirmDialogs } from './session-confirm-dialogs'
+import { useSessionSubscription } from './use-session-subscription'
 
 // ---------------------------------------------------------------------------
 // SessionDetail Page
@@ -49,35 +43,28 @@ export function SessionDetail() {
   const fetchSessions = useSessionStore((s) => s.fetchSessions)
   const turnsMap = useSessionStore((s) => s.turns)
   const loading = useSessionStore((s) => s.loading)
-
-  const task = tasks[taskId ?? '']
-  const allSessions = sessionMap[taskId ?? ''] ?? []
-  const session = allSessions.find((s) => s.id === sessionId)
-
-  // 从原始 state 派生 turns 和 isStreaming，useMemo 保持引用稳定
-  const turns = useMemo(() => turnsMap[sessionId ?? ''] ?? [], [turnsMap, sessionId])
-  const isStreaming = useMemo(() => {
-    return session?.status === 'turn-running'
-  }, [session?.status])
-
-  // Session 失效状态（SDK 死亡 / SessionNotFound / WS 错误）
-  const [sessionFailed, setSessionFailed] = useState(false)
-
-  // 操作状态
-  const [isInterrupting, setIsInterrupting] = useState(false)
-  const [isClosing, setIsClosing] = useState(false)
-  const [showInterruptDialog, setShowInterruptDialog] = useState(false)
-  const [showCloseDialog, setShowCloseDialog] = useState(false)
-
-  // Session 信息状态
-  const [gitInfo, setGitInfo] = useState<GitInfo | null>(null)
-  const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
-  const [showSessionInfo, setShowSessionInfo] = useState(false)
-  // 获取 agents 用于查找 providerId
   const agents = useAgentStore((s) => s.agents)
   const fetchAgents = useAgentStore((s) => s.fetchAgents)
   const providers = useProviderStore((s) => s.providers)
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
+
+  const task = tasks[taskId ?? '']
+  const allSessions = sessionMap[taskId ?? ''] ?? []
+  const session = allSessions.find((s) => s.id === sessionId)
+  const turns = useMemo(() => turnsMap[sessionId ?? ''] ?? [], [turnsMap, sessionId])
+  const isStreaming = session?.status === 'turn-running'
+
+  // 订阅逻辑提取到 hook
+  const { sessionFailed } = useSessionSubscription({ sessionId, session, taskId })
+
+  // 操作/UI 状态
+  const [isInterrupting, setIsInterrupting] = useState(false)
+  const [isClosing, setIsClosing] = useState(false)
+  const [showInterruptDialog, setShowInterruptDialog] = useState(false)
+  const [showCloseDialog, setShowCloseDialog] = useState(false)
+  const [gitInfo, setGitInfo] = useState<GitInfo | null>(null)
+  const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
+  const [showSessionInfo, setShowSessionInfo] = useState(false)
 
   // ─── 初始化 ───────────────────────────────────────────────────────
 
@@ -119,188 +106,70 @@ export function SessionDetail() {
     })()
   }, [sessionId])
 
-  // ─── 页面级生命周期：进入订阅 / 离开取消 / 状态变化 ──────────────
-
-  const subscribedSidRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    if (!sessionId || !session) return
-
-    const sid = sessionId
-    const isTerminal = isTerminalSessionStatus(session.status)
-    const client = getClient()
-
-    // 终态 → 取消所有订阅（包括从活跃 session 导航过来的旧订阅）
-    if (isTerminal) {
-      if (client && subscribedSidRef.current) {
-        client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
-        subscriptionRegistry.unregisterSession(subscribedSidRef.current)
-        subscribedSidRef.current = null
-      }
-      return
-    }
-
-    // 已订阅同一个 session → 跳过
-    if (subscribedSidRef.current === sid) return
-
-    if (!client) return
-
-    // 清理旧的 session 订阅（页面在 session 间导航时）
-    if (subscribedSidRef.current) {
-      client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
-      subscriptionRegistry.unregisterSession(subscribedSidRef.current)
-    }
-
-    subscribedSidRef.current = sid
-
-    void (async () => {
-      // 1. 如果 store 中没有消息，先 HTTP 加载完整历史
-      const store = useSessionStore.getState()
-      const hasMessages = store.messages[sid] && store.messages[sid].length > 0
-      if (!hasMessages) {
-        try {
-          const res = await client.session.getMessages({ sessionId: sid })
-          const msgs = res && Array.isArray(res.messages) ? res.messages : []
-          useSessionStore.getState().setMessages(sid, msgs as unknown[])
-          useSessionStore.getState().buildTurns(sid)
-        } catch (err) {
-          console.error('[SessionDetail] load messages failed:', err)
-        }
-      }
-
-      // 2. 从 store 获取增量定位锚点（uuid 优先，seq 兜底）
-      const { lastUUID, lastSeq } = getIncrementalAnchor(sid)
-      try {
-        const result = await client.subscribeSession(sid, { lastSeq, lastUUID })
-        // 竞态保护：订阅完成时已切换到其他 session → 清理本次订阅
-        if (subscribedSidRef.current !== sid) {
-          client.unsubscribeSession(sid).catch(() => undefined)
-          return
-        }
-        subscriptionRegistry.registerSession(sid)
-
-        // 3. Gap 检测：buffer 截断 vs store 已有数据
-        // seq 路径：lastSeq+1 < firstAvailableSeq → 中间有截断丢失
-        const seqGap = lastSeq >= 0 && lastSeq + 1 < result.firstAvailableSeq
-        // UUID 路径：effectiveLastSeq===-1 表示 lastUUID 在 buffer 中未命中（已截断）
-        const uuidMiss = lastSeq < 0 && lastUUID && result.effectiveLastSeq === -1
-        if (seqGap || uuidMiss) {
-          console.warn(
-            `[SessionDetail] gap detected for ${sid}: lastSeq=${lastSeq} lastUUID=${lastUUID ?? '-'} firstAvailable=${result.firstAvailableSeq}`,
-          )
-          // 重新 HTTP 加载完整历史补齐 gap
-          const res = await client.session.getMessages({ sessionId: sid })
-          const msgs = res && Array.isArray(res.messages) ? res.messages : []
-          useSessionStore.getState().setMessages(sid, msgs as unknown[])
-          useSessionStore.getState().buildTurns(sid)
-        }
-      } catch (err) {
-        console.error('[SessionDetail] subscribe failed:', err)
-        // 仅当仍是当前目标时才清空（避免覆盖新 session 的订阅状态）
-        if (subscribedSidRef.current === sid) {
-          subscribedSidRef.current = null
-        }
-      }
-    })()
-  }, [sessionId, session, session?.status])
-
-  // 组件卸载时取消订阅
-  useEffect(() => {
-    return () => {
-      const sid = subscribedSidRef.current
-      if (!sid) return
-      const c = getClient()
-      if (c) {
-        c.unsubscribeSession(sid).catch(() => undefined)
-        subscriptionRegistry.unregisterSession(sid)
-      }
-      subscribedSidRef.current = null
-    }
-  }, [])
-
-  // ─── 监听 SessionTerminated 事件 ──────────────────────────────────
-
-  useEffect(() => {
-    if (!sessionId) return
-
-    // 检查 session 是否已经结束
-    const currentSession = useSessionStore
-      .getState()
-      .sessions[taskId ?? '']?.find((s) => s.id === sessionId)
-    if (currentSession && isTerminalSessionStatus(currentSession.status)) {
-      setSessionFailed(currentSession.status === 'failed')
-    }
-  }, [sessionId, taskId])
-
   // ─── Callback handlers (no-ops for read-only mode) ────────────────
 
-  const handleToggleTurn = useCallback((turnId: string) => {
-    setExpandedTurns((prev) => {
-      const next = new Set(prev)
-      if (next.has(turnId)) {
-        next.delete(turnId)
-      } else {
-        next.add(turnId)
-      }
-      return next
-    })
-  }, [])
+  const toggleSetItem = useCallback(
+    <T,>(setter: React.Dispatch<React.SetStateAction<Set<T>>>, id: T) => {
+      setter((prev) => {
+        const next = new Set(prev)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      })
+    },
+    [],
+  )
 
-  const handleToggleExpand = useCallback((blockId: string) => {
-    setExpandedBlocks((prev) => {
-      const next = new Set(prev)
-      if (next.has(blockId)) {
-        next.delete(blockId)
-      } else {
-        next.add(blockId)
-      }
-      return next
-    })
-  }, [])
-
+  const handleToggleTurn = useCallback(
+    (turnId: string) => toggleSetItem(setExpandedTurns, turnId),
+    [toggleSetItem],
+  )
+  const handleToggleExpand = useCallback(
+    (blockId: string) => toggleSetItem(setExpandedBlocks, blockId),
+    [toggleSetItem],
+  )
   const noop = useCallback(() => {
     /* placeholder */
   }, [])
 
-  // ─── 中断会话 ──────────────────────────────────────────────────────
+  // ─── 中断 / 关闭 Session ──────────────────────────────────────────
 
-  const handleInterrupt = useCallback(async () => {
-    if (!sessionId || isInterrupting) return
-    setIsInterrupting(true)
-    try {
-      const client = getClient()
-      if (!client) {
-        throw new Error('客户端未连接')
+  const handleSessionAction = useCallback(
+    async (
+      action: 'interrupt' | 'close',
+      setLoading: (v: boolean) => void,
+      closeDialog: () => void,
+    ) => {
+      if (!sessionId) return
+      setLoading(true)
+      try {
+        const client = getClient()
+        if (!client) throw new Error('客户端未连接')
+        if (action === 'interrupt') await client.session.interrupt({ session_id: sessionId })
+        else await client.session.close({ id: sessionId })
+        closeDialog()
+      } catch (err) {
+        console.error(`[SessionDetail] ${action} failed:`, err)
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : `${action === 'interrupt' ? '中断会话' : '关闭 Session'}失败`,
+        )
+      } finally {
+        setLoading(false)
       }
-      await client.session.interrupt({ session_id: sessionId })
-      setShowInterruptDialog(false)
-    } catch (err) {
-      console.error('[SessionDetail] interrupt failed:', err)
-      toast.error(err instanceof Error ? err.message : '中断会话失败')
-    } finally {
-      setIsInterrupting(false)
-    }
-  }, [sessionId, isInterrupting])
+    },
+    [sessionId],
+  )
 
-  // ─── 关闭 Session ──────────────────────────────────────────────────
-
-  const handleClose = useCallback(async () => {
-    if (!sessionId || isClosing) return
-    setIsClosing(true)
-    try {
-      const client = getClient()
-      if (!client) {
-        throw new Error('客户端未连接')
-      }
-      await client.session.close({ id: sessionId })
-      setShowCloseDialog(false)
-    } catch (err) {
-      console.error('[SessionDetail] close failed:', err)
-      toast.error(err instanceof Error ? err.message : '关闭 Session 失败')
-    } finally {
-      setIsClosing(false)
-    }
-  }, [sessionId, isClosing])
+  const handleInterrupt = useCallback(
+    () => handleSessionAction('interrupt', setIsInterrupting, () => setShowInterruptDialog(false)),
+    [handleSessionAction],
+  )
+  const handleClose = useCallback(
+    () => handleSessionAction('close', setIsClosing, () => setShowCloseDialog(false)),
+    [handleSessionAction],
+  )
 
   // ─── 404 处理 ─────────────────────────────────────────────────────
 
@@ -324,8 +193,6 @@ export function SessionDetail() {
   }
 
   const displayStatus = session?.status ?? 'idle'
-
-  // 获取模型名称
   const agentConfig = session?.agentId ? agents.find((a) => a.id === session.agentId) : undefined
   const model =
     agentConfig && providers.length > 0
@@ -387,64 +254,16 @@ export function SessionDetail() {
         </div>
       )}
 
-      {/* 中断确认对话框 */}
-      <Dialog open={showInterruptDialog} onOpenChange={setShowInterruptDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>中断会话</DialogTitle>
-            <DialogDescription>
-              确定要中断当前会话吗？中断后 Agent 将停止工作，但 Session
-              仍保持打开状态，可以继续发送消息。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">
-            <Button
-              variant="ghost"
-              className="w-full sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
-              onClick={() => setShowInterruptDialog(false)}
-            >
-              取消
-            </Button>
-            <Button
-              variant="ghost"
-              className="w-full sm:w-auto bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-full"
-              onClick={handleInterrupt}
-              disabled={isInterrupting}
-            >
-              {isInterrupting ? '中断中...' : '确认中断'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* 关闭确认对话框 */}
-      <Dialog open={showCloseDialog} onOpenChange={setShowCloseDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>关闭 Session</DialogTitle>
-            <DialogDescription>
-              确定要关闭当前 Session 吗？关闭后 Session 将结束，无法再发送消息。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">
-            <Button
-              variant="ghost"
-              className="w-full sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
-              onClick={() => setShowCloseDialog(false)}
-            >
-              取消
-            </Button>
-            <Button
-              variant="ghost"
-              className="w-full sm:w-auto bg-red-50 hover:bg-red-100 text-red-600 rounded-full"
-              onClick={handleClose}
-              disabled={isClosing}
-            >
-              {isClosing ? '关闭中...' : '确认关闭'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SessionConfirmDialogs
+        showInterruptDialog={showInterruptDialog}
+        setShowInterruptDialog={setShowInterruptDialog}
+        isInterrupting={isInterrupting}
+        handleInterrupt={handleInterrupt}
+        showCloseDialog={showCloseDialog}
+        setShowCloseDialog={setShowCloseDialog}
+        isClosing={isClosing}
+        handleClose={handleClose}
+      />
 
       {/* Session 信息面板 */}
       <SessionInfoSheet
