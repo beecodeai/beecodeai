@@ -413,7 +413,10 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
   // 1. 关闭所有关联的未结束 session
   await closeTaskSessions(ctx, db, taskId)
 
-  // 2. 事件写入（task_closed + 链式创建）
+  // 2. 事务前收集用户评论（避免跨连接读问题，与 handleTaskClose 一致）
+  const description = collectUserCommentsBeforeAgent(taskId)
+
+  // 3. 事件写入（task_closed + 链式创建）
   const createdAt = Date.now()
   const closeEvent: TaskEvent = {
     id: 0,
@@ -428,7 +431,7 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
   const newTask = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb
     handleTaskEventSync(closeEvent, txa)
-    return createNextRecurringInstance(txa, task, closeEvent, undefined, eventsToBroadcast)
+    return createNextRecurringInstance(txa, task, closeEvent, description, eventsToBroadcast)
   })
 
   // 3. 事务提交后统一广播
