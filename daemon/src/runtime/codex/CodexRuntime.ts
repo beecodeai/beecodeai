@@ -30,20 +30,21 @@ export class CodexRuntime implements IRuntime {
     const baseUrl = opts.providerEnv.OPENAI_BASE_URL || undefined
     const model = opts.providerEnv.OPENAI_MODEL || undefined
 
-    // app-server 通过 codex CLI 子进程通信，auth 经环境变量传递：
-    //   CODEX_API_KEY → codex CLI 指定 API key（优先于 ~/.codex/auth.json 的 login 认证）
-    //   文档依据：@openai/codex-sdk 源码 `env.CODEX_API_KEY = args.apiKey`
-    //   OPENAI_BASE_URL → 自定义 provider 地址（codex config 中 openai_base_url）
+    // app-server auth 通过环境变量 + CLI args 传递：
+    //   CODEX_API_KEY → codex CLI API key（环境变量）
+    //   --config openai_base_url → 自定义 provider 地址（CLI flag，codex 不读 OPENAI_BASE_URL env）
     const env: Record<string, string> = {}
     for (const [k, v] of Object.entries(process.env)) {
       if (v !== undefined) env[k] = v
     }
-    // CODEX_API_KEY 是 codex CLI 识别 API key 的正确环境变量
-    // 当设置时优先于 ~/.codex/auth.json 的 login 认证
     env.CODEX_API_KEY = apiKey
+
+    // 构建 app-server 启动参数
+    const args = ['app-server', '--listen', 'stdio://']
     if (baseUrl) {
-      // codex CLI 通过 --config openai_base_url=... 或 OPENAI_BASE_URL env 识别自定义地址
-      env.OPENAI_BASE_URL = baseUrl
+      // codex 通过 --config 识别自定义 openai_base_url，
+      // 不读 OPENAI_BASE_URL 环境变量
+      args.push('--config', `openai_base_url="${baseUrl}"`)
     }
 
     // 延迟 import 避免 Claude 路径加载 app-server 依赖
@@ -53,6 +54,7 @@ export class CodexRuntime implements IRuntime {
       clientInfo: { name: 'beecodeai-daemon', version: '0.1.0' },
       cwd: opts.workdir,
       env,
+      args,
     })
 
     let threadId: string
