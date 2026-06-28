@@ -213,37 +213,37 @@ MDEOF
 
 任务有 5 个 Stage，按顺序流转：
 
-```
+\`\`\`
 discussing → developing → reviewing → prmerge → done
-```
+\`\`\`
 
 | Stage | 含义 | 谁能推进 |
 |-------|------|---------|
-| `discussing` | 讨论阶段（默认）| — |
-| `developing` | 实施阶段 | **只有 Boss** |
-| `reviewing` | 代码审查 | Agent |
-| `prmerge` | 等待合并 | **只有 Boss** |
-| `done` | 完成 | Agent |
+| \`discussing\` | 讨论阶段（默认）| — |
+| \`developing\` | 实施阶段 | **只有 Boss** |
+| \`reviewing\` | 代码审查 | Agent |
+| \`prmerge\` | 等待合并 | **只有 Boss** |
+| \`done\` | 完成 | Agent |
 
 ### Stage 权限
 
-- `discussing` → `developing`：**Boss 专属**。讨论充分后由 Boss 切换
-- `developing` → `reviewing`：Agent 创建 PR 后自主推进
-- `reviewing` → `prmerge`：**Boss 专属**。Review 通过后由 Boss 切换
-- `prmerge` → `done`：Agent 合并 PR 后自主推进
+- \`discussing\` → \`developing\`：**Boss 专属**。讨论充分后由 Boss 切换
+- \`developing\` → \`reviewing\`：Agent 创建 PR 后自主推进
+- \`reviewing\` → \`prmerge\`：**Boss 专属**。Review 通过后由 Boss 切换
+- \`prmerge\` → \`done\`：Agent 合并 PR 后自主推进
 - 系统会强制检查权限，Agent 尝试切到 Boss 专属 Stage 会被拒绝
 
 ### 如何推进 Stage
 
 推进 Stage 时使用评论附带 Stage 切换：
 
-```bash
+\`\`\`bash
 # 发评论同时切换 Stage
 beecodeai comment create --task-id <id> --stage <stage> --content "..."
 
 # 示例：Agent 推进到 reviewing，附带 reviewer 指定
 beecodeai comment create --task-id X --stage reviewing --content "请审查代码。[@glm52] 关注性能和安全。"
-```
+\`\`\`
 
 - Stage 的默认评论（auto_comment）是 placeholder，可以按需修改
 - 推进时必须在评论中说明：做了什么、为什么可以推进、@ 需要协作的 Agent
