@@ -31,14 +31,18 @@ export class CodexRuntime implements IRuntime {
     const model = opts.providerEnv.OPENAI_MODEL || undefined
 
     // app-server 通过 codex CLI 子进程通信，auth 经环境变量传递：
-    //   OPENAI_API_KEY → codex CLI 优先用 env key（而非 ~/.codex/auth.json）
-    //   OPENAI_BASE_URL → 自定义 provider 地址
+    //   CODEX_API_KEY → codex CLI 指定 API key（优先于 ~/.codex/auth.json 的 login 认证）
+    //   文档依据：@openai/codex-sdk 源码 `env.CODEX_API_KEY = args.apiKey`
+    //   OPENAI_BASE_URL → 自定义 provider 地址（codex config 中 openai_base_url）
     const env: Record<string, string> = {}
     for (const [k, v] of Object.entries(process.env)) {
       if (v !== undefined) env[k] = v
     }
-    env.OPENAI_API_KEY = apiKey
+    // CODEX_API_KEY 是 codex CLI 识别 API key 的正确环境变量
+    // 当设置时优先于 ~/.codex/auth.json 的 login 认证
+    env.CODEX_API_KEY = apiKey
     if (baseUrl) {
+      // codex CLI 通过 --config openai_base_url=... 或 OPENAI_BASE_URL env 识别自定义地址
       env.OPENAI_BASE_URL = baseUrl
     }
 
