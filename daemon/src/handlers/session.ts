@@ -124,6 +124,30 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
+  // ═══ OpenCode 路径：session.messages() REST API ═══
+  if (session.runtime_type === 'opencode') {
+    if (!session.runtime_session_id) {
+      // 新建 session 尚未有 opencode session ID → 返回空
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
+
+    try {
+      const { getOpenCodeHistory } = await import('../runtime/opencode/history')
+      const { createOpencodeClient } = await import('@opencode-ai/sdk')
+      const baseUrl = process.env.OPENCODE_BASE_URL || 'http://127.0.0.1:4096'
+      const client = createOpencodeClient({ baseUrl })
+      const result = await getOpenCodeHistory(client, session.runtime_session_id)
+      return SessionMessagesEnvelopeSchema.parse({ messages: result })
+    } catch (e) {
+      console.warn(
+        `[session/getMessages] Failed to get OpenCode history for session ${params.session_id}:`,
+        e instanceof Error ? e.message : String(e),
+      )
+      // 降级：返回空消息
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
+  }
+
   // ═══ Claude 路径：SDK getSessionMessages ═══
   const rawMessages = await getSessionMessages(params.session_id, {
     dir: session.workdir,

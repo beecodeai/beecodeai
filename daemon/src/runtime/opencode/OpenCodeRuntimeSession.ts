@@ -1,0 +1,258 @@
+/**
+ * OpenCodeRuntimeSession — IRuntimeSession 的 OpenCode 实现
+ *
+ * 适配模式：每 turn 新建 SSE + promptAsync
+ *   for await (userMsg of input) → event.subscribe() → promptAsync() → SSE → yield
+ *
+ * 关键约束（来自端到端验证）：
+ * 1. 必须先订阅 SSE，后调用 promptAsync（否则丢失早期事件）
+ * 2. 每 turn 新建 SSE 连接（for-await+break 会关闭 generator，不能复用）
+ * 3. TextPart 只在 hasTimeEnd 时 yield（终态全量）
+ * 4. ToolPart 只在 completed/error 时 yield
+ * 5. interrupt: abort + currentStream.return() 双管齐下
+ */
+
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { OpencodeClient } from '@opencode-ai/sdk'
+import type { SessionStatus } from '../../session/sdk-adapter'
+import type { IRuntimeSession } from '../interface'
+import { toSDKMessage } from '../types'
+import { convertPart } from './converter'
+
+/** OpenCodeRuntimeSession 初始化参数 */
+export interface OpenCodeSessionInit {
+  sessionId: string
+  /** OpenCode session ID（ses_xxx） */
+  opencodeSessionId: string
+  /** OpenCode 客户端 */
+  client: OpencodeClient
+  /** Prompt 输入流 */
+  input: AsyncIterable<SDKUserMessage>
+  /** agent 名称（可选） */
+  agentName?: string
+  /** model 配置（可选） */
+  modelConfig?: { providerID: string; modelID: string }
+  /** server 实例（自动启动时需要 close） */
+  serverInstance?: { close(): void } | null
+}
+
+export class OpenCodeRuntimeSession implements IRuntimeSession {
+  readonly sessionId: string
+  private readonly opencodeSessionId: string
+  private readonly client: OpencodeClient
+  private readonly input: AsyncIterable<SDKUserMessage>
+  private readonly agentName?: string
+  private readonly modelConfig?: { providerID: string; modelID: string }
+  private readonly serverInstance?: { close(): void } | null
+
+  private _status: SessionStatus = 'idle'
+  private _lastTurnAt: number | undefined
+  private _currentStream: AsyncGenerator<unknown> | null = null
+
+  constructor(init: OpenCodeSessionInit) {
+    this.sessionId = init.sessionId
+    this.opencodeSessionId = init.opencodeSessionId
+    this.client = init.client
+    this.input = init.input
+    this.agentName = init.agentName
+    this.modelConfig = init.modelConfig
+    this.serverInstance = init.serverInstance
+  }
+
+  get status(): SessionStatus {
+    return this._status
+  }
+
+  get lastTurnStartedAt(): number | undefined {
+    return this._lastTurnAt
+  }
+
+  // ─── IRuntimeSession 方法 ──────────────────────────────────────
+
+  async *messages(): AsyncGenerator<SDKMessage> {
+    try {
+      for await (const userMsg of this.input) {
+        // 提取纯文本内容
+        const text = extractTextContent(userMsg)
+        if (!text) continue
+
+        // 开始 turn
+        this._status = 'turn-running'
+        this._lastTurnAt = Date.now()
+
+        // 1. 每 turn 新建 SSE（glm52 方案）
+        const { stream } = await this.client.event.subscribe()
+        this._currentStream = stream as AsyncGenerator<unknown>
+
+        // 2. 先订阅后 prompt（关键顺序！）
+        const promptBody: Record<string, unknown> = {
+          parts: [{ type: 'text', text }],
+        }
+        if (this.agentName) {
+          promptBody.agent = this.agentName
+        }
+        if (this.modelConfig) {
+          promptBody.model = this.modelConfig
+        }
+
+        await this.client.session.promptAsync({
+          path: { id: this.opencodeSessionId },
+          body: promptBody as never,
+        })
+
+        // 3. 消费 SSE 事件到 session.idle
+        let hasResult = false
+        try {
+          for await (const event of stream) {
+            // 容错处理：event 可能是未声明的类型
+            const e = event as { type?: string; properties?: Record<string, unknown> }
+            if (!e.type) continue
+
+            // 过滤非当前 session 的事件
+            const props = e.properties as Record<string, unknown> | undefined
+            const propSessionId = props?.sessionID as string | undefined
+            if (propSessionId && propSessionId !== this.opencodeSessionId) continue
+
+            switch (e.type) {
+              case 'message.part.updated': {
+                const part = props?.part
+                if (part) {
+                  const runtimeMessages = convertPart(part)
+                  for (const rm of runtimeMessages) {
+                    yield toSDKMessage(rm)
+                  }
+                }
+                break
+              }
+              case 'session.idle': {
+                // turn 完成
+                if (!hasResult) {
+                  yield toSDKMessage({
+                    type: 'result',
+                    status: 'success',
+                    text: 'Turn completed',
+                  })
+                  hasResult = true
+                }
+                // break 会关闭 stream（每 turn 新建，安全）
+                break
+              }
+              case 'session.status': {
+                // 检查是否出错
+                const status = props?.status as { type?: string; message?: string } | undefined
+                if (status?.type === 'retry') {
+                  // 重试中，继续等待
+                }
+                break
+              }
+              default:
+                // 其他事件（message.part.delta, message.updated 等）忽略
+                break
+            }
+
+            if (hasResult) break
+          }
+        } catch (err) {
+          // SSE 流异常（如连接断开）
+          if (!hasResult) {
+            const errMsg = err instanceof Error ? err.message : String(err)
+            console.error(`[opencode-runtime] session ${this.sessionId} SSE error: ${errMsg}`)
+            yield toSDKMessage({
+              type: 'terminated',
+              reason: errMsg,
+            })
+            this._status = 'dead'
+            return
+          }
+        }
+
+        this._currentStream = null
+
+        if (this._status === 'turn-running') {
+          this._status = 'idle'
+        }
+      }
+    } finally {
+      // 清理 server 实例（如果是自动启动的）
+      if (this.serverInstance) {
+        try {
+          this.serverInstance.close()
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  async interrupt(): Promise<void> {
+    if (this._status !== 'turn-running') return
+
+    // 双管齐下：abort + 关闭 stream
+    try {
+      await this.client.session.abort({
+        path: { id: this.opencodeSessionId },
+      })
+    } catch {
+      // abort 可能失败，忽略
+    }
+
+    // 主动关闭当前 stream，让内层 for-await 收到 done
+    if (this._currentStream) {
+      try {
+        await this._currentStream.return(undefined)
+      } catch {
+        // stream 可能已关闭，忽略
+      }
+      this._currentStream = null
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this._status === 'dead') return
+    this._status = 'closing'
+
+    // 关闭当前 stream
+    if (this._currentStream) {
+      try {
+        await this._currentStream.return(undefined)
+      } catch {
+        // ignore
+      }
+      this._currentStream = null
+    }
+
+    // 清理 server 实例
+    if (this.serverInstance) {
+      try {
+        this.serverInstance.close()
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+// ─── helpers ──────────────────────────────────────────────────────────
+
+/**
+ * 从 SDKUserMessage 中提取纯文本内容。
+ * 取 text block 的文本内容，跳过 tool_result 等非文本内容。
+ */
+function extractTextContent(msg: SDKUserMessage): string {
+  const content = (msg as unknown as Record<string, unknown>)?.message
+  if (!content) return ''
+
+  const msgContent = (content as Record<string, unknown>)?.content
+  if (typeof msgContent === 'string') return msgContent
+  if (!Array.isArray(msgContent)) return ''
+
+  const parts: string[] = []
+  for (const block of msgContent) {
+    if (block && typeof block === 'object' && 'type' in block) {
+      if (block.type === 'text' && 'text' in block) {
+        parts.push(block.text as string)
+      }
+    }
+  }
+  return parts.join('\n')
+}
