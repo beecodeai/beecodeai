@@ -408,7 +408,7 @@ function createNextRecurringInstance(
 export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string): Promise<void> {
   const db = getDatabase()
   const task = getTask(db, taskId)
-  if (!task || !task.is_recurring || task.status !== 'open') return
+  if (!task?.is_recurring || task.status !== 'open') return
 
   // 1. 关闭所有关联的未结束 session
   await closeTaskSessions(ctx, db, taskId)
