@@ -67,6 +67,13 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     return this._lastTurnAt
   }
 
+  /** 标记 turn 开始（registry 调用） */
+  markTurnStart(): void {
+    if (this._status === 'dead' || this._status === 'closing') return
+    this._status = 'turn-running'
+    this._lastTurnAt = Date.now()
+  }
+
   // ─── IRuntimeSession 方法 ──────────────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
@@ -101,6 +108,8 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         })
 
         // 3. 消费 SSE 事件到 session.idle
+        //    用 Map 追踪本 turn 的 text/reasoning parts，idle 时 flush 兜底
+        const pendingParts = new Map<string, { type: 'text' | 'thinking'; content: string }>()
         let hasResult = false
         try {
           for await (const event of stream) {
@@ -115,16 +124,42 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
 
             switch (e.type) {
               case 'message.part.updated': {
-                const part = props?.part
+                const part = props?.part as Record<string, unknown> | undefined
                 if (part) {
+                  const partType = part.type as string
+                  const partId = part.id as string
+
+                  // 追踪 text/reasoning parts（用于 idle flush 兜底）
+                  if (partType === 'text') {
+                    const text = part.text as string
+                    if (text && !part.synthetic && !part.ignored) {
+                      pendingParts.set(partId, { type: 'text', content: text })
+                    }
+                  } else if (partType === 'reasoning') {
+                    const text = part.text as string
+                    if (text) {
+                      pendingParts.set(partId, { type: 'thinking', content: text })
+                    }
+                  }
+
                   const runtimeMessages = convertPart(part)
                   for (const rm of runtimeMessages) {
+                    // 已 yield 的 part 从 pending 中移除
+                    if (rm.type === 'text' || rm.type === 'thinking') {
+                      pendingParts.delete(partId)
+                    }
                     yield toSDKMessage(rm)
                   }
                 }
                 break
               }
               case 'session.idle': {
+                // idle flush 兜底：yield 未通过终态产出的 text/reasoning parts
+                for (const [, pending] of pendingParts) {
+                  yield toSDKMessage({ type: pending.type, content: pending.content })
+                }
+                pendingParts.clear()
+
                 // turn 完成
                 if (!hasResult) {
                   yield toSDKMessage({

@@ -43,6 +43,11 @@ export class OpenCodeRuntime implements IRuntime {
     this.onSessionReady = init?.onSessionReady
   }
 
+  async canResume(_sessionId: string, _workdir: string): Promise<boolean> {
+    // OpenCode session 通过 extSessionId 复用，不需要特殊的 canResume 检查
+    return false
+  }
+
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
 

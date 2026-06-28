@@ -13,11 +13,12 @@
  * 所以 Part 参数用 any 类型，运行时按 type 字段判断。
  */
 
+import crypto from 'node:crypto'
 import type { RuntimeMessage } from '../types'
 
 /** 生成随机 tool_use ID */
 function generateToolUseId(): string {
-  return `oc_tu_${Math.random().toString(36).substring(2, 10)}`
+  return `oc_tu_${crypto.randomUUID()}`
 }
 
 /**
@@ -44,7 +45,13 @@ export function convertPart(part: unknown): RuntimeMessage[] {
     case 'step-start':
       return [{ type: 'system', subtype: 'step_start', data: {} }]
     case 'step-finish':
-      return [{ type: 'system', subtype: 'step_finish', data: {} }]
+      return [
+        {
+          type: 'system',
+          subtype: 'step_finish',
+          data: { reason: p.reason, cost: p.cost, tokens: p.tokens },
+        },
+      ]
     case 'subtask':
       return convertSubtaskPart(p)
     case 'patch':
@@ -108,6 +115,9 @@ export function convertPart(part: unknown): RuntimeMessage[] {
  * 避免中间态的空文本或累积重复。
  */
 function convertTextPart(part: Record<string, unknown>): RuntimeMessage[] {
+  // 跳过合成文本和忽略文本
+  if (part.synthetic || part.ignored) return []
+
   // 只取终态文本
   const time = part.time as { end?: number } | undefined
   if (!time?.end) return []
@@ -124,6 +134,10 @@ function convertTextPart(part: Record<string, unknown>): RuntimeMessage[] {
  * 只在 text 非空时产出。
  */
 function convertReasoningPart(part: Record<string, unknown>): RuntimeMessage[] {
+  // 与 TextPart 同策略：终态全量
+  const time = part.time as { end?: number } | undefined
+  if (!time?.end) return []
+
   const text = part.text as string
   if (!text) return []
 

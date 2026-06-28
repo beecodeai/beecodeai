@@ -38,7 +38,7 @@ export async function getOpenCodeHistory(
             type: 'user',
             message: {
               role: 'user',
-              content: part.text,
+              content: [{ type: 'text', text: part.text }],
             },
             parent_tool_use_id: null,
           } as unknown as SDKMessage)

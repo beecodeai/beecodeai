@@ -49,6 +49,34 @@ describe('convertPart', () => {
       const result = convertPart(part)
       expect(result).toEqual([])
     })
+
+    it('should skip synthetic text part', () => {
+      const part = {
+        type: 'text',
+        id: 'prt_1',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        text: 'Synthetic text',
+        synthetic: true,
+        time: { start: 1000, end: 2000 },
+      }
+      const result = convertPart(part)
+      expect(result).toEqual([])
+    })
+
+    it('should skip ignored text part', () => {
+      const part = {
+        type: 'text',
+        id: 'prt_1',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        text: 'Ignored text',
+        ignored: true,
+        time: { start: 1000, end: 2000 },
+      }
+      const result = convertPart(part)
+      expect(result).toEqual([])
+    })
   })
 
   // ─── ReasoningPart ──────────────────────────────────────────────────
@@ -67,6 +95,19 @@ describe('convertPart', () => {
       expect(result).toEqual([{ type: 'thinking', content: 'Thinking about the problem...' }])
     })
 
+    it('should skip reasoning part without time.end', () => {
+      const part = {
+        type: 'reasoning',
+        id: 'prt_2',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        text: 'Thinking...',
+        time: { start: 1000 },
+      }
+      const result = convertPart(part)
+      expect(result).toEqual([])
+    })
+
     it('should skip reasoning part with empty text', () => {
       const part = {
         type: 'reasoning',
@@ -74,7 +115,7 @@ describe('convertPart', () => {
         sessionID: 'ses_1',
         messageID: 'msg_1',
         text: '',
-        time: { start: 1000 },
+        time: { start: 1000, end: 2000 },
       }
       const result = convertPart(part)
       expect(result).toEqual([])
@@ -124,7 +165,12 @@ describe('convertPart', () => {
       }
       const result = convertPart(part)
       expect(result).toEqual([
-        { type: 'tool_result', tool_use_id: 'call_456', content: 'Command not found', is_error: true },
+        {
+          type: 'tool_result',
+          tool_use_id: 'call_456',
+          content: 'Command not found',
+          is_error: true,
+        },
       ])
     })
 
@@ -191,7 +237,17 @@ describe('convertPart', () => {
         tokens: { input: 100, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
       }
       const result = convertPart(part)
-      expect(result).toEqual([{ type: 'system', subtype: 'step_finish', data: {} }])
+      expect(result).toEqual([
+        {
+          type: 'system',
+          subtype: 'step_finish',
+          data: {
+            reason: 'stop',
+            cost: 0.001,
+            tokens: { input: 100, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
+          },
+        },
+      ])
     })
   })
 
@@ -235,11 +291,13 @@ describe('convertPart', () => {
         files: ['file1.ts', 'file2.ts'],
       }
       const result = convertPart(part)
-      expect(result).toEqual([{
-        type: 'system',
-        subtype: 'patch',
-        data: { hash: 'abc123', files: ['file1.ts', 'file2.ts'] },
-      }])
+      expect(result).toEqual([
+        {
+          type: 'system',
+          subtype: 'patch',
+          data: { hash: 'abc123', files: ['file1.ts', 'file2.ts'] },
+        },
+      ])
     })
   })
 
@@ -255,11 +313,13 @@ describe('convertPart', () => {
         name: 'build',
       }
       const result = convertPart(part)
-      expect(result).toEqual([{
-        type: 'system',
-        subtype: 'agent',
-        data: { name: 'build' },
-      }])
+      expect(result).toEqual([
+        {
+          type: 'system',
+          subtype: 'agent',
+          data: { name: 'build' },
+        },
+      ])
     })
   })
 
@@ -275,11 +335,13 @@ describe('convertPart', () => {
         snapshot: 'snap_abc',
       }
       const result = convertPart(part)
-      expect(result).toEqual([{
-        type: 'system',
-        subtype: 'snapshot',
-        data: { snapshot: 'snap_abc' },
-      }])
+      expect(result).toEqual([
+        {
+          type: 'system',
+          subtype: 'snapshot',
+          data: { snapshot: 'snap_abc' },
+        },
+      ])
     })
   })
 
@@ -297,14 +359,16 @@ describe('convertPart', () => {
         time: { created: 1000 },
       }
       const result = convertPart(part)
-      expect(result).toEqual([{
-        type: 'system',
-        subtype: 'retry',
-        data: {
-          attempt: 2,
-          error: { name: 'APIError', data: { message: 'Rate limited', isRetryable: true } },
+      expect(result).toEqual([
+        {
+          type: 'system',
+          subtype: 'retry',
+          data: {
+            attempt: 2,
+            error: { name: 'APIError', data: { message: 'Rate limited', isRetryable: true } },
+          },
         },
-      }])
+      ])
     })
   })
 
@@ -320,11 +384,13 @@ describe('convertPart', () => {
         auto: true,
       }
       const result = convertPart(part)
-      expect(result).toEqual([{
-        type: 'system',
-        subtype: 'compaction',
-        data: { auto: true },
-      }])
+      expect(result).toEqual([
+        {
+          type: 'system',
+          subtype: 'compaction',
+          data: { auto: true },
+        },
+      ])
     })
   })
 
@@ -342,11 +408,17 @@ describe('convertPart', () => {
         url: 'file:///tmp/screenshot.png',
       }
       const result = convertPart(part)
-      expect(result).toEqual([{
-        type: 'system',
-        subtype: 'file',
-        data: { mime: 'image/png', filename: 'screenshot.png', url: 'file:///tmp/screenshot.png' },
-      }])
+      expect(result).toEqual([
+        {
+          type: 'system',
+          subtype: 'file',
+          data: {
+            mime: 'image/png',
+            filename: 'screenshot.png',
+            url: 'file:///tmp/screenshot.png',
+          },
+        },
+      ])
     })
   })
 
