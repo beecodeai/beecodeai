@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "76e2be76-01f8-459a-986d-878d8e33dc97",
+  "id": "f3a40f44-d36d-4a56-832e-82ab3b735110",
   "prevId": "565d1864-0a8a-4d6c-b840-0627b74dacab",
   "tables": {
     "agents": {
@@ -213,6 +213,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "allow_init_script": {
+          "name": "allow_init_script",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",
