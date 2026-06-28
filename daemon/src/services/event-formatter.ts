@@ -138,7 +138,8 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
         `time="${escapeAttr(time)}"`,
       ]
       if (event.add_agents && event.add_agents.length > 0) {
-        attrs.push(`added-agents="${escapeAttr(event.add_agents.join(', '))}"`)
+        const addIds = event.add_agents.map((id) => (id === selfAgentId ? '你' : id))
+        attrs.push(`added="${escapeAttr(addIds.join(', '))}"`)
       }
       if (event.content) {
         return `<stage-changed ${attrs.join(' ')}>${cdata(resolveAttachmentLinks(event.content))}</stage-changed>`
@@ -162,11 +163,25 @@ export interface FirstPromptContext {
 }
 
 /**
+ * 从事件中提取本次加入的 agent ID 列表。
+ *
+ * agents_updated 和 stage_changed.add_agents 都可以加入 agent，
+ * 统一提取逻辑供 isAssignedAtStart 使用。
+ */
+function getAddedAgentIds(e: TaskEvent): string[] {
+  if (e.type === 'agents_updated') return e.add ?? []
+  if (e.type === 'stage_changed') return e.add_agents ?? []
+  return []
+}
+
+/**
  * 判断当前 Agent 是否是这个任务的"首个 Agent"。
  *
- * 规则：找到自己**最后一次**加入的 agents_updated 事件，
+ * 规则：找到自己**最后一次**加入的事件位置（事件按时间升序），
  * 如果在它之前没有别的 Agent 被加入过（不算自己，不论是不是同批次）→ 首次分配；
  * 否则 → 中途加入。
+ *
+ * 支持 agents_updated 和 stage_changed.add_agents 两种加入方式。
  *
  * 边界：
  *  - 自己从未被分配过 → 视为中途加入（防御性默认）
@@ -176,8 +191,8 @@ function isAssignedAtStart(events: TaskEvent[], selfAgentId: string): boolean {
   // 找到自己最后一次加入的事件位置（事件按时间升序）
   let lastSelfJoinIdx = -1
   for (let i = 0; i < events.length; i++) {
-    const e = events[i]
-    if (e.type === 'agents_updated' && e.add?.includes(selfAgentId)) {
+    const added = getAddedAgentIds(events[i])
+    if (added.includes(selfAgentId)) {
       lastSelfJoinIdx = i
     }
   }
@@ -185,11 +200,8 @@ function isAssignedAtStart(events: TaskEvent[], selfAgentId: string): boolean {
 
   // 检查最后一次加入之前，是否有任何其他 Agent 被加入过
   for (let i = 0; i < lastSelfJoinIdx; i++) {
-    const e = events[i]
-    if (e.type === 'agents_updated') {
-      const otherAdded = e.add.filter((id) => id !== selfAgentId)
-      if (otherAdded.length > 0) return false
-    }
+    const otherAdded = getAddedAgentIds(events[i]).filter((id) => id !== selfAgentId)
+    if (otherAdded.length > 0) return false
   }
   return true
 }
