@@ -153,6 +153,21 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 }
                 break
               }
+              case 'session.error': {
+                // session 出错，产出 terminated result
+                const error = props?.error as { message?: string } | undefined
+                const errMsg = error?.message || 'Session error'
+                console.error(`[opencode-runtime] session ${this.sessionId} error: ${errMsg}`)
+                if (!hasResult) {
+                  yield toSDKMessage({
+                    type: 'terminated',
+                    reason: errMsg,
+                  })
+                  hasResult = true
+                }
+                this._status = 'dead'
+                break
+              }
               case 'session.idle': {
                 // idle flush 兜底：yield 未通过终态产出的 text/reasoning parts
                 for (const [, pending] of pendingParts) {

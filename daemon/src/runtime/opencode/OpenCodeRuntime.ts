@@ -63,8 +63,9 @@ export class OpenCodeRuntime implements IRuntime {
       // 复用已有 session
       opencodeSessionId = options.extSessionId
     } else {
-      // 创建新 session
+      // 创建新 session（必须传 directory，否则 opencode 在 daemon cwd 工作）
       const session = await client.session.create({
+        query: { directory: options.workdir },
         body: { title: `BeeCodeAI Session ${options.sessionId}` },
       })
       opencodeSessionId = session.data!.id
