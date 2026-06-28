@@ -28,7 +28,11 @@ import { fromApi, type SessionConfig, type SessionRowResponse } from './session-
 
 export type { SessionConfig, SessionRowResponse } from './session-store-types.js'
 // Re-export types so external consumers can import from session-store
-export { isActiveSessionStatus, isTerminalSessionStatus } from './session-store-types.js'
+export {
+  getAgentStateFromSessions,
+  isActiveSessionStatus,
+  isTerminalSessionStatus,
+} from './session-store-types.js'
 
 // ---------------------------------------------------------------------------
 // Store 内部类型

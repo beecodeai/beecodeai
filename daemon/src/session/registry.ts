@@ -14,9 +14,14 @@ import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
 import { TurnQueue } from './turn-queue'
-import type { OpenSessionArgs, SessionEntry, SessionEntryStatus, SessionRegistryOptions } from './types'
+import type {
+  OpenSessionArgs,
+  SessionEntry,
+  SessionEntryStatus,
+  SessionRegistryOptions,
+} from './types'
 
-export type { OpenSessionArgs, SessionEntry, SessionEntryStatus, SessionRegistryOptions } from './types'
+export type { SessionEntry, SessionEntryStatus, SessionRegistryOptions } from './types'
 
 export class SessionRegistry {
   private readonly entries = new Map<string, SessionEntry>()

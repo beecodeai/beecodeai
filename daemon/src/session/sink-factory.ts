@@ -6,7 +6,6 @@
  */
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { SessionStreamBuffer } from './buffer'
 import type { QueryFactory } from './sdk-adapter'
 import { LongLivedSession } from './sdk-adapter'
 import type { TurnSink } from './turn-executor'

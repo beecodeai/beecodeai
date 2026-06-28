@@ -2,6 +2,7 @@
  * Task CRUD — list / get / getEvents / create / update
  */
 import { parseInbound } from '../api-helpers'
+import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { getRepo } from '../db/repos'
 import { createTask, getTask, listTasks, updateTask } from '../db/tasks'
@@ -17,9 +18,8 @@ import {
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { calculateNextRunAt } from '../services/recurring-rule'
-import { broadcastTaskCreated } from './broadcast'
-import { handleTaskEvent } from './task-event'
-import { listTaskEvents } from './task-event-query'
+import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
+import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from './task-event'
 import { computeInitialNextRunAt } from './task-recurring'
 
 export const handleTaskList: RpcHandler = async (_ctx, rawParams) => {
@@ -50,34 +50,47 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
     throw new RpcError('RepoNotFound', `Repo "${params.repo_id}" 不存在`)
   }
 
-  // 先创建 Task 记录
-  const task = createTask(db, {
-    repo_id: params.repo_id,
-    title: params.title,
-    is_recurring: params.is_recurring,
-    recurrence_rule: params.recurrence_rule,
-    dtstart: params.dtstart,
-    recurring_agent_ids: params.recurring_agent_ids,
-    next_run_at: computeInitialNextRunAt(params.recurrence_rule ?? null, params.dtstart),
+  const createdAt = Date.now()
+  const eventsToBroadcast: TaskEvent[] = []
+
+  // 事务内：原子化 createTask + 写入 task_created 事件
+  // 广播在事务提交后统一做（与 handleTaskClose / handleTaskCopy 模式一致）
+  const task = db.transaction((tx) => {
+    const txa = tx as unknown as DrizzleDb
+
+    const row = createTask(txa, {
+      repo_id: params.repo_id,
+      title: params.title,
+      is_recurring: params.is_recurring,
+      recurrence_rule: params.recurrence_rule,
+      dtstart: params.dtstart,
+      recurring_agent_ids: params.recurring_agent_ids,
+      next_run_at: computeInitialNextRunAt(params.recurrence_rule ?? null, params.dtstart),
+    })
+
+    // 创建 task_created 事件（description 嵌入 content 字段，避免拆分为两个事件）
+    const event: TaskEvent = {
+      id: 0, // 会在 handleTaskEventSync 中更新
+      task_id: row.id,
+      type: 'task_created',
+      author_id: params.author_id,
+      author_type: params.author_type,
+      created_at: createdAt,
+      new_title: params.title,
+      repo_id: params.repo_id,
+      ...(params.description ? { content: params.description } : {}),
+    }
+
+    handleTaskEventSync(event, txa)
+    eventsToBroadcast.push(event)
+
+    return row
   })
 
-  // 创建 task_created 事件（description 嵌入 content 字段，避免拆分为两个事件）
-  const createdAt = Date.now()
-  const event: TaskEvent = {
-    id: 0, // 会在 handleTaskEvent 中更新
-    task_id: task.id,
-    type: 'task_created',
-    author_id: params.author_id,
-    author_type: params.author_type,
-    created_at: createdAt,
-    new_title: params.title,
-    repo_id: params.repo_id,
-    ...(params.description ? { content: params.description } : {}),
+  // 事务提交后广播（WebSocket push 不放事务内）
+  for (const event of eventsToBroadcast) {
+    broadcastTaskEvent(event)
   }
-
-  await handleTaskEvent(event)
-
-  // DB 提交后广播全局通知（task.created）
   const parsedTask = TaskRowSchema.parse(task)
   broadcastTaskCreated(parsedTask)
   return parsedTask

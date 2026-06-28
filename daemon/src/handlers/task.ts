@@ -8,8 +8,16 @@
  * - task-recurring.ts  — recurring 相关 + trigger
  * - task-copy.ts       — copy
  */
-export { handleTaskCreate, handleTaskGet, handleTaskGetEvents, handleTaskList, handleTaskUpdate } from './task-crud'
+
 export { handleTaskUpdateAgents } from './task-agents'
+export { handleTaskCopy } from './task-copy'
+export {
+  handleTaskCreate,
+  handleTaskGet,
+  handleTaskGetEvents,
+  handleTaskList,
+  handleTaskUpdate,
+} from './task-crud'
 export {
   handleTaskClose,
   handleTaskLink,
@@ -17,4 +25,3 @@ export {
   handleTaskUpdateStage,
 } from './task-lifecycle'
 export { closeAndChainRecurringTask, handleTaskTrigger } from './task-recurring'
-export { handleTaskCopy } from './task-copy'
