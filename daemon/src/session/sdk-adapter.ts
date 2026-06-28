@@ -3,9 +3,11 @@
  *
  * 设计核心：一个 sessionId ↔ 一个 SDK 子进程 ↔ 多 turn。
  *
- * prompt 是外部传入的 AsyncIterable<SDKUserMessage>（由 registry 从
- * TurnQueue<TaskEvent> + consumeEvents 包装生成）。SDK 通过 for-await
- * 逐条消费，保持 query 长存活，control 通道始终可用。
+ * 两层架构：
+ *   - 生产路径（Route S）：LongLivedSession 代理 IRuntimeSession
+ *     · input: consumeEvents AsyncIterable → runtime.createSession() 注入
+ *     · output: messages() → events 回调 → buffer
+ *   - 测试路径：直接创建 SDK query()（兼容现有测试）
  *
  * 状态机：idle ⇄ turn-running → idle，close → closing，consumer 抛错 → dead。
  */
@@ -18,6 +20,7 @@ import type {
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { query as sdkQueryDefault } from '@anthropic-ai/claude-agent-sdk'
+import type { IRuntimeSession } from '../runtime/interface'
 
 export type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
 
@@ -39,17 +42,21 @@ export type QueryFactory = (args: QueryFactoryArgs) => Query
 
 interface LongLivedSessionInit {
   sessionId: string
-  options: Options
-  /** 外部传入的 prompt 流（registry 从 TurnQueue + consumeEvents 生成） */
-  prompt: AsyncIterable<SDKUserMessage>
+  /** (Route S 生产路径) Runtime session — 存在时代理到 IRuntimeSession */
+  runtimeSession?: IRuntimeSession
+  /** (测试兼容路径) Claude SDK Options */
+  options?: Options
+  /** (测试兼容路径) 外部传入的 prompt 流 */
+  prompt?: AsyncIterable<SDKUserMessage>
   events?: Partial<SessionEvents>
-  /** 可注入工厂（测试用）；默认使用 SDK 真实 query() */
+  /** (测试兼容路径) 可注入工厂 */
   queryFactory?: QueryFactory
 }
 
-export class LongLivedSession {
+export class LongLivedSession implements IRuntimeSession {
   readonly sessionId: string
-  private readonly query: Query
+  private readonly query?: Query
+  private readonly runtimeSession?: IRuntimeSession
   private readonly events: Partial<SessionEvents>
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
@@ -58,10 +65,18 @@ export class LongLivedSession {
   constructor(init: LongLivedSessionInit) {
     this.sessionId = init.sessionId
     this.events = init.events ?? {}
+
+    // Route S（生产路径）：使用 IRuntimeSession 代理
+    if (init.runtimeSession) {
+      this.runtimeSession = init.runtimeSession
+      return
+    }
+
+    // 原有路径（测试兼容）：直接创建 SDK query
     const factory = init.queryFactory ?? sdkQueryDefault
     this.query = factory({
-      prompt: init.prompt,
-      options: init.options,
+      prompt: init.prompt!,
+      options: init.options!,
     })
   }
 
@@ -79,16 +94,18 @@ export class LongLivedSession {
     this.consumerDone = this.runConsumer()
   }
 
-  private async runConsumer(): Promise<void> {
+  /** IRuntimeSession.messages() — 消息输出流（拉模型） */
+  async *messages(): AsyncGenerator<SDKMessage> {
+    // Route S: 代理到 runtimeSession
+    if (this.runtimeSession) {
+      yield* this.runtimeSession.messages()
+      return
+    }
+    // 测试兼容路径：直接消费 SDK query
     try {
-      for await (const msg of this.query) {
+      for await (const msg of this.query!) {
         this.events.onMessage?.(msg)
 
-        // turn 终态判断：只在 result 消息到达时（turn 真正结束）触发 onTurnEnd
-        // 涵盖两种错误情况：
-        //  1. API 错误（如 402 billing_error）：subtype='success' + is_error=true
-        //     SDK 会先发 assistant(isApiErrorMessage=true)，再发此 result
-        //  2. 执行错误：subtype='error_during_execution'/'error_max_turns'/... + is_error=true
         const m = msg as unknown as {
           type: string
           subtype?: string
@@ -103,8 +120,8 @@ export class LongLivedSession {
           this._lastTurnAt = undefined
           this.events.onTurnEnd?.({ status })
         }
+        yield msg
       }
-      // stream 自然结束（外部 prompt 流关闭 → SDK 退出）
     } catch (err) {
       this._status = 'dead'
       const errMsg = err instanceof Error ? err.message : String(err)
@@ -118,12 +135,13 @@ export class LongLivedSession {
     }
   }
 
-  /**
-   * 标记当前 turn 开始（registry 在 consumeEvents yield 前调用）。
-   *
-   * 注意：prompt 流由 registry 管理（TurnQueue + consumeEvents），
-   * LongLivedSession 不再直接操作 prompt 队列。
-   */
+  /** 内部：后台消费 messages()（保留 for backward compat） */
+  private async runConsumer(): Promise<void> {
+    for await (const _ of this.messages()) {
+      /* drain — events triggered inside messages() */
+    }
+  }
+
   markTurnStart(): void {
     if (this._status === 'dead' || this._status === 'closing') return
     this._status = 'turn-running'
@@ -131,20 +149,27 @@ export class LongLivedSession {
   }
 
   async interrupt(): Promise<void> {
+    if (this.runtimeSession) {
+      await this.runtimeSession.interrupt()
+      return
+    }
     if (this._status !== 'turn-running') return
     try {
-      await this.query.interrupt()
+      await this.query!.interrupt()
     } catch {
-      // SDK 端 interrupt 抛错时忽略；最终态由 result(error_during_execution) 决定
+      // SDK 端 interrupt 抛错时忽略
     }
   }
 
   async close(): Promise<void> {
+    if (this.runtimeSession) {
+      await this.runtimeSession.close()
+      return
+    }
     if (this._status === 'dead') return
     this._status = 'closing'
     if (this.consumerDone) {
       try {
-        // 超时保护：避免 consumer 卡在等 prompt 流时 close 无限阻塞
         await Promise.race([this.consumerDone, new Promise<void>((r) => setTimeout(r, 500))])
       } catch {
         /* ignore */
@@ -154,72 +179,79 @@ export class LongLivedSession {
 
   // ─── Control methods（pass-through 到 SDK Query）─────────────────────
 
+  private requireQuery(): Query {
+    if (!this.query) {
+      throw new Error('LongLivedSession: query not available (Route S path)')
+    }
+    return this.query
+  }
+
   setModel(model?: string): Promise<void> {
-    return this.query.setModel(model)
+    return this.requireQuery().setModel(model)
   }
   setPermissionMode(mode: PermissionMode): Promise<void> {
-    return this.query.setPermissionMode(mode)
+    return this.requireQuery().setPermissionMode(mode)
   }
   setMaxThinkingTokens(n: number | null): Promise<void> {
-    return this.query.setMaxThinkingTokens(n)
+    return this.requireQuery().setMaxThinkingTokens(n)
   }
   initializationResult(): ReturnType<Query['initializationResult']> {
-    return this.query.initializationResult()
+    return this.requireQuery().initializationResult()
   }
   supportedCommands(): ReturnType<Query['supportedCommands']> {
-    return this.query.supportedCommands()
+    return this.requireQuery().supportedCommands()
   }
   supportedModels(): ReturnType<Query['supportedModels']> {
-    return this.query.supportedModels()
+    return this.requireQuery().supportedModels()
   }
   supportedAgents(): ReturnType<Query['supportedAgents']> {
-    return this.query.supportedAgents()
+    return this.requireQuery().supportedAgents()
   }
   mcpServerStatus(): ReturnType<Query['mcpServerStatus']> {
-    return this.query.mcpServerStatus()
+    return this.requireQuery().mcpServerStatus()
   }
   getContextUsage(): ReturnType<Query['getContextUsage']> {
-    return this.query.getContextUsage()
+    return this.requireQuery().getContextUsage()
   }
   reloadPlugins(): ReturnType<Query['reloadPlugins']> {
-    return this.query.reloadPlugins()
+    return this.requireQuery().reloadPlugins()
   }
   accountInfo(): ReturnType<Query['accountInfo']> {
-    return this.query.accountInfo()
+    return this.requireQuery().accountInfo()
   }
   seedReadState(path: string, mtime: number): Promise<void> {
-    return this.query.seedReadState(path, mtime)
+    return this.requireQuery().seedReadState(path, mtime)
   }
   reconnectMcpServer(name: string): Promise<void> {
-    return this.query.reconnectMcpServer(name)
+    return this.requireQuery().reconnectMcpServer(name)
   }
   toggleMcpServer(name: string, enabled: boolean): Promise<void> {
-    return this.query.toggleMcpServer(name, enabled)
+    return this.requireQuery().toggleMcpServer(name, enabled)
   }
   setMcpServers(
     servers: Parameters<Query['setMcpServers']>[0],
   ): ReturnType<Query['setMcpServers']> {
-    return this.query.setMcpServers(servers)
+    return this.requireQuery().setMcpServers(servers)
   }
   stopTask(taskId: string): Promise<void> {
-    return this.query.stopTask(taskId)
+    return this.requireQuery().stopTask(taskId)
   }
   backgroundTasks(toolUseId?: string): Promise<boolean> {
-    return this.query.backgroundTasks(toolUseId)
+    return this.requireQuery().backgroundTasks(toolUseId)
   }
   readFile(
     path: string,
     options?: Parameters<Query['readFile']>[1],
   ): ReturnType<Query['readFile']> {
-    return this.query.readFile(path, options)
+    return this.requireQuery().readFile(path, options)
   }
   rewindFiles(
     userMessageId: string,
     options?: Parameters<Query['rewindFiles']>[1],
   ): ReturnType<Query['rewindFiles']> {
-    return this.query.rewindFiles(userMessageId, options)
+    return this.requireQuery().rewindFiles(userMessageId, options)
   }
   applyFlagSettings(settings: Parameters<Query['applyFlagSettings']>[0]): Promise<void> {
-    return this.query.applyFlagSettings(settings)
+    return this.requireQuery().applyFlagSettings(settings)
   }
 }
