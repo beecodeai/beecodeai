@@ -1,51 +1,132 @@
 /**
- * Codex ThreadEvent → RuntimeMessage 转换
+ * App Server ThreadItem → RuntimeMessage 转换
  *
- * 将 Codex SDK 产出的 ThreadEvent（JSONL 事件流）转换为 daemon 内部
- * RuntimeMessage 格式，之后由 toSDKMessage() 统一转为 Claude SDKMessage。
+ * 将 codex app-server 的 thread/read 或 item/completed 产出的
+ * ThreadItem 转换为 daemon 内部 RuntimeMessage 格式。
  *
  * ClaudeRuntime 不使用此模块（SDK 直出 SDKMessage）。
  *
- * 基于 @openai/codex-sdk@0.142.3 真实类型定义。
+ * 基于 codex-app-server-client 的 generated/stable/v2 类型定义。
  */
 
 import crypto from 'node:crypto'
 
-import type {
-  CommandExecutionItem,
-  FileChangeItem,
-  McpToolCallItem,
-  ThreadEvent,
-  ThreadItem,
-} from '@openai/codex-sdk'
 import type { RuntimeMessage } from '../types'
 
-/** 生成 tool_use id（用 uuid，避免模块级全局可变状态） */
+// ─── App Server 类型（从 codex-app-server-client 协议生成，camelCase）───
+// 为避免直接依赖 generated 内部路径，在此声明我们需要的字段子集。
+
+interface UserInput {
+  type: string
+  text?: string
+}
+
+interface FileUpdateChange {
+  path: string
+  kind: string
+  diff: string
+}
+
+interface ThreadItemBase {
+  type: string
+  id: string
+}
+
+interface UserMessageItem extends ThreadItemBase {
+  type: 'userMessage'
+  content: UserInput[]
+}
+
+interface AgentMessageItem extends ThreadItemBase {
+  type: 'agentMessage'
+  text: string
+}
+
+interface ReasoningItem extends ThreadItemBase {
+  type: 'reasoning'
+  summary: string[]
+  content: string[]
+}
+
+interface CommandExecutionItem extends ThreadItemBase {
+  type: 'commandExecution'
+  command: string
+  aggregatedOutput: string | null
+  exitCode: number | null
+  status: string
+}
+
+interface FileChangeItem extends ThreadItemBase {
+  type: 'fileChange'
+  changes: FileUpdateChange[]
+  status: string
+}
+
+interface McpToolCallItem extends ThreadItemBase {
+  type: 'mcpToolCall'
+  server: string
+  tool: string
+  arguments: unknown
+  status: string
+  result: { content: { type: string; text?: string }[] } | null
+  error: { message: string } | null
+}
+
+interface WebSearchItem extends ThreadItemBase {
+  type: 'webSearch'
+  query: string
+  action: { query: string } | null
+}
+
+interface PlanItem extends ThreadItemBase {
+  type: 'plan'
+  text: string
+}
+
+/** App Server ThreadItem 联合类型（我们需要的子集） */
+export type AppServerThreadItem =
+  | UserMessageItem
+  | AgentMessageItem
+  | ReasoningItem
+  | CommandExecutionItem
+  | FileChangeItem
+  | McpToolCallItem
+  | WebSearchItem
+  | PlanItem
+
+// ─── helpers ──────────────────────────────────────────────────────────
+
 function nextToolUseId(): string {
   return `codex_tu_${crypto.randomUUID()}`
+}
+
+function extractUserText(content: UserInput[]): string {
+  return content
+    .filter((c) => c.type === 'text' && c.text)
+    .map((c) => c.text!)
+    .join('\n')
 }
 
 // ─── item 转换 ────────────────────────────────────────────────────────
 
 function convertCommandExecution(item: CommandExecutionItem): RuntimeMessage[] {
   const tuId = nextToolUseId()
-  const isError = item.status === 'failed' || (item.exit_code !== undefined && item.exit_code !== 0)
+  const isError = item.status === 'failed' || (item.exitCode !== null && item.exitCode !== 0)
 
-  const toolUse: RuntimeMessage = {
-    type: 'tool_use',
-    id: tuId,
-    name: 'Bash',
-    input: { command: item.command },
-  }
-
-  const toolResult: RuntimeMessage = {
-    type: 'tool_result',
-    tool_use_id: tuId,
-    content: item.aggregated_output,
-    is_error: isError,
-  }
-
-  return [toolUse, toolResult]
+  return [
+    {
+      type: 'tool_use',
+      id: tuId,
+      name: 'Bash',
+      input: { command: item.command },
+    },
+    {
+      type: 'tool_result',
+      tool_use_id: tuId,
+      content: item.aggregatedOutput ?? '',
+      is_error: isError,
+    },
+  ]
 }
 
 function convertFileChange(item: FileChangeItem): RuntimeMessage[] {
@@ -54,7 +135,11 @@ function convertFileChange(item: FileChangeItem): RuntimeMessage[] {
       type: 'system',
       subtype: 'file_change',
       data: {
-        changes: item.changes,
+        changes: item.changes.map((ch) => ({
+          path: ch.path,
+          kind: ch.kind,
+          diff: ch.diff,
+        })),
         status: item.status,
       },
     },
@@ -63,15 +148,7 @@ function convertFileChange(item: FileChangeItem): RuntimeMessage[] {
 
 function convertMcpToolCall(item: McpToolCallItem): RuntimeMessage[] {
   const tuId = nextToolUseId()
-  // 命名约定: mcp__<server>__<tool>
   const toolName = `mcp__${item.server}__${item.tool}`
-
-  const toolUse: RuntimeMessage = {
-    type: 'tool_use',
-    id: tuId,
-    name: toolName,
-    input: item.arguments,
-  }
 
   let resultContent = ''
   const isError = item.status === 'failed' || !!item.error
@@ -80,143 +157,88 @@ function convertMcpToolCall(item: McpToolCallItem): RuntimeMessage[] {
     resultContent = item.error.message
   } else if (item.result?.content) {
     resultContent = item.result.content
-      .map((block) => ('text' in block ? block.text : JSON.stringify(block)))
+      .map((block) => (block.text ? block.text : JSON.stringify(block)))
       .join('\n')
-  } else if (item.result?.structured_content) {
-    resultContent = JSON.stringify(item.result.structured_content)
   }
 
-  const toolResult: RuntimeMessage = {
-    type: 'tool_result',
-    tool_use_id: tuId,
-    content: resultContent,
-    is_error: isError,
-  }
-
-  return [toolUse, toolResult]
+  return [
+    {
+      type: 'tool_use',
+      id: tuId,
+      name: toolName,
+      input: item.arguments,
+    },
+    {
+      type: 'tool_result',
+      tool_use_id: tuId,
+      content: resultContent,
+      is_error: isError,
+    },
+  ]
 }
 
 // ─── 主入口 ───────────────────────────────────────────────────────────
 
 /**
- * 将单个 Codex ThreadEvent 转换为 RuntimeMessage[]。
+ * 将单个 app-server ThreadItem 转换为 RuntimeMessage[]。
  *
- * - thread.started → init
- * - turn.completed → result (success)
- * - turn.failed → result (error)
- * - item.completed → 按 item.type 分派
- * - error event → terminated
- * - turn.started / item.started / item.updated → 空（暂不支持增量）
+ * 用于两个场景：
+ * 1. 实时对话：item/completed 通知中的 item → RuntimeMessage
+ * 2. 历史查询：thread/read 返回的 ThreadItem → RuntimeMessage
  *
- * @param event — Codex ThreadEvent
+ * @param item — app-server ThreadItem（camelCase）
  * @param model — 模型名（用于 init 消息），默认 'codex'
  */
-export function convertThreadEvent(event: ThreadEvent, model = 'codex'): RuntimeMessage[] {
-  switch (event.type) {
-    // ── thread ──────────────────────────────────────────────────
-    case 'thread.started':
-      return [
-        {
-          type: 'init',
-          session_id: event.thread_id,
-          model,
-        },
-      ]
-
-    // ── turn 终态 ───────────────────────────────────────────────
-    case 'turn.completed':
-      return [
-        {
-          type: 'result',
-          status: 'success',
-          text: 'Turn completed',
-          usage: {
-            input_tokens: event.usage.input_tokens,
-            cached_input_tokens: event.usage.cached_input_tokens,
-            output_tokens: event.usage.output_tokens,
-            reasoning_output_tokens: event.usage.reasoning_output_tokens,
-          },
-        },
-      ]
-
-    case 'turn.failed':
-      return [
-        {
-          type: 'result',
-          status: 'error',
-          text: event.error.message,
-        },
-      ]
-
-    // ── item ────────────────────────────────────────────────────
-    case 'item.completed':
-      return convertCompletedItem(event.item)
-
-    // ── 不支持增量 ──────────────────────────────────────────────
-    case 'turn.started':
-    case 'item.started':
-    case 'item.updated':
-      return []
-
-    // ── stream error ────────────────────────────────────────────
-    case 'error':
-      return [
-        {
-          type: 'terminated',
-          reason: event.message,
-        },
-      ]
-
-    default:
-      return []
-  }
-}
-
-/** 按 item.type 分派到具体转换函数 */
-function convertCompletedItem(item: ThreadItem): RuntimeMessage[] {
+export function convertThreadItem(item: AppServerThreadItem): RuntimeMessage[] {
   switch (item.type) {
-    case 'agent_message':
+    case 'userMessage':
+      // 用户消息：仅历史查询场景用，对话场景走 consumeEvents 输入流
+      return [{ type: 'text', content: extractUserText(item.content) }]
+
+    case 'agentMessage':
       return [{ type: 'text', content: item.text }]
 
     case 'reasoning':
-      return [{ type: 'thinking', content: item.text }]
-
-    case 'command_execution':
-      return convertCommandExecution(item)
-
-    case 'file_change':
-      return convertFileChange(item)
-
-    case 'mcp_tool_call':
-      return convertMcpToolCall(item)
-
-    case 'todo_list':
       return [
         {
-          type: 'system',
-          subtype: 'todo_list',
-          data: { items: item.items },
+          type: 'thinking',
+          content: item.content.join('\n') || item.summary.join('\n'),
         },
       ]
 
-    case 'web_search':
+    case 'commandExecution':
+      return convertCommandExecution(item)
+
+    case 'fileChange':
+      return convertFileChange(item)
+
+    case 'mcpToolCall':
+      return convertMcpToolCall(item)
+
+    case 'webSearch':
       return [
         {
           type: 'system',
           subtype: 'web_search',
-          data: { query: item.query },
+          data: {
+            query: item.query,
+            action: item.action,
+          },
         },
       ]
 
-    case 'error':
+    case 'plan':
       return [
         {
-          type: 'terminated',
-          reason: item.message,
+          type: 'system',
+          subtype: 'plan',
+          data: { text: item.text },
         },
       ]
 
     default:
+      // 跳过尚未支持的类型（hookPrompt, dynamicToolCall, collabAgentToolCall,
+      // imageView, imageGeneration, enteredReviewMode, exitedReviewMode, contextCompaction）
       return []
   }
 }

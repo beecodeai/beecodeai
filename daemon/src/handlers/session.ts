@@ -103,9 +103,28 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // 获取消息历史（委托给 SDK）
-  // 必传 dir（= session.workdir）让 SDK 精确定位 transcript 文件
-  // 不传时 SDK 会扫描所有 project 目录，可能找不到或性能差
+  // ═══ Codex 路径：app-server thread/read ═══
+  if (session.runtime_type === 'codex') {
+    if (!session.runtime_session_id) {
+      // 新建 session 尚未有 thread_id（首次 turn 未完成）→ 返回空
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
+
+    try {
+      const { getCodexHistory } = await import('../runtime/codex/history')
+      const result = await getCodexHistory(session.runtime_session_id)
+      return SessionMessagesEnvelopeSchema.parse({ messages: result.messages })
+    } catch (e) {
+      console.warn(
+        `[session/getMessages] Failed to get Codex history for session ${params.session_id}:`,
+        e instanceof Error ? e.message : String(e),
+      )
+      // 降级：返回空消息（不抛错，前端有最坏情况的回退显示）
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
+  }
+
+  // ═══ Claude 路径：SDK getSessionMessages ═══
   const rawMessages = await getSessionMessages(params.session_id, {
     dir: session.workdir,
     limit: params.limit,

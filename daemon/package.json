@@ -43,8 +43,8 @@
   "homepage": "https://github.com/beecodeai/beecodeai#readme",
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.138",
-    "@openai/codex-sdk": "^0.142.3",
     "better-sqlite3": "^12.9.0",
+    "codex-app-server-client": "^0.1.5",
     "commander": "^15.0.0",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.12.19",
