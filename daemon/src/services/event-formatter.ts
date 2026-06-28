@@ -137,6 +137,9 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
         `new="${escapeAttr(newStage)}"`,
         `time="${escapeAttr(time)}"`,
       ]
+      if (event.add_agents && event.add_agents.length > 0) {
+        attrs.push(`added-agents="${escapeAttr(event.add_agents.join(', '))}"`)
+      }
       if (event.content) {
         return `<stage-changed ${attrs.join(' ')}>${cdata(resolveAttachmentLinks(event.content))}</stage-changed>`
       }

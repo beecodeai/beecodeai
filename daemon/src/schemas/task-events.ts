@@ -121,6 +121,8 @@ export interface StageChangedEvent {
   new_stage: string | null
   /** 阶段自动评论（合并自 stage auto_comment → comment 事件，避免拆分为两个事件） */
   content?: string
+  /** 自动分配的 agent（合并自 mentioned_agent_ids → agents_updated 事件，避免拆分为两个事件） */
+  add_agents?: string[]
 }
 
 export interface TaskTriggeredEvent {

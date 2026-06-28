@@ -237,4 +237,88 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     expect(stageEvent.type).toBe('stage_changed')
     expect((stageEvent as { content?: string }).content).toBeUndefined()
   })
+
+  it('stage_changed 事件持久化 add_agents 字段', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'myrepo',
+      title: '测试任务',
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'stage_changed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      old_stage: null,
+      new_stage: 'deploy',
+      add_agents: ['deploy-agent', 'monitor-agent'],
+    })
+
+    const events = taskEventModule.listTaskEvents(task.id)
+    expect(events).toHaveLength(1)
+    const stageEvent = events[0]
+    expect(stageEvent.type).toBe('stage_changed')
+    expect((stageEvent as { add_agents?: string[] }).add_agents).toEqual([
+      'deploy-agent',
+      'monitor-agent',
+    ])
+  })
+
+  it('stage_changed 事件 add_agents 投影到 tasks 表', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'myrepo',
+      title: '测试任务',
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'stage_changed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      old_stage: null,
+      new_stage: 'deploy',
+      add_agents: ['deploy-agent', 'monitor-agent'],
+    })
+
+    const updated = taskDbModule.getTask(db, task.id)
+    expect(updated?.agent_ids).toContain('deploy-agent')
+    expect(updated?.agent_ids).toContain('monitor-agent')
+  })
+
+  it('stage_changed 事件 add_agents + content 同时持久化', async () => {
+    const db = dbModule.getDatabase()
+
+    const task = taskDbModule.createTask(db, {
+      repo_id: 'myrepo',
+      title: '测试任务',
+    })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'stage_changed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      old_stage: null,
+      new_stage: 'qa',
+      content: '进入 QA 阶段',
+      add_agents: ['qa-agent'],
+    })
+
+    const events = taskEventModule.listTaskEvents(task.id)
+    expect(events).toHaveLength(1)
+    const stageEvent = events[0]
+    expect(stageEvent.type).toBe('stage_changed')
+    expect((stageEvent as { content?: string }).content).toBe('进入 QA 阶段')
+    expect((stageEvent as { add_agents?: string[] }).add_agents).toEqual(['qa-agent'])
+  })
 })

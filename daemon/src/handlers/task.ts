@@ -625,7 +625,14 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
 
   const createdAt = Date.now()
 
-  // 1. 发射 stage_changed 事件（auto_comment 嵌入 content 字段，避免拆分为两个事件）
+  // 1. 发射 stage_changed 事件（auto_comment + mentioned_agent_ids 嵌入同一事件）
+  const currentAgents = stageRow?.mentioned_agent_ids.length
+    ? (getTask(db, params.id)?.agent_ids ?? [])
+    : []
+  const agentsToAdd = stageRow
+    ? stageRow.mentioned_agent_ids.filter((agentId) => !currentAgents.includes(agentId))
+    : []
+
   const event: TaskEvent = {
     id: 0,
     task_id: params.id,
@@ -636,29 +643,13 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     old_stage: task.stage,
     new_stage: params.stage,
     ...(stageRow?.auto_comment ? { content: stageRow.auto_comment } : {}),
+    ...(agentsToAdd.length > 0 ? { add_agents: agentsToAdd } : {}),
   }
   await handleTaskEvent(event)
 
-  // 2. 自动分配 mentioned agents
-  if (stageRow && stageRow.mentioned_agent_ids.length > 0) {
-    const currentAgents = getTask(db, params.id)?.agent_ids ?? []
-    const agentsToAdd = stageRow.mentioned_agent_ids.filter(
-      (agentId) => !currentAgents.includes(agentId),
-    )
-    if (agentsToAdd.length > 0) {
-      const agentsEvent: TaskEvent = {
-        id: 0,
-        task_id: params.id,
-        type: 'agents_updated',
-        author_id: null,
-        author_type: 'system',
-        created_at: createdAt,
-        add: agentsToAdd,
-        remove: [],
-      }
-      await handleTaskEvent(agentsEvent)
-      await ensureAgentSessionsStarted(ctx.registry, db, params.id, agentsToAdd)
-    }
+  // 2. 启动自动分配的 agent session
+  if (agentsToAdd.length > 0) {
+    await ensureAgentSessionsStarted(ctx.registry, db, params.id, agentsToAdd)
   }
 
   const updatedTask = getTask(db, params.id)

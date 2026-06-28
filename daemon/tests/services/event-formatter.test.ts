@@ -401,6 +401,34 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('attachment://20260617/uuid.png')
       expect(out).toContain('.beecodeai/uploads/20260617/uuid.png')
     })
+
+    it('有 add_agents 时输出 added-agents 属性', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'deploy',
+        add_agents: ['deploy-agent', 'monitor-agent'],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toBe(
+        `<stage-changed author="boss" old="(无)" new="deploy" time="${BASE_TIME_STR}" added-agents="deploy-agent, monitor-agent" />`,
+      )
+    })
+
+    it('content + add_agents 同时存在', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'qa',
+        content: '进入 QA 阶段',
+        add_agents: ['qa-agent'],
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('added-agents="qa-agent"')
+      expect(out).toContain('<![CDATA[进入 QA 阶段]]>')
+    })
   })
 })
 
