@@ -121,6 +121,33 @@ interface SessionActions {
 export type SessionStore = SessionState & SessionActions
 
 // ---------------------------------------------------------------------------
+// 纯函数：可在组件 render 中安全调用（配合 hook 订阅 sessions）
+// ---------------------------------------------------------------------------
+
+/**
+ * 从 sessions 派生 (taskId, agentId) 的 Agent 状态。
+ *
+ * 按 agentId 找最新的 session（不管状态），以最新 session 为准：
+ * - 最新 session 的 status 直接返回
+ * - 无 session → idle
+ *
+ * 与 store.getAgentState 逻辑一致，但作为纯函数接受 sessions 参数，
+ * 便于在组件 render 中配合 useSessionStore hook 使用。
+ */
+export function getAgentStateFromSessions(
+  sessions: Record<string, SessionConfig[]>,
+  taskId: string,
+  agentId: string,
+): AgentState {
+  const sessionList = sessions[taskId] ?? []
+  const agentSessions = sessionList.filter((s) => s.agentId === agentId)
+  if (agentSessions.length === 0) return 'idle'
+  // 按 createdAt 降序，取最新 session（与详情页排序逻辑一致）
+  agentSessions.sort((a, b) => b.createdAt - a.createdAt)
+  return agentSessions[0].status
+}
+
+// ---------------------------------------------------------------------------
 // 字段映射
 // ---------------------------------------------------------------------------
 
@@ -348,15 +375,6 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
   },
 
   getAgentState: (taskId, agentId) => {
-    const sessionList = get().sessions[taskId] ?? []
-    const agentSessions = sessionList.filter((s) => s.agentId === agentId)
-    if (agentSessions.length === 0) return 'idle'
-
-    // 按 createdAt 降序，取最新 session（与详情页排序逻辑一致）
-    agentSessions.sort((a, b) => b.createdAt - a.createdAt)
-    const latest = agentSessions[0]
-
-    // 直接用 session.status（后端 registry 是 source of truth）
-    return latest.status
+    return getAgentStateFromSessions(get().sessions, taskId, agentId)
   },
 }))

@@ -5,7 +5,7 @@
  * 点击 DrawerHeader 右上角铅笔图标跳转 Task 编辑页。
  */
 import { Copy, Pause, Pencil, Play } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
@@ -40,7 +40,12 @@ export function TaskDetailSheet({
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
   const stageColor = task.stage ? getStageColor(task.stage) : null
-  const stageConfig = task.stage ? useStageStore.getState().getStage(task.stage) : null
+  // 订阅 stages 变化，确保 Stage 更新时组件重渲染
+  const stages = useStageStore((s) => s.stages)
+  const stageConfig = useMemo(
+    () => (task.stage ? stages.find((s) => s.id === task.stage) : null),
+    [stages, task.stage],
+  )
   const isOrphaned = task.stage !== null && stageConfig === undefined
   const [actionId, setActionId] = useState<string | null>(null)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)

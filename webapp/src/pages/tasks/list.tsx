@@ -178,6 +178,8 @@ export function TaskList() {
   }, [])
 
   const tasks = useTaskStore((s) => s.tasks)
+  // 订阅 eventLogs 变化，确保评论更新时 Comment Preview 重算
+  const eventLogs = useTaskStore((s) => s.eventLogs)
   const activeCollection = collections.find((c) => c.id === activeCollectionId)
   const activeCollectionName = activeCollection?.name ?? '全部任务'
 
@@ -213,9 +215,22 @@ export function TaskList() {
     [triggerTask],
   )
 
-  // Comment preview 派生函数：从 eventLogs 取最后一条 comment
+  // Comment preview 派生函数：从已订阅的 eventLogs 取最后一条 comment
   const getCommentPreview = (task: TaskConfig): string | null => {
-    return useTaskStore.getState().getLastCommentPreview(task.id)
+    const logs = eventLogs[task.id] ?? []
+    for (let i = logs.length - 1; i >= 0; i--) {
+      const ev = logs[i]
+      if (ev.type === 'comment' && ev.content) {
+        return ev.content.slice(0, 80)
+      }
+      if (
+        (ev.type === 'stage_changed' || ev.type === 'task_created') &&
+        (ev as { content?: string }).content
+      ) {
+        return (ev as { content: string }).content.slice(0, 80)
+      }
+    }
+    return null
   }
 
   return (

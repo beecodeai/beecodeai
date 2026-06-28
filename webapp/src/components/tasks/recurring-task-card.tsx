@@ -13,11 +13,12 @@
  */
 
 import { Calendar, CalendarDays, Clock, Hand, Loader2, Settings2, Timer, Zap } from 'lucide-react'
+import { useMemo } from 'react'
 import { AgentStateBadge } from '@/components/agent-state-badge'
 import { classifyRrule, describeRrule, type RecurrenceKind } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
-import { useSessionStore } from '@/services/session-store'
+import { getAgentStateFromSessions, useSessionStore } from '@/services/session-store'
 import { type AgentState, isAgentActive, RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
 
 interface RecurringTaskCardProps {
@@ -95,11 +96,16 @@ export function RecurringTaskCard({
   const ruleMeta = RULE_PILL_META[kind]
   const RuleIcon = ruleMeta.Icon
 
-  // Agent 状态
-  const agentStates = task.agentIds.map((agentId) => {
-    const state: AgentState = useSessionStore.getState().getAgentState(task.id, agentId)
-    return { id: agentId, state }
-  })
+  // 订阅 sessions 变化，确保 Agent 状态更新时组件重渲染
+  const sessions = useSessionStore((s) => s.sessions)
+  const agentStates = useMemo(
+    () =>
+      task.agentIds.map((agentId) => {
+        const state: AgentState = getAgentStateFromSessions(sessions, task.id, agentId)
+        return { id: agentId, state }
+      }),
+    [sessions, task.id, task.agentIds],
+  )
   const hasRunningAgent = agentStates.some((a) => isAgentActive(a.state))
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
   const isRunning = task.agentIds.length > 0

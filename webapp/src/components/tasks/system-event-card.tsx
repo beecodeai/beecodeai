@@ -5,7 +5,7 @@
  * 紧凑、居中、灰色样式，区别于 CommentCard 的卡片式布局。
  */
 
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import type { TaskEvent } from '@/lib/schemas/task-events.js'
 import { useStageStore } from '@/services/stage-store.js'
 import { formatDateTime } from '@/utils/time-format.js'
@@ -13,17 +13,22 @@ import { formatDateTime } from '@/utils/time-format.js'
 interface SystemEventCardProps {
   event: TaskEvent
   getAgentName: (agentId: string) => string
+  /** 从 stage ID 获取显示名称（由父组件注入，避免组件内 getState） */
+  getStageName?: (id: string) => string
 }
 
 /**
  * 将事件转换为人类可读的中文文本
  */
-function formatEventText(event: TaskEvent, getAgentName: (id: string) => string): string {
+function formatEventText(
+  event: TaskEvent,
+  getAgentName: (id: string) => string,
+  getStageName: (id: string) => string,
+): string {
   switch (event.type) {
     case 'title_changed':
       return `标题从「${event.old_title}」改为「${event.new_title}」`
     case 'stage_changed': {
-      const getStageName = (id: string) => useStageStore.getState().getStage(id)?.id ?? id
       const oldStage = event.old_stage ? getStageName(event.old_stage) : '未设置'
       const newStage = event.new_stage ? getStageName(event.new_stage) : '未设置'
       let text = `阶段从「${oldStage}」变为「${newStage}」`
@@ -68,8 +73,17 @@ function formatEventText(event: TaskEvent, getAgentName: (id: string) => string)
 export const SystemEventCard = memo(function SystemEventCard({
   event,
   getAgentName,
+  getStageName: getStageNameProp,
 }: SystemEventCardProps) {
-  const text = formatEventText(event, getAgentName)
+  // 订阅 stages 变化，构建 stage 名称解析器
+  const stages = useStageStore((s) => s.stages)
+  const defaultGetStageName = useMemo(() => {
+    const stageMap = new Map(stages.map((s) => [s.id, s]))
+    return (id: string) => stageMap.get(id)?.id ?? id
+  }, [stages])
+  const getStageName = getStageNameProp ?? defaultGetStageName
+
+  const text = formatEventText(event, getAgentName, getStageName)
   if (!text) return null
 
   // stage_changed / task_created 的 content（auto_comment / 任务描述）作为系统通知展示
