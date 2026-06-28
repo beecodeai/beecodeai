@@ -1,0 +1,183 @@
+/**
+ * useTaskDetailActions — 任务详情页的回调 handlers
+ *
+ * 从 detail.tsx 中提取，减少页面文件行数。
+ */
+import { useCallback, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
+import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
+import { useSessionStore } from '@/services/session-store'
+import { useTaskStore } from '@/services/task-store'
+import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
+
+/** 从评论内容中提取 mentioned agent IDs */
+function extractMentionedAgentIds(content: string): string[] {
+  const mentionRegex = /\[@([^\]]+)\]\(mention:\/\/agent\/([^)]+)\)/g
+  const agentIds: string[] = []
+  let match: RegExpExecArray | null = mentionRegex.exec(content)
+  while (match !== null) {
+    const agentId = decodeURIComponent(match[2])
+    if (!agentIds.includes(agentId)) {
+      agentIds.push(agentId)
+    }
+    match = mentionRegex.exec(content)
+  }
+  return agentIds
+}
+
+export function useTaskDetailActions(taskId: string | undefined) {
+  const navigate = useNavigate()
+  const {
+    addComment,
+    removeOptimisticComment,
+    closeTask,
+    reopenTask,
+    updateAgents,
+    setStage,
+    triggerTask,
+  } = useTaskStore()
+  const { fetchSessions } = useSessionStore()
+  const [triggering, setTriggering] = useState(false)
+
+  const handleSend = useCallback(
+    async (content: string) => {
+      if (!content || !taskId) return
+      const mentionedAgentIds = extractMentionedAgentIds(content)
+      const result = await addComment({
+        task_id: taskId,
+        content,
+        author_type: 'human',
+        mentioned_agent_ids: mentionedAgentIds.length > 0 ? mentionedAgentIds : undefined,
+      })
+      if (!result.ok) toast.error(result.error)
+    },
+    [taskId, addComment],
+  )
+
+  const handleRetry = useCallback(
+    async (comment: { content: string; optimisticKey?: string }) => {
+      if (!taskId || !comment.optimisticKey) return
+      removeOptimisticComment(comment.optimisticKey)
+      const mentionedAgentIds = extractMentionedAgentIds(comment.content)
+      const result = await addComment({
+        task_id: taskId,
+        content: comment.content,
+        author_type: 'human',
+        mentioned_agent_ids: mentionedAgentIds.length > 0 ? mentionedAgentIds : undefined,
+      })
+      if (!result.ok) toast.error(result.error)
+    },
+    [taskId, addComment, removeOptimisticComment],
+  )
+
+  const handleClose = useCallback(async () => {
+    if (!taskId) return
+    try {
+      await closeTask(taskId)
+    } catch (e) {
+      console.error('[TaskDetail] closeTask failed:', e)
+    }
+  }, [taskId, closeTask])
+
+  const handleReopen = useCallback(async () => {
+    if (!taskId) return
+    try {
+      await reopenTask(taskId)
+    } catch (e) {
+      console.error('[TaskDetail] reopenTask failed:', e)
+    }
+  }, [taskId, reopenTask])
+
+  const handleStageChange = useCallback(
+    async (stageId: string | null) => {
+      if (!taskId) return
+      try {
+        await setStage(taskId, stageId)
+      } catch (e) {
+        console.error('[TaskDetail] handleStageChange failed:', e)
+        toast.error(e instanceof Error ? e.message : '切换阶段失败')
+      }
+    },
+    [taskId, setStage],
+  )
+
+  const handlePauseAgent = useCallback(
+    async (agentId: string) => {
+      if (!taskId) return
+      try {
+        await updateAgents(taskId, [], [agentId])
+        await fetchSessions(taskId)
+        toast.success(`已待命: ${agentId}`)
+      } catch (e) {
+        console.error('[TaskDetail] handlePauseAgent failed:', e)
+        toast.error(e instanceof Error ? e.message : '待命 Agent 失败')
+      }
+    },
+    [taskId, updateAgents, fetchSessions],
+  )
+
+  const handleResumeAgent = useCallback(
+    async (agentId: string) => {
+      if (!taskId) return
+      try {
+        await updateAgents(taskId, [agentId], [])
+        await fetchSessions(taskId)
+        toast.success(`已恢复: ${agentId}`)
+      } catch (e) {
+        console.error('[TaskDetail] handleResumeAgent failed:', e)
+        toast.error(e instanceof Error ? e.message : '恢复 Agent 失败')
+      }
+    },
+    [taskId, updateAgents, fetchSessions],
+  )
+
+  const handleAgentClick = useCallback(
+    (sessionId: string) => {
+      navigate(`/home/tasks/${taskId}/sessions/${sessionId}`)
+    },
+    [taskId, navigate],
+  )
+
+  const handleMentionClick = useCallback(
+    (mention: MentionInfo) => {
+      if (mention.type === 'agent') {
+        navigate(`/agents/${mention.id}`)
+      } else if (mention.type === 'task') {
+        if (mention.id === taskId) {
+          toast.info('你已在当前任务页面')
+          return
+        }
+        navigate(`/home/tasks/${mention.id}`)
+      }
+    },
+    [taskId, navigate],
+  )
+
+  const handleTrigger = useCallback(async () => {
+    if (!taskId) return
+    try {
+      setTriggering(true)
+      await triggerTask(taskId)
+      toast.success('已触发')
+    } catch (e) {
+      toast.error(getTriggerErrorMessage(e))
+    } finally {
+      setTriggering(false)
+    }
+  }, [taskId, triggerTask])
+
+  return {
+    handleSend,
+    handleRetry,
+    handleClose,
+    handleReopen,
+    handleStageChange,
+    handlePauseAgent,
+    handleResumeAgent,
+    handleAgentClick,
+    handleMentionClick,
+    handleTrigger,
+    triggering,
+  }
+}
