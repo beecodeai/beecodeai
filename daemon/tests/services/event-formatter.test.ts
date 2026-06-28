@@ -399,7 +399,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toContain('attachment://20260617/uuid.png')
-      expect(out).toContain('.beecodeai/uploads/20260617/uuid.png')
+      expect(out).toContain('.beecodeai-v4/uploads/20260617/uuid.png')
     })
 
     it('有 add_agents 时输出 added 属性', () => {
