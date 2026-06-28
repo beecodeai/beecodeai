@@ -3,10 +3,16 @@
  *
  * 复用 ImagePreviewModal 的模式（Radix Dialog + react-zoom-pan-pinch）
  * 支持双指缩放、双击切换、拖拽平移
+ *
+ * Android 返回按钮支持：
+ * - 打开时 pushState 添加 history entry
+ * - 监听 popstate 事件关闭弹窗
  */
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
+import { isCapacitor } from '@/utils/platform'
 
 interface SvgPreviewModalProps {
   svgContent: string | null
@@ -14,6 +20,46 @@ interface SvgPreviewModalProps {
 }
 
 export function SvgPreviewModal({ svgContent, onClose }: SvgPreviewModalProps) {
+  const hasPushedState = useRef(false)
+
+  // Android 返回按钮支持：打开时 pushState，监听 popstate 关闭
+  useEffect(() => {
+    if (!isCapacitor()) return
+    if (!svgContent) return
+
+    // 打开弹窗时，push 一个 history entry
+    if (!hasPushedState.current) {
+      window.history.pushState({ svgPreview: true }, '')
+      hasPushedState.current = true
+    }
+
+    const handlePopState = () => {
+      // 用户点击返回时，关闭弹窗
+      if (hasPushedState.current) {
+        hasPushedState.current = false
+        onClose()
+      }
+    }
+
+    window.addEventListener('popstate', handlePopState)
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+  }, [svgContent, onClose])
+
+  // 清理 history entry：当弹窗关闭时，如果还有未清理的 pushState，弹出它
+  useEffect(() => {
+    if (!isCapacitor()) return
+    if (svgContent) return
+
+    // 弹窗已关闭，清理可能残留的 history entry
+    if (hasPushedState.current) {
+      hasPushedState.current = false
+      window.history.back()
+    }
+  }, [svgContent])
+
   return (
     <DialogPrimitive.Root open={!!svgContent} onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>

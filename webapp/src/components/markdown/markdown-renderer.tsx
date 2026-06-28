@@ -10,7 +10,7 @@
  * - 流式传输模式支持
  */
 
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
@@ -74,6 +74,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   onMentionClick,
 }: MarkdownRendererProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null)
+  const handleClosePreview = useCallback(() => setPreviewImage(null), [])
 
   const processedContent = useMemo(() => {
     let result = content
@@ -242,9 +243,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       </div>
 
       {/* 全屏图片预览（支持缩放/平移/捏合） */}
-      {enableImagePreview && (
-        <ImagePreviewModal url={previewImage} onClose={() => setPreviewImage(null)} />
-      )}
+      {enableImagePreview && <ImagePreviewModal url={previewImage} onClose={handleClosePreview} />}
     </>
   )
 })
