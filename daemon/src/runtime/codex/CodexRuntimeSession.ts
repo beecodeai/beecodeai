@@ -1,52 +1,55 @@
 /**
- * CodexRuntimeSession — IRuntimeSession 的 Codex SDK 实现
+ * CodexRuntimeSession — IRuntimeSession 的 app-server 实现
  *
- * 适配模式：拉-驱-拉 循环
- *   for await (userMsg of input) → thread.runStreamed(text) → for await (event)
+ * 适配模式：拉-驱-推 循环
+ *   for await (userMsg of input) → client.turn.run() → onEvent → EventQueue → yield
  *
  * 输入通过构造时的 input 流注入（Route S）。
- * 每个 turn 创建一个新的 AbortController（Codex exec 一次一进程），
- * interrupt() 调 abort() 杀子进程。
+ * 每个 turn 使用 turn.run()（内置 notification 订阅/turnId 过滤/completionTimeoutMs 兜底），
+ * onEvent 回调将事件推入 EventQueue，messages() 生成器从 EventQueue 拉取并流式 yield。
+ *
+ * interrupt() 通过 AbortSignal 中断 turn.run()。
  */
 
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Thread, ThreadEvent } from '@openai/codex-sdk'
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { ManagedAppServerClient } from 'codex-app-server-client'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type { IRuntimeSession } from '../interface'
 import { toSDKMessage } from '../types'
-import { convertThreadEvent } from './message-mapper'
+import { EventQueue, type TurnEvent } from './event-queue'
+import type { AppServerThreadItem } from './message-mapper'
+import { convertThreadItem } from './message-mapper'
 
 /** CodexRuntimeSession 初始化参数 */
 export interface CodexSessionInit {
   sessionId: string
-  /** Codex Thread 实例 */
-  thread: Thread
+  /** app-server 客户端（已连接、已握手） */
+  client: ManagedAppServerClient
+  /** Codex thread ID */
+  threadId: string
   /** Prompt 输入流（Route S: consumeEvents AsyncIterable） */
   input: AsyncIterable<SDKUserMessage>
-  /** model 名称（用于 init 消息） */
+  /** model 名称 */
   model?: string
-  /** 首次 turn 完成、thread.id 可用时的回调（持久化 runtime_session_id） */
-  onThreadReady?: (threadId: string) => Promise<void>
 }
 
 export class CodexRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
-  private readonly thread: Thread
+  private readonly client: ManagedAppServerClient
+  private readonly threadId: string
   private readonly input: AsyncIterable<SDKUserMessage>
   private readonly model: string
-  private readonly onThreadReady?: (threadId: string) => Promise<void>
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _abortController: AbortController | null = null
   private _interrupted = false
-  private _threadIdPersisted = false
 
   constructor(init: CodexSessionInit) {
     this.sessionId = init.sessionId
-    this.thread = init.thread
+    this.client = init.client
+    this.threadId = init.threadId
     this.input = init.input
     this.model = init.model ?? 'codex'
-    this.onThreadReady = init.onThreadReady
   }
 
   get status(): SessionStatus {
@@ -59,7 +62,7 @@ export class CodexRuntimeSession implements IRuntimeSession {
 
   // ─── IRuntimeSession 方法 ──────────────────────────────────────
 
-  async *messages(): AsyncGenerator<import('@anthropic-ai/claude-agent-sdk').SDKMessage> {
+  async *messages(): AsyncGenerator<SDKMessage> {
     try {
       for await (const userMsg of this.input) {
         // 提取纯文本内容（过滤 tool_result — Codex 自己管理工具上下文）
@@ -71,40 +74,80 @@ export class CodexRuntimeSession implements IRuntimeSession {
         this._lastTurnAt = Date.now()
         this._abortController = new AbortController()
 
-        try {
-          const { events } = await this.thread.runStreamed(text, {
-            signal: this._abortController.signal,
-          })
+        // EventQueue 桥接 onEvent 回调 → messages() 生成器
+        const eventQueue = new EventQueue<TurnEvent>()
 
-          for await (const event of events) {
-            // 检测中断
-            if (this._abortController.signal.aborted) break
+        // 启动 turn.run()（非阻塞，onEvent 推入 queue）
+        const turnPromise = this.client.turn
+          .run(
+            {
+              threadId: this.threadId,
+              input: [{ type: 'text', text, text_elements: [] }],
+            },
+            {
+              signal: this._abortController.signal,
+              completionTimeoutMs: 5 * 60 * 1000, // 5min 兜底 (#28495)
+              onEvent: (event) => {
+                eventQueue.push({
+                  method: event.method,
+                  params: event.params as Record<string, unknown>,
+                })
+              },
+            },
+          )
+          .then(
+            () => eventQueue.close(),
+            (err) => eventQueue.error(err instanceof Error ? err : new Error(String(err))),
+          )
 
-            // thread.started → 持久化 thread ID（仅首次）
-            if (event.type === 'thread.started' && !this._threadIdPersisted) {
-              this._threadIdPersisted = true
-              if (this.onThreadReady) {
-                await this.onThreadReady(event.thread_id)
+        // 流式消费事件
+        let turnError: Error | null = null
+        for await (const event of eventQueue) {
+          switch (event.method) {
+            case 'item/completed': {
+              const item = event.params.item as AppServerThreadItem
+              if (!item) break
+              const rms = convertThreadItem(item)
+              for (const rm of rms) {
+                yield toSDKMessage(rm)
               }
+              break
             }
-
-            // 转换事件，传入真实 model 名
-            const runtimeMsgs = convertThreadEvent(event, this.model)
-            for (const rm of runtimeMsgs) {
-              yield toSDKMessage(rm)
-            }
+            case 'turn/completed':
+              yield toSDKMessage({
+                type: 'result',
+                status: 'success',
+                text: 'Turn completed',
+                usage: event.params.usage,
+              })
+              break
+            default:
+              // 跳过 turn/started, item/started, item/agentMessage/delta
+              // （目前不做增量流式，等 item/completed 一步到位）
+              break
           }
+        }
+
+        // 检查 turn.run() 的最终结果
+        turnError = eventQueue.errorValue
+
+        try {
+          await turnPromise
         } catch (err) {
+          turnError = err instanceof Error ? err : new Error(String(err))
+        }
+
+        this._abortController = null
+
+        if (turnError) {
           if (this._interrupted) {
-            // 中断导致 → 正常结束 turn
             yield toSDKMessage({
               type: 'result',
               status: 'success',
               text: 'Turn interrupted',
             })
           } else {
-            // 意外错误 → session dead
-            const errMsg = err instanceof Error ? err.message : String(err)
+            const errMsg = turnError.message
             console.error(`[codex-runtime] session ${this.sessionId} turn error: ${errMsg}`)
             yield toSDKMessage({
               type: 'terminated',
@@ -115,31 +158,48 @@ export class CodexRuntimeSession implements IRuntimeSession {
           }
         }
 
-        this._abortController = null
         this._interrupted = false
-        // turn 正常结束 → idle（仅在未 dead 时）
         if (this._status === 'turn-running') {
           this._status = 'idle'
         }
       }
     } finally {
-      // stream 结束
+      // stream 结束 → 关闭 app-server client
+      try {
+        await this.client.close()
+      } catch {
+        // ignore close errors
+      }
     }
   }
 
   async interrupt(): Promise<void> {
     if (this._status !== 'turn-running' || !this._abortController) return
     this._interrupted = true
+    try {
+      // 先尝试礼貌的 turn/interrupt
+      await this.client.turn.interrupt({
+        threadId: this.threadId,
+        turnId: '', // 空字符串让 app-server 中断当前活跃 turn
+      } as { threadId: string; turnId: string })
+    } catch {
+      // interrupt 可能因 turn 已结束而失败，忽略
+    }
+    // 兜底：abort signal
     this._abortController.abort()
   }
 
   async close(): Promise<void> {
     if (this._status === 'dead') return
     this._status = 'closing'
-    // 取消在途 turn（如有）
     if (this._abortController) {
       this._interrupted = true
       this._abortController.abort()
+    }
+    try {
+      await this.client.close()
+    } catch {
+      // ignore close errors
     }
   }
 

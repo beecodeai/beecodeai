@@ -1,14 +1,13 @@
 /**
- * CodexRuntime — IRuntime 的 Codex SDK 实现
+ * CodexRuntime — IRuntime 的 app-server 实现
  *
- * createSession() 创建 Codex 客户端和 Thread，
- * 然后创建 CodexRuntimeSession（拉-驱-拉 适配循环）。
+ * createSession() 创建 app-server 客户端和 Thread，
+ * 然后创建 CodexRuntimeSession（turn.run + 通知流）。
  *
  * 权限：approvalPolicy='never' + sandboxMode='danger-full-access'
  * （对应 Claude 的 bypassPermissions）。
  */
 
-import { Codex, type CodexOptions } from '@openai/codex-sdk'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
 
@@ -17,8 +16,8 @@ export class CodexRuntime implements IRuntime {
   readonly name = 'Codex'
 
   /**
-   * @param onThreadReady — 首次 turn 完成、thread.id 可用时的回调（持久化 runtime_session_id）。
-   *   由 session-lifecycle 在构造时注入，不在 IRuntime 接口中。
+   * @param onThreadReady — thread.start() 返回 threadId 后的回调（持久化 runtime_session_id）。
+   *   由 session-lifecycle 在构造时注入。
    */
   constructor(private readonly onThreadReady?: (threadId: string) => Promise<void>) {}
 
@@ -31,67 +30,66 @@ export class CodexRuntime implements IRuntime {
     const baseUrl = opts.providerEnv.OPENAI_BASE_URL || undefined
     const model = opts.providerEnv.OPENAI_MODEL || undefined
 
-    const codexOptions: CodexOptions = {
-      apiKey,
-      ...(baseUrl ? { baseUrl } : {}),
+    // app-server 通过 codex CLI 子进程通信，auth 经环境变量传递：
+    //   OPENAI_API_KEY → codex CLI 优先用 env key（而非 ~/.codex/auth.json）
+    //   OPENAI_BASE_URL → 自定义 provider 地址
+    const env: Record<string, string> = {}
+    for (const [k, v] of Object.entries(process.env)) {
+      if (v !== undefined) env[k] = v
+    }
+    env.OPENAI_API_KEY = apiKey
+    if (baseUrl) {
+      env.OPENAI_BASE_URL = baseUrl
     }
 
-    // 透传额外 config（如 model_reasoning_effort 等）
-    const extraConfig = extractConfigOverrides(opts.providerEnv)
-    if (extraConfig) {
-      codexOptions.config = extraConfig
+    // 延迟 import 避免 Claude 路径加载 app-server 依赖
+    const { createClient } = await import('codex-app-server-client')
+
+    const client = await createClient({
+      clientInfo: { name: 'beecodeai-daemon', version: '0.1.0' },
+      cwd: opts.workdir,
+      env,
+    })
+
+    let threadId: string
+
+    if (opts.extSessionId) {
+      // Reopen: 恢复已有 thread
+      await client.thread.resume({
+        threadId: opts.extSessionId,
+        persistExtendedHistory: true,
+      })
+      threadId = opts.extSessionId
+    } else {
+      // 新建 thread
+      const result = await client.thread.start({
+        cwd: opts.workdir,
+        approvalPolicy: 'never',
+        sandbox: 'danger-full-access',
+        experimentalRawEvents: false,
+        persistExtendedHistory: true,
+        ...(model ? { model } : {}),
+      } as Parameters<typeof client.thread.start>[0])
+      threadId = result.thread.id
     }
 
-    const codex = new Codex(codexOptions)
-
-    const threadOpts = {
-      workingDirectory: opts.workdir,
-      approvalPolicy: 'never' as const,
-      sandboxMode: 'danger-full-access' as const,
-      skipGitRepoCheck: true,
-      ...(model ? { model } : {}),
+    // thread.start()/resume() 同步返回 id → 立即持久化
+    if (this.onThreadReady) {
+      await this.onThreadReady(threadId)
     }
-
-    const thread = opts.extSessionId
-      ? codex.resumeThread(opts.extSessionId, threadOpts)
-      : codex.startThread(threadOpts)
 
     return new CodexRuntimeSession({
       sessionId: opts.sessionId,
-      thread,
+      client,
+      threadId,
       input: opts.input,
       model: model ?? 'codex',
-      onThreadReady: this.onThreadReady,
     })
   }
 
   async canResume(_sessionId: string, _workdir: string): Promise<boolean> {
-    // Codex 的 resume 需要 apiKey，而 canResume 无法获取
-    // 实际 resume 逻辑在 openCodexSession 中：
-    //   session.runtime_session_id 存在 → createSession({extSessionId}) → resumeThread
-    //   session.runtime_session_id 不存在 → createSession() → startThread
+    // canResume 无 apiKey 上下文，实际判断在 openCodexSession:
+    //   session.runtime_session_id 存在 → createSession({extSessionId}) → resume
     return false
   }
-}
-
-/**
- * 从 providerEnv 中提取 Codex config 覆写。
- *
- * 支持的 key：
- *   OPENAI_MODEL_REASONING_EFFORT → model_reasoning_effort
- *   OPENAI_WEB_SEARCH → web_search
- */
-function extractConfigOverrides(
-  env: Record<string, string>,
-): Record<string, string | number | boolean> | undefined {
-  const config: Record<string, string | number | boolean> = {}
-
-  if (env.OPENAI_MODEL_REASONING_EFFORT) {
-    config.model_reasoning_effort = env.OPENAI_MODEL_REASONING_EFFORT
-  }
-  if (env.OPENAI_WEB_SEARCH) {
-    config.web_search = env.OPENAI_WEB_SEARCH
-  }
-
-  return Object.keys(config).length > 0 ? config : undefined
 }
