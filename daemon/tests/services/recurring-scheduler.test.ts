@@ -5,8 +5,9 @@
  * - startRecurringScheduler / stopRecurringScheduler 幂等性
  * - isRecurringSchedulerRunning 状态
  * - tick 防重入（tickRunning）
- * - 空闲时调用 handleTaskClose（关闭 + 链式创建）
- * - 忙碌时推进 next_run_at（不触发）
+ * - agent_ids 为空 → trigger（首次触发，启动 Agent）
+ * - agent_ids 非空 + 空闲 → close+chain（Agent 执行完毕）
+ * - 忙碌时推进 next_run_at（不触发不关闭）
  * - 失败兜底
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,11 +23,13 @@ vi.mock('../../src/db/tasks.js', () => ({
   updateTaskNextRunAt: vi.fn(),
 }))
 
-const { mockHasRunningSessionsForTask } = vi.hoisted(() => ({
+const { mockHasRunningSessionsForTask, mockTriggerRecurringTask } = vi.hoisted(() => ({
   mockHasRunningSessionsForTask: vi.fn((): boolean => false),
+  mockTriggerRecurringTask: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('../../src/services/recurring-task.js', () => ({
   hasRunningSessionsForTask: mockHasRunningSessionsForTask,
+  triggerRecurringTask: mockTriggerRecurringTask,
 }))
 
 const { mockCloseAndChainRecurringTask } = vi.hoisted(() => ({
@@ -119,23 +122,41 @@ describe('startRecurringScheduler / stopRecurringScheduler', () => {
   })
 })
 
-describe('tick — 扫描 + 处理', () => {
-  it('空闲时调用 handleTaskClose（关闭 + 链式创建）', async () => {
-    const task = makeTask()
+describe('tick — 空闲 + agent_ids 为空 → 首次触发', () => {
+  it('agent_ids 为空时调用 triggerRecurringTask（而非 close）', async () => {
+    const task = makeTask({ agent_ids: [] })
     vi.mocked(listDueRecurringTasks).mockReturnValue([task])
+    vi.mocked(getTask).mockReturnValue(task)
     mockHasRunningSessionsForTask.mockReturnValue(false)
 
     await runOnce(makeCtx())
 
-    expect(mockHasRunningSessionsForTask).toHaveBeenCalledWith(
-      expect.anything(),
+    expect(mockTriggerRecurringTask).toHaveBeenCalledWith(
       expect.anything(),
       'repo1_1',
+      null,
+      'system',
     )
-    expect(mockCloseAndChainRecurringTask).toHaveBeenCalledWith(expect.anything(), 'repo1_1')
+    expect(mockCloseAndChainRecurringTask).not.toHaveBeenCalled()
   })
+})
 
-  it('忙碌时推进 next_run_at 但不触发', async () => {
+describe('tick — 空闲 + agent_ids 非空 → close+chain', () => {
+  it('agent_ids 非空时调用 closeAndChainRecurringTask（而非 trigger）', async () => {
+    const task = makeTask({ agent_ids: ['agent-1'] })
+    vi.mocked(listDueRecurringTasks).mockReturnValue([task])
+    vi.mocked(getTask).mockReturnValue(task)
+    mockHasRunningSessionsForTask.mockReturnValue(false)
+
+    await runOnce(makeCtx())
+
+    expect(mockCloseAndChainRecurringTask).toHaveBeenCalledWith(expect.anything(), 'repo1_1')
+    expect(mockTriggerRecurringTask).not.toHaveBeenCalled()
+  })
+})
+
+describe('tick — 忙碌场景', () => {
+  it('忙碌时推进 next_run_at 但不触发不关闭', async () => {
     const task = makeTask()
     vi.mocked(listDueRecurringTasks).mockReturnValue([task])
     vi.mocked(getTask).mockReturnValue(task)
@@ -144,43 +165,75 @@ describe('tick — 扫描 + 处理', () => {
 
     await runOnce(makeCtx())
 
-    // 不应调用 handleTaskClose
+    expect(mockTriggerRecurringTask).not.toHaveBeenCalled()
     expect(mockCloseAndChainRecurringTask).not.toHaveBeenCalled()
-    // 应推进 next_run_at
     expect(updateTaskNextRunAt).toHaveBeenCalledWith(expect.anything(), 'repo1_1', 9999999999)
   })
+})
 
-  it('单个任务失败不影响其他任务', async () => {
-    const task1 = makeTask({ id: 'repo1_1' })
-    const task2 = makeTask({ id: 'repo1_2' })
-    vi.mocked(listDueRecurringTasks).mockReturnValue([task1, task2])
-    mockHasRunningSessionsForTask.mockReturnValue(false) // both idle
-    mockCloseAndChainRecurringTask
-      .mockRejectedValueOnce(new Error('network'))
-      .mockResolvedValueOnce(undefined)
-    // 兜底路径：getTask 返回 task1（用于 calculateNextRunAt）
-    vi.mocked(getTask).mockReturnValue(task1)
+describe('tick — 错误处理', () => {
+  it('triggerRecurringTask 失败时进入兜底', async () => {
+    const task = makeTask({ agent_ids: [] })
+    vi.mocked(listDueRecurringTasks).mockReturnValue([task])
+    vi.mocked(getTask).mockReturnValue(task)
+    mockTriggerRecurringTask.mockRejectedValue(new Error('trigger failed'))
+    vi.mocked(calculateNextRunAt).mockReturnValue(8888888888)
 
     await runOnce(makeCtx())
 
-    // 两个任务都被处理
-    expect(mockCloseAndChainRecurringTask).toHaveBeenCalledTimes(2)
-    // 失败任务进入兜底（calculateNextRunAt + updateTaskNextRunAt）
+    expect(calculateNextRunAt).toHaveBeenCalled()
+    expect(updateTaskNextRunAt).toHaveBeenCalledWith(expect.anything(), 'repo1_1', 8888888888)
+  })
+
+  it('closeAndChainRecurringTask 失败时进入兜底', async () => {
+    const task = makeTask({ agent_ids: ['agent-1'] })
+    vi.mocked(listDueRecurringTasks).mockReturnValue([task])
+    vi.mocked(getTask).mockReturnValue(task)
+    mockCloseAndChainRecurringTask.mockRejectedValue(new Error('close failed'))
+    vi.mocked(calculateNextRunAt).mockReturnValue(7777777777)
+
+    await runOnce(makeCtx())
+
+    expect(calculateNextRunAt).toHaveBeenCalled()
+    expect(updateTaskNextRunAt).toHaveBeenCalledWith(expect.anything(), 'repo1_1', 7777777777)
+  })
+
+  it('单个任务失败不影响其他任务', async () => {
+    const task1 = makeTask({ id: 'repo1_1', agent_ids: ['agent-1'] })
+    const task2 = makeTask({ id: 'repo1_2', agent_ids: [] })
+    vi.mocked(listDueRecurringTasks).mockReturnValue([task1, task2])
+    mockHasRunningSessionsForTask.mockReturnValue(false) // both idle
+    // getTask 按 taskId 返回不同任务
+    vi.mocked(getTask).mockImplementation((_db, id) => {
+      if (id === 'repo1_1') return task1
+      if (id === 'repo1_2') return task2
+      return undefined
+    })
+    mockCloseAndChainRecurringTask.mockRejectedValueOnce(new Error('network'))
+    mockTriggerRecurringTask.mockResolvedValueOnce(undefined)
+
+    await runOnce(makeCtx())
+
+    // Both tasks processed
+    expect(mockCloseAndChainRecurringTask).toHaveBeenCalledTimes(1)
+    expect(mockTriggerRecurringTask).toHaveBeenCalledTimes(1)
+    // Failed task enters fallback
     expect(calculateNextRunAt).toHaveBeenCalled()
     expect(updateTaskNextRunAt).toHaveBeenCalled()
   })
 
-  it('无到期任务时不调用 handleTaskClose', async () => {
+  it('无到期任务时不触发任何操作', async () => {
     vi.mocked(listDueRecurringTasks).mockReturnValue([])
     await runOnce(makeCtx())
+    expect(mockTriggerRecurringTask).not.toHaveBeenCalled()
     expect(mockCloseAndChainRecurringTask).not.toHaveBeenCalled()
   })
 
-  it('兜底跳过已关闭任务', async () => {
-    const task = makeTask({ status: 'closed' })
+  it('已关闭任务跳过不更新 next_run_at', async () => {
+    const task = makeTask({ status: 'closed', agent_ids: ['agent-1'] })
     vi.mocked(listDueRecurringTasks).mockReturnValue([task])
-    mockCloseAndChainRecurringTask.mockRejectedValue(new Error('close failed'))
     vi.mocked(getTask).mockReturnValue(task)
+    mockCloseAndChainRecurringTask.mockRejectedValue(new Error('close failed'))
 
     await runOnce(makeCtx())
 
