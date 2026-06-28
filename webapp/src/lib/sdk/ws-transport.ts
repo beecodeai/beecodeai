@@ -91,6 +91,15 @@ export class WsTransport {
     }
     this.heartbeatMs = config.heartbeat?.intervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS
     this.pongTimeoutMs = config.heartbeat?.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS
+
+    // pong 超时必须小于心跳间隔，否则 pong 超时永远不会触发
+    if (this.pongTimeoutMs > 0 && this.pongTimeoutMs >= this.heartbeatMs) {
+      this.logger.warn('pongTimeoutMs should be less than heartbeat interval', {
+        pongTimeoutMs: this.pongTimeoutMs,
+        heartbeatMs: this.heartbeatMs,
+      })
+    }
+
     this.rpc = new WsRpc({
       logger: this.logger,
       isConnected: () =>

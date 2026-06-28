@@ -9,9 +9,12 @@
  *
  * 内部保证只注册一次 listener（模块级 _initialized 标志）。
  *
- * 在纯 Web 浏览器环境中：
- *   - 监听 visibilitychange 事件（页面从隐藏变为可见时触发 onForeground）
+ * 网络恢复监听（两个环境都注册）：
  *   - 监听 online 事件（网络恢复时触发 onNetworkRecovery）
+ *
+ * 前台恢复监听（按环境区分）：
+ *   - Capacitor 环境：监听 AppState 变化
+ *   - 纯 Web 环境：监听 visibilitychange 事件
  */
 
 import type { PluginListenerHandle } from '@capacitor/core'
@@ -24,7 +27,7 @@ let _listenerPromise: Promise<PluginListenerHandle> | null = null
 /** 上一次已知的 isActive 状态。模块加载时假设前台（true）。 */
 let _lastActive = true
 
-/** Web 环境下的事件监听器引用，用于清理。 */
+/** 事件监听器引用，用于清理。 */
 let _visibilitychangeHandler: (() => void) | null = null
 let _onlineHandler: (() => void) | null = null
 
@@ -36,21 +39,27 @@ export interface AppLifecycleCallbacks {
 /**
  * 初始化 APP 生命周期监听。重复调用安全（幂等）。
  *
- * 在纯 Web 环境中：
- *   - 监听 visibilitychange 事件（页面从隐藏变为可见时触发 onForeground）
- *   - 监听 online 事件（网络恢复时触发 onNetworkRecovery）
- *
  * @param callbacks.onForeground — APP 从后台回到前台时调用
  * @param callbacks.onNetworkRecovery — 网络恢复时调用
  */
 export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promise<void> {
   if (_initialized) return
+  _initialized = true
 
-  // 纯 Web 环境：监听 visibilitychange 和 online 事件
+  // ── 两个环境都注册 online 事件监听 ──
+  // Android WebView 也支持 online 事件，前台切换网络时需要立即重连
+  _onlineHandler = () => {
+    try {
+      callbacks.onNetworkRecovery?.()
+    } catch (err) {
+      console.warn('[AppLifecycle] onNetworkRecovery callback error:', err)
+    }
+  }
+  window.addEventListener('online', _onlineHandler)
+
+  // ── 前台恢复监听（按环境区分） ──
   if (!isCapacitor()) {
-    _initialized = true
-
-    // 监听 visibilitychange：页面从隐藏变为可见时触发 onForeground
+    // 纯 Web 环境：监听 visibilitychange
     _visibilitychangeHandler = () => {
       if (!document.hidden) {
         try {
@@ -61,22 +70,10 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
       }
     }
     window.addEventListener('visibilitychange', _visibilitychangeHandler)
-
-    // 监听 online：网络恢复时触发 onNetworkRecovery
-    _onlineHandler = () => {
-      try {
-        callbacks.onNetworkRecovery?.()
-      } catch (err) {
-        console.warn('[AppLifecycle] onNetworkRecovery callback error:', err)
-      }
-    }
-    window.addEventListener('online', _onlineHandler)
-
     return
   }
 
-  _initialized = true
-
+  // Capacitor 环境：监听 AppState 变化
   const { App } = await import('@capacitor/app')
 
   _listenerPromise = App.addListener('appStateChange', ({ isActive }) => {

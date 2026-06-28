@@ -2,8 +2,8 @@
  * App 生命周期监听单元测试
  *
  * 测试意图：验证 app-lifecycle 在不同环境下的行为：
- * - Capacitor 环境：监听 AppState 变化
- * - 纯 Web 环境：监听 visibilitychange 和 online/offline 事件
+ * - Capacitor 环境：监听 AppState 变化 + online 事件
+ * - 纯 Web 环境：监听 visibilitychange 和 online 事件
  * - 网络恢复时触发 onNetworkRecovery 回调
  */
 
@@ -17,21 +17,26 @@ vi.mock('@/utils/platform', () => ({
 
 // Mock Capacitor App 插件
 const mockAppAddListener = vi.fn()
+const mockListenerHandle = { remove: vi.fn() }
+mockAppAddListener.mockResolvedValue(mockListenerHandle)
 vi.mock('@capacitor/app', () => ({
   App: {
     addListener: mockAppAddListener,
   },
 }))
 
-describe('AppLifecycle — 纯 Web 环境', () => {
+// ─── Capacitor 环境测试 ────────────────────────────────────────────────
+
+describe('AppLifecycle — Capacitor 环境', () => {
   let addEventListenerSpy: ReturnType<typeof vi.spyOn>
   let removeEventListenerSpy: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
-    mockIsCapacitor.mockReturnValue(false)
+    mockIsCapacitor.mockReturnValue(true)
     addEventListenerSpy = vi.spyOn(window, 'addEventListener')
     removeEventListenerSpy = vi.spyOn(window, 'removeEventListener')
-    // 清除模块缓存，重新导入
+    mockAppAddListener.mockClear()
+    mockListenerHandle.remove.mockClear()
     vi.resetModules()
   })
 
@@ -41,7 +46,159 @@ describe('AppLifecycle — 纯 Web 环境', () => {
     vi.restoreAllMocks()
   })
 
-  it('在纯 Web 环境下注册 visibilitychange 事件监听器', async () => {
+  it('注册 appStateChange 监听器', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    expect(mockAppAddListener).toHaveBeenCalledWith('appStateChange', expect.any(Function))
+  })
+
+  it('注册 online 事件监听器（Capacitor 环境也注册）', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    expect(addEventListenerSpy).toHaveBeenCalledWith('online', expect.any(Function))
+  })
+
+  it('从后台恢复时触发 onForeground 回调', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    // 获取 appStateChange 回调
+    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
+
+    // 模拟前台→后台→前台
+    appStateChangeHandler({ isActive: false })
+    appStateChangeHandler({ isActive: true })
+
+    expect(callbacks.onForeground).toHaveBeenCalled()
+  })
+
+  it('前台→前台不触发 onForeground 回调', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
+
+    // 初始状态是前台（true），再次前台不应触发
+    appStateChangeHandler({ isActive: true })
+
+    expect(callbacks.onForeground).not.toHaveBeenCalled()
+  })
+
+  it('前台→后台不触发 onForeground 回调', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
+
+    // 前台→后台
+    appStateChangeHandler({ isActive: false })
+
+    expect(callbacks.onForeground).not.toHaveBeenCalled()
+  })
+
+  it('多次前后台切换正确触发回调', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
+
+    // 前台→后台→前台
+    appStateChangeHandler({ isActive: false })
+    appStateChangeHandler({ isActive: true })
+    expect(callbacks.onForeground).toHaveBeenCalledTimes(1)
+
+    // 再次后台→前台
+    appStateChangeHandler({ isActive: false })
+    appStateChangeHandler({ isActive: true })
+    expect(callbacks.onForeground).toHaveBeenCalledTimes(2)
+  })
+
+  it('onForeground 抛错不影响监听器', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = {
+      onForeground: vi.fn().mockImplementation(() => {
+        throw new Error('test error')
+      }),
+      onNetworkRecovery: vi.fn(),
+    }
+
+    await initAppLifecycle(callbacks)
+
+    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
+
+    // 第一次抛错
+    appStateChangeHandler({ isActive: false })
+    appStateChangeHandler({ isActive: true })
+
+    // 第二次仍能触发
+    appStateChangeHandler({ isActive: false })
+    appStateChangeHandler({ isActive: true })
+
+    expect(callbacks.onForeground).toHaveBeenCalledTimes(2)
+  })
+
+  it('网络恢复时触发 onNetworkRecovery 回调', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    // 模拟网络恢复
+    const onlineHandler = addEventListenerSpy.mock.calls.find(
+      (call) => call[0] === 'online',
+    )?.[1] as EventListener
+
+    onlineHandler?.(new Event('online'))
+
+    expect(callbacks.onNetworkRecovery).toHaveBeenCalled()
+  })
+
+  it('disposeAppLifecycle 清除所有监听器', async () => {
+    const { initAppLifecycle, disposeAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+    disposeAppLifecycle()
+
+    expect(mockListenerHandle.remove).toHaveBeenCalled()
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('online', expect.any(Function))
+  })
+})
+
+// ─── 纯 Web 环境测试 ──────────────────────────────────────────────────
+
+describe('AppLifecycle — 纯 Web 环境', () => {
+  let addEventListenerSpy: ReturnType<typeof vi.spyOn>
+  let removeEventListenerSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    mockIsCapacitor.mockReturnValue(false)
+    addEventListenerSpy = vi.spyOn(window, 'addEventListener')
+    removeEventListenerSpy = vi.spyOn(window, 'removeEventListener')
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    addEventListenerSpy.mockRestore()
+    removeEventListenerSpy.mockRestore()
+    vi.restoreAllMocks()
+  })
+
+  it('注册 visibilitychange 事件监听器', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
 
@@ -50,7 +207,7 @@ describe('AppLifecycle — 纯 Web 环境', () => {
     expect(addEventListenerSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
   })
 
-  it('在纯 Web 环境下注册 online 事件监听器', async () => {
+  it('注册 online 事件监听器', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
 
