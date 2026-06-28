@@ -354,6 +354,12 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       if (ev.type === 'comment' && ev.content) {
         return ev.content.slice(0, 80)
       }
+      if (
+        (ev.type === 'stage_changed' || ev.type === 'task_created') &&
+        (ev as { content?: string }).content
+      ) {
+        return (ev as { content: string }).content.slice(0, 80)
+      }
     }
     return null
   },
