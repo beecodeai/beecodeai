@@ -24,7 +24,7 @@ import { getTask, listDueRecurringTasks, updateTaskNextRunAt } from '../db/tasks
 import { closeAndChainRecurringTask } from '../handlers/task'
 import type { HandlerCtx } from '../rpc'
 import { calculateNextRunAt } from './recurring-rule'
-import { hasRunningSessionsForTask } from './recurring-task'
+import { hasRunningSessionsForTask, triggerRecurringTask } from './recurring-task'
 
 let timer: ReturnType<typeof setInterval> | null = null
 let tickRunning = false
@@ -99,18 +99,18 @@ const tick = runOnce
 /**
  * 处理单个到期任务。
  *
- * 策略：
- * 1. 检查 task 是否有正在运行的 session（busy）
- * 2. 忙碌 → 只推进 next_run_at（跳过本次触发，等下一次）
- * 3. 空闲 → 关闭当前任务（handleTaskClose），自动链式创建下一个任务实例
- *    （与 Agent 手动 close 行为一致，新任务 agent_ids 默认为空）
+ * 策略（按空闲状态分两步）：
+ * 1. 检查 task 是否有正在运行的 session（busy）→ 忙碌则只推进 next_run_at
+ * 2. 空闲时按任务阶段分两路：
+ *    a. agent_ids 为空 → 任务从未被触发过 → 调用 triggerRecurringTask 启动 Agent
+ *    b. agent_ids 非空 → 任务已被触发且 Agent 已执行完毕 → close + 链式创建新实例
  *
- * 错误兜底：close 失败时调用 calculateNextRunAt 推进 next_run_at
+ * 错误兜底：失败时调用 calculateNextRunAt 推进 next_run_at
  */
 async function processDueTask(ctx: HandlerCtx, taskId: string, now: number): Promise<void> {
   const db = getDatabase()
 
-  // 检查是否有 session 正在运行
+  // 检查是否有 session 正在运行（忙）
   if (hasRunningSessionsForTask(ctx.registry, db, taskId)) {
     // 忙碌：只推进 next_run_at，不触发
     const task = getTask(db, taskId)
@@ -121,13 +121,26 @@ async function processDueTask(ctx: HandlerCtx, taskId: string, now: number): Pro
     return
   }
 
-  // 空闲：关闭任务（链式创建下一个重复任务实例）
-  try {
-    await closeAndChainRecurringTask(ctx, taskId)
-  } catch (e) {
-    console.error(`[recurring-scheduler] close ${taskId} failed, fallback:`, e)
-    // 兜底：推进 next_run_at 到下次，避免调度器死循环
-    fallbackAdvanceNextRunAt(taskId, now)
+  // 空闲：根据 agent_ids 是否为空判断任务阶段
+  const task = getTask(db, taskId)
+  if (!task || task.status !== 'open') return
+
+  if (task.agent_ids.length === 0) {
+    // agent_ids 为空 → 任务从未被触发 → 触发 Agent
+    try {
+      await triggerRecurringTask(ctx, taskId, null, 'system')
+    } catch (e) {
+      console.error(`[recurring-scheduler] trigger ${taskId} failed, fallback:`, e)
+      fallbackAdvanceNextRunAt(taskId, now)
+    }
+  } else {
+    // agent_ids 非空 → 任务已触发过，Agent 执行完毕 → close + 链式创建新实例
+    try {
+      await closeAndChainRecurringTask(ctx, taskId)
+    } catch (e) {
+      console.error(`[recurring-scheduler] close ${taskId} failed, fallback:`, e)
+      fallbackAdvanceNextRunAt(taskId, now)
+    }
   }
 }
 
