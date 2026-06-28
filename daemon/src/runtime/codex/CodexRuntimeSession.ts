@@ -43,6 +43,7 @@ export class CodexRuntimeSession implements IRuntimeSession {
   private _lastTurnAt: number | undefined
   private _abortController: AbortController | null = null
   private _interrupted = false
+  private _currentTurnId: string | null = null
 
   constructor(init: CodexSessionInit) {
     this.sessionId = init.sessionId
@@ -121,9 +122,14 @@ export class CodexRuntimeSession implements IRuntimeSession {
                 usage: event.params.usage,
               })
               break
+            case 'turn/started':
+              // 保存 turnId 供 interrupt 使用
+              if (event.params.turn && typeof event.params.turn === 'object') {
+                this._currentTurnId = (event.params.turn as { id?: string }).id ?? null
+              }
+              break
             default:
-              // 跳过 turn/started, item/started, item/agentMessage/delta
-              // （目前不做增量流式，等 item/completed 一步到位）
+              // item/started, item/agentMessage/delta 暂不处理
               break
           }
         }
@@ -176,16 +182,20 @@ export class CodexRuntimeSession implements IRuntimeSession {
   async interrupt(): Promise<void> {
     if (this._status !== 'turn-running' || !this._abortController) return
     this._interrupted = true
-    try {
-      // 先尝试礼貌的 turn/interrupt
-      await this.client.turn.interrupt({
-        threadId: this.threadId,
-        turnId: '', // 空字符串让 app-server 中断当前活跃 turn
-      } as { threadId: string; turnId: string })
-    } catch {
-      // interrupt 可能因 turn 已结束而失败，忽略
+
+    // 先尝试礼貌的 turn/interrupt
+    if (this._currentTurnId) {
+      try {
+        await this.client.turn.interrupt({
+          threadId: this.threadId,
+          turnId: this._currentTurnId,
+        })
+      } catch {
+        // interrupt 可能因 turn 已结束而失败，忽略
+      }
     }
-    // 兜底：abort signal
+
+    // 兜底：abort signal（中断客户端等待）
     this._abortController.abort()
   }
 

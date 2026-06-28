@@ -19,7 +19,7 @@ function makeUserMsg(id: string, text: string): AppServerThreadItem {
   return {
     type: 'userMessage',
     id,
-    content: [{ type: 'input_text', text }],
+    content: [{ type: 'text', text }],
   }
 }
 
@@ -107,13 +107,13 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
     expect(collectText(msgs)).toBe('Hello Codex')
   })
 
-  it('concatenates multiple input_text blocks in userMessage', () => {
+  it('concatenates multiple text blocks in userMessage', () => {
     const item: AppServerThreadItem = {
       type: 'userMessage',
       id: 'u2',
       content: [
-        { type: 'input_text', text: 'Part 1' },
-        { type: 'input_text', text: 'Part 2' },
+        { type: 'text', text: 'Part 1' },
+        { type: 'text', text: 'Part 2' },
       ],
     }
     const msgs = convertThreadItem(item)
@@ -124,7 +124,7 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
     const item: AppServerThreadItem = {
       type: 'userMessage',
       id: 'u3',
-      content: [{ type: 'input_text', text: 'good' }, { type: 'input_image' }],
+      content: [{ type: 'text', text: 'good' }, { type: 'image' }],
     }
     const msgs = convertThreadItem(item)
     expect(collectText(msgs)).toBe('good')

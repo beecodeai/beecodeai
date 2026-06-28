@@ -69,7 +69,7 @@ export class CodexRuntime implements IRuntime {
         experimentalRawEvents: false,
         persistExtendedHistory: true,
         ...(model ? { model } : {}),
-      } as Parameters<typeof client.thread.start>[0])
+      })
       threadId = result.thread.id
     }
 

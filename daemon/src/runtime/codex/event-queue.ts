@@ -18,11 +18,13 @@ export class EventQueue<T extends TurnEvent> {
 
   push(item: T): void {
     if (this._done) return
-    this.items.push(item)
+    // 有等待者 → 直接交付，不进 items（避免重复消费）
     const resolver = this.resolvers.shift()
     if (resolver) {
       resolver({ value: item, done: false })
+      return
     }
+    this.items.push(item)
   }
 
   close(): void {

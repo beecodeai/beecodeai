@@ -102,7 +102,7 @@ function nextToolUseId(): string {
 
 function extractUserText(content: UserInput[]): string {
   return content
-    .filter((c) => c.type === 'input_text' && c.text)
+    .filter((c) => c.type === 'text' && c.text)
     .map((c) => c.text!)
     .join('\n')
 }
