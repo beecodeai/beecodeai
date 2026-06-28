@@ -276,7 +276,9 @@ describe('formatTaskEvent — XML 格式化', () => {
       // 应该保留原始 attachment:// 链接，并附加绝对路径
       expect(out).toContain('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png')
       expect(out).toContain('(file: ')
-      expect(out).toContain('.beecodeai/uploads/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png')
+      expect(out).toContain(
+        '.beecodeai-v4/uploads/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png',
+      )
     })
 
     it('content 含多个 attachment:// 链接 → 全部转换', () => {
@@ -291,8 +293,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       // 两个链接都应该被转换
       expect(out).toContain('attachment://20260617/uuid1.png')
       expect(out).toContain('attachment://20260617/uuid2.jpg')
-      expect(out).toContain('.beecodeai/uploads/20260617/uuid1.png')
-      expect(out).toContain('.beecodeai/uploads/20260617/uuid2.jpg')
+      expect(out).toContain('.beecodeai-v4/uploads/20260617/uuid1.png')
+      expect(out).toContain('.beecodeai-v4/uploads/20260617/uuid2.jpg')
     })
 
     it('content 不含 attachment:// 链接 → 不做转换', () => {
