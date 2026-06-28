@@ -3,10 +3,16 @@
  *
  * 基于 Radix Dialog + react-zoom-pan-pinch
  * 支持：双指缩放、双击放大、拖拽平移、关闭按钮
+ *
+ * Android 返回按钮支持：
+ * - 打开时 pushState 添加 history entry
+ * - 监听 popstate 事件关闭弹窗
  */
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
+import { isCapacitor } from '@/utils/platform'
 
 interface ImagePreviewModalProps {
   url: string | null
@@ -14,6 +20,39 @@ interface ImagePreviewModalProps {
 }
 
 export function ImagePreviewModal({ url, onClose }: ImagePreviewModalProps) {
+  const hasPushedState = useRef(false)
+
+  // Android 返回按钮支持：打开时 pushState，监听 popstate 关闭
+  useEffect(() => {
+    if (!isCapacitor()) return
+    if (!url) return
+
+    // 打开弹窗时，push 一个 history entry
+    if (!hasPushedState.current) {
+      window.history.pushState({ imagePreview: true }, '')
+      hasPushedState.current = true
+    }
+
+    const handlePopState = () => {
+      // 用户点击返回时，关闭弹窗
+      if (hasPushedState.current) {
+        hasPushedState.current = false
+        onClose()
+      }
+    }
+
+    window.addEventListener('popstate', handlePopState)
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+      // 关闭时清理：如果还有 pushState，弹出它
+      if (hasPushedState.current) {
+        hasPushedState.current = false
+        window.history.back()
+      }
+    }
+  }, [url, onClose])
+
   return (
     <DialogPrimitive.Root open={!!url} onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
