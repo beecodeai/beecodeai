@@ -60,7 +60,8 @@ export function TaskInputBar({
   const draftData = useTaskDraftStore(draftSelector)
   const input = draftData?.text ?? ''
   const images = draftData?.images ?? []
-  const { setDraft, clearDraft } = useTaskDraftStore.getState()
+  const setDraft = useTaskDraftStore((s) => s.setDraft)
+  const clearDraft = useTaskDraftStore((s) => s.clearDraft)
 
   const handleInputChange = useCallback(
     (value: string) => {

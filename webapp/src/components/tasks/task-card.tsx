@@ -15,10 +15,11 @@
  * Agent 状态（与 SessionConfig['status'] 保持一致）：
  * preparing | opening | idle | turn-running | closing | ended | failed
  */
+import { useMemo } from 'react'
 import { AgentStateBadge } from '@/components/agent-state-badge'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { ORPHANED_STAGE_COLOR } from '@/lib/stage-color'
-import { useSessionStore } from '@/services/session-store'
+import { getAgentStateFromSessions, useSessionStore } from '@/services/session-store'
 import { useStageStore } from '@/services/stage-store.js'
 import { type AgentState, isAgentActive, RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
 import { formatTime } from '@/utils/time-format'
@@ -64,16 +65,26 @@ function getTaskDotColor(
 export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardProps) {
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
 
-  // 获取每个 agent 的最新 session 状态
-  const agentStates = task.agentIds.map((agentId) => {
-    const state: AgentState = useSessionStore.getState().getAgentState(task.id, agentId)
-    return { id: agentId, state }
-  })
+  // 订阅 sessions 变化，确保 Agent 状态更新时组件重渲染
+  const sessions = useSessionStore((s) => s.sessions)
+  const agentStates = useMemo(
+    () =>
+      task.agentIds.map((agentId) => {
+        const state: AgentState = getAgentStateFromSessions(sessions, task.id, agentId)
+        return { id: agentId, state }
+      }),
+    [sessions, task.id, task.agentIds],
+  )
   const hasRunningAgent = agentStates.some((a) => isAgentActive(a.state))
 
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
 
-  const stage = task.stage ? useStageStore.getState().getStage(task.stage) : null
+  // 订阅 stages 变化，确保 Stage 更新时组件重渲染
+  const stages = useStageStore((s) => s.stages)
+  const stage = useMemo(
+    () => (task.stage ? stages.find((s) => s.id === task.stage) : null),
+    [stages, task.stage],
+  )
   const isOrphaned = task.stage !== null && stage === undefined
 
   return (

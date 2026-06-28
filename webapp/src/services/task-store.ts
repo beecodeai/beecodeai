@@ -71,8 +71,6 @@ interface TaskActions {
   addComment: (params: CreateCommentParams) => Promise<{ ok: true } | { ok: false; error: string }>
   /** 移除乐观事件（用于重试前清理） */
   removeOptimisticComment: (optimisticKey: string) => void
-  /** 取某个 task 的最后一条 comment 内容（用于首页卡片 preview） */
-  getLastCommentPreview: (taskId: string) => string | null
   updateTask: (
     id: string,
     updates: {
@@ -344,24 +342,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       }
       return { eventLogs: newEventLogs }
     })
-  },
-
-  getLastCommentPreview: (taskId) => {
-    const logs = get().eventLogs[taskId] ?? []
-    // 从末尾往前找第一条 comment，取 content 前 80 字符
-    for (let i = logs.length - 1; i >= 0; i--) {
-      const ev = logs[i]
-      if (ev.type === 'comment' && ev.content) {
-        return ev.content.slice(0, 80)
-      }
-      if (
-        (ev.type === 'stage_changed' || ev.type === 'task_created') &&
-        (ev as { content?: string }).content
-      ) {
-        return (ev as { content: string }).content.slice(0, 80)
-      }
-    }
-    return null
   },
 
   updateTask: async (id, updates) => {
