@@ -69,13 +69,13 @@ describe('RuntimeManager', () => {
   it('requireSupported 应该对非法类型抛错', () => {
     const mgr = new RuntimeManager()
     expect(() => mgr.requireSupported('invalid-runtime')).toThrow('Unsupported runtime type')
-    expect(() => mgr.requireSupported('opencode')).toThrow('Unsupported runtime type')
+    expect(() => mgr.requireSupported('opencode')).not.toThrow()
   })
 
   it('listSupported 应该返回所有已实现的类型', () => {
     const mgr = new RuntimeManager()
     const supported = mgr.listSupported()
-    expect(supported).toEqual(['claude', 'codex'])
+    expect(supported).toEqual(['claude', 'codex', 'opencode'])
   })
 
   it('listRegistered 只返回已注册的 runtime', () => {
