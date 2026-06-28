@@ -31,7 +31,7 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { Button } from '@/components/ui'
@@ -92,6 +92,7 @@ interface UserBubbleProps {
 export function UserBubble({ content, imageUrls, sendStatus }: UserBubbleProps) {
   const [copied, setCopied] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const handleClosePreview = useCallback(() => setPreviewUrl(null), [])
 
   const handleCopy = () => {
     navigator.clipboard
@@ -151,7 +152,7 @@ export function UserBubble({ content, imageUrls, sendStatus }: UserBubbleProps) 
         </div>
       </div>
 
-      <ImagePreviewModal url={previewUrl} onClose={() => setPreviewUrl(null)} />
+      <ImagePreviewModal url={previewUrl} onClose={handleClosePreview} />
     </div>
   )
 }
@@ -467,6 +468,7 @@ function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockViewProps) 
   const summary = getToolSummary(block.toolName, block.input)
   const isError = block.isError === true
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const handleClosePreview = useCallback(() => setPreviewUrl(null), [])
   const hasImages = block.imageUrls && block.imageUrls.length > 0
 
   const renderExpandedContent = () => {
@@ -553,7 +555,7 @@ function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockViewProps) 
           {renderExpandedContent()}
         </div>
       )}
-      <ImagePreviewModal url={previewUrl} onClose={() => setPreviewUrl(null)} />
+      <ImagePreviewModal url={previewUrl} onClose={handleClosePreview} />
     </div>
   )
 }

@@ -6,7 +6,7 @@
  */
 
 import { FilePen, FilePlus, FileText } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { cn } from '@/lib/utils'
@@ -170,6 +170,7 @@ function getMediaTypeFromDataUrl(dataUrl: string): string | null {
 export function ReadToolView({ input, result, imageUrls }: ReadToolViewProps) {
   const parsed = parseReadInput(input)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const handleClosePreview = useCallback(() => setPreviewUrl(null), [])
 
   if (!parsed) return null
 
@@ -203,7 +204,7 @@ export function ReadToolView({ input, result, imageUrls }: ReadToolViewProps) {
             <span>{mediaType}</span>
           </div>
         </div>
-        <ImagePreviewModal url={previewUrl} onClose={() => setPreviewUrl(null)} />
+        <ImagePreviewModal url={previewUrl} onClose={handleClosePreview} />
       </div>
     )
   }
