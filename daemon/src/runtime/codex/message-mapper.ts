@@ -9,6 +9,8 @@
  * 基于 @openai/codex-sdk@0.142.3 真实类型定义。
  */
 
+import crypto from 'node:crypto'
+
 import type {
   CommandExecutionItem,
   FileChangeItem,
@@ -18,11 +20,9 @@ import type {
 } from '@openai/codex-sdk'
 import type { RuntimeMessage } from '../types'
 
-/** 生成 tool_use id（Codex item id 不能直接复用，需 daemon 自生成唯一 id） */
-let _toolUseSeq = 0
+/** 生成 tool_use id（用 uuid，避免模块级全局可变状态） */
 function nextToolUseId(): string {
-  _toolUseSeq += 1
-  return `codex_tu_${_toolUseSeq}`
+  return `codex_tu_${crypto.randomUUID()}`
 }
 
 // ─── item 转换 ────────────────────────────────────────────────────────
@@ -107,8 +107,11 @@ function convertMcpToolCall(item: McpToolCallItem): RuntimeMessage[] {
  * - item.completed → 按 item.type 分派
  * - error event → terminated
  * - turn.started / item.started / item.updated → 空（暂不支持增量）
+ *
+ * @param event — Codex ThreadEvent
+ * @param model — 模型名（用于 init 消息），默认 'codex'
  */
-export function convertThreadEvent(event: ThreadEvent): RuntimeMessage[] {
+export function convertThreadEvent(event: ThreadEvent, model = 'codex'): RuntimeMessage[] {
   switch (event.type) {
     // ── thread ──────────────────────────────────────────────────
     case 'thread.started':
@@ -116,7 +119,7 @@ export function convertThreadEvent(event: ThreadEvent): RuntimeMessage[] {
         {
           type: 'init',
           session_id: event.thread_id,
-          model: 'codex',
+          model,
         },
       ]
 

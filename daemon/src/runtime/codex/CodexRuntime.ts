@@ -44,13 +44,17 @@ export class CodexRuntime implements IRuntime {
 
     const codex = new Codex(codexOptions)
 
-    const thread = codex.startThread({
+    const threadOpts = {
       workingDirectory: opts.workdir,
-      approvalPolicy: 'never',
-      sandboxMode: 'danger-full-access',
+      approvalPolicy: 'never' as const,
+      sandboxMode: 'danger-full-access' as const,
       skipGitRepoCheck: true,
       ...(model ? { model } : {}),
-    })
+    }
+
+    const thread = opts.extSessionId
+      ? codex.resumeThread(opts.extSessionId, threadOpts)
+      : codex.startThread(threadOpts)
 
     return new CodexRuntimeSession({
       sessionId: opts.sessionId,
@@ -61,16 +65,12 @@ export class CodexRuntime implements IRuntime {
     })
   }
 
-  async canResume(sessionId: string, _workdir: string): Promise<boolean> {
-    // Codex threads 持久化在 ~/.codex/sessions
-    // resumeThread 会抛错如果 thread 不存在
-    try {
-      // 需要 apiKey 才能创建 Codex 客户端
-      // canResume 是可选方法，Phase 1 暂不实现完整恢复逻辑
-      return false
-    } catch {
-      return false
-    }
+  async canResume(_sessionId: string, _workdir: string): Promise<boolean> {
+    // Codex 的 resume 需要 apiKey，而 canResume 无法获取
+    // 实际 resume 逻辑在 openCodexSession 中：
+    //   session.runtime_session_id 存在 → createSession({extSessionId}) → resumeThread
+    //   session.runtime_session_id 不存在 → createSession() → startThread
+    return false
   }
 }
 

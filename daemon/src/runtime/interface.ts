@@ -69,6 +69,8 @@ export interface RuntimeSessionOptions {
   providerEnv: Record<string, string>
   /** Prompt 输入流（= consumeEvents(drainAll→filter→format→yield)） */
   input: AsyncIterable<SDKUserMessage>
+  /** 外部 Runtime 已有会话 ID，用于 resume（Codex thread ID / OpenCode session ID 等） */
+  extSessionId?: string
 }
 
 export interface AgentContext {

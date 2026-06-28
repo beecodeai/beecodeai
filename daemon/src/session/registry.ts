@@ -395,6 +395,25 @@ export class SessionRegistry {
     this.scheduleIdleCheck(sessionId)
   }
 
+  /**
+   * 标记 turn 开始 — 更新 entry 状态并广播。
+   *
+   * 供 Route S 路径（Codex 等）的 consumeEvents onTurnStart 回调使用。
+   * Claude 路径在 registry 内部 consumeEvents 中已自行处理。
+   */
+  markTurnRunning(sessionId: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry) return
+    if (entry.status === 'idle' || entry.status === 'turn-error') {
+      entry.status = 'turn-running'
+      entry.lastTurnAt = this.now()
+    }
+    entry.lastActiveAt = this.now()
+    this.scheduleIdleCheck(sessionId)
+    this.onStatusChange?.(sessionId, entry.status)
+    entry.session?.markTurnStart()
+  }
+
   // ─── 内部：sink + status 协同 ───────────────────────────────────────
 
   /**

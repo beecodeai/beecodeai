@@ -317,13 +317,13 @@ async function openCodexSession(
     turnQueue,
     firstPromptContext,
     onTurnStart: () => {
-      // turn 开始回调 — 由 registry entry 的 status 管理
-      const entry = registry.get(sessionId)
-      if (entry) {
-        entry.lastActiveAt = Date.now()
-      }
+      registry.markTurnRunning(sessionId)
     },
   })
+
+  // 若 session 已有 runtime_session_id（reopen），则 resume Codex thread
+  const existingSession = getSession(db, sessionId)
+  const extSessionId = existingSession?.runtime_session_id || undefined
 
   const runtimeSession = await runtime.createSession({
     sessionId,
@@ -332,6 +332,7 @@ async function openCodexSession(
     agentContext: context,
     providerEnv,
     input: promptStream,
+    ...(extSessionId ? { extSessionId } : {}),
   })
 
   registry.openSession({

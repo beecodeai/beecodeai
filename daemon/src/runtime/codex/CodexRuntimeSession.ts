@@ -88,8 +88,8 @@ export class CodexRuntimeSession implements IRuntimeSession {
               }
             }
 
-            // 转换事件
-            const runtimeMsgs = convertThreadEvent(event)
+            // 转换事件，传入真实 model 名
+            const runtimeMsgs = convertThreadEvent(event, this.model)
             for (const rm of runtimeMsgs) {
               yield toSDKMessage(rm)
             }
