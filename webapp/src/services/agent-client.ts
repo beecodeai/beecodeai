@@ -111,8 +111,16 @@ export function initClient(host: string): void {
         if (!_client) return
         // 重置退避计数器，让重连从 1s 重新开始
         _client.resetReconnect()
-        ensureConnected().catch((e) => {
+        forceReconnect().catch((e) => {
           console.warn('[AgentClient] foreground reconnect failed:', e)
+        })
+      },
+      onNetworkRecovery: () => {
+        if (!_client) return
+        // 网络恢复时：重置退避计数器 + 强制重连（绕过 _connecting 守卫）
+        _client.resetReconnect()
+        forceReconnect().catch((e) => {
+          console.warn('[AgentClient] network recovery reconnect failed:', e)
         })
       },
     }).catch((err) => {
@@ -135,6 +143,35 @@ export async function ensureConnected(): Promise<void> {
   if (_client.status === 'connected') return
   if (_connecting) return _connecting
 
+  _connecting = _client.connect()
+  try {
+    await _connecting
+  } finally {
+    _connecting = null
+  }
+}
+
+/**
+ * 强制重新建立 WebSocket 连接。
+ *
+ * 与 ensureConnected() 不同，本函数会放弃旧的 _connecting Promise，
+ * 直接创建新的连接尝试。用于网络恢复等场景，避免复用可能即将超时的旧 Promise。
+ */
+async function forceReconnect(): Promise<void> {
+  if (!_client) throw new Error('未初始化，请先连接 daemon')
+
+  // 放弃旧的 _connecting Promise（如果存在）
+  if (_connecting) {
+    console.debug('[AgentClient] forceReconnect: abandoning old _connecting promise')
+    _connecting = null
+  }
+
+  // 如果已连接，先断开再重连
+  if (_client.status === 'connected') {
+    await _client.close()
+  }
+
+  // 创建新的连接
   _connecting = _client.connect()
   try {
     await _connecting

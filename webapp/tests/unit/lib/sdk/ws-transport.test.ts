@@ -706,3 +706,83 @@ describe('WsTransport — 心跳', () => {
     expect(ws.sent).toHaveLength(0)
   })
 })
+
+describe('WsTransport — pong 超时检测', () => {
+  it('发送 ping 后启动 pong 超时计时器，pong 超时时关闭连接', async () => {
+    vi.useFakeTimers()
+    const logger = makeLogger()
+    const t = new WsTransport({
+      url: URL,
+      logger,
+      reconnect: { enabled: true, baseDelayMs: 100, maxDelayMs: 10_000 },
+      // 使用大间隔避免心跳干扰测试
+      heartbeat: { intervalMs: 100_000, pongTimeoutMs: 5000 },
+    })
+    const p = t.connect()
+    const ws = MockWebSocket.instances[0]
+    ws.open()
+    await p
+    expect(t.status).toBe('connected')
+
+    // 发送 ping（第 1 次心跳）
+    await vi.advanceTimersByTimeAsync(100_000)
+    expect(sentJson(ws)).toEqual([{ type: 'ping' }])
+
+    // 推进 4999ms，还在 pong 超时内
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(t.status).toBe('connected')
+
+    // 推进 1ms，pong 超时（5000ms），关闭连接并触发重连
+    await vi.advanceTimersByTimeAsync(1)
+    expect(t.status).toBe('reconnecting')
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Pong timeout, closing connection',
+      expect.objectContaining({ pongTimeoutMs: 5000 }),
+    )
+  })
+
+  it('收到 pong 时清除超时计时器', async () => {
+    vi.useFakeTimers()
+    const t = new WsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: true, baseDelayMs: 100, maxDelayMs: 10_000 },
+      heartbeat: { intervalMs: 1000, pongTimeoutMs: 5000 },
+    })
+    const p = t.connect()
+    const ws = MockWebSocket.instances[0]
+    ws.open()
+    await p
+
+    // 发送 ping
+    await vi.advanceTimersByTimeAsync(1000)
+
+    // 收到 pong
+    ws.message({ type: 'pong' })
+
+    // 推进时间超过 pong 超时，不应关闭连接
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(t.status).toBe('connected')
+  })
+
+  it('pongTimeoutMs=0 时不启用 pong 超时检测', async () => {
+    vi.useFakeTimers()
+    const t = new WsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: true, baseDelayMs: 100, maxDelayMs: 10_000 },
+      heartbeat: { intervalMs: 1000, pongTimeoutMs: 0 },
+    })
+    const p = t.connect()
+    const ws = MockWebSocket.instances[0]
+    ws.open()
+    await p
+
+    // 发送 ping
+    await vi.advanceTimersByTimeAsync(1000)
+
+    // 推进很长时间，不应关闭连接
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(t.status).toBe('connected')
+  })
+})
