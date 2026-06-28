@@ -209,9 +209,14 @@ export async function ensureAgentSessionsStarted(
           updated_at: 0,
         } as RepoRow)
 
-      if (repo?.repo_type === 'local_path') {
+      if (repo?.repo_type === 'local_path' && repo.local_path) {
         // local_path: cloneRoot 和 agentCwd 都是展开后的路径
-        const { workdir: expandedPath } = prepareLocalPath(repo.local_path!)
+        const { workdir: expandedPath, error } = prepareLocalPath(repo.local_path)
+        if (error) {
+          console.error(
+            `[session-service] Failed to prepare local_path for agent ${agentId}: ${error}`,
+          )
+        }
         startAgentAsync(
           registry,
           session.id,
@@ -220,8 +225,25 @@ export async function ensureAgentSessionsStarted(
           repoData,
           agentId,
           taskId,
-        ).catch((error) => {
-          console.error(`[session-service] Failed to start agent ${agentId}:`, error)
+        ).catch((err) => {
+          console.error(`[session-service] Failed to start agent ${agentId}:`, err)
+        })
+      } else if (repo?.repo_type === 'local_path') {
+        // local_path 类型但没有 local_path 值（数据异常），使用 cloneRoot fallback
+        console.error(
+          `[session-service] Repo ${repo.id} is local_path but local_path is null, falling back to cloneRoot`,
+        )
+        const cloneRoot = prepareWorkdir(agentId, taskId)
+        startAgentAsync(
+          registry,
+          session.id,
+          cloneRoot,
+          cloneRoot,
+          repoData,
+          agentId,
+          taskId,
+        ).catch((err) => {
+          console.error(`[session-service] Failed to start agent ${agentId}:`, err)
         })
       } else {
         // git: 现有逻辑

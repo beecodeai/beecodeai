@@ -116,6 +116,65 @@ describe('handleRepoCreate', () => {
   })
 })
 
+describe('handleRepoCreate with local_path', () => {
+  it('rejects local_path type without local_path field', async () => {
+    await expect(
+      handleRepoCreate(makeCtx(), { id: 'r1', repo_type: 'local_path' }),
+    ).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
+
+  it('rejects local_path with relative path', async () => {
+    await expect(
+      handleRepoCreate(makeCtx(), {
+        id: 'r1',
+        repo_type: 'local_path',
+        local_path: './relative/path',
+      }),
+    ).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
+
+  it('accepts local_path with absolute path', async () => {
+    vi.mocked(createRepo).mockReturnValue(
+      makeRepo({ id: 'r1', repo_type: 'local_path', local_path: '/home/user/project' }),
+    )
+    const r = (await handleRepoCreate(makeCtx(), {
+      id: 'r1',
+      repo_type: 'local_path',
+      local_path: '/home/user/project',
+    })) as RepoRow
+    expect(r.repo_type).toBe('local_path')
+    expect(r.local_path).toBe('/home/user/project')
+  })
+
+  it('accepts local_path with ~ prefixed path', async () => {
+    vi.mocked(createRepo).mockReturnValue(
+      makeRepo({ id: 'r1', repo_type: 'local_path', local_path: '~/my-project' }),
+    )
+    const r = (await handleRepoCreate(makeCtx(), {
+      id: 'r1',
+      repo_type: 'local_path',
+      local_path: '~/my-project',
+    })) as RepoRow
+    expect(r.repo_type).toBe('local_path')
+    expect(r.local_path).toBe('~/my-project')
+  })
+
+  it('rejects invalid repo_type', async () => {
+    await expect(
+      handleRepoCreate(makeCtx(), {
+        id: 'r1',
+        repo_type: 'svn',
+      }),
+    ).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
+})
+
 describe('handleRepoUpdate', () => {
   it('missing id → InvalidParams', async () => {
     await expect(handleRepoUpdate(makeCtx(), { branch: 'dev' })).rejects.toMatchObject({
@@ -141,6 +200,43 @@ describe('handleRepoUpdate', () => {
     vi.mocked(updateRepo).mockReturnValue(makeRepo({ id: 'r1', branch: 'dev' }))
     const r = (await handleRepoUpdate(makeCtx(), { id: 'r1', branch: 'dev' })) as RepoRow
     expect(r.branch).toBe('dev')
+  })
+
+  it('rejects update to local_path without local_path on existing git repo', async () => {
+    vi.mocked(getRepo).mockReturnValue(makeRepo({ id: 'r1', repo_type: 'git' }))
+    await expect(
+      handleRepoUpdate(makeCtx(), { id: 'r1', repo_type: 'local_path' }),
+    ).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
+
+  it('accepts update with valid local_path when switching to local_path', async () => {
+    vi.mocked(getRepo).mockReturnValue(makeRepo({ id: 'r1', repo_type: 'git' }))
+    vi.mocked(updateRepo).mockReturnValue(
+      makeRepo({ id: 'r1', repo_type: 'local_path', local_path: '/home/user/project' }),
+    )
+    const r = (await handleRepoUpdate(makeCtx(), {
+      id: 'r1',
+      repo_type: 'local_path',
+      local_path: '/home/user/project',
+    })) as RepoRow
+    expect(r.repo_type).toBe('local_path')
+    expect(r.local_path).toBe('/home/user/project')
+  })
+
+  it('accepts updating local_path path on existing local_path repo', async () => {
+    vi.mocked(getRepo).mockReturnValue(
+      makeRepo({ id: 'r1', repo_type: 'local_path', local_path: '/old/path' }),
+    )
+    vi.mocked(updateRepo).mockReturnValue(
+      makeRepo({ id: 'r1', repo_type: 'local_path', local_path: '/new/path' }),
+    )
+    const r = (await handleRepoUpdate(makeCtx(), {
+      id: 'r1',
+      local_path: '/new/path',
+    })) as RepoRow
+    expect(r.local_path).toBe('/new/path')
   })
 })
 

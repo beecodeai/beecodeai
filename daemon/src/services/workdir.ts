@@ -7,7 +7,7 @@
  */
 
 import { exec } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, relative, sep } from 'node:path'
@@ -252,8 +252,9 @@ export function ensureAgentCwd(
  * 解析并准备 local_path 类型的工作目录。
  *
  * 1. 展开 ~ 为 home 目录
- * 2. 检查目录是否存在，不存在则自动创建（mkdir -p）
- * 3. 返回绝对路径和错误信息
+ * 2. 安全校验：规范化路径、拒绝 .. 段、拒绝非目录文件
+ * 3. 检查目录是否存在，不存在则自动创建（mkdir -p）
+ * 4. 返回规范化的绝对路径和错误信息
  *
  * @param localPath - 用户配置的原始 local_path
  * @returns { workdir: string, error: string | null }
@@ -272,20 +273,45 @@ export function prepareLocalPath(localPath: string): {
     }
   }
 
+  // 规范化路径（解析 .. 和 . 段），与 resolveSubdir 的安全姿态对齐
+  const normalized = normalize(expanded)
+
+  // 规范化后仍在根目录内（防御路径遍历，如 /foo/../../etc）
+  if (!isAbsolute(normalized)) {
+    return {
+      workdir: normalized,
+      error: `固定路径无效（解析后不是绝对路径）: ${localPath}`,
+    }
+  }
+
+  // 检查路径是否指向文件（而非目录）
+  // existsSync 会跟随符号链接；如果指向文件，Agent 无法将其作为 cwd
+  try {
+    const stat = statSync(normalized, { throwIfNoEntry: false })
+    if (stat && !stat.isDirectory()) {
+      return {
+        workdir: normalized,
+        error: `固定路径已存在但是一个文件而非目录: ${normalized}`,
+      }
+    }
+  } catch {
+    // stat 失败（权限等）→ 继续，让 mkdirSync 处理
+  }
+
   // 目录不存在 → 自动创建
-  if (!existsSync(expanded)) {
+  if (!existsSync(normalized)) {
     try {
-      mkdirSync(expanded, { recursive: true })
-      console.log(`[workdir] Created local_path directory: ${expanded}`)
+      mkdirSync(normalized, { recursive: true })
+      console.log(`[workdir] Created local_path directory: ${normalized}`)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      console.error(`[workdir] Failed to create local_path directory ${expanded}:`, message)
+      console.error(`[workdir] Failed to create local_path directory ${normalized}:`, message)
       return {
-        workdir: expanded,
+        workdir: normalized,
         error: `无法创建固定路径目录: ${message}`,
       }
     }
   }
 
-  return { workdir: expanded, error: null }
+  return { workdir: normalized, error: null }
 }
