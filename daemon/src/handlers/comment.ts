@@ -20,6 +20,7 @@ import { parseInbound } from '../api-helpers'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
 import { listSessions } from '../db/sessions'
+import { getStage } from '../db/stages'
 import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
@@ -52,24 +53,75 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('TaskNotFound', '任务 不存在')
   }
 
+  // ─── Stage 权限前置检查（如果指定了 stage） ───
+  // 权限检查必须在任何事件创建之前，避免权限被拒绝时已经创建了 comment 事件
+  let stageRow: ReturnType<typeof getStage> | undefined
+  if (params.stage) {
+    stageRow = getStage(db, params.stage)
+    if (!stageRow) {
+      throw new RpcError('StageNotFound', `阶段 "${params.stage}" 不存在`)
+    }
+    if (stageRow.boss_only && params.author_type === 'agent') {
+      throw new RpcError('PermissionDenied', `阶段 "${params.stage}" 只能由 Boss 切换`)
+    }
+  }
+
   // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
   const mentionedAgentIds = extractMentionedAgentIds(params.content)
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
 
-  // 创建 comment 事件（handleTaskEvent 内部会双写 push 到各 session TurnQueue）
-  const commentEvent: TaskEvent = {
-    id: 0, // 会在 handleTaskEvent 中更新
-    task_id: params.task_id,
-    type: 'comment',
-    author_id: params.author_id ?? null,
-    author_type: params.author_type,
-    created_at: Date.now(),
-    content: params.content,
+  // ─── 创建主事件 ───
+  // 如果指定了 stage 且阶段有变更 → 只发 stage_changed 事件（包含 content）
+  // 否则 → 发 comment 事件
+  const isStageSwitch = params.stage && task.stage !== params.stage
+  const createdAt = Date.now()
+  let mainEventId = 0
+
+  if (isStageSwitch && stageRow) {
+    // 计算需要自动分配的 agent
+    const currentAgents = stageRow.mentioned_agent_ids.length
+      ? (getTask(db, params.task_id)?.agent_ids ?? [])
+      : []
+    const agentsToAdd = stageRow.mentioned_agent_ids.filter(
+      (agentId: string) => !currentAgents.includes(agentId),
+    )
+
+    // 发射 stage_changed 事件（评论内容作为 content，一个事件搞定）
+    const stageEvent: TaskEvent = {
+      id: 0,
+      task_id: params.task_id,
+      type: 'stage_changed',
+      author_id: params.author_id ?? null,
+      author_type: params.author_type,
+      created_at: createdAt,
+      old_stage: task.stage,
+      new_stage: params.stage ?? null,
+      content: params.content, // 评论内容作为 stage_changed 的 content
+      ...(agentsToAdd.length > 0 ? { add_agents: agentsToAdd } : {}),
+    }
+    await handleTaskEvent(stageEvent)
+    mainEventId = stageEvent.id
+
+    // 启动自动分配的 agent session
+    if (agentsToAdd.length > 0) {
+      await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd)
+    }
+  } else {
+    // 普通 comment 事件
+    const commentEvent: TaskEvent = {
+      id: 0,
+      task_id: params.task_id,
+      type: 'comment',
+      author_id: params.author_id ?? null,
+      author_type: params.author_type,
+      created_at: createdAt,
+      content: params.content,
+    }
+    await handleTaskEvent(commentEvent)
+    mainEventId = commentEvent.id
   }
 
-  await handleTaskEvent(commentEvent)
-
-  // 处理 mentioned agents 自动分配/恢复
+  // ─── 处理 mentioned agents 自动分配/恢复 ───
   // 规则（Boss 拍板）：
   //   Boss @agent → 分配新 agent + 唤醒待命 agent
   //   Agent @agent → 分配新 agent（不能唤醒待命 agent）
@@ -77,7 +129,6 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     const currentAgents = task.agent_ids
     const pausedAgents = task.paused_agent_ids
     const isBoss = params.author_type === 'human'
-    const createdAt = Date.now()
 
     const agentsToAdd: string[] = []
     const agentsToResume: string[] = []
@@ -145,7 +196,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // 处理任务引用：自动创建 tasks_linked 事件
+  // ─── 处理任务引用：自动创建 tasks_linked 事件 ───
   if (mentionedTaskIds.length > 0) {
     // 查询当前任务的 relatedIds（DB 字段，不在 TaskRow 中）
     const taskRow = db
@@ -177,14 +228,14 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // 返回 Comment 响应
+  // 返回 Comment 响应（id 来自主事件）
   return {
-    id: commentEvent.id,
+    id: mainEventId,
     repo_id: task.repo_id,
     task_id: params.task_id,
     author_id: params.author_id ?? null,
     author_type: params.author_type,
     content: params.content,
-    created_at: commentEvent.created_at,
+    created_at: createdAt,
   }
 }

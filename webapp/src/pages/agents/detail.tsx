@@ -115,6 +115,15 @@ export function AgentDetail() {
             <Input type="text" value={agent.id} readOnly className="bg-muted/30" />
           </FormField>
 
+          <FormField label="Runtime">
+            <Input
+              type="text"
+              value={agent.runtimeType === 'codex' ? 'Codex' : 'Claude Code'}
+              readOnly
+              className="bg-muted/30"
+            />
+          </FormField>
+
           <FormField label="描述">
             <Textarea
               value={description}

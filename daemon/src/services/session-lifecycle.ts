@@ -20,6 +20,7 @@ import { getTask } from '../db/tasks'
 import { broadcastSessionUpdated } from '../handlers/broadcast'
 import { listTaskEvents } from '../handlers/task-event'
 import { CodexRuntime } from '../runtime/codex/CodexRuntime'
+import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import type { TaskEvent } from '../schemas/task-events'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import type { SessionRegistry } from '../session/registry'
@@ -248,7 +249,9 @@ async function doOpen(
   }
 
   // ═══ 按 runtime_type 选择路径 ═══
-  const runtimeType = agent.runtime_type || 'claude'
+  const runtimeManager: RuntimeManager = getRuntimeManager()
+  const runtimeType = (agent.runtime_type || 'claude') as string
+  runtimeManager.requireSupported(runtimeType)
 
   if (runtimeType === 'codex') {
     // ── Codex 路径（Route S）─────────────────────────────────────────

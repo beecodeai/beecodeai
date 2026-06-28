@@ -60,13 +60,17 @@ export function registerCommentCommands(program: Command): void {
     .description('创建评论')
     .requiredOption('--task-id <id>', 'Task ID')
     .requiredOption('--content <content>', '评论内容')
+    .option('--stage <stage>', '同时切换到指定阶段')
     .action(
-      withErrorHandling(async (opts: { taskId: string; content: string }) => {
-        const params = {
+      withErrorHandling(async (opts: { taskId: string; content: string; stage?: string }) => {
+        const params: Record<string, unknown> = {
           task_id: opts.taskId,
           content: opts.content,
           author_id: getAgentId(),
           author_type: 'agent' as const,
+        }
+        if (opts.stage) {
+          params.stage = opts.stage
         }
 
         const result = await apiCall('comment/create', params)

@@ -136,6 +136,8 @@ export const stages = sqliteTable('stages', {
   autoComment: text('auto_comment'),
   /** JSON 数组字符串，前端解析 auto_comment 后传入；B2 自动化触发时直接读取 */
   mentionedAgentIds: text('mentioned_agent_ids').notNull().default('[]'),
+  /** 是否仅限 Boss（human）切换到此阶段；Agent 调用时会被拒绝 */
+  bossOnly: integer('boss_only').notNull().default(0),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })

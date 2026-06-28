@@ -1,0 +1,1 @@
+ALTER TABLE `stages` ADD `boss_only` integer DEFAULT 0 NOT NULL;

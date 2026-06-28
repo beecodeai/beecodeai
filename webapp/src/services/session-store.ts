@@ -24,47 +24,19 @@ import type { StateMachineContext } from '@/services/chat-agent-data.js'
 import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
 import { applyEvent } from '@/services/chat-state-machine/index.js'
 import type { Turn } from '@/types/chat.js'
-import type { AgentState } from '@/utils/agent-state.js'
+import { fromApi, type SessionConfig, type SessionRowResponse } from './session-store-types.js'
+
+export type { SessionConfig, SessionRowResponse } from './session-store-types.js'
+// Re-export types so external consumers can import from session-store
+export {
+  getAgentStateFromSessions,
+  isActiveSessionStatus,
+  isTerminalSessionStatus,
+} from './session-store-types.js'
 
 // ---------------------------------------------------------------------------
-// 类型定义
+// Store 内部类型
 // ---------------------------------------------------------------------------
-
-export interface SessionConfig {
-  id: string
-  taskId: string
-  agentId: string
-  workdir: string
-  status: AgentState
-  createdAt: number
-  endedAt: number | null
-}
-
-// ---------------------------------------------------------------------------
-// 状态判断辅助函数
-// ---------------------------------------------------------------------------
-
-/** 终态：session 已结束或失败 */
-const TERMINAL_STATUSES: readonly SessionConfig['status'][] = ['ended', 'failed']
-
-/** 活跃状态：session 正在运行或准备中 */
-const ACTIVE_STATUSES: readonly SessionConfig['status'][] = [
-  'preparing',
-  'opening',
-  'idle',
-  'turn-running',
-  'closing',
-]
-
-/** 判断 session 状态是否为终态（ended/failed） */
-export function isTerminalSessionStatus(status: SessionConfig['status']): boolean {
-  return TERMINAL_STATUSES.includes(status)
-}
-
-/** 判断 session 状态是否为活跃状态（preparing/idle/turn-running/closing） */
-export function isActiveSessionStatus(status: SessionConfig['status']): boolean {
-  return ACTIVE_STATUSES.includes(status)
-}
 
 /** session 的 SDK 消息流（StreamEvent）。 */
 type SessionMessages = Record<string, unknown[]>
@@ -119,59 +91,6 @@ interface SessionActions {
 }
 
 export type SessionStore = SessionState & SessionActions
-
-// ---------------------------------------------------------------------------
-// 纯函数：可在组件 render 中安全调用（配合 hook 订阅 sessions）
-// ---------------------------------------------------------------------------
-
-/**
- * 从 sessions 派生 (taskId, agentId) 的 Agent 状态。
- *
- * 按 agentId 找最新的 session（不管状态），以最新 session 为准：
- * - 最新 session 的 status 直接返回
- * - 无 session → idle
- *
- * 与 store.getAgentState 逻辑一致，但作为纯函数接受 sessions 参数，
- * 便于在组件 render 中配合 useSessionStore hook 使用。
- */
-export function getAgentStateFromSessions(
-  sessions: Record<string, SessionConfig[]>,
-  taskId: string,
-  agentId: string,
-): AgentState {
-  const sessionList = sessions[taskId] ?? []
-  const agentSessions = sessionList.filter((s) => s.agentId === agentId)
-  if (agentSessions.length === 0) return 'idle'
-  // 按 createdAt 降序，取最新 session（与详情页排序逻辑一致）
-  const sorted = agentSessions.toSorted((a, b) => b.createdAt - a.createdAt)
-  return sorted[0].status
-}
-
-// ---------------------------------------------------------------------------
-// 字段映射
-// ---------------------------------------------------------------------------
-
-export interface SessionRowResponse {
-  id: string
-  task_id: string
-  agent_id: string
-  workdir: string
-  status: AgentState
-  created_at: number
-  ended_at: number | null
-}
-
-export function fromApi(api: SessionRowResponse): SessionConfig {
-  return {
-    id: api.id,
-    taskId: api.task_id,
-    agentId: api.agent_id,
-    workdir: api.workdir,
-    status: api.status,
-    createdAt: api.created_at,
-    endedAt: api.ended_at,
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Store
@@ -357,13 +276,10 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
   },
 
   getAllActiveSessions: () => {
-    const allSessions = get().sessions
     const result: SessionConfig[] = []
-    for (const list of Object.values(allSessions)) {
+    for (const list of Object.values(get().sessions)) {
       for (const s of list) {
-        if (!['ended', 'failed'].includes(s.status)) {
-          result.push(s)
-        }
+        if (s.status !== 'ended' && s.status !== 'failed') result.push(s)
       }
     }
     return result
@@ -375,6 +291,10 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
   },
 
   getAgentState: (taskId, agentId) => {
-    return getAgentStateFromSessions(get().sessions, taskId, agentId)
+    const agentSessions = (get().sessions[taskId] ?? []).filter((s) => s.agentId === agentId)
+    if (agentSessions.length === 0) return 'idle'
+    // 按 createdAt 降序，取最新 session（后端 registry 是 source of truth）
+    agentSessions.sort((a, b) => b.createdAt - a.createdAt)
+    return agentSessions[0].status
   },
 }))

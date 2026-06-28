@@ -99,6 +99,7 @@ export function AgentsList() {
                         {agent.id}
                       </div>
                       <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                        {agent.runtimeType === 'codex' ? 'Codex' : 'Claude'} ·{' '}
                         {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
                         {formatDate(agent.updatedAt)}
                       </div>

@@ -27,6 +27,11 @@ export const STAGE_LIST_COLUMNS = [
     key: 'mentioned_agent_ids',
     format: (v: unknown) => (Array.isArray(v) && v.length > 0 ? v.join(', ') : '-'),
   },
+  {
+    header: 'BOSS_ONLY',
+    key: 'boss_only',
+    format: (v: unknown) => (v ? '✓' : '-'),
+  },
   { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
 ]
 
@@ -34,6 +39,7 @@ export const STAGE_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
   ['auto_comment', '自动评论'],
   ['mentioned_agent_ids', '@Agent'],
+  ['boss_only', '仅限Boss'],
   ['created_at', '创建时间'],
   ['updated_at', '更新时间'],
 ]
@@ -74,10 +80,12 @@ export function registerStageCommands(program: Command): void {
     .description('创建 Stage')
     .requiredOption('--id <slug>', 'Stage ID')
     .option('--auto-comment <text>', '自动评论（进入此阶段时自动发送）')
+    .option('--boss-only', '仅限 Boss（human）切换到此阶段')
     .action(
-      withErrorHandling(async (opts: { id: string; autoComment?: string }) => {
+      withErrorHandling(async (opts: { id: string; autoComment?: string; bossOnly?: boolean }) => {
         const params: Record<string, unknown> = { id: opts.id }
         if (opts.autoComment !== undefined) params.auto_comment = opts.autoComment
+        if (opts.bossOnly !== undefined) params.boss_only = opts.bossOnly
         const result = await apiCall('stage/create', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, STAGE_DETAIL_FIELDS)
@@ -91,10 +99,12 @@ export function registerStageCommands(program: Command): void {
     .description('更新 Stage')
     .requiredOption('--id <slug>', 'Stage ID')
     .option('--auto-comment <text>', '自动评论（进入此阶段时自动发送）')
+    .option('--boss-only', '仅限 Boss（human）切换到此阶段')
     .action(
-      withErrorHandling(async (opts: { id: string; autoComment?: string }) => {
+      withErrorHandling(async (opts: { id: string; autoComment?: string; bossOnly?: boolean }) => {
         const params: Record<string, unknown> = { id: opts.id }
         if (opts.autoComment !== undefined) params.auto_comment = opts.autoComment
+        if (opts.bossOnly !== undefined) params.boss_only = opts.bossOnly
         const result = await apiCall('stage/update', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, STAGE_DETAIL_FIELDS)
