@@ -416,7 +416,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       )
     })
 
-    it('add_agents 含自己时显示为"你"', () => {
+    it('add_agents 含自己时翻译为"你"', () => {
       const event = makeEvent({
         type: 'stage_changed',
         author_id: 'boss',
@@ -732,8 +732,8 @@ describe('buildFirstPrompt — 头部 Markdown + 中途加入判断', () => {
           type: 'stage_changed',
           author_id: 'boss',
           old_stage: null,
-          new_stage: 'review',
-          add_agents: ['agent-a'],
+          new_stage: 'qa',
+          add_agents: ['agent-a', 'qa-agent'],
         }),
       ]
       const out = buildFirstPrompt(events, 'agent-a', ctx)

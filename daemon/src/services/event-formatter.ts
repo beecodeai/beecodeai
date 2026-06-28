@@ -177,7 +177,7 @@ function getAddedAgentIds(e: TaskEvent): string[] {
 /**
  * 判断当前 Agent 是否是这个任务的"首个 Agent"。
  *
- * 规则：找到自己**最后一次**加入的事件位置（事件按时间升序），
+ * 规则：找到自己**最后一次**加入的事件（agents_updated 或 stage_changed.add_agents），
  * 如果在它之前没有别的 Agent 被加入过（不算自己，不论是不是同批次）→ 首次分配；
  * 否则 → 中途加入。
  *
@@ -189,6 +189,7 @@ function getAddedAgentIds(e: TaskEvent): string[] {
  */
 function isAssignedAtStart(events: TaskEvent[], selfAgentId: string): boolean {
   // 找到自己最后一次加入的事件位置（事件按时间升序）
+  // 通过 getAddedAgentIds 统一处理 agents_updated 和 stage_changed
   let lastSelfJoinIdx = -1
   for (let i = 0; i < events.length; i++) {
     const added = getAddedAgentIds(events[i])
