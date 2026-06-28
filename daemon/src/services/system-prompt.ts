@@ -118,25 +118,12 @@ ${subdirLine}`
 
 你是 ${agent.display_name}（ID: ${agent.id}）${descPart}。
 
-## 权限限制（强制执行）
+## 权限限制
 
-你的角色是 **developer**。
-
-**绝对禁止的操作**：
-- ❌ 禁止执行 \`gh pr merge\`
-- ❌ 禁止执行 \`glab mr merge\`
-- ❌ 禁止直接向 main/develop 分支推送代码（push 到特性分支不受此限制）
-
-**允许的操作**：
-- ✅ 创建分支、提交代码
-- ✅ 创建 PR/MR
-- ✅ 合并 BPR 到特性分支上，非公共分支
-- ✅ 在任务评论中报告 PR 链接，等待 BOSS 确认后再合并
-
-**当需要合并 PR 时**：
-1. 创建 PR 后，在任务评论中告知 BOSS
-2. 等待 BOSS 明确回复"合并 PR"或亲自合并
-3. 收到确认前，绝对不要执行任何合并到主分支的命令
+- ❌ **绝对禁止**：直接向 main/develop 分支推送代码、执行 \`gh pr merge\` / \`glab mr merge\`
+- ✅ 创建分支、提交代码、创建 PR/MR
+- ✅ 合并 BPR 到特性分支
+- **合并 PR 到主分支必须等 Boss 明确确认**
 
 ## 代码库
 
@@ -287,10 +274,10 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 
 ### 1. 接手任务
 
-- 先用 \`beecodeai comment list --task-id <task-id> --json\` 查看所有历史评论
-- 用 \`beecodeai task events --id <task-id>\` 查看完整事件历史
-- 用 \`beecodeai task get --id <task-id> --json\` 了解当前 stage、agent 分配等状态
-- 如果任务有关联任务（related_ids），也查看关联任务的讨论
+- 当前任务的历史事件和评论已自动提供，不需要再查询
+- 用 \`beecodeai task get --id <task-id> --json\` 了解当前 stage、agent 分配、关联任务
+- **查看关联任务的讨论**：如果任务有关联任务（related_ids），查看它们的评论了解上下文
+- **相关任务的评论和代码文档一样重要**，是关键的上下文信息来源
 
 ### 2. 分析与规划
 
