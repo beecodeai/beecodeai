@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4b91a6d4-8031-4562-b71d-42c3790d3a3b",
+  "id": "d7bf3b6e-5183-4648-8a68-bbc5ace4c754",
   "prevId": "565d1864-0a8a-4d6c-b840-0627b74dacab",
   "tables": {
     "agents": {
@@ -37,14 +37,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "''"
-        },
-        "runtime_type": {
-          "name": "runtime_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'claude'"
         },
         "created_at": {
           "name": "created_at",
@@ -280,21 +272,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "runtime_type": {
-          "name": "runtime_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'claude'"
-        },
-        "runtime_session_id": {
-          "name": "runtime_session_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "last_consumed_event_id": {
