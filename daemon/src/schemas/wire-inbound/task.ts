@@ -235,6 +235,8 @@ export const TaskUpdateStageParamsSchema = z.object({
   id: z.string().min(1, '缺少 Task ID'),
   /** 目标阶段 slug；null 表示清除阶段（设为未设置状态） */
   stage: z.string().nullable(),
+  /** 自定义评论（覆盖阶段的 auto_comment） */
+  comment: z.string().optional(),
   author_id: authorIdField,
   author_type: authorTypeField,
 })

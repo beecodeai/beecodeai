@@ -186,9 +186,10 @@ export const handleTaskLink: RpcHandler = async (_ctx, rawParams) => {
  * 更新 Task 阶段（stage）+ 自动化触发
  *
  * 1. 校验 stage 是否存在（null 表示清除阶段，设为未设置状态）
- * 2. 发射 stage_changed 事件
- * 3. 如果目标 stage 有 auto_comment，自动创建 comment 事件（system 类型）
- * 4. 如果目标 stage 有 mentioned_agent_ids，自动分配未分配的 agent
+ * 2. 权限校验：boss_only 阶段只允许 human 切换
+ * 3. 发射 stage_changed 事件
+ * 4. 如果目标 stage 有 auto_comment，自动创建 comment 事件（system 类型）
+ * 5. 如果目标 stage 有 mentioned_agent_ids，自动分配未分配的 agent
  */
 export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
   const params = parseInbound('task/updateStage', TaskUpdateStageParamsSchema, rawParams)
@@ -210,6 +211,11 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     if (!stageRow) {
       throw new RpcError('StageNotFound', `阶段 "${params.stage}" 不存在`)
     }
+
+    // 权限校验：boss_only 阶段只允许 human 切换
+    if (stageRow.boss_only && params.author_type === 'agent') {
+      throw new RpcError('PermissionDenied', `阶段 "${params.stage}" 只能由 Boss 切换`)
+    }
   }
 
   const createdAt = Date.now()
@@ -222,6 +228,9 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     ? stageRow.mentioned_agent_ids.filter((agentId) => !currentAgents.includes(agentId))
     : []
 
+  // 确定 content：优先使用 params.comment，其次使用 stage 的 auto_comment
+  const content = params.comment ?? stageRow?.auto_comment
+
   const event: TaskEvent = {
     id: 0,
     task_id: params.id,
@@ -231,7 +240,7 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     created_at: createdAt,
     old_stage: task.stage,
     new_stage: params.stage,
-    ...(stageRow?.auto_comment ? { content: stageRow.auto_comment } : {}),
+    ...(content ? { content } : {}),
     ...(agentsToAdd.length > 0 ? { add_agents: agentsToAdd } : {}),
   }
   await handleTaskEvent(event)

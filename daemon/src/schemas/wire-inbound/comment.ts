@@ -17,5 +17,6 @@ export const CommentCreateParamsSchema = z.object({
   author_id: z.string().optional(),
   author_type: z.enum(['agent', 'human']),
   content: z.string().min(1, '内容不能为空'),
+  stage: z.string().optional(),
 })
 export type CommentCreateParams = z.infer<typeof CommentCreateParamsSchema>

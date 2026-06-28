@@ -18,12 +18,14 @@ export type StageGetParams = z.infer<typeof StageGetParamsSchema>
 export const StageCreateParamsSchema = z.object({
   id: SlugSchema,
   auto_comment: z.string().optional(),
+  boss_only: z.boolean().optional(),
 })
 export type StageCreateParams = z.infer<typeof StageCreateParamsSchema>
 
 export const StageUpdateParamsSchema = z.object({
   id: SlugSchema,
   auto_comment: z.string().optional(),
+  boss_only: z.boolean().optional(),
 })
 export type StageUpdateParams = z.infer<typeof StageUpdateParamsSchema>
 

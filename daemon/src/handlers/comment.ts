@@ -20,6 +20,7 @@ import { parseInbound } from '../api-helpers'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
 import { listSessions } from '../db/sessions'
+import { getStage } from '../db/stages'
 import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
@@ -174,6 +175,52 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         related_task_id: relatedTaskId,
       }
       await handleTaskEvent(linkEvent)
+    }
+  }
+
+  // 处理 stage 切换（如果指定了 stage）
+  if (params.stage) {
+    const stageRow = getStage(db, params.stage)
+    if (!stageRow) {
+      throw new RpcError('StageNotFound', `阶段 "${params.stage}" 不存在`)
+    }
+
+    // 权限校验：boss_only 阶段只允许 human 切换
+    if (stageRow.boss_only && params.author_type === 'agent') {
+      throw new RpcError('PermissionDenied', `阶段 "${params.stage}" 只能由 Boss 切换`)
+    }
+
+    // 阶段未变更时跳过
+    if (task.stage !== params.stage) {
+      const createdAt = Date.now()
+
+      // 计算需要自动分配的 agent
+      const currentAgents = stageRow.mentioned_agent_ids.length
+        ? (getTask(db, params.task_id)?.agent_ids ?? [])
+        : []
+      const agentsToAdd = stageRow.mentioned_agent_ids.filter(
+        (agentId) => !currentAgents.includes(agentId),
+      )
+
+      // 发射 stage_changed 事件（评论内容作为 content）
+      const stageEvent: TaskEvent = {
+        id: 0,
+        task_id: params.task_id,
+        type: 'stage_changed',
+        author_id: params.author_id ?? null,
+        author_type: params.author_type,
+        created_at: createdAt,
+        old_stage: task.stage,
+        new_stage: params.stage,
+        content: params.content, // 评论内容作为 stage_changed 的 content
+        ...(agentsToAdd.length > 0 ? { add_agents: agentsToAdd } : {}),
+      }
+      await handleTaskEvent(stageEvent)
+
+      // 启动自动分配的 agent session
+      if (agentsToAdd.length > 0) {
+        await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd)
+      }
     }
   }
 

@@ -53,6 +53,7 @@ export const handleStageCreate: RpcHandler = async (_ctx, rawParams) => {
       id: params.id,
       auto_comment: params.auto_comment ?? null,
       mentioned_agent_ids,
+      boss_only: params.boss_only ?? false,
     })
     return StageRowSchema.parse(stage)
   } catch (e: unknown) {
@@ -70,6 +71,7 @@ export const handleStageUpdate: RpcHandler = async (_ctx, rawParams) => {
   const cleanUpdates: {
     auto_comment?: string | null
     mentioned_agent_ids?: string[]
+    boss_only?: boolean
   } = {}
   if (params.auto_comment !== undefined) {
     cleanUpdates.auto_comment = params.auto_comment
@@ -77,6 +79,9 @@ export const handleStageUpdate: RpcHandler = async (_ctx, rawParams) => {
     cleanUpdates.mentioned_agent_ids = params.auto_comment
       ? extractMentionedAgentIds(params.auto_comment)
       : []
+  }
+  if (params.boss_only !== undefined) {
+    cleanUpdates.boss_only = params.boss_only
   }
   if (Object.keys(cleanUpdates).length === 0) {
     throw new RpcError('InvalidParams', '请求体为空')

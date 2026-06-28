@@ -46,6 +46,7 @@ function makeStage(overrides: Partial<StageRow> = {}): StageRow {
     id: 'design',
     auto_comment: null,
     mentioned_agent_ids: [],
+    boss_only: false,
     created_at: 0,
     updated_at: 0,
     ...overrides,
