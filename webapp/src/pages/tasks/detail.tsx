@@ -97,8 +97,11 @@ export function TaskDetail() {
   }, [eventLogs, id])
 
   // 过滤掉 task_created 事件（信息已在 header 展示），只保留需要渲染的事件
+  // 但有 content（任务描述）的 task_created 需要保留，因为 header 不展示描述
   const displayEvents = useMemo(() => {
-    return allEvents.filter((event) => event.type !== 'task_created')
+    return allEvents.filter(
+      (event) => event.type !== 'task_created' || (event as { content?: string }).content,
+    )
   }, [allEvents])
 
   // 逐条预估 item 高度，让 Virtuoso 初始总滚动高度更准，减少"测量修正跳动"

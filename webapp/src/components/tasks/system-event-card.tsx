@@ -72,9 +72,11 @@ export const SystemEventCard = memo(function SystemEventCard({
   const text = formatEventText(event, getAgentName)
   if (!text) return null
 
-  // stage_changed 的 content（auto_comment）作为系统通知展示
+  // stage_changed / task_created 的 content（auto_comment / 任务描述）作为系统通知展示
   const content =
-    event.type === 'stage_changed' ? (event as { content?: string }).content : undefined
+    event.type === 'stage_changed' || event.type === 'task_created'
+      ? (event as { content?: string }).content
+      : undefined
 
   return (
     <div className="flex flex-col items-center gap-1 py-2">
