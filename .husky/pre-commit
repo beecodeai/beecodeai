@@ -88,6 +88,14 @@ if [ "$run_webapp" = 1 ]; then
     exit 1
   }
 
+  echo "  -> check:zustand (webapp)..."
+  npm run check:zustand || {
+    echo ""
+    echo "Error: Zustand selector stability check failed."
+    echo "Run 'npm run check:zustand' to see details."
+    exit 1
+  }
+
   cd ..
   echo "  webapp checks passed."
 fi
