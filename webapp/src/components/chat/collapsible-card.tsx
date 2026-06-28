@@ -82,7 +82,12 @@ export function CollapsibleCard({
         )}
       </div>
       {expanded && children && (
-        <div className={cn('px-3.5 pb-3 space-y-2 text-xs', showDivider && 'border-t border-border/30')}>
+        <div
+          className={cn(
+            'px-3.5 pb-3 space-y-2 text-xs',
+            showDivider && 'border-t border-border/30',
+          )}
+        >
           {children}
         </div>
       )}
