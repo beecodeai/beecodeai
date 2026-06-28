@@ -8,7 +8,7 @@
 import { writeFileSync } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CACHE_DIR, execFileAsync, WORKDIR_CLONE_TIMEOUT_MS } from './exec-utils'
+import { CACHE_DIR, execFileAsync, validateGitUrl, WORKDIR_CLONE_TIMEOUT_MS } from './exec-utils'
 import { ensureRepoCached, withRepoLock } from './git-cache'
 
 let cowSupported: boolean | null = null
@@ -80,6 +80,7 @@ async function cloneWithReference(
   try {
     await cleanupDir(tmpWorkdir)
     await mkdir(tmpWorkdir, { recursive: true })
+    // 使用 -- 分隔选项和参数，防止 URL 被解析为命令行选项
     await gitCloneToDir(
       [
         'clone',
@@ -89,6 +90,7 @@ async function cloneWithReference(
         '--single-branch',
         '--branch',
         branch,
+        '--',
         gitUrl,
         '.',
       ],
@@ -107,7 +109,11 @@ async function cloneWithReference(
 async function cloneFull(gitUrl: string, branch: string, tmpWorkdir: string): Promise<void> {
   await cleanupDir(tmpWorkdir)
   await mkdir(tmpWorkdir, { recursive: true })
-  await gitCloneToDir(['clone', '--single-branch', '--branch', branch, gitUrl, '.'], tmpWorkdir)
+  // 使用 -- 分隔选项和参数，防止 URL 被解析为命令行选项
+  await gitCloneToDir(
+    ['clone', '--single-branch', '--branch', branch, '--', gitUrl, '.'],
+    tmpWorkdir,
+  )
 }
 
 /**
@@ -150,6 +156,12 @@ export async function cloneRepoOptimized(
   gitUrl: string,
   branch: string,
 ): Promise<string | undefined> {
+  // Layer 2: 主要防线，校验 git_url 安全性
+  const urlError = validateGitUrl(gitUrl)
+  if (urlError) {
+    throw new Error(urlError)
+  }
+
   return withRepoLock(repoId, async () => {
     const { cachePath, warning } = await ensureRepoCached(repoId, gitUrl, branch)
     await cloneToWorkdir(workdir, cachePath, gitUrl, branch)

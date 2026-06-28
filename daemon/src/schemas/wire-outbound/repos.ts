@@ -17,6 +17,8 @@ export const RepoRowSchema = z.object({
   subdirectory: z.string().nullable(),
   /** 固定本地路径（仅 repo_type='local_path' 时使用） */
   local_path: z.string().nullable(),
+  /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
+  allow_init_script: z.boolean(),
   created_at: z.number(),
   updated_at: z.number(),
 })

@@ -19,6 +19,8 @@ export interface RepoRow {
   subdirectory: string | null
   /** 固定本地路径（仅 repo_type='local_path' 时使用） */
   local_path: string | null
+  /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
+  allow_init_script: boolean
   created_at: number
   updated_at: number
 }
@@ -32,6 +34,7 @@ type RepoDbRow = {
   description: string | null
   subdirectory: string | null
   localPath: string | null
+  allowInitScript: number
   createdAt: number
   updatedAt: number
 }
@@ -46,6 +49,7 @@ function toRepoRow(row: RepoDbRow): RepoRow {
     description: row.description,
     subdirectory: row.subdirectory ?? null,
     local_path: row.localPath ?? null,
+    allow_init_script: row.allowInitScript === 1,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -59,6 +63,7 @@ interface CreateRepoData {
   description?: string
   subdirectory?: string | null
   local_path?: string | null
+  allow_init_script?: boolean
 }
 
 interface UpdateRepoData {
@@ -68,6 +73,7 @@ interface UpdateRepoData {
   description?: string
   subdirectory?: string | null
   local_path?: string | null
+  allow_init_script?: boolean
 }
 
 export function listRepos(db: DrizzleDb): RepoRow[] {
@@ -91,6 +97,7 @@ export function createRepo(db: DrizzleDb, data: CreateRepoData): RepoRow {
       description: data.description ?? null,
       subdirectory: data.subdirectory ?? null,
       localPath: data.local_path ?? null,
+      allowInitScript: data.allow_init_script ? 1 : 0,
       createdAt: now,
       updatedAt: now,
     })
@@ -111,6 +118,7 @@ export function updateRepo(db: DrizzleDb, id: string, data: UpdateRepoData): Rep
   if (data.description !== undefined) sets.description = data.description
   if (data.subdirectory !== undefined) sets.subdirectory = data.subdirectory
   if (data.local_path !== undefined) sets.localPath = data.local_path
+  if (data.allow_init_script !== undefined) sets.allowInitScript = data.allow_init_script ? 1 : 0
 
   db.update(repos).set(sets).where(eq(repos.id, id)).run()
   return getRepo(db, id)

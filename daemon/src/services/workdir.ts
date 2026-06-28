@@ -114,15 +114,23 @@ export async function cloneRepo(
  * 运行初始化脚本。
  *
  * 检查 .beecodeai/init.sh 是否存在，存在则执行。
+ * 需要 repo 配置显式 opt-in（allow_init_script=true），默认关闭。
  * 失败时返回错误信息字符串，不抛出异常。
  *
+ * @param allowInitScript - 是否允许执行 init.sh（来自 repo 配置）
  * @returns 成功返回 null，失败返回错误信息
  */
 export async function runInitScript(
   workdir: string,
   agentId: string,
   taskId: string,
+  allowInitScript: boolean,
 ): Promise<string | null> {
+  // 安全控制：默认不允许执行 init.sh，需显式 opt-in
+  if (!allowInitScript) {
+    return null
+  }
+
   const scriptPath = join(workdir, '.beecodeai', 'init.sh')
 
   if (!existsSync(scriptPath)) return null
@@ -156,7 +164,7 @@ export async function runInitScript(
  */
 export async function prepareWorkdirForAgent(
   workdir: string,
-  repo: { id: string; git_url: string | null; branch: string },
+  repo: { id: string; git_url: string | null; branch: string; allow_init_script?: boolean },
   agentId: string,
   taskId: string,
 ): Promise<string[]> {
@@ -166,7 +174,7 @@ export async function prepareWorkdirForAgent(
   if (cloneError) errors.push(cloneError)
   // 克隆成功（workdir 有 .git）就跑 init，即使 cache 更新失败（warning）
   if (existsSync(join(workdir, '.git'))) {
-    const initError = await runInitScript(workdir, agentId, taskId)
+    const initError = await runInitScript(workdir, agentId, taskId, repo.allow_init_script ?? false)
     if (initError) errors.push(initError)
   }
 

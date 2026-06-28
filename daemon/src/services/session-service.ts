@@ -205,6 +205,7 @@ export async function ensureAgentSessionsStarted(
           description: null,
           subdirectory: null,
           local_path: null,
+          allow_init_script: false,
           created_at: 0,
           updated_at: 0,
         } as RepoRow)

@@ -28,6 +28,7 @@ import {
 } from '../schemas/wire-inbound/repo'
 import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
 import { RepoRowSchema } from '../schemas/wire-outbound/repos'
+import { validateGitUrl } from '../services/exec-utils'
 
 /** 校验 local_path 格式：必须为绝对路径或以 ~ 开头 */
 function validateLocalPath(localPath: string | null | undefined): string | null {
@@ -80,7 +81,16 @@ export const handleRepoGet: RpcHandler = async (_ctx, rawParams) => {
 
 export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('repo/create', RepoCreateParamsSchema, rawParams)
-  const { id, repo_type, git_url, branch, description, subdirectory, local_path } = params
+  const {
+    id,
+    repo_type,
+    git_url,
+    branch,
+    description,
+    subdirectory,
+    local_path,
+    allow_init_script,
+  } = params
 
   const slugErr = validateSlug(id)
   if (slugErr) {
@@ -90,6 +100,14 @@ export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
   const validationErr = validateRepoParams(repo_type, git_url, local_path, false)
   if (validationErr) {
     throw new RpcError('InvalidParams', validationErr)
+  }
+
+  // Layer 1: 最早拦截，校验 git_url 安全性
+  if (git_url && (repo_type === 'git' || !repo_type)) {
+    const urlError = validateGitUrl(git_url)
+    if (urlError) {
+      throw new RpcError('InvalidParams', urlError)
+    }
   }
 
   try {
@@ -102,6 +120,7 @@ export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
         description,
         subdirectory,
         local_path,
+        allow_init_script,
       }),
     )
   } catch (e: unknown) {
@@ -129,6 +148,8 @@ export const handleRepoUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.description !== undefined) cleanUpdates.description = params.description
   if (params.subdirectory !== undefined) cleanUpdates.subdirectory = params.subdirectory
   if (params.local_path !== undefined) cleanUpdates.local_path = params.local_path
+  if (params.allow_init_script !== undefined)
+    cleanUpdates.allow_init_script = params.allow_init_script
   if (Object.keys(cleanUpdates).length === 0) {
     throw new RpcError('InvalidParams', '请求体为空')
   }
@@ -147,6 +168,14 @@ export const handleRepoUpdate: RpcHandler = async (_ctx, rawParams) => {
   )
   if (validationErr) {
     throw new RpcError('InvalidParams', validationErr)
+  }
+
+  // Layer 1: 最早拦截，校验 git_url 安全性
+  if (effectiveGitUrl && effectiveType === 'git') {
+    const urlError = validateGitUrl(effectiveGitUrl)
+    if (urlError) {
+      throw new RpcError('InvalidParams', urlError)
+    }
   }
 
   const repo = updateRepo(
