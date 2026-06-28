@@ -123,7 +123,7 @@ async function processDueTask(ctx: HandlerCtx, taskId: string, now: number): Pro
 
   // 空闲：根据 agent_ids 是否为空判断任务阶段
   const task = getTask(db, taskId)
-  if (!task || task.status !== 'open') return
+  if (task?.status !== 'open') return
 
   if (task.agent_ids.length === 0) {
     // agent_ids 为空 → 任务从未被触发 → 触发 Agent
