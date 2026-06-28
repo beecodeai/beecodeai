@@ -12,7 +12,7 @@ import { getChatRefs, initChatRefs } from '@/services/chat-refs.js'
 import { useChatStore } from '@/services/chat-store.js'
 import type { ContentBlock } from '@/types/chat.js'
 
-export const DAEMON_HOST = process.env.BEECODEAI_DAEMON_HOST ?? 'localhost:9627'
+export const DAEMON_HOST = process.env.BEECODEAI_DAEMON_HOST ?? 'localhost:9628'
 export const TEST_AGENT_ID = 'sdktest'
 export const TEST_PROVIDER_ID = 'ds'
 

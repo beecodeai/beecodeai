@@ -15,7 +15,7 @@ import { execSync } from 'node:child_process'
 import type { Command } from 'commander'
 import { output, resolveDaemonPort } from '../shared'
 
-const SERVICE_NAME = 'beecodeai-daemon'
+const SERVICE_NAME = 'beecodeai-daemon-v4'
 const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
 
 /**
@@ -72,7 +72,7 @@ export function registerDaemonCommands(program: Command): void {
   daemon
     .command('run')
     .description('前台运行 daemon（开发用）')
-    .option('-p, --port <port>', '监听端口', '9627')
+    .option('-p, --port <port>', '监听端口', '9628')
     .action((opts: { port: string }) => {
       process.env.PORT = opts.port
       import('../../index.js')
@@ -82,7 +82,7 @@ export function registerDaemonCommands(program: Command): void {
   daemon
     .command('install')
     .description('安装 systemd 服务')
-    .option('-p, --port <port>', '监听端口', '9687')
+    .option('-p, --port <port>', '监听端口', '9688')
     .action((opts: { port: string }) => {
       const port = parseInt(opts.port, 10)
       const serviceContent = generateServiceFile(port)
@@ -190,7 +190,7 @@ export function registerDaemonCommands(program: Command): void {
       }
 
       if (isActive) {
-        // 复用统一的端口解析（BEECODEAI_PORT > systemd > 默认 9627）
+        // 复用统一的端口解析（BEECODEAI_PORT > systemd > 默认 9628）
         const port = resolveDaemonPort()
         statusData.port = port
         const url = `http://localhost:${port}/api/status`

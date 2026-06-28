@@ -56,5 +56,5 @@ export function getRecurringSchedulerIntervalMs(): number {
 
 /** 获取 beecodeai 数据目录路径 */
 export function getBeecodeaiDir(): string {
-  return join(homedir(), '.beecodeai')
+  return join(homedir(), '.beecodeai-v4')
 }

@@ -29,12 +29,12 @@ describe('config get', () => {
 
   it('端口来自 resolveDaemonPort（不读 process.env.PORT）', async () => {
     process.env.PORT = '5555' // 应该被忽略
-    vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run --port 9687')
+    vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run --port 9688')
     process.env.BEECODEAI_AGENT_ID = 'claude-dev'
 
     const { getConfigData } = await import('../../src/cli/commands/config.js')
     const data = getConfigData()
-    expect(data.port).toBe(9687)
+    expect(data.port).toBe(9688)
     expect(data.port).not.toBe(5555)
   })
 

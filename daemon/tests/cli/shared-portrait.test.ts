@@ -30,38 +30,38 @@ describe('resolveDaemonPort', () => {
 
   it('BEECODEAI_PORT 优先级高于 systemd ExecStart 解析', async () => {
     process.env.BEECODEAI_PORT = '9999'
-    vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run --port 9687')
+    vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run --port 9688')
     const { resolveDaemonPort } = await import('../../src/cli/shared.js')
     expect(resolveDaemonPort()).toBe(9999)
     expect(execSync).not.toHaveBeenCalled()
   })
 
   it('BEECODEAI_PORT 未设置时 fallback 到 systemd ExecStart 解析', async () => {
-    vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run --port 9687')
+    vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run --port 9688')
     const { resolveDaemonPort } = await import('../../src/cli/shared.js')
-    expect(resolveDaemonPort()).toBe(9687)
+    expect(resolveDaemonPort()).toBe(9688)
   })
 
-  it('systemd ExecStart 无 --port 参数时 fallback 到默认 9627', async () => {
+  it('systemd ExecStart 无 --port 参数时 fallback 到默认 9628', async () => {
     vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run')
     const { resolveDaemonPort } = await import('../../src/cli/shared.js')
-    expect(resolveDaemonPort()).toBe(9627)
+    expect(resolveDaemonPort()).toBe(9628)
   })
 
-  it('systemctl 查询失败（非 Linux/无 systemd）fallback 到默认 9627', async () => {
+  it('systemctl 查询失败（非 Linux/无 systemd）fallback 到默认 9628', async () => {
     vi.mocked(execSync).mockImplementation(() => {
       throw new Error('systemctl not found')
     })
     const { resolveDaemonPort } = await import('../../src/cli/shared.js')
-    expect(resolveDaemonPort()).toBe(9627)
+    expect(resolveDaemonPort()).toBe(9628)
   })
 
-  it('所有 fallback 都失败时返回默认 9627', async () => {
+  it('所有 fallback 都失败时返回默认 9628', async () => {
     vi.mocked(execSync).mockImplementation(() => {
       throw new Error('systemctl not found')
     })
     const { resolveDaemonPort } = await import('../../src/cli/shared.js')
-    expect(resolveDaemonPort()).toBe(9627)
+    expect(resolveDaemonPort()).toBe(9628)
   })
 })
 

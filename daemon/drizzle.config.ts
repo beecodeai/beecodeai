@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'drizzle-kit'
 
 /** 生产库默认路径，与 database.ts 保持一致 */
-const PROD_DEFAULT_DB = join(homedir(), '.beecodeai', 'beecodeai.db')
+const PROD_DEFAULT_DB = join(homedir(), '.beecodeai-v4', 'beecodeai-v4.db')
 
 function resolveDbUrl(): string {
   if (process.env.BEECODEAI_DB_PATH) {
@@ -20,7 +20,7 @@ function resolveDbUrl(): string {
     return process.env.BEECODEAI_DB_PATH
   }
   const env = (process.env.BEECODEAI_ENV || 'dev').toLowerCase()
-  if (env === 'prod') return join(homedir(), '.beecodeai', 'beecodeai.db')
+  if (env === 'prod') return join(homedir(), '.beecodeai-v4', 'beecodeai-v4.db')
   // dev: workdir-local data 目录，与 database.ts 一致
   // 用 import.meta.url + fileURLToPath 兼容 drizzle-kit 运行时不支持 import.meta.dirname
   const configDir = dirname(fileURLToPath(import.meta.url))

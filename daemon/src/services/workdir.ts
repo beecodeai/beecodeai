@@ -23,7 +23,7 @@ const execAsync = promisify(exec)
  * 返回工作目录的绝对路径。
  */
 export function prepareWorkdir(agentId: string, taskId: string): string {
-  const abs = join(homedir(), '.beecodeai', 'workdirs', agentId, taskId)
+  const abs = join(homedir(), '.beecodeai-v4', 'workdirs', agentId, taskId)
   mkdirSync(abs, { recursive: true })
   return abs
 }
@@ -169,7 +169,7 @@ export async function prepareWorkdirForAgent(
  * - 拒绝包含 `..` 段的路径（防止目录穿越）
  * - 解析后校验结果仍在 cloneRoot 内
  *
- * @param cloneRoot - clone 的根目录（如 ~/.beecodeai/workdirs/agent/task）
+ * @param cloneRoot - clone 的根目录（如 ~/.beecodeai-v4/workdirs/agent/task）
  * @param subdirectory - Repo 配置的子目录（相对路径，可空）
  * @returns Agent 的实际工作目录绝对路径
  * @throws {Error} 子目录不安全时抛出

@@ -14,7 +14,7 @@ export function formatZodError(err: z.ZodError): string {
 }
 
 export function beeDir(slug: string): string {
-  return join(homedir(), '.beecodeai', 'bee', slug)
+  return join(homedir(), '.beecodeai-v4', 'bee', slug)
 }
 
 /**

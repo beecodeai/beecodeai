@@ -4,8 +4,8 @@
 
 import { execSync } from 'node:child_process'
 
-const SERVICE_NAME = 'beecodeai-daemon'
-const DEFAULT_PORT = 9627
+const SERVICE_NAME = 'beecodeai-daemon-v4'
+const DEFAULT_PORT = 9628
 
 /**
  * 从 ExecStart 字符串解析 --port 参数
@@ -43,7 +43,7 @@ function detectServicePort(): number | null {
  * 优先级：
  * 1. BEECODEAI_PORT 环境变量（用户显式覆盖，跨机器/多实例场景）
  * 2. systemd ExecStart 解析（生产环境自动发现）
- * 3. 默认 9627（开发场景 fallback）
+ * 3. 默认 9628（开发场景 fallback）
  */
 export function resolveDaemonPort(): number {
   if (process.env.BEECODEAI_PORT) {

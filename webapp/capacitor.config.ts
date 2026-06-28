@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
-  appId: 'com.beecodeai.app',
-  appName: '艺爪编程',
+  appId: 'com.beecodeai.app.v4',
+  appName: '艺爪编程 4',
   webDir: 'dist',
   server: {
     androidScheme: 'http',

@@ -1,7 +1,7 @@
 /**
  * SDK 层端到端集成测试 — 连接真实 daemon（wire protocol v4.2）
  *
- * 验证 SDK 对 daemon v4.2 API 的理解。需 daemon 运行在 localhost:9627，
+ * 验证 SDK 对 daemon v4.2 API 的理解。需 daemon 运行在 localhost:9628，
  * 使用 sdktest agent + ds provider。用法: npx tsx tests/integration/sdk-e2e-test.ts
  *
  * v4.2 关键点：
@@ -24,7 +24,7 @@ import {
   turnEndSubtype,
 } from './sdk-e2e-helpers.js'
 
-const DAEMON_URL = process.env.BEECODEAI_DAEMON_URL ?? 'http://localhost:9627'
+const DAEMON_URL = process.env.BEECODEAI_DAEMON_URL ?? 'http://localhost:9628'
 const TEST_AGENT_ID = 'sdktest'
 const TEST_PROVIDER_ID = 'ds'
 

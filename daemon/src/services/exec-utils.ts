@@ -12,7 +12,7 @@ import { promisify } from 'node:util'
 
 export const execFileAsync = promisify(execFile)
 
-export const CACHE_DIR = join(homedir(), '.beecodeai', '.cache')
+export const CACHE_DIR = join(homedir(), '.beecodeai-v4', '.cache')
 
 // 基准仓库操作超时（初始 clone、fetch，涉及网络，给更多时间）
 export const CACHE_CLONE_TIMEOUT_MS = 180_000

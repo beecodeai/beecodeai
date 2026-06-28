@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace = "com.beecodeai.app"
+    namespace = "com.beecodeai.app.v4"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.beecodeai.app"
+        applicationId "com.beecodeai.app.v4"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -22,11 +22,11 @@ android {
     productFlavors {
         prod {
             dimension "env"
-            applicationId "com.beecodeai.app"
+            applicationId "com.beecodeai.app.v4"
         }
         dev {
             dimension "env"
-            applicationId "com.beecodeai.app.debug"
+            applicationId "com.beecodeai.app.v4.debug"
             versionNameSuffix "-dev"
         }
     }

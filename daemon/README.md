@@ -26,7 +26,7 @@ npm run dev          # 开发模式（自动重启）
 npm run build && npm start  # 生产模式
 ```
 
-daemon 监听 `0.0.0.0:9627`，通过 `PORT` 和 `HOST` 环境变量调整。
+daemon 监听 `0.0.0.0:9628`，通过 `PORT` 和 `HOST` 环境变量调整。
 
 
 ## 开发命令
@@ -119,8 +119,8 @@ Repo / Task / Comment 相关 API 契约见 [docs/api-contract-task-driven.md](do
 生产环境使用 systemd，通过 CLI 一键安装：
 
 ```bash
-# 安装并启动 systemd 服务（默认端口 9687）
-npx tsx src/cli/index.ts daemon install --port 9687
+# 安装并启动 systemd 服务（默认端口 9688）
+npx tsx src/cli/index.ts daemon install --port 9688
 
 # 常用操作
 npx tsx src/cli/index.ts daemon status
@@ -131,8 +131,8 @@ npx tsx src/cli/index.ts daemon uninstall
 
 | 端口 | 用途 |
 |------|------|
-| **9627** | 开发/测试（`daemon run` 默认） |
-| **9687** | 生产（`daemon install` 默认） |
+| **9628** | 开发/测试（`daemon run` 默认） |
+| **9688** | 生产（`daemon install` 默认） |
 
 进程管理使用 `KillMode=control-group`，停止时自动清理所有子进程。
 
@@ -145,7 +145,7 @@ daemon 升级流程：
 ```bash
 cd /path/to/beecodeai/daemon
 git pull
-npx tsx src/cli/index.ts daemon install --port 9687    # 重写 unit + daemon-reload + restart
+npx tsx src/cli/index.ts daemon install --port 9688    # 重写 unit + daemon-reload + restart
 npx tsx src/cli/index.ts daemon status                 # 确认在跑
 npx tsx src/cli/index.ts daemon logs -n 50             # 必看：检查启动恢复/迁移/SDK spawn 有无报错
 ```
@@ -158,9 +158,9 @@ npx tsx src/cli/index.ts daemon logs -n 50             # 必看：检查启动�
 
 - **环境隔离（Secure by Default）**：`BEECODEAI_ENV` 默认 `dev`，仅 `prod` 显式 opt-in
   - **开发库**：`data/beecodeai-dev.db`（项目内 workdir-local，跨 worktree 隔离）
-  - **生产库**：`~/.beecodeai/beecodeai.db`（需 `BEECODEAI_ENV=prod`，由 systemd service 自动设置）
+  - **生产库**：`~/.beecodeai-v4/beecodeai-v4.db`（需 `BEECODEAI_ENV=prod`，由 systemd service 自动设置）
   - `BEECODEAI_DB_PATH` 可覆盖路径（测试用），dev 环境不允许指向生产默认路径，会拒绝启动
-  - 首次开发时从生产拷贝数据：`cp ~/.beecodeai/beecodeai.db data/beecodeai-dev.db`
+  - 首次开发时从生产拷贝数据：`cp ~/.beecodeai-v4/beecodeai-v4.db data/beecodeai-dev.db`
 - **迁移机制**：daemon 启动时自动跑 `drizzle-orm` 的 `migrate()`，按 `drizzle/meta/_journal.json` 顺序应用未执行的迁移
 - **改 schema 流程**：改 `src/db/schema.ts` → `npm run db:generate` 生成迁移文件（自动更新 journal + snapshot）→ 提交 → 部署时 daemon 重启自动应用
 - **`db:push` 仅用于本地探索**：直接把 schema 推到数据库、绕过迁移记录，**生产禁用**（曾导致迁移元数据和实际 schema 脱节）

@@ -24,11 +24,11 @@ export default defineConfig({
     port: 9380,
     proxy: {
       '/api': {
-        target: 'http://localhost:9627',
+        target: 'http://localhost:9628',
         changeOrigin: true,
       },
       '/ws': {
-        target: 'ws://localhost:9627',
+        target: 'ws://localhost:9628',
         ws: true,
         changeOrigin: true,
       },

@@ -47,7 +47,7 @@ export default function App() {
         onRetry={retry}
         onReconfigure={() => {
           // 清除配置，重新进入 setup 状态
-          localStorage.removeItem('beecodeai_daemon_url')
+          localStorage.removeItem('beecodeai_v4_daemon_url')
           window.location.reload()
         }}
       />
