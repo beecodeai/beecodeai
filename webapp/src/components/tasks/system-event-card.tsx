@@ -26,7 +26,11 @@ function formatEventText(event: TaskEvent, getAgentName: (id: string) => string)
       const getStageName = (id: string) => useStageStore.getState().getStage(id)?.id ?? id
       const oldStage = event.old_stage ? getStageName(event.old_stage) : '未设置'
       const newStage = event.new_stage ? getStageName(event.new_stage) : '未设置'
-      return `阶段从「${oldStage}」变为「${newStage}」`
+      let text = `阶段从「${oldStage}」变为「${newStage}」`
+      if (event.add_agents && event.add_agents.length > 0) {
+        text += `，分配了 ${event.add_agents.map(getAgentName).join(', ')}`
+      }
+      return text
     }
     case 'agents_updated': {
       const parts: string[] = []
@@ -68,12 +72,23 @@ export const SystemEventCard = memo(function SystemEventCard({
   const text = formatEventText(event, getAgentName)
   if (!text) return null
 
+  // stage_changed 的 content（auto_comment）作为系统通知展示
+  const content =
+    event.type === 'stage_changed' ? (event as { content?: string }).content : undefined
+
   return (
-    <div className="flex items-center justify-center gap-2 py-2">
-      <span className="text-[14px] text-slate-400 break-words">{text}</span>
-      <span className="text-[12px] text-slate-300 shrink-0">
-        {formatDateTime(event.created_at)}
-      </span>
+    <div className="flex flex-col items-center gap-1 py-2">
+      <div className="flex items-center justify-center gap-2">
+        <span className="text-[14px] text-slate-400 break-words">{text}</span>
+        <span className="text-[12px] text-slate-300 shrink-0">
+          {formatDateTime(event.created_at)}
+        </span>
+      </div>
+      {content && (
+        <div className="text-[13px] text-slate-500 max-w-[80%] text-center whitespace-pre-wrap">
+          {content}
+        </div>
+      )}
     </div>
   )
 })
