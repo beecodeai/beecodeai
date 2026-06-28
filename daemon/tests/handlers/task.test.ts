@@ -128,6 +128,7 @@ import {
   broadcastTaskEvent,
 } from '../../src/handlers/broadcast'
 import {
+  closeAndChainRecurringTask,
   handleTaskClose,
   handleTaskCopy,
   handleTaskCreate,
@@ -1869,6 +1870,190 @@ describe('handleTaskClose — 永久关闭重复任务', () => {
     expect(r.is_recurring).toBe(true)
     expect(r.recurrence_rule).toBe('FREQ=WEEKLY')
     expect(r.recurring_agent_ids).toEqual(['agent-1', 'agent-2'])
+  })
+})
+
+describe('closeAndChainRecurringTask — 评论复制', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    // 重置从其他测试块泄漏的 mock 实现
+    vi.mocked(getTask).mockReset()
+    vi.mocked(listTaskEvents).mockReset()
+    vi.mocked(listUnfinishedSessions).mockReturnValue([])
+    vi.mocked(createTask).mockReset()
+    vi.mocked(handleTaskEventSync).mockClear()
+    vi.mocked(broadcastTaskCreated).mockClear()
+  })
+
+  it('收集并复制用户评论到新任务', async () => {
+    const dtstart = Date.now()
+    const task = makeTask({
+      id: 'repo1_1',
+      is_recurring: true,
+      recurrence_rule: 'FREQ=DAILY',
+      dtstart,
+      recurring_agent_ids: ['agent-1'],
+    })
+    const newTask = makeTask({
+      id: 'repo1_2',
+      num: 2,
+      title: task.title,
+      is_recurring: true,
+      recurrence_rule: 'FREQ=DAILY',
+      dtstart,
+      recurring_agent_ids: ['agent-1'],
+    })
+
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(newTask)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    // Mock 返回用户评论（收集逻辑依赖时间顺序，按 id 升序）
+    vi.mocked(listTaskEvents).mockReturnValue([
+      {
+        id: 1,
+        task_id: 'repo1_1',
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 100,
+        content: '第一条评论',
+      } as any,
+      {
+        id: 2,
+        task_id: 'repo1_1',
+        type: 'comment',
+        author_id: 'agent-1',
+        author_type: 'agent',
+        created_at: 200,
+        content: 'Agent 回复',
+      } as any,
+    ])
+
+    await closeAndChainRecurringTask(makeCtx(), 'repo1_1')
+
+    // handleTaskEventSync 应调用 4 次（task_closed + task_created + comment + 2×tasks_linked）
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(5)
+    // 3rd call: comment 事件（用户评论迁移）
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        type: 'comment',
+        task_id: 'repo1_2',
+        content: '第一条评论',
+        author_id: null,
+        author_type: 'system',
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('遇到 Agent 评论停止收集', async () => {
+    const task = makeTask({
+      id: 'repo1_1',
+      is_recurring: true,
+      recurring_agent_ids: ['agent-1'],
+    })
+    const newTask = makeTask({ id: 'repo1_2', num: 2 })
+
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(newTask)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    // 用户评论 → Agent 评论 → 更多用户评论（不应收集）
+    vi.mocked(listTaskEvents).mockReturnValue([
+      {
+        id: 1,
+        task_id: 'repo1_1',
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 100,
+        content: '第一条',
+      } as any,
+      {
+        id: 2,
+        task_id: 'repo1_1',
+        type: 'comment',
+        author_id: 'agent-1',
+        author_type: 'agent',
+        created_at: 200,
+        content: 'Agent 回复',
+      } as any,
+      {
+        id: 3,
+        task_id: 'repo1_1',
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 300,
+        content: '这条不应收集',
+      } as any,
+    ])
+
+    await closeAndChainRecurringTask(makeCtx(), 'repo1_1')
+
+    // comment 事件只有第一条用户评论
+    expect(handleTaskEventSync).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        type: 'comment',
+        content: '第一条', // 只有 agent 回复前的评论
+        author_id: null,
+        author_type: 'system',
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('无用户评论时不创建 comment 事件', async () => {
+    const task = makeTask({
+      id: 'repo1_1',
+      is_recurring: true,
+      recurring_agent_ids: ['agent-1'],
+    })
+    const newTask = makeTask({ id: 'repo1_2', num: 2 })
+
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(newTask)
+    vi.mocked(createTask).mockReturnValue(newTask)
+    // 只有 Agent 评论，无用户评论
+    vi.mocked(listTaskEvents).mockReturnValue([
+      {
+        id: 1,
+        task_id: 'repo1_1',
+        type: 'comment',
+        author_id: 'agent-1',
+        author_type: 'agent',
+        created_at: 100,
+        content: 'Agent 直接回复',
+      } as any,
+    ])
+
+    await closeAndChainRecurringTask(makeCtx(), 'repo1_1')
+
+    // 4 次：task_closed + task_created + 2×tasks_linked（无 comment）
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(4)
+    // 确认没有 comment 类型的调用
+    const callTypes = vi.mocked(handleTaskEventSync).mock.calls.map((c) => c[0].type)
+    expect(callTypes).not.toContain('comment')
+  })
+
+  it('非重复任务直接跳过不报错', async () => {
+    const task = makeTask({ id: 'repo1_1', is_recurring: false })
+
+    vi.mocked(getTask).mockReturnValueOnce(task)
+
+    await closeAndChainRecurringTask(makeCtx(), 'repo1_1')
+
+    // 不应调用任何事件写入
+    expect(handleTaskEventSync).not.toHaveBeenCalled()
+    expect(broadcastTaskCreated).not.toHaveBeenCalled()
+  })
+
+  it('已关闭任务直接跳过', async () => {
+    const task = makeTask({ id: 'repo1_1', status: 'closed' })
+
+    vi.mocked(getTask).mockReturnValueOnce(task)
+
+    await closeAndChainRecurringTask(makeCtx(), 'repo1_1')
+
+    expect(handleTaskEventSync).not.toHaveBeenCalled()
   })
 })
 

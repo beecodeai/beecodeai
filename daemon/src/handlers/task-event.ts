@@ -9,7 +9,7 @@
  *  - session 未创建/正在 prepare 时没有队列 → 跳过（创建时拉历史）
  *  - push 不过滤，所有事件都进队列；消费时由 consumeEvents 过滤 + 合并
  */
-import { and, desc, eq, min } from 'drizzle-orm'
+import { and, asc, desc, eq, min } from 'drizzle-orm'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { taskEvents, tasks } from '../db/schema'
@@ -278,7 +278,12 @@ function applyEventToTask(
  */
 export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
   const db = getDatabase()
-  const events = db.select().from(taskEvents).where(eq(taskEvents.taskId, taskId)).all()
+  const events = db
+    .select()
+    .from(taskEvents)
+    .where(eq(taskEvents.taskId, taskId))
+    .orderBy(asc(taskEvents.id))
+    .all()
 
   // 查 task 拿 repo_id（task_created 事件需要回填）
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get()
