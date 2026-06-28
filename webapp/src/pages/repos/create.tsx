@@ -25,6 +25,15 @@ function validateSlug(value: string): string | null {
   return null
 }
 
+/** 校验 local_path 格式：必须以 / 或 ~ 开头 */
+function validateLocalPathFormat(value: string): string | null {
+  if (!value.trim()) return '请输入固定路径'
+  if (!value.startsWith('/') && !value.startsWith('~')) {
+    return '固定路径必须以 / 或 ~ 开头'
+  }
+  return null
+}
+
 export function RepoCreate() {
   const navigate = useNavigate()
   const { addRepo, repos } = useRepoStore()
@@ -42,6 +51,17 @@ export function RepoCreate() {
   const slugError = slug ? validateSlug(slug) : null
   const slugDuplicate = repos.some((r) => r.id === slug)
 
+  function handleTypeChange(type: 'git' | 'local_path') {
+    setError('')
+    setRepoType(type)
+    if (type === 'git') {
+      setLocalPath('')
+    } else {
+      setGitUrl('')
+      setSubdirectory('')
+    }
+  }
+
   function handleSave() {
     // 前置校验
     const slugErr = validateSlug(slug)
@@ -53,22 +73,35 @@ export function RepoCreate() {
       setError('该 Slug 已存在')
       return
     }
-    if (repoType === 'local_path' && !localPath.trim()) {
-      setError('请输入固定路径')
-      return
+    if (repoType === 'local_path') {
+      const pathErr = validateLocalPathFormat(localPath)
+      if (pathErr) {
+        setError(pathErr)
+        return
+      }
     }
     setError('')
     setSaving(true)
 
-    addRepo({
+    const base = {
       id: slug,
       repoType,
-      gitUrl: gitUrl || undefined,
-      branch: branch || undefined,
       description: description || undefined,
-      subdirectory: subdirectory || null,
-      localPath: localPath || null,
-    })
+    }
+
+    addRepo(
+      repoType === 'git'
+        ? {
+            ...base,
+            gitUrl: gitUrl || undefined,
+            branch: branch || undefined,
+            subdirectory: subdirectory || null,
+          }
+        : {
+            ...base,
+            localPath,
+          },
+    )
       .then(() => {
         toast.success('代码库已创建')
         navigate(-1)
@@ -86,7 +119,7 @@ export function RepoCreate() {
     !validateSlug(slug) &&
     !slugDuplicate &&
     !saving &&
-    (repoType === 'git' || localPath.trim() !== '')
+    (repoType === 'git' || !validateLocalPathFormat(localPath))
 
   return (
     <PageLayout>
@@ -100,7 +133,7 @@ export function RepoCreate() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setRepoType('git')}
+                onClick={() => handleTypeChange('git')}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
                   repoType === 'git'
                     ? 'bg-primary text-primary-foreground border-primary'
@@ -112,7 +145,7 @@ export function RepoCreate() {
               </button>
               <button
                 type="button"
-                onClick={() => setRepoType('local_path')}
+                onClick={() => handleTypeChange('local_path')}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
                   repoType === 'local_path'
                     ? 'bg-primary text-primary-foreground border-primary'
@@ -185,9 +218,17 @@ export function RepoCreate() {
                 <Input
                   type="text"
                   value={localPath}
-                  onChange={(e) => setLocalPath(e.target.value)}
+                  onChange={(e) => {
+                    setLocalPath(e.target.value)
+                    setError('')
+                  }}
                   placeholder="~/my-project 或 /home/user/my-project"
                   className="flex-1"
+                  error={
+                    localPath && validateLocalPathFormat(localPath)
+                      ? validateLocalPathFormat(localPath)!
+                      : undefined
+                  }
                 />
               </div>
             </FormField>

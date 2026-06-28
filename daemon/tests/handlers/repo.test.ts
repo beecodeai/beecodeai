@@ -238,6 +238,18 @@ describe('handleRepoUpdate', () => {
     })) as RepoRow
     expect(r.local_path).toBe('/new/path')
   })
+
+  it('rejects setting local_path on git repo without changing type', async () => {
+    vi.mocked(getRepo).mockReturnValue(makeRepo({ id: 'r1', repo_type: 'git' }))
+    await expect(
+      handleRepoUpdate(makeCtx(), {
+        id: 'r1',
+        local_path: '/some/path',
+      }),
+    ).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
 })
 
 describe('handleRepoDelete', () => {

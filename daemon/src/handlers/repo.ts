@@ -49,9 +49,11 @@ function validateRepoParams(
     // local_path 类型：local_path 必填
     const err = validateLocalPath(localPath)
     if (err) return err
-    // 子目录不支持（保持简单）
   } else if (repoType === 'git' || (!repoType && !isUpdate)) {
-    // git 类型（默认）：git_url 可选
+    // git 类型（默认）：拒绝设置 local_path
+    if (localPath && localPath.trim() !== '') {
+      return 'git 类型不能设置 local_path，请先切换类型为 local_path'
+    }
   }
 
   // 其他 repo_type 无效

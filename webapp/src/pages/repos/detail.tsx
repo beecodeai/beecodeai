@@ -61,15 +61,28 @@ export function RepoDetail() {
   const isLocalPath = repo.repoType === 'local_path'
 
   function handleSave() {
+    // local_path 类型必须校验路径非空
+    if (isLocalPath && !localPath.trim()) {
+      setError('请输入固定路径')
+      return
+    }
+
     setSaving(true)
     setError('')
-    updateRepo(id!, {
-      gitUrl: gitUrl || undefined,
-      branch: branch || undefined,
-      description: description || undefined,
-      subdirectory: subdirectory || null,
-      localPath: localPath || null,
-    })
+
+    const base = { description: description || undefined }
+
+    updateRepo(
+      id!,
+      isLocalPath
+        ? { ...base, localPath: localPath || null }
+        : {
+            ...base,
+            gitUrl: gitUrl || undefined,
+            branch: branch || undefined,
+            subdirectory: subdirectory || null,
+          },
+    )
       .then(() => {
         toast.success('保存成功')
         navigate(-1)

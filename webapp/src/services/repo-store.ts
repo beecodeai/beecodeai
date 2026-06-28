@@ -5,7 +5,7 @@
  * 通过 SDK client.repo.* 读写，启动时调用 fetchRepos() 同步。
  */
 import { create } from 'zustand'
-import type { RepoResponse } from '@/lib/schemas/repos-rest.js'
+import type { RepoResponse, RepoType } from '@/lib/schemas/repos-rest.js'
 import { getClient } from '@/services/agent-client.js'
 
 // ---------------------------------------------------------------------------
@@ -14,7 +14,7 @@ import { getClient } from '@/services/agent-client.js'
 
 export interface RepoConfig {
   id: string
-  repoType: string
+  repoType: RepoType
   gitUrl: string | null
   branch: string
   description: string | null
@@ -34,7 +34,7 @@ interface RepoActions {
   fetchRepos: () => Promise<void>
   addRepo: (data: {
     id: string
-    repoType?: string
+    repoType?: RepoType
     gitUrl?: string
     branch?: string
     description?: string
@@ -44,7 +44,7 @@ interface RepoActions {
   updateRepo: (
     id: string,
     updates: {
-      repoType?: string
+      repoType?: RepoType
       gitUrl?: string
       branch?: string
       description?: string
@@ -66,7 +66,7 @@ export type RepoStore = RepoState & RepoActions
 function fromApi(r: RepoResponse): RepoConfig {
   return {
     id: r.id,
-    repoType: r.repo_type,
+    repoType: r.repo_type as RepoType,
     gitUrl: r.git_url,
     branch: r.branch,
     description: r.description,

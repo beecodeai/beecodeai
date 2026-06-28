@@ -2,9 +2,11 @@
  * Repo 类型 — 任务驱动 APP 的 Repo REST API
  */
 
+export type RepoType = 'git' | 'local_path'
+
 export interface RepoResponse {
   id: string
-  repo_type: string
+  repo_type: RepoType
   git_url: string | null
   branch: string
   description: string | null
@@ -16,7 +18,7 @@ export interface RepoResponse {
 
 export interface CreateRepoParams {
   id: string
-  repo_type?: string
+  repo_type?: RepoType
   git_url?: string
   branch?: string
   description?: string
@@ -26,7 +28,7 @@ export interface CreateRepoParams {
 
 export interface UpdateRepoParams {
   id: string
-  repo_type?: string
+  repo_type?: RepoType
   git_url?: string
   branch?: string
   description?: string
