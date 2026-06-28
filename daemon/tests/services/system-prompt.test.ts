@@ -100,7 +100,8 @@ describe('buildSystemPrompt', () => {
         repo: { ...baseContext.repo, description: null },
       }
       const result = buildSystemPrompt(context)
-      expect(result).not.toContain('描述')
+      // 只检查 repo 描述行不出现；CLI 文档里的 --description "描述" 不算
+      expect(result).not.toContain('**描述**:')
     })
   })
 
@@ -126,8 +127,8 @@ describe('buildSystemPrompt', () => {
   describe('工作流程', () => {
     it('包含工作流程约定', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('## 工作流程')
-      expect(result).toContain('完成任务后，发评论报告完成')
+      expect(result).toContain('## 任务执行流程')
+      expect(result).toContain('在评论中报告完成情况')
     })
 
     it('包含任务评论沟通机制', () => {
