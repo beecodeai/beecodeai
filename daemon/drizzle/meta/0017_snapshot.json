@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d7bf3b6e-5183-4648-8a68-bbc5ace4c754",
+  "id": "76e2be76-01f8-459a-986d-878d8e33dc97",
   "prevId": "565d1864-0a8a-4d6c-b840-0627b74dacab",
   "tables": {
     "agents": {
@@ -37,6 +37,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": "''"
+        },
+        "runtime_type": {
+          "name": "runtime_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'claude'"
         },
         "created_at": {
           "name": "created_at",
@@ -206,14 +214,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "allow_init_script": {
-          "name": "allow_init_script",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -272,6 +272,21 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "runtime_type": {
+          "name": "runtime_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'claude'"
+        },
+        "runtime_session_id": {
+          "name": "runtime_session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "last_consumed_event_id": {

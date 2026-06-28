@@ -24,7 +24,13 @@
     "db:push": "drizzle-kit push",
     "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg"
   },
-  "keywords": ["claude", "ai-agent", "claude-code", "agent-sdk", "daemon"],
+  "keywords": [
+    "claude",
+    "ai-agent",
+    "claude-code",
+    "agent-sdk",
+    "daemon"
+  ],
   "author": "beecodeai <noreply@beecodeai.com>",
   "license": "MIT",
   "repository": {
@@ -37,6 +43,7 @@
   "homepage": "https://github.com/beecodeai/beecodeai#readme",
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.138",
+    "@openai/codex-sdk": "^0.142.3",
     "better-sqlite3": "^12.9.0",
     "commander": "^15.0.0",
     "drizzle-orm": "^0.45.2",

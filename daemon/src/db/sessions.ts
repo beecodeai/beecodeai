@@ -14,6 +14,10 @@ export interface SessionRow {
   task_id: string
   agent_id: string
   workdir: string
+  /** Runtime 类型（冗余 agents.runtime_type，方便 session 级查询） */
+  runtime_type: string
+  /** 外部 Runtime 分配的会话 ID */
+  runtime_session_id: string | null
   last_consumed_event_id: number
   created_at: number
   ended_at: number | null
@@ -25,6 +29,8 @@ type SessionDbRow = {
   taskId: string
   agentId: string
   workdir: string
+  runtimeType: string
+  runtimeSessionId: string | null
   lastConsumedEventId: number
   createdAt: number
   endedAt: number | null
@@ -37,6 +43,8 @@ function toSessionRow(row: SessionDbRow): SessionRow {
     task_id: row.taskId,
     agent_id: row.agentId,
     workdir: row.workdir,
+    runtime_type: row.runtimeType,
+    runtime_session_id: row.runtimeSessionId ?? null,
     last_consumed_event_id: row.lastConsumedEventId ?? 0,
     created_at: row.createdAt,
     ended_at: row.endedAt,
@@ -161,6 +169,16 @@ export function updateConsumedEventId(db: DrizzleDb, id: string, eventId: number
  */
 export function updateSessionWorkdir(db: DrizzleDb, id: string, workdir: string): void {
   db.update(sessions).set({ workdir }).where(eq(sessions.id, id)).run()
+}
+
+/**
+ * 更新 session 的 runtime_session_id。
+ *
+ * 用于 Codex 等 Runtime 在首次 turn 后回写外部会话 ID，
+ * 供后续 resume / 历史查询使用。
+ */
+export function updateRuntimeSessionId(db: DrizzleDb, id: string, runtimeSessionId: string): void {
+  db.update(sessions).set({ runtimeSessionId }).where(eq(sessions.id, id)).run()
 }
 
 /** 获取 session 的消费点（新建默认 0 = 从头拉历史） */

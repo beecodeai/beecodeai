@@ -16,6 +16,8 @@ export interface AgentRow {
   display_name: string
   provider_id: string
   description: string
+  /** Runtime 类型: 'claude' | 'codex' | 'opencode' | 'codebuddy' | 'acp' */
+  runtime_type: string
   created_at: number
   updated_at: number
 }
@@ -26,6 +28,7 @@ function toAgentRow(row: {
   displayName: string
   providerId: string
   description: string
+  runtimeType: string
   createdAt: number
   updatedAt: number
 }): AgentRow {
@@ -34,6 +37,7 @@ function toAgentRow(row: {
     display_name: row.displayName,
     provider_id: row.providerId,
     description: row.description,
+    runtime_type: row.runtimeType,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -69,6 +73,8 @@ interface CreateAgentData {
   display_name?: string
   provider_id?: string
   description?: string
+  /** Runtime 类型，默认 'claude'。创建后不可修改 */
+  runtime_type?: string
 }
 
 export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
@@ -79,6 +85,7 @@ export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
       displayName: data.display_name ?? '',
       providerId: data.provider_id ?? '',
       description: data.description ?? '',
+      runtimeType: data.runtime_type ?? 'claude',
       createdAt: now,
       updatedAt: now,
     })
@@ -86,6 +93,7 @@ export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
   return getAgentById(db, data.id)!
 }
 
+/** runtime_type 创建后不可修改，故不在此接口中 */
 interface UpdateAgentData {
   display_name?: string
   provider_id?: string

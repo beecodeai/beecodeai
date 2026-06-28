@@ -13,6 +13,8 @@ export const agents = sqliteTable('agents', {
   providerId: text('provider_id').notNull().default(''),
   /** Agent 描述，注入系统提示作为身份信息 */
   description: text('description').notNull().default(''),
+  /** Runtime 类型: 'claude' | 'codex' | 'opencode' | 'codebuddy' | 'acp' */
+  runtimeType: text('runtime_type').notNull().default('claude'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })
@@ -144,6 +146,10 @@ export const sessions = sqliteTable(
     taskId: text('task_id').notNull(),
     agentId: text('agent_id').notNull(),
     workdir: text('workdir').notNull(),
+    /** Runtime 类型（冗余 agents.runtime_type，方便 session 级查询无需 JOIN） */
+    runtimeType: text('runtime_type').notNull().default('claude'),
+    /** 外部 Runtime 分配的会话 ID（Codex thread ID / OpenCode session ID 等）；Claude 不需要（NULL） */
+    runtimeSessionId: text('runtime_session_id'),
     /** 最近一次传给 SDK 的事件 ID（消费点）。新建 session 默认 0 = 从头拉 */
     lastConsumedEventId: integer('last_consumed_event_id').notNull().default(0),
     createdAt: integer('created_at').notNull(),

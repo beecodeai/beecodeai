@@ -76,7 +76,14 @@ export interface SessionRegistryOptions {
 
 interface OpenSessionArgs {
   sessionId: string
-  options: Options
+  /** Claude SDK Options（Claude 路径使用） */
+  options?: Options
+  /** Route S: IRuntimeSession 代理（Codex 等非 Claude Runtime 使用） */
+  runtimeSession?: import('../runtime/interface').IRuntimeSession
+  /** Runtime 类型（写入 sessions.runtime_type），Claude 路径默认 'claude' */
+  runtimeType?: string
+  /** Route S: 预先构建的 TurnQueue（由调用方创建，skip 内部 queue 创建） */
+  turnQueue?: TurnQueue<TaskEvent>
   /** 外部传入的 prompt 流（测试用：可注入 mock async iterable） */
   prompt?: AsyncIterable<SDKUserMessage>
   /** 当前 session 的 agentId（事件驱动模式必传） */
@@ -165,10 +172,10 @@ export class SessionRegistry {
       existing.agentId = args.agentId ?? ''
       existing.taskId = args.taskId ?? ''
 
-      // 1. 创建 TurnQueue
-      const turnQueue = new TurnQueue<TaskEvent>()
+      // 1. 创建或复用 TurnQueue
+      const turnQueue = args.turnQueue ?? new TurnQueue<TaskEvent>()
 
-      // 2. push 历史事件（SDK 启动前填充，SDK start 后会通过 consumeEvents 批量消费）
+      // 2. push 历史事件（仅在未预填充时；Route S 路径调用方已填充）
       const initialEvents = args.initialEvents ?? []
       for (const event of initialEvents) {
         turnQueue.push(event)
@@ -182,6 +189,13 @@ export class SessionRegistry {
       let promptStream: AsyncIterable<SDKUserMessage>
       if (args.prompt) {
         promptStream = args.prompt
+      } else if (args.runtimeSession) {
+        // Route S: prompt 流已通过 runtime.createSession() 注入，此处不需要
+        promptStream = {
+          [Symbol.asyncIterator]: async function* () {
+            // no-op — input 已由 runtimeSession 内部消费
+          },
+        }
       } else if (args.agentId && args.firstPromptContext) {
         promptStream = consumeEvents({
           sessionId: args.sessionId,
@@ -209,13 +223,7 @@ export class SessionRegistry {
 
       // 4. 创建 LongLivedSession + start
       const sink = this.makeBufferSink(existing)
-      const session = new LongLivedSession({
-        sessionId: args.sessionId,
-        options: args.options,
-        prompt: promptStream,
-        events: makeSinkEvents(sink),
-        queryFactory: args.queryFactory,
-      })
+      const session = this.makeLongLivedSession(args, promptStream, sink)
       session.start()
       existing.session = session
       refs.session = session
@@ -234,10 +242,10 @@ export class SessionRegistry {
 
     // 正常创建新 entry
 
-    // 1. 创建 TurnQueue
-    const turnQueue = new TurnQueue<TaskEvent>()
+    // 1. 创建或复用 TurnQueue
+    const turnQueue = args.turnQueue ?? new TurnQueue<TaskEvent>()
 
-    // 2. push 历史事件（SDK 启动前填充，SDK start 后会通过 consumeEvents 批量消费）
+    // 2. push 历史事件
     const initialEvents = args.initialEvents ?? []
     for (const event of initialEvents) {
       turnQueue.push(event)
@@ -250,9 +258,16 @@ export class SessionRegistry {
     // 3. 确定 prompt 流：
     //    - 测试可能直接传入 prompt AsyncIterable（绕过事件驱动机制）
     //    - 生产路径由 consumeEvents 从 TurnQueue 消费 TaskEvent 生成
+    //    - Route S: runtimeSession 已消费 input 流，此处无需 prompt
     let promptStream: AsyncIterable<SDKUserMessage>
     if (args.prompt) {
       promptStream = args.prompt
+    } else if (args.runtimeSession) {
+      promptStream = {
+        [Symbol.asyncIterator]: async function* () {
+          // no-op — input 已由 runtimeSession 内部消费
+        },
+      }
     } else if (args.agentId && args.firstPromptContext) {
       promptStream = consumeEvents({
         sessionId: args.sessionId,
@@ -298,13 +313,7 @@ export class SessionRegistry {
 
     // 4. 创建 LongLivedSession + start
     const sink = this.makeBufferSink(entry)
-    const session = new LongLivedSession({
-      sessionId: args.sessionId,
-      options: args.options,
-      prompt: promptStream,
-      events: makeSinkEvents(sink),
-      queryFactory: args.queryFactory,
-    })
+    const session = this.makeLongLivedSession(args, promptStream, sink)
     session.start()
     entry.session = session
     refs.session = session
@@ -387,6 +396,32 @@ export class SessionRegistry {
   }
 
   // ─── 内部：sink + status 协同 ───────────────────────────────────────
+
+  /**
+   * 根据 args 选择创建 LongLivedSession 的路径：
+   * - runtimeSession 存在 → Route S（Codex 等非 Claude Runtime）
+   * - 否则 → Claude 兼容路径（Options + prompt 直接创建 SDK query）
+   */
+  private makeLongLivedSession(
+    args: OpenSessionArgs,
+    promptStream: AsyncIterable<SDKUserMessage>,
+    sink: TurnSink,
+  ): LongLivedSession {
+    if (args.runtimeSession) {
+      return new LongLivedSession({
+        sessionId: args.sessionId,
+        runtimeSession: args.runtimeSession,
+        events: makeSinkEvents(sink),
+      })
+    }
+    return new LongLivedSession({
+      sessionId: args.sessionId,
+      options: args.options!,
+      prompt: promptStream,
+      events: makeSinkEvents(sink),
+      queryFactory: args.queryFactory,
+    })
+  }
 
   private makeBufferSink(entry: SessionEntry): TurnSink {
     return {
