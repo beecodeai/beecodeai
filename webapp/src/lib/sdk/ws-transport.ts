@@ -33,7 +33,7 @@ export interface WsTransportConfig {
   url: string
   logger: Logger
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
-  heartbeat?: { intervalMs?: number }
+  heartbeat?: { intervalMs?: number; pongTimeoutMs?: number }
 }
 
 /** subscribe RPC 应答内容（subscribe-response.result）。 */
@@ -59,6 +59,7 @@ type GlobalEventCallback = (event: GlobalStreamEvent) => void
 const DEFAULT_BASE_DELAY_MS = 1000
 const DEFAULT_MAX_DELAY_MS = 30_000
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000
+const DEFAULT_PONG_TIMEOUT_MS = 10_000
 
 export class WsTransport {
   private ws: WebSocket | null = null
@@ -71,10 +72,12 @@ export class WsTransport {
   private connectPromise: Promise<void> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  private pongTimeoutTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectAttempt = 0
   private readonly rpc: WsRpc
   private readonly reconnectCfg: { enabled: boolean; baseDelayMs: number; maxDelayMs: number }
   private readonly heartbeatMs: number
+  private readonly pongTimeoutMs: number
   private readonly url: string
   private readonly logger: Logger
 
@@ -87,6 +90,7 @@ export class WsTransport {
       maxDelayMs: config.reconnect?.maxDelayMs ?? DEFAULT_MAX_DELAY_MS,
     }
     this.heartbeatMs = config.heartbeat?.intervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS
+    this.pongTimeoutMs = config.heartbeat?.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS
     this.rpc = new WsRpc({
       logger: this.logger,
       isConnected: () =>
@@ -298,7 +302,10 @@ export class WsTransport {
       return
     }
     const type = msg.type as string
-    if (type === 'pong') return
+    if (type === 'pong') {
+      this.clearPongTimeout()
+      return
+    }
     if (type === 'global-event') {
       this.dispatchGlobalEvent(msg)
       return
@@ -389,6 +396,8 @@ export class WsTransport {
     this.heartbeatTimer = setInterval(() => {
       if (this._status !== 'connected' || !this.ws) return
       this.ws.send(JSON.stringify({ type: 'ping' }))
+      // 启动 pong 超时计时器
+      this.startPongTimeout()
     }, this.heartbeatMs)
   }
 
@@ -396,6 +405,52 @@ export class WsTransport {
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer)
       this.heartbeatTimer = null
+    }
+    this.clearPongTimeout()
+  }
+
+  /**
+   * 启动 pong 超时计时器。
+   * 如果在 pongTimeoutMs 内没有收到 pong，主动关闭连接并触发重连。
+   */
+  private startPongTimeout(): void {
+    this.clearPongTimeout()
+    if (this.pongTimeoutMs <= 0) return
+
+    this.pongTimeoutTimer = setTimeout(() => {
+      this.pongTimeoutTimer = null
+      if (this._status !== 'connected' || !this.ws) return
+
+      this.logger.warn('Pong timeout, closing connection', {
+        pongTimeoutMs: this.pongTimeoutMs,
+      })
+
+      // 主动关闭连接，触发 onclose → scheduleReconnect
+      const ws = this.ws
+      this.ws = null
+      ws.onclose = null
+      ws.onerror = null
+      ws.onmessage = null
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close(1006, 'Pong timeout')
+      }
+
+      // 手动触发断连逻辑（因为 onclose 被置空了）
+      this.stopHeartbeat()
+      this.rpc.rejectAllInflight(new SdkError('Pong timeout', 0, 'NetworkError'))
+      if (this.reconnectCfg.enabled) {
+        this.scheduleReconnect()
+      } else {
+        this.setStatus('disconnected')
+      }
+    }, this.pongTimeoutMs)
+  }
+
+  /** 清除 pong 超时计时器。收到 pong 时调用。 */
+  private clearPongTimeout(): void {
+    if (this.pongTimeoutTimer) {
+      clearTimeout(this.pongTimeoutTimer)
+      this.pongTimeoutTimer = null
     }
   }
 }
