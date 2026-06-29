@@ -50,6 +50,23 @@ describe('generateServiceFile', () => {
     expect(content).toMatch(/^Type=simple$/m)
   })
 
+  it('配置资源限制防止异常子进程拖垮系统', () => {
+    const content = generateServiceFile(9688)
+    // 内存软水位：超出后内核优先回收该 cgroup 内存，而非灌入 swap
+    expect(content).toMatch(/^MemoryHigh=6G$/m)
+    // Swap 硬上限：阻止 daemon 无限制吃 swap（实测 daemon swap 峰值约 3G）
+    expect(content).toMatch(/^MemorySwapMax=2G$/m)
+    // 进程/线程数上限：防 fork 炸弹与进程泄漏
+    expect(content).toMatch(/^TasksMax=2048$/m)
+    // OOM 时只杀越界子进程，daemon 继续运行（而非重启整个服务）
+    expect(content).toMatch(/^OOMPolicy=continue$/m)
+  })
+
+  it('通过环境变量把 idle 超时设为 1 小时（默认 24h 太长导致进程堆积）', () => {
+    const content = generateServiceFile(9688)
+    expect(content).toMatch(/^Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000$/m)
+  })
+
   it('WorkingDirectory 来自当前 cwd', () => {
     const content = generateServiceFile(9688)
     expect(content).toMatch(/^WorkingDirectory=\/\S+/m)

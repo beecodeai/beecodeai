@@ -48,6 +48,7 @@ Environment=PATH=${process.env.PATH}
 Environment=HOST=0.0.0.0
 Environment=BEECODEAI_ENV=prod
 Environment=BEECODEAI_RECURRING_SCHEDULER_ENABLED=1
+Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
 ExecStart=${cwd}/node_modules/.bin/tsx ${cwd}/src/cli/index.ts daemon run --port ${port}
 KillMode=control-group
 KillSignal=SIGTERM
@@ -56,6 +57,10 @@ Restart=always
 RestartSec=5
 LimitNOFILE=65536
 MemoryMax=8G
+MemoryHigh=6G
+MemorySwapMax=2G
+TasksMax=2048
+OOMPolicy=continue
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=${SERVICE_NAME}
