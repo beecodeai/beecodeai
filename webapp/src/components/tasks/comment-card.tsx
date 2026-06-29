@@ -79,18 +79,26 @@ export const CommentCard = memo(function CommentCard({
 
   // 复制评论 Markdown 内容
   const [copied, setCopied] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout>>(null)
   const handleCopy = useCallback(() => {
     navigator.clipboard
       .writeText(comment.content)
       .then(() => {
         setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
+        if (timerRef.current) clearTimeout(timerRef.current)
+        timerRef.current = setTimeout(() => setCopied(false), 1500)
       })
       .catch((e) => {
         console.warn('[CommentCard] clipboard write failed:', e)
         toast.error('复制失败')
       })
   }, [comment.content])
+  // 卸载时清理定时器
+  useLayoutEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current)
+    }
+  }, [])
 
   return (
     <div className={cn('flex flex-col w-full min-w-0', isHuman ? 'items-end' : 'items-start')}>
@@ -171,8 +179,8 @@ export const CommentCard = memo(function CommentCard({
           type="button"
           onClick={handleCopy}
           className={cn(
-            'mt-1 flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all',
-            isHuman && 'flex-row-reverse',
+            'mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all',
+            isHuman && 'self-end',
           )}
           title="复制评论"
         >
