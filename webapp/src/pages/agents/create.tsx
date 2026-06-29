@@ -63,11 +63,13 @@ export function AgentCreate() {
   const runtimeLabelMap: Record<string, string> = {
     claude: 'Claude Code',
     codex: 'Codex',
+    opencode: 'OpenCode',
   }
 
   const runtimeItems: PickerItem[] = [
     { id: 'claude', label: 'Claude Code', subtitle: 'Anthropic Claude Agent SDK' },
     { id: 'codex', label: 'Codex', subtitle: 'OpenAI Codex CLI' },
+    { id: 'opencode', label: 'OpenCode', subtitle: 'OpenCode SDK (460+ forks)' },
   ]
 
   const modelItems: PickerItem[] = providers.map((p) => ({
