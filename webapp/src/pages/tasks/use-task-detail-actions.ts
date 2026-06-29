@@ -41,7 +41,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
   const [triggering, setTriggering] = useState(false)
 
   const handleSend = useCallback(
-    async (content: string) => {
+    async (content: string, stage?: string) => {
       if (!content || !taskId) return
       const mentionedAgentIds = extractMentionedAgentIds(content)
       const result = await addComment({
@@ -49,6 +49,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
         content,
         author_type: 'human',
         mentioned_agent_ids: mentionedAgentIds.length > 0 ? mentionedAgentIds : undefined,
+        ...(stage ? { stage } : {}),
       })
       if (!result.ok) toast.error(result.error)
     },

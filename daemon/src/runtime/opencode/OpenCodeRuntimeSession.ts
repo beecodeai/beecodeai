@@ -14,6 +14,8 @@
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { OpencodeClient } from '@opencode-ai/sdk'
+import type { AgentContext } from '../../services/system-prompt'
+import { buildSystemPrompt } from '../../services/system-prompt'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type { IRuntimeSession } from '../interface'
 import { toSDKMessage } from '../types'
@@ -32,6 +34,8 @@ export interface OpenCodeSessionInit {
   agentName?: string
   /** model 配置（可选） */
   modelConfig?: { providerID: string; modelID: string }
+  /** Agent 上下文（用于构建系统提示词，注入 beecodeai CLI 指令等） */
+  agentContext?: AgentContext
   /** server 实例（自动启动时需要 close） */
   serverInstance?: { close(): void } | null
 }
@@ -43,6 +47,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   private readonly input: AsyncIterable<SDKUserMessage>
   private readonly agentName?: string
   private readonly modelConfig?: { providerID: string; modelID: string }
+  private readonly systemPrompt?: string
   private readonly serverInstance?: { close(): void } | null
 
   private _status: SessionStatus = 'idle'
@@ -56,6 +61,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     this.input = init.input
     this.agentName = init.agentName
     this.modelConfig = init.modelConfig
+    this.systemPrompt = init.agentContext ? buildSystemPrompt(init.agentContext) : undefined
     this.serverInstance = init.serverInstance
   }
 
@@ -100,6 +106,10 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         }
         if (this.modelConfig) {
           promptBody.model = this.modelConfig
+        }
+        // 每轮注入系统提示词（OpenCode system 字段为 per-user-message，不复用历史）
+        if (this.systemPrompt) {
+          promptBody.system = this.systemPrompt
         }
 
         await this.client.session.promptAsync({

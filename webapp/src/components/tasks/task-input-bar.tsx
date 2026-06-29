@@ -2,29 +2,31 @@
  * TaskInputBar — 底部输入区域（浮动卡片布局，对齐 ChatInputBar）
  *
  * 整体：白色圆角卡片 + 投影，视觉上是一个整体
- * Row 1: 快捷操作药丸（分配 Agent / 关闭任务）
+ * Row 1: 快捷操作药丸（分配 Agent / 关闭任务）+ 内联 Stage 选择器
  * Row 2: 图片预览区（有图片才显示，紧凑内嵌）
  * Row 3: TipTap 编辑器（支持 @mention 内联 chip）
  * Row 4: 操作栏（📎 + @ 左侧 / 发送 右侧）
  */
 
 import { AtSign, Flag, ImagePlus, Loader2, Play, Send, X, XCircle } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getAttachmentMarkdown } from '@/components/tasks/image-upload.js'
+import { StageSelectorSheet } from '@/components/tasks/stage-selector-sheet.js'
 import { Button } from '@/components/ui'
+import { getStageColor } from '@/lib/stage-color.js'
 import { getClient } from '@/services/agent-client.js'
 import type { AgentConfig } from '@/services/agent-store.js'
+import type { StageConfig } from '@/services/stage-store.js'
 import { type TaskDraftImage, useTaskDraftStore } from '@/services/task-draft-store.js'
 
 interface TaskInputBarProps {
   taskId: string
-  onSend: (content: string) => void
+  onSend: (content: string, stage?: string) => void
   onCloseTask: () => void
   onReopenTask: () => void
   onTrigger?: () => void
-  onStageClick?: () => void
   sending: boolean
   isClosed: boolean
   isRecurring?: boolean
@@ -32,6 +34,10 @@ interface TaskInputBarProps {
   /** 触发中（API 调用中） */
   triggering?: boolean
   agents?: AgentConfig[]
+  /** 可选阶段列表（来自 useStageStore） */
+  stages?: StageConfig[]
+  /** 任务当前阶段 */
+  currentStage?: string | null
 }
 
 export function TaskInputBar({
@@ -40,17 +46,22 @@ export function TaskInputBar({
   onCloseTask,
   onReopenTask,
   onTrigger,
-  onStageClick,
   sending,
   isClosed,
   isRecurring = false,
   hasSessions = false,
   triggering = false,
   agents = [],
+  stages = [],
+  currentStage = null,
 }: TaskInputBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<MentionEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
+  const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
+
+  // 选中的 Stage（用于本次评论，不立即生效）
+  const [selectedStage, setSelectedStage] = useState<string | null>(null)
 
   // 草稿 store
   const draftSelector = useCallback(
@@ -140,9 +151,10 @@ export function TaskInputBar({
     )
     const content = [text, attachmentMd].filter(Boolean).join('\n\n')
 
-    onSend(content)
+    onSend(content, selectedStage ?? undefined)
     clearDraft(taskId)
-  }, [taskId, input, images, sending, onSend, clearDraft])
+    setSelectedStage(null)
+  }, [taskId, input, images, sending, selectedStage, onSend, clearDraft])
 
   const handleMentionPick = useCallback((item: PickerItem) => {
     editorRef.current?.insertMention(item.id)
@@ -152,11 +164,31 @@ export function TaskInputBar({
     setMentionPickerOpen(true)
   }, [])
 
+  const handleStageConfirm = useCallback(async (stageId: string | null) => {
+    setSelectedStage(stageId)
+  }, [])
+
+  const handleClearStage = useCallback(() => {
+    setSelectedStage(null)
+  }, [])
+
   const agentPickerItems: PickerItem[] = agents.map((agent) => ({
     id: agent.id,
     label: agent.id,
     subtitle: agent.providerId,
   }))
+
+  // 当前选中的 Stage 配置
+  const selectedStageConfig = useMemo(
+    () => (selectedStage ? stages.find((s) => s.id === selectedStage) : null),
+    [selectedStage, stages],
+  )
+
+  // Placeholder: 优先用选中 stage 的 autoComment，否则用默认文本
+  const placeholder = selectedStageConfig?.autoComment ?? '输入指令...'
+
+  // 选中 stage 的颜色
+  const selectedStageColor = selectedStageConfig ? getStageColor(selectedStageConfig.id) : null
 
   const hasImages = images.length > 0
 
@@ -179,7 +211,7 @@ export function TaskInputBar({
           boxShadow: '0 -2px 12px rgba(0,0,0,0.06)',
         }}
       >
-        {/* Row 1: Quick action pills */}
+        {/* Row 1: Quick action pills + 内联 Stage 选择器 */}
         <div className="flex items-center gap-2 px-4 pt-3 pb-2">
           {/* 重复任务空闲：执行按钮 */}
           {isRecurring && !hasSessions && !isClosed && (
@@ -207,15 +239,37 @@ export function TaskInputBar({
             </button>
           )}
 
-          {/* 阶段选择按钮：Flag 图标 + 文字 */}
+          {/* 内联 Stage 选择器：显示已选阶段名或默认文字 */}
           {(!isRecurring || hasSessions) && !isClosed && (
             <button
               type="button"
-              onClick={onStageClick}
+              onClick={() => setStageSelectorOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all"
             >
               <Flag size={13} />
-              当前阶段
+              {selectedStageConfig ? (
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: selectedStageColor ?? '#999' }}
+                  />
+                  {selectedStageConfig.id}
+                </span>
+              ) : (
+                '阶段'
+              )}
+            </button>
+          )}
+
+          {/* 已选 Stage 的清除按钮 */}
+          {selectedStageConfig && (
+            <button
+              type="button"
+              onClick={handleClearStage}
+              className="inline-flex items-center gap-0.5 px-2 py-1.5 rounded-full text-[12px] text-[#999] hover:text-[#DC3545] hover:bg-[#FDE8E8] active:scale-95 transition-all"
+              title="清除阶段选择"
+            >
+              <X size={11} />
             </button>
           )}
 
@@ -280,7 +334,7 @@ export function TaskInputBar({
             content={input}
             onChange={handleInputChange}
             onTriggerMention={handleTriggerMention}
-            placeholder="输入指令..."
+            placeholder={placeholder}
             disabled={sending}
           />
         </div>
@@ -319,6 +373,15 @@ export function TaskInputBar({
         onSelect={handleMentionPick}
         onClose={() => setMentionPickerOpen(false)}
         emptyText="暂无 Agent"
+      />
+
+      {/* 内联 Stage 选择器 Sheet */}
+      <StageSelectorSheet
+        open={stageSelectorOpen}
+        stages={stages}
+        currentStage={selectedStage ?? currentStage}
+        onClose={() => setStageSelectorOpen(false)}
+        onConfirm={handleStageConfirm}
       />
     </div>
   )

@@ -103,7 +103,14 @@ export function StageSelectorSheet({
                     />
 
                     {/* 名称 */}
-                    <span className="text-[15px] text-foreground">{stage.id}</span>
+                    <div className="flex-1 min-w-0">
+                      <span className="text-[15px] text-foreground">{stage.id}</span>
+                      {stage.autoComment && (
+                        <p className="text-[12px] text-slate-400 truncate mt-0.5">
+                          {stage.autoComment.slice(0, 80)}
+                        </p>
+                      )}
+                    </div>
                   </button>
                 )
               })}
