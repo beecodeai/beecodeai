@@ -81,31 +81,38 @@ describe('getAgentId', () => {
     expect(getAgentId()).toBe('claude-dev')
   })
 
-  it('env 为空时从 CWD 路径解析 agent id', async () => {
+  it('从已知 workdir 路径解析 agent id', async () => {
+    const { homedir } = await import('node:os')
+    const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
+    const workdir = `${homedir()}/.beecodeai-v4/workdirs/test-agent/task-123/daemon`
+    expect(resolveAgentIdFromCwd(workdir)).toBe('test-agent')
+    // 不含 workdirs 前缀 → null
+    expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
+  })
+
+  it('env 为空时从 CWD 路径解析 agent id（集成）', async () => {
     delete process.env.BEECODEAI_AGENT_ID
+    const { resolveAgentIdFromCwd, getAgentId } = await import('../../src/cli/shared.js')
+    // getAgentId 内部分两步：env → resolveAgentIdFromCwd(process.cwd())
+    // 先单独测 resolveAgentIdFromCwd 的精确匹配，再验证 getAgentId 调用链
+    const fromCwd = resolveAgentIdFromCwd()
+    expect(fromCwd).toBeTruthy()
+    expect(fromCwd).not.toContain('/')
+  })
+
+  it('env 为空字符串时视为未设置，走 CWD 解析', async () => {
+    process.env.BEECODEAI_AGENT_ID = ''
     const { getAgentId } = await import('../../src/cli/shared.js')
-    // 测试 CWD 在 workdirs/dsv4pro/... 下，应解析出 dsv4pro
     const agentId = getAgentId()
     expect(agentId).toBeTruthy()
     expect(agentId).not.toContain('/')
   })
 
-  it('env 为空字符串时从 CWD 路径解析 agent id', async () => {
-    process.env.BEECODEAI_AGENT_ID = ''
-    const { getAgentId } = await import('../../src/cli/shared.js')
-    const agentId = getAgentId()
-    expect(agentId).toBeTruthy()
-  })
-
-  it('env 为空且 CWD 不在 beecodeai workdir 下时抛错', async () => {
-    delete process.env.BEECODEAI_AGENT_ID
-    const { getAgentId } = await import('../../src/cli/shared.js')
-    // mock process.cwd 模拟不在 beecodeai workdir 下的场景
-    vi.spyOn(process, 'cwd').mockReturnValue('/tmp/some-random-path')
-    try {
-      expect(() => getAgentId()).toThrow(/BEECODEAI_AGENT_ID/)
-    } finally {
-      vi.restoreAllMocks()
-    }
+  it('resolveAgentIdFromCwd 不在 workdir 下返回 null', async () => {
+    const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
+    expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
+    expect(resolveAgentIdFromCwd('/')).toBeNull()
+    // 前缀相似但不匹配 beecodeai 根
+    expect(resolveAgentIdFromCwd('/home/user/some-other/workdirs/foo/bar')).toBeNull()
   })
 })

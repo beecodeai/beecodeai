@@ -60,10 +60,12 @@ export function resolveDaemonPort(): number {
  *
  * workdir 路径格式：<beecodeaiDir>/workdirs/<agentId>/<taskId>/...
  * 复用 getBeecodeaiDir() 确保路径来源与 workdir.ts:42 一致。
+ *
+ * @param _cwd 可注入 CWD（测试用），默认 process.cwd()
  */
-function resolveAgentIdFromCwd(): string | null {
+export function resolveAgentIdFromCwd(_cwd?: string): string | null {
   const root = join(getBeecodeaiDir(), 'workdirs')
-  const cwd = process.cwd()
+  const cwd = _cwd ?? process.cwd()
   if (!cwd.startsWith(root + sep)) return null
   return cwd.slice(root.length + 1).split(sep)[0] ?? null
 }
