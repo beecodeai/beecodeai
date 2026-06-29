@@ -89,6 +89,7 @@ export class OpenCodeRuntime implements IRuntime {
       input: options.input,
       agentName,
       modelConfig,
+      agentContext: options.agentContext,
       serverInstance: this.serverInstance,
     })
   }
