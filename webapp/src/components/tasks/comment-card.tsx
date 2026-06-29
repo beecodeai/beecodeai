@@ -15,7 +15,7 @@
  */
 
 import { ChevronDown, ChevronUp, CircleAlert, Loader2 } from 'lucide-react'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import type { CommentEvent } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
@@ -54,14 +54,21 @@ export const CommentCard = memo(function CommentCard({
   const contentRef = useRef<HTMLDivElement>(null)
   const [isLong, setIsLong] = useState(false)
 
-  useEffect(() => {
+  // useLayoutEffect: 在浏览器 paint 前同步测量，避免首次渲染闪烁长内容再折叠
+  useLayoutEffect(() => {
     const el = contentRef.current
     if (!el || isHuman) return
 
+    // 首次同步测量
+    const threshold = window.innerHeight * 0.8
+    if (el.scrollHeight > threshold) {
+      setIsLong(true)
+    }
+
+    // ResizeObserver 持续监听内容高度变化（如图片加载、窗口旋转）
+    // threshold 在回调内动态计算，适配窗口尺寸变化
     const observer = new ResizeObserver(() => {
-      // scrollHeight 始终报告完整内容高度，不受 max-height 影响
-      const threshold = window.innerHeight * 0.8
-      setIsLong(el.scrollHeight > threshold)
+      setIsLong(el.scrollHeight > window.innerHeight * 0.8)
     })
     observer.observe(el)
     return () => observer.disconnect()
