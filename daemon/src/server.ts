@@ -79,6 +79,19 @@ export class AgentServer {
         console.error(`[server] Failed to clean up dead session ${sessionId}:`, e)
       }
     }
+    // 显式关闭或 idle 超时关闭时设置 ended_at + 广播
+    registryOpts.onSessionClosed = (sessionId) => {
+      try {
+        const db = getDatabase()
+        const updated = closeSession(db, sessionId)
+        if (updated) {
+          broadcastSessionUpdated(toSessionRowOut(this.registry, updated))
+        }
+        console.log(`[server] session ${sessionId} closed in DB after explicit/idle close`)
+      } catch (e) {
+        console.error(`[server] Failed to close session ${sessionId} in DB:`, e)
+      }
+    }
     // 状态变更时广播 session.updated（覆盖所有 registry 状态转换）
     registryOpts.onStatusChange = (sessionId) => {
       try {

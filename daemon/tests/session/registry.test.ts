@@ -367,6 +367,55 @@ describe('SessionRegistry (事件驱动重构后)', () => {
     expect(onSessionDead).not.toHaveBeenCalled()
   })
 
+  it('onSessionClosed callback invoked on explicit close', async () => {
+    const onSessionClosed = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed })
+    const ps = makePromptStream()
+    registry.openSession({
+      sessionId: 's1',
+      options: {} as never,
+      prompt: ps,
+    })
+    ps.close()
+    await registry.close('s1')
+    expect(onSessionClosed).toHaveBeenCalledWith('s1')
+  })
+
+  it('onSessionClosed callback invoked on idle timeout', async () => {
+    const onSessionClosed = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 50, onSessionClosed })
+    const ps = makePromptStream()
+    registry.openSession({
+      sessionId: 's1',
+      options: {} as never,
+      prompt: ps,
+    })
+    // idle 50ms + close 超时 500ms = 等待 700ms 确保 session 被清理
+    await new Promise((r) => setTimeout(r, 700))
+    expect(onSessionClosed).toHaveBeenCalledWith('s1')
+    expect(registry.get('s1')).toBeUndefined()
+    ps.close()
+  })
+
+  it('onSessionClosed NOT invoked when SDK dies (onSessionDead path)', async () => {
+    const onSessionClosed = vi.fn()
+    const onSessionDead = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed, onSessionDead })
+    const { factory, crash } = makeFakeQueryFactory()
+    registry.openSession({
+      sessionId: 's1',
+      options: {} as never,
+      prompt: makePromptStream(),
+      queryFactory: factory,
+    })
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    crash(new Error('SDK exploded'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(onSessionDead).toHaveBeenCalled()
+    expect(onSessionClosed).not.toHaveBeenCalled()
+    consoleSpy.mockRestore()
+  })
+
   it('idle TTL auto-closes after idleTimeoutMs', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 50 })
     const ps = makePromptStream()

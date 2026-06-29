@@ -50,6 +50,12 @@ export interface SessionRegistryOptions {
    */
   onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
   /**
+   * Session 关闭回调（显式 close 或 idle 超时关闭时触发）。
+   * 由上层（server.ts）注册，用于设置 ended_at 并广播。
+   * 与 onSessionDead 互斥：SDK 死亡走 onSessionDead，正常关闭走 onSessionClosed。
+   */
+  onSessionClosed?: (sessionId: string) => void
+  /**
    * 状态变更回调（任何 registry 状态转换时触发）。
    * 由上层（server.ts）注册，用于派生 status 广播 session.updated。
    */
