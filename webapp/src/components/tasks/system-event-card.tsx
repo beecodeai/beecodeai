@@ -3,10 +3,13 @@
  *
  * 渲染非 comment 的 Task 事件（title_changed, stage_changed, agents_updated 等）。
  * 紧凑、居中、灰色样式，区别于 CommentCard 的卡片式布局。
+ *
+ * 对于有 content 的事件（task_created、stage_changed），使用 CommentCard 展示内容。
  */
 
 import { memo, useMemo } from 'react'
-import type { TaskEvent } from '@/lib/schemas/task-events.js'
+import { CommentCard } from '@/components/tasks/comment-card.js'
+import type { CommentEvent, TaskEvent } from '@/lib/schemas/task-events.js'
 import { useStageStore } from '@/services/stage-store.js'
 import { formatDateTime } from '@/utils/time-format.js'
 
@@ -63,8 +66,11 @@ function formatEventText(
       return '重新打开了任务'
     case 'tasks_linked':
       return `关联了 Task #${event.related_task_id}`
-    case 'task_created':
-      return `创建了任务: ${event.title}`
+    case 'task_created': {
+      // 兼容 daemon 的 new_title 和 webapp 的 title 字段
+      const title = 'new_title' in event ? event.new_title : event.title
+      return `创建了任务: ${title}`
+    }
     default:
       return ''
   }
@@ -86,11 +92,24 @@ export const SystemEventCard = memo(function SystemEventCard({
   const text = formatEventText(event, getAgentName, getStageName)
   if (!text) return null
 
-  // stage_changed / task_created 的 content（auto_comment / 任务描述）作为系统通知展示
+  // stage_changed / task_created 的 content（auto_comment / 任务描述）使用 CommentCard 展示
   const content =
     event.type === 'stage_changed' || event.type === 'task_created'
       ? (event as { content?: string }).content
       : undefined
+
+  // 构造 CommentEvent 对象用于 CommentCard 展示
+  const contentAsComment: CommentEvent | null = content
+    ? {
+        id: event.id,
+        task_id: event.task_id,
+        type: 'comment',
+        author_id: event.author_id,
+        author_type: event.author_type,
+        created_at: event.created_at,
+        content,
+      }
+    : null
 
   return (
     <div className="flex flex-col items-center gap-1 py-2">
@@ -100,9 +119,9 @@ export const SystemEventCard = memo(function SystemEventCard({
           {formatDateTime(event.created_at)}
         </span>
       </div>
-      {content && (
-        <div className="text-[13px] text-slate-500 max-w-[80%] text-center whitespace-pre-wrap">
-          {content}
+      {contentAsComment && (
+        <div className="w-full mt-1">
+          <CommentCard comment={contentAsComment} />
         </div>
       )}
     </div>
