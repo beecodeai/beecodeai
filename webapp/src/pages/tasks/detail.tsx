@@ -13,7 +13,6 @@ import { Virtuoso } from 'react-virtuoso'
 import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
 import { CommentCard } from '@/components/tasks/comment-card'
-import { StageSelectorSheet } from '@/components/tasks/stage-selector-sheet'
 import { SystemEventCard } from '@/components/tasks/system-event-card'
 import { TaskDetailHeader } from '@/components/tasks/task-detail-header'
 import { TaskDetailSheet } from '@/components/tasks/task-detail-sheet'
@@ -37,7 +36,6 @@ export function TaskDetail() {
   const { stages, fetchStages } = useStageStore()
 
   const [detailSheetOpen, setDetailSheetOpen] = useState(false)
-  const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
   const virtuosoRef = useRef<VirtuosoHandle>(null)
 
   const task = tasks[id ?? '']
@@ -48,7 +46,6 @@ export function TaskDetail() {
     handleRetry,
     handleClose,
     handleReopen,
-    handleStageChange,
     handlePauseAgent,
     handleResumeAgent,
     handleAgentClick,
@@ -153,13 +150,14 @@ export function TaskDetail() {
           onCloseTask={handleClose}
           onReopenTask={handleReopen}
           onTrigger={handleTrigger}
-          onStageClick={() => setStageSelectorOpen(true)}
           sending={sending}
           isClosed={isClosed}
           isRecurring={task?.isRecurring ?? false}
           hasSessions={hasSessions}
           triggering={triggering}
           agents={agents}
+          stages={stages}
+          currentStage={task?.stage ?? null}
         />
 
         <TaskDetailSheet
@@ -169,14 +167,6 @@ export function TaskDetail() {
           onClose={() => setDetailSheetOpen(false)}
           onPauseAgent={handlePauseAgent}
           onResumeAgent={handleResumeAgent}
-        />
-
-        <StageSelectorSheet
-          open={stageSelectorOpen}
-          stages={stages}
-          currentStage={task?.stage ?? null}
-          onClose={() => setStageSelectorOpen(false)}
-          onConfirm={handleStageChange}
         />
       </PageLayout>
     </PerformanceProfiler>

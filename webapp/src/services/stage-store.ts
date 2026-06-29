@@ -16,6 +16,7 @@ export interface StageConfig {
   id: string
   autoComment: string | null
   mentionedAgentIds: string[]
+  bossOnly: boolean
   createdAt: number
   updatedAt: number
 }
@@ -57,6 +58,7 @@ function fromApi(api: StageResponse): StageConfig {
     id: api.id,
     autoComment: api.auto_comment,
     mentionedAgentIds: api.mentioned_agent_ids ?? [],
+    bossOnly: api.boss_only,
     createdAt: api.created_at,
     updatedAt: api.updated_at,
   }
