@@ -55,10 +55,27 @@ export function estimateCommentHeight(content: string): number {
 }
 
 /**
+ * Agent 评论折叠态高度上限（80vh，取典型手机屏幕 700px 的 80%）
+ * Virtuoso 渲染后会用 ResizeObserver 修正为真实值，这里只需接近即可。
+ */
+const AGENT_COLLAPSED_MAX_HEIGHT = Math.round(700 * 0.8) + 40 // 600px，含展开按钮高度
+
+/**
  * 预估 displayEvents 中每条 item 的高度
  *
  * 系统事件高度固定较小（~56px），评论事件按内容预估。
+ * Agent 评论在折叠态下高度被 max-h-[80vh] 限制，预估时加上上限。
  */
-export function estimateEventHeights(events: { type: string; content?: string }[]): number[] {
-  return events.map((e) => (e.type === 'comment' ? estimateCommentHeight(e.content ?? '') : 56))
+export function estimateEventHeights(
+  events: { type: string; content?: string; author_type?: string }[],
+): number[] {
+  return events.map((e) => {
+    if (e.type !== 'comment') return 56
+    const height = estimateCommentHeight(e.content ?? '')
+    // Agent 长评论默认折叠，预估高度不超过折叠上限
+    if (e.author_type === 'agent' && height > AGENT_COLLAPSED_MAX_HEIGHT) {
+      return AGENT_COLLAPSED_MAX_HEIGHT
+    }
+    return height
+  })
 }
