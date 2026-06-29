@@ -6,6 +6,7 @@ export interface StageResponse {
   id: string
   auto_comment: string | null
   mentioned_agent_ids: string[]
+  boss_only: boolean
   created_at: number
   updated_at: number
 }
