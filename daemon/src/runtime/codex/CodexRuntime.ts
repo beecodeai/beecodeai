@@ -8,6 +8,9 @@
  * （对应 Claude 的 bypassPermissions）。
  */
 
+import { Writable } from 'node:stream'
+
+import { BIN_DIR } from '../../services/exec-utils'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
@@ -39,6 +42,12 @@ export class CodexRuntime implements IRuntime {
       if (v !== undefined) env[k] = v
     }
     env.CODEX_API_KEY = apiKey
+    // 注入 agentId，让 agent 内部的 beecodeai CLI 能识别调用者身份
+    if (opts.agentId) {
+      env.BEECODEAI_AGENT_ID = opts.agentId
+    }
+    // 确保 PATH 包含 beecodeai 的 bin 目录（与 Claude agent-options.ts 对齐）
+    env.PATH = `${BIN_DIR}:${env.PATH ?? ''}`
 
     // 构建 app-server 启动参数
     const args = ['app-server', '--listen', 'stdio://']
@@ -51,12 +60,29 @@ export class CodexRuntime implements IRuntime {
     // 延迟 import 避免 Claude 路径加载 app-server 依赖
     const { createClient } = await import('codex-app-server-client')
 
+    // stderr hook：把 codex CLI 子进程 stderr 流到 daemon 日志（与 Claude agent-options.ts 对齐）
+    const sessionLabel = opts.sessionId ?? 'unknown'
+    const stderr = new Writable({
+      write(
+        chunk: Buffer | string,
+        _encoding: string,
+        callback: (error?: Error | null) => void,
+      ): void {
+        const text = String(chunk).replace(/\n$/, '')
+        for (const line of text.split('\n')) {
+          if (line) console.error(`[codex:stderr session=${sessionLabel}] ${line}`)
+        }
+        callback()
+      },
+    })
+
     const client = await createClient({
       clientInfo: { name: 'beecodeai-daemon', version: '0.1.0' },
       cwd: opts.workdir,
       env,
       args,
       capabilities: { experimentalApi: true },
+      stderr,
     })
 
     let threadId: string

@@ -13,6 +13,7 @@
  * 5. 返回 OpenCodeRuntimeSession
  */
 
+import { BIN_DIR } from '../../services/exec-utils'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
 
@@ -52,7 +53,34 @@ export class OpenCodeRuntime implements IRuntime {
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
 
     // 获取 base URL（已有实例或自动启动）
-    const baseUrl = await this.getOrCreateBaseUrl()
+    // 注入 agentId 和 PATH 到 process.env，让 OpenCode server 继承后 agent 内部的 beecodeai CLI 能识别调用者身份
+    // （与 Claude agent-options.ts 对齐）
+    // TODO: 并发竞态 — 多 session 同时 createSession 时，await createOpencodeServer() 让出事件循环期间
+    //       process.env 可能被其他 session 覆盖，导致先 spawn 的 server 继承到错的 agentId。
+    //       更稳方案：fork @opencode-ai/sdk 加 env 参数，或在 promptAsync 层注入。
+    //       当前方案对自动启动模式可用，OPENCODE_BASE_URL 共享模式下 env 注入无效（server 已启动）。
+    const prevAgentId = process.env.BEECODEAI_AGENT_ID
+    const prevPath = process.env.PATH
+    if (options.agentId) {
+      process.env.BEECODEAI_AGENT_ID = options.agentId
+    }
+    process.env.PATH = `${BIN_DIR}:${process.env.PATH ?? ''}`
+    let baseUrl: string
+    try {
+      baseUrl = await this.getOrCreateBaseUrl()
+    } finally {
+      // 恢复原值，避免影响其他 agent
+      if (prevAgentId === undefined) {
+        delete process.env.BEECODEAI_AGENT_ID
+      } else {
+        process.env.BEECODEAI_AGENT_ID = prevAgentId
+      }
+      if (prevPath !== undefined) {
+        process.env.PATH = prevPath
+      } else {
+        delete process.env.PATH
+      }
+    }
 
     // 创建客户端（directory 必须在 client 级别设置，不能 per-request）
     const client = createOpencodeClient({ baseUrl, directory: options.workdir })
