@@ -144,7 +144,7 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     try {
       const { getOpenCodeHistory } = await import('../runtime/opencode/history')
       const { createOpencodeClient } = await import('@opencode-ai/sdk')
-      const client = createOpencodeClient({ baseUrl })
+      const client = createOpencodeClient({ baseUrl, directory: session.workdir })
       const result = await getOpenCodeHistory(client, session.runtime_session_id)
       return SessionMessagesEnvelopeSchema.parse({ messages: result })
     } catch (e) {

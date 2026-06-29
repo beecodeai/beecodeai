@@ -1,7 +1,7 @@
 /**
  * 验证 TextPart 累积行为 — 长文本 + delta 字段
  */
-import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk'
+import { createOpencodeClient, createOpencodeServer } from '@opencode-ai/sdk'
 
 const server = await createOpencodeServer({ hostname: '127.0.0.1', port: 0, timeout: 15000 })
 const client = createOpencodeClient({ baseUrl: server.url })
@@ -13,7 +13,14 @@ const { stream } = await client.event.subscribe()
 
 await client.session.promptAsync({
   path: { id: sessionId },
-  body: { parts: [{ type: 'text', text: 'Write a detailed 10-sentence story about a cat named Milo. Include vivid descriptions.' }] },
+  body: {
+    parts: [
+      {
+        type: 'text',
+        text: 'Write a detailed 10-sentence story about a cat named Milo. Include vivid descriptions.',
+      },
+    ],
+  },
 })
 
 // 收集所有事件
@@ -26,8 +33,8 @@ for await (const event of stream) {
 
 // 分析 text part 更新
 const textPartUpdates = allEvents
-  .filter(e => e.type === 'message.part.updated' && e.properties?.part?.type === 'text')
-  .map(e => ({
+  .filter((e) => e.type === 'message.part.updated' && e.properties?.part?.type === 'text')
+  .map((e) => ({
     id: e.properties.part.id,
     len: e.properties.part.text?.length || 0,
     text: e.properties.part.text,
@@ -38,16 +45,20 @@ const textPartUpdates = allEvents
 console.log('TextPart.updated 事件数:', textPartUpdates.length)
 for (let i = 0; i < textPartUpdates.length; i++) {
   const u = textPartUpdates[i]
-  console.log(`  [${i}] id=${u.id} len=${u.len} hasTimeEnd=${u.hasTimeEnd} delta=${u.delta ? JSON.stringify(u.delta.substring(0, 40)) : 'null'}`)
+  console.log(
+    `  [${i}] id=${u.id} len=${u.len} hasTimeEnd=${u.hasTimeEnd} delta=${u.delta ? JSON.stringify(u.delta.substring(0, 40)) : 'null'}`,
+  )
 }
 
 // 检查独立的 delta 事件
-const deltaEvents = allEvents.filter(e => e.type === 'message.part.delta')
+const deltaEvents = allEvents.filter((e) => e.type === 'message.part.delta')
 console.log('\nmessage.part.delta 事件数:', deltaEvents.length)
 if (deltaEvents.length > 0) {
   console.log('前 5 个 delta:')
   for (const e of deltaEvents.slice(0, 5)) {
-    console.log(`  partID=${e.properties?.partID} delta=${JSON.stringify(e.properties?.delta?.substring(0, 40))}`)
+    console.log(
+      `  partID=${e.properties?.partID} delta=${JSON.stringify(e.properties?.delta?.substring(0, 40))}`,
+    )
   }
 }
 

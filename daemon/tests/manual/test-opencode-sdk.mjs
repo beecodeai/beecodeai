@@ -11,7 +11,7 @@
  * 7. promptAsync — 异步模式 + SSE 监听
  */
 
-import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk'
+import { createOpencodeClient, createOpencodeServer } from '@opencode-ai/sdk'
 
 async function main() {
   console.log('=== OpenCode SDK 验证 ===\n')
@@ -56,7 +56,9 @@ async function main() {
     const promptResult = await client.session.prompt({
       path: { id: sessionId },
       body: {
-        parts: [{ type: 'text', text: 'Reply with exactly: "Hello from OpenCode!" and nothing else.' }],
+        parts: [
+          { type: 'text', text: 'Reply with exactly: "Hello from OpenCode!" and nothing else.' },
+        ],
       },
     })
 
@@ -181,7 +183,7 @@ async function main() {
     }
 
     // 检查 message.part.updated 事件中的 Part 类型
-    const partEvents = asyncEvents.filter(e => e.type === 'message.part.updated')
+    const partEvents = asyncEvents.filter((e) => e.type === 'message.part.updated')
     console.log('   message.part.updated 事件中的 Part 类型:')
     for (const e of partEvents) {
       const part = e.properties?.part
@@ -203,7 +205,6 @@ async function main() {
     console.log('   最终消息数量:', messagesFinal.data.length)
 
     console.log('\n=== 验证完成 ===')
-
   } finally {
     // 关闭 server
     console.log('\n关闭 server...')
@@ -212,7 +213,7 @@ async function main() {
   }
 }
 
-main().catch(err => {
+main().catch((err) => {
   console.error('Error:', err)
   process.exit(1)
 })

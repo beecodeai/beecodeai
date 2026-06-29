@@ -4,7 +4,7 @@
  * 触发一个使用工具的对话，验证 ToolPart 的完整结构
  */
 
-import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk'
+import { createOpencodeClient, createOpencodeServer } from '@opencode-ai/sdk'
 
 async function main() {
   console.log('=== OpenCode Tool Part 验证 ===\n')
@@ -43,7 +43,12 @@ async function main() {
     await client.session.promptAsync({
       path: { id: sessionId },
       body: {
-        parts: [{ type: 'text', text: 'List files in the current directory using the bash tool. Run: ls -la' }],
+        parts: [
+          {
+            type: 'text',
+            text: 'List files in the current directory using the bash tool. Run: ls -la',
+          },
+        ],
       },
     })
 
@@ -51,7 +56,7 @@ async function main() {
     console.log('收集到', allEvents.length, '个事件\n')
 
     // 分析 message.part.updated 事件
-    const partEvents = allEvents.filter(e => e.type === 'message.part.updated')
+    const partEvents = allEvents.filter((e) => e.type === 'message.part.updated')
     console.log('=== message.part.updated 事件详情 ===')
     for (const e of partEvents) {
       const part = e.properties?.part
@@ -96,13 +101,18 @@ async function main() {
     }
 
     // 检查 message.part.delta 事件
-    const deltaEvents = allEvents.filter(e => e.type === 'message.part.delta')
+    const deltaEvents = allEvents.filter((e) => e.type === 'message.part.delta')
     console.log('\n=== message.part.delta 事件 ===')
     console.log('共', deltaEvents.length, '个 delta 事件')
     if (deltaEvents.length > 0) {
       console.log('前 3 个 delta:')
       for (const e of deltaEvents.slice(0, 3)) {
-        console.log('  partID:', e.properties?.partID, 'delta:', JSON.stringify(e.properties?.delta?.substring(0, 60)))
+        console.log(
+          '  partID:',
+          e.properties?.partID,
+          'delta:',
+          JSON.stringify(e.properties?.delta?.substring(0, 60)),
+        )
       }
     }
 
@@ -125,13 +135,12 @@ async function main() {
     }
 
     console.log('\n=== 验证完成 ===')
-
   } finally {
     server.close()
   }
 }
 
-main().catch(err => {
+main().catch((err) => {
   console.error('Error:', err)
   process.exit(1)
 })

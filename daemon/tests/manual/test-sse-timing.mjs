@@ -1,7 +1,7 @@
 /**
  * 验证 SSE 订阅时机：先订阅后 prompt vs 先 prompt 后订阅
  */
-import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk'
+import { createOpencodeClient, createOpencodeServer } from '@opencode-ai/sdk'
 
 const server = await createOpencodeServer({ hostname: '127.0.0.1', port: 0, timeout: 15000 })
 const client = createOpencodeClient({ baseUrl: server.url })
@@ -31,7 +31,7 @@ await client.session.promptAsync({
 
 await collector1
 console.log('先订阅后 prompt: 收到', events1.length, '个事件')
-console.log('  事件类型:', [...new Set(events1.map(e => e.type))].join(', '))
+console.log('  事件类型:', [...new Set(events1.map((e) => e.type))].join(', '))
 
 // 测试 2：先调用 promptAsync，后订阅 SSE
 console.log('\n=== 测试 2: 先 prompt 后订阅 ===')
@@ -43,7 +43,7 @@ await client.session.promptAsync({
 })
 
 // 等 500ms 再订阅（模拟延迟）
-await new Promise(r => setTimeout(r, 500))
+await new Promise((r) => setTimeout(r, 500))
 
 const { stream: stream2 } = await client.event.subscribe()
 const events2 = []
@@ -59,7 +59,7 @@ const collector2 = (async () => {
 
 await collector2
 console.log('先 prompt 后订阅: 收到', events2.length, '个事件')
-console.log('  事件类型:', [...new Set(events2.map(e => e.type))].join(', '))
+console.log('  事件类型:', [...new Set(events2.map((e) => e.type))].join(', '))
 
 // 测试 3：prompt（同步）完成后订阅
 console.log('\n=== 测试 3: 同步 prompt 完成后订阅 ===')

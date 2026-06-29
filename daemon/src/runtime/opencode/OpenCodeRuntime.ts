@@ -54,8 +54,8 @@ export class OpenCodeRuntime implements IRuntime {
     // 获取 base URL（已有实例或自动启动）
     const baseUrl = await this.getOrCreateBaseUrl()
 
-    // 创建客户端
-    const client = createOpencodeClient({ baseUrl })
+    // 创建客户端（directory 必须在 client 级别设置，不能 per-request）
+    const client = createOpencodeClient({ baseUrl, directory: options.workdir })
 
     // 创建或复用 session
     let opencodeSessionId: string
@@ -63,9 +63,8 @@ export class OpenCodeRuntime implements IRuntime {
       // 复用已有 session
       opencodeSessionId = options.extSessionId
     } else {
-      // 创建新 session（必须传 directory，否则 opencode 在 daemon cwd 工作）
+      // 创建新 session
       const session = await client.session.create({
-        query: { directory: options.workdir },
         body: { title: `BeeCodeAI Session ${options.sessionId}` },
       })
       opencodeSessionId = session.data!.id

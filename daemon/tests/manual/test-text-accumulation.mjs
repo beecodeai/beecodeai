@@ -1,7 +1,7 @@
 /**
  * 验证 TextPart 累积行为 — glm52 的问题 2
  */
-import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk'
+import { createOpencodeClient, createOpencodeServer } from '@opencode-ai/sdk'
 
 const server = await createOpencodeServer({ hostname: '127.0.0.1', port: 0, timeout: 15000 })
 const client = createOpencodeClient({ baseUrl: server.url })
@@ -43,7 +43,7 @@ for (let i = 0; i < textUpdates.length; i++) {
 }
 
 // 验证是否累积
-const uniqueTexts = [...new Set(textUpdates.map(u => u.text))]
+const uniqueTexts = [...new Set(textUpdates.map((u) => u.text))]
 console.log('\n去重后文本数:', uniqueTexts.length)
 console.log('是否累积（多次更新同一 part）:', textUpdates.length > 1 ? '是' : '否')
 

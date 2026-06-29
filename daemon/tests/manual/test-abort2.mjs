@@ -1,7 +1,7 @@
 /**
  * 验证 session.abort 行为 — 带超时
  */
-import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk'
+import { createOpencodeClient, createOpencodeServer } from '@opencode-ai/sdk'
 
 const server = await createOpencodeServer({ hostname: '127.0.0.1', port: 0, timeout: 15000 })
 const client = createOpencodeClient({ baseUrl: server.url })
@@ -28,11 +28,15 @@ console.log('\n--- Turn 2: 发送后 abort ---')
 const { stream: s2 } = await client.event.subscribe()
 await client.session.promptAsync({
   path: { id: sessionId },
-  body: { parts: [{ type: 'text', text: 'Write a very long 20-sentence story about a cat. Take your time.' }] },
+  body: {
+    parts: [
+      { type: 'text', text: 'Write a very long 20-sentence story about a cat. Take your time.' },
+    ],
+  },
 })
 
 // 等 500ms 让它开始处理
-await new Promise(r => setTimeout(r, 500))
+await new Promise((r) => setTimeout(r, 500))
 
 // abort
 console.log('发送 abort...')
@@ -45,7 +49,7 @@ try {
 
 // 消费剩余事件（带超时）
 const s2Events = []
-const s2Done = new Promise(resolve => {
+const s2Done = new Promise((resolve) => {
   const timeout = setTimeout(() => {
     console.log('SSE 消费超时(10s)')
     s2.return()
@@ -55,7 +59,11 @@ const s2Done = new Promise(resolve => {
     for await (const e of s2) {
       if (e.properties?.sessionID !== sessionId) continue
       s2Events.push(e.type)
-      if (e.type === 'session.idle') { clearTimeout(timeout); resolve(); break }
+      if (e.type === 'session.idle') {
+        clearTimeout(timeout)
+        resolve()
+        break
+      }
     }
   })()
 })
@@ -72,7 +80,7 @@ try {
   })
 
   let turn3Ok = false
-  const s3Done = new Promise(resolve => {
+  const s3Done = new Promise((resolve) => {
     const timeout = setTimeout(() => {
       console.log('Turn 3 超时(30s)')
       s3.return()
@@ -81,7 +89,12 @@ try {
     ;(async () => {
       for await (const e of s3) {
         if (e.properties?.sessionID !== sessionId) continue
-        if (e.type === 'session.idle') { turn3Ok = true; clearTimeout(timeout); resolve(); break }
+        if (e.type === 'session.idle') {
+          turn3Ok = true
+          clearTimeout(timeout)
+          resolve()
+          break
+        }
       }
     })()
   })
@@ -95,7 +108,7 @@ try {
 const messages = await client.session.messages({ path: { id: sessionId } })
 console.log('\n最终消息:')
 for (const msg of messages.data) {
-  const textParts = msg.parts.filter(p => p.type === 'text').map(p => p.text)
+  const textParts = msg.parts.filter((p) => p.type === 'text').map((p) => p.text)
   console.log('  role=' + msg.info.role + ':', textParts.join(' ').substring(0, 80))
 }
 

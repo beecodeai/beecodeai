@@ -1,7 +1,7 @@
 /**
  * 验证 glm52 的方案：每 turn 新建 event.subscribe()
  */
-import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk'
+import { createOpencodeClient, createOpencodeServer } from '@opencode-ai/sdk'
 
 const server = await createOpencodeServer({ hostname: '127.0.0.1', port: 0, timeout: 15000 })
 const client = createOpencodeClient({ baseUrl: server.url })
@@ -40,7 +40,7 @@ for (let turn = 1; turn <= 2; turn++) {
     }
     if (event.type === 'session.idle') {
       idle++
-      break  // break 安全 — stream 只用一次
+      break // break 安全 — stream 只用一次
     }
   }
 
@@ -52,7 +52,7 @@ for (let turn = 1; turn <= 2; turn++) {
 const messages = await client.session.messages({ path: { id: sessionId } })
 console.log('\n最终消息:')
 for (const msg of messages.data) {
-  const textParts = msg.parts.filter(p => p.type === 'text').map(p => p.text)
+  const textParts = msg.parts.filter((p) => p.type === 'text').map((p) => p.text)
   console.log('  role=' + msg.info.role + ':', textParts.join(' '))
 }
 
