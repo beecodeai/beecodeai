@@ -36,6 +36,7 @@ export function TaskDetail() {
   const { stages, fetchStages } = useStageStore()
 
   const [detailSheetOpen, setDetailSheetOpen] = useState(false)
+  const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
   const virtuosoRef = useRef<VirtuosoHandle>(null)
 
   const task = tasks[id ?? '']
@@ -88,6 +89,19 @@ export function TaskDetail() {
   const hasSessions = useMemo(() => (sessionsMap[id ?? ''] ?? []).length > 0, [sessionsMap, id])
   const getAgentName = useCallback((agentId: string) => agentId, [])
 
+  // Agent 评论折叠/展开切换（页面级状态保持）
+  const handleToggleCommentExpand = useCallback((commentId: number) => {
+    setExpandedComments((prev) => {
+      const next = new Set(prev)
+      if (next.has(commentId)) {
+        next.delete(commentId)
+      } else {
+        next.add(commentId)
+      }
+      return next
+    })
+  }, [])
+
   // 404 处理
   if (!task) {
     return (
@@ -132,6 +146,8 @@ export function TaskDetail() {
                     agentDisplayName={event.author_id ?? undefined}
                     onMentionClick={handleMentionClick}
                     onRetry={handleRetry}
+                    expanded={expandedComments.has(event.id)}
+                    onToggleExpand={() => handleToggleCommentExpand(event.id)}
                   />
                 </div>
               )

@@ -4,6 +4,24 @@ import { enableMapSet } from 'immer'
 // Enable Map/Set support in Immer drafts (required by AgentCoreData)
 enableMapSet()
 
+// JSDOM 没有 ResizeObserver，组件中用于测量元素高度
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  class ResizeObserverMock {
+    callback: ResizeObserverCallback
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    value: ResizeObserverMock,
+    configurable: true,
+    writable: true,
+  })
+}
+
 // Node 22+ 启用了实验性 globalThis.localStorage，未启用 --localstorage-file 时为
 // undefined，会遮蔽 jsdom 注入的 localStorage，导致测试中 localStorage.getItem 抛
 // "Cannot read properties of undefined (reading 'getItem')"。

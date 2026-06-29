@@ -4,23 +4,35 @@
  * Boss 消息：蓝色气泡（右侧）
  * Agent 消息：白色气泡（左侧）
  *
+ * Agent 长评论（超过 80vh 阈值）支持折叠/展开：
+ * - 默认折叠：max-h-[80vh] + 渐变遮罩 + "展开全文" 按钮
+ * - 展开后：完整内容 + "收起" 按钮
+ * - 折叠状态由父组件管理，页面级保持
+ *
  * 乐观更新状态（仅 human 消息）：
  * - pending：时间行左侧显示 loading spinner
  * - failed：时间行左侧显示红色圆圈感叹号，点击重试
  */
 
-import { CircleAlert, Loader2 } from 'lucide-react'
-import { memo } from 'react'
+import { ChevronDown, ChevronUp, CircleAlert, Loader2 } from 'lucide-react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import type { CommentEvent } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { formatDateTime } from '@/utils/time-format.js'
+
+/** Agent 评论折叠高度阈值（80vh） */
+const COLLAPSE_MAX_HEIGHT = '80vh'
 
 interface CommentCardProps {
   comment: CommentEvent
   agentDisplayName?: string
   onMentionClick?: (mention: MentionInfo) => void
   onRetry?: (comment: CommentEvent) => void
+  /** 是否展开（仅 Agent 长评论有意义） */
+  expanded?: boolean
+  /** 切换展开/折叠 */
+  onToggleExpand?: () => void
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -28,11 +40,41 @@ export const CommentCard = memo(function CommentCard({
   agentDisplayName,
   onMentionClick,
   onRetry,
+  expanded = true,
+  onToggleExpand,
 }: CommentCardProps) {
   const isHuman = comment.author_type === 'human'
   const authorName = isHuman ? 'Boss' : (agentDisplayName ?? comment.author_id ?? 'Agent')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
+
+  // 测量内容实际高度，判断是否需要折叠
+  // 使用 scrollHeight 而非 contentRect.height，避免 max-height 导致的循环：
+  // contentRect.height 受 max-height 约束 → 折叠后变小 → isLong 翻转 → 去掉折叠 → 又变大 → 循环
+  const contentRef = useRef<HTMLDivElement>(null)
+  const [isLong, setIsLong] = useState(false)
+
+  // useLayoutEffect: 在浏览器 paint 前同步测量，避免首次渲染闪烁长内容再折叠
+  useLayoutEffect(() => {
+    const el = contentRef.current
+    if (!el || isHuman) return
+
+    // 首次同步测量
+    const threshold = window.innerHeight * 0.8
+    if (el.scrollHeight > threshold) {
+      setIsLong(true)
+    }
+
+    // ResizeObserver 持续监听内容高度变化（如图片加载、窗口旋转）
+    // threshold 在回调内动态计算，适配窗口尺寸变化
+    const observer = new ResizeObserver(() => {
+      setIsLong(el.scrollHeight > window.innerHeight * 0.8)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isHuman])
+
+  const isCollapsed = isLong && !expanded
 
   return (
     <div className={cn('flex flex-col w-full min-w-0', isHuman ? 'items-end' : 'items-start')}>
@@ -60,19 +102,52 @@ export const CommentCard = memo(function CommentCard({
       <div className="w-full min-w-0">
         <div
           className={cn(
-            'w-full rounded-2xl px-4 py-2.5 break-words overflow-hidden min-w-0',
+            'w-full rounded-2xl break-words overflow-hidden min-w-0',
             isHuman
-              ? 'bg-primary/10 text-foreground rounded-tr-md'
+              ? 'bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5'
               : 'bg-white text-foreground rounded-tl-md',
           )}
         >
-          <MarkdownRenderer
-            content={comment.content}
-            className="text-[16px] leading-relaxed"
-            enableImagePreview={true}
-            resolveAttachmentUrls={true}
-            onMentionClick={onMentionClick}
-          />
+          {/* 内容区域：Agent 长评论折叠时限制高度 */}
+          <div
+            ref={isHuman ? undefined : contentRef}
+            className={cn('relative', isCollapsed && 'overflow-hidden', !isHuman && 'px-4 py-2.5')}
+            style={isCollapsed ? { maxHeight: COLLAPSE_MAX_HEIGHT } : undefined}
+          >
+            <MarkdownRenderer
+              content={comment.content}
+              className="text-[16px] leading-relaxed"
+              enableImagePreview={true}
+              resolveAttachmentUrls={true}
+              onMentionClick={onMentionClick}
+            />
+
+            {/* 渐变遮罩（仅 Agent 长评论折叠态） */}
+            {isCollapsed && (
+              <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-white to-transparent pointer-events-none" />
+            )}
+          </div>
+
+          {/* 展开/收起按钮（仅 Agent 长评论） */}
+          {isLong && !isHuman && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="w-full flex items-center justify-center gap-1 px-4 py-2 text-[13px] text-blue-500 hover:text-blue-600 active:text-blue-700 transition-colors border-t border-slate-100"
+            >
+              {expanded ? (
+                <>
+                  <ChevronUp size={14} />
+                  <span>收起</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown size={14} />
+                  <span>展开全文</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>

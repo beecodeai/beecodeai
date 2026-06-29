@@ -26,18 +26,32 @@ const agentComment: CommentEvent = {
   created_at: '2026-06-17T00:00:01Z',
 }
 
+/**
+ * 从文本元素向上查找包含指定 class 的祖先元素
+ */
+function findAncestorWithClass(el: Element, className: string): Element | null {
+  let current: Element | null = el
+  while (current) {
+    if (current.classList.contains(className)) return current
+    current = current.parentElement
+  }
+  return null
+}
+
 describe('CommentCard', () => {
   it('用户气泡使用 primary/10 背景且无阴影', () => {
     render(<CommentCard comment={humanComment} />)
-    const bubble = screen.getByText('用户消息内容').closest('div')?.parentElement
-    expect(bubble).toHaveClass('bg-primary/10')
+    const textEl = screen.getByText('用户消息内容')
+    const bubble = findAncestorWithClass(textEl, 'bg-primary/10')
+    expect(bubble).not.toBeNull()
     expect(bubble).not.toHaveClass('shadow-sm')
   })
 
   it('Agent 气泡使用白色背景且无边框', () => {
     render(<CommentCard comment={agentComment} agentDisplayName="glm52" />)
-    const bubble = screen.getByText('Agent 消息内容').closest('div')?.parentElement
-    expect(bubble).toHaveClass('bg-white')
+    const textEl = screen.getByText('Agent 消息内容')
+    const bubble = findAncestorWithClass(textEl, 'bg-white')
+    expect(bubble).not.toBeNull()
     expect(bubble).not.toHaveClass('border')
     expect(bubble).not.toHaveClass('border-border')
   })
