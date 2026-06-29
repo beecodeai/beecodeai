@@ -8,6 +8,7 @@
  * （对应 Claude 的 bypassPermissions）。
  */
 
+import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
 
@@ -68,6 +69,9 @@ export class CodexRuntime implements IRuntime {
       })
       threadId = opts.extSessionId
     } else {
+      // 构建系统提示词（如果有 agentContext）
+      const baseInstructions = opts.agentContext ? buildSystemPrompt(opts.agentContext) : undefined
+
       // 新建 thread
       const result = await client.thread.start({
         cwd: opts.workdir,
@@ -76,6 +80,7 @@ export class CodexRuntime implements IRuntime {
         experimentalRawEvents: false,
         persistExtendedHistory: true,
         ...(model ? { model } : {}),
+        ...(baseInstructions ? { baseInstructions } : {}),
       })
       threadId = result.thread.id
     }
