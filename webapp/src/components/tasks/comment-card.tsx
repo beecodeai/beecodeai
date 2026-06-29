@@ -14,8 +14,9 @@
  * - failed：时间行左侧显示红色圆圈感叹号，点击重试
  */
 
-import { ChevronDown, ChevronUp, CircleAlert, Loader2 } from 'lucide-react'
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, Loader2 } from 'lucide-react'
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import type { CommentEvent } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
@@ -75,6 +76,29 @@ export const CommentCard = memo(function CommentCard({
   }, [isHuman])
 
   const isCollapsed = isLong && !expanded
+
+  // 复制评论 Markdown 内容
+  const [copied, setCopied] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout>>(null)
+  const handleCopy = useCallback(() => {
+    navigator.clipboard
+      .writeText(comment.content)
+      .then(() => {
+        setCopied(true)
+        if (timerRef.current) clearTimeout(timerRef.current)
+        timerRef.current = setTimeout(() => setCopied(false), 1500)
+      })
+      .catch((e) => {
+        console.warn('[CommentCard] clipboard write failed:', e)
+        toast.error('复制失败')
+      })
+  }, [comment.content])
+  // 卸载时清理定时器
+  useLayoutEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current)
+    }
+  }, [])
 
   return (
     <div className={cn('flex flex-col w-full min-w-0', isHuman ? 'items-end' : 'items-start')}>
@@ -149,6 +173,20 @@ export const CommentCard = memo(function CommentCard({
             </button>
           )}
         </div>
+
+        {/* 复制按钮 — 始终显示（手机无 hover） */}
+        <button
+          type="button"
+          onClick={handleCopy}
+          className={cn(
+            'mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all',
+            isHuman && 'self-end',
+          )}
+          title="复制评论"
+        >
+          {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
+          <span>{copied ? '已复制' : '复制'}</span>
+        </button>
       </div>
     </div>
   )
