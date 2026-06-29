@@ -21,6 +21,7 @@ import { broadcastSessionUpdated } from '../handlers/broadcast'
 import { handleTaskEvent, listTaskEvents } from '../handlers/task-event'
 import { CodexRuntime } from '../runtime/codex/CodexRuntime'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
+import { OpenCodeRuntime } from '../runtime/opencode/OpenCodeRuntime'
 import type { TaskEvent } from '../schemas/task-events'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import type { SessionRegistry } from '../session/registry'
@@ -268,6 +269,21 @@ async function doOpen(
     return
   }
 
+  if (runtimeType === 'opencode') {
+    // ── OpenCode 路径（Route S）─────────────────────────────────────────
+    await openOpenCodeSession(
+      registry,
+      sessionId,
+      session,
+      context,
+      providerEnv,
+      firstPromptContext,
+      initialEvents,
+      db,
+    )
+    return
+  }
+
   // ── Claude 路径（现有逻辑，一字不改）───────────────────────────────
   const options = await buildAgentSdkOptions(
     session.workdir,
@@ -347,6 +363,71 @@ async function openCodexSession(
     turnQueue,
     firstPromptContext,
     initialEvents: [], // 已在 openCodexSession 中预填充到 turnQueue
+  })
+}
+
+/**
+ * OpenCode session 创建（Route S 路径）。
+ *
+ * 与 openCodexSession 结构对齐。
+ * 流程：TurnQueue → consumeEvents 流 → runtime.createSession() → registry.openSession()
+ */
+async function openOpenCodeSession(
+  registry: SessionRegistry,
+  sessionId: string,
+  session: { task_id: string; agent_id: string; workdir: string },
+  context: AgentContext | undefined,
+  providerEnv: Record<string, string>,
+  firstPromptContext: FirstPromptContext,
+  initialEvents: ReturnType<typeof listTaskEvents>,
+  db: ReturnType<typeof getDatabase>,
+): Promise<void> {
+  const turnQueue = new TurnQueue<TaskEvent>()
+  for (const event of initialEvents) {
+    turnQueue.push(event)
+  }
+
+  // onSessionReady: 首次创建后持久化 runtime_session_id
+  const runtime = new OpenCodeRuntime({
+    baseUrl: providerEnv.OPENCODE_BASE_URL,
+    onSessionReady: (opencodeSessionId: string) => {
+      updateRuntimeSessionId(db, sessionId, opencodeSessionId)
+    },
+  })
+
+  const promptStream = consumeEvents({
+    sessionId,
+    agentId: session.agent_id,
+    turnQueue,
+    firstPromptContext,
+    onTurnStart: () => {
+      registry.markTurnRunning(sessionId)
+    },
+  })
+
+  // 若 session 已有 runtime_session_id（reopen），则复用 OpenCode session
+  const existingSession = getSession(db, sessionId)
+  const extSessionId = existingSession?.runtime_session_id || undefined
+
+  const runtimeSession = await runtime.createSession({
+    sessionId,
+    workdir: session.workdir,
+    agentId: session.agent_id,
+    agentContext: context,
+    providerEnv,
+    input: promptStream,
+    ...(extSessionId ? { extSessionId } : {}),
+  })
+
+  registry.openSession({
+    sessionId,
+    agentId: session.agent_id,
+    taskId: session.task_id,
+    runtimeSession,
+    runtimeType: 'opencode',
+    turnQueue,
+    firstPromptContext,
+    initialEvents: [], // 已在 openOpenCodeSession 中预填充到 turnQueue
   })
 }
 
