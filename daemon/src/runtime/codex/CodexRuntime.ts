@@ -55,6 +55,7 @@ export class CodexRuntime implements IRuntime {
       cwd: opts.workdir,
       env,
       args,
+      capabilities: { experimentalApi: true },
     })
 
     let threadId: string
