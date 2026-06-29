@@ -92,9 +92,7 @@ describe('getAgentId', () => {
 
   it('env 为空时从 CWD 路径解析 agent id（集成）', async () => {
     delete process.env.BEECODEAI_AGENT_ID
-    const { resolveAgentIdFromCwd, getAgentId } = await import('../../src/cli/shared.js')
-    // getAgentId 内部分两步：env → resolveAgentIdFromCwd(process.cwd())
-    // 先单独测 resolveAgentIdFromCwd 的精确匹配，再验证 getAgentId 调用链
+    const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
     const fromCwd = resolveAgentIdFromCwd()
     expect(fromCwd).toBeTruthy()
     expect(fromCwd).not.toContain('/')
