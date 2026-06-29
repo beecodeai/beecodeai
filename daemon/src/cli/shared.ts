@@ -3,6 +3,9 @@
  */
 
 import { execSync } from 'node:child_process'
+import { join, sep } from 'node:path'
+
+import { getBeecodeaiDir } from '../env-config.js'
 
 const SERVICE_NAME = 'beecodeai-daemon-v4'
 const DEFAULT_PORT = 9628
@@ -53,16 +56,33 @@ export function resolveDaemonPort(): number {
 }
 
 /**
+ * 从 CWD 路径解析 agent id。
+ *
+ * workdir 路径格式：<beecodeaiDir>/workdirs/<agentId>/<taskId>/...
+ * 复用 getBeecodeaiDir() 确保路径来源与 workdir.ts:42 一致。
+ */
+function resolveAgentIdFromCwd(): string | null {
+  const root = join(getBeecodeaiDir(), 'workdirs')
+  const cwd = process.cwd()
+  if (!cwd.startsWith(root + sep)) return null
+  return cwd.slice(root.length + 1).split(sep)[0] ?? null
+}
+
+/**
  * 读取当前调用者的 agent id
  *
- * CLI 是 Agent 专用工具，调用前必须设置 BEECODEAI_AGENT_ID 环境变量。
+ * 优先级：
+ * 1. BEECODEAI_AGENT_ID 环境变量（Claude SDK / Codex app-server env 注入）
+ * 2. CWD 路径解析（所有 runtime 通用兜底，OpenCode 等无法注入 env 的场景）
  */
 export function getAgentId(): string {
   const id = process.env.BEECODEAI_AGENT_ID
-  if (!id) {
-    throw new Error('BEECODEAI_AGENT_ID 环境变量未设置')
-  }
-  return id
+  if (id) return id
+
+  const fromCwd = resolveAgentIdFromCwd()
+  if (fromCwd) return fromCwd
+
+  throw new Error('BEECODEAI_AGENT_ID 环境变量未设置，且无法从工作目录解析 Agent 身份')
 }
 
 const DAEMON_OPS_COMMANDS = [

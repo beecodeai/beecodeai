@@ -81,15 +81,31 @@ describe('getAgentId', () => {
     expect(getAgentId()).toBe('claude-dev')
   })
 
-  it('未设置 BEECODEAI_AGENT_ID 时抛错', async () => {
+  it('env 为空时从 CWD 路径解析 agent id', async () => {
     delete process.env.BEECODEAI_AGENT_ID
     const { getAgentId } = await import('../../src/cli/shared.js')
-    expect(() => getAgentId()).toThrow(/BEECODEAI_AGENT_ID/)
+    // 测试 CWD 在 workdirs/dsv4pro/... 下，应解析出 dsv4pro
+    const agentId = getAgentId()
+    expect(agentId).toBeTruthy()
+    expect(agentId).not.toContain('/')
   })
 
-  it('空字符串视为未设置', async () => {
+  it('env 为空字符串时从 CWD 路径解析 agent id', async () => {
     process.env.BEECODEAI_AGENT_ID = ''
     const { getAgentId } = await import('../../src/cli/shared.js')
-    expect(() => getAgentId()).toThrow(/BEECODEAI_AGENT_ID/)
+    const agentId = getAgentId()
+    expect(agentId).toBeTruthy()
+  })
+
+  it('env 为空且 CWD 不在 beecodeai workdir 下时抛错', async () => {
+    delete process.env.BEECODEAI_AGENT_ID
+    const { getAgentId } = await import('../../src/cli/shared.js')
+    // mock process.cwd 模拟不在 beecodeai workdir 下的场景
+    vi.spyOn(process, 'cwd').mockReturnValue('/tmp/some-random-path')
+    try {
+      expect(() => getAgentId()).toThrow(/BEECODEAI_AGENT_ID/)
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 })
