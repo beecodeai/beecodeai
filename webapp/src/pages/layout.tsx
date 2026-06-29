@@ -2,9 +2,12 @@ import { useEffect } from 'react'
 import { Outlet } from 'react-router'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Toaster } from '@/components/ui/sonner'
+import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height'
 import { isCapacitor } from '@/utils/platform'
 
 export function Layout() {
+  useVisualViewportHeight()
+
   useEffect(() => {
     // 仅在 Capacitor 原生环境中注册 Android 返回按钮监听
     if (!isCapacitor()) return
