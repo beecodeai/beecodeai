@@ -1,10 +1,10 @@
 /**
  * Helpers — slug / zod / 工位目录
  */
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { SLUG_RE } from './db/agents'
+import { getBeecodeaiDir } from './env-config'
 import { RpcError } from './rpc'
 
 export const SlugSchema = z.string().min(1).max(64).regex(SLUG_RE, '标识符格式不正确')
@@ -14,7 +14,7 @@ export function formatZodError(err: z.ZodError): string {
 }
 
 export function beeDir(slug: string): string {
-  return join(homedir(), '.beecodeai-v4', 'bee', slug)
+  return join(getBeecodeaiDir(), 'bee', slug)
 }
 
 /**

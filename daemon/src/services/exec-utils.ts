@@ -5,14 +5,14 @@
  */
 
 import { execFile } from 'node:child_process'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { getBeecodeaiDir } from '../env-config'
 
 export const execFileAsync = promisify(execFile)
 
-export const CACHE_DIR = join(homedir(), '.beecodeai-v4', '.cache')
+export const CACHE_DIR = join(getBeecodeaiDir(), '.cache')
 
 // 基准仓库操作超时（初始 clone、fetch，涉及网络，给更多时间）
 export const CACHE_CLONE_TIMEOUT_MS = 180_000

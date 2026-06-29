@@ -22,11 +22,11 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
+import { getBeecodeaiDir } from '../env-config'
 import * as schema from './schema'
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../../drizzle')
@@ -40,7 +40,7 @@ let lastHealthCheck = 0
 const HEALTH_CHECK_INTERVAL = 30_000 // 30 秒
 
 /** 生产库默认路径，用于防呆守卫检查 */
-const PROD_DEFAULT_DB = join(homedir(), '.beecodeai-v4', 'beecodeai-v4.db')
+const PROD_DEFAULT_DB = join(getBeecodeaiDir(), 'beecodeai-v4.db')
 
 /**
  * 解析数据库路径（Secure by Default）
@@ -70,7 +70,7 @@ export function resolveDbPath(): { dataDir: string; dbPath: string } {
   }
 
   if (env === 'prod') {
-    const dataDir = join(homedir(), '.beecodeai-v4')
+    const dataDir = getBeecodeaiDir()
     return { dataDir, dbPath: join(dataDir, 'beecodeai-v4.db') }
   }
   // 默认 dev → workdir-local data 目录

@@ -52,6 +52,8 @@ export class OpenCodeRuntime implements IRuntime {
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
 
     // 获取 base URL（已有实例或自动启动）
+    // Agent 身份由 beecodeai CLI 通过 CWD 路径解析获取（~/.beecodeai-v4/workdirs/<agentId>/...）
+    // 无需 env 注入，所有 runtime（含 OpenCode）通用
     const baseUrl = await this.getOrCreateBaseUrl()
 
     // 创建客户端（directory 必须在 client 级别设置，不能 per-request）

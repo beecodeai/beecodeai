@@ -81,15 +81,36 @@ describe('getAgentId', () => {
     expect(getAgentId()).toBe('claude-dev')
   })
 
-  it('未设置 BEECODEAI_AGENT_ID 时抛错', async () => {
-    delete process.env.BEECODEAI_AGENT_ID
-    const { getAgentId } = await import('../../src/cli/shared.js')
-    expect(() => getAgentId()).toThrow(/BEECODEAI_AGENT_ID/)
+  it('从已知 workdir 路径解析 agent id', async () => {
+    const { homedir } = await import('node:os')
+    const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
+    const workdir = `${homedir()}/.beecodeai-v4/workdirs/test-agent/task-123/daemon`
+    expect(resolveAgentIdFromCwd(workdir)).toBe('test-agent')
+    // 不含 workdirs 前缀 → null
+    expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
   })
 
-  it('空字符串视为未设置', async () => {
+  it('env 为空时从 CWD 路径解析 agent id（集成）', async () => {
+    delete process.env.BEECODEAI_AGENT_ID
+    const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
+    const fromCwd = resolveAgentIdFromCwd()
+    expect(fromCwd).toBeTruthy()
+    expect(fromCwd).not.toContain('/')
+  })
+
+  it('env 为空字符串时视为未设置，走 CWD 解析', async () => {
     process.env.BEECODEAI_AGENT_ID = ''
     const { getAgentId } = await import('../../src/cli/shared.js')
-    expect(() => getAgentId()).toThrow(/BEECODEAI_AGENT_ID/)
+    const agentId = getAgentId()
+    expect(agentId).toBeTruthy()
+    expect(agentId).not.toContain('/')
+  })
+
+  it('resolveAgentIdFromCwd 不在 workdir 下返回 null', async () => {
+    const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
+    expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
+    expect(resolveAgentIdFromCwd('/')).toBeNull()
+    // 前缀相似但不匹配 beecodeai 根
+    expect(resolveAgentIdFromCwd('/home/user/some-other/workdirs/foo/bar')).toBeNull()
   })
 })

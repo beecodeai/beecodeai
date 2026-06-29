@@ -12,6 +12,7 @@ import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
+import { getBeecodeaiDir } from '../env-config'
 import { cloneRepoOptimized } from './clone-strategy'
 import { BIN_DIR, execFileAsync } from './exec-utils'
 
@@ -39,7 +40,7 @@ export function expandTilde(rawPath: string): string {
  * 返回工作目录的绝对路径。
  */
 export function prepareWorkdir(agentId: string, taskId: string): string {
-  const abs = join(homedir(), '.beecodeai-v4', 'workdirs', agentId, taskId)
+  const abs = join(getBeecodeaiDir(), 'workdirs', agentId, taskId)
   mkdirSync(abs, { recursive: true })
   return abs
 }

@@ -5,12 +5,12 @@
  */
 
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Command } from 'commander'
+import { getBeecodeaiDir } from '../../env-config.js'
 import { output, resolveDaemonPort } from '../shared'
 
-const BEECODEAI_DIR = join(homedir(), '.beecodeai-v4')
+const BEECODEAI_DIR = getBeecodeaiDir()
 
 export interface ConfigData {
   dataDir: string
