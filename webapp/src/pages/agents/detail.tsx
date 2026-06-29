@@ -118,7 +118,13 @@ export function AgentDetail() {
           <FormField label="Runtime">
             <Input
               type="text"
-              value={agent.runtimeType === 'codex' ? 'Codex' : 'Claude Code'}
+              value={
+                agent.runtimeType === 'codex'
+                  ? 'Codex'
+                  : agent.runtimeType === 'opencode'
+                    ? 'OpenCode'
+                    : 'Claude Code'
+              }
               readOnly
               className="bg-muted/30"
             />

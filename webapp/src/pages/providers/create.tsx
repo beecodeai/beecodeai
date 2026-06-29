@@ -88,6 +88,8 @@ export function ProviderCreate() {
             <EnvKvEditor value={env} onChange={setEnv} disabled={saving} />
             <p className="text-xs text-muted-foreground mt-2">
               常用变量：ANTHROPIC_BASE_URL、ANTHROPIC_AUTH_TOKEN、ANTHROPIC_MODEL
+              <br />
+              OpenCode：OPENCODE_BASE_URL、OPENCODE_MODEL、OPENCODE_AGENT
             </p>
           </FormField>
         </div>
