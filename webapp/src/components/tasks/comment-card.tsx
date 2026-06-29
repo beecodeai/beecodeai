@@ -93,12 +93,7 @@ export const CommentCard = memo(function CommentCard({
   }, [comment.content])
 
   return (
-    <div
-      className={cn(
-        'group/comment flex flex-col w-full min-w-0',
-        isHuman ? 'items-end' : 'items-start',
-      )}
-    >
+    <div className={cn('flex flex-col w-full min-w-0', isHuman ? 'items-end' : 'items-start')}>
       {/* 发送者名称 + 时间 + 状态图标 */}
       <div className={cn('flex items-center gap-2 mb-1', isHuman && 'flex-row-reverse')}>
         <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
@@ -171,13 +166,12 @@ export const CommentCard = memo(function CommentCard({
           )}
         </div>
 
-        {/* 复制按钮 */}
+        {/* 复制按钮 — 始终显示（手机无 hover） */}
         <button
           type="button"
           onClick={handleCopy}
           className={cn(
             'mt-1 flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-slate-400 hover:text-slate-600 hover:bg-slate-100 active:scale-95 transition-all',
-            'opacity-0 group-hover/comment:opacity-100',
             isHuman && 'flex-row-reverse',
           )}
           title="复制评论"
