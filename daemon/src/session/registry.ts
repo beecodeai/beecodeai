@@ -32,6 +32,7 @@ export class SessionRegistry {
     sessionId: string,
     error: { code: string; message: string },
   ) => void
+  private readonly onSessionClosed?: (sessionId: string) => void
   private readonly onStatusChange?: (sessionId: string, newStatus: SessionEntryStatus) => void
 
   constructor(opts: SessionRegistryOptions = {}) {
@@ -39,6 +40,7 @@ export class SessionRegistry {
     this.idleTimers = new IdleTimerManager(opts.idleTimeoutMs ?? getIdleTimeoutMs())
     this.now = opts.now ?? Date.now
     this.onSessionDead = opts.onSessionDead
+    this.onSessionClosed = opts.onSessionClosed
     this.onStatusChange = opts.onStatusChange
   }
 
@@ -183,6 +185,9 @@ export class SessionRegistry {
     }
     this.entries.delete(sessionId)
     this.buffers.remove(sessionId)
+
+    // 通知上层更新 DB 的 ended_at（与 onSessionDead 互斥）
+    this.onSessionClosed?.(sessionId)
   }
 
   /** 刷新活跃时间戳（任意 RPC / WS 事件都应调用一次） */
