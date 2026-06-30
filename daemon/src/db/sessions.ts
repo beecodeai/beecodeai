@@ -177,7 +177,8 @@ export function updateSessionWorkdir(db: DrizzleDb, id: string, workdir: string)
 /**
  * 更新 session 的 runtime_session_id。
  *
- * 用于 Codex 等 Runtime 在首次 turn 后回写外部会话 ID，
+ * 用于 Codex/OpenCode 等 Runtime 在 createSession 内同步持久化外部会话 ID
+ * （thread.start / session.create 返回 id 后立即，早于 consumeEvents 与首次 turn），
  * 供后续 resume / 历史查询使用。
  */
 export function updateRuntimeSessionId(db: DrizzleDb, id: string, runtimeSessionId: string): void {

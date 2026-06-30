@@ -5,6 +5,7 @@
  * 同时导出 markSessionFailed 用于 session 失败处理。
  */
 
+import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { getModelProvider } from '../db/model-providers'
@@ -186,6 +187,30 @@ async function doReopen(
 }
 
 /**
+ * 按 runtime 类型返回 SDK 真实 resume 信号，与各 runtime 的 resume 决策严格同源。
+ *
+ * - Codex/OpenCode：runtime_session_id 在 createSession 内同步持久化
+ *   （thread.start / session.create 返回 id 后立即，早于 consumeEvents 与首次 turn），存在 = resume
+ * - Claude/V2：transcript 文件存在 = resume（与 buildAgentSdkOptions / ClaudeRuntime 同源）
+ */
+export async function computeSdkResume(
+  db: ReturnType<typeof getDatabase>,
+  sessionId: string,
+  workdir: string,
+  runtimeType: string,
+): Promise<boolean> {
+  if (runtimeType === 'codex' || runtimeType === 'opencode') {
+    return !!getSession(db, sessionId)?.runtime_session_id
+  }
+  // Claude 路径（含 -claude-v2）
+  try {
+    return !!(await getSessionInfo(sessionId, { dir: workdir }))
+  } catch {
+    return false
+  }
+}
+
+/**
  * 执行 open：构建 AgentContext + SDK options + initialEvents + registry.openSession。
  * 不区分新 session 和 reopen（SDK resume 决策由 buildAgentSdkOptions 内部处理）。
  */
@@ -250,21 +275,22 @@ async function doOpen(
   //   pushEventToActiveSessions 才能立即 enqueue，消除 opening 丢事件窗口。
   const turnQueue = registry.attachTurnQueue(sessionId, initialEvents)
 
+  // ═══ 按 runtime_type 选择路径（提前：computeSdkResume 需要） ═══
+  const runtimeManager: RuntimeManager = getRuntimeManager()
+  const runtimeType = (agent.runtime_type || 'claude') as string
+  runtimeManager.requireSupported(runtimeType)
+
+  // 用 SDK 真实 resume 信号源（与 buildAgentSdkOptions / ClaudeRuntime 同源）
+  const isResume = await computeSdkResume(db, sessionId, session.workdir, runtimeType)
+
   // 构建 firstPromptContext（首次提示词用：任务信息）
   const firstPromptContext: FirstPromptContext = {
-    agent: {
-      id: agent.id,
-    },
     task: {
       id: task.id,
       title: task.title,
     },
+    isResume,
   }
-
-  // ═══ 按 runtime_type 选择路径 ═══
-  const runtimeManager: RuntimeManager = getRuntimeManager()
-  const runtimeType = (agent.runtime_type || 'claude') as string
-  runtimeManager.requireSupported(runtimeType)
 
   if (runtimeType === 'codex') {
     // ── Codex 路径（Route S）─────────────────────────────────────────
@@ -352,7 +378,7 @@ async function openCodexSession(
 ): Promise<void> {
   // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
 
-  // onThreadReady: 首次 turn 后持久化 runtime_session_id
+  // onThreadReady: thread.start() 返回 threadId 后立即持久化（早于首次 turn）
   const runtime = new CodexRuntime(async (threadId: string) => {
     updateRuntimeSessionId(db, sessionId, threadId)
   })
