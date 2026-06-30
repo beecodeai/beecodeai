@@ -18,6 +18,7 @@ import { z } from 'zod'
 
 const authorIdField = z.string().min(1, '缺少 author_id')
 const authorTypeField = z.enum(['human', 'agent'])
+const authorTaskIdField = z.string().optional()
 
 export const TaskListParamsSchema = z
   .object({
@@ -104,6 +105,7 @@ export const TaskCreateParamsSchema = z
     recurring_agent_ids: z.array(z.string()).optional(),
     author_id: authorIdField,
     author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
   })
   .superRefine((data, ctx) => {
     // is_recurring=true 时的复合校验
@@ -153,6 +155,7 @@ export const TaskUpdateParamsSchema = z
     recurring_agent_ids: z.array(z.string()).optional(),
     author_id: authorIdField,
     author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
   })
   .superRefine((data, ctx) => {
     // is_recurring=true 时的复合校验
@@ -198,6 +201,7 @@ export const TaskCloseParamsSchema = z.object({
   permanent: z.boolean().optional(),
   author_id: authorIdField,
   author_type: authorTypeField,
+  author_task_id: authorTaskIdField,
 })
 export type TaskCloseParams = z.infer<typeof TaskCloseParamsSchema>
 
@@ -205,6 +209,7 @@ export const TaskReopenParamsSchema = z.object({
   id: z.string().min(1, '缺少 Task ID'),
   author_id: authorIdField,
   author_type: authorTypeField,
+  author_task_id: authorTaskIdField,
 })
 export type TaskReopenParams = z.infer<typeof TaskReopenParamsSchema>
 
@@ -214,6 +219,7 @@ export const TaskUpdateAgentsParamsSchema = z.object({
   remove: z.array(z.string()).optional(),
   author_id: authorIdField,
   author_type: authorTypeField,
+  author_task_id: authorTaskIdField,
 })
 export type TaskUpdateAgentsParams = z.infer<typeof TaskUpdateAgentsParamsSchema>
 
@@ -228,6 +234,7 @@ export const TaskLinkParamsSchema = z.object({
   related_task_id: z.string().min(1, '缺少关联 Task ID'),
   author_id: authorIdField,
   author_type: authorTypeField,
+  author_task_id: authorTaskIdField,
 })
 export type TaskLinkParams = z.infer<typeof TaskLinkParamsSchema>
 
@@ -239,6 +246,7 @@ export const TaskUpdateStageParamsSchema = z.object({
   comment: z.string().optional(),
   author_id: authorIdField,
   author_type: authorTypeField,
+  author_task_id: authorTaskIdField,
 })
 export type TaskUpdateStageParams = z.infer<typeof TaskUpdateStageParamsSchema>
 
@@ -246,6 +254,7 @@ export const TaskTriggerParamsSchema = z.object({
   id: z.string().min(1, '缺少 Task ID'),
   author_id: authorIdField,
   author_type: authorTypeField,
+  author_task_id: authorTaskIdField,
 })
 export type TaskTriggerParams = z.infer<typeof TaskTriggerParamsSchema>
 
@@ -254,5 +263,6 @@ export const TaskCopyParamsSchema = z.object({
   target_repo_id: z.string().min(1, '缺少目标项目 ID'),
   author_id: authorIdField,
   author_type: authorTypeField,
+  author_task_id: authorTaskIdField,
 })
 export type TaskCopyParams = z.infer<typeof TaskCopyParamsSchema>

@@ -16,6 +16,7 @@ export const CommentCreateParamsSchema = z.object({
   task_id: z.string().min(1, '缺少 Task ID'),
   author_id: z.string().optional(),
   author_type: z.enum(['agent', 'human']),
+  author_task_id: z.string().optional(),
   content: z.string().min(1, '内容不能为空'),
   stage: z.string().optional(),
 })

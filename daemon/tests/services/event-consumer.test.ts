@@ -36,7 +36,8 @@ function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }):
     ...overrides,
   } as TaskEvent
   // 模拟 handleTaskEventSync 的自动设置：agent 事件默认 author_task_id = task_id
-  if (!event.author_task_id && event.author_type === 'agent' && event.task_id) {
+  // 仅当 author_task_id 为 undefined（未设置）时自动填充，null 表示显式设为空（历史事件）
+  if (event.author_task_id === undefined && event.author_type === 'agent' && event.task_id) {
     event.author_task_id = event.task_id
   }
   return event
@@ -296,5 +297,65 @@ describe('consumeEvents', () => {
     await new Promise((r) => setTimeout(r, 30))
     q.close()
     expect(onTurnStart).not.toHaveBeenCalled()
+  })
+
+  it('author_task_id=null 的历史 agent 事件不过滤', async () => {
+    const { q, iter } = setup()
+    // 模拟历史事件：author_type='agent' 但 author_task_id=null
+    q.push(
+      makeEvent({
+        id: 1,
+        type: 'comment',
+        author_type: 'agent',
+        author_id: SELF,
+        author_task_id: null,
+        content: 'history',
+      }),
+    )
+    q.push(
+      makeEvent({ id: 2, type: 'comment', author_type: 'human', author_id: null, content: 'boss' }),
+    )
+    const msgs = await takeN(iter, 1)
+    q.close()
+    const text = promptOf(msgs[0])
+    // 历史事件不过滤，应包含
+    expect(text).toContain('CDATA[history]')
+    expect(text).toContain('CDATA[boss]')
+  })
+
+  it('跨 task 事件不过滤（author_task_id !== taskId）', async () => {
+    const { q, iter } = setup()
+    // agent 在 other-task 的 session 中给当前 task 发的事件
+    q.push(
+      makeEvent({
+        id: 1,
+        type: 'comment',
+        author_type: 'agent',
+        author_id: SELF,
+        author_task_id: 'other-task',
+        content: 'cross-task-comment',
+      }),
+    )
+    q.push(
+      makeEvent({
+        id: 2,
+        type: 'comment',
+        author_type: 'agent',
+        author_id: SELF,
+        // makeEvent 自动设 author_task_id=task_id=repo1_1 → 同 task → 应过滤
+        content: 'same-task-me',
+      }),
+    )
+    q.push(
+      makeEvent({ id: 3, type: 'comment', author_type: 'human', author_id: null, content: 'boss' }),
+    )
+    const msgs = await takeN(iter, 1)
+    q.close()
+    const text = promptOf(msgs[0])
+    // 跨 task 事件不过滤
+    expect(text).toContain('CDATA[cross-task-comment]')
+    // 同 task 自有事件过滤
+    expect(text).not.toContain('CDATA[same-task-me]')
+    expect(text).toContain('CDATA[boss]')
   })
 })

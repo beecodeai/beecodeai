@@ -311,6 +311,7 @@ async function doOpen(
     sessionId,
     session.agent_id,
     { PreToolUse: buildImageReadGuardHooks(providerEnv) },
+    session.task_id,
   )
 
   registry.openSession({
@@ -367,6 +368,7 @@ async function openCodexSession(
     sessionId,
     workdir: session.workdir,
     agentId: session.agent_id,
+    taskId: session.task_id,
     agentContext: context,
     providerEnv,
     input: promptStream,
@@ -434,6 +436,7 @@ async function openOpenCodeSession(
     sessionId,
     workdir: session.workdir,
     agentId: session.agent_id,
+    taskId: session.task_id,
     agentContext: context,
     providerEnv,
     input: promptStream,
@@ -490,6 +493,7 @@ async function openClaudeV2Session(
     sessionId,
     workdir: session.workdir,
     agentId: session.agent_id,
+    taskId: session.task_id,
     agentContext: context,
     providerEnv,
     input: promptStream,
