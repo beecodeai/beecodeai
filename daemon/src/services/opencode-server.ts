@@ -7,7 +7,7 @@
  *
  * 架构：
  *   daemon 启动
- *     └─ createOpencodeServer({ config: { provider: { mimotpro: { api:"anthropic", ... }, ... } } })
+ *     └─ createOpencodeServer({ config: { provider: { mimotpro: { npm:"@ai-sdk/anthropic", ... }, ... } } })
  *          └─ 所有 opencode session 共用此 server
  */
 
@@ -26,10 +26,11 @@ export interface OpencodeProviderConfig {
   modelID: string
 }
 
-/** opencode server 单例的引用，undefined 表示尚未启动 */
+/** opencode server 单例状态 */
 let serverPromise: Promise<{ url: string; close(): void }> | undefined
+let started = false
 
-/** 等待单例 server 启动 */
+/** 等待单例 server 启动（lazy：首次调用时触发 server 启动） */
 export async function getOpencodeServerUrl(): Promise<string> {
   if (!serverPromise) {
     throw new Error('OpenCode server not initialized. Call initOpencodeServer() first.')
@@ -39,18 +40,21 @@ export async function getOpencodeServerUrl(): Promise<string> {
 }
 
 /**
- * 初始化 opencode server（幂等，lazy）。
+ * 初始化 opencode server 配置（幂等）。
+ *
+ * 仅保存 providers，实际 server 在首次 getOpencodeServerUrl() 调用时才启动（lazy）。
  *
  * @param providers — 所有 opencode agent 绑定的 provider 配置列表
  */
 export function initOpencodeServer(providers: OpencodeProviderConfig[]): void {
-  if (serverPromise) return // 已初始化
+  if (started) return
+  started = true
 
-  const providerConfig: Record<string, Record<string, unknown>> = {}
+  const providerConfig: Record<string, unknown> = {}
 
   for (const p of providers) {
     providerConfig[p.providerId] = {
-      api: 'anthropic',
+      npm: '@ai-sdk/anthropic',
       options: {
         apiKey: p.apiKey,
         baseURL: p.baseURL,
@@ -64,13 +68,17 @@ export function initOpencodeServer(providers: OpencodeProviderConfig[]): void {
     }
   }
 
-  serverPromise = createOpencodeServer({
-    port: 0,
-    timeout: 15000,
-    config: { provider: providerConfig },
-  } as Parameters<typeof createOpencodeServer>[0])
-
-  // 不 await — 让调用方在首次使用时 await getOpencodeServerUrl()
+  // lazy：仅保存配置，首次 getOpencodeServerUrl() 调用时才启动 server
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  serverPromise = (async () => {
+    const result = await createOpencodeServer({
+      port: 0,
+      timeout: 15000,
+      config: { provider: providerConfig } as any,
+    })
+    console.log(`[opencode-server] Server started at ${result.url}`)
+    return result
+  })()
 }
 
 /**
@@ -83,8 +91,12 @@ export async function closeOpencodeServer(): Promise<void> {
   try {
     const server = await serverPromise
     server.close()
-  } catch {
-    // server 启动失败时 serverPromise 可能 reject
+    console.log('[opencode-server] Server closed')
+  } catch (e) {
+    console.warn(
+      '[opencode-server] Failed to close server:',
+      e instanceof Error ? e.message : String(e),
+    )
   } finally {
     serverPromise = undefined
   }
@@ -93,7 +105,7 @@ export async function closeOpencodeServer(): Promise<void> {
 /**
  * 从 model_providers 列表构建 opencode provider 配置。
  *
- * 只提取有 ANTHROPIC_AUTH_TOKEN 的 provider（opencode 当前仅支持 anthropic api）。
+ * 只提取有 ANTHROPIC_AUTH_TOKEN 的 provider。
  * 后续扩展 openai 等其他 provider 时扩展此函数。
  *
  * @param providers — 所有 model_providers
@@ -106,14 +118,12 @@ export function buildOpencodeProviders(
   const result: OpencodeProviderConfig[] = []
 
   for (const p of providers) {
-    // 只处理 opencode agent 使用的 provider
     if (!agentProviderIds.has(p.id)) continue
 
     const apiKey = p.env.ANTHROPIC_AUTH_TOKEN
     const baseURL = p.env.ANTHROPIC_BASE_URL
     if (!apiKey) continue
 
-    // model: OPENCODE_MODEL 或 ANTHROPIC_MODEL，格式 "anthropic/model-id"
     const modelFull = p.env.OPENCODE_MODEL || p.env.ANTHROPIC_MODEL
     const modelID = modelFull ? modelFull.split('/').pop()! : 'claude-sonnet-4-6'
 
