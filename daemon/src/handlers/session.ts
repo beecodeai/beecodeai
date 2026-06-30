@@ -131,17 +131,10 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
 
-    // 自动启动模式下 baseUrl 未知（随机端口），无法查询历史
-    // TODO: 持久化 runtime base URL 到 DB，支持自动启动模式的历史查询
-    const baseUrl = process.env.OPENCODE_BASE_URL
-    if (!baseUrl) {
-      console.warn(
-        `[session/getMessages] OPENCODE_BASE_URL not set, cannot query OpenCode history for session ${params.session_id}`,
-      )
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-
+    // 用单例 server URL + directory 查询历史
     try {
+      const { getOpencodeServerUrl } = await import('../services/opencode-server')
+      const baseUrl = await getOpencodeServerUrl()
       const { getOpenCodeHistory } = await import('../runtime/opencode/history')
       const { createOpencodeClient } = await import('@opencode-ai/sdk')
       const client = createOpencodeClient({ baseUrl, directory: session.workdir })

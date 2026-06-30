@@ -12,6 +12,7 @@
  */
 
 import { execSync } from 'node:child_process'
+import { join } from 'node:path'
 import type { Command } from 'commander'
 import { output, resolveDaemonPort } from '../shared'
 
@@ -27,9 +28,17 @@ const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
  * 用项目内 `node_modules/.bin/tsx` 而非 `node --import tsx`：后者用 bare specifier `tsx`，
  * Node.js 从 CWD 向上查找 node_modules，CWD 不在项目目录下时会解析失败。
  * 改用绝对路径调用项目内 tsx CLI，CWD 无关，与 bin/beecodeai 保持一致。
+ *
+ * PATH 前置 opencode 二进制目录 + daemon bin 目录：
+ * - ~/.opencode/bin → opencode 二进制（SDK createOpencodeServer 内部 cross-spawn 需要）
+ * - daemon/bin → beecodeai CLI（agent shell 中执行 beecodeai 命令需要）
  */
 export function generateServiceFile(port: number): string {
   const cwd = process.cwd()
+  const home = process.env.HOME ?? '/root'
+  const opencodeBin = join(home, '.opencode', 'bin')
+  const daemonBin = join(cwd, 'bin')
+  const daemonPath = `${opencodeBin}:${daemonBin}:${process.env.PATH}`
 
   return `[Unit]
 Description=BeeCodeAI Daemon — AI 编程助手会话管理服务
@@ -43,8 +52,8 @@ Type=simple
 User=${process.env.USER ?? 'root'}
 Group=${process.env.USER ?? 'root'}
 WorkingDirectory=${cwd}
-Environment=HOME=${process.env.HOME ?? '/root'}
-Environment=PATH=${process.env.PATH}
+Environment=HOME=${home}
+Environment=PATH=${daemonPath}
 Environment=HOST=0.0.0.0
 Environment=BEECODEAI_ENV=prod
 Environment=BEECODEAI_RECURRING_SCHEDULER_ENABLED=1
