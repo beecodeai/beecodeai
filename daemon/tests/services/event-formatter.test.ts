@@ -356,8 +356,8 @@ describe('formatTaskEvent — XML 格式化', () => {
     expect(out).toBe(`<unknown-event author="" type="unknown_type" time="${BASE_TIME_STR}" />`)
   })
 
-  describe('attachment:// 链接转换', () => {
-    it('content 含 attachment:// 链接 → 转换为绝对路径', () => {
+  describe('attachment:// 路径映射（原文不污染，路径放独立节点）', () => {
+    it('原文保持 attachment:// 不动，绝对路径放独立 <attachment-paths> 节点', () => {
       const event = makeEvent({
         type: 'comment',
         author_id: 'boss',
@@ -366,15 +366,19 @@ describe('formatTaskEvent — XML 格式化', () => {
           '看这个截图：\n\n![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
       })
       const out = formatTaskEvent(event, 'agent-a')
-      // 应该保留原始 attachment:// 链接，并附加绝对路径
-      expect(out).toContain('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png')
-      expect(out).toContain('(file: ')
+      // 原文 markdown 完整：](attachment://…png) 右括号紧贴路径，未被破坏
+      expect(out).toContain('![](attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)')
+      // 绝不把 (file:) 内联进原文
+      expect(out).not.toContain('(file: ')
+      // 独立节点给出"attachment 引用 → 本地绝对路径"映射
+      expect(out).toContain('<attachment-paths>')
+      expect(out).toContain('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png → ')
       expect(out).toContain(
         '.beecodeai-v4/uploads/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png',
       )
     })
 
-    it('content 含多个 attachment:// 链接 → 全部转换', () => {
+    it('多个 attachment:// 链接 → 原文各自完整，映射各自给出', () => {
       const event = makeEvent({
         type: 'comment',
         author_id: 'boss',
@@ -383,14 +387,27 @@ describe('formatTaskEvent — XML 格式化', () => {
           '图片1：![](attachment://20260617/uuid1.png)\n图片2：![](attachment://20260617/uuid2.jpg)',
       })
       const out = formatTaskEvent(event, 'agent-a')
-      // 两个链接都应该被转换
-      expect(out).toContain('attachment://20260617/uuid1.png')
-      expect(out).toContain('attachment://20260617/uuid2.jpg')
-      expect(out).toContain('.beecodeai-v4/uploads/20260617/uuid1.png')
-      expect(out).toContain('.beecodeai-v4/uploads/20260617/uuid2.jpg')
+      // 两个原文链接都保持完整
+      expect(out).toContain('![](attachment://20260617/uuid1.png)')
+      expect(out).toContain('![](attachment://20260617/uuid2.jpg)')
+      // 两个绝对路径映射都在
+      expect(out).toContain('attachment://20260617/uuid1.png → ')
+      expect(out).toContain('attachment://20260617/uuid2.jpg → ')
     })
 
-    it('content 不含 attachment:// 链接 → 不做转换', () => {
+    it('同一附件重复引用 → 映射去重，只出现一次', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '见 ![](attachment://20260617/uuid.png) 再见 ![](attachment://20260617/uuid.png)',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      const matches = out.match(/attachment:\/\/20260617\/uuid\.png → /g)
+      expect(matches).toHaveLength(1)
+    })
+
+    it('不含 attachment:// 链接 → 不输出 <attachment-paths> 节点', () => {
       const event = makeEvent({
         type: 'comment',
         author_id: 'boss',
@@ -398,11 +415,11 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '这是一条普通评论',
       })
       const out = formatTaskEvent(event, 'agent-a')
-      // 不应该包含 file: 标记
+      expect(out).not.toContain('<attachment-paths>')
       expect(out).not.toContain('(file: ')
     })
 
-    it('content 含 attachment:// 链接但格式不完整 → 不转换', () => {
+    it('attachment:// 后无路径 → 不识别', () => {
       const event = makeEvent({
         type: 'comment',
         author_id: 'boss',
@@ -410,8 +427,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '这是 attachment:// 链接但没有路径',
       })
       const out = formatTaskEvent(event, 'agent-a')
-      // 不应该包含 file: 标记
-      expect(out).not.toContain('(file: ')
+      expect(out).not.toContain('<attachment-paths>')
     })
   })
 
@@ -455,7 +471,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('<![CDATA[请 <qa-agent> 测试 & 验证]]>')
     })
 
-    it('content 含 attachment:// 链接 → 转换为绝对路径', () => {
+    it('content 含 attachment:// → 原文不动，路径放 <attachment-paths> 节点', () => {
       const event = makeEvent({
         type: 'stage_changed',
         author_id: 'boss',
@@ -464,7 +480,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '截图: ![img](attachment://20260617/uuid.png)',
       })
       const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toContain('attachment://20260617/uuid.png')
+      // 原文 markdown 完整
+      expect(out).toContain('![img](attachment://20260617/uuid.png)')
+      expect(out).not.toContain('(file: ')
+      // 独立路径映射节点
+      expect(out).toContain('<attachment-paths>')
+      expect(out).toContain('attachment://20260617/uuid.png → ')
       expect(out).toContain('.beecodeai-v4/uploads/20260617/uuid.png')
     })
 

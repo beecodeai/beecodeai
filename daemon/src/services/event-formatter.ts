@@ -56,17 +56,25 @@ function cdata(s: string): string {
 }
 
 /**
- * 解析 attachment:// 链接，附加绝对路径。
+ * 构建 attachment 路径映射节点。
  *
- * 将 `attachment://relative/path` 转换为 `attachment://relative/path (file: /absolute/path)`。
- * 保留原始链接，让 Agent 知道如何在评论中引用图片，同时提供绝对路径供 Read 工具使用。
+ * 投递给 Agent 时，评论原文（CDATA）保持原始 `attachment://` 链接不动——markdown 语法不被
+ * 破坏，且与 DB 存储一致，避免 Agent 把"resolve 后的格式"误当成引用格式模仿回写（历史教训：
+ * 旧实现把 `(file: /abs/path)` 内联追加进原文，既破坏 `](url)` 链接，又制造认知错位）。
+ *
+ * 绝对路径以独立的 `<attachment-paths>` 节点给出，供 Agent 用 Read 工具读取附件。
+ * 不校验文件是否存在（由上游保证引用有效）。无 attachment:// 链接时返回空串。
  */
-function resolveAttachmentLinks(content: string): string {
+function buildAttachmentPathsNode(content: string): string {
+  const matches = content.match(/attachment:\/\/([^)\s]+)/g)
+  if (!matches || matches.length === 0) return ''
   const beecodeaiDir = getBeecodeaiDir()
-  return content.replace(/attachment:\/\/([^)\s]+)/g, (match, path) => {
-    const absolutePath = join(beecodeaiDir, 'uploads', path)
-    return `${match} (file: ${absolutePath})`
+  const relpaths = [...new Set(matches.map((m) => m.slice('attachment://'.length)))]
+  const lines = relpaths.map((rp) => {
+    const absolutePath = join(beecodeaiDir, 'uploads', rp)
+    return `attachment://${rp} → ${absolutePath}`
   })
+  return `\n<attachment-paths>\n${lines.join('\n')}\n</attachment-paths>`
 }
 
 /**
@@ -88,7 +96,7 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
         `time="${escapeAttr(time)}"`,
       ]
       if (event.content) {
-        return `<task-created ${attrs.join(' ')}>${cdata(resolveAttachmentLinks(event.content))}</task-created>`
+        return `<task-created ${attrs.join(' ')}>${cdata(event.content)}</task-created>${buildAttachmentPathsNode(event.content)}`
       }
       return `<task-created ${attrs.join(' ')} />`
     }
@@ -113,15 +121,16 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       return `<task-reopened author="${author}" time="${escapeAttr(time)}" />`
 
     case 'comment': {
-      const content = resolveAttachmentLinks(event.content || '')
+      const content = event.content || ''
+      const pathsNode = buildAttachmentPathsNode(content)
       if (event.author_type === 'human') {
-        return `<boss-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</boss-comment>`
+        return `<boss-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</boss-comment>${pathsNode}`
       }
       if (event.author_type === 'system') {
-        return `<system-notification author="${author}" time="${escapeAttr(time)}">${cdata(content)}</system-notification>`
+        return `<system-notification author="${author}" time="${escapeAttr(time)}">${cdata(content)}</system-notification>${pathsNode}`
       }
       // author_type === 'agent'（非自己的；自己的已被 consumeEvents 过滤）
-      return `<agent-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</agent-comment>`
+      return `<agent-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</agent-comment>${pathsNode}`
     }
 
     case 'tasks_linked':
@@ -142,7 +151,7 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
         attrs.push(`added="${escapeAttr(addIds.join(', '))}"`)
       }
       if (event.content) {
-        return `<stage-changed ${attrs.join(' ')}>${cdata(resolveAttachmentLinks(event.content))}</stage-changed>`
+        return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content)}`
       }
       return `<stage-changed ${attrs.join(' ')} />`
     }
