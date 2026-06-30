@@ -284,6 +284,72 @@ describe('formatTaskEvent — XML 格式化', () => {
     })
   })
 
+  // ─── agents_paused ───────────────────────────────
+
+  it('agents_paused 暂停 → paused 属性', () => {
+    const event = makeEvent({
+      type: 'agents_paused',
+      author_id: 'boss',
+      author_type: 'human',
+      add: ['agent-x', 'agent-y'],
+      remove: [],
+    })
+    const out = formatTaskEvent(event, 'agent-a')
+    expect(out).toContain('<agents-paused ')
+    expect(out).toContain('paused="agent-x, agent-y"')
+    expect(out).toContain('author="boss"')
+  })
+
+  it('agents_paused 恢复 → resumed 属性', () => {
+    const event = makeEvent({
+      type: 'agents_paused',
+      author_id: 'boss',
+      author_type: 'human',
+      add: [],
+      remove: ['agent-x'],
+    })
+    const out = formatTaskEvent(event, 'agent-a')
+    expect(out).toContain('<agents-paused ')
+    expect(out).toContain('resumed="agent-x"')
+  })
+
+  it('agents_paused 自己是暂停对象 → 显示"你"', () => {
+    const event = makeEvent({
+      type: 'agents_paused',
+      author_id: 'boss',
+      author_type: 'human',
+      add: ['agent-a'],
+      remove: [],
+    })
+    const out = formatTaskEvent(event, 'agent-a')
+    expect(out).toContain('paused="你"')
+  })
+
+  it('agents_paused 自己是被恢复对象 → 显示"你"', () => {
+    const event = makeEvent({
+      type: 'agents_paused',
+      author_id: 'boss',
+      author_type: 'human',
+      add: [],
+      remove: ['agent-a'],
+    })
+    const out = formatTaskEvent(event, 'agent-a')
+    expect(out).toContain('resumed="你"')
+  })
+
+  // ─── task_triggered ───────────────────────────────
+
+  it('task_triggered → <task-triggered> 标签', () => {
+    const event = makeEvent({
+      type: 'task_triggered',
+      author_id: null,
+      author_type: 'system',
+    })
+    const out = formatTaskEvent(event, 'agent-a')
+    expect(out).toContain('<task-triggered ')
+    expect(out).toContain('author=""')
+  })
+
   it('未知事件类型 → 输出 <unknown-event> 标签', () => {
     const event = makeEvent({ type: 'unknown_type' as TaskEvent['type'] })
     const out = formatTaskEvent(event, 'agent-a')

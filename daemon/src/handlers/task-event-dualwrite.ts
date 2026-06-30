@@ -53,15 +53,15 @@ export function pushEventToActiveSessions(db: DrizzleDb, event: TaskEvent): void
     // entry 不存在（未创建/已关闭）→ 静默跳过（创建时拉历史）
   }
 
-  // 对于 comment 事件：如果 task 有已分配的 agent 但没有活跃 session，自动 reopen
-  if (event.type === 'comment') {
+  // 对于评论类事件（comment / stage_changed 带 content）：如果 task 有已分配的 agent 但没有活跃 session，自动 reopen
+  if (event.type === 'comment' || event.type === 'stage_changed') {
     reopenClosedSessionsForTask(db, registry, event.task_id)
   }
 }
 
 /**
  * 检查 task 的已分配 agent 是否有活跃 session，如果没有，reopen 最近一个已关闭的 session。
- * 仅在 comment 事件时触发，让 Agent 能够响应新评论。
+ * 由 comment 和 stage_changed 事件触发（评论类事件），让 Agent 能够响应新评论/阶段变更。
  */
 function reopenClosedSessionsForTask(
   db: DrizzleDb,
