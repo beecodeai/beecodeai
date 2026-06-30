@@ -27,7 +27,7 @@ const SELF = 'self-agent'
 const NOW = 1_700_000_000_000
 
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
-  return {
+  const event: TaskEvent = {
     id: 1,
     task_id: 'repo1_1',
     author_id: null,
@@ -35,6 +35,11 @@ function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }):
     created_at: NOW,
     ...overrides,
   } as TaskEvent
+  // 模拟 handleTaskEventSync 的自动设置：agent 事件默认 author_task_id = task_id
+  if (!event.author_task_id && event.author_type === 'agent' && event.task_id) {
+    event.author_task_id = event.task_id
+  }
+  return event
 }
 
 function makeCtx(overrides: Partial<FirstPromptContext> = {}): FirstPromptContext {

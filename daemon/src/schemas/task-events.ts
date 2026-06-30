@@ -23,6 +23,8 @@ export interface TaskCreatedEvent {
   type: 'task_created'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  /** 事件作者所在的 task_id。agent 事件记录其 session 所属 task；human/system 为 null。 */
+  author_task_id?: string | null
   created_at: number
   // 操作数
   // new_title 复用 task_events.newTitle 列持久化（与 title_changed 共用列）
@@ -39,6 +41,7 @@ export interface TitleChangedEvent {
   type: 'title_changed'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
   // 操作数
   old_title: string
@@ -51,6 +54,7 @@ export interface AgentsUpdatedEvent {
   type: 'agents_updated'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
   // 操作数
   add: string[]
@@ -63,6 +67,7 @@ export interface AgentsPausedEvent {
   type: 'agents_paused'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
   // 操作数
   add: string[] // 新增暂停的 agent（从 active 移到 paused）
@@ -75,6 +80,7 @@ export interface TaskClosedEvent {
   type: 'task_closed'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
 }
 
@@ -84,6 +90,7 @@ export interface TaskReopenedEvent {
   type: 'task_reopened'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
 }
 
@@ -93,6 +100,7 @@ export interface CommentEvent {
   type: 'comment'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
   // 操作数
   content: string
@@ -104,6 +112,7 @@ export interface TasksLinkedEvent {
   type: 'tasks_linked'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
   // 操作数
   related_task_id: string
@@ -115,6 +124,7 @@ export interface StageChangedEvent {
   type: 'stage_changed'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
   // 操作数（null 表示未设置阶段）
   old_stage: string | null
@@ -131,6 +141,7 @@ export interface TaskTriggeredEvent {
   type: 'task_triggered'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
 }
 
