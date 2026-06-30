@@ -429,6 +429,36 @@ describe('formatTaskEvent — XML 格式化', () => {
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).not.toContain('<attachment-paths>')
     })
+
+    it('代码块里的 attachment:// 不被识别（只处理真正的 markdown 链接/图片）', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content:
+          '示例：\n```ts\nconst u = "attachment://20260630/fake.png"\n```\n真实图：![](attachment://20260630/real.png)',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      const node = out.slice(out.indexOf('<attachment-paths>'))
+      // 真实图片生成映射
+      expect(node).toContain('attachment://20260630/real.png → ')
+      // 代码块里的假附件不应进入映射节点
+      expect(node).not.toContain('fake.png')
+    })
+
+    it('行内代码里的 attachment:// 不被识别', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content:
+          '行内 `attachment://20260630/inline.png`，真实：![](attachment://20260630/real.png)',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      const node = out.slice(out.indexOf('<attachment-paths>'))
+      expect(node).toContain('attachment://20260630/real.png → ')
+      expect(node).not.toContain('inline.png')
+    })
   })
 
   describe('stage_changed', () => {

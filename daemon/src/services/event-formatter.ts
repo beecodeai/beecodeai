@@ -22,6 +22,7 @@ import { join } from 'node:path'
 import type { TaskRow } from '../db/tasks'
 import { getBeecodeaiDir } from '../env-config'
 import type { TaskEvent } from '../schemas/task-events'
+import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 
 function formatTime(ts: number): string {
   return new Date(ts).toLocaleString('zh-CN')
@@ -63,13 +64,13 @@ function cdata(s: string): string {
  * 旧实现把 `(file: /abs/path)` 内联追加进原文，既破坏 `](url)` 链接，又制造认知错位）。
  *
  * 绝对路径以独立的 `<attachment-paths>` 节点给出，供 Agent 用 Read 工具读取附件。
+ * 用 markdown AST 提取（extractAttachmentRelpaths），只识别真正的链接/图片，跳过代码块。
  * 不校验文件是否存在（由上游保证引用有效）。无 attachment:// 链接时返回空串。
  */
 function buildAttachmentPathsNode(content: string): string {
-  const matches = content.match(/attachment:\/\/([^)\s]+)/g)
-  if (!matches || matches.length === 0) return ''
+  const relpaths = extractAttachmentRelpaths(content)
+  if (relpaths.length === 0) return ''
   const beecodeaiDir = getBeecodeaiDir()
-  const relpaths = [...new Set(matches.map((m) => m.slice('attachment://'.length)))]
   const lines = relpaths.map((rp) => {
     const absolutePath = join(beecodeaiDir, 'uploads', rp)
     return `attachment://${rp} → ${absolutePath}`
