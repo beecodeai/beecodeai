@@ -74,11 +74,39 @@ export class SessionRegistry {
     return entry
   }
 
+  /**
+   * 在 preparing/opening entry 上创建并挂载 turnQueue（唯一入口）。
+   *
+   * 必须紧跟 doOpen 的 listTaskEvents 同步调用：让 turnQueue 在 async 的 SDK 构建
+   * 之前就绑定到 entry，pushEventToActiveSessions 才能立即 enqueue，消除"事件落在
+   * listTaskEvents 快照点与 turnQueue 挂载点之间"的丢事件窗口。
+   *
+   * 防御（结构上保证 turnQueue 只创建一次、只挂载一次）：
+   *  - entry 不存在 → SessionNotFound
+   *  - turnQueue 已挂载 → InvalidParams（防重复挂载）
+   */
+  attachTurnQueue(sessionId: string, initialEvents: TaskEvent[]): TurnQueue<TaskEvent> {
+    const entry = this.entries.get(sessionId)
+    if (!entry) {
+      throw new RpcError('SessionNotFound', `Session not found: ${sessionId}`)
+    }
+    if (entry.turnQueue) {
+      throw new RpcError('InvalidParams', `Session ${sessionId} turnQueue already attached`)
+    }
+    const turnQueue = new TurnQueue<TaskEvent>()
+    for (const event of initialEvents) {
+      turnQueue.push(event)
+    }
+    entry.turnQueue = turnQueue
+    return turnQueue
+  }
+
   /** 创建并启动一个新 session（复用占位 entry 或新建）。 */
   openSession(args: OpenSessionArgs): SessionEntry {
     const existing = this.entries.get(args.sessionId)
 
-    // 如果有占位 entry（status 为 preparing 或 opening），复用它
+    // 如果有占位 entry（status 为 preparing 或 opening），复用它。
+    // turnQueue 必须已由 attachTurnQueue 挂载 —— startSession 会断言，未挂载则抛错。
     if (existing && (existing.status === 'preparing' || existing.status === 'opening')) {
       existing.agentId = args.agentId ?? ''
       existing.taskId = args.taskId ?? ''
@@ -90,33 +118,37 @@ export class SessionRegistry {
       throw new RpcError('InvalidParams', `Session already exists: ${args.sessionId}`)
     }
 
-    // 正常创建新 entry
-    const turnQueue = args.turnQueue ?? new TurnQueue<TaskEvent>()
+    // 新建路径：先创建 preparing entry，再用 attachTurnQueue（统一入口）挂载 turnQueue，
+    // 最后 startSession。不直接 new TurnQueue —— 保证 turnQueue 创建/挂载只有一个入口。
     const buffer = this.buffers.create(args.sessionId)
     const entry: SessionEntry = {
       sessionId: args.sessionId,
       agentId: args.agentId ?? '',
       taskId: args.taskId ?? '',
       session: null as never,
-      turnQueue,
+      turnQueue: null as never,
       buffer,
-      status: 'idle',
+      status: 'preparing',
       lastActiveAt: this.now(),
     }
     this.entries.set(args.sessionId, entry)
+    this.attachTurnQueue(args.sessionId, args.initialEvents ?? [])
     return this.startSession(entry, args)
   }
 
   /**
    * 共享的 session 启动流程（openSession 内部复用）。
-   * 创建 TurnQueue（如未提供）、push 历史事件、构建 prompt 流、创建 session + sink 并启动。
+   * turnQueue 必须已由 attachTurnQueue 挂载（含历史事件）；这里只负责构建 prompt 流、
+   * 创建 session + sink 并启动。不再创建/填充 turnQueue —— 强制单一入口，防延迟挂载回归。
    */
   private startSession(entry: SessionEntry, args: OpenSessionArgs): SessionEntry {
-    const turnQueue = args.turnQueue ?? entry.turnQueue ?? new TurnQueue<TaskEvent>()
-    for (const event of args.initialEvents ?? []) {
-      turnQueue.push(event)
+    if (!entry.turnQueue) {
+      throw new RpcError(
+        'InvalidParams',
+        `Session ${entry.sessionId} turnQueue not attached (call attachTurnQueue first)`,
+      )
     }
-    entry.turnQueue = turnQueue
+    const turnQueue = entry.turnQueue
     const refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry } = {
       entry,
     }

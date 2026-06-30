@@ -16,11 +16,13 @@ import { getRegistry } from '../session/registry-instance'
 /**
  * 双写：把 TaskEvent push 到该 task 所有"已有队列"的 session。
  *
- * 行为：
- *  - session 在 registry（有 TurnQueue）→ push（不过滤）
- *  - session 在 registry（preparing/opening 状态）→ 尝试恢复（ensureSessionOpen）
- *  - session 不在 registry（未创建 / 已关闭）→ 静默跳过（创建时拉历史）
- *  - session 已 ended/failed → 跳过
+ * 投递/触发分离：
+ *  - turnQueue 已挂（idle/turn-running）→ 投递（enqueue）
+ *  - entry 不存在（daemon 重启未恢复 / SDK 死后未拉起）→ 触发 ensureSessionOpen 恢复
+ *  - entry 存在但 turnQueue 未挂（preparing/opening/closing）→ 跳过（靠 listTaskEvents 补拉）
+ *  - session 已 ended → 跳过
+ *
+ * 关键不变量：preparing 状态绝不触发 ensureSessionOpen（否则 workdir 未就绪就 doOpen）。
  *
  * 对于 comment 事件：如果 task 有已分配的 agent 但没有活跃 session，
  * 自动 reopen 最近一个已关闭的 session（resume 模式恢复对话上下文）。
@@ -40,17 +42,19 @@ export function pushEventToActiveSessions(db: DrizzleDb, event: TaskEvent): void
 
     const entry = registry.get(session.id)
     if (entry?.turnQueue) {
-      // 已打开：直接 push
+      // ① 投递：session 已打开（turnQueue 已挂）→ 入队
       registry.enqueue(session.id, event)
-    } else if (entry?.status === 'preparing' || entry?.status === 'opening') {
-      // preparing/opening 状态：后台异步恢复，不阻塞事件处理。
-      // 事件不会丢失：session 打开时通过 initialEvents（从 DB 拉历史）会包含当前事件。
+    } else if (!entry) {
+      // ② 触发：registry 里没 entry（daemon 重启未恢复 / SDK 死后未拉起）
+      //    → 后台 ensureSessionOpen 恢复。事件已落 DB，doOpen 的 listTaskEvents 会拉到，不丢。
       void ensureSessionOpen(registry, session.id).catch((e) => {
         console.error(`[task-event] Failed to recover session ${session.id}:`, e)
         markSessionFailed(session.id, String(e))
       })
     }
-    // entry 不存在（未创建/已关闭）→ 静默跳过（创建时拉历史）
+    // entry 存在但 turnQueue 未挂（preparing/opening/closing）→ 跳过：
+    // startAgentAsync / doOpen 正在进行，事件已落 DB，由 listTaskEvents 补拉，不丢不重。
+    // 关键：preparing 绝不在这里触发 ensureSessionOpen —— 否则 workdir 未就绪就 doOpen。
   }
 
   // 对于评论类事件（comment / stage_changed 带 content）：如果 task 有已分配的 agent 但没有活跃 session，自动 reopen
