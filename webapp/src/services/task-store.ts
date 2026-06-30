@@ -98,12 +98,13 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       } else {
         // 2. 不存在：尝试原位替换乐观事件（避免闪烁）
         //    当 API 返回的真实事件到达时，替换匹配的 pending 乐观事件
+        //    不要求 type 相同：daemon 可能将 comment+stage 合并为 stage_changed 事件
         const optimisticIdx = eventLog.findIndex(
           (e) =>
-            e.type === event.type &&
             'optimisticStatus' in e &&
             e.optimisticStatus === 'pending' &&
-            e.author_type === event.author_type,
+            e.author_type === event.author_type &&
+            e.task_id === event.task_id,
         )
         if (optimisticIdx >= 0) {
           eventLog[optimisticIdx] = event
