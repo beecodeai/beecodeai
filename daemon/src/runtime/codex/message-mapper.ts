@@ -192,7 +192,7 @@ function convertMcpToolCall(item: McpToolCallItem): RuntimeMessage[] {
 export function convertThreadItem(item: AppServerThreadItem): RuntimeMessage[] {
   switch (item.type) {
     case 'userMessage':
-      // 用户消息：仅历史查询场景用，对话场景走 consumeEvents 输入流
+      // 用户消息：历史查询（thread/read）必走；实时对话 item/completed 也可能回显
       return [{ type: 'user_text', content: extractUserText(item.content) }]
 
     case 'agentMessage':
