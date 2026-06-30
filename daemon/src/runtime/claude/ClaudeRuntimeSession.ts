@@ -51,6 +51,18 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   async *messages(): AsyncGenerator<SDKMessage> {
     try {
       for await (const msg of this.query) {
+        const m = msg as { type: string }
+        // result 消息到达 → turn 结束（先更新状态再 yield，避免 yield 挂起期间的竞态）
+        if (m.type === 'result') {
+          if (this._status === 'turn-running') {
+            this._status = 'idle'
+          }
+          this._lastTurnAt = undefined
+        } else if (this._status === 'idle') {
+          // 非 result 消息且当前 idle → turn 开始（对齐 CodexRuntimeSession:78）
+          this._status = 'turn-running'
+          this._lastTurnAt = Date.now()
+        }
         yield msg
       }
     } finally {

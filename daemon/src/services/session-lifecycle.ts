@@ -19,6 +19,7 @@ import {
 import { getTask } from '../db/tasks'
 import { broadcastSessionUpdated } from '../handlers/broadcast'
 import { handleTaskEvent, listTaskEvents } from '../handlers/task-event'
+import { ClaudeRuntime } from '../runtime/claude/ClaudeRuntime'
 import { CodexRuntime } from '../runtime/codex/CodexRuntime'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import { OpenCodeRuntime } from '../runtime/opencode/OpenCodeRuntime'
@@ -288,6 +289,20 @@ async function doOpen(
     return
   }
 
+  // ── Claude V2 路径（-claude-v2 后缀灰度，Route S）──────────────────
+  if (agent.id.endsWith('-claude-v2')) {
+    await openClaudeV2Session(
+      registry,
+      sessionId,
+      session,
+      context,
+      providerEnv,
+      firstPromptContext,
+      initialEvents,
+    )
+    return
+  }
+
   // ── Claude 路径（现有逻辑，一字不改）───────────────────────────────
   const options = await buildAgentSdkOptions(
     session.workdir,
@@ -434,6 +449,61 @@ async function openOpenCodeSession(
     turnQueue,
     firstPromptContext,
     initialEvents: [], // 已在 openOpenCodeSession 中预填充到 turnQueue
+  })
+}
+
+/**
+ * Claude V2 session 创建（Route S 路径，-claude-v2 后缀灰度）。
+ *
+ * 与 openCodexSession/openOpenCodeSession 结构对齐。
+ * 流程：TurnQueue → consumeEvents 流 → ClaudeRuntime.createSession() → registry.openSession()
+ *
+ * Claude SDK 的 resume 由 SDK 内部基于 sessionId 自动处理（无需 extSessionId）。
+ */
+async function openClaudeV2Session(
+  registry: SessionRegistry,
+  sessionId: string,
+  session: { task_id: string; agent_id: string; workdir: string },
+  context: AgentContext | undefined,
+  providerEnv: Record<string, string>,
+  firstPromptContext: FirstPromptContext,
+  initialEvents: ReturnType<typeof listTaskEvents>,
+): Promise<void> {
+  const turnQueue = new TurnQueue<TaskEvent>()
+  for (const event of initialEvents) {
+    turnQueue.push(event)
+  }
+
+  const runtime = new ClaudeRuntime()
+
+  const promptStream = consumeEvents({
+    sessionId,
+    agentId: session.agent_id,
+    turnQueue,
+    firstPromptContext,
+    onTurnStart: () => {
+      registry.markTurnRunning(sessionId)
+    },
+  })
+
+  const runtimeSession = await runtime.createSession({
+    sessionId,
+    workdir: session.workdir,
+    agentId: session.agent_id,
+    agentContext: context,
+    providerEnv,
+    input: promptStream,
+  })
+
+  registry.openSession({
+    sessionId,
+    agentId: session.agent_id,
+    taskId: session.task_id,
+    runtimeSession,
+    runtimeType: 'claude',
+    turnQueue,
+    firstPromptContext,
+    initialEvents: [], // 已在 openClaudeV2Session 中预填充到 turnQueue
   })
 }
 
