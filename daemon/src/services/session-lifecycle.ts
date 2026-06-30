@@ -5,6 +5,7 @@
  * 同时导出 markSessionFailed 用于 session 失败处理。
  */
 
+import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { getModelProvider } from '../db/model-providers'
@@ -251,9 +252,7 @@ async function doOpen(
   const turnQueue = registry.attachTurnQueue(sessionId, initialEvents)
 
   // 构建 firstPromptContext（首次提示词用：任务信息）
-  // isResume: true = 恢复 session，SDK resume 已恢复完整对话历史，
-  //   consumeEvents 跳过 buildFirstPrompt，避免重复输出 header
-  const isResume = lastConsumedId > 0
+  // isResume 稍后按 runtime 真实 resume 信号填充，不在此处用 lastConsumedId 代理
   const firstPromptContext: FirstPromptContext = {
     agent: {
       id: agent.id,
@@ -262,13 +261,27 @@ async function doOpen(
       id: task.id,
       title: task.title,
     },
-    isResume,
   }
 
   // ═══ 按 runtime_type 选择路径 ═══
   const runtimeManager: RuntimeManager = getRuntimeManager()
   const runtimeType = (agent.runtime_type || 'claude') as string
   runtimeManager.requireSupported(runtimeType)
+
+  // 按 runtime 类型选择真实的 resume 信号源，确保与 SDK resume 决策同源
+  if (runtimeType === 'codex' || runtimeType === 'opencode') {
+    // Codex/OpenCode：runtime_session_id 在首次 turn 后同步持久化
+    const existingSession = getSession(db, sessionId)
+    firstPromptContext.isResume = !!existingSession?.runtime_session_id
+  } else {
+    // Claude 路径：transcript 文件存在 = SDK 会用 resume（agent-options.ts 同源检测）
+    try {
+      const existing = await getSessionInfo(sessionId, { dir: session.workdir })
+      firstPromptContext.isResume = !!existing
+    } catch {
+      firstPromptContext.isResume = lastConsumedId > 0
+    }
+  }
 
   if (runtimeType === 'codex') {
     // ── Codex 路径（Route S）─────────────────────────────────────────
