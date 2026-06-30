@@ -78,6 +78,7 @@ export async function triggerRecurringTask(
   taskId: string,
   authorId: string | null,
   authorType: 'human' | 'agent' | 'system',
+  authorTaskId?: string | null,
 ): Promise<TaskRow> {
   const db = getDatabase()
   const now = Date.now()
@@ -88,7 +89,7 @@ export async function triggerRecurringTask(
   // 同步事务：检查 + 写事件（如有）+ 推进 dtstart/next_run_at
   const { shouldStartAgents, recurringAgentIds } = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb
-    return triggerInTransaction(txa, taskId, authorId, authorType, now, isBusy)
+    return triggerInTransaction(txa, taskId, authorId, authorType, authorTaskId, now, isBusy)
   })
 
   // 异步启动 agent（事务外，不阻塞 RPC；幂等场景跳过）
@@ -115,6 +116,7 @@ function triggerInTransaction(
   taskId: string,
   authorId: string | null,
   authorType: 'human' | 'agent' | 'system',
+  authorTaskId: string | null | undefined,
   now: number,
   isBusy: boolean,
 ): { shouldStartAgents: boolean; recurringAgentIds: string[] } {
@@ -145,6 +147,7 @@ function triggerInTransaction(
     type: 'task_triggered',
     author_id: authorId,
     author_type: authorType,
+    author_task_id: authorTaskId ?? null,
     created_at: now,
   }
   handleTaskEventSync(triggeredEvent, db)
@@ -155,6 +158,7 @@ function triggerInTransaction(
     type: 'agents_updated',
     author_id: authorId,
     author_type: authorType,
+    author_task_id: authorTaskId ?? null,
     created_at: now + 1,
     add: task.recurring_agent_ids,
     remove: task.agent_ids,

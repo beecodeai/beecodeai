@@ -97,6 +97,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
         type: 'comment',
         author_id: ce.author_id,
         author_type: ce.author_type,
+        author_task_id: null, // 复制事件：保留原作者，无当前 session 上下文
         created_at: Math.min(ce.created_at, now - 1),
         content: ce.content,
       }
@@ -163,6 +164,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
         type: 'task_closed',
         author_id: params.author_id,
         author_type: params.author_type,
+        author_task_id: params.author_task_id ?? null,
         created_at: now + 5,
       }
       handleTaskEventSync(closeEvent, txa)
