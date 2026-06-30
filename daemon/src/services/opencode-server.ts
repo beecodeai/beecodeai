@@ -73,6 +73,21 @@ export async function restartOpencodeServer(providers: OpencodeProviderConfig[])
   initOpencodeServer(providers)
 }
 
+/** 获取 opencode server 状态（供 daemon/info 查询） */
+export function getOpencodeServerStatus(): {
+  initialized: boolean
+  running: boolean
+  url: string | null
+  providerCount: number
+} {
+  return {
+    initialized,
+    running: state.promise !== null,
+    url: null, // promise 未 resolve 时 URL 不可知，由调用方 try-await
+    providerCount: state.providers.length,
+  }
+}
+
 /** 关闭 opencode server 单例（幂等） */
 export async function closeOpencodeServer(): Promise<void> {
   if (!state.promise) return
