@@ -19,10 +19,9 @@ const COMMENT_LIST_COLUMNS = [
     format: (v: unknown, row: Record<string, unknown>) => {
       const authorType = row.author_type
       if (v) return String(v)
-      return authorType === 'human' ? '(human)' : '(unknown)'
+      return authorType === 'human' ? '(Boss)' : '(unknown)'
     },
   },
-  { header: 'TYPE', key: 'author_type' },
   { header: 'CONTENT', key: 'content', format: (v: unknown) => truncate(String(v ?? ''), 60) },
   { header: 'CREATED', key: 'created_at', format: (v: unknown) => formatTimestamp(v) },
 ]

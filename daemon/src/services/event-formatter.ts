@@ -147,6 +147,21 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       return `<stage-changed ${attrs.join(' ')} />`
     }
 
+    case 'agents_paused': {
+      // add → 暂停的 agent（从 active 移到 paused）
+      // remove → 恢复的 agent（从 paused 移回 active）
+      const pausedIds = (event.add || []).map((id) => (id === selfAgentId ? '你' : id))
+      const resumedIds = (event.remove || []).map((id) => (id === selfAgentId ? '你' : id))
+      const attrs: string[] = [`author="${author}"`]
+      if (pausedIds.length > 0) attrs.push(`paused="${escapeAttr(pausedIds.join(', '))}"`)
+      if (resumedIds.length > 0) attrs.push(`resumed="${escapeAttr(resumedIds.join(', '))}"`)
+      attrs.push(`time="${escapeAttr(time)}"`)
+      return `<agents-paused ${attrs.join(' ')} />`
+    }
+
+    case 'task_triggered':
+      return `<task-triggered author="${author}" time="${escapeAttr(time)}" />`
+
     default:
       return `<unknown-event author="${author}" type="${escapeAttr((event as { type: string }).type)}" time="${escapeAttr(time)}" />`
   }

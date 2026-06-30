@@ -4,7 +4,7 @@
  * 包含：listTaskEvents、listCommentEvents、getFirstTaskEventId
  * 以及 TaskEventDbRow 类型和 toTaskEventResponse 转换函数。
  */
-import { and, asc, desc, eq, gt, min } from 'drizzle-orm'
+import { and, asc, eq, gt, isNotNull, min, or } from 'drizzle-orm'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { taskEvents, tasks } from '../db/schema'
@@ -53,11 +53,21 @@ export function listCommentEvents(
   content: string
   created_at: number
 }> {
+  // 包含 comment + 带 content 的 stage_changed + task_created（任务描述即为第一条评论）
   const events = db
     .select()
     .from(taskEvents)
-    .where(and(eq(taskEvents.taskId, taskId), eq(taskEvents.type, 'comment')))
-    .orderBy(desc(taskEvents.createdAt))
+    .where(
+      and(
+        eq(taskEvents.taskId, taskId),
+        or(
+          eq(taskEvents.type, 'comment'),
+          and(eq(taskEvents.type, 'stage_changed'), isNotNull(taskEvents.content)),
+          and(eq(taskEvents.type, 'task_created'), isNotNull(taskEvents.content)),
+        ),
+      ),
+    )
+    .orderBy(asc(taskEvents.createdAt))
     .all()
 
   // 获取 task 信息以获取 repo_id
