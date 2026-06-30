@@ -189,7 +189,8 @@ async function doReopen(
 /**
  * 按 runtime 类型返回 SDK 真实 resume 信号，与各 runtime 的 resume 决策严格同源。
  *
- * - Codex/OpenCode：runtime_session_id 在首次 turn 后同步持久化，存在 = resume
+ * - Codex/OpenCode：runtime_session_id 在 createSession 内同步持久化
+ *   （thread.start / session.create 返回 id 后立即，早于 consumeEvents 与首次 turn），存在 = resume
  * - Claude/V2：transcript 文件存在 = resume（与 buildAgentSdkOptions / ClaudeRuntime 同源）
  */
 export async function computeSdkResume(
@@ -377,7 +378,7 @@ async function openCodexSession(
 ): Promise<void> {
   // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
 
-  // onThreadReady: 首次 turn 后持久化 runtime_session_id
+  // onThreadReady: thread.start() 返回 threadId 后立即持久化（早于首次 turn）
   const runtime = new CodexRuntime(async (threadId: string) => {
     updateRuntimeSessionId(db, sessionId, threadId)
   })
