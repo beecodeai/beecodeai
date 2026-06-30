@@ -211,7 +211,7 @@ async function doOpen(
       `Provider "${agent.provider_id}" 不存在（agent: ${agent.id}），请先同步 provider 配置`,
     )
   }
-  const providerEnv: Record<string, string> = provider.env
+  let providerEnv: Record<string, string> = provider.env
 
   // 构建 AgentContext（系统提示词用：Agent 身份 + Repo 信息）
   let context: AgentContext | undefined
@@ -271,6 +271,10 @@ async function doOpen(
 
   if (runtimeType === 'opencode') {
     // ── OpenCode 路径（Route S）─────────────────────────────────────────
+    // 确保 providerEnv 中有 OPENCODE_PROVIDER_ID（= model_providers.id）
+    if (!providerEnv.OPENCODE_PROVIDER_ID && agent.provider_id) {
+      providerEnv = { ...providerEnv, OPENCODE_PROVIDER_ID: agent.provider_id }
+    }
     await openOpenCodeSession(
       registry,
       sessionId,
@@ -388,8 +392,10 @@ async function openOpenCodeSession(
   }
 
   // onSessionReady: 首次创建后持久化 runtime_session_id
+  const { getOpencodeServerUrl } = await import('./opencode-server')
+  const serverUrl = await getOpencodeServerUrl()
   const runtime = new OpenCodeRuntime({
-    baseUrl: providerEnv.OPENCODE_BASE_URL,
+    serverUrl,
     onSessionReady: (opencodeSessionId: string) => {
       updateRuntimeSessionId(db, sessionId, opencodeSessionId)
     },

@@ -13,7 +13,9 @@ import { createServer, type Server } from 'node:http'
 import { createRequire } from 'node:module'
 import { WebSocketServer } from 'ws'
 import { buildApp } from './app-builder'
+import { listAgents } from './db/agents'
 import { closeDatabase, getDatabase } from './db/database'
+import { listModelProviders } from './db/model-providers'
 import { closeSession, getSession, listUnfinishedSessions } from './db/sessions'
 import { getRecurringSchedulerIntervalMs, isRecurringSchedulerEnabled } from './env-config'
 import { broadcastSessionUpdated } from './handlers/broadcast'
@@ -24,6 +26,11 @@ import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
 import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
 import { getRuntimeManager } from './runtime/manager'
+import {
+  buildOpencodeProviders,
+  closeOpencodeServer,
+  initOpencodeServer,
+} from './services/opencode-server'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
@@ -151,6 +158,9 @@ export class AgentServer {
     // 按 (agent_id, task_id) 分组，每组只恢复最新的 session
     await this.restoreUnfinishedSessions()
 
+    // 初始化 opencode server 单例（lazy，首次 opencode session 时才真正启动）
+    this.initOpencodeServerSingleton()
+
     // 启动重复任务调度器（默认关闭，等稳定后再通过环境变量开启）
     if (isRecurringSchedulerEnabled()) {
       const interval = getRecurringSchedulerIntervalMs()
@@ -209,10 +219,11 @@ export class AgentServer {
   }
 
   /** 停止服务器 */
-  stop(): Promise<void> {
+  async stop(): Promise<void> {
     this.stopKeepalive()
     stopRecurringScheduler()
     closeDatabase()
+    await closeOpencodeServer()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {
         ws.terminate()
@@ -225,6 +236,48 @@ export class AgentServer {
         else resolve()
       })
     })
+  }
+
+  // ── OpenCode Server 单例 ────────────────────────────────────────
+
+  /**
+   * 初始化 opencode server 单例。
+   *
+   * 收集所有 opencode agent 绑定的 provider 配置，传给 initOpencodeServer()。
+   * 实际 server 在首次 session 创建时才启动（lazy）。
+   */
+  private initOpencodeServerSingleton(): void {
+    try {
+      const db = getDatabase()
+      const agents = listAgents(db)
+      const providers = listModelProviders(db)
+
+      // 收集所有 opencode agent 对应的 provider_id
+      const agentProviderIds = new Set<string>()
+      for (const a of agents) {
+        if (a.runtime_type === 'opencode' && a.provider_id) {
+          agentProviderIds.add(a.provider_id)
+        }
+      }
+
+      if (agentProviderIds.size === 0) {
+        console.log('[server] No opencode agents found, skipping opencode server init')
+        return
+      }
+
+      const opencodeProviders = buildOpencodeProviders(providers, agentProviderIds)
+      if (opencodeProviders.length === 0) {
+        console.log('[server] No opencode provider configs built, skipping opencode server init')
+        return
+      }
+
+      initOpencodeServer(opencodeProviders)
+      console.log(
+        `[server] OpenCode server singleton initialized with ${opencodeProviders.length} provider(s): ${opencodeProviders.map((p) => p.providerId).join(', ')}`,
+      )
+    } catch (e) {
+      console.warn('[server] Failed to init opencode server singleton:', e)
+    }
   }
 
   // ── 心跳 ─────────────────────────────────────────────────────────

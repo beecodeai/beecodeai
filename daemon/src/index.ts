@@ -28,6 +28,12 @@ if (!process.stdout.isTTY) {
   } as typeof process.stdout.write
 }
 
+// PATH 注入：确保 daemon 子进程（含 opencode server）能找到 opencode 二进制和 beecodeai CLI
+import { BIN_DIR } from './services/exec-utils'
+
+const OPENCODE_BIN_DIR = `${process.env.HOME}/.opencode/bin`
+process.env.PATH = `${OPENCODE_BIN_DIR}:${BIN_DIR}:${process.env.PATH}`
+
 import { AgentServer } from './server'
 
 const port = parseInt(process.env.PORT ?? '9628', 10)
