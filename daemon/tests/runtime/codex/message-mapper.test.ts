@@ -99,12 +99,12 @@ function collectText(msgs: RuntimeMessage[]): string {
 describe('convertThreadItem (app-server ThreadItem)', () => {
   // ── userMessage ────────────────────────────────────────────────
 
-  it('maps userMessage to text', () => {
+  it('maps userMessage to user_text', () => {
     const item = makeUserMsg('u1', 'Hello Codex')
     const msgs = convertThreadItem(item)
     expect(msgs).toHaveLength(1)
-    expect(msgs[0]!.type).toBe('text')
-    expect(collectText(msgs)).toBe('Hello Codex')
+    expect(msgs[0]!.type).toBe('user_text')
+    expect((msgs[0] as { content: string }).content).toBe('Hello Codex')
   })
 
   it('concatenates multiple text blocks in userMessage', () => {
@@ -117,7 +117,7 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
       ],
     }
     const msgs = convertThreadItem(item)
-    expect(collectText(msgs)).toBe('Part 1\nPart 2')
+    expect((msgs[0] as { content: string }).content).toBe('Part 1\nPart 2')
   })
 
   it('ignores non-text content in userMessage', () => {
@@ -127,7 +127,7 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
       content: [{ type: 'text', text: 'good' }, { type: 'image' }],
     }
     const msgs = convertThreadItem(item)
-    expect(collectText(msgs)).toBe('good')
+    expect((msgs[0] as { content: string }).content).toBe('good')
   })
 
   // ── agentMessage ───────────────────────────────────────────────
@@ -304,6 +304,14 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
     expect(sdkMsg.type).toBe('system')
   })
 
+  it('converts user_text RuntimeMessage to user SDKMessage', () => {
+    const msgs = convertThreadItem(makeUserMsg('u1', 'Hello'))
+    const sdkMsg = toSDKMessage(msgs[0]!)
+    expect(sdkMsg.type).toBe('user')
+    // @ts-expect-error message exists on user type SDKMessage
+    expect(sdkMsg.message?.role).toBe('user')
+  })
+
   // ── empty input edge cases ─────────────────────────────────────
 
   it('handles empty userMessage content', () => {
@@ -314,7 +322,7 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
     }
     const msgs = convertThreadItem(item)
     expect(msgs).toHaveLength(1)
-    expect(msgs[0]!.type).toBe('text')
+    expect(msgs[0]!.type).toBe('user_text')
     expect((msgs[0] as { content: string }).content).toBe('')
   })
 

@@ -15,6 +15,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 export type RuntimeMessage =
   | { type: 'thinking'; content: string }
   | { type: 'text'; content: string }
+  | { type: 'user_text'; content: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
   | { type: 'result'; status: 'success' | 'error'; text: string; usage?: unknown }
@@ -36,6 +37,16 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
         type: 'assistant',
         message: {
           role: 'assistant',
+          content: [{ type: 'text', text: msg.content }],
+        },
+        parent_tool_use_id: null,
+      } as unknown as SDKMessage
+
+    case 'user_text':
+      return {
+        type: 'user',
+        message: {
+          role: 'user',
           content: [{ type: 'text', text: msg.content }],
         },
         parent_tool_use_id: null,
