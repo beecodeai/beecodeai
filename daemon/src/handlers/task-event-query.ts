@@ -4,7 +4,7 @@
  * 包含：listTaskEvents、listCommentEvents、getFirstTaskEventId
  * 以及 TaskEventDbRow 类型和 toTaskEventResponse 转换函数。
  */
-import { and, asc, desc, eq, min } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, min } from 'drizzle-orm'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { taskEvents, tasks } from '../db/schema'
@@ -18,10 +18,14 @@ import type { TaskEvent } from '../schemas/task-events'
  */
 export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
   const db = getDatabase()
+  const conditions = [eq(taskEvents.taskId, taskId)]
+  if (afterId != null) {
+    conditions.push(gt(taskEvents.id, afterId))
+  }
   const events = db
     .select()
     .from(taskEvents)
-    .where(eq(taskEvents.taskId, taskId))
+    .where(and(...conditions))
     .orderBy(asc(taskEvents.id))
     .all()
 
@@ -29,10 +33,7 @@ export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get()
   const repoId = task?.repoId ?? ''
 
-  // 过滤 afterId
-  const filtered = afterId ? events.filter((e) => e.id > afterId) : events
-
-  return filtered.map((row) => toTaskEventResponse(row, repoId))
+  return events.map((row) => toTaskEventResponse(row, repoId))
 }
 
 /**
