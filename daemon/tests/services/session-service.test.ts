@@ -932,7 +932,11 @@ describe('ensureSessionOpen provider resolution', () => {
     }))
 
     const { ensureSessionOpen } = await import('../../src/services/session-lifecycle')
-    const fakeRegistry = { get: vi.fn(() => undefined), openSession: vi.fn() }
+    const fakeRegistry = {
+      get: vi.fn(() => ({ status: 'preparing' }) as never),
+      openSession: vi.fn(),
+      registerPlaceholder: vi.fn(),
+    }
 
     await expect(ensureSessionOpen(fakeRegistry as any, 's1')).rejects.toThrow(/未配置 provider_id/)
   })
@@ -1003,7 +1007,11 @@ describe('ensureSessionOpen provider resolution', () => {
     }))
 
     const { ensureSessionOpen } = await import('../../src/services/session-lifecycle')
-    const fakeRegistry = { get: vi.fn(() => undefined), openSession: vi.fn() }
+    const fakeRegistry = {
+      get: vi.fn(() => ({ status: 'preparing' }) as never),
+      openSession: vi.fn(),
+      registerPlaceholder: vi.fn(),
+    }
 
     await expect(ensureSessionOpen(fakeRegistry as any, 's1')).rejects.toThrow(
       /Provider "nonexistent-provider" 不存在/,

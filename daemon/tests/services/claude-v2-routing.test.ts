@@ -7,6 +7,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { TurnQueue } from '../../src/session/turn-queue'
 
 // ─── vi.hoisted：mock 函数在 vi.mock 提升前初始化 ────────────────────
 
@@ -123,6 +124,7 @@ vi.mock('../../src/session/registry-instance', () => ({
     openSession: mockRegistryOpenSession,
     markTurnRunning: vi.fn(),
     registerPlaceholder: vi.fn(),
+    attachTurnQueue: vi.fn(() => new TurnQueue()),
     close: vi.fn().mockResolvedValue(undefined),
   })),
 }))
@@ -188,10 +190,12 @@ describe('Claude V2 路由 (Phase 1)', () => {
 /** 构造 mock registry（每次调用创建新对象，确保断言独立） */
 function mockRegistry() {
   return {
-    get: vi.fn().mockReturnValue(undefined),
+    // 模拟生产路径：placeholder 已注册（preparing），ensureSessionOpen 第四层复用它 doOpen
+    get: vi.fn(() => ({ status: 'preparing' }) as never),
     openSession: mockRegistryOpenSession,
     markTurnRunning: vi.fn(),
     registerPlaceholder: vi.fn(),
+    attachTurnQueue: vi.fn(() => new TurnQueue()),
     close: vi.fn().mockResolvedValue(undefined),
   } as never
 }

@@ -292,4 +292,37 @@ describe('consumeEvents', () => {
     q.close()
     expect(onTurnStart).not.toHaveBeenCalled()
   })
+
+  it('id 去重安全网：同 id 事件只消费一次（listTaskEvents 历史快照与 enqueue 实时投递重叠）', async () => {
+    const { q, iter } = setup()
+    // 同一事件 id=5 被 push 两次：模拟 listTaskEvents 拉到 + pushEventToActiveSessions 又投递
+    q.push(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'unique-dup-token' }))
+    q.push(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'unique-dup-token' }))
+
+    const msgs = await takeN(iter, 1)
+    q.close()
+
+    expect(msgs).toHaveLength(1)
+    const text = promptOf(msgs[0])
+    // 去重前会渲染两次，去重后只渲染一次
+    expect((text.match(/unique-dup-token/g) ?? []).length).toBe(1)
+  })
+
+  it('id 去重：跨批次重复 id 也只消费一次', async () => {
+    const { q, iter } = setup()
+    // 首批：id=5
+    q.push(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'first' }))
+    const first = await takeN(iter, 1)
+    expect(promptOf(first[0])).toContain('first')
+
+    // 第二批：id=5（重复，应被去重跳过）+ id=6（新，应消费）
+    q.push(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'first' }))
+    q.push(makeEvent({ id: 6, type: 'comment', author_type: 'human', content: 'second' }))
+    const second = await takeN(iter, 1)
+    q.close()
+
+    const text2 = promptOf(second[0])
+    expect(text2).not.toContain('first')
+    expect(text2).toContain('second')
+  })
 })
