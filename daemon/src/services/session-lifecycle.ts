@@ -187,6 +187,29 @@ async function doReopen(
 }
 
 /**
+ * 按 runtime 类型返回 SDK 真实 resume 信号，与各 runtime 的 resume 决策严格同源。
+ *
+ * - Codex/OpenCode：runtime_session_id 在首次 turn 后同步持久化，存在 = resume
+ * - Claude/V2：transcript 文件存在 = resume（与 buildAgentSdkOptions / ClaudeRuntime 同源）
+ */
+export async function computeSdkResume(
+  db: ReturnType<typeof getDatabase>,
+  sessionId: string,
+  workdir: string,
+  runtimeType: string,
+): Promise<boolean> {
+  if (runtimeType === 'codex' || runtimeType === 'opencode') {
+    return !!getSession(db, sessionId)?.runtime_session_id
+  }
+  // Claude 路径（含 -claude-v2）
+  try {
+    return !!(await getSessionInfo(sessionId, { dir: workdir }))
+  } catch {
+    return false
+  }
+}
+
+/**
  * 执行 open：构建 AgentContext + SDK options + initialEvents + registry.openSession。
  * 不区分新 session 和 reopen（SDK resume 决策由 buildAgentSdkOptions 内部处理）。
  */
@@ -252,11 +275,8 @@ async function doOpen(
   const turnQueue = registry.attachTurnQueue(sessionId, initialEvents)
 
   // 构建 firstPromptContext（首次提示词用：任务信息）
-  // isResume 稍后按 runtime 真实 resume 信号填充，不在此处用 lastConsumedId 代理
+  // isResume 稍后由 computeSdkResume 按 runtime 真实信号填充
   const firstPromptContext: FirstPromptContext = {
-    agent: {
-      id: agent.id,
-    },
     task: {
       id: task.id,
       title: task.title,
@@ -268,20 +288,8 @@ async function doOpen(
   const runtimeType = (agent.runtime_type || 'claude') as string
   runtimeManager.requireSupported(runtimeType)
 
-  // 按 runtime 类型选择真实的 resume 信号源，确保与 SDK resume 决策同源
-  if (runtimeType === 'codex' || runtimeType === 'opencode') {
-    // Codex/OpenCode：runtime_session_id 在首次 turn 后同步持久化
-    const existingSession = getSession(db, sessionId)
-    firstPromptContext.isResume = !!existingSession?.runtime_session_id
-  } else {
-    // Claude 路径：transcript 文件存在 = SDK 会用 resume（agent-options.ts 同源检测）
-    try {
-      const existing = await getSessionInfo(sessionId, { dir: session.workdir })
-      firstPromptContext.isResume = !!existing
-    } catch {
-      firstPromptContext.isResume = lastConsumedId > 0
-    }
-  }
+  // 用 SDK 真实 resume 信号源填充 isResume（与 buildAgentSdkOptions / ClaudeRuntime 同源）
+  firstPromptContext.isResume = await computeSdkResume(db, sessionId, session.workdir, runtimeType)
 
   if (runtimeType === 'codex') {
     // ── Codex 路径（Route S）─────────────────────────────────────────

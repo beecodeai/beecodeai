@@ -593,7 +593,6 @@ describe('formatBatch', () => {
 
 describe('buildFirstPrompt — 头部 Markdown', () => {
   const ctx = {
-    agent: { id: 'agent-a' },
     task: { id: 'repo1_1', title: 'T' },
   }
 

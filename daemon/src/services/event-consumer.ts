@@ -50,7 +50,7 @@ export interface ConsumeEventsOptions {
   sessionId: string
   agentId: string
   turnQueue: TurnQueue<TaskEvent>
-  /** Task / Agent / Repo 上下文，用于 buildFirstPrompt */
+  /** Task 上下文，用于 buildFirstPrompt */
   firstPromptContext: FirstPromptContext
   /**
    * 即将 yield 给 SDK 前调用，让上层标记 turn 开始。

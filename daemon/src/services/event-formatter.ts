@@ -183,7 +183,6 @@ export function formatBatch(events: TaskEvent[], selfAgentId: string): string {
 }
 
 export interface FirstPromptContext {
-  agent: { id: string }
   task: Pick<TaskRow, 'id' | 'title'>
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
