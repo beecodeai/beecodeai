@@ -18,31 +18,10 @@
 import { useMemo } from 'react'
 import { AgentStateBadge } from '@/components/agent-state-badge'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
-import { ORPHANED_STAGE_COLOR } from '@/lib/stage-color'
 import { getAgentStateFromSessions, useSessionStore } from '@/services/session-store'
 import { useStageStore } from '@/services/stage-store.js'
 import { type AgentState, isAgentActive, RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
 import { formatTime } from '@/utils/time-format'
-
-/** 预设色板，按 slug hash 分配 */
-const STAGE_COLORS = [
-  '#6366f1', // indigo
-  '#8b5cf6', // violet
-  '#ec4899', // pink
-  '#f59e0b', // amber
-  '#10b981', // emerald
-  '#3b82f6', // blue
-  '#ef4444', // red
-  '#14b8a6', // teal
-]
-
-function getStageColor(stageId: string): string {
-  let hash = 0
-  for (let i = 0; i < stageId.length; i++) {
-    hash = (hash * 31 + stageId.charCodeAt(i)) | 0
-  }
-  return STAGE_COLORS[Math.abs(hash) % STAGE_COLORS.length]
-}
 
 interface TaskCardProps {
   task: TaskConfig
@@ -115,24 +94,12 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
             {task.title}
           </span>
           {stage && (
-            <span
-              className="px-1.5 py-0.5 rounded text-[11px] shrink-0 font-medium"
-              style={{
-                backgroundColor: `${getStageColor(stage.id)}15`,
-                color: getStageColor(stage.id),
-              }}
-            >
+            <span className="px-1.5 py-0.5 rounded text-[11px] shrink-0 font-medium bg-slate-100 text-slate-600">
               {stage.id}
             </span>
           )}
           {isOrphaned && (
-            <span
-              className="px-1.5 py-0.5 rounded text-[11px] shrink-0 line-through opacity-60 font-medium"
-              style={{
-                backgroundColor: `${ORPHANED_STAGE_COLOR}15`,
-                color: ORPHANED_STAGE_COLOR,
-              }}
-            >
+            <span className="px-1.5 py-0.5 rounded text-[11px] shrink-0 line-through opacity-60 font-medium bg-slate-100 text-slate-400">
               {task.stage}(已删除)
             </span>
           )}

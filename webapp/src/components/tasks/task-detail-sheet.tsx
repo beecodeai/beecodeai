@@ -12,7 +12,6 @@ import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { describeRrule } from '@/lib/rrule'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
-import { getStageColor, ORPHANED_STAGE_COLOR } from '@/lib/stage-color'
 import { cn } from '@/lib/utils'
 import { useStageStore } from '@/services/stage-store'
 import { formatDateTime } from '@/utils/time-format'
@@ -39,7 +38,6 @@ export function TaskDetailSheet({
 }: TaskDetailSheetProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
-  const stageColor = task.stage ? getStageColor(task.stage) : null
   // 订阅 stages 变化，确保 Stage 更新时组件重渲染
   const stages = useStageStore((s) => s.stages)
   const stageConfig = useMemo(
@@ -174,21 +172,10 @@ export function TaskDetailSheet({
           {/* 阶段（纯展示） */}
           <div className="flex items-center gap-2">
             <span className="text-[14px] text-slate-500 shrink-0">阶段：</span>
-            {task.stage && stageColor ? (
-              <span className="flex items-center gap-1 text-[14px]">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: stageColor }}
-                />
+            {task.stage ? (
+              <span className={cn('text-[14px]', isOrphaned && 'text-slate-400 line-through')}>
                 {task.stage}
-              </span>
-            ) : isOrphaned ? (
-              <span className="flex items-center gap-1 text-[14px] text-slate-400 line-through">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: ORPHANED_STAGE_COLOR }}
-                />
-                {task.stage}(已删除)
+                {isOrphaned && '(已删除)'}
               </span>
             ) : (
               <span className="text-[14px] text-slate-400">未设置</span>

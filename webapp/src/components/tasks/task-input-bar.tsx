@@ -8,14 +8,14 @@
  * Row 4: 操作栏（📎 + @ 左侧 / 发送 右侧）
  */
 
-import { AtSign, Flag, ImagePlus, Loader2, Play, Send, X, XCircle } from 'lucide-react'
+import { AtSign, ImagePlus, Loader2, Play, Send, X, XCircle } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getAttachmentMarkdown } from '@/components/tasks/image-upload.js'
 import { StageSelectorSheet } from '@/components/tasks/stage-selector-sheet.js'
 import { Button } from '@/components/ui'
-import { getStageColor } from '@/lib/stage-color.js'
+import { cn } from '@/lib/utils.js'
 import { getClient } from '@/services/agent-client.js'
 import type { AgentConfig } from '@/services/agent-store.js'
 import type { StageConfig } from '@/services/stage-store.js'
@@ -164,13 +164,19 @@ export function TaskInputBar({
     setMentionPickerOpen(true)
   }, [])
 
-  const handleStageConfirm = useCallback(async (stageId: string | null) => {
-    setSelectedStage(stageId)
-  }, [])
-
-  const handleClearStage = useCallback(() => {
-    setSelectedStage(null)
-  }, [])
+  const handleStageConfirm = useCallback(
+    async (stageId: string | null) => {
+      setSelectedStage(stageId)
+      // 选择 stage 后将 autoComment 填充到编辑器
+      if (stageId) {
+        const stage = stages.find((s) => s.id === stageId)
+        if (stage?.autoComment) {
+          setDraft(taskId, stage.autoComment, images)
+        }
+      }
+    },
+    [stages, taskId, images, setDraft],
+  )
 
   const agentPickerItems: PickerItem[] = agents.map((agent) => ({
     id: agent.id,
@@ -186,9 +192,6 @@ export function TaskInputBar({
 
   // Placeholder: 优先用选中 stage 的 autoComment，否则用默认文本
   const placeholder = selectedStageConfig?.autoComment ?? '输入指令...'
-
-  // 选中 stage 的颜色
-  const selectedStageColor = selectedStageConfig ? getStageColor(selectedStageConfig.id) : null
 
   const hasImages = images.length > 0
 
@@ -212,7 +215,7 @@ export function TaskInputBar({
         }}
       >
         {/* Row 1: Quick action pills + 内联 Stage 选择器 */}
-        <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+        <div className="flex items-center gap-2 px-4 pt-3 pb-2 overflow-x-auto">
           {/* 重复任务空闲：执行按钮 */}
           {isRecurring && !hasSessions && !isClosed && (
             <button
@@ -239,37 +242,19 @@ export function TaskInputBar({
             </button>
           )}
 
-          {/* 内联 Stage 选择器：显示已选阶段名或默认文字 */}
+          {/* 内联 Stage 选择器：显示已选阶段名或默认文字，选中态高亮 */}
           {(!isRecurring || hasSessions) && !isClosed && (
             <button
               type="button"
               onClick={() => setStageSelectorOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all"
-            >
-              <Flag size={13} />
-              {selectedStageConfig ? (
-                <span className="flex items-center gap-1.5">
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: selectedStageColor ?? '#999' }}
-                  />
-                  {selectedStageConfig.id}
-                </span>
-              ) : (
-                '阶段'
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium transition-all active:scale-95',
+                selectedStageConfig
+                  ? 'bg-primary/10 text-primary border border-primary/20'
+                  : 'bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED]',
               )}
-            </button>
-          )}
-
-          {/* 已选 Stage 的清除按钮 */}
-          {selectedStageConfig && (
-            <button
-              type="button"
-              onClick={handleClearStage}
-              className="inline-flex items-center gap-0.5 px-2 py-1.5 rounded-full text-[12px] text-[#999] hover:text-[#DC3545] hover:bg-[#FDE8E8] active:scale-95 transition-all"
-              title="清除阶段选择"
             >
-              <X size={11} />
+              {selectedStageConfig ? selectedStageConfig.id : '阶段'}
             </button>
           )}
 

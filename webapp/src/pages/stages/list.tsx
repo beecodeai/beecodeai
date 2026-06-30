@@ -10,7 +10,6 @@ import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
-import { getStageColor } from '@/lib/stage-color'
 import { useStageStore } from '@/services/stage-store'
 
 export function StageList() {
@@ -84,11 +83,6 @@ export function StageList() {
                   }}
                   className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
                 >
-                  <div
-                    className="w-3 h-3 rounded-full shrink-0"
-                    style={{ backgroundColor: getStageColor(stage.id) }}
-                  />
-
                   <div className="flex-1 min-w-0">
                     <div className="text-[17px] font-medium text-foreground truncate">
                       {stage.id}

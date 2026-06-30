@@ -9,7 +9,6 @@ import { ArrowLeft, RotateCw } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import type { TaskConfig } from '@/lib/schemas/task-events'
-import { getStageColor, ORPHANED_STAGE_COLOR } from '@/lib/stage-color'
 import { cn } from '@/lib/utils'
 import { useStageStore } from '@/services/stage-store'
 
@@ -21,7 +20,6 @@ interface TaskDetailHeaderProps {
 export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
-  const stageColor = task.stage ? getStageColor(task.stage) : null
   // 订阅 stages 变化，确保 Stage 更新时组件重渲染
   const stages = useStageStore((s) => s.stages)
   const stageConfig = useMemo(
@@ -97,30 +95,13 @@ export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
               <span className="text-[12px] text-slate-500 shrink-0">
                 {task.repoId}#{task.num}
               </span>
-              {task.stage && stageColor && (
-                <span
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] shrink-0"
-                  style={{ backgroundColor: `${stageColor}20`, color: stageColor }}
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full"
-                    style={{ backgroundColor: stageColor }}
-                  />
+              {task.stage && (
+                <span className="px-1.5 py-0.5 rounded text-[11px] shrink-0 bg-slate-100 text-slate-600">
                   {task.stage}
                 </span>
               )}
               {isOrphaned && (
-                <span
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] shrink-0 line-through opacity-60"
-                  style={{
-                    backgroundColor: `${ORPHANED_STAGE_COLOR}20`,
-                    color: ORPHANED_STAGE_COLOR,
-                  }}
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full"
-                    style={{ backgroundColor: ORPHANED_STAGE_COLOR }}
-                  />
+                <span className="px-1.5 py-0.5 rounded text-[11px] shrink-0 line-through opacity-60 bg-slate-100 text-slate-400">
                   {task.stage}(已删除)
                 </span>
               )}
