@@ -41,27 +41,34 @@ export interface MentionEditorRef {
 
 // --- Mention serialization ---
 
-interface TipTapNode {
+export interface TipTapNode {
   type?: string
   text?: string
   content?: TipTapNode[]
   attrs?: Record<string, string>
 }
 
-interface TipTapJSON {
+export interface TipTapJSON {
   content?: TipTapNode[]
 }
 
 /** Serialize TipTap JSON to markdown with mention syntax */
-function serializeToMarkdown(json: TipTapJSON): string {
+export function serializeToMarkdown(json: TipTapJSON): string {
   const parts: string[] = []
+  let isFirstParagraph = true
 
   function walk(nodes: TipTapNode[]) {
     for (const node of nodes) {
       if (node.type === 'mention') {
         parts.push(`[@${node.attrs?.label}](mention://agent/${node.attrs?.id})`)
+      } else if (node.type === 'hardBreak') {
+        parts.push('\n')
       } else if (node.type === 'text') {
         parts.push(node.text || '')
+      } else if (node.type === 'paragraph') {
+        if (!isFirstParagraph) parts.push('\n\n')
+        isFirstParagraph = false
+        if (node.content) walk(node.content)
       } else if (node.content) {
         walk(node.content)
       }
