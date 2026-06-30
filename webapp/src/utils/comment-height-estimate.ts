@@ -55,16 +55,16 @@ export function estimateCommentHeight(content: string): number {
 }
 
 /**
- * Agent 评论折叠态高度上限（80vh，取典型手机屏幕 700px 的 80%）
+ * Agent 评论折叠态高度上限（160vh，取典型手机屏幕 700px 的 160%）
  * Virtuoso 渲染后会用 ResizeObserver 修正为真实值，这里只需接近即可。
  */
-const AGENT_COLLAPSED_MAX_HEIGHT = Math.round(700 * 0.8) + 40 // 600px，含展开按钮高度
+const AGENT_COLLAPSED_MAX_HEIGHT = Math.round(700 * 1.6) + 40 // 1160px，含展开按钮高度
 
 /**
  * 预估 displayEvents 中每条 item 的高度
  *
  * 系统事件高度固定较小（~56px），评论事件按内容预估。
- * Agent 评论在折叠态下高度被 max-h-[80vh] 限制，预估时加上上限。
+ * Agent 评论在折叠态下高度被 max-h-[160vh] 限制，预估时加上上限。
  */
 export function estimateEventHeights(
   events: { type: string; content?: string; author_type?: string }[],
