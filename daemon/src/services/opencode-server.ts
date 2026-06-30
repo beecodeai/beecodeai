@@ -137,9 +137,7 @@ export function buildOpencodeProviders(
 
     const modelFull = p.env.OPENCODE_MODEL || p.env.ANTHROPIC_MODEL
     if (!modelFull) {
-      console.warn(
-        `[opencode-server] Provider ${p.id} has no model configured, skipping`,
-      )
+      console.warn(`[opencode-server] Provider ${p.id} has no model configured, skipping`)
       continue
     }
     const modelID = modelFull.split('/').pop()

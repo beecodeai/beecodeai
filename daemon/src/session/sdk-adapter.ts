@@ -208,7 +208,17 @@ export class LongLivedSession implements IRuntimeSession {
   mcpServerStatus(): ReturnType<Query['mcpServerStatus']> {
     return this.requireQuery().mcpServerStatus()
   }
-  getContextUsage(): ReturnType<Query['getContextUsage']> {
+  async getContextUsage(): ReturnType<Query['getContextUsage']> {
+    if (this.runtimeSession) {
+      // Claude-only 能力透传；Codex/OpenCode 无此方法，明确报错
+      const session = this.runtimeSession as {
+        getContextUsage?: () => ReturnType<Query['getContextUsage']>
+      }
+      if (session.getContextUsage) {
+        return session.getContextUsage()
+      }
+      throw new Error('LongLivedSession: getContextUsage not available for this runtime session')
+    }
     return this.requireQuery().getContextUsage()
   }
   reloadPlugins(): ReturnType<Query['reloadPlugins']> {

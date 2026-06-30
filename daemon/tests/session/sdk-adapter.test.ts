@@ -337,3 +337,50 @@ describe('LongLivedSession (事件驱动重构后)', () => {
     ps.close()
   })
 })
+
+// ─── RuntimeSession 代理路径 — getContextUsage 透传 ─────────────────────
+
+describe('LongLivedSession (runtimeSession 代理)', () => {
+  it('getContextUsage 应透传到 runtimeSession', async () => {
+    const getContextUsageSpy = vi.fn().mockResolvedValue({ totalTokens: 42 })
+    const runtimeSession = {
+      sessionId: 'rs1',
+      messages: async function* () {
+        yield* [] as SDKMessage[]
+      },
+      interrupt: vi.fn(),
+      close: vi.fn(),
+      getContextUsage: getContextUsageSpy,
+    }
+    const session = new LongLivedSession({
+      sessionId: 's1',
+      runtimeSession,
+      events: {
+        onMessage: () => {},
+      },
+    })
+    const result = await session.getContextUsage()
+    expect(getContextUsageSpy).toHaveBeenCalledOnce()
+    expect(result).toEqual({ totalTokens: 42 })
+  })
+
+  it('runtimeSession 无 getContextUsage 时应抛明确错误', async () => {
+    const runtimeSession = {
+      sessionId: 'rs2',
+      messages: async function* () {
+        yield* [] as SDKMessage[]
+      },
+      interrupt: vi.fn(),
+      close: vi.fn(),
+      // 无 getContextUsage — Codex/OpenCode 的现状
+    }
+    const session = new LongLivedSession({
+      sessionId: 's2',
+      runtimeSession,
+      events: {
+        onMessage: () => {},
+      },
+    })
+    await expect(session.getContextUsage()).rejects.toThrow('not available')
+  })
+})
