@@ -6,7 +6,7 @@
  *  - agent.id 不以 -claude-v2 结尾 → 走 legacy（options 路径）
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // ─── vi.hoisted：mock 函数在 vi.mock 提升前初始化 ────────────────────
 
