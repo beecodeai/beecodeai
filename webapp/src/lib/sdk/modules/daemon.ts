@@ -16,7 +16,6 @@ export interface DaemonInfo {
   openCodeServer: {
     initialized: boolean
     running: boolean
-    url: string | null
     providerCount: number
   }
   opencodeAgentCount: number

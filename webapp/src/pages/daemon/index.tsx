@@ -4,7 +4,7 @@
  * 展示 daemon 内部状态 + 重启 OpenCode Server 按钮。
  */
 
-import { Cpu, Loader2, RefreshCw, Server, Terminal } from 'lucide-react'
+import { BarChart3, Cpu, Layers, Loader2, RefreshCw, Server, Terminal } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
@@ -49,6 +49,7 @@ export function DaemonPage() {
   }, [fetchInfo])
 
   async function handleRestart() {
+    if (!window.confirm('确定要重启 OpenCode Server？已有 SSE 连接会断开。')) return
     setRestarting(true)
     try {
       const client = getClient()
@@ -114,9 +115,6 @@ export function DaemonPage() {
                       : '未初始化'
                 }
               />
-              {info.openCodeServer.url && (
-                <InfoRow icon={Server} label="地址" value={info.openCodeServer.url} />
-              )}
               <InfoRow
                 icon={Server}
                 label="Provider 数"
@@ -152,18 +150,18 @@ export function DaemonPage() {
 
             <div className="h-2 bg-muted" />
 
-            {/* Runtimes */}
+            {/* Runtime */}
             <div className="px-4 py-3 border-b border-border">
               <h2 className="text-sm font-semibold text-foreground">Runtime</h2>
             </div>
             <div className="divide-y divide-border">
               <InfoRow
-                icon={Server}
+                icon={Layers}
                 label="已注册"
                 value={info.registeredRuntimes.join(', ') || '(无)'}
               />
               <InfoRow
-                icon={Server}
+                icon={Layers}
                 label="支持"
                 value={info.supportedRuntimes?.join(', ') || ''}
               />
@@ -176,8 +174,8 @@ export function DaemonPage() {
               <h2 className="text-sm font-semibold text-foreground">统计</h2>
             </div>
             <div className="divide-y divide-border">
-              <InfoRow icon={Server} label="Agent 总数" value={String(info.totalAgents)} />
-              <InfoRow icon={Server} label="Provider 总数" value={String(info.totalProviders)} />
+              <InfoRow icon={BarChart3} label="Agent 总数" value={String(info.totalAgents)} />
+              <InfoRow icon={BarChart3} label="Provider 总数" value={String(info.totalProviders)} />
             </div>
 
             {/* Refresh */}

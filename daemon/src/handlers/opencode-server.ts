@@ -28,19 +28,8 @@ export const handleDaemonInfo: RpcHandler = async () => {
   // opencode agent 数量
   const opencodeAgentCount = agents.filter((a) => a.runtime_type === 'opencode').length
 
-  // opencode server 状态
+  // opencode server 状态（只读，不触发 lazy start）
   const oscStatus = getOpencodeServerStatus()
-
-  // 获取 server URL（如果已启动）
-  let opencodeServerUrl: string | null = null
-  if (oscStatus.running) {
-    try {
-      const { getOpencodeServerUrl } = await import('../services/opencode-server')
-      opencodeServerUrl = await Promise.resolve(getOpencodeServerUrl()).catch(() => null)
-    } catch {
-      // 未初始化
-    }
-  }
 
   return {
     version: pkg.version,
@@ -52,7 +41,6 @@ export const handleDaemonInfo: RpcHandler = async () => {
     openCodeServer: {
       initialized: oscStatus.initialized,
       running: oscStatus.running,
-      url: opencodeServerUrl,
       providerCount: oscStatus.providerCount,
     },
     opencodeAgentCount,
