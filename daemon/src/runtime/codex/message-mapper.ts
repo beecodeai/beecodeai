@@ -193,7 +193,7 @@ export function convertThreadItem(item: AppServerThreadItem): RuntimeMessage[] {
   switch (item.type) {
     case 'userMessage':
       // 用户消息：仅历史查询场景用，对话场景走 consumeEvents 输入流
-      return [{ type: 'text', content: extractUserText(item.content) }]
+      return [{ type: 'user_text', content: extractUserText(item.content) }]
 
     case 'agentMessage':
       return [{ type: 'text', content: item.text }]

@@ -37,10 +37,11 @@ export class CodexRuntime implements IRuntime {
     // app-server auth 通过环境变量 + CLI args 传递：
     //   CODEX_API_KEY → codex CLI API key（环境变量）
     //   --config openai_base_url → 自定义 provider 地址（CLI flag，codex 不读 OPENAI_BASE_URL env）
-    const env: Record<string, string> = {}
-    for (const [k, v] of Object.entries(process.env)) {
-      if (v !== undefined) env[k] = v
-    }
+    const env: Record<string, string> = Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined,
+      ),
+    )
     env.CODEX_API_KEY = apiKey
     // 注入 agentId，让 agent 内部的 beecodeai CLI 能识别调用者身份
     if (opts.agentId) {

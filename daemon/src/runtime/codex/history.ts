@@ -6,6 +6,8 @@
  * 将 ThreadItem[] → RuntimeMessage[] → SDKMessage[] 返回。
  */
 
+import { Writable } from 'node:stream'
+
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { toSDKMessage } from '../types'
 import { type AppServerThreadItem, convertThreadItem } from './message-mapper'
@@ -26,8 +28,24 @@ export async function getCodexHistory(threadId: string): Promise<CodexHistoryRes
   // 延迟 import，避免 Claude 路径加载 app-server 依赖
   const { createClient } = await import('codex-app-server-client')
 
+  // stderr hook：与 CodexRuntime 对齐，捕获 app-server 子进程错误输出
+  const stderr = new Writable({
+    write(
+      chunk: Buffer | string,
+      _encoding: string,
+      callback: (error?: Error | null) => void,
+    ): void {
+      const text = String(chunk).replace(/\n$/, '')
+      for (const line of text.split('\n')) {
+        if (line) console.error(`[codex:history:stderr] ${line}`)
+      }
+      callback()
+    },
+  })
+
   const client = await createClient({
     clientInfo: { name: 'beecodeai-daemon', version: '0.1.0' },
+    stderr,
   })
 
   try {
