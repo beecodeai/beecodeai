@@ -1,9 +1,9 @@
 /**
- * OpenCode Server 单例 — daemon 级别，lazy 启动
+ * OpenCode Server 单例 — daemon 级别，真正 lazy 启动
  *
- * 首次 opencode session 创建时启动一个 per-daemon server，
- * config 中注册所有 opencode agent 绑定的 provider（多 provider 隔离 API key）。
- * daemon shutdown 时 server.close() 清理子进程。
+ * initOpencodeServer() 只保存 provider 配置，不启动 server。
+ * 首次 getOpencodeServerUrl() 调用时才触发 server 启动。
+ * daemon shutdown 时 closeOpencodeServer() 清理子进程。
  */
 
 import { createOpencodeServer } from '@opencode-ai/sdk'
@@ -16,37 +16,71 @@ export interface OpencodeProviderConfig {
   modelID: string
 }
 
-let serverPromise: Promise<{ url: string; close(): void }> | undefined
-let started = false
+interface ServerState {
+  providers: OpencodeProviderConfig[]
+  promise: Promise<{ url: string; close(): void }> | null
+}
 
-/** 等待单例 server URL（lazy：首次调用时触发 server 启动） */
+const state: ServerState = {
+  providers: [],
+  promise: null,
+}
+let initialized = false
+
+/**
+ * 获取单例 server URL。首次调用时启动 server（lazy）。
+ * 启动失败时自动重置状态，下次调用可重试。
+ */
 export async function getOpencodeServerUrl(): Promise<string> {
-  if (!serverPromise) {
+  if (!initialized) {
     throw new Error('OpenCode server not initialized. Call initOpencodeServer() first.')
   }
-  const server = await serverPromise
+
+  if (!state.promise) {
+    state.promise = startServer(state.providers)
+  }
+
+  const server = await state.promise
   return server.url
 }
 
 /**
- * 初始化 opencode server（幂等）。
- *
- * 仅保存 providers，实际 server 在首次 getOpencodeServerUrl() 调用时才启动（lazy）。
- * 启动失败时自动重置状态，下次调用可重试。
+ * 初始化 opencode server 配置（幂等）。
+ * 仅保存 providers，不启动 server — 启动延迟到首次 getOpencodeServerUrl() 调用。
  */
 export function initOpencodeServer(providers: OpencodeProviderConfig[]): void {
-  if (started) return
-  started = true
+  if (initialized) return
+  initialized = true
+  state.providers = providers
 
   if (providers.length === 0) {
     console.log('[opencode-server] No providers configured, skipping')
-    return
   }
+}
 
-  const providerConfig: Record<string, unknown> = {}
+/** 关闭 opencode server 单例（幂等） */
+export async function closeOpencodeServer(): Promise<void> {
+  if (!state.promise) return
+  try {
+    const server = await state.promise
+    server.close()
+    console.log('[opencode-server] Server closed')
+  } catch (e) {
+    console.warn(
+      '[opencode-server] Failed to close server:',
+      e instanceof Error ? e.message : String(e),
+    )
+  } finally {
+    state.promise = null
+  }
+}
 
+// ─── private helpers ────────────────────────────────────────────────
+
+function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknown> {
+  const provider: Record<string, unknown> = {}
   for (const p of providers) {
-    providerConfig[p.providerId] = {
+    provider[p.providerId] = {
       npm: '@ai-sdk/anthropic',
       options: {
         apiKey: p.apiKey,
@@ -60,51 +94,33 @@ export function initOpencodeServer(providers: OpencodeProviderConfig[]): void {
       },
     }
   }
-
-  // lazy：首次 getOpencodeServerUrl() 调用时才启动 server
-  // 启动失败时重置 started/ serverPromise，允许下次 session 创建时重试
-  serverPromise = (async () => {
-    try {
-      const result = await createOpencodeServer({
-        port: 0,
-        timeout: 15000,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        config: { provider: providerConfig } as any,
-      })
-      console.log(`[opencode-server] Server started at ${result.url}`)
-      return result
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error)
-      console.error(`[opencode-server] Failed to start server: ${msg}`)
-      // 重置状态，下次调用可重试
-      serverPromise = undefined
-      started = false
-      throw error
-    }
-  })()
+  return { provider }
 }
 
-/** 关闭 opencode server 单例（幂等） */
-export async function closeOpencodeServer(): Promise<void> {
-  if (!serverPromise) return
+async function startServer(
+  providers: OpencodeProviderConfig[],
+): Promise<{ url: string; close(): void }> {
   try {
-    const server = await serverPromise
-    server.close()
-    console.log('[opencode-server] Server closed')
-  } catch (e) {
-    console.warn(
-      '[opencode-server] Failed to close server:',
-      e instanceof Error ? e.message : String(e),
-    )
-  } finally {
-    serverPromise = undefined
+    const result = await createOpencodeServer({
+      port: 0,
+      timeout: 15000,
+      config: buildConfig(providers) as Record<string, unknown>,
+    })
+    console.log(`[opencode-server] Server started at ${result.url}`)
+    return result
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error)
+    console.error(`[opencode-server] Failed to start server: ${msg}`)
+    state.promise = null
+    throw error
   }
 }
 
+// ─── public helpers ─────────────────────────────────────────────────
+
 /**
  * 从 model_providers 列表构建 opencode provider 配置。
- *
- * 只提取有 ANTHROPIC_AUTH_TOKEN 的 provider。
+ * 只提取有 ANTHROPIC_AUTH_TOKEN + model 的 provider。
  */
 export function buildOpencodeProviders(
   providers: ModelProviderRow[],
@@ -122,7 +138,7 @@ export function buildOpencodeProviders(
     const modelFull = p.env.OPENCODE_MODEL || p.env.ANTHROPIC_MODEL
     if (!modelFull) {
       console.warn(
-        `[opencode-server] Provider ${p.id} has no OPENCODE_MODEL or ANTHROPIC_MODEL, skipping`,
+        `[opencode-server] Provider ${p.id} has no model configured, skipping`,
       )
       continue
     }
