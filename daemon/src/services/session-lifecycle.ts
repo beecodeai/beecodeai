@@ -274,22 +274,22 @@ async function doOpen(
   //   pushEventToActiveSessions 才能立即 enqueue，消除 opening 丢事件窗口。
   const turnQueue = registry.attachTurnQueue(sessionId, initialEvents)
 
+  // ═══ 按 runtime_type 选择路径（提前：computeSdkResume 需要） ═══
+  const runtimeManager: RuntimeManager = getRuntimeManager()
+  const runtimeType = (agent.runtime_type || 'claude') as string
+  runtimeManager.requireSupported(runtimeType)
+
+  // 用 SDK 真实 resume 信号源（与 buildAgentSdkOptions / ClaudeRuntime 同源）
+  const isResume = await computeSdkResume(db, sessionId, session.workdir, runtimeType)
+
   // 构建 firstPromptContext（首次提示词用：任务信息）
-  // isResume 稍后由 computeSdkResume 按 runtime 真实信号填充
   const firstPromptContext: FirstPromptContext = {
     task: {
       id: task.id,
       title: task.title,
     },
+    isResume,
   }
-
-  // ═══ 按 runtime_type 选择路径 ═══
-  const runtimeManager: RuntimeManager = getRuntimeManager()
-  const runtimeType = (agent.runtime_type || 'claude') as string
-  runtimeManager.requireSupported(runtimeType)
-
-  // 用 SDK 真实 resume 信号源填充 isResume（与 buildAgentSdkOptions / ClaudeRuntime 同源）
-  firstPromptContext.isResume = await computeSdkResume(db, sessionId, session.workdir, runtimeType)
 
   if (runtimeType === 'codex') {
     // ── Codex 路径（Route S）─────────────────────────────────────────
