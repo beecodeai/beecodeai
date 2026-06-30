@@ -8,7 +8,7 @@
  * Row 4: 操作栏（📎 + @ 左侧 / 发送 右侧）
  */
 
-import { AtSign, ImagePlus, Loader2, Play, Send, X, XCircle } from 'lucide-react'
+import { AtSign, Flag, ImagePlus, Loader2, Play, Send, X, XCircle } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
@@ -254,12 +254,13 @@ export function TaskInputBar({
               type="button"
               onClick={() => setStageSelectorOpen(true)}
               className={cn(
-                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium transition-all active:scale-95',
+                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium transition-all active:scale-95 shrink-0',
                 selectedStageConfig
-                  ? 'bg-primary/10 text-primary border border-primary/20'
+                  ? 'bg-primary text-primary-foreground'
                   : 'bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED]',
               )}
             >
+              <Flag size={13} />
               {selectedStageConfig ? selectedStageConfig.id : '阶段'}
             </button>
           )}

@@ -55,36 +55,44 @@ export function StageSelectorSheet({
               <p className="text-sm">还没有阶段</p>
             </div>
           ) : (
-            <div className="space-y-1">
-              {sortedStages.map((stage) => (
-                <button
-                  type="button"
-                  key={stage.id}
-                  onClick={() => handleSelect(stage.id)}
-                  className={cn(
-                    'w-full flex flex-col gap-0.5 p-3 rounded-xl text-left transition-colors',
-                    currentStage === stage.id
-                      ? 'bg-primary/10 border border-primary/30'
-                      : 'bg-white border border-slate-100 active:bg-slate-50',
-                  )}
-                >
-                  <span className="text-[15px] text-foreground font-medium">{stage.id}</span>
-                  {stage.autoComment && (
-                    <p className="text-[12px] text-slate-400 line-clamp-2">{stage.autoComment}</p>
-                  )}
-                </button>
-              ))}
+            <div className="space-y-2">
+              {sortedStages.map((stage) => {
+                const isActive = currentStage === stage.id
 
-              {/* 分割线 */}
-              <div className="border-t border-slate-100 my-2" />
+                return (
+                  <button
+                    type="button"
+                    key={stage.id}
+                    onClick={() => handleSelect(stage.id)}
+                    className={cn(
+                      'w-full flex flex-col gap-0.5 p-3 rounded-xl text-left transition-colors',
+                      isActive
+                        ? 'bg-primary/10 border border-primary/30'
+                        : 'bg-white border border-slate-200 active:bg-slate-50 hover:border-slate-300',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'text-[15px] font-medium',
+                        isActive ? 'text-primary' : 'text-foreground',
+                      )}
+                    >
+                      {stage.id}
+                    </span>
+                    {stage.autoComment && (
+                      <p className="text-[12px] text-slate-400 truncate">{stage.autoComment}</p>
+                    )}
+                  </button>
+                )
+              })}
 
               {/* 清除阶段 */}
               <button
                 type="button"
                 onClick={() => handleSelect(null)}
-                className="w-full flex items-center p-3 rounded-xl text-left transition-colors bg-white border border-slate-100 active:bg-slate-50"
+                className="w-full flex items-center p-3 rounded-xl text-left transition-colors bg-red-50 border border-red-200 active:bg-red-100"
               >
-                <span className="text-[15px] text-muted-foreground">清除阶段</span>
+                <span className="text-[15px] text-red-600 font-medium">清除阶段</span>
               </button>
             </div>
           )}
