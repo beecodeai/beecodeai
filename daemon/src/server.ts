@@ -219,11 +219,11 @@ export class AgentServer {
   }
 
   /** 停止服务器 */
-  stop(): Promise<void> {
+  async stop(): Promise<void> {
     this.stopKeepalive()
     stopRecurringScheduler()
     closeDatabase()
-    void closeOpencodeServer()
+    await closeOpencodeServer()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {
         ws.terminate()
