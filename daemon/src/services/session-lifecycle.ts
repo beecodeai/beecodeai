@@ -251,6 +251,9 @@ async function doOpen(
   const turnQueue = registry.attachTurnQueue(sessionId, initialEvents)
 
   // 构建 firstPromptContext（首次提示词用：任务信息）
+  // isResume: true = 恢复 session，SDK resume 已恢复完整对话历史，
+  //   consumeEvents 跳过 buildFirstPrompt，避免重复输出 header
+  const isResume = lastConsumedId > 0
   const firstPromptContext: FirstPromptContext = {
     agent: {
       id: agent.id,
@@ -259,6 +262,7 @@ async function doOpen(
       id: task.id,
       title: task.title,
     },
+    isResume,
   }
 
   // ═══ 按 runtime_type 选择路径 ═══

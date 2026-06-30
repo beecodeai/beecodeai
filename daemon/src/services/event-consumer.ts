@@ -70,7 +70,8 @@ export interface ConsumeEventsOptions {
  */
 export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator<SDKUserMessage> {
   const { sessionId, agentId, turnQueue, firstPromptContext, onTurnStart } = opts
-  let hasDeliveredFirst = false
+  // 恢复 session：SDK resume 已恢复完整对话历史，跳过 buildFirstPrompt（避免重复输出 header）
+  let hasDeliveredFirst = firstPromptContext?.isResume ?? false
   // 消费水位（id 去重安全网）：初始从 DB 读（新建 session = 0；恢复 = 上次消费点，
   // 与 doOpen 的 listTaskEvents 起点一致）。处理 listTaskEvents 历史快照与
   // pushEventToActiveSessions 实时投递在极端并发下拉到同一事件的情况 —— 只处理

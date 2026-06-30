@@ -7,7 +7,7 @@
  *  - 属性值用 escape（< > & " '）
  *  - agents_updated 把自己标为"你"
  *  - buildFirstPrompt 头部保留 Markdown 风格
- *  - "中途加入" 判断：自己加入前是否已有别的 Agent 被分配
+ *  - Agent 角色（首次分配 / 中途加入）可由事件流自行推断，header 不再包含分配标签
  */
 import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events'
@@ -591,13 +591,13 @@ describe('formatBatch', () => {
   })
 })
 
-describe('buildFirstPrompt — 头部 Markdown + 中途加入判断', () => {
+describe('buildFirstPrompt — 头部 Markdown', () => {
   const ctx = {
     agent: { id: 'agent-a' },
     task: { id: 'repo1_1', title: 'T' },
   }
 
-  it('头部保留 Markdown 风格', () => {
+  it('头部保留 Markdown 风格，不含分配标签', () => {
     const events: TaskEvent[] = [
       makeEvent({
         type: 'agents_updated',
@@ -608,253 +608,57 @@ describe('buildFirstPrompt — 头部 Markdown + 中途加入判断', () => {
     ]
     const out = buildFirstPrompt(events, 'agent-a', ctx)
     expect(out).toContain('## 当前任务')
-    expect(out).toContain('## 说明')
     expect(out).toContain('**任务 ID**: repo1_1')
     expect(out).toContain('**标题**: T')
+    // 不再输出 "首次分配" / "中途加入" 标签
+    expect(out).not.toContain('你已被分配到此任务')
+    expect(out).not.toContain('中途加入')
+    expect(out).not.toContain('## 说明')
     expect(out).not.toContain('## 你的身份')
     expect(out).not.toContain('**仓库**')
   })
 
-  describe('中途加入判断', () => {
-    it('场景 1：自己是首个 Agent（task_created 在前，无其他 agent 加入）→ 首次分配', () => {
-      // 真实生产流程：先创建 task，Boss 评论，再分配给我
-      const events: TaskEvent[] = [
-        makeEvent({
-          id: 1,
-          type: 'task_created',
-          author_id: 'boss',
-          new_title: 'T',
-          repo_id: 'repo1',
-        }),
-        makeEvent({
-          id: 2,
-          type: 'comment',
-          author_id: 'boss',
-          author_type: 'human',
-          content: '简单讲讲',
-        }),
-        makeEvent({
-          id: 3,
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: ['agent-a'],
-          remove: [],
-        }),
-      ]
-      const out = buildFirstPrompt(events, 'agent-a', ctx)
-      expect(out).toContain('你已被分配到此任务')
-      expect(out).not.toContain('中途加入')
-    })
+  it('输出 task_created + comment + agents_updated 完整事件流', () => {
+    const events: TaskEvent[] = [
+      makeEvent({
+        id: 1,
+        type: 'task_created',
+        author_id: 'boss',
+        new_title: 'T',
+        repo_id: 'repo1',
+      }),
+      makeEvent({
+        id: 2,
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '简单讲讲',
+      }),
+      makeEvent({
+        id: 3,
+        type: 'agents_updated',
+        author_id: 'boss',
+        add: ['agent-a'],
+        remove: [],
+      }),
+    ]
+    const out = buildFirstPrompt(events, 'agent-a', ctx)
+    // 包含头部
+    expect(out).toContain('## 当前任务')
+    expect(out).toContain('**任务 ID**: repo1_1')
+    // 包含事件
+    expect(out).toContain('<task-created')
+    expect(out).toContain('<boss-comment')
+    expect(out).toContain('<agents-updated')
+    // 不含分配标签
+    expect(out).not.toContain('你已被分配')
+    expect(out).not.toContain('中途加入')
+  })
 
-    it('场景 2：其他 Agent 在我之前加入过 → 中途加入', () => {
-      const events: TaskEvent[] = [
-        makeEvent({
-          id: 1,
-          type: 'task_created',
-          author_id: 'boss',
-          new_title: 'T',
-          repo_id: 'repo1',
-        }),
-        makeEvent({
-          id: 2,
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: ['agent-b'],
-          remove: [],
-        }),
-        makeEvent({
-          id: 3,
-          type: 'comment',
-          author_id: 'agent-b',
-          author_type: 'agent',
-          content: '我处理一下',
-        }),
-        makeEvent({
-          id: 4,
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: ['agent-a'],
-          remove: [],
-        }),
-      ]
-      const out = buildFirstPrompt(events, 'agent-a', ctx)
-      expect(out).toContain('中途加入')
-      expect(out).not.toContain('你已被分配到此任务')
-    })
-
-    it('场景 3：自己加入前有 agents_updated 但 add 里只有自己（同批次分配）→ 首次分配', () => {
-      const events: TaskEvent[] = [
-        makeEvent({
-          id: 1,
-          type: 'task_created',
-          author_id: 'boss',
-          new_title: 'T',
-          repo_id: 'repo1',
-        }),
-        makeEvent({
-          id: 2,
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: ['agent-a'],
-          remove: [],
-        }),
-      ]
-      const out = buildFirstPrompt(events, 'agent-a', ctx)
-      expect(out).toContain('你已被分配到此任务')
-    })
-
-    it('场景 4：我和别的 Agent 同批次被分配 → 首次分配', () => {
-      const events: TaskEvent[] = [
-        makeEvent({
-          id: 1,
-          type: 'task_created',
-          author_id: 'boss',
-          new_title: 'T',
-          repo_id: 'repo1',
-        }),
-        makeEvent({
-          id: 2,
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: ['agent-a', 'agent-b'],
-          remove: [],
-        }),
-      ]
-      const out = buildFirstPrompt(events, 'agent-a', ctx)
-      // 自己和 B 同批次，B 不算"之前加入"
-      expect(out).toContain('你已被分配到此任务')
-    })
-
-    it('场景 5：自己加入过又退出过又重新加入 → 看最后一次加入之前', () => {
-      const events: TaskEvent[] = [
-        makeEvent({
-          id: 1,
-          type: 'task_created',
-          author_id: 'boss',
-          new_title: 'T',
-          repo_id: 'repo1',
-        }),
-        makeEvent({
-          id: 2,
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: ['agent-a'],
-          remove: [],
-        }),
-        makeEvent({
-          id: 3,
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: [],
-          remove: ['agent-a'],
-        }),
-        makeEvent({
-          id: 4,
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: ['agent-b'],
-          remove: [],
-        }),
-        makeEvent({
-          id: 5,
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: ['agent-a'],
-          remove: [],
-        }),
-      ]
-      const out = buildFirstPrompt(events, 'agent-a', ctx)
-      // 最后一次加入前 agent-b 已经加入过 → 中途加入
-      expect(out).toContain('中途加入')
-    })
-
-    it('场景 6：事件流里没有自己加入事件 → 默认中途加入', () => {
-      const events: TaskEvent[] = [
-        makeEvent({
-          id: 1,
-          type: 'task_created',
-          author_id: 'boss',
-          new_title: 'T',
-          repo_id: 'repo1',
-        }),
-        makeEvent({
-          id: 2,
-          type: 'comment',
-          author_id: 'boss',
-          author_type: 'human',
-          content: 'hi',
-        }),
-      ]
-      const out = buildFirstPrompt(events, 'agent-a', ctx)
-      expect(out).toContain('中途加入')
-    })
-
-    it('场景 7：通过 stage_changed.add_agents 首次分配 → 首次分配', () => {
-      const events: TaskEvent[] = [
-        makeEvent({
-          type: 'task_created',
-          author_id: 'boss',
-          new_title: 'T',
-          repo_id: 'r',
-        }),
-        makeEvent({
-          type: 'stage_changed',
-          author_id: 'boss',
-          old_stage: null,
-          new_stage: 'in-progress',
-          add_agents: ['agent-a'],
-        }),
-      ]
-      const out = buildFirstPrompt(events, 'agent-a', ctx)
-      expect(out).toContain('你已被分配到此任务')
-      expect(out).not.toContain('中途加入')
-    })
-
-    it('场景 8：stage_changed.add_agents 含多个 agent，自己是其中之一 → 首次分配', () => {
-      const events: TaskEvent[] = [
-        makeEvent({
-          type: 'task_created',
-          author_id: 'boss',
-          new_title: 'T',
-          repo_id: 'r',
-        }),
-        makeEvent({
-          type: 'stage_changed',
-          author_id: 'boss',
-          old_stage: null,
-          new_stage: 'deploy',
-          add_agents: ['agent-a', 'agent-b'],
-        }),
-      ]
-      const out = buildFirstPrompt(events, 'agent-a', ctx)
-      expect(out).toContain('你已被分配到此任务')
-      expect(out).not.toContain('中途加入')
-    })
-
-    it('场景 9：stage_changed.add_agents 在其他 agent 之后 → 中途加入', () => {
-      const events: TaskEvent[] = [
-        makeEvent({
-          type: 'task_created',
-          author_id: 'boss',
-          new_title: 'T',
-          repo_id: 'r',
-        }),
-        makeEvent({
-          type: 'agents_updated',
-          author_id: 'boss',
-          add: ['agent-b'],
-          remove: [],
-        }),
-        makeEvent({
-          type: 'stage_changed',
-          author_id: 'boss',
-          old_stage: null,
-          new_stage: 'qa',
-          add_agents: ['agent-a', 'qa-agent'],
-        }),
-      ]
-      const out = buildFirstPrompt(events, 'agent-a', ctx)
-      expect(out).toContain('中途加入')
-    })
+  it('空事件列表只输出 header', () => {
+    const out = buildFirstPrompt([], 'agent-a', ctx)
+    expect(out).toContain('## 当前任务')
+    expect(out).toContain('repo1_1')
+    expect(out).not.toContain('---')
   })
 })

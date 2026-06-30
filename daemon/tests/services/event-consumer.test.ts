@@ -2,8 +2,8 @@
  * services/event-consumer.ts 单元测试
  *
  * consumeEvents 是 TaskEvent → SDKUserMessage 的转换层，包装 TurnQueue：
- *  - 首批触发 buildFirstPrompt（首次分配 vs 中途加入）
- *  - 后续批次走 formatBatch（无 header）
+ *  - 首批触发 buildFirstPrompt（任务 header + 事件）
+ *  - 恢复 session（isResume）跳过 buildFirstPrompt，直接 formatBatch
  *  - 批量 drainAll 合并 / author=self 过滤 / 消费点更新 / close 退出
  */
 
@@ -41,6 +41,7 @@ function makeCtx(overrides: Partial<FirstPromptContext> = {}): FirstPromptContex
   return {
     agent: { id: SELF },
     task: { id: 'repo1_1', title: 'T' },
+    isResume: false,
     ...overrides,
   }
 }
@@ -76,9 +77,9 @@ function expectConsumed(eventId: number) {
   )
 }
 
-function setup(opts?: { onTurnStart?: () => void }) {
+function setup(opts?: { onTurnStart?: () => void; isResume?: boolean }) {
   const q = new TurnQueue<TaskEvent>()
-  const ctx = makeCtx()
+  const ctx = makeCtx({ isResume: opts?.isResume ?? false })
   const iter = consumeEvents({
     sessionId: 's1',
     agentId: SELF,
@@ -94,7 +95,7 @@ describe('consumeEvents', () => {
     vi.clearAllMocks()
   })
 
-  it('首批事件触发 buildFirstPrompt（首次分配）', async () => {
+  it('首批事件触发 buildFirstPrompt（含任务 header，不含分配标签）', async () => {
     const { q, iter } = setup()
     q.push(makeEvent({ id: 1, type: 'agents_updated', add: [SELF], remove: [] }))
     q.push(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'hi' }))
@@ -104,13 +105,16 @@ describe('consumeEvents', () => {
 
     expect(msgs).toHaveLength(1)
     const text = promptOf(msgs[0])
-    expect(text).toContain('你已被分配到此任务')
+    expect(text).toContain('## 当前任务')
     expect(text).toContain('repo1_1') // task id
     expect(text).toContain('<boss-comment')
     expect(text).toContain('hi')
+    // 不含分配标签
+    expect(text).not.toContain('你已被分配到此任务')
+    expect(text).not.toContain('中途加入')
   })
 
-  it('首个事件不是 agents_updated(add self) → 中途加入文案', async () => {
+  it('首批事件不含 agents_updated → 仍输出 header（不含分配标签）', async () => {
     const { q, iter } = setup()
     q.push(makeEvent({ id: 1, type: 'task_created', new_title: 'x', repo_id: 'r' }))
 
@@ -118,7 +122,10 @@ describe('consumeEvents', () => {
     q.close()
 
     const text = promptOf(msgs[0])
-    expect(text).toContain('你是中途加入')
+    expect(text).toContain('## 当前任务')
+    expect(text).toContain('**任务 ID**: repo1_1')
+    expect(text).not.toContain('你已被分配')
+    expect(text).not.toContain('中途加入')
   })
 
   it('后续批次走 formatBatch（无 header）', async () => {
@@ -137,6 +144,36 @@ describe('consumeEvents', () => {
     expect(text2).not.toContain('## 当前任务')
     expect(text2).toContain('<boss-comment')
     expect(text2).toContain('next')
+  })
+
+  it('isResume=true 跳过 buildFirstPrompt，首批直接走 formatBatch', async () => {
+    const { q, iter } = setup({ isResume: true })
+    q.push(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'resume-event' }))
+
+    const msgs = await takeN(iter, 1)
+    q.close()
+
+    const text = promptOf(msgs[0])
+    // 无 header，直接是事件内容
+    expect(text).not.toContain('## 当前任务')
+    expect(text).not.toContain('## 说明')
+    expect(text).toContain('<boss-comment')
+    expect(text).toContain('resume-event')
+  })
+
+  it('isResume=true 后续批次仍然走 formatBatch', async () => {
+    const { q, iter } = setup({ isResume: true })
+    // 第一批
+    q.push(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'first' }))
+    const m1 = await takeN(iter, 1)
+    expect(promptOf(m1[0])).not.toContain('## 当前任务')
+
+    // 第二批
+    q.push(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'second' }))
+    const m2 = await takeN(iter, 1)
+    q.close()
+    expect(promptOf(m2[0])).not.toContain('## 当前任务')
+    expect(promptOf(m2[0])).toContain('second')
   })
 
   it('批量 drainAll 合并：3 个事件 → 1 条消息', async () => {
