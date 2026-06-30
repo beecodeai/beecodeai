@@ -58,6 +58,21 @@ export function initOpencodeServer(providers: OpencodeProviderConfig[]): void {
   }
 }
 
+/**
+ * 重启 opencode server — 关闭现有 server 并重置状态。
+ *
+ * 调用方负责从 DB 重新读取 provider 配置并通过 initOpencodeServer() 重新初始化。
+ * Server 在下次 getOpencodeServerUrl() 调用时 lazy 启动。
+ */
+export async function restartOpencodeServer(providers: OpencodeProviderConfig[]): Promise<void> {
+  if (initialized) {
+    await closeOpencodeServer()
+    state.providers = []
+    initialized = false
+  }
+  initOpencodeServer(providers)
+}
+
 /** 关闭 opencode server 单例（幂等） */
 export async function closeOpencodeServer(): Promise<void> {
   if (!state.promise) return
@@ -137,9 +152,7 @@ export function buildOpencodeProviders(
 
     const modelFull = p.env.OPENCODE_MODEL || p.env.ANTHROPIC_MODEL
     if (!modelFull) {
-      console.warn(
-        `[opencode-server] Provider ${p.id} has no model configured, skipping`,
-      )
+      console.warn(`[opencode-server] Provider ${p.id} has no model configured, skipping`)
       continue
     }
     const modelID = modelFull.split('/').pop()
