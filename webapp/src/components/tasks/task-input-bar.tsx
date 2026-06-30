@@ -167,15 +167,15 @@ export function TaskInputBar({
   const handleStageConfirm = useCallback(
     async (stageId: string | null) => {
       setSelectedStage(stageId)
-      // 选择 stage 后将 autoComment 填充到编辑器
-      if (stageId) {
+      // 选择 stage 后将 autoComment 填充到编辑器（仅首次选择，重新选择相同 stage 不覆盖）
+      if (stageId && stageId !== selectedStage) {
         const stage = stages.find((s) => s.id === stageId)
         if (stage?.autoComment) {
           setDraft(taskId, stage.autoComment, images)
         }
       }
     },
-    [stages, taskId, images, setDraft],
+    [stages, taskId, images, setDraft, selectedStage],
   )
 
   const agentPickerItems: PickerItem[] = agents.map((agent) => ({
