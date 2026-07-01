@@ -48,11 +48,30 @@ export async function getOpenCodeHistory(
 
     // assistant 消息
     if (msg.info.role === 'assistant') {
-      // 转换所有 parts
-      for (const part of msg.parts) {
-        const runtimeMessages = convertPart(part)
-        for (const rm of runtimeMessages) {
-          result.push(toSDKMessage(rm))
+      const info = msg.info as Record<string, unknown>
+
+      // 检查 message 级错误：当 parts 为空时，错误信息在 info.error 中
+      const parts = msg.parts ?? []
+      if (info.error && parts.length === 0) {
+        const errInfo = info.error as Record<string, unknown>
+        const errData = errInfo.data as Record<string, unknown> | undefined
+        const errMsg = (errData?.message as string) || (errInfo.name as string) || 'Unknown error'
+        const url = (errData?.metadata as Record<string, unknown>)?.url as string | undefined
+
+        result.push(
+          toSDKMessage({
+            type: 'result',
+            status: 'error',
+            text: `模型调用失败: ${errMsg}${url ? ` (${url})` : ''}`,
+          }),
+        )
+      } else {
+        // 转换所有 parts（包括有 error 但有 parts 的情况）
+        for (const part of parts) {
+          const runtimeMessages = convertPart(part)
+          for (const rm of runtimeMessages) {
+            result.push(toSDKMessage(rm))
+          }
         }
       }
     }
