@@ -132,6 +132,7 @@ async function writeSystemComment(taskId: string, errors: string[]): Promise<voi
     type: 'comment',
     author_id: null,
     author_type: 'system',
+    author_task_id: null,
     created_at: Date.now(),
     content,
   })

@@ -47,6 +47,8 @@ export class CodexRuntime implements IRuntime {
     if (opts.agentId) {
       env.BEECODEAI_AGENT_ID = opts.agentId
     }
+    // 注入 taskId，让 agent 内部的 beecodeai CLI 能获取当前 Task 上下文
+    env.BEECODEAI_TASK_ID = opts.taskId
     // 确保 PATH 包含 beecodeai 的 bin 目录（与 Claude agent-options.ts 对齐）
     env.PATH = `${BIN_DIR}:${env.PATH ?? ''}`
 

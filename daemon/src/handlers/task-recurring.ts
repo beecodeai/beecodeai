@@ -71,6 +71,7 @@ export function createNextRecurringInstance(
     type: 'task_created',
     author_id: null,
     author_type: 'system',
+    author_task_id: null,
     created_at: createdAt + 1,
     new_title: newTask.title,
     repo_id: newTask.repo_id,
@@ -86,6 +87,7 @@ export function createNextRecurringInstance(
       type: 'comment',
       author_id: null,
       author_type: 'system',
+      author_task_id: null,
       created_at: createdAt + 2,
       content: description,
     }
@@ -100,6 +102,7 @@ export function createNextRecurringInstance(
     type: 'tasks_linked',
     author_id: null,
     author_type: 'system',
+    author_task_id: null,
     created_at: createdAt + 3,
     related_task_id: newTask.id,
   }
@@ -112,6 +115,7 @@ export function createNextRecurringInstance(
     type: 'tasks_linked',
     author_id: null,
     author_type: 'system',
+    author_task_id: null,
     created_at: createdAt + 4,
     related_task_id: task.id,
   }
@@ -164,6 +168,7 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
     type: 'task_closed',
     author_id: null,
     author_type: 'system',
+    author_task_id: null,
     created_at: createdAt,
   }
   const eventsToBroadcast: TaskEvent[] = [closeEvent]
@@ -212,6 +217,12 @@ function collectUserCommentsBeforeAgent(taskId: string): string | undefined {
  */
 export const handleTaskTrigger: RpcHandler = async (ctx, rawParams) => {
   const params = parseInbound('task/trigger', TaskTriggerParamsSchema, rawParams)
-  const task = await triggerRecurringTask(ctx, params.id, params.author_id, params.author_type)
+  const task = await triggerRecurringTask(
+    ctx,
+    params.id,
+    params.author_id,
+    params.author_type,
+    params.author_task_id ?? null,
+  )
   return TaskRowSchema.parse(task)
 }

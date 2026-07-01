@@ -18,11 +18,15 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, getAgentId, output, withErrorHandling } from '../shared'
+import { apiCall, getAgentId, getAuthorTaskId, output, withErrorHandling } from '../shared'
 
-/** 自动注入调用者身份（agent slug + agent 类型） */
-function author(): { author_id: string; author_type: 'agent' } {
-  return { author_id: getAgentId(), author_type: 'agent' }
+/** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
+function author(): { author_id: string; author_type: 'agent'; author_task_id?: string } {
+  return {
+    author_id: getAgentId(),
+    author_type: 'agent',
+    author_task_id: getAuthorTaskId() ?? undefined,
+  }
 }
 
 const TASK_LIST_COLUMNS = [

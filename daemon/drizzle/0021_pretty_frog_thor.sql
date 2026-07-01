@@ -1,0 +1,1 @@
+ALTER TABLE `task_events` ADD `author_task_id` text;
