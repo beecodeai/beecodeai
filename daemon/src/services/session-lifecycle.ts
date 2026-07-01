@@ -199,7 +199,7 @@ export async function computeSdkResume(
   if (runtimeType === 'codex' || runtimeType === 'opencode') {
     return !!getSession(db, sessionId)?.runtime_session_id
   }
-  // Claude 路径（含 -claude-v2）
+  // Claude 路径
   try {
     return !!(await getSessionInfo(sessionId, { dir: workdir }))
   } catch {
