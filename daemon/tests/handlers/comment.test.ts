@@ -131,7 +131,6 @@ describe('handleCommentCreate', () => {
       task_id: 'repo1_1',
       author_id: 'agent1',
       author_type: 'agent',
-      author_task_id: 'test-task-1',
       content: 'Agent comment',
     })
     expect((r as any).author_id).toBe('agent1')
@@ -264,7 +263,6 @@ describe('handleCommentCreate', () => {
       await handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
         author_type: 'agent',
-        author_task_id: 'test-task-1',
         content: '[@boss](mention://agent/boss) please review',
       })
       // Should only create comment event, not agents_updated (boss excluded)
@@ -285,7 +283,6 @@ describe('handleCommentCreate', () => {
       await handleCommentCreate(ctx, {
         task_id: 'repo1_1',
         author_type: 'agent',
-        author_task_id: 'test-task-1',
         content: '[@boss](mention://agent/boss) [@agent-a](mention://agent/agent-a) please check',
       })
       // Should create agents_updated event only for agent-a (boss excluded)
@@ -349,7 +346,6 @@ describe('handleCommentCreate', () => {
         task_id: 'repo1_1',
         author_id: 'agent-a',
         author_type: 'agent',
-        author_task_id: 'test-task-1',
         content: '[@agent-paused](mention://agent/agent-paused) what do you think?',
       })
 
@@ -373,7 +369,6 @@ describe('handleCommentCreate', () => {
         task_id: 'repo1_1',
         author_id: 'agent-a',
         author_type: 'agent',
-        author_task_id: 'test-task-1',
         content: '[@agent-new](mention://agent/agent-new) help me',
       })
 

@@ -63,8 +63,6 @@ export interface RuntimeSessionOptions {
   workdir: string
   /** Agent ID */
   agentId: string
-  /** Task ID — daemon 注入的 session 所属 task，供 CLI 解析 author_task_id */
-  taskId?: string
   /** Agent 上下文（身份 + Repo 信息），用于构建系统提示词 */
   agentContext?: AgentContext
   /** Provider 环境变量（API key、base URL、model 等，opaque 配置袋） */

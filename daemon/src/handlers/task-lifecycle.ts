@@ -96,12 +96,7 @@ async function closeTaskSessions(ctx: HandlerCtx, db: DrizzleDb, taskId: string)
 
 /** 构造 task_closed 事件 */
 function buildCloseEvent(
-  params: {
-    id: string
-    author_id: string | null
-    author_type: 'human' | 'agent' | 'system'
-    author_task_id?: string | null
-  },
+  params: { id: string; author_id: string | null; author_type: 'human' | 'agent' | 'system' },
   createdAt: number,
 ): TaskEvent {
   return {
@@ -110,7 +105,6 @@ function buildCloseEvent(
     type: 'task_closed',
     author_id: params.author_id,
     author_type: params.author_type,
-    author_task_id: params.author_task_id,
     created_at: createdAt,
   }
 }
@@ -147,7 +141,6 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
     type: 'task_reopened',
     author_id: params.author_id,
     author_type: params.author_type,
-    author_task_id: params.author_task_id,
     created_at: Date.now(),
   }
   await handleTaskEvent(event)
@@ -180,7 +173,6 @@ export const handleTaskLink: RpcHandler = async (_ctx, rawParams) => {
     type: 'tasks_linked',
     author_id: params.author_id,
     author_type: params.author_type,
-    author_task_id: params.author_task_id,
     created_at: Date.now(),
     related_task_id: params.related_task_id,
   }
@@ -245,7 +237,6 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     type: 'stage_changed',
     author_id: params.author_id,
     author_type: params.author_type,
-    author_task_id: params.author_task_id,
     created_at: createdAt,
     old_stage: task.stage,
     new_stage: params.stage,

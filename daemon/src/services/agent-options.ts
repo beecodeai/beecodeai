@@ -120,7 +120,6 @@ export async function buildAgentSdkOptions(
   sessionId?: string,
   agentId?: string,
   hooks?: Partial<Record<string, HookCallbackMatcher[]>>,
-  taskId?: string,
 ): Promise<Options> {
   const user = overrides ?? {}
   const userDisabled = Array.isArray(user.disallowedTools) ? user.disallowedTools : []
@@ -160,9 +159,6 @@ export async function buildAgentSdkOptions(
   }
   if (agentId) {
     envEntries.BEECODEAI_AGENT_ID = agentId
-  }
-  if (taskId) {
-    envEntries.BEECODEAI_TASK_ID = taskId
   }
   const env = mergeEnv(envEntries)
 

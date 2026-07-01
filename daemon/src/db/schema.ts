@@ -112,10 +112,6 @@ export const taskEvents = sqliteTable(
     oldStage: text('old_stage'),
     /** stage_changed — 变更后的阶段 */
     newStage: text('new_stage'),
-    /** 事件作者所在的 task_id（agent 从其 session 所属 task 发出事件时记录）。
-     * human/system 事件为 null。用于 isSelfAuthored 回声过滤：只过滤同一 task 内自己发出的事件，
-     * 历史事件（null）和跨 task 事件不过滤。 */
-    authorTaskId: text('author_task_id'),
   },
   (table) => [
     index('idx_task_events_task_id').on(table.taskId),

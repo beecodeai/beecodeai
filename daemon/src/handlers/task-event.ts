@@ -26,16 +26,6 @@ export { getFirstTaskEventId, listCommentEvents, listTaskEvents } from './task-e
  * 不含广播，用于事务内调用（广播在事务提交后统一做）。
  */
 export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabase()): void {
-  // agent 事件必须显式设置 author_task_id（CLI 从 env/CWD 传入，handler 设到 event 上）
-  // 不提供 fallback：静默填错值（=event.task_id）会导致跨 task 场景误过滤
-  // null 是合法值（历史事件显式设为无 session 上下文），仅 undefined 表示遗漏
-  if (event.author_type === 'agent' && event.author_task_id === undefined) {
-    throw new Error(
-      'author_task_id is required for agent events. ' +
-        'Ensure BEECODEAI_TASK_ID env is set or CLI can resolve CWD.',
-    )
-  }
-
   // 1. 写入事件表
   const [inserted] = db
     .insert(taskEvents)
@@ -44,7 +34,6 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
       type: event.type,
       authorId: event.author_id,
       authorType: event.author_type,
-      authorTaskId: event.author_task_id ?? null,
       createdAt: event.created_at,
       content: 'content' in event ? event.content : null,
       oldTitle: 'old_title' in event ? event.old_title : null,
