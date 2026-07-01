@@ -38,6 +38,10 @@ const RULE_PILL_META: Record<
     Icon: typeof Clock
   }
 > = {
+  minutely: {
+    className: 'text-cyan-600',
+    Icon: Timer,
+  },
   hourly: {
     className: 'text-amber-600',
     Icon: Timer,

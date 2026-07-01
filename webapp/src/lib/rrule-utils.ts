@@ -61,8 +61,16 @@ export function buildRrule(
  * RRULE + dtstart → 人类可读描述（用于 UI 显示）
  *
  * dtstart 是 UTC epoch ms，描述中显示用户本地时间。
+ *
+ * @param variant - 显示模式：
+ *   - 'short'（默认）：卡片用，只显示频率+时间，简短
+ *   - 'full'：详情用，显示频率+时间+结束条件，完整
  */
-export function describeRrule(recurrenceRule: string | null, dtstart: number | null): string {
+export function describeRrule(
+  recurrenceRule: string | null,
+  dtstart: number | null,
+  variant: 'short' | 'full' = 'short',
+): string {
   if (recurrenceRule === null || dtstart === null) {
     return '手动触发'
   }
@@ -72,7 +80,7 @@ export function describeRrule(recurrenceRule: string | null, dtstart: number | n
 
   try {
     const rule = parseRRule(recurrenceRule, dtstart)
-    return formatRuleDescription(rule, timeStr)
+    return formatRuleDescription(rule, timeStr, variant)
   } catch {
     return '自定义规则'
   }
@@ -81,6 +89,7 @@ export function describeRrule(recurrenceRule: string | null, dtstart: number | n
 /** 规则类型 — 用于 UI 图标和配色区分 */
 export type RecurrenceKind =
   | 'manual'
+  | 'minutely'
   | 'hourly'
   | 'daily'
   | 'weekdays'
@@ -93,6 +102,7 @@ export type RecurrenceKind =
  * RRULE + dtstart → 规则类型（用于 UI 图标和配色）
  *
  * - manual: 无 recurrenceRule
+ * - minutely: FREQ=MINUTELY
  * - hourly: FREQ=HOURLY
  * - daily: FREQ=DAILY
  * - weekdays: FREQ=WEEKLY, byweekday = MO-FR
@@ -112,6 +122,10 @@ export function classifyRrule(
   try {
     const rule = parseRRule(recurrenceRule, dtstart)
     const options = rule.origOptions
+
+    if (options.freq === RRule.MINUTELY) {
+      return 'minutely'
+    }
 
     if (options.freq === RRule.HOURLY) {
       return 'hourly'
@@ -252,35 +266,67 @@ function weekdayToCN(w: unknown): string {
 
 /**
  * 将 RRule 对象格式化为中文描述
+ *
+ * @param variant - 'short'（卡片用，只显示频率+时间）或 'full'（详情用，显示结束条件）
  */
-function formatRuleDescription(rule: RRule, timeStr: string): string {
+function formatRuleDescription(rule: RRule, timeStr: string, variant: 'short' | 'full'): string {
   const options = rule.origOptions
+  const interval = typeof options.interval === 'number' ? options.interval : 1
 
-  if (options.freq === RRule.HOURLY) {
-    const interval = options.interval
-    return interval && interval > 1 ? `每 ${interval} 小时` : '每小时'
-  }
+  // 频率描述
+  let freqDesc = ''
 
-  if (options.freq === RRule.DAILY) {
-    const interval = options.interval
-    const dayPart = interval && interval > 1 ? ` ${interval} 天` : '天'
-    return `每${dayPart} ${timeStr}`
-  }
-
-  if (options.freq === RRule.WEEKLY && options.byweekday) {
+  if (options.freq === RRule.MINUTELY) {
+    freqDesc = interval > 1 ? `每 ${interval} 分钟` : '每分钟'
+  } else if (options.freq === RRule.HOURLY) {
+    freqDesc = interval > 1 ? `每 ${interval} 小时` : '每小时'
+  } else if (options.freq === RRule.DAILY) {
+    const dayPart = interval > 1 ? ` ${interval} 天` : '天'
+    freqDesc = `每${dayPart} ${timeStr}`
+  } else if (options.freq === RRule.WEEKLY && options.byweekday) {
     const weekdays = (options.byweekday as unknown[]).map((w) => weekdayToCN(w)).join('、')
-    return `每${weekdays} ${timeStr}`
-  }
-
-  if (options.freq === RRule.MONTHLY && options.bymonthday) {
-    // bymonthday 可能是单个数字或数组
+    if (interval > 1) {
+      freqDesc = `每 ${interval} 周的${weekdays} ${timeStr}`
+    } else {
+      freqDesc = `每${weekdays} ${timeStr}`
+    }
+  } else if (options.freq === RRule.MONTHLY && options.bymonthday) {
     const days = Array.isArray(options.bymonthday) ? options.bymonthday : [options.bymonthday]
-    return `每月 ${days.join('、')} 号 ${timeStr}`
+    const daysStr = days.join('、')
+    if (interval > 1) {
+      freqDesc = `每 ${interval} 个月的 ${daysStr} 号 ${timeStr}`
+    } else {
+      freqDesc = `每月 ${daysStr} 号 ${timeStr}`
+    }
+  } else if (options.freq === RRule.YEARLY) {
+    freqDesc = interval > 1 ? `每 ${interval} 年 ${timeStr}` : `每年 ${timeStr}`
+  } else {
+    return '自定义规则'
   }
 
-  if (options.freq === RRule.YEARLY) {
-    return `每年 ${timeStr}`
+  // short 模式只返回频率描述
+  if (variant === 'short') {
+    return freqDesc
   }
 
-  return '自定义规则'
+  // full 模式追加结束条件
+  const endDesc = buildEndDescription(options)
+  return endDesc ? `${freqDesc}，${endDesc}` : freqDesc
+}
+
+/**
+ * 构建结束条件描述（用于 full 模式）
+ */
+function buildEndDescription(options: { count?: number | null; until?: Date | null }): string {
+  if (typeof options.count === 'number') {
+    return `重复 ${options.count} 次后结束`
+  }
+  if (options.until instanceof Date) {
+    const d = options.until
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const dd = String(d.getDate()).padStart(2, '0')
+    return `${y}-${m}-${dd} 后结束`
+  }
+  return ''
 }
