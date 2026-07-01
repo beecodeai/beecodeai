@@ -5,11 +5,9 @@
  * 类型定义见 types.ts，sink/工厂见 sink-factory.ts，idle 定时器见 idle-timer.ts。
  */
 
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { TaskEvent } from '../schemas/task-events'
-import { consumeEvents } from '../services/event-consumer'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
@@ -154,7 +152,11 @@ export class SessionRegistry {
     }
     const promptStream = this.buildPromptStream(args, turnQueue, refs)
     const sink = createBufferSink(entry, this.makeSinkCleanup())
-    const session = createLongLivedSession(args, promptStream, sink)
+    const session = createLongLivedSession(
+      { sessionId: args.sessionId, runtimeSession: args.runtimeSession! },
+      promptStream,
+      sink,
+    )
     session.start()
     entry.session = session
     refs.session = session
@@ -244,44 +246,15 @@ export class SessionRegistry {
     entry.session?.markTurnStart()
   }
 
-  /** 根据 args 确定 prompt 流源（直接传入 / runtimeSession / consumeEvents / 兜底空流）。 */
+  /** 返回 no-op prompt 流（input 已由 runtimeSession 内部消费）。 */
   private buildPromptStream(
-    args: OpenSessionArgs,
-    turnQueue: TurnQueue<QueuedTaskEvent>,
-    refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry },
-  ): AsyncIterable<SDKUserMessage> {
-    if (args.prompt) {
-      return args.prompt
-    }
-    if (args.runtimeSession) {
-      return {
-        [Symbol.asyncIterator]: async function* () {
-          // no-op — input 已由 runtimeSession 内部消费
-        },
-      }
-    }
-    if (args.agentId && args.firstPromptContext) {
-      return consumeEvents({
-        sessionId: args.sessionId,
-        agentId: args.agentId,
-        turnQueue,
-        firstPromptContext: args.firstPromptContext,
-        onTurnStart: () => {
-          const entry = refs.entry
-          const session = refs.session
-          if (entry && (entry.status === 'idle' || entry.status === 'turn-error')) {
-            entry.status = 'turn-running'
-            entry.lastTurnAt = this.now()
-            this.onStatusChange?.(entry.sessionId, 'turn-running')
-          }
-          session?.markTurnStart()
-        },
-      })
-    }
-    // 兜底：空流（不应出现在生产路径，仅防御性）
+    _args: OpenSessionArgs,
+    _turnQueue: TurnQueue<QueuedTaskEvent>,
+    _refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry },
+  ): AsyncIterable<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage> {
     return {
       [Symbol.asyncIterator]: async function* () {
-        yield undefined as unknown as SDKUserMessage
+        // no-op — input 已由 runtimeSession 内部消费
       },
     }
   }

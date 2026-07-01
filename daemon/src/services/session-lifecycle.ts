@@ -28,10 +28,8 @@ import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import type { SessionRegistry } from '../session/registry'
 import { getRegistry } from '../session/registry-instance'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
-import { buildAgentSdkOptions } from './agent-options'
 import { consumeEvents } from './event-consumer'
 import type { FirstPromptContext } from './event-formatter'
-import { buildImageReadGuardHooks } from './image-read-guard'
 import { toSessionRowOut } from './session-status'
 import type { AgentContext } from './system-prompt'
 
@@ -190,7 +188,7 @@ async function doReopen(
  *
  * - Codex/OpenCode：runtime_session_id 在 createSession 内同步持久化
  *   （thread.start / session.create 返回 id 后立即，早于 consumeEvents 与首次 turn），存在 = resume
- * - Claude/V2：transcript 文件存在 = resume（与 buildAgentSdkOptions / ClaudeRuntime 同源）
+ * - Claude：transcript 文件存在 = resume（与 buildAgentSdkOptions / ClaudeRuntime 同源）
  */
 export async function computeSdkResume(
   db: ReturnType<typeof getDatabase>,
@@ -325,39 +323,16 @@ async function doOpen(
     return
   }
 
-  // ── Claude V2 路径（-claude-v2 后缀灰度，Route S）──────────────────
-  if (agent.id.endsWith('-claude-v2')) {
-    await openClaudeV2Session(
-      registry,
-      sessionId,
-      session,
-      context,
-      providerEnv,
-      firstPromptContext,
-      turnQueue,
-    )
-    return
-  }
-
-  // ── Claude 路径（现有逻辑，一字不改）───────────────────────────────
-  const options = await buildAgentSdkOptions(
-    session.workdir,
+  // ── Claude 路径（Route S）────────────────────────────────────────────
+  await openClaudeSession(
+    registry,
+    sessionId,
+    session,
     context,
-    { env: providerEnv },
-    sessionId,
-    session.agent_id,
-    session.task_id,
-    { PreToolUse: buildImageReadGuardHooks(providerEnv) },
-  )
-
-  registry.openSession({
-    sessionId,
-    agentId: session.agent_id,
-    taskId: session.task_id,
-    options,
+    providerEnv,
     firstPromptContext,
-    initialEvents: [], // 历史已在 attachTurnQueue 中入队
-  })
+    turnQueue,
+  )
 }
 
 /**
@@ -484,14 +459,14 @@ async function openOpenCodeSession(
 }
 
 /**
- * Claude V2 session 创建（Route S 路径，-claude-v2 后缀灰度）。
+ * Claude session 创建（Route S 路径）。
  *
  * 与 openCodexSession/openOpenCodeSession 结构对齐。
  * 流程：TurnQueue → consumeEvents 流 → ClaudeRuntime.createSession() → registry.openSession()
  *
  * Claude SDK 的 resume 由 SDK 内部基于 sessionId 自动处理（无需 extSessionId）。
  */
-async function openClaudeV2Session(
+async function openClaudeSession(
   registry: SessionRegistry,
   sessionId: string,
   session: { task_id: string; agent_id: string; workdir: string },

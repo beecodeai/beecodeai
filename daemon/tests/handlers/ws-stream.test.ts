@@ -23,12 +23,12 @@
 
 import { EventEmitter } from 'node:events'
 import type { IncomingMessage } from 'node:http'
-import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WebSocket } from 'ws'
 import { broadcastToAll, handleStreamWebSocket } from '../../src/handlers/ws-stream'
+import type { IRuntimeSession } from '../../src/runtime/interface'
 import { SessionRegistry } from '../../src/session/registry'
-import type { QueryFactory } from '../../src/session/sdk-adapter'
 
 // ─── Fake WebSocket ─────────────────────────────────────────────────
 
@@ -59,74 +59,37 @@ function makeReq(): IncomingMessage {
   return { socket: { remoteAddress: '127.0.0.1' } } as unknown as IncomingMessage
 }
 
-// ─── Fake SDK Query —— prompt 关闭后让 generator 自然结束 ────────────
+// ─── Fake RuntimeSession ──────────────────────────────────────────────
 
-function makeFakeQuery(): Query {
+function makeFakeRuntimeSession(): IRuntimeSession {
   let done = false
   let resolveWait: (() => void) | null = null
 
-  const generator = (async function* (): AsyncGenerator<SDKMessage, void> {
+  const messages = (async function* (): AsyncGenerator<SDKMessage, void> {
     while (!done) {
       await new Promise<void>((r) => {
-        /* wait until finishGenerator() */
         resolveWait = r
       })
     }
   })()
 
-  return Object.assign(generator, {
+  return {
+    sessionId: 'rs1',
+    messages: () => messages,
     interrupt: vi.fn().mockResolvedValue(undefined),
-    setModel: vi.fn().mockResolvedValue(undefined),
-    setPermissionMode: vi.fn().mockResolvedValue(undefined),
-    setMaxThinkingTokens: vi.fn().mockResolvedValue(undefined),
-    initializationResult: vi.fn().mockResolvedValue({}),
-    supportedCommands: vi.fn().mockResolvedValue([]),
-    supportedModels: vi.fn().mockResolvedValue([]),
-    supportedAgents: vi.fn().mockResolvedValue([]),
-    mcpServerStatus: vi.fn().mockResolvedValue({}),
-    getContextUsage: vi.fn().mockResolvedValue({}),
-    reloadPlugins: vi.fn().mockResolvedValue({}),
-    accountInfo: vi.fn().mockResolvedValue({}),
-    seedReadState: vi.fn().mockResolvedValue(undefined),
-    reconnectMcpServer: vi.fn().mockResolvedValue(undefined),
-    toggleMcpServer: vi.fn().mockResolvedValue(undefined),
-    setMcpServers: vi.fn().mockResolvedValue({}),
-    readFile: vi.fn().mockResolvedValue({}),
-    rewindFiles: vi.fn().mockResolvedValue({}),
-    applyFlagSettings: vi.fn().mockResolvedValue(undefined),
-    stopTask: vi.fn().mockResolvedValue(undefined),
-    streamInput: vi.fn().mockResolvedValue(undefined),
-    backgroundTasks: vi.fn().mockResolvedValue(false),
     close: vi.fn(() => {
       done = true
       resolveWait?.()
       resolveWait = null
     }),
-    [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-  }) as unknown as Query
-}
-
-function makeFactory(query: Query): QueryFactory {
-  return (args: { prompt: AsyncIterable<SDKUserMessage>; options: unknown }) => {
-    void (async () => {
-      try {
-        for await (const _ of args.prompt) {
-          /* drain */
-        }
-      } catch {
-        /* ignore */
-      }
-    })()
-    return query
-  }
+  } as unknown as IRuntimeSession
 }
 
 function setupRegistry(sessionId = 's1', bufferOpts?: { keepRecentTurns?: number }) {
   const registry = new SessionRegistry({ buffer: bufferOpts })
   registry.openSession({
     sessionId,
-    options: {},
-    queryFactory: makeFactory(makeFakeQuery()),
+    runtimeSession: makeFakeRuntimeSession(),
   })
   return registry
 }

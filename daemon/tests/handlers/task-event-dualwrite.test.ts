@@ -10,8 +10,8 @@
  * 核心回归：preparing 状态绝不能触发 ensureSessionOpen（否则 workdir 未就绪就 doOpen）。
  */
 
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { IRuntimeSession } from '../../src/runtime/interface'
 
 // ─── mocks ────────────────────────────────────────────────────────────
 
@@ -47,28 +47,17 @@ function registry(): SessionRegistry {
 
 // ─── helpers ─────────────────────────────────────────────────────────
 
-/** 可控的 prompt 流（不 yield，让 turnQueue 事件堆积供 drainAll 验证） */
-function makePromptStream(): AsyncIterable<SDKUserMessage> & { close: () => void } {
-  let closed = false
-  let resolveNext: (() => void) | null = null
-  const stream: AsyncIterable<SDKUserMessage> = {
-    [Symbol.asyncIterator]: async function* () {
-      while (true) {
-        if (closed) return
-        await new Promise<void>((r) => {
-          resolveNext = r
-        })
-        if (closed) return
-      }
+/** 创建 mock runtimeSession（不 yield 消息，让 turnQueue 事件堆积供 drainAll 验证） */
+function makeFakeRuntimeSession(): IRuntimeSession {
+  return {
+    sessionId: 'rs1',
+    messages: async function* () {
+      // 不 yield，让 turnQueue 事件堆积
+      await new Promise(() => {})
     },
-  }
-  return Object.assign(stream, {
-    close: () => {
-      closed = true
-      resolveNext?.()
-      resolveNext = null
-    },
-  })
+    interrupt: vi.fn().mockResolvedValue(undefined),
+    close: vi.fn().mockResolvedValue(undefined),
+  } as unknown as IRuntimeSession
 }
 
 const TASK_ID = 'repo1_1'
@@ -105,8 +94,7 @@ describe('pushEventToActiveSessions（投递/触发分离）', () => {
     reg.attachTurnQueue('s1', [])
     reg.openSession({
       sessionId: 's1',
-      options: {} as never,
-      prompt: makePromptStream(),
+      runtimeSession: makeFakeRuntimeSession(),
     })
     expect(reg.get('s1')!.status).toBe('idle')
     mockListSessions.mockReturnValue([makeSession('s1')])

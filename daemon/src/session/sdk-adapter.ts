@@ -1,25 +1,16 @@
 /**
- * LongLivedSession — SDK Query 长生命周期容器
+ * LongLivedSession — IRuntimeSession 代理容器
  *
- * 设计核心：一个 sessionId ↔ 一个 SDK 子进程 ↔ 多 turn。
+ * 设计核心：一个 sessionId ↔ 一个 runtimeSession ↔ 多 turn。
  *
- * 两层架构：
- *   - 生产路径（Route S）：LongLivedSession 代理 IRuntimeSession
- *     · input: consumeEvents AsyncIterable → runtime.createSession() 注入
- *     · output: messages() → events 回调 → buffer
- *   - 测试路径：直接创建 SDK query()（兼容现有测试）
+ * 架构（Route S）：LongLivedSession 代理 IRuntimeSession
+ *   - input: consumeEvents AsyncIterable → runtime.createSession() 注入
+ *   - output: runtimeSession.messages() → events 回调 → buffer
  *
  * 状态机：idle ⇄ turn-running → idle，close → closing，consumer 抛错 → dead。
  */
 
-import type {
-  Options,
-  PermissionMode,
-  Query,
-  SDKMessage,
-  SDKUserMessage,
-} from '@anthropic-ai/claude-agent-sdk'
-import { query as sdkQueryDefault } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession } from '../runtime/interface'
 
 export type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
@@ -33,30 +24,15 @@ export interface SessionEvents {
   onDead: (err: unknown) => void
 }
 
-interface QueryFactoryArgs {
-  prompt: AsyncIterable<SDKUserMessage>
-  options: Options
-}
-
-export type QueryFactory = (args: QueryFactoryArgs) => Query
-
 interface LongLivedSessionInit {
   sessionId: string
-  /** (Route S 生产路径) Runtime session — 存在时代理到 IRuntimeSession */
-  runtimeSession?: IRuntimeSession
-  /** (测试兼容路径) Claude SDK Options */
-  options?: Options
-  /** (测试兼容路径) 外部传入的 prompt 流 */
-  prompt?: AsyncIterable<SDKUserMessage>
+  runtimeSession: IRuntimeSession
   events?: Partial<SessionEvents>
-  /** (测试兼容路径) 可注入工厂 */
-  queryFactory?: QueryFactory
 }
 
 export class LongLivedSession implements IRuntimeSession {
   readonly sessionId: string
-  private readonly query?: Query
-  private readonly runtimeSession?: IRuntimeSession
+  private readonly runtimeSession: IRuntimeSession
   private readonly events: Partial<SessionEvents>
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
@@ -64,20 +40,8 @@ export class LongLivedSession implements IRuntimeSession {
 
   constructor(init: LongLivedSessionInit) {
     this.sessionId = init.sessionId
+    this.runtimeSession = init.runtimeSession
     this.events = init.events ?? {}
-
-    // Route S（生产路径）：使用 IRuntimeSession 代理
-    if (init.runtimeSession) {
-      this.runtimeSession = init.runtimeSession
-      return
-    }
-
-    // 原有路径（测试兼容）：直接创建 SDK query
-    const factory = init.queryFactory ?? sdkQueryDefault
-    this.query = factory({
-      prompt: init.prompt!,
-      options: init.options!,
-    })
   }
 
   get status(): SessionStatus {
@@ -96,12 +60,8 @@ export class LongLivedSession implements IRuntimeSession {
 
   /** IRuntimeSession.messages() — 消息输出流（拉模型） */
   async *messages(): AsyncGenerator<SDKMessage> {
-    // 统一消息源：Route S 代理到 runtimeSession，兼容路径直接消费 SDK query
-    const source = this.runtimeSession ? this.runtimeSession.messages() : this.query!
-
     try {
-      for await (const msg of source) {
-        // 统一触发 events（两条路径共享同一段逻辑，修复 Route S 裸代理缺陷）
+      for await (const msg of this.runtimeSession.messages()) {
         this.events.onMessage?.(msg)
 
         const m = msg as unknown as {
@@ -133,7 +93,7 @@ export class LongLivedSession implements IRuntimeSession {
     }
   }
 
-  /** 内部：后台消费 messages()（保留 for backward compat） */
+  /** 内部：后台消费 messages() */
   private async runConsumer(): Promise<void> {
     for await (const _ of this.messages()) {
       /* drain — events triggered inside messages() */
@@ -146,24 +106,13 @@ export class LongLivedSession implements IRuntimeSession {
     this._lastTurnAt = Date.now()
   }
 
+  // ─── IRuntimeSession 代理方法 ──────────────────────────────────────
+
   async interrupt(): Promise<void> {
-    if (this.runtimeSession) {
-      await this.runtimeSession.interrupt()
-      return
-    }
-    if (this._status !== 'turn-running') return
-    try {
-      await this.query!.interrupt()
-    } catch {
-      // SDK 端 interrupt 抛错时忽略
-    }
+    await this.runtimeSession.interrupt()
   }
 
   async close(): Promise<void> {
-    if (this.runtimeSession) {
-      await this.runtimeSession.close()
-      return
-    }
     if (this._status === 'dead') return
     this._status = 'closing'
     if (this.consumerDone) {
@@ -175,91 +124,14 @@ export class LongLivedSession implements IRuntimeSession {
     }
   }
 
-  // ─── Control methods（pass-through 到 SDK Query）─────────────────────
-
-  private requireQuery(): Query {
-    if (!this.query) {
-      throw new Error('LongLivedSession: query not available (Route S path)')
+  /** Claude-only 能力透传；Codex/OpenCode 无此方法，明确报错 */
+  async getContextUsage(): Promise<unknown> {
+    const session = this.runtimeSession as {
+      getContextUsage?: () => Promise<unknown>
     }
-    return this.query
-  }
-
-  setModel(model?: string): Promise<void> {
-    return this.requireQuery().setModel(model)
-  }
-  setPermissionMode(mode: PermissionMode): Promise<void> {
-    return this.requireQuery().setPermissionMode(mode)
-  }
-  setMaxThinkingTokens(n: number | null): Promise<void> {
-    return this.requireQuery().setMaxThinkingTokens(n)
-  }
-  initializationResult(): ReturnType<Query['initializationResult']> {
-    return this.requireQuery().initializationResult()
-  }
-  supportedCommands(): ReturnType<Query['supportedCommands']> {
-    return this.requireQuery().supportedCommands()
-  }
-  supportedModels(): ReturnType<Query['supportedModels']> {
-    return this.requireQuery().supportedModels()
-  }
-  supportedAgents(): ReturnType<Query['supportedAgents']> {
-    return this.requireQuery().supportedAgents()
-  }
-  mcpServerStatus(): ReturnType<Query['mcpServerStatus']> {
-    return this.requireQuery().mcpServerStatus()
-  }
-  async getContextUsage(): ReturnType<Query['getContextUsage']> {
-    if (this.runtimeSession) {
-      // Claude-only 能力透传；Codex/OpenCode 无此方法，明确报错
-      const session = this.runtimeSession as {
-        getContextUsage?: () => ReturnType<Query['getContextUsage']>
-      }
-      if (session.getContextUsage) {
-        return session.getContextUsage()
-      }
-      throw new Error('LongLivedSession: getContextUsage not available for this runtime session')
+    if (session.getContextUsage) {
+      return session.getContextUsage()
     }
-    return this.requireQuery().getContextUsage()
-  }
-  reloadPlugins(): ReturnType<Query['reloadPlugins']> {
-    return this.requireQuery().reloadPlugins()
-  }
-  accountInfo(): ReturnType<Query['accountInfo']> {
-    return this.requireQuery().accountInfo()
-  }
-  seedReadState(path: string, mtime: number): Promise<void> {
-    return this.requireQuery().seedReadState(path, mtime)
-  }
-  reconnectMcpServer(name: string): Promise<void> {
-    return this.requireQuery().reconnectMcpServer(name)
-  }
-  toggleMcpServer(name: string, enabled: boolean): Promise<void> {
-    return this.requireQuery().toggleMcpServer(name, enabled)
-  }
-  setMcpServers(
-    servers: Parameters<Query['setMcpServers']>[0],
-  ): ReturnType<Query['setMcpServers']> {
-    return this.requireQuery().setMcpServers(servers)
-  }
-  stopTask(taskId: string): Promise<void> {
-    return this.requireQuery().stopTask(taskId)
-  }
-  backgroundTasks(toolUseId?: string): Promise<boolean> {
-    return this.requireQuery().backgroundTasks(toolUseId)
-  }
-  readFile(
-    path: string,
-    options?: Parameters<Query['readFile']>[1],
-  ): ReturnType<Query['readFile']> {
-    return this.requireQuery().readFile(path, options)
-  }
-  rewindFiles(
-    userMessageId: string,
-    options?: Parameters<Query['rewindFiles']>[1],
-  ): ReturnType<Query['rewindFiles']> {
-    return this.requireQuery().rewindFiles(userMessageId, options)
-  }
-  applyFlagSettings(settings: Parameters<Query['applyFlagSettings']>[0]): Promise<void> {
-    return this.requireQuery().applyFlagSettings(settings)
+    throw new Error('LongLivedSession: getContextUsage not available for this runtime session')
   }
 }

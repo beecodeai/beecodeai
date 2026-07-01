@@ -5,11 +5,10 @@
  * 禁止导入 registry.ts（避免循环依赖）。
  */
 
-import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { TaskEvent } from '../schemas/task-events'
 import type { FirstPromptContext } from '../services/event-formatter'
 import type { SessionStreamBuffer, SessionStreamBufferManagerOptions } from './buffer'
-import type { LongLivedSession, QueryFactory } from './sdk-adapter'
+import type { LongLivedSession } from './sdk-adapter'
 import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 
 export type SessionEntryStatus =
@@ -64,13 +63,10 @@ export interface SessionRegistryOptions {
 
 export interface OpenSessionArgs {
   sessionId: string
-  options?: Options
   runtimeSession?: import('../runtime/interface').IRuntimeSession
   runtimeType?: string
-  prompt?: AsyncIterable<SDKUserMessage>
   agentId?: string
   taskId?: string
   firstPromptContext?: FirstPromptContext
   initialEvents?: TaskEvent[]
-  queryFactory?: QueryFactory
 }
