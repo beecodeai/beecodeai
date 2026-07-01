@@ -396,7 +396,6 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
         type: 'stage_changed' as const,
         author_id: 'agent-a',
         author_type: 'agent' as const,
-        author_task_id: task.id,
         created_at: now + 3,
         old_stage: 'developing',
         new_stage: 'reviewing',
@@ -500,82 +499,5 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
     expect(comments[0].content).toBe('A')
     expect(comments[1].content).toBe('B')
     expect(comments[2].content).toBe('C')
-  })
-})
-
-describe('handleTaskEventSync author_task_id 校验', () => {
-  let tmpDir: string
-  let prevEnv: string | undefined
-  let dbModule: typeof import('../../src/db/database.js')
-  let taskEventModule: typeof import('../../src/handlers/task-event.js')
-  let taskDbModule: typeof import('../../src/db/tasks.js')
-
-  beforeEach(async () => {
-    vi.resetModules()
-    tmpDir = mkdtempSync(join(tmpdir(), 'beecodeai-throw-'))
-    prevEnv = process.env[DB_PATH_ENV]
-    process.env[DB_PATH_ENV] = join(tmpDir, 'test.db')
-    dbModule = await import('../../src/db/database.js')
-    taskEventModule = await import('../../src/handlers/task-event.js')
-    taskDbModule = await import('../../src/db/tasks.js')
-  })
-
-  afterEach(() => {
-    dbModule.closeDatabase()
-    if (prevEnv === undefined) delete process.env[DB_PATH_ENV]
-    else process.env[DB_PATH_ENV] = prevEnv
-    rmSync(tmpDir, { recursive: true, force: true })
-  })
-
-  it('agent 事件无 author_task_id → throw', () => {
-    const db = dbModule.getDatabase()
-    const task = taskDbModule.createTask(db, { repo_id: 'r', title: 'T' })
-
-    expect(() =>
-      taskEventModule.handleTaskEventSync({
-        id: 0,
-        task_id: task.id,
-        type: 'comment',
-        author_id: 'agent-a',
-        author_type: 'agent',
-        created_at: Date.now(),
-        content: 'test',
-      }),
-    ).toThrow('author_task_id is required for agent events')
-  })
-
-  it('agent 事件有 author_task_id → 正常写入', () => {
-    const db = dbModule.getDatabase()
-    const task = taskDbModule.createTask(db, { repo_id: 'r', title: 'T' })
-
-    expect(() =>
-      taskEventModule.handleTaskEventSync({
-        id: 0,
-        task_id: task.id,
-        type: 'comment',
-        author_id: 'agent-a',
-        author_type: 'agent',
-        author_task_id: task.id,
-        created_at: Date.now(),
-        content: 'test',
-      }),
-    ).not.toThrow()
-  })
-
-  it('human 事件无 author_task_id → 不报错', () => {
-    const db = dbModule.getDatabase()
-    const task = taskDbModule.createTask(db, { repo_id: 'r', title: 'T' })
-
-    expect(() =>
-      taskEventModule.handleTaskEventSync({
-        id: 0,
-        task_id: task.id,
-        type: 'comment',
-        author_id: null,
-        author_type: 'human',
-        created_at: Date.now(),
-        content: 'test',
-      }),
-    ).not.toThrow()
   })
 })

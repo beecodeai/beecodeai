@@ -53,7 +53,7 @@ const messages = await client.session.messages({ path: { id: sessionId } })
 console.log('\n最终消息:')
 for (const msg of messages.data) {
   const textParts = msg.parts.filter((p) => p.type === 'text').map((p) => p.text)
-  console.log('  role=' + msg.info.role + ':', textParts.join(' '))
+  console.log(`  role=${msg.info.role}:`, textParts.join(' '))
 }
 
 server.close()

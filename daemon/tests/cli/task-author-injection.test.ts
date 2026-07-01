@@ -27,12 +27,10 @@ describe('task CLI author 注入', () => {
     vi.mocked(apiCall).mockReset()
     vi.mocked(apiCall).mockResolvedValue([])
     process.env.BEECODEAI_AGENT_ID = 'claude-dev'
-    process.env.BEECODEAI_TASK_ID = 'test-task-1'
   })
 
   afterEach(() => {
     delete process.env.BEECODEAI_AGENT_ID
-    delete process.env.BEECODEAI_TASK_ID
   })
 
   async function runTaskCommand(args: string[]): Promise<void> {
@@ -48,7 +46,6 @@ describe('task CLI author 注入', () => {
       title: 'T',
       author_id: 'claude-dev',
       author_type: 'agent',
-      author_task_id: 'test-task-1',
     })
   })
 
@@ -59,7 +56,6 @@ describe('task CLI author 注入', () => {
       title: 'New',
       author_id: 'claude-dev',
       author_type: 'agent',
-      author_task_id: 'test-task-1',
     })
   })
 
@@ -69,7 +65,6 @@ describe('task CLI author 注入', () => {
       id: 'i1',
       author_id: 'claude-dev',
       author_type: 'agent',
-      author_task_id: 'test-task-1',
     })
   })
 
@@ -80,7 +75,6 @@ describe('task CLI author 注入', () => {
       add: ['a1'],
       author_id: 'claude-dev',
       author_type: 'agent',
-      author_task_id: 'test-task-1',
     })
   })
 
@@ -91,7 +85,6 @@ describe('task CLI author 注入', () => {
       related_task_id: 'i2',
       author_id: 'claude-dev',
       author_type: 'agent',
-      author_task_id: 'test-task-1',
     })
   })
 
@@ -112,7 +105,6 @@ describe('task CLI author 注入', () => {
       id: 'i1',
       author_id: 'another-agent',
       author_type: 'agent',
-      author_task_id: 'test-task-1',
     })
   })
 })
@@ -122,12 +114,10 @@ describe('comment CLI author 注入', () => {
     vi.mocked(apiCall).mockReset()
     vi.mocked(apiCall).mockResolvedValue([])
     process.env.BEECODEAI_AGENT_ID = 'claude-dev'
-    process.env.BEECODEAI_TASK_ID = 'test-task-1'
   })
 
   afterEach(() => {
     delete process.env.BEECODEAI_AGENT_ID
-    delete process.env.BEECODEAI_TASK_ID
   })
 
   async function runCommentCommand(args: string[]): Promise<void> {
@@ -143,7 +133,6 @@ describe('comment CLI author 注入', () => {
       content: 'hello',
       author_id: 'claude-dev',
       author_type: 'agent',
-      author_task_id: 'test-task-1',
     })
   })
 

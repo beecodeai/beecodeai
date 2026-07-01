@@ -107,7 +107,6 @@ interface TaskEventDbRow {
   type: string
   authorId: string | null
   authorType: string
-  authorTaskId: string | null
   createdAt: number
   content: string | null
   oldTitle: string | null
@@ -136,7 +135,6 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
     task_id: row.taskId,
     author_id: row.authorId,
     author_type: authorType,
-    author_task_id: row.authorTaskId ?? null,
     created_at: row.createdAt,
   }
 

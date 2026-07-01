@@ -91,7 +91,7 @@ async function main() {
     })
     console.log('   消息数量:', messagesAfter.data.length)
     for (const msg of messagesAfter.data) {
-      console.log('   Message: role=' + msg.info.role + ', parts=' + msg.parts.length)
+      console.log(`   Message: role=${msg.info.role}, parts=${msg.parts.length}`)
       for (const part of msg.parts) {
         console.log('     Part type:', part.type)
       }
@@ -128,7 +128,7 @@ async function main() {
     console.log('   收集到', eventCount, '个事件')
     console.log('   事件类型分布:')
     for (const [type, count] of eventTypes) {
-      console.log('     ' + type + ':', count)
+      console.log(`     ${type}:`, count)
     }
 
     // 8. 测试 promptAsync（异步模式）+ SSE 监听
@@ -179,7 +179,7 @@ async function main() {
     }
     console.log('   事件类型分布:')
     for (const [type, count] of asyncEventTypes) {
-      console.log('     ' + type + ':', count)
+      console.log(`     ${type}:`, count)
     }
 
     // 检查 message.part.updated 事件中的 Part 类型
@@ -188,10 +188,10 @@ async function main() {
     for (const e of partEvents) {
       const part = e.properties?.part
       if (part) {
-        let desc = '     Part type: ' + part.type
-        if (part.type === 'text') desc += ' — ' + JSON.stringify((part.text || '').substring(0, 60))
+        let desc = `     Part type: ${part.type}`
+        if (part.type === 'text') desc += ` — ${JSON.stringify((part.text || '').substring(0, 60))}`
         if (part.type === 'reasoning') desc += ' — reasoning'
-        if (part.type === 'tool') desc += ' — ' + part.tool + ' (' + part.state?.status + ')'
+        if (part.type === 'tool') desc += ` — ${part.tool} (${part.state?.status})`
         if (part.type === 'step-start') desc += ' — step-start'
         if (part.type === 'step-finish') desc += ' — step-finish'
         console.log(desc)

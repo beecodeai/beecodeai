@@ -24,7 +24,6 @@ export class ClaudeRuntime implements IRuntime {
       opts.sessionId,
       opts.agentId,
       { PreToolUse: buildImageReadGuardHooks(opts.providerEnv) },
-      opts.taskId,
     )
 
     return new ClaudeRuntimeSession({

@@ -87,34 +87,6 @@ export function getAgentId(): string {
   throw new Error('BEECODEAI_AGENT_ID 环境变量未设置，且无法从工作目录解析 Agent 身份')
 }
 
-/**
- * 从 CWD 路径解析 task id。
- *
- * workdir 路径格式：<beecodeaiDir>/workdirs/<agentId>/<taskId>/...
- * 复用 getBeecodeaiDir() 确保路径来源与 workdir.ts:42 一致。
- */
-export function resolveTaskIdFromCwd(_cwd?: string): string | null {
-  const root = join(getBeecodeaiDir(), 'workdirs')
-  const cwd = _cwd ?? process.cwd()
-  if (!cwd.startsWith(root + sep)) return null
-  // segments: [agentId, taskId, ...subdirectory]
-  return cwd.slice(root.length + 1).split(sep)[1] ?? null
-}
-
-/**
- * 读取当前调用者的 author_task_id（agent 所属 session 的 task_id）
- *
- * 优先级：
- * 1. BEECODEAI_TASK_ID 环境变量（daemon buildAgentSdkOptions / CodexRuntime 注入）
- * 2. CWD 路径解析（OpenCode 等无法注入 env 的 runtime 兜底）
- */
-export function getAuthorTaskId(): string | null {
-  const id = process.env.BEECODEAI_TASK_ID
-  if (id) return id
-
-  return resolveTaskIdFromCwd()
-}
-
 const DAEMON_OPS_COMMANDS = [
   'run',
   'install',
