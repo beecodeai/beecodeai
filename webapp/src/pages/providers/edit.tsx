@@ -120,6 +120,7 @@ export function ProviderEdit() {
           <FormField label="排序">
             <Input
               type="number"
+              step="1"
               value={order}
               onChange={(e) => setOrder(e.target.value)}
               placeholder="留空则按 ID 排序"
