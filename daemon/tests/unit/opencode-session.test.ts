@@ -138,19 +138,23 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
 // ─── SSE 错误事件处理 ──────────────────────────────────────────────
 
 describe('OpenCodeRuntimeSession — SSE error handling', () => {
-  it('message.updated with error + empty parts → session.idle 产 error result', async () => {
+  it('message.updated with error, no parts → session.idle 产 error result', async () => {
     const { client } = mockClient({
       streamEvents: [
         {
           type: 'message.updated',
           properties: {
             sessionID: 'ses_test',
-            message: {
-              info: {
-                role: 'assistant',
-                error: { name: 'APIError', data: { message: 'Not Found' } },
+            // 真实 SSE: properties.info = MessageInfo，不含 parts
+            info: {
+              role: 'assistant',
+              error: {
+                name: 'APIError',
+                data: {
+                  message: 'Not Found',
+                  metadata: { url: 'https://example.com/messages' },
+                },
               },
-              parts: [],
             },
           },
         },
@@ -179,6 +183,7 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
     expect(result.subtype).toBe('error_during_execution')
     expect(result.is_error).toBe(true)
     expect(result.result).toContain('Not Found')
+    expect(result.result).toContain('https://example.com/messages')
   })
 
   it('session.idle without prior error → 正常 success result', async () => {
@@ -206,19 +211,25 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
     expect(result.subtype).toBe('success')
   })
 
-  it('message.updated with error but has parts → 不触发 error（正常转换 parts）', async () => {
+  it('message.updated with error but parts received → success（不触发 error）', async () => {
     const { client } = mockClient({
       streamEvents: [
+        // 先收到 part → hasReceivedParts = true
+        {
+          type: 'message.part.updated',
+          properties: {
+            sessionID: 'ses_test',
+            part: { type: 'text', text: 'partial', time: { start: 1, end: 2 } },
+          },
+        },
+        // 后收到 message.updated with error → 但因 hasReceivedParts，不覆盖
         {
           type: 'message.updated',
           properties: {
             sessionID: 'ses_test',
-            message: {
-              info: {
-                role: 'assistant',
-                error: { name: 'WarningError', data: { message: 'warning' } },
-              },
-              parts: [{ type: 'text', text: 'partial', time: { start: 1, end: 2 } }],
+            info: {
+              role: 'assistant',
+              error: { name: 'WarningError', data: { message: 'warning' } },
             },
           },
         },
@@ -240,7 +251,7 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
       messages.push(msg)
     }
 
-    // 只有当 parts 为空时 message.updated error 才触发 error result
+    // 已收到 parts，不触发 error result
     const resultMsgs = messages.filter((m) => (m as Record<string, unknown>).type === 'result')
     expect(resultMsgs).toHaveLength(1)
     const result = resultMsgs[0] as Record<string, unknown>

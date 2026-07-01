@@ -122,6 +122,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         const pendingParts = new Map<string, { type: 'text' | 'thinking'; content: string }>()
         let hasResult = false
         let messageError: string | null = null
+        let hasReceivedParts = false
         try {
           for await (const event of stream) {
             // 容错处理：event 可能是未声明的类型
@@ -137,6 +138,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
               case 'message.part.updated': {
                 const part = props?.part as Record<string, unknown> | undefined
                 if (part) {
+                  hasReceivedParts = true
                   const partType = part.type as string
                   const partId = part.id as string
 
@@ -165,17 +167,18 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 break
               }
               case 'message.updated': {
-                // 检测 message 级错误（模型调用失败且无 parts）
-                const message = props?.message as Record<string, unknown> | undefined
-                const msgInfo = message?.info as Record<string, unknown> | undefined
+                // 检测 message 级错误（模型调用失败）
+                // SSE 事件结构: properties.info = MessageInfo { role, error, ... }
+                // 不含 parts — parts 通过独立的 message.part.updated 事件发送
+                const msgInfo = props?.info as Record<string, unknown> | undefined
                 if (msgInfo?.error) {
-                  const parts = message?.parts as unknown[] | undefined
-                  if (!parts || parts.length === 0) {
-                    const errInfo = msgInfo.error as Record<string, unknown>
-                    const errData = errInfo.data as Record<string, unknown> | undefined
-                    messageError =
-                      (errData?.message as string) || (errInfo.name as string) || 'Unknown error'
-                  }
+                  const errInfo = msgInfo.error as Record<string, unknown>
+                  const errData = errInfo.data as Record<string, unknown> | undefined
+                  const errMsg =
+                    (errData?.message as string) || (errInfo.name as string) || 'Unknown error'
+                  const metadata = errData?.metadata as Record<string, unknown> | undefined
+                  const url = metadata?.url as string | undefined
+                  messageError = url ? `${errMsg} (${url})` : errMsg
                 }
                 break
               }
@@ -203,7 +206,9 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
 
                 // turn 完成
                 if (!hasResult) {
-                  if (messageError) {
+                  // messageError 仅当未收到任何 parts 时才生效（完全失败）
+                  // 有 parts 意味着模型产生了部分输出，不应被 error 覆盖
+                  if (messageError && !hasReceivedParts) {
                     yield toSDKMessage({
                       type: 'result',
                       status: 'error',
