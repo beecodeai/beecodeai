@@ -27,14 +27,25 @@
 
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { getDatabase } from '../db/database'
-import { getLastConsumedEventId, updateConsumedEventId } from '../db/sessions'
+import { updateConsumedEventId } from '../db/sessions'
 import type { TaskEvent } from '../schemas/task-events'
 import type { TurnQueue } from '../session/turn-queue'
 import { buildFirstPrompt, type FirstPromptContext, formatBatch } from './event-formatter'
 
-/** 判断事件是否由当前 Agent 自己发出（用于回声过滤） */
-function isSelfAuthored(event: TaskEvent, agentId: string): boolean {
-  return event.author_type === 'agent' && event.author_id === agentId
+/** 判断事件是否由当前 Agent 自己发出（用于回声过滤）。
+ *
+ * 规则：
+ * 1. author_task_id 为空（历史事件 / human / system）→ 不过滤，让 agent 看到完整上下文
+ * 2. author_task_id 非空 → 仅在 author 匹配 + author_task_id 匹配当前 task 时过滤
+ *    即：只过滤 agent 在同一 task 的当前 session 中自己产出的事件，防止回声死循环。
+ *    跨 task 的事件（例：agent 在 task B 的 session 中给 task A 发评论）不过滤。
+ */
+function isSelfAuthored(event: TaskEvent, agentId: string, taskId: string): boolean {
+  if (event.author_type !== 'agent' || event.author_id !== agentId) return false
+  // 历史事件（无 author_task_id）不过滤，保留完整上下文
+  if (!event.author_task_id) return false
+  // 仅在当前 task 上下文中产出的事件才过滤
+  return event.author_task_id === taskId
 }
 
 /** 把字符串包装成 SDKUserMessage */
@@ -50,7 +61,7 @@ export interface ConsumeEventsOptions {
   sessionId: string
   agentId: string
   turnQueue: TurnQueue<TaskEvent>
-  /** Task 上下文，用于 buildFirstPrompt */
+  /** Task / Agent / Repo 上下文，用于 buildFirstPrompt */
   firstPromptContext: FirstPromptContext
   /**
    * 即将 yield 给 SDK 前调用，让上层标记 turn 开始。
@@ -70,33 +81,21 @@ export interface ConsumeEventsOptions {
  */
 export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator<SDKUserMessage> {
   const { sessionId, agentId, turnQueue, firstPromptContext, onTurnStart } = opts
-  // 恢复 session：SDK resume 已恢复完整对话历史，跳过 buildFirstPrompt（避免重复输出 header）
-  let hasDeliveredFirst = firstPromptContext?.isResume ?? false
-  // 消费水位（id 去重安全网）：初始从 DB 读（新建 session = 0；恢复 = 上次消费点，
-  // 与 doOpen 的 listTaskEvents 起点一致）。处理 listTaskEvents 历史快照与
-  // pushEventToActiveSessions 实时投递在极端并发下拉到同一事件的情况 —— 只处理
-  // id > lastConsumed 的事件。
-  let lastConsumed = getLastConsumedEventId(getDatabase(), sessionId)
+  const taskId = firstPromptContext.task.id
+  let hasDeliveredFirst = false
 
   while (true) {
     // 1. 批量取走所有事件（阻塞等至少一条）
     const batch = await turnQueue.drainAll()
     if (batch.length === 0) return // 队列已关闭
 
-    // 2. 过滤 + 去重：author=self 跳过；event.id <= lastConsumed 视为已消费
-    //    （同 batch 内重复 id 也会被去掉，因为处理时 lastConsumed 已推进）
-    const filtered: TaskEvent[] = []
-    for (const e of batch) {
-      if (isSelfAuthored(e, agentId)) continue
-      if (e.id <= lastConsumed) continue
-      lastConsumed = e.id
-      filtered.push(e)
-    }
+    // 2. 过滤 author=self（防回声死循环）
+    const filtered = batch.filter((e) => !isSelfAuthored(e, agentId, taskId))
 
-    // 3. 水位推进到 batch 末尾 id（含被过滤的 self/重复事件，避免恢复时重复拉取）
-    lastConsumed = Math.max(lastConsumed, batch[batch.length - 1].id)
+    // 3. 更新消费点（传给 SDK 前；用 batch 最后一条的 event.id）
+    const lastEventId = batch[batch.length - 1].id
     try {
-      updateConsumedEventId(getDatabase(), sessionId, lastConsumed)
+      updateConsumedEventId(getDatabase(), sessionId, lastEventId)
     } catch (e) {
       console.error(
         `[event-consumer] Failed to update consumed event id for session ${sessionId}:`,

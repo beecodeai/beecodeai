@@ -212,6 +212,12 @@ function collectUserCommentsBeforeAgent(taskId: string): string | undefined {
  */
 export const handleTaskTrigger: RpcHandler = async (ctx, rawParams) => {
   const params = parseInbound('task/trigger', TaskTriggerParamsSchema, rawParams)
-  const task = await triggerRecurringTask(ctx, params.id, params.author_id, params.author_type)
+  const task = await triggerRecurringTask(
+    ctx,
+    params.id,
+    params.author_id,
+    params.author_type,
+    params.author_task_id,
+  )
   return TaskRowSchema.parse(task)
 }

@@ -210,20 +210,8 @@ describe('SessionRegistry (事件驱动重构后)', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onStatusChange })
     const { factory } = makeFakeQueryFactory()
 
-    // 模拟生产路径：先 registerPlaceholder（preparing），再 attachTurnQueue（含历史事件），再 openSession（idle）
+    // 模拟生产路径：先 registerPlaceholder（preparing），再 openSession（idle）
     registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [
-      {
-        id: 1,
-        task_id: 'i1',
-        type: 'agents_updated',
-        author_id: 'boss',
-        author_type: 'human',
-        created_at: Date.now(),
-        add: ['a1'],
-        remove: [],
-      } as never,
-    ])
     expect(registry.get('s1')!.status).toBe('preparing')
 
     registry.openSession({
@@ -235,6 +223,18 @@ describe('SessionRegistry (事件驱动重构后)', () => {
         task: { id: 'i1', title: 'T' },
         repo: undefined,
       },
+      initialEvents: [
+        {
+          id: 1,
+          task_id: 'i1',
+          type: 'agents_updated',
+          author_id: 'boss',
+          author_type: 'human',
+          created_at: Date.now(),
+          add: ['a1'],
+          remove: [],
+        } as never,
+      ],
       queryFactory: factory,
     })
 
@@ -525,7 +525,6 @@ describe('SessionRegistry (事件驱动重构后)', () => {
   it('openSession reuses preparing entry', () => {
     const registry = new SessionRegistry()
     const placeholder = registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
     const ps = makePromptStream()
     const entry = registry.openSession({
       sessionId: 's1',
@@ -547,7 +546,6 @@ describe('SessionRegistry (事件驱动重构后)', () => {
   it('openSession with preparing entry does not create new buffer', () => {
     const registry = new SessionRegistry()
     const placeholder = registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
     const bufferBefore = placeholder.buffer
     const ps = makePromptStream()
     const entry = registry.openSession({
@@ -566,111 +564,5 @@ describe('SessionRegistry (事件驱动重构后)', () => {
     expect(registry.get('s1')).toBeDefined()
     await new Promise((r) => setTimeout(r, 80))
     expect(registry.get('s1')).toBeUndefined()
-  })
-})
-
-describe('attachTurnQueue (turnQueue 生命周期收口)', () => {
-  it('创建并挂载 turnQueue 到 preparing entry，initialEvents 已入队', async () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    const events = [
-      {
-        id: 1,
-        task_id: 'i1',
-        type: 'comment',
-        author_id: 'u',
-        author_type: 'human',
-        created_at: 1,
-        content: 'a',
-      },
-      {
-        id: 2,
-        task_id: 'i1',
-        type: 'comment',
-        author_id: 'u',
-        author_type: 'human',
-        created_at: 2,
-        content: 'b',
-      },
-    ] as never
-    const q = registry.attachTurnQueue('s1', events)
-    expect(q).toBeDefined()
-    // 挂到 entry（同一引用）
-    expect(registry.get('s1')!.turnQueue).toBe(q)
-    // initialEvents 已 push（drainAll 取出验证顺序与数量）
-    const drained = await q.drainAll()
-    expect(drained).toHaveLength(2)
-    expect(drained[0].id).toBe(1)
-    expect(drained[1].id).toBe(2)
-  })
-
-  it('entry 不存在时抛错', () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    expect(() => registry.attachTurnQueue('unknown', [])).toThrow(/not found/i)
-  })
-
-  it('turnQueue 已挂载时抛错（防重复挂载）', () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
-    expect(() => registry.attachTurnQueue('s1', [])).toThrow(/already attached/i)
-  })
-
-  it('挂载后 entry 仍为 preparing 状态（attach 不改变 status）', () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
-    expect(registry.get('s1')!.status).toBe('preparing')
-  })
-})
-
-describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
-  it('复用 preparing entry 但未 attach turnQueue → 抛错（强制早挂载）', () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    expect(() =>
-      registry.openSession({
-        sessionId: 's1',
-        options: {} as never,
-        prompt: makePromptStream(),
-      }),
-    ).toThrow(/not attached/i)
-  })
-
-  it('复用 preparing entry 且已 attach turnQueue → 正常 openSession', () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('s1')
-    registry.attachTurnQueue('s1', [])
-    const entry = registry.openSession({
-      sessionId: 's1',
-      options: {} as never,
-      prompt: makePromptStream(),
-    })
-    expect(entry.status).toBe('idle')
-    expect(entry.turnQueue).toBeDefined()
-  })
-
-  it('新建路径（无 placeholder）内部自动 attach，initialEvents 已入队', async () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    const entry = registry.openSession({
-      sessionId: 's1',
-      options: {} as never,
-      prompt: makePromptStream(),
-      initialEvents: [
-        {
-          id: 1,
-          task_id: 'i1',
-          type: 'comment',
-          author_id: 'u',
-          author_type: 'human',
-          created_at: 1,
-          content: 'a',
-        } as never,
-      ],
-    })
-    expect(entry.status).toBe('idle')
-    expect(entry.turnQueue).toBeDefined()
-    const drained = await entry.turnQueue.drainAll()
-    expect(drained).toHaveLength(1)
   })
 })

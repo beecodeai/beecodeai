@@ -254,6 +254,7 @@ describe('handleTaskCreate', () => {
         title: 'Test',
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
     ).rejects.toMatchObject({
       code: 'RepoNotFound',
@@ -268,6 +269,7 @@ describe('handleTaskCreate', () => {
       title: 'New task',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })) as TaskRow
     expect(r.id).toBe('repo1_1')
     expect(r.title).toBe('New task')
@@ -340,6 +342,7 @@ describe('handleTaskUpdate', () => {
         title: 'New',
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
     ).rejects.toMatchObject({
       code: 'TaskNotFound',
@@ -355,6 +358,7 @@ describe('handleTaskUpdate', () => {
       title: 'Updated',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })) as TaskRow
     expect(r.title).toBe('Updated')
     expect(handleTaskEvent).toHaveBeenCalledWith(
@@ -369,6 +373,7 @@ describe('handleTaskUpdate', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
     expect(handleTaskEvent).not.toHaveBeenCalled()
   })
@@ -685,6 +690,7 @@ describe('handleTaskUpdate — recurring 字段', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
 
     // 不应调用 updateTask（只走事件溯源）
@@ -696,7 +702,12 @@ describe('handleTaskClose', () => {
   it('not found → TaskNotFound', async () => {
     vi.mocked(getTask).mockReturnValue(undefined)
     await expect(
-      handleTaskClose(makeCtx(), { id: 'x', author_id: 'claude-dev', author_type: 'agent' }),
+      handleTaskClose(makeCtx(), {
+        id: 'x',
+        author_id: 'claude-dev',
+        author_type: 'agent',
+        author_task_id: 'test-task-1',
+      }),
     ).rejects.toMatchObject({
       code: 'TaskNotFound',
     })
@@ -710,6 +721,7 @@ describe('handleTaskClose', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })) as TaskRow
     expect(r.status).toBe('closed')
     expect(handleTaskEventSync).toHaveBeenCalledWith(
@@ -729,6 +741,7 @@ describe('handleTaskClose', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
     expect(ctx.registry.close).toHaveBeenCalledWith('s1')
     expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
@@ -742,7 +755,12 @@ describe('handleTaskReopen', () => {
   it('not found → TaskNotFound', async () => {
     vi.mocked(getTask).mockReturnValue(undefined)
     await expect(
-      handleTaskReopen(makeCtx(), { id: 'x', author_id: 'claude-dev', author_type: 'agent' }),
+      handleTaskReopen(makeCtx(), {
+        id: 'x',
+        author_id: 'claude-dev',
+        author_type: 'agent',
+        author_task_id: 'test-task-1',
+      }),
     ).rejects.toMatchObject({
       code: 'TaskNotFound',
     })
@@ -756,6 +774,7 @@ describe('handleTaskReopen', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })) as TaskRow
     expect(r.status).toBe('open')
     expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'task_reopened' }))
@@ -771,6 +790,7 @@ describe('handleTaskUpdateAgents', () => {
         add: ['a1'],
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
     ).rejects.toMatchObject({
       code: 'TaskNotFound',
@@ -784,6 +804,7 @@ describe('handleTaskUpdateAgents', () => {
         id: 'repo1_1',
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
     ).rejects.toMatchObject({
       code: 'InvalidParams',
@@ -799,6 +820,7 @@ describe('handleTaskUpdateAgents', () => {
         remove: [],
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
     ).rejects.toMatchObject({
       code: 'InvalidParams',
@@ -815,6 +837,7 @@ describe('handleTaskUpdateAgents', () => {
       add: ['a1'],
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })) as TaskRow
     expect(r.agent_ids).toContain('a1')
     expect(handleTaskEvent).toHaveBeenCalledWith(
@@ -844,6 +867,7 @@ describe('handleTaskUpdateAgents', () => {
       remove: ['a1'],
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })) as TaskRow
     expect(r.agent_ids).not.toContain('a1')
     expect(r.agent_ids).toContain('a2')
@@ -873,6 +897,7 @@ describe('handleTaskUpdateAgents', () => {
       remove: ['a1'],
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })) as TaskRow
     expect(r.agent_ids).toContain('a2')
     expect(r.agent_ids).not.toContain('a1')
@@ -923,6 +948,7 @@ describe('handleTaskUpdateAgents', () => {
       add: ['a2'],
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })) as TaskRow
 
     expect(r.agent_ids).toContain('a2')
@@ -959,6 +985,7 @@ describe('handleTaskUpdateAgents', () => {
       add: ['a2'],
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })) as TaskRow
 
     // a2 should be in agent_ids and NOT in paused_agent_ids
@@ -976,12 +1003,14 @@ describe('task handlers 透传 author', () => {
       title: 'New',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
     expect(handleTaskEventSync).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'task_created',
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
       expect.anything(),
     )
@@ -1012,6 +1041,7 @@ describe('task handlers 透传 author', () => {
         repo_id: 'repo1',
         title: 'New',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
@@ -1036,12 +1066,14 @@ describe('task handlers 透传 author', () => {
       title: 'Updated',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'title_changed',
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
     )
   })
@@ -1053,12 +1085,14 @@ describe('task handlers 透传 author', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
     expect(handleTaskEventSync).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'task_closed',
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
       expect.anything(),
     )
@@ -1071,12 +1105,14 @@ describe('task handlers 透传 author', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'task_reopened',
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
     )
   })
@@ -1090,12 +1126,14 @@ describe('task handlers 透传 author', () => {
       add: ['a1'],
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'agents_updated',
         author_id: 'claude-dev',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
     )
   })
@@ -1401,6 +1439,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
 
     // 验证 createTask 被调用，继承模板字段
@@ -1504,6 +1543,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
         type: 'comment',
         author_id: 'agent-1',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
         created_at: 300,
         content: 'Agent 回复',
       },
@@ -1513,6 +1553,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
 
     // task_closed + task_created + comment + 2 tasks_linked = 5 次
@@ -1562,6 +1603,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
         type: 'comment',
         author_id: 'agent-1',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
         created_at: 200,
         content: 'Agent 回复',
       },
@@ -1580,6 +1622,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
 
     // 3rd: comment 只收集到 Agent 评论前的用户评论
@@ -1613,6 +1656,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
         type: 'comment',
         author_id: 'agent-1',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
         created_at: 100,
         content: 'Agent 直接回复',
       },
@@ -1622,6 +1666,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
 
     // task_closed + task_created + 2 tasks_linked = 4 次，没有 comment
@@ -1643,6 +1688,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       id: 'repo1_1',
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
 
     // 只写 task_closed 事件，不创建新任务，不创建关联
@@ -1805,6 +1851,7 @@ describe('handleTaskClose — 永久关闭重复任务', () => {
       permanent: false,
       author_id: 'claude-dev',
       author_type: 'agent',
+      author_task_id: 'test-task-1',
     })
 
     // 仍创建新任务
@@ -1913,6 +1960,7 @@ describe('closeAndChainRecurringTask — 评论复制', () => {
         type: 'comment',
         author_id: 'agent-1',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
         created_at: 200,
         content: 'Agent 回复',
       } as any,
@@ -1963,6 +2011,7 @@ describe('closeAndChainRecurringTask — 评论复制', () => {
         type: 'comment',
         author_id: 'agent-1',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
         created_at: 200,
         content: 'Agent 回复',
       } as any,
@@ -2010,6 +2059,7 @@ describe('closeAndChainRecurringTask — 评论复制', () => {
         type: 'comment',
         author_id: 'agent-1',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
         created_at: 100,
         content: 'Agent 直接回复',
       } as any,
@@ -2184,6 +2234,7 @@ describe('handleTaskCopy', () => {
         type: 'comment',
         author_id: 'agent-1',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
         created_at: 200,
         content: 'Agent 回复',
       } as any,
@@ -2246,6 +2297,7 @@ describe('handleTaskCopy', () => {
         content: 'Agent 回复',
         author_id: 'agent-1',
         author_type: 'agent',
+        author_task_id: 'test-task-1',
       }),
       expect.anything(),
     )
