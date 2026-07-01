@@ -1,10 +1,11 @@
 /**
  * services/event-consumer.ts 单元测试
  *
- * consumeEvents 是 TaskEvent → SDKUserMessage 的转换层，包装 TurnQueue：
+ * consumeEvents 是 QueuedTaskEvent → SDKUserMessage 的转换层，包装 TurnQueue：
  *  - 首批触发 buildFirstPrompt（任务 header + 事件）
  *  - 恢复 session（isResume）跳过 buildFirstPrompt，直接 formatBatch
- *  - 批量 drainAll 合并 / author=self 过滤 / 消费点更新 / close 退出
+ *  - 批量 drainAll 合并 / shouldFilterSelfEcho 过滤（区分 live/history）
+ *  - 消费点更新 / close 退出
  */
 
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -21,7 +22,7 @@ import { updateConsumedEventId } from '../../src/db/sessions'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents } from '../../src/services/event-consumer'
 import type { FirstPromptContext } from '../../src/services/event-formatter'
-import { TurnQueue } from '../../src/session/turn-queue'
+import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 
 const SELF = 'self-agent'
 const NOW = 1_700_000_000_000
@@ -44,6 +45,15 @@ function makeCtx(overrides: Partial<FirstPromptContext> = {}): FirstPromptContex
     isResume: false,
     ...overrides,
   }
+}
+
+/** 包装 TaskEvent 为 QueuedTaskEvent（live = 实时 push） */
+function L(event: TaskEvent): QueuedTaskEvent {
+  return { event, source: 'live' }
+}
+/** 包装 TaskEvent 为 QueuedTaskEvent（history = DB 历史回放） */
+function H(event: TaskEvent): QueuedTaskEvent {
+  return { event, source: 'history' }
 }
 
 /** 从 async generator 拉取 n 条 yield，期间允许通过 push 推事件 */
@@ -78,7 +88,7 @@ function expectConsumed(eventId: number) {
 }
 
 function setup(opts?: { onTurnStart?: () => void; isResume?: boolean }) {
-  const q = new TurnQueue<TaskEvent>()
+  const q = new TurnQueue<QueuedTaskEvent>()
   const ctx = makeCtx({ isResume: opts?.isResume ?? false })
   const iter = consumeEvents({
     sessionId: 's1',
@@ -97,8 +107,8 @@ describe('consumeEvents', () => {
 
   it('首批事件触发 buildFirstPrompt（含任务 header，不含分配标签）', async () => {
     const { q, iter } = setup()
-    q.push(makeEvent({ id: 1, type: 'agents_updated', add: [SELF], remove: [] }))
-    q.push(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'hi' }))
+    q.push(L(makeEvent({ id: 1, type: 'agents_updated', add: [SELF], remove: [] })))
+    q.push(L(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'hi' })))
 
     const msgs = await takeN(iter, 1)
     q.close()
@@ -116,7 +126,7 @@ describe('consumeEvents', () => {
 
   it('首批事件不含 agents_updated → 仍输出 header（不含分配标签）', async () => {
     const { q, iter } = setup()
-    q.push(makeEvent({ id: 1, type: 'task_created', new_title: 'x', repo_id: 'r' }))
+    q.push(L(makeEvent({ id: 1, type: 'task_created', new_title: 'x', repo_id: 'r' })))
 
     const msgs = await takeN(iter, 1)
     q.close()
@@ -131,12 +141,12 @@ describe('consumeEvents', () => {
   it('后续批次走 formatBatch（无 header）', async () => {
     const { q, iter } = setup()
     // 首批
-    q.push(makeEvent({ id: 1, type: 'agents_updated', add: [SELF], remove: [] }))
+    q.push(L(makeEvent({ id: 1, type: 'agents_updated', add: [SELF], remove: [] })))
     const first = await takeN(iter, 1)
     expect(promptOf(first[0])).toContain('## 当前任务')
 
     // 第二批：push 触发 drainAll
-    q.push(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'next' }))
+    q.push(L(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'next' })))
     const second = await takeN(iter, 1)
     q.close()
 
@@ -148,7 +158,7 @@ describe('consumeEvents', () => {
 
   it('isResume=true 跳过 buildFirstPrompt，首批直接走 formatBatch', async () => {
     const { q, iter } = setup({ isResume: true })
-    q.push(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'resume-event' }))
+    q.push(L(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'resume-event' })))
 
     const msgs = await takeN(iter, 1)
     q.close()
@@ -164,12 +174,12 @@ describe('consumeEvents', () => {
   it('isResume=true 后续批次仍然走 formatBatch', async () => {
     const { q, iter } = setup({ isResume: true })
     // 第一批
-    q.push(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'first' }))
+    q.push(L(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'first' })))
     const m1 = await takeN(iter, 1)
     expect(promptOf(m1[0])).not.toContain('## 当前任务')
 
     // 第二批
-    q.push(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'second' }))
+    q.push(L(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'second' })))
     const m2 = await takeN(iter, 1)
     q.close()
     expect(promptOf(m2[0])).not.toContain('## 当前任务')
@@ -178,9 +188,9 @@ describe('consumeEvents', () => {
 
   it('批量 drainAll 合并：3 个事件 → 1 条消息', async () => {
     const { q, iter } = setup()
-    q.push(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'a' }))
-    q.push(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'b' }))
-    q.push(makeEvent({ id: 3, type: 'comment', author_type: 'human', content: 'c' }))
+    q.push(L(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'a' })))
+    q.push(L(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'b' })))
+    q.push(L(makeEvent({ id: 3, type: 'comment', author_type: 'human', content: 'c' })))
 
     const msgs = await takeN(iter, 1)
     // 让 generator 回到 drainAll 等待再 close，否则 vitest 报 unhandled
@@ -195,21 +205,33 @@ describe('consumeEvents', () => {
     expect(text).toContain('c')
   })
 
-  it('author=self 过滤（同 Task）：只保留 Boss 的评论', async () => {
+  // ═══════ 以下为 shouldFilterSelfEcho 测试 ═══════
+
+  it('live 源：author=self 同 Task → 过滤（防回声死循环）', async () => {
     const { q, iter } = setup()
-    // 自己的评论（同 Task）+ Boss 的评论
+    // 自己的评论（live + 同 Task）+ Boss 的评论
     q.push(
-      makeEvent({
-        id: 1,
-        type: 'comment',
-        author_type: 'agent',
-        author_id: SELF,
-        author_task_id: 'repo1_1', // 同 Task → 过滤
-        content: 'me',
-      }),
+      L(
+        makeEvent({
+          id: 1,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'repo1_1', // === event.task_id → 过滤
+          content: 'me',
+        }),
+      ),
     )
     q.push(
-      makeEvent({ id: 2, type: 'comment', author_type: 'human', author_id: null, content: 'boss' }),
+      L(
+        makeEvent({
+          id: 2,
+          type: 'comment',
+          author_type: 'human',
+          author_id: null,
+          content: 'boss',
+        }),
+      ),
     )
 
     const msgs = await takeN(iter, 1)
@@ -221,27 +243,90 @@ describe('consumeEvents', () => {
     expect(text).toContain('CDATA[boss]')
   })
 
-  it('全部 author=self（同 Task）→ 不 yield，继续等下一批', async () => {
+  it('history 源：author=self 同 Task → 不过滤（恢复上下文）⭐ 金标准1', async () => {
     const { q, iter } = setup()
+    // 自己的评论（history + 同 Task）— 模拟 reopen 加载历史
     q.push(
-      makeEvent({
-        id: 1,
-        type: 'comment',
-        author_type: 'agent',
-        author_id: SELF,
-        author_task_id: 'repo1_1', // 同 Task → 过滤
-        content: 'a',
-      }),
+      H(
+        makeEvent({
+          id: 1,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'repo1_1', // === event.task_id，但 history 源不检查
+          content: 'my-past-work',
+        }),
+      ),
     )
     q.push(
-      makeEvent({
-        id: 2,
-        type: 'comment',
-        author_type: 'agent',
-        author_id: SELF,
-        author_task_id: 'repo1_1', // 同 Task → 过滤
-        content: 'b',
-      }),
+      L(
+        makeEvent({
+          id: 2,
+          type: 'comment',
+          author_type: 'human',
+          author_id: null,
+          content: 'boss',
+        }),
+      ),
+    )
+
+    const msgs = await takeN(iter, 1)
+    q.close()
+
+    const text = promptOf(msgs[0])
+    // history 源自己的事件不被过滤，保留在输出中
+    expect(text).toContain('CDATA[my-past-work]')
+    expect(text).toContain('CDATA[boss]')
+  })
+
+  it('history 源：全部是自己的事件 → 不跳过，正常 yield ⭐ 金标准1b', async () => {
+    const { q, iter } = setup()
+    q.push(
+      H(
+        makeEvent({
+          id: 1,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'repo1_1',
+          content: 'my-only-event',
+        }),
+      ),
+    )
+
+    const msgs = await takeN(iter, 1)
+    q.close()
+
+    expect(msgs).toHaveLength(1)
+    const text = promptOf(msgs[0])
+    expect(text).toContain('CDATA[my-only-event]')
+  })
+
+  it('live 源：全部 author=self 同 Task → 不 yield，继续等下一批 ⭐ 金标准2', async () => {
+    const { q, iter } = setup()
+    q.push(
+      L(
+        makeEvent({
+          id: 1,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'repo1_1', // 同 Task → 过滤
+          content: 'a',
+        }),
+      ),
+    )
+    q.push(
+      L(
+        makeEvent({
+          id: 2,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'repo1_1', // 同 Task → 过滤
+          content: 'b',
+        }),
+      ),
     )
 
     // 启动 generator：drainAll 拿到事件后过滤 → 更新消费点 → continue 又回到 drainAll 阻塞
@@ -258,7 +343,15 @@ describe('consumeEvents', () => {
 
     // 推一个非 self 事件 → 应该 yield
     q.push(
-      makeEvent({ id: 3, type: 'comment', author_type: 'human', author_id: null, content: 'real' }),
+      L(
+        makeEvent({
+          id: 3,
+          type: 'comment',
+          author_type: 'human',
+          author_id: null,
+          content: 'real',
+        }),
+      ),
     )
     const r1 = await pending
     q.close()
@@ -269,78 +362,90 @@ describe('consumeEvents', () => {
     expect(text).not.toMatch(/\bb\b/)
   })
 
-  it('author=self 但 author_task_id=null → 不过滤（历史数据兼容）', async () => {
+  it('live 源：author=self 但 author_task_id=null → 不过滤（历史数据兼容）', async () => {
     const { q, iter } = setup()
-    // 自己的评论且 author_task_id 为 null → 不过滤，正常展示
     q.push(
-      makeEvent({
-        id: 1,
-        type: 'comment',
-        author_type: 'agent',
-        author_id: SELF,
-        author_task_id: null, // 历史数据 → 不过滤
-        content: 'self-but-no-task-id',
-      }),
+      L(
+        makeEvent({
+          id: 1,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: null, // 历史数据 → 不过滤
+          content: 'self-but-no-task-id',
+        }),
+      ),
     )
 
     const msgs = await takeN(iter, 1)
     q.close()
 
     const text = promptOf(msgs[0])
-    // 未被过滤，内容出现在输出中
     expect(text).toContain('CDATA[self-but-no-task-id]')
   })
 
-  it('author=self 但 author_task_id 不同（跨 Task）→ 不过滤', async () => {
+  it('live 源：author=self 但 author_task_id 不同（跨 Task）→ 不过滤 ⭐ 金标准3', async () => {
     const { q, iter } = setup()
-    // 自己的评论但 author_task_id 指向另一个 task → 不过滤（跨 Task 操作）
     q.push(
-      makeEvent({
-        id: 1,
-        type: 'comment',
-        author_type: 'agent',
-        author_id: SELF,
-        author_task_id: 'other_task_999', // 不同 Task → 不过滤
-        content: 'self-cross-task',
-      }),
+      L(
+        makeEvent({
+          id: 1,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'other_task_999', // 不同 Task → 不过滤
+          content: 'self-cross-task',
+        }),
+      ),
     )
 
     const msgs = await takeN(iter, 1)
     q.close()
 
     const text = promptOf(msgs[0])
-    // 未被过滤，内容出现在输出中
     expect(text).toContain('CDATA[self-cross-task]')
   })
 
+  // ═══════ 消费点 / 去重 / 边界 ═══════
+
   it('消费点更新：yield 后 lastConsumedEventId = batch 末尾 event.id', async () => {
     const { q, iter } = setup()
-    q.push(makeEvent({ id: 10, type: 'comment', author_type: 'human', content: 'x' }))
-    q.push(makeEvent({ id: 11, type: 'comment', author_type: 'human', content: 'y' }))
+    q.push(L(makeEvent({ id: 10, type: 'comment', author_type: 'human', content: 'x' })))
+    q.push(L(makeEvent({ id: 11, type: 'comment', author_type: 'human', content: 'y' })))
     await takeN(iter, 1)
     q.close()
     expectConsumed(11)
   })
 
-  it('消费点更新包含被过滤的事件（self 事件也算已消费）', async () => {
+  it('消费点更新包含被过滤的事件（live self 事件也算已消费）⭐ 金标准4', async () => {
     const { q, iter } = setup()
-    // Boss 评论 + 自己评论（同 Task，id 更大）→ 应记录最大 id（包括被过滤的）
+    // Boss 评论 + 自己评论（live + 同 Task，id 更大）→ 应记录最大 event.id（含被过滤的）
     q.push(
-      makeEvent({ id: 5, type: 'comment', author_type: 'human', author_id: null, content: 'boss' }),
+      L(
+        makeEvent({
+          id: 5,
+          type: 'comment',
+          author_type: 'human',
+          author_id: null,
+          content: 'boss',
+        }),
+      ),
     )
     q.push(
-      makeEvent({
-        id: 99,
-        type: 'comment',
-        author_type: 'agent',
-        author_id: SELF,
-        author_task_id: 'repo1_1', // 同 Task → 过滤
-        content: 'me',
-      }),
+      L(
+        makeEvent({
+          id: 99,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'repo1_1',
+          content: 'me',
+        }),
+      ),
     )
     await takeN(iter, 1)
     q.close()
-    expectConsumed(99) // 即使被过滤，仍按 batch 末尾 id 标记
+    expectConsumed(99) // 即使被过滤，仍按 batch 末尾 event.id 标记
   })
 
   it('updateConsumedEventId 抛错时不阻塞 yield（容错）', async () => {
@@ -349,7 +454,7 @@ describe('consumeEvents', () => {
     })
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { q, iter } = setup()
-    q.push(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'ok' }))
+    q.push(L(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'ok' })))
     const msgs = await takeN(iter, 1)
     q.close()
     errSpy.mockRestore()
@@ -360,7 +465,7 @@ describe('consumeEvents', () => {
 
   it('close 后 drainAll 返回 [] → generator 退出', async () => {
     const { q, iter } = setup()
-    q.push(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'x' }))
+    q.push(L(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'x' })))
     await takeN(iter, 1)
     q.close()
 
@@ -380,11 +485,11 @@ describe('consumeEvents', () => {
   it('onTurnStart 在每次 yield 前调用', async () => {
     const onTurnStart = vi.fn()
     const { q, iter } = setup({ onTurnStart })
-    q.push(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'a' }))
+    q.push(L(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'a' })))
     await takeN(iter, 1)
     expect(onTurnStart).toHaveBeenCalledTimes(1)
 
-    q.push(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'b' }))
+    q.push(L(makeEvent({ id: 2, type: 'comment', author_type: 'human', content: 'b' })))
     await takeN(iter, 1)
     q.close()
     expect(onTurnStart).toHaveBeenCalledTimes(2)
@@ -394,14 +499,16 @@ describe('consumeEvents', () => {
     const onTurnStart = vi.fn()
     const { q, iter } = setup({ onTurnStart })
     q.push(
-      makeEvent({
-        id: 1,
-        type: 'comment',
-        author_type: 'agent',
-        author_id: SELF,
-        author_task_id: 'repo1_1', // 同 Task → 过滤
-        content: 'me',
-      }),
+      L(
+        makeEvent({
+          id: 1,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'repo1_1', // 同 Task → 过滤
+          content: 'me',
+        }),
+      ),
     )
     void iter.next()
     await new Promise((r) => setTimeout(r, 30))
@@ -409,36 +516,80 @@ describe('consumeEvents', () => {
     expect(onTurnStart).not.toHaveBeenCalled()
   })
 
-  it('id 去重安全网：同 id 事件只消费一次（listTaskEvents 历史快照与 enqueue 实时投递重叠）', async () => {
+  it('id 去重安全网：同 event.id 事件只消费一次（listTaskEvents 历史快照与 enqueue 实时投递重叠）', async () => {
     const { q, iter } = setup()
-    // 同一事件 id=5 被 push 两次：模拟 listTaskEvents 拉到 + pushEventToActiveSessions 又投递
-    q.push(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'unique-dup-token' }))
-    q.push(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'unique-dup-token' }))
+    // 同一事件 id=5 被 push 两次（一次 history，一次 live）：模拟历史快照 + 实时投递重叠
+    q.push(
+      H(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'unique-dup-token' })),
+    )
+    q.push(
+      L(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'unique-dup-token' })),
+    )
 
     const msgs = await takeN(iter, 1)
     q.close()
 
     expect(msgs).toHaveLength(1)
     const text = promptOf(msgs[0])
-    // 去重前会渲染两次，去重后只渲染一次
     expect((text.match(/unique-dup-token/g) ?? []).length).toBe(1)
   })
 
-  it('id 去重：跨批次重复 id 也只消费一次', async () => {
+  it('id 去重：跨批次重复 event.id 也只消费一次', async () => {
     const { q, iter } = setup()
     // 首批：id=5
-    q.push(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'first' }))
+    q.push(L(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'first' })))
     const first = await takeN(iter, 1)
     expect(promptOf(first[0])).toContain('first')
 
     // 第二批：id=5（重复，应被去重跳过）+ id=6（新，应消费）
-    q.push(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'first' }))
-    q.push(makeEvent({ id: 6, type: 'comment', author_type: 'human', content: 'second' }))
+    q.push(L(makeEvent({ id: 5, type: 'comment', author_type: 'human', content: 'first' })))
+    q.push(L(makeEvent({ id: 6, type: 'comment', author_type: 'human', content: 'second' })))
     const second = await takeN(iter, 1)
     q.close()
 
     const text2 = promptOf(second[0])
     expect(text2).not.toContain('first')
     expect(text2).toContain('second')
+  })
+
+  it('混合批：history 自己事件保留 + live 自己事件过滤（同 batch）', async () => {
+    const { q, iter } = setup()
+    // 模拟 reopen 加载历史（history 源）后立即收到实时回声（live 源）
+    q.push(
+      H(
+        makeEvent({
+          id: 1,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'repo1_1',
+          content: 'my-history',
+        }),
+      ),
+    )
+    q.push(
+      L(
+        makeEvent({
+          id: 2,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: SELF,
+          author_task_id: 'repo1_1',
+          content: 'my-live-echo',
+        }),
+      ),
+    )
+    q.push(L(makeEvent({ id: 3, type: 'comment', author_type: 'human', content: 'boss-msg' })))
+
+    const msgs = await takeN(iter, 1)
+    q.close()
+
+    const text = promptOf(msgs[0])
+    // history 自己事件保留
+    expect(text).toContain('CDATA[my-history]')
+    // live 自己事件过滤
+    expect(text).not.toContain('CDATA[my-live-echo]')
+    // boss 消息保留
+    expect(text).toContain('CDATA[boss-msg]')
   })
 })

@@ -10,7 +10,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import type { FirstPromptContext } from '../services/event-formatter'
 import type { SessionStreamBuffer, SessionStreamBufferManagerOptions } from './buffer'
 import type { LongLivedSession, QueryFactory } from './sdk-adapter'
-import type { TurnQueue } from './turn-queue'
+import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 
 export type SessionEntryStatus =
   | 'preparing'
@@ -25,8 +25,8 @@ export interface SessionEntry {
   agentId: string
   taskId: string
   session: LongLivedSession
-  /** per-session 事件队列（存原始 TaskEvent） */
-  turnQueue: TurnQueue<TaskEvent>
+  /** per-session 事件队列（存 QueuedTaskEvent = TaskEvent + source 标记） */
+  turnQueue: TurnQueue<QueuedTaskEvent>
   buffer: SessionStreamBuffer
   status: SessionEntryStatus
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */
