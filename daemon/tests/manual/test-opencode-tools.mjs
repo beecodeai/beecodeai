@@ -122,11 +122,11 @@ async function main() {
     })
     console.log('\n=== 最终消息结构 ===')
     for (const msg of messages.data) {
-      console.log('\nMessage: role=' + msg.info.role + ', id=' + msg.info.id)
+      console.log(`\nMessage: role=${msg.info.role}, id=${msg.info.id}`)
       for (const part of msg.parts) {
-        let desc = '  Part: ' + part.type
-        if (part.type === 'text') desc += ' — ' + JSON.stringify((part.text || '').substring(0, 80))
-        if (part.type === 'tool') desc += ' — ' + part.tool + ' (' + part.state?.status + ')'
+        let desc = `  Part: ${part.type}`
+        if (part.type === 'text') desc += ` — ${JSON.stringify((part.text || '').substring(0, 80))}`
+        if (part.type === 'tool') desc += ` — ${part.tool} (${part.state?.status})`
         if (part.type === 'reasoning') desc += ' — reasoning'
         if (part.type === 'step-start') desc += ' — step-start'
         if (part.type === 'step-finish') desc += ' — step-finish'
