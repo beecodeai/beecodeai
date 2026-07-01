@@ -116,7 +116,7 @@ describe('pushEventToActiveSessions（投递/触发分离）', () => {
     expect(mockEnsureSessionOpen).not.toHaveBeenCalled()
     const drained = await reg.get('s1')!.turnQueue.drainAll()
     expect(drained).toHaveLength(1)
-    expect(drained[0].id).toBe(100)
+    expect(drained[0].event.id).toBe(100)
   })
 
   it('preparing 状态（entry 存在，turnQueue 未挂）→ 跳过，不投递不触发（核心回归）', () => {
@@ -161,6 +161,6 @@ describe('pushEventToActiveSessions（投递/触发分离）', () => {
     expect(mockEnsureSessionOpen).not.toHaveBeenCalled()
     const drained = await reg.get('s1')!.turnQueue.drainAll()
     expect(drained).toHaveLength(1)
-    expect(drained[0].id).toBe(100)
+    expect(drained[0].event.id).toBe(100)
   })
 })

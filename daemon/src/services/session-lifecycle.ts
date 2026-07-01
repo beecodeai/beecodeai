@@ -24,11 +24,10 @@ import { ClaudeRuntime } from '../runtime/claude/ClaudeRuntime'
 import { CodexRuntime } from '../runtime/codex/CodexRuntime'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import { OpenCodeRuntime } from '../runtime/opencode/OpenCodeRuntime'
-import type { TaskEvent } from '../schemas/task-events'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import type { SessionRegistry } from '../session/registry'
 import { getRegistry } from '../session/registry-instance'
-import type { TurnQueue } from '../session/turn-queue'
+import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { buildAgentSdkOptions } from './agent-options'
 import { consumeEvents } from './event-consumer'
 import type { FirstPromptContext } from './event-formatter'
@@ -374,7 +373,7 @@ async function openCodexSession(
   context: AgentContext | undefined,
   providerEnv: Record<string, string>,
   firstPromptContext: FirstPromptContext,
-  turnQueue: TurnQueue<TaskEvent>,
+  turnQueue: TurnQueue<QueuedTaskEvent>,
   db: ReturnType<typeof getDatabase>,
 ): Promise<void> {
   // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
@@ -433,7 +432,7 @@ async function openOpenCodeSession(
   context: AgentContext | undefined,
   providerEnv: Record<string, string>,
   firstPromptContext: FirstPromptContext,
-  turnQueue: TurnQueue<TaskEvent>,
+  turnQueue: TurnQueue<QueuedTaskEvent>,
   db: ReturnType<typeof getDatabase>,
 ): Promise<void> {
   // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
@@ -499,7 +498,7 @@ async function openClaudeV2Session(
   context: AgentContext | undefined,
   providerEnv: Record<string, string>,
   firstPromptContext: FirstPromptContext,
-  turnQueue: TurnQueue<TaskEvent>,
+  turnQueue: TurnQueue<QueuedTaskEvent>,
 ): Promise<void> {
   // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
 

@@ -1,7 +1,21 @@
+import type { TaskEvent } from '../schemas/task-events'
+
+/**
+ * TurnQueue 元素：事件 + 投递来源标记。
+ *
+ * source 区分两条投递路径：
+ * - 'history'：DB 历史回放（attachTurnQueue 从 listTaskEvents 加载）→ 不过滤自己的事件
+ * - 'live'：实时 push（pushEventToActiveSessions → registry.enqueue）→ 需防回声死循环
+ */
+export interface QueuedTaskEvent {
+  event: TaskEvent
+  source: 'live' | 'history'
+}
+
 /**
  * TurnQueue — 事件驱动队列（泛型版）
  *
- * 元素类型为泛型 E（新设计为 TaskEvent）。
+ * 元素类型为泛型 E（当前为 QueuedTaskEvent）。
  *
  * 用途：
  *  - daemon 通过 push() 把事件入队

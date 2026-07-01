@@ -607,8 +607,8 @@ describe('attachTurnQueue (turnQueue 生命周期收口)', () => {
     // initialEvents 已 push（drainAll 取出验证顺序与数量）
     const drained = await q.drainAll()
     expect(drained).toHaveLength(2)
-    expect(drained[0].id).toBe(1)
-    expect(drained[1].id).toBe(2)
+    expect(drained[0].event.id).toBe(1)
+    expect(drained[1].event.id).toBe(2)
   })
 
   it('entry 不存在时抛错', () => {

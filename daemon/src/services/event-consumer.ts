@@ -1,13 +1,13 @@
 /**
- * EventConsumer — TaskEvent → SDKUserMessage 转换层
+ * EventConsumer — QueuedTaskEvent → SDKUserMessage 转换层
  *
- * 包装 TurnQueue<TaskEvent>，产出 SDK query() 能消费的 SDKUserMessage。
+ * 包装 TurnQueue<QueuedTaskEvent>，产出 SDK query() 能消费的 SDKUserMessage。
  *
  * 核心逻辑（批量消费 + 过滤 + 更新消费点）：
  *
  *   while (true):
  *     1. drainAll() 批量取走队列所有事件（阻塞等至少一条）
- *     2. 过滤掉 author=self 的事件（防回声死循环）
+ *     2. 过滤掉实时回声（shouldFilterSelfEcho，history 源永不过滤）
  *     3. 更新 session.last_consumed_event_id（传给 SDK 前的那一刻）
  *        - 用 batch 最后一条的 event.id（最大值）
  *        - 包括被过滤的事件也"已消费"，避免恢复时重复拉取
@@ -29,25 +29,26 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { getDatabase } from '../db/database'
 import { getLastConsumedEventId, updateConsumedEventId } from '../db/sessions'
 import type { TaskEvent } from '../schemas/task-events'
-import type { TurnQueue } from '../session/turn-queue'
+import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { buildFirstPrompt, type FirstPromptContext, formatBatch } from './event-formatter'
 
 /**
- * 判断事件是否由当前 Agent 自己发出（用于回声过滤）。
+ * 判断是否应该过滤掉自己发出的回声（防死循环）。
  *
- * 三层规则：
- * 1. author_task_id 为空（null/undefined）→ 不过滤（历史数据/human/system 事件）
- * 2. author_task_id === currentTaskId → 过滤（同 Task 实时回声）
- * 3. author_task_id !== currentTaskId → 不过滤（跨 Task 操作）
+ * 区分两条投递路径：
+ * - history（DB 历史回放）→ 永不过滤（agent 需要看到自己的历史上下文）
+ * - live（实时 push）→ 走三层规则防回声：
+ *   1. author_task_id 为空（null/undefined）→ 不过滤（历史数据/human/system 事件）
+ *   2. author_task_id === event.task_id → 过滤（同 Task 实时回声）
+ *   3. author_task_id !== event.task_id → 不过滤（跨 Task 操作）
  */
-function isSelfAuthored(event: TaskEvent, agentId: string, taskId: string): boolean {
-  if (event.author_type !== 'agent' || event.author_id !== agentId) return false
-  // Rule 1: author_task_id 为空 → 不过滤（历史数据）
-  if (!event.author_task_id) return false
-  // Rule 2: 同 Task → 过滤（回声防护）
-  if (event.author_task_id === taskId) return true
-  // Rule 3: 不同 Task → 不过滤（跨 Task 操作）
-  return false
+function shouldFilterSelfEcho(q: QueuedTaskEvent, agentId: string): boolean {
+  // 历史回放不是回声，永不过滤
+  if (q.source === 'history') return false
+  // 实时路径：三层规则防回声死循环
+  if (q.event.author_type !== 'agent' || q.event.author_id !== agentId) return false
+  if (!q.event.author_task_id) return false
+  return q.event.author_task_id === q.event.task_id
 }
 
 /** 把字符串包装成 SDKUserMessage */
@@ -62,7 +63,7 @@ function coercePrompt(prompt: string): SDKUserMessage {
 export interface ConsumeEventsOptions {
   sessionId: string
   agentId: string
-  turnQueue: TurnQueue<TaskEvent>
+  turnQueue: TurnQueue<QueuedTaskEvent>
   /** Task 上下文，用于 buildFirstPrompt */
   firstPromptContext: FirstPromptContext
   /**
@@ -83,7 +84,6 @@ export interface ConsumeEventsOptions {
  */
 export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator<SDKUserMessage> {
   const { sessionId, agentId, turnQueue, firstPromptContext, onTurnStart } = opts
-  const taskId = firstPromptContext.task.id
   // 恢复 session：SDK resume 已恢复完整对话历史，跳过 buildFirstPrompt（避免重复输出 header）
   let hasDeliveredFirst = firstPromptContext?.isResume ?? false
   // 消费水位（id 去重安全网）：初始从 DB 读（新建 session = 0；恢复 = 上次消费点，
@@ -97,18 +97,18 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
     const batch = await turnQueue.drainAll()
     if (batch.length === 0) return // 队列已关闭
 
-    // 2. 过滤 + 去重：author=self 跳过；event.id <= lastConsumed 视为已消费
+    // 2. 过滤 + 去重：回声过滤；event.id <= lastConsumed 视为已消费
     //    （同 batch 内重复 id 也会被去掉，因为处理时 lastConsumed 已推进）
     const filtered: TaskEvent[] = []
-    for (const e of batch) {
-      if (isSelfAuthored(e, agentId, taskId)) continue
-      if (e.id <= lastConsumed) continue
-      lastConsumed = e.id
-      filtered.push(e)
+    for (const item of batch) {
+      if (shouldFilterSelfEcho(item, agentId)) continue
+      if (item.event.id <= lastConsumed) continue
+      lastConsumed = item.event.id
+      filtered.push(item.event)
     }
 
-    // 3. 水位推进到 batch 末尾 id（含被过滤的 self/重复事件，避免恢复时重复拉取）
-    lastConsumed = Math.max(lastConsumed, batch[batch.length - 1].id)
+    // 3. 水位推进到 batch 末尾 event.id（含被过滤的 self/重复事件，避免恢复时重复拉取）
+    lastConsumed = Math.max(lastConsumed, batch[batch.length - 1].event.id)
     try {
       updateConsumedEventId(getDatabase(), sessionId, lastConsumed)
     } catch (e) {

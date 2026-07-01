@@ -13,7 +13,7 @@ import { consumeEvents } from '../services/event-consumer'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
-import { TurnQueue } from './turn-queue'
+import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
   OpenSessionArgs,
   SessionEntry,
@@ -85,7 +85,7 @@ export class SessionRegistry {
    *  - entry 不存在 → SessionNotFound
    *  - turnQueue 已挂载 → InvalidParams（防重复挂载）
    */
-  attachTurnQueue(sessionId: string, initialEvents: TaskEvent[]): TurnQueue<TaskEvent> {
+  attachTurnQueue(sessionId: string, initialEvents: TaskEvent[]): TurnQueue<QueuedTaskEvent> {
     const entry = this.entries.get(sessionId)
     if (!entry) {
       throw new RpcError('SessionNotFound', `Session not found: ${sessionId}`)
@@ -93,9 +93,9 @@ export class SessionRegistry {
     if (entry.turnQueue) {
       throw new RpcError('InvalidParams', `Session ${sessionId} turnQueue already attached`)
     }
-    const turnQueue = new TurnQueue<TaskEvent>()
+    const turnQueue = new TurnQueue<QueuedTaskEvent>()
     for (const event of initialEvents) {
-      turnQueue.push(event)
+      turnQueue.push({ event, source: 'history' })
     }
     entry.turnQueue = turnQueue
     return turnQueue
@@ -164,13 +164,13 @@ export class SessionRegistry {
     return entry
   }
 
-  /** 推送 TaskEvent 到 session 的 TurnQueue（双写用；不存在则静默跳过）。 */
+  /** 推送 TaskEvent 到 session 的 TurnQueue（双写用，实时路径；不存在则静默跳过）。 */
   enqueue(sessionId: string, event: TaskEvent): void {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.status === 'closing' || entry.status === 'opening') return
     if (!entry.turnQueue) return
-    entry.turnQueue.push(event)
+    entry.turnQueue.push({ event, source: 'live' })
     this.touch(sessionId)
   }
 
@@ -247,7 +247,7 @@ export class SessionRegistry {
   /** 根据 args 确定 prompt 流源（直接传入 / runtimeSession / consumeEvents / 兜底空流）。 */
   private buildPromptStream(
     args: OpenSessionArgs,
-    turnQueue: TurnQueue<TaskEvent>,
+    turnQueue: TurnQueue<QueuedTaskEvent>,
     refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry },
   ): AsyncIterable<SDKUserMessage> {
     if (args.prompt) {
