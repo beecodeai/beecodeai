@@ -112,6 +112,8 @@ export const taskEvents = sqliteTable(
     oldStage: text('old_stage'),
     /** stage_changed — 变更后的阶段 */
     newStage: text('new_stage'),
+    /** Agent 产出事件时所在的 Task ID（用于跨 Task 回声过滤 + 审计） */
+    authorTaskId: text('author_task_id'),
   },
   (table) => [
     index('idx_task_events_task_id').on(table.taskId),

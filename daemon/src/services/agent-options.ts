@@ -111,6 +111,7 @@ export function resolveStaleEnvOverrides(
  *  - 设置 env 确保 PATH 包含 beecodeai 的 bin 目录（process.env 传给子进程）
  *  - 设置 stderr 回调把 SDK 子进程 stderr 流到 daemon 日志
  *  - 当提供 agentId 时，注入 BEECODEAI_AGENT_ID 环境变量
+ *  - 当提供 taskId 时，注入 BEECODEAI_TASK_ID 环境变量
  *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook（如 image-read-guard）
  */
 export async function buildAgentSdkOptions(
@@ -119,6 +120,7 @@ export async function buildAgentSdkOptions(
   overrides?: Record<string, unknown>,
   sessionId?: string,
   agentId?: string,
+  taskId?: string,
   hooks?: Partial<Record<string, HookCallbackMatcher[]>>,
 ): Promise<Options> {
   const user = overrides ?? {}
@@ -152,13 +154,16 @@ export async function buildAgentSdkOptions(
     settings = { ...(settings ?? {}), env: userEnv }
   }
 
-  // options.env 只放 process.env + daemon 注入（PATH/AGENT_ID）
+  // options.env 只放 process.env + daemon 注入（PATH/AGENT_ID/TASK_ID）
   // 让 Claude CLI 子进程继承 PATH/HOME 等系统变量
   const envEntries: Record<string, string> = {
     PATH: `${BIN_DIR}:${process.env.PATH}`,
   }
   if (agentId) {
     envEntries.BEECODEAI_AGENT_ID = agentId
+  }
+  if (taskId) {
+    envEntries.BEECODEAI_TASK_ID = taskId
   }
   const env = mergeEnv(envEntries)
 

@@ -26,6 +26,15 @@ export { getFirstTaskEventId, listCommentEvents, listTaskEvents } from './task-e
  * 不含广播，用于事务内调用（广播在事务提交后统一做）。
  */
 export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabase()): void {
+  // 安全网：agent 事件必须有 author_task_id（内部路径兜底）
+  // human/system 事件不需要，null/undefined 都合法
+  if (event.author_type === 'agent' && event.author_task_id === undefined) {
+    throw new Error(
+      `handleTaskEventSync: agent 事件缺少 author_task_id ` +
+        `(type=${event.type}, task_id=${event.task_id}, author_id=${event.author_id})`,
+    )
+  }
+
   // 1. 写入事件表
   const [inserted] = db
     .insert(taskEvents)
@@ -34,6 +43,7 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
       type: event.type,
       authorId: event.author_id,
       authorType: event.author_type,
+      authorTaskId: event.author_task_id ?? null,
       createdAt: event.created_at,
       content: 'content' in event ? event.content : null,
       oldTitle: 'old_title' in event ? event.old_title : null,

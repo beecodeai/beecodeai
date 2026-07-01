@@ -347,6 +347,7 @@ async function doOpen(
     { env: providerEnv },
     sessionId,
     session.agent_id,
+    session.task_id,
     { PreToolUse: buildImageReadGuardHooks(providerEnv) },
   )
 
@@ -401,6 +402,7 @@ async function openCodexSession(
     sessionId,
     workdir: session.workdir,
     agentId: session.agent_id,
+    taskId: session.task_id,
     agentContext: context,
     providerEnv,
     input: promptStream,
@@ -464,6 +466,7 @@ async function openOpenCodeSession(
     sessionId,
     workdir: session.workdir,
     agentId: session.agent_id,
+    taskId: session.task_id,
     agentContext: context,
     providerEnv,
     input: promptStream,
@@ -516,6 +519,7 @@ async function openClaudeV2Session(
     sessionId,
     workdir: session.workdir,
     agentId: session.agent_id,
+    taskId: session.task_id,
     agentContext: context,
     providerEnv,
     input: promptStream,
@@ -572,6 +576,7 @@ export function markSessionFailed(sessionId: string, errorMessage: string): void
           type: 'comment',
           author_id: null,
           author_type: 'system',
+          author_task_id: null,
           created_at: Date.now(),
           content: `❌ Agent session 启动失败：${errorMessage}`,
         }).catch(() => {

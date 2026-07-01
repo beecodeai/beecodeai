@@ -32,9 +32,22 @@ import type { TaskEvent } from '../schemas/task-events'
 import type { TurnQueue } from '../session/turn-queue'
 import { buildFirstPrompt, type FirstPromptContext, formatBatch } from './event-formatter'
 
-/** 判断事件是否由当前 Agent 自己发出（用于回声过滤） */
-function isSelfAuthored(event: TaskEvent, agentId: string): boolean {
-  return event.author_type === 'agent' && event.author_id === agentId
+/**
+ * 判断事件是否由当前 Agent 自己发出（用于回声过滤）。
+ *
+ * 三层规则：
+ * 1. author_task_id 为空（null/undefined）→ 不过滤（历史数据/human/system 事件）
+ * 2. author_task_id === currentTaskId → 过滤（同 Task 实时回声）
+ * 3. author_task_id !== currentTaskId → 不过滤（跨 Task 操作）
+ */
+function isSelfAuthored(event: TaskEvent, agentId: string, taskId: string): boolean {
+  if (event.author_type !== 'agent' || event.author_id !== agentId) return false
+  // Rule 1: author_task_id 为空 → 不过滤（历史数据）
+  if (!event.author_task_id) return false
+  // Rule 2: 同 Task → 过滤（回声防护）
+  if (event.author_task_id === taskId) return true
+  // Rule 3: 不同 Task → 不过滤（跨 Task 操作）
+  return false
 }
 
 /** 把字符串包装成 SDKUserMessage */
@@ -70,6 +83,7 @@ export interface ConsumeEventsOptions {
  */
 export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator<SDKUserMessage> {
   const { sessionId, agentId, turnQueue, firstPromptContext, onTurnStart } = opts
+  const taskId = firstPromptContext.task.id
   // 恢复 session：SDK resume 已恢复完整对话历史，跳过 buildFirstPrompt（避免重复输出 header）
   let hasDeliveredFirst = firstPromptContext?.isResume ?? false
   // 消费水位（id 去重安全网）：初始从 DB 读（新建 session = 0；恢复 = 上次消费点，
@@ -87,7 +101,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
     //    （同 batch 内重复 id 也会被去掉，因为处理时 lastConsumed 已推进）
     const filtered: TaskEvent[] = []
     for (const e of batch) {
-      if (isSelfAuthored(e, agentId)) continue
+      if (isSelfAuthored(e, agentId, taskId)) continue
       if (e.id <= lastConsumed) continue
       lastConsumed = e.id
       filtered.push(e)

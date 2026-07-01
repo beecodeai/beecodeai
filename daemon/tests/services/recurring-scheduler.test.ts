@@ -136,6 +136,7 @@ describe('tick — 空闲 + agent_ids 为空 → 首次触发', () => {
       'repo1_1',
       null,
       'system',
+      null,
     )
     expect(mockCloseAndChainRecurringTask).not.toHaveBeenCalled()
   })

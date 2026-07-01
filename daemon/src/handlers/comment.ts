@@ -93,6 +93,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       type: 'stage_changed',
       author_id: params.author_id ?? null,
       author_type: params.author_type,
+      author_task_id: params.author_task_id ?? null,
       created_at: createdAt,
       old_stage: task.stage,
       new_stage: params.stage ?? null,
@@ -114,6 +115,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       type: 'comment',
       author_id: params.author_id ?? null,
       author_type: params.author_type,
+      author_task_id: params.author_task_id ?? null,
       created_at: createdAt,
       content: params.content,
     }
@@ -154,6 +156,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         type: 'agents_updated',
         author_id: params.author_id ?? null,
         author_type: params.author_type,
+        author_task_id: params.author_task_id ?? null,
         created_at: createdAt,
         add: agentsToAdd,
         remove: [],
@@ -170,6 +173,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         type: 'agents_paused',
         author_id: params.author_id ?? null,
         author_type: params.author_type,
+        author_task_id: params.author_task_id ?? null,
         created_at: createdAt,
         add: [],
         remove: agentsToResume,
@@ -221,6 +225,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         type: 'tasks_linked',
         author_id: params.author_id ?? null,
         author_type: params.author_type,
+        author_task_id: params.author_task_id ?? null,
         created_at: Date.now(),
         related_task_id: relatedTaskId,
       }
@@ -235,6 +240,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     task_id: params.task_id,
     author_id: params.author_id ?? null,
     author_type: params.author_type,
+    author_task_id: params.author_task_id ?? null,
     content: params.content,
     created_at: createdAt,
   }

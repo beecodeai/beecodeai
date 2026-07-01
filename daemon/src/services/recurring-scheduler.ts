@@ -128,7 +128,7 @@ async function processDueTask(ctx: HandlerCtx, taskId: string, now: number): Pro
   if (task.agent_ids.length === 0) {
     // agent_ids 为空 → 任务从未被触发 → 触发 Agent
     try {
-      await triggerRecurringTask(ctx, taskId, null, 'system')
+      await triggerRecurringTask(ctx, taskId, null, 'system', null)
     } catch (e) {
       console.error(`[recurring-scheduler] trigger ${taskId} failed, fallback:`, e)
       fallbackAdvanceNextRunAt(taskId, now)

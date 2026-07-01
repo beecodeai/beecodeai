@@ -23,6 +23,7 @@ export class ClaudeRuntime implements IRuntime {
       { env: opts.providerEnv },
       opts.sessionId,
       opts.agentId,
+      opts.taskId,
       { PreToolUse: buildImageReadGuardHooks(opts.providerEnv) },
     )
 

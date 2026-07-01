@@ -396,6 +396,7 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
         type: 'stage_changed' as const,
         author_id: 'agent-a',
         author_type: 'agent' as const,
+        author_task_id: 'test-task-1',
         created_at: now + 3,
         old_stage: 'developing',
         new_stage: 'reviewing',

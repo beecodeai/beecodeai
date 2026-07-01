@@ -216,13 +216,18 @@ describe('handleTaskList', () => {
   it('passes filters', async () => {
     vi.mocked(listTasks).mockReturnValue([])
     await handleTaskList(makeCtx(), { repo_id: 'repo1', status: 'open' })
-    expect(listTasks).toHaveBeenCalledWith(expect.anything(), { repoId: 'repo1', status: 'open' })
+    expect(listTasks).toHaveBeenCalledWith(expect.anything(), {
+      repoId: 'repo1',
+      status: 'open',
+    })
   })
 })
 
 describe('handleTaskGet', () => {
   it('missing id → InvalidParams', async () => {
-    await expect(handleTaskGet(makeCtx(), {})).rejects.toMatchObject({ code: 'InvalidParams' })
+    await expect(handleTaskGet(makeCtx(), {})).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
   })
 
   it('not found → TaskNotFound', async () => {
@@ -253,6 +258,7 @@ describe('handleTaskCreate', () => {
         repo_id: 'x',
         title: 'Test',
         author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
         author_type: 'agent',
       }),
     ).rejects.toMatchObject({
@@ -267,6 +273,7 @@ describe('handleTaskCreate', () => {
       repo_id: 'repo1',
       title: 'New task',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })) as TaskRow
     expect(r.id).toBe('repo1_1')
@@ -339,6 +346,7 @@ describe('handleTaskUpdate', () => {
         id: 'x',
         title: 'New',
         author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
         author_type: 'agent',
       }),
     ).rejects.toMatchObject({
@@ -354,6 +362,7 @@ describe('handleTaskUpdate', () => {
       id: 'repo1_1',
       title: 'Updated',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })) as TaskRow
     expect(r.title).toBe('Updated')
@@ -368,6 +377,7 @@ describe('handleTaskUpdate', () => {
     await handleTaskUpdate(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
     expect(handleTaskEvent).not.toHaveBeenCalled()
@@ -565,7 +575,11 @@ describe('handleTaskUpdate — recurring 字段', () => {
 
   it('is_recurring=true 但未提供 recurring_agent_ids → 默认空数组（手动触发模式）', async () => {
     const task = makeTask({ id: 'repo1_1', is_recurring: false })
-    const updated = makeTask({ id: 'repo1_1', is_recurring: true, recurring_agent_ids: [] })
+    const updated = makeTask({
+      id: 'repo1_1',
+      is_recurring: true,
+      recurring_agent_ids: [],
+    })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updated)
     vi.mocked(updateTask).mockReturnValue(updated)
 
@@ -684,6 +698,7 @@ describe('handleTaskUpdate — recurring 字段', () => {
     await handleTaskUpdate(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
 
@@ -696,7 +711,12 @@ describe('handleTaskClose', () => {
   it('not found → TaskNotFound', async () => {
     vi.mocked(getTask).mockReturnValue(undefined)
     await expect(
-      handleTaskClose(makeCtx(), { id: 'x', author_id: 'claude-dev', author_type: 'agent' }),
+      handleTaskClose(makeCtx(), {
+        id: 'x',
+        author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
+        author_type: 'agent',
+      }),
     ).rejects.toMatchObject({
       code: 'TaskNotFound',
     })
@@ -704,11 +724,16 @@ describe('handleTaskClose', () => {
 
   it('returns closed task', async () => {
     const task = makeTask({ id: 'repo1_1' })
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
     const r = (await handleTaskClose(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })) as TaskRow
     expect(r.status).toBe('closed')
@@ -720,7 +745,11 @@ describe('handleTaskClose', () => {
 
   it('closes active sessions when closing task and broadcasts session.updated', async () => {
     const task = makeTask({ id: 'repo1_1' })
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
     vi.mocked(listUnfinishedSessions).mockReturnValue([makeSession()])
     vi.mocked(closeSession).mockReturnValue(makeSession({ ended_at: 12345 }))
@@ -728,6 +757,7 @@ describe('handleTaskClose', () => {
     await handleTaskClose(ctx, {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
     expect(ctx.registry.close).toHaveBeenCalledWith('s1')
@@ -742,19 +772,33 @@ describe('handleTaskReopen', () => {
   it('not found → TaskNotFound', async () => {
     vi.mocked(getTask).mockReturnValue(undefined)
     await expect(
-      handleTaskReopen(makeCtx(), { id: 'x', author_id: 'claude-dev', author_type: 'agent' }),
+      handleTaskReopen(makeCtx(), {
+        id: 'x',
+        author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
+        author_type: 'agent',
+      }),
     ).rejects.toMatchObject({
       code: 'TaskNotFound',
     })
   })
 
   it('returns reopened task', async () => {
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
-    const reopenedTask = makeTask({ id: 'repo1_1', status: 'open', closed_at: null })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
+    const reopenedTask = makeTask({
+      id: 'repo1_1',
+      status: 'open',
+      closed_at: null,
+    })
     vi.mocked(getTask).mockReturnValueOnce(closedTask).mockReturnValueOnce(reopenedTask)
     const r = (await handleTaskReopen(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })) as TaskRow
     expect(r.status).toBe('open')
@@ -770,6 +814,7 @@ describe('handleTaskUpdateAgents', () => {
         id: 'x',
         add: ['a1'],
         author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
         author_type: 'agent',
       }),
     ).rejects.toMatchObject({
@@ -783,6 +828,7 @@ describe('handleTaskUpdateAgents', () => {
       handleTaskUpdateAgents(makeCtx(), {
         id: 'repo1_1',
         author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
         author_type: 'agent',
       }),
     ).rejects.toMatchObject({
@@ -798,6 +844,7 @@ describe('handleTaskUpdateAgents', () => {
         add: [],
         remove: [],
         author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
         author_type: 'agent',
       }),
     ).rejects.toMatchObject({
@@ -814,11 +861,16 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       add: ['a1'],
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })) as TaskRow
     expect(r.agent_ids).toContain('a1')
     expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'agents_updated', add: ['a1'], remove: [] }),
+      expect.objectContaining({
+        type: 'agents_updated',
+        add: ['a1'],
+        remove: [],
+      }),
     )
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
       expect.anything(),
@@ -829,7 +881,11 @@ describe('handleTaskUpdateAgents', () => {
   })
 
   it('only remove: pauses agent (moves to paused_agent_ids) and closes session', async () => {
-    const task = makeTask({ id: 'repo1_1', agent_ids: ['a1', 'a2'], paused_agent_ids: [] })
+    const task = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a1', 'a2'],
+      paused_agent_ids: [],
+    })
     const updatedTask = makeTask({
       id: 'repo1_1',
       agent_ids: ['a2'],
@@ -843,13 +899,18 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       remove: ['a1'],
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })) as TaskRow
     expect(r.agent_ids).not.toContain('a1')
     expect(r.agent_ids).toContain('a2')
     expect(r.paused_agent_ids).toContain('a1')
     expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'agents_paused', add: ['a1'], remove: [] }),
+      expect.objectContaining({
+        type: 'agents_paused',
+        add: ['a1'],
+        remove: [],
+      }),
     )
     expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
     expect(ctx.registry.close).toHaveBeenCalledWith('s1')
@@ -857,7 +918,11 @@ describe('handleTaskUpdateAgents', () => {
   })
 
   it('both add and remove: pauses removed agent, adds new agent', async () => {
-    const task = makeTask({ id: 'repo1_1', agent_ids: ['a1'], paused_agent_ids: [] })
+    const task = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a1'],
+      paused_agent_ids: [],
+    })
     const updatedTask = makeTask({
       id: 'repo1_1',
       agent_ids: ['a2'],
@@ -872,6 +937,7 @@ describe('handleTaskUpdateAgents', () => {
       add: ['a2'],
       remove: ['a1'],
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })) as TaskRow
     expect(r.agent_ids).toContain('a2')
@@ -879,11 +945,19 @@ describe('handleTaskUpdateAgents', () => {
     expect(r.paused_agent_ids).toContain('a1')
     // remove → agents_paused
     expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'agents_paused', add: ['a1'], remove: [] }),
+      expect.objectContaining({
+        type: 'agents_paused',
+        add: ['a1'],
+        remove: [],
+      }),
     )
     // add (new) → agents_updated
     expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'agents_updated', add: ['a2'], remove: [] }),
+      expect.objectContaining({
+        type: 'agents_updated',
+        add: ['a2'],
+        remove: [],
+      }),
     )
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
       expect.anything(),
@@ -922,6 +996,7 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       add: ['a2'],
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })) as TaskRow
 
@@ -929,7 +1004,11 @@ describe('handleTaskUpdateAgents', () => {
     expect(r.paused_agent_ids).not.toContain('a2')
     // Should emit agents_paused with remove (resume)
     expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'agents_paused', add: [], remove: ['a2'] }),
+      expect.objectContaining({
+        type: 'agents_paused',
+        add: [],
+        remove: ['a2'],
+      }),
     )
     // Should reopen the closed session (not create new)
     expect(mockEnsureSessionOpen).toHaveBeenCalledWith(expect.anything(), 's-a2-old')
@@ -958,6 +1037,7 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       add: ['a2'],
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })) as TaskRow
 
@@ -975,6 +1055,7 @@ describe('task handlers 透传 author', () => {
       repo_id: 'repo1',
       title: 'New',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
     expect(handleTaskEventSync).toHaveBeenCalledWith(
@@ -1035,6 +1116,7 @@ describe('task handlers 透传 author', () => {
       id: 'repo1_1',
       title: 'Updated',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
     expect(handleTaskEvent).toHaveBeenCalledWith(
@@ -1052,6 +1134,7 @@ describe('task handlers 透传 author', () => {
     await handleTaskClose(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
     expect(handleTaskEventSync).toHaveBeenCalledWith(
@@ -1070,6 +1153,7 @@ describe('task handlers 透传 author', () => {
     await handleTaskReopen(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
     expect(handleTaskEvent).toHaveBeenCalledWith(
@@ -1089,6 +1173,7 @@ describe('task handlers 透传 author', () => {
       id: 'repo1_1',
       add: ['a1'],
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
     expect(handleTaskEvent).toHaveBeenCalledWith(
@@ -1283,8 +1368,14 @@ describe('handleTaskUpdateStage', () => {
   })
 
   it('mentioned_agent_ids 跳过已分配的 agent', async () => {
-    const taskWithAgent = makeTask({ stage: null, agent_ids: ['deploy-agent'] })
-    const taskAfterStage = makeTask({ stage: 'deploy', agent_ids: ['deploy-agent'] })
+    const taskWithAgent = makeTask({
+      stage: null,
+      agent_ids: ['deploy-agent'],
+    })
+    const taskAfterStage = makeTask({
+      stage: 'deploy',
+      agent_ids: ['deploy-agent'],
+    })
     const taskAfterAgents = makeTask({
       stage: 'deploy',
       agent_ids: ['deploy-agent', 'monitor-agent'],
@@ -1382,7 +1473,11 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       dtstart,
       recurring_agent_ids: ['agent-1'],
     })
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
     const newTask = makeTask({
       id: 'repo1_2',
       num: 2,
@@ -1400,6 +1495,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
     const result = await handleTaskClose(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
 
@@ -1474,7 +1570,11 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       is_recurring: true,
       recurring_agent_ids: ['agent-1'],
     })
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
     const newTask = makeTask({ id: 'repo1_2', num: 2 })
 
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
@@ -1512,6 +1612,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
     await handleTaskClose(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
 
@@ -1541,7 +1642,11 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       is_recurring: true,
       recurring_agent_ids: ['agent-1'],
     })
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
     const newTask = makeTask({ id: 'repo1_2', num: 2 })
 
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
@@ -1579,6 +1684,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
     await handleTaskClose(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
 
@@ -1601,7 +1707,11 @@ describe('handleTaskClose — 重复任务链式创建', () => {
       is_recurring: true,
       recurring_agent_ids: ['agent-1'],
     })
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
     const newTask = makeTask({ id: 'repo1_2', num: 2 })
 
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
@@ -1621,6 +1731,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
     await handleTaskClose(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
 
@@ -1634,7 +1745,11 @@ describe('handleTaskClose — 重复任务链式创建', () => {
 
   it('close 非 recurring 任务 → 不创建新任务', async () => {
     const task = makeTask({ id: 'repo1_1', is_recurring: false })
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
 
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
     vi.mocked(createTask).mockReset()
@@ -1642,6 +1757,7 @@ describe('handleTaskClose — 重复任务链式创建', () => {
     await handleTaskClose(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
 
@@ -1761,7 +1877,11 @@ describe('handleTaskClose — 永久关闭重复任务', () => {
 
   it('permanent close 非 recurring 任务 → 正常关闭（无额外操作）', async () => {
     const task = makeTask({ id: 'repo1_1', is_recurring: false })
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
 
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
 
@@ -1792,7 +1912,11 @@ describe('handleTaskClose — 永久关闭重复任务', () => {
       dtstart,
       recurring_agent_ids: ['agent-1'],
     })
-    const closedTask = makeTask({ id: 'repo1_1', status: 'closed', closed_at: Date.now() })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
     const newTask = makeTask({ id: 'repo1_2', num: 2 })
 
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
@@ -1804,6 +1928,7 @@ describe('handleTaskClose — 永久关闭重复任务', () => {
       id: 'repo1_1',
       permanent: false,
       author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
       author_type: 'agent',
     })
 
@@ -2073,7 +2198,11 @@ describe('handleTaskCopy', () => {
 
   it('missing target_repo_id → InvalidParams', async () => {
     await expect(
-      handleTaskCopy(makeCtx(), { id: 'repoA_1', author_id: 'boss', author_type: 'human' }),
+      handleTaskCopy(makeCtx(), {
+        id: 'repoA_1',
+        author_id: 'boss',
+        author_type: 'human',
+      }),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
 
@@ -2319,7 +2448,11 @@ describe('handleTaskCopy', () => {
       status: 'closed',
       closed_at: Date.now(),
     })
-    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'Closed task' })
+    const newTask = makeTask({
+      id: 'repoB_1',
+      repo_id: 'repoB',
+      title: 'Closed task',
+    })
 
     vi.mocked(getTask).mockReturnValueOnce(sourceTask)
     vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
@@ -2342,8 +2475,16 @@ describe('handleTaskCopy', () => {
   })
 
   it('success: no comments → only creates task + system comments + links', async () => {
-    const sourceTask = makeTask({ id: 'repoA_1', repo_id: 'repoA', title: 'No comments' })
-    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'No comments' })
+    const sourceTask = makeTask({
+      id: 'repoA_1',
+      repo_id: 'repoA',
+      title: 'No comments',
+    })
+    const newTask = makeTask({
+      id: 'repoB_1',
+      repo_id: 'repoB',
+      title: 'No comments',
+    })
 
     vi.mocked(getTask).mockReturnValueOnce(sourceTask)
     vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
@@ -2362,8 +2503,16 @@ describe('handleTaskCopy', () => {
   })
 
   it('system comments contain task mention links', async () => {
-    const sourceTask = makeTask({ id: 'repoA_1', repo_id: 'repoA', title: 'Test' })
-    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'Test' })
+    const sourceTask = makeTask({
+      id: 'repoA_1',
+      repo_id: 'repoA',
+      title: 'Test',
+    })
+    const newTask = makeTask({
+      id: 'repoB_1',
+      repo_id: 'repoB',
+      title: 'Test',
+    })
 
     vi.mocked(getTask).mockReturnValueOnce(sourceTask)
     vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
@@ -2401,8 +2550,16 @@ describe('handleTaskCopy', () => {
   })
 
   it('comment events preserve original timestamps', async () => {
-    const sourceTask = makeTask({ id: 'repoA_1', repo_id: 'repoA', title: 'Test' })
-    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'Test' })
+    const sourceTask = makeTask({
+      id: 'repoA_1',
+      repo_id: 'repoA',
+      title: 'Test',
+    })
+    const newTask = makeTask({
+      id: 'repoB_1',
+      repo_id: 'repoB',
+      title: 'Test',
+    })
 
     vi.mocked(getTask).mockReturnValueOnce(sourceTask)
     vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
@@ -2447,8 +2604,16 @@ describe('handleTaskCopy', () => {
     const now = Date.now()
     const futureTs = now + 999999
 
-    const sourceTask = makeTask({ id: 'repoA_1', repo_id: 'repoA', title: 'Test' })
-    const newTask = makeTask({ id: 'repoB_1', repo_id: 'repoB', title: 'Test' })
+    const sourceTask = makeTask({
+      id: 'repoA_1',
+      repo_id: 'repoA',
+      title: 'Test',
+    })
+    const newTask = makeTask({
+      id: 'repoB_1',
+      repo_id: 'repoB',
+      title: 'Test',
+    })
 
     vi.mocked(getTask).mockReturnValueOnce(sourceTask)
     vi.mocked(getRepo).mockReturnValue({ id: 'repoB' } as any)
