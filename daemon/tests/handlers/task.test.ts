@@ -2297,7 +2297,7 @@ describe('handleTaskCopy', () => {
         content: 'Agent 回复',
         author_id: 'agent-1',
         author_type: 'agent',
-        author_task_id: null,
+        author_task_id: 'test-task-1',
       }),
       expect.anything(),
     )
