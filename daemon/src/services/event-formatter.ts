@@ -130,7 +130,8 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       if (event.author_type === 'system') {
         return `<system-notification author="${author}" time="${escapeAttr(time)}">${cdata(content)}</system-notification>${pathsNode}`
       }
-      // author_type === 'agent'（非自己的；自己的已被 consumeEvents 过滤）
+      // author_type === 'agent'：live 自己评论已被 shouldFilterSelfEcho 过滤，
+      // history 回放的自己评论作为上下文保留（正常渲染为 agent-comment）
       return `<agent-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</agent-comment>${pathsNode}`
     }
 
