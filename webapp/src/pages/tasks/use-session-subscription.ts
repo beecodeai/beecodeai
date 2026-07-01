@@ -96,6 +96,10 @@ export function useSessionSubscription({
       subscriptionRegistry.unregisterSession(subscribedSidRef.current)
     }
 
+    // 重置上一个 session 的加载/错误状态
+    setMessagesLoading(false)
+    setMessagesError(null)
+
     subscribedSidRef.current = sid
 
     void (async () => {
