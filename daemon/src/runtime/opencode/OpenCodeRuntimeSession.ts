@@ -236,7 +236,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 break
               }
               default:
-                // 其他事件（message.part.delta, message.updated 等）忽略
+                // 其他事件（message.part.delta, session.status 等）忽略
                 break
             }
 
