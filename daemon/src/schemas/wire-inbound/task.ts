@@ -20,6 +20,13 @@ const authorIdField = z.string().min(1, '缺少 author_id')
 const authorTypeField = z.enum(['human', 'agent'])
 const authorTaskIdField = z.string().optional()
 
+/** Agent 操作必须提供 author_task_id（session 所属 task_id） */
+function requireAuthorTaskIdForAgent<
+  T extends { author_type: string; author_task_id?: string | null },
+>(data: T): boolean {
+  return data.author_type !== 'agent' || (!!data.author_task_id && data.author_task_id.length > 0)
+}
+
 export const TaskListParamsSchema = z
   .object({
     repo_id: z.string().optional(),
@@ -141,6 +148,10 @@ export const TaskCreateParamsSchema = z
       // recurrence_rule=null 时是"手动触发模式"，不需要 dtstart
     }
   })
+  .refine(requireAuthorTaskIdForAgent, {
+    message: 'author_task_id 不能为空（Agent 操作需提供 session task_id）',
+    path: ['author_task_id'],
+  })
 export type TaskCreateParams = z.infer<typeof TaskCreateParamsSchema>
 
 export const TaskUpdateParamsSchema = z
@@ -193,34 +204,53 @@ export const TaskUpdateParamsSchema = z
       // recurrence_rule=null 时是"手动触发模式"，不需要 dtstart
     }
   })
+  .refine(requireAuthorTaskIdForAgent, {
+    message: 'author_task_id 不能为空（Agent 操作需提供 session task_id）',
+    path: ['author_task_id'],
+  })
 export type TaskUpdateParams = z.infer<typeof TaskUpdateParamsSchema>
 
-export const TaskCloseParamsSchema = z.object({
-  id: z.string().min(1, '缺少 Task ID'),
-  /** 永久关闭（不再自动创建下一个重复实例），仅对重复任务生效 */
-  permanent: z.boolean().optional(),
-  author_id: authorIdField,
-  author_type: authorTypeField,
-  author_task_id: authorTaskIdField,
-})
+export const TaskCloseParamsSchema = z
+  .object({
+    id: z.string().min(1, '缺少 Task ID'),
+    /** 永久关闭（不再自动创建下一个重复实例），仅对重复任务生效 */
+    permanent: z.boolean().optional(),
+    author_id: authorIdField,
+    author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
+  })
+  .refine(requireAuthorTaskIdForAgent, {
+    message: 'author_task_id 不能为空（Agent 操作需提供 session task_id）',
+    path: ['author_task_id'],
+  })
 export type TaskCloseParams = z.infer<typeof TaskCloseParamsSchema>
 
-export const TaskReopenParamsSchema = z.object({
-  id: z.string().min(1, '缺少 Task ID'),
-  author_id: authorIdField,
-  author_type: authorTypeField,
-  author_task_id: authorTaskIdField,
-})
+export const TaskReopenParamsSchema = z
+  .object({
+    id: z.string().min(1, '缺少 Task ID'),
+    author_id: authorIdField,
+    author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
+  })
+  .refine(requireAuthorTaskIdForAgent, {
+    message: 'author_task_id 不能为空（Agent 操作需提供 session task_id）',
+    path: ['author_task_id'],
+  })
 export type TaskReopenParams = z.infer<typeof TaskReopenParamsSchema>
 
-export const TaskUpdateAgentsParamsSchema = z.object({
-  id: z.string().min(1, '缺少 Task ID'),
-  add: z.array(z.string()).optional(),
-  remove: z.array(z.string()).optional(),
-  author_id: authorIdField,
-  author_type: authorTypeField,
-  author_task_id: authorTaskIdField,
-})
+export const TaskUpdateAgentsParamsSchema = z
+  .object({
+    id: z.string().min(1, '缺少 Task ID'),
+    add: z.array(z.string()).optional(),
+    remove: z.array(z.string()).optional(),
+    author_id: authorIdField,
+    author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
+  })
+  .refine(requireAuthorTaskIdForAgent, {
+    message: 'author_task_id 不能为空（Agent 操作需提供 session task_id）',
+    path: ['author_task_id'],
+  })
 export type TaskUpdateAgentsParams = z.infer<typeof TaskUpdateAgentsParamsSchema>
 
 export const TaskGetEventsParamsSchema = z.object({
@@ -229,40 +259,60 @@ export const TaskGetEventsParamsSchema = z.object({
 })
 export type TaskGetEventsParams = z.infer<typeof TaskGetEventsParamsSchema>
 
-export const TaskLinkParamsSchema = z.object({
-  id: z.string().min(1, '缺少 Task ID'),
-  related_task_id: z.string().min(1, '缺少关联 Task ID'),
-  author_id: authorIdField,
-  author_type: authorTypeField,
-  author_task_id: authorTaskIdField,
-})
+export const TaskLinkParamsSchema = z
+  .object({
+    id: z.string().min(1, '缺少 Task ID'),
+    related_task_id: z.string().min(1, '缺少关联 Task ID'),
+    author_id: authorIdField,
+    author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
+  })
+  .refine(requireAuthorTaskIdForAgent, {
+    message: 'author_task_id 不能为空（Agent 操作需提供 session task_id）',
+    path: ['author_task_id'],
+  })
 export type TaskLinkParams = z.infer<typeof TaskLinkParamsSchema>
 
-export const TaskUpdateStageParamsSchema = z.object({
-  id: z.string().min(1, '缺少 Task ID'),
-  /** 目标阶段 slug；null 表示清除阶段（设为未设置状态） */
-  stage: z.string().nullable(),
-  /** 自定义评论（覆盖阶段的 auto_comment） */
-  comment: z.string().optional(),
-  author_id: authorIdField,
-  author_type: authorTypeField,
-  author_task_id: authorTaskIdField,
-})
+export const TaskUpdateStageParamsSchema = z
+  .object({
+    id: z.string().min(1, '缺少 Task ID'),
+    /** 目标阶段 slug；null 表示清除阶段（设为未设置状态） */
+    stage: z.string().nullable(),
+    /** 自定义评论（覆盖阶段的 auto_comment） */
+    comment: z.string().optional(),
+    author_id: authorIdField,
+    author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
+  })
+  .refine(requireAuthorTaskIdForAgent, {
+    message: 'author_task_id 不能为空（Agent 操作需提供 session task_id）',
+    path: ['author_task_id'],
+  })
 export type TaskUpdateStageParams = z.infer<typeof TaskUpdateStageParamsSchema>
 
-export const TaskTriggerParamsSchema = z.object({
-  id: z.string().min(1, '缺少 Task ID'),
-  author_id: authorIdField,
-  author_type: authorTypeField,
-  author_task_id: authorTaskIdField,
-})
+export const TaskTriggerParamsSchema = z
+  .object({
+    id: z.string().min(1, '缺少 Task ID'),
+    author_id: authorIdField,
+    author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
+  })
+  .refine(requireAuthorTaskIdForAgent, {
+    message: 'author_task_id 不能为空（Agent 操作需提供 session task_id）',
+    path: ['author_task_id'],
+  })
 export type TaskTriggerParams = z.infer<typeof TaskTriggerParamsSchema>
 
-export const TaskCopyParamsSchema = z.object({
-  id: z.string().min(1, '缺少 Task ID'),
-  target_repo_id: z.string().min(1, '缺少目标项目 ID'),
-  author_id: authorIdField,
-  author_type: authorTypeField,
-  author_task_id: authorTaskIdField,
-})
+export const TaskCopyParamsSchema = z
+  .object({
+    id: z.string().min(1, '缺少 Task ID'),
+    target_repo_id: z.string().min(1, '缺少目标项目 ID'),
+    author_id: authorIdField,
+    author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
+  })
+  .refine(requireAuthorTaskIdForAgent, {
+    message: 'author_task_id 不能为空（Agent 操作需提供 session task_id）',
+    path: ['author_task_id'],
+  })
 export type TaskCopyParams = z.infer<typeof TaskCopyParamsSchema>
