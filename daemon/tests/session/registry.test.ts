@@ -17,6 +17,13 @@
  *  - idle TTL
  */
 
+// mock DB（consumeEvents 用 getLastConsumedEventId + updateConsumedEventId）
+vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({ __mock: true })) }))
+vi.mock('../../src/db/sessions.js', () => ({
+  updateConsumedEventId: vi.fn(),
+  getLastConsumedEventId: vi.fn(() => 0),
+}))
+
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionRegistry } from '../../src/session/registry'
