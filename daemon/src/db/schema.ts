@@ -170,6 +170,8 @@ export const modelProviders = sqliteTable('model_providers', {
   id: text('id').primaryKey(),
   /** JSON 字符串，存储 env 配置（ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL 等） */
   env: text('env').notNull().default('{}'),
+  /** 排序序号，null 排最后。值越小越靠前 */
+  order: integer('order'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })
