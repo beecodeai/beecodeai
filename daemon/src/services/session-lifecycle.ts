@@ -5,6 +5,7 @@
  * 同时导出 markSessionFailed 用于 session 失败处理。
  */
 
+import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { getModelProvider } from '../db/model-providers'
@@ -27,7 +28,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import type { SessionRegistry } from '../session/registry'
 import { getRegistry } from '../session/registry-instance'
-import { TurnQueue } from '../session/turn-queue'
+import type { TurnQueue } from '../session/turn-queue'
 import { buildAgentSdkOptions } from './agent-options'
 import { consumeEvents } from './event-consumer'
 import type { FirstPromptContext } from './event-formatter'
@@ -123,22 +124,28 @@ export async function ensureSessionOpen(
   }
 
   // ═══ 第四层：正常 openSession ═══
-  // session 未关闭，正常打开
-  // 如果有 preparing entry，设置为 'opening' 状态
-  if (existing?.status === 'preparing') {
-    existing.status = 'opening'
-    existing.openingPromise = doOpen(registry, sessionId, session, db)
+  // 确保 entry 存在：daemon 重启后未恢复 / 容错重启时 registry 无 entry。
+  // doOpen 的 attachTurnQueue 要求 entry 已注册，这里补注册（幂等：并发已注册则 catch）。
+  if (!existing) {
     try {
-      await existing.openingPromise
+      registry.registerPlaceholder(sessionId)
+    } catch {
+      // 并发调用已注册占位 entry → 复用
+    }
+  }
+  const entry = registry.get(sessionId)
+  if (entry && entry.status === 'preparing') {
+    entry.status = 'opening'
+    entry.openingPromise = doOpen(registry, sessionId, session, db)
+    try {
+      await entry.openingPromise
     } finally {
       const e = registry.get(sessionId)
       if (e) e.openingPromise = undefined
     }
     return
   }
-
-  // 没有 entry（不应在正常路径中到达，但防御性处理）
-  await doOpen(registry, sessionId, session, db)
+  // entry 已 opening/idle（并发调用第一层会拦截，这里兜底）
 }
 
 /**
@@ -176,6 +183,30 @@ async function doReopen(
       // ignore rollback errors
     }
     throw new Error(`Session ${sessionId} was closed during reopen`)
+  }
+}
+
+/**
+ * 按 runtime 类型返回 SDK 真实 resume 信号，与各 runtime 的 resume 决策严格同源。
+ *
+ * - Codex/OpenCode：runtime_session_id 在 createSession 内同步持久化
+ *   （thread.start / session.create 返回 id 后立即，早于 consumeEvents 与首次 turn），存在 = resume
+ * - Claude/V2：transcript 文件存在 = resume（与 buildAgentSdkOptions / ClaudeRuntime 同源）
+ */
+export async function computeSdkResume(
+  db: ReturnType<typeof getDatabase>,
+  sessionId: string,
+  workdir: string,
+  runtimeType: string,
+): Promise<boolean> {
+  if (runtimeType === 'codex' || runtimeType === 'opencode') {
+    return !!getSession(db, sessionId)?.runtime_session_id
+  }
+  // Claude 路径（含 -claude-v2）
+  try {
+    return !!(await getSessionInfo(sessionId, { dir: workdir }))
+  } catch {
+    return false
   }
 }
 
@@ -239,21 +270,27 @@ async function doOpen(
   const lastConsumedId = getLastConsumedEventId(db, sessionId)
   const initialEvents = listTaskEvents(session.task_id, lastConsumedId)
 
+  // ★ 早挂 turnQueue（紧跟 listTaskEvents 的同步原子段）：让 turnQueue 在后续 async
+  //   SDK 构建（buildAgentSdkOptions / runtime.createSession）之前就绑定到 entry，
+  //   pushEventToActiveSessions 才能立即 enqueue，消除 opening 丢事件窗口。
+  const turnQueue = registry.attachTurnQueue(sessionId, initialEvents)
+
+  // ═══ 按 runtime_type 选择路径（提前：computeSdkResume 需要） ═══
+  const runtimeManager: RuntimeManager = getRuntimeManager()
+  const runtimeType = (agent.runtime_type || 'claude') as string
+  runtimeManager.requireSupported(runtimeType)
+
+  // 用 SDK 真实 resume 信号源（与 buildAgentSdkOptions / ClaudeRuntime 同源）
+  const isResume = await computeSdkResume(db, sessionId, session.workdir, runtimeType)
+
   // 构建 firstPromptContext（首次提示词用：任务信息）
   const firstPromptContext: FirstPromptContext = {
-    agent: {
-      id: agent.id,
-    },
     task: {
       id: task.id,
       title: task.title,
     },
+    isResume,
   }
-
-  // ═══ 按 runtime_type 选择路径 ═══
-  const runtimeManager: RuntimeManager = getRuntimeManager()
-  const runtimeType = (agent.runtime_type || 'claude') as string
-  runtimeManager.requireSupported(runtimeType)
 
   if (runtimeType === 'codex') {
     // ── Codex 路径（Route S）─────────────────────────────────────────
@@ -264,7 +301,7 @@ async function doOpen(
       context,
       providerEnv,
       firstPromptContext,
-      initialEvents,
+      turnQueue,
       db,
     )
     return
@@ -283,7 +320,7 @@ async function doOpen(
       context,
       providerEnv,
       firstPromptContext,
-      initialEvents,
+      turnQueue,
       db,
     )
     return
@@ -298,7 +335,7 @@ async function doOpen(
       context,
       providerEnv,
       firstPromptContext,
-      initialEvents,
+      turnQueue,
     )
     return
   }
@@ -320,7 +357,7 @@ async function doOpen(
     taskId: session.task_id,
     options,
     firstPromptContext,
-    initialEvents,
+    initialEvents: [], // 历史已在 attachTurnQueue 中入队
   })
 }
 
@@ -337,15 +374,12 @@ async function openCodexSession(
   context: AgentContext | undefined,
   providerEnv: Record<string, string>,
   firstPromptContext: FirstPromptContext,
-  initialEvents: ReturnType<typeof listTaskEvents>,
+  turnQueue: TurnQueue<TaskEvent>,
   db: ReturnType<typeof getDatabase>,
 ): Promise<void> {
-  const turnQueue = new TurnQueue<TaskEvent>()
-  for (const event of initialEvents) {
-    turnQueue.push(event)
-  }
+  // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
 
-  // onThreadReady: 首次 turn 后持久化 runtime_session_id
+  // onThreadReady: thread.start() 返回 threadId 后立即持久化（早于首次 turn）
   const runtime = new CodexRuntime(async (threadId: string) => {
     updateRuntimeSessionId(db, sessionId, threadId)
   })
@@ -381,9 +415,8 @@ async function openCodexSession(
     taskId: session.task_id,
     runtimeSession,
     runtimeType: 'codex',
-    turnQueue,
     firstPromptContext,
-    initialEvents: [], // 已在 openCodexSession 中预填充到 turnQueue
+    initialEvents: [], // 已在 attachTurnQueue 中预填充到 turnQueue
   })
 }
 
@@ -400,13 +433,10 @@ async function openOpenCodeSession(
   context: AgentContext | undefined,
   providerEnv: Record<string, string>,
   firstPromptContext: FirstPromptContext,
-  initialEvents: ReturnType<typeof listTaskEvents>,
+  turnQueue: TurnQueue<TaskEvent>,
   db: ReturnType<typeof getDatabase>,
 ): Promise<void> {
-  const turnQueue = new TurnQueue<TaskEvent>()
-  for (const event of initialEvents) {
-    turnQueue.push(event)
-  }
+  // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
 
   // onSessionReady: 首次创建后持久化 runtime_session_id
   const { getOpencodeServerUrl } = await import('./opencode-server')
@@ -449,9 +479,8 @@ async function openOpenCodeSession(
     taskId: session.task_id,
     runtimeSession,
     runtimeType: 'opencode',
-    turnQueue,
     firstPromptContext,
-    initialEvents: [], // 已在 openOpenCodeSession 中预填充到 turnQueue
+    initialEvents: [], // 已在 attachTurnQueue 中预填充到 turnQueue
   })
 }
 
@@ -470,12 +499,9 @@ async function openClaudeV2Session(
   context: AgentContext | undefined,
   providerEnv: Record<string, string>,
   firstPromptContext: FirstPromptContext,
-  initialEvents: ReturnType<typeof listTaskEvents>,
+  turnQueue: TurnQueue<TaskEvent>,
 ): Promise<void> {
-  const turnQueue = new TurnQueue<TaskEvent>()
-  for (const event of initialEvents) {
-    turnQueue.push(event)
-  }
+  // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
 
   const runtime = new ClaudeRuntime()
 
@@ -505,9 +531,8 @@ async function openClaudeV2Session(
     taskId: session.task_id,
     runtimeSession,
     runtimeType: 'claude',
-    turnQueue,
     firstPromptContext,
-    initialEvents: [], // 已在 openClaudeV2Session 中预填充到 turnQueue
+    initialEvents: [], // 已在 attachTurnQueue 中预填充到 turnQueue
   })
 }
 

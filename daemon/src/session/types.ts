@@ -67,7 +67,6 @@ export interface OpenSessionArgs {
   options?: Options
   runtimeSession?: import('../runtime/interface').IRuntimeSession
   runtimeType?: string
-  turnQueue?: TurnQueue<TaskEvent>
   prompt?: AsyncIterable<SDKUserMessage>
   agentId?: string
   taskId?: string
