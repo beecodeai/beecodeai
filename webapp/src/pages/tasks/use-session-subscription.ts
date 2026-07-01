@@ -4,7 +4,7 @@
  * 管理 session 的订阅/取消订阅、HTTP 历史加载、gap 检测、终态处理。
  * 从 session-detail.tsx 中提取。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getClient } from '@/services/agent-client'
 import type { SessionConfig } from '@/services/session-store'
 import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store'
@@ -21,14 +21,50 @@ interface UseSessionSubscriptionOptions {
  * 管理 session 订阅生命周期。
  *
  * @returns sessionFailed — session 是否已失效（SDK 死亡 / SessionNotFound / WS 错误）
+ * @returns messagesLoading — 是否正在 HTTP 加载消息
+ * @returns messagesError — 消息加载错误信息，null 表示无错误
+ * @returns retryLoad — 重新加载消息的回调
  */
 export function useSessionSubscription({
   sessionId,
   session,
   taskId,
-}: UseSessionSubscriptionOptions): { sessionFailed: boolean } {
+}: UseSessionSubscriptionOptions): {
+  sessionFailed: boolean
+  messagesLoading: boolean
+  messagesError: string | null
+  retryLoad: () => void
+} {
   const [sessionFailed, setSessionFailed] = useState(false)
+  const [messagesLoading, setMessagesLoading] = useState(false)
+  const [messagesError, setMessagesError] = useState<string | null>(null)
   const subscribedSidRef = useRef<string | null>(null)
+
+  // ─── 共享的消息加载逻辑（含 loading / error 状态管理）─────────────
+
+  const loadMessages = useCallback(async (sid: string) => {
+    const client = getClient()
+    if (!client) return
+    setMessagesLoading(true)
+    setMessagesError(null)
+    try {
+      const res = await client.session.getMessages({ sessionId: sid })
+      const msgs = res && Array.isArray(res.messages) ? res.messages : []
+      useSessionStore.getState().setMessages(sid, msgs as unknown[])
+      useSessionStore.getState().buildTurns(sid)
+    } catch (err) {
+      console.error('[SessionDetail] load messages failed:', err)
+      setMessagesError(err instanceof Error ? err.message : '加载消息失败')
+    } finally {
+      setMessagesLoading(false)
+    }
+  }, [])
+
+  /** 重新加载消息（用户点击重试时调用） */
+  const retryLoad = useCallback(() => {
+    if (!sessionId) return
+    void loadMessages(sessionId)
+  }, [sessionId, loadMessages])
 
   // ─── 页面级生命周期：进入订阅 / 离开取消 / 状态变化 ──────────────
 
@@ -60,6 +96,10 @@ export function useSessionSubscription({
       subscriptionRegistry.unregisterSession(subscribedSidRef.current)
     }
 
+    // 重置上一个 session 的加载/错误状态
+    setMessagesLoading(false)
+    setMessagesError(null)
+
     subscribedSidRef.current = sid
 
     void (async () => {
@@ -67,14 +107,7 @@ export function useSessionSubscription({
       const store = useSessionStore.getState()
       const hasMessages = store.messages[sid] && store.messages[sid].length > 0
       if (!hasMessages) {
-        try {
-          const res = await client.session.getMessages({ sessionId: sid })
-          const msgs = res && Array.isArray(res.messages) ? res.messages : []
-          useSessionStore.getState().setMessages(sid, msgs as unknown[])
-          useSessionStore.getState().buildTurns(sid)
-        } catch (err) {
-          console.error('[SessionDetail] load messages failed:', err)
-        }
+        await loadMessages(sid)
       }
 
       // 2. 从 store 获取增量定位锚点（uuid 优先，seq 兜底）
@@ -97,11 +130,15 @@ export function useSessionSubscription({
           console.warn(
             `[SessionDetail] gap detected for ${sid}: lastSeq=${lastSeq} lastUUID=${lastUUID ?? '-'} firstAvailable=${result.firstAvailableSeq}`,
           )
-          // 重新 HTTP 加载完整历史补齐 gap
-          const res = await client.session.getMessages({ sessionId: sid })
-          const msgs = res && Array.isArray(res.messages) ? res.messages : []
-          useSessionStore.getState().setMessages(sid, msgs as unknown[])
-          useSessionStore.getState().buildTurns(sid)
+          // 重新 HTTP 加载完整历史补齐 gap（不触发 loading 态，消息列表已可见）
+          try {
+            const res = await client.session.getMessages({ sessionId: sid })
+            const msgs = res && Array.isArray(res.messages) ? res.messages : []
+            useSessionStore.getState().setMessages(sid, msgs as unknown[])
+            useSessionStore.getState().buildTurns(sid)
+          } catch (err) {
+            console.error('[SessionDetail] gap refetch failed:', err)
+          }
         }
       } catch (err) {
         console.error('[SessionDetail] subscribe failed:', err)
@@ -111,7 +148,7 @@ export function useSessionSubscription({
         }
       }
     })()
-  }, [sessionId, session, session?.status])
+  }, [sessionId, session, session?.status, loadMessages])
 
   // 组件卸载时取消订阅
   useEffect(() => {
@@ -141,5 +178,5 @@ export function useSessionSubscription({
     }
   }, [sessionId, taskId])
 
-  return { sessionFailed }
+  return { sessionFailed, messagesLoading, messagesError, retryLoad }
 }

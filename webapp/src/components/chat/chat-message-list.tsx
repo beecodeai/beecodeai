@@ -3,7 +3,7 @@
  *
  * 加载状态 / 空状态 / TurnView 列表 / 建议提示按钮
  */
-import { AlertCircle, Loader2, MessageSquare } from 'lucide-react'
+import { AlertCircle, Loader2, MessageSquare, RefreshCw } from 'lucide-react'
 import { useMemo } from 'react'
 import { Virtuoso } from 'react-virtuoso'
 import type { Turn } from '@/types/chat'
@@ -20,6 +20,12 @@ interface ChatMessageListProps {
    * 当为 true 且无消息时，显示"Session 已失效"空态而非"开始新对话"。
    */
   sessionFailed?: boolean
+  /** 是否正在 HTTP 加载消息（初次进入、无缓存数据时） */
+  messagesLoading?: boolean
+  /** 消息加载错误信息，非空且无缓存数据时展示错误 UI */
+  messagesError?: string | null
+  /** 重试加载消息的回调 */
+  onRetryLoad?: () => void
   suggestedPrompt: string | null
   onToggleTurn: (turnId: string) => void
   onToggleExpand: (blockId: string) => void
@@ -37,6 +43,9 @@ export function ChatMessageList({
   isStreaming,
   loading,
   sessionFailed,
+  messagesLoading,
+  messagesError,
+  onRetryLoad,
   suggestedPrompt,
   onToggleTurn,
   onToggleExpand,
@@ -63,11 +72,33 @@ export function ChatMessageList({
     return FooterComp
   }, [suggestedPrompt, isStreaming, onUseSuggestedPrompt])
 
-  if (loading && turns.length === 0) {
+  if ((loading || messagesLoading) && turns.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm gap-2">
         <Loader2 size={16} className="animate-spin" />
         加载中...
+      </div>
+    )
+  }
+
+  if (messagesError && turns.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-4">
+        <AlertCircle size={40} className="text-destructive/70" />
+        <div>
+          <p className="text-base font-medium text-foreground">消息加载失败</p>
+          <p className="text-xs text-muted-foreground mt-1 max-w-[260px]">{messagesError}</p>
+        </div>
+        {onRetryLoad && (
+          <button
+            type="button"
+            onClick={onRetryLoad}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-full bg-primary/10 text-primary hover:bg-primary/20 active:scale-95 transition-all"
+          >
+            <RefreshCw size={14} />
+            重试
+          </button>
+        )}
       </div>
     )
   }
