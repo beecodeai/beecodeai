@@ -81,7 +81,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
       type: 'task_created',
       author_id: params.author_id,
       author_type: params.author_type,
-      author_task_id: params.author_task_id ?? null,
+      author_task_id: params.author_task_id,
       created_at: now,
       new_title: sourceTask.title,
       repo_id: params.target_repo_id,
@@ -164,7 +164,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
         type: 'task_closed',
         author_id: params.author_id,
         author_type: params.author_type,
-        author_task_id: params.author_task_id ?? null,
+        author_task_id: params.author_task_id,
         created_at: now + 5,
       }
       handleTaskEventSync(closeEvent, txa)

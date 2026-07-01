@@ -110,7 +110,7 @@ function buildCloseEvent(
     type: 'task_closed',
     author_id: params.author_id,
     author_type: params.author_type,
-    author_task_id: params.author_task_id ?? null,
+    author_task_id: params.author_task_id,
     created_at: createdAt,
   }
 }
@@ -147,7 +147,7 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
     type: 'task_reopened',
     author_id: params.author_id,
     author_type: params.author_type,
-    author_task_id: params.author_task_id ?? null,
+    author_task_id: params.author_task_id,
     created_at: Date.now(),
   }
   await handleTaskEvent(event)
@@ -180,7 +180,7 @@ export const handleTaskLink: RpcHandler = async (_ctx, rawParams) => {
     type: 'tasks_linked',
     author_id: params.author_id,
     author_type: params.author_type,
-    author_task_id: params.author_task_id ?? null,
+    author_task_id: params.author_task_id,
     created_at: Date.now(),
     related_task_id: params.related_task_id,
   }
@@ -245,7 +245,7 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     type: 'stage_changed',
     author_id: params.author_id,
     author_type: params.author_type,
-    author_task_id: params.author_task_id ?? null,
+    author_task_id: params.author_task_id,
     created_at: createdAt,
     old_stage: task.stage,
     new_stage: params.stage,
