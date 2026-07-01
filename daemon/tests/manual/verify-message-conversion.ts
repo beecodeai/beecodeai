@@ -171,6 +171,21 @@ type VerificationReport = {
     raw_item_types: Record<string, number>
     runtime_msg_types: Record<string, number>
     warnings: string[]
+    /** 错误/异常专项统计 */
+    error_summary: {
+      /** 命令执行中 exitCode != 0 或 status='failed' 的数量 */
+      error_commands: number
+      /** 命令执行中 exitCode === 0 的正常命令 */
+      success_commands: number
+      /** streaming chunk 数量（无 exitCode，进程仍在运行） */
+      streaming_chunks: number
+      /** 被 convertThreadItem 静默丢弃的条目数 */
+      silently_dropped: number
+      /** 已知但未支持的 ThreadItem 类型列表 */
+      unsupported_types: string[]
+      /** 原始 rollout 中未映射为 ThreadItem 的类型列表 */
+      unmapped_raw_types: string[]
+    }
   }
   pipeline: VerificationEntry[]
 }
@@ -334,6 +349,16 @@ function parseRolloutFile(filePath: string): { lines: RolloutLine[]; items: Open
 }
 
 /**
+ * 安全地将 function_call_output 转为字符串。
+ * 部分 output 可能是数组（如 image data）或对象，需做兼容处理。
+ */
+function safeStringOutput(output: unknown): string {
+  if (typeof output === 'string') return output
+  if (output === null || output === undefined) return ''
+  return JSON.stringify(output)
+}
+
+/**
  * 将 OpenAI 格式的 response_item 转换为 ThreadItem 数组。
  *
  * 模拟 Codex app-server 内部的 OpenAI → ThreadItem 转换逻辑。
@@ -443,13 +468,13 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
           }
 
           // 解析 output 中的 exit code
-          const exitCodeMatch = fco.output.match(/Process exited with code (\d+)/)
+          const exitCodeMatch = safeStringOutput(fco.output).match(/Process exited with code (\d+)/)
           const exitCode = exitCodeMatch ? parseInt(exitCodeMatch[1], 10) : null
           const isError = exitCode !== null && exitCode !== 0
 
           // 提取纯输出内容
-          const outputMatch = fco.output.match(/Output:\n([\s\S]*)$/)
-          const cleanOutput = outputMatch ? outputMatch[1].trim() : fco.output
+          const outputMatch = safeStringOutput(fco.output).match(/Output:\n([\s\S]*)$/)
+          const cleanOutput = outputMatch ? outputMatch[1].trim() : safeStringOutput(fco.output)
 
           if (fc.name === 'exec_command') {
             result.push({
@@ -484,6 +509,35 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
               durationMs: null,
             })
             rawSources.push([itemIndex - 1, fcoEntry.idx])
+          } else if (fc.name === 'update_plan') {
+            // update_plan → plan ThreadItem（convertThreadItem 映射为 system(plan)）
+            const planText =
+              typeof (args as Record<string, unknown>).plan === 'string'
+                ? (args as Record<string, unknown>).plan
+                : JSON.stringify((args as Record<string, unknown>).plan)
+            result.push({
+              type: 'plan',
+              id: `item-${itemIndex}`,
+              text: planText,
+            })
+            rawSources.push([itemIndex - 1, fcoEntry.idx])
+          } else if (
+            fc.name === 'spawn_agent' ||
+            fc.name === 'wait_agent' ||
+            fc.name === 'close_agent'
+          ) {
+            // Codex sub-agent 管理调用 → app-server 映射为 collabAgentToolCall
+            // convertThreadItem 显式跳过该类型（default 分支），属预期行为
+            result.push({
+              type: 'collabAgentToolCall',
+              id: `item-${itemIndex}`,
+              agentType: (args as Record<string, unknown>).agent_type || 'unknown',
+              action: fc.name,
+            })
+            rawSources.push([itemIndex - 1, fcoEntry.idx])
+            warnings.push(
+              `[item ${itemIndex}] ${fc.name} → collabAgentToolCall — convertThreadItem 静默丢弃（非 bug）`,
+            )
           } else {
             result.push({
               type: 'dynamicToolCall',
@@ -522,11 +576,11 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
             args = { raw: fc.arguments }
           }
 
-          const exitCodeMatch = fco.output.match(/Process exited with code (\d+)/)
+          const exitCodeMatch = safeStringOutput(fco.output).match(/Process exited with code (\d+)/)
           const exitCode = exitCodeMatch ? parseInt(exitCodeMatch[1], 10) : null
           const isError = exitCode !== null && exitCode !== 0
-          const outputMatch = fco.output.match(/Output:\n([\s\S]*)$/)
-          const cleanOutput = outputMatch ? outputMatch[1].trim() : fco.output
+          const outputMatch = safeStringOutput(fco.output).match(/Output:\n([\s\S]*)$/)
+          const cleanOutput = outputMatch ? outputMatch[1].trim() : safeStringOutput(fco.output)
 
           processedCallIds.add(fco.call_id)
 
@@ -548,6 +602,32 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
               durationMs: null,
             })
             rawSources.push([fcEntry.idx, itemIndex - 1])
+          } else if (fc.name === 'update_plan') {
+            const planText =
+              typeof (args as Record<string, unknown>).plan === 'string'
+                ? (args as Record<string, unknown>).plan
+                : JSON.stringify((args as Record<string, unknown>).plan)
+            result.push({
+              type: 'plan',
+              id: `item-${itemIndex}`,
+              text: planText,
+            })
+            rawSources.push([fcEntry.idx, itemIndex - 1])
+          } else if (
+            fc.name === 'spawn_agent' ||
+            fc.name === 'wait_agent' ||
+            fc.name === 'close_agent'
+          ) {
+            result.push({
+              type: 'collabAgentToolCall',
+              id: `item-${itemIndex}`,
+              agentType: (args as Record<string, unknown>).agent_type || 'unknown',
+              action: fc.name,
+            })
+            rawSources.push([fcEntry.idx, itemIndex - 1])
+            warnings.push(
+              `[item ${itemIndex}] ${fc.name} → collabAgentToolCall — convertThreadItem 静默丢弃（非 bug）`,
+            )
           } else {
             result.push({
               type: 'dynamicToolCall',
@@ -579,7 +659,7 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
             type: 'fileChange',
             id: `item-${itemIndex}`,
             changes: [{ path: '', kind: 'modify', diff: ctc.input }],
-            status: ctco.output.includes('Success') ? 'applied' : 'failed',
+            status: safeStringOutput(ctco.output).includes('Success') ? 'applied' : 'failed',
           })
           rawSources.push([itemIndex - 1, ctcoEntry.idx])
         } else if (ctc.name === 'apply_patch') {
@@ -748,6 +828,67 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
     rawItemTypes[t] = (rawItemTypes[t] || 0) + 1
   }
 
+  // ── 错误/异常摘要 ────────────────────────────────────────────────
+  let errorCommands = 0
+  let successCommands = 0
+  let streamingChunks = 0
+  let silentlyDropped = 0
+  const unsupportedTypes = new Set<string>()
+  const unmappedRawTypes = new Set<string>()
+
+  for (const entry of pipeline) {
+    const ti = entry.thread_item
+    const rms = entry.runtime_messages
+
+    if (ti?.type === 'commandExecution') {
+      const exitCode = ti.exitCode as number | null
+      const status = ti.status as string | undefined
+      if (exitCode === null || exitCode === undefined) {
+        streamingChunks++
+      } else if (exitCode !== 0 || status === 'failed') {
+        errorCommands++
+      } else {
+        successCommands++
+      }
+
+      // 验证 is_error 传递
+      if (rms.length >= 2) {
+        const toolResult = rms[1]
+        const expectedError = status === 'failed' || (exitCode !== null && exitCode !== 0)
+        if (toolResult.is_error !== expectedError) {
+          entry.warnings.push(
+            `is_error 不匹配: 期望=${expectedError}, 实际=${toolResult.is_error}, exitCode=${exitCode}, status=${status}`,
+          )
+        }
+      }
+    }
+
+    // 统计静默丢弃
+    if (
+      rms.length === 0 &&
+      ti &&
+      ['dynamicToolCall', 'collabAgentToolCall'].includes(ti.type as string)
+    ) {
+      silentlyDropped++
+      unsupportedTypes.add(ti.type as string)
+    }
+
+    // 收集未映射条目类型
+    if (!ti && entry.warnings.length > 0) {
+      const rawType = (entry.raw[0] as Record<string, string>)?.type
+      if (rawType) unmappedRawTypes.add(rawType)
+    }
+  }
+
+  const errorSummary = {
+    error_commands: errorCommands,
+    success_commands: successCommands,
+    streaming_chunks: streamingChunks,
+    silently_dropped: silentlyDropped,
+    unsupported_types: [...unsupportedTypes],
+    unmapped_raw_types: [...unmappedRawTypes],
+  }
+
   return {
     generated_at: new Date().toISOString(),
     session_id: session.id,
@@ -765,6 +906,7 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
       raw_item_types: rawItemTypes,
       runtime_msg_types: runtimeMsgTypes,
       warnings: mappingWarnings,
+      error_summary: errorSummary,
     },
     pipeline,
   }
@@ -1062,6 +1204,20 @@ Agent Session 消息转换验证脚本
         }
         if (s.warnings.length > 10) {
           console.log(`      ... 还有 ${s.warnings.length - 10} 条`)
+        }
+      }
+      // 错误/异常摘要
+      const es = s.error_summary
+      if (es) {
+        console.log(`\n  错误/异常:`)
+        console.log(
+          `    成功命令: ${es.success_commands}  |  错误命令: ${es.error_commands}  |  流式chunk: ${es.streaming_chunks}  |  静默丢弃: ${es.silently_dropped}`,
+        )
+        if (es.unsupported_types.length > 0) {
+          console.log(`    未支持类型: ${es.unsupported_types.join(', ')}`)
+        }
+        if (es.unmapped_raw_types.length > 0) {
+          console.log(`    未映射原始类型: ${es.unmapped_raw_types.join(', ')}`)
         }
       }
     }
