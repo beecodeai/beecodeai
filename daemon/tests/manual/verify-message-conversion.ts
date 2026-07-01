@@ -145,7 +145,8 @@ type SDKMessage = {
 type VerificationEntry = {
   index: number
   source: string
-  raw: unknown
+  /** 该条目对应的原始 item（配对项可能包含多个，如 function_call + function_call_output） */
+  raw: unknown[]
   thread_item?: ThreadItem
   runtime_messages: RuntimeMessage[]
   sdk_messages: SDKMessage[]
@@ -340,43 +341,46 @@ function parseRolloutFile(filePath: string): { lines: RolloutLine[]; items: Open
  */
 function openaiToThreadItems(items: OpenAIResponseItem[]): {
   threadItems: ThreadItem[]
+  /** 并行数组，记录每个 ThreadItem 对应的原始 item 索引（配对项有 2 个索引） */
+  rawSources: number[][]
   unmapped: OpenAIResponseItem[]
   warnings: string[]
 } {
   const result: ThreadItem[] = []
+  const rawSources: number[][] = []
   const unmapped: OpenAIResponseItem[] = []
   const warnings: string[] = []
 
   // 收集 function_call 和 function_call_output，用于配对
-  const functionCalls = new Map<string, OpenAIFunctionCall>()
-  const functionCallOutputs = new Map<string, OpenAIFunctionCallOutput>()
-  const customToolCalls = new Map<string, OpenAICustomToolCall>()
-  const customToolCallOutputs = new Map<string, OpenAICustomToolCallOutput>()
+  const functionCalls = new Map<string, { item: OpenAIFunctionCall; idx: number }>()
+  const functionCallOutputs = new Map<string, { item: OpenAIFunctionCallOutput; idx: number }>()
+  const customToolCalls = new Map<string, { item: OpenAICustomToolCall; idx: number }>()
+  const customToolCallOutputs = new Map<string, { item: OpenAICustomToolCallOutput; idx: number }>()
 
-  // 第一遍：分类收集
-  for (const item of items) {
+  // 第一遍：分类收集（记录原始索引）
+  items.forEach((item, idx) => {
     switch (item.type) {
       case 'function_call':
-        functionCalls.set(item.call_id, item)
+        functionCalls.set(item.call_id, { item, idx })
         break
       case 'function_call_output':
-        functionCallOutputs.set(item.call_id, item)
+        functionCallOutputs.set(item.call_id, { item, idx })
         break
       case 'custom_tool_call':
-        customToolCalls.set(item.call_id, item)
+        customToolCalls.set(item.call_id, { item, idx })
         break
       case 'custom_tool_call_output':
-        customToolCallOutputs.set(item.call_id, item)
+        customToolCallOutputs.set(item.call_id, { item, idx })
         break
     }
-  }
+  })
 
-  // 第二遍：转换
-  let itemIdx = 0
+  // 第二遍：转换（itemIndex 从 1 开始，用于显示序号）
+  let itemIndex = 0
   const processedCallIds = new Set<string>()
 
   for (const item of items) {
-    itemIdx++
+    itemIndex++
 
     switch (item.type) {
       case 'message': {
@@ -389,19 +393,21 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
         if (msg.role === 'user') {
           result.push({
             type: 'userMessage',
-            id: `item-${itemIdx}`,
+            id: `item-${itemIndex}`,
             content: msg.content.map((c) => ({
               type: 'text',
               text: 'text' in c ? (c as { text: string }).text : '',
             })),
           })
+          rawSources.push([itemIndex - 1])
         } else {
           // assistant / developer / system
           result.push({
             type: 'agentMessage',
-            id: `item-${itemIdx}`,
+            id: `item-${itemIndex}`,
             text,
           })
+          rawSources.push([itemIndex - 1])
         }
         break
       }
@@ -410,12 +416,13 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
         const r = item as OpenAIReasoning
         result.push({
           type: 'reasoning',
-          id: `item-${itemIdx}`,
+          id: `item-${itemIndex}`,
           summary: r.summary || [],
           content: r.content || (r.encrypted_content ? ['[ENCRYPTED]'] : []),
         })
+        rawSources.push([itemIndex - 1])
         if (r.encrypted_content) {
-          warnings.push(`[item ${itemIdx}] reasoning 内容已加密，无法验证 thinking 文本内容`)
+          warnings.push(`[item ${itemIndex}] reasoning 内容已加密，无法验证 thinking 文本内容`)
         }
         break
       }
@@ -424,7 +431,8 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
         const fc = item as OpenAIFunctionCall
         // 等待 function_call_output 出现后一起处理
         if (functionCallOutputs.has(fc.call_id) && !processedCallIds.has(fc.call_id)) {
-          const fco = functionCallOutputs.get(fc.call_id)!
+          const fcoEntry = functionCallOutputs.get(fc.call_id)!
+          const fco = fcoEntry.item
           processedCallIds.add(fc.call_id)
 
           let args: unknown = {}
@@ -446,7 +454,7 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
           if (fc.name === 'exec_command') {
             result.push({
               type: 'commandExecution',
-              id: `item-${itemIdx}`,
+              id: `item-${itemIndex}`,
               command:
                 (args as Record<string, unknown>).cmd ||
                 (args as Record<string, unknown>).command ||
@@ -460,12 +468,13 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
               exitCode,
               durationMs: null,
             })
+            rawSources.push([itemIndex - 1, fcoEntry.idx])
           } else if (fc.name.startsWith('mcp__')) {
             // MCP 工具调用
             const parts = fc.name.split('__')
             result.push({
               type: 'mcpToolCall',
-              id: `item-${itemIdx}`,
+              id: `item-${itemIndex}`,
               server: parts[1] || 'unknown',
               tool: parts.slice(2).join('__') || fc.name,
               status: isError ? 'failed' : 'completed',
@@ -474,10 +483,11 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
               error: isError ? { message: cleanOutput } : null,
               durationMs: null,
             })
+            rawSources.push([itemIndex - 1, fcoEntry.idx])
           } else {
             result.push({
               type: 'dynamicToolCall',
-              id: `item-${itemIdx}`,
+              id: `item-${itemIndex}`,
               tool: fc.name,
               arguments: args,
               status: isError ? 'failed' : 'completed',
@@ -485,6 +495,10 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
               success: !isError,
               durationMs: null,
             })
+            rawSources.push([itemIndex - 1, fcoEntry.idx])
+            warnings.push(
+              `[item ${itemIndex}] dynamicToolCall name="${fc.name}" — convertThreadItem 静默丢弃该类型（非 bug，详见 message-mapper.ts default 分支）`,
+            )
           }
         }
         // 如果 output 还没出现，跳过（等 output 出现时一起处理）
@@ -497,9 +511,10 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
         if (processedCallIds.has(fco.call_id)) break
 
         // 如果 call 还没出现，先记录下来
-        if (functionCalls.has(fco.call_id) && !processedCallIds.has(fco.call_id)) {
-          // 重新处理 call
-          const fc = functionCalls.get(fco.call_id)!
+        const fcEntry = functionCalls.get(fco.call_id)
+        if (fcEntry && !processedCallIds.has(fco.call_id)) {
+          // 重新处理 call（output 先出现于 call 之前）
+          const fc = fcEntry.item
           let args: unknown = {}
           try {
             args = JSON.parse(fc.arguments)
@@ -518,7 +533,7 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
           if (fc.name === 'exec_command') {
             result.push({
               type: 'commandExecution',
-              id: `item-${itemIdx}`,
+              id: `item-${itemIndex}`,
               command:
                 (args as Record<string, unknown>).cmd ||
                 (args as Record<string, unknown>).command ||
@@ -532,10 +547,11 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
               exitCode,
               durationMs: null,
             })
+            rawSources.push([fcEntry.idx, itemIndex - 1])
           } else {
             result.push({
               type: 'dynamicToolCall',
-              id: `item-${itemIdx}`,
+              id: `item-${itemIndex}`,
               tool: fc.name,
               arguments: args,
               status: isError ? 'failed' : 'completed',
@@ -543,6 +559,10 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
               success: !isError,
               durationMs: null,
             })
+            rawSources.push([fcEntry.idx, itemIndex - 1])
+            warnings.push(
+              `[item ${itemIndex}] dynamicToolCall name="${fc.name}" — convertThreadItem 静默丢弃该类型`,
+            )
           }
         }
         break
@@ -550,31 +570,30 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
 
       case 'custom_tool_call': {
         const ctc = item as OpenAICustomToolCall
-        if (
-          ctc.name === 'apply_patch' &&
-          customToolCallOutputs.has(ctc.call_id) &&
-          !processedCallIds.has(ctc.call_id)
-        ) {
-          const ctco = customToolCallOutputs.get(ctc.call_id)!
+        const ctcoEntry = customToolCallOutputs.get(ctc.call_id)
+        if (ctc.name === 'apply_patch' && ctcoEntry && !processedCallIds.has(ctc.call_id)) {
+          const ctco = ctcoEntry.item
           processedCallIds.add(ctc.call_id)
 
           result.push({
             type: 'fileChange',
-            id: `item-${itemIdx}`,
+            id: `item-${itemIndex}`,
             changes: [{ path: '', kind: 'modify', diff: ctc.input }],
             status: ctco.output.includes('Success') ? 'applied' : 'failed',
           })
+          rawSources.push([itemIndex - 1, ctcoEntry.idx])
         } else if (ctc.name === 'apply_patch') {
-          // 没有 output 或已处理 → 只生成 fileChange 的 tool_use 部分
+          // 没有 output 或已处理 → 只生成 fileChange（无 output 配对）
           result.push({
             type: 'fileChange',
-            id: `item-${itemIdx}`,
+            id: `item-${itemIndex}`,
             changes: [{ path: '', kind: 'modify', diff: ctc.input }],
             status: ctc.status === 'completed' ? 'applied' : ctc.status,
           })
+          rawSources.push([itemIndex - 1])
         } else {
           unmapped.push(item)
-          warnings.push(`[item ${itemIdx}] custom_tool_call name="${ctc.name}" 未映射`)
+          warnings.push(`[item ${itemIndex}] custom_tool_call name="${ctc.name}" 未映射`)
         }
         break
       }
@@ -583,22 +602,23 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
         const wsc = item as OpenAIWebSearchCall
         result.push({
           type: 'webSearch',
-          id: `item-${itemIdx}`,
+          id: `item-${itemIndex}`,
           query: wsc.action.query,
           action: wsc.action,
         })
+        rawSources.push([itemIndex - 1])
         break
       }
 
       default:
         unmapped.push(item)
         warnings.push(
-          `[item ${itemIdx}] 未知类型 "${(item as Record<string, string>).type}" 未处理`,
+          `[item ${itemIndex}] 未知类型 "${(item as Record<string, string>).type}" 未处理`,
         )
     }
   }
 
-  return { threadItems: result, unmapped, warnings }
+  return { threadItems: result, rawSources, unmapped, warnings }
 }
 
 // ============================================================================
@@ -668,7 +688,12 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
   const { items } = parseRolloutFile(rolloutFile)
   console.log(`  原始 items: ${items.length}`)
 
-  const { threadItems, unmapped, warnings: mappingWarnings } = openaiToThreadItems(items)
+  const {
+    threadItems,
+    rawSources,
+    unmapped,
+    warnings: mappingWarnings,
+  } = openaiToThreadItems(items)
   console.log(`  ThreadItems: ${threadItems.length}, 未映射: ${unmapped.length}`)
 
   await loadConverters()
@@ -678,7 +703,9 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
 
   for (let i = 0; i < threadItems.length; i++) {
     const ti = threadItems[i]
-    const rawItem = items[i] || null
+    // 通过 rawSources 正确关联原始 items（配对项有多个索引）
+    const sourceIndices = rawSources[i] || []
+    const rawItems = sourceIndices.map((idx) => items[idx])
 
     const rms = _convertThreadItem!(ti)
     const sdks = rms.map((rm) => _toSDKMessage!(rm))
@@ -695,7 +722,7 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
     pipeline.push({
       index: i,
       source: `rollout item[${i}] type=${ti.type}`,
-      raw: rawItem,
+      raw: rawItems,
       thread_item: ti,
       runtime_messages: rms,
       sdk_messages: sdks,
@@ -708,7 +735,7 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
     pipeline.push({
       index: threadItems.length + i,
       source: `rollout item (unmapped)`,
-      raw: unmapped[i],
+      raw: [unmapped[i]],
       runtime_messages: [],
       sdk_messages: [],
       warnings: ['此 item 无法映射到 ThreadItem，请人工审查'],
@@ -772,40 +799,48 @@ async function verifyOpenCodeSession(session: SessionRow): Promise<VerificationR
   for (let mi = 0; mi < messages.length; mi++) {
     const msg = messages[mi]
 
-    // 用户消息: 直接输出文本
+    // 用户消息: 与 history.ts 对齐——直接构造 SDKMessage，不经 RuntimeMessage
+    // 注：验证脚本为展示转换全貌，额外记录了 RuntimeMessage 中间态
     if (msg.info.role === 'user') {
       for (const part of msg.parts) {
         const p = part as Record<string, unknown>
         rawItemTypes[p.type as string] = (rawItemTypes[p.type as string] || 0) + 1
 
         if (p.type === 'text') {
-          const rm: RuntimeMessage = { type: 'user_text', content: p.text }
-          const sdk = _toSDKMessage!(rm)
-          runtimeMsgTypes.user_text = (runtimeMsgTypes.user_text || 0) + 1
+          // 模拟 history.ts: 直接构造 user SDKMessage
+          const sdk: SDKMessage = {
+            type: 'user',
+            message: {
+              role: 'user',
+              content: [{ type: 'text', text: p.text as string }],
+            },
+            parent_tool_use_id: null,
+          } as unknown as SDKMessage
 
           pipeline.push({
             index: partIdx++,
             source: `msg[${mi}].parts user text`,
-            raw: part,
-            runtime_messages: [rm],
+            raw: [part],
+            runtime_messages: [],
             sdk_messages: [sdk],
             warnings: [],
           })
         } else {
+          // history.ts 跳过非 text 的 user part，记录为提醒
           pipeline.push({
             index: partIdx++,
             source: `msg[${mi}].parts user ${p.type}`,
-            raw: part,
+            raw: [part],
             runtime_messages: [],
             sdk_messages: [],
-            warnings: [`用户消息中的非文本 Part: ${p.type}`],
+            warnings: [`用户消息中的非文本 Part "${p.type}"（history.ts 跳过此类 Part）`],
           })
         }
       }
       continue
     }
 
-    // Assistant 消息
+    // Assistant 消息: 与 history.ts 一致——convertPart → toSDKMessage
     for (const part of msg.parts) {
       const p = part as Record<string, unknown>
       rawItemTypes[p.type as string] = (rawItemTypes[p.type as string] || 0) + 1
@@ -817,18 +852,45 @@ async function verifyOpenCodeSession(session: SessionRow): Promise<VerificationR
         runtimeMsgTypes[rm.type] = (runtimeMsgTypes[rm.type] || 0) + 1
       }
 
+      // 空转换检测：区分预期行为与异常
       const warnings: string[] = []
-      if (rms.length === 0 && p.type !== 'text' && p.type !== 'reasoning' && p.type !== 'tool') {
-        // 非预期的空转换
-      }
-      if (p.type === 'tool' && (p as { state?: { status?: string } }).state?.status === 'running') {
-        // running 状态应返回空，预期行为
+      const toolStatus = (p as { state?: { status?: string } }).state?.status
+      if (rms.length === 0) {
+        if (p.type === 'text') {
+          if (p.synthetic || p.ignored) {
+            // synthetic/ignored 文本被 convertTextPart 过滤，预期行为
+          } else if (!(p as { time?: { end?: number } }).time?.end) {
+            warnings.push(`text part 无 time.end（中间态，convertTextPart 过滤）`)
+          } else if (!p.text) {
+            warnings.push(`text part 内容为空`)
+          } else {
+            warnings.push(
+              `text part 被意外过滤（synthetic=${p.synthetic}, ignored=${p.ignored}, time.end=${!!(p as { time?: { end?: number } }).time?.end}, text="${String(p.text).substring(0, 50)}"）`,
+            )
+          }
+        } else if (p.type === 'tool') {
+          if (toolStatus === 'running' || toolStatus === 'pending') {
+            // pending/running 工具被 convertToolPart 过滤，预期行为
+          } else {
+            warnings.push(`tool part status="${toolStatus}" 未生成消息`)
+          }
+        } else if (p.type === 'reasoning') {
+          if (!(p as { time?: { end?: number } }).time?.end) {
+            // 中间态 reasoning 被 convertReasoningPart 过滤，预期行为
+          } else {
+            warnings.push(
+              `reasoning part 有 time.end 但被过滤（text="${String(p.text).substring(0, 50)}"）`,
+            )
+          }
+        } else if (p.type !== undefined) {
+          warnings.push(`未知 part 类型 "${p.type}" — convertPart 返回空数组`)
+        }
       }
 
       pipeline.push({
         index: partIdx++,
         source: `msg[${mi}].${msg.info.role} part[${p.type}]`,
-        raw: part,
+        raw: [part],
         runtime_messages: rms,
         sdk_messages: sdks,
         warnings,
