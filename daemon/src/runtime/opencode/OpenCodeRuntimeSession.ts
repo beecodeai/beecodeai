@@ -121,6 +121,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         //    用 Map 追踪本 turn 的 text/reasoning parts，idle 时 flush 兜底
         const pendingParts = new Map<string, { type: 'text' | 'thinking'; content: string }>()
         let hasResult = false
+        let messageError: string | null = null
         try {
           for await (const event of stream) {
             // 容错处理：event 可能是未声明的类型
@@ -163,6 +164,21 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 }
                 break
               }
+              case 'message.updated': {
+                // 检测 message 级错误（模型调用失败且无 parts）
+                const message = props?.message as Record<string, unknown> | undefined
+                const msgInfo = message?.info as Record<string, unknown> | undefined
+                if (msgInfo?.error) {
+                  const parts = message?.parts as unknown[] | undefined
+                  if (!parts || parts.length === 0) {
+                    const errInfo = msgInfo.error as Record<string, unknown>
+                    const errData = errInfo.data as Record<string, unknown> | undefined
+                    messageError =
+                      (errData?.message as string) || (errInfo.name as string) || 'Unknown error'
+                  }
+                }
+                break
+              }
               case 'session.error': {
                 // session 出错，产出 terminated result
                 const error = props?.error as { message?: string } | undefined
@@ -187,11 +203,20 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
 
                 // turn 完成
                 if (!hasResult) {
-                  yield toSDKMessage({
-                    type: 'result',
-                    status: 'success',
-                    text: 'Turn completed',
-                  })
+                  if (messageError) {
+                    yield toSDKMessage({
+                      type: 'result',
+                      status: 'error',
+                      text: `模型调用失败: ${messageError}`,
+                    })
+                    messageError = null
+                  } else {
+                    yield toSDKMessage({
+                      type: 'result',
+                      status: 'success',
+                      text: 'Turn completed',
+                    })
+                  }
                   hasResult = true
                 }
                 // break 会关闭 stream（每 turn 新建，安全）

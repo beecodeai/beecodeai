@@ -77,6 +77,21 @@ export async function closeOpencodeServer(): Promise<void> {
 
 // ─── private helpers ────────────────────────────────────────────────
 
+/**
+ * 确保 baseURL 以 /v1 结尾。
+ *
+ * @ai-sdk/anthropic 的 baseURL 用于构造 {baseURL}/messages 端点，
+ * 默认 baseURL 为 https://api.anthropic.com/v1（含 /v1）。
+ * 自定义 baseURL 时需保持一致，否则请求路径缺失 /v1 段。
+ *
+ * 对齐 Anthropic SDK 行为：Anthropic API 端点统一为 {baseURL}/v1/messages。
+ */
+function normalizeBaseURL(url: string): string {
+  if (url.endsWith('/v1')) return url
+  if (url.endsWith('/')) return `${url}v1`
+  return `${url}/v1`
+}
+
 function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknown> {
   const provider: Record<string, unknown> = {}
   for (const p of providers) {
@@ -84,7 +99,7 @@ function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknow
       npm: '@ai-sdk/anthropic',
       options: {
         apiKey: p.apiKey,
-        baseURL: p.baseURL,
+        baseURL: normalizeBaseURL(p.baseURL),
       },
       models: {
         [p.modelID]: {
