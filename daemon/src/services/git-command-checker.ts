@@ -87,23 +87,56 @@ function safe(): DangerResult {
   return { danger: false, needsStageAuth: false }
 }
 
+/** 去掉反斜杠转义空格：gh\ pr\ merge → gh pr merge */
+function normalizeBackslashEscapes(cmd: string): string {
+  return cmd.replace(/\\([ \t])/g, '$1')
+}
+
+/** 跳过 env / VAR=VALUE 前缀 token，定位真正的命令 */
+function skipEnvPrefixTokens(tokens: string[]): string[] {
+  let i = 0
+  while (i < tokens.length) {
+    const t = tokens[i]
+    const base = commandBasename(t)
+    // env 命令
+    if (base === 'env') {
+      i++
+      continue
+    }
+    // VAR=VALUE 环境变量赋值
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) {
+      i++
+      continue
+    }
+    break
+  }
+  return tokens.slice(i)
+}
+
 /**
  * 检测单个子命令是否包含危险操作。
  *
  * 覆盖：gh pr merge / glab mr merge / mcporter merge_pull / git push force / git push 主分支
  *
+ * 处理 env/VAR= 前缀、反斜杠转义空格、bash -ic 组合短选项等绕过手法。
+ *
  * 注意：不查 DB，stage 判断由 hook 层完成。
- * 已内联 sh/bash -c 递归检测。
  */
 export function checkDangerousCommand(cmd: string): DangerResult {
-  const tokens = tokenizeCommand(cmd)
+  // 0) 标准化反斜杠转义空格，防 gh\ pr\ merge 绕过
+  const normalized = normalizeBackslashEscapes(cmd)
+  const rawTokens = tokenizeCommand(normalized)
+  if (rawTokens.length === 0) return safe()
+
+  // 1) 跳过 env / VAR=VALUE 前缀
+  const tokens = skipEnvPrefixTokens(rawTokens)
   if (tokens.length === 0) return safe()
 
   const cmdName = commandBasename(tokens[0])
 
-  // === sh/bash -c 递归 ===
+  // === sh/bash -c 递归（含 -ic/-ci 等组合短选项） ===
   if ((cmdName === 'sh' || cmdName === 'bash') && tokens.length >= 2) {
-    const cIdx = tokens.indexOf('-c')
+    const cIdx = tokens.findIndex((t) => /^-[A-Za-z]*c/.test(t))
     if (cIdx >= 0 && cIdx < tokens.length - 1) {
       const script = tokens[cIdx + 1]
       for (const subCmd of splitShellCommands(script)) {

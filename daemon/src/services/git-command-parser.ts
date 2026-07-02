@@ -51,6 +51,18 @@ export function tokenizeCommand(cmd: string): string[] {
   while (i < cmd.length) {
     const ch = cmd[i]
 
+    // 反斜杠转义：下一个字符按字面值处理（包括空格/制表符，不作为分隔符）
+    if (ch === '\\') {
+      if (i + 1 < cmd.length) {
+        current += cmd[i + 1]
+        i += 2
+      } else {
+        current += ch
+        i++
+      }
+      continue
+    }
+
     if (ch === ' ' || ch === '\t') {
       if (current) {
         tokens.push(current)

@@ -564,6 +564,53 @@ describe('checkDangerousCommand', () => {
       const r = checkDangerousCommand('sh -c "echo hello"')
       expect(r.danger).toBe(false)
     })
+
+    it('detects bash -ic "gh pr merge" (combined short option)', () => {
+      const r = checkDangerousCommand('bash -ic "gh pr merge"')
+      expect(r.danger).toBe(true)
+      expect(r.needsStageAuth).toBe(true)
+    })
+
+    it('detects bash -ci "gh pr merge" (combined short option)', () => {
+      const r = checkDangerousCommand('bash -ci "gh pr merge"')
+      expect(r.danger).toBe(true)
+    })
+  })
+
+  // ============================
+  // env / VAR= 前缀 — 仍然检测到危险命令
+  // ============================
+  describe('env / VAR= prefix — still detected', () => {
+    const envCases = [
+      { label: 'env gh pr merge', cmd: 'env gh pr merge' },
+      { label: 'env VAR=1 gh pr merge', cmd: 'env VAR=1 gh pr merge' },
+      { label: '/usr/bin/env gh pr merge', cmd: '/usr/bin/env gh pr merge' },
+      { label: 'GIT_DIR=/tmp git push origin main', cmd: 'GIT_DIR=/tmp git push origin main' },
+      { label: 'env git push --force origin feat/x', cmd: 'env git push --force origin feat/x' },
+    ]
+
+    for (const { label, cmd } of envCases) {
+      it(`detects: ${label}`, () => {
+        const r = checkDangerousCommand(cmd)
+        expect(r.danger).toBe(true)
+      })
+    }
+  })
+
+  // ============================
+  // 反斜杠转义空格 — 仍然检测到
+  // ============================
+  describe('backslash-escaped spaces — still detected', () => {
+    it('detects gh\\ pr\\ merge (escaped spaces)', () => {
+      const r = checkDangerousCommand('gh\\ pr\\ merge')
+      expect(r.danger).toBe(true)
+      expect(r.needsStageAuth).toBe(true)
+    })
+
+    it('detects git\\ push\\ origin\\ main (escaped spaces)', () => {
+      const r = checkDangerousCommand('git\\ push\\ origin\\ main')
+      expect(r.danger).toBe(true)
+    })
   })
 
   // ============================
@@ -717,6 +764,30 @@ describe('createGitCommandGuardHook', () => {
   it('denies force push to feature branch', async () => {
     const hook = createGitCommandGuardHook('nonexistent-task-id')
     const reason = await getDenyReason(hook, 'git push -f origin feat/x')
+    expect(reason).toBeTruthy()
+  })
+
+  it('denies env gh pr merge (env prefix bypass)', async () => {
+    const hook = createGitCommandGuardHook('nonexistent-task-id')
+    const reason = await getDenyReason(hook, 'env gh pr merge')
+    expect(reason).toBeTruthy()
+  })
+
+  it('denies VAR=value git push origin main (env assignment bypass)', async () => {
+    const hook = createGitCommandGuardHook('nonexistent-task-id')
+    const reason = await getDenyReason(hook, 'GIT_DIR=/tmp git push origin main')
+    expect(reason).toBeTruthy()
+  })
+
+  it('denies bash -ic "gh pr merge" (combined short option bypass)', async () => {
+    const hook = createGitCommandGuardHook('nonexistent-task-id')
+    const reason = await getDenyReason(hook, 'bash -ic "gh pr merge"')
+    expect(reason).toBeTruthy()
+  })
+
+  it('denies gh\\ pr\\ merge (backslash-escaped spaces bypass)', async () => {
+    const hook = createGitCommandGuardHook('nonexistent-task-id')
+    const reason = await getDenyReason(hook, 'gh\\ pr\\ merge')
     expect(reason).toBeTruthy()
   })
 })
