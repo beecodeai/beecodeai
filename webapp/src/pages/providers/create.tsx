@@ -2,7 +2,7 @@
  * Provider Create Page — 创建模型配置
  *
  * 表单页风格：Header + 表单区域 + 底部保存按钮。
- * ID 输入 + env key-value 编辑器。
+ * ID 输入 + env key-value 编辑器（6 个预设 key + 自定义）。
  */
 
 import { Loader2 } from 'lucide-react'
@@ -14,6 +14,7 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input } from '@/components/ui'
+import { PROVIDER_PRESET_KEYS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
 
 const SLUG_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
@@ -51,6 +52,7 @@ export function ProviderCreate() {
     setError('')
     setSaving(true)
     try {
+      // env 为空对象时后端会默认 {}
       await addProvider({ id: slug, env: Object.keys(env).length > 0 ? env : undefined })
       toast.success('模型配置已创建')
       navigate(-1)
@@ -85,12 +87,12 @@ export function ProviderCreate() {
           </FormField>
 
           <FormField label="环境变量">
-            <EnvKvEditor value={env} onChange={setEnv} disabled={saving} />
-            <p className="text-xs text-muted-foreground mt-2">
-              常用变量：ANTHROPIC_BASE_URL、ANTHROPIC_AUTH_TOKEN、ANTHROPIC_MODEL
-              <br />
-              OpenCode：OPENCODE_BASE_URL、OPENCODE_MODEL、OPENCODE_AGENT
-            </p>
+            <EnvKvEditor
+              value={env}
+              onChange={setEnv}
+              disabled={saving}
+              presetKeys={PROVIDER_PRESET_KEYS}
+            />
           </FormField>
         </div>
       </div>

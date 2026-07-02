@@ -66,7 +66,7 @@ export function AgentDetail() {
   const modelItems: PickerItem[] = providers.map((p) => ({
     id: p.id,
     label: p.id,
-    subtitle: p.env.ANTHROPIC_MODEL || '未配置模型',
+    subtitle: getProviderModel(p.id, providers) || '未配置模型',
   }))
 
   async function handleSave() {
