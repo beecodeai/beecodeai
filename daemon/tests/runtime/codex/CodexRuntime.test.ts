@@ -20,6 +20,7 @@ vi.mock('codex-app-server-client', () => ({
       resume: vi.fn(),
     },
     close: vi.fn(),
+    onNotification: vi.fn(),
   }),
 }))
 
@@ -131,5 +132,73 @@ describe('CodexRuntime', () => {
         baseInstructions: expect.any(String),
       }),
     )
+  })
+
+  it('应该去掉 OPENAI_MODEL 的 [1m] 后缀并解析 context window', async () => {
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
+      },
+    })
+
+    // thread.start() 用去掉后缀的模型名
+    expect(mockThreadStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'mimo-v2.5-pro',
+      }),
+    )
+  })
+
+  it('应该去掉 OPENAI_MODEL 的 [128k] 后缀', async () => {
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'deepseek-v4-pro[128k]',
+      },
+    })
+
+    expect(mockThreadStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'deepseek-v4-pro',
+      }),
+    )
+  })
+
+  it('没有 OPENAI_MODEL 时 parseOpenAIModel 不应该抛错', async () => {
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+      },
+    })
+
+    const callArgs = mockThreadStart.mock.calls[0][0]
+    expect(callArgs.model).toBeUndefined()
+  })
+
+  it('[1m] 后缀解析为 clean model 名，无需报错', async () => {
+    // parseOpenAIModel('mimo-v2.5-pro[1m]') → { model: 'mimo-v2.5-pro', contextWindow: 1048576 }
+    // catalog file generation happens inside createClient which is mocked here,
+    // so this test just verifies the model name is stripped and no crash.
+    const runtime = new CodexRuntime()
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
+      },
+    })
+
+    const callArgs = mockThreadStart.mock.calls.at(-1)?.[0]
+    expect(callArgs.model).toBe('mimo-v2.5-pro')
   })
 })

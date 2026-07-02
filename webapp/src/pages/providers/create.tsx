@@ -2,18 +2,19 @@
  * Provider Create Page — 创建模型配置
  *
  * 表单页风格：Header + 表单区域 + 底部保存按钮。
- * ID 输入 + env key-value 编辑器。
+ * ID 输入 + env key-value 编辑器（6 个预设 key + 自定义）。
  */
 
 import { Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { EnvKvEditor } from '@/components/env-kv-editor'
+import { EnvKvEditor, filterEmpty } from '@/components/env-kv-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input } from '@/components/ui'
+import { PROVIDER_PRESET_KEYS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
 
 const SLUG_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
@@ -51,7 +52,9 @@ export function ProviderCreate() {
     setError('')
     setSaving(true)
     try {
-      await addProvider({ id: slug, env: Object.keys(env).length > 0 ? env : undefined })
+      // 过滤空值后保存
+      const filtered = filterEmpty(env)
+      await addProvider({ id: slug, env: Object.keys(filtered).length > 0 ? filtered : undefined })
       toast.success('模型配置已创建')
       navigate(-1)
     } catch (e) {
@@ -85,12 +88,12 @@ export function ProviderCreate() {
           </FormField>
 
           <FormField label="环境变量">
-            <EnvKvEditor value={env} onChange={setEnv} disabled={saving} />
-            <p className="text-xs text-muted-foreground mt-2">
-              常用变量：ANTHROPIC_BASE_URL、ANTHROPIC_AUTH_TOKEN、ANTHROPIC_MODEL
-              <br />
-              OpenCode：OPENCODE_BASE_URL、OPENCODE_MODEL、OPENCODE_AGENT
-            </p>
+            <EnvKvEditor
+              value={env}
+              onChange={setEnv}
+              disabled={saving}
+              presetKeys={PROVIDER_PRESET_KEYS}
+            />
           </FormField>
         </div>
       </div>

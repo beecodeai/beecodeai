@@ -111,6 +111,39 @@ export function isDaemonOpsCommand(commandPath: string): boolean {
 }
 
 /**
+ * 从 CWD 路径解析 task id。
+ *
+ * workdir 路径格式：<beecodeaiDir>/workdirs/<agentId>/<taskId>/...
+ * 复用 getBeecodeaiDir() 确保路径来源与 workdir.ts:42 一致。
+ */
+export function resolveTaskIdFromCwd(_cwd?: string): string | null {
+  const root = join(getBeecodeaiDir(), 'workdirs')
+  const cwd = _cwd ?? process.cwd()
+  if (!cwd.startsWith(root + sep)) return null
+  const parts = cwd.slice(root.length + 1).split(sep)
+  return parts[1] ?? null
+}
+
+/**
+ * 读取当前调用者的 task id
+ *
+ * 优先级：
+ * 1. BEECODEAI_TASK_ID 环境变量（Claude/Codex daemon env 注入）
+ * 2. CWD 路径解析（OpenCode 等无法注入 env 的 runtime 兜底）
+ *
+ * 返回 null 表示无法确定 task 上下文（CLI 调用方应 fail-fast）。
+ */
+export function getAuthorTaskId(): string | null {
+  const id = process.env.BEECODEAI_TASK_ID
+  if (id) return id
+
+  const fromCwd = resolveTaskIdFromCwd()
+  if (fromCwd) return fromCwd
+
+  return null
+}
+
+/**
  * 强制要求 BEECODEAI_AGENT_ID 环境变量
  *
  * CLI 是 Agent 专用工具，所有非 daemon 运维命令必须设置此环境变量。

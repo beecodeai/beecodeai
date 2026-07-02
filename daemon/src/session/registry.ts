@@ -5,15 +5,13 @@
  * 类型定义见 types.ts，sink/工厂见 sink-factory.ts，idle 定时器见 idle-timer.ts。
  */
 
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { TaskEvent } from '../schemas/task-events'
-import { consumeEvents } from '../services/event-consumer'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
-import { TurnQueue } from './turn-queue'
+import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
   OpenSessionArgs,
   SessionEntry,
@@ -74,12 +72,46 @@ export class SessionRegistry {
     return entry
   }
 
+  /**
+   * 在 preparing/opening entry 上创建并挂载 turnQueue（唯一入口）。
+   *
+   * 必须紧跟 doOpen 的 listTaskEvents 同步调用：让 turnQueue 在 async 的 SDK 构建
+   * 之前就绑定到 entry，pushEventToActiveSessions 才能立即 enqueue，消除"事件落在
+   * listTaskEvents 快照点与 turnQueue 挂载点之间"的丢事件窗口。
+   *
+   * 防御（结构上保证 turnQueue 只创建一次、只挂载一次）：
+   *  - entry 不存在 → SessionNotFound
+   *  - turnQueue 已挂载 → InvalidParams（防重复挂载）
+   */
+  attachTurnQueue(sessionId: string, initialEvents: TaskEvent[]): TurnQueue<QueuedTaskEvent> {
+    const entry = this.entries.get(sessionId)
+    if (!entry) {
+      throw new RpcError('SessionNotFound', `Session not found: ${sessionId}`)
+    }
+    if (entry.turnQueue) {
+      throw new RpcError('InvalidParams', `Session ${sessionId} turnQueue already attached`)
+    }
+    const turnQueue = new TurnQueue<QueuedTaskEvent>()
+    for (const event of initialEvents) {
+      turnQueue.push({ event, source: 'history' })
+    }
+    entry.turnQueue = turnQueue
+    return turnQueue
+  }
+
   /** 创建并启动一个新 session（复用占位 entry 或新建）。 */
   openSession(args: OpenSessionArgs): SessionEntry {
     const existing = this.entries.get(args.sessionId)
 
-    // 如果有占位 entry（status 为 preparing 或 opening），复用它
-    if (existing && (existing.status === 'preparing' || existing.status === 'opening')) {
+    // 如果有占位 entry（status 为 preparing / opening / turn-running），复用它。
+    // turnQueue 必须已由 attachTurnQueue 挂载 —— startSession 会断言，未挂载则抛错。
+    // turn-running 状态：SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景竞态）。
+    if (
+      existing &&
+      (existing.status === 'preparing' ||
+        existing.status === 'opening' ||
+        existing.status === 'turn-running')
+    ) {
       existing.agentId = args.agentId ?? ''
       existing.taskId = args.taskId ?? ''
       return this.startSession(existing, args)
@@ -90,55 +122,67 @@ export class SessionRegistry {
       throw new RpcError('InvalidParams', `Session already exists: ${args.sessionId}`)
     }
 
-    // 正常创建新 entry
-    const turnQueue = args.turnQueue ?? new TurnQueue<TaskEvent>()
+    // 新建路径：先创建 preparing entry，再用 attachTurnQueue（统一入口）挂载 turnQueue，
+    // 最后 startSession。不直接 new TurnQueue —— 保证 turnQueue 创建/挂载只有一个入口。
     const buffer = this.buffers.create(args.sessionId)
     const entry: SessionEntry = {
       sessionId: args.sessionId,
       agentId: args.agentId ?? '',
       taskId: args.taskId ?? '',
       session: null as never,
-      turnQueue,
+      turnQueue: null as never,
       buffer,
-      status: 'idle',
+      status: 'preparing',
       lastActiveAt: this.now(),
     }
     this.entries.set(args.sessionId, entry)
+    this.attachTurnQueue(args.sessionId, args.initialEvents ?? [])
     return this.startSession(entry, args)
   }
 
   /**
    * 共享的 session 启动流程（openSession 内部复用）。
-   * 创建 TurnQueue（如未提供）、push 历史事件、构建 prompt 流、创建 session + sink 并启动。
+   * turnQueue 必须已由 attachTurnQueue 挂载（含历史事件）；这里只负责构建 prompt 流、
+   * 创建 session + sink 并启动。不再创建/填充 turnQueue —— 强制单一入口，防延迟挂载回归。
    */
   private startSession(entry: SessionEntry, args: OpenSessionArgs): SessionEntry {
-    const turnQueue = args.turnQueue ?? entry.turnQueue ?? new TurnQueue<TaskEvent>()
-    for (const event of args.initialEvents ?? []) {
-      turnQueue.push(event)
+    if (!entry.turnQueue) {
+      throw new RpcError(
+        'InvalidParams',
+        `Session ${entry.sessionId} turnQueue not attached (call attachTurnQueue first)`,
+      )
     }
-    entry.turnQueue = turnQueue
+    const turnQueue = entry.turnQueue
     const refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry } = {
       entry,
     }
     const promptStream = this.buildPromptStream(args, turnQueue, refs)
     const sink = createBufferSink(entry, this.makeSinkCleanup())
-    const session = createLongLivedSession(args, promptStream, sink)
+    const session = createLongLivedSession(
+      { sessionId: args.sessionId, runtimeSession: args.runtimeSession! },
+      promptStream,
+      sink,
+    )
     session.start()
     entry.session = session
     refs.session = session
-    entry.status = 'idle'
+    // 如果 SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景），
+    // markTurnRunning 可能已将状态设为 turn-running。不要覆盖为 idle。
+    if (entry.status !== 'turn-running') {
+      entry.status = 'idle'
+    }
     this.scheduleIdleCheck(args.sessionId)
-    this.onStatusChange?.(args.sessionId, 'idle')
+    this.onStatusChange?.(args.sessionId, entry.status)
     return entry
   }
 
-  /** 推送 TaskEvent 到 session 的 TurnQueue（双写用；不存在则静默跳过）。 */
+  /** 推送 TaskEvent 到 session 的 TurnQueue（双写用，实时路径；不存在则静默跳过）。 */
   enqueue(sessionId: string, event: TaskEvent): void {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.status === 'closing' || entry.status === 'opening') return
     if (!entry.turnQueue) return
-    entry.turnQueue.push(event)
+    entry.turnQueue.push({ event, source: 'live' })
     this.touch(sessionId)
   }
 
@@ -202,7 +246,15 @@ export class SessionRegistry {
   markTurnRunning(sessionId: string): void {
     const entry = this.entries.get(sessionId)
     if (!entry) return
-    if (entry.status === 'idle' || entry.status === 'turn-error') {
+    // 允许从任何活跃状态转换到 turn-running：
+    // - idle / turn-error：正常 turn 开始
+    // - opening / preparing：SDK 在 startSession 设 idle 之前就开始消费 prompt（reopen 场景竞态）
+    if (
+      entry.status === 'idle' ||
+      entry.status === 'turn-error' ||
+      entry.status === 'opening' ||
+      entry.status === 'preparing'
+    ) {
       entry.status = 'turn-running'
       entry.lastTurnAt = this.now()
     }
@@ -212,44 +264,15 @@ export class SessionRegistry {
     entry.session?.markTurnStart()
   }
 
-  /** 根据 args 确定 prompt 流源（直接传入 / runtimeSession / consumeEvents / 兜底空流）。 */
+  /** 返回 no-op prompt 流（input 已由 runtimeSession 内部消费）。 */
   private buildPromptStream(
-    args: OpenSessionArgs,
-    turnQueue: TurnQueue<TaskEvent>,
-    refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry },
-  ): AsyncIterable<SDKUserMessage> {
-    if (args.prompt) {
-      return args.prompt
-    }
-    if (args.runtimeSession) {
-      return {
-        [Symbol.asyncIterator]: async function* () {
-          // no-op — input 已由 runtimeSession 内部消费
-        },
-      }
-    }
-    if (args.agentId && args.firstPromptContext) {
-      return consumeEvents({
-        sessionId: args.sessionId,
-        agentId: args.agentId,
-        turnQueue,
-        firstPromptContext: args.firstPromptContext,
-        onTurnStart: () => {
-          const entry = refs.entry
-          const session = refs.session
-          if (entry && (entry.status === 'idle' || entry.status === 'turn-error')) {
-            entry.status = 'turn-running'
-            entry.lastTurnAt = this.now()
-            this.onStatusChange?.(entry.sessionId, 'turn-running')
-          }
-          session?.markTurnStart()
-        },
-      })
-    }
-    // 兜底：空流（不应出现在生产路径，仅防御性）
+    _args: OpenSessionArgs,
+    _turnQueue: TurnQueue<QueuedTaskEvent>,
+    _refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry },
+  ): AsyncIterable<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage> {
     return {
       [Symbol.asyncIterator]: async function* () {
-        yield undefined as unknown as SDKUserMessage
+        // no-op — input 已由 runtimeSession 内部消费
       },
     }
   }

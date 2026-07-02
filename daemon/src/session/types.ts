@@ -5,12 +5,11 @@
  * 禁止导入 registry.ts（避免循环依赖）。
  */
 
-import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { TaskEvent } from '../schemas/task-events'
 import type { FirstPromptContext } from '../services/event-formatter'
 import type { SessionStreamBuffer, SessionStreamBufferManagerOptions } from './buffer'
-import type { LongLivedSession, QueryFactory } from './sdk-adapter'
-import type { TurnQueue } from './turn-queue'
+import type { LongLivedSession } from './sdk-adapter'
+import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 
 export type SessionEntryStatus =
   | 'preparing'
@@ -25,8 +24,8 @@ export interface SessionEntry {
   agentId: string
   taskId: string
   session: LongLivedSession
-  /** per-session 事件队列（存原始 TaskEvent） */
-  turnQueue: TurnQueue<TaskEvent>
+  /** per-session 事件队列（存 QueuedTaskEvent = TaskEvent + source 标记） */
+  turnQueue: TurnQueue<QueuedTaskEvent>
   buffer: SessionStreamBuffer
   status: SessionEntryStatus
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */
@@ -64,14 +63,10 @@ export interface SessionRegistryOptions {
 
 export interface OpenSessionArgs {
   sessionId: string
-  options?: Options
   runtimeSession?: import('../runtime/interface').IRuntimeSession
   runtimeType?: string
-  turnQueue?: TurnQueue<TaskEvent>
-  prompt?: AsyncIterable<SDKUserMessage>
   agentId?: string
   taskId?: string
   firstPromptContext?: FirstPromptContext
   initialEvents?: TaskEvent[]
-  queryFactory?: QueryFactory
 }

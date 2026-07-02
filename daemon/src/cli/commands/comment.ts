@@ -9,7 +9,7 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp, truncate } from '../formatter'
-import { apiCall, getAgentId, output, withErrorHandling } from '../shared'
+import { apiCall, getAgentId, getAuthorTaskId, output, withErrorHandling } from '../shared'
 
 const COMMENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -19,10 +19,9 @@ const COMMENT_LIST_COLUMNS = [
     format: (v: unknown, row: Record<string, unknown>) => {
       const authorType = row.author_type
       if (v) return String(v)
-      return authorType === 'human' ? '(human)' : '(unknown)'
+      return authorType === 'human' ? '(Boss)' : '(unknown)'
     },
   },
-  { header: 'TYPE', key: 'author_type' },
   { header: 'CONTENT', key: 'content', format: (v: unknown) => truncate(String(v ?? ''), 60) },
   { header: 'CREATED', key: 'created_at', format: (v: unknown) => formatTimestamp(v) },
 ]
@@ -68,6 +67,7 @@ export function registerCommentCommands(program: Command): void {
           content: opts.content,
           author_id: getAgentId(),
           author_type: 'agent' as const,
+          author_task_id: getAuthorTaskId() ?? undefined,
         }
         if (opts.stage) {
           params.stage = opts.stage

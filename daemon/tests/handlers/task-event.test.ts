@@ -322,3 +322,183 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     expect((stageEvent as { add_agents?: string[] }).add_agents).toEqual(['qa-agent'])
   })
 })
+
+describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () => {
+  let tmpDir: string
+  let prevEnv: string | undefined
+  let dbModule: typeof import('../../src/db/database.js')
+  let taskEventModule: typeof import('../../src/handlers/task-event.js')
+  let taskDbModule: typeof import('../../src/db/tasks.js')
+
+  beforeEach(async () => {
+    vi.resetModules()
+    tmpDir = mkdtempSync(join(tmpdir(), 'beecodeai-cmt-'))
+    prevEnv = process.env[DB_PATH_ENV]
+    process.env[DB_PATH_ENV] = join(tmpDir, 'test.db')
+    dbModule = await import('../../src/db/database.js')
+    taskEventModule = await import('../../src/handlers/task-event.js')
+    taskDbModule = await import('../../src/db/tasks.js')
+  })
+
+  afterEach(() => {
+    dbModule.closeDatabase()
+    if (prevEnv === undefined) delete process.env[DB_PATH_ENV]
+    else process.env[DB_PATH_ENV] = prevEnv
+    rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  function setupTask() {
+    const db = dbModule.getDatabase()
+    const task = taskDbModule.createTask(db, { repo_id: 'test-repo', title: 'Test' })
+    return { db, task }
+  }
+
+  it('只返回 comment + stage_changed(有 content) + task_created(有 content)', async () => {
+    const { db, task } = setupTask()
+
+    // 写入 5 种事件
+    const now = Date.now()
+    const events = [
+      {
+        id: 0,
+        task_id: task.id,
+        type: 'task_created' as const,
+        author_id: 'boss',
+        author_type: 'human' as const,
+        created_at: now,
+        new_title: 'Test',
+        repo_id: 'test-repo',
+        content: '任务描述',
+      },
+      {
+        id: 0,
+        task_id: task.id,
+        type: 'comment' as const,
+        author_id: 'boss',
+        author_type: 'human' as const,
+        created_at: now + 1,
+        content: '普通评论',
+      },
+      {
+        id: 0,
+        task_id: task.id,
+        type: 'stage_changed' as const,
+        author_id: 'boss',
+        author_type: 'human' as const,
+        created_at: now + 2,
+        old_stage: null,
+        new_stage: 'developing',
+        content: '开始开发',
+      },
+      {
+        id: 0,
+        task_id: task.id,
+        type: 'stage_changed' as const,
+        author_id: 'agent-a',
+        author_type: 'agent' as const,
+        author_task_id: 'test-task-1',
+        created_at: now + 3,
+        old_stage: 'developing',
+        new_stage: 'reviewing',
+      },
+      {
+        id: 0,
+        task_id: task.id,
+        type: 'title_changed' as const,
+        author_id: 'boss',
+        author_type: 'human' as const,
+        created_at: now + 4,
+        old_title: 'Old',
+        new_title: 'New',
+      },
+    ]
+    for (const ev of events) {
+      await taskEventModule.handleTaskEvent(ev)
+    }
+
+    const comments = taskEventModule.listCommentEvents(db, task.id)
+    // 应该返回 3 条：task_created(有 content) + comment + stage_changed(有 content)
+    // stage_changed 无 content 和 title_changed 不在结果中
+    expect(comments).toHaveLength(3)
+    expect(comments[0].content).toBe('任务描述')
+    expect(comments[1].content).toBe('普通评论')
+    expect(comments[2].content).toBe('开始开发')
+  })
+
+  it('stage_changed 无 content 不返回', async () => {
+    const { db, task } = setupTask()
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'stage_changed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      old_stage: null,
+      new_stage: 'done',
+      // 无 content
+    })
+
+    const comments = taskEventModule.listCommentEvents(db, task.id)
+    expect(comments).toHaveLength(0)
+  })
+
+  it('task_created 无 description 不返回', async () => {
+    const { db, task } = setupTask()
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'task_created',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      new_title: 'Test',
+      repo_id: 'test-repo',
+      // 无 content
+    })
+
+    const comments = taskEventModule.listCommentEvents(db, task.id)
+    expect(comments).toHaveLength(0)
+  })
+
+  it('按 created_at 升序排列', async () => {
+    const { db, task } = setupTask()
+
+    const base = Date.now()
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: base + 2000,
+      content: 'C',
+    })
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: base,
+      content: 'A',
+    })
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: base + 1000,
+      content: 'B',
+    })
+
+    const comments = taskEventModule.listCommentEvents(db, task.id)
+    expect(comments).toHaveLength(3)
+    expect(comments[0].content).toBe('A')
+    expect(comments[1].content).toBe('B')
+    expect(comments[2].content).toBe('C')
+  })
+})

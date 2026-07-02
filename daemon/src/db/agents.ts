@@ -4,7 +4,7 @@
  * slug 即主键 id，创建后不可变。
  * Agent 删除为硬删除，工位目录由上层管理。
  */
-import { desc, eq } from 'drizzle-orm'
+import { asc, eq, sql } from 'drizzle-orm'
 import type { DrizzleDb } from './database'
 import { agents } from './schema'
 
@@ -18,6 +18,7 @@ export interface AgentRow {
   description: string
   /** Runtime 类型: 'claude' | 'codex' | 'opencode' | 'codebuddy' | 'acp' */
   runtime_type: string
+  order: number | null
   created_at: number
   updated_at: number
 }
@@ -29,6 +30,7 @@ function toAgentRow(row: {
   providerId: string
   description: string
   runtimeType: string
+  order: number | null
   createdAt: number
   updatedAt: number
 }): AgentRow {
@@ -38,6 +40,7 @@ function toAgentRow(row: {
     provider_id: row.providerId,
     description: row.description,
     runtime_type: row.runtimeType,
+    order: row.order,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -59,7 +62,16 @@ function getAgentById(db: DrizzleDb, id: string): AgentRow | undefined {
 }
 
 export function listAgents(db: DrizzleDb): AgentRow[] {
-  const rows = db.select().from(agents).orderBy(desc(agents.createdAt)).all()
+  const rows = db
+    .select()
+    .from(agents)
+    .orderBy(
+      // NULL order 排最后，同 order 按 ID 字母排序
+      sql`CASE WHEN ${agents.order} IS NULL THEN 1 ELSE 0 END`,
+      asc(agents.order),
+      asc(agents.id),
+    )
+    .all()
   return rows.map(toAgentRow)
 }
 
@@ -75,6 +87,7 @@ interface CreateAgentData {
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type?: string
+  order?: number | null
 }
 
 export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
@@ -86,6 +99,7 @@ export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
       providerId: data.provider_id ?? '',
       description: data.description ?? '',
       runtimeType: data.runtime_type ?? 'claude',
+      order: data.order ?? null,
       createdAt: now,
       updatedAt: now,
     })
@@ -98,6 +112,7 @@ interface UpdateAgentData {
   display_name?: string
   provider_id?: string
   description?: string
+  order?: number | null
 }
 
 export function updateAgent(
@@ -114,6 +129,7 @@ export function updateAgent(
   if (data.display_name !== undefined) sets.displayName = data.display_name
   if (data.provider_id !== undefined) sets.providerId = data.provider_id
   if (data.description !== undefined) sets.description = data.description
+  if (data.order !== undefined) sets.order = data.order
 
   db.update(agents).set(sets).where(eq(agents.id, id)).run()
   return getAgentById(db, id)

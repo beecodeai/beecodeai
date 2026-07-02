@@ -186,7 +186,6 @@ export const CommentCard = memo(function CommentCard({
               content={comment.content}
               className="text-[16px] leading-relaxed"
               enableImagePreview={true}
-              resolveAttachmentUrls={true}
               onMentionClick={onMentionClick}
             />
 

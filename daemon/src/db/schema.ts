@@ -15,6 +15,8 @@ export const agents = sqliteTable('agents', {
   description: text('description').notNull().default(''),
   /** Runtime 类型: 'claude' | 'codex' | 'opencode' | 'codebuddy' | 'acp' */
   runtimeType: text('runtime_type').notNull().default('claude'),
+  /** 排序序号，null 排最后。值越小越靠前 */
+  order: integer('order'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })
@@ -112,6 +114,8 @@ export const taskEvents = sqliteTable(
     oldStage: text('old_stage'),
     /** stage_changed — 变更后的阶段 */
     newStage: text('new_stage'),
+    /** Agent 产出事件时所在的 Task ID（用于跨 Task 回声过滤 + 审计） */
+    authorTaskId: text('author_task_id'),
   },
   (table) => [
     index('idx_task_events_task_id').on(table.taskId),
@@ -168,6 +172,8 @@ export const modelProviders = sqliteTable('model_providers', {
   id: text('id').primaryKey(),
   /** JSON 字符串，存储 env 配置（ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL 等） */
   env: text('env').notNull().default('{}'),
+  /** 排序序号，null 排最后。值越小越靠前 */
+  order: integer('order'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })

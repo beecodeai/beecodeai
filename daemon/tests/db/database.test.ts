@@ -92,8 +92,8 @@ describe('database initialization', () => {
     const rows = sqlite
       .prepare('SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at')
       .all() as Array<{ hash: string; created_at: number }>
-    // 新库有 baseline + 0001~0019 migration = 19 条记录
-    expect(rows).toHaveLength(20)
+    // 新库有 baseline + 0001~0023 migration = 24 条记录（baseline 自身 + 23 = 24）
+    expect(rows).toHaveLength(24)
     expect(rows[0].hash).toBe(computeBaselineHash())
   })
 

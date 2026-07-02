@@ -5,44 +5,30 @@
  * 通过回调参数注入 registry 引用，避免循环依赖。
  */
 
-import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { QueryFactory } from './sdk-adapter'
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { LongLivedSession } from './sdk-adapter'
 import type { TurnSink } from './turn-executor'
 import { makeSinkEvents } from './turn-executor'
 import type { SessionEntry } from './types'
 
-/** createLongLivedSession 的参数（对应 OpenSessionArgs 中与 session 创建相关的字段） */
+/** createLongLivedSession 的参数 */
 interface SessionCreationArgs {
   sessionId: string
-  runtimeSession?: import('../runtime/interface').IRuntimeSession
-  options?: import('@anthropic-ai/claude-agent-sdk').Options
-  queryFactory?: QueryFactory
+  runtimeSession: import('../runtime/interface').IRuntimeSession
 }
 
 /**
- * 根据 args 选择创建 LongLivedSession 的路径：
- * - runtimeSession 存在 → Route S（Codex 等非 Claude Runtime）
- * - 否则 → Claude 兼容路径（Options + prompt 直接创建 SDK query）
+ * 创建 LongLivedSession（Route S 路径：代理 IRuntimeSession）。
  */
 export function createLongLivedSession(
   args: SessionCreationArgs,
-  promptStream: AsyncIterable<SDKUserMessage>,
+  _promptStream: AsyncIterable<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage>,
   sink: TurnSink,
 ): LongLivedSession {
-  if (args.runtimeSession) {
-    return new LongLivedSession({
-      sessionId: args.sessionId,
-      runtimeSession: args.runtimeSession,
-      events: makeSinkEvents(sink),
-    })
-  }
   return new LongLivedSession({
     sessionId: args.sessionId,
-    options: args.options!,
-    prompt: promptStream,
+    runtimeSession: args.runtimeSession,
     events: makeSinkEvents(sink),
-    queryFactory: args.queryFactory,
   })
 }
 

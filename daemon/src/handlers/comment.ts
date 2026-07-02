@@ -29,6 +29,7 @@ import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/w
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
 import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
+import { filterExistingAgents } from '../utils/agent-validators'
 import { extractMentionedAgentIds, extractMentionedTaskIds } from '../utils/markdown-mentions'
 import { handleTaskEvent, listCommentEvents } from './task-event'
 
@@ -67,7 +68,8 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   }
 
   // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
-  const mentionedAgentIds = extractMentionedAgentIds(params.content)
+  const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
+  const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds, 'comment')
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
 
   // ─── 创建主事件 ───
@@ -82,7 +84,9 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     const currentAgents = stageRow.mentioned_agent_ids.length
       ? (getTask(db, params.task_id)?.agent_ids ?? [])
       : []
-    const agentsToAdd = stageRow.mentioned_agent_ids.filter(
+    const rawStageAgentIds = stageRow.mentioned_agent_ids
+    const validStageAgentIds = filterExistingAgents(db, rawStageAgentIds, 'comment')
+    const agentsToAdd = validStageAgentIds.filter(
       (agentId: string) => !currentAgents.includes(agentId),
     )
 
@@ -93,6 +97,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       type: 'stage_changed',
       author_id: params.author_id ?? null,
       author_type: params.author_type,
+      author_task_id: params.author_task_id ?? null,
       created_at: createdAt,
       old_stage: task.stage,
       new_stage: params.stage ?? null,
@@ -114,6 +119,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       type: 'comment',
       author_id: params.author_id ?? null,
       author_type: params.author_type,
+      author_task_id: params.author_task_id ?? null,
       created_at: createdAt,
       content: params.content,
     }
@@ -154,6 +160,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         type: 'agents_updated',
         author_id: params.author_id ?? null,
         author_type: params.author_type,
+        author_task_id: params.author_task_id ?? null,
         created_at: createdAt,
         add: agentsToAdd,
         remove: [],
@@ -170,6 +177,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         type: 'agents_paused',
         author_id: params.author_id ?? null,
         author_type: params.author_type,
+        author_task_id: params.author_task_id ?? null,
         created_at: createdAt,
         add: [],
         remove: agentsToResume,
@@ -221,6 +229,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         type: 'tasks_linked',
         author_id: params.author_id ?? null,
         author_type: params.author_type,
+        author_task_id: params.author_task_id ?? null,
         created_at: Date.now(),
         related_task_id: relatedTaskId,
       }
@@ -235,6 +244,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     task_id: params.task_id,
     author_id: params.author_id ?? null,
     author_type: params.author_type,
+    author_task_id: params.author_task_id ?? null,
     content: params.content,
     created_at: createdAt,
   }

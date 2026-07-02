@@ -28,6 +28,7 @@ export function AgentDetail() {
 
   const [description, setDescription] = useState(() => agent?.description ?? '')
   const [providerId, setProviderId] = useState(() => agent?.providerId ?? '')
+  const [order, setOrder] = useState(() => (agent?.order != null ? String(agent.order) : ''))
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -65,16 +66,18 @@ export function AgentDetail() {
   const modelItems: PickerItem[] = providers.map((p) => ({
     id: p.id,
     label: p.id,
-    subtitle: p.env.ANTHROPIC_MODEL || '未配置模型',
+    subtitle: getProviderModel(p.id, providers) || '未配置模型',
   }))
 
   async function handleSave() {
     setSaving(true)
     setError('')
     try {
+      const orderValue = order.trim() ? Number(order) : null
       await updateAgent(id!, {
         description,
         providerId: providerId || undefined,
+        order: orderValue,
       })
       toast.success('保存成功')
       navigate(-1)
@@ -102,7 +105,10 @@ export function AgentDetail() {
     }
   }
 
-  const hasChanges = description !== agent.description || providerId !== agent.providerId
+  const hasChanges =
+    description !== agent.description ||
+    providerId !== agent.providerId ||
+    order !== (agent.order != null ? String(agent.order) : '')
 
   return (
     <PageLayout>
@@ -137,6 +143,18 @@ export function AgentDetail() {
               placeholder="可选，Agent 的描述信息"
               autoHeight
             />
+          </FormField>
+
+          <FormField label="排序">
+            <Input
+              type="number"
+              step="1"
+              value={order}
+              onChange={(e) => setOrder(e.target.value)}
+              placeholder="留空则按 ID 排序"
+              disabled={saving || deleting}
+            />
+            <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
 
           <FormField label="模型">

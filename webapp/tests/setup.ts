@@ -4,6 +4,65 @@ import { enableMapSet } from 'immer'
 // Enable Map/Set support in Immer drafts (required by AgentCoreData)
 enableMapSet()
 
+// JSDOM 没有 DataTransfer / DragEvent，粘贴/拖拽测试需要
+if (typeof globalThis.DataTransfer === 'undefined') {
+  class DataTransferMock {
+    #items: Array<{ type: string; data: string | File }> = []
+    get items() {
+      return {
+        add: (data: string | File, type?: string) => {
+          this.#items.push({
+            type: type ?? (data instanceof File ? data.type : 'text/plain'),
+            data,
+          })
+        },
+        get length() {
+          return this.#items.length
+        },
+        [Symbol.iterator]: () => this.#items[Symbol.iterator](),
+      } as unknown as DataTransferItemList
+    }
+    get files() {
+      const fileItems = this.#items.filter((i) => i.data instanceof File)
+      return {
+        length: fileItems.length,
+        item: (i: number) => (fileItems[i]?.data as File | null) ?? null,
+        [Symbol.iterator]: () => fileItems.map((i) => i.data as File)[Symbol.iterator](),
+      } as unknown as FileList
+    }
+    get types() {
+      return [...new Set(this.#items.map((i) => i.type))]
+    }
+    getData(_type: string): string {
+      return ''
+    }
+    setData(_type: string, _data: string): void {}
+    clearData(): void {
+      this.#items = []
+    }
+  }
+  Object.defineProperty(globalThis, 'DataTransfer', {
+    value: DataTransferMock,
+    configurable: true,
+    writable: true,
+  })
+}
+
+if (typeof globalThis.DragEvent === 'undefined') {
+  class DragEventMock extends MouseEvent {
+    declare dataTransfer: DataTransfer | null
+    constructor(type: string, init?: DragEventInit) {
+      super(type, init)
+      this.dataTransfer = init?.dataTransfer ?? null
+    }
+  }
+  Object.defineProperty(globalThis, 'DragEvent', {
+    value: DragEventMock,
+    configurable: true,
+    writable: true,
+  })
+}
+
 // JSDOM 没有 ResizeObserver，组件中用于测量元素高度
 if (typeof globalThis.ResizeObserver === 'undefined') {
   class ResizeObserverMock {

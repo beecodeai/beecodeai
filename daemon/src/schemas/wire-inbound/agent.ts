@@ -20,6 +20,7 @@ export const AgentCreateParamsSchema = z.object({
   description: z.string().optional(),
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type: z.enum(['claude', 'codex', 'opencode']).optional(),
+  order: z.number().int().nullable().optional(),
 })
 export type AgentCreateParams = z.infer<typeof AgentCreateParamsSchema>
 
@@ -28,6 +29,7 @@ export const AgentUpdateParamsSchema = z.object({
   display_name: z.string().optional(),
   provider_id: z.string().optional(),
   description: z.string().optional(),
+  order: z.number().int().nullable().optional(),
 })
 export type AgentUpdateParams = z.infer<typeof AgentUpdateParamsSchema>
 

@@ -4,7 +4,7 @@
  * 包含：listTaskEvents、listCommentEvents、getFirstTaskEventId
  * 以及 TaskEventDbRow 类型和 toTaskEventResponse 转换函数。
  */
-import { and, asc, desc, eq, min } from 'drizzle-orm'
+import { and, asc, eq, gt, isNotNull, min, or } from 'drizzle-orm'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { taskEvents, tasks } from '../db/schema'
@@ -18,10 +18,14 @@ import type { TaskEvent } from '../schemas/task-events'
  */
 export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
   const db = getDatabase()
+  const conditions = [eq(taskEvents.taskId, taskId)]
+  if (afterId != null) {
+    conditions.push(gt(taskEvents.id, afterId))
+  }
   const events = db
     .select()
     .from(taskEvents)
-    .where(eq(taskEvents.taskId, taskId))
+    .where(and(...conditions))
     .orderBy(asc(taskEvents.id))
     .all()
 
@@ -29,10 +33,7 @@ export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get()
   const repoId = task?.repoId ?? ''
 
-  // 过滤 afterId
-  const filtered = afterId ? events.filter((e) => e.id > afterId) : events
-
-  return filtered.map((row) => toTaskEventResponse(row, repoId))
+  return events.map((row) => toTaskEventResponse(row, repoId))
 }
 
 /**
@@ -52,11 +53,21 @@ export function listCommentEvents(
   content: string
   created_at: number
 }> {
+  // 包含 comment + 带 content 的 stage_changed + task_created（任务描述即为第一条评论）
   const events = db
     .select()
     .from(taskEvents)
-    .where(and(eq(taskEvents.taskId, taskId), eq(taskEvents.type, 'comment')))
-    .orderBy(desc(taskEvents.createdAt))
+    .where(
+      and(
+        eq(taskEvents.taskId, taskId),
+        or(
+          eq(taskEvents.type, 'comment'),
+          and(eq(taskEvents.type, 'stage_changed'), isNotNull(taskEvents.content)),
+          and(eq(taskEvents.type, 'task_created'), isNotNull(taskEvents.content)),
+        ),
+      ),
+    )
+    .orderBy(asc(taskEvents.createdAt))
     .all()
 
   // 获取 task 信息以获取 repo_id
@@ -96,6 +107,7 @@ interface TaskEventDbRow {
   type: string
   authorId: string | null
   authorType: string
+  authorTaskId: string | null
   createdAt: number
   content: string | null
   oldTitle: string | null
@@ -124,6 +136,7 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
     task_id: row.taskId,
     author_id: row.authorId,
     author_type: authorType,
+    author_task_id: row.authorTaskId ?? null,
     created_at: row.createdAt,
   }
 

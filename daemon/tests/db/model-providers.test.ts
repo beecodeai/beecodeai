@@ -62,14 +62,15 @@ describe('model-providers CRUD', () => {
     expect(updated.created_at).toBeLessThan(updated.updated_at)
   })
 
-  it('listModelProviders 返回所有记录', () => {
+  it('listModelProviders 按 order 排序：有值排前，null 排后，同 order 按 ID 排序', () => {
     const db = dbModule.getDatabase()
-    mpModule.upsertModelProvider(db, 'p1', { ANTHROPIC_MODEL: 'm1' })
-    mpModule.upsertModelProvider(db, 'p2', { ANTHROPIC_MODEL: 'm2' })
+    mpModule.upsertModelProvider(db, 'c-provider', { ANTHROPIC_MODEL: 'm-c' })
+    mpModule.upsertModelProvider(db, 'a-provider', { ANTHROPIC_MODEL: 'm-a' }, 1)
+    mpModule.upsertModelProvider(db, 'b-provider', { ANTHROPIC_MODEL: 'm-b' }, 1)
+    mpModule.upsertModelProvider(db, 'd-provider', { ANTHROPIC_MODEL: 'm-d' }, 3)
 
     const list = mpModule.listModelProviders(db)
-    expect(list).toHaveLength(2)
-    expect(list.map((r) => r.id).sort()).toEqual(['p1', 'p2'])
+    expect(list.map((r) => r.id)).toEqual(['a-provider', 'b-provider', 'd-provider', 'c-provider'])
   })
 
   it('getModelProvider 返回指定记录', () => {
@@ -123,5 +124,36 @@ describe('model-providers CRUD', () => {
 
     const row = mpModule.getModelProvider(db, 'p1')
     expect(row!.env).toEqual(env)
+  })
+
+  // ─── env value 首尾空格防御（sanitizeEnv）───
+  it('createModelProvider 清洗 env value 首尾空格', () => {
+    const db = dbModule.getDatabase()
+    const env = {
+      OPENAI_BASE_URL: '  https://api.xiaomimimo.com/v1  ',
+      OPENAI_API_KEY: ' tp-key-xxx ',
+      OPENAI_MODEL: ' mimo-v2.5-pro ',
+    }
+    const row = mpModule.createModelProvider(db, 'trim-p', env)
+    expect(row.env.OPENAI_BASE_URL).toBe('https://api.xiaomimimo.com/v1')
+    expect(row.env.OPENAI_API_KEY).toBe('tp-key-xxx')
+    expect(row.env.OPENAI_MODEL).toBe('mimo-v2.5-pro')
+    const fetched = mpModule.getModelProvider(db, 'trim-p')
+    expect(fetched!.env.OPENAI_BASE_URL).toBe('https://api.xiaomimimo.com/v1')
+  })
+
+  it('upsertModelProvider 清洗 env value（插入与更新）', () => {
+    const db = dbModule.getDatabase()
+    const r1 = mpModule.upsertModelProvider(db, 'p1', { OPENAI_BASE_URL: ' https://a.com ' })
+    expect(r1.env.OPENAI_BASE_URL).toBe('https://a.com')
+    const r2 = mpModule.upsertModelProvider(db, 'p1', { OPENAI_API_KEY: ' sk-new ' })
+    expect(r2.env.OPENAI_API_KEY).toBe('sk-new')
+  })
+
+  it('updateModelProvider 清洗 env value 首尾空格', () => {
+    const db = dbModule.getDatabase()
+    mpModule.upsertModelProvider(db, 'p1', { OPENAI_MODEL: 'm1' })
+    const updated = mpModule.updateModelProvider(db, 'p1', { OPENAI_BASE_URL: ' https://b.com ' })
+    expect(updated!.env.OPENAI_BASE_URL).toBe('https://b.com')
   })
 })

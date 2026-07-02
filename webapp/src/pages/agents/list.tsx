@@ -73,46 +73,48 @@ export function AgentsList() {
           </div>
         ) : (
           <div className="divide-y divide-border animate-page-enter">
-            {agents
-              .slice()
-              .sort((a, b) => a.id.localeCompare(b.id))
-              .map((agent) => {
-                const status = getAgentStatus(agent, providers)
-                return (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    key={agent.id}
-                    onClick={() => navigate(`/agents/${agent.id}`)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        navigate(`/agents/${agent.id}`)
-                      }
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
-                  >
-                    <AgentAvatar agentId={agent.id} className="rounded-lg" />
+            {agents.map((agent) => {
+              const status = getAgentStatus(agent, providers)
+              return (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  key={agent.id}
+                  onClick={() => navigate(`/agents/${agent.id}`)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      navigate(`/agents/${agent.id}`)
+                    }
+                  }}
+                  className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
+                >
+                  <AgentAvatar agentId={agent.id} className="rounded-lg" />
 
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[17px] font-medium text-foreground truncate">
-                        {agent.id}
-                      </div>
-                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                        {agent.runtimeType === 'codex'
-                          ? 'Codex'
-                          : agent.runtimeType === 'opencode'
-                            ? 'OpenCode'
-                            : 'Claude'}{' '}
-                        · {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
-                        {formatDate(agent.updatedAt)}
-                      </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[17px] font-medium text-foreground truncate">
+                      {agent.id}
+                      {agent.order != null && (
+                        <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
+                          #{agent.order}
+                        </span>
+                      )}
                     </div>
-
-                    <ChevronRight size={18} className="text-muted-foreground shrink-0" />
+                    <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                      {agent.runtimeType === 'codex'
+                        ? 'Codex'
+                        : agent.runtimeType === 'opencode'
+                          ? 'OpenCode'
+                          : 'Claude'}{' '}
+                      · {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
+                      {formatDate(agent.updatedAt)}
+                    </div>
                   </div>
-                )
-              })}
+
+                  <ChevronRight size={18} className="text-muted-foreground shrink-0" />
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

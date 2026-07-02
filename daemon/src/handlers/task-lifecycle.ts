@@ -21,6 +21,7 @@ import {
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { toSessionRowOut } from '../services/session-status'
+import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastSessionUpdated, broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from './task-event'
 import { createNextRecurringInstance } from './task-recurring'
@@ -96,7 +97,12 @@ async function closeTaskSessions(ctx: HandlerCtx, db: DrizzleDb, taskId: string)
 
 /** 构造 task_closed 事件 */
 function buildCloseEvent(
-  params: { id: string; author_id: string | null; author_type: 'human' | 'agent' | 'system' },
+  params: {
+    id: string
+    author_id: string | null
+    author_type: 'human' | 'agent' | 'system'
+    author_task_id?: string | null
+  },
   createdAt: number,
 ): TaskEvent {
   return {
@@ -105,6 +111,7 @@ function buildCloseEvent(
     type: 'task_closed',
     author_id: params.author_id,
     author_type: params.author_type,
+    author_task_id: params.author_task_id ?? null,
     created_at: createdAt,
   }
 }
@@ -141,6 +148,7 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
     type: 'task_reopened',
     author_id: params.author_id,
     author_type: params.author_type,
+    author_task_id: params.author_task_id ?? null,
     created_at: Date.now(),
   }
   await handleTaskEvent(event)
@@ -173,6 +181,7 @@ export const handleTaskLink: RpcHandler = async (_ctx, rawParams) => {
     type: 'tasks_linked',
     author_id: params.author_id,
     author_type: params.author_type,
+    author_task_id: params.author_task_id ?? null,
     created_at: Date.now(),
     related_task_id: params.related_task_id,
   }
@@ -225,7 +234,9 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     ? (getTask(db, params.id)?.agent_ids ?? [])
     : []
   const agentsToAdd = stageRow
-    ? stageRow.mentioned_agent_ids.filter((agentId) => !currentAgents.includes(agentId))
+    ? filterExistingAgents(db, stageRow.mentioned_agent_ids, 'task-lifecycle').filter(
+        (agentId) => !currentAgents.includes(agentId),
+      )
     : []
 
   // 确定 content：优先使用 params.comment，其次使用 stage 的 auto_comment
@@ -237,6 +248,7 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     type: 'stage_changed',
     author_id: params.author_id,
     author_type: params.author_type,
+    author_task_id: params.author_task_id ?? null,
     created_at: createdAt,
     old_stage: task.stage,
     new_stage: params.stage,
