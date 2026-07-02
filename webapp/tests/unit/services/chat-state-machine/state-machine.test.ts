@@ -666,6 +666,35 @@ describe('chat-state-machine: TC-08 error handling', () => {
     expect(hasError).toBe(true)
   })
 
+  it('success + terminal_reason=aborted_streaming → shows [已中断] (Codex/OpenCode interrupt)', () => {
+    const messages = [
+      {
+        type: 'user',
+        uuid: 'u1',
+        session_id: 's1',
+        message: { role: 'user', content: [{ type: 'text', text: 'test' }] },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        uuid: 'r1',
+        session_id: 's1',
+        is_error: false,
+        result: 'Turn interrupted',
+        terminal_reason: 'aborted_streaming',
+        // daemon interrupted 类型映射 → success + aborted_streaming
+      },
+    ] as unknown as SDKMessage[]
+    const data = buildStateFromEvents(messages)
+    expect(data.turns[0].assistantResponse?.status).toBe('complete')
+    const blocks = data.turns[0].assistantResponse?.blocks ?? []
+    const hasInterrupted = blocks.some(
+      (b) => b.type === 'text' && (b as { content?: string }).content?.includes('[已中断]'),
+    )
+    expect(hasInterrupted).toBe(true)
+  })
+
   it('error_during_execution without abort terminal_reason → shows error block', () => {
     const messages = [
       {

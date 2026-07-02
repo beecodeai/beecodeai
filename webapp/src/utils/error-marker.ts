@@ -4,7 +4,7 @@
  * chat 服务层用 `*[...]*` 格式在文本 block 里挂载错误信息。
  * 本模块提供纯函数解析该标记，供 UI 层做差异化渲染。
  *
- * 约定（不可修改，与 chat-stream.ts / chat-store-send.ts 对齐）：
+ * 约定：
  *   - 格式：`*[<message>]*`（可有前置空白/换行）
  *   - 「会话已失效」「会话已关闭」类 → offerRefresh=true（展示「刷新会话」CTA）
  *   - 其他错误 → offerRefresh=false

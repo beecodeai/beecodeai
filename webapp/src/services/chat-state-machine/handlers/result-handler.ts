@@ -8,7 +8,7 @@
  *   - 其他 / undefined（daemon 注入的 API 错误）→ 显示实际错误文本
  * error_* 其他              → 显示错误
  *
- * isStreaming 不在这里管理 — 由 chat-stream.ts 的 cleanupStreamState 唯一负责。
+ * isStreaming 不在这里管理。
  */
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
 import { ensureAssistantResponse, getCurrentTurn, nextId } from '../helpers.js'
@@ -43,6 +43,23 @@ export function handleResultMessage(
       })
       return
     }
+
+    // Codex/OpenCode 用户中断：daemon interrupted 类型映射为 success +
+    // terminal_reason=aborted_streaming。与 Claude SDK 中断（error_during_execution
+    // + aborted_streaming）统一前端表现为 *[已中断]*。
+    const terminalReason = msg.terminal_reason as string | undefined
+    if (terminalReason && INTERRUPT_REASONS.has(terminalReason)) {
+      const response = ensureAssistantResponse(turn, session, ctx)
+      response.status = 'complete'
+      response.completedAt = Date.now()
+      response.blocks.push({
+        type: 'text',
+        id: nextId(ctx, 'blk'),
+        content: '\n\n*[已中断]*',
+      })
+      return
+    }
+
     // 正常完成：若没有 assistant 内容（例如 noop），不创建空 AR
     if (!turn.assistantResponse) return
     turn.assistantResponse.status = 'complete'

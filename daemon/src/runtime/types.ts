@@ -92,14 +92,14 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
       } as unknown as SDKMessage
 
     case 'interrupted':
-      // 用户主动中断，等价 result/success。
-      // 前端 success 分支将 assistantResponse 标记 complete（无障碍文本变化）。
-      // 与 Codex/OpenCode 原 build 行为运行时完全相同，新增类型仅为语义区分。
+      // 用户主动中断。映射为 success + terminal_reason=aborted_streaming，
+      // 前端 success 分支据此识别中断并统一显示 *[已中断]*。
       return {
         type: 'result',
         subtype: 'success',
         result: 'Turn interrupted',
         is_error: false,
+        terminal_reason: 'aborted_streaming',
       } as unknown as SDKMessage
 
     case 'init':

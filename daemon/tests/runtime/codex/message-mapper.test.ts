@@ -317,13 +317,19 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
 
   // ── toSDKMessage error/interrupt coverage (PR #129) ────────────
 
-  it('interrupted → result/success with is_error=false', () => {
+  it('interrupted → result/success with terminal_reason=aborted_streaming', () => {
     const sdkMsg = toSDKMessage({ type: 'interrupted' })
     expect(sdkMsg.type).toBe('result')
-    const r = sdkMsg as { subtype: string; result: string; is_error: boolean }
+    const r = sdkMsg as {
+      subtype: string
+      result: string
+      is_error: boolean
+      terminal_reason?: string
+    }
     expect(r.subtype).toBe('success')
     expect(r.result).toBe('Turn interrupted')
     expect(r.is_error).toBe(false)
+    expect(r.terminal_reason).toBe('aborted_streaming')
   })
 
   it('result/error → error_during_execution with errors array', () => {
