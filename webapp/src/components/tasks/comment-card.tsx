@@ -78,10 +78,17 @@ export const CommentCard = memo(function CommentCard({
   const isCollapsed = isLong && !expanded
 
   const handleExpandToggle = useCallback(() => {
-    // 展开时：先平滑滚到评论顶部，展开的内容在视口下方自然呈现，避免页面跳动
+    // 展开时：精确计算目标 scrollTop，平滑滚动到评论顶部，
+    // 展开的内容在下方自然呈现，避免页面跳动
     if (!expanded && contentRef.current) {
+      const scroller = contentRef.current.closest('[data-virtuoso-scroller]') as HTMLElement | null
       const cardEl = contentRef.current.closest('.flex.flex-col') as HTMLElement | null
-      cardEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      if (scroller && cardEl) {
+        const cardTop = cardEl.getBoundingClientRect().top
+        const scrollerTop = scroller.getBoundingClientRect().top
+        const targetScrollTop = scroller.scrollTop + (cardTop - scrollerTop)
+        scroller.scrollTo({ top: targetScrollTop, behavior: 'smooth' })
+      }
     }
     onToggleExpand?.()
   }, [expanded, onToggleExpand])
