@@ -308,11 +308,7 @@ function generateModelCatalog(model: string, contextWindow: number): string {
 function extractConfigOverrides(env: Record<string, string>): {
   effort?: string
 } {
-  const config: { effort?: string } = {}
-
-  if (env.OPENAI_MODEL_REASONING_EFFORT) {
-    config.effort = env.OPENAI_MODEL_REASONING_EFFORT
-  }
-
-  return config
+  // Default to 'high' for all non-OpenAI models (Mimo, DeepSeek);
+  // override via OPENAI_MODEL_REASONING_EFFORT if needed.
+  return { effort: env.OPENAI_MODEL_REASONING_EFFORT || 'high' }
 }
