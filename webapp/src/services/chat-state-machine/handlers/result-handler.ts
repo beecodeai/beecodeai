@@ -1,12 +1,12 @@
 /**
  * result 消息处理器
  *
- * success → 若已有 assistantResponse 则标记 complete；没有则不创建空响应。
- * error_* → 始终创建 assistantResponse 并追加错误文本块（错误必须对用户可见）。
- *
- * error_during_execution 通过 terminal_reason 区分类别：
- * - aborted_streaming / aborted_tools → 用户主动中断 → 显示 [已中断]
- * - 其他 / undefined（daemon 注入的 API 错误）→ 显示实际错误文本
+ * success + is_error:false → 正常完成，若已有 assistantResponse 则标记 complete
+ * success + is_error:true  → Claude SDK API 错误（badkey/badmodel 等），显示 API 错误文本
+ * error_during_execution    → 通过 terminal_reason 区分类别：
+ *   - aborted_streaming / aborted_tools → 用户主动中断 → 显示 [已中断]
+ *   - 其他 / undefined（daemon 注入的 API 错误）→ 显示实际错误文本
+ * error_* 其他              → 显示错误
  *
  * isStreaming 不在这里管理 — 由 chat-stream.ts 的 cleanupStreamState 唯一负责。
  */
@@ -28,7 +28,22 @@ export function handleResultMessage(
   if (!turn) return
 
   if (subtype === 'success') {
-    // 若没有 assistant 内容（例如 noop / interrupt 紧跟 user），不创建空 AR
+    if (msg.is_error === true) {
+      // Claude SDK API 错误：subtype=success + is_error=true
+      // （实测 badkey→502, badmodel→400 均走此路径）
+      const resultText = msg.result as string | undefined
+      const errText = resultText || 'API 调用失败'
+      const response = ensureAssistantResponse(turn, session, ctx)
+      response.status = 'error'
+      response.completedAt = Date.now()
+      response.blocks.push({
+        type: 'text',
+        id: nextId(ctx, 'blk'),
+        content: `❌ **API Error**\n${errText}`,
+      })
+      return
+    }
+    // 正常完成：若没有 assistant 内容（例如 noop），不创建空 AR
     if (!turn.assistantResponse) return
     turn.assistantResponse.status = 'complete'
     turn.assistantResponse.completedAt = Date.now()
