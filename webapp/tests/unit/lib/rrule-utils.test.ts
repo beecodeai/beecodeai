@@ -176,6 +176,94 @@ describe('describeRrule', () => {
     // 本地时间应该是 09:00（UTC+8）
     expect(result).toContain('09:00')
   })
+
+  // ─── MINUTELY 支持 ─────────────────────────────────────────────────
+
+  it('FREQ=MINUTELY → "每分钟"', () => {
+    expect(describeRrule('FREQ=MINUTELY', Date.now())).toBe('每分钟')
+  })
+
+  it('FREQ=MINUTELY;INTERVAL=30 → "每 30 分钟"', () => {
+    expect(describeRrule('FREQ=MINUTELY;INTERVAL=30', Date.now())).toBe('每 30 分钟')
+  })
+
+  it('FREQ=MINUTELY;INTERVAL=5 → "每 5 分钟"', () => {
+    expect(describeRrule('FREQ=MINUTELY;INTERVAL=5', Date.now())).toBe('每 5 分钟')
+  })
+
+  // ─── HOURLY INTERVAL ───────────────────────────────────────────────
+
+  it('FREQ=HOURLY;INTERVAL=3 → "每 3 小时"', () => {
+    expect(describeRrule('FREQ=HOURLY;INTERVAL=3', Date.now())).toBe('每 3 小时')
+  })
+
+  // ─── DAILY INTERVAL ────────────────────────────────────────────────
+
+  it('FREQ=DAILY;INTERVAL=2 → "每 2 天 09:00"', () => {
+    const local = new Date('2026-06-20T09:00:00')
+    expect(describeRrule('FREQ=DAILY;INTERVAL=2', local.getTime())).toBe('每 2 天 09:00')
+  })
+
+  // ─── WEEKLY INTERVAL ───────────────────────────────────────────────
+
+  it('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO → "每 2 周的周一 09:00"', () => {
+    const local = new Date('2026-06-20T09:00:00')
+    expect(describeRrule('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', local.getTime())).toBe(
+      '每 2 周的周一 09:00',
+    )
+  })
+
+  // ─── MONTHLY INTERVAL ──────────────────────────────────────────────
+
+  it('FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1 → "每 2 个月的 1 号 09:00"', () => {
+    const local = new Date('2026-06-20T09:00:00')
+    expect(describeRrule('FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1', local.getTime())).toBe(
+      '每 2 个月的 1 号 09:00',
+    )
+  })
+
+  // ─── variant 参数 ──────────────────────────────────────────────────
+
+  it('variant 默认为 short', () => {
+    const local = new Date('2026-06-20T09:00:00')
+    expect(describeRrule('FREQ=DAILY', local.getTime())).toBe('每天 09:00')
+  })
+
+  it('variant=short 不显示结束条件', () => {
+    const local = new Date('2026-06-20T09:00:00')
+    expect(describeRrule('FREQ=DAILY;COUNT=10', local.getTime(), 'short')).toBe('每天 09:00')
+  })
+
+  it('variant=full 显示 COUNT 结束条件', () => {
+    const local = new Date('2026-06-20T09:00:00')
+    expect(describeRrule('FREQ=DAILY;COUNT=10', local.getTime(), 'full')).toBe(
+      '每天 09:00，重复 10 次后结束',
+    )
+  })
+
+  it('variant=full 显示 UNTIL 结束条件', () => {
+    const local = new Date('2026-06-20T09:00:00')
+    expect(describeRrule('FREQ=DAILY;UNTIL=20260701T000000Z', local.getTime(), 'full')).toBe(
+      '每天 09:00，2026-07-01 后结束',
+    )
+  })
+
+  it('variant=full 无结束条件时不追加', () => {
+    const local = new Date('2026-06-20T09:00:00')
+    expect(describeRrule('FREQ=DAILY', local.getTime(), 'full')).toBe('每天 09:00')
+  })
+
+  it('variant=full + MINUTELY + COUNT', () => {
+    expect(describeRrule('FREQ=MINUTELY;INTERVAL=30;COUNT=5', Date.now(), 'full')).toBe(
+      '每 30 分钟，重复 5 次后结束',
+    )
+  })
+
+  it('variant=full + HOURLY + UNTIL', () => {
+    expect(describeRrule('FREQ=HOURLY;UNTIL=20260701T000000Z', Date.now(), 'full')).toBe(
+      '每小时，2026-07-01 后结束',
+    )
+  })
 })
 
 // ─── localToDtstart / dtstartToLocalTime ─────────────────────────────
@@ -242,6 +330,14 @@ describe('classifyRrule', () => {
 
   it('recurrenceRule 为 null 但 dtstart 不为 null → "manual"', () => {
     expect(classifyRrule(null, Date.now())).toBe('manual')
+  })
+
+  it('FREQ=MINUTELY → "minutely"', () => {
+    expect(classifyRrule('FREQ=MINUTELY', Date.now())).toBe('minutely')
+  })
+
+  it('FREQ=MINUTELY;INTERVAL=30 → "minutely"', () => {
+    expect(classifyRrule('FREQ=MINUTELY;INTERVAL=30', Date.now())).toBe('minutely')
   })
 
   it('FREQ=HOURLY → "hourly"', () => {

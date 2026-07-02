@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
-import { describeRrule } from '@/lib/rrule'
+import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
 import { useStageStore } from '@/services/stage-store'
@@ -265,7 +265,7 @@ export function TaskDetailSheet({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">规则</span>
-                  <span>{describeRrule(task.recurrenceRule, task.dtstart)}</span>
+                  <span>{describeRrule(task.recurrenceRule, task.dtstart, 'full')}</span>
                 </div>
                 {task.recurringAgentIds.length > 0 && (
                   <div className="flex justify-between">
