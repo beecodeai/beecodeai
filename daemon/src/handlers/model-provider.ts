@@ -70,7 +70,7 @@ export const handleModelProviderGet: RpcHandler = async (_ctx, rawParams) => {
 export const handleModelProviderCreate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('model-provider/create', ProviderCreateParamsSchema, rawParams)
   try {
-    return createModelProvider(getDatabase(), params.id, params.env ?? {})
+    return createModelProvider(getDatabase(), params.id, params.env ?? {}, params.order)
   } catch (e: unknown) {
     const err = e as { code?: string }
     if (err.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
@@ -85,7 +85,7 @@ export const handleModelProviderCreate: RpcHandler = async (_ctx, rawParams) => 
 // ---------------------------------------------------------------------------
 export const handleModelProviderUpdate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('model-provider/update', ProviderUpdateParamsSchema, rawParams)
-  const provider = updateModelProvider(getDatabase(), params.id, params.env)
+  const provider = updateModelProvider(getDatabase(), params.id, params.env, params.order)
   if (!provider) {
     throw new RpcError('ProviderNotFound', 'Provider 不存在')
   }

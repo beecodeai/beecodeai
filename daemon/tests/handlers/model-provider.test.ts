@@ -53,6 +53,7 @@ function makeProviderRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'test-provider',
     env: { ANTHROPIC_BASE_URL: 'https://api.example.com', ANTHROPIC_MODEL: 'test-model' },
+    order: null,
     created_at: 1781000000000,
     updated_at: 1781000000000,
     ...overrides,
@@ -159,7 +160,14 @@ describe('handleModelProviderCreate', () => {
     const { handleModelProviderCreate } = await import('../../src/handlers/model-provider.js')
     vi.mocked(createModelProvider).mockReturnValue(makeProviderRow({ id: 'p1', env: {} }))
     await handleModelProviderCreate(makeCtx(), { id: 'p1' })
-    expect(createModelProvider).toHaveBeenCalledWith(expect.anything(), 'p1', {})
+    expect(createModelProvider).toHaveBeenCalledWith(expect.anything(), 'p1', {}, undefined)
+  })
+
+  it('passes order to createModelProvider', async () => {
+    const { handleModelProviderCreate } = await import('../../src/handlers/model-provider.js')
+    vi.mocked(createModelProvider).mockReturnValue(makeProviderRow({ id: 'p1', order: 1 }))
+    await handleModelProviderCreate(makeCtx(), { id: 'p1', order: 1 })
+    expect(createModelProvider).toHaveBeenCalledWith(expect.anything(), 'p1', expect.anything(), 1)
   })
 })
 
@@ -199,6 +207,17 @@ describe('handleModelProviderUpdate', () => {
       env: { ANTHROPIC_MODEL: 'new' },
     })) as { env: Record<string, string> }
     expect(r.env.ANTHROPIC_MODEL).toBe('new')
+  })
+
+  it('passes order to updateModelProvider', async () => {
+    const { handleModelProviderUpdate } = await import('../../src/handlers/model-provider.js')
+    vi.mocked(updateModelProvider).mockReturnValue(makeProviderRow({ id: 'p1', order: 5 }))
+    await handleModelProviderUpdate(makeCtx(), {
+      id: 'p1',
+      env: { ANTHROPIC_MODEL: 'm1' },
+      order: 5,
+    })
+    expect(updateModelProvider).toHaveBeenCalledWith(expect.anything(), 'p1', expect.anything(), 5)
   })
 })
 

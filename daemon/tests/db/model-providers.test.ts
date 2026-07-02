@@ -62,14 +62,15 @@ describe('model-providers CRUD', () => {
     expect(updated.created_at).toBeLessThan(updated.updated_at)
   })
 
-  it('listModelProviders 返回所有记录', () => {
+  it('listModelProviders 按 order 排序：有值排前，null 排后，同 order 按 ID 排序', () => {
     const db = dbModule.getDatabase()
-    mpModule.upsertModelProvider(db, 'p1', { ANTHROPIC_MODEL: 'm1' })
-    mpModule.upsertModelProvider(db, 'p2', { ANTHROPIC_MODEL: 'm2' })
+    mpModule.upsertModelProvider(db, 'c-provider', { ANTHROPIC_MODEL: 'm-c' })
+    mpModule.upsertModelProvider(db, 'a-provider', { ANTHROPIC_MODEL: 'm-a' }, 1)
+    mpModule.upsertModelProvider(db, 'b-provider', { ANTHROPIC_MODEL: 'm-b' }, 1)
+    mpModule.upsertModelProvider(db, 'd-provider', { ANTHROPIC_MODEL: 'm-d' }, 3)
 
     const list = mpModule.listModelProviders(db)
-    expect(list).toHaveLength(2)
-    expect(list.map((r) => r.id).sort()).toEqual(['p1', 'p2'])
+    expect(list.map((r) => r.id)).toEqual(['a-provider', 'b-provider', 'd-provider', 'c-provider'])
   })
 
   it('getModelProvider 返回指定记录', () => {

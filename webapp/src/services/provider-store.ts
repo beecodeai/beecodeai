@@ -15,6 +15,7 @@ import { getClient } from '@/services/agent-client.js'
 export interface ProviderConfig {
   id: string
   env: Record<string, string>
+  order: number | null
   createdAt: number
   updatedAt: number
 }
@@ -28,7 +29,7 @@ interface ProviderState {
 interface ProviderActions {
   fetchProviders: () => Promise<void>
   addProvider: (data: { id: string; env?: Record<string, string> }) => Promise<ProviderConfig>
-  updateProvider: (id: string, env: Record<string, string>) => Promise<void>
+  updateProvider: (id: string, env: Record<string, string>, order?: number | null) => Promise<void>
   removeProvider: (id: string) => Promise<void>
   syncProviders: () => Promise<{ synced: number; updated: number; total: number }>
   getProvider: (id: string) => ProviderConfig | undefined
@@ -46,6 +47,7 @@ function fromApi(api: ProviderResponse): ProviderConfig {
   return {
     id: api.id,
     env: api.env,
+    order: api.order,
     createdAt: api.created_at,
     updatedAt: api.updated_at,
   }
@@ -87,10 +89,10 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
     return config
   },
 
-  updateProvider: async (id, env) => {
+  updateProvider: async (id, env, order) => {
     const client = getClient()
     if (!client) throw new Error('未连接 daemon')
-    const result = await client.modelProvider.update({ id, env })
+    const result = await client.modelProvider.update({ id, env, order })
     const config = fromApi(result)
     set((state) => ({
       providers: state.providers.map((p) => (p.id === id ? config : p)),

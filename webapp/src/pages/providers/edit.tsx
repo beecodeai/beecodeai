@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
   FormField,
+  Input,
 } from '@/components/ui'
 import { useProviderStore } from '@/services/provider-store'
 
@@ -31,6 +32,7 @@ export function ProviderEdit() {
   const { providers, updateProvider, removeProvider, fetchProviders } = useProviderStore()
 
   const [env, setEnv] = useState<Record<string, string>>({})
+  const [order, setOrder] = useState<string>('')
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -47,6 +49,7 @@ export function ProviderEdit() {
   useEffect(() => {
     if (provider) {
       setEnv({ ...provider.env })
+      setOrder(provider.order != null ? String(provider.order) : '')
     }
   }, [provider])
 
@@ -77,7 +80,8 @@ export function ProviderEdit() {
     setError('')
     setSaving(true)
     try {
-      await updateProvider(id, env)
+      const orderValue = order.trim() ? Number(order) : null
+      await updateProvider(id, env, orderValue)
       toast.success('模型配置已更新')
       navigate(-1)
     } catch (e) {
@@ -111,6 +115,18 @@ export function ProviderEdit() {
           <FormField label="ID">
             <div className="py-2.5 text-[17px] text-foreground">{id}</div>
             <p className="text-xs text-muted-foreground">Provider ID 不可修改</p>
+          </FormField>
+
+          <FormField label="排序">
+            <Input
+              type="number"
+              step="1"
+              value={order}
+              onChange={(e) => setOrder(e.target.value)}
+              placeholder="留空则按 ID 排序"
+              disabled={saving || deleting}
+            />
+            <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
 
           <FormField label="环境变量">
