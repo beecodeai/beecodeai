@@ -23,8 +23,9 @@ export const GIT_GUARD_REASONS = {
     '禁止在未授权时通过 glab mr merge 合并 MR。当前 stage 不是 prmerge，需 Boss 审核后将 stage 切换到 prmerge。',
   mergeGitee:
     '禁止在未授权时通过 gitee.merge_pull 合并 PR。当前 stage 不是 prmerge，需 Boss 审核后将 stage 切换到 prmerge。',
-  forcePush:
-    '禁止执行 force push（--force / -f / --force-with-lease），可能导致远端历史丢失。如有必要请联系 Boss 手动操作。',
+  forcePushToMain: (branch: string) =>
+    `禁止 force push 到主分支（${branch}）。主分支只接受 PR/MR 合并，请在特性分支上操作。`,
+  forcePushNoTarget: '禁止 force push（未指定目标分支，无法校验）。如有必要请联系 Boss 手动操作。',
   mainBranchPush: (branch: string) =>
     `禁止直接 push 到主分支（${branch}）。主分支只接受 PR/MR 合并，请在特性分支上操作。`,
 } as const
@@ -67,6 +68,45 @@ export function isMainBranchRefspec(token: string): boolean {
     if (GIT_MAIN_BRANCHES.has(dstClean) || dstClean.startsWith('release/')) return true
   }
 
+  return false
+}
+
+/**
+ * git 全局布尔选项（不带参数）。白名单之外的长选项默认当作带参数处理（fail-safe）。
+ *
+ * 参考 git(1) OPTIONS 节，排除已独立处理的 -c/-C。
+ *
+ * git OPT_BOOL 自动支持 --no- 否定前缀（如 --literal-pathspecs → --no-literal-pathspecs），
+ * isBoolGlobalOpt() 自动归一化处理。
+ *
+ * 维护注意：git 新增全局布尔选项时，需同步加到本白名单。
+ * 漏加的风险：新选项及其 --no- 变体被当带参选项跳 2 token，若恰好后跟 push
+ * 子命令，push 检测会被跳过（fail-open）。正向形式可加一次，--no- 变体自动覆盖。
+ */
+const GIT_BOOL_GLOBAL_OPTS = new Set([
+  '--bare',
+  '--glob-pathspecs',
+  '--html-path',
+  '--icase-pathspecs',
+  '--info-path',
+  '--list-cmds',
+  '--literal-pathspecs',
+  '--man-path',
+  '--no-optional-locks',
+  '--no-pager',
+  '--no-replace-objects',
+  '--noglob-pathspecs',
+  '--paginate',
+  '--version',
+])
+
+/** 判断 token 是否为 git 全局布尔选项（含 --no- 否定前缀归一化） */
+function isBoolGlobalOpt(t: string): boolean {
+  if (GIT_BOOL_GLOBAL_OPTS.has(t)) return true
+  // git OPT_BOOL 自动支持 --no- 否定前缀
+  if (t.startsWith('--no-')) {
+    return GIT_BOOL_GLOBAL_OPTS.has(`--${t.slice(5)}`)
+  }
   return false
 }
 
@@ -185,25 +225,106 @@ export function checkDangerousCommand(cmd: string): DangerResult {
     }
   }
 
-  // === git push ===
-  if (cmdName === 'git' && tokens.length >= 2 && tokens[1] === 'push') {
-    const args = tokens.slice(2)
-
-    // 1) force flags → 无条件拦截
-    for (const arg of args) {
-      if (isForceFlag(arg)) {
-        return { danger: true, needsStageAuth: false, reason: GIT_GUARD_REASONS.forcePush }
+  // === git push（含全局选项绕过防护） ===
+  // git 允许子命令前插入全局选项，如 git -c x=y push -f origin main
+  if (cmdName === 'git') {
+    // 跳过 git 全局选项，定位真正的子命令
+    let subIdx = 1
+    while (subIdx < tokens.length) {
+      const t = tokens[subIdx]
+      // -c name=value / -C <path>：带一个参数
+      if (t === '-c' || t === '-C') {
+        subIdx += 2
+        continue
       }
+      // --key=value：自包含选项
+      if (t.startsWith('--') && t.includes('=')) {
+        subIdx++
+        continue
+      }
+      // 已知布尔选项（含 --no- 变体）：跳 1
+      if (isBoolGlobalOpt(t)) {
+        subIdx++
+        continue
+      }
+      // 其他 --long（无 =）：保守当带参数处理，跳 2（fail-safe）
+      if (t.startsWith('--')) {
+        subIdx += 2
+        continue
+      }
+      // 短选项（-p, -P 等布尔 flag）
+      if (t.startsWith('-') && t !== '--') {
+        subIdx++
+        continue
+      }
+      // -- 分隔符：跳过，下一 token 才是子命令
+      if (t === '--') {
+        subIdx++
+        break
+      }
+      break
     }
 
-    // 2) 主分支 refspec → 无条件拦截
-    for (const arg of args) {
-      if (!arg.startsWith('-') && isMainBranchRefspec(arg)) {
-        return {
-          danger: true,
-          needsStageAuth: false,
-          reason: GIT_GUARD_REASONS.mainBranchPush(arg),
+    if (subIdx < tokens.length && tokens[subIdx] === 'push') {
+      const args = tokens.slice(subIdx + 1)
+
+      // 1) 检查 force flag
+      let hasForce = false
+      for (const arg of args) {
+        if (isForceFlag(arg)) {
+          hasForce = true
+          break
         }
+      }
+
+      // 2) 检查主分支 refspec → unconditional block（含 +main、HEAD:main 等）
+      for (const arg of args) {
+        if (!arg.startsWith('-') && isMainBranchRefspec(arg)) {
+          if (hasForce) {
+            return {
+              danger: true,
+              needsStageAuth: false,
+              reason: GIT_GUARD_REASONS.forcePushToMain(arg),
+            }
+          }
+          return {
+            danger: true,
+            needsStageAuth: false,
+            reason: GIT_GUARD_REASONS.mainBranchPush(arg),
+          }
+        }
+      }
+
+      // 3) Force push: 放行前提是能证明目标为特性分支
+      if (hasForce) {
+        // 分离 repository（第一个非 flag 参数）和 refspecs（其后所有非 flag 参数）
+        const nonFlagArgs = args.filter((a) => !a.startsWith('-'))
+        const refspecs = nonFlagArgs.slice(1)
+
+        // 无显式 refspec → 保守拦截（无法判定目标，可能是当前分支=main）
+        if (refspecs.length === 0) {
+          return {
+            danger: true,
+            needsStageAuth: false,
+            reason: GIT_GUARD_REASONS.forcePushNoTarget,
+          }
+        }
+
+        // 裸 HEAD / @ → 解析到当前分支（可能是 main），保守拦截
+        // HEAD:feat/x 则放行（目标已在步骤 2 校验为非主分支）
+        for (const refspec of refspecs) {
+          const stripped = refspec.startsWith('+') ? refspec.slice(1) : refspec
+          if (!stripped.includes(':') && (stripped === 'HEAD' || stripped === '@')) {
+            return {
+              danger: true,
+              needsStageAuth: false,
+              reason: GIT_GUARD_REASONS.forcePushNoTarget,
+            }
+          }
+        }
+
+        // 所有 refspec 目标已通过步骤 2（无主分支命中）→ 允许
+        return safe()
       }
     }
   }

@@ -428,24 +428,56 @@ describe('checkDangerousCommand', () => {
   // ============================
   // git push --force
   // ============================
-  describe('git push --force — unconditional block', () => {
-    const forceCases = [
-      'git push --force',
-      'git push -f',
-      'git push --force-with-lease',
-      'git push --force-if-includes',
-      'git push origin main --force',
-      'git push -f origin main',
-      'git push --force-with-lease origin feat/x',
-      'git push --force-with-lease=refs/heads/main origin main',
+  describe('git push --force — conditional block', () => {
+    const stillBlocked = [
+      // No refspec → can't verify target, conservative block
+      { label: 'git push --force', cmd: 'git push --force' },
+      { label: 'git push -f', cmd: 'git push -f' },
+      { label: 'git push --force-with-lease', cmd: 'git push --force-with-lease' },
+      { label: 'git push --force-if-includes', cmd: 'git push --force-if-includes' },
+      // Force + only remote (no refspec) — unknown target
+      { label: 'git push -f origin', cmd: 'git push -f origin' },
+      { label: 'git push --force origin', cmd: 'git push --force origin' },
+      // Force + HEAD/@ — resolves to current branch, unknown target
+      { label: 'git push -f origin HEAD', cmd: 'git push -f origin HEAD' },
+      { label: 'git push -f origin @', cmd: 'git push -f origin @' },
+      // Force + main branch refspec
+      { label: 'git push origin main --force', cmd: 'git push origin main --force' },
+      { label: 'git push -f origin main', cmd: 'git push -f origin main' },
+      {
+        label: 'git push --force-with-lease=refs/heads/main origin main',
+        cmd: 'git push --force-with-lease=refs/heads/main origin main',
+      },
+      // Force + refspec targeting main (src:dst form)
+      { label: 'git push -f origin feat/x:main', cmd: 'git push -f origin feat/x:main' },
+      { label: 'git push -f origin HEAD:main', cmd: 'git push -f origin HEAD:main' },
     ]
 
-    for (const cmd of forceCases) {
-      it(`detects: ${cmd}`, () => {
+    const nowAllowed = [
+      // Force + non-main branch refspec (rebase workflow)
+      {
+        label: 'git push --force-with-lease origin feat/x',
+        cmd: 'git push --force-with-lease origin feat/x',
+      },
+      { label: 'git push -f origin feat/x', cmd: 'git push -f origin feat/x' },
+      { label: 'git push -f origin HEAD:feat/x', cmd: 'git push -f origin HEAD:feat/x' },
+      // Force refspec without -f flag
+      { label: 'git push origin +feat/x', cmd: 'git push origin +feat/x' },
+    ]
+
+    for (const { label, cmd } of stillBlocked) {
+      it(`blocks: ${label}`, () => {
         const r = checkDangerousCommand(cmd)
         expect(r.danger).toBe(true)
         expect(r.needsStageAuth).toBe(false)
         expect(r.reason).toBeTruthy()
+      })
+    }
+
+    for (const { label, cmd } of nowAllowed) {
+      it(`allows: ${label}`, () => {
+        const r = checkDangerousCommand(cmd)
+        expect(r.danger).toBe(false)
       })
     }
   })
@@ -497,6 +529,72 @@ describe('checkDangerousCommand', () => {
     it('detects +main (force refspec, caught by main branch check)', () => {
       const r = checkDangerousCommand('git push origin +main')
       expect(r.danger).toBe(true)
+    })
+  })
+
+  // ============================
+  // git 全局选项绕过 — 仍能检测
+  // ============================
+  describe('git global options — still detected', () => {
+    const bypassCases = [
+      // 短选项带参数
+      { label: 'git -c x=y push -f origin main', cmd: 'git -c x=y push -f origin main' },
+      { label: 'git -C /tmp push origin main', cmd: 'git -C /tmp push origin main' },
+      // 长选项等号形式
+      {
+        label: 'git --git-dir=/x push -f origin main',
+        cmd: 'git --git-dir=/x push -f origin main',
+      },
+      { label: 'git --work-tree=/x push origin main', cmd: 'git --work-tree=/x push origin main' },
+      // 长选项空格形式
+      {
+        label: 'git --git-dir /x push -f origin main',
+        cmd: 'git --git-dir /x push -f origin main',
+      },
+      {
+        label: 'git --work-tree /x push -f origin main',
+        cmd: 'git --work-tree /x push -f origin main',
+      },
+      {
+        label: 'git --namespace ns push -f origin main',
+        cmd: 'git --namespace ns push -f origin main',
+      },
+      {
+        label: 'git --shallow-file /x push -f origin main',
+        cmd: 'git --shallow-file /x push -f origin main',
+      },
+      // --no- 否定变体
+      {
+        label: 'git --no-literal-pathspecs push -f origin main',
+        cmd: 'git --no-literal-pathspecs push -f origin main',
+      },
+      // 混合场景
+      {
+        label: 'git --git-dir /x --no-pager push -f origin main',
+        cmd: 'git --git-dir /x --no-pager push -f origin main',
+      },
+      {
+        label: 'git --bare --no-pager push -f origin main',
+        cmd: 'git --bare --no-pager push -f origin main',
+      },
+      // 布尔 flag
+      { label: 'git --no-pager push -f origin main', cmd: 'git --no-pager push -f origin main' },
+      {
+        label: 'git --no-optional-locks push origin main',
+        cmd: 'git --no-optional-locks push origin main',
+      },
+    ]
+
+    for (const { label, cmd } of bypassCases) {
+      it(`detects: ${label}`, () => {
+        const r = checkDangerousCommand(cmd)
+        expect(r.danger).toBe(true)
+      })
+    }
+
+    it('allows git -c x=y push origin feat/x (non-main)', () => {
+      const r = checkDangerousCommand('git -c x=y push origin feat/x')
+      expect(r.danger).toBe(false)
     })
   })
 
@@ -586,7 +684,6 @@ describe('checkDangerousCommand', () => {
       { label: 'env VAR=1 gh pr merge', cmd: 'env VAR=1 gh pr merge' },
       { label: '/usr/bin/env gh pr merge', cmd: '/usr/bin/env gh pr merge' },
       { label: 'GIT_DIR=/tmp git push origin main', cmd: 'GIT_DIR=/tmp git push origin main' },
-      { label: 'env git push --force origin feat/x', cmd: 'env git push --force origin feat/x' },
       { label: 'env -i gh pr merge', cmd: 'env -i gh pr merge' },
       { label: 'env -- gh pr merge', cmd: 'env -- gh pr merge' },
     ]
@@ -597,6 +694,11 @@ describe('checkDangerousCommand', () => {
         expect(r.danger).toBe(true)
       })
     }
+
+    it('allows env git push --force to non-main branch (rebase workflow)', () => {
+      const r = checkDangerousCommand('env git push --force origin feat/x')
+      expect(r.danger).toBe(false)
+    })
   })
 
   // ============================
@@ -702,6 +804,12 @@ describe('createGitCommandGuardHook', () => {
     expect(reason).toBeTruthy()
   })
 
+  it('denies git -c x=y push -f origin main (global option bypass)', async () => {
+    const hook = createGitCommandGuardHook('nonexistent-task-id')
+    const reason = await getDenyReason(hook, 'git -c x=y push -f origin main')
+    expect(reason).toBeTruthy()
+  })
+
   it('denies multi-command with danger', async () => {
     const hook = createGitCommandGuardHook('nonexistent-task-id')
     const reason = await getDenyReason(hook, 'cd /tmp && gh pr merge')
@@ -763,10 +871,10 @@ describe('createGitCommandGuardHook', () => {
     expect(reason).toBeTruthy()
   })
 
-  it('denies force push to feature branch', async () => {
+  it('allows force push to feature branch (rebase workflow)', async () => {
     const hook = createGitCommandGuardHook('nonexistent-task-id')
     const reason = await getDenyReason(hook, 'git push -f origin feat/x')
-    expect(reason).toBeTruthy()
+    expect(reason).toBeUndefined()
   })
 
   it('denies env gh pr merge (env prefix bypass)', async () => {
