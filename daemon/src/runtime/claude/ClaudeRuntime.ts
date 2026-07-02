@@ -7,6 +7,7 @@
 
 import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import { buildAgentSdkOptions } from '../../services/agent-options'
+import { buildGitCommandGuardHooks } from '../../services/git-command-guard'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { ClaudeRuntimeSession } from './ClaudeRuntimeSession'
@@ -24,7 +25,12 @@ export class ClaudeRuntime implements IRuntime {
       opts.sessionId,
       opts.agentId,
       opts.taskId,
-      { PreToolUse: buildImageReadGuardHooks(opts.providerEnv) },
+      {
+        PreToolUse: [
+          ...buildImageReadGuardHooks(opts.providerEnv),
+          ...buildGitCommandGuardHooks(opts.taskId),
+        ],
+      },
     )
 
     return new ClaudeRuntimeSession({
