@@ -20,6 +20,7 @@ vi.mock('codex-app-server-client', () => ({
       resume: vi.fn(),
     },
     close: vi.fn(),
+    onNotification: vi.fn(),
   }),
 }))
 
@@ -131,5 +132,56 @@ describe('CodexRuntime', () => {
         baseInstructions: expect.any(String),
       }),
     )
+  })
+
+  it('应该去掉 OPENAI_MODEL 的 [1m] 后缀', async () => {
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
+      },
+    })
+
+    expect(mockThreadStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'mimo-v2.5-pro',
+      }),
+    )
+  })
+
+  it('应该去掉 OPENAI_MODEL 的 [128k] 后缀', async () => {
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'deepseek-v4-pro[128k]',
+      },
+    })
+
+    expect(mockThreadStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'deepseek-v4-pro',
+      }),
+    )
+  })
+
+  it('没有 OPENAI_MODEL 时 normalize 不应该抛错', async () => {
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+      },
+    })
+
+    // model 属性不存在，因为 provider 没设 OPENAI_MODEL
+    const callArgs = mockThreadStart.mock.calls[0][0]
+    expect(callArgs.model).toBeUndefined()
   })
 })

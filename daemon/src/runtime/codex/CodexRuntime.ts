@@ -32,7 +32,9 @@ export class CodexRuntime implements IRuntime {
     }
 
     const baseUrl = opts.providerEnv.OPENAI_BASE_URL || undefined
-    const model = opts.providerEnv.OPENAI_MODEL || undefined
+    // normalize model name: strip context-length suffixes like [1m] which
+    // Anthropic endpoints support but OpenAI-compatible endpoints reject
+    const model = normalizeOpenAIModel(opts.providerEnv.OPENAI_MODEL) || undefined
 
     // app-server auth 通过环境变量 + CLI args 传递：
     //   CODEX_API_KEY → codex CLI API key（环境变量）
@@ -52,12 +54,35 @@ export class CodexRuntime implements IRuntime {
     // 确保 PATH 包含 beecodeai 的 bin 目录（与 Claude agent-options.ts 对齐）
     env.PATH = `${BIN_DIR}:${env.PATH ?? ''}`
 
-    // 构建 app-server 启动参数
-    const args = ['app-server', '--listen', 'stdio://']
+    // 构建 app-server 启动参数。
+    //
+    // 必须通过 --config 注册完整的 model_provider，因为：
+    // 1. ~/.codex/config.toml 的 model_providers.<name>.base_url 会覆盖
+    //    --config openai_base_url 的值，导致请求发到错误的 upstream
+    // 2. Mimo token-plan 的 Responses API 不支持 web_search tool，
+    //    必须显式关掉，否则报 "tool type 'web_search' is not supported"
+    const providerId = 'beecodeai'
+    const args = [
+      'app-server',
+      '--listen',
+      'stdio://',
+      '--config',
+      `model_providers.${providerId}.name="beecodeai"`,
+      '--config',
+      `model_providers.${providerId}.requires_openai_auth=true`,
+      '--config',
+      `model_providers.${providerId}.env_key="CODEX_API_KEY"`,
+      '--config',
+      `model_provider="${providerId}"`,
+      '--config',
+      `web_search="disabled"`,
+    ]
     if (baseUrl) {
-      // codex 通过 --config 识别自定义 openai_base_url，
-      // 不读 OPENAI_BASE_URL 环境变量
-      args.push('--config', `openai_base_url="${baseUrl}"`)
+      args.push('--config', `model_providers.${providerId}.base_url="${baseUrl}"`)
+      args.push('--config', `model_providers.${providerId}.wire_api="responses"`)
+    }
+    if (model) {
+      args.push('--config', `model="${model}"`)
     }
 
     // 延迟 import 避免 Claude 路径加载 app-server 依赖
@@ -88,13 +113,44 @@ export class CodexRuntime implements IRuntime {
       stderr,
     })
 
+    // Subscribe to ALL server notifications for observability.
+    // TurnStreamCollector (upstream SDK) only subscribes to 5 turn-stream events
+    // (turn/started, item/started, item/agentMessage/delta, item/completed,
+    // turn/completed). Everything else — errors, reasoning deltas, command output,
+    // hooks, config warnings, deprecation notices — is silently dropped by the SDK.
+    //
+    // We catch them here so they're visible in daemon logs, which is critical for
+    // debugging API errors, reasoning issues, and model compatibility problems.
+    client.onNotification((notification) => {
+      const method = (notification as { method?: string }).method ?? 'unknown'
+      const params = (notification as { params?: unknown }).params
+
+      // These 5 are already handled by TurnStreamCollector → our eventQueue →
+      // CodexRuntimeSession event loop. Logging them here would be noise.
+      const handledByTurnStream = new Set([
+        'turn/started',
+        'item/started',
+        'item/agentMessage/delta',
+        'item/completed',
+        'turn/completed',
+      ])
+      if (handledByTurnStream.has(method)) return
+
+      // Log all other events so nothing is silently swallowed
+      console.error(
+        `[codex-runtime] session ${sessionLabel} notification method=${method}`,
+        JSON.stringify(params),
+      )
+    })
+
     let threadId: string
 
     if (opts.extSessionId) {
-      // Reopen: 恢复已有 thread
+      // Reopen: 恢复已有 thread，传 model 覆盖旧 thread 缓存的模型名
       await client.thread.resume({
         threadId: opts.extSessionId,
         persistExtendedHistory: true,
+        ...(model ? { model } : {}),
       })
       threadId = opts.extSessionId
     } else {
@@ -137,6 +193,20 @@ export class CodexRuntime implements IRuntime {
     //   session.runtime_session_id 存在 → createSession({extSessionId}) → resume
     return false
   }
+}
+
+/**
+ * Normalize model name for OpenAI-compatible endpoints.
+ *
+ * Strips context-length suffixes (e.g. `[1m]`, `[128k]`) that Anthropic
+ * endpoints accept but OpenAI-compatible endpoints (Mimo, DeepSeek) reject
+ * with "Not supported model".
+ */
+const MODEL_SUFFIX_RE = /\[[\d.]+[km]\]$/i
+
+function normalizeOpenAIModel(model: string | undefined): string | undefined {
+  if (!model) return model
+  return model.replace(MODEL_SUFFIX_RE, '').trim()
 }
 
 /**
