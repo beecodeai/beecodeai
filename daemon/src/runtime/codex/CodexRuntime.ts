@@ -8,8 +8,11 @@
  * （对应 Claude 的 bypassPermissions）。
  */
 
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { Writable } from 'node:stream'
 
+import { getBeecodeaiDir } from '../../env-config'
 import { BIN_DIR } from '../../services/exec-utils'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
@@ -84,19 +87,17 @@ export class CodexRuntime implements IRuntime {
     if (model) {
       args.push('--config', `model="${model}"`)
     }
-    // Optional model metadata — suppresses "Model metadata for X not found" warnings
-    // when using non-OpenAI models (Mimo, DeepSeek, etc.) that aren't in Codex's
-    // built-in model catalog. Configurable via provider env so gpt55/example
-    // aren't affected.
+    // Generate a model-catalogs.json for non-OpenAI models (Mimo, DeepSeek, etc.)
+    // that aren't in Codex's built-in registry. --config model_* fields don't
+    // register the model — only a catalog file does (verified by experiment).
     const modelReasoningEffort = opts.providerEnv.OPENAI_MODEL_REASONING_EFFORT
     const modelContextWindow = opts.providerEnv.OPENAI_MODEL_CONTEXT_WINDOW
-    if (modelReasoningEffort) {
-      args.push('--config', `model_reasoning_effort="${modelReasoningEffort}"`)
-      args.push('--config', `model_supports_reasoning_summaries=true`)
-      args.push('--config', `model_reasoning_summary="none"`)
-    }
-    if (modelContextWindow) {
-      args.push('--config', `model_context_window=${modelContextWindow}`)
+    if (model && modelContextWindow) {
+      const catalogPath = generateModelCatalog(model, {
+        contextWindow: Number(modelContextWindow),
+        hasReasoning: !!modelReasoningEffort,
+      })
+      args.push('--config', `model_catalog_json="${catalogPath}"`)
     }
 
     // 延迟 import 避免 Claude 路径加载 app-server 依赖
@@ -221,6 +222,51 @@ const MODEL_SUFFIX_RE = /\[[\d.]+[km]\]$/i
 function normalizeOpenAIModel(model: string | undefined): string | undefined {
   if (!model) return model
   return model.replace(MODEL_SUFFIX_RE, '').trim()
+}
+
+/**
+ * Generate a minimal model-catalogs.json for a non-OpenAI model and return its
+ * absolute path. Codex's built-in registry only covers OpenAI models — without
+ * a catalog file, the app-server emits "Model metadata for X not found" and
+ * falls back to a 258k context window.
+ *
+ * The file is cached in the beecodeai data directory keyed by model slug so
+ * concurrent sessions for the same model reuse it.
+ */
+function generateModelCatalog(
+  model: string,
+  opts: { contextWindow: number; hasReasoning: boolean },
+): string {
+  const dir = join(getBeecodeaiDir(), 'codex-catalogs')
+  mkdirSync(dir, { recursive: true })
+
+  const catalog = {
+    models: [
+      {
+        slug: model,
+        display_name: model,
+        context_window: opts.contextWindow,
+        max_context_window: opts.contextWindow,
+        effective_context_window_percent: 95,
+        supports_reasoning_summaries: opts.hasReasoning,
+        default_reasoning_summary: 'none',
+        input_modalities: ['text'],
+        supports_search_tool: false,
+        supports_parallel_tool_calls: false,
+        shell_type: 'shell_command',
+        visibility: 'list',
+        supported_in_api: true,
+        priority: 0,
+        support_verbosity: false,
+        supports_image_detail_original: false,
+        experimental_supported_tools: [],
+      },
+    ],
+  }
+
+  const path = join(dir, `${model.replace(/[^a-zA-Z0-9._-]/g, '_')}.json`)
+  writeFileSync(path, JSON.stringify(catalog))
+  return path
 }
 
 /**
