@@ -161,4 +161,31 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('不应该抢话')
     })
   })
+
+  // 回复纪律与角色边界强化（对应 Boss 反馈：不回复评论、抢活、越界改码）
+  describe('回复纪律与角色边界', () => {
+    it('A2: 明确思考/分析/复述/规划都算回复，必须发评论', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('思考、分析、复述、规划')
+      expect(result).toContain('都算回复')
+    })
+
+    it('B2: 明确负责审查的不动手改代码，交给实施的', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('只看代码')
+      expect(result).toContain('不动手改')
+    })
+
+    it('B2: 明确 review 通过不等于授权合并', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('review 通过')
+      expect(result).toContain('授权合并')
+    })
+
+    it('B3: 明确主动性只限自己负责的范围，不抢活', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('自己负责的范围')
+      expect(result).toContain('不抢活')
+    })
+  })
 })
