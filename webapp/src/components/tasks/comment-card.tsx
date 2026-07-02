@@ -5,8 +5,8 @@
  * Agent 消息：白色气泡（左侧）
  *
  * Agent 长评论（超过 160vh 阈值）支持折叠/展开：
- * - 默认折叠：max-h-[160vh] + 渐变遮罩 + "展开全文" 按钮
- * - 展开后：完整内容 + "收起" 按钮
+ * - 折叠态：max-h-[160vh] + overflow-hidden + 渐变遮罩 + "展开全文" 按钮
+ * - 展开态：去掉 max-height，内容自然展开，页面滚动查看完整内容 + "收起" 按钮
  * - 折叠状态由父组件管理，页面级保持
  *
  * 乐观更新状态（仅 human 消息）：
@@ -22,8 +22,8 @@ import type { CommentEvent } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { formatDateTime } from '@/utils/time-format.js'
 
-/** Agent 评论折叠高度阈值（160vh） */
-const COLLAPSE_MAX_HEIGHT = '160vh'
+/** Agent 长评论折叠态最大高度（160vh） */
+const LONG_COMMENT_MAX_HEIGHT = '160vh'
 
 interface CommentCardProps {
   comment: CommentEvent
@@ -77,42 +77,7 @@ export const CommentCard = memo(function CommentCard({
 
   const isCollapsed = isLong && !expanded
 
-  // 展开/折叠时保存并恢复滚动位置，避免页面跳动
-  const savedScrollTopRef = useRef(0)
-  const prevExpandedRef = useRef(expanded)
-
-  useLayoutEffect(() => {
-    // expanded 变化时，恢复到切换前的滚动位置
-    if (prevExpandedRef.current === expanded) return
-    prevExpandedRef.current = expanded
-
-    const saved = savedScrollTopRef.current
-    if (saved <= 0 || !contentRef.current) return
-    savedScrollTopRef.current = 0
-
-    const el = contentRef.current
-    const scroller = el.closest('[data-virtuoso-scroller]') as HTMLElement | null
-    if (!scroller) return
-
-    // 立即设置（layout 前），overflow-anchor:none 阻止浏览器调整
-    if (Math.abs(scroller.scrollTop - saved) > 1) {
-      scroller.scrollTop = saved
-    }
-
-    // layout + ResizeObserver 后再次恢复（Virtuoso 可能在 ResizeObserver 中调整了位置）
-    requestAnimationFrame(() => {
-      if (el.isConnected && Math.abs(scroller.scrollTop - saved) > 1) {
-        scroller.scrollTop = saved
-      }
-    })
-  })
-
   const handleExpandToggle = useCallback(() => {
-    // 切换前保存当前滚动位置
-    const scroller = contentRef.current?.closest('[data-virtuoso-scroller]') as HTMLElement | null
-    if (scroller) {
-      savedScrollTopRef.current = scroller.scrollTop
-    }
     onToggleExpand?.()
   }, [onToggleExpand])
 
@@ -171,16 +136,11 @@ export const CommentCard = memo(function CommentCard({
               : 'bg-white text-foreground rounded-tl-md',
           )}
         >
-          {/* 内容区域：Agent 长评论折叠时限制高度 */}
+          {/* 内容区域：Agent 长评论折叠时限制高度，展开后全高度页面滚动 */}
           <div
             ref={isHuman ? undefined : contentRef}
-            className={cn(
-              'relative',
-              isCollapsed && 'overflow-hidden',
-              !isHuman && 'px-4 py-2.5',
-              isLong && !isHuman && '[overflow-anchor:none]',
-            )}
-            style={isCollapsed ? { maxHeight: COLLAPSE_MAX_HEIGHT } : undefined}
+            className={cn('relative', !isHuman && 'px-4 py-2.5', isCollapsed && 'overflow-hidden')}
+            style={isCollapsed ? { maxHeight: LONG_COMMENT_MAX_HEIGHT } : undefined}
           >
             <MarkdownRenderer
               content={comment.content}
