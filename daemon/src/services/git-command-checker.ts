@@ -186,67 +186,97 @@ export function checkDangerousCommand(cmd: string): DangerResult {
     }
   }
 
-  // === git push ===
-  if (cmdName === 'git' && tokens.length >= 2 && tokens[1] === 'push') {
-    const args = tokens.slice(2)
-
-    // 1) 检查 force flag
-    let hasForce = false
-    for (const arg of args) {
-      if (isForceFlag(arg)) {
-        hasForce = true
+  // === git push（含全局选项绕过防护） ===
+  // git 允许子命令前插入全局选项，如 git -c x=y push -f origin main
+  if (cmdName === 'git') {
+    // 跳过 git 全局选项，定位真正的子命令
+    let subIdx = 1
+    while (subIdx < tokens.length) {
+      const t = tokens[subIdx]
+      // -c name=value / -C <path>：带一个参数
+      if (t === '-c' || t === '-C') {
+        subIdx += 2
+        continue
+      }
+      // --key=value：自包含选项（--git-dir=/x 等）
+      if (t.startsWith('--') && t.includes('=')) {
+        subIdx++
+        continue
+      }
+      // 其他短/长 flag（布尔型，不带参数）
+      if (t.startsWith('-') && t !== '--') {
+        subIdx++
+        continue
+      }
+      // -- 分隔符：跳过，下一 token 才是子命令
+      if (t === '--') {
+        subIdx++
         break
       }
+      break
     }
 
-    // 2) 检查主分支 refspec → unconditional block（含 +main、HEAD:main 等）
-    for (const arg of args) {
-      if (!arg.startsWith('-') && isMainBranchRefspec(arg)) {
-        if (hasForce) {
+    if (subIdx < tokens.length && tokens[subIdx] === 'push') {
+      const args = tokens.slice(subIdx + 1)
+
+      // 1) 检查 force flag
+      let hasForce = false
+      for (const arg of args) {
+        if (isForceFlag(arg)) {
+          hasForce = true
+          break
+        }
+      }
+
+      // 2) 检查主分支 refspec → unconditional block（含 +main、HEAD:main 等）
+      for (const arg of args) {
+        if (!arg.startsWith('-') && isMainBranchRefspec(arg)) {
+          if (hasForce) {
+            return {
+              danger: true,
+              needsStageAuth: false,
+              reason: GIT_GUARD_REASONS.forcePushToMain(arg),
+            }
+          }
           return {
             danger: true,
             needsStageAuth: false,
-            reason: GIT_GUARD_REASONS.forcePushToMain(arg),
+            reason: GIT_GUARD_REASONS.mainBranchPush(arg),
           }
         }
-        return {
-          danger: true,
-          needsStageAuth: false,
-          reason: GIT_GUARD_REASONS.mainBranchPush(arg),
-        }
-      }
-    }
-
-    // 3) Force push: 放行前提是能证明目标为特性分支
-    if (hasForce) {
-      // 分离 repository（第一个非 flag 参数）和 refspecs（其后所有非 flag 参数）
-      const nonFlagArgs = args.filter((a) => !a.startsWith('-'))
-      const refspecs = nonFlagArgs.slice(1)
-
-      // 无显式 refspec → 保守拦截（无法判定目标，可能是当前分支=main）
-      if (refspecs.length === 0) {
-        return {
-          danger: true,
-          needsStageAuth: false,
-          reason: GIT_GUARD_REASONS.forcePushNoTarget,
-        }
       }
 
-      // 裸 HEAD / @ → 解析到当前分支（可能是 main），保守拦截
-      // HEAD:feat/x 则放行（目标已在步骤 2 校验为非主分支）
-      for (const refspec of refspecs) {
-        const stripped = refspec.startsWith('+') ? refspec.slice(1) : refspec
-        if (!stripped.includes(':') && (stripped === 'HEAD' || stripped === '@')) {
+      // 3) Force push: 放行前提是能证明目标为特性分支
+      if (hasForce) {
+        // 分离 repository（第一个非 flag 参数）和 refspecs（其后所有非 flag 参数）
+        const nonFlagArgs = args.filter((a) => !a.startsWith('-'))
+        const refspecs = nonFlagArgs.slice(1)
+
+        // 无显式 refspec → 保守拦截（无法判定目标，可能是当前分支=main）
+        if (refspecs.length === 0) {
           return {
             danger: true,
             needsStageAuth: false,
             reason: GIT_GUARD_REASONS.forcePushNoTarget,
           }
         }
-      }
 
-      // 所有 refspec 目标已通过步骤 2（无主分支命中）→ 允许
-      return safe()
+        // 裸 HEAD / @ → 解析到当前分支（可能是 main），保守拦截
+        // HEAD:feat/x 则放行（目标已在步骤 2 校验为非主分支）
+        for (const refspec of refspecs) {
+          const stripped = refspec.startsWith('+') ? refspec.slice(1) : refspec
+          if (!stripped.includes(':') && (stripped === 'HEAD' || stripped === '@')) {
+            return {
+              danger: true,
+              needsStageAuth: false,
+              reason: GIT_GUARD_REASONS.forcePushNoTarget,
+            }
+          }
+        }
+
+        // 所有 refspec 目标已通过步骤 2（无主分支命中）→ 允许
+        return safe()
+      }
     }
   }
 

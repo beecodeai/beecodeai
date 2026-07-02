@@ -533,6 +533,38 @@ describe('checkDangerousCommand', () => {
   })
 
   // ============================
+  // git 全局选项绕过 — 仍能检测
+  // ============================
+  describe('git global options — still detected', () => {
+    const bypassCases = [
+      { label: 'git -c x=y push -f origin main', cmd: 'git -c x=y push -f origin main' },
+      { label: 'git -C /tmp push origin main', cmd: 'git -C /tmp push origin main' },
+      {
+        label: 'git --git-dir=/x push -f origin main',
+        cmd: 'git --git-dir=/x push -f origin main',
+      },
+      { label: 'git --work-tree=/x push origin main', cmd: 'git --work-tree=/x push origin main' },
+      { label: 'git --no-pager push -f origin main', cmd: 'git --no-pager push -f origin main' },
+      {
+        label: 'git --no-optional-locks push origin main',
+        cmd: 'git --no-optional-locks push origin main',
+      },
+    ]
+
+    for (const { label, cmd } of bypassCases) {
+      it(`detects: ${label}`, () => {
+        const r = checkDangerousCommand(cmd)
+        expect(r.danger).toBe(true)
+      })
+    }
+
+    it('allows git -c x=y push origin feat/x (non-main)', () => {
+      const r = checkDangerousCommand('git -c x=y push origin feat/x')
+      expect(r.danger).toBe(false)
+    })
+  })
+
+  // ============================
   // git push 特性分支 → 放行
   // ============================
   describe('git push feature branch — safe', () => {
@@ -735,6 +767,12 @@ describe('createGitCommandGuardHook', () => {
   it('denies git push --force', async () => {
     const hook = createGitCommandGuardHook('nonexistent-task-id')
     const reason = await getDenyReason(hook, 'git push --force origin main')
+    expect(reason).toBeTruthy()
+  })
+
+  it('denies git -c x=y push -f origin main (global option bypass)', async () => {
+    const hook = createGitCommandGuardHook('nonexistent-task-id')
+    const reason = await getDenyReason(hook, 'git -c x=y push -f origin main')
     expect(reason).toBeTruthy()
   })
 
