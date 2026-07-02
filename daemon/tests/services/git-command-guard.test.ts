@@ -435,6 +435,12 @@ describe('checkDangerousCommand', () => {
       { label: 'git push -f', cmd: 'git push -f' },
       { label: 'git push --force-with-lease', cmd: 'git push --force-with-lease' },
       { label: 'git push --force-if-includes', cmd: 'git push --force-if-includes' },
+      // Force + only remote (no refspec) — unknown target
+      { label: 'git push -f origin', cmd: 'git push -f origin' },
+      { label: 'git push --force origin', cmd: 'git push --force origin' },
+      // Force + HEAD/@ — resolves to current branch, unknown target
+      { label: 'git push -f origin HEAD', cmd: 'git push -f origin HEAD' },
+      { label: 'git push -f origin @', cmd: 'git push -f origin @' },
       // Force + main branch refspec
       { label: 'git push origin main --force', cmd: 'git push origin main --force' },
       { label: 'git push -f origin main', cmd: 'git push -f origin main' },
@@ -442,6 +448,9 @@ describe('checkDangerousCommand', () => {
         label: 'git push --force-with-lease=refs/heads/main origin main',
         cmd: 'git push --force-with-lease=refs/heads/main origin main',
       },
+      // Force + refspec targeting main (src:dst form)
+      { label: 'git push -f origin feat/x:main', cmd: 'git push -f origin feat/x:main' },
+      { label: 'git push -f origin HEAD:main', cmd: 'git push -f origin HEAD:main' },
     ]
 
     const nowAllowed = [
@@ -451,6 +460,9 @@ describe('checkDangerousCommand', () => {
         cmd: 'git push --force-with-lease origin feat/x',
       },
       { label: 'git push -f origin feat/x', cmd: 'git push -f origin feat/x' },
+      { label: 'git push -f origin HEAD:feat/x', cmd: 'git push -f origin HEAD:feat/x' },
+      // Force refspec without -f flag
+      { label: 'git push origin +feat/x', cmd: 'git push origin +feat/x' },
     ]
 
     for (const { label, cmd } of stillBlocked) {
