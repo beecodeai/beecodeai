@@ -10,6 +10,7 @@
 | `verify-codex.ts` | Codex runtime 三场景（normal/badkey/badmodel）错误格式验证 |
 | `verify-opencode.ts` | OpenCode runtime 三场景验证（session.error → result-error）|
 | `verify-codex-history.ts` | Codex history 能否读到失败 turn 错误（已知限制验证）|
+| `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 
 ## 用法
 
@@ -26,12 +27,19 @@ npx tsx scripts/verify-opencode.ts badmodel
 
 # codex history（用 verify-codex badkey 运行日志里的 threadId）
 npx tsx scripts/verify-codex-history.ts <threadId>
+
+# claude result 格式（4 场景，直接调 claude-agent-sdk）
+npx tsx scripts/verify-claude-result.ts normal
+npx tsx scripts/verify-claude-result.ts interrupt
+npx tsx scripts/verify-claude-result.ts badkey
+npx tsx scripts/verify-claude-result.ts badmodel
 ```
 
 ## 环境变量
 
 - `BEECODEAI_DB_PATH`：覆盖 DB 路径（默认 `~/.beecodeai-v4/beecodeai-v4.db`）
 - `BEECODEAI_VERIFY_PROVIDER`：覆盖 provider id（默认 `mimopro-openai`）
+- `VERIFY_CLAUDE_MODEL`：`verify-claude-result.ts` 合法基线模型（默认 `deepseek-v4-pro`，按 `ANTHROPIC_BASE_URL` 代理支持的模型调整）
 
 ## 安全
 
