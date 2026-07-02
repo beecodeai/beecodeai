@@ -236,17 +236,16 @@ export class CodexRuntimeSession implements IRuntimeSession {
 
         if (turnError) {
           if (this._interrupted) {
-            yield toSDKMessage({
-              type: 'result',
-              status: 'success',
-              text: 'Turn interrupted',
-            })
+            yield toSDKMessage({ type: 'interrupted' })
           } else {
             const errMsg = turnError.message
             console.error(`[codex-runtime] session ${this.sessionId} turn error: ${errMsg}`)
+            // 使用 result/error 而非 terminated：让错误消息进入 chat 显示流，
+            // toSDKMessage 自动注入 errors 数组，前端据此区分 API 错误与用户中断
             yield toSDKMessage({
-              type: 'terminated',
-              reason: errMsg,
+              type: 'result',
+              status: 'error',
+              text: errMsg,
             })
             this._status = 'dead'
             return
