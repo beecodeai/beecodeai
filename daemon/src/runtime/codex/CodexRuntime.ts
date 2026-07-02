@@ -221,7 +221,7 @@ export class CodexRuntime implements IRuntime {
  * Suffix-to-bytes multiplier mapping for context-length suffixes.
  * `[1m]` = 1,048,576 bytes, `[128k]` = 131,072 bytes, etc.
  */
-const SUFFIX_MULTIPLIERS: Record<string, number> = { k: 1024, m: 1024 * 1024 }
+const SUFFIX_MULTIPLIERS: Record<string, number> = { k: 1000, m: 1000 * 1000 }
 
 /**
  * Parse an Anthropic-style model name with optional context-length suffix.
