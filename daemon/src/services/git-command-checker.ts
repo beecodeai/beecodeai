@@ -75,6 +75,9 @@ export function isMainBranchRefspec(token: string): boolean {
  * git 全局布尔选项（不带参数）。白名单之外的长选项默认当作带参数处理（fail-safe）。
  *
  * 参考 git(1) OPTIONS 节，排除已独立处理的 -c/-C。
+ *
+ * git OPT_BOOL 自动支持 --no- 否定前缀（如 --literal-pathspecs → --no-literal-pathspecs），
+ * isBoolGlobalOpt() 自动归一化处理。
  */
 const GIT_BOOL_GLOBAL_OPTS = new Set([
   '--bare',
@@ -92,6 +95,16 @@ const GIT_BOOL_GLOBAL_OPTS = new Set([
   '--paginate',
   '--version',
 ])
+
+/** 判断 token 是否为 git 全局布尔选项（含 --no- 否定前缀归一化） */
+function isBoolGlobalOpt(t: string): boolean {
+  if (GIT_BOOL_GLOBAL_OPTS.has(t)) return true
+  // git OPT_BOOL 自动支持 --no- 否定前缀
+  if (t.startsWith('--no-')) {
+    return GIT_BOOL_GLOBAL_OPTS.has('--' + t.slice(5))
+  }
+  return false
+}
 
 // ============================================================================
 // 危险检测
@@ -225,8 +238,8 @@ export function checkDangerousCommand(cmd: string): DangerResult {
         subIdx++
         continue
       }
-      // 已知布尔选项：跳 1
-      if (GIT_BOOL_GLOBAL_OPTS.has(t)) {
+      // 已知布尔选项（含 --no- 变体）：跳 1
+      if (isBoolGlobalOpt(t)) {
         subIdx++
         continue
       }

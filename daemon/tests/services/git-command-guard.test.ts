@@ -563,6 +563,11 @@ describe('checkDangerousCommand', () => {
         label: 'git --shallow-file /x push -f origin main',
         cmd: 'git --shallow-file /x push -f origin main',
       },
+      // --no- 否定变体
+      {
+        label: 'git --no-literal-pathspecs push -f origin main',
+        cmd: 'git --no-literal-pathspecs push -f origin main',
+      },
       // 混合场景
       {
         label: 'git --git-dir /x --no-pager push -f origin main',
