@@ -4,7 +4,17 @@
  * 白色背景、分组列表、分割线、左侧图标、右侧操作。
  */
 
-import { ArrowRight, Bot, Cpu, FolderOpen, GitBranch, Layers, RefreshCw, User } from 'lucide-react'
+import {
+  ArrowRight,
+  Bot,
+  Cpu,
+  FolderOpen,
+  GitBranch,
+  Layers,
+  RefreshCw,
+  Server,
+  User,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -136,6 +146,7 @@ export function Profile() {
           onClick={() => navigate('/stages')}
         />
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
+        <ListItem icon={Server} label="Daemon 管理" onClick={() => navigate('/daemon')} />
       </div>
 
       {/* 分隔间隙 */}

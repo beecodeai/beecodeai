@@ -65,6 +65,34 @@ export function initOpencodeServer(providers: OpencodeProviderConfig[]): void {
   }
 }
 
+/**
+ * 重启 opencode server — 关闭现有 server，用新 providers 重新初始化。
+ *
+ * 内部完成 close → 重置状态 → init（不立即启动，server 在下次
+ * getOpencodeServerUrl() 调用时 lazy 启动）。
+ */
+export async function restartOpencodeServer(providers: OpencodeProviderConfig[]): Promise<void> {
+  if (initialized) {
+    await closeOpencodeServer()
+    state.providers = []
+    initialized = false
+  }
+  initOpencodeServer(providers)
+}
+
+/** 获取 opencode server 状态（供 daemon/info 查询） */
+export function getOpencodeServerStatus(): {
+  initialized: boolean
+  running: boolean
+  providerCount: number
+} {
+  return {
+    initialized,
+    running: state.promise !== null,
+    providerCount: state.providers.length,
+  }
+}
+
 /** 关闭 opencode server 单例（幂等） */
 export async function closeOpencodeServer(): Promise<void> {
   if (!state.promise) return

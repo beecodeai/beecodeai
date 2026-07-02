@@ -1,10 +1,12 @@
 /**
- * opencode-server 单元测试 — buildOpencodeProviders
+ * opencode-server 单元测试 — buildOpencodeProviders, restartOpencodeServer, getOpencodeServerStatus
  *
- * 验证 Anthropic 优先、OpenAI fallback、双缺跳过、[1m] 剥离、format 切换。
+ * 验证 Anthropic 优先、OpenAI fallback、双缺跳过、[1m] 剥离、format 切换、
+ * restart 状态机、status 快照。
  */
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelProviderRow } from '../../src/db/model-providers'
+import type { OpencodeProviderConfig } from '../../src/services/opencode-server'
 import { buildOpencodeProviders } from '../../src/services/opencode-server'
 
 function makeProvider(overrides: Partial<ModelProviderRow> = {}): ModelProviderRow {
@@ -277,5 +279,100 @@ describe('buildOpencodeProviders', () => {
     )
     expect(result[0].apiKey).toBe('sk-openai')
     expect(result[0].baseURL).toBe('https://api.openai.com/v1')
+  })
+})
+
+// ── restartOpencodeServer + getOpencodeServerStatus ──────────────────────
+
+function makeOcProvider(id = 'test-p'): OpencodeProviderConfig {
+  return {
+    providerId: id,
+    apiKey: 'sk-test',
+    baseURL: 'https://api.test.com',
+    modelID: 'test-model',
+    format: 'anthropic',
+  }
+}
+
+/**
+ * restartOpencodeServer / getOpencodeServerStatus 依赖模块级状态，
+ * 每个测试前 vi.resetModules() 确保隔离。
+ */
+describe('getOpencodeServerStatus', () => {
+  let getOpencodeServerStatus: typeof import('../../src/services/opencode-server')['getOpencodeServerStatus']
+  let initOpencodeServer: typeof import('../../src/services/opencode-server')['initOpencodeServer']
+
+  beforeEach(async () => {
+    vi.resetModules()
+    const mod = await import('../../src/services/opencode-server')
+    getOpencodeServerStatus = mod.getOpencodeServerStatus
+    initOpencodeServer = mod.initOpencodeServer
+  })
+
+  it('未初始化 → initialized=false, running=false, providerCount=0', () => {
+    const status = getOpencodeServerStatus()
+    expect(status).toEqual({
+      initialized: false,
+      running: false,
+      providerCount: 0,
+    })
+  })
+
+  it('initOpencodeServer 后 → initialized=true, running=false, providerCount=N', () => {
+    initOpencodeServer([makeOcProvider('a'), makeOcProvider('b')])
+    const status = getOpencodeServerStatus()
+    expect(status).toEqual({
+      initialized: true,
+      running: false,
+      providerCount: 2,
+    })
+  })
+
+  it('initOpencodeServer 空列表 → initialized=true, providerCount=0', () => {
+    initOpencodeServer([])
+    const status = getOpencodeServerStatus()
+    expect(status.initialized).toBe(true)
+    expect(status.providerCount).toBe(0)
+  })
+})
+
+describe('restartOpencodeServer', () => {
+  let getOpencodeServerStatus: typeof import('../../src/services/opencode-server')['getOpencodeServerStatus']
+  let initOpencodeServer: typeof import('../../src/services/opencode-server')['initOpencodeServer']
+  let restartOpencodeServer: typeof import('../../src/services/opencode-server')['restartOpencodeServer']
+
+  beforeEach(async () => {
+    vi.resetModules()
+    const mod = await import('../../src/services/opencode-server')
+    getOpencodeServerStatus = mod.getOpencodeServerStatus
+    initOpencodeServer = mod.initOpencodeServer
+    restartOpencodeServer = mod.restartOpencodeServer
+  })
+
+  it('未初始化时 restart → 直接 init（无需 close）', async () => {
+    await restartOpencodeServer([makeOcProvider('p1')])
+    const status = getOpencodeServerStatus()
+    expect(status.initialized).toBe(true)
+    expect(status.providerCount).toBe(1)
+    expect(status.running).toBe(false)
+  })
+
+  it('已初始化时 restart → close 后重新 init 新 providers', async () => {
+    initOpencodeServer([makeOcProvider('old')])
+    expect(getOpencodeServerStatus().providerCount).toBe(1)
+
+    await restartOpencodeServer([makeOcProvider('new1'), makeOcProvider('new2')])
+    const status = getOpencodeServerStatus()
+    expect(status.initialized).toBe(true)
+    expect(status.providerCount).toBe(2)
+    expect(status.running).toBe(false)
+  })
+
+  it('restart 后 initOpencodeServer 幂等', async () => {
+    await restartOpencodeServer([makeOcProvider('first')])
+    initOpencodeServer([makeOcProvider('second')]) // 幂等，不会覆盖
+
+    const status = getOpencodeServerStatus()
+    expect(status.providerCount).toBe(1) // first 还在
   })
 })
