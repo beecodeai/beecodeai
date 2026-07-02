@@ -183,14 +183,16 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 break
               }
               case 'session.error': {
-                // session 出错，产出 terminated result
+                // session 出错，产出 result-error（对齐 Claude SDK error_during_execution）
+                // 优先用 message.updated 收集到的详细错误（含 API status/url），其次 session.error 自带
                 const error = props?.error as { message?: string } | undefined
-                const errMsg = error?.message || 'Session error'
+                const errMsg = messageError || error?.message || 'Session error'
                 console.error(`[opencode-runtime] session ${this.sessionId} error: ${errMsg}`)
                 if (!hasResult) {
                   yield toSDKMessage({
-                    type: 'terminated',
-                    reason: errMsg,
+                    type: 'result',
+                    status: 'error',
+                    text: errMsg,
                   })
                   hasResult = true
                 }

@@ -30,12 +30,13 @@ export class CodexRuntime implements IRuntime {
   constructor(private readonly onThreadReady?: (threadId: string) => Promise<void>) {}
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
-    const apiKey = opts.providerEnv.OPENAI_API_KEY
+    // trim 首尾空格（运行时读取层防御，修复已存脏数据如 baseURL 尾空格导致请求 URL 非法）
+    const apiKey = (opts.providerEnv.OPENAI_API_KEY ?? '').trim()
     if (!apiKey) {
       throw new Error('CodexRuntime: OPENAI_API_KEY is required in provider env')
     }
 
-    const baseUrl = opts.providerEnv.OPENAI_BASE_URL || undefined
+    const baseUrl = (opts.providerEnv.OPENAI_BASE_URL ?? '').trim() || undefined
     // Normalize model name and extract context window from suffix.
     // Anthropic endpoints accept suffixes like [1m] / [128k] in the model name;
     // OpenAI-compatible endpoints reject them. Parse the suffix and use it as

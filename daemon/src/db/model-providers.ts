@@ -32,6 +32,21 @@ function toRow(row: {
   }
 }
 
+/**
+ * 清洗 env：trim 每个 value 的首尾空格。
+ *
+ * 防御用户输入/复制粘贴带入的首尾空格——典型场景是 baseURL 末尾粘进空格，
+ * 导致请求 URL 非法（HTTP 000），API key/model 名带空格则认证/路由失败。
+ * 只 trim value，不动 key（provider env 的 key 是固定大写标识符）。
+ */
+function sanitizeEnv(env: Record<string, string>): Record<string, string> {
+  const result: Record<string, string> = {}
+  for (const [key, value] of Object.entries(env)) {
+    result[key] = typeof value === 'string' ? value.trim() : value
+  }
+  return result
+}
+
 export function listModelProviders(db: DrizzleDb): ModelProviderRow[] {
   const rows = db
     .select()
@@ -64,14 +79,14 @@ export function upsertModelProvider(
     // order 不传则保留已有值
     const effectiveOrder = order !== undefined ? order : existing.order
     db.update(modelProviders)
-      .set({ env: JSON.stringify(env), order: effectiveOrder, updatedAt: now })
+      .set({ env: JSON.stringify(sanitizeEnv(env)), order: effectiveOrder, updatedAt: now })
       .where(eq(modelProviders.id, id))
       .run()
   } else {
     db.insert(modelProviders)
       .values({
         id,
-        env: JSON.stringify(env),
+        env: JSON.stringify(sanitizeEnv(env)),
         order: order ?? null,
         createdAt: now,
         updatedAt: now,
@@ -92,7 +107,7 @@ export function createModelProvider(
   db.insert(modelProviders)
     .values({
       id,
-      env: JSON.stringify(env),
+      env: JSON.stringify(sanitizeEnv(env)),
       order: order ?? null,
       createdAt: now,
       updatedAt: now,
@@ -111,7 +126,7 @@ export function updateModelProvider(
   if (!existing) return undefined
 
   const now = Date.now()
-  const setData: Record<string, unknown> = { env: JSON.stringify(env), updatedAt: now }
+  const setData: Record<string, unknown> = { env: JSON.stringify(sanitizeEnv(env)), updatedAt: now }
   if (order !== undefined) {
     setData.order = order
   }

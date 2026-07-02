@@ -239,4 +239,43 @@ describe('buildOpencodeProviders', () => {
 
     expect(result[0].modelID).toBe('deepseek-v4-pro')
   })
+
+  // ── baseURL/apiKey 首尾空格防御（运行时读取层 trim）──
+  it('anthropic: trim baseURL/apiKey 首尾空格', () => {
+    const pid = 'mimo'
+    const result = buildOpencodeProviders(
+      [
+        makeProvider({
+          id: pid,
+          env: {
+            ANTHROPIC_AUTH_TOKEN: ' sk-anthro ',
+            ANTHROPIC_BASE_URL: ' https://api.mimo.ai/anthropic ',
+            ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
+          },
+        }),
+      ],
+      new Set([pid]),
+    )
+    expect(result[0].apiKey).toBe('sk-anthro')
+    expect(result[0].baseURL).toBe('https://api.mimo.ai/anthropic')
+  })
+
+  it('openai: trim baseURL/apiKey 首尾空格', () => {
+    const pid = 'openai'
+    const result = buildOpencodeProviders(
+      [
+        makeProvider({
+          id: pid,
+          env: {
+            OPENAI_API_KEY: ' sk-openai ',
+            OPENAI_BASE_URL: ' https://api.openai.com/v1 ',
+            OPENAI_MODEL: 'gpt-5.5',
+          },
+        }),
+      ],
+      new Set([pid]),
+    )
+    expect(result[0].apiKey).toBe('sk-openai')
+    expect(result[0].baseURL).toBe('https://api.openai.com/v1')
+  })
 })

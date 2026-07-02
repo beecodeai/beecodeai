@@ -4,6 +4,11 @@
  * 用于 session/getMessages handler 的 codex 路由。
  * 创建短期 app-server 客户端，调 thread/read 拿完整历史，
  * 将 ThreadItem[] → RuntimeMessage[] → SDKMessage[] 返回。
+ *
+ * 已知限制：codex-app-server 不持久化 turn 失败信息——API 错误（401/404）的 turn，
+ * thread.read 返回 status="completed"、error=null、items 只含 user（无 assistant、无 error）。
+ * 因此失败 turn 的 result-error 无法从 history 读取，前端只能通过实时 WS 看到。
+ * 要支持历史可读，需 daemon 自建错误持久化层（TODO: 待评估是否实现）。
  */
 
 import { Writable } from 'node:stream'

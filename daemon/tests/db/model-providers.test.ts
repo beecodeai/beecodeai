@@ -125,4 +125,35 @@ describe('model-providers CRUD', () => {
     const row = mpModule.getModelProvider(db, 'p1')
     expect(row!.env).toEqual(env)
   })
+
+  // ─── env value 首尾空格防御（sanitizeEnv）───
+  it('createModelProvider 清洗 env value 首尾空格', () => {
+    const db = dbModule.getDatabase()
+    const env = {
+      OPENAI_BASE_URL: '  https://api.xiaomimimo.com/v1  ',
+      OPENAI_API_KEY: ' tp-key-xxx ',
+      OPENAI_MODEL: ' mimo-v2.5-pro ',
+    }
+    const row = mpModule.createModelProvider(db, 'trim-p', env)
+    expect(row.env.OPENAI_BASE_URL).toBe('https://api.xiaomimimo.com/v1')
+    expect(row.env.OPENAI_API_KEY).toBe('tp-key-xxx')
+    expect(row.env.OPENAI_MODEL).toBe('mimo-v2.5-pro')
+    const fetched = mpModule.getModelProvider(db, 'trim-p')
+    expect(fetched!.env.OPENAI_BASE_URL).toBe('https://api.xiaomimimo.com/v1')
+  })
+
+  it('upsertModelProvider 清洗 env value（插入与更新）', () => {
+    const db = dbModule.getDatabase()
+    const r1 = mpModule.upsertModelProvider(db, 'p1', { OPENAI_BASE_URL: ' https://a.com ' })
+    expect(r1.env.OPENAI_BASE_URL).toBe('https://a.com')
+    const r2 = mpModule.upsertModelProvider(db, 'p1', { OPENAI_API_KEY: ' sk-new ' })
+    expect(r2.env.OPENAI_API_KEY).toBe('sk-new')
+  })
+
+  it('updateModelProvider 清洗 env value 首尾空格', () => {
+    const db = dbModule.getDatabase()
+    mpModule.upsertModelProvider(db, 'p1', { OPENAI_MODEL: 'm1' })
+    const updated = mpModule.updateModelProvider(db, 'p1', { OPENAI_BASE_URL: ' https://b.com ' })
+    expect(updated!.env.OPENAI_BASE_URL).toBe('https://b.com')
+  })
 })

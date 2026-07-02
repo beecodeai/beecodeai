@@ -165,13 +165,17 @@ export function buildOpencodeProviders(
     if (!info) continue
 
     const isAnthropic = info.format === 'anthropic'
-    const baseURL = isAnthropic
-      ? p.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com'
-      : p.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'
+    // trim 首尾空格（运行时读取层防御，修复已存的脏数据如 baseURL 尾空格导致请求 URL 非法）
+    const baseURL = (
+      isAnthropic
+        ? p.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com'
+        : p.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'
+    ).trim()
+    const apiKey = (isAnthropic ? p.env.ANTHROPIC_AUTH_TOKEN : p.env.OPENAI_API_KEY).trim()
 
     result.push({
       providerId: p.id,
-      apiKey: isAnthropic ? p.env.ANTHROPIC_AUTH_TOKEN : p.env.OPENAI_API_KEY,
+      apiKey,
       baseURL,
       modelID: info.modelID,
       format: info.format,
