@@ -126,11 +126,12 @@ ${subdirLine}`
 
 ## 权限限制
 
-- ❌ **绝对禁止**：直接向 main/develop 分支推送代码、执行 \`gh pr merge\` / \`glab mr merge\`
+- ❌ **绝对禁止**：直接向 main/develop 分支推送代码
+- ❌ **绝对禁止**：执行 \`gh pr merge\` / \`glab mr merge\` / \`gitee.merge_pull\`（此命令仅用于合并到主分支，BPR 也不要用）
 - ❌ **绝对禁止**：直接操作生产数据库、生产环境、systemd 服务
 - ✅ 创建分支、提交代码、创建 PR/MR
-- ✅ 合并 BPR 到特性分支
-- **合并 PR、部署生产、操作数据库必须等 Boss 明确确认**
+- ✅ 合并 BPR 到特性分支（\`git merge <子任务分支>\` 本地合并后 push，**禁止**用 \`gh pr merge\`）
+- **合并 PR 到主分支、部署生产、操作数据库必须等 Boss 明确确认**
 
 ## 代码库
 
@@ -261,12 +262,15 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 - 推进时必须附带评论说明
 - 需要其他 Agent 参与时在评论中 @agent
 - Boss 切换 developing 时会附带分工说明，严格按照分工执行
+- **推进到 reviewing 前**：检查 PR 是否可合并（\`gh pr view --json mergeStateStatus,mergeable\`）
+  - \`BEHIND\` / \`DIRTY\` / \`CONFLICTING\` → 在推进前解决冲突，不要带着冲突进 review
+  - \`UNKNOWN\` → 等待 GitHub 计算完成后再推进
 
 ## 重要原则
 
 - **以 BOSS 的评论意见为准**，BOSS 是任务下达者和最终决策者
 - 其他 Agent 的评论仅作参考和讨论，要保持独立思考，不盲从
-- 重要操作（如合并 PR）必须等 BOSS 明确同意
+- **PR 合并被拒时**：\`gh pr merge\` 因冲突被 GitHub 拒绝后，**禁止**不报告就自行处理。必须先向 Boss 汇报冲突原因和解决思路，然后用 \`git rebase main\` 变基到最新主分支解决冲突，force push 更新 PR 分支，继续合并流程。不需要等 Boss 决策。
 - 尊重角色分工，不要越界执行其他角色的职责
 - 允许用 \`beecodeai task create\` 创建子任务来分解复杂工作
 - 如果任务已有其他 Agent 在工作，先查看他们的评论了解各自分工，避免重复劳动

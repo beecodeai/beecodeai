@@ -23,8 +23,9 @@ export const GIT_GUARD_REASONS = {
     '禁止在未授权时通过 glab mr merge 合并 MR。当前 stage 不是 prmerge，需 Boss 审核后将 stage 切换到 prmerge。',
   mergeGitee:
     '禁止在未授权时通过 gitee.merge_pull 合并 PR。当前 stage 不是 prmerge，需 Boss 审核后将 stage 切换到 prmerge。',
-  forcePush:
-    '禁止执行 force push（--force / -f / --force-with-lease），可能导致远端历史丢失。如有必要请联系 Boss 手动操作。',
+  forcePushToMain: (branch: string) =>
+    `禁止 force push 到主分支（${branch}）。主分支只接受 PR/MR 合并，请在特性分支上操作。`,
+  forcePushNoTarget: '禁止 force push（未指定目标分支，无法校验）。如有必要请联系 Boss 手动操作。',
   mainBranchPush: (branch: string) =>
     `禁止直接 push 到主分支（${branch}）。主分支只接受 PR/MR 合并，请在特性分支上操作。`,
 } as const
@@ -189,21 +190,51 @@ export function checkDangerousCommand(cmd: string): DangerResult {
   if (cmdName === 'git' && tokens.length >= 2 && tokens[1] === 'push') {
     const args = tokens.slice(2)
 
-    // 1) force flags → 无条件拦截
+    // 1) 检查 force flag
+    let hasForce = false
     for (const arg of args) {
       if (isForceFlag(arg)) {
-        return { danger: true, needsStageAuth: false, reason: GIT_GUARD_REASONS.forcePush }
+        hasForce = true
+        break
       }
     }
 
-    // 2) 主分支 refspec → 无条件拦截
+    // 2) 检查主分支 refspec
+    let mainRefspec: string | null = null
     for (const arg of args) {
       if (!arg.startsWith('-') && isMainBranchRefspec(arg)) {
+        mainRefspec = arg
+        break
+      }
+    }
+
+    // 3) 无显式 refspec + force → 保守拦截（无法判断目标分支是否为 main）
+    if (hasForce && !mainRefspec) {
+      const hasAnyRefspec = args.some((a) => !a.startsWith('-'))
+      if (!hasAnyRefspec) {
         return {
           danger: true,
           needsStageAuth: false,
-          reason: GIT_GUARD_REASONS.mainBranchPush(arg),
+          reason: GIT_GUARD_REASONS.forcePushNoTarget,
         }
+      }
+      // force push 到非主分支 → 放行（rebase 后更新 PR 的正常操作）
+      return safe()
+    }
+
+    // 4) 主分支 refspec
+    if (mainRefspec) {
+      if (hasForce) {
+        return {
+          danger: true,
+          needsStageAuth: false,
+          reason: GIT_GUARD_REASONS.forcePushToMain(mainRefspec),
+        }
+      }
+      return {
+        danger: true,
+        needsStageAuth: false,
+        reason: GIT_GUARD_REASONS.mainBranchPush(mainRefspec),
       }
     }
   }
