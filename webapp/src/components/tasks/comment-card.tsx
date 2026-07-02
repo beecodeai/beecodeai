@@ -22,8 +22,8 @@ import type { CommentEvent } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { formatDateTime } from '@/utils/time-format.js'
 
-/** Agent 评论折叠高度阈值（160vh） */
-const COLLAPSE_MAX_HEIGHT = '160vh'
+/** Agent 评论内容最大高度（160vh），折叠态和展开态统一使用此值保持 card 高度不变 */
+const LONG_COMMENT_MAX_HEIGHT = '160vh'
 
 interface CommentCardProps {
   comment: CommentEvent
@@ -148,7 +148,7 @@ export const CommentCard = memo(function CommentCard({
             style={
               isLong && !isHuman
                 ? {
-                    maxHeight: COLLAPSE_MAX_HEIGHT,
+                    maxHeight: LONG_COMMENT_MAX_HEIGHT,
                     WebkitOverflowScrolling: 'touch',
                     overscrollBehavior: 'contain',
                   }
