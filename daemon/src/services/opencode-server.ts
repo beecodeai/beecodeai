@@ -167,12 +167,7 @@ export function buildOpencodeProviders(
     const isAnthropic = info.format === 'anthropic'
     const baseURL = isAnthropic
       ? p.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com'
-      : p.env.OPENAI_BASE_URL
-
-    if (!baseURL) {
-      console.warn(`[opencode-server] Provider ${p.id} has no base URL, skipping`)
-      continue
-    }
+      : p.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'
 
     result.push({
       providerId: p.id,

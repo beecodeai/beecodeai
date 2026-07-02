@@ -3,7 +3,7 @@
  *
  * 支持预设 key 模式：预设 key 不可删除，只可编辑 value。
  * 自定义 key 可添加/删除。
- * 保存时空 value 的预设 key 自动过滤。
+ * 空 value 由调用方在 save 时通过 filterEmpty() 过滤。
  */
 
 import { Plus, Trash2 } from 'lucide-react'
@@ -27,9 +27,10 @@ interface EnvKvEditorProps {
 }
 
 /**
- * 过滤空值 key：value 为空字符串的条目不保存
+ * 过滤空值 key：value 为空字符串的条目不保存。
+ * 由调用方在 save 时使用，编辑过程中保留空值以支持先输 key 后输 value 的流程。
  */
-function filterEmpty(value: Record<string, string>): Record<string, string> {
+export function filterEmpty(value: Record<string, string>): Record<string, string> {
   const result: Record<string, string> = {}
   for (const [k, v] of Object.entries(value)) {
     if (k && v !== '') {
@@ -59,45 +60,33 @@ export function EnvKvEditor({ value, onChange, disabled, presetKeys }: EnvKvEdit
 
   function updatePreset(key: string, val: string) {
     const next = { ...value, [key]: val }
-    onChange(filterEmpty(next))
+    onChange(next)
   }
 
   function updateCustom(index: number, field: 'key' | 'value', fieldValue: string) {
     const oldEntry = displayCustom[index]
     const oldKey = oldEntry.key
 
-    // Remove old key entry, add new
+    // Remove old key entry
     const next: Record<string, string> = {}
     for (const [k, v] of Object.entries(value)) {
       if (k === oldKey) continue
       if (k) next[k] = v
     }
-    const newKey = field === 'key' ? fieldValue.trim() : oldKey || ''
-    const newValue = field === 'value' ? fieldValue : oldEntry.value || ''
-    if (newKey && newValue !== '') {
-      next[newKey] = newValue
-    }
-    // Keep in-progress editing (allow empty key/value during editing)
-    if (field === 'key' && fieldValue.trim()) {
-      next[fieldValue.trim()] = newValue
-    }
-    if (field === 'value' && newKey && fieldValue !== '') {
-      next[newKey] = fieldValue
-    }
 
-    onChange(filterEmpty(next))
+    const newKey = field === 'key' ? fieldValue.trim() : oldKey
+    const newValue = field === 'value' ? fieldValue : oldEntry.value
+    // 保留空值（允许先输 key 后输 value），save 时由调用方 filterEmpty
+    if (newKey) next[newKey] = newValue
+
+    onChange(next)
   }
 
   function removeCustom(index: number) {
     const entry = custom[index]
     const next = { ...value }
     delete next[entry.key]
-    onChange(filterEmpty(next))
-  }
-
-  function addCustom() {
-    // Adding an empty custom entry — just trigger onChange with current value
-    // The UI already shows the empty row
+    onChange(next)
   }
 
   return (
@@ -179,7 +168,9 @@ export function EnvKvEditor({ value, onChange, disabled, presetKeys }: EnvKvEdit
       {/* Add custom button */}
       <button
         type="button"
-        onClick={addCustom}
+        onClick={() => {
+          // 空行已在末尾，点击无需额外操作
+        }}
         disabled={disabled}
         className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
       >

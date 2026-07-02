@@ -9,7 +9,7 @@ import { Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { EnvKvEditor } from '@/components/env-kv-editor'
+import { EnvKvEditor, filterEmpty } from '@/components/env-kv-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -52,8 +52,9 @@ export function ProviderCreate() {
     setError('')
     setSaving(true)
     try {
-      // env 为空对象时后端会默认 {}
-      await addProvider({ id: slug, env: Object.keys(env).length > 0 ? env : undefined })
+      // 过滤空值后保存
+      const filtered = filterEmpty(env)
+      await addProvider({ id: slug, env: Object.keys(filtered).length > 0 ? filtered : undefined })
       toast.success('模型配置已创建')
       navigate(-1)
     } catch (e) {

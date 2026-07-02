@@ -12,5 +12,5 @@ export const PROVIDER_PRESET_KEYS: PresetEnvKey[] = [
   { key: 'ANTHROPIC_MODEL', placeholder: 'mimo-v2.5-pro[1m]' },
   { key: 'OPENAI_BASE_URL', placeholder: 'https://api.openai.com/v1' },
   { key: 'OPENAI_API_KEY', placeholder: 'sk-...' },
-  { key: 'OPENAI_MODEL', placeholder: 'mimo-v2.5-pro' },
+  { key: 'OPENAI_MODEL', placeholder: 'mimo-v2.5-pro[1m]' },
 ]

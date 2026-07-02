@@ -92,7 +92,7 @@ describe('buildOpencodeProviders', () => {
     })
   })
 
-  it('OpenAI fallback 无 baseURL → 跳过（必须 baseURL）', () => {
+  it('OpenAI fallback 无 baseURL → 使用默认 https://api.openai.com/v1', () => {
     const pid = 'no-url'
     const result = buildOpencodeProviders(
       [
@@ -107,7 +107,8 @@ describe('buildOpencodeProviders', () => {
       new Set([pid]),
     )
 
-    expect(result).toHaveLength(0)
+    expect(result).toHaveLength(1)
+    expect(result[0].baseURL).toBe('https://api.openai.com/v1')
   })
 
   // ── 双缺跳过 ──

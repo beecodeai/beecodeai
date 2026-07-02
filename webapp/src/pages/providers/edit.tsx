@@ -9,7 +9,7 @@ import { Loader2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { EnvKvEditor } from '@/components/env-kv-editor'
+import { EnvKvEditor, filterEmpty } from '@/components/env-kv-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -89,7 +89,7 @@ export function ProviderEdit() {
     setSaving(true)
     try {
       const orderValue = order.trim() ? Number(order) : null
-      await updateProvider(id, env, orderValue)
+      await updateProvider(id, filterEmpty(env), orderValue)
       toast.success('模型配置已更新')
       navigate(-1)
     } catch (e) {
