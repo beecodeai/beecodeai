@@ -17,6 +17,7 @@
 
 import { eq } from 'drizzle-orm'
 import { parseInbound } from '../api-helpers'
+import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
 import { listSessions } from '../db/sessions'
@@ -31,6 +32,21 @@ import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { extractMentionedAgentIds, extractMentionedTaskIds } from '../utils/markdown-mentions'
 import { handleTaskEvent, listCommentEvents } from './task-event'
+
+/**
+ * 过滤掉不存在的 Agent ID，记录日志。
+ *
+ * 评论中通过 mention:// 引用的 agent 可能已被删除，不能分配不存在的 agent。
+ */
+function filterExistingAgents(db: ReturnType<typeof getDatabase>, agentIds: string[]): string[] {
+  return agentIds.filter((agentId) => {
+    const exists = getAgent(db, agentId) !== undefined
+    if (!exists) {
+      console.warn(`[comment] 忽略不存在的 Agent: "${agentId}"`)
+    }
+    return exists
+  })
+}
 
 export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('comment/list', CommentListParamsSchema, rawParams)
@@ -67,7 +83,8 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   }
 
   // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
-  const mentionedAgentIds = extractMentionedAgentIds(params.content)
+  const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
+  const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds)
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
 
   // ─── 创建主事件 ───
@@ -82,7 +99,9 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     const currentAgents = stageRow.mentioned_agent_ids.length
       ? (getTask(db, params.task_id)?.agent_ids ?? [])
       : []
-    const agentsToAdd = stageRow.mentioned_agent_ids.filter(
+    const rawStageAgentIds = stageRow.mentioned_agent_ids
+    const validStageAgentIds = filterExistingAgents(db, rawStageAgentIds)
+    const agentsToAdd = validStageAgentIds.filter(
       (agentId: string) => !currentAgents.includes(agentId),
     )
 
