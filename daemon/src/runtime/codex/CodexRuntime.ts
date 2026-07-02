@@ -96,10 +96,7 @@ export class CodexRuntime implements IRuntime {
     // that aren't in Codex's built-in registry.
     //
     // Context window priority: explicit OPENAI_MODEL_CONTEXT_WINDOW env >
-    // parsed from model name suffix [1m]/[128k]. Reasoning is always enabled
-    // in the catalog (these models support it); the actual effort is controlled
-    // separately via OPENAI_MODEL_REASONING_EFFORT env.
-    const modelReasoningEffort = opts.providerEnv.OPENAI_MODEL_REASONING_EFFORT
+    // parsed from model name suffix [1m]/[128k].
     const explicitWindow = opts.providerEnv.OPENAI_MODEL_CONTEXT_WINDOW
     const catalogWindow = explicitWindow ? Number(explicitWindow) : parsedContextWindow
     if (model && catalogWindow) {
