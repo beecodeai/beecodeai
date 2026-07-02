@@ -45,7 +45,7 @@ export const handleAgentGet: RpcHandler = async (_ctx, rawParams) => {
 
 export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('agent/create', AgentCreateParamsSchema, rawParams)
-  const { id, display_name, provider_id, description, runtime_type } = params
+  const { id, display_name, provider_id, description, runtime_type, order } = params
 
   const slugErr = validateSlug(id)
   if (slugErr) {
@@ -56,7 +56,14 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
   mkdirSync(dir, { recursive: true })
 
   try {
-    return createAgent(getDatabase(), { id, display_name, provider_id, description, runtime_type })
+    return createAgent(getDatabase(), {
+      id,
+      display_name,
+      provider_id,
+      description,
+      runtime_type,
+      order,
+    })
   } catch (e: unknown) {
     try {
       rmSync(dir, { recursive: true, force: true })
@@ -78,6 +85,7 @@ export const handleAgentUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.display_name !== undefined) cleanUpdates.display_name = params.display_name
   if (params.provider_id !== undefined) cleanUpdates.provider_id = params.provider_id
   if (params.description !== undefined) cleanUpdates.description = params.description
+  if (params.order !== undefined) cleanUpdates.order = params.order
   if (Object.keys(cleanUpdates).length === 0) {
     throw new RpcError('InvalidParams', '请求体为空')
   }

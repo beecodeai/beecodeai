@@ -8,7 +8,7 @@
  * Row 4: 操作栏（📎 + @ 左侧 / 发送 右侧）
  */
 
-import { AtSign, Flag, ImagePlus, Loader2, Play, Send, X, XCircle } from 'lucide-react'
+import { AtSign, Flag, Image, ImagePlus, Loader2, Play, Send, X, XCircle } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
@@ -63,6 +63,10 @@ export function TaskInputBar({
   // 选中的 Stage（用于本次评论，不立即生效）
   const [selectedStage, setSelectedStage] = useState<string | null>(null)
 
+  // 拖拽状态（视觉反馈）
+  const [isDragging, setIsDragging] = useState(false)
+  const dragCounterRef = useRef(0)
+
   // 草稿 store
   const draftSelector = useCallback(
     (s: { drafts: Record<string, { text: string; images: TaskDraftImage[] }> }) => s.drafts[taskId],
@@ -85,36 +89,41 @@ export function TaskInputBar({
     fileInputRef.current?.click()
   }, [])
 
+  /** 上传文件列表，返回新增的 TaskDraftImage[] */
+  const uploadFiles = useCallback(async (files: File[]): Promise<TaskDraftImage[]> => {
+    const client = getClient()
+    if (!client) {
+      console.error('[TaskInputBar] No SDK client')
+      return []
+    }
+
+    const newImages: TaskDraftImage[] = []
+    for (const file of files) {
+      try {
+        const result = await client.upload.upload(file)
+        const previewData = await new Promise<string>((resolve) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result as string)
+          reader.readAsDataURL(file)
+        })
+        newImages.push({
+          path: result.path,
+          name: file.name,
+          previewData,
+        })
+      } catch (err) {
+        console.error('[TaskInputBar] Upload failed:', err)
+      }
+    }
+    return newImages
+  }, [])
+
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const files = e.target.files
       if (!files || files.length === 0) return
 
-      const client = getClient()
-      if (!client) {
-        console.error('[TaskInputBar] No SDK client')
-        return
-      }
-
-      const newImages: TaskDraftImage[] = []
-      for (const file of Array.from(files)) {
-        try {
-          const result = await client.upload.upload(file)
-          const previewData = await new Promise<string>((resolve) => {
-            const reader = new FileReader()
-            reader.onload = () => resolve(reader.result as string)
-            reader.readAsDataURL(file)
-          })
-          newImages.push({
-            path: result.path,
-            name: file.name,
-            previewData,
-          })
-        } catch (err) {
-          console.error('[TaskInputBar] Upload failed:', err)
-        }
-      }
-
+      const newImages = await uploadFiles(Array.from(files))
       if (newImages.length > 0) {
         setDraft(taskId, input, [...images, ...newImages])
       }
@@ -123,7 +132,7 @@ export function TaskInputBar({
         fileInputRef.current.value = ''
       }
     },
-    [taskId, input, images, setDraft],
+    [taskId, input, images, setDraft, uploadFiles],
   )
 
   const handleRemoveImage = useCallback(
@@ -135,6 +144,80 @@ export function TaskInputBar({
       )
     },
     [taskId, input, images, setDraft],
+  )
+
+  // ── 粘贴图片 ──
+  const handlePaste = useCallback(
+    async (e: React.ClipboardEvent) => {
+      const items = e.clipboardData?.items
+      if (!items) return
+
+      // 收集剪贴板中的图片文件/数据
+      const imageFiles: File[] = []
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile()
+          if (file) imageFiles.push(file)
+        }
+      }
+
+      if (imageFiles.length === 0) return
+
+      // 有图片：阻止默认行为（避免粘贴到编辑器），上传图片
+      e.preventDefault()
+      const newImages = await uploadFiles(imageFiles)
+      if (newImages.length > 0) {
+        setDraft(taskId, input, [...images, ...newImages])
+      }
+    },
+    [taskId, input, images, setDraft, uploadFiles],
+  )
+
+  // ── 拖拽上传 ──
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }, [])
+
+  const handleDragEnter = useCallback((e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    dragCounterRef.current++
+    if (e.dataTransfer?.types.includes('Files')) {
+      setIsDragging(true)
+    }
+  }, [])
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    dragCounterRef.current--
+    if (dragCounterRef.current <= 0) {
+      dragCounterRef.current = 0
+      setIsDragging(false)
+    }
+  }, [])
+
+  const handleDrop = useCallback(
+    async (e: React.DragEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setIsDragging(false)
+      dragCounterRef.current = 0
+
+      const files = e.dataTransfer?.files
+      if (!files || files.length === 0) return
+
+      // 只处理图片文件
+      const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'))
+      if (imageFiles.length === 0) return
+
+      const newImages = await uploadFiles(imageFiles)
+      if (newImages.length > 0) {
+        setDraft(taskId, input, [...images, ...newImages])
+      }
+    },
+    [taskId, input, images, setDraft, uploadFiles],
   )
 
   const handleSend = useCallback(() => {
@@ -215,11 +298,23 @@ export function TaskInputBar({
 
       {/* Floating card */}
       <div
-        className="mx-0 mb-0 bg-white rounded-t-2xl"
+        className="relative mx-0 mb-0 bg-white rounded-t-2xl"
         style={{
           boxShadow: '0 -2px 12px rgba(0,0,0,0.06)',
         }}
+        onPaste={handlePaste}
+        onDragOver={handleDragOver}
+        onDragEnter={handleDragEnter}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
       >
+        {/* 拖拽视觉反馈：蓝色边框 + 半透明遮罩 */}
+        {isDragging && (
+          <div className="absolute inset-0 z-50 rounded-t-2xl border-2 border-primary border-dashed bg-primary/10 flex items-center justify-center gap-2 pointer-events-none">
+            <Image size={24} className="text-primary" />
+            <span className="text-[15px] font-medium text-primary">释放以添加图片</span>
+          </div>
+        )}
         {/* Row 1: Quick action pills + 内联 Stage 选择器 */}
         <div className="flex items-center gap-2 px-4 pt-3 pb-2 overflow-x-auto">
           {/* 重复任务空闲：执行按钮 */}

@@ -7,6 +7,7 @@ export interface AgentResponse {
   provider_id: string
   description: string
   runtime_type: string
+  order: number | null
   deleted_at: number | null
   created_at: number
   updated_at: number
@@ -18,11 +19,13 @@ export interface CreateAgentParams {
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type?: string
+  order?: number | null
 }
 
 export interface UpdateAgentParams {
   provider_id?: string
   description?: string
+  order?: number | null
 }
 
 export interface GitInfo {
