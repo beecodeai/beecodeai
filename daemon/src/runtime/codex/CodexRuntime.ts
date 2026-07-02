@@ -215,18 +215,18 @@ export class CodexRuntime implements IRuntime {
 }
 
 /**
- * Suffix-to-bytes multiplier mapping for context-length suffixes.
- * `[1m]` = 1,048,576 bytes, `[128k]` = 131,072 bytes, etc.
+ * Suffix-to-token multiplier for context-length suffixes.
+ * 1k = 1000, 1m = 1,000,000 (decimal, per Boss).
  */
 const SUFFIX_MULTIPLIERS: Record<string, number> = { k: 1000, m: 1000 * 1000 }
 
 /**
  * Parse an Anthropic-style model name with optional context-length suffix.
- * Returns the clean model name and the context window size in bytes.
+ * Returns the clean model name and the context window size in tokens.
  *
  * Examples:
- *   "mimo-v2.5-pro[1m]"     → { model: "mimo-v2.5-pro",     contextWindow: 1048576 }
- *   "deepseek-v4-pro[128k]" → { model: "deepseek-v4-pro",   contextWindow: 131072  }
+ *   "mimo-v2.5-pro[1m]"     → { model: "mimo-v2.5-pro",     contextWindow: 1000000 }
+ *   "deepseek-v4-pro[128k]" → { model: "deepseek-v4-pro",   contextWindow: 128000  }
  *   "gpt-5.5"               → { model: "gpt-5.5",           contextWindow: undefined }
  */
 const MODEL_SUFFIX_RE = /\[([\d.]+)([km])\]$/i
