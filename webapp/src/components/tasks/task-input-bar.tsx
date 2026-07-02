@@ -149,6 +149,8 @@ export function TaskInputBar({
   // ── 粘贴图片 ──
   const handlePaste = useCallback(
     async (e: React.ClipboardEvent) => {
+      if (sending) return
+
       const items = e.clipboardData?.items
       if (!items) return
 
@@ -170,7 +172,7 @@ export function TaskInputBar({
         setDraft(taskId, input, [...images, ...newImages])
       }
     },
-    [taskId, input, images, setDraft, uploadFiles],
+    [taskId, input, images, setDraft, uploadFiles, sending],
   )
 
   // ── 拖拽上传 ──
@@ -179,14 +181,17 @@ export function TaskInputBar({
     e.stopPropagation()
   }, [])
 
-  const handleDragEnter = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    dragCounterRef.current++
-    if (e.dataTransfer?.types.includes('Files')) {
-      setIsDragging(true)
-    }
-  }, [])
+  const handleDragEnter = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      dragCounterRef.current++
+      if (!sending && e.dataTransfer?.types.includes('Files')) {
+        setIsDragging(true)
+      }
+    },
+    [sending],
+  )
 
   const handleDragLeave = useCallback((e: React.DragEvent) => {
     e.preventDefault()
@@ -205,6 +210,8 @@ export function TaskInputBar({
       setIsDragging(false)
       dragCounterRef.current = 0
 
+      if (sending) return
+
       const files = e.dataTransfer?.files
       if (!files || files.length === 0) return
 
@@ -217,7 +224,7 @@ export function TaskInputBar({
         setDraft(taskId, input, [...images, ...newImages])
       }
     },
-    [taskId, input, images, setDraft, uploadFiles],
+    [taskId, input, images, setDraft, uploadFiles, sending],
   )
 
   const handleSend = useCallback(() => {
