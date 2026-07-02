@@ -101,7 +101,7 @@ function isBoolGlobalOpt(t: string): boolean {
   if (GIT_BOOL_GLOBAL_OPTS.has(t)) return true
   // git OPT_BOOL 自动支持 --no- 否定前缀
   if (t.startsWith('--no-')) {
-    return GIT_BOOL_GLOBAL_OPTS.has('--' + t.slice(5))
+    return GIT_BOOL_GLOBAL_OPTS.has(`--${t.slice(5)}`)
   }
   return false
 }
