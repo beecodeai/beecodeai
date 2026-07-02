@@ -156,6 +156,11 @@ export function Models() {
                   <div className="flex-1 min-w-0">
                     <div className="text-[17px] font-medium text-foreground truncate">
                       {provider.id}
+                      {provider.order != null && (
+                        <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
+                          #{provider.order}
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-muted-foreground truncate">
                       {provider.env.ANTHROPIC_MODEL || '未配置模型'}
