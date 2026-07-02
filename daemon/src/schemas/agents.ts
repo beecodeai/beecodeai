@@ -60,6 +60,7 @@ export interface AgentResponse {
   provider_id: string
   description: string
   runtime_type: string
+  order: number | null
   deleted_at: number | null
   created_at: number
   updated_at: number
@@ -71,9 +72,11 @@ export interface CreateAgentParams {
   provider_id?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type?: string
+  order?: number | null
 }
 
 export interface UpdateAgentParams {
   display_name?: string
   provider_id?: string
+  order?: number | null
 }
