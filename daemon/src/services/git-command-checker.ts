@@ -78,6 +78,10 @@ export function isMainBranchRefspec(token: string): boolean {
  *
  * git OPT_BOOL 自动支持 --no- 否定前缀（如 --literal-pathspecs → --no-literal-pathspecs），
  * isBoolGlobalOpt() 自动归一化处理。
+ *
+ * 维护注意：git 新增全局布尔选项时，需同步加到本白名单。
+ * 漏加的风险：新选项及其 --no- 变体被当带参选项跳 2 token，若恰好后跟 push
+ * 子命令，push 检测会被跳过（fail-open）。正向形式可加一次，--no- 变体自动覆盖。
  */
 const GIT_BOOL_GLOBAL_OPTS = new Set([
   '--bare',
