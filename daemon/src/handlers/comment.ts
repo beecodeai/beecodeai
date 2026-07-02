@@ -29,6 +29,7 @@ import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/w
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
 import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
+import { filterExistingAgents } from '../utils/agent-validators'
 import { extractMentionedAgentIds, extractMentionedTaskIds } from '../utils/markdown-mentions'
 import { handleTaskEvent, listCommentEvents } from './task-event'
 
@@ -67,7 +68,8 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   }
 
   // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
-  const mentionedAgentIds = extractMentionedAgentIds(params.content)
+  const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
+  const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds, 'comment')
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
 
   // ─── 创建主事件 ───
@@ -82,7 +84,9 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     const currentAgents = stageRow.mentioned_agent_ids.length
       ? (getTask(db, params.task_id)?.agent_ids ?? [])
       : []
-    const agentsToAdd = stageRow.mentioned_agent_ids.filter(
+    const rawStageAgentIds = stageRow.mentioned_agent_ids
+    const validStageAgentIds = filterExistingAgents(db, rawStageAgentIds, 'comment')
+    const agentsToAdd = validStageAgentIds.filter(
       (agentId: string) => !currentAgents.includes(agentId),
     )
 

@@ -21,6 +21,7 @@ import {
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { toSessionRowOut } from '../services/session-status'
+import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastSessionUpdated, broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from './task-event'
 import { createNextRecurringInstance } from './task-recurring'
@@ -233,7 +234,9 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     ? (getTask(db, params.id)?.agent_ids ?? [])
     : []
   const agentsToAdd = stageRow
-    ? stageRow.mentioned_agent_ids.filter((agentId) => !currentAgents.includes(agentId))
+    ? filterExistingAgents(db, stageRow.mentioned_agent_ids, 'task-lifecycle').filter(
+        (agentId) => !currentAgents.includes(agentId),
+      )
     : []
 
   // 确定 content：优先使用 params.comment，其次使用 stage 的 auto_comment

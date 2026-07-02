@@ -31,6 +31,23 @@ vi.mock('../../src/db/stages.js', async (importOriginal) => {
   }
 })
 
+vi.mock('../../src/db/agents.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/agents.js')>()
+  return {
+    ...actual,
+    getAgent: vi.fn((_db, id: string) => ({
+      id,
+      display_name: id,
+      provider_id: '',
+      description: '',
+      runtime_type: 'claude',
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    })),
+  }
+})
+
 vi.mock('../../src/db/sessions.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/db/sessions.js')>()
   return {
@@ -118,6 +135,7 @@ vi.mock('../../src/services/recurring-rule.js', () => ({
   calculateNextRunAt: mockCalculateNextRunAt,
 }))
 
+import { getAgent } from '../../src/db/agents'
 import { getRepo } from '../../src/db/repos'
 import { closeSession, listSessions, listUnfinishedSessions } from '../../src/db/sessions'
 import { getStage } from '../../src/db/stages'
@@ -1447,6 +1465,69 @@ describe('handleTaskUpdateStage', () => {
         add_agents: ['qa-agent'],
       }),
     )
+  })
+
+  it('mentioned_agent_ids 忽略不存在的 agent（日志 + 过滤）', async () => {
+    // Mock getAgent: deploy-agent 存在, ghost-agent 不存在
+    vi.mocked(getAgent).mockImplementation((_db, id: string) => {
+      if (id === 'ghost-agent') return undefined as any
+      return {
+        id,
+        display_name: id,
+        provider_id: '',
+        description: '',
+        runtime_type: 'claude',
+        order: null,
+        created_at: 0,
+        updated_at: 0,
+      }
+    })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const taskInitial = makeTask({ stage: null, agent_ids: [] })
+    const taskAfterStage = makeTask({ stage: 'deploy', agent_ids: [] })
+    const taskAfterAgents = makeTask({ stage: 'deploy', agent_ids: ['deploy-agent'] })
+    let callCount = 0
+    vi.mocked(getTask).mockImplementation(() => {
+      callCount++
+      if (callCount === 1) return taskInitial
+      if (callCount === 2) return taskAfterStage
+      return taskAfterAgents
+    })
+    vi.mocked(getStage).mockReturnValue({
+      id: 'deploy',
+      auto_comment: null,
+      mentioned_agent_ids: ['deploy-agent', 'ghost-agent'],
+      created_at: 0,
+      updated_at: 0,
+    })
+
+    await handleTaskUpdateStage(makeCtx(), {
+      id: 'repo1_1',
+      stage: 'deploy',
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    // 只分配存在的 agent，ghost-agent 被过滤
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('忽略不存在的 Agent: "ghost-agent"'),
+    )
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+    expect(handleTaskEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'stage_changed',
+        add_agents: ['deploy-agent'],
+      }),
+    )
+    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'repo1_1',
+      ['deploy-agent'],
+    )
+
+    warnSpy.mockRestore()
   })
 
   it('TaskNotFound 错误', async () => {
