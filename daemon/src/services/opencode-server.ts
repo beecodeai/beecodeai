@@ -66,10 +66,10 @@ export function initOpencodeServer(providers: OpencodeProviderConfig[]): void {
 }
 
 /**
- * 重启 opencode server — 关闭现有 server 并重置状态。
+ * 重启 opencode server — 关闭现有 server，用新 providers 重新初始化。
  *
- * 调用方负责从 DB 重新读取 provider 配置并通过 initOpencodeServer() 重新初始化。
- * Server 在下次 getOpencodeServerUrl() 调用时 lazy 启动。
+ * 内部完成 close → 重置状态 → init（不立即启动，server 在下次
+ * getOpencodeServerUrl() 调用时 lazy 启动）。
  */
 export async function restartOpencodeServer(providers: OpencodeProviderConfig[]): Promise<void> {
   if (initialized) {
@@ -84,13 +84,11 @@ export async function restartOpencodeServer(providers: OpencodeProviderConfig[])
 export function getOpencodeServerStatus(): {
   initialized: boolean
   running: boolean
-  url: string | null
   providerCount: number
 } {
   return {
     initialized,
     running: state.promise !== null,
-    url: null, // promise 未 resolve 时 URL 不可知，由调用方 try-await
     providerCount: state.providers.length,
   }
 }
