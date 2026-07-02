@@ -98,9 +98,23 @@ function skipEnvPrefixTokens(tokens: string[]): string[] {
   while (i < tokens.length) {
     const t = tokens[i]
     const base = commandBasename(t)
-    // env 命令
+    // env 命令 — 跳过 env 自身及其 flag（-i/-u/-C 等短/长选项）和 -- 分隔符
     if (base === 'env') {
       i++
+      while (i < tokens.length) {
+        const tk = tokens[i]
+        // -- 分隔符后即命令
+        if (tk === '--') {
+          i++
+          break
+        }
+        // env 的 flag（短/长选项）；-u VAR 这种带参数的 flag 极少用，记已知局限
+        if (tk.startsWith('-')) {
+          i++
+          continue
+        }
+        break
+      }
       continue
     }
     // VAR=VALUE 环境变量赋值

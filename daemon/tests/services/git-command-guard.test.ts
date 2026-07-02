@@ -587,6 +587,8 @@ describe('checkDangerousCommand', () => {
       { label: '/usr/bin/env gh pr merge', cmd: '/usr/bin/env gh pr merge' },
       { label: 'GIT_DIR=/tmp git push origin main', cmd: 'GIT_DIR=/tmp git push origin main' },
       { label: 'env git push --force origin feat/x', cmd: 'env git push --force origin feat/x' },
+      { label: 'env -i gh pr merge', cmd: 'env -i gh pr merge' },
+      { label: 'env -- gh pr merge', cmd: 'env -- gh pr merge' },
     ]
 
     for (const { label, cmd } of envCases) {
