@@ -35,9 +35,14 @@ export class CodexRuntime implements IRuntime {
     }
 
     const baseUrl = opts.providerEnv.OPENAI_BASE_URL || undefined
-    // normalize model name: strip context-length suffixes like [1m] which
-    // Anthropic endpoints support but OpenAI-compatible endpoints reject
-    const model = normalizeOpenAIModel(opts.providerEnv.OPENAI_MODEL) || undefined
+    // Normalize model name and extract context window from suffix.
+    // Anthropic endpoints accept suffixes like [1m] / [128k] in the model name;
+    // OpenAI-compatible endpoints reject them. Parse the suffix and use it as
+    // the default catalog context_window so the model gets the right window size
+    // without the provider having to set OPENAI_MODEL_CONTEXT_WINDOW separately.
+    const parsed = parseOpenAIModel(opts.providerEnv.OPENAI_MODEL)
+    const model = parsed?.model || undefined
+    const parsedContextWindow = parsed?.contextWindow
 
     // app-server auth 通过环境变量 + CLI args 传递：
     //   CODEX_API_KEY → codex CLI API key（环境变量）
@@ -90,11 +95,14 @@ export class CodexRuntime implements IRuntime {
     // Generate a model-catalogs.json for non-OpenAI models (Mimo, DeepSeek, etc.)
     // that aren't in Codex's built-in registry. --config model_* fields don't
     // register the model — only a catalog file does (verified by experiment).
+    //
+    // Context window priority: explicit env > parsed from model suffix [1m]/[128k]
     const modelReasoningEffort = opts.providerEnv.OPENAI_MODEL_REASONING_EFFORT
-    const modelContextWindow = opts.providerEnv.OPENAI_MODEL_CONTEXT_WINDOW
-    if (model && modelContextWindow) {
+    const explicitWindow = opts.providerEnv.OPENAI_MODEL_CONTEXT_WINDOW
+    const catalogWindow = explicitWindow ? Number(explicitWindow) : parsedContextWindow
+    if (model && catalogWindow) {
       const catalogPath = generateModelCatalog(model, {
-        contextWindow: Number(modelContextWindow),
+        contextWindow: catalogWindow,
         hasReasoning: !!modelReasoningEffort,
       })
       args.push('--config', `model_catalog_json="${catalogPath}"`)
@@ -211,17 +219,36 @@ export class CodexRuntime implements IRuntime {
 }
 
 /**
- * Normalize model name for OpenAI-compatible endpoints.
- *
- * Strips context-length suffixes (e.g. `[1m]`, `[128k]`) that Anthropic
- * endpoints accept but OpenAI-compatible endpoints (Mimo, DeepSeek) reject
- * with "Not supported model".
+ * Suffix-to-bytes multiplier mapping for context-length suffixes.
+ * `[1m]` = 1,048,576 bytes, `[128k]` = 131,072 bytes, etc.
  */
-const MODEL_SUFFIX_RE = /\[[\d.]+[km]\]$/i
+const SUFFIX_MULTIPLIERS: Record<string, number> = { k: 1024, m: 1024 * 1024 }
 
-function normalizeOpenAIModel(model: string | undefined): string | undefined {
-  if (!model) return model
-  return model.replace(MODEL_SUFFIX_RE, '').trim()
+/**
+ * Parse an Anthropic-style model name with optional context-length suffix.
+ * Returns the clean model name and the context window size in bytes.
+ *
+ * Examples:
+ *   "mimo-v2.5-pro[1m]"     → { model: "mimo-v2.5-pro",     contextWindow: 1048576 }
+ *   "deepseek-v4-pro[128k]" → { model: "deepseek-v4-pro",   contextWindow: 131072  }
+ *   "gpt-5.5"               → { model: "gpt-5.5",           contextWindow: undefined }
+ */
+const MODEL_SUFFIX_RE = /\[([\d.]+)([km])\]$/i
+
+function parseOpenAIModel(
+  raw: string | undefined,
+): { model: string; contextWindow: number | undefined } | undefined {
+  if (!raw) return undefined
+  const match = raw.match(MODEL_SUFFIX_RE)
+  if (!match) return { model: raw, contextWindow: undefined }
+  const value = Number.parseFloat(match[1]!)
+  const unit = match[2]!.toLowerCase()
+  const multiplier = SUFFIX_MULTIPLIERS[unit]
+  if (!multiplier || Number.isNaN(value)) return { model: raw, contextWindow: undefined }
+  return {
+    model: raw.slice(0, match.index).trim(),
+    contextWindow: Math.round(value * multiplier),
+  }
 }
 
 /**
