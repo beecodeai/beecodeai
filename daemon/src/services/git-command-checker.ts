@@ -71,6 +71,16 @@ export function isMainBranchRefspec(token: string): boolean {
   return false
 }
 
+/** git 全局选项中带参数的长选项（不含 = 时需跳过后续 token） */
+const GIT_OPTIONS_WITH_ARG = new Set([
+  '--git-dir',
+  '--work-tree',
+  '--namespace',
+  '--exec-path',
+  '--super-prefix',
+  '--config-env',
+])
+
 // ============================================================================
 // 危险检测
 // ============================================================================
@@ -201,6 +211,11 @@ export function checkDangerousCommand(cmd: string): DangerResult {
       // --key=value：自包含选项（--git-dir=/x 等）
       if (t.startsWith('--') && t.includes('=')) {
         subIdx++
+        continue
+      }
+      // --key value：空格分隔带参选项（--git-dir /x 等）
+      if (GIT_OPTIONS_WITH_ARG.has(t)) {
+        subIdx += 2
         continue
       }
       // 其他短/长 flag（布尔型，不带参数）

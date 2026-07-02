@@ -544,6 +544,22 @@ describe('checkDangerousCommand', () => {
         cmd: 'git --git-dir=/x push -f origin main',
       },
       { label: 'git --work-tree=/x push origin main', cmd: 'git --work-tree=/x push origin main' },
+      {
+        label: 'git --git-dir /x push -f origin main',
+        cmd: 'git --git-dir /x push -f origin main',
+      },
+      {
+        label: 'git --work-tree /x push -f origin main',
+        cmd: 'git --work-tree /x push -f origin main',
+      },
+      {
+        label: 'git --namespace ns push -f origin main',
+        cmd: 'git --namespace ns push -f origin main',
+      },
+      {
+        label: 'git --git-dir /x --no-pager push -f origin main',
+        cmd: 'git --git-dir /x --no-pager push -f origin main',
+      },
       { label: 'git --no-pager push -f origin main', cmd: 'git --no-pager push -f origin main' },
       {
         label: 'git --no-optional-locks push origin main',
