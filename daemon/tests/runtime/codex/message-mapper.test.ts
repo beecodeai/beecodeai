@@ -50,7 +50,7 @@ function makeCommand(
 
 function makeFileChange(
   id: string,
-  changes: Array<{ path: string; kind: string; diff: string }>,
+  changes: Array<{ path: string; kind: { type: string; move_path: string | null }; diff: string }>,
   status: string,
 ): AppServerThreadItem {
   return { type: 'fileChange', id, changes, status }
@@ -190,32 +190,32 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
 
   // ── fileChange (app-server 有 diff) ────────────────────────────
 
-  it('maps fileChange to system message with diff', () => {
+  it('maps fileChange to tool_use + tool_result (aligned with Claude SDK)', () => {
     const changes = [
-      { path: 'src/a.ts', kind: 'update', diff: '@@ -1,3 +1,4 @@ ...' },
-      { path: 'src/b.ts', kind: 'add', diff: '@@ -0,0 +1,10 @@ ...' },
+      { path: 'src/a.ts', kind: { type: 'update', move_path: null }, diff: '@@ -1,3 +1,4 @@ ...' },
+      { path: 'src/b.ts', kind: { type: 'add', move_path: null }, diff: '@@ -0,0 +1,10 @@ ...' },
     ]
     const item = makeFileChange('f1', changes, 'completed')
     const msgs = convertThreadItem(item)
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0]!.type).toBe('system')
-    const sys = msgs[0] as { subtype: string; data: Record<string, unknown> }
-    expect(sys.subtype).toBe('file_change')
-    const mappedChanges = sys.data.changes as Array<{ path: string; kind: string; diff: string }>
-    expect(mappedChanges).toHaveLength(2)
-    expect(mappedChanges[0]!.diff).toContain('@@')
-    expect(mappedChanges[1]!.diff).toContain('@@')
-    expect(sys.data.status).toBe('completed')
+    // 2 changes × 2 messages each (tool_use + tool_result) = 4
+    expect(msgs).toHaveLength(4)
+    expect(msgs[0]!.type).toBe('tool_use')
+    expect((msgs[0] as { name: string }).name).toBe('Edit') // update → Edit
+    expect(msgs[1]!.type).toBe('tool_result')
+    expect(msgs[2]!.type).toBe('tool_use')
+    expect((msgs[2] as { name: string }).name).toBe('Write') // add → Write
+    expect(msgs[3]!.type).toBe('tool_result')
   })
 
-  it('preserves unified diff content in fileChange', () => {
+  it('preserves unified diff as tool_result content', () => {
     const diff = '@@ -6,5 +6,5 @@\n ## Key Knowledge\n-- old line\n+ new line'
-    const changes = [{ path: 'MEMORY.md', kind: 'update', diff }]
+    const changes = [{ path: 'MEMORY.md', kind: { type: 'update', move_path: null }, diff }]
     const item = makeFileChange('f2', changes, 'completed')
     const msgs = convertThreadItem(item)
-    const data = (msgs[0] as { data: Record<string, unknown> }).data
-    const mapped = data.changes as Array<{ diff: string }>
-    expect(mapped[0]!.diff).toBe(diff)
+    expect(msgs).toHaveLength(2)
+    expect(msgs[0]!.type).toBe('tool_use')
+    expect(msgs[1]!.type).toBe('tool_result')
+    expect((msgs[1] as { content: string }).content).toBe(diff)
   })
 
   // ── mcpToolCall ────────────────────────────────────────────────
@@ -297,11 +297,14 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
     expect(sdkMsg.type).toBe('assistant')
   })
 
-  it('converts system RuntimeMessage to valid SDKMessage', () => {
-    const msgs = convertThreadItem(makeFileChange('f1', [], 'completed'))
+  it('converts fileChange tool_use to assistant SDKMessage', () => {
+    const changes = [
+      { path: 'f.ts', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@' },
+    ]
+    const msgs = convertThreadItem(makeFileChange('f1', changes, 'completed'))
+    // fileChange → tool_use + tool_result (aligned with Claude SDK)
     const sdkMsg = toSDKMessage(msgs[0]!)
-    // file_change → system subtype → toSDKMessage produces 'system' type
-    expect(sdkMsg.type).toBe('system')
+    expect(sdkMsg.type).toBe('assistant')
   })
 
   it('converts user_text RuntimeMessage to user SDKMessage', () => {

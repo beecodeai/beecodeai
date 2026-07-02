@@ -114,6 +114,8 @@ export class CodexRuntimeSession implements IRuntimeSession {
         let turnError: Error | null = null
         for await (const event of eventQueue) {
           switch (event.method) {
+            // ── item/completed: 完整 ThreadItem（userMessage / reasoning / agentMessage /
+            //     fileChange / commandExecution / mcpToolCall / webSearch / plan）──
             case 'item/completed': {
               const item = event.params.item as AppServerThreadItem
               if (!item) break
@@ -123,22 +125,100 @@ export class CodexRuntimeSession implements IRuntimeSession {
               }
               break
             }
-            case 'turn/completed':
-              yield toSDKMessage({
-                type: 'result',
-                status: 'success',
-                text: 'Turn completed',
-                usage: event.params.usage,
-              })
+
+            // ── turn/completed: Turn 结束（成功或失败）──
+            case 'turn/completed': {
+              const turn = event.params.turn as {
+                status?: string
+                error?: { message?: string; codexErrorInfo?: unknown } | null
+              }
+              if (turn?.status === 'failed') {
+                const errMsg = turn.error?.message ?? 'Turn failed'
+                console.error(
+                  `[codex-runtime] session ${this.sessionId} turn failed:`,
+                  errMsg.slice(0, 500),
+                )
+                yield toSDKMessage({
+                  type: 'result',
+                  status: 'error',
+                  text: errMsg,
+                })
+              } else {
+                yield toSDKMessage({
+                  type: 'result',
+                  status: 'success',
+                  text: 'Turn completed',
+                })
+              }
               break
+            }
+
+            // ── turn/started: 保存 turnId 供 interrupt() 使用 ──
             case 'turn/started':
-              // 保存 turnId 供 interrupt 使用
               if (event.params.turn && typeof event.params.turn === 'object') {
                 this._currentTurnId = (event.params.turn as { id?: string }).id ?? null
               }
               break
+
+            // ── 以下为 TurnStreamCollector 订阅但本项目主动忽略的事件 ──
+
+            // item/started — item 生命周期开始通知，item/completed 已有完整数据，不需要
+            case 'item/started':
+              break
+
+            // item/agentMessage/delta — 模型文本流式增量（逐 token）
+            // 忽略原因：item/completed 一次性拿到完整文本，流式增量消息量太大（一次 turn 30+ 条），
+            //           Boss 明确指示不加，避免前端噪音和带宽浪费
+            case 'item/agentMessage/delta':
+              break
+
+            // ── 以下不会经过 TurnStreamCollector，仅 onNotification 通道可能收到 ──
+
+            // error — 全局错误通知
+            // turn/completed.turn.error 已携带同样的错误信息，此事件在 TurnStreamCollector
+            // 不订阅，仅在 onNotification 层 log（见 CodexRuntime.ts）
+            case 'error':
+              break
+
+            // item/reasoning/textDelta — 推理过程流式增量
+            // 忽略原因：item/completed 已拿到完整 reasoning 内容（通过 convertThreadItem
+            //           → thinking RuntimeMessage），不需要逐 token 推送到前端
+            case 'item/reasoning/textDelta':
+              break
+
+            // item/reasoning/summaryTextDelta — 推理摘要流式增量
+            // 忽略原因：同上，完整摘要通过 item/completed 拿到
+            case 'item/reasoning/summaryTextDelta':
+              break
+
+            // item/reasoning/summaryPartAdded — 推理摘要块完成
+            // 忽略原因：同上
+            case 'item/reasoning/summaryPartAdded':
+              break
+
+            // item/commandExecution/outputDelta — 命令执行实时输出流
+            // 忽略原因：item/completed 的 function_call_output 已包含完整 stdout/stderr，
+            //          流式增量不需要推送到前端（一次命令可能产生上百条 delta）
+            case 'item/commandExecution/outputDelta':
+              break
+
+            // item/fileChange/outputDelta — 文件变更流式输出
+            // 忽略原因：文件写操作完成后由 item/completed 的 function_call_output 携带
+            //          完整结果，流式增量不需要
+            case 'item/fileChange/outputDelta':
+              break
+
+            // turn/diff/updated — 代码变更 diff 更新
+            // 忽略原因：前端暂无 diff 展示需求，app-server 也较少发送此事件
+            case 'turn/diff/updated':
+              break
+
+            // turn/plan/updated — 执行计划更新
+            // 忽略原因：前端暂无 plan 展示需求
+            case 'turn/plan/updated':
+              break
+
             default:
-              // item/started, item/agentMessage/delta 暂不处理
               break
           }
         }
