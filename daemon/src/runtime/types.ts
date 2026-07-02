@@ -92,8 +92,9 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
       } as unknown as SDKMessage
 
     case 'interrupted':
-      // 用户主动中断：走 result/success，前端 StateMachine 检测到
-      // "Turn interrupted" 文本后按中断 UI 渲染（*[已中断]*）
+      // 用户主动中断，等价 result/success。
+      // 前端 success 分支将 assistantResponse 标记 complete（无障碍文本变化）。
+      // 与 Codex/OpenCode 原 build 行为运行时完全相同，新增类型仅为语义区分。
       return {
         type: 'result',
         subtype: 'success',

@@ -315,6 +315,36 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
     expect(sdkMsg.message?.role).toBe('user')
   })
 
+  // ── toSDKMessage error/interrupt coverage (PR #129) ────────────
+
+  it('interrupted → result/success with is_error=false', () => {
+    const sdkMsg = toSDKMessage({ type: 'interrupted' })
+    expect(sdkMsg.type).toBe('result')
+    const r = sdkMsg as { subtype: string; result: string; is_error: boolean }
+    expect(r.subtype).toBe('success')
+    expect(r.result).toBe('Turn interrupted')
+    expect(r.is_error).toBe(false)
+  })
+
+  it('result/error → error_during_execution with errors array', () => {
+    const errText = 'HTTP 404: https://api.deepseek.com/v1/responses'
+    const sdkMsg = toSDKMessage({ type: 'result', status: 'error', text: errText })
+    expect(sdkMsg.type).toBe('result')
+    const r = sdkMsg as { subtype: string; is_error: boolean; errors?: string[] }
+    expect(r.subtype).toBe('error_during_execution')
+    expect(r.is_error).toBe(true)
+    expect(r.errors).toEqual([errText])
+  })
+
+  it('result/success → success without errors array', () => {
+    const sdkMsg = toSDKMessage({ type: 'result', status: 'success', text: 'done' })
+    expect(sdkMsg.type).toBe('result')
+    const r = sdkMsg as { subtype: string; is_error: boolean; errors?: string[] }
+    expect(r.subtype).toBe('success')
+    expect(r.is_error).toBe(false)
+    expect(r.errors).toBeUndefined()
+  })
+
   // ── empty input edge cases ─────────────────────────────────────
 
   it('handles empty userMessage content', () => {

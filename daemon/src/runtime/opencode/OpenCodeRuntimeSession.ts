@@ -251,6 +251,13 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
           if (!hasResult) {
             if (this._interrupted) {
               yield toSDKMessage({ type: 'interrupted' })
+              // 中断已处理，跳过后续补发逻辑
+              this._currentStream = null
+              this._interrupted = false
+              if (this._status === 'turn-running') {
+                this._status = 'idle'
+              }
+              continue // 回到外层 for-await，接收下一条 userMsg
             } else {
               const errMsg = err instanceof Error ? err.message : String(err)
               console.error(`[opencode-runtime] session ${this.sessionId} SSE error: ${errMsg}`)
