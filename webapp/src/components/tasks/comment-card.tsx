@@ -6,7 +6,7 @@
  *
  * Agent 长评论（超过 160vh 阈值）支持折叠/展开：
  * - 折叠态：max-h-[160vh] + overflow-hidden + 渐变遮罩 + "展开全文" 按钮
- * - 展开时平滑滚动到评论顶部，全高度页面滚动 + "收起" 按钮
+ * - 展开态：去掉 max-height，内容自然展开，页面滚动查看完整内容 + "收起" 按钮
  * - 折叠状态由父组件管理，页面级保持
  *
  * 乐观更新状态（仅 human 消息）：
@@ -78,20 +78,8 @@ export const CommentCard = memo(function CommentCard({
   const isCollapsed = isLong && !expanded
 
   const handleExpandToggle = useCallback(() => {
-    // 展开时：精确计算目标 scrollTop，平滑滚动到评论顶部，
-    // 展开的内容在下方自然呈现，避免页面跳动
-    if (!expanded && contentRef.current) {
-      const scroller = contentRef.current.closest('[data-virtuoso-scroller]') as HTMLElement | null
-      const cardEl = contentRef.current.closest('.flex.flex-col') as HTMLElement | null
-      if (scroller && cardEl) {
-        const cardTop = cardEl.getBoundingClientRect().top
-        const scrollerTop = scroller.getBoundingClientRect().top
-        const targetScrollTop = scroller.scrollTop + (cardTop - scrollerTop)
-        scroller.scrollTo({ top: targetScrollTop, behavior: 'smooth' })
-      }
-    }
     onToggleExpand?.()
-  }, [expanded, onToggleExpand])
+  }, [onToggleExpand])
 
   // 复制评论 Markdown 内容
   const [copied, setCopied] = useState(false)
