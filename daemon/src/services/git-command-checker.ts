@@ -71,14 +71,26 @@ export function isMainBranchRefspec(token: string): boolean {
   return false
 }
 
-/** git 全局选项中带参数的长选项（不含 = 时需跳过后续 token） */
-const GIT_OPTIONS_WITH_ARG = new Set([
-  '--git-dir',
-  '--work-tree',
-  '--namespace',
-  '--exec-path',
-  '--super-prefix',
-  '--config-env',
+/**
+ * git 全局布尔选项（不带参数）。白名单之外的长选项默认当作带参数处理（fail-safe）。
+ *
+ * 参考 git(1) OPTIONS 节，排除已独立处理的 -c/-C。
+ */
+const GIT_BOOL_GLOBAL_OPTS = new Set([
+  '--bare',
+  '--glob-pathspecs',
+  '--html-path',
+  '--icase-pathspecs',
+  '--info-path',
+  '--list-cmds',
+  '--literal-pathspecs',
+  '--man-path',
+  '--no-optional-locks',
+  '--no-pager',
+  '--no-replace-objects',
+  '--noglob-pathspecs',
+  '--paginate',
+  '--version',
 ])
 
 // ============================================================================
@@ -208,17 +220,22 @@ export function checkDangerousCommand(cmd: string): DangerResult {
         subIdx += 2
         continue
       }
-      // --key=value：自包含选项（--git-dir=/x 等）
+      // --key=value：自包含选项
       if (t.startsWith('--') && t.includes('=')) {
         subIdx++
         continue
       }
-      // --key value：空格分隔带参选项（--git-dir /x 等）
-      if (GIT_OPTIONS_WITH_ARG.has(t)) {
+      // 已知布尔选项：跳 1
+      if (GIT_BOOL_GLOBAL_OPTS.has(t)) {
+        subIdx++
+        continue
+      }
+      // 其他 --long（无 =）：保守当带参数处理，跳 2（fail-safe）
+      if (t.startsWith('--')) {
         subIdx += 2
         continue
       }
-      // 其他短/长 flag（布尔型，不带参数）
+      // 短选项（-p, -P 等布尔 flag）
       if (t.startsWith('-') && t !== '--') {
         subIdx++
         continue

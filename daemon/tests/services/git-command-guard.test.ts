@@ -537,13 +537,16 @@ describe('checkDangerousCommand', () => {
   // ============================
   describe('git global options — still detected', () => {
     const bypassCases = [
+      // 短选项带参数
       { label: 'git -c x=y push -f origin main', cmd: 'git -c x=y push -f origin main' },
       { label: 'git -C /tmp push origin main', cmd: 'git -C /tmp push origin main' },
+      // 长选项等号形式
       {
         label: 'git --git-dir=/x push -f origin main',
         cmd: 'git --git-dir=/x push -f origin main',
       },
       { label: 'git --work-tree=/x push origin main', cmd: 'git --work-tree=/x push origin main' },
+      // 长选项空格形式
       {
         label: 'git --git-dir /x push -f origin main',
         cmd: 'git --git-dir /x push -f origin main',
@@ -557,9 +560,19 @@ describe('checkDangerousCommand', () => {
         cmd: 'git --namespace ns push -f origin main',
       },
       {
+        label: 'git --shallow-file /x push -f origin main',
+        cmd: 'git --shallow-file /x push -f origin main',
+      },
+      // 混合场景
+      {
         label: 'git --git-dir /x --no-pager push -f origin main',
         cmd: 'git --git-dir /x --no-pager push -f origin main',
       },
+      {
+        label: 'git --bare --no-pager push -f origin main',
+        cmd: 'git --bare --no-pager push -f origin main',
+      },
+      // 布尔 flag
       { label: 'git --no-pager push -f origin main', cmd: 'git --no-pager push -f origin main' },
       {
         label: 'git --no-optional-locks push origin main',
