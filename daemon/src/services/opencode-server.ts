@@ -131,10 +131,10 @@ function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknow
   for (const p of providers) {
     const isAnthropic = p.format === 'anthropic'
     provider[p.providerId] = {
-      npm: isAnthropic ? '@ai-sdk/anthropic' : '@ai-sdk/openai',
+      npm: isAnthropic ? '@ai-sdk/anthropic' : '@ai-sdk/openai-compatible',
       options: {
         apiKey: p.apiKey,
-        // Anthropic: normalize to /v1; OpenAI: pass through as-is
+        // Anthropic: normalize to /v1; OpenAI-compatible: pass through as-is
         baseURL: isAnthropic ? normalizeBaseURL(p.baseURL) : p.baseURL,
       },
       models: {
