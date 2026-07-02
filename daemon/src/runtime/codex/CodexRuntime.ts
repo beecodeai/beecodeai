@@ -93,18 +93,17 @@ export class CodexRuntime implements IRuntime {
       args.push('--config', `model="${model}"`)
     }
     // Generate a model-catalogs.json for non-OpenAI models (Mimo, DeepSeek, etc.)
-    // that aren't in Codex's built-in registry. --config model_* fields don't
-    // register the model — only a catalog file does (verified by experiment).
+    // that aren't in Codex's built-in registry.
     //
-    // Context window priority: explicit env > parsed from model suffix [1m]/[128k]
+    // Context window priority: explicit OPENAI_MODEL_CONTEXT_WINDOW env >
+    // parsed from model name suffix [1m]/[128k]. Reasoning is always enabled
+    // in the catalog (these models support it); the actual effort is controlled
+    // separately via OPENAI_MODEL_REASONING_EFFORT env.
     const modelReasoningEffort = opts.providerEnv.OPENAI_MODEL_REASONING_EFFORT
     const explicitWindow = opts.providerEnv.OPENAI_MODEL_CONTEXT_WINDOW
     const catalogWindow = explicitWindow ? Number(explicitWindow) : parsedContextWindow
     if (model && catalogWindow) {
-      const catalogPath = generateModelCatalog(model, {
-        contextWindow: catalogWindow,
-        hasReasoning: !!modelReasoningEffort,
-      })
+      const catalogPath = generateModelCatalog(model, catalogWindow)
       args.push('--config', `model_catalog_json="${catalogPath}"`)
     }
 
@@ -260,10 +259,7 @@ function parseOpenAIModel(
  * The file is cached in the beecodeai data directory keyed by model slug so
  * concurrent sessions for the same model reuse it.
  */
-function generateModelCatalog(
-  model: string,
-  opts: { contextWindow: number; hasReasoning: boolean },
-): string {
+function generateModelCatalog(model: string, contextWindow: number): string {
   const dir = join(getBeecodeaiDir(), 'codex-catalogs')
   mkdirSync(dir, { recursive: true })
 
@@ -273,12 +269,10 @@ function generateModelCatalog(
         slug: model,
         display_name: model,
         description: `${model} (beecodeai)`,
-        default_reasoning_level: opts.hasReasoning ? 'high' : 'none',
+        default_reasoning_level: 'high' as const,
         supported_reasoning_levels: [
-          { effort: 'none', description: 'Disable Thinking' },
-          ...(opts.hasReasoning
-            ? [{ effort: 'high' as const, description: 'Enabled Thinking' }]
-            : []),
+          { effort: 'none' as const, description: 'Disable Thinking' },
+          { effort: 'high' as const, description: 'Enabled Thinking' },
         ],
         shell_type: 'shell_command' as const,
         visibility: 'list' as const,
@@ -286,14 +280,14 @@ function generateModelCatalog(
         priority: 0,
         base_instructions:
           'You are a coding assistant. Use tools to read, write, edit files and run commands.',
-        supports_reasoning_summaries: opts.hasReasoning,
+        supports_reasoning_summaries: true,
         default_reasoning_summary: 'none' as const,
         support_verbosity: false,
         truncation_policy: { mode: 'bytes' as const, limit: 10000 },
         supports_parallel_tool_calls: false,
         supports_image_detail_original: false,
-        context_window: opts.contextWindow,
-        max_context_window: opts.contextWindow,
+        context_window: contextWindow,
+        max_context_window: contextWindow,
         effective_context_window_percent: 95,
         experimental_supported_tools: [],
         input_modalities: ['text'],
