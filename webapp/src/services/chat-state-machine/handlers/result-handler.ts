@@ -4,14 +4,17 @@
  * success → 若已有 assistantResponse 则标记 complete；没有则不创建空响应。
  * error_* → 始终创建 assistantResponse 并追加错误文本块（错误必须对用户可见）。
  *
- * error_during_execution 区分：
- * - errors 数组非空 → daemon 注入的 API 错误（401/404/model error 等）→ 显示实际错误
- * - errors 数组为空 → 用户主动中断（Claude SDK 原生行为）→ 显示 [已中断]
+ * error_during_execution 通过 terminal_reason 区分类别：
+ * - aborted_streaming / aborted_tools → 用户主动中断 → 显示 [已中断]
+ * - 其他 / undefined（daemon 注入的 API 错误）→ 显示实际错误文本
  *
  * isStreaming 不在这里管理 — 由 chat-stream.ts 的 cleanupStreamState 唯一负责。
  */
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
 import { ensureAssistantResponse, getCurrentTurn, nextId } from '../helpers.js'
+
+/** Claude SDK TerminalReason 枚举中表示"用户中断"的值 */
+const INTERRUPT_REASONS = new Set(['aborted_streaming', 'aborted_tools'])
 
 export function handleResultMessage(
   msg: Record<string, unknown>,
@@ -33,19 +36,9 @@ export function handleResultMessage(
   }
 
   if (subtype === 'error_during_execution') {
-    const errors = msg.errors as string[] | undefined
-    if (errors && errors.length > 0) {
-      // daemon 注入的 API 错误（Codex/OpenCode toSDKMessage 带上 errors 数组）
-      const response = ensureAssistantResponse(turn, session, ctx)
-      response.status = 'error'
-      response.completedAt = Date.now()
-      response.blocks.push({
-        type: 'text',
-        id: nextId(ctx, 'blk'),
-        content: `❌ **${subtype}**\n${errors.join('\n')}`,
-      })
-    } else {
-      // 无 errors → 用户主动中断（Claude SDK 原生 + 向后兼容）
+    const terminalReason = msg.terminal_reason as string | undefined
+    if (terminalReason && INTERRUPT_REASONS.has(terminalReason)) {
+      // Claude SDK 用户中断：aborted_streaming / aborted_tools
       const response = ensureAssistantResponse(turn, session, ctx)
       response.status = 'complete'
       response.completedAt = Date.now()
@@ -53,6 +46,19 @@ export function handleResultMessage(
         type: 'text',
         id: nextId(ctx, 'blk'),
         content: '\n\n*[已中断]*',
+      })
+    } else {
+      // daemon 注入的 API 错误（terminal_reason undefined）或 Claude SDK 其他错误
+      const errors = msg.errors as string[] | undefined
+      const resultText = msg.result as string | undefined
+      const errText = errors?.join('\n') || resultText || '执行出错'
+      const response = ensureAssistantResponse(turn, session, ctx)
+      response.status = 'error'
+      response.completedAt = Date.now()
+      response.blocks.push({
+        type: 'text',
+        id: nextId(ctx, 'blk'),
+        content: `❌ **${subtype}**\n${errText}`,
       })
     }
     return

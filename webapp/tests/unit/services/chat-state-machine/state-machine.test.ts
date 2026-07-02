@@ -639,7 +639,7 @@ describe('chat-state-machine: TC-07 subagent task', () => {
 })
 
 describe('chat-state-machine: TC-08 error handling', () => {
-  it('error_during_execution with errors array → shows error block', () => {
+  it('error_during_execution without abort terminal_reason → shows error block', () => {
     const messages = [
       {
         type: 'user',
@@ -663,11 +663,10 @@ describe('chat-state-machine: TC-08 error handling', () => {
         modelUsage: {},
         permission_denials: [],
         errors: ['API timeout'],
-        terminal_reason: 'other',
+        // 无 terminal_reason → daemon 注入的错误，显示错误文本
       },
     ] as unknown as SDKMessage[]
     const data = buildStateFromEvents(messages)
-    // errors 数组非空 → daemon 注入的 API 错误，status 为 error
     expect(data.turns[0].assistantResponse?.status).toBe('error')
     const blocks = data.turns[0].assistantResponse?.blocks ?? []
     const hasError = blocks.some(
@@ -676,7 +675,7 @@ describe('chat-state-machine: TC-08 error handling', () => {
     expect(hasError).toBe(true)
   })
 
-  it('error_during_execution without errors → marks turn as complete with [已中断] block', () => {
+  it('error_during_execution with aborted_streaming → marks turn as complete with [已中断] block', () => {
     const messages = [
       {
         type: 'user',
@@ -699,8 +698,9 @@ describe('chat-state-machine: TC-08 error handling', () => {
         usage: {},
         modelUsage: {},
         permission_denials: [],
-        // 无 errors 数组 → 用户中断（Claude SDK 原生行为）
-        terminal_reason: 'interrupted',
+        errors: ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'],
+        terminal_reason: 'aborted_streaming',
+        // Claude SDK 中断：即使 errors 非空，terminal_reason 判为中断
       },
     ] as unknown as SDKMessage[]
     const data = buildStateFromEvents(messages)
