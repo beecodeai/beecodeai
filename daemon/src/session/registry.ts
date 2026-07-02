@@ -103,9 +103,15 @@ export class SessionRegistry {
   openSession(args: OpenSessionArgs): SessionEntry {
     const existing = this.entries.get(args.sessionId)
 
-    // 如果有占位 entry（status 为 preparing 或 opening），复用它。
+    // 如果有占位 entry（status 为 preparing / opening / turn-running），复用它。
     // turnQueue 必须已由 attachTurnQueue 挂载 —— startSession 会断言，未挂载则抛错。
-    if (existing && (existing.status === 'preparing' || existing.status === 'opening')) {
+    // turn-running 状态：SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景竞态）。
+    if (
+      existing &&
+      (existing.status === 'preparing' ||
+        existing.status === 'opening' ||
+        existing.status === 'turn-running')
+    ) {
       existing.agentId = args.agentId ?? ''
       existing.taskId = args.taskId ?? ''
       return this.startSession(existing, args)
@@ -160,9 +166,13 @@ export class SessionRegistry {
     session.start()
     entry.session = session
     refs.session = session
-    entry.status = 'idle'
+    // 如果 SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景），
+    // markTurnRunning 可能已将状态设为 turn-running。不要覆盖为 idle。
+    if (entry.status !== 'turn-running') {
+      entry.status = 'idle'
+    }
     this.scheduleIdleCheck(args.sessionId)
-    this.onStatusChange?.(args.sessionId, 'idle')
+    this.onStatusChange?.(args.sessionId, entry.status)
     return entry
   }
 
@@ -236,7 +246,15 @@ export class SessionRegistry {
   markTurnRunning(sessionId: string): void {
     const entry = this.entries.get(sessionId)
     if (!entry) return
-    if (entry.status === 'idle' || entry.status === 'turn-error') {
+    // 允许从任何活跃状态转换到 turn-running：
+    // - idle / turn-error：正常 turn 开始
+    // - opening / preparing：SDK 在 startSession 设 idle 之前就开始消费 prompt（reopen 场景竞态）
+    if (
+      entry.status === 'idle' ||
+      entry.status === 'turn-error' ||
+      entry.status === 'opening' ||
+      entry.status === 'preparing'
+    ) {
       entry.status = 'turn-running'
       entry.lastTurnAt = this.now()
     }
