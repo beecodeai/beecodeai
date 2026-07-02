@@ -8,12 +8,19 @@
 
 import { createOpencodeServer } from '@opencode-ai/sdk'
 import type { ModelProviderRow } from '../db/model-providers'
+import {
+  type ProviderFormat,
+  type ResolvedModelInfo,
+  resolveProviderModelInfo,
+} from './model-utils'
 
 export interface OpencodeProviderConfig {
   providerId: string
   apiKey: string
   baseURL: string
   modelID: string
+  /** Provider format: 'anthropic' or 'openai' — determines SDK package and baseURL handling */
+  format: ProviderFormat
 }
 
 interface ServerState {
@@ -80,20 +87,13 @@ export async function closeOpencodeServer(): Promise<void> {
 /**
  * 确保 baseURL 以 /v1 结尾。
  *
+ * 仅用于 Anthropic format。
  * @ai-sdk/anthropic 的 baseURL 用于构造 {baseURL}/messages 端点，
  * 默认 baseURL 为 https://api.anthropic.com/v1（含 /v1）。
  * 自定义 baseURL 时需保持一致，否则请求路径缺失 /v1 段。
- *
- * 对齐 Anthropic SDK 行为：Anthropic API 端点统一为 {baseURL}/v1/messages。
- *
- * 注意：仅处理 URL 尾部。若 baseURL 在中段包含 /v1/（如 https://proxy/v1/anthropic），
- * 会错误追加。实际场景中 baseURL 来自 ANTHROPIC_BASE_URL 环境变量，
- * 不会出现此情况，如需支持请改为检查整个路径段。
  */
 function normalizeBaseURL(url: string): string {
-  // 去掉尾部斜杠，统一为无尾斜杠
   const trimmed = url.endsWith('/') ? url.slice(0, -1) : url
-  // 已以 /v1 结尾（匹配整个 path 段，避免 /api/v1 或 /v1/ 中段误判）
   if (trimmed.endsWith('/v1')) return trimmed
   return `${trimmed}/v1`
 }
@@ -101,11 +101,13 @@ function normalizeBaseURL(url: string): string {
 function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknown> {
   const provider: Record<string, unknown> = {}
   for (const p of providers) {
+    const isAnthropic = p.format === 'anthropic'
     provider[p.providerId] = {
-      npm: '@ai-sdk/anthropic',
+      npm: isAnthropic ? '@ai-sdk/anthropic' : '@ai-sdk/openai',
       options: {
         apiKey: p.apiKey,
-        baseURL: normalizeBaseURL(p.baseURL),
+        // Anthropic: normalize to /v1; OpenAI: pass through as-is
+        baseURL: isAnthropic ? normalizeBaseURL(p.baseURL) : p.baseURL,
       },
       models: {
         [p.modelID]: {
@@ -141,7 +143,14 @@ async function startServer(
 
 /**
  * 从 model_providers 列表构建 opencode provider 配置。
- * 只提取有 ANTHROPIC_AUTH_TOKEN + model 的 provider。
+ *
+ * Fallback 链（使用共享 resolveProviderModelInfo 确保与 client 端一致）：
+ *   1. ANTHROPIC_AUTH_TOKEN 存在 → anthropic format, modelID 从 ANTHROPIC_MODEL 取
+ *   2. OPENAI_API_KEY 存在 → openai format, modelID 从 OPENAI_MODEL 取
+ *   3. 都不存在 → 跳过此 provider
+ *
+ * 模型名中的 [1m]/[128k] 后缀由 resolveProviderModelInfo 内部剥离。
+ * 不再读取 OPENCODE_MODEL（已废弃）。
  */
 export function buildOpencodeProviders(
   providers: ModelProviderRow[],
@@ -152,23 +161,20 @@ export function buildOpencodeProviders(
   for (const p of providers) {
     if (!agentProviderIds.has(p.id)) continue
 
-    const apiKey = p.env.ANTHROPIC_AUTH_TOKEN
-    const baseURL = p.env.ANTHROPIC_BASE_URL
-    if (!apiKey) continue
+    const info: ResolvedModelInfo | undefined = resolveProviderModelInfo(p.env)
+    if (!info) continue
 
-    const modelFull = p.env.OPENCODE_MODEL || p.env.ANTHROPIC_MODEL
-    if (!modelFull) {
-      console.warn(`[opencode-server] Provider ${p.id} has no model configured, skipping`)
-      continue
-    }
-    const modelID = modelFull.split('/').pop()
-    if (!modelID) continue
+    const isAnthropic = info.format === 'anthropic'
+    const baseURL = isAnthropic
+      ? p.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com'
+      : p.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'
 
     result.push({
       providerId: p.id,
-      apiKey,
-      baseURL: baseURL || 'https://api.anthropic.com',
-      modelID,
+      apiKey: isAnthropic ? p.env.ANTHROPIC_AUTH_TOKEN : p.env.OPENAI_API_KEY,
+      baseURL,
+      modelID: info.modelID,
+      format: info.format,
     })
   }
 

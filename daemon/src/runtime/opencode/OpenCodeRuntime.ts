@@ -11,6 +11,7 @@
  * 4. 返回 OpenCodeRuntimeSession
  */
 
+import { resolveProviderModelInfo } from '../../services/model-utils'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
 
@@ -58,18 +59,11 @@ export class OpenCodeRuntime implements IRuntime {
       this.onSessionReady?.(opencodeSessionId)
     }
 
-    // 提取 providerId + modelId
-    const providerId = options.providerEnv.OPENCODE_PROVIDER_ID
-    const modelFull = options.providerEnv.OPENCODE_MODEL
-    let modelConfig: { providerID: string; modelID: string } | undefined
-    if (modelFull) {
-      const parts = modelFull.split('/')
-      if (parts.length === 2) {
-        // providerID 优先用 OPENCODE_PROVIDER_ID（= model_providers.id）
-        // 回退到 modelFull 中的 provider 部分
-        modelConfig = { providerID: providerId || parts[0], modelID: parts[1] }
-      }
-    }
+    // providerID 由 session-lifecycle 注入（= agent.provider_id）
+    const providerID = options.providerEnv.OPENCODE_PROVIDER_ID
+    // modelID 从共享函数解析（确保与 server 端 buildOpencodeProviders 一致）
+    const info = resolveProviderModelInfo(options.providerEnv)
+    const modelConfig = providerID && info ? { providerID, modelID: info.modelID } : undefined
 
     // agent 名称
     const agentName = options.providerEnv.OPENCODE_AGENT

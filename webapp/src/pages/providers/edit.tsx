@@ -2,14 +2,14 @@
  * Provider Edit Page — 编辑模型配置
  *
  * 表单页风格：Header + 表单区域 + 底部保存按钮 + 删除按钮。
- * ID 只读 + env key-value 编辑器 + 删除确认 Dialog。
+ * ID 只读 + env key-value 编辑器（预设 key + 已有 env + 自定义） + 删除确认 Dialog。
  */
 
 import { Loader2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { EnvKvEditor } from '@/components/env-kv-editor'
+import { EnvKvEditor, filterEmpty } from '@/components/env-kv-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -24,6 +24,7 @@ import {
   FormField,
   Input,
 } from '@/components/ui'
+import { PROVIDER_PRESET_KEYS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
 
 export function ProviderEdit() {
@@ -48,7 +49,14 @@ export function ProviderEdit() {
 
   useEffect(() => {
     if (provider) {
-      setEnv({ ...provider.env })
+      // 合并：已有 env ∪ 预设 key（确保预设 key 始终显示）
+      const merged = { ...provider.env }
+      for (const preset of PROVIDER_PRESET_KEYS) {
+        if (!(preset.key in merged)) {
+          merged[preset.key] = ''
+        }
+      }
+      setEnv(merged)
       setOrder(provider.order != null ? String(provider.order) : '')
     }
   }, [provider])
@@ -81,7 +89,7 @@ export function ProviderEdit() {
     setSaving(true)
     try {
       const orderValue = order.trim() ? Number(order) : null
-      await updateProvider(id, env, orderValue)
+      await updateProvider(id, filterEmpty(env), orderValue)
       toast.success('模型配置已更新')
       navigate(-1)
     } catch (e) {
@@ -130,7 +138,12 @@ export function ProviderEdit() {
           </FormField>
 
           <FormField label="环境变量">
-            <EnvKvEditor value={env} onChange={setEnv} disabled={saving || deleting} />
+            <EnvKvEditor
+              value={env}
+              onChange={setEnv}
+              disabled={saving || deleting}
+              presetKeys={PROVIDER_PRESET_KEYS}
+            />
           </FormField>
         </div>
       </div>

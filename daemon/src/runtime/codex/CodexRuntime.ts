@@ -14,6 +14,7 @@ import { Writable } from 'node:stream'
 
 import { getBeecodeaiDir } from '../../env-config'
 import { BIN_DIR } from '../../services/exec-utils'
+import { parseModelWithContextWindow } from '../../services/model-utils'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
@@ -40,8 +41,8 @@ export class CodexRuntime implements IRuntime {
     // OpenAI-compatible endpoints reject them. Parse the suffix and use it as
     // the default catalog context_window so the model gets the right window size
     // without the provider having to set OPENAI_MODEL_CONTEXT_WINDOW separately.
-    const parsed = parseOpenAIModel(opts.providerEnv.OPENAI_MODEL)
-    const model = parsed?.model || undefined
+    const parsed = parseModelWithContextWindow(opts.providerEnv.OPENAI_MODEL)
+    const model = parsed?.clean || undefined
     const parsedContextWindow = parsed?.contextWindow
 
     // app-server auth 通过环境变量 + CLI args 传递：
@@ -211,39 +212,6 @@ export class CodexRuntime implements IRuntime {
     // canResume 无 apiKey 上下文，实际判断在 openCodexSession:
     //   session.runtime_session_id 存在 → createSession({extSessionId}) → resume
     return false
-  }
-}
-
-/**
- * Suffix-to-token multiplier for context-length suffixes.
- * 1k = 1000, 1m = 1,000,000 (decimal, per Boss).
- */
-const SUFFIX_MULTIPLIERS: Record<string, number> = { k: 1000, m: 1000 * 1000 }
-
-/**
- * Parse an Anthropic-style model name with optional context-length suffix.
- * Returns the clean model name and the context window size in tokens.
- *
- * Examples:
- *   "mimo-v2.5-pro[1m]"     → { model: "mimo-v2.5-pro",     contextWindow: 1000000 }
- *   "deepseek-v4-pro[128k]" → { model: "deepseek-v4-pro",   contextWindow: 128000  }
- *   "gpt-5.5"               → { model: "gpt-5.5",           contextWindow: undefined }
- */
-const MODEL_SUFFIX_RE = /\[([\d.]+)([km])\]$/i
-
-function parseOpenAIModel(
-  raw: string | undefined,
-): { model: string; contextWindow: number | undefined } | undefined {
-  if (!raw) return undefined
-  const match = raw.match(MODEL_SUFFIX_RE)
-  if (!match) return { model: raw, contextWindow: undefined }
-  const value = Number.parseFloat(match[1]!)
-  const unit = match[2]!.toLowerCase()
-  const multiplier = SUFFIX_MULTIPLIERS[unit]
-  if (!multiplier || Number.isNaN(value)) return { model: raw, contextWindow: undefined }
-  return {
-    model: raw.slice(0, match.index).trim(),
-    contextWindow: Math.round(value * multiplier),
   }
 }
 
