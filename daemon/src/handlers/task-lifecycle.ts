@@ -4,7 +4,6 @@
  * 包含内部 helper 函数：closeTaskSessions、buildCloseEvent
  */
 import { parseInbound } from '../api-helpers'
-import { getAgent } from '../db/agents'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { closeSession, listUnfinishedSessions } from '../db/sessions'
@@ -22,6 +21,7 @@ import {
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { toSessionRowOut } from '../services/session-status'
+import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastSessionUpdated, broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from './task-event'
 import { createNextRecurringInstance } from './task-recurring'
@@ -234,15 +234,9 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     ? (getTask(db, params.id)?.agent_ids ?? [])
     : []
   const agentsToAdd = stageRow
-    ? stageRow.mentioned_agent_ids
-        .filter((agentId) => {
-          const exists = getAgent(db, agentId) !== undefined
-          if (!exists) {
-            console.warn(`[task-lifecycle] 忽略不存在的 Agent: "${agentId}"`)
-          }
-          return exists
-        })
-        .filter((agentId) => !currentAgents.includes(agentId))
+    ? filterExistingAgents(db, stageRow.mentioned_agent_ids, 'task-lifecycle').filter(
+        (agentId) => !currentAgents.includes(agentId),
+      )
     : []
 
   // 确定 content：优先使用 params.comment，其次使用 stage 的 auto_comment
