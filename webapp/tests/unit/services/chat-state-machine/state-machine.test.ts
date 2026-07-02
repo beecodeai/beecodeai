@@ -639,7 +639,7 @@ describe('chat-state-machine: TC-07 subagent task', () => {
 })
 
 describe('chat-state-machine: TC-08 error handling', () => {
-  it('error_during_execution marks turn as complete with [已中断] block', () => {
+  it('error_during_execution with errors array → shows error block', () => {
     const messages = [
       {
         type: 'user',
@@ -664,6 +664,43 @@ describe('chat-state-machine: TC-08 error handling', () => {
         permission_denials: [],
         errors: ['API timeout'],
         terminal_reason: 'other',
+      },
+    ] as unknown as SDKMessage[]
+    const data = buildStateFromEvents(messages)
+    // errors 数组非空 → daemon 注入的 API 错误，status 为 error
+    expect(data.turns[0].assistantResponse?.status).toBe('error')
+    const blocks = data.turns[0].assistantResponse?.blocks ?? []
+    const hasError = blocks.some(
+      (b) => b.type === 'text' && (b as { content?: string }).content?.includes('API timeout'),
+    )
+    expect(hasError).toBe(true)
+  })
+
+  it('error_during_execution without errors → marks turn as complete with [已中断] block', () => {
+    const messages = [
+      {
+        type: 'user',
+        uuid: 'u1',
+        session_id: 's1',
+        message: { role: 'user', content: [{ type: 'text', text: 'test' }] },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'result',
+        subtype: 'error_during_execution',
+        uuid: 'r1',
+        session_id: 's1',
+        duration_ms: 100,
+        duration_api_ms: 80,
+        is_error: true,
+        num_turns: 1,
+        stop_reason: null,
+        total_cost_usd: 0,
+        usage: {},
+        modelUsage: {},
+        permission_denials: [],
+        // 无 errors 数组 → 用户中断（Claude SDK 原生行为）
+        terminal_reason: 'interrupted',
       },
     ] as unknown as SDKMessage[]
     const data = buildStateFromEvents(messages)
