@@ -5,8 +5,8 @@
  * Agent 消息：白色气泡（左侧）
  *
  * Agent 长评论（超过 160vh 阈值）支持折叠/展开：
- * - 默认折叠：max-h-[160vh] + 渐变遮罩 + "展开全文" 按钮
- * - 展开后：完整内容 + "收起" 按钮
+ * - 折叠态：max-h-[160vh] + overflow-hidden + 渐变遮罩 + "展开全文" 按钮
+ * - 展开态：max-h-[160vh] + overflow-auto（同高度内部滚动，避免页面跳动）+ "收起" 按钮
  * - 折叠状态由父组件管理，页面级保持
  *
  * 乐观更新状态（仅 human 消息）：
@@ -77,42 +77,7 @@ export const CommentCard = memo(function CommentCard({
 
   const isCollapsed = isLong && !expanded
 
-  // 展开/折叠时保存并恢复滚动位置，避免页面跳动
-  const savedScrollTopRef = useRef(0)
-  const prevExpandedRef = useRef(expanded)
-
-  useLayoutEffect(() => {
-    // expanded 变化时，恢复到切换前的滚动位置
-    if (prevExpandedRef.current === expanded) return
-    prevExpandedRef.current = expanded
-
-    const saved = savedScrollTopRef.current
-    if (saved <= 0 || !contentRef.current) return
-    savedScrollTopRef.current = 0
-
-    const el = contentRef.current
-    const scroller = el.closest('[data-virtuoso-scroller]') as HTMLElement | null
-    if (!scroller) return
-
-    // 立即设置（layout 前），overflow-anchor:none 阻止浏览器调整
-    if (Math.abs(scroller.scrollTop - saved) > 1) {
-      scroller.scrollTop = saved
-    }
-
-    // layout + ResizeObserver 后再次恢复（Virtuoso 可能在 ResizeObserver 中调整了位置）
-    requestAnimationFrame(() => {
-      if (el.isConnected && Math.abs(scroller.scrollTop - saved) > 1) {
-        scroller.scrollTop = saved
-      }
-    })
-  })
-
   const handleExpandToggle = useCallback(() => {
-    // 切换前保存当前滚动位置
-    const scroller = contentRef.current?.closest('[data-virtuoso-scroller]') as HTMLElement | null
-    if (scroller) {
-      savedScrollTopRef.current = scroller.scrollTop
-    }
     onToggleExpand?.()
   }, [onToggleExpand])
 
@@ -171,16 +136,24 @@ export const CommentCard = memo(function CommentCard({
               : 'bg-white text-foreground rounded-tl-md',
           )}
         >
-          {/* 内容区域：Agent 长评论折叠时限制高度 */}
+          {/* 内容区域：Agent 长评论始终限制高度，展开时内部滚动，避免页面跳动 */}
           <div
             ref={isHuman ? undefined : contentRef}
             className={cn(
               'relative',
-              isCollapsed && 'overflow-hidden',
               !isHuman && 'px-4 py-2.5',
-              isLong && !isHuman && '[overflow-anchor:none]',
+              isCollapsed && 'overflow-hidden',
+              isLong && !isHuman && !isCollapsed && 'overflow-auto',
             )}
-            style={isCollapsed ? { maxHeight: COLLAPSE_MAX_HEIGHT } : undefined}
+            style={
+              isLong && !isHuman
+                ? {
+                    maxHeight: COLLAPSE_MAX_HEIGHT,
+                    WebkitOverflowScrolling: 'touch',
+                    overscrollBehavior: 'contain',
+                  }
+                : undefined
+            }
           >
             <MarkdownRenderer
               content={comment.content}
