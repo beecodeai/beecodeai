@@ -6,7 +6,7 @@
  *
  * Agent 长评论（超过 160vh 阈值）支持折叠/展开：
  * - 折叠态：max-h-[160vh] + overflow-hidden + 渐变遮罩 + "展开全文" 按钮
- * - 展开态：max-h-[160vh] + overflow-auto（同高度内部滚动，避免页面跳动）+ "收起" 按钮
+ * - 展开时平滑滚动到评论顶部，全高度页面滚动 + "收起" 按钮
  * - 折叠状态由父组件管理，页面级保持
  *
  * 乐观更新状态（仅 human 消息）：
@@ -22,7 +22,7 @@ import type { CommentEvent } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { formatDateTime } from '@/utils/time-format.js'
 
-/** Agent 评论内容最大高度（160vh），折叠态和展开态统一使用此值保持 card 高度不变 */
+/** Agent 长评论折叠态最大高度（160vh） */
 const LONG_COMMENT_MAX_HEIGHT = '160vh'
 
 interface CommentCardProps {
@@ -78,8 +78,13 @@ export const CommentCard = memo(function CommentCard({
   const isCollapsed = isLong && !expanded
 
   const handleExpandToggle = useCallback(() => {
+    // 展开时：先平滑滚到评论顶部，展开的内容在视口下方自然呈现，避免页面跳动
+    if (!expanded && contentRef.current) {
+      const cardEl = contentRef.current.closest('.flex.flex-col') as HTMLElement | null
+      cardEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
     onToggleExpand?.()
-  }, [onToggleExpand])
+  }, [expanded, onToggleExpand])
 
   // 复制评论 Markdown 内容
   const [copied, setCopied] = useState(false)
@@ -136,24 +141,11 @@ export const CommentCard = memo(function CommentCard({
               : 'bg-white text-foreground rounded-tl-md',
           )}
         >
-          {/* 内容区域：Agent 长评论始终限制高度，展开时内部滚动，避免页面跳动 */}
+          {/* 内容区域：Agent 长评论折叠时限制高度，展开后全高度页面滚动 */}
           <div
             ref={isHuman ? undefined : contentRef}
-            className={cn(
-              'relative',
-              !isHuman && 'px-4 py-2.5',
-              isCollapsed && 'overflow-hidden',
-              isLong && !isHuman && !isCollapsed && 'overflow-auto',
-            )}
-            style={
-              isLong && !isHuman
-                ? {
-                    maxHeight: LONG_COMMENT_MAX_HEIGHT,
-                    WebkitOverflowScrolling: 'touch',
-                    overscrollBehavior: 'contain',
-                  }
-                : undefined
-            }
+            className={cn('relative', !isHuman && 'px-4 py-2.5', isCollapsed && 'overflow-hidden')}
+            style={isCollapsed ? { maxHeight: LONG_COMMENT_MAX_HEIGHT } : undefined}
           >
             <MarkdownRenderer
               content={comment.content}
