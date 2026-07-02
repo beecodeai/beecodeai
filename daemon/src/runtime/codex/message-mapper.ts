@@ -23,7 +23,7 @@ interface UserInput {
 
 interface FileUpdateChange {
   path: string
-  kind: string
+  kind: { type: 'add' | 'update' | 'delete'; move_path: string | null }
   diff: string
 }
 
@@ -130,20 +130,32 @@ function convertCommandExecution(item: CommandExecutionItem): RuntimeMessage[] {
 }
 
 function convertFileChange(item: FileChangeItem): RuntimeMessage[] {
-  return [
-    {
-      type: 'system',
-      subtype: 'file_change',
-      data: {
-        changes: item.changes.map((ch) => ({
-          path: ch.path,
-          kind: ch.kind,
-          diff: ch.diff,
-        })),
-        status: item.status,
-      },
-    },
-  ]
+  const msgs: RuntimeMessage[] = []
+
+  for (const ch of item.changes) {
+    // Map kind.type to a Claude-SDK-aligned tool name so users can see file
+    // operations in the frontend (previously system/file_change was invisible).
+    // add→Write, update→Edit, delete→Write (overwrite/remove)
+    const toolName = ch.kind.type === 'add' ? 'Write' : ch.kind.type === 'delete' ? 'Write' : 'Edit'
+
+    const tuId = nextToolUseId()
+
+    msgs.push({
+      type: 'tool_use',
+      id: tuId,
+      name: toolName,
+      input: { file_path: ch.path },
+    })
+
+    msgs.push({
+      type: 'tool_result',
+      tool_use_id: tuId,
+      content: ch.diff,
+      is_error: item.status === 'failed',
+    })
+  }
+
+  return msgs
 }
 
 function convertMcpToolCall(item: McpToolCallItem): RuntimeMessage[] {

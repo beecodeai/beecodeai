@@ -84,6 +84,20 @@ export class CodexRuntime implements IRuntime {
     if (model) {
       args.push('--config', `model="${model}"`)
     }
+    // Optional model metadata — suppresses "Model metadata for X not found" warnings
+    // when using non-OpenAI models (Mimo, DeepSeek, etc.) that aren't in Codex's
+    // built-in model catalog. Configurable via provider env so gpt55/example
+    // aren't affected.
+    const modelReasoningEffort = opts.providerEnv.OPENAI_MODEL_REASONING_EFFORT
+    const modelContextWindow = opts.providerEnv.OPENAI_MODEL_CONTEXT_WINDOW
+    if (modelReasoningEffort) {
+      args.push('--config', `model_reasoning_effort="${modelReasoningEffort}"`)
+      args.push('--config', `model_supports_reasoning_summaries=true`)
+      args.push('--config', `model_reasoning_summary="none"`)
+    }
+    if (modelContextWindow) {
+      args.push('--config', `model_context_window=${modelContextWindow}`)
+    }
 
     // 延迟 import 避免 Claude 路径加载 app-server 依赖
     const { createClient } = await import('codex-app-server-client')
