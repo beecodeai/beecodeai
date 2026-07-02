@@ -186,7 +186,7 @@ export function createReplyReminderStopHook(taskId: string, agentId: string): Ho
       const task = getTask(getDatabase(), taskId)
       if (!task) return {}
 
-      isSoleAgent = task.agent_ids.length <= 1
+      isSoleAgent = task.agent_ids.length === 1
 
       // Gate 3: 查待回复评论
       const lastReplyId = getLastAgentReplyId(taskId, agentId)
@@ -235,7 +235,7 @@ export function buildReplyReminderStopHooks(
 
   return [
     {
-      matcher: '', // Stop 非工具事件，matcher 不使用但 TypeScript 要求非空
+      // Stop 非工具事件，matcher 可选，省略以符合 SDK 文档建议
       hooks: [createReplyReminderStopHook(taskId, agentId)],
     },
   ]

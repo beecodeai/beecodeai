@@ -6,12 +6,13 @@
  * 2. 多 Agent + 评论 @ 了当前 agent → 强提醒 block
  * 3. 多 Agent + 评论未 @ 当前 agent → 软提醒 block
  * 4. Agent 已回复 → 放行
- * 5. 无待回复评论 → 放行
- * 6. stop_hook_active=true → 放行（防死循环）
- * 7. task 不存在 → fail-open 放行
- * 8. task_created 带 content → 计入待回复
- * 9. Agent 互 @ → 强提醒 block
- * 10. 多条待回复 → 正确计数
+ * 5. Agent 回复后又来新评论 → 重新 block
+ * 6. 无待回复评论 → 放行
+ * 7. stop_hook_active=true → 放行（防死循环）
+ * 8. task 不存在 → fail-open 放行
+ * 9. task_created 带 content → 计入待回复
+ * 10. Agent 互 @ → 强提醒 block
+ * 11. 多条待回复 → 正确计数
  */
 
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -57,7 +58,7 @@ describe('buildReplyReminderStopHooks', () => {
     const hooks = buildReplyReminderStopHooks('task-1', 'agent-a')
     expect(hooks).toHaveLength(1)
     expect(hooks[0].hooks).toHaveLength(1)
-    expect(hooks[0].matcher).toBe('')
+    expect(hooks[0].matcher).toBeUndefined()
   })
 })
 
@@ -104,17 +105,10 @@ describe('createReplyReminderStopHook', () => {
     return taskDbModule.getTask(db, task.id)!
   }
 
-  /** 辅助：插入 human comment 事件 */
-  async function addHumanComment(taskId: string, content: string): Promise<number> {
-    const db = dbModule.getDatabase()
-    const sqlite = db.$client as unknown as import('better-sqlite3').default
-    const maxIdRow = sqlite
-      .prepare('SELECT COALESCE(MAX(id), 0) + 1 as next_id FROM task_events')
-      .get() as { next_id: number }
-    const nextId = maxIdRow.next_id
-
+  /** 辅助：插入 human comment 事件（id 传 0，由 handleTaskEventSync 自动分配自增 id） */
+  async function addHumanComment(taskId: string, content: string): Promise<void> {
     await taskEventModule.handleTaskEvent({
-      id: nextId,
+      id: 0,
       task_id: taskId,
       type: 'comment',
       author_id: null,
@@ -123,24 +117,12 @@ describe('createReplyReminderStopHook', () => {
       created_at: Date.now(),
       content,
     })
-    return nextId
   }
 
-  /** 辅助：插入 agent comment 事件 */
-  async function addAgentComment(
-    taskId: string,
-    agentId: string,
-    content: string,
-  ): Promise<number> {
-    const db = dbModule.getDatabase()
-    const sqlite = db.$client as unknown as import('better-sqlite3').default
-    const maxIdRow = sqlite
-      .prepare('SELECT COALESCE(MAX(id), 0) + 1 as next_id FROM task_events')
-      .get() as { next_id: number }
-    const nextId = maxIdRow.next_id
-
+  /** 辅助：插入 agent comment 事件（id 传 0，由 handleTaskEventSync 自动分配自增 id） */
+  async function addAgentComment(taskId: string, agentId: string, content: string): Promise<void> {
     await taskEventModule.handleTaskEvent({
-      id: nextId,
+      id: 0,
       task_id: taskId,
       type: 'comment',
       author_id: agentId,
@@ -149,7 +131,6 @@ describe('createReplyReminderStopHook', () => {
       created_at: Date.now(),
       content,
     })
-    return nextId
   }
 
   /** 调用 hook 并安全返回 */
@@ -219,7 +200,21 @@ describe('createReplyReminderStopHook', () => {
   })
 
   // ========================================================================
-  // 场景 5: 无待回复评论 → 放行
+  // 场景 5: Agent 回复后 Boss 又发新评论 → 重新 block
+  // ========================================================================
+  it('Agent 回复后 Boss 又发新评论 → 重新 block', async () => {
+    const task = createTaskWithAgentIds('repo-1', '测试任务', ['agent-a'])
+    await addHumanComment(task.id, 'Boss 第一条评论')
+    await addAgentComment(task.id, 'agent-a', '收到，已处理第一条')
+    await addHumanComment(task.id, 'Boss 第二条评论')
+
+    const result = await callHook(task.id, 'agent-a', makeStopInput())
+    expect(result.blocked).toBe(true)
+    expect(result.reason).toContain('beecodeai comment create')
+  })
+
+  // ========================================================================
+  // 场景 6: 无待回复评论 → 放行
   // ========================================================================
   it('无待回复评论 → 放行', async () => {
     const task = createTaskWithAgentIds('repo-1', '测试任务', ['agent-a'])
@@ -230,7 +225,7 @@ describe('createReplyReminderStopHook', () => {
   })
 
   // ========================================================================
-  // 场景 6: stop_hook_active=true → 放行（防死循环）
+  // 场景 7: stop_hook_active=true → 放行（防死循环）
   // ========================================================================
   it('stop_hook_active=true → 放行（防死循环优先于业务判断）', async () => {
     const task = createTaskWithAgentIds('repo-1', '测试任务', ['agent-a'])
@@ -248,7 +243,7 @@ describe('createReplyReminderStopHook', () => {
   })
 
   // ========================================================================
-  // 场景 7: task 不存在 → 放行（fail-open）
+  // 场景 8: task 不存在 → 放行（fail-open）
   // ========================================================================
   it('task 不存在 → 放行', async () => {
     const result = await callHook('nonexistent-task', 'agent-a', makeStopInput())
@@ -256,7 +251,7 @@ describe('createReplyReminderStopHook', () => {
   })
 
   // ========================================================================
-  // 场景 8: task_created 带 content → 算作待回复
+  // 场景 9: task_created 带 content → 算作待回复
   // ========================================================================
   it('task_created 带 content → 计入待回复', async () => {
     const db = dbModule.getDatabase()
@@ -269,12 +264,9 @@ describe('createReplyReminderStopHook', () => {
       .prepare('UPDATE tasks SET agent_ids = ? WHERE id = ?')
       .run(JSON.stringify(['agent-a']), task.id)
 
-    // 插入带 content 的 task_created 事件
-    const maxIdRow = sqlite
-      .prepare('SELECT COALESCE(MAX(id), 0) + 1 as next_id FROM task_events')
-      .get() as { next_id: number }
+    // 插入带 content 的 task_created 事件（id 传 0，由 handleTaskEventSync 自动分配自增 id）
     await taskEventModule.handleTaskEvent({
-      id: maxIdRow.next_id,
+      id: 0,
       task_id: task.id,
       type: 'task_created',
       author_id: null,
@@ -291,7 +283,7 @@ describe('createReplyReminderStopHook', () => {
   })
 
   // ========================================================================
-  // 场景 9: Agent 互 @ → 强提醒
+  // 场景 10: Agent 互 @ → 强提醒
   // ========================================================================
   it('Agent 互 @：当前 agent 被 @ → 强提醒 block', async () => {
     const task = createTaskWithAgentIds('repo-1', '测试任务', ['agent-a', 'agent-b'])
@@ -308,7 +300,7 @@ describe('createReplyReminderStopHook', () => {
   })
 
   // ========================================================================
-  // 场景 10: 多条待回复 → 正确计数
+  // 场景 11: 多条待回复 → 正确计数
   // ========================================================================
   it('多条待回复评论 → 提醒包含正确的条数', async () => {
     const task = createTaskWithAgentIds('repo-1', '测试任务', ['agent-a'])
