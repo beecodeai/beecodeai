@@ -13,7 +13,8 @@ echo "[init] 安装 webapp 依赖..."
 (cd webapp && npm ci)
 
 # 开发数据库：本地生产库路径通过 BEECODEAI_DEV_DB 环境变量注入，不写死进 git。
-# 首次开发时从生产拷贝：cp ~/.beecodeai-v4/beecodeai-v4.db daemon/data/beecodeai-dev.db
+# 首次开发时从生产拷贝（例子）：cp ~/.beecodeai-v4/beecodeai-v4.db daemon/data/beecodeai-dev.db
+# 路径跟随 BEECODEAI_ENV：v4→~/.beecodeai-v4/，v5→~/.beecodeai-v5/，prod→~/.beecodeai/
 if [[ -n "${BEECODEAI_DEV_DB:-}" && -f "${BEECODEAI_DEV_DB}" ]]; then
   mkdir -p daemon/data
   cp "${BEECODEAI_DEV_DB}" daemon/data/beecodeai-dev.db

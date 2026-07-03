@@ -213,10 +213,10 @@ function parseArgs(): Record<string, string | boolean> {
   return args
 }
 
-/** 生产库路径 */
-function getProdDbPath(): string {
-  const home = process.env.HOME || '/home/ubuntu'
-  return join(home, '.beecodeai-v4', 'beecodeai-v4.db')
+/** 默认数据库路径（跟随 BEECODEAI_ENV，未设则 dev→data/） */
+async function getDefaultDbPath(): Promise<string> {
+  const { getBeecodeaiDir, getEnvSuffix } = await import('../../src/env-config.js')
+  return join(getBeecodeaiDir(), `beecodeai${getEnvSuffix()}.db`)
 }
 
 /** Codex sessions 目录 */
@@ -1098,7 +1098,7 @@ Agent Session 消息转换验证脚本
   --session-id <id>      验证特定 session
   --task-id <id>         验证某个 task 的所有非 Claude session
   --runtime <type>       只验证特定 runtime (codex|opencode)
-  --db-path <path>       数据库路径（默认: 生产库 ~/.beecodeai-v4/beecodeai-v4.db）
+  --db-path <path>       数据库路径（默认跟随 BEECODEAI_ENV，未设则 dev→data/）
   --output-dir <dir>     报告输出目录（默认: tmp/）
   --help                 显示此帮助
 
@@ -1110,7 +1110,7 @@ Agent Session 消息转换验证脚本
     return
   }
 
-  const dbPath = (args['db-path'] as string) || getProdDbPath()
+  const dbPath = (args['db-path'] as string) || (await getDefaultDbPath())
   const outputDir = (args['output-dir'] as string) || join(process.cwd(), 'tmp')
 
   console.log(`数据库: ${dbPath}`)
