@@ -9,7 +9,7 @@
  */
 
 import { Eye, EyeOff } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CustomVarsCard } from '@/components/custom-vars-card'
 import { Input, type InputProps } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card'
@@ -155,10 +155,13 @@ export function EnvKvEditor({
   presetGroups,
   presetKeys,
 }: EnvKvEditorProps) {
-  const groups: PresetEnvGroup[] =
-    presetGroups ??
-    (presetKeys?.length ? [{ id: '_flat', title: '预设变量', keys: presetKeys }] : [])
-  const keySet = presetKeySet(groups)
+  const groups = useMemo<PresetEnvGroup[]>(
+    () =>
+      presetGroups ??
+      (presetKeys?.length ? [{ id: '_flat', title: '预设变量', keys: presetKeys }] : []),
+    [presetGroups, presetKeys],
+  )
+  const keySet = useMemo(() => presetKeySet(groups), [groups])
 
   function updatePreset(key: string, val: string) {
     onChange({ ...value, [key]: val })
