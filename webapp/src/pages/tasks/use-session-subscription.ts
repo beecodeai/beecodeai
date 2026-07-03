@@ -28,14 +28,13 @@ interface UseSessionSubscriptionOptions {
 export function useSessionSubscription({
   sessionId,
   session,
-  taskId,
+  taskId: _taskId,
 }: UseSessionSubscriptionOptions): {
   sessionFailed: boolean
   messagesLoading: boolean
   messagesError: string | null
   retryLoad: () => void
 } {
-  const [sessionFailed, setSessionFailed] = useState(false)
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [messagesError, setMessagesError] = useState<string | null>(null)
   const subscribedSidRef = useRef<string | null>(null)
@@ -164,19 +163,9 @@ export function useSessionSubscription({
     }
   }, [])
 
-  // ─── 监听 SessionTerminated 事件 ──────────────────────────────────
+  // ─── 从 session.status 直接派生 sessionFailed ────────────────────
 
-  useEffect(() => {
-    if (!sessionId) return
-
-    // 检查 session 是否已经结束
-    const currentSession = useSessionStore
-      .getState()
-      .sessions[taskId ?? '']?.find((s) => s.id === sessionId)
-    if (currentSession && isTerminalSessionStatus(currentSession.status)) {
-      setSessionFailed(currentSession.status === 'failed')
-    }
-  }, [sessionId, taskId])
+  const sessionFailed = session ? session.status === 'failed' : false
 
   return { sessionFailed, messagesLoading, messagesError, retryLoad }
 }

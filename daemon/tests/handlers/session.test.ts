@@ -351,6 +351,22 @@ describe('handleSessionGetMessages: stale session recovery', () => {
     expect(r).toHaveProperty('messages')
     expect(r.messages).toEqual(fakeMessages)
   })
+
+  it('should call registry.close when ensureSessionOpen throws (兜底清理)', async () => {
+    // Bug #8: ensureSessionOpen 失败后 registry entry 可能残留，此处兜底清理
+    const ctx = createMockContext()
+    const fakeSession = createFakeSession({ ended_at: null })
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
+    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(undefined)
+    vi.mocked(ctx.registry.close).mockResolvedValue(undefined)
+    vi.mocked(ensureSessionOpen).mockRejectedValueOnce(new Error('spawn failed'))
+    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue([])
+
+    await handleSessionGetMessages(ctx, { session_id: 's1' })
+
+    // 兜底清理：ensureSessionOpen 抛错后，catch 块应调用 ctx.registry.close
+    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+  })
 })
 
 // ─── handleSessionInterrupt ────────────────────────────────────────

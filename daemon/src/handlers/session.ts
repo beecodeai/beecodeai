@@ -100,6 +100,15 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
         `[session/getMessages] Failed to restart session ${params.session_id}:`,
         e instanceof Error ? e.message : String(e),
       )
+      // 兜底清理：ensureSessionOpen 内部 throw 前已调用 markSessionFailed
+      // （含 closeSession + system comment），此处只补充清理 registry 中
+      // 可能残留的 preparing entry（markSessionFailed 的 registry.close 是
+      // fire-and-forget，异步失败时 entry 会残留）
+      try {
+        ctx.registry.close(params.session_id).catch(() => undefined)
+      } catch {
+        // best-effort
+      }
     }
   }
 

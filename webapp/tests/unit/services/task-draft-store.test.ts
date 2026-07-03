@@ -44,6 +44,19 @@ describe('task-draft-store', () => {
     expect(s.images[0].path).toBe('task1/bbb.jpg')
   })
 
+  it('clearDraft 删除 key 而非重置空值', () => {
+    useTaskDraftStore.getState().setDraft(taskId, 'hello', [img1])
+    expect(taskId in useTaskDraftStore.getState().drafts).toBe(true)
+    useTaskDraftStore.getState().clearDraft(taskId)
+    // key 从 drafts 对象中删除，防止无限膨胀
+    expect(taskId in useTaskDraftStore.getState().drafts).toBe(false)
+  })
+
+  it('clearDraft 空值不抛错（幂等）', () => {
+    // clearDraft 对不存在的 taskId 直接返回原 state
+    expect(() => useTaskDraftStore.getState().clearDraft('nonexistent')).not.toThrow()
+  })
+
   it('clearDraft 清空所有内容', () => {
     useTaskDraftStore.getState().setDraft(taskId, 'hello', [img1])
     useTaskDraftStore.getState().clearDraft(taskId)

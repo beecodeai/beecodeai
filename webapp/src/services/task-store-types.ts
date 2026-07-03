@@ -91,6 +91,7 @@ export interface TaskActions {
   getGroupedTasks: (
     collectionId?: number,
     tasksOverride?: Record<string, TaskConfig>,
+    collections?: import('./collection-store.js').CollectionConfig[],
   ) => GroupedTasks
   getTask: (id: string) => TaskConfig | undefined
   clearError: () => void

@@ -337,6 +337,42 @@ describe('handleStreamWebSocket — unsubscribe-task', () => {
     expect(ws.sent.length).toBe(before) // 不再推送
   })
 
+  it('同一 WS 对同一 taskId 重复 subscribe 不累积 listener', () => {
+    // Bug #7: 重复 subscribe 覆盖 taskSubscriptions 条目但旧 listener 残留全局 Map
+    vi.mocked(getTask).mockReturnValue(makeTask())
+    vi.mocked(getFirstTaskEventId).mockReturnValue(0)
+    vi.mocked(listTaskEvents).mockReturnValue([])
+
+    const registry = setupRegistry()
+    const ws = new FakeWebSocket()
+    handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
+
+    // 第一次 subscribe
+    ws.recv({ type: 'subscribe-task', requestId: 'r1', taskId: 'repo1_1' })
+    const afterFirst = ws.sent.length
+
+    // 第二次 subscribe（同一 taskId，同一 WS）
+    ws.recv({ type: 'subscribe-task', requestId: 'r2', taskId: 'repo1_1' })
+    // 应有两次 subscribe-task-response（无重复 listener 导致重复推送）
+    const afterSecond = ws.sent.length
+    expect(afterSecond).toBe(afterFirst + 1)
+
+    // 广播事件 → 只推送一次（旧 listener 已被 unregister）
+    ws.sent = []
+    broadcastToTaskSubscribers('repo1_1', {
+      id: 99,
+      task_id: 'repo1_1',
+      type: 'comment',
+      author_id: null,
+      author_type: 'human',
+      created_at: 0,
+      content: 'after re-subscribe',
+    })
+    expect(ws.sent.length).toBe(1)
+    expect((ws.sent[0] as { type: string }).type).toBe('task-event')
+    expect((ws.sent[0] as { event: { id: number } }).event.id).toBe(99)
+  })
+
   it('cleans up task subscriptions on ws close', () => {
     vi.mocked(getTask).mockReturnValue(makeTask())
     vi.mocked(getFirstTaskEventId).mockReturnValue(0)

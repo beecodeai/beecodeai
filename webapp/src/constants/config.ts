@@ -5,7 +5,7 @@
 import { APP_ENV } from './env'
 
 /** env 对应的 key 后缀：prod → ''（无后缀），其他 → '_v4' / '_dev' 等 */
-const KEY_SUFFIX = APP_ENV === 'prod' ? '' : `_${APP_ENV}`
+export const KEY_SUFFIX = APP_ENV === 'prod' ? '' : `_${APP_ENV}`
 
 /** localStorage 存储键 */
 export const STORAGE_KEYS = {
