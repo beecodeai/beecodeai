@@ -9,7 +9,7 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp, truncate } from '../formatter'
-import { apiCall, getAgentId, getAuthorTaskId, output, withErrorHandling } from '../shared'
+import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
 
 const COMMENT_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
@@ -65,9 +65,9 @@ export function registerCommentCommands(program: Command): void {
         const params: Record<string, unknown> = {
           task_id: opts.taskId,
           content: opts.content,
-          author_id: getAgentId(),
+          author_id: requireAgentId(),
           author_type: 'agent' as const,
-          author_task_id: getAuthorTaskId() ?? undefined,
+          author_task_id: requireTaskId(),
         }
         if (opts.stage) {
           params.stage = opts.stage

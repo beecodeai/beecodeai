@@ -18,14 +18,14 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, getAgentId, getAuthorTaskId, output, withErrorHandling } from '../shared'
+import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
 
 /** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
-function author(): { author_id: string; author_type: 'agent'; author_task_id?: string } {
+function author(): { author_id: string; author_type: 'agent'; author_task_id: string } {
   return {
-    author_id: getAgentId(),
+    author_id: requireAgentId(),
     author_type: 'agent',
-    author_task_id: getAuthorTaskId() ?? undefined,
+    author_task_id: requireTaskId(),
   }
 }
 

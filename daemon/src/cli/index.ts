@@ -19,7 +19,7 @@ import { registerRepoCommands } from './commands/repo.js'
 import { registerStageCommands } from './commands/stage.js'
 import { registerTaskCommands } from './commands/task.js'
 import { registerUploadCommands } from './commands/upload.js'
-import { assertAgentId, isDaemonOpsCommand, setGlobalOpts } from './shared.js'
+import { setGlobalOpts } from './shared.js'
 
 const program = new Command()
 
@@ -43,16 +43,10 @@ program.action(() => {
   import('../index.js')
 })
 
-// 解析前设置全局选项 + 校验 agent 身份（daemon 运维子命令豁免）
-program.hook('preAction', (thisCommand, actionCommand) => {
+// 解析前设置全局选项
+program.hook('preAction', (thisCommand) => {
   const root = thisCommand.parent ?? thisCommand
   setGlobalOpts(root.opts())
-  // actionCommand 是真正触发 action 的叶子命令（如 'status' under 'daemon'）
-  const parentName = actionCommand.parent?.name()
-  const commandPath = parentName ? `${parentName} ${actionCommand.name()}` : actionCommand.name()
-  if (!isDaemonOpsCommand(commandPath)) {
-    assertAgentId()
-  }
 })
 
 program.parse()
