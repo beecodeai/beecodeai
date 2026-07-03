@@ -71,43 +71,33 @@ export function resolveAgentIdFromCwd(_cwd?: string): string | null {
 }
 
 /**
- * 读取当前调用者的 agent id
+ * 读取当前调用者的 agent id（尽力获取，不抛异常）
  *
  * 优先级：
  * 1. BEECODEAI_AGENT_ID 环境变量（Claude SDK / Codex app-server env 注入）
  * 2. CWD 路径解析（所有 runtime 通用兜底，OpenCode 等无法注入 env 的场景）
+ *
+ * @returns agent id，无法确定时返回 null
  */
-export function getAgentId(): string {
+export function getAgentId(): string | null {
   const id = process.env.BEECODEAI_AGENT_ID
   if (id) return id
 
-  const fromCwd = resolveAgentIdFromCwd()
-  if (fromCwd) return fromCwd
-
-  throw new Error('BEECODEAI_AGENT_ID 环境变量未设置，且无法从工作目录解析 Agent 身份')
+  return resolveAgentIdFromCwd()
 }
 
-const DAEMON_OPS_COMMANDS = [
-  'run',
-  'install',
-  'uninstall',
-  'start',
-  'stop',
-  'restart',
-  'status',
-  'logs',
-]
-
 /**
- * 判断命令路径是否是 daemon 运维子命令（豁免 BEECODEAI_AGENT_ID 检查）
+ * 必须获取 agent id，取不到抛异常
  *
- * daemon run/install/uninstall/start/stop/restart/status/logs 是开发者运维用，
- * 不需要 agent 身份。
+ * 适用场景：task create/close/update...、comment create 等写命令。
+ * 异常由 withErrorHandling 捕获 → 打印错误信息 → exit(1)。
  */
-export function isDaemonOpsCommand(commandPath: string): boolean {
-  if (!commandPath.startsWith('daemon ')) return false
-  const subcommand = commandPath.slice('daemon '.length).trim().split(/\s+/)[0]
-  return DAEMON_OPS_COMMANDS.includes(subcommand)
+export function requireAgentId(): string {
+  const id = getAgentId()
+  if (!id) {
+    throw new Error('无法确定 Agent 身份：BEECODEAI_AGENT_ID 未设置')
+  }
+  return id
 }
 
 /**
@@ -144,16 +134,17 @@ export function getAuthorTaskId(): string | null {
 }
 
 /**
- * 强制要求 BEECODEAI_AGENT_ID 环境变量
+ * 必须获取 task id，取不到抛异常
  *
- * CLI 是 Agent 专用工具，所有非 daemon 运维命令必须设置此环境变量。
- * 未设置时打印错误信息和退出码 1。
+ * 适用场景：task create/close/update...、comment create 等写命令。
+ * 异常由 withErrorHandling 捕获 → 打印错误信息 → exit(1)。
  */
-export function assertAgentId(): void {
-  if (process.env.BEECODEAI_AGENT_ID) return
-  console.error('错误：必须设置 BEECODEAI_AGENT_ID 环境变量')
-  console.error('提示：CLI 是 Agent 专用工具，调用前请设置自己的 agent id')
-  process.exit(1)
+export function requireTaskId(): string {
+  const id = getAuthorTaskId()
+  if (!id) {
+    throw new Error('无法确定 Task 上下文：BEECODEAI_TASK_ID 未设置')
+  }
+  return id
 }
 
 /**

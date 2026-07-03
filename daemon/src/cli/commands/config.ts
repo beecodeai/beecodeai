@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Command } from 'commander'
 import { getBeecodeaiDir, getEnv, getEnvSuffix } from '../../env-config.js'
-import { output, resolveDaemonPort } from '../shared'
+import { getAgentId, output, resolveDaemonPort } from '../shared'
 
 const BEECODEAI_DIR = getBeecodeaiDir()
 
@@ -32,7 +32,7 @@ export function getConfigData(): ConfigData {
   return {
     dataDir: BEECODEAI_DIR,
     port: resolveDaemonPort(),
-    agentId: process.env.BEECODEAI_AGENT_ID ?? '未设置',
+    agentId: getAgentId() ?? '未设置',
     host: process.env.HOST ?? '0.0.0.0',
     database: existsSync(dbPath) ? dbPath : '未创建',
     uploads: existsSync(uploadsDir) ? uploadsDir : '未创建',

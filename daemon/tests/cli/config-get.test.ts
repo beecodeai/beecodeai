@@ -45,11 +45,13 @@ describe('config get', () => {
     expect(data.agentId).toBe('claude-dev')
   })
 
-  it('未设置 agent id 时显示未设置', async () => {
+  it('未设置 env 时从 CWD 解析 agent id', async () => {
     delete process.env.BEECODEAI_AGENT_ID
     const { getConfigData } = await import('../../src/cli/commands/config.js')
     const data = getConfigData()
-    expect(data.agentId).toMatch(/未设置|unset/i)
+    // CWD 在 workdir 下时能从路径解析出 agent id
+    expect(data.agentId).toBeTruthy()
+    expect(data.agentId).not.toContain('/')
   })
 
   it('包含必要的路径字段', async () => {

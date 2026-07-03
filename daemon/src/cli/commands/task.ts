@@ -12,20 +12,20 @@
  * beecodeai task link --id <id> --related-id <related>
  * beecodeai task events --id <id> [--after-id <id>]
  *
- * 所有写命令自动从 BEECODEAI_AGENT_ID 注入 author_id + author_type='agent'
- * （CLI 是 Agent 专用，调用者身份由环境变量决定）。
+ * 所有写命令通过 requireAgentId/requireTaskId 注入 author_id + author_type='agent'
+ * （优先 BEECODEAI_AGENT_ID/BEECODEAI_TASK_ID 环境变量，未设置时从 CWD workdir 路径推断）。
  */
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, getAgentId, getAuthorTaskId, output, withErrorHandling } from '../shared'
+import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
 
 /** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
-function author(): { author_id: string; author_type: 'agent'; author_task_id?: string } {
+function author(): { author_id: string; author_type: 'agent'; author_task_id: string } {
   return {
-    author_id: getAgentId(),
+    author_id: requireAgentId(),
     author_type: 'agent',
-    author_task_id: getAuthorTaskId() ?? undefined,
+    author_task_id: requireTaskId(),
   }
 }
 
