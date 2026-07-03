@@ -187,8 +187,8 @@ export function TaskList() {
   // 也让 biome 的 useExhaustiveDependencies 能识别依赖。
   // 之前遗漏 tasks 导致创建/关闭/状态更新后首页不刷新。
   const grouped = useMemo(
-    () => getGroupedTasks(activeCollectionId, tasks, collections),
-    [getGroupedTasks, activeCollectionId, tasks, collections],
+    () => getGroupedTasks(activeCollectionId, tasks),
+    [getGroupedTasks, activeCollectionId, tasks],
   )
   const canCreateTask = repos.length > 0 && agents.length > 0
 

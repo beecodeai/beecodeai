@@ -75,12 +75,6 @@ export function createNextRecurringInstance(
     created_at: createdAt + 1,
     new_title: newTask.title,
     repo_id: newTask.repo_id,
-    ...(newTask.is_recurring !== undefined ? { is_recurring: newTask.is_recurring } : {}),
-    ...(newTask.recurrence_rule !== undefined ? { recurrence_rule: newTask.recurrence_rule } : {}),
-    ...(newTask.dtstart !== undefined ? { dtstart: newTask.dtstart } : {}),
-    ...(newTask.recurring_agent_ids !== undefined
-      ? { recurring_agent_ids: newTask.recurring_agent_ids }
-      : {}),
   }
   handleTaskEventSync(createdEvent, tx)
   eventsToBroadcast.push(createdEvent)

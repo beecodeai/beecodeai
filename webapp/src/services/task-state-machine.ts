@@ -92,12 +92,6 @@ function handleTaskCreated(event: TaskEvent, task: TaskConfig): TaskConfig {
     createdAt: e.created_at,
     updatedAt: e.created_at,
     lastEventId: e.id,
-    isRecurring: e.is_recurring ?? task.isRecurring,
-    recurrenceRule: e.recurrence_rule ?? task.recurrenceRule,
-    dtstart: e.dtstart ?? task.dtstart,
-    nextRunAt: e.next_run_at ?? task.nextRunAt,
-    lastTriggeredAt: e.last_triggered_at ?? task.lastTriggeredAt,
-    recurringAgentIds: e.recurring_agent_ids ?? task.recurringAgentIds,
   }
 }
 

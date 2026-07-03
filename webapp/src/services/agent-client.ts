@@ -50,7 +50,6 @@ export function clearDaemonUrl(): void {
 let _client: SdkClient | null = null
 let _currentUrl: string | null = null
 let _connecting: Promise<void> | null = null
-let _reconnecting = false
 let _lifecycleInitialized = false
 const _globalListeners = new Set<(status: ConnectionStatus) => void>()
 
@@ -161,31 +160,23 @@ export async function ensureConnected(): Promise<void> {
 async function forceReconnect(): Promise<void> {
   if (!_client) throw new Error('未初始化，请先连接 daemon')
 
-  // 防重入：onForeground 和 onNetworkRecovery 可能并发触发
-  if (_reconnecting) return
-  _reconnecting = true
+  // 放弃旧的 _connecting Promise（如果存在）
+  if (_connecting) {
+    console.debug('[AgentClient] forceReconnect: abandoning old _connecting promise')
+    _connecting = null
+  }
 
+  // 如果已连接，先断开再重连
+  if (_client.status === 'connected') {
+    await _client.close()
+  }
+
+  // 创建新的连接
+  _connecting = _client.connect()
   try {
-    // 放弃旧的 _connecting Promise（如果存在）
-    if (_connecting) {
-      console.debug('[AgentClient] forceReconnect: abandoning old _connecting promise')
-      _connecting = null
-    }
-
-    // 如果已连接，先断开再重连
-    if (_client.status === 'connected') {
-      await _client.close()
-    }
-
-    // 创建新的连接
-    _connecting = _client.connect()
-    try {
-      await _connecting
-    } finally {
-      _connecting = null
-    }
+    await _connecting
   } finally {
-    _reconnecting = false
+    _connecting = null
   }
 }
 

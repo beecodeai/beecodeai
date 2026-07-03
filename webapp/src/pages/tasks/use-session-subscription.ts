@@ -28,13 +28,14 @@ interface UseSessionSubscriptionOptions {
 export function useSessionSubscription({
   sessionId,
   session,
-  taskId: _taskId,
+  taskId,
 }: UseSessionSubscriptionOptions): {
   sessionFailed: boolean
   messagesLoading: boolean
   messagesError: string | null
   retryLoad: () => void
 } {
+  const [sessionFailed, setSessionFailed] = useState(false)
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [messagesError, setMessagesError] = useState<string | null>(null)
   const subscribedSidRef = useRef<string | null>(null)
@@ -163,11 +164,19 @@ export function useSessionSubscription({
     }
   }, [])
 
-  // ─── 从 session.status 直接派生 sessionFailed ────────────────────
-  // 不需要单独的 useEffect + state：session 作为 prop 来自父组件
-  // Zustand selector，父组件重渲染时会传入最新的 session 对象
+  // ─── 监听 SessionTerminated 事件 ──────────────────────────────────
 
-  const sessionFailed = session ? session.status === 'failed' : false
+  useEffect(() => {
+    if (!sessionId) return
+
+    // 检查 session 是否已经结束
+    const currentSession = useSessionStore
+      .getState()
+      .sessions[taskId ?? '']?.find((s) => s.id === sessionId)
+    if (currentSession && isTerminalSessionStatus(currentSession.status)) {
+      setSessionFailed(currentSession.status === 'failed')
+    }
+  }, [sessionId, taskId])
 
   return { sessionFailed, messagesLoading, messagesError, retryLoad }
 }

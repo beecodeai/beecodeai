@@ -380,11 +380,7 @@ function handleSubscribeTask(
     `[stream-ws] subscribe-task: requestId=${requestId} taskId=${taskId} lastEventId=${lastEventId} firstAvailableEventId=${firstAvailableEventId} replayed=${events.length}`,
   )
 
-  // 5. 注册 listener（实时推送）— 先清理旧 listener 防止泄漏
-  const existing = taskSubscriptions.get(taskId)
-  if (existing) {
-    unregisterTaskEventListener(taskId, existing.listener)
-  }
+  // 5. 注册 listener（实时推送）
   const listener: TaskEventListener = (event) => {
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'task-event', event }))
