@@ -150,8 +150,8 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     const server = new AgentServer({ port: 19628 })
     await server.start()
 
-    // server 层只记录日志；markSessionFailed（closeSession + 清理 entry）已在
-    // ensureSessionOpen 内部执行。此测试验证 server 层不重复操作。
+    // server 层不重复调用 closeSession（真实 markSessionFailed 行为
+    // 由 session-lifecycle.test.ts + ensure-session-open-zombie.test.ts 覆盖）
     expect(closeSession).not.toHaveBeenCalled()
     expect(broadcastSessionUpdated).not.toHaveBeenCalled()
 

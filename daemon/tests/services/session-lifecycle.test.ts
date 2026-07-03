@@ -2,7 +2,7 @@
  * session-lifecycle.ts 单元测试 — ensureSessionOpen 自愈 + markSessionFailed 清理
  *
  * 验证：
- *  - 僵尸 opening（openingPromise=undefined）→ 自愈 fall-through
+ *  - 僵尸 opening（openingPromise=undefined）→ ensureSessionOpen 自愈 fall-through
  *  - markSessionFailed 正确清理 DB + registry
  */
 
@@ -83,7 +83,6 @@ describe('markSessionFailed', () => {
 
     // 异步 close 可能还在执行，但 entry 应该已标记 closing 或已删除
     const entry = reg.get('s1')
-    // 允许 entry 已删除（正常）或 status=closing（异步中）
     if (entry) {
       expect(entry.status).toBe('closing')
     }
@@ -100,20 +99,14 @@ describe('markSessionFailed', () => {
   })
 })
 
-describe('ensureSessionOpen: zombie opening 自愈', () => {
-  // 此测试验证 SessionRegistry 层面的行为：
-  // markTurnRunning 允许从 preparing → turn-running，覆盖 zombie opening 回退场景
-
+describe('ensureSessionOpen: registry 状态转换支撑', () => {
   it('preparing 状态的 entry 可以被 markTurnRunning 转换为 turn-running', () => {
     const reg = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as SessionRegistry
     reg.registerPlaceholder('s1')
     reg.attachTurnQueue('s1', [])
 
     expect(reg.get('s1')!.status).toBe('preparing')
-
     reg.markTurnRunning('s1')
-
-    // preparing → turn-running（zombie opening 回退为 preparing 后，SDK 开始消费 prompt）
     expect(reg.get('s1')!.status).toBe('turn-running')
   })
 
@@ -124,8 +117,6 @@ describe('ensureSessionOpen: zombie opening 自愈', () => {
     reg.attachTurnQueue('s1', [])
 
     reg.markTurnRunning('s1')
-
-    // opening → turn-running（reopen 竞态：SDK 早于 startSession 消费 prompt）
     expect(reg.get('s1')!.status).toBe('turn-running')
   })
 
@@ -149,7 +140,6 @@ describe('ensureSessionOpen: zombie opening 自愈', () => {
       } as never,
     })
 
-    // startSession 检测到 status=turn-running → 不覆盖为 idle
     expect(reg.get('s1')!.status).toBe('turn-running')
   })
 })
