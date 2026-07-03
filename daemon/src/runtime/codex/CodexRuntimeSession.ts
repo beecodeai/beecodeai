@@ -96,7 +96,7 @@ export class CodexRuntimeSession implements IRuntimeSession {
             },
             {
               signal: this._abortController.signal,
-              completionTimeoutMs: 5 * 60 * 1000, // 5min 兜底 (#28495)
+              completionTimeoutMs: 60 * 60 * 1000, // 1h 兜底
               onEvent: (event) => {
                 eventQueue.push({
                   method: event.method,
