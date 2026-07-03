@@ -8,7 +8,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildMemoryReport,
-  classifyProcess,
   matchSessionWorkdir,
   type ProcessInfo,
   type SessionInfo,
@@ -85,34 +84,6 @@ describe('matchSessionWorkdir', () => {
     // /tmp/project/sub/extra should match the deeper session first
     const result = matchSessionWorkdir('/tmp/project/sub/extra', sessions)
     expect(result).toBe(sessions[1])
-  })
-})
-
-// ============================================================================
-// classifyProcess
-// ============================================================================
-
-describe('classifyProcess', () => {
-  it('identifies Claude process', () => {
-    const p = makeProc({ pid: 1, ppid: 0, cmdline: '/usr/bin/claude --session-id xxx' })
-    expect(classifyProcess(p).runtime).toBe('claude')
-  })
-
-  it('identifies Codex process', () => {
-    const p = makeProc({ pid: 1, ppid: 0, cmdline: 'node codex app-server' })
-    expect(classifyProcess(p).runtime).toBe('codex')
-  })
-
-  it('identifies OpenCode session process', () => {
-    const p = makeProc({ pid: 1, ppid: 0, cmdline: 'opencode serve --port 1234' })
-    expect(classifyProcess(p).runtime).toBe('opencode')
-    expect(classifyProcess(p).isServer).toBe(true)
-  })
-
-  it('generic node process is not a server', () => {
-    const p = makeProc({ pid: 1, ppid: 0, cmdline: 'node something.js' })
-    expect(classifyProcess(p).runtime).toBeUndefined()
-    expect(classifyProcess(p).isServer).toBe(false)
   })
 })
 

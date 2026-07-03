@@ -220,36 +220,6 @@ export function matchSessionWorkdir(
   return best
 }
 
-export interface ProcessClassification {
-  runtime?: string
-  isServer: boolean
-}
-
-/**
- * 根据 cmdline 分类进程（识别 runtime 类型 + 是否共享 server）。
- *
- * TODO: 当前仅测试使用，计划在 workdir 匹配失败时用 runtime 类型做二次归属。
- * 例如 opencode server 的 cwd 是 daemon 目录，可据此链接到 opencode session。
- */
-export function classifyProcess(p: ProcessInfo): ProcessClassification {
-  const cmd = p.cmdline.toLowerCase()
-
-  // OpenCode server: cmdline 含 "opencode" + "serve"
-  if (cmd.includes('opencode') && cmd.includes('serve')) {
-    return { runtime: 'opencode', isServer: true }
-  }
-
-  if (cmd.includes('claude') && !cmd.includes('opencode')) {
-    return { runtime: 'claude', isServer: false }
-  }
-
-  if (cmd.includes('codex')) {
-    return { runtime: 'codex', isServer: false }
-  }
-
-  return { isServer: false }
-}
-
 /**
  * 从进程列表 + session 列表构建内存报告（纯逻辑，可单测）。
  *
