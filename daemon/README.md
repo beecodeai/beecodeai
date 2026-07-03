@@ -26,7 +26,7 @@ npm run dev          # 开发模式（自动重启）
 npm run build && npm start  # 生产模式
 ```
 
-daemon 监听 `0.0.0.0:9628`，通过 `PORT` 和 `HOST` 环境变量调整。
+daemon 监听 `0.0.0.0:9628`（dev 模式默认端口，见 `src/env-config.ts` 的 `DEV_PORT`）。可通过 `HOST` 环境变量调整绑定地址。
 
 
 ## 开发命令
@@ -112,6 +112,21 @@ WebSocket 端点 `GET /ws/stream` 用于流式事件订阅。帧格式：
 Repo / Task / Comment 相关 API 契约见 [docs/api-contract-task-driven.md](docs/api-contract-task-driven.md)。
 
 
+## 统一环境配置
+
+所有名称（数据目录、DB、服务名）由 `src/env-config.ts` 的 `DEPLOY_ENV` 常量统一控制：
+
+| `DEPLOY_ENV` | 数据目录 | 服务名 | DB 文件 | 端口 |
+|-------------|----------|--------|---------|------|
+| `v4`（当前） | `~/.beecodeai-v4` | `beecodeai-daemon-v4` | `beecodeai-v4.db` | 9688 |
+| `v5` | `~/.beecodeai-v5` | `beecodeai-daemon-v5` | `beecodeai-v5.db` | 9689 |
+| `prod` | `~/.beecodeai` | `beecodeai-daemon` | `beecodeai.db` | 9688 |
+| `dev`（默认） | `data/`（项目本地） | N/A | `beecodeai-dev.db` | 9628 |
+
+- `prod` 无后缀（干净命名），`dev` 用项目本地路径（Secure by Default）
+- **切 v5**：改 `DEPLOY_ENV='v5'` + `DEPLOY_PORT=9689`，`daemon install` 生成新服务，v4 继续跑互不干扰
+- `daemon run` 默认端口 `DEV_PORT`（9628），`daemon install` 默认 `DEPLOY_PORT`（9688）
+
 ## 部署
 
 ### 首次安装
@@ -119,8 +134,8 @@ Repo / Task / Comment 相关 API 契约见 [docs/api-contract-task-driven.md](do
 生产环境使用 systemd，通过 CLI 一键安装：
 
 ```bash
-# 安装并启动 systemd 服务（默认端口 9688）
-npx tsx src/cli/index.ts daemon install --port 9688
+# 安装并启动 systemd 服务（端口默认 DEPLOY_PORT=9688）
+npx tsx src/cli/index.ts daemon install
 
 # 常用操作
 npx tsx src/cli/index.ts daemon status
@@ -131,8 +146,9 @@ npx tsx src/cli/index.ts daemon uninstall
 
 | 端口 | 用途 |
 |------|------|
-| **9628** | 开发/测试（`daemon run` 默认） |
-| **9688** | 生产（`daemon install` 默认） |
+| **9628** | 开发/测试（`daemon run` 默认，`DEV_PORT`） |
+| **9688** | 生产 v4（`daemon install` 默认，`DEPLOY_PORT`） |
+| **9689** | 生产 v5（切 v5 时 `DEPLOY_PORT=9689`） |
 
 进程管理使用 `KillMode=control-group`，停止时自动清理所有子进程。
 
@@ -145,25 +161,23 @@ daemon 升级流程：
 ```bash
 cd /path/to/beecodeai/daemon
 git pull
-npx tsx src/cli/index.ts daemon install --port 9688    # 重写 unit + daemon-reload + restart
+npx tsx src/cli/index.ts daemon install               # 重写 unit + daemon-reload + restart
 npx tsx src/cli/index.ts daemon status                 # 确认在跑
 npx tsx src/cli/index.ts daemon logs -n 50             # 必看：检查启动恢复/迁移/SDK spawn 有无报错
 ```
 
-`daemon install` 内部已经 `restart`，会直接拉起新代码，不需要再单独 `restart`。
-
-**数据库迁移在 daemon 启动时自动执行**（见下节），不需要手动跑 `db:migrate`。
+`daemon install` 内部已经 `restart`，直接拉起新代码。数据库迁移在启动时自动执行。
 
 ### 数据库与迁移
 
-- **环境隔离（Secure by Default）**：`BEECODEAI_ENV` 默认 `dev`（安全本地），其他环境由 systemd 显式设置
+- **环境隔离（Secure by Default）**：`BEECODEAI_ENV` 不设时默认 `dev`（项目本地 `data/`），生产环境由 systemd 显式设为 `v4`/`v5`/`prod`
   - **开发库**：`data/beecodeai-dev.db`（项目内 workdir-local，跨 worktree 隔离）
-  - **生产库**：`~/.beecodeai-{env}/beecodeai-{env}.db`（systemd 自动设 `BEECODEAI_ENV=v4`/`v5`）；`prod` 环境无后缀 → `~/.beecodeai/beecodeai.db`
+  - **生产库**：路径由 `DEPLOY_ENV` 决定（见上表），`BEECODEAI_ENV` 和 `DEPLOY_ENV` 保持一致
   - `BEECODEAI_DB_PATH` 可覆盖路径（测试用），dev 环境不允许指向任何 `~/.beecodeai*` 路径，会拒绝启动
   - 首次开发时从生产拷贝数据：`cp ~/.beecodeai-v4/beecodeai-v4.db data/beecodeai-dev.db`
 - **迁移机制**：daemon 启动时自动跑 `drizzle-orm` 的 `migrate()`，按 `drizzle/meta/_journal.json` 顺序应用未执行的迁移
-- **改 schema 流程**：改 `src/db/schema.ts` → `npm run db:generate` 生成迁移文件（自动更新 journal + snapshot）→ 提交 → 部署时 daemon 重启自动应用
-- **`db:push` 仅用于本地探索**：直接把 schema 推到数据库、绕过迁移记录，**生产禁用**（曾导致迁移元数据和实际 schema 脱节）
+- **改 schema 流程**：改 `src/db/schema.ts` → `npm run db:generate` 生成迁移文件 → 提交 → 部署时 daemon 重启自动应用
+- **`db:push` 仅用于本地探索**：直接把 schema 推到数据库、绕过迁移记录，**生产禁用**
 
 ### 旧库兼容
 
