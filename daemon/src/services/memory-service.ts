@@ -227,6 +227,9 @@ export interface ProcessClassification {
 
 /**
  * 根据 cmdline 分类进程（识别 runtime 类型 + 是否共享 server）。
+ *
+ * TODO: 当前仅测试使用，计划在 workdir 匹配失败时用 runtime 类型做二次归属。
+ * 例如 opencode server 的 cwd 是 daemon 目录，可据此链接到 opencode session。
  */
 export function classifyProcess(p: ProcessInfo): ProcessClassification {
   const cmd = p.cmdline.toLowerCase()

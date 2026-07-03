@@ -367,8 +367,7 @@ export function DaemonPage() {
               <>
                 <div className="px-4 py-3 border-b border-border">
                   <h2 className="text-sm font-semibold text-foreground">
-                    Session · {uniqueWorkdirCount} 个 ·{' '}
-                    {formatBytes(daemonManagedTotal - memory.daemon.rss_bytes)}
+                    Session · {uniqueWorkdirCount} 个 · {formatBytes(sessionsTotalRss)}
                   </h2>
                 </div>
                 <div className="divide-y divide-border">
