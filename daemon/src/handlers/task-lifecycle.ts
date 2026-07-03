@@ -6,10 +6,9 @@
 import { parseInbound } from '../api-helpers'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
-import { closeSession, listUnfinishedSessions } from '../db/sessions'
 import { getStage } from '../db/stages'
 import { getTask, updateTask } from '../db/tasks'
-import type { HandlerCtx, RpcHandler } from '../rpc'
+import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import {
@@ -20,11 +19,11 @@ import {
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { ensureAgentSessionsStarted } from '../services/session-service'
-import { toSessionRowOut } from '../services/session-status'
 import { filterExistingAgents } from '../utils/agent-validators'
-import { broadcastSessionUpdated, broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
-import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from './task-event'
+import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
+import { handleTaskEvent, handleTaskEventSync } from './task-event'
 import { createNextRecurringInstance } from './task-recurring'
+import { closeTaskSessions, collectUserCommentsBeforeAgent } from './task-shared'
 
 export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   const params = parseInbound('task/close', TaskCloseParamsSchema, rawParams)
@@ -49,7 +48,10 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
 
   const newTask = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb // drizzle tx 类型缺少 $client，实际可用
-    handleTaskEventSync(closeEvent, txa)
+    const closeEventWithId = handleTaskEventSync(closeEvent, txa)
+    // 用返回的事件（含自增 id）替换原事件用于后续广播
+    const idx = eventsToBroadcast.indexOf(closeEvent)
+    if (idx !== -1) eventsToBroadcast[idx] = closeEventWithId
 
     // 永久关闭：清除 is_recurring + next_run_at，保留其他 recurring 字段便于后续复用
     if (isPermanent && task.is_recurring) {
@@ -76,25 +78,6 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   return TaskRowSchema.parse(updatedTask)
 }
 
-/**
- * 关闭 task 关联的所有未结束 session。
- * 涉及 registry 异步操作，放事务外执行。
- */
-async function closeTaskSessions(ctx: HandlerCtx, db: DrizzleDb, taskId: string): Promise<void> {
-  const unfinishedSessions = listUnfinishedSessions(db).filter((s) => s.task_id === taskId)
-  for (const session of unfinishedSessions) {
-    try {
-      await ctx.registry.close(session.id)
-    } catch {
-      // session 可能已关闭，忽略
-    }
-    const updated = closeSession(db, session.id)
-    if (updated) {
-      broadcastSessionUpdated(toSessionRowOut(ctx.registry, updated))
-    }
-  }
-}
-
 /** 构造 task_closed 事件 */
 function buildCloseEvent(
   params: {
@@ -114,23 +97,6 @@ function buildCloseEvent(
     author_task_id: params.author_task_id ?? null,
     created_at: createdAt,
   }
-}
-
-/**
- * 收集第一条 Agent 评论前的所有用户评论，合并为 description。
- * 用于 close 重复任务时复制到新实例。
- */
-function collectUserCommentsBeforeAgent(taskId: string): string | undefined {
-  const events = listTaskEvents(taskId)
-  const userComments: string[] = []
-  for (const event of events) {
-    if (event.type !== 'comment') continue
-    if (event.author_type === 'agent') break
-    if ('content' in event && event.content) {
-      userComments.push(event.content)
-    }
-  }
-  return userComments.length > 0 ? userComments.join('\n\n') : undefined
 }
 
 export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {

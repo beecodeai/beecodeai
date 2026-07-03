@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Command } from 'commander'
-import { getBeecodeaiDir, getEnv, getEnvSuffix } from '../../env-config.js'
+import { getBeecodeaiDir, getEnv, getEnvSuffix } from '../../env-config'
 import { getAgentId, output, resolveDaemonPort } from '../shared'
 
 const BEECODEAI_DIR = getBeecodeaiDir()

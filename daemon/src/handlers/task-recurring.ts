@@ -10,7 +10,6 @@
 import { parseInbound } from '../api-helpers'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
-import { closeSession, listUnfinishedSessions } from '../db/sessions'
 import { createTask, getTask } from '../db/tasks'
 import type { HandlerCtx, RpcHandler } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
@@ -18,9 +17,9 @@ import { TaskTriggerParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { calculateNextRunAt } from '../services/recurring-rule'
 import { triggerRecurringTask } from '../services/recurring-task'
-import { toSessionRowOut } from '../services/session-status'
-import { broadcastSessionUpdated, broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
-import { handleTaskEventSync, listTaskEvents } from './task-event'
+import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
+import { handleTaskEventSync } from './task-event'
+import { closeTaskSessions, collectUserCommentsBeforeAgent } from './task-shared'
 
 /**
  * 计算重复任务的初始 next_run_at。
@@ -76,8 +75,7 @@ export function createNextRecurringInstance(
     new_title: newTask.title,
     repo_id: newTask.repo_id,
   }
-  handleTaskEventSync(createdEvent, tx)
-  eventsToBroadcast.push(createdEvent)
+  eventsToBroadcast.push(handleTaskEventSync(createdEvent, tx))
 
   // 3. 如果有 description，发 comment 事件（系统自动迁移）
   if (description) {
@@ -91,8 +89,7 @@ export function createNextRecurringInstance(
       created_at: createdAt + 2,
       content: description,
     }
-    handleTaskEventSync(commentEvent, tx)
-    eventsToBroadcast.push(commentEvent)
+    eventsToBroadcast.push(handleTaskEventSync(commentEvent, tx))
   }
 
   // 4. 双向 tasks_linked 事件
@@ -106,8 +103,7 @@ export function createNextRecurringInstance(
     created_at: createdAt + 3,
     related_task_id: newTask.id,
   }
-  handleTaskEventSync(linkEvent1, tx)
-  eventsToBroadcast.push(linkEvent1)
+  eventsToBroadcast.push(handleTaskEventSync(linkEvent1, tx))
 
   const linkEvent2: TaskEvent = {
     id: 0,
@@ -119,8 +115,7 @@ export function createNextRecurringInstance(
     created_at: createdAt + 4,
     related_task_id: task.id,
   }
-  handleTaskEventSync(linkEvent2, tx)
-  eventsToBroadcast.push(linkEvent2)
+  eventsToBroadcast.push(handleTaskEventSync(linkEvent2, tx))
 
   return newTask
 }
@@ -133,8 +128,6 @@ export function createNextRecurringInstance(
  * - author 固定为 system（系统自动触发）
  * - 仅处理重复任务（非重复任务应由用户手动 close）
  *
- * 注意：session 关闭逻辑内联在此，避免与 task-lifecycle.ts 循环依赖。
- *
  * @param ctx Handler 上下文（需要 registry 关闭 session）
  * @param taskId 要关闭的任务 ID
  */
@@ -143,19 +136,8 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
   const task = getTask(db, taskId)
   if (!task?.is_recurring || task.status !== 'open') return
 
-  // 1. 关闭所有关联的未结束 session（内联逻辑，避免循环依赖）
-  const unfinishedSessions = listUnfinishedSessions(db).filter((s) => s.task_id === taskId)
-  for (const session of unfinishedSessions) {
-    try {
-      await ctx.registry.close(session.id)
-    } catch {
-      // session 可能已关闭，忽略
-    }
-    const updated = closeSession(db, session.id)
-    if (updated) {
-      broadcastSessionUpdated(toSessionRowOut(ctx.registry, updated))
-    }
-  }
+  // 1. 关闭所有关联的未结束 session
+  await closeTaskSessions(ctx, db, taskId)
 
   // 2. 事务前收集用户评论（避免跨连接读问题，与 handleTaskClose 一致）
   const description = collectUserCommentsBeforeAgent(taskId)
@@ -175,8 +157,9 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
 
   const newTask = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb
-    handleTaskEventSync(closeEvent, txa)
-    return createNextRecurringInstance(txa, task, closeEvent, description, eventsToBroadcast)
+    const evt = handleTaskEventSync(closeEvent, txa)
+    eventsToBroadcast[0] = evt
+    return createNextRecurringInstance(txa, task, evt, description, eventsToBroadcast)
   })
 
   // 3. 事务提交后统一广播
@@ -186,23 +169,6 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
   if (newTask) {
     broadcastTaskCreated(TaskRowSchema.parse(newTask))
   }
-}
-
-/**
- * 收集第一条 Agent 评论前的所有用户评论，合并为 description。
- * 用于 close 重复任务时复制到新实例。
- */
-function collectUserCommentsBeforeAgent(taskId: string): string | undefined {
-  const events = listTaskEvents(taskId)
-  const userComments: string[] = []
-  for (const event of events) {
-    if (event.type !== 'comment') continue
-    if (event.author_type === 'agent') break
-    if ('content' in event && event.content) {
-      userComments.push(event.content)
-    }
-  }
-  return userComments.length > 0 ? userComments.join('\n\n') : undefined
 }
 
 /**

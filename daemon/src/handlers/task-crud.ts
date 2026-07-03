@@ -70,7 +70,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
 
     // 创建 task_created 事件（description 嵌入 content 字段，避免拆分为两个事件）
     const event: TaskEvent = {
-      id: 0, // 会在 handleTaskEventSync 中更新
+      id: 0, // handleTaskEventSync 会返回含自增 ID 的新事件对象
       task_id: row.id,
       type: 'task_created',
       author_id: params.author_id,
@@ -82,8 +82,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
       ...(params.description ? { content: params.description } : {}),
     }
 
-    handleTaskEventSync(event, txa)
-    eventsToBroadcast.push(event)
+    eventsToBroadcast.push(handleTaskEventSync(event, txa))
 
     return row
   })

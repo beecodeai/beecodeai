@@ -81,60 +81,49 @@ export class RpcError extends Error {
 }
 
 /** ErrorCode → HTTP status 映射 */
+const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
+  ParseError: 400,
+  InvalidRequest: 400,
+  InvalidParams: 400,
+  MethodNotFound: 404,
+  AgentNotFound: 404,
+  ProjectNotFound: 404,
+  RepoNotFound: 404,
+  TaskNotFound: 404,
+  CommentNotFound: 404,
+  CollectionNotFound: 404,
+  StageNotFound: 404,
+  SessionNotFound: 404,
+  QueryNotFound: 404,
+  CallbackNotFound: 404,
+  StreamNotFound: 404,
+  ProviderNotFound: 404,
+  MethodNotAllowed: 405,
+  AgentExists: 409,
+  ProjectExists: 409,
+  RepoExists: 409,
+  TaskExists: 409,
+  SessionAlreadyOpened: 409,
+  CollectionExists: 409,
+  StageExists: 409,
+  SessionCompleted: 409,
+  SessionNotActive: 409,
+  TurnInProgress: 409,
+  ProviderExists: 409,
+  SessionNotOpened: 400,
+  SessionNotReady: 400,
+  TaskHasActiveSessions: 409,
+  InvalidFileType: 400,
+  ConfigInvalid: 400,
+  ConfigNotFound: 404,
+  SessionDead: 410,
+  PayloadTooLarge: 413,
+  CallbackTimeout: 504,
+  PermissionDenied: 403,
+  SessionUpdateFailed: 500,
+  InternalError: 500,
+}
+
 export function errorCodeToHttpStatus(code: ErrorCodeValue): number {
-  switch (code) {
-    case 'ParseError':
-    case 'InvalidRequest':
-    case 'InvalidParams':
-      return 400
-    case 'MethodNotFound':
-    case 'AgentNotFound':
-    case 'ProjectNotFound':
-    case 'RepoNotFound':
-    case 'TaskNotFound':
-    case 'CommentNotFound':
-    case 'CollectionNotFound':
-    case 'StageNotFound':
-    case 'SessionNotFound':
-    case 'QueryNotFound':
-    case 'CallbackNotFound':
-    case 'StreamNotFound':
-    case 'ProviderNotFound':
-      return 404
-    case 'MethodNotAllowed':
-      return 405
-    case 'AgentExists':
-    case 'ProjectExists':
-    case 'RepoExists':
-    case 'TaskExists':
-    case 'SessionAlreadyOpened':
-    case 'CollectionExists':
-    case 'StageExists':
-    case 'SessionCompleted':
-    case 'SessionNotActive':
-    case 'TurnInProgress':
-    case 'ProviderExists':
-      return 409
-    case 'SessionNotOpened':
-      return 400
-    case 'SessionNotReady':
-      return 400
-    case 'TaskHasActiveSessions':
-      return 409
-    case 'InvalidFileType':
-    case 'ConfigInvalid':
-      return 400
-    case 'ConfigNotFound':
-      return 404
-    case 'SessionDead':
-      return 410
-    case 'PayloadTooLarge':
-      return 413
-    case 'CallbackTimeout':
-      return 504
-    case 'PermissionDenied':
-      return 403
-    default:
-      return 500
-  }
+  return ERROR_CODE_TO_HTTP_STATUS[code]
 }

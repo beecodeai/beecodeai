@@ -12,15 +12,15 @@
  */
 
 import { Command } from 'commander'
-import { registerAgentCommands } from './commands/agent.js'
-import { registerCommentCommands } from './commands/comment.js'
-import { registerConfigCommands } from './commands/config.js'
-import { registerDaemonCommands } from './commands/daemon.js'
-import { registerRepoCommands } from './commands/repo.js'
-import { registerStageCommands } from './commands/stage.js'
-import { registerTaskCommands } from './commands/task.js'
-import { registerUploadCommands } from './commands/upload.js'
-import { setGlobalOpts } from './shared.js'
+import { registerAgentCommands } from './commands/agent'
+import { registerCommentCommands } from './commands/comment'
+import { registerConfigCommands } from './commands/config'
+import { registerDaemonCommands } from './commands/daemon'
+import { registerRepoCommands } from './commands/repo'
+import { registerStageCommands } from './commands/stage'
+import { registerTaskCommands } from './commands/task'
+import { registerUploadCommands } from './commands/upload'
+import { setGlobalOpts } from './shared'
 
 const program = new Command()
 
@@ -41,7 +41,7 @@ registerConfigCommands(program)
 
 // 默认行为：无参数时启动 daemon
 program.action(() => {
-  import('../index.js')
+  import('../index')
 })
 
 // 解析前设置全局选项

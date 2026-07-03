@@ -192,7 +192,7 @@ export async function buildAgentSdkOptions(
   }
 
   // 查找系统安装的 Claude Code，优先使用系统版本
-  const claudePath = findClaudeCodePath()
+  const claudePath = await findClaudeCodePath()
   if (claudePath) {
     console.log(`[agent-options] Using system Claude Code: ${claudePath}`)
   }

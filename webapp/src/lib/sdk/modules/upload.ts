@@ -9,15 +9,17 @@
  * path 格式: {yyyymmdd}/{uuidv7}.{ext}
  */
 
+import type { HttpClient } from '../http-transport'
+
 export interface UploadResult {
   path: string
 }
 
 export class UploadModule {
-  private readonly baseUrl: string
+  readonly #http: HttpClient
 
-  constructor(baseUrl: string) {
-    this.baseUrl = baseUrl
+  constructor(http: HttpClient) {
+    this.#http = http
   }
 
   /**
@@ -29,17 +31,7 @@ export class UploadModule {
     const formData = new FormData()
     formData.append('file', file)
 
-    const url = `${this.baseUrl}/api/upload`
-    const response = await fetch(url, {
-      method: 'POST',
-      body: formData,
-    })
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ message: 'Upload failed' }))
-      throw new Error(error.message ?? `Upload failed: ${response.status}`)
-    }
-
-    return response.json()
+    // 上传超时比普通 RPC 长（大文件需要更多时间）
+    return this.#http.postForm<UploadResult>('upload', formData, 120_000)
   }
 }

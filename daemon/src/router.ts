@@ -16,6 +16,9 @@ export class Router {
 
   /** 注册 method handler；method 为 v4 两段式路径，如 'agent/list' */
   register<P, R>(method: string, handler: RpcHandler<P, R>): void {
+    if (this.handlers.has(method)) {
+      console.warn(`[router] 重复注册 handler: "${method}"，后者覆盖前者`)
+    }
     this.handlers.set(method, handler as RpcHandler)
   }
 

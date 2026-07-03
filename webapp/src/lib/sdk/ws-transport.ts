@@ -375,10 +375,12 @@ export class WsTransport {
     if (this.reconnectTimer) return
     this.setStatus('reconnecting')
     this.reconnectAttempt++
-    const delay = Math.min(
+    const base = Math.min(
       this.reconnectCfg.baseDelayMs * 2 ** (this.reconnectAttempt - 1),
       this.reconnectCfg.maxDelayMs,
     )
+    // 加 ±20% jitter 避免 thundering herd
+    const delay = base * (0.8 + Math.random() * 0.4)
     this.logger.info('Scheduling reconnect', { attempt: this.reconnectAttempt, delayMs: delay })
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null

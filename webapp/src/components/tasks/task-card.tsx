@@ -44,15 +44,19 @@ function getTaskDotColor(
 export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardProps) {
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
 
-  // 订阅 sessions 变化，确保 Agent 状态更新时组件重渲染
-  const sessions = useSessionStore((s) => s.sessions)
+  // 只订阅当前 task 的 sessions，避免全局 sessions 变化导致所有卡片重渲染
+  const taskSessions = useSessionStore((s) => s.sessions[task.id])
   const agentStates = useMemo(
     () =>
       task.agentIds.map((agentId) => {
-        const state: AgentState = getAgentStateFromSessions(sessions, task.id, agentId)
+        const state: AgentState = getAgentStateFromSessions(
+          { [task.id]: taskSessions ?? [] },
+          task.id,
+          agentId,
+        )
         return { id: agentId, state }
       }),
-    [sessions, task.id, task.agentIds],
+    [taskSessions, task.id, task.agentIds],
   )
   const hasRunningAgent = agentStates.some((a) => isAgentActive(a.state))
 

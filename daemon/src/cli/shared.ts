@@ -5,7 +5,7 @@
 import { execSync } from 'node:child_process'
 import { join, sep } from 'node:path'
 
-import { DEPLOY_ENV, DEV_PORT, getBeecodeaiDir, getEnvSuffixFor } from '../env-config.js'
+import { DEPLOY_ENV, DEV_PORT, getBeecodeaiDir, getEnvSuffixFor } from '../env-config'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const DEFAULT_PORT = DEV_PORT

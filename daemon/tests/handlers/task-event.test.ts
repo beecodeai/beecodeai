@@ -463,19 +463,11 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
     expect(comments).toHaveLength(0)
   })
 
-  it('按 created_at 升序排列', async () => {
+  it('按 id 升序排列', async () => {
     const { db, task } = setupTask()
 
     const base = Date.now()
-    await taskEventModule.handleTaskEvent({
-      id: 0,
-      task_id: task.id,
-      type: 'comment',
-      author_id: 'boss',
-      author_type: 'human',
-      created_at: base + 2000,
-      content: 'C',
-    })
+    // 按时间顺序插入，id 自增确保 id 与 created_at 同序
     await taskEventModule.handleTaskEvent({
       id: 0,
       task_id: task.id,
@@ -493,6 +485,15 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
       author_type: 'human',
       created_at: base + 1000,
       content: 'B',
+    })
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: base + 2000,
+      content: 'C',
     })
 
     const comments = taskEventModule.listCommentEvents(db, task.id)

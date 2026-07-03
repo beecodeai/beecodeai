@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { ErrorScreen } from '@/components/error-screen.js'
 import { LoadingScreen } from '@/components/loading-screen.js'
 import { STORAGE_KEYS } from '@/constants/config.js'
+import { APP_ENV } from '@/constants/env'
 import { useAppState } from '@/hooks/use-app-state.js'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
@@ -85,7 +86,7 @@ export default function App() {
           <Route path="/models/create" element={<ProviderCreate />} />
           <Route path="/models/:id/edit" element={<ProviderEdit />} />
           <Route path="/daemon" element={<DaemonPage />} />
-          <Route path="/debug" element={<DebugTailwind />} />
+          {APP_ENV !== 'prod' && <Route path="/debug" element={<DebugTailwind />} />}
         </Route>
         <Route path="*" element={<Navigate to="/home" replace />} />
       </Routes>

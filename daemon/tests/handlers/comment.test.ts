@@ -52,6 +52,9 @@ vi.mock('../../src/db/agents.js', async (importOriginal) => {
       created_at: 0,
       updated_at: 0,
     })),
+    listAgentsByIds: vi.fn((_db, ids: string[]) =>
+      ids.map((id) => getAgent(_db, id)).filter((a): a is NonNullable<typeof a> => a != null),
+    ),
   }
 })
 
@@ -320,7 +323,7 @@ describe('handleCommentCreate', () => {
     })
 
     it('ignores non-existent agent with warning log', async () => {
-      // Mock getAgent to return undefined for the non-existent agent
+      // Mock getAgent: agent-ghost is non-existent
       vi.mocked(getAgent).mockImplementation((_db, id: string) => {
         if (id === 'agent-ghost') return undefined as any
         return {
@@ -332,7 +335,7 @@ describe('handleCommentCreate', () => {
           order: null,
           created_at: 0,
           updated_at: 0,
-        }
+        } as any
       })
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -363,6 +366,7 @@ describe('handleCommentCreate', () => {
     })
 
     it('filters non-existent but still assigns existent agents', async () => {
+      // Mock getAgent: only agent-real exists, agent-ghost does not
       vi.mocked(getAgent).mockImplementation((_db, id: string) => {
         if (id === 'agent-ghost') return undefined as any
         return {
@@ -374,7 +378,7 @@ describe('handleCommentCreate', () => {
           order: null,
           created_at: 0,
           updated_at: 0,
-        }
+        } as any
       })
 
       vi.mocked(getTask).mockReturnValue({

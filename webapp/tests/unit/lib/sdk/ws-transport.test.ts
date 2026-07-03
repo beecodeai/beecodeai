@@ -538,6 +538,8 @@ describe('WsTransport — 消息分发', () => {
 describe('WsTransport — 重连', () => {
   it('断开后按指数退避调度重连，attempts 归零', async () => {
     vi.useFakeTimers()
+    // Mock Math.random 稳定 jitter（factor=1.0），保证 delay 精确等于退避计算值
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
     const t = new WsTransport({
       url: URL,
       logger: makeLogger(),
@@ -605,6 +607,7 @@ describe('WsTransport — 重连', () => {
 describe('WsTransport — resetReconnect', () => {
   it('清除重连定时器并重置 attempts，下次断开仍从 baseDelay 开始', async () => {
     vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
     const t = new WsTransport({
       url: URL,
       logger: makeLogger(),

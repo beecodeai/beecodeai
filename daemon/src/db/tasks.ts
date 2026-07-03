@@ -7,6 +7,7 @@
 import { and, desc, eq, isNotNull, lte, sql } from 'drizzle-orm'
 import type { DrizzleDb } from './database'
 import { tasks } from './schema'
+import { parseJsonArray } from './utils'
 
 export interface TaskRow {
   id: string
@@ -51,15 +52,6 @@ type TaskDbRow = {
   nextRunAt: number | null
   stage: string | null
   pausedAgentIds: string
-}
-
-/** 安全解析 JSON 数组字符串 */
-function parseJsonArray(raw: string): string[] {
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return []
-  }
 }
 
 /** 将 drizzle 查询结果映射为 TaskRow（snake_case + 解析 JSON） */

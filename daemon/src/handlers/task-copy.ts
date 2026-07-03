@@ -86,8 +86,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
       new_title: sourceTask.title,
       repo_id: params.target_repo_id,
     }
-    handleTaskEventSync(createdEvent, txa)
-    eventsToBroadcast.push(createdEvent)
+    eventsToBroadcast.push(handleTaskEventSync(createdEvent, txa))
 
     // 3. 逐条复制评论（保留原作者，时间戳用 defensive clamp 避免超出现在）
     for (const ce of commentEvents) {
@@ -101,8 +100,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
         created_at: Math.min(ce.created_at, now - 1),
         content: ce.content,
       }
-      handleTaskEventSync(copyEvent, txa)
-      eventsToBroadcast.push(copyEvent)
+      eventsToBroadcast.push(handleTaskEventSync(copyEvent, txa))
     }
 
     // 4. 系统评论 → 新任务
@@ -116,8 +114,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
       created_at: now + 1,
       content: `此任务从 ${sourceTask.repo_id} 复制过来 → [#${sourceTask.id}](mention://task/${sourceTask.id})`,
     }
-    handleTaskEventSync(newTaskComment, txa)
-    eventsToBroadcast.push(newTaskComment)
+    eventsToBroadcast.push(handleTaskEventSync(newTaskComment, txa))
 
     // 5. 系统评论 → 旧任务
     const oldTaskComment: TaskEvent = {
@@ -130,8 +127,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
       created_at: now + 2,
       content: `此任务已复制到 ${params.target_repo_id} → [#${created.id}](mention://task/${created.id})`,
     }
-    handleTaskEventSync(oldTaskComment, txa)
-    eventsToBroadcast.push(oldTaskComment)
+    eventsToBroadcast.push(handleTaskEventSync(oldTaskComment, txa))
 
     // 6-7. 双向 tasks_linked
     const link1: TaskEvent = {
@@ -144,8 +140,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
       created_at: now + 3,
       related_task_id: created.id,
     }
-    handleTaskEventSync(link1, txa)
-    eventsToBroadcast.push(link1)
+    eventsToBroadcast.push(handleTaskEventSync(link1, txa))
 
     const link2: TaskEvent = {
       id: 0,
@@ -157,8 +152,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
       created_at: now + 4,
       related_task_id: sourceTask.id,
     }
-    handleTaskEventSync(link2, txa)
-    eventsToBroadcast.push(link2)
+    eventsToBroadcast.push(handleTaskEventSync(link2, txa))
 
     // 8. 关闭旧任务（如果还是 open 状态）
     if (sourceTask.status === 'open') {
@@ -171,8 +165,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
         author_task_id: params.author_task_id ?? null,
         created_at: now + 5,
       }
-      handleTaskEventSync(closeEvent, txa)
-      eventsToBroadcast.push(closeEvent)
+      eventsToBroadcast.push(handleTaskEventSync(closeEvent, txa))
     }
 
     return created

@@ -45,6 +45,12 @@ vi.mock('../../src/db/agents.js', async (importOriginal) => {
       created_at: 0,
       updated_at: 0,
     })),
+    listAgentsByIds: vi.fn((_db, ids: string[]) => {
+      const agentMock = vi.mocked(getAgent)
+      return ids
+        .map((id) => agentMock(_db, id))
+        .filter((a): a is NonNullable<typeof a> => a != null)
+    }),
   }
 })
 
@@ -78,7 +84,7 @@ vi.mock('../../src/handlers/task-event.js', async (importOriginal) => {
   return {
     ...actual,
     handleTaskEvent: vi.fn().mockResolvedValue(undefined),
-    handleTaskEventSync: vi.fn(),
+    handleTaskEventSync: vi.fn((event) => ({ ...event, id: 1 })),
     listTaskEvents: vi.fn(() => []),
   }
 })

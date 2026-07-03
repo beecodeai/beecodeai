@@ -60,6 +60,8 @@ export class SessionStreamBuffer {
 
   private events: SequencedEvent[] = []
   private nextSeq = 0
+  /** UUID → seq 索引，加速 findSeqByUUID（O(1) 替代 O(n) 遍历） */
+  private uuidToSeq = new Map<string, number>()
   /** 已被截断丢弃的事件之后，buffer 中最早可用的 seq */
   private _firstAvailableSeq = 0
   /** 每个 SDKResultMessage 对应的 seq；按时间顺序记录 */
@@ -99,6 +101,14 @@ export class SessionStreamBuffer {
     }
     this.events.push(sequenced)
 
+    // 维护 UUID → seq 索引
+    if (event.kind === 'sdk') {
+      const data = event.data as Record<string, unknown>
+      if (data.uuid) {
+        this.uuidToSeq.set(data.uuid as string, seq)
+      }
+    }
+
     if (isResultEvent(event)) {
       this.resultSeqs.push(seq)
       this.maybeTruncate()
@@ -130,14 +140,7 @@ export class SessionStreamBuffer {
 
   /** 根据 SDK message uuid 查找最后一条匹配的 seq；找不到返回 -1 */
   findSeqByUUID(uuid: string): number {
-    for (let i = this.events.length - 1; i >= 0; i--) {
-      const e = this.events[i]!
-      if (e.event.kind === 'sdk') {
-        const data = e.event.data as Record<string, unknown>
-        if (data.uuid === uuid) return e.seq
-      }
-    }
-    return -1
+    return this.uuidToSeq.get(uuid) ?? -1
   }
 
   markCompleted(): void {
@@ -148,6 +151,14 @@ export class SessionStreamBuffer {
   private maybeTruncate(): void {
     while (this.resultSeqs.length > this.keepRecentTurns) {
       const dropUpTo = this.resultSeqs.shift()!
+      // 清理被截断事件的 UUID 索引
+      for (const e of this.events) {
+        if (e.seq > dropUpTo) break
+        if (e.event.kind === 'sdk') {
+          const data = e.event.data as Record<string, unknown>
+          if (data.uuid) this.uuidToSeq.delete(data.uuid as string)
+        }
+      }
       this.events = this.events.filter((e) => e.seq > dropUpTo)
       this._firstAvailableSeq = dropUpTo + 1
     }

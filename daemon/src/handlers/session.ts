@@ -204,8 +204,8 @@ export const handleSessionClose: RpcHandler = async (ctx, rawParams) => {
   if (session.ended_at === null) {
     try {
       await ctx.registry.close(params.id)
-    } catch {
-      // 忽略已关闭的 session
+    } catch (err) {
+      console.debug('[session/close] registry.close 失败（session 可能已关闭）:', err)
     }
   }
 

@@ -17,16 +17,7 @@ import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
-
-const SLUG_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
-
-function validateSlug(value: string): string | null {
-  if (!value) return '请输入 ID'
-  if (value === '.' || value === '..') return 'ID 不能是 "." 或 ".."'
-  if (!SLUG_REGEX.test(value))
-    return 'ID 只能包含字母、数字、点、下划线、连字符，且以字母或数字开头和结尾'
-  return null
-}
+import { validateSlug } from '@/utils/validation'
 
 export function AgentCreate() {
   const navigate = useNavigate()
@@ -50,7 +41,7 @@ export function AgentCreate() {
     }
   }, [providers.length, fetchProviders])
 
-  const slugError = slug ? validateSlug(slug) : null
+  const slugError = slug ? validateSlug(slug, 'ID') : null
   const slugDuplicate = agents.some((a) => a.id === slug)
 
   const selectedModelLabel =
@@ -79,7 +70,7 @@ export function AgentCreate() {
   }))
 
   async function handleSave() {
-    const slugErr = validateSlug(slug)
+    const slugErr = validateSlug(slug, 'ID')
     if (slugErr) {
       setError(slugErr)
       return
@@ -110,7 +101,7 @@ export function AgentCreate() {
     }
   }
 
-  const canSave = slug && !validateSlug(slug) && !slugDuplicate && providerId && !saving
+  const canSave = slug && !validateSlug(slug, 'ID') && !slugDuplicate && providerId && !saving
 
   return (
     <PageLayout>

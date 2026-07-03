@@ -11,6 +11,7 @@ import { asc, eq } from 'drizzle-orm'
 import { SLUG_RE, validateSlug } from './agents'
 import type { DrizzleDb } from './database'
 import { stages } from './schema'
+import { parseJsonArray } from './utils'
 
 export { SLUG_RE, validateSlug }
 
@@ -30,14 +31,6 @@ type StageDbRow = {
   bossOnly: number
   createdAt: number
   updatedAt: number
-}
-
-function parseJsonArray(raw: string): string[] {
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return []
-  }
 }
 
 function toStageRow(row: StageDbRow): StageRow {
