@@ -80,6 +80,12 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
       new_title: params.title,
       repo_id: params.repo_id,
       ...(params.description ? { content: params.description } : {}),
+      ...(params.is_recurring !== undefined ? { is_recurring: params.is_recurring } : {}),
+      ...(params.recurrence_rule !== undefined ? { recurrence_rule: params.recurrence_rule } : {}),
+      ...(params.dtstart !== undefined ? { dtstart: params.dtstart } : {}),
+      ...(params.recurring_agent_ids !== undefined
+        ? { recurring_agent_ids: params.recurring_agent_ids }
+        : {}),
     }
 
     handleTaskEventSync(event, txa)

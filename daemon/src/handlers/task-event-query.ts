@@ -13,7 +13,7 @@ import type { TaskEvent } from '../schemas/task-events'
 /**
  * 获取 Task 的事件列表
  *
- * task_created 事件的 repo_id 字段不在 task_events 表里持久化（不可变字段），
+ * task_created 事件的 repo_id / recurring 字段不在 task_events 表里持久化，
  * 这里从 tasks 表查一次回填到事件对象上。
  */
 export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
@@ -29,11 +29,19 @@ export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
     .orderBy(asc(taskEvents.id))
     .all()
 
-  // 查 task 拿 repo_id（task_created 事件需要回填）
+  // 查 task 拿 repo_id + recurring 字段（task_created 事件需要回填）
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get()
-  const repoId = task?.repoId ?? ''
+  const taskMeta: TaskMetaForEvent = {
+    repoId: task?.repoId ?? '',
+    isRecurring: Boolean(task?.isRecurring ?? false),
+    recurrenceRule: task?.recurrenceRule ?? null,
+    dtstart: task?.dtstart ?? null,
+    recurringAgentIds: task?.recurringAgentIds
+      ? JSON.parse(task.recurringAgentIds as string)
+      : null,
+  }
 
-  return events.map((row) => toTaskEventResponse(row, repoId))
+  return events.map((row) => toTaskEventResponse(row, taskMeta))
 }
 
 /**
@@ -120,11 +128,22 @@ interface TaskEventDbRow {
 }
 
 /**
+ * Task 元数据（从 tasks 表查回填给事件）
+ */
+interface TaskMetaForEvent {
+  repoId: string
+  isRecurring: boolean
+  recurrenceRule: string | null
+  dtstart: number | null
+  recurringAgentIds: string[] | null
+}
+
+/**
  * 将数据库行转换为事件响应
  *
- * @param taskRepoId task 的 repo_id（不可变字段，从 tasks 表查回填给 task_created 事件）
+ * @param taskMeta task 元数据（从 tasks 表查回填给 task_created 事件）
  */
-export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): TaskEvent {
+export function toTaskEventResponse(row: TaskEventDbRow, taskMeta: TaskMetaForEvent): TaskEvent {
   // 校验 author_type 是已知值，否则降级为 'system'（兼容历史脏数据）
   const knownAuthorTypes = new Set(['human', 'agent', 'system'])
   const authorType: TaskEvent['author_type'] = knownAuthorTypes.has(row.authorType)
@@ -145,8 +164,14 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
       ...base,
       type: 'task_created',
       new_title: row.newTitle ?? '',
-      repo_id: taskRepoId,
+      repo_id: taskMeta.repoId,
       ...(row.content ? { content: row.content } : {}),
+      is_recurring: taskMeta.isRecurring,
+      recurrence_rule: taskMeta.recurrenceRule,
+      ...(taskMeta.dtstart !== null ? { dtstart: taskMeta.dtstart } : {}),
+      ...(taskMeta.recurringAgentIds !== null
+        ? { recurring_agent_ids: taskMeta.recurringAgentIds }
+        : {}),
     }
   }
 

@@ -31,7 +31,7 @@ import {
   SessionInterruptResponseSchema,
   SessionMessagesEnvelopeSchema,
 } from '../schemas/wire-outbound/sessions'
-import { ensureSessionOpen } from '../services/session-lifecycle'
+import { ensureSessionOpen, markSessionFailed } from '../services/session-lifecycle'
 import { deriveSessionStatus, toSessionRowOut } from '../services/session-status'
 import { injectSubagentMessages } from '../session/subagent-injector'
 import { broadcastSessionUpdated } from './broadcast'
@@ -100,6 +100,14 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
         `[session/getMessages] Failed to restart session ${params.session_id}:`,
         e instanceof Error ? e.message : String(e),
       )
+      // 兜底清理：ensureSessionOpen 内部虽已有 markSessionFailed，
+      // 但 markSessionFailed 的 registry.close 是 fire-and-forget，
+      // 如果异步清理失败，entry 会残留。此处显式再调用一次确保清理。
+      try {
+        markSessionFailed(params.session_id, String(e))
+      } catch {
+        // best-effort
+      }
     }
   }
 

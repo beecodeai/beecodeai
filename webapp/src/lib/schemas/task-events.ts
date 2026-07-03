@@ -29,6 +29,13 @@ export interface TaskCreatedEvent {
   repo_id: string
   /** 任务描述（合并自 description → comment 事件） */
   content?: string
+  /** 重复任务配置（可选，daemon 在创建重复任务时携带） */
+  is_recurring?: boolean
+  recurrence_rule?: string | null
+  dtstart?: number | null
+  next_run_at?: number | null
+  last_triggered_at?: number | null
+  recurring_agent_ids?: string[]
 }
 
 export interface TitleChangedEvent {
