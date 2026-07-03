@@ -6,17 +6,22 @@
  */
 
 import { createRequire } from 'node:module'
-import { listAgents } from '../db/agents'
+import { getAgent, listAgents } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { listModelProviders } from '../db/model-providers'
+import { listUnfinishedSessions } from '../db/sessions'
+import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
 import { getRuntimeManager } from '../runtime/manager'
 import {
   type DaemonInfoOut,
   DaemonInfoSchema,
+  type DaemonMemoryOut,
+  DaemonMemorySchema,
   type RestartResultOut,
   RestartResultSchema,
 } from '../schemas/wire-outbound/daemon'
+import { buildSessionInfoList, getMemoryReport } from '../services/memory-service'
 import {
   buildOpencodeProviders,
   getOpencodeServerStatus,
@@ -80,4 +85,24 @@ export const handleOpencodeServerRestart: RpcHandler<
     providerCount: opencodeProviders.length,
     providerIds: opencodeProviders.map((p) => p.providerId),
   })
+}
+
+export const handleDaemonMemory: RpcHandler<
+  Record<string, unknown>,
+  DaemonMemoryOut
+> = async () => {
+  const db = getDatabase()
+  const sessions = listUnfinishedSessions(db)
+  const sessionInfos = buildSessionInfoList(sessions)
+  const report = getMemoryReport(sessionInfos)
+
+  // 补充 task_title 和 agent_display_name
+  for (const entry of report.sessions) {
+    const task = getTask(db, entry.task_id)
+    if (task) entry.task_title = task.title
+    const agent = getAgent(db, entry.agent_id)
+    if (agent) entry.agent_display_name = agent.display_name
+  }
+
+  return DaemonMemorySchema.parse(report)
 }

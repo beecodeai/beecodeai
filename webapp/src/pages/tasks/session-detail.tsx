@@ -68,6 +68,10 @@ export function SessionDetail() {
   const [showCloseDialog, setShowCloseDialog] = useState(false)
   const [gitInfo, setGitInfo] = useState<GitInfo | null>(null)
   const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
+  const [sessionMemory, setSessionMemory] = useState<{
+    rss_bytes: number
+    process_count: number
+  } | null>(null)
   const [showSessionInfo, setShowSessionInfo] = useState(false)
 
   // ─── 初始化 ───────────────────────────────────────────────────────
@@ -106,6 +110,18 @@ export function SessionDetail() {
         }
       } catch (err) {
         console.error('[SessionDetail] Failed to load context usage:', err)
+      }
+    })()
+    // 获取 daemon 内存（找到当前 session 的内存占用）
+    void (async () => {
+      try {
+        const mem = await client.daemon.memory()
+        const entry = mem.sessions.find((s) => s.session_id === sessionId)
+        if (entry) {
+          setSessionMemory({ rss_bytes: entry.rss_bytes, process_count: entry.process_count })
+        }
+      } catch (err) {
+        console.error('[SessionDetail] Failed to load memory:', err)
       }
     })()
   }, [sessionId])
@@ -286,6 +302,7 @@ export function SessionDetail() {
         workdir={session?.workdir}
         contextUsage={contextUsage}
         gitInfo={gitInfo}
+        memoryUsage={sessionMemory}
       />
     </PageLayout>
   )

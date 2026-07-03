@@ -35,7 +35,11 @@ import {
   handleModelProviderSync,
   handleModelProviderUpdate,
 } from './handlers/model-provider'
-import { handleDaemonInfo, handleOpencodeServerRestart } from './handlers/opencode-server'
+import {
+  handleDaemonInfo,
+  handleDaemonMemory,
+  handleOpencodeServerRestart,
+} from './handlers/opencode-server'
 import {
   handleRepoCreate,
   handleRepoDelete,
@@ -83,6 +87,7 @@ export function createRouter(): Router {
   // daemon
   router.register(Methods.daemon.ping, handlePing)
   router.register(Methods.daemon.info, handleDaemonInfo)
+  router.register(Methods.daemon.memory, handleDaemonMemory)
   router.register(Methods.daemon.restartOpencodeServer, handleOpencodeServerRestart)
 
   // model-provider CRUD + sync
