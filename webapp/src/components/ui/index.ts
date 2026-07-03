@@ -37,6 +37,7 @@ export {
   DrawerTitle,
   DrawerTrigger,
 } from './drawer'
+export { FormCard } from './form-card'
 export { FormField } from './form-field'
 export type { InputProps } from './input'
 export { Input } from './input'

@@ -2,7 +2,7 @@
  * Provider Create Page — 创建模型配置
  *
  * 表单页风格：Header + 表单区域 + 底部保存按钮。
- * ID 输入 + env key-value 编辑器（6 个预设 key + 自定义）。
+ * ID + 排序 + env key-value 编辑器（6 个预设 key + 自定义）。
  */
 
 import { Loader2 } from 'lucide-react'
@@ -14,7 +14,7 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input } from '@/components/ui'
-import { PROVIDER_PRESET_KEYS } from '@/services/model-presets'
+import { PROVIDER_PRESET_GROUPS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
 
 const SLUG_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
@@ -33,6 +33,7 @@ export function ProviderCreate() {
 
   const [slug, setSlug] = useState('')
   const [env, setEnv] = useState<Record<string, string>>({})
+  const [order, setOrder] = useState<string>('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -54,7 +55,12 @@ export function ProviderCreate() {
     try {
       // 过滤空值后保存
       const filtered = filterEmpty(env)
-      await addProvider({ id: slug, env: Object.keys(filtered).length > 0 ? filtered : undefined })
+      const orderValue = order.trim() ? Number(order) : null
+      await addProvider({
+        id: slug,
+        env: Object.keys(filtered).length > 0 ? filtered : undefined,
+        order: orderValue,
+      })
       toast.success('模型配置已创建')
       navigate(-1)
     } catch (e) {
@@ -71,14 +77,14 @@ export function ProviderCreate() {
       <PageHeader title="创建模型" backButton />
 
       {/* Form */}
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto pb-4">
         <div className="mt-2 divide-y divide-border">
           <FormField label="ID" required>
             <Input
               type="text"
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
-              placeholder="glm51"
+              placeholder="my-provider"
               autoComplete="off"
               error={
                 slugError || (slugDuplicate && !slugError ? '该 Provider ID 已存在' : undefined)
@@ -87,15 +93,32 @@ export function ProviderCreate() {
             <p className="text-xs text-muted-foreground mt-1">英文标识，如 glm51、ds、claude</p>
           </FormField>
 
-          <FormField label="环境变量">
-            <EnvKvEditor
-              value={env}
-              onChange={setEnv}
+          <FormField label="排序">
+            <Input
+              type="number"
+              step="1"
+              value={order}
+              onChange={(e) => setOrder(e.target.value)}
+              placeholder="留空则按 ID 排序"
               disabled={saving}
-              presetKeys={PROVIDER_PRESET_KEYS}
             />
+            <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
         </div>
+
+        {/* 环境变量区：按 AI 协议分组，作为页面视觉重点 */}
+        <section className="mt-6">
+          <div className="px-4 mb-2 flex items-baseline gap-2">
+            <h2 className="text-[13px] font-semibold text-foreground">环境变量</h2>
+            <span className="text-xs text-muted-foreground">配置 AI 协议与凭证</span>
+          </div>
+          <EnvKvEditor
+            value={env}
+            onChange={setEnv}
+            disabled={saving}
+            presetGroups={PROVIDER_PRESET_GROUPS}
+          />
+        </section>
       </div>
 
       <PageFooter>
