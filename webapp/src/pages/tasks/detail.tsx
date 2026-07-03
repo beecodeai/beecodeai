@@ -184,9 +184,7 @@ export function TaskDetail() {
           onClose={() => setDetailSheetOpen(false)}
           onPauseAgent={handlePauseAgent}
           onResumeAgent={handleResumeAgent}
-          onMoveToPending={() =>
-            handleMoveToPending(task.agentIds, task.pausedAgentIds)
-          }
+          onMoveToPending={() => handleMoveToPending(task.agentIds, task.pausedAgentIds)}
         />
       </PageLayout>
     </PerformanceProfiler>
