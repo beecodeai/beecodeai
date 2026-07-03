@@ -12,7 +12,7 @@
  *   npx tsx scripts/verify-opencode.ts [normal|badkey|badmodel]   # 默认 normal
  *
  * 环境变量：
- *   BEECODEAI_DB_PATH          — 覆盖 DB 路径（默认 ~/.beecodeai-v4/beecodeai-v4.db）
+ *   BEECODEAI_DB_PATH          — 覆盖 DB 路径（默认跟随 BEECODEAI_ENV，未设则 dev→data/）
  *   BEECODEAI_VERIFY_PROVIDER  — 覆盖 provider id（默认 mimopro-openai）
  *
  * 预期（对齐 Claude SDK）：
@@ -32,7 +32,8 @@ import {
 } from '../src/services/opencode-server'
 import { OpenCodeRuntime } from '../src/runtime/opencode/OpenCodeRuntime'
 
-const DB_PATH = process.env.BEECODEAI_DB_PATH ?? join(process.env.HOME!, '.beecodeai-v4/beecodeai-v4.db')
+const { getBeecodeaiDir, getEnvSuffix } = await import('../src/env-config.js')
+const DB_PATH = process.env.BEECODEAI_DB_PATH ?? join(getBeecodeaiDir(), `beecodeai${getEnvSuffix()}.db`)
 const PROVIDER = process.env.BEECODEAI_VERIFY_PROVIDER ?? 'mimopro-openai'
 
 function loadProviderRow(id: string): { id: string; env: Record<string, string> } {

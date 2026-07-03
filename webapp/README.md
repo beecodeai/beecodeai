@@ -49,8 +49,10 @@ Markdown	react-markdown + remark-gfm	latest
 
 | Flavor | 包名 (applicationId) | 应用名 |
 |--------|----------------------|--------|
-| **prod** | `com.beecodeai.app.v4` | 艺爪编程 4 |
-| **dev** | `com.beecodeai.app.v4.debug` | 艺爪编程 4DEV |
+| **prod** | `com.beecodeai.app.v4` | 艺爪编程V4 |
+| **dev** | `com.beecodeai.app.dev` | 艺爪编程DEV |
+
+包名和应用名由 `src/constants/env.ts`（APP_ENV）和 `build.gradle`（appEnv）统一控制，切 v5 改两处即可。
 
 ### 一键打包
 
@@ -85,13 +87,13 @@ adb devices                                    # 查看已连接设备
 
 # 正式包
 adb install -r android/app/build/outputs/apk/prod/debug/app-prod-debug.apk
-adb shell am start -n com.beecodeai.app.v4/com.beecodeai.app.v4.MainActivity
+adb shell am start -n com.beecodeai.app.v4/com.beecodeai.app.MainActivity
 adb uninstall com.beecodeai.app.v4
 
 # 测试包
 adb install -r android/app/build/outputs/apk/dev/debug/app-dev-debug.apk
-adb shell am start -n com.beecodeai.app.v4.debug/com.beecodeai.app.v4.MainActivity
-adb uninstall com.beecodeai.app.v4.debug
+adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
+adb uninstall com.beecodeai.app.dev
 ```
 
 ## 真机调试
@@ -106,7 +108,7 @@ adb devices
 adb install -r app-dev-release.apk
 
 # 3. 启动 APP
-adb shell am start -n com.beecodeai.app.v4/com.beecodeai.app.v4.MainActivity
+adb shell am start -n com.beecodeai.app.v4/com.beecodeai.app.MainActivity
 
 # 4. Chrome DevTools 调试 WebView（正式包和测试包均可）
 #    打开 chrome://inspect/#devices

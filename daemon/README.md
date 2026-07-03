@@ -156,10 +156,10 @@ npx tsx src/cli/index.ts daemon logs -n 50             # 必看：检查启动�
 
 ### 数据库与迁移
 
-- **环境隔离（Secure by Default）**：`BEECODEAI_ENV` 默认 `dev`，仅 `prod` 显式 opt-in
+- **环境隔离（Secure by Default）**：`BEECODEAI_ENV` 默认 `dev`（安全本地），其他环境由 systemd 显式设置
   - **开发库**：`data/beecodeai-dev.db`（项目内 workdir-local，跨 worktree 隔离）
-  - **生产库**：`~/.beecodeai-v4/beecodeai-v4.db`（需 `BEECODEAI_ENV=prod`，由 systemd service 自动设置）
-  - `BEECODEAI_DB_PATH` 可覆盖路径（测试用），dev 环境不允许指向生产默认路径，会拒绝启动
+  - **生产库**：`~/.beecodeai-{env}/beecodeai-{env}.db`（systemd 自动设 `BEECODEAI_ENV=v4`/`v5`）；`prod` 环境无后缀 → `~/.beecodeai/beecodeai.db`
+  - `BEECODEAI_DB_PATH` 可覆盖路径（测试用），dev 环境不允许指向任何 `~/.beecodeai*` 路径，会拒绝启动
   - 首次开发时从生产拷贝数据：`cp ~/.beecodeai-v4/beecodeai-v4.db data/beecodeai-dev.db`
 - **迁移机制**：daemon 启动时自动跑 `drizzle-orm` 的 `migrate()`，按 `drizzle/meta/_journal.json` 顺序应用未执行的迁移
 - **改 schema 流程**：改 `src/db/schema.ts` → `npm run db:generate` 生成迁移文件（自动更新 journal + snapshot）→ 提交 → 部署时 daemon 重启自动应用
