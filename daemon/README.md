@@ -174,7 +174,7 @@ npx tsx src/cli/index.ts daemon logs -n 50             # 必看：检查启动�
   - **开发库**：`data/beecodeai-dev.db`（项目内 workdir-local，跨 worktree 隔离）
   - **生产库**：路径由 `DEPLOY_ENV` 决定（见上表），`BEECODEAI_ENV` 和 `DEPLOY_ENV` 保持一致
   - `BEECODEAI_DB_PATH` 可覆盖路径（测试用），dev 环境不允许指向任何 `~/.beecodeai*` 路径，会拒绝启动
-  - 首次开发时从生产拷贝数据：`cp ~/.beecodeai-v4/beecodeai-v4.db data/beecodeai-dev.db`
+  - 首次开发时从生产拷贝数据：`cp ~/.beecodeai-{env}/beecodeai-{env}.db data/beecodeai-dev.db`（当前 env=v4）
 - **迁移机制**：daemon 启动时自动跑 `drizzle-orm` 的 `migrate()`，按 `drizzle/meta/_journal.json` 顺序应用未执行的迁移
 - **改 schema 流程**：改 `src/db/schema.ts` → `npm run db:generate` 生成迁移文件 → 提交 → 部署时 daemon 重启自动应用
 - **`db:push` 仅用于本地探索**：直接把 schema 推到数据库、绕过迁移记录，**生产禁用**

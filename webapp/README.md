@@ -104,15 +104,15 @@ adb uninstall com.beecodeai.app.dev
 # 1. 连接手机
 adb devices
 
-# 2. 安装 APK（正式包或测试包均可）
-adb install -r app-dev-release.apk
+# 2. 安装 APK（以 dev 为例；正式包路径见上面 APK 安装节）
+adb install -r android/app/build/outputs/apk/dev/debug/app-dev-debug.apk
 
-# 3. 启动 APP
-adb shell am start -n com.beecodeai.app.v4/com.beecodeai.app.MainActivity
+# 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.v4）
+adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 
-# 4. Chrome DevTools 调试 WebView（正式包和测试包均可）
+# 4. Chrome DevTools 调试 WebView
 #    打开 chrome://inspect/#devices
-#    找到 "com.beecodeai.app.v4" → 点击 "inspect"
+#    找到对应包名 → 点击 "inspect"
 #    可查看 console 日志、DOM 结构、Network 请求
 ```
 
