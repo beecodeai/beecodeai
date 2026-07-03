@@ -373,9 +373,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       // 独立节点给出"attachment 引用 → 本地绝对路径"映射
       expect(out).toContain('<attachment-paths>')
       expect(out).toContain('attachment://20260617/0197e1a2-b3c4-7568-9abc-def012345678.png → ')
-      expect(out).toContain(
-        '.beecodeai-v4/uploads/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png',
-      )
+      expect(out).toContain('/uploads/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png')
     })
 
     it('多个 attachment:// 链接 → 原文各自完整，映射各自给出', () => {
@@ -516,7 +514,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       // 独立路径映射节点
       expect(out).toContain('<attachment-paths>')
       expect(out).toContain('attachment://20260617/uuid.png → ')
-      expect(out).toContain('.beecodeai-v4/uploads/20260617/uuid.png')
+      expect(out).toContain('/uploads/20260617/uuid.png')
     })
 
     it('有 add_agents 时输出 added 属性', () => {

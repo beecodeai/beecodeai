@@ -2,9 +2,10 @@
  * SQLite 数据库单例 — drizzle-orm + better-sqlite3
  *
  * 环境隔离（Secure by Default）：
- * - BEECODEAI_ENV 默认 = dev，数据库 = <daemon>/data/beecodeai-dev.db（workdir-local，跨副本隔离）
- * - BEECODEAI_ENV=prod 时数据库 = ~/.beecodeai-v4/beecodeai-v4.db（生产环境需显式 opt-in）
- * - BEECODEAI_DB_PATH 可覆盖路径（测试用），但 dev 环境不允许指向生产默认路径
+ * - BEECODEAI_ENV=dev 或不设 → 数据库 = <daemon>/data/beecodeai-dev.db（项目本地，安全默认）
+ * - BEECODEAI_ENV=v4/v5/... → 数据库 = ~/.beecodeai-{env}/beecodeai-{env}.db
+ * - BEECODEAI_ENV=prod → 数据库 = ~/.beecodeai/beecodeai.db（无后缀）
+ * - BEECODEAI_DB_PATH 可覆盖路径（测试用），但 dev 环境不允许指向任何 ~/.beecodeai* 路径
  *
  * WAL 模式提升并发读性能。
  * 不使用外键约束（应用层保证引用完整性，符合项目规范）。
@@ -22,16 +23,15 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
-import { getBeecodeaiDir } from '../env-config'
+import { getBeecodeaiDir, getEnv, getEnvSuffix, isDevEnv } from '../env-config'
 import * as schema from './schema'
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../../drizzle')
-/** dev 库目录：<daemon>/data/（workdir-local，跨 worktree 隔离） */
-const DEV_DATA_DIR = join(import.meta.dirname, '../../data')
 
 export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
 
@@ -39,42 +39,41 @@ let db: DrizzleDb | null = null
 let lastHealthCheck = 0
 const HEALTH_CHECK_INTERVAL = 30_000 // 30 秒
 
-/** 生产库默认路径，用于防呆守卫检查 */
-const PROD_DEFAULT_DB = join(getBeecodeaiDir(), 'beecodeai-v4.db')
+/** 检查路径是否为生产数据路径（~/.beecodeai*） */
+function isProductionPath(p: string): boolean {
+  return p.startsWith(join(homedir(), '.beecodeai'))
+}
 
 /**
  * 解析数据库路径（Secure by Default）
  *
  * 优先级：
  * 1. BEECODEAI_DB_PATH 显式指定（测试/自定义路径）
- * 2. BEECODEAI_ENV=prod → ~/.beecodeai-v4/beecodeai-v4.db（显式 opt-in）
- * 3. 默认（未设置或 dev）→ <daemon>/data/beecodeai-dev.db（workdir-local）
+ * 2. BEECODEAI_ENV 决定（dev→项目本地 data/，prod→~/.beecodeai/，其他→~/.beecodeai-{env}/）
  *
- * 防呆守卫：非 prod 环境若显式指定 DB_PATH 指向生产默认路径，拒绝启动。
+ * 防呆守卫：dev 环境不允许指向任何 ~/.beecodeai* 路径（前缀匹配）。
  */
 export function resolveDbPath(): { dataDir: string; dbPath: string } {
   const envPath = process.env.BEECODEAI_DB_PATH
-  const env = (process.env.BEECODEAI_ENV || 'dev').toLowerCase()
+  const env = getEnv()
 
   if (envPath) {
-    // 防呆守卫：dev 环境下不允许手动指向生产库默认路径
-    if (env !== 'prod' && envPath === PROD_DEFAULT_DB) {
+    // 防呆守卫：dev 环境不允许指向任何 ~/.beecodeai* 路径
+    if (isDevEnv() && isProductionPath(envPath)) {
       console.error(
-        `[database] 拒绝启动: BEECODEAI_ENV=${env} 但 BEECODEAI_DB_PATH 指向生产库 ${PROD_DEFAULT_DB}\n` +
+        `[database] 拒绝启动: BEECODEAI_ENV=${env} 但 BEECODEAI_DB_PATH 指向生产路径 ${envPath}\n` +
           '  开发环境请用 npm run dev（默认使用 dev 库）\n' +
-          '  生产环境请设置 BEECODEAI_ENV=prod（systemd 已自动设置）',
+          '  生产环境请设置 BEECODEAI_ENV=v4（systemd 已自动设置）',
       )
       process.exit(1)
     }
     return { dataDir: dirname(envPath), dbPath: envPath }
   }
 
-  if (env === 'prod') {
-    const dataDir = getBeecodeaiDir()
-    return { dataDir, dbPath: join(dataDir, 'beecodeai-v4.db') }
-  }
-  // 默认 dev → workdir-local data 目录
-  return { dataDir: DEV_DATA_DIR, dbPath: join(DEV_DATA_DIR, 'beecodeai-dev.db') }
+  const dataDir = getBeecodeaiDir()
+  const suffix = getEnvSuffix()
+  const dbName = `beecodeai${suffix}.db`
+  return { dataDir, dbPath: join(dataDir, dbName) }
 }
 
 /**

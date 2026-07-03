@@ -14,9 +14,10 @@
 import { execSync } from 'node:child_process'
 import { join } from 'node:path'
 import type { Command } from 'commander'
+import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnvSuffixFor } from '../../env-config.js'
 import { output, resolveDaemonPort } from '../shared'
 
-const SERVICE_NAME = 'beecodeai-daemon-v4'
+const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
 
 /**
@@ -55,7 +56,7 @@ WorkingDirectory=${cwd}
 Environment=HOME=${home}
 Environment=PATH=${daemonPath}
 Environment=HOST=0.0.0.0
-Environment=BEECODEAI_ENV=prod
+Environment=BEECODEAI_ENV=${DEPLOY_ENV}
 Environment=BEECODEAI_RECURRING_SCHEDULER_ENABLED=1
 Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
 ExecStart=${cwd}/node_modules/.bin/tsx ${cwd}/src/cli/index.ts daemon run --port ${port}
@@ -86,7 +87,7 @@ export function registerDaemonCommands(program: Command): void {
   daemon
     .command('run')
     .description('前台运行 daemon（开发用）')
-    .option('-p, --port <port>', '监听端口', '9628')
+    .option('-p, --port <port>', '监听端口', String(DEV_PORT))
     .action((opts: { port: string }) => {
       process.env.PORT = opts.port
       import('../../index.js')
@@ -96,7 +97,7 @@ export function registerDaemonCommands(program: Command): void {
   daemon
     .command('install')
     .description('安装 systemd 服务')
-    .option('-p, --port <port>', '监听端口', '9688')
+    .option('-p, --port <port>', '监听端口', String(DEPLOY_PORT))
     .action((opts: { port: string }) => {
       const port = parseInt(opts.port, 10)
       const serviceContent = generateServiceFile(port)

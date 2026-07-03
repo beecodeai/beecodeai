@@ -2,8 +2,12 @@ import { enableMapSet } from 'immer'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import { APP_ENV } from '@/constants/env'
 import { installAppDiagnostics, reportError } from '@/utils/app-diagnostics.js'
 import App from './App'
+
+// 动态设置页面标题
+document.title = APP_ENV === 'prod' ? '艺爪编程' : `艺爪编程${APP_ENV.toUpperCase()}`
 
 // 启用 Immer 的 Map/Set 支持（AgentCoreData 使用 Map/Set 存储状态机上下文）
 enableMapSet()

@@ -12,6 +12,7 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
+import { STORAGE_KEYS } from '@/constants/config.js'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { onStatus } from '@/services/agent-client'
 import { cleanModelName } from '@/services/provider-manager'
@@ -62,7 +63,7 @@ export function Models() {
             variant="ghost"
             size="sm"
             onClick={() => {
-              localStorage.removeItem('beecodeai_v4_daemon_url')
+              localStorage.removeItem(STORAGE_KEYS.DAEMON_URL)
               window.location.reload()
             }}
           >

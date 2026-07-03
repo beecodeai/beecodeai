@@ -5,10 +5,10 @@
 import { execSync } from 'node:child_process'
 import { join, sep } from 'node:path'
 
-import { getBeecodeaiDir } from '../env-config.js'
+import { DEPLOY_ENV, DEV_PORT, getBeecodeaiDir, getEnvSuffixFor } from '../env-config.js'
 
-const SERVICE_NAME = 'beecodeai-daemon-v4'
-const DEFAULT_PORT = 9628
+const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
+const DEFAULT_PORT = DEV_PORT
 
 /**
  * 从 ExecStart 字符串解析 --port 参数

@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Command } from 'commander'
-import { getBeecodeaiDir } from '../../env-config.js'
+import { getBeecodeaiDir, getEnv, getEnvSuffix } from '../../env-config.js'
 import { output, resolveDaemonPort } from '../shared'
 
 const BEECODEAI_DIR = getBeecodeaiDir()
@@ -20,10 +20,12 @@ export interface ConfigData {
   database: string
   uploads: string
   workdirs: string
+  env: string
 }
 
 export function getConfigData(): ConfigData {
-  const dbPath = join(BEECODEAI_DIR, 'beecodeai-v4.db')
+  const dbName = `beecodeai${getEnvSuffix()}.db`
+  const dbPath = join(BEECODEAI_DIR, dbName)
   const uploadsDir = join(BEECODEAI_DIR, 'uploads')
   const workdirsDir = join(BEECODEAI_DIR, 'workdirs')
 
@@ -35,11 +37,13 @@ export function getConfigData(): ConfigData {
     database: existsSync(dbPath) ? dbPath : '未创建',
     uploads: existsSync(uploadsDir) ? uploadsDir : '未创建',
     workdirs: existsSync(workdirsDir) ? workdirsDir : '未创建',
+    env: getEnv(),
   }
 }
 
 function formatConfigTable(data: unknown): void {
   const d = data as ConfigData
+  console.log(`环境: ${d.env}`)
   console.log(`数据目录: ${d.dataDir}`)
   console.log(`端口: ${d.port}`)
   console.log(`Agent ID: ${d.agentId}`)

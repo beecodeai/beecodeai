@@ -1,10 +1,15 @@
 apply plugin: 'com.android.application'
 
+// 应用环境 — 切版本改这里（与 webapp/src/constants/env.ts 的 APP_ENV 保持一致）
+def appEnv = 'v4'
+def displayEnv = appEnv.toUpperCase()   // V4, V5, DEV
+
 android {
-    namespace = "com.beecodeai.app.v4"
+    // namespace 固定不随版本变化（切版本永不动）
+    namespace = "com.beecodeai.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.beecodeai.app.v4"
+        applicationId "com.beecodeai.app.${appEnv}"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -22,11 +27,15 @@ android {
     productFlavors {
         prod {
             dimension "env"
-            applicationId "com.beecodeai.app.v4"
+            applicationId "com.beecodeai.app.${appEnv}"
+            resValue "string", "app_name", "艺爪编程${displayEnv}"
+            resValue "string", "title_activity_main", "艺爪编程${displayEnv}"
         }
         dev {
             dimension "env"
-            applicationId "com.beecodeai.app.v4.debug"
+            applicationId "com.beecodeai.app.dev"
+            resValue "string", "app_name", "艺爪编程DEV"
+            resValue "string", "title_activity_main", "艺爪编程DEV"
             versionNameSuffix "-dev"
         }
     }

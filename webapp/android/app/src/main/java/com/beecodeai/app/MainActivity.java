@@ -1,4 +1,4 @@
-package com.beecodeai.app.v4;
+package com.beecodeai.app;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

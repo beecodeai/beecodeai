@@ -1,8 +1,12 @@
 import type { CapacitorConfig } from '@capacitor/cli'
+import { APP_ENV } from './src/constants/env'
+
+const suffix = APP_ENV === 'prod' ? '' : `.${APP_ENV}`
+const displayName = APP_ENV === 'prod' ? '艺爪编程' : `艺爪编程${APP_ENV.toUpperCase()}`
 
 const config: CapacitorConfig = {
-  appId: 'com.beecodeai.app.v4',
-  appName: '艺爪编程 4',
+  appId: `com.beecodeai.app${suffix}`,
+  appName: displayName,
   webDir: 'dist',
   server: {
     androidScheme: 'http',

@@ -2,6 +2,7 @@ import { ArrowRight, Wifi } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button, Input } from '@/components/ui'
+import { APP_ENV } from '@/constants/env'
 import { initClient, setDaemonUrl } from '@/services/agent-client'
 
 interface SetupScreenProps {
@@ -75,7 +76,9 @@ export function SetupScreen({ onComplete }: SetupScreenProps) {
         }`}
       >
         <h1 className="text-xl font-bold text-foreground mb-1.5">连接你的电脑</h1>
-        <p className="text-sm text-muted-foreground">输入运行 beecodeai-daemon-v4 的电脑 IP 地址</p>
+        <p className="text-sm text-muted-foreground">
+          输入运行 beecodeai-daemon-{APP_ENV} 的电脑 IP 地址
+        </p>
       </div>
 
       {/* Input fields with fade-in */}

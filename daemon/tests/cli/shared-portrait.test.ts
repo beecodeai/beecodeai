@@ -82,9 +82,10 @@ describe('getAgentId', () => {
   })
 
   it('从已知 workdir 路径解析 agent id', async () => {
-    const { homedir } = await import('node:os')
+    process.env.BEECODEAI_ENV = 'v4'
     const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
-    const workdir = `${homedir()}/.beecodeai-v4/workdirs/test-agent/task-123/daemon`
+    const { getBeecodeaiDir } = await import('../../src/env-config.js')
+    const workdir = `${getBeecodeaiDir()}/workdirs/test-agent/task-123/daemon`
     expect(resolveAgentIdFromCwd(workdir)).toBe('test-agent')
     // 不含 workdirs 前缀 → null
     expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()

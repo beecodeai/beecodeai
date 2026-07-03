@@ -1,12 +1,28 @@
 /**
- * env-config — daemon 可调参数的环境变量读取 (v4.2)
+ * env-config — daemon 可调参数的环境变量读取
  *
- * 提供默认值与基本校验：非法值（非整数 / 越界）会打印警告并回退默认值。
- * 调用方（buffer / registry）在构造时读取，测试通过显式 option 注入覆盖。
+ * 提供环境统一管理：DEFAULT_ENV（安全默认值）+ DEPLOY_ENV（当前部署环境）。
+ * 所有路径、服务名、DB 名均从 getEnvSuffix() 派生。
  */
 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+
+// ─── 环境 & 部署配置 ──────────────────────────────────────────────
+
+/** getEnv() 的 fallback，永远 dev（安全默认，永不变） */
+const DEFAULT_ENV = 'dev'
+
+/** 当前部署的环境值，切版本改这里 */
+export const DEPLOY_ENV = 'v4'
+
+/** 当前部署端口，切版本共存改这里 */
+export const DEPLOY_PORT = 9688
+
+/** 开发端口 */
+export const DEV_PORT = 9628
+
+// ─── 运行时参数 ────────────────────────────────────────────────────
 
 const DEFAULT_KEEP_RECENT_TURNS = 2
 const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
@@ -23,6 +39,36 @@ function readInt(name: string, fallback: number, min: number): number {
   }
   return n
 }
+
+// ─── 环境函数 ──────────────────────────────────────────────────────
+
+/** 运行时环境（默认 dev，Secure by Default） */
+export function getEnv(): string {
+  return (process.env.BEECODEAI_ENV || DEFAULT_ENV).toLowerCase()
+}
+
+/** 是否为开发环境 */
+export function isDevEnv(): boolean {
+  return getEnv() === 'dev'
+}
+
+/** 根据 env 值计算后缀：prod → ''，其他 → '-{env}' */
+export function getEnvSuffixFor(env: string): string {
+  return env === 'prod' ? '' : `-${env}`
+}
+
+/** 运行时环境后缀 */
+export function getEnvSuffix(): string {
+  return getEnvSuffixFor(getEnv())
+}
+
+/** 获取 beecodeai 数据目录路径：dev → 项目本地 data/，其他 → ~/.beecodeai{suffix} */
+export function getBeecodeaiDir(): string {
+  if (isDevEnv()) return join(import.meta.dirname, '../../data')
+  return join(homedir(), `.beecodeai${getEnvSuffix()}`)
+}
+
+// ─── 会话参数 ──────────────────────────────────────────────────────
 
 /** buffer 保留最近 N 个 turn；默认 2，必须 >= 1 */
 export function getKeepRecentTurns(): number {
@@ -52,9 +98,4 @@ export function getRecurringSchedulerIntervalMs(): number {
     DEFAULT_RECURRING_SCHEDULER_INTERVAL_MS,
     1,
   )
-}
-
-/** 获取 beecodeai 数据目录路径 */
-export function getBeecodeaiDir(): string {
-  return join(homedir(), '.beecodeai-v4')
 }

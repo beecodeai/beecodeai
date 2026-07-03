@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { ErrorScreen } from '@/components/error-screen.js'
 import { LoadingScreen } from '@/components/loading-screen.js'
+import { STORAGE_KEYS } from '@/constants/config.js'
 import { useAppState } from '@/hooks/use-app-state.js'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
@@ -48,7 +49,7 @@ export default function App() {
         onRetry={retry}
         onReconfigure={() => {
           // 清除配置，重新进入 setup 状态
-          localStorage.removeItem('beecodeai_v4_daemon_url')
+          localStorage.removeItem(STORAGE_KEYS.DAEMON_URL)
           window.location.reload()
         }}
       />

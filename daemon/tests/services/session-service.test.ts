@@ -793,7 +793,8 @@ describe('prepareWorkdirForAgent', () => {
     await cloneRepo(workdir1, { id: repoId, git_url: originRepo, branch: 'main' })
 
     // 3. 改 cache 的 origin 到无效 URL（file:///nonexistent）→ 下次 fetch 必失败
-    const cachePath = path.join(homedir(), '.beecodeai-v4', '.cache', repoId)
+    const { getBeecodeaiDir } = await import('../../src/env-config.js')
+    const cachePath = path.join(getBeecodeaiDir(), '.cache', repoId)
     execSync('git remote set-url origin file:///nonexistent', { cwd: cachePath })
 
     // 4. 第二次 prepareWorkdirForAgent → cloneRepo 返回 warning + workdir2 有 .git + init.sh
