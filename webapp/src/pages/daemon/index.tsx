@@ -189,13 +189,19 @@ export function DaemonPage() {
 
   // ── computed values ─────────────────────────────────────────────────
 
+  // sessions 按 workdir 展开，同 workdir 多 session 共享一份 RSS → 去重求和
+  const sessionsTotalRss = memory
+    ? [...new Map(memory.sessions.map((s) => [s.workdir, s.rss_bytes] as const)).values()].reduce(
+        (a, b) => a + b,
+        0,
+      )
+    : 0
   const daemonManagedTotal = memory
-    ? memory.daemon.rss_bytes +
-      memory.sessions.reduce((s, e) => s + e.rss_bytes, 0) +
-      memory.unattributed.rss_bytes
+    ? memory.daemon.rss_bytes + sessionsTotalRss + memory.unattributed.rss_bytes
     : 0
 
   const maxSessionRss = memory ? Math.max(0, ...memory.sessions.map((s) => s.rss_bytes)) : 0
+  const uniqueWorkdirCount = memory ? new Set(memory.sessions.map((s) => s.workdir)).size : 0
 
   // =====================================================================
   // Render
@@ -361,7 +367,7 @@ export function DaemonPage() {
               <>
                 <div className="px-4 py-3 border-b border-border">
                   <h2 className="text-sm font-semibold text-foreground">
-                    Session · {memory.sessions.length} 个 ·{' '}
+                    Session · {uniqueWorkdirCount} 个 ·{' '}
                     {formatBytes(daemonManagedTotal - memory.daemon.rss_bytes)}
                   </h2>
                 </div>
@@ -514,11 +520,7 @@ function SessionRow({
       <div className="mt-2 flex items-center gap-2">
         <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
           <div
-            className={cn(
-              'h-full rounded-full transition-all',
-              memoryBarColor(pct),
-              pct > 0.8 ? 'bg-destructive' : pct > 0.5 ? 'bg-yellow-500' : 'bg-primary',
-            )}
+            className={cn('h-full rounded-full transition-all', memoryBarColor(pct))}
             style={{ width: `${pct * 100}%` }}
           />
         </div>

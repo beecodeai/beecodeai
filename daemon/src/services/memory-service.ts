@@ -115,8 +115,9 @@ export function collectProcessesLinux(): ProcessInfo[] {
     return []
   }
 
-  // 第一遍：读 stat 获取 ppid，同时读 comm 做候选过滤
+  // 第一遍：全量读 stat + statm（pid/ppid/rss），同时标记候选进程
   const ppidMap = new Map<number, number>()
+  const rssMap = new Map<number, number>()
   const candidatePids = new Set<number>()
 
   for (const pid of pids) {
@@ -124,7 +125,6 @@ export function collectProcessesLinux(): ProcessInfo[] {
       const statRaw = readFileSync(`/proc/${pid}/stat`, 'utf-8')
 
       // stat 格式: pid (comm) state ppid ...
-      // comm 可能含空格和括号，用 lastIndexOf(')') 正确切分
       const closeParen = statRaw.lastIndexOf(')')
       if (closeParen === -1) continue
 
@@ -134,41 +134,55 @@ export function collectProcessesLinux(): ProcessInfo[] {
       if (!Number.isInteger(ppid)) continue
       ppidMap.set(pid, ppid)
 
-      // 快速过滤：只对候选进程做后续读取
+      // 读 RSS（statm 的第二列 = resident pages）
+      try {
+        const statmRaw = readFileSync(`/proc/${pid}/statm`, 'utf-8')
+        const residentPages = Number(statmRaw.split(' ')[1]) || 0
+        rssMap.set(pid, residentPages * PAGE_SIZE)
+      } catch {
+        // statm 不可读 → RSS 记为 0
+        rssMap.set(pid, 0)
+      }
+
+      // 候选过滤：只对候选进程读 cwd（性能关键步骤）
       try {
         const comm = readFileSync(`/proc/${pid}/comm`, 'utf-8').trim()
         if (CANDIDATE_COMMS.has(comm)) {
           candidatePids.add(pid)
         }
       } catch {
-        // comm 读取失败 → 跳过此进程
+        // comm 读取失败 → 跳过
       }
     } catch {
       // stat 读取失败 → 跳过
     }
   }
 
-  // 第二遍：对候选进程读 cmdline / cwd / statm
+  // 第二遍：全量输出进程（含非候选，ppid 传播需要它们），仅候选进程读 cwd
   const processes: ProcessInfo[] = []
-  for (const pid of candidatePids) {
-    try {
-      const cwd = readlinkSync(`/proc/${pid}/cwd`)
-      let cmdline = ''
+  for (const pid of ppidMap.keys()) {
+    const ppid = ppidMap.get(pid) ?? 0
+    const rss = rssMap.get(pid) ?? 0
+
+    let cwd = ''
+    if (candidatePids.has(pid)) {
+      try {
+        cwd = readlinkSync(`/proc/${pid}/cwd`)
+      } catch {
+        // cwd 不可读
+      }
+    }
+
+    let cmdline = ''
+    if (candidatePids.has(pid)) {
       try {
         cmdline = readFileSync(`/proc/${pid}/cmdline`, 'utf-8').replace(/\0/g, ' ').trim()
       } catch {
-        // cmdline 可能不可读（kernel 线程等）
+        // cmdline 不可读
       }
-      const statmRaw = readFileSync(`/proc/${pid}/statm`, 'utf-8')
-      const statmParts = statmRaw.split(' ')
-      const residentPages = Number(statmParts[1]) || 0
-      const rss = residentPages * PAGE_SIZE
-
-      const ppid = ppidMap.get(pid) ?? 0
-      processes.push({ pid, ppid, rss, cwd, cmdline })
-    } catch {
-      // 进程已退出或无权读取 → 跳过
     }
+
+    processes.push({ pid, ppid, rss, cwd, cmdline })
   }
 
   return processes
