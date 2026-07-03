@@ -4,7 +4,8 @@
  * beecodeai comment list --task-id <id>
  * beecodeai comment create --task-id <id> --content <text>
  *
- * author_id 自动从 BEECODEAI_AGENT_ID 环境变量注入（CLI 是 Agent 专用）。
+ * author_id / author_task_id 通过 requireAgentId/requireTaskId 注入
+ * （优先环境变量，未设置时从 CWD workdir 路径推断）。
  */
 
 import type { Command } from 'commander'

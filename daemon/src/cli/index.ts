@@ -6,8 +6,9 @@
  * - 无参数或 `daemon run` → 启动 daemon 服务
  * - 其他子命令 → 通过 HTTP API 与本地 daemon 通信
  *
- * CLI 定位为 Agent 专用工具：所有业务命令（agent/task/comment/repo/upload/config）
- * 都要求设置 BEECODEAI_AGENT_ID 环境变量，daemon 运维子命令豁免。
+ * CLI 定位为 Agent 专用工具：写命令（task create/close/update...、comment create）
+ * 调用时通过 requireAgentId/requireTaskId 按需获取身份（env → CWD 两级 fallback）。
+ * 读命令不要求 agent 身份。
  */
 
 import { Command } from 'commander'

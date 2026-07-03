@@ -123,6 +123,7 @@ describe('requireAgentId', () => {
 
   afterEach(() => {
     delete process.env.BEECODEAI_AGENT_ID
+    vi.restoreAllMocks()
   })
 
   it('env 有效时返回 agent id', async () => {
@@ -139,14 +140,11 @@ describe('requireAgentId', () => {
     expect(id).not.toContain('/')
   })
 
-  it('CWD 不在 workdir 下且无 env 时抛异常', async () => {
+  it('env 无且 CWD 不在 workdir 下时抛异常', async () => {
     delete process.env.BEECODEAI_AGENT_ID
-    const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
-    // 验证 resolveAgentIdFromCwd 在非法路径返回 null
-    expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
-    // requireAgentId 依赖 getAgentId → resolveAgentIdFromCwd，
-    // 当 CWD 也在 workdir 内时不会抛异常（集成测试环境就是如此），
-    // 抛异常路径依赖真实 CWD 不在 workdir 下，由 withErrorHandling 集成覆盖
+    vi.spyOn(process, 'cwd').mockReturnValue('/tmp/non-workdir')
+    const { requireAgentId } = await import('../../src/cli/shared.js')
+    expect(() => requireAgentId()).toThrow(/无法确定 Agent 身份/)
   })
 })
 
@@ -158,6 +156,7 @@ describe('requireTaskId', () => {
 
   afterEach(() => {
     delete process.env.BEECODEAI_TASK_ID
+    vi.restoreAllMocks()
   })
 
   it('env 有效时返回 task id', async () => {
@@ -173,9 +172,10 @@ describe('requireTaskId', () => {
     expect(id).toBeTruthy()
   })
 
-  it('CWD 不在 workdir 下且无 env 时抛异常', async () => {
+  it('env 无且 CWD 不在 workdir 下时抛异常', async () => {
     delete process.env.BEECODEAI_TASK_ID
-    const { resolveTaskIdFromCwd } = await import('../../src/cli/shared.js')
-    expect(resolveTaskIdFromCwd('/tmp/some-random-path')).toBeNull()
+    vi.spyOn(process, 'cwd').mockReturnValue('/tmp/non-workdir')
+    const { requireTaskId } = await import('../../src/cli/shared.js')
+    expect(() => requireTaskId()).toThrow(/无法确定 Task 上下文/)
   })
 })
