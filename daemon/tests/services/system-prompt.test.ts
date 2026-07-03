@@ -188,4 +188,39 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('不抢活')
     })
   })
+
+  // 代码质量纪律（对应 Boss 反馈：合并后清理 / nit 放水 / 着急合并）
+  describe('代码质量纪律', () => {
+    it('禁止"合并后清理"，要求 PR 自包含', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('PR 自包含')
+      expect(result).toContain('合并后清理')
+    })
+
+    it('diff 即最终态：一次性的删，长期有用的留', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('diff 即最终态')
+      expect(result).toContain('一次性')
+      expect(result).toContain('长期资产')
+      expect(result).toContain('维护')
+    })
+
+    it('review 意见二态制：blocking 或不做，禁止 nit', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('blocking')
+      expect(result).toContain('值得提就值得改')
+    })
+
+    it('Stage gate：reviewing 前作者质量自查', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('推进到 reviewing 前')
+      expect(result).toContain('质量自查')
+    })
+
+    it('Stage gate：prmerge 前 reviewer 把关', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('推进到 prmerge 前')
+      expect(result).toContain('reviewer 把关')
+    })
+  })
 })
