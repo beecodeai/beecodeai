@@ -49,12 +49,12 @@ export const useTaskDraftStore = create<TaskDraftState>()((set, get) => ({
     })),
 
   clearDraft: (taskId) =>
-    set((state) => ({
-      drafts: {
-        ...state.drafts,
-        [taskId]: { text: '', images: [] },
-      },
-    })),
+    set((state) => {
+      if (!(taskId in state.drafts)) return state
+      const drafts = { ...state.drafts }
+      delete drafts[taskId]
+      return { drafts }
+    }),
 
   getDraft: (taskId) => get().drafts[taskId] || EMPTY_DRAFT,
 }))

@@ -6,6 +6,7 @@
  * activeCollectionId 持久化到 localStorage。
  */
 import { create } from 'zustand'
+import { APP_ENV } from '@/constants/env.js'
 import type { CollectionResponse } from '@/lib/schemas/collections-rest.js'
 import { getClient } from '@/services/agent-client.js'
 
@@ -90,7 +91,8 @@ function fromApi(r: CollectionResponse): CollectionConfig {
 // localStorage 持久化
 // ---------------------------------------------------------------------------
 
-const ACTIVE_COLLECTION_KEY = 'beecodeai:activeCollectionId'
+const KEY_SUFFIX = APP_ENV === 'prod' ? '' : `_${APP_ENV}`
+const ACTIVE_COLLECTION_KEY = `beecodeai${KEY_SUFFIX}:activeCollectionId`
 
 function loadActiveCollectionId(): number {
   try {

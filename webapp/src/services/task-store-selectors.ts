@@ -4,6 +4,7 @@
  * 从 task-store.ts 拆分，保持主文件低于 300 行。
  */
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import type { CollectionConfig } from '@/services/collection-store.js'
 import { DEFAULT_COLLECTION_ID, useCollectionStore } from '@/services/collection-store.js'
 import { saveLastRead } from '@/services/task-last-read.js'
 import type { GroupedTasks, TaskState } from '@/services/task-store-types.js'
@@ -37,6 +38,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
     getGroupedTasks: (
       collectionId?: number,
       tasksOverride?: Record<string, TaskConfig>,
+      collections?: CollectionConfig[],
     ): GroupedTasks => {
       const tasks = tasksOverride ?? get().tasks
       if (!tasks || typeof tasks !== 'object') {
@@ -46,9 +48,8 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
 
       // 按清单过滤：默认清单（DEFAULT_COLLECTION_ID）不过滤，其他按 repoIds 过滤
       if (collectionId && collectionId !== DEFAULT_COLLECTION_ID) {
-        const collection = useCollectionStore
-          .getState()
-          .collections.find((c) => c.id === collectionId)
+        const list = collections ?? useCollectionStore.getState().collections
+        const collection = list.find((c) => c.id === collectionId)
         if (collection && collection.repoIds.length > 0) {
           all = all.filter((task) => collection.repoIds.includes(task.repoId))
         }
