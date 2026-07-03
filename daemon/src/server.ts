@@ -154,12 +154,14 @@ export class AgentServer {
       })
     })
 
+    // 初始化 opencode server 单例（lazy，首次 opencode session 时才真正启动）
+    // 必须在 restoreUnfinishedSessions() 之前，否则 opencode session 恢复时会因
+    // server 未初始化而失败，导致 session 卡在 opening 状态（entry 残留、ended_at 未设）。
+    this.initOpencodeServerSingleton()
+
     // 启动恢复：daemon 重启后，DB 中 ended_at IS NULL 的 session 内存已清空
     // 按 (agent_id, task_id) 分组，每组只恢复最新的 session
     await this.restoreUnfinishedSessions()
-
-    // 初始化 opencode server 单例（lazy，首次 opencode session 时才真正启动）
-    this.initOpencodeServerSingleton()
 
     // 启动重复任务调度器（默认关闭，等稳定后再通过环境变量开启）
     if (isRecurringSchedulerEnabled()) {

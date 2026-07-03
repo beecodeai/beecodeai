@@ -22,7 +22,17 @@ export function deriveSessionStatus(
   dbSession: SessionRow,
 ): DerivedStatus {
   const entry = registry.get(dbSession.id)
-  if (entry) return entry.status
+  if (entry) {
+    // 防御层：entry 是残留的僵尸状态（preparing/opening 未正常过渡到 idle）
+    // 且 DB 已标记 ended_at → DB 更权威，返回 ended
+    if (
+      dbSession.ended_at !== null &&
+      (entry.status === 'preparing' || entry.status === 'opening')
+    ) {
+      return 'ended'
+    }
+    return entry.status
+  }
   if (dbSession.ended_at !== null) return 'ended'
   return 'failed'
 }

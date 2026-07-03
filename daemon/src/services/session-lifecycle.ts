@@ -50,8 +50,11 @@ export async function ensureSessionOpen(
       // 正在被 open → 等待完成后返回
       if (existing.openingPromise) {
         await existing.openingPromise
+        return
       }
-      return
+      // openingPromise 为 undefined：上一次 open 失败后 entry 残留（正常 open 路径
+      // 缺 markSessionFailed 兜底）。重置状态为 preparing，fall through 到重试逻辑。
+      existing.status = 'preparing'
     }
     if (existing.status === 'closing') {
       // 正在关闭 → 跳过（等关闭完成后由下次事件触发 reopen）
@@ -136,6 +139,10 @@ export async function ensureSessionOpen(
     entry.openingPromise = doOpen(registry, sessionId, session, db)
     try {
       await entry.openingPromise
+    } catch (error) {
+      // 失败：标记 failed（与 reopen 路径对齐，防止 entry 残留导致卡死）
+      markSessionFailed(sessionId, String(error))
+      throw error
     } finally {
       const e = registry.get(sessionId)
       if (e) e.openingPromise = undefined
