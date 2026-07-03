@@ -60,11 +60,18 @@ export async function ensureSessionOpen(
       // 正在关闭 → 跳过（等关闭完成后由下次事件触发 reopen）
       return
     }
-    if (existing.status !== 'preparing') {
+    if (existing.status === 'preparing') {
+      // 正在被 open（opening 僵尸回退或 startAgentAsync 初始注册）
+      // → 有 openingPromise 时等待完成；否则 fall through 继续完成 openSession
+      if (existing.openingPromise) {
+        await existing.openingPromise
+        return
+      }
+      // fall through 继续完成 openSession
+    } else {
       // idle / turn-running → 已打开，直接返回
       return
     }
-    // preparing → 继续（完成 openSession）
   }
 
   // ═══ 第二层：DB 检查 ═══

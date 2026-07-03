@@ -215,7 +215,8 @@ export class AgentServer {
       } catch (e) {
         const errMsg = e instanceof Error ? e.message : String(e)
         console.error(`[startup] Failed to restore session ${session.id}: ${errMsg}`)
-        // 失败只记录日志，不修改 DB
+        // ensureSessionOpen 内部已调用 markSessionFailed（设置 ended_at + 清理 entry + 写 system comment）。
+        // 这里只需记录日志，不再重复处理。
       }
     }
   }

@@ -5,7 +5,8 @@
  *  - 扫描 DB 中 ended_at IS NULL 的 session
  *  - 按 (agent_id, task_id) 分组，每组只恢复最新的 session
  *  - 对每个调用 ensureSessionOpen 重新拉起
- *  - 失败的只记录日志，不修改 DB
+ *  - ensureSessionOpen 内部失败时会调用 markSessionFailed（设置 ended_at + 清理 entry）
+ *  - server 层 catch 只记录日志，markSessionFailed 已在 ensureSessionOpen 内执行
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -132,7 +133,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     await server.stop()
   })
 
-  it('only logs failure when restore throws (no DB update)', async () => {
+  it('server catch block only logs — markSessionFailed 在 ensureSessionOpen 内部已执行', async () => {
     vi.mocked(listUnfinishedSessions).mockReturnValue([
       {
         id: 'failed-s',
@@ -149,7 +150,8 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     const server = new AgentServer({ port: 19628 })
     await server.start()
 
-    // 失败时只记录日志，不修改 DB
+    // server 层只记录日志；markSessionFailed（closeSession + 清理 entry）已在
+    // ensureSessionOpen 内部执行。此测试验证 server 层不重复操作。
     expect(closeSession).not.toHaveBeenCalled()
     expect(broadcastSessionUpdated).not.toHaveBeenCalled()
 
@@ -196,7 +198,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
 
     // 两个都被尝试
     expect(ensureSessionOpen).toHaveBeenCalledTimes(2)
-    // 失败不修改 DB
+    // server 层不重复调用 closeSession（markSessionFailed 在 ensureSessionOpen 内已执行）
     expect(closeSession).not.toHaveBeenCalled()
 
     await server.stop()
