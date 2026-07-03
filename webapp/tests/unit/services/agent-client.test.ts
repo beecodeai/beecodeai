@@ -115,6 +115,27 @@ describe('AgentClient — 网络恢复', () => {
     expect(mockConnect).toHaveBeenCalled()
   })
 
+  it('onForeground + onNetworkRecovery 并发触发时 connect 只调用一次', async () => {
+    // Bug #5: forceReconnect 竞态 — 两个回调并发触发导致两个 WebSocket 连接
+    const { initClient, getClient } = await import('@/services/agent-client.js')
+
+    initClient('localhost:9999')
+    // 设置为 connected 状态，让两个 forceReconnect 都走 close+connect 路径
+    const client = getClient()
+    if (client) (client as any).status = 'connected'
+
+    const callbacks = mockInitAppLifecycle.mock.calls[0][0]
+
+    // 并发触发两个回调（模拟 App 从后台恢复 + 网络恢复同时发生）
+    mockConnect.mockClear()
+    mockClose.mockClear()
+    await Promise.all([callbacks.onForeground(), callbacks.onNetworkRecovery()])
+
+    // _reconnecting guard 保证 connect 只调用一次
+    expect(mockConnect).toHaveBeenCalledTimes(1)
+    // close 也至多一次（第一次 close 后 status 变为非 connected）
+  })
+
   it('网络恢复时如果已连接，先断开再重连', async () => {
     const { initClient, getClient } = await import('@/services/agent-client.js')
 

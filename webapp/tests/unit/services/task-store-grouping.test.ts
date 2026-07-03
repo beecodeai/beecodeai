@@ -108,6 +108,36 @@ describe('getGroupedTasks: recurring 分组', () => {
     expect(result.recurring).toHaveLength(0)
   })
 
+  it('非默认 collection 的 repoIds 变更后分组更新（集合参数从外部传入）', () => {
+    // 模拟还原 task-list.tsx 的调用模式：getGroupedTasks(collectionId, tasks, collections)
+    const collections = [
+      { id: 10, name: '前端', repoIds: ['frontend'], order: 1, createdAt: 0, updatedAt: 0 },
+    ]
+    useTaskStore.setState({
+      tasks: {
+        't-1': makeTask({ id: 't-1', repoId: 'frontend', agentIds: ['agent-1'] }),
+        't-2': makeTask({ id: 't-2', repoId: 'backend', agentIds: ['agent-2'] }),
+      },
+    })
+    // 传入集合列表：仅匹配 frontend
+    const result = useTaskStore.getState().getGroupedTasks(10, undefined, collections)
+    expect(result.inProgress).toHaveLength(1)
+    expect(result.inProgress[0].id).toBe('t-1')
+    // t-2 (backend) 不在 frontend 清单中 → 不出现
+    expect(result.backlog).toHaveLength(0)
+  })
+
+  it('默认清单（collectionId=-1）不过滤，返回所有任务', () => {
+    useTaskStore.setState({
+      tasks: {
+        't-1': makeTask({ id: 't-1', repoId: 'frontend', agentIds: ['agent-1'] }),
+        't-2': makeTask({ id: 't-2', repoId: 'backend', agentIds: ['agent-2'] }),
+      },
+    })
+    const result = useTaskStore.getState().getGroupedTasks(-1)
+    expect(result.inProgress).toHaveLength(2)
+  })
+
   it('空 tasks 返回所有空数组', () => {
     useTaskStore.setState({ tasks: {} })
     const result = useTaskStore.getState().getGroupedTasks()
