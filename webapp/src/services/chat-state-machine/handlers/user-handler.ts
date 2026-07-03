@@ -19,7 +19,7 @@ type RawBlock = Record<string, unknown>
  * SDK 在 query/interrupt 后会向事件流注入一条 user 消息，内容为该标记文本，
  * 表示「上一轮 turn 被用户打断」。它不是真实的用户输入，**不能**作为 turn 边界
  * 新建 turn —— 否则中断后 UI 会凭空多出一个空 turn（v4.2 集成测试 C 捕获）。
- * 本轮中断态由前端 markCurrentTurnInterrupted（`[已中断]` 文本）负责呈现。
+ * 本轮中断态由 result-handler.ts 根据 terminal_reason 判断后呈现。
  */
 const INTERRUPT_MARKER_TEXT = '[Request interrupted by user]'
 

@@ -53,6 +53,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _currentStream: AsyncGenerator<unknown> | null = null
+  private _interrupted = false
 
   constructor(init: OpenCodeSessionInit) {
     this.sessionId = init.sessionId
@@ -78,6 +79,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     if (this._status === 'dead' || this._status === 'closing') return
     this._status = 'turn-running'
     this._lastTurnAt = Date.now()
+    this._interrupted = false
   }
 
   // ─── IRuntimeSession 方法 ──────────────────────────────────────
@@ -245,20 +247,38 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
             if (hasResult) break
           }
         } catch (err) {
-          // SSE 流异常（如连接断开）
+          // SSE 流异常（如连接断开 / abort 中断）
           if (!hasResult) {
-            const errMsg = err instanceof Error ? err.message : String(err)
-            console.error(`[opencode-runtime] session ${this.sessionId} SSE error: ${errMsg}`)
-            yield toSDKMessage({
-              type: 'terminated',
-              reason: errMsg,
-            })
-            this._status = 'dead'
-            return
+            if (this._interrupted) {
+              yield toSDKMessage({ type: 'interrupted' })
+              // 中断已处理，跳过后续补发逻辑
+              this._currentStream = null
+              this._interrupted = false
+              if (this._status === 'turn-running') {
+                this._status = 'idle'
+              }
+              continue // 回到外层 for-await，接收下一条 userMsg
+            } else {
+              const errMsg = err instanceof Error ? err.message : String(err)
+              console.error(`[opencode-runtime] session ${this.sessionId} SSE error: ${errMsg}`)
+              yield toSDKMessage({
+                type: 'result',
+                status: 'error',
+                text: errMsg,
+              })
+              this._status = 'dead'
+              return
+            }
           }
         }
 
         this._currentStream = null
+
+        // SSE 正常结束但未产出 result（被 stream.return() 中断）
+        if (!hasResult && this._interrupted) {
+          yield toSDKMessage({ type: 'interrupted' })
+        }
+        this._interrupted = false
 
         if (this._status === 'turn-running') {
           this._status = 'idle'
@@ -278,6 +298,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
 
   async interrupt(): Promise<void> {
     if (this._status !== 'turn-running') return
+    this._interrupted = true
 
     // 双管齐下：abort + 关闭 stream
     try {

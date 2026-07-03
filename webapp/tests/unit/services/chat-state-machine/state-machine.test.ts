@@ -639,7 +639,63 @@ describe('chat-state-machine: TC-07 subagent task', () => {
 })
 
 describe('chat-state-machine: TC-08 error handling', () => {
-  it('error_during_execution marks turn as complete with [已中断] block', () => {
+  it('success + is_error:true → shows API error block (Claude SDK badkey/badmodel)', () => {
+    const messages = [
+      {
+        type: 'user',
+        uuid: 'u1',
+        session_id: 's1',
+        message: { role: 'user', content: [{ type: 'text', text: 'test' }] },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        uuid: 'r1',
+        session_id: 's1',
+        is_error: true,
+        result: 'API Error: 400 status code (no body)',
+      },
+    ] as unknown as SDKMessage[]
+    const data = buildStateFromEvents(messages)
+    expect(data.turns[0].assistantResponse?.status).toBe('error')
+    const blocks = data.turns[0].assistantResponse?.blocks ?? []
+    const hasError = blocks.some(
+      (b) => b.type === 'text' && (b as { content?: string }).content?.includes('API Error'),
+    )
+    expect(hasError).toBe(true)
+  })
+
+  it('success + terminal_reason=aborted_streaming → shows [已中断] (Codex/OpenCode interrupt)', () => {
+    const messages = [
+      {
+        type: 'user',
+        uuid: 'u1',
+        session_id: 's1',
+        message: { role: 'user', content: [{ type: 'text', text: 'test' }] },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        uuid: 'r1',
+        session_id: 's1',
+        is_error: false,
+        result: 'Turn interrupted',
+        terminal_reason: 'aborted_streaming',
+        // daemon interrupted 类型映射 → success + aborted_streaming
+      },
+    ] as unknown as SDKMessage[]
+    const data = buildStateFromEvents(messages)
+    expect(data.turns[0].assistantResponse?.status).toBe('complete')
+    const blocks = data.turns[0].assistantResponse?.blocks ?? []
+    const hasInterrupted = blocks.some(
+      (b) => b.type === 'text' && (b as { content?: string }).content?.includes('[已中断]'),
+    )
+    expect(hasInterrupted).toBe(true)
+  })
+
+  it('error_during_execution without abort terminal_reason → shows error block', () => {
     const messages = [
       {
         type: 'user',
@@ -663,7 +719,44 @@ describe('chat-state-machine: TC-08 error handling', () => {
         modelUsage: {},
         permission_denials: [],
         errors: ['API timeout'],
-        terminal_reason: 'other',
+        // 无 terminal_reason → daemon 注入的错误，显示错误文本
+      },
+    ] as unknown as SDKMessage[]
+    const data = buildStateFromEvents(messages)
+    expect(data.turns[0].assistantResponse?.status).toBe('error')
+    const blocks = data.turns[0].assistantResponse?.blocks ?? []
+    const hasError = blocks.some(
+      (b) => b.type === 'text' && (b as { content?: string }).content?.includes('API timeout'),
+    )
+    expect(hasError).toBe(true)
+  })
+
+  it('error_during_execution with aborted_streaming → marks turn as complete with [已中断] block', () => {
+    const messages = [
+      {
+        type: 'user',
+        uuid: 'u1',
+        session_id: 's1',
+        message: { role: 'user', content: [{ type: 'text', text: 'test' }] },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'result',
+        subtype: 'error_during_execution',
+        uuid: 'r1',
+        session_id: 's1',
+        duration_ms: 100,
+        duration_api_ms: 80,
+        is_error: true,
+        num_turns: 1,
+        stop_reason: null,
+        total_cost_usd: 0,
+        usage: {},
+        modelUsage: {},
+        permission_denials: [],
+        errors: ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'],
+        terminal_reason: 'aborted_streaming',
+        // Claude SDK 中断：即使 errors 非空，terminal_reason 判为中断
       },
     ] as unknown as SDKMessage[]
     const data = buildStateFromEvents(messages)

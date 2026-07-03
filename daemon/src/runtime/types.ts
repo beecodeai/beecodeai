@@ -11,7 +11,7 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 
-/** 内部消息类型（~8 种） */
+/** 内部消息类型（~10 种） */
 export type RuntimeMessage =
   | { type: 'thinking'; content: string }
   | { type: 'text'; content: string }
@@ -19,6 +19,7 @@ export type RuntimeMessage =
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
   | { type: 'result'; status: 'success' | 'error'; text: string; usage?: unknown }
+  | { type: 'interrupted' }
   | { type: 'init'; session_id: string; model: string }
   | { type: 'system'; subtype: string; data: Record<string, unknown> }
   | { type: 'terminated'; reason: string }
@@ -85,7 +86,20 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
         subtype: msg.status === 'success' ? 'success' : 'error_during_execution',
         result: msg.text,
         is_error: msg.status === 'error',
+        // errors 数组让前端区分"用户中断"（无 errors）和"API 错误"（有 errors）
+        ...(msg.status === 'error' ? { errors: [msg.text] } : {}),
         usage: msg.usage,
+      } as unknown as SDKMessage
+
+    case 'interrupted':
+      // 用户主动中断。映射为 success + terminal_reason=aborted_streaming，
+      // 前端 success 分支据此识别中断并统一显示 *[已中断]*。
+      return {
+        type: 'result',
+        subtype: 'success',
+        result: 'Turn interrupted',
+        is_error: false,
+        terminal_reason: 'aborted_streaming',
       } as unknown as SDKMessage
 
     case 'init':
