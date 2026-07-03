@@ -28,7 +28,11 @@ interface ProviderState {
 
 interface ProviderActions {
   fetchProviders: () => Promise<void>
-  addProvider: (data: { id: string; env?: Record<string, string> }) => Promise<ProviderConfig>
+  addProvider: (data: {
+    id: string
+    env?: Record<string, string>
+    order?: number | null
+  }) => Promise<ProviderConfig>
   updateProvider: (id: string, env: Record<string, string>, order?: number | null) => Promise<void>
   removeProvider: (id: string) => Promise<void>
   syncProviders: () => Promise<{ synced: number; updated: number; total: number }>
@@ -83,6 +87,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
     const provider = await client.modelProvider.create({
       id: data.id,
       env: data.env,
+      order: data.order,
     })
     const config = fromApi(provider)
     set((state) => ({ providers: [...state.providers, config] }))

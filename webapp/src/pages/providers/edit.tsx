@@ -24,7 +24,7 @@ import {
   FormField,
   Input,
 } from '@/components/ui'
-import { PROVIDER_PRESET_KEYS } from '@/services/model-presets'
+import { PROVIDER_PRESET_GROUPS, PROVIDER_PRESET_KEYS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
 
 export function ProviderEdit() {
@@ -136,16 +136,21 @@ export function ProviderEdit() {
             />
             <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
-
-          <FormField label="环境变量">
-            <EnvKvEditor
-              value={env}
-              onChange={setEnv}
-              disabled={saving || deleting}
-              presetKeys={PROVIDER_PRESET_KEYS}
-            />
-          </FormField>
         </div>
+
+        {/* 环境变量区：按 AI 协议分组，作为页面视觉重点 */}
+        <section className="mt-6">
+          <div className="px-4 mb-2 flex items-baseline gap-2">
+            <h2 className="text-[13px] font-semibold text-foreground">环境变量</h2>
+            <span className="text-xs text-muted-foreground">配置 AI 协议与凭证</span>
+          </div>
+          <EnvKvEditor
+            value={env}
+            onChange={setEnv}
+            disabled={saving || deleting}
+            presetGroups={PROVIDER_PRESET_GROUPS}
+          />
+        </section>
       </div>
 
       <PageFooter>

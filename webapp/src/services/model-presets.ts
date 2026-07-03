@@ -1,16 +1,37 @@
 /**
- * Provider 模型配置 ENV 预设 key 定义
+ * Provider 模型配置 ENV 预设定义
  *
- * 6 个标准 key，创建/编辑 Provider 时固定显示，不可删除。
+ * 6 个标准 key 分属 2 个 LLM 协议适配器，每个适配器 3 个角色化配置项：
+ * 服务地址 / API 密钥 / 模型名。创建/编辑 Provider 时按协议分组固定显示，
+ * 不可删除。provider-manager 按 ANTHROPIC_MODEL → OPENAI_MODEL 优先级取模型。
+ *
+ * placeholder 只用格式提示（如 https://...），不放具体品牌/模型名，避免误导与过时。
  */
 
-import type { PresetEnvKey } from '@/components/env-kv-editor'
+import type { PresetEnvGroup, PresetEnvKey } from '@/components/env-kv-editor'
 
-export const PROVIDER_PRESET_KEYS: PresetEnvKey[] = [
-  { key: 'ANTHROPIC_BASE_URL', placeholder: 'https://api.anthropic.com' },
-  { key: 'ANTHROPIC_AUTH_TOKEN', placeholder: 'sk-...' },
-  { key: 'ANTHROPIC_MODEL', placeholder: 'mimo-v2.5-pro[1m]' },
-  { key: 'OPENAI_BASE_URL', placeholder: 'https://api.openai.com/v1' },
-  { key: 'OPENAI_API_KEY', placeholder: 'sk-...' },
-  { key: 'OPENAI_MODEL', placeholder: 'mimo-v2.5-pro[1m]' },
+export const PROVIDER_PRESET_GROUPS: PresetEnvGroup[] = [
+  {
+    id: 'anthropic',
+    title: 'Anthropic 协议',
+    description: 'Claude 兼容接口',
+    keys: [
+      { key: 'ANTHROPIC_BASE_URL', label: '服务地址', placeholder: 'https://...' },
+      { key: 'ANTHROPIC_AUTH_TOKEN', label: 'API 密钥', type: 'password' },
+      { key: 'ANTHROPIC_MODEL', label: '模型名' },
+    ],
+  },
+  {
+    id: 'openai',
+    title: 'OpenAI 协议',
+    description: 'OpenAI 兼容接口',
+    keys: [
+      { key: 'OPENAI_BASE_URL', label: '服务地址', placeholder: 'https://...' },
+      { key: 'OPENAI_API_KEY', label: 'API 密钥', type: 'password' },
+      { key: 'OPENAI_MODEL', label: '模型名' },
+    ],
+  },
 ]
+
+/** 扁平预设 key 列表（由 groups 派生；供合并 env 等场景使用） */
+export const PROVIDER_PRESET_KEYS: PresetEnvKey[] = PROVIDER_PRESET_GROUPS.flatMap((g) => g.keys)
