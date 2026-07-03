@@ -209,10 +209,33 @@ export class CodexRuntime implements IRuntime {
     })
   }
 
-  async canResume(_sessionId: string, _workdir: string): Promise<boolean> {
-    // canResume 无 apiKey 上下文，实际判断在 openCodexSession:
-    //   session.runtime_session_id 存在 → createSession({extSessionId}) → resume
-    return false
+  async canResume(_sessionId: string, workdir: string): Promise<boolean> {
+    // Codex app-server 将 threads 持久化到 ~/.codex/state_5.sqlite，
+    // daemon 重启后 thread 仍存在，可通过 client.thread.resume() 恢复。
+    //
+    // canResume 未接收 threadId（runtime_session_id 存在 DB 但不在此方法签名内），
+    // 通过 workdir 匹配非 archived thread 作为恢复信号。
+    try {
+      const { existsSync } = await import('node:fs')
+      const { join } = await import('node:path')
+      const { homedir } = await import('node:os')
+
+      const dbPath = join(homedir(), '.codex', 'state_5.sqlite')
+      if (!existsSync(dbPath)) return false
+
+      const Database = (await import('better-sqlite3')).default
+      const db = new Database(dbPath, { readonly: true })
+      try {
+        const row = db
+          .prepare('SELECT 1 FROM threads WHERE archived = 0 AND cwd = ? LIMIT 1')
+          .get(workdir)
+        return !!row
+      } finally {
+        db.close()
+      }
+    } catch {
+      return false
+    }
   }
 }
 

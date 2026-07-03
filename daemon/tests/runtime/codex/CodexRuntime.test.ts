@@ -4,7 +4,7 @@
  * 验证 createSession() 正确构建系统提示词并传递给 thread.start()。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodexRuntime } from '../../../src/runtime/codex/CodexRuntime'
 import type { RuntimeSessionOptions } from '../../../src/runtime/interface'
 
@@ -200,5 +200,64 @@ describe('CodexRuntime', () => {
 
     const callArgs = mockThreadStart.mock.calls.at(-1)?.[0]
     expect(callArgs.model).toBe('mimo-v2.5-pro')
+  })
+})
+
+// ═══ canResume 测试 ═══
+
+// Mock better-sqlite3 for canResume tests — it's dynamically imported inside the method.
+// Each test controls mockGet / mockPrepare / mockClose / mockDbCtor per scenario.
+const mockGet = vi.fn()
+const mockClose = vi.fn()
+const mockPrepare = vi.fn()
+
+vi.mock('better-sqlite3', () => ({
+  default: vi.fn(function (this: Record<string, unknown>) {
+    this.prepare = mockPrepare
+    this.close = mockClose
+    return this
+  }),
+}))
+
+describe('canResume', () => {
+  const testWorkdir = '/tmp/codex-can-resume-test'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockPrepare.mockReturnValue({ get: mockGet })
+  })
+
+  it('当 thread 存在时返回 true', async () => {
+    mockGet.mockReturnValue({ '1': 1 }) // 模拟查询返回一行
+
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('session-1', testWorkdir)
+
+    expect(result).toBe(true)
+    expect(mockPrepare).toHaveBeenCalledWith(
+      'SELECT 1 FROM threads WHERE archived = 0 AND cwd = ? LIMIT 1',
+    )
+    expect(mockGet).toHaveBeenCalledWith(testWorkdir)
+    expect(mockClose).toHaveBeenCalled()
+  })
+
+  it('当 thread 不存在时返回 false', async () => {
+    mockGet.mockReturnValue(undefined) // 模拟查询无结果
+
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('session-2', testWorkdir)
+
+    expect(result).toBe(false)
+  })
+
+  it('当 DB 查询抛错时返回 false', async () => {
+    mockGet.mockImplementation(() => {
+      throw new Error('SQLITE_CORRUPT: database disk image is malformed')
+    })
+
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('session-3', testWorkdir)
+
+    expect(result).toBe(false)
   })
 })
