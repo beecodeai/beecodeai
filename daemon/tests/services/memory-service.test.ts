@@ -9,22 +9,12 @@ import { describe, expect, it } from 'vitest'
 import {
   buildMemoryReport,
   matchSessionWorkdir,
-  type ProcessInfo,
   type SessionInfo,
 } from '../../src/services/memory-service'
 
 // ============================================================================
 // helpers
 // ============================================================================
-
-function makeProc(overrides: Partial<ProcessInfo> & { pid: number; ppid: number }): ProcessInfo {
-  return {
-    rss: 100 * 1024 * 1024, // 100 MB
-    cwd: '/tmp',
-    cmdline: 'node test',
-    ...overrides,
-  }
-}
 
 function makeSession(overrides: Partial<SessionInfo>): SessionInfo {
   return {

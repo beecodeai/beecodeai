@@ -3,7 +3,7 @@
  *
  * 全系统进程扫描 + cwd 匹配 + parentPid 建树归属。
  *
- * 纯逻辑层（matchSessionWorkdir / classifyProcess / buildMemoryReport）可单测；
+ * 纯逻辑层（matchSessionWorkdir / buildMemoryReport）可单测；
  * 系统调用层（collectProcessesLinux）在 Linux 上读 /proc，非 Linux 降级。
  */
 

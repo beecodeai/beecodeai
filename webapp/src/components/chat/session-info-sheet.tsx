@@ -82,12 +82,14 @@ export function SessionInfoSheet({
           {/* Memory Usage */}
           {memoryUsage && memoryUsage.rss_bytes > 0 && (
             <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
-              <div className="text-sm text-muted-foreground">
-                内存占用{' '}
-                {memoryUsage.rss_bytes >= 1024 * 1024 * 1024
-                  ? `${(memoryUsage.rss_bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
-                  : `${Math.round(memoryUsage.rss_bytes / (1024 * 1024))} MB`}
-                {memoryUsage.process_count > 0 && ` · ${memoryUsage.process_count} 个子进程`}
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-sm font-medium text-foreground">内存占用</span>
+                <span className="text-xs text-muted-foreground">
+                  {memoryUsage.rss_bytes >= 1024 * 1024 * 1024
+                    ? `${(memoryUsage.rss_bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
+                    : `${Math.round(memoryUsage.rss_bytes / (1024 * 1024))} MB`}
+                  {memoryUsage.process_count > 0 && ` · ${memoryUsage.process_count} 个子进程`}
+                </span>
               </div>
             </div>
           )}

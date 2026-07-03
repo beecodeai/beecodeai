@@ -26,6 +26,11 @@ import {
   handleCollectionUpdate,
 } from './handlers/collection'
 import { handleCommentCreate, handleCommentList } from './handlers/comment'
+import {
+  handleDaemonInfo,
+  handleDaemonMemory,
+  handleOpencodeServerRestart,
+} from './handlers/daemon'
 import { handlePing } from './handlers/heartbeat'
 import {
   handleModelProviderCreate,
@@ -35,11 +40,6 @@ import {
   handleModelProviderSync,
   handleModelProviderUpdate,
 } from './handlers/model-provider'
-import {
-  handleDaemonInfo,
-  handleDaemonMemory,
-  handleOpencodeServerRestart,
-} from './handlers/opencode-server'
 import {
   handleRepoCreate,
   handleRepoDelete,
