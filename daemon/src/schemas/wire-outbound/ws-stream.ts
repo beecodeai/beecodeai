@@ -33,7 +33,6 @@ export const SubscribedStatusSchema = z.enum([
 export type SubscribedStatus = z.infer<typeof SubscribedStatusSchema>
 
 export const SubscribeResultSchema = z.object({
-  firstAvailableSeq: z.number().int().nonnegative(),
   status: SubscribedStatusSchema,
 })
 export type SubscribeResult = z.infer<typeof SubscribeResultSchema>

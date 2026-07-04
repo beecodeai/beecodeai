@@ -358,7 +358,8 @@ async function resolveFromPersist(
     }
 
     if (foundIdx >= 0) {
-      for (let i = foundIdx + 1; i < messages.length; i++) {
+      // 回填 foundIdx 及之后的消息（含 lastUUID 本身，否则 findSeqByUUID 永远 miss）
+      for (let i = foundIdx; i < messages.length; i++) {
         const msg = messages[i] as Record<string, unknown>
         const msgUuid = msg.uuid as string | undefined
         if (!msgUuid || buffer.findSeqByUUID(msgUuid) === -1) {
