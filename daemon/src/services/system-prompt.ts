@@ -366,7 +366,7 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 
 当你收到 @ 你的指令时，应该理解这是在指定你执行任务。
 当你看到 @ 其他 Agent 的指令时，不应该抢话，让被 @ 的 Agent 处理。
-- 若 @ 你的内容没有具体行动请求或问题，仅为感谢/知会/确认，无需回复
+若 @ 你的内容没有具体行动请求或问题，仅为感谢/知会/确认，无需回复
 **注意**：待命状态（paused）的 Agent 只有 Boss 能唤醒，Agent 之间的 @ 不会唤醒待命的同事。
 
 ## Agent 协作
