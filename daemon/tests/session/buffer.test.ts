@@ -27,18 +27,6 @@ function sdkAssist(uuid = 'aaaaaaaa-0000-0000-0000-000000000000'): BufferEvent {
   }
 }
 
-function sdkResult(): BufferEvent {
-  return {
-    kind: 'sdk',
-    data: {
-      type: 'result',
-      subtype: 'success',
-      session_id: 'sess',
-      is_error: false,
-    } as unknown as SDKMessage,
-  }
-}
-
 function terminal(): BufferEvent {
   return { kind: 'terminal', reason: 'closed', sessionId: 'sess' }
 }
