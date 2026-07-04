@@ -1,26 +1,31 @@
 /**
  * Session 增量订阅锚点工具
  *
- * 从 store 的 messages 中提取增量定位信息（uuid 优先于 seq），
- * 用于 subscribe RPC 的增量重放。
+ * 从 store 的 messages 中提取增量定位 UUID，用于 subscribe RPC 的增量重放。
+ * 跳过来自 subagent 注入的消息（parent_tool_use_id 非 null），
+ * 确保 lastUUID 始终来自主 session 数据源，能在 buffer 中找到。
  */
 
 import { useSessionStore } from '@/services/session-store.js'
 
 export interface IncrementalAnchor {
-  /** 最后一条消息的 UUID（兼容 HTTP 和 WS 两种来源） */
+  /** 最后一条非 subagent 注入消息的 UUID */
   lastUUID?: string
-  /** 最后一条消息的 seq（仅 WS 来源有，HTTP 来源为 -1） */
-  lastSeq: number
 }
 
-/** 从 store 的 messages 中获取增量定位锚点 */
+/** 从 store 的 messages 中获取增量定位锚点（跳过 subagent 注入消息） */
 export function getIncrementalAnchor(sessionId: string): IncrementalAnchor {
   const messages = useSessionStore.getState().messages[sessionId]
-  if (!messages || messages.length === 0) return { lastSeq: -1 }
-  const last = messages[messages.length - 1] as Record<string, unknown>
-  // UUID 兼容两种来源：WS StreamEvent 在 data.uuid，HTTP SessionMessage 直接有 uuid
-  const lastUUID = (last.data as Record<string, unknown>)?.uuid ?? last.uuid
-  const lastSeq = (last.seq as number) ?? -1
-  return { lastUUID: typeof lastUUID === 'string' ? lastUUID : undefined, lastSeq }
+  if (!messages || messages.length === 0) return {}
+
+  // 从后往前找第一条非 subagent 注入的消息（parent_tool_use_id 为 null/undefined）
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i] as Record<string, unknown>
+    if (msg.parent_tool_use_id == null) {
+      const uuid = (msg.data as Record<string, unknown>)?.uuid ?? msg.uuid
+      if (typeof uuid === 'string') return { lastUUID: uuid }
+      break
+    }
+  }
+  return {}
 }

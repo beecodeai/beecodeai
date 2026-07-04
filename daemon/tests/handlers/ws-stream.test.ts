@@ -111,7 +111,7 @@ describe('handleStreamWebSocket — subscribe', () => {
       type: 'subscribe-response',
       requestId: 'r1',
       ok: true,
-      result: { effectiveLastSeq: -1, firstAvailableSeq: 0, status: 'idle' },
+      result: { status: 'idle' },
     })
   })
 
@@ -224,9 +224,9 @@ describe('handleStreamWebSocket — subscribe', () => {
     handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
     ws.recv({ type: 'subscribe', requestId: 'r3', sessionId: 's1', lastSeq: -1 })
 
-    const resp = ws.sent[0] as { ok: true; result: { firstAvailableSeq: number; status: string } }
+    const resp = ws.sent[0] as { ok: true; result: { status: string } }
     expect(resp.ok).toBe(true)
-    expect(resp.result.firstAvailableSeq).toBe(0)
+    expect(resp.result.status).toBe('idle')
     // 后续帧是 buffer 现存事件的重放（全部 4 个事件）
     expect(ws.sent.length).toBe(5) // 1 response + 4 events
   })

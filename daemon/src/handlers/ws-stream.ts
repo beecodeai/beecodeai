@@ -28,8 +28,11 @@
  */
 
 import type { IncomingMessage } from 'node:http'
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { WebSocket } from 'ws'
 import { getDatabase } from '../db/database'
+import { getSession } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
 import { WsStreamFrameSchema } from '../schemas/wire-inbound/ws-stream'
@@ -37,6 +40,7 @@ import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
 import type { TaskRowOut } from '../schemas/wire-outbound/tasks'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import type { SessionEntryStatus, SessionRegistry } from '../session/registry'
+import { injectSubagentMessages } from '../session/subagent-injector'
 import { sequencedEventToStreamEvent } from '../stream-event-serializer'
 import { getFirstTaskEventId, listTaskEvents } from './task-event'
 
@@ -171,7 +175,7 @@ export function handleStreamWebSocket(
 
     const msg = result.data
     if (msg.type === 'subscribe') {
-      handleSubscribe(
+      void handleSubscribe(
         ws,
         registry,
         msg.requestId,
@@ -179,7 +183,9 @@ export function handleStreamWebSocket(
         msg.lastSeq ?? -1,
         msg.lastUUID,
         subscriptions,
-      )
+      ).catch((err) => {
+        console.error('[stream-ws] subscribe handler error:', err)
+      })
     } else if (msg.type === 'unsubscribe') {
       handleUnsubscribe(ws, msg.requestId, msg.sessionId, subscriptions)
     } else if (msg.type === 'subscribe-task') {
@@ -207,7 +213,7 @@ export function handleStreamWebSocket(
 
 // ─── per-session 订阅 ────────────────────────────────────────────────
 
-function handleSubscribe(
+async function handleSubscribe(
   ws: WebSocket,
   registry: SessionRegistry,
   requestId: string,
@@ -215,7 +221,7 @@ function handleSubscribe(
   lastSeq: number,
   lastUUID: string | undefined,
   subscriptions: Map<string, Subscription>,
-): void {
+): Promise<void> {
   const entry = registry.get(sessionId)
   if (!entry) {
     ws.send(
@@ -230,24 +236,30 @@ function handleSubscribe(
   }
   const buffer = entry.buffer
 
-  // 优先级：lastUUID > lastSeq
-  const effectiveLastSeq = resolveEffectiveLastSeq(buffer, lastSeq, lastUUID)
+  // 用 UUID 定位：buffer hit → 同步快路径；miss → async 查持久化存储
+  let effectiveLastSeq: number
+  if (lastUUID) {
+    const seq = buffer.findSeqByUUID(lastUUID)
+    if (seq !== -1) {
+      effectiveLastSeq = seq // 快路径：buffer 命中，O(1)
+    } else {
+      effectiveLastSeq = await resolveFromPersist(buffer, sessionId, lastUUID)
+    }
+  } else {
+    effectiveLastSeq = lastSeq
+  }
 
   console.log(
-    `[stream-ws] subscribe: requestId=${requestId} sessionId=${sessionId} lastSeq=${lastSeq} lastUUID=${lastUUID ?? '-'} effectiveLastSeq=${effectiveLastSeq}`,
+    `[stream-ws] subscribe: requestId=${requestId} sessionId=${sessionId} lastUUID=${lastUUID ?? '-'} effectiveLastSeq=${effectiveLastSeq}`,
   )
 
-  // 发送 subscribe-response.ok（携带 firstAvailableSeq + effectiveLastSeq + status）
+  // 发送 subscribe-response.ok
   ws.send(
     JSON.stringify({
       type: 'subscribe-response',
       requestId,
       ok: true,
-      result: {
-        firstAvailableSeq: buffer.firstAvailableSeq,
-        effectiveLastSeq,
-        status: subscribedStatusFor(entry.status),
-      },
+      result: { status: subscribedStatusFor(entry.status) },
     }),
   )
 
@@ -317,17 +329,52 @@ function subscribedStatusFor(
   return status
 }
 
-/** 解析 subscribe 的起始 seq：lastUUID 优先于 lastSeq */
-function resolveEffectiveLastSeq(
+/**
+ * buffer miss 时从持久化存储定位 UUID 并回填 buffer。
+ *
+ * 第一性原理：客户端传入的 lastUUID 一定在后端。
+ * 用和 HTTP getMessages 完全相同的数据源（主 transcript + subagent transcript），
+ * 一定能找到 UUID。
+ */
+async function resolveFromPersist(
   buffer: SessionStreamBuffer,
-  lastSeq: number,
-  lastUUID?: string,
-): number {
-  if (lastUUID) {
-    const seq = buffer.findSeqByUUID(lastUUID)
-    if (seq !== -1) return seq
+  sessionId: string,
+  lastUUID: string,
+): Promise<number> {
+  try {
+    const db = getDatabase()
+    const session = getSession(db, sessionId)
+    const workdir = session?.workdir
+
+    const rawMessages = await getSessionMessages(sessionId, { dir: workdir })
+    const messages = await injectSubagentMessages(sessionId, rawMessages)
+
+    let foundIdx = -1
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if ((messages[i] as Record<string, unknown>).uuid === lastUUID) {
+        foundIdx = i
+        break
+      }
+    }
+
+    if (foundIdx >= 0) {
+      for (let i = foundIdx + 1; i < messages.length; i++) {
+        const msg = messages[i] as Record<string, unknown>
+        const msgUuid = msg.uuid as string | undefined
+        if (!msgUuid || buffer.findSeqByUUID(msgUuid) === -1) {
+          buffer.append({ kind: 'sdk', data: msg as SDKMessage })
+        }
+      }
+      const seq = buffer.findSeqByUUID(lastUUID)
+      if (seq !== -1) return seq
+    }
+  } catch (err) {
+    console.error(
+      `[stream-ws] resolveFromPersist failed for ${sessionId}:`,
+      err instanceof Error ? err.message : String(err),
+    )
   }
-  return lastSeq
+  return -1
 }
 
 // ─── per-task 订阅 ──────────────────────────────────────────────────

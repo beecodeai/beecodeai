@@ -105,9 +105,9 @@ async function resubscribeAll(): Promise<void> {
     await Promise.all(
       sessionIds.map(async (sid) => {
         try {
-          const { lastUUID, lastSeq } = getIncrementalAnchor(sid)
-          await client.subscribeSession(sid, { lastSeq, lastUUID })
-          console.debug(`[Reconnect] re-subscribed session ${sid} (lastSeq=${lastSeq})`)
+          const { lastUUID } = getIncrementalAnchor(sid)
+          await client.subscribeSession(sid, { lastUUID })
+          console.debug(`[Reconnect] re-subscribed session ${sid} (lastUUID=${lastUUID ?? '-'})`)
         } catch (err) {
           console.warn(`[Reconnect] subscribe session ${sid} failed`, err)
         }
