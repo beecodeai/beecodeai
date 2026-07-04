@@ -86,7 +86,12 @@ export function listAgentsByIds(db: DrizzleDb, ids: string[]): AgentRow[] {
   const rows = db
     .select()
     .from(agents)
-    .where(sql`${agents.id} IN (${sql.join(ids.map((id) => sql`${id}`))})`)
+    .where(
+      sql`${agents.id} IN (${sql.join(
+        ids.map((id) => sql`${id}`),
+        sql`, `,
+      )})`,
+    )
     .all()
   return rows.map(toAgentRow)
 }

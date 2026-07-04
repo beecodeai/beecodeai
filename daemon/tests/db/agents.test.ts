@@ -47,6 +47,39 @@ describe('agents db', () => {
     expect(agentsModule.getAgent(db, 'a1')?.order).toBe(5)
   })
 
+  describe('listAgentsByIds', () => {
+    it('多 id（≥2）→ 返回全部行', () => {
+      const db = dbModule.getDatabase()
+      agentsModule.createAgent(db, { id: 'agent-a' })
+      agentsModule.createAgent(db, { id: 'agent-b' })
+      agentsModule.createAgent(db, { id: 'agent-c' })
+      const rows = agentsModule.listAgentsByIds(db, ['agent-a', 'agent-b'])
+      expect(rows.map((r) => r.id).sort()).toEqual(['agent-a', 'agent-b'])
+    })
+
+    it('单 id → 返回该行', () => {
+      const db = dbModule.getDatabase()
+      agentsModule.createAgent(db, { id: 'only-one' })
+      const rows = agentsModule.listAgentsByIds(db, ['only-one'])
+      expect(rows).toHaveLength(1)
+      expect(rows[0].id).toBe('only-one')
+    })
+
+    it('空列表 → 返回 []', () => {
+      const db = dbModule.getDatabase()
+      const rows = agentsModule.listAgentsByIds(db, [])
+      expect(rows).toEqual([])
+    })
+
+    it('部分命中（含不存在的 id）→ 只返回存在的', () => {
+      const db = dbModule.getDatabase()
+      agentsModule.createAgent(db, { id: 'real-agent' })
+      const rows = agentsModule.listAgentsByIds(db, ['real-agent', 'ghost-agent'])
+      expect(rows).toHaveLength(1)
+      expect(rows[0].id).toBe('real-agent')
+    })
+  })
+
   it('updateAgent 传 order=null 清空排序', () => {
     const db = dbModule.getDatabase()
     agentsModule.createAgent(db, { id: 'a1', order: 5 })
