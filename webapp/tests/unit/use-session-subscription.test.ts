@@ -1,0 +1,187 @@
+/**
+ * useSessionSubscription 竞态测试
+ *
+ * v4.5: 验证 sessionId 隔离后，旧会话的 async IIFE 不会覆盖新会话的状态。
+ */
+
+import { act, renderHook } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SessionConfig } from '@/services/session-store-types'
+
+// ---------------------------------------------------------------------------
+// Mocks — 必须在动态 import 之前
+// ---------------------------------------------------------------------------
+
+const mockGetMessages = vi.fn()
+const mockSubscribeSession = vi.fn()
+const mockUnsubscribeSession = vi.fn()
+
+vi.mock('@/services/agent-client.js', () => ({
+  getClient: () => ({
+    subscribeSession: mockSubscribeSession,
+    unsubscribeSession: mockUnsubscribeSession,
+    session: {
+      getMessages: mockGetMessages,
+    },
+  }),
+}))
+
+const { useSessionStore } = await import('@/services/session-store.js')
+const { useSessionSubscription } = await import('@/pages/tasks/use-session-subscription')
+const { subscriptionRegistry } = await import('@/services/subscription-registry.js')
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function makeSession(id: string, status: SessionConfig['status'] = 'idle'): SessionConfig {
+  return {
+    id,
+    taskId: 'task-test',
+    agentId: 'agent-test',
+    workdir: '/tmp/test',
+    status,
+    createdAt: Date.now(),
+    endedAt: null,
+  }
+}
+
+function resetStore() {
+  useSessionStore.setState({
+    sessions: {},
+    messages: {},
+    turns: {},
+    smContexts: {},
+    loading: false,
+    error: null,
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe('useSessionSubscription', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetMessages.mockResolvedValue({ messages: [] })
+    mockSubscribeSession.mockResolvedValue(undefined)
+    mockUnsubscribeSession.mockResolvedValue(undefined)
+    resetStore()
+    subscriptionRegistry.clear()
+  })
+
+  describe('sessionId 隔离（竞态回归）', () => {
+    it('A→B 快速切换时，A 的 finally 不覆盖 B 的 ws-subscribe', async () => {
+      // A 的 subscribe 延迟 resolve，B 的 subscribe 也延迟 —— 模拟网络延迟
+      let finishA!: () => void
+      const deferredA = new Promise<void>((r) => {
+        finishA = r
+      })
+      let finishB!: () => void
+      const deferredB = new Promise<void>((r) => {
+        finishB = r
+      })
+
+      mockSubscribeSession.mockReturnValueOnce(deferredA).mockReturnValueOnce(deferredB)
+
+      const sessionA = makeSession('a')
+      const sessionB = makeSession('b')
+
+      const { result, rerender } = renderHook(
+        ({ sid, s }) =>
+          useSessionSubscription({
+            sessionId: sid,
+            session: s,
+            taskId: 't1',
+          }),
+        { initialProps: { sid: 'a', s: sessionA } },
+      )
+
+      // 等待 A 进入 ws-subscribe（HTTP 已完成，WS 进行中）
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('ws-subscribe')
+      })
+
+      // 快速切换到 B
+      rerender({ sid: 'b', s: sessionB })
+
+      // 等待 B 也进入 ws-subscribe
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('ws-subscribe')
+        expect(mockSubscribeSession).toHaveBeenCalledTimes(2)
+      })
+
+      // 💥 关键时刻：A 的 subscribe 完成，finally 块执行
+      await act(async () => {
+        finishA()
+      })
+
+      // 核心断言：B 的 loadPhase 仍为 ws-subscribe，未被 A 的 finally 覆盖
+      // 修复前：A 的 finally 执行 setLoadPhase('done')，覆盖共享状态 → B 的加载条消失
+      // 修复后：A 的 finally 写入 sessionStates['a']，不影响 sessionStates['b']
+      expect(result.current.loadPhase).toBe('ws-subscribe')
+
+      // Cleanup
+      finishB()
+    })
+
+    it('A 失败后切回 A 且 subscribe 成功时，messagesError 被清除', async () => {
+      // A 第一次 subscribe 失败
+      mockSubscribeSession.mockRejectedValueOnce(new Error('subscribe failed'))
+      // B subscribe 成功
+      mockSubscribeSession.mockResolvedValueOnce(undefined)
+      // A 第二次 subscribe（切回后）成功
+      let finishA2!: () => void
+      const deferredA2 = new Promise<void>((r) => {
+        finishA2 = r
+      })
+      mockSubscribeSession.mockReturnValueOnce(deferredA2)
+
+      const sessionA = makeSession('a')
+
+      const { result, rerender } = renderHook(
+        ({ sid, s }) =>
+          useSessionSubscription({
+            sessionId: sid,
+            session: s,
+            taskId: 't1',
+          }),
+        { initialProps: { sid: 'a', s: sessionA } },
+      )
+
+      // A 第一次订阅失败 → done + messagesError
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('done')
+      })
+      expect(result.current.messagesError).toBe('实时连接失败，消息可能不会更新')
+
+      // 切换到 B（B 成功，清掉错误态）
+      rerender({ sid: 'b', s: makeSession('b') })
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('done')
+      })
+
+      // 切回 A，这次 subscribe 成功
+      rerender({ sid: 'a', s: sessionA })
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('ws-subscribe')
+      })
+
+      // A 的第二次 subscribe 成功
+      await act(async () => {
+        finishA2()
+      })
+
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('done')
+      })
+
+      // 核心断言：A 第二次 subscribe 成功后 messagesError 被清除
+      // 修复前：L150-161 成功路径没有 setMessagesError(null)，
+      //         靠共享态下 L121 在切到 B 时清除。per-session 方案删了 L121，
+      //         不加 L161 的 updateState(sid, { messagesError: null }) 会导致残留
+      expect(result.current.messagesError).toBeNull()
+    })
+  })
+})
