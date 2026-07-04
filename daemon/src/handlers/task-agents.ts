@@ -95,9 +95,7 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   await handleTaskEvent(event)
 
   // 启动新增的 agent session
-  const trulyNew = add.filter(
-    (id) => !currentAgents.includes(id) && !pausedAgents.includes(id),
-  )
+  const trulyNew = add.filter((id) => !currentAgents.includes(id) && !pausedAgents.includes(id))
   if (trulyNew.length > 0) {
     await ensureAgentSessionsStarted(ctx.registry, db, params.id, trulyNew)
   }
