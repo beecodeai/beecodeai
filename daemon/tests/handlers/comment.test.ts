@@ -490,8 +490,9 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          add: ['agent-new'],
-          remove: [],
+          added: ['agent-new'],
+          paused: [],
+          removed: [],
         }),
       )
       expect(ensureAgentSessionsStarted).toHaveBeenCalled()
@@ -515,8 +516,9 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          add: ['agent-new'],
-          remove: [],
+          added: ['agent-new'],
+          paused: [],
+          removed: [],
         }),
       )
       expect(ensureAgentSessionsStarted).toHaveBeenCalled()
