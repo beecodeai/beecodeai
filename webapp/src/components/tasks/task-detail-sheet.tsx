@@ -4,7 +4,7 @@
  * 信息分组：标题 / 任务 ID（可复制）/ 状态 / 阶段（纯展示）/ Agent（可待命/恢复）/ 统计 / 时间 / 重复配置
  * 点击 DrawerHeader 右上角铅笔图标跳转 Task 编辑页。
  */
-import { Copy, Pause, Pencil, Play } from 'lucide-react'
+import { Copy, Pause, Pencil, Play, UserMinus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -26,6 +26,8 @@ interface TaskDetailSheetProps {
   onPauseAgent: (agentId: string) => Promise<void>
   /** 恢复单个待命 Agent */
   onResumeAgent: (agentId: string) => Promise<void>
+  /** 移除所有 Agent，将任务移至待办 */
+  onMoveToPending: () => Promise<void>
 }
 
 export function TaskDetailSheet({
@@ -35,6 +37,7 @@ export function TaskDetailSheet({
   onClose,
   onPauseAgent,
   onResumeAgent,
+  onMoveToPending,
 }: TaskDetailSheetProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
@@ -47,6 +50,9 @@ export function TaskDetailSheet({
   const isOrphaned = task.stage !== null && stageConfig === undefined
   const [actionId, setActionId] = useState<string | null>(null)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
+  const [pendingMoving, setPendingMoving] = useState(false)
+
+  const hasAnyAgent = task.agentIds.length > 0 || task.pausedAgentIds.length > 0
 
   // 统计：评论数（含 stage_changed/task_created 的 content）、事件数
   const commentCount = eventLogs.filter((e) => {
@@ -90,6 +96,15 @@ export function TaskDetailSheet({
       await onResumeAgent(agentId)
     } finally {
       setActionId(null)
+    }
+  }
+
+  const handleMoveToPending = async () => {
+    setPendingMoving(true)
+    try {
+      await onMoveToPending()
+    } finally {
+      setPendingMoving(false)
     }
   }
 
@@ -245,6 +260,18 @@ export function TaskDetailSheet({
           </div>
 
           {/* 操作按钮 */}
+          {hasAnyAgent && (
+            <button
+              type="button"
+              onClick={handleMoveToPending}
+              disabled={pendingMoving}
+              className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg text-[14px] text-orange-600 hover:bg-orange-50 active:scale-[0.98] transition-all disabled:opacity-50"
+            >
+              <UserMinus size={16} className="text-orange-400" />
+              {pendingMoving ? '处理中…' : '移至待办'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setCopyDialogOpen(true)}

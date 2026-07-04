@@ -337,8 +337,8 @@ export function TaskInputBar({
             </button>
           )}
 
-          {/* 重复任务执行中 或 普通任务：分配 Agent（@ 图标，触发 mention picker） */}
-          {(!isRecurring || hasSessions) && !isClosed && (
+          {/* 分配 Agent（@ 图标，触发 mention picker） */}
+          {(!isRecurring || hasSessions) && (
             <button
               type="button"
               onClick={() => setMentionPickerOpen(true)}
@@ -346,12 +346,12 @@ export function TaskInputBar({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
             >
               <AtSign size={13} />
-              分配 Agent
+              @智能体
             </button>
           )}
 
           {/* 内联 Stage 选择器：显示已选阶段名或默认文字，选中态高亮 */}
-          {(!isRecurring || hasSessions) && !isClosed && (
+          {(!isRecurring || hasSessions) && (
             <button
               type="button"
               onClick={() => setStageSelectorOpen(true)}

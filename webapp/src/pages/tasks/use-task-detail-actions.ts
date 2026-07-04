@@ -133,6 +133,26 @@ export function useTaskDetailActions(taskId: string | undefined) {
     [taskId, updateAgents, fetchSessions],
   )
 
+  const handleMoveToPending = useCallback(
+    async (allAgentIds: string[], allPausedAgentIds: string[]) => {
+      if (!taskId) return
+      const allIds = [...allAgentIds, ...allPausedAgentIds]
+      if (allIds.length === 0) {
+        toast.info('没有需要移除的 Agent')
+        return
+      }
+      try {
+        await updateAgents(taskId, [], allIds)
+        await fetchSessions(taskId)
+        toast.success('已移至待办')
+      } catch (e) {
+        console.error('[TaskDetail] handleMoveToPending failed:', e)
+        toast.error(e instanceof Error ? e.message : '移至待办失败')
+      }
+    },
+    [taskId, updateAgents, fetchSessions],
+  )
+
   const handleAgentClick = useCallback(
     (sessionId: string) => {
       navigate(`/home/tasks/${taskId}/sessions/${sessionId}`)
@@ -174,6 +194,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
     handleClose,
     handleReopen,
     handleStageChange,
+    handleMoveToPending,
     handlePauseAgent,
     handleResumeAgent,
     handleAgentClick,
