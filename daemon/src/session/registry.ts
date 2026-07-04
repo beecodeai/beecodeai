@@ -120,7 +120,8 @@ export class SessionRegistry {
       throw new RpcError('InvalidParams', `Session already exists: ${args.sessionId}`)
     }
 
-    // 新建路径：preparing entry → attachTurnQueue → startSession
+    // 新建路径：先创建 preparing entry，再用 attachTurnQueue（统一入口）挂载 turnQueue，
+    // 最后 startSession。不直接 new TurnQueue —— 保证 turnQueue 创建/挂载只有一个入口。
     const buffer = this.buffers.create(args.sessionId)
     const entry: SessionEntry = {
       sessionId: args.sessionId,
