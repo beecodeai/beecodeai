@@ -126,6 +126,172 @@ describe('useSessionSubscription', () => {
       finishB()
     })
 
+    describe('终态 session（ended/failed）', () => {
+      it('终态 session 通过 HTTP 加载历史消息，不建 WS 订阅', async () => {
+        const msgs = [
+          {
+            uuid: 'm1',
+            type: 'user',
+            session_id: 's-ended',
+            message: {},
+            parent_tool_use_id: null,
+          },
+        ]
+        mockGetMessages.mockResolvedValueOnce({ messages: msgs })
+
+        const sessionEnded = makeSession('s-ended', 'ended')
+
+        const { result } = renderHook(() =>
+          useSessionSubscription({
+            sessionId: 's-ended',
+            session: sessionEnded,
+            taskId: 't1',
+          }),
+        )
+
+        // 终态 → 应完成 HTTP 加载后进入 done，不触发 WS 订阅
+        await vi.waitFor(() => {
+          expect(result.current.loadPhase).toBe('done')
+        })
+
+        // 不应调用 WS 订阅
+        expect(mockSubscribeSession).not.toHaveBeenCalled()
+        // HTTP 加载应被调用
+        expect(mockGetMessages).toHaveBeenCalledWith({ sessionId: 's-ended' })
+      })
+
+      it('终态 session 已有缓存消息时跳过 HTTP 加载', async () => {
+        useSessionStore.getState().setMessages('s-ended', [{ uuid: 'cached' }])
+
+        const sessionEnded = makeSession('s-ended', 'ended')
+
+        const { result } = renderHook(() =>
+          useSessionSubscription({
+            sessionId: 's-ended',
+            session: sessionEnded,
+            taskId: 't1',
+          }),
+        )
+
+        await vi.waitFor(() => {
+          expect(result.current.loadPhase).toBe('done')
+        })
+
+        // 有缓存 → 不调 HTTP
+        expect(mockGetMessages).not.toHaveBeenCalled()
+        // 不建 WS 订阅
+        expect(mockSubscribeSession).not.toHaveBeenCalled()
+      })
+
+      it('终态 session HTTP 加载失败时设置 messagesError', async () => {
+        mockGetMessages.mockRejectedValueOnce(new Error('连接超时'))
+
+        const sessionEnded = makeSession('s-ended', 'ended')
+
+        const { result } = renderHook(() =>
+          useSessionSubscription({
+            sessionId: 's-ended',
+            session: sessionEnded,
+            taskId: 't1',
+          }),
+        )
+
+        await vi.waitFor(() => {
+          expect(result.current.loadPhase).toBe('done')
+        })
+
+        expect(result.current.messagesError).toBe('连接超时')
+        expect(mockSubscribeSession).not.toHaveBeenCalled()
+      })
+
+      it('终态 session 清理已有 WS 订阅且不设置 subscribedSidRef', async () => {
+        // 先在非终态 session 上建立 WS 订阅
+        let finishWs!: () => void
+        const deferred = new Promise<void>((r) => {
+          finishWs = r
+        })
+        mockSubscribeSession.mockReturnValueOnce(deferred)
+        mockGetMessages.mockResolvedValue({ messages: [] })
+
+        const sessionActive = makeSession('s-active', 'idle')
+
+        const { result, rerender } = renderHook(
+          ({ sid, s }) =>
+            useSessionSubscription({
+              sessionId: sid,
+              session: s,
+              taskId: 't1',
+            }),
+          { initialProps: { sid: 's-active', s: sessionActive } },
+        )
+
+        await vi.waitFor(() => {
+          expect(result.current.loadPhase).toBe('ws-subscribe')
+        })
+
+        // 切换到终态 session
+        mockGetMessages.mockResolvedValueOnce({ messages: [] })
+        const sessionEnded = makeSession('s-ended', 'ended')
+        rerender({ sid: 's-ended', s: sessionEnded })
+
+        // 旧订阅应被取消
+        expect(mockUnsubscribeSession).toHaveBeenCalledWith('s-active')
+
+        await vi.waitFor(() => {
+          expect(result.current.loadPhase).toBe('done')
+        })
+
+        // 终态不建新 WS
+        expect(mockSubscribeSession).toHaveBeenCalledTimes(1) // 仅活跃 session 那一次
+
+        // Cleanup
+        finishWs()
+      })
+
+      it('retryLoad 在终态可重试 HTTP 加载', async () => {
+        mockGetMessages.mockRejectedValueOnce(new Error('首次失败'))
+        mockGetMessages.mockResolvedValueOnce({
+          messages: [
+            {
+              uuid: 'm1',
+              type: 'user',
+              session_id: 's-ended',
+              message: {},
+              parent_tool_use_id: null,
+            },
+          ],
+        })
+        mockGetMessages.mockResolvedValue({ messages: [] })
+
+        const sessionEnded = makeSession('s-ended', 'ended')
+
+        const { result } = renderHook(() =>
+          useSessionSubscription({
+            sessionId: 's-ended',
+            session: sessionEnded,
+            taskId: 't1',
+          }),
+        )
+
+        await vi.waitFor(() => {
+          expect(result.current.messagesError).toBe('首次失败')
+        })
+
+        // 重试
+        await act(async () => {
+          result.current.retryLoad()
+        })
+
+        await vi.waitFor(() => {
+          expect(result.current.loadPhase).toBe('done')
+          expect(result.current.messagesError).toBeNull()
+        })
+
+        // HTTP 被调用两次（首次 + 重试）
+        expect(mockGetMessages).toHaveBeenCalledTimes(2)
+      })
+    })
+
     it('A 失败后切回 A 且 subscribe 成功时，messagesError 被清除', async () => {
       // A 第一次 subscribe 失败
       mockSubscribeSession.mockRejectedValueOnce(new Error('subscribe failed'))
