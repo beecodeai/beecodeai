@@ -20,7 +20,8 @@ import { getTask } from '../db/tasks'
 import { broadcastSessionUpdated } from '../handlers/broadcast'
 import { handleTaskEvent, listTaskEvents } from '../handlers/task-event'
 import { ClaudeRuntime } from '../runtime/claude/ClaudeRuntime'
-import { CodexRuntime } from '../runtime/codex/CodexRuntime'
+import type { CodexRuntime } from '../runtime/codex/CodexRuntime'
+import type { CodexRuntimeSession } from '../runtime/codex/CodexRuntimeSession'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import type { OpenCodeRuntime } from '../runtime/opencode/OpenCodeRuntime'
 import type { OpenCodeRuntimeSession } from '../runtime/opencode/OpenCodeRuntimeSession'
@@ -209,9 +210,6 @@ export async function computeSdkResume(
   workdir: string,
   runtimeType: string,
 ): Promise<boolean> {
-  // Codex: per-session app-server 进程，重启必丢，无法 resume
-  if (runtimeType === 'codex') return false
-
   const runtimeManager = getRuntimeManager()
   const runtime = runtimeManager.getRuntime(runtimeType)
   if (runtime?.canResume) {
@@ -369,10 +367,9 @@ async function openCodexSession(
 ): Promise<void> {
   // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
 
-  // onThreadReady: thread.start() 返回 threadId 后立即持久化（早于首次 turn）
-  const runtime = new CodexRuntime(async (threadId: string) => {
-    updateRuntimeSessionId(db, sessionId, threadId)
-  })
+  // 使用 RuntimeManager 中的 CodexRuntime 单例（与 canResume 同源）
+  const runtimeManager = getRuntimeManager()
+  const runtime = runtimeManager.getRuntime('codex') as CodexRuntime
 
   const promptStream = consumeEvents({
     sessionId,
@@ -384,7 +381,7 @@ async function openCodexSession(
     },
   })
 
-  // 若 canResume 确认可恢复，则复用 Codex thread
+  // 仅当 canResume 确认 thread 存在时才复用
   const extSessionId = isResume
     ? getSession(db, sessionId)?.runtime_session_id || undefined
     : undefined
@@ -399,6 +396,12 @@ async function openCodexSession(
     input: promptStream,
     ...(extSessionId ? { extSessionId } : {}),
   })
+
+  // 新建 session（非 resume）时持久化 Codex thread ID
+  if (!extSessionId) {
+    const cs = runtimeSession as CodexRuntimeSession
+    updateRuntimeSessionId(db, sessionId, cs.threadId)
+  }
 
   registry.openSession({
     sessionId,

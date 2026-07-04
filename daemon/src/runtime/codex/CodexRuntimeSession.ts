@@ -38,7 +38,7 @@ export interface CodexSessionInit {
 export class CodexRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
   private readonly client: ManagedAppServerClient
-  private readonly threadId: string
+  readonly threadId: string
   private readonly input: AsyncIterable<SDKUserMessage>
   private readonly model: string
   private readonly effort: string | undefined

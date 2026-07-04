@@ -23,12 +23,6 @@ export class CodexRuntime implements IRuntime {
   readonly id = 'codex'
   readonly name = 'Codex'
 
-  /**
-   * @param onThreadReady — thread.start() 返回 threadId 后的回调（持久化 runtime_session_id）。
-   *   由 session-lifecycle 在构造时注入。
-   */
-  constructor(private readonly onThreadReady?: (threadId: string) => Promise<void>) {}
-
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // trim 首尾空格（运行时读取层防御，修复已存脏数据如 baseURL 尾空格导致请求 URL 非法）
     const apiKey = (opts.providerEnv.OPENAI_API_KEY ?? '').trim()
@@ -191,11 +185,6 @@ export class CodexRuntime implements IRuntime {
       threadId = result.thread.id
     }
 
-    // thread.start()/resume() 同步返回 id → 立即持久化
-    if (this.onThreadReady) {
-      await this.onThreadReady(threadId)
-    }
-
     // 提取 reasoning effort 等配置覆写
     const extraConfig = extractConfigOverrides(opts.providerEnv)
 
@@ -209,10 +198,36 @@ export class CodexRuntime implements IRuntime {
     })
   }
 
-  async canResume(_sessionId: string, _workdir: string): Promise<boolean> {
-    // canResume 无 apiKey 上下文，实际判断在 openCodexSession:
-    //   session.runtime_session_id 存在 → createSession({extSessionId}) → resume
-    return false
+  /**
+   * 检查 session 是否可在 Codex app-server 端恢复。
+   *
+   * 查 DB 取 runtime_session_id（= Codex threadId）→ 通过 app-server SDK
+   * thread.read 验证 thread 是否真实存在。daemon 重启后 app-server 数据持久化
+   * 于磁盘，thread 仍存在 → 返回 true。
+   */
+  async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
+    try {
+      const { getDatabase } = await import('../../db/database')
+      const { getSession } = await import('../../db/sessions')
+      const db = getDatabase()
+      const extSessionId = getSession(db, daemonSessionId)?.runtime_session_id
+      if (!extSessionId) return false
+
+      const { createClient } = await import('codex-app-server-client')
+      const client = await createClient({
+        clientInfo: { name: 'beecodeai-daemon', version: '0.1.0' },
+      })
+      try {
+        await client.thread.read({ threadId: extSessionId, includeTurns: false })
+        return true
+      } catch {
+        return false
+      } finally {
+        await client.close()
+      }
+    } catch {
+      return false
+    }
   }
 }
 

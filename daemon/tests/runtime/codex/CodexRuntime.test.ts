@@ -4,24 +4,30 @@
  * 验证 createSession() 正确构建系统提示词并传递给 thread.start()。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodexRuntime } from '../../../src/runtime/codex/CodexRuntime'
 import type { RuntimeSessionOptions } from '../../../src/runtime/interface'
 
-// Mock codex-app-server-client
+// Mock codex-app-server-client — 共享的 mock 对象，各测试按需控制行为
 const mockThreadStart = vi.fn().mockResolvedValue({
   thread: { id: 'test-thread-id' },
 })
+const mockThreadRead = vi.fn().mockResolvedValue({})
+const mockThreadResume = vi.fn()
+const mockClientClose = vi.fn()
+
+const mockCreateClient = vi.fn().mockResolvedValue({
+  thread: {
+    start: mockThreadStart,
+    resume: mockThreadResume,
+    read: mockThreadRead,
+  },
+  close: mockClientClose,
+  onNotification: vi.fn(),
+})
 
 vi.mock('codex-app-server-client', () => ({
-  createClient: vi.fn().mockResolvedValue({
-    thread: {
-      start: mockThreadStart,
-      resume: vi.fn(),
-    },
-    close: vi.fn(),
-    onNotification: vi.fn(),
-  }),
+  createClient: mockCreateClient,
 }))
 
 afterEach(() => {
@@ -200,5 +206,90 @@ describe('CodexRuntime', () => {
 
     const callArgs = mockThreadStart.mock.calls.at(-1)?.[0]
     expect(callArgs.model).toBe('mimo-v2.5-pro')
+  })
+})
+
+// ═══ canResume 测试 ═══
+//
+// 模式与 OpenCodeRuntime.canResume 测试对齐：
+//   查 DB 取 runtime_session_id → 通过 SDK 验证 thread 是否存在
+
+// hoisted mocks（vi.hoisted 保证在 vi.mock 工厂之前可用）
+const { mockGetSessionForCanResume } = vi.hoisted(() => ({
+  mockGetSessionForCanResume: vi.fn(),
+}))
+
+vi.mock('../../../src/db/database.js', () => ({
+  getDatabase: vi.fn(() => ({})),
+}))
+
+vi.mock('../../../src/db/sessions.js', () => ({
+  getSession: (...args: unknown[]) => mockGetSessionForCanResume(...args),
+}))
+
+describe('CodexRuntime.canResume', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    // 恢复 createClient 默认行为
+    mockCreateClient.mockResolvedValue({
+      thread: {
+        start: mockThreadStart,
+        resume: mockThreadResume,
+        read: mockThreadRead,
+      },
+      close: mockClientClose,
+      onNotification: vi.fn(),
+    })
+  })
+
+  it('DB session 不存在 → false', async () => {
+    mockGetSessionForCanResume.mockReturnValue(undefined)
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+    expect(result).toBe(false)
+    expect(mockCreateClient).not.toHaveBeenCalled()
+  })
+
+  it('DB 中 runtime_session_id 为 null → false', async () => {
+    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: null })
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+    expect(result).toBe(false)
+  })
+
+  it('thread.read 成功 → true', async () => {
+    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: 'thread-123' })
+    mockThreadRead.mockResolvedValue({})
+
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+
+    expect(result).toBe(true)
+    expect(mockThreadRead).toHaveBeenCalledWith({
+      threadId: 'thread-123',
+      includeTurns: false,
+    })
+    expect(mockClientClose).toHaveBeenCalled()
+  })
+
+  it('thread.read 失败（thread 不存在） → false', async () => {
+    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: 'stale-thread' })
+    mockThreadRead.mockRejectedValue(new Error('Thread not found'))
+
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+
+    expect(result).toBe(false)
+    expect(mockClientClose).toHaveBeenCalled()
+  })
+
+  it('createClient 抛错 → false（优雅降级）', async () => {
+    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: 'thread-err' })
+    mockCreateClient.mockRejectedValue(new Error('Connection refused'))
+
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+
+    expect(result).toBe(false)
   })
 })

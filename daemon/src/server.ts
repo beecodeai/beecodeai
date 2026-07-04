@@ -25,6 +25,7 @@ import type { Router } from './router'
 import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
 import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
+import { CodexRuntime } from './runtime/codex/CodexRuntime'
 import { getRuntimeManager } from './runtime/manager'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import {
@@ -115,12 +116,18 @@ export class AgentServer {
     this.registry = initRegistry(registryOpts)
     this.router = createRouter()
 
-    // 注册 ClaudeRuntime 和 OpenCodeRuntime 单例到 RuntimeManager
+    // 注册 ClaudeRuntime、CodexRuntime 和 OpenCodeRuntime 单例到 RuntimeManager
     try {
       getRuntimeManager().register(new ClaudeRuntime())
       console.log('[server] Registered ClaudeRuntime to RuntimeManager')
     } catch (e) {
       console.warn('[server] Failed to register ClaudeRuntime:', e)
+    }
+    try {
+      getRuntimeManager().register(new CodexRuntime())
+      console.log('[server] Registered CodexRuntime to RuntimeManager')
+    } catch (e) {
+      console.warn('[server] Failed to register CodexRuntime:', e)
     }
     try {
       getRuntimeManager().register(new OpenCodeRuntime())
