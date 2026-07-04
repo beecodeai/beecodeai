@@ -33,6 +33,7 @@ export class ClaudeRuntime implements IRuntime {
         ],
         Stop: [...buildReplyReminderStopHooks(opts.taskId, opts.agentId)],
       },
+      opts.isResume,
     )
 
     return new ClaudeRuntimeSession({

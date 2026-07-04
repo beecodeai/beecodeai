@@ -113,6 +113,7 @@ export function resolveStaleEnvOverrides(
  *  - 当提供 agentId 时，注入 BEECODEAI_AGENT_ID 环境变量
  *  - 当提供 taskId 时，注入 BEECODEAI_TASK_ID 环境变量
  *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook（如 image-read-guard）
+ *  - 当提供 isResume 时，跳过内部 getSessionInfo 查询，直接使用传入值决策 resume/sessionId
  */
 export async function buildAgentSdkOptions(
   workdir: string,
@@ -122,6 +123,7 @@ export async function buildAgentSdkOptions(
   agentId?: string,
   taskId?: string,
   hooks?: Partial<Record<string, HookCallbackMatcher[]>>,
+  isResume?: boolean,
 ): Promise<Options> {
   const user = overrides ?? {}
   const userDisabled = Array.isArray(user.disallowedTools) ? user.disallowedTools : []
@@ -179,9 +181,13 @@ export async function buildAgentSdkOptions(
     }
   }
 
-  // sessionId/resume 决策：根据 transcript 是否存在
-  let useResume = false
-  if (sessionId) {
+  // sessionId/resume 决策：
+  //  - isResume 传入时直接使用（由上层 computeSdkResume 计算），跳过 getSessionInfo
+  //  - 未传入时回退到内部自查（向后兼容）
+  let useResume: boolean
+  if (isResume !== undefined) {
+    useResume = isResume
+  } else if (sessionId) {
     try {
       const existing = await getSessionInfo(sessionId, { dir: workdir })
       useResume = !!existing
@@ -189,6 +195,8 @@ export async function buildAgentSdkOptions(
       // getSessionInfo 抛错时回退到 sessionId，让 Claude Code 自己处理
       useResume = false
     }
+  } else {
+    useResume = false
   }
 
   // 查找系统安装的 Claude Code，优先使用系统版本

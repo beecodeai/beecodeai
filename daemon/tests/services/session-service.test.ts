@@ -545,6 +545,42 @@ describe('buildAgentSdkOptions', () => {
       expect(opts.resume).toBeUndefined()
     })
 
+    it('uses resume when isResume=true, skipping getSessionInfo', async () => {
+      // isResume 传入时直接决策，不调 getSessionInfo
+      const opts = await buildAgentSdkOptions(
+        '/tmp/workdir',
+        undefined,
+        undefined,
+        'uuid-r',
+        undefined,
+        undefined,
+        undefined,
+        true,
+      )
+
+      expect(opts.resume).toBe('uuid-r')
+      expect(opts.sessionId).toBeUndefined()
+      expect(getSessionInfo).not.toHaveBeenCalled()
+    })
+
+    it('uses sessionId when isResume=false, skipping getSessionInfo', async () => {
+      // isResume=false 时直接走新建路径，不调 getSessionInfo
+      const opts = await buildAgentSdkOptions(
+        '/tmp/workdir',
+        undefined,
+        undefined,
+        'uuid-n',
+        undefined,
+        undefined,
+        undefined,
+        false,
+      )
+
+      expect(opts.sessionId).toBe('uuid-n')
+      expect(opts.resume).toBeUndefined()
+      expect(getSessionInfo).not.toHaveBeenCalled()
+    })
+
     it('rejects caller-provided resume in overrides (defense in depth)', async () => {
       // resume/sessionId 是 daemon-internal 字段，由 daemon 基于 transcript 状态决策。
       // 调用方在 overrides 里传会破坏 daemon 恢复逻辑 —— 必须显式抛错，
