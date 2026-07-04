@@ -23,12 +23,6 @@ export class CodexRuntime implements IRuntime {
   readonly id = 'codex'
   readonly name = 'Codex'
 
-  /**
-   * @param onThreadReady — thread.start() 返回 threadId 后的回调（持久化 runtime_session_id）。
-   *   由 session-lifecycle 在构造时注入。
-   */
-  constructor(private readonly onThreadReady?: (threadId: string) => Promise<void>) {}
-
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // trim 首尾空格（运行时读取层防御，修复已存脏数据如 baseURL 尾空格导致请求 URL 非法）
     const apiKey = (opts.providerEnv.OPENAI_API_KEY ?? '').trim()
@@ -189,11 +183,6 @@ export class CodexRuntime implements IRuntime {
         ...(baseInstructions ? { baseInstructions } : {}),
       })
       threadId = result.thread.id
-    }
-
-    // thread.start()/resume() 同步返回 id → 立即持久化
-    if (this.onThreadReady) {
-      await this.onThreadReady(threadId)
     }
 
     // 提取 reasoning effort 等配置覆写
