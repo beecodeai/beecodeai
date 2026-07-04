@@ -18,10 +18,8 @@ import { z } from 'zod'
 
 export const SubscribeFrameSchema = z.object({
   type: z.literal('subscribe'),
-  // v4.2: requestId 必填，用于 RPC 应答匹配
   requestId: z.string().min(1),
   sessionId: z.string().min(1),
-  lastSeq: z.number().optional(),
   lastUUID: z.string().optional(),
 })
 export type SubscribeFrame = z.infer<typeof SubscribeFrameSchema>

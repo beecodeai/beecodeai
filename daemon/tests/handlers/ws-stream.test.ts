@@ -12,8 +12,7 @@
  * 行为：
  *  1. subscribe 已知 sessionId → subscribe-response.ok + 重放 buffer + 注册 listener
  *  2. subscribe 未知 sessionId → subscribe-response.error.code = 'SessionNotFound'
- *  3. subscribe 时 lastSeq < firstAvailableSeq → **仍 subscribe 成功**，
- *     result.firstAvailableSeq 暴露截断起点；客户端自行判断 gap
+ *  3. firstAvailableSeq 始终为 0（不截断），buffer 保留全部历史事件
  *  4. subscribe 已 completed 的 buffer → 重放后不挂 listener
  *  5. unsubscribe → 移除 listener + unsubscribe-response
  *  6. ping → pong
@@ -85,8 +84,8 @@ function makeFakeRuntimeSession(): IRuntimeSession {
   } as unknown as IRuntimeSession
 }
 
-function setupRegistry(sessionId = 's1', bufferOpts?: { keepRecentTurns?: number }) {
-  const registry = new SessionRegistry({ buffer: bufferOpts })
+function setupRegistry(sessionId = 's1') {
+  const registry = new SessionRegistry()
   registry.openSession({
     sessionId,
     runtimeSession: makeFakeRuntimeSession(),
@@ -112,7 +111,7 @@ describe('handleStreamWebSocket — subscribe', () => {
       type: 'subscribe-response',
       requestId: 'r1',
       ok: true,
-      result: { effectiveLastSeq: -1, firstAvailableSeq: 0, status: 'idle' },
+      result: { status: 'idle' },
     })
   })
 
@@ -148,17 +147,23 @@ describe('handleStreamWebSocket — subscribe', () => {
     expect((ws.sent[2] as { event: { seq: number } }).event.seq).toBe(1)
   })
 
-  it('replays only events strictly after lastSeq', () => {
+  it('replays only events after lastUUID', () => {
     const registry = setupRegistry('s1')
     const buffer = registry.get('s1')!.buffer
-    buffer.append({ kind: 'sdk', data: { type: 'system', subtype: 'init' } as SDKMessage })
-    buffer.append({ kind: 'sdk', data: { type: 'assistant' } as unknown as SDKMessage })
+    buffer.append({
+      kind: 'sdk',
+      data: { type: 'system', subtype: 'init', uuid: 'u-0' } as unknown as SDKMessage,
+    })
+    buffer.append({
+      kind: 'sdk',
+      data: { type: 'assistant', uuid: 'u-1' } as unknown as SDKMessage,
+    })
 
     const ws = new FakeWebSocket()
     handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
-    ws.recv({ type: 'subscribe', requestId: 'r1', sessionId: 's1', lastSeq: 0 })
+    ws.recv({ type: 'subscribe', requestId: 'r1', sessionId: 's1', lastUUID: 'u-0' })
 
-    expect(ws.sent.length).toBe(2)
+    expect(ws.sent.length).toBe(2) // 1 response + 1 event (only u-1)
     expect((ws.sent[1] as { event: { seq: number } }).event.seq).toBe(1)
   })
 
@@ -211,25 +216,30 @@ describe('handleStreamWebSocket — subscribe', () => {
     })
   })
 
-  it('subscribe SUCCEEDS even when lastSeq < firstAvailableSeq; firstAvailableSeq exposes gap', () => {
-    const registry = setupRegistry('s1', { keepRecentTurns: 1 })
+  it('no truncation, replay all events from buffer start', () => {
+    const registry = setupRegistry('s1')
     const buffer = registry.get('s1')!.buffer
-    // 2 个 turn 边界 → firstAvailableSeq 上抬
-    buffer.append({ kind: 'sdk', data: { type: 'assistant' } as unknown as SDKMessage })
-    buffer.append({ kind: 'sdk', data: { type: 'result' } as unknown as SDKMessage })
-    buffer.append({ kind: 'sdk', data: { type: 'assistant' } as unknown as SDKMessage })
-    buffer.append({ kind: 'sdk', data: { type: 'result' } as unknown as SDKMessage })
-    expect(buffer.firstAvailableSeq).toBeGreaterThan(0)
+    // 多 turn 事件 → buffer 保留全部（不截断）
+    buffer.append({
+      kind: 'sdk',
+      data: { type: 'assistant', uuid: 'a-0' } as unknown as SDKMessage,
+    })
+    buffer.append({ kind: 'sdk', data: { type: 'result', uuid: 'r-1' } as unknown as SDKMessage })
+    buffer.append({
+      kind: 'sdk',
+      data: { type: 'assistant', uuid: 'a-2' } as unknown as SDKMessage,
+    })
+    buffer.append({ kind: 'sdk', data: { type: 'result', uuid: 'r-3' } as unknown as SDKMessage })
 
     const ws = new FakeWebSocket()
     handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
-    ws.recv({ type: 'subscribe', requestId: 'r3', sessionId: 's1', lastSeq: -1 })
+    ws.recv({ type: 'subscribe', requestId: 'r3', sessionId: 's1' })
 
-    const resp = ws.sent[0] as { ok: true; result: { firstAvailableSeq: number; status: string } }
+    const resp = ws.sent[0] as { ok: true; result: { status: string } }
     expect(resp.ok).toBe(true)
-    expect(resp.result.firstAvailableSeq).toBe(buffer.firstAvailableSeq)
-    // 后续帧是 buffer 现存事件的重放
-    expect(ws.sent.length).toBeGreaterThan(1)
+    expect(resp.result.status).toBe('idle')
+    // 无 lastUUID → effectiveLastSeq=-1 → 重放全部 4 个事件
+    expect(ws.sent.length).toBe(5) // 1 response + 4 events
   })
 
   it('resolves lastUUID before lastSeq', () => {

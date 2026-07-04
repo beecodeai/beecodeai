@@ -34,7 +34,7 @@ export class SessionRegistry {
   private readonly onStatusChange?: (sessionId: string, newStatus: SessionEntryStatus) => void
 
   constructor(opts: SessionRegistryOptions = {}) {
-    this.buffers = new SessionStreamBufferManager(opts.buffer ?? {})
+    this.buffers = new SessionStreamBufferManager()
     this.idleTimers = new IdleTimerManager(opts.idleTimeoutMs ?? getIdleTimeoutMs())
     this.now = opts.now ?? Date.now
     this.onSessionDead = opts.onSessionDead

@@ -109,36 +109,17 @@ export function useSessionSubscription({
         await loadMessages(sid)
       }
 
-      // 2. 从 store 获取增量定位锚点（uuid 优先，seq 兜底）
-      const { lastUUID, lastSeq } = getIncrementalAnchor(sid)
+      // 2. 用最后一条主消息的 UUID 增量订阅（跳过 subagent 注入消息）
+      // daemon buffer miss 时会自动查持久化存储定位 → UUID 一定能解析
+      const { lastUUID } = getIncrementalAnchor(sid)
       try {
-        const result = await client.subscribeSession(sid, { lastSeq, lastUUID })
+        await client.subscribeSession(sid, { lastUUID })
         // 竞态保护：订阅完成时已切换到其他 session → 清理本次订阅
         if (subscribedSidRef.current !== sid) {
           client.unsubscribeSession(sid).catch(() => undefined)
           return
         }
         subscriptionRegistry.registerSession(sid)
-
-        // 3. Gap 检测：buffer 截断 vs store 已有数据
-        // seq 路径：lastSeq+1 < firstAvailableSeq → 中间有截断丢失
-        const seqGap = lastSeq >= 0 && lastSeq + 1 < result.firstAvailableSeq
-        // UUID 路径：effectiveLastSeq===-1 表示 lastUUID 在 buffer 中未命中（已截断）
-        const uuidMiss = lastSeq < 0 && lastUUID && result.effectiveLastSeq === -1
-        if (seqGap || uuidMiss) {
-          console.warn(
-            `[SessionDetail] gap detected for ${sid}: lastSeq=${lastSeq} lastUUID=${lastUUID ?? '-'} firstAvailable=${result.firstAvailableSeq}`,
-          )
-          // 重新 HTTP 加载完整历史补齐 gap（不触发 loading 态，消息列表已可见）
-          try {
-            const res = await client.session.getMessages({ sessionId: sid })
-            const msgs = res && Array.isArray(res.messages) ? res.messages : []
-            useSessionStore.getState().setMessages(sid, msgs as unknown[])
-            useSessionStore.getState().buildTurns(sid)
-          } catch (err) {
-            console.error('[SessionDetail] gap refetch failed:', err)
-          }
-        }
       } catch (err) {
         console.error('[SessionDetail] subscribe failed:', err)
         // 仅当仍是当前目标时才清空（避免覆盖新 session 的订阅状态）

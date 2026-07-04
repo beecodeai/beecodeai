@@ -7,7 +7,7 @@
 
 import type { TaskEvent } from '../schemas/task-events'
 import type { FirstPromptContext } from '../services/event-formatter'
-import type { SessionStreamBuffer, SessionStreamBufferManagerOptions } from './buffer'
+import type { SessionStreamBuffer } from './buffer'
 import type { LongLivedSession } from './sdk-adapter'
 import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 
@@ -37,8 +37,6 @@ export interface SessionEntry {
 }
 
 export interface SessionRegistryOptions {
-  /** SessionStreamBuffer 的截断策略 */
-  buffer?: SessionStreamBufferManagerOptions
   /** idle 自动关闭超时；未指定时从 env 读取；<=0 关闭 idle TTL */
   idleTimeoutMs?: number
   /** 测试可注入；默认 Date.now */

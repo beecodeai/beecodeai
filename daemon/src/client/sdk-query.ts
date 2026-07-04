@@ -7,24 +7,15 @@
  * v4.2 行为：
  *  - receiveEvents 是 session-scoped：多个 turn 共享一个 consume loop，仅在
  *    SessionTerminated 帧（dead 或 closed）或本地 close() 后终止。
- *  - subscribe 返回 {firstAvailableSeq, status}：重连时 lastReceivedSeq+1 <
- *    firstAvailableSeq 表示 daemon buffer 已截断丢失事件，触发 onBufferGap。
+ *  - subscribe 用 lastUUID 定位增量（daemon buffer hit 或 persist 查找保证命中）。
  *  - 重连 subscribe 失败（如 SessionNotFound）→ 合成 SessionTerminated{dead}
  *    入队，consumer loop 自然终止。
- *  - 删除 resolveCallback，SDK 配置 bypassPermissions。
  */
 
 import type { SDKUserMessage, StreamEvent } from '../schemas/index'
 import type { HttpWireClient } from './wire-client'
 
 type InitResult = { sessionId: string }
-
-export interface BufferGapInfo {
-  firstAvailableSeq: number
-  lastReceivedSeq: number
-}
-
-type BufferGapCallback = (info: BufferGapInfo) => void
 
 export class SdkQuery {
   private sessionId = ''
@@ -43,7 +34,6 @@ export class SdkQuery {
   private waiter: (() => void) | null = null
   private cleanupEvent: (() => void) | null = null
   private cleanupStatus: (() => void) | null = null
-  private bufferGapCallbacks = new Set<BufferGapCallback>()
   /** 标记首次 subscribe 是否已经成功兑现 — 用于区分首次 subscribe 与重连 subscribe */
   private firstSubscribeDone = false
 
@@ -64,9 +54,8 @@ export class SdkQuery {
       this.wakeUp()
     })
 
-    // 重连恢复：onStatus 收到 connected → 带 lastReceivedSeq 重订阅；
-    // 若 daemon buffer 已截断（lastReceivedSeq+1 < firstAvailableSeq），
-    // 触发 onBufferGap；若 subscribe 拒绝（如 SessionNotFound），合成 SessionTerminated{dead}。
+    // 重连恢复：onStatus 收到 connected → 重订阅；
+    // 若 subscribe 拒绝（如 SessionNotFound），合成 SessionTerminated{dead}。
     this.cleanupStatus = this.wireClient.onStatus((status) => {
       if (status === 'connected' && this.initialized && !this.closed) {
         void this.doSubscribe()
@@ -157,20 +146,6 @@ export class SdkQuery {
     }
   }
 
-  // ─── 额外方法（消费者需要） ─────────────────────
-
-  /**
-   * 订阅 buffer gap 事件。当 daemon buffer 已截断、重订阅时无法补齐丢失的事件，
-   * 回调将收到 {firstAvailableSeq, lastReceivedSeq}。业务方决定是否接受空洞继续，
-   * 或主动 close + resume 重建 session。返回 unsubscribe 函数。
-   */
-  onBufferGap(callback: BufferGapCallback): () => void {
-    this.bufferGapCallbacks.add(callback)
-    return () => {
-      this.bufferGapCallbacks.delete(callback)
-    }
-  }
-
   async [Symbol.asyncDispose](): Promise<void> {
     await this.close()
   }
@@ -178,30 +153,14 @@ export class SdkQuery {
   // ─── 内部方法 ──────────────────────────────────────────────────────
 
   /**
-   * 调用 wireClient.subscribe；检查 buffer gap 并触发回调；失败时合成
-   * SessionTerminated{dead} 入队。只对重连 subscribe 合成终态——首次失败留给
-   * 上层（initError 路径）处理。
+   * 调用 wireClient.subscribe；失败时合成 SessionTerminated{dead} 入队。
+   * 只对重连 subscribe 合成终态——首次失败留给上层（initError 路径）处理。
    */
   private async doSubscribe(): Promise<void> {
-    const lastSeqBefore = this.lastReceivedSeq
     const wasFirst = !this.firstSubscribeDone
     try {
-      const result = await this.wireClient.subscribe(this.sessionId, lastSeqBefore)
+      await this.wireClient.subscribe(this.sessionId)
       this.firstSubscribeDone = true
-      // gap: daemon buffer 起点已经超过 lastSeqBefore+1，中间事件已丢
-      if (!wasFirst && result.firstAvailableSeq > lastSeqBefore + 1) {
-        const info: BufferGapInfo = {
-          firstAvailableSeq: result.firstAvailableSeq,
-          lastReceivedSeq: lastSeqBefore,
-        }
-        for (const cb of this.bufferGapCallbacks) {
-          try {
-            cb(info)
-          } catch {
-            /* swallow */
-          }
-        }
-      }
     } catch (err) {
       if (wasFirst) {
         // 首次订阅失败由上层 initError / 业务方处理

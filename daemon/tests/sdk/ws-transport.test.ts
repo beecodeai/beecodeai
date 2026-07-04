@@ -130,13 +130,12 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
     const { transport, connectAndOpen } = makeTransport()
     const ws = await connectAndOpen()
 
-    const p = transport.subscribe('s-1', 0, 'uuid-x')
+    const p = transport.subscribe('s-1', 'uuid-x')
 
     expect(ws.sent.length).toBe(1)
     const frame = ws.lastSent()!
     expect(frame.type).toBe('subscribe')
     expect(frame.sessionId).toBe('s-1')
-    expect(frame.lastSeq).toBe(0)
     expect(frame.lastUUID).toBe('uuid-x')
     expect(typeof frame.requestId).toBe('string')
     expect((frame.requestId as string).length).toBeGreaterThan(0)
@@ -145,28 +144,27 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
       type: 'subscribe-response',
       requestId: frame.requestId,
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'idle' },
+      result: { status: 'idle' },
     })
 
-    await expect(p).resolves.toEqual({ firstAvailableSeq: 0, status: 'idle' })
+    await expect(p).resolves.toEqual({ status: 'idle' })
   })
 
-  it('omits lastSeq / lastUUID from frame when not provided', async () => {
+  it('omits lastUUID from frame when not provided', async () => {
     const { transport, connectAndOpen } = makeTransport()
     const ws = await connectAndOpen()
 
     const p = transport.subscribe('s-1')
     const frame = ws.lastSent()!
-    expect(frame.lastSeq).toBeUndefined()
     expect(frame.lastUUID).toBeUndefined()
 
     ws.fireMessage({
       type: 'subscribe-response',
       requestId: frame.requestId,
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'turn-running' },
+      result: { status: 'turn-running' },
     })
-    await expect(p).resolves.toEqual({ firstAvailableSeq: 0, status: 'turn-running' })
+    await expect(p).resolves.toEqual({ status: 'turn-running' })
   })
 
   it('resolves with preparing status from subscribe-response', async () => {
@@ -180,9 +178,9 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
       type: 'subscribe-response',
       requestId: frame.requestId,
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'preparing' },
+      result: { status: 'preparing' },
     })
-    await expect(p).resolves.toEqual({ firstAvailableSeq: 0, status: 'preparing' })
+    await expect(p).resolves.toEqual({ status: 'preparing' })
   })
 
   it('resolves with opening status from subscribe-response', async () => {
@@ -196,9 +194,9 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
       type: 'subscribe-response',
       requestId: frame.requestId,
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'opening' },
+      result: { status: 'opening' },
     })
-    await expect(p).resolves.toEqual({ firstAvailableSeq: 0, status: 'opening' })
+    await expect(p).resolves.toEqual({ status: 'opening' })
   })
 
   it('rejects with SdkTransportError when subscribe-response.ok=false', async () => {
@@ -238,17 +236,17 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
       type: 'subscribe-response',
       requestId: frame2.requestId,
       ok: true,
-      result: { firstAvailableSeq: 5, status: 'turn-running' },
+      result: { status: 'turn-running' },
     })
     ws.fireMessage({
       type: 'subscribe-response',
       requestId: frame1.requestId,
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'idle' },
+      result: { status: 'idle' },
     })
 
-    await expect(p1).resolves.toEqual({ firstAvailableSeq: 0, status: 'idle' })
-    await expect(p2).resolves.toEqual({ firstAvailableSeq: 5, status: 'turn-running' })
+    await expect(p1).resolves.toEqual({ status: 'idle' })
+    await expect(p2).resolves.toEqual({ status: 'turn-running' })
   })
 
   it('rejects with timeout when no response within timeoutMs', async () => {
@@ -278,7 +276,7 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
         type: 'subscribe-response',
         requestId: frame.requestId,
         ok: true,
-        result: { firstAvailableSeq: 0, status: 'idle' },
+        result: { status: 'idle' },
       })
     } finally {
       vi.useRealTimers()
@@ -308,9 +306,9 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
       type: 'subscribe-response',
       requestId: frame.requestId,
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'idle' },
+      result: { status: 'idle' },
     })
-    await expect(p).resolves.toEqual({ firstAvailableSeq: 0, status: 'idle' })
+    await expect(p).resolves.toEqual({ status: 'idle' })
   })
 
   it('rejects inflight subscribe on disconnect', async () => {
@@ -386,7 +384,7 @@ describe('WsTransport.handleMessage routing', () => {
         type: 'subscribe-response',
         requestId: 'never-issued',
         ok: true,
-        result: { firstAvailableSeq: 0, status: 'idle' },
+        result: { status: 'idle' },
       })
     }).not.toThrow()
 
@@ -397,7 +395,7 @@ describe('WsTransport.handleMessage routing', () => {
       type: 'subscribe-response',
       requestId: frame.requestId,
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'idle' },
+      result: { status: 'idle' },
     })
     await expect(p).resolves.toBeDefined()
   })

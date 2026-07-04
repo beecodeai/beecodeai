@@ -24,7 +24,6 @@ export const DEV_PORT = 9628
 
 // ─── 运行时参数 ────────────────────────────────────────────────────
 
-const DEFAULT_KEEP_RECENT_TURNS = 2
 const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
 const DEFAULT_RECURRING_SCHEDULER_INTERVAL_MS = 30_000
 
@@ -69,11 +68,6 @@ export function getBeecodeaiDir(): string {
 }
 
 // ─── 会话参数 ──────────────────────────────────────────────────────
-
-/** buffer 保留最近 N 个 turn；默认 2，必须 >= 1 */
-export function getKeepRecentTurns(): number {
-  return readInt('BEECODEAI_KEEP_RECENT_TURNS', DEFAULT_KEEP_RECENT_TURNS, 1)
-}
 
 /** idle 自动关闭超时（ms）；默认 24h，可为 0（禁用 idle TTL） */
 export function getIdleTimeoutMs(): number {
