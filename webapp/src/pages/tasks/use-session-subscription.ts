@@ -5,6 +5,8 @@
  * 从 session-detail.tsx 中提取。
  *
  * v4.4: loadPhase 区分 HTTP 加载和 WS 订阅两个阶段，附带耗时信息便于排查。
+ * v4.5: loadPhase/loadTiming/messagesError 按 sessionId 隔离，根治快速切换时
+ *       旧会话 finally 覆盖新会话状态的竞态。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getClient } from '@/services/agent-client'
@@ -26,6 +28,18 @@ export interface LoadTiming {
   wsDurationMs?: number
   /** WS 订阅阶段开始时间戳（Date.now()），UI 用此计算实时已等待秒数 */
   wsStartTime?: number
+}
+
+interface SessionUIState {
+  loadPhase: LoadPhase
+  loadTiming: LoadTiming
+  messagesError: string | null
+}
+
+const DEFAULT_SESSION_STATE: SessionUIState = {
+  loadPhase: 'idle',
+  loadTiming: {},
+  messagesError: null,
 }
 
 interface UseSessionSubscriptionOptions {
@@ -53,38 +67,57 @@ export function useSessionSubscription({
   session,
   taskId: _taskId,
 }: UseSessionSubscriptionOptions): UseSessionSubscriptionResult {
-  const [loadPhase, setLoadPhase] = useState<LoadPhase>('idle')
-  const [loadTiming, setLoadTiming] = useState<LoadTiming>({})
-  const [messagesError, setMessagesError] = useState<string | null>(null)
+  // ─── 按 sessionId 隔离的状态 ───────────────────────────────────────
+  // 旧会话的 async IIFE 只能写自己的槽位，不会覆盖新会话的状态。
+  const [sessionStates, setSessionStates] = useState<Record<string, SessionUIState>>({})
+
+  const updateSessionState = useCallback((sid: string, patch: Partial<SessionUIState>) => {
+    setSessionStates((prev) => ({
+      ...prev,
+      [sid]: { ...DEFAULT_SESSION_STATE, ...prev[sid], ...patch },
+    }))
+  }, [])
+
+  // 派生当前会话状态 — 不缓存（每个 sessionId 只对应一个状态对象，直接读 Map 即可）
+  const currentState: SessionUIState =
+    sessionId && sessionStates[sessionId] ? sessionStates[sessionId] : DEFAULT_SESSION_STATE
+  const { loadPhase, loadTiming, messagesError } = currentState
+
   const [retryToken, setRetryToken] = useState(0)
   const subscribedSidRef = useRef<string | null>(null)
 
   // ─── 共享的消息加载逻辑 ─────────────────────────────────────────
 
-  const loadMessages = useCallback(async (sid: string): Promise<number> => {
-    const client = getClient()
-    if (!client) throw new Error('客户端未连接')
-    const t0 = performance.now()
-    setMessagesError(null)
-    const res = await client.session.getMessages({ sessionId: sid })
-    const msgs = res && Array.isArray(res.messages) ? res.messages : []
-    useSessionStore.getState().setMessages(sid, msgs as unknown[])
-    useSessionStore.getState().buildTurns(sid)
-    const elapsed = Math.round(performance.now() - t0)
-    console.log(
-      `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${msgs.length} messages`,
-    )
-    return elapsed
-  }, [])
+  const loadMessages = useCallback(
+    async (sid: string): Promise<number> => {
+      const client = getClient()
+      if (!client) throw new Error('客户端未连接')
+      const t0 = performance.now()
+      updateSessionState(sid, { messagesError: null })
+      const res = await client.session.getMessages({ sessionId: sid })
+      const msgs = res && Array.isArray(res.messages) ? res.messages : []
+      useSessionStore.getState().setMessages(sid, msgs as unknown[])
+      useSessionStore.getState().buildTurns(sid)
+      const elapsed = Math.round(performance.now() - t0)
+      console.log(
+        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${msgs.length} messages`,
+      )
+      return elapsed
+    },
+    [updateSessionState],
+  )
 
   /** 重新初始化（用户点击重试时调用，覆盖 HTTP 失败和 WS 订阅失败两种场景） */
   const retryLoad = useCallback(() => {
     if (!sessionId) return
-    setMessagesError(null)
-    setLoadTiming({})
+    updateSessionState(sessionId, {
+      messagesError: null,
+      loadTiming: {},
+      loadPhase: 'idle',
+    })
     subscribedSidRef.current = null
     setRetryToken((n) => n + 1)
-  }, [sessionId])
+  }, [sessionId, updateSessionState])
 
   // ─── 页面级生命周期：进入订阅 / 离开取消 / 状态变化 ──────────────
 
@@ -117,10 +150,6 @@ export function useSessionSubscription({
       subscriptionRegistry.unregisterSession(subscribedSidRef.current)
     }
 
-    // 重置上一个 session 的加载/错误状态
-    setMessagesError(null)
-    setLoadTiming({})
-
     subscribedSidRef.current = sid
 
     void (async () => {
@@ -130,21 +159,23 @@ export function useSessionSubscription({
       const store = useSessionStore.getState()
       const hasMessages = store.messages[sid] && store.messages[sid].length > 0
       if (!hasMessages) {
-        setLoadPhase('http')
+        updateSessionState(sid, { loadPhase: 'http' })
         try {
           timing.httpDurationMs = await loadMessages(sid)
         } catch (err) {
           console.error('[SessionDetail] load messages failed:', err)
-          setMessagesError(err instanceof Error ? err.message : '加载消息失败')
-          setLoadPhase('done')
+          updateSessionState(sid, {
+            messagesError: err instanceof Error ? err.message : '加载消息失败',
+            loadPhase: 'done',
+          })
           return
         }
       }
 
       // ── 阶段 2: WS 订阅 ──────────────────────────────────────
       timing.wsStartTime = Date.now()
-      setLoadTiming({ ...timing })
-      setLoadPhase('ws-subscribe')
+      updateSessionState(sid, { loadTiming: { ...timing } })
+      updateSessionState(sid, { loadPhase: 'ws-subscribe' })
       const wsT0 = performance.now()
       const { lastUUID } = getIncrementalAnchor(sid)
       try {
@@ -159,17 +190,22 @@ export function useSessionSubscription({
           return
         }
         subscriptionRegistry.registerSession(sid)
+        updateSessionState(sid, { messagesError: null })
       } catch (err) {
         timing.wsDurationMs = Math.round(performance.now() - wsT0)
         console.error(`[SessionDetail] subscribe failed after ${timing.wsDurationMs}ms:`, err)
-        setMessagesError('实时连接失败，消息可能不会更新')
+        updateSessionState(sid, {
+          messagesError: '实时连接失败，消息可能不会更新',
+        })
         // 仅当仍是当前目标时才清空（避免覆盖新 session 的订阅状态）
         if (subscribedSidRef.current === sid) {
           subscribedSidRef.current = null
         }
       } finally {
-        setLoadTiming(timing)
-        setLoadPhase('done')
+        updateSessionState(sid, {
+          loadTiming: timing,
+          loadPhase: 'done',
+        })
       }
     })()
   }, [sessionId, session, session?.status, loadMessages, retryToken])
