@@ -5,7 +5,6 @@
  * 同时导出 markSessionFailed 用于 session 失败处理。
  */
 
-import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { getModelProvider } from '../db/model-providers'
@@ -23,7 +22,8 @@ import { handleTaskEvent, listTaskEvents } from '../handlers/task-event'
 import { ClaudeRuntime } from '../runtime/claude/ClaudeRuntime'
 import { CodexRuntime } from '../runtime/codex/CodexRuntime'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
-import { OpenCodeRuntime } from '../runtime/opencode/OpenCodeRuntime'
+import type { OpenCodeRuntime } from '../runtime/opencode/OpenCodeRuntime'
+import type { OpenCodeRuntimeSession } from '../runtime/opencode/OpenCodeRuntimeSession'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import type { SessionRegistry } from '../session/registry'
 import { getRegistry } from '../session/registry-instance'
@@ -198,27 +198,26 @@ async function doReopen(
 }
 
 /**
- * 按 runtime 类型返回 SDK 真实 resume 信号，与各 runtime 的 resume 决策严格同源。
+ * 按 runtime 类型返回 SDK 真实 resume 信号，委托给各 runtime 的 canResume()。
  *
- * - Codex/OpenCode：runtime_session_id 在 createSession 内同步持久化
- *   （thread.start / session.create 返回 id 后立即，早于 consumeEvents 与首次 turn），存在 = resume
- * - Claude：transcript 文件存在 = resume（与 buildAgentSdkOptions / ClaudeRuntime 同源）
+ * - Codex：per-session app-server 进程，daemon 重启必丢 → 不可 resume
+ * - Claude/OpenCode：委托给已注册的 runtime.canResume() 获取真实信号
  */
 export async function computeSdkResume(
-  db: ReturnType<typeof getDatabase>,
+  _db: ReturnType<typeof getDatabase>,
   sessionId: string,
   workdir: string,
   runtimeType: string,
 ): Promise<boolean> {
-  if (runtimeType === 'codex' || runtimeType === 'opencode') {
-    return !!getSession(db, sessionId)?.runtime_session_id
+  // Codex: per-session app-server 进程，重启必丢，无法 resume
+  if (runtimeType === 'codex') return false
+
+  const runtimeManager = getRuntimeManager()
+  const runtime = runtimeManager.getRuntime(runtimeType)
+  if (runtime?.canResume) {
+    return runtime.canResume(sessionId, workdir)
   }
-  // Claude 路径
-  try {
-    return !!(await getSessionInfo(sessionId, { dir: workdir }))
-  } catch {
-    return false
-  }
+  return false
 }
 
 /**
@@ -314,6 +313,7 @@ async function doOpen(
       firstPromptContext,
       turnQueue,
       db,
+      isResume,
     )
     return
   }
@@ -333,6 +333,7 @@ async function doOpen(
       firstPromptContext,
       turnQueue,
       db,
+      isResume,
     )
     return
   }
@@ -364,6 +365,7 @@ async function openCodexSession(
   firstPromptContext: FirstPromptContext,
   turnQueue: TurnQueue<QueuedTaskEvent>,
   db: ReturnType<typeof getDatabase>,
+  isResume: boolean,
 ): Promise<void> {
   // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
 
@@ -382,9 +384,10 @@ async function openCodexSession(
     },
   })
 
-  // 若 session 已有 runtime_session_id（reopen），则 resume Codex thread
-  const existingSession = getSession(db, sessionId)
-  const extSessionId = existingSession?.runtime_session_id || undefined
+  // 若 canResume 确认可恢复，则复用 Codex thread
+  const extSessionId = isResume
+    ? getSession(db, sessionId)?.runtime_session_id || undefined
+    : undefined
 
   const runtimeSession = await runtime.createSession({
     sessionId,
@@ -423,18 +426,13 @@ async function openOpenCodeSession(
   firstPromptContext: FirstPromptContext,
   turnQueue: TurnQueue<QueuedTaskEvent>,
   db: ReturnType<typeof getDatabase>,
+  isResume: boolean,
 ): Promise<void> {
   // turnQueue 由 doOpen 的 attachTurnQueue 创建并预填充历史事件
 
-  // onSessionReady: 首次创建后持久化 runtime_session_id
-  const { getOpencodeServerUrl } = await import('./opencode-server')
-  const serverUrl = await getOpencodeServerUrl()
-  const runtime = new OpenCodeRuntime({
-    serverUrl,
-    onSessionReady: (opencodeSessionId: string) => {
-      updateRuntimeSessionId(db, sessionId, opencodeSessionId)
-    },
-  })
+  // 使用 RuntimeManager 中的 OpenCodeRuntime 单例（与 canResume 同源）
+  const runtimeManager = getRuntimeManager()
+  const runtime = runtimeManager.getRuntime('opencode') as OpenCodeRuntime
 
   const promptStream = consumeEvents({
     sessionId,
@@ -446,9 +444,10 @@ async function openOpenCodeSession(
     },
   })
 
-  // 若 session 已有 runtime_session_id（reopen），则复用 OpenCode session
-  const existingSession = getSession(db, sessionId)
-  const extSessionId = existingSession?.runtime_session_id || undefined
+  // 仅当 canResume 确认 server 端 session 存在时才复用
+  const extSessionId = isResume
+    ? getSession(db, sessionId)?.runtime_session_id || undefined
+    : undefined
 
   const runtimeSession = await runtime.createSession({
     sessionId,
@@ -460,6 +459,12 @@ async function openOpenCodeSession(
     input: promptStream,
     ...(extSessionId ? { extSessionId } : {}),
   })
+
+  // 新建 session（非 resume）时持久化 opencode session ID
+  if (!extSessionId) {
+    const osSession = runtimeSession as OpenCodeRuntimeSession
+    updateRuntimeSessionId(db, sessionId, osSession.opencodeSessionId)
+  }
 
   registry.openSession({
     sessionId,

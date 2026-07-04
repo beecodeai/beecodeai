@@ -42,7 +42,8 @@ export interface OpenCodeSessionInit {
 
 export class OpenCodeRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
-  private readonly opencodeSessionId: string
+  /** OpenCode 服务端 session ID（ses_xxx），供调用方持久化等操作 */
+  readonly opencodeSessionId: string
   private readonly client: OpencodeClient
   private readonly input: AsyncIterable<SDKUserMessage>
   private readonly agentName?: string

@@ -1,49 +1,52 @@
 /**
  * OpenCodeRuntime — IRuntime 的 OpenCode 实现
  *
- * per-daemon 模式：daemon 启动时创建单例 opencode server（含所有 agent provider），
- * 每个 session 通过 client({ directory }) 指定工作目录。
+ * daemon 级单例，通过全局 opencode server（lazy 启动）工作。
+ * session 创建时通过 client({ directory }) 指定工作目录。
  *
- * createSession() 流程：
- * 1. 用单例 serverUrl 创建 client（directory=session.workdir）
- * 2. 创建或复用 session
- * 3. 持久化 runtime_session_id
- * 4. 返回 OpenCodeRuntimeSession
+ * canResume() 通过 opencode server API 验证 session 是否真实存在，
+ * 消除"daemon 重启后 DB runtime_session_id 残留但 server 已丢失"的盲信问题。
  */
 
+import { getDatabase } from '../../db/database'
+import { getSession } from '../../db/sessions'
 import { resolveProviderModelInfo } from '../../services/model-utils'
+import { getOpencodeServerUrl } from '../../services/opencode-server'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
-
-/** OpenCodeRuntime 初始化参数 */
-export interface OpenCodeRuntimeInit {
-  /** 单例 opencode server 的 URL */
-  serverUrl: string
-  /** session 创建后回调（持久化 runtime_session_id） */
-  onSessionReady?: (sessionId: string) => void
-}
 
 export class OpenCodeRuntime implements IRuntime {
   readonly id = 'opencode'
   readonly name = 'OpenCode'
 
-  private readonly serverUrl: string
-  private readonly onSessionReady?: (sessionId: string) => void
+  /**
+   * 检查 session 是否可在 opencode server 端恢复。
+   *
+   * 查 DB 取 runtime_session_id → 通过 opencode server API 验证 session 是否存在。
+   * daemon 重启后 server 内存清空，该调用会因 session 不存在而抛错 → 返回 false。
+   */
+  async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
+    try {
+      const db = getDatabase()
+      const extSessionId = getSession(db, daemonSessionId)?.runtime_session_id
+      if (!extSessionId) return false
 
-  constructor(init: OpenCodeRuntimeInit) {
-    this.serverUrl = init.serverUrl
-    this.onSessionReady = init.onSessionReady
-  }
-
-  async canResume(_sessionId: string, _workdir: string): Promise<boolean> {
-    return false
+      const serverUrl = await getOpencodeServerUrl()
+      const { createOpencodeClient } = await import('@opencode-ai/sdk')
+      const client = createOpencodeClient({ baseUrl: serverUrl })
+      await client.session.get({ path: { id: extSessionId } })
+      return true
+    } catch {
+      return false
+    }
   }
 
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
+    const serverUrl = await getOpencodeServerUrl()
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
 
     const client = createOpencodeClient({
-      baseUrl: this.serverUrl,
+      baseUrl: serverUrl,
       directory: options.workdir,
     })
 
@@ -56,7 +59,6 @@ export class OpenCodeRuntime implements IRuntime {
         body: { title: `BeeCodeAI Session ${options.sessionId}` },
       })
       opencodeSessionId = session.data!.id
-      this.onSessionReady?.(opencodeSessionId)
     }
 
     // providerID 由 session-lifecycle 注入（= agent.provider_id）
