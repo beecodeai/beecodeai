@@ -349,6 +349,41 @@ describe('SessionRegistry (Route S)', () => {
     expect(registry.get('s1')!.status).toBe('preparing')
   })
 
+  it('enqueue allows opening + turnQueue attached', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.registerPlaceholder('s1')
+    registry.attachTurnQueue('s1', [])
+    registry.get('s1')!.status = 'opening'
+    registry.enqueue('s1', {
+      id: 1,
+      task_id: 'i1',
+      type: 'comment',
+      author_id: 'u1',
+      author_type: 'human',
+      created_at: Date.now(),
+      content: 'test',
+    })
+    const drained = await registry.get('s1')!.turnQueue.drainAll()
+    expect(drained).toHaveLength(1)
+  })
+
+  it('enqueue skips when turnQueue is closed', () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.registerPlaceholder('s1')
+    registry.attachTurnQueue('s1', [])
+    registry.get('s1')!.turnQueue.close()
+    registry.enqueue('s1', {
+      id: 1,
+      task_id: 'i1',
+      type: 'comment',
+      author_id: 'u1',
+      author_type: 'human',
+      created_at: Date.now(),
+      content: 'test',
+    })
+    // 静默跳过，不抛错
+  })
+
   it('close works on preparing entry', async () => {
     const registry = new SessionRegistry()
     registry.registerPlaceholder('s1')

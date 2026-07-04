@@ -91,29 +91,28 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   getSessionInfo: vi.fn().mockResolvedValue({ sessionId: 's-zombie' }),
 }))
 
-// ClaudeRuntime（mock createSession 返回简单的 runtimeSession）
-vi.mock('../../src/runtime/claude/ClaudeRuntime', () => ({
-  ClaudeRuntime: class MockClaudeRuntime {
-    id = 'claude'
-    name = 'Claude Code'
-    async createSession() {
-      return {
-        sessionId: 's-zombie',
-        messages: async function* () {
-          yield { type: 'result', subtype: 'success' } as never
-        },
-        interrupt: vi.fn(),
-        close: vi.fn(),
-      }
-    }
-  },
-}))
-
-// Runtime manager
+// Runtime manager — getRuntime 返回 mock runtime（不再通过 new ClaudeRuntime()）
+const mockClaudeSession = {
+  sessionId: 's-zombie',
+  messages: async function* () {
+    await new Promise(() => {}) // 永不结束
+  } as unknown as () => AsyncIterable<unknown>,
+  interrupt: vi.fn(),
+  close: vi.fn(),
+}
 vi.mock('../../src/runtime/manager', () => ({
   getRuntimeManager: vi.fn(() => ({
     requireSupported: vi.fn(),
-    getRuntime: vi.fn(),
+    getRuntime: vi.fn((type: string) =>
+      type === 'claude'
+        ? {
+            id: 'claude',
+            name: 'Claude Code',
+            createSession: vi.fn().mockResolvedValue(mockClaudeSession),
+            canResume: vi.fn().mockResolvedValue(false),
+          }
+        : undefined,
+    ),
     listRegistered: vi.fn(() => ['claude']),
     listSupported: vi.fn(() => ['claude', 'codex', 'opencode']),
   })),
