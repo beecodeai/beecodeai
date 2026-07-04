@@ -96,7 +96,9 @@ function parseMarkdownToNodes(text: string): TipTapNode[] {
     }
 
     // Add mention node
-    const label = match[1] // e.g. "@Claude"
+    // Strip leading @ from label — @ is markdown syntax, not part of the label.
+    // This keeps label consistent with insertMention (which sets label without @).
+    const label = match[1].slice(1) // e.g. "Claude"
     const id = match[2] // e.g. "agent-1"
     nodes.push({
       type: 'mention',
