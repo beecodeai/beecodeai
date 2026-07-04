@@ -80,7 +80,7 @@ export function serializeToMarkdown(json: TipTapJSON): string {
 }
 
 /** Parse markdown with mention syntax to TipTap JSON */
-function parseMarkdownToNodes(text: string): TipTapNode[] {
+export function parseMarkdownToNodes(text: string): TipTapNode[] {
   const nodes: TipTapNode[] = []
   const mentionRegex = /\[(@[^\]]+)\]\(mention:\/\/agent\/([^)]+)\)/g
   let lastIndex = 0
@@ -96,7 +96,10 @@ function parseMarkdownToNodes(text: string): TipTapNode[] {
     }
 
     // Add mention node
-    const label = match[1] // e.g. "@Claude"
+    // Strip leading @ from label — @ is markdown syntax, not part of the label.
+    // Use replace(/^@+/, '') to also normalize historical corrupted content (e.g. @@agent)
+    // that may have been written by the very bug this fixes.
+    const label = match[1].replace(/^@+/, '') // e.g. "Claude" (handles @Claude / @@Claude)
     const id = match[2] // e.g. "agent-1"
     nodes.push({
       type: 'mention',

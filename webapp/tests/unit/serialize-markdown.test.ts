@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { serializeToMarkdown } from '@/components/mention-editor.js'
+import { parseMarkdownToNodes, serializeToMarkdown } from '@/components/mention-editor.js'
+
+/** 辅助: parse → serialize 往返 */
+function roundTrip(markdown: string): string {
+  const nodes = parseMarkdownToNodes(markdown)
+  const json = {
+    type: 'doc' as const,
+    content: [{ type: 'paragraph' as const, content: nodes }],
+  }
+  return serializeToMarkdown(json)
+}
 
 describe('serializeToMarkdown', () => {
   it('空内容返回空字符串', () => {
@@ -114,5 +124,72 @@ describe('serializeToMarkdown', () => {
       content: [{ type: 'text', text: 'raw text' }],
     }
     expect(serializeToMarkdown(json)).toBe('raw text')
+  })
+})
+
+describe('parseMarkdownToNodes', () => {
+  it('纯文本', () => {
+    const nodes = parseMarkdownToNodes('hello')
+    expect(nodes).toEqual([{ type: 'text', text: 'hello' }])
+  })
+
+  it('空字符串', () => {
+    const nodes = parseMarkdownToNodes('')
+    expect(nodes).toEqual([{ type: 'text', text: '' }])
+  })
+
+  it('mention 节点 label 不含 @ 前缀', () => {
+    const nodes = parseMarkdownToNodes('请 [@Claude](mention://agent/agent-1) 处理')
+    expect(nodes).toHaveLength(3)
+    expect(nodes[1]).toEqual({
+      type: 'mention',
+      attrs: { id: 'agent-1', label: 'Claude' },
+    })
+  })
+
+  it('mention 在开头', () => {
+    const nodes = parseMarkdownToNodes('[@Claude](mention://agent/agent-1) 处理')
+    expect(nodes).toHaveLength(2)
+    expect(nodes[0]).toEqual({
+      type: 'mention',
+      attrs: { id: 'agent-1', label: 'Claude' },
+    })
+  })
+
+  it('仅 mention 无文本', () => {
+    const nodes = parseMarkdownToNodes('[@Claude](mention://agent/agent-1)')
+    expect(nodes).toHaveLength(1)
+    expect(nodes[0]).toEqual({
+      type: 'mention',
+      attrs: { id: 'agent-1', label: 'Claude' },
+    })
+  })
+})
+
+describe('parse → serialize 往返', () => {
+  it('普通 mention 往返不变', () => {
+    const result = roundTrip('请 [@Claude](mention://agent/agent-1) 处理')
+    expect(result).toBe('请 [@Claude](mention://agent/agent-1) 处理')
+  })
+
+  it('mention 在开头往返不变', () => {
+    const result = roundTrip('[@Claude](mention://agent/agent-1) 你好')
+    expect(result).toBe('[@Claude](mention://agent/agent-1) 你好')
+  })
+
+  it('多个 mention 往返不变', () => {
+    const input = '[@Claude](mention://agent/agent-1) 和 [@Boss](mention://agent/agent-2) 协作'
+    expect(roundTrip(input)).toBe(input)
+  })
+
+  it('@@ 污染数据 round-trip 后归一化', () => {
+    // 旧 bug 产生的污染内容：markdown 层有两个 @
+    const result = roundTrip('[@@Claude](mention://agent/agent-1)')
+    expect(result).toBe('[@Claude](mention://agent/agent-1)')
+  })
+
+  it('@@@@ 多 @ 归一化', () => {
+    const result = roundTrip('[@@@@Claude](mention://agent/agent-1)')
+    expect(result).toBe('[@Claude](mention://agent/agent-1)')
   })
 })
