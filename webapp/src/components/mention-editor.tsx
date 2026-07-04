@@ -80,7 +80,7 @@ export function serializeToMarkdown(json: TipTapJSON): string {
 }
 
 /** Parse markdown with mention syntax to TipTap JSON */
-function parseMarkdownToNodes(text: string): TipTapNode[] {
+export function parseMarkdownToNodes(text: string): TipTapNode[] {
   const nodes: TipTapNode[] = []
   const mentionRegex = /\[(@[^\]]+)\]\(mention:\/\/agent\/([^)]+)\)/g
   let lastIndex = 0
