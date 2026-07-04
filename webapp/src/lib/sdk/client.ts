@@ -164,7 +164,7 @@ export class SdkClient {
     sessionId: string,
     options?: { lastUUID?: string },
   ): Promise<import('./ws-transport.js').SubscribeResult> {
-    return this.#ws.subscribe(sessionId, undefined, options?.lastUUID)
+    return this.#ws.subscribe(sessionId, options?.lastUUID)
   }
 
   /**

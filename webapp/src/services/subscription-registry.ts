@@ -7,7 +7,7 @@
  *
  * 设计要点：
  *  - task 维度记录 lastEventId（精确增量重放）
- *  - session 维度只记录 id（lastSeq 由 daemon buffer 兜底）
+ *  - session 维度只记录 id（lastUUID 由 daemon 定位增量）
  *  - updateTaskLastEventId 只增不减（防止旧事件覆盖新游标）
  */
 

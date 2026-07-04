@@ -254,14 +254,8 @@ export class WsTransport {
 
   // ─── RPC 调用 ──────────────────────────────────────────────────────
 
-  subscribe(
-    sessionId: string,
-    lastSeq?: number,
-    lastUUID?: string,
-    opts?: WsCallOptions,
-  ): Promise<SubscribeResult> {
+  subscribe(sessionId: string, lastUUID?: string, opts?: WsCallOptions): Promise<SubscribeResult> {
     const payload: Record<string, unknown> = { sessionId }
-    if (lastSeq !== undefined) payload.lastSeq = lastSeq
     if (lastUUID !== undefined) payload.lastUUID = lastUUID
     return this.rpc.wsCall<SubscribeResult>('subscribe', payload, opts)
   }

@@ -10,9 +10,9 @@
  *  3. 拉取 task.list + session.list 快照，发现断联期间新建的资源
  *  4. 对新发现的资源自动订阅（global-event 可能在断联期间丢失）
  *
- * lastEventId / lastSeq 都由 daemon 兜底重放，所以：
+ * lastEventId / lastUUID 都由 daemon 兜底重放，所以：
  *  - task: 用 registry 里的 lastEventId 精确增量重放
- *  - session: 不传 lastSeq/lastUUID（让 daemon 重放全 buffer，2 turn 兜底）
+ *  - session: 传 lastUUID（daemon buffer hit 或 persist 查找定位增量）
  */
 
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
