@@ -49,6 +49,28 @@ function escapeAttr(s: string): string {
 }
 
 /**
+ * 格式化 author 属性值。
+ *
+ * - author_id 为 null 时：按 author_type 兜底为 "boss" 或 "system"
+ * - author_id 非 null 时：保留真实 id；若等于 selfAgentId 则追加 "(你)" 后缀
+ */
+function formatAuthor(event: TaskEvent, selfAgentId: string): string {
+  if (event.author_id) {
+    const suffix = event.author_id === selfAgentId ? '(你)' : ''
+    return escapeAttr(event.author_id + suffix)
+  }
+  return event.author_type === 'system' ? 'system' : 'boss'
+}
+
+/**
+ * 格式化 agent id 数组为 XML 属性值（逗号分隔）。
+ * 保留真实 id；若等于 selfAgentId 则追加 "(你)" 后缀。
+ */
+function formatAgentIds(ids: string[], selfAgentId: string): string {
+  return escapeAttr(ids.map((id) => (id === selfAgentId ? `${id}(你)` : id)).join(', '))
+}
+
+/**
  * CDATA 包裹：内部内容不需 escape。
  * 内容含 ]]> 时拆成两段 CDATA（XML 标准做法），避免提前结束。
  */
@@ -82,11 +104,12 @@ function buildAttachmentPathsNode(content: string): string {
  * 格式化单个 TaskEvent 为 XML 提示词文本。
  *
  * @param event 业务事件
- * @param selfAgentId 当前 session 的 agentId（用于在 agents_updated 里把"自己"标为"你"）
+ * @param selfAgentId 当前 session 的 agentId；author 属性与 agent id 数组中
+ *                    等于此值时追加 "(你)" 后缀以强化自身识别
  */
 export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
   const time = formatTime(event.created_at)
-  const author = escapeAttr(event.author_id ?? '')
+  const author = formatAuthor(event, selfAgentId)
 
   switch (event.type) {
     case 'task_created': {
@@ -106,13 +129,13 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       return `<title-changed author="${author}" old="${escapeAttr(event.old_title)}" new="${escapeAttr(event.new_title)}" time="${escapeAttr(time)}" />`
 
     case 'agents_updated': {
-      const addedIds = (event.added || []).map((id) => (id === selfAgentId ? '你' : id))
-      const pausedIds = (event.paused || []).map((id) => (id === selfAgentId ? '你' : id))
-      const removedIds = (event.removed || []).map((id) => (id === selfAgentId ? '你' : id))
+      const added = event.added || []
+      const paused = event.paused || []
+      const removed = event.removed || []
       const attrs: string[] = [`author="${author}"`]
-      if (addedIds.length > 0) attrs.push(`added="${escapeAttr(addedIds.join(', '))}"`)
-      if (pausedIds.length > 0) attrs.push(`paused="${escapeAttr(pausedIds.join(', '))}"`)
-      if (removedIds.length > 0) attrs.push(`removed="${escapeAttr(removedIds.join(', '))}"`)
+      if (added.length > 0) attrs.push(`added="${formatAgentIds(added, selfAgentId)}"`)
+      if (paused.length > 0) attrs.push(`paused="${formatAgentIds(paused, selfAgentId)}"`)
+      if (removed.length > 0) attrs.push(`removed="${formatAgentIds(removed, selfAgentId)}"`)
       attrs.push(`time="${escapeAttr(time)}"`)
       return `<agents-updated ${attrs.join(' ')} />`
     }
@@ -151,8 +174,7 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
         `time="${escapeAttr(time)}"`,
       ]
       if (event.add_agents && event.add_agents.length > 0) {
-        const addIds = event.add_agents.map((id) => (id === selfAgentId ? '你' : id))
-        attrs.push(`added="${escapeAttr(addIds.join(', '))}"`)
+        attrs.push(`added="${formatAgentIds(event.add_agents, selfAgentId)}"`)
       }
       if (event.content) {
         return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content)}`
