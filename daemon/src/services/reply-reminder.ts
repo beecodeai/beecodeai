@@ -150,7 +150,7 @@ const STRONG_REMINDER =
   '⚠️ 你有 N 条评论未回复。终端输出的文字别人看不到，请用 beecodeai comment create 回复。'
 
 const SOFT_REMINDER =
-  'ℹ️ 有 N 条新评论未 @ 你。请检查是否需要回复，需要时用 beecodeai comment create（终端文字别人看不到）。'
+  'ℹ️ 有 N 条未 @ 你的评论，请检查是否需要回复。需要时用 beecodeai comment create（终端输出别人看不到）；确认无需回复则直接再次收工即可。'
 
 // ============================================================================
 // Hook 工厂
