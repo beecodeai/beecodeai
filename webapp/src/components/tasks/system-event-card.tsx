@@ -42,21 +42,14 @@ function formatEventText(
     }
     case 'agents_updated': {
       const parts: string[] = []
-      if (event.add.length > 0) {
-        parts.push(`分配了 Agent: ${event.add.map(getAgentName).join(', ')}`)
+      if (event.added.length > 0) {
+        parts.push(`分配了 Agent: ${event.added.map(getAgentName).join(', ')}`)
       }
-      if (event.remove.length > 0) {
-        parts.push(`取消分配 Agent: ${event.remove.map(getAgentName).join(', ')}`)
+      if (event.paused.length > 0) {
+        parts.push(`${event.paused.map(getAgentName).join(', ')} 待命`)
       }
-      return parts.join('；')
-    }
-    case 'agents_paused': {
-      const parts: string[] = []
-      if (event.add.length > 0) {
-        parts.push(`${event.add.map(getAgentName).join(', ')} 待命`)
-      }
-      if (event.remove.length > 0) {
-        parts.push(`${event.remove.map(getAgentName).join(', ')} 恢复`)
+      if (event.removed.length > 0) {
+        parts.push(`移除了 Agent: ${event.removed.map(getAgentName).join(', ')}`)
       }
       return parts.join('；')
     }

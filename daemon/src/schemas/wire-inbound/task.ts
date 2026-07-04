@@ -243,6 +243,7 @@ export const TaskUpdateAgentsParamsSchema = z
   .object({
     id: z.string().min(1, '缺少 Task ID'),
     add: z.array(z.string()).optional(),
+    pause: z.array(z.string()).optional(),
     remove: z.array(z.string()).optional(),
     author_id: authorIdField,
     author_type: authorTypeField,

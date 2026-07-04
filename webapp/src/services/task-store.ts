@@ -241,12 +241,13 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
   },
 
-  updateAgents: async (id, add, remove) => {
+  updateAgents: async (id, add, pause, remove) => {
     const client = getClient()
     if (!client) throw new Error('未连接 daemon')
     const res = await client.task.updateAgents({
       id,
       add,
+      pause,
       remove,
       author_id: 'boss',
       author_type: 'human',

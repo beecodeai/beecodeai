@@ -9,7 +9,6 @@ export type TaskEvent =
   | TaskCreatedEvent
   | TitleChangedEvent
   | AgentsUpdatedEvent
-  | AgentsPausedEvent
   | TaskClosedEvent
   | TaskReopenedEvent
   | CommentEvent
@@ -56,21 +55,9 @@ export interface AgentsUpdatedEvent {
   author_task_id: string | null
   created_at: number
   // 操作数
-  add: string[]
-  remove: string[]
-}
-
-export interface AgentsPausedEvent {
-  id: number
-  task_id: string
-  type: 'agents_paused'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  author_task_id: string | null
-  created_at: number
-  // 操作数
-  add: string[] // 新增暂停的 agent（从 active 移到 paused）
-  remove: string[] // 恢复的 agent（从 paused 移回 active）
+  added: string[] // 加入 active（新增分配 / 恢复待命）
+  paused: string[] // 待命（active → paused）
+  removed: string[] // 彻底取消分配（active/paused → 未分配）
 }
 
 export interface TaskClosedEvent {

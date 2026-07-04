@@ -179,7 +179,7 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).add).toEqual(['agent-a'])
+      expect((agentsEvent as any).added).toEqual(['agent-a'])
 
       // Should call ensureAgentSessionsStarted
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -230,7 +230,7 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).add).toEqual(['agent2'])
+      expect((agentsEvent as any).added).toEqual(['agent2'])
 
       // Should start agent2
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -313,7 +313,7 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).add).toEqual(['agent-a'])
+      expect((agentsEvent as any).added).toEqual(['agent-a'])
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
         ctx.registry,
         expect.anything(),
@@ -400,7 +400,7 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).add).toEqual(['agent-real'])
+      expect((agentsEvent as any).added).toEqual(['agent-real'])
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
         ctx.registry,
         expect.anything(),
@@ -416,7 +416,7 @@ describe('handleCommentCreate', () => {
       vi.mocked(ensureSessionOpen).mockClear()
     })
 
-    it('Boss @ paused agent → wakes up (agents_paused remove + reopen)', async () => {
+    it('Boss @ paused agent → wakes up (agents_updated added + reopen)', async () => {
       vi.mocked(getTask).mockReturnValue({
         id: 'repo1_1',
         repo_id: 'repo1',
@@ -433,12 +433,13 @@ describe('handleCommentCreate', () => {
         content: '[@agent-paused](mention://agent/agent-paused) come back',
       })
 
-      // Should emit agents_paused with remove (resume)
+      // Should emit agents_updated with added (resume)
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
-          type: 'agents_paused',
-          add: [],
-          remove: ['agent-paused'],
+          type: 'agents_updated',
+          added: ['agent-paused'],
+          paused: [],
+          removed: [],
         }),
       )
       // Should reopen the closed session
@@ -489,8 +490,9 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          add: ['agent-new'],
-          remove: [],
+          added: ['agent-new'],
+          paused: [],
+          removed: [],
         }),
       )
       expect(ensureAgentSessionsStarted).toHaveBeenCalled()
@@ -514,8 +516,9 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          add: ['agent-new'],
-          remove: [],
+          added: ['agent-new'],
+          paused: [],
+          removed: [],
         }),
       )
       expect(ensureAgentSessionsStarted).toHaveBeenCalled()

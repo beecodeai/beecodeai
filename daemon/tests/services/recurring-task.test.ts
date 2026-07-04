@@ -144,11 +144,11 @@ describe('triggerRecurringTask — 空闲场景（真触发）', () => {
     expect(eventTypes).toContain('task_triggered')
     expect(eventTypes).toContain('agents_updated')
 
-    // agents_updated 应包含 remove（清理旧 agent）
+    // agents_updated 应包含 removed（清理旧 agent）+ added（新 agent）
     const agentsCall = vi.mocked(handleTaskEventSync).mock.calls[1][0]
     expect(agentsCall.type).toBe('agents_updated')
-    expect(agentsCall.remove).toEqual(['old-agent'])
-    expect(agentsCall.add).toEqual(['agent-1'])
+    expect(agentsCall.removed).toEqual(['old-agent'])
+    expect(agentsCall.added).toEqual(['agent-1'])
   })
 
   it('异步启动 agent（ensureAgentSessionsStarted）', async () => {

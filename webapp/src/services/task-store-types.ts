@@ -85,7 +85,7 @@ export interface TaskActions {
   copyTask: (id: string, targetRepoId: string) => Promise<TaskConfig>
   closeTask: (id: string, permanent?: boolean) => Promise<void>
   reopenTask: (id: string) => Promise<void>
-  updateAgents: (id: string, add?: string[], remove?: string[]) => Promise<void>
+  updateAgents: (id: string, add?: string[], pause?: string[], remove?: string[]) => Promise<void>
   markAsRead: (taskId: string) => void
   isUnread: (taskId: string) => boolean
   getGroupedTasks: (

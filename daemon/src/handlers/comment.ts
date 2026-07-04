@@ -152,8 +152,9 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       }
     }
 
-    // 分配新 agent
-    if (agentsToAdd.length > 0) {
+    // 分配新 agent + Boss 唤醒待命 agent：合并为 agents_updated.added
+    const allAdded = [...agentsToAdd, ...agentsToResume]
+    if (allAdded.length > 0) {
       const agentsEvent: TaskEvent = {
         id: 0,
         task_id: params.task_id,
@@ -162,29 +163,17 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         author_type: params.author_type,
         author_task_id: params.author_task_id ?? null,
         created_at: createdAt,
-        add: agentsToAdd,
-        remove: [],
+        added: allAdded,
+        paused: [],
+        removed: [],
       }
       await handleTaskEvent(agentsEvent)
-      await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd)
-    }
 
-    // Boss 唤醒待命 agent
-    if (agentsToResume.length > 0) {
-      const resumeEvent: TaskEvent = {
-        id: 0,
-        task_id: params.task_id,
-        type: 'agents_paused',
-        author_id: params.author_id ?? null,
-        author_type: params.author_type,
-        author_task_id: params.author_task_id ?? null,
-        created_at: createdAt,
-        add: [],
-        remove: agentsToResume,
+      if (agentsToAdd.length > 0) {
+        await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd)
       }
-      await handleTaskEvent(resumeEvent)
 
-      // reopen 最近已关闭的 session（保留上下文）
+      // Boss 唤醒待命 agent：reopen 最近已关闭的 session（保留上下文）
       for (const agentId of agentsToResume) {
         const closedSessions = listSessions(db, { taskId: params.task_id, agentId }).filter(
           (s) => s.ended_at !== null,
