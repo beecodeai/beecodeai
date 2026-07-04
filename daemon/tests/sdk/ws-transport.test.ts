@@ -255,7 +255,7 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
       const { transport, connectAndOpen } = makeTransport()
       const ws = await connectAndOpen()
 
-      const p = transport.subscribe('s-1', undefined, undefined, { timeoutMs: 1000 })
+      const p = transport.subscribe('s-1', undefined, { timeoutMs: 1000 })
       // 让 promise 注册 catch 后再快进，避免 unhandled rejection
       const settled = p.then(
         (v) => ({ ok: true as const, value: v }),
