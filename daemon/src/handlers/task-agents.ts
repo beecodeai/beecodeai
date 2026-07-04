@@ -34,17 +34,9 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   const currentAgents = task.agent_ids
   const pausedAgents = task.paused_agent_ids
 
-  // 计算目标状态：从当前出发，应用 add/pause/remove
-  const addedSet = new Set(add)
-  const pauseSet = new Set(pause)
-  const removeSet = new Set(remove)
-
-  // ─── add：从 paused 移回 active，或新增到 active ───
-  // 先处理 pause/resume 的 session 管理
+  // ─── add：恢复暂停的 session ───
   for (const agentId of add) {
-    const isPaused = pausedAgents.includes(agentId)
-    if (isPaused) {
-      // 恢复暂停：reopen 最近已关闭的 session
+    if (pausedAgents.includes(agentId)) {
       const closedSessions = listSessions(db, { taskId: params.id, agentId }).filter(
         (s) => s.ended_at !== null,
       )
@@ -87,32 +79,7 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // 计算目标 agent_ids 和 paused_agent_ids
-  const newAgentIds: string[] = []
-  for (const id of currentAgents) {
-    if (!pauseSet.has(id) && !removeSet.has(id)) {
-      newAgentIds.push(id)
-    }
-  }
-  for (const id of add) {
-    if (!newAgentIds.includes(id)) {
-      newAgentIds.push(id)
-    }
-  }
-
-  const newPausedIds: string[] = []
-  for (const id of pausedAgents) {
-    if (!addedSet.has(id) && !removeSet.has(id)) {
-      newPausedIds.push(id)
-    }
-  }
-  for (const id of pause) {
-    if (!newPausedIds.includes(id)) {
-      newPausedIds.push(id)
-    }
-  }
-
-  // 发射 agents_updated 事件（added/paused/removed 是本次操作涉及的 agent）
+  // 发射 agents_updated 事件（投影根据 added/paused/removed 计算目标状态）
   const event: TaskEvent = {
     id: 0,
     task_id: params.id,
