@@ -191,9 +191,9 @@ describe('buildSystemPrompt', () => {
 
   // 代码质量纪律（对应 Boss 反馈：合并后清理 / nit 放水 / 着急合并）
   describe('代码质量纪律', () => {
-    it('禁止"合并后清理"，要求 PR 自包含', () => {
+    it('禁止"合并后清理"，定义 PR 完成边界', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('PR 自包含')
+      expect(result).toContain('PR 完成边界')
       expect(result).toContain('合并后清理')
     })
 
@@ -221,6 +221,50 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('推进到 prmerge 前')
       expect(result).toContain('reviewer 把关')
+    })
+  })
+
+  // 完成边界与反偷懒（系统提示词优化：治 Agent 用开子任务留尾巴）
+  describe('完成边界与反偷懒', () => {
+    it('PR 完成边界看因果关系，跨 repo 同步仍是当前 PR 范围', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('PR 完成边界看因果关系')
+      expect(result).toContain('跨 repo 的协议/SDK 同步仍是当前 PR 范围')
+    })
+
+    it('子任务分两类：分解型 vs 后续型，创建子任务不是解决问题', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('子任务不是解决问题')
+      expect(result).toContain('分解型')
+      expect(result).toContain('后续型')
+      expect(result).toContain('blocking work')
+    })
+
+    it('创建子任务前过闸门，完成边界内不得当后续型拆出去', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('创建子任务前先过闸门')
+      expect(result).toContain('不得当后续型拆出去')
+    })
+
+    it('reviewing 前作者完成边界自查', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('完成边界自查')
+      expect(result).toContain('分解型子任务是否已合回并关闭')
+    })
+
+    it('reviewer 不能用开子任务/follow-up/单独验证解除 blocking', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('都不能解除 blocking')
+    })
+
+    it('实施阶段不开子任务推迟因果连带', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('也不开子任务推迟')
+    })
+
+    it('假尾巴清理：子任务范围已被当前 PR 完成时关闭', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('不留假尾巴')
     })
   })
 })
