@@ -24,8 +24,10 @@ export { getFirstTaskEventId, listCommentEvents, listTaskEvents } from './task-e
  * 同步处理 Task 事件：写入事件表 + 投影到 tasks 表 + 双写 push 到各 session
  *
  * 不含广播，用于事务内调用（广播在事务提交后统一做）。
+ *
+ * @returns 写入数据库后的事件（id 已填充为自增主键），不突变入参
  */
-export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabase()): void {
+export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabase()): TaskEvent {
   // 安全网：agent 事件必须有 author_task_id（内部路径兜底）
   // human/system 事件不需要，null/undefined 都合法
   if (event.author_type === 'agent' && event.author_task_id === undefined) {
@@ -65,19 +67,21 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
     .returning()
     .all()
 
-  // 更新事件 ID（写表后才有自增 id）
-  event.id = inserted.id
+  // 使用返回的自增 ID，不突变入参
+  const eventWithId: TaskEvent = { ...event, id: inserted.id }
 
   // 2. 实时投影到 tasks 表
-  const task = db.select().from(tasks).where(eq(tasks.id, event.task_id)).get()
+  const task = db.select().from(tasks).where(eq(tasks.id, eventWithId.task_id)).get()
 
   if (task) {
-    const updated = applyEventToTask(event, task)
-    db.update(tasks).set(updated).where(eq(tasks.id, event.task_id)).run()
+    const updated = applyEventToTask(eventWithId, task)
+    db.update(tasks).set(updated).where(eq(tasks.id, eventWithId.task_id)).run()
   }
 
   // 3. 双写：push TaskEvent 到该 task 所有已有 TurnQueue 的 session（不过滤）
-  pushEventToActiveSessions(db, event)
+  pushEventToActiveSessions(db, eventWithId)
+
+  return eventWithId
 }
 
 /**
@@ -86,7 +90,7 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
  * 普通场景使用此函数；事务内请用 handleTaskEventSync。
  */
 export async function handleTaskEvent(event: TaskEvent): Promise<void> {
-  handleTaskEventSync(event)
+  const eventWithId = handleTaskEventSync(event)
   // 4. 广播 WebSocket 事件
-  broadcastTaskEvent(event)
+  broadcastTaskEvent(eventWithId)
 }

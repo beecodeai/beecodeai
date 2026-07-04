@@ -91,7 +91,7 @@ export class SdkClient {
     this.comment = new CommentModule(http)
     this.collection = new CollectionModule(http)
     this.stage = new StageModule(http)
-    this.upload = new UploadModule(baseUrl)
+    this.upload = new UploadModule(http)
   }
 
   // ─── 连接管理 ──────────────────────────────────────────────────────

@@ -13,7 +13,7 @@
 import type { TaskEvent } from '../schemas/task-events'
 import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
 import type { TaskRowOut } from '../schemas/wire-outbound/tasks'
-import { broadcastToAll, broadcastToTaskSubscribers } from './ws-stream.js'
+import { broadcastToAll, broadcastToTaskSubscribers } from './ws-stream'
 
 // ─── 全局通知（无需订阅） ────────────────────────────────────────────
 

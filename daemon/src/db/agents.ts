@@ -80,6 +80,17 @@ export function getAgent(db: DrizzleDb, id: string): AgentRow | undefined {
   return row ? toAgentRow(row) : undefined
 }
 
+/** 批量按 ID 查询 Agent，用于替代 N+1 逐个查询 */
+export function listAgentsByIds(db: DrizzleDb, ids: string[]): AgentRow[] {
+  if (ids.length === 0) return []
+  const rows = db
+    .select()
+    .from(agents)
+    .where(sql`${agents.id} IN (${sql.join(ids.map((id) => sql`${id}`))})`)
+    .all()
+  return rows.map(toAgentRow)
+}
+
 interface CreateAgentData {
   id: string
   display_name?: string

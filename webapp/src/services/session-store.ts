@@ -17,6 +17,7 @@
  *
  * v4.2: 使用统一的 session/* API，不再使用 taskSession/*。
  */
+import { produce } from 'immer'
 import { create } from 'zustand'
 import type { SDKMessage } from '@/lib/schemas/messages.js'
 import { getClient } from '@/services/agent-client.js'
@@ -217,12 +218,14 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
   },
 
   appendMessage: (sessionId, message) => {
-    set((state) => {
-      const existing = state.messages[sessionId] ?? []
-      return {
-        messages: { ...state.messages, [sessionId]: [...existing, message] },
-      }
-    })
+    set(
+      produce((state: SessionState) => {
+        if (!state.messages[sessionId]) {
+          state.messages[sessionId] = []
+        }
+        state.messages[sessionId].push(message)
+      }),
+    )
   },
 
   buildTurns: (sessionId) => {

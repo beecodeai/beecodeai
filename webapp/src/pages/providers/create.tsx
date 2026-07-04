@@ -16,16 +16,7 @@ import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input } from '@/components/ui'
 import { PROVIDER_PRESET_GROUPS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
-
-const SLUG_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
-
-function validateSlug(value: string): string | null {
-  if (!value) return '请输入 Provider ID'
-  if (value === '.' || value === '..') return 'ID 不能是 "." 或 ".."'
-  if (!SLUG_REGEX.test(value))
-    return 'ID 只能包含字母、数字、点、下划线、连字符，且以字母或数字开头和结尾'
-  return null
-}
+import { validateSlug } from '@/utils/validation'
 
 export function ProviderCreate() {
   const navigate = useNavigate()
@@ -37,11 +28,11 @@ export function ProviderCreate() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  const slugError = slug ? validateSlug(slug) : null
+  const slugError = slug ? validateSlug(slug, 'Provider ID') : null
   const slugDuplicate = providers.some((p) => p.id === slug)
 
   async function handleSave() {
-    const slugErr = validateSlug(slug)
+    const slugErr = validateSlug(slug, 'Provider ID')
     if (slugErr) {
       setError(slugErr)
       return
@@ -70,7 +61,7 @@ export function ProviderCreate() {
     }
   }
 
-  const canSave = slug && !validateSlug(slug) && !slugDuplicate && !saving
+  const canSave = slug && !validateSlug(slug, 'Provider ID') && !slugDuplicate && !saving
 
   return (
     <PageLayout>

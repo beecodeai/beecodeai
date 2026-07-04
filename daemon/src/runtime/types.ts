@@ -41,7 +41,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
           content: [{ type: 'text', text: msg.content }],
         },
         parent_tool_use_id: null,
-      } as unknown as SDKMessage
+      } as SDKMessage
 
     case 'user_text':
       return {
@@ -51,7 +51,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
           content: [{ type: 'text', text: msg.content }],
         },
         parent_tool_use_id: null,
-      } as unknown as SDKMessage
+      } as SDKMessage
 
     case 'tool_use':
       return {
@@ -61,7 +61,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
           content: [{ type: 'tool_use', id: msg.id, name: msg.name, input: msg.input }],
         },
         parent_tool_use_id: null,
-      } as unknown as SDKMessage
+      } as SDKMessage
 
     case 'tool_result':
       return {
@@ -78,7 +78,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
           ],
         },
         parent_tool_use_id: null,
-      } as unknown as SDKMessage
+      } as SDKMessage
 
     case 'result':
       return {
@@ -89,7 +89,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
         // errors 数组让前端区分"用户中断"（无 errors）和"API 错误"（有 errors）
         ...(msg.status === 'error' ? { errors: [msg.text] } : {}),
         usage: msg.usage,
-      } as unknown as SDKMessage
+      } as SDKMessage
 
     case 'interrupted':
       // 用户主动中断。映射为 success + terminal_reason=aborted_streaming，
@@ -100,7 +100,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
         result: 'Turn interrupted',
         is_error: false,
         terminal_reason: 'aborted_streaming',
-      } as unknown as SDKMessage
+      } as SDKMessage
 
     case 'init':
       return {
@@ -108,19 +108,19 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
         subtype: 'init',
         session_id: msg.session_id,
         model: msg.model,
-      } as unknown as SDKMessage
+      } as SDKMessage
     case 'system':
       return {
         type: 'system',
         subtype: msg.subtype,
         ...msg.data,
-      } as unknown as SDKMessage
+      } as SDKMessage
 
     case 'terminated':
       return {
         type: 'system',
         subtype: 'status',
         status: msg.reason,
-      } as unknown as SDKMessage
+      } as SDKMessage
   }
 }

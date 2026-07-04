@@ -14,7 +14,7 @@
 import { execSync } from 'node:child_process'
 import { join } from 'node:path'
 import type { Command } from 'commander'
-import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnvSuffixFor } from '../../env-config.js'
+import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnvSuffixFor } from '../../env-config'
 import { output, resolveDaemonPort } from '../shared'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
@@ -90,7 +90,7 @@ export function registerDaemonCommands(program: Command): void {
     .option('-p, --port <port>', '监听端口', String(DEV_PORT))
     .action((opts: { port: string }) => {
       process.env.PORT = opts.port
-      import('../../index.js')
+      import('../../index')
     })
 
   // daemon install [--port PORT]

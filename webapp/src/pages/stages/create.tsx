@@ -16,16 +16,7 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { Button, FormField, Input } from '@/components/ui'
 import { useAgentStore } from '@/services/agent-store'
 import { useStageStore } from '@/services/stage-store'
-
-const SLUG_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
-
-function validateSlug(value: string): string | null {
-  if (!value) return '请输入阶段 ID'
-  if (value === '.' || value === '..') return 'ID 不能是 "." 或 ".."'
-  if (!SLUG_REGEX.test(value))
-    return 'ID 只能包含字母、数字、点、下划线、连字符，且以字母或数字开头和结尾'
-  return null
-}
+import { validateSlug } from '@/utils/validation'
 
 /** 从 auto_comment 中解析 mentioned_agent_ids */
 function parseMentionedAgentIds(text: string): string[] {
@@ -56,11 +47,11 @@ export function StageCreate() {
     fetchAgents()
   }, [fetchAgents])
 
-  const slugError = slug ? validateSlug(slug) : null
+  const slugError = slug ? validateSlug(slug, '阶段 ID') : null
   const slugDuplicate = stages.some((s) => s.id === slug)
 
   async function handleSave() {
-    const slugErr = validateSlug(slug)
+    const slugErr = validateSlug(slug, '阶段 ID')
     if (slugErr) {
       setError(slugErr)
       return
@@ -97,7 +88,7 @@ export function StageCreate() {
     subtitle: agent.providerId,
   }))
 
-  const canSave = slug && !validateSlug(slug) && !slugDuplicate && !saving
+  const canSave = slug && !validateSlug(slug, '阶段 ID') && !slugDuplicate && !saving
 
   return (
     <PageLayout>

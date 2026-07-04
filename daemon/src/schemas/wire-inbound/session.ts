@@ -6,7 +6,7 @@
  */
 
 import { z } from 'zod'
-import { DERIVED_STATUS_VALUES } from '../wire-outbound/sessions.js'
+import { DERIVED_STATUS_VALUES } from '../wire-outbound/sessions'
 
 // session/list：按条件筛选 session
 export const SessionListParamsSchema = z.object({

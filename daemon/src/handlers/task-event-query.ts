@@ -67,7 +67,7 @@ export function listCommentEvents(
         ),
       ),
     )
-    .orderBy(asc(taskEvents.createdAt))
+    .orderBy(asc(taskEvents.id))
     .all()
 
   // 获取 task 信息以获取 repo_id

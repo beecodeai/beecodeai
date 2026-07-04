@@ -14,16 +14,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { useRepoStore } from '@/services/repo-store'
-
-const SLUG_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
-
-function validateSlug(value: string): string | null {
-  if (!value) return '请输入 Slug'
-  if (value === '.' || value === '..') return 'Slug 不能是 "." 或 ".."'
-  if (!SLUG_REGEX.test(value))
-    return 'Slug 只能包含字母、数字、点、下划线、连字符，且以字母或数字开头和结尾'
-  return null
-}
+import { validateSlug } from '@/utils/validation'
 
 /** 校验 local_path 格式：必须以 / 或 ~ 开头 */
 function validateLocalPathFormat(value: string): string | null {
@@ -49,7 +40,7 @@ export function RepoCreate() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  const slugError = slug ? validateSlug(slug) : null
+  const slugError = slug ? validateSlug(slug, 'Slug') : null
   const slugDuplicate = repos.some((r) => r.id === slug)
 
   function handleTypeChange(type: 'git' | 'local_path') {
@@ -65,7 +56,7 @@ export function RepoCreate() {
 
   function handleSave() {
     // 前置校验
-    const slugErr = validateSlug(slug)
+    const slugErr = validateSlug(slug, 'Slug')
     if (slugErr) {
       setError(slugErr)
       return
@@ -118,7 +109,7 @@ export function RepoCreate() {
 
   const canSave =
     slug &&
-    !validateSlug(slug) &&
+    !validateSlug(slug, 'Slug') &&
     !slugDuplicate &&
     !saving &&
     (repoType === 'git' || !validateLocalPathFormat(localPath))

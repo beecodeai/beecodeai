@@ -7,10 +7,10 @@
  * 3. 如果都找不到，返回 undefined（让 SDK 使用捆绑版本）
  */
 
-import { execSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { execFileAsync } from './exec-utils'
 
 /**
  * 常见的 Claude Code 安装路径列表
@@ -34,10 +34,11 @@ const SYSTEM_PATHS = ['/usr/local/bin/claude', '/usr/bin/claude']
  *
  * @returns 找到的路径，或 undefined（让 SDK 使用捆绑版本）
  */
-export function findClaudeCodePath(): string | undefined {
+export async function findClaudeCodePath(): Promise<string | undefined> {
   // 1. 尝试 which 命令
   try {
-    const path = execSync('which claude', { encoding: 'utf-8' }).trim()
+    const { stdout } = await execFileAsync('which', ['claude'])
+    const path = stdout.trim()
     if (path) {
       return path
     }

@@ -79,6 +79,9 @@ Temporary Items
 # Logs
 *.log
 
+# tsc incremental build cache
+*.tsbuildinfo
+
 # Test artifacts
 
 # Database files

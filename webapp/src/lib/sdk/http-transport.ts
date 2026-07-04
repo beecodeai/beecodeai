@@ -98,4 +98,63 @@ export class HttpClient {
       throw new SdkError(err instanceof Error ? err.message : String(err), 0, 'NetworkError')
     }
   }
+
+  /**
+   * POST 请求发送 FormData（multipart/form-data）。
+   * 不设 Content-Type（由浏览器自动生成 boundary），复用超时+SdkError。
+   * @param method RPC 方法名，如 'upload'
+   */
+  async postForm<T = unknown>(method: string, formData: FormData, timeoutMs?: number): Promise<T> {
+    const url = `${this.#baseUrl}/api/${method}`
+    const effectiveTimeout = timeoutMs ?? this.#timeoutMs
+    const requestId = generateRequestId()
+
+    this.#logger.debug(`HTTP POST form ${url}`, { requestId })
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), effectiveTimeout)
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'X-Request-Id': requestId },
+        body: formData,
+        signal: controller.signal,
+      })
+
+      clearTimeout(timer)
+
+      if (!response.ok) {
+        const errorBody = await response.text()
+        let code: string
+        let message: string
+        let data: unknown
+        try {
+          const parsed = JSON.parse(errorBody)
+          code = String(parsed.code ?? 'HttpError')
+          message = parsed.message ?? `HTTP ${response.status}`
+          data = parsed.data
+        } catch {
+          code = 'HttpError'
+          message = errorBody || `HTTP ${response.status}`
+          data = undefined
+        }
+        throw new SdkError(message, response.status, code, data)
+      }
+
+      const data = await response.json()
+      this.#logger.debug(`HTTP POST form ${url} response`, { status: response.status })
+      return data as T
+    } catch (err) {
+      clearTimeout(timer)
+
+      if (err instanceof SdkError) throw err
+
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new SdkError(`Upload timeout: ${url} (${effectiveTimeout}ms)`, 408, 'Timeout')
+      }
+
+      throw new SdkError(err instanceof Error ? err.message : String(err), 0, 'NetworkError')
+    }
+  }
 }
