@@ -127,20 +127,6 @@ describe('SessionStreamBuffer.getAfterSeq', () => {
   })
 })
 
-describe('SessionStreamBuffer.firstAvailableSeq', () => {
-  it('always 0 (no truncation)', () => {
-    const b = new SessionStreamBuffer('sess')
-    b.append(sdkAssist())
-    b.append(sdkResult())
-    b.append(sdkAssist())
-    b.append(sdkResult())
-    b.append(sdkAssist())
-    b.append(sdkResult())
-    expect(b.firstAvailableSeq).toBe(0)
-    expect(b.size).toBe(6)
-  })
-})
-
 describe('SessionStreamBuffer.findSeqByUUID', () => {
   it('returns seq for SDK message with matching uuid', () => {
     const b = new SessionStreamBuffer('sess')

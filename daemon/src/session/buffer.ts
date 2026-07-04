@@ -52,11 +52,6 @@ export class SessionStreamBuffer {
     this.sessionId = sessionId
   }
 
-  /** 缓冲区内最早可用的 seq（不截断，始终为 0） */
-  get firstAvailableSeq(): number {
-    return 0
-  }
-
   get size(): number {
     return this.events.length
   }
