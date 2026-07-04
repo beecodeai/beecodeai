@@ -89,8 +89,9 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
  *
  * 普通场景使用此函数；事务内请用 handleTaskEventSync。
  */
-export async function handleTaskEvent(event: TaskEvent): Promise<void> {
+export async function handleTaskEvent(event: TaskEvent): Promise<TaskEvent> {
   const eventWithId = handleTaskEventSync(event)
   // 4. 广播 WebSocket 事件
   broadcastTaskEvent(eventWithId)
+  return eventWithId
 }
