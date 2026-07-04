@@ -892,8 +892,9 @@ describe('handleTaskUpdateAgents', () => {
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'agents_updated',
-        add: ['a1'],
-        remove: [],
+        added: ['a1'],
+        paused: [],
+        removed: [],
       }),
     )
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -904,7 +905,7 @@ describe('handleTaskUpdateAgents', () => {
     )
   })
 
-  it('only remove: pauses agent (moves to paused_agent_ids) and closes session', async () => {
+  it('only pause: pauses agent (moves to paused_agent_ids) and closes session', async () => {
     const task = makeTask({
       id: 'repo1_1',
       agent_ids: ['a1', 'a2'],
