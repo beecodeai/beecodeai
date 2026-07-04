@@ -181,4 +181,15 @@ describe('parse → serialize 往返', () => {
     const input = '[@Claude](mention://agent/agent-1) 和 [@Boss](mention://agent/agent-2) 协作'
     expect(roundTrip(input)).toBe(input)
   })
+
+  it('@@ 污染数据 round-trip 后归一化', () => {
+    // 旧 bug 产生的污染内容：markdown 层有两个 @
+    const result = roundTrip('[@@Claude](mention://agent/agent-1)')
+    expect(result).toBe('[@Claude](mention://agent/agent-1)')
+  })
+
+  it('@@@@ 多 @ 归一化', () => {
+    const result = roundTrip('[@@@@Claude](mention://agent/agent-1)')
+    expect(result).toBe('[@Claude](mention://agent/agent-1)')
+  })
 })
