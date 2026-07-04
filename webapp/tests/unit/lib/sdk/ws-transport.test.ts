@@ -283,7 +283,7 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
     const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: false } })
 
     // 未 connect — subscribe 入队，不抛错
-    const p1 = t.subscribe('s1', 1)
+    const p1 = t.subscribe('s1')
     const p2 = t.unsubscribe('s2')
     expect(p1).toBeInstanceOf(Promise)
     expect(p2).toBeInstanceOf(Promise)
@@ -358,7 +358,7 @@ describe('WsTransport — 超时', () => {
       heartbeat: { intervalMs: 1_000_000 },
     })
 
-    const promise = t.subscribe('s1', undefined, undefined, { timeoutMs: 5000 })
+    const promise = t.subscribe('s1', undefined, { timeoutMs: 5000 })
     // 先挂载 rejection 断言，避免推进定时器时出现瞬时 unhandled rejection
     const rejection = expect(promise).rejects.toMatchObject({ name: 'SdkError', code: 'Timeout' })
     const requestId = sentJson(ws)[0].requestId as string
@@ -383,7 +383,7 @@ describe('WsTransport — 超时', () => {
     vi.useFakeTimers()
     const { t, ws } = await connected({ heartbeat: { intervalMs: 1_000_000 } })
 
-    const promise = t.subscribe('s1', undefined, undefined, { timeoutMs: 5000 })
+    const promise = t.subscribe('s1', undefined, { timeoutMs: 5000 })
     const requestId = sentJson(ws)[0].requestId as string
 
     await vi.advanceTimersByTimeAsync(4000)

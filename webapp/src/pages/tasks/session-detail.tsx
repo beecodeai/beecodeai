@@ -55,11 +55,13 @@ export function SessionDetail() {
   const isStreaming = session?.status === 'turn-running'
 
   // 订阅逻辑提取到 hook
-  const { sessionFailed, loadPhase, messagesError, retryLoad } = useSessionSubscription({
-    sessionId,
-    session,
-    taskId,
-  })
+  const { sessionFailed, loadPhase, loadTiming, messagesError, retryLoad } = useSessionSubscription(
+    {
+      sessionId,
+      session,
+      taskId,
+    },
+  )
 
   // 操作/UI 状态
   const [isInterrupting, setIsInterrupting] = useState(false)
@@ -239,6 +241,7 @@ export function SessionDetail() {
         loading={loading}
         sessionFailed={sessionFailed}
         loadPhase={loadPhase}
+        loadTiming={loadTiming}
         messagesError={messagesError}
         onRetryLoad={retryLoad}
         suggestedPrompt={null}

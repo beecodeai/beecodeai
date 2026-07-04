@@ -6,9 +6,9 @@
  * v4.4: loadPhase 区分 HTTP 加载和 WS 订阅阶段，显示不同的加载 UI。
  */
 import { AlertCircle, Loader2, MessageSquare, RefreshCw, Wifi } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Virtuoso } from 'react-virtuoso'
-import type { LoadPhase } from '@/pages/tasks/use-session-subscription'
+import type { LoadPhase, LoadTiming } from '@/pages/tasks/use-session-subscription'
 import type { Turn } from '@/types/chat'
 import { TurnView } from './turn-view'
 
@@ -25,6 +25,8 @@ interface ChatMessageListProps {
   sessionFailed?: boolean
   /** 当前初始化阶段 */
   loadPhase?: LoadPhase
+  /** 各阶段耗时（含 wsStartTime 用于实时计时） */
+  loadTiming?: LoadTiming
   /** 消息加载错误信息，非空且无缓存数据时展示错误 UI */
   messagesError?: string | null
   /** 重试加载消息的回调 */
@@ -55,6 +57,7 @@ export function ChatMessageList({
   loading,
   sessionFailed,
   loadPhase = 'idle',
+  loadTiming,
   messagesError,
   onRetryLoad,
   suggestedPrompt,
@@ -68,6 +71,20 @@ export function ChatMessageList({
 }: ChatMessageListProps) {
   const isInitializing = loadPhase === 'http' || loadPhase === 'ws-subscribe'
   const isWsSubscribing = loadPhase === 'ws-subscribe'
+
+  // WS 订阅阶段的实时已等待秒数
+  const [wsElapsedSec, setWsElapsedSec] = useState(0)
+  useEffect(() => {
+    if (!isWsSubscribing || !loadTiming?.wsStartTime) {
+      setWsElapsedSec(0)
+      return
+    }
+    const tick = () =>
+      setWsElapsedSec(Math.round((Date.now() - (loadTiming.wsStartTime ?? 0)) / 1000))
+    tick()
+    const id = setInterval(tick, 1000)
+    return () => clearInterval(id)
+  }, [isWsSubscribing, loadTiming?.wsStartTime])
 
   const Footer = useMemo(() => {
     if (!suggestedPrompt || isStreaming) return undefined
@@ -162,7 +179,7 @@ export function ChatMessageList({
       {isWsSubscribing && (
         <div className="shrink-0 flex items-center gap-1.5 px-3 py-1 text-[11px] text-muted-foreground">
           <Wifi size={11} className="animate-pulse" />
-          <span>同步实时消息...</span>
+          <span>同步实时消息{wsElapsedSec > 0 ? `... ${wsElapsedSec}s` : '...'}</span>
         </div>
       )}
       <Virtuoso

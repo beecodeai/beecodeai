@@ -24,6 +24,8 @@ export type LoadPhase = 'idle' | 'http' | 'ws-subscribe' | 'done'
 export interface LoadTiming {
   httpDurationMs?: number
   wsDurationMs?: number
+  /** WS 订阅阶段开始时间戳（Date.now()），UI 用此计算实时已等待秒数 */
+  wsStartTime?: number
 }
 
 interface UseSessionSubscriptionOptions {
@@ -145,6 +147,8 @@ export function useSessionSubscription({
       }
 
       // ── 阶段 2: WS 订阅 ──────────────────────────────────────
+      timing.wsStartTime = Date.now()
+      setLoadTiming({ ...timing })
       setLoadPhase('ws-subscribe')
       const wsT0 = performance.now()
       const { lastUUID } = getIncrementalAnchor(sid)
