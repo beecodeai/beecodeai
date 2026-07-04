@@ -8,20 +8,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodexRuntime } from '../../../src/runtime/codex/CodexRuntime'
 import type { RuntimeSessionOptions } from '../../../src/runtime/interface'
 
-// Mock codex-app-server-client
+// Mock codex-app-server-client — 共享的 mock 对象，各测试按需控制行为
 const mockThreadStart = vi.fn().mockResolvedValue({
   thread: { id: 'test-thread-id' },
 })
+const mockThreadRead = vi.fn().mockResolvedValue({})
+const mockThreadResume = vi.fn()
+const mockClientClose = vi.fn()
+
+const mockCreateClient = vi.fn().mockResolvedValue({
+  thread: {
+    start: mockThreadStart,
+    resume: mockThreadResume,
+    read: mockThreadRead,
+  },
+  close: mockClientClose,
+  onNotification: vi.fn(),
+})
 
 vi.mock('codex-app-server-client', () => ({
-  createClient: vi.fn().mockResolvedValue({
-    thread: {
-      start: mockThreadStart,
-      resume: vi.fn(),
-    },
-    close: vi.fn(),
-    onNotification: vi.fn(),
-  }),
+  createClient: mockCreateClient,
 }))
 
 afterEach(() => {
@@ -204,59 +210,85 @@ describe('CodexRuntime', () => {
 })
 
 // ═══ canResume 测试 ═══
+//
+// 模式与 OpenCodeRuntime.canResume 测试对齐：
+//   查 DB 取 runtime_session_id → 通过 SDK 验证 thread 是否存在
 
-// Mock better-sqlite3 for canResume tests — it's dynamically imported inside the method.
-// Each test controls mockGet / mockPrepare / mockClose / mockDbCtor per scenario.
-const mockGet = vi.fn()
-const mockClose = vi.fn()
-const mockPrepare = vi.fn()
-
-vi.mock('better-sqlite3', () => ({
-  default: vi.fn(function (this: Record<string, unknown>) {
-    this.prepare = mockPrepare
-    this.close = mockClose
-    return this
-  }),
+// hoisted mocks（vi.hoisted 保证在 vi.mock 工厂之前可用）
+const { mockGetSessionForCanResume } = vi.hoisted(() => ({
+  mockGetSessionForCanResume: vi.fn(),
 }))
 
-describe('canResume', () => {
-  const testWorkdir = '/tmp/codex-can-resume-test'
+vi.mock('../../../src/db/database.js', () => ({
+  getDatabase: vi.fn(() => ({})),
+}))
 
+vi.mock('../../../src/db/sessions.js', () => ({
+  getSession: (...args: unknown[]) => mockGetSessionForCanResume(...args),
+}))
+
+describe('CodexRuntime.canResume', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockPrepare.mockReturnValue({ get: mockGet })
+    // 恢复 createClient 默认行为
+    mockCreateClient.mockResolvedValue({
+      thread: {
+        start: mockThreadStart,
+        resume: mockThreadResume,
+        read: mockThreadRead,
+      },
+      close: mockClientClose,
+      onNotification: vi.fn(),
+    })
   })
 
-  it('当 thread 存在时返回 true', async () => {
-    mockGet.mockReturnValue({ '1': 1 }) // 模拟查询返回一行
-
+  it('DB session 不存在 → false', async () => {
+    mockGetSessionForCanResume.mockReturnValue(undefined)
     const runtime = new CodexRuntime()
-    const result = await runtime.canResume('session-1', testWorkdir)
-
-    expect(result).toBe(true)
-    expect(mockPrepare).toHaveBeenCalledWith(
-      'SELECT 1 FROM threads WHERE archived = 0 AND cwd = ? LIMIT 1',
-    )
-    expect(mockGet).toHaveBeenCalledWith(testWorkdir)
-    expect(mockClose).toHaveBeenCalled()
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+    expect(result).toBe(false)
+    expect(mockCreateClient).not.toHaveBeenCalled()
   })
 
-  it('当 thread 不存在时返回 false', async () => {
-    mockGet.mockReturnValue(undefined) // 模拟查询无结果
-
+  it('DB 中 runtime_session_id 为 null → false', async () => {
+    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: null })
     const runtime = new CodexRuntime()
-    const result = await runtime.canResume('session-2', testWorkdir)
-
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
     expect(result).toBe(false)
   })
 
-  it('当 DB 查询抛错时返回 false', async () => {
-    mockGet.mockImplementation(() => {
-      throw new Error('SQLITE_CORRUPT: database disk image is malformed')
-    })
+  it('thread.read 成功 → true', async () => {
+    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: 'thread-123' })
+    mockThreadRead.mockResolvedValue({})
 
     const runtime = new CodexRuntime()
-    const result = await runtime.canResume('session-3', testWorkdir)
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+
+    expect(result).toBe(true)
+    expect(mockThreadRead).toHaveBeenCalledWith({
+      threadId: 'thread-123',
+      includeTurns: false,
+    })
+    expect(mockClientClose).toHaveBeenCalled()
+  })
+
+  it('thread.read 失败（thread 不存在） → false', async () => {
+    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: 'stale-thread' })
+    mockThreadRead.mockRejectedValue(new Error('Thread not found'))
+
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+
+    expect(result).toBe(false)
+    expect(mockClientClose).toHaveBeenCalled()
+  })
+
+  it('createClient 抛错 → false（优雅降级）', async () => {
+    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: 'thread-err' })
+    mockCreateClient.mockRejectedValue(new Error('Connection refused'))
+
+    const runtime = new CodexRuntime()
+    const result = await runtime.canResume('daemon-s1', '/tmp/test')
 
     expect(result).toBe(false)
   })

@@ -209,29 +209,32 @@ export class CodexRuntime implements IRuntime {
     })
   }
 
-  async canResume(_sessionId: string, workdir: string): Promise<boolean> {
-    // Codex app-server 将 threads 持久化到 ~/.codex/state_5.sqlite，
-    // daemon 重启后 thread 仍存在，可通过 client.thread.resume() 恢复。
-    //
-    // canResume 未接收 threadId（runtime_session_id 存在 DB 但不在此方法签名内），
-    // 通过 workdir 匹配非 archived thread 作为恢复信号。
+  /**
+   * 检查 session 是否可在 Codex app-server 端恢复。
+   *
+   * 查 DB 取 runtime_session_id（= Codex threadId）→ 通过 app-server SDK
+   * thread.read 验证 thread 是否真实存在。daemon 重启后 app-server 数据持久化
+   * 于磁盘，thread 仍存在 → 返回 true。
+   */
+  async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
     try {
-      const { existsSync } = await import('node:fs')
-      const { join } = await import('node:path')
-      const { homedir } = await import('node:os')
+      const { getDatabase } = await import('../../db/database')
+      const { getSession } = await import('../../db/sessions')
+      const db = getDatabase()
+      const extSessionId = getSession(db, daemonSessionId)?.runtime_session_id
+      if (!extSessionId) return false
 
-      const dbPath = join(homedir(), '.codex', 'state_5.sqlite')
-      if (!existsSync(dbPath)) return false
-
-      const Database = (await import('better-sqlite3')).default
-      const db = new Database(dbPath, { readonly: true })
+      const { createClient } = await import('codex-app-server-client')
+      const client = await createClient({
+        clientInfo: { name: 'beecodeai-daemon', version: '0.1.0' },
+      })
       try {
-        const row = db
-          .prepare('SELECT 1 FROM threads WHERE archived = 0 AND cwd = ? LIMIT 1')
-          .get(workdir)
-        return !!row
+        await client.thread.read({ threadId: extSessionId, includeTurns: false })
+        return true
+      } catch {
+        return false
       } finally {
-        db.close()
+        await client.close()
       }
     } catch {
       return false
