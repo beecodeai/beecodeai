@@ -55,7 +55,6 @@ export class SessionRegistry {
     if (this.entries.has(sessionId)) {
       throw new RpcError('InvalidParams', `Session already exists: ${sessionId}`)
     }
-
     const buffer = this.buffers.create(sessionId)
     const entry: SessionEntry = {
       sessionId,
@@ -102,7 +101,6 @@ export class SessionRegistry {
   /** 创建并启动一个新 session（复用占位 entry 或新建）。 */
   openSession(args: OpenSessionArgs): SessionEntry {
     const existing = this.entries.get(args.sessionId)
-
     // 如果有占位 entry（status 为 preparing / opening / turn-running），复用它。
     // turnQueue 必须已由 attachTurnQueue 挂载 —— startSession 会断言，未挂载则抛错。
     // turn-running 状态：SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景竞态）。
@@ -122,8 +120,7 @@ export class SessionRegistry {
       throw new RpcError('InvalidParams', `Session already exists: ${args.sessionId}`)
     }
 
-    // 新建路径：先创建 preparing entry，再用 attachTurnQueue（统一入口）挂载 turnQueue，
-    // 最后 startSession。不直接 new TurnQueue —— 保证 turnQueue 创建/挂载只有一个入口。
+    // 新建路径：preparing entry → attachTurnQueue → startSession
     const buffer = this.buffers.create(args.sessionId)
     const entry: SessionEntry = {
       sessionId: args.sessionId,
@@ -176,12 +173,10 @@ export class SessionRegistry {
     return entry
   }
 
-  /** 推送 TaskEvent 到 session 的 TurnQueue（双写用，实时路径；不存在则静默跳过）。 */
+  /** 推送事件到 TurnQueue。turnQueue 存在且未关闭即入队，不存在或已关闭则静默跳过。 */
   enqueue(sessionId: string, event: TaskEvent): void {
     const entry = this.entries.get(sessionId)
-    if (!entry) return
-    if (entry.status === 'closing' || entry.status === 'opening') return
-    if (!entry.turnQueue) return
+    if (!entry?.turnQueue || entry.turnQueue.isClosed()) return
     entry.turnQueue.push({ event, source: 'live' })
     this.touch(sessionId)
   }
@@ -208,11 +203,7 @@ export class SessionRegistry {
     this.idleTimers.cancel(sessionId)
 
     // 先在 buffer 写入 SessionTerminated{closed}，让订阅者识别"主动关闭"
-    entry.buffer.append({
-      kind: 'terminal',
-      reason: 'closed',
-      sessionId,
-    })
+    entry.buffer.append({ kind: 'terminal', reason: 'closed', sessionId })
     entry.buffer.markCompleted()
 
     // 关闭 TurnQueue → consumeEvents 的 drainAll 返回 [] → SDK for-await 自然结束
@@ -291,8 +282,7 @@ export class SessionRegistry {
   private scheduleIdleCheck(sessionId: string): void {
     this.idleTimers.schedule(sessionId, () => {
       const entry = this.entries.get(sessionId)
-      if (!entry) return
-      if (entry.status === 'closing') return
+      if (!entry || entry.status === 'closing') return
       void this.close(sessionId).catch(() => {
         /* best-effort close */
       })
@@ -301,9 +291,7 @@ export class SessionRegistry {
 
   private requireEntry(sessionId: string): SessionEntry {
     const entry = this.entries.get(sessionId)
-    if (!entry) {
-      throw new RpcError('SessionNotFound', `Session not found: ${sessionId}`)
-    }
+    if (!entry) throw new RpcError('SessionNotFound', `Session not found: ${sessionId}`)
     return entry
   }
 }
