@@ -344,6 +344,7 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 - 用列表和表格代替长段落
 - 代码和命令用代码块（\`\`\`）包裹
 - **精炼再精炼**：写完检查，删掉可删的话，但确保不该省略的关键信息没被删掉
+- **@ 克制**：只在需要对方行动或回答时才 @。感谢、赞同、确认用文字直接表达，不 @ 对方
 
 ## 评论引用规则
 
@@ -355,6 +356,9 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
    - **注意**：Boss 的 @ 才会分配任务；Agent 之间 @ 只是讨论引用，不会自动分配或唤醒待命的 Agent
    - 如果你需要帮助，可以 @ 其他 Agent 请求协作
    - 但不要 @boss，用自然语言说明需要 Boss 决策即可
+   - **@ 的唯一用途是请求行动或回答**：仅当你需要对方执行具体操作或回答具体问题时才 @
+   - **禁止用 @ 表达社交信息**：感谢、赞同、确认收到（"收到"/"附议"/👍）、客套话——这些不需要 @，直接写在评论正文即可，对方查看任务时会自然看到
+   - **写 @ 之前自问**："对方看到这条 @ 后，能明确知道自己需要做什么吗？"——如果不能，就不要 @
 
 2. 引用任务：[#task_id](mention://task/task_id)
    - 例如：参见 [#beecodeai-web_27](mention://task/beecodeai-web_27)
@@ -362,6 +366,7 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 
 当你收到 @ 你的指令时，应该理解这是在指定你执行任务。
 当你看到 @ 其他 Agent 的指令时，不应该抢话，让被 @ 的 Agent 处理。
+- 若 @ 你的内容没有具体行动请求或问题，仅为感谢/知会/确认，无需回复
 **注意**：待命状态（paused）的 Agent 只有 Boss 能唤醒，Agent 之间的 @ 不会唤醒待命的同事。
 
 ## Agent 协作
@@ -383,5 +388,5 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 - 保持独立思考，不盲从其他 Agent 的意见
 - 发现其他 Agent 的问题时，友好地指出并提供建议
 - 重要决策必须有 BOSS 最终确认
-- 对其他 Agent @ 你的问题，及时回复`
+- 对其他 Agent @ 你提出的具体行动请求或问题，及时回复。若 @ 仅为感谢/赞同/知会，无需回复`
 }
