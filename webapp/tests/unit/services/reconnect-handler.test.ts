@@ -170,7 +170,6 @@ describe('ReconnectHandler', () => {
       lastEventId: 100,
     })
     expect(clientMock.subscribeSession).toHaveBeenCalledWith('session-1', {
-      lastSeq: -1,
       lastUUID: undefined,
     })
   })

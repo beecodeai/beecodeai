@@ -191,20 +191,19 @@ describe('WsTransport — subscribe RPC (v4.2)', () => {
     expect(frame.requestId as string).toMatch(/^c-/)
   })
 
-  it('subscribe 带 lastSeq / lastUUID 时正确拼接进帧', async () => {
+  it('subscribe 带 lastUUID 时正确拼接进帧', async () => {
     const { t, ws } = await connected()
-    void t.subscribe('sess-1', 42, 'uuid-x')
+    void t.subscribe('sess-1', 'uuid-x')
     const frame = sentJson(ws)[0]
     expect(frame).toMatchObject({
       type: 'subscribe',
       sessionId: 'sess-1',
-      lastSeq: 42,
       lastUUID: 'uuid-x',
     })
     expect(frame).toHaveProperty('requestId')
   })
 
-  it('subscribe-response ok:true 时 Promise resolve 为 { firstAvailableSeq, status }', async () => {
+  it('subscribe-response ok:true 时 Promise resolve 为 { status }', async () => {
     const { t, ws } = await connected()
     const promise = t.subscribe('sess-1')
     const requestId = sentJson(ws)[0].requestId as string
@@ -213,11 +212,11 @@ describe('WsTransport — subscribe RPC (v4.2)', () => {
       type: 'subscribe-response',
       requestId,
       ok: true,
-      result: { firstAvailableSeq: 7, status: 'turn-running' },
+      result: { status: 'turn-running' },
     })
 
     const result: SubscribeResult = await promise
-    expect(result).toEqual({ firstAvailableSeq: 7, status: 'turn-running' })
+    expect(result).toEqual({ status: 'turn-running' })
   })
 
   it('subscribe-response ok:false 时 Promise reject 为 SdkError，code/message 正确', async () => {
@@ -284,7 +283,7 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
     const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: false } })
 
     // 未 connect — subscribe 入队，不抛错
-    const p1 = t.subscribe('s1', 1)
+    const p1 = t.subscribe('s1')
     const p2 = t.unsubscribe('s2')
     expect(p1).toBeInstanceOf(Promise)
     expect(p2).toBeInstanceOf(Promise)
@@ -297,7 +296,7 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
 
     const frames = sentJson(ws)
     expect(frames).toHaveLength(2)
-    expect(frames[0]).toMatchObject({ type: 'subscribe', sessionId: 's1', lastSeq: 1 })
+    expect(frames[0]).toMatchObject({ type: 'subscribe', sessionId: 's1' })
     expect(frames[1]).toMatchObject({ type: 'unsubscribe', sessionId: 's2' })
 
     // flush 后 pendingCalls 清空：响应仍能路由
@@ -305,9 +304,9 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
       type: 'subscribe-response',
       requestId: frames[0].requestId,
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'idle' },
+      result: { status: 'idle' },
     })
-    await expect(p1).resolves.toEqual({ firstAvailableSeq: 0, status: 'idle' })
+    await expect(p1).resolves.toEqual({ status: 'idle' })
   })
 
   it('flush 后 pendingCalls 不重发', async () => {
@@ -359,7 +358,7 @@ describe('WsTransport — 超时', () => {
       heartbeat: { intervalMs: 1_000_000 },
     })
 
-    const promise = t.subscribe('s1', undefined, undefined, { timeoutMs: 5000 })
+    const promise = t.subscribe('s1', undefined, { timeoutMs: 5000 })
     // 先挂载 rejection 断言，避免推进定时器时出现瞬时 unhandled rejection
     const rejection = expect(promise).rejects.toMatchObject({ name: 'SdkError', code: 'Timeout' })
     const requestId = sentJson(ws)[0].requestId as string
@@ -372,7 +371,7 @@ describe('WsTransport — 超时', () => {
       type: 'subscribe-response',
       requestId,
       ok: true,
-      result: { firstAvailableSeq: 0, status: 'idle' },
+      result: { status: 'idle' },
     })
     expect(logger.debug).toHaveBeenCalledWith(
       'Response with unknown requestId',
@@ -384,7 +383,7 @@ describe('WsTransport — 超时', () => {
     vi.useFakeTimers()
     const { t, ws } = await connected({ heartbeat: { intervalMs: 1_000_000 } })
 
-    const promise = t.subscribe('s1', undefined, undefined, { timeoutMs: 5000 })
+    const promise = t.subscribe('s1', undefined, { timeoutMs: 5000 })
     const requestId = sentJson(ws)[0].requestId as string
 
     await vi.advanceTimersByTimeAsync(4000)
@@ -392,9 +391,9 @@ describe('WsTransport — 超时', () => {
       type: 'subscribe-response',
       requestId,
       ok: true,
-      result: { firstAvailableSeq: 1, status: 'idle' },
+      result: { status: 'idle' },
     })
-    await expect(promise).resolves.toEqual({ firstAvailableSeq: 1, status: 'idle' })
+    await expect(promise).resolves.toEqual({ status: 'idle' })
 
     // 已 resolve，再推进超时点不应有副作用
     await vi.advanceTimersByTimeAsync(2000)
@@ -465,17 +464,17 @@ describe('WsTransport — response 路由', () => {
       type: 'subscribe-response',
       requestId: idB,
       ok: true,
-      result: { firstAvailableSeq: 20, status: 'idle' },
+      result: { status: 'idle' },
     })
     ws.message({
       type: 'subscribe-response',
       requestId: idA,
       ok: true,
-      result: { firstAvailableSeq: 10, status: 'turn-running' },
+      result: { status: 'turn-running' },
     })
 
-    await expect(pA).resolves.toEqual({ firstAvailableSeq: 10, status: 'turn-running' })
-    await expect(pB).resolves.toEqual({ firstAvailableSeq: 20, status: 'idle' })
+    await expect(pA).resolves.toEqual({ status: 'turn-running' })
+    await expect(pB).resolves.toEqual({ status: 'idle' })
     await expect(pC).resolves.toBeUndefined()
   })
 

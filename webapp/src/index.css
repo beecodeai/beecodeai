@@ -261,3 +261,24 @@
   background-color: var(--primary);
   color: var(--primary-foreground);
 }
+
+/* ─── WS 订阅加载条动画 ─────────────────────────────────────────── */
+
+@keyframes indeterminate-bar {
+  0% {
+    left: -40%;
+    width: 40%;
+  }
+  50% {
+    left: 30%;
+    width: 40%;
+  }
+  100% {
+    left: 100%;
+    width: 40%;
+  }
+}
+
+.animate-indeterminate-bar {
+  animation: indeterminate-bar 1.4s ease-in-out infinite;
+}
