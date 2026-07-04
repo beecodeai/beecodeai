@@ -56,6 +56,7 @@ export function useSessionSubscription({
   const [loadPhase, setLoadPhase] = useState<LoadPhase>('idle')
   const [loadTiming, setLoadTiming] = useState<LoadTiming>({})
   const [messagesError, setMessagesError] = useState<string | null>(null)
+  const [retryToken, setRetryToken] = useState(0)
   const subscribedSidRef = useRef<string | null>(null)
 
   // ─── 共享的消息加载逻辑 ─────────────────────────────────────────
@@ -76,24 +77,18 @@ export function useSessionSubscription({
     return elapsed
   }, [])
 
-  /** 重新加载消息（用户点击重试时调用） */
+  /** 重新初始化（用户点击重试时调用，覆盖 HTTP 失败和 WS 订阅失败两种场景） */
   const retryLoad = useCallback(() => {
     if (!sessionId) return
-    setLoadPhase('http')
-    void loadMessages(sessionId)
-      .then((httpMs) => {
-        setLoadTiming((prev) => ({ ...prev, httpDurationMs: httpMs }))
-        setLoadPhase('done')
-      })
-      .catch((err) => {
-        console.error('[SessionDetail] retry load failed:', err)
-        setMessagesError(err instanceof Error ? err.message : '加载消息失败')
-        setLoadPhase('done')
-      })
-  }, [sessionId, loadMessages])
+    setMessagesError(null)
+    setLoadTiming({})
+    subscribedSidRef.current = null
+    setRetryToken((n) => n + 1)
+  }, [sessionId])
 
   // ─── 页面级生命周期：进入订阅 / 离开取消 / 状态变化 ──────────────
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retryToken 是重试触发器
   useEffect(() => {
     if (!sessionId || !session) return
 
@@ -167,6 +162,7 @@ export function useSessionSubscription({
       } catch (err) {
         timing.wsDurationMs = Math.round(performance.now() - wsT0)
         console.error(`[SessionDetail] subscribe failed after ${timing.wsDurationMs}ms:`, err)
+        setMessagesError('实时连接失败，消息可能不会更新')
         // 仅当仍是当前目标时才清空（避免覆盖新 session 的订阅状态）
         if (subscribedSidRef.current === sid) {
           subscribedSidRef.current = null
@@ -176,7 +172,7 @@ export function useSessionSubscription({
         setLoadPhase('done')
       }
     })()
-  }, [sessionId, session, session?.status, loadMessages])
+  }, [sessionId, session, session?.status, loadMessages, retryToken])
 
   // 组件卸载时取消订阅
   useEffect(() => {

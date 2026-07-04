@@ -182,6 +182,24 @@ export function ChatMessageList({
           <span>同步实时消息{wsElapsedSec > 0 ? `... ${wsElapsedSec}s` : '...'}</span>
         </div>
       )}
+      {messagesError && !isWsSubscribing && turns.length > 0 && (
+        <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 bg-destructive/10 border-b border-destructive/20">
+          <div className="flex items-center gap-1.5 text-[11px] text-destructive">
+            <AlertCircle size={12} />
+            <span>{messagesError}</span>
+          </div>
+          {onRetryLoad && (
+            <button
+              type="button"
+              onClick={onRetryLoad}
+              className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-full bg-destructive/15 text-destructive hover:bg-destructive/25 active:scale-95 transition-all"
+            >
+              <RefreshCw size={10} />
+              重试
+            </button>
+          )}
+        </div>
+      )}
       <Virtuoso
         className="flex-1"
         data={turns}
