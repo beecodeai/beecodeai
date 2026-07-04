@@ -23,8 +23,8 @@ vi.mock('../../src/handlers/task-event.js', async (importOriginal) => {
   return {
     ...actual,
     handleTaskEvent: vi.fn().mockImplementation(async (event) => {
-      // Simulate event getting an id
-      event.id = 1
+      // 模拟新行为：返回带 id 的新对象，不突变入参（对齐 077fb2a 第(11)项重构）
+      return { ...event, id: 1 }
     }),
     listCommentEvents: vi.fn(),
   }

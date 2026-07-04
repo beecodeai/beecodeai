@@ -104,8 +104,8 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       content: params.content, // 评论内容作为 stage_changed 的 content
       ...(agentsToAdd.length > 0 ? { add_agents: agentsToAdd } : {}),
     }
-    await handleTaskEvent(stageEvent)
-    mainEventId = stageEvent.id
+    const stageResult = await handleTaskEvent(stageEvent)
+    mainEventId = stageResult.id
 
     // 启动自动分配的 agent session
     if (agentsToAdd.length > 0) {
@@ -123,8 +123,8 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       created_at: createdAt,
       content: params.content,
     }
-    await handleTaskEvent(commentEvent)
-    mainEventId = commentEvent.id
+    const commentResult = await handleTaskEvent(commentEvent)
+    mainEventId = commentResult.id
   }
 
   // ─── 处理 mentioned agents 自动分配/恢复 ───
