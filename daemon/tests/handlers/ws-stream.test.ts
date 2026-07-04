@@ -147,17 +147,23 @@ describe('handleStreamWebSocket — subscribe', () => {
     expect((ws.sent[2] as { event: { seq: number } }).event.seq).toBe(1)
   })
 
-  it('replays only events strictly after lastSeq', () => {
+  it('replays only events after lastUUID', () => {
     const registry = setupRegistry('s1')
     const buffer = registry.get('s1')!.buffer
-    buffer.append({ kind: 'sdk', data: { type: 'system', subtype: 'init' } as SDKMessage })
-    buffer.append({ kind: 'sdk', data: { type: 'assistant' } as unknown as SDKMessage })
+    buffer.append({
+      kind: 'sdk',
+      data: { type: 'system', subtype: 'init', uuid: 'u-0' } as unknown as SDKMessage,
+    })
+    buffer.append({
+      kind: 'sdk',
+      data: { type: 'assistant', uuid: 'u-1' } as unknown as SDKMessage,
+    })
 
     const ws = new FakeWebSocket()
     handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
-    ws.recv({ type: 'subscribe', requestId: 'r1', sessionId: 's1', lastSeq: 0 })
+    ws.recv({ type: 'subscribe', requestId: 'r1', sessionId: 's1', lastUUID: 'u-0' })
 
-    expect(ws.sent.length).toBe(2)
+    expect(ws.sent.length).toBe(2) // 1 response + 1 event (only u-1)
     expect((ws.sent[1] as { event: { seq: number } }).event.seq).toBe(1)
   })
 

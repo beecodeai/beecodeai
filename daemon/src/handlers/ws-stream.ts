@@ -5,11 +5,11 @@
  *  - 全局通知（无序列号）：通过 global-event 帧广播给所有 WS 连接
  *    GlobalStreamEvent = task.created | session.created | session.updated
  *  - Task Events（task_events.id）：通过 task-event 帧 per-task 订阅推送
- *  - Session Messages（seq + uuid）：通过 session-event 帧 per-session 订阅推送（已有）
+ *  - Session Messages（UUID）：通过 session-event 帧 per-session 订阅推送（已有）
  *
  * 入站帧 (RPC 化):
- *  - subscribe {type, requestId, sessionId, lastSeq?, lastUUID?}
- *    → subscribe-response {type, requestId, ok:true, result:{firstAvailableSeq, status}}
+ *  - subscribe {type, requestId, sessionId, lastUUID?}
+ *    → subscribe-response {type, requestId, ok:true, result:{status}}
  *      或 {type, requestId, ok:false, error:{code, message}}
  *  - unsubscribe {type, requestId, sessionId}
  *    → unsubscribe-response {type, requestId, ok:true}
@@ -180,7 +180,6 @@ export function handleStreamWebSocket(
         registry,
         msg.requestId,
         msg.sessionId,
-        msg.lastSeq ?? -1,
         msg.lastUUID,
         subscriptions,
       ).catch((err) => {
@@ -218,7 +217,6 @@ async function handleSubscribe(
   registry: SessionRegistry,
   requestId: string,
   sessionId: string,
-  lastSeq: number,
   lastUUID: string | undefined,
   subscriptions: Map<string, Subscription>,
 ): Promise<void> {
@@ -237,7 +235,7 @@ async function handleSubscribe(
   const buffer = entry.buffer
 
   // 用 UUID 定位：buffer hit → 同步快路径；miss → async 查持久化存储
-  let effectiveLastSeq: number
+  let effectiveLastSeq = -1
   if (lastUUID) {
     const seq = buffer.findSeqByUUID(lastUUID)
     if (seq !== -1) {
@@ -245,8 +243,6 @@ async function handleSubscribe(
     } else {
       effectiveLastSeq = await resolveFromPersist(buffer, sessionId, lastUUID)
     }
-  } else {
-    effectiveLastSeq = lastSeq
   }
 
   console.log(
