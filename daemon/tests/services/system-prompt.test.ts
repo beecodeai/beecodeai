@@ -182,6 +182,16 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('授权合并')
     })
 
+    it('B2: review 意见走任务评论，禁止 gh pr comment/review', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('只在任务评论里指出')
+      expect(result).toContain('gh pr comment')
+      expect(result).toContain('gh pr review')
+      expect(result).toContain('可以用工具辅助审查')
+      expect(result).toContain('复核/验收结论')
+      expect(result).toContain('PR 评论不在任务上下文')
+    })
+
     it('B3: 明确主动性只限自己负责的范围，不抢活', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('自己负责的范围')

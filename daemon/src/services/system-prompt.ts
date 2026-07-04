@@ -286,7 +286,7 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 
 - **分工由 Boss 决定**：Agent 之间不自行协商分工。Boss 切换 Stage 到 developing 时会附带分工说明
 - **收到分工后只做自己负责的部分**：不越界，不抢活
-- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在评论里指出，交给负责实施的 Agent 改）。**review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过 ≠ 授权合并——合并 PR 必须由 Boss 明确同意
+- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。**review 意见（blocking、通过/不通过、复核/验收结论）一律通过 \`beecodeai comment create\` 发任务评论；可以用工具辅助审查，但禁止用 \`gh pr comment\` / \`gh pr review\` / \`/review\` skill 或其他工具在 GitHub/GitLab/Gitee 的 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，Boss 在任务评论统一跟进。review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过 ≠ 授权合并——合并 PR 必须由 Boss 明确同意
 - **分工不明确时**：在评论中请 Boss 澄清，不要自己猜测、不要与其他 Agent 协商
 
 ## 任务执行流程
