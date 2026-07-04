@@ -14,7 +14,6 @@ import { TurnView } from './turn-view'
 
 interface ChatMessageListProps {
   turns: Turn[]
-  expandedTurns: Set<string>
   expandedBlocks: Set<string>
   isStreaming: boolean
   loading: boolean
@@ -32,7 +31,6 @@ interface ChatMessageListProps {
   /** 重试加载消息的回调 */
   onRetryLoad?: () => void
   suggestedPrompt: string | null
-  onToggleTurn: (turnId: string) => void
   onToggleExpand: (blockId: string) => void
   onApprove: (blockId: string) => void
   onDeny: (blockId: string) => void
@@ -51,7 +49,6 @@ const LOADING_LABELS: Record<LoadPhase, string> = {
 
 export function ChatMessageList({
   turns,
-  expandedTurns,
   expandedBlocks,
   isStreaming,
   loading,
@@ -61,7 +58,6 @@ export function ChatMessageList({
   messagesError,
   onRetryLoad,
   suggestedPrompt,
-  onToggleTurn,
   onToggleExpand,
   onApprove,
   onDeny,
@@ -211,8 +207,6 @@ export function ChatMessageList({
           <div className="turn-view-container">
             <TurnView
               turn={turn}
-              expanded={expandedTurns.has(turn.id)}
-              onToggleTurn={onToggleTurn}
               isStreaming={isStreaming && index === turns.length - 1}
               expandedBlocks={expandedBlocks}
               onToggleExpand={onToggleExpand}
