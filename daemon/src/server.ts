@@ -45,8 +45,6 @@ export interface ServerConfig {
   host: string
   /** idle 自动关闭超时（ms）；未指定时从 env BEECODEAI_IDLE_TIMEOUT_MS 读取；<=0 关闭 idle TTL */
   idleTimeoutMs?: number
-  /** buffer 保留最近 N 个 turn；未指定时从 env BEECODEAI_KEEP_RECENT_TURNS 读取 */
-  keepRecentTurns?: number
 }
 
 const DEFAULT_CONFIG: Pick<ServerConfig, 'port' | 'host'> = {
@@ -69,9 +67,6 @@ export class AgentServer {
     const registryOpts: ConstructorParameters<typeof SessionRegistry>[0] = {}
     if (this.config.idleTimeoutMs !== undefined) {
       registryOpts.idleTimeoutMs = this.config.idleTimeoutMs
-    }
-    if (this.config.keepRecentTurns !== undefined) {
-      registryOpts.buffer = { keepRecentTurns: this.config.keepRecentTurns }
     }
     // SDK 死亡时关闭 session（设置 ended_at + 广播）
     registryOpts.onSessionDead = (sessionId, _error) => {

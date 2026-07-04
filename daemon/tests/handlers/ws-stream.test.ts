@@ -12,8 +12,7 @@
  * 行为：
  *  1. subscribe 已知 sessionId → subscribe-response.ok + 重放 buffer + 注册 listener
  *  2. subscribe 未知 sessionId → subscribe-response.error.code = 'SessionNotFound'
- *  3. subscribe 时 lastSeq < firstAvailableSeq → **仍 subscribe 成功**，
- *     result.firstAvailableSeq 暴露截断起点；客户端自行判断 gap
+ *  3. firstAvailableSeq 始终为 0（不截断），buffer 保留全部历史事件
  *  4. subscribe 已 completed 的 buffer → 重放后不挂 listener
  *  5. unsubscribe → 移除 listener + unsubscribe-response
  *  6. ping → pong
@@ -85,8 +84,8 @@ function makeFakeRuntimeSession(): IRuntimeSession {
   } as unknown as IRuntimeSession
 }
 
-function setupRegistry(sessionId = 's1', bufferOpts?: { keepRecentTurns?: number }) {
-  const registry = new SessionRegistry({ buffer: bufferOpts })
+function setupRegistry(sessionId = 's1') {
+  const registry = new SessionRegistry()
   registry.openSession({
     sessionId,
     runtimeSession: makeFakeRuntimeSession(),
@@ -211,15 +210,15 @@ describe('handleStreamWebSocket — subscribe', () => {
     })
   })
 
-  it('subscribe SUCCEEDS even when lastSeq < firstAvailableSeq; firstAvailableSeq exposes gap', () => {
-    const registry = setupRegistry('s1', { keepRecentTurns: 1 })
+  it('firstAvailableSeq always 0 (no truncation), replay from buffer start', () => {
+    const registry = setupRegistry('s1')
     const buffer = registry.get('s1')!.buffer
-    // 2 个 turn 边界 → firstAvailableSeq 上抬
+    // 多 turn 事件 → firstAvailableSeq 始终为 0（不截断）
     buffer.append({ kind: 'sdk', data: { type: 'assistant' } as unknown as SDKMessage })
     buffer.append({ kind: 'sdk', data: { type: 'result' } as unknown as SDKMessage })
     buffer.append({ kind: 'sdk', data: { type: 'assistant' } as unknown as SDKMessage })
     buffer.append({ kind: 'sdk', data: { type: 'result' } as unknown as SDKMessage })
-    expect(buffer.firstAvailableSeq).toBeGreaterThan(0)
+    expect(buffer.firstAvailableSeq).toBe(0)
 
     const ws = new FakeWebSocket()
     handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
@@ -227,9 +226,9 @@ describe('handleStreamWebSocket — subscribe', () => {
 
     const resp = ws.sent[0] as { ok: true; result: { firstAvailableSeq: number; status: string } }
     expect(resp.ok).toBe(true)
-    expect(resp.result.firstAvailableSeq).toBe(buffer.firstAvailableSeq)
-    // 后续帧是 buffer 现存事件的重放
-    expect(ws.sent.length).toBeGreaterThan(1)
+    expect(resp.result.firstAvailableSeq).toBe(0)
+    // 后续帧是 buffer 现存事件的重放（全部 4 个事件）
+    expect(ws.sent.length).toBe(5) // 1 response + 4 events
   })
 
   it('resolves lastUUID before lastSeq', () => {

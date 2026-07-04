@@ -3,16 +3,12 @@
  *
  * v4.2 session-scoped buffer：
  *  - seq 按 sessionId 单调递增（跨 turn 累计）
- *  - turn 边界由 SDKResultMessage 标识
- *  - 截断策略：保留最近 KEEP_RECENT_TURNS 个 turn（默认 2），更早的整段丢弃
- *  - firstAvailableSeq 记录截断位置
- *  - getAfterSeq(lastSeq) 始终返回 SequencedEvent[]（v4.1 的 TruncatedSignal 已删除，
- *    截断改由 subscribe-response.result.firstAvailableSeq 暴露）
+ *  - 不截断历史事件，firstAvailableSeq 恒为 0
  *
  * 必测场景：
  *  - append seq 单调
- *  - 截断（按 turn 边界）+ firstAvailableSeq 计算
- *  - getAfterSeq(lastSeq < firstAvailableSeq) 返回现存事件，不再有截断信号
+ *  - getAfterSeq 增量过滤
+ *  - UUID 索引查找
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -131,76 +127,17 @@ describe('SessionStreamBuffer.getAfterSeq', () => {
   })
 })
 
-describe('SessionStreamBuffer turn-based truncation', () => {
-  it('firstAvailableSeq starts at 0', () => {
+describe('SessionStreamBuffer.firstAvailableSeq', () => {
+  it('always 0 (no truncation)', () => {
     const b = new SessionStreamBuffer('sess')
-    expect(b.firstAvailableSeq).toBe(0)
-  })
-
-  it('does not truncate while turn count <= keepRecentTurns', () => {
-    const b = new SessionStreamBuffer('sess', { keepRecentTurns: 2 })
+    b.append(sdkAssist())
+    b.append(sdkResult())
     b.append(sdkAssist())
     b.append(sdkResult())
     b.append(sdkAssist())
     b.append(sdkResult())
     expect(b.firstAvailableSeq).toBe(0)
-    expect(b.size).toBe(4)
-  })
-
-  it('drops oldest turn when a (keepRecentTurns + 1)-th result arrives', () => {
-    const b = new SessionStreamBuffer('sess', { keepRecentTurns: 2 })
-    // turn 1: seqs 0,1
-    b.append(sdkAssist())
-    b.append(sdkResult())
-    // turn 2: seqs 2,3
-    b.append(sdkAssist())
-    b.append(sdkResult())
-    // turn 3: seqs 4,5 → 触发截断（drop turn 1，seqs <= 1）
-    b.append(sdkAssist())
-    b.append(sdkResult())
-
-    expect(b.firstAvailableSeq).toBe(2)
-    expect(b.size).toBe(4)
-    expect(b.getAfterSeq(1).map((e) => e.seq)).toEqual([2, 3, 4, 5])
-  })
-
-  it('getAfterSeq returns available events (no truncation signal) when lastSeq below firstAvailableSeq', () => {
-    const b = new SessionStreamBuffer('sess', { keepRecentTurns: 2 })
-    b.append(sdkAssist()) // 0
-    b.append(sdkResult()) // 1
-    b.append(sdkAssist()) // 2
-    b.append(sdkResult()) // 3
-    b.append(sdkAssist()) // 4
-    b.append(sdkResult()) // 5 → drop seqs 0..1, firstAvailableSeq = 2
-
-    // 客户端 lastSeq=0 想要 seq=1（已丢弃）：v4.2 不再返回截断信号，
-    // 直接返回 buffer 现存的 seq > 0 的事件
-    const r = b.getAfterSeq(0)
-    expect(Array.isArray(r)).toBe(true)
-    expect(r.map((e) => e.seq)).toEqual([2, 3, 4, 5])
-    expect(b.firstAvailableSeq).toBe(2)
-  })
-
-  it('multi-turn truncation drops correct events', () => {
-    const b = new SessionStreamBuffer('sess', { keepRecentTurns: 1 })
-    b.append(sdkAssist()) // 0
-    b.append(sdkResult()) // 1
-    b.append(sdkAssist()) // 2
-    b.append(sdkResult()) // 3
-    expect(b.firstAvailableSeq).toBe(2)
-    b.append(sdkAssist()) // 4
-    b.append(sdkResult()) // 5
-    expect(b.firstAvailableSeq).toBe(4)
-  })
-
-  it('keepRecentTurns option: 1 keeps just the latest turn', () => {
-    const b = new SessionStreamBuffer('sess', { keepRecentTurns: 1 })
-    b.append(sdkAssist()) // 0
-    b.append(sdkResult()) // 1
-    b.append(sdkAssist()) // 2
-    b.append(sdkResult()) // 3 → keepRecent=1 → drop turn 1
-    expect(b.firstAvailableSeq).toBe(2)
-    expect(b.size).toBe(2)
+    expect(b.size).toBe(6)
   })
 })
 
@@ -271,15 +208,5 @@ describe('SessionStreamBufferManager', () => {
     expect(m.activeCount).toBe(2)
     m.remove('a')
     expect(m.activeCount).toBe(1)
-  })
-
-  it('passes keepRecentTurns through create options', () => {
-    const m = new SessionStreamBufferManager({ keepRecentTurns: 1 })
-    const b = m.create('sess')
-    b.append(sdkAssist())
-    b.append(sdkResult())
-    b.append(sdkAssist())
-    b.append(sdkResult())
-    expect(b.firstAvailableSeq).toBe(2)
   })
 })
