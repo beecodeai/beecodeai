@@ -1,8 +1,10 @@
 /**
  * useSessionSubscription — Session 订阅生命周期 hook
  *
- * 管理 session 的订阅/取消订阅、HTTP 历史加载、gap 检测、终态处理。
+ * 管理 session 的订阅/取消订阅、HTTP 历史加载、终态处理。
  * 从 session-detail.tsx 中提取。
+ *
+ * v4.4: loadPhase 区分 HTTP 加载和 WS 订阅两个阶段，附带耗时信息便于排查。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getClient } from '@/services/agent-client'
@@ -11,58 +13,81 @@ import { isTerminalSessionStatus, useSessionStore } from '@/services/session-sto
 import { subscriptionRegistry } from '@/services/subscription-registry'
 import { getIncrementalAnchor } from '@/utils/session-anchor'
 
+// ---------------------------------------------------------------------------
+// 类型
+// ---------------------------------------------------------------------------
+
+/** 初始化加载阶段 */
+export type LoadPhase = 'idle' | 'http' | 'ws-subscribe' | 'done'
+
+/** 各阶段耗时（ms），用于诊断 */
+export interface LoadTiming {
+  httpDurationMs?: number
+  wsDurationMs?: number
+}
+
 interface UseSessionSubscriptionOptions {
   sessionId: string | undefined
   session: SessionConfig | undefined
   taskId: string | undefined
 }
 
-/**
- * 管理 session 订阅生命周期。
- *
- * @returns sessionFailed — session 是否已失效（SDK 死亡 / SessionNotFound / WS 错误）
- * @returns messagesLoading — 是否正在 HTTP 加载消息
- * @returns messagesError — 消息加载错误信息，null 表示无错误
- * @returns retryLoad — 重新加载消息的回调
- */
+interface UseSessionSubscriptionResult {
+  sessionFailed: boolean
+  /** 当前加载阶段 */
+  loadPhase: LoadPhase
+  /** 各阶段耗时 */
+  loadTiming: LoadTiming
+  messagesError: string | null
+  retryLoad: () => void
+}
+
+// ---------------------------------------------------------------------------
+// Hook
+// ---------------------------------------------------------------------------
+
 export function useSessionSubscription({
   sessionId,
   session,
   taskId: _taskId,
-}: UseSessionSubscriptionOptions): {
-  sessionFailed: boolean
-  messagesLoading: boolean
-  messagesError: string | null
-  retryLoad: () => void
-} {
-  const [messagesLoading, setMessagesLoading] = useState(false)
+}: UseSessionSubscriptionOptions): UseSessionSubscriptionResult {
+  const [loadPhase, setLoadPhase] = useState<LoadPhase>('idle')
+  const [loadTiming, setLoadTiming] = useState<LoadTiming>({})
   const [messagesError, setMessagesError] = useState<string | null>(null)
   const subscribedSidRef = useRef<string | null>(null)
 
-  // ─── 共享的消息加载逻辑（含 loading / error 状态管理）─────────────
+  // ─── 共享的消息加载逻辑 ─────────────────────────────────────────
 
-  const loadMessages = useCallback(async (sid: string) => {
+  const loadMessages = useCallback(async (sid: string): Promise<number> => {
     const client = getClient()
-    if (!client) return
-    setMessagesLoading(true)
+    if (!client) throw new Error('客户端未连接')
+    const t0 = performance.now()
     setMessagesError(null)
-    try {
-      const res = await client.session.getMessages({ sessionId: sid })
-      const msgs = res && Array.isArray(res.messages) ? res.messages : []
-      useSessionStore.getState().setMessages(sid, msgs as unknown[])
-      useSessionStore.getState().buildTurns(sid)
-    } catch (err) {
-      console.error('[SessionDetail] load messages failed:', err)
-      setMessagesError(err instanceof Error ? err.message : '加载消息失败')
-    } finally {
-      setMessagesLoading(false)
-    }
+    const res = await client.session.getMessages({ sessionId: sid })
+    const msgs = res && Array.isArray(res.messages) ? res.messages : []
+    useSessionStore.getState().setMessages(sid, msgs as unknown[])
+    useSessionStore.getState().buildTurns(sid)
+    const elapsed = Math.round(performance.now() - t0)
+    console.log(
+      `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${msgs.length} messages`,
+    )
+    return elapsed
   }, [])
 
   /** 重新加载消息（用户点击重试时调用） */
   const retryLoad = useCallback(() => {
     if (!sessionId) return
+    setLoadPhase('http')
     void loadMessages(sessionId)
+      .then((httpMs) => {
+        setLoadTiming((prev) => ({ ...prev, httpDurationMs: httpMs }))
+        setLoadPhase('done')
+      })
+      .catch((err) => {
+        console.error('[SessionDetail] retry load failed:', err)
+        setMessagesError(err instanceof Error ? err.message : '加载消息失败')
+        setLoadPhase('done')
+      })
   }, [sessionId, loadMessages])
 
   // ─── 页面级生命周期：进入订阅 / 离开取消 / 状态变化 ──────────────
@@ -96,24 +121,39 @@ export function useSessionSubscription({
     }
 
     // 重置上一个 session 的加载/错误状态
-    setMessagesLoading(false)
     setMessagesError(null)
+    setLoadTiming({})
 
     subscribedSidRef.current = sid
 
     void (async () => {
-      // 1. 如果 store 中没有消息，先 HTTP 加载完整历史
+      const timing: LoadTiming = {}
+
+      // ── 阶段 1: HTTP 加载历史 ──────────────────────────────────
       const store = useSessionStore.getState()
       const hasMessages = store.messages[sid] && store.messages[sid].length > 0
       if (!hasMessages) {
-        await loadMessages(sid)
+        setLoadPhase('http')
+        try {
+          timing.httpDurationMs = await loadMessages(sid)
+        } catch (err) {
+          console.error('[SessionDetail] load messages failed:', err)
+          setMessagesError(err instanceof Error ? err.message : '加载消息失败')
+          setLoadPhase('done')
+          return
+        }
       }
 
-      // 2. 用最后一条主消息的 UUID 增量订阅（跳过 subagent 注入消息）
-      // daemon buffer miss 时会自动查持久化存储定位 → UUID 一定能解析
+      // ── 阶段 2: WS 订阅 ──────────────────────────────────────
+      setLoadPhase('ws-subscribe')
+      const wsT0 = performance.now()
       const { lastUUID } = getIncrementalAnchor(sid)
       try {
         await client.subscribeSession(sid, { lastUUID })
+        timing.wsDurationMs = Math.round(performance.now() - wsT0)
+        console.log(
+          `[SessionDetail] WS subscribe completed in ${timing.wsDurationMs}ms, sid=${sid}`,
+        )
         // 竞态保护：订阅完成时已切换到其他 session → 清理本次订阅
         if (subscribedSidRef.current !== sid) {
           client.unsubscribeSession(sid).catch(() => undefined)
@@ -121,11 +161,15 @@ export function useSessionSubscription({
         }
         subscriptionRegistry.registerSession(sid)
       } catch (err) {
-        console.error('[SessionDetail] subscribe failed:', err)
+        timing.wsDurationMs = Math.round(performance.now() - wsT0)
+        console.error(`[SessionDetail] subscribe failed after ${timing.wsDurationMs}ms:`, err)
         // 仅当仍是当前目标时才清空（避免覆盖新 session 的订阅状态）
         if (subscribedSidRef.current === sid) {
           subscribedSidRef.current = null
         }
+      } finally {
+        setLoadTiming(timing)
+        setLoadPhase('done')
       }
     })()
   }, [sessionId, session, session?.status, loadMessages])
@@ -148,5 +192,5 @@ export function useSessionSubscription({
 
   const sessionFailed = session ? session.status === 'failed' : false
 
-  return { sessionFailed, messagesLoading, messagesError, retryLoad }
+  return { sessionFailed, loadPhase, loadTiming, messagesError, retryLoad }
 }
