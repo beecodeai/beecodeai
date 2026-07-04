@@ -104,7 +104,8 @@ function buildAttachmentPathsNode(content: string): string {
  * 格式化单个 TaskEvent 为 XML 提示词文本。
  *
  * @param event 业务事件
- * @param selfAgentId 当前 session 的 agentId（用于在 agents_updated 里把"自己"标为"你"）
+ * @param selfAgentId 当前 session 的 agentId；author 属性与 agent id 数组中
+ *                    等于此值时追加 "(你)" 后缀以强化自身识别
  */
 export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
   const time = formatTime(event.created_at)
