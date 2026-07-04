@@ -129,33 +129,34 @@ export function useSessionSubscription({
     const isTerminal = isTerminalSessionStatus(session.status)
     const client = getClient()
 
-    // 终态 → 取消所有订阅（包括从活跃 session 导航过来的旧订阅）
+    // 终态 → 取消所有订阅（不 return，继续执行 HTTP 加载）
     if (isTerminal) {
       if (client && subscribedSidRef.current) {
         client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
         subscriptionRegistry.unregisterSession(subscribedSidRef.current)
         subscribedSidRef.current = null
       }
-      return
-    }
+    } else {
+      // 非终态：已订阅同一个 session → 跳过
+      if (subscribedSidRef.current === sid) return
 
-    // 已订阅同一个 session → 跳过
-    if (subscribedSidRef.current === sid) return
+      if (!client) return
+
+      // 清理旧的 session 订阅（页面在 session 间导航时）
+      if (subscribedSidRef.current) {
+        client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
+        subscriptionRegistry.unregisterSession(subscribedSidRef.current)
+      }
+
+      subscribedSidRef.current = sid
+    }
 
     if (!client) return
-
-    // 清理旧的 session 订阅（页面在 session 间导航时）
-    if (subscribedSidRef.current) {
-      client.unsubscribeSession(subscribedSidRef.current).catch(() => undefined)
-      subscriptionRegistry.unregisterSession(subscribedSidRef.current)
-    }
-
-    subscribedSidRef.current = sid
 
     void (async () => {
       const timing: LoadTiming = {}
 
-      // ── 阶段 1: HTTP 加载历史 ──────────────────────────────────
+      // ── 阶段 1: HTTP 加载历史（终态和非终态共用）──────────────
       const store = useSessionStore.getState()
       const hasMessages = store.messages[sid] && store.messages[sid].length > 0
       if (!hasMessages) {
@@ -172,7 +173,16 @@ export function useSessionSubscription({
         }
       }
 
-      // ── 阶段 2: WS 订阅 ──────────────────────────────────────
+      // ── 终态：只加载历史，不建 WS 订阅 ──────────────────────────
+      if (isTerminal) {
+        updateSessionState(sid, {
+          loadTiming: timing,
+          loadPhase: 'done',
+        })
+        return
+      }
+
+      // ── 阶段 2: WS 订阅（仅非终态）─────────────────────────────
       timing.wsStartTime = Date.now()
       updateSessionState(sid, { loadTiming: { ...timing } })
       updateSessionState(sid, { loadPhase: 'ws-subscribe' })
