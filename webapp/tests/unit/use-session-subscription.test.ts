@@ -156,13 +156,18 @@ describe('useSessionSubscription', () => {
       })
       expect(result.current.messagesError).toBe('实时连接失败，消息可能不会更新')
 
-      // 切换到 B（B 成功，清掉错误态）
+      // 注入缓存消息（模拟 A 已有历史数据），确保切回 A 时跳过 HTTP 阶段
+      // 这样 L193（成功路径清 messagesError）是唯一清错路径，删掉测试就能抓到
+      useSessionStore.getState().setMessages('a', [{ data: { uuid: 'msg-1' } }] as unknown[])
+
+      // 切换到 B（B 成功）
       rerender({ sid: 'b', s: makeSession('b') })
       await vi.waitFor(() => {
         expect(result.current.loadPhase).toBe('done')
       })
 
-      // 切回 A，这次 subscribe 成功
+      // 切回 A（hasMessages=true → 跳过 HTTP → 直接 ws-subscribe）
+      // subscribe 这次成功，L193 的 updateState(sid, { messagesError: null }) 应清除错误
       rerender({ sid: 'a', s: sessionA })
       await vi.waitFor(() => {
         expect(result.current.loadPhase).toBe('ws-subscribe')
