@@ -81,8 +81,6 @@ export interface SessionData {
   eventLog: SDKMessage[]
   isStreaming: boolean
   loading: boolean
-  expandedTurns: Set<string>
-  expandedBlocks: Set<string>
 }
 
 // ── 状态机上下文（session-scoped，streaming 时暂存） ──
@@ -129,8 +127,6 @@ export function createInitialSessionData(sessionId: string): SessionData {
     eventLog: [],
     isStreaming: false,
     loading: true,
-    expandedTurns: new Set(),
-    expandedBlocks: new Set(),
   }
 }
 
