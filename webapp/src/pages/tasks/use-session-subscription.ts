@@ -112,13 +112,49 @@ export function useSessionSubscription({
       // 2. 从 store 获取增量定位锚点（uuid 优先，seq 兜底）
       const { lastUUID, lastSeq } = getIncrementalAnchor(sid)
       try {
-        await client.subscribeSession(sid, { lastSeq, lastUUID })
+        const result = await client.subscribeSession(sid, { lastSeq, lastUUID })
         // 竞态保护：订阅完成时已切换到其他 session → 清理本次订阅
         if (subscribedSidRef.current !== sid) {
           client.unsubscribeSession(sid).catch(() => undefined)
           return
         }
         subscriptionRegistry.registerSession(sid)
+
+        // 3. Gap 检测：buffer 截断 vs store 已有数据
+        // seq 路径：lastSeq+1 < firstAvailableSeq → 中间有截断丢失
+        const seqGap = lastSeq >= 0 && lastSeq + 1 < result.firstAvailableSeq
+        // UUID 路径：effectiveLastSeq===-1 表示 lastUUID 在 buffer 中未命中
+        const uuidMiss = lastSeq < 0 && lastUUID && result.effectiveLastSeq === -1
+        if (seqGap || uuidMiss) {
+          console.warn(
+            `[SessionDetail] gap detected for ${sid}: lastSeq=${lastSeq} lastUUID=${lastUUID ?? '-'} firstAvailable=${result.firstAvailableSeq}`,
+          )
+          // 修复竞态：先取消订阅停止 replay → HTTP 重新加载 → 重新订阅
+          await client.unsubscribeSession(sid)
+          subscriptionRegistry.unregisterSession(sid)
+
+          try {
+            const res = await client.session.getMessages({ sessionId: sid })
+            const msgs = res && Array.isArray(res.messages) ? res.messages : []
+            useSessionStore.getState().setMessages(sid, msgs as unknown[])
+            useSessionStore.getState().buildTurns(sid)
+          } catch (err) {
+            console.error('[SessionDetail] gap refetch failed:', err)
+          }
+
+          // 用刷新后的锚点重新订阅
+          if (subscribedSidRef.current === sid) {
+            const { lastUUID: freshUUID, lastSeq: freshSeq } = getIncrementalAnchor(sid)
+            try {
+              await client.subscribeSession(sid, { lastSeq: freshSeq, lastUUID: freshUUID })
+              if (subscribedSidRef.current === sid) {
+                subscriptionRegistry.registerSession(sid)
+              }
+            } catch (err2) {
+              console.error('[SessionDetail] re-subscribe after gap failed:', err2)
+            }
+          }
+        }
       } catch (err) {
         console.error('[SessionDetail] subscribe failed:', err)
         // 仅当仍是当前目标时才清空（避免覆盖新 session 的订阅状态）

@@ -34,8 +34,6 @@ export interface SequencedEvent {
 
 // ─── SessionStreamBuffer ───────────────────────────────────────────────
 
-export type SessionStreamBufferOptions = Record<string, never>
-
 const WARN_THRESHOLD = 100_000
 
 export type BufferEventCallback = (event: SequencedEvent) => void
@@ -50,7 +48,7 @@ export class SessionStreamBuffer {
   private uuidToSeq = new Map<string, number>()
   private listeners = new Set<BufferEventCallback>()
 
-  constructor(sessionId: string, _opts: SessionStreamBufferOptions = {}) {
+  constructor(sessionId: string) {
     this.sessionId = sessionId
   }
 
@@ -105,9 +103,19 @@ export class SessionStreamBuffer {
     return seq
   }
 
-  /** 获取 lastSeq 之后的事件（seq > lastSeq） */
+  /** 获取 lastSeq 之后的事件（seq > lastSeq），events 按 seq 单调递增，二分查找 O(log n) */
   getAfterSeq(lastSeq: number): SequencedEvent[] {
-    return this.events.filter((e) => e.seq > lastSeq)
+    let lo = 0
+    let hi = this.events.length
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (this.events[mid].seq <= lastSeq) {
+        lo = mid + 1
+      } else {
+        hi = mid
+      }
+    }
+    return this.events.slice(lo)
   }
 
   /** 根据 SDK message uuid 查找最后一条匹配的 seq；找不到返回 -1 */
@@ -121,8 +129,6 @@ export class SessionStreamBuffer {
 }
 
 // ─── SessionStreamBufferManager ────────────────────────────────────────
-
-export type SessionStreamBufferManagerOptions = Record<string, never>
 
 export class SessionStreamBufferManager {
   private buffers = new Map<string, SessionStreamBuffer>()
