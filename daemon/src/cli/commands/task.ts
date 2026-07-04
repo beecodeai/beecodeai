@@ -181,24 +181,30 @@ export function registerTaskCommands(program: Command): void {
   // task update-agents
   task
     .command('update-agents')
-    .description('更新 Agent 分配（增量添加/移除）')
+    .description('更新 Agent 分配（新增/暂停/移除）')
     .requiredOption('--id <id>', '任务 ID')
-    .option('--add <agents>', '添加的 Agent（逗号分隔）')
-    .option('--remove <agents>', '移除的 Agent（逗号分隔）')
+    .option('--add <agents>', '添加/恢复的 Agent（逗号分隔）')
+    .option('--pause <agents>', '暂停的 Agent（逗号分隔）')
+    .option('--remove <agents>', '彻底移除的 Agent（逗号分隔）')
     .action(
-      withErrorHandling(async (opts: { id: string; add?: string; remove?: string }) => {
-        const params: Record<string, unknown> = { id: opts.id, ...author() }
-        if (opts.add) {
-          params.add = opts.add.split(',').map((a: string) => a.trim())
-        }
-        if (opts.remove) {
-          params.remove = opts.remove.split(',').map((a: string) => a.trim())
-        }
-        const result = await apiCall('task/updateAgents', params)
-        output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
-        })
-      }),
+      withErrorHandling(
+        async (opts: { id: string; add?: string; pause?: string; remove?: string }) => {
+          const params: Record<string, unknown> = { id: opts.id, ...author() }
+          if (opts.add) {
+            params.add = opts.add.split(',').map((a: string) => a.trim())
+          }
+          if (opts.pause) {
+            params.pause = opts.pause.split(',').map((a: string) => a.trim())
+          }
+          if (opts.remove) {
+            params.remove = opts.remove.split(',').map((a: string) => a.trim())
+          }
+          const result = await apiCall('task/updateAgents', params)
+          output(result, (data) => {
+            formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          })
+        },
+      ),
     )
 
   // task update-stage

@@ -921,7 +921,7 @@ describe('handleTaskUpdateAgents', () => {
     const ctx = makeCtx()
     const r = (await handleTaskUpdateAgents(ctx, {
       id: 'repo1_1',
-      remove: ['a1'],
+      pause: ['a1'],
       author_id: 'claude-dev',
       author_task_id: 'test-task-1',
       author_type: 'agent',
@@ -931,9 +931,10 @@ describe('handleTaskUpdateAgents', () => {
     expect(r.paused_agent_ids).toContain('a1')
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'agents_paused',
-        add: ['a1'],
-        remove: [],
+        type: 'agents_updated',
+        added: [],
+        paused: ['a1'],
+        removed: [],
       }),
     )
     expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
@@ -941,7 +942,7 @@ describe('handleTaskUpdateAgents', () => {
     expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
   })
 
-  it('both add and remove: pauses removed agent, adds new agent', async () => {
+  it('both add and pause: pauses agent, adds new agent', async () => {
     const task = makeTask({
       id: 'repo1_1',
       agent_ids: ['a1'],
@@ -959,7 +960,7 @@ describe('handleTaskUpdateAgents', () => {
     const r = (await handleTaskUpdateAgents(ctx, {
       id: 'repo1_1',
       add: ['a2'],
-      remove: ['a1'],
+      pause: ['a1'],
       author_id: 'claude-dev',
       author_task_id: 'test-task-1',
       author_type: 'agent',
@@ -967,20 +968,13 @@ describe('handleTaskUpdateAgents', () => {
     expect(r.agent_ids).toContain('a2')
     expect(r.agent_ids).not.toContain('a1')
     expect(r.paused_agent_ids).toContain('a1')
-    // remove → agents_paused
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'agents_paused',
-        add: ['a1'],
-        remove: [],
-      }),
-    )
-    // add (new) → agents_updated
+    // Single agents_updated event with all operations
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'agents_updated',
-        add: ['a2'],
-        remove: [],
+        added: ['a2'],
+        paused: ['a1'],
+        removed: [],
       }),
     )
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -1026,12 +1020,13 @@ describe('handleTaskUpdateAgents', () => {
 
     expect(r.agent_ids).toContain('a2')
     expect(r.paused_agent_ids).not.toContain('a2')
-    // Should emit agents_paused with remove (resume)
+    // Should emit agents_updated with added (resume)
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'agents_paused',
-        add: [],
-        remove: ['a2'],
+        type: 'agents_updated',
+        added: ['a2'],
+        paused: [],
+        removed: [],
       }),
     )
     // Should reopen the closed session (not create new)

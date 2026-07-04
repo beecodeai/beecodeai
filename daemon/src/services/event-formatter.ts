@@ -106,11 +106,13 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       return `<title-changed author="${author}" old="${escapeAttr(event.old_title)}" new="${escapeAttr(event.new_title)}" time="${escapeAttr(time)}" />`
 
     case 'agents_updated': {
-      const addIds = (event.add || []).map((id) => (id === selfAgentId ? '你' : id))
-      const removeIds = (event.remove || []).map((id) => (id === selfAgentId ? '你' : id))
+      const addedIds = (event.added || []).map((id) => (id === selfAgentId ? '你' : id))
+      const pausedIds = (event.paused || []).map((id) => (id === selfAgentId ? '你' : id))
+      const removedIds = (event.removed || []).map((id) => (id === selfAgentId ? '你' : id))
       const attrs: string[] = [`author="${author}"`]
-      if (addIds.length > 0) attrs.push(`added="${escapeAttr(addIds.join(', '))}"`)
-      if (removeIds.length > 0) attrs.push(`removed="${escapeAttr(removeIds.join(', '))}"`)
+      if (addedIds.length > 0) attrs.push(`added="${escapeAttr(addedIds.join(', '))}"`)
+      if (pausedIds.length > 0) attrs.push(`paused="${escapeAttr(pausedIds.join(', '))}"`)
+      if (removedIds.length > 0) attrs.push(`removed="${escapeAttr(removedIds.join(', '))}"`)
       attrs.push(`time="${escapeAttr(time)}"`)
       return `<agents-updated ${attrs.join(' ')} />`
     }
@@ -156,18 +158,6 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
         return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content)}`
       }
       return `<stage-changed ${attrs.join(' ')} />`
-    }
-
-    case 'agents_paused': {
-      // add → 暂停的 agent（从 active 移到 paused）
-      // remove → 恢复的 agent（从 paused 移回 active）
-      const pausedIds = (event.add || []).map((id) => (id === selfAgentId ? '你' : id))
-      const resumedIds = (event.remove || []).map((id) => (id === selfAgentId ? '你' : id))
-      const attrs: string[] = [`author="${author}"`]
-      if (pausedIds.length > 0) attrs.push(`paused="${escapeAttr(pausedIds.join(', '))}"`)
-      if (resumedIds.length > 0) attrs.push(`resumed="${escapeAttr(resumedIds.join(', '))}"`)
-      attrs.push(`time="${escapeAttr(time)}"`)
-      return `<agents-paused ${attrs.join(' ')} />`
     }
 
     case 'task_triggered':

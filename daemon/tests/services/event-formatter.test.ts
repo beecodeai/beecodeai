@@ -284,57 +284,61 @@ describe('formatTaskEvent — XML 格式化', () => {
     })
   })
 
-  // ─── agents_paused ───────────────────────────────
+  // ─── agents_updated paused/removed ──────────────
 
-  it('agents_paused 暂停 → paused 属性', () => {
+  it('agents_updated paused → paused 属性', () => {
     const event = makeEvent({
-      type: 'agents_paused',
+      type: 'agents_updated',
       author_id: 'boss',
       author_type: 'human',
-      add: ['agent-x', 'agent-y'],
-      remove: [],
+      added: [],
+      paused: ['agent-x', 'agent-y'],
+      removed: [],
     })
     const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toContain('<agents-paused ')
+    expect(out).toContain('<agents-updated ')
     expect(out).toContain('paused="agent-x, agent-y"')
     expect(out).toContain('author="boss"')
   })
 
-  it('agents_paused 恢复 → resumed 属性', () => {
+  it('agents_updated added → added 属性', () => {
     const event = makeEvent({
-      type: 'agents_paused',
+      type: 'agents_updated',
       author_id: 'boss',
       author_type: 'human',
-      add: [],
-      remove: ['agent-x'],
+      added: ['agent-x'],
+      paused: [],
+      removed: [],
     })
     const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toContain('<agents-paused ')
-    expect(out).toContain('resumed="agent-x"')
+    expect(out).toContain('<agents-updated ')
+    expect(out).toContain('added="agent-x"')
   })
 
-  it('agents_paused 自己是暂停对象 → 显示"你"', () => {
+  it('agents_updated 自己是暂停对象 → 显示"你"', () => {
     const event = makeEvent({
-      type: 'agents_paused',
+      type: 'agents_updated',
       author_id: 'boss',
       author_type: 'human',
-      add: ['agent-a'],
-      remove: [],
+      added: [],
+      paused: ['agent-a'],
+      removed: [],
     })
     const out = formatTaskEvent(event, 'agent-a')
     expect(out).toContain('paused="你"')
   })
 
-  it('agents_paused 自己是被恢复对象 → 显示"你"', () => {
+  it('agents_updated 自己是被移除对象 → 显示"你"', () => {
     const event = makeEvent({
-      type: 'agents_paused',
+      type: 'agents_updated',
       author_id: 'boss',
       author_type: 'human',
-      add: [],
-      remove: ['agent-a'],
+      added: [],
+      paused: [],
+      removed: ['agent-a'],
     })
     const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toContain('resumed="你"')
+    expect(out).toContain('removed="你"')
   })
 
   // ─── task_triggered ───────────────────────────────

@@ -104,9 +104,11 @@ export const taskEvents = sqliteTable(
     /** title_changed */
     oldTitle: text('old_title'),
     newTitle: text('new_title'),
-    /** agents_updated — JSON 数组，本次添加的 agent */
+    /** agents_updated — JSON 数组，加入 active 的 agent（新增/恢复） */
     agentsAdded: text('agents_added'),
-    /** agents_updated — JSON 数组，本次移除的 agent */
+    /** agents_updated — JSON 数组，待命的 agent（active → paused） */
+    agentsPaused: text('agents_paused'),
+    /** agents_updated — JSON 数组，彻底移除的 agent */
     agentsRemoved: text('agents_removed'),
     /** tasks_linked */
     relatedTaskId: text('related_task_id'),

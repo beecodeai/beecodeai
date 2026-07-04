@@ -51,14 +51,18 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
       oldTitle: 'old_title' in event ? event.old_title : null,
       newTitle: 'new_title' in event ? event.new_title : null,
       agentsAdded:
-        event.type === 'agents_updated' || event.type === 'agents_paused'
-          ? JSON.stringify(event.add)
+        event.type === 'agents_updated'
+          ? JSON.stringify(event.added)
           : event.type === 'stage_changed' && event.add_agents
             ? JSON.stringify(event.add_agents)
             : null,
+      agentsPaused:
+        event.type === 'agents_updated'
+          ? JSON.stringify(event.paused)
+          : null,
       agentsRemoved:
-        event.type === 'agents_updated' || event.type === 'agents_paused'
-          ? JSON.stringify(event.remove)
+        event.type === 'agents_updated'
+          ? JSON.stringify(event.removed)
           : null,
       relatedTaskId: 'related_task_id' in event ? event.related_task_id : null,
       oldStage: event.type === 'stage_changed' ? event.old_stage : null,

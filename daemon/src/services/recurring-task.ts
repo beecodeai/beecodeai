@@ -160,8 +160,9 @@ function triggerInTransaction(
     author_type: authorType,
     author_task_id: authorTaskId ?? null,
     created_at: now + 1,
-    add: task.recurring_agent_ids,
-    remove: task.agent_ids,
+    added: task.recurring_agent_ids,
+    paused: [],
+    removed: task.agent_ids,
   }
   handleTaskEventSync(agentsEvent, db)
 

@@ -40,35 +40,25 @@ export function applyEventToTask(
     case 'agents_updated': {
       const agentIds = JSON.parse(task.agentIds) as string[]
       const pausedIds = JSON.parse(task.pausedAgentIds ?? '[]') as string[]
-      const addSet = new Set(event.add)
-      const removeSet = new Set(event.remove)
-      for (const id of event.add) {
+      const addedSet = new Set(event.added)
+      const pausedSet = new Set(event.paused)
+      const removedSet = new Set(event.removed)
+      // added: 入 active，从 paused 清（互斥）
+      for (const id of event.added) {
         if (!agentIds.includes(id)) agentIds.push(id)
       }
-      return {
-        ...base,
-        agentIds: JSON.stringify(agentIds.filter((id) => !removeSet.has(id))),
-        // add 时同步从 paused 清理，保证互斥（防御 stage/recurring 等入口误用）
-        pausedAgentIds: JSON.stringify(pausedIds.filter((id) => !addSet.has(id))),
-      }
-    }
-
-    case 'agents_paused': {
-      // 互斥双写：agent_ids（active）与 paused_agent_ids（paused）始终互斥
-      const agentIds = JSON.parse(task.agentIds) as string[]
-      const pausedIds = JSON.parse(task.pausedAgentIds ?? '[]') as string[]
-      const addSet = new Set(event.add) // 暂停：移出 active，入 paused
-      const removeSet = new Set(event.remove) // 恢复：移出 paused，回 active
-      for (const id of event.add) {
+      // paused: 入 paused，从 active 清
+      for (const id of event.paused) {
         if (!pausedIds.includes(id)) pausedIds.push(id)
       }
-      for (const id of event.remove) {
-        if (!agentIds.includes(id)) agentIds.push(id)
-      }
       return {
         ...base,
-        agentIds: JSON.stringify(agentIds.filter((id) => !addSet.has(id))),
-        pausedAgentIds: JSON.stringify(pausedIds.filter((id) => !removeSet.has(id))),
+        agentIds: JSON.stringify(
+          agentIds.filter((id) => !pausedSet.has(id) && !removedSet.has(id)),
+        ),
+        pausedAgentIds: JSON.stringify(
+          pausedIds.filter((id) => !addedSet.has(id) && !removedSet.has(id)),
+        ),
       }
     }
 

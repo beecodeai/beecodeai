@@ -67,6 +67,7 @@ export class TaskModule {
   updateAgents(params: {
     id: string
     add?: string[]
+    pause?: string[]
     remove?: string[]
     author_id: string
     author_type: 'human' | 'agent'

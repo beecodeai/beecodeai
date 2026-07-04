@@ -107,7 +107,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
     async (agentId: string) => {
       if (!taskId) return
       try {
-        await updateAgents(taskId, [], [agentId])
+        await updateAgents(taskId, undefined, [agentId])
         await fetchSessions(taskId)
         toast.success(`已待命: ${agentId}`)
       } catch (e) {
@@ -122,7 +122,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
     async (agentId: string) => {
       if (!taskId) return
       try {
-        await updateAgents(taskId, [agentId], [])
+        await updateAgents(taskId, [agentId])
         await fetchSessions(taskId)
         toast.success(`已恢复: ${agentId}`)
       } catch (e) {
@@ -142,7 +142,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
         return
       }
       try {
-        await updateAgents(taskId, [], allIds)
+        await updateAgents(taskId, undefined, undefined, allIds)
         await fetchSessions(taskId)
         toast.success('已移至待办')
       } catch (e) {

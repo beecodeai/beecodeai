@@ -113,6 +113,7 @@ interface TaskEventDbRow {
   oldTitle: string | null
   newTitle: string | null
   agentsAdded: string | null
+  agentsPaused: string | null
   agentsRemoved: string | null
   relatedTaskId: string | null
   oldStage: string | null
@@ -154,17 +155,9 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
     return {
       ...base,
       type: 'agents_updated',
-      add: row.agentsAdded ? JSON.parse(row.agentsAdded) : [],
-      remove: row.agentsRemoved ? JSON.parse(row.agentsRemoved) : [],
-    }
-  }
-
-  if (row.type === 'agents_paused') {
-    return {
-      ...base,
-      type: 'agents_paused',
-      add: row.agentsAdded ? JSON.parse(row.agentsAdded) : [],
-      remove: row.agentsRemoved ? JSON.parse(row.agentsRemoved) : [],
+      added: row.agentsAdded ? JSON.parse(row.agentsAdded) : [],
+      paused: row.agentsPaused ? JSON.parse(row.agentsPaused) : [],
+      removed: row.agentsRemoved ? JSON.parse(row.agentsRemoved) : [],
     }
   }
 
