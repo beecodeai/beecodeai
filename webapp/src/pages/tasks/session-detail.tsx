@@ -33,7 +33,6 @@ export function SessionDetail() {
   const { id: taskId, sessionId } = useParams<{ id: string; sessionId: string }>()
 
   // 展开/折叠状态
-  const [expandedTurns, setExpandedTurns] = useState<Set<string>>(new Set())
   const [expandedBlocks, setExpandedBlocks] = useState<Set<string>>(new Set())
 
   // Stores — 选择原始 state，避免 store 方法作为 selector 导致无限重渲染
@@ -142,10 +141,6 @@ export function SessionDetail() {
     [],
   )
 
-  const handleToggleTurn = useCallback(
-    (turnId: string) => toggleSetItem(setExpandedTurns, turnId),
-    [toggleSetItem],
-  )
   const handleToggleExpand = useCallback(
     (blockId: string) => toggleSetItem(setExpandedBlocks, blockId),
     [toggleSetItem],
@@ -235,7 +230,6 @@ export function SessionDetail() {
       {/* 消息列表 */}
       <ChatMessageList
         turns={turns}
-        expandedTurns={expandedTurns}
         expandedBlocks={expandedBlocks}
         isStreaming={isStreaming}
         loading={loading}
@@ -245,7 +239,6 @@ export function SessionDetail() {
         messagesError={messagesError}
         onRetryLoad={retryLoad}
         suggestedPrompt={null}
-        onToggleTurn={handleToggleTurn}
         onToggleExpand={handleToggleExpand}
         onApprove={noop}
         onDeny={noop}
