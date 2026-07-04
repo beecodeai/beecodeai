@@ -27,7 +27,6 @@ type StatusCallback = (status: ConnectionStatus) => void
 type EventCallback = (event: StreamEvent) => void
 
 export interface SubscribeResult {
-  firstAvailableSeq: number
   status: 'preparing' | 'opening' | 'idle' | 'turn-running' | 'closing'
 }
 
@@ -195,14 +194,8 @@ export class WsTransport {
 
   // ─── RPC 调用 ──────────────────────────────────────────────────────
 
-  subscribe(
-    sessionId: string,
-    lastSeq?: number,
-    lastUUID?: string,
-    opts?: WsCallOptions,
-  ): Promise<SubscribeResult> {
+  subscribe(sessionId: string, lastUUID?: string, opts?: WsCallOptions): Promise<SubscribeResult> {
     const payload: Record<string, unknown> = { sessionId }
-    if (lastSeq !== undefined) payload.lastSeq = lastSeq
     if (lastUUID !== undefined) payload.lastUUID = lastUUID
     return this.wsCall<SubscribeResult>('subscribe', payload, opts)
   }

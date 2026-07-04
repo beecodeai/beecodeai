@@ -216,24 +216,29 @@ describe('handleStreamWebSocket — subscribe', () => {
     })
   })
 
-  it('firstAvailableSeq always 0 (no truncation), replay from buffer start', () => {
+  it('no truncation, replay all events from buffer start', () => {
     const registry = setupRegistry('s1')
     const buffer = registry.get('s1')!.buffer
-    // 多 turn 事件 → firstAvailableSeq 始终为 0（不截断）
-    buffer.append({ kind: 'sdk', data: { type: 'assistant' } as unknown as SDKMessage })
-    buffer.append({ kind: 'sdk', data: { type: 'result' } as unknown as SDKMessage })
-    buffer.append({ kind: 'sdk', data: { type: 'assistant' } as unknown as SDKMessage })
-    buffer.append({ kind: 'sdk', data: { type: 'result' } as unknown as SDKMessage })
-    expect(buffer.firstAvailableSeq).toBe(0)
+    // 多 turn 事件 → buffer 保留全部（不截断）
+    buffer.append({
+      kind: 'sdk',
+      data: { type: 'assistant', uuid: 'a-0' } as unknown as SDKMessage,
+    })
+    buffer.append({ kind: 'sdk', data: { type: 'result', uuid: 'r-1' } as unknown as SDKMessage })
+    buffer.append({
+      kind: 'sdk',
+      data: { type: 'assistant', uuid: 'a-2' } as unknown as SDKMessage,
+    })
+    buffer.append({ kind: 'sdk', data: { type: 'result', uuid: 'r-3' } as unknown as SDKMessage })
 
     const ws = new FakeWebSocket()
     handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
-    ws.recv({ type: 'subscribe', requestId: 'r3', sessionId: 's1', lastSeq: -1 })
+    ws.recv({ type: 'subscribe', requestId: 'r3', sessionId: 's1' })
 
     const resp = ws.sent[0] as { ok: true; result: { status: string } }
     expect(resp.ok).toBe(true)
     expect(resp.result.status).toBe('idle')
-    // 后续帧是 buffer 现存事件的重放（全部 4 个事件）
+    // 无 lastUUID → effectiveLastSeq=-1 → 重放全部 4 个事件
     expect(ws.sent.length).toBe(5) // 1 response + 4 events
   })
 

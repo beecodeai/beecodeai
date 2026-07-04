@@ -77,8 +77,8 @@ export class HttpWireClient {
 
   // ─── 流式传输 ──────────────────────────────────────────────────────
 
-  subscribe(sessionId: string, lastSeq?: number, lastUUID?: string): Promise<SubscribeResult> {
-    return this.ws.subscribe(sessionId, lastSeq, lastUUID)
+  subscribe(sessionId: string, lastUUID?: string): Promise<SubscribeResult> {
+    return this.ws.subscribe(sessionId, lastUUID)
   }
 
   unsubscribe(sessionId: string): Promise<void> {
