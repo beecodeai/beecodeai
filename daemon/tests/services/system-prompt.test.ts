@@ -277,4 +277,38 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('不留假尾巴')
     })
   })
+
+  // mention-targets 节点 + (你) 后缀 + @ 判断规则（治 Agent 误读 @ 别人评论）
+  describe('mention-targets 与 @ 判断规则', () => {
+    it('解释 (你) 后缀表示当前 Agent 你自己', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('(你)')
+      expect(result).toContain('当前 Agent 你自己')
+    })
+
+    it('解释 <mention-targets> 节点的判断作用', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('<mention-targets>')
+    })
+
+    it('"未 @ 任何人"不等于与你无关（防偷懒暗示）', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('未 @ 任何人')
+      expect(result).toContain('不等于与你无关')
+    })
+
+    it('回复规则基于 mention-targets 判断，不再无条件"每条必须回复"', () => {
+      const result = buildSystemPrompt(baseContext)
+      // 消除"必须回复 vs 不抢话"硬冲突
+      expect(result).not.toContain('每条评论都必须回复')
+      expect(result).toContain('必须回复/行动')
+    })
+
+    it('@ 语义与代码一致：Agent @ 未分配 agent 会自动分配', () => {
+      const result = buildSystemPrompt(baseContext)
+      // 删除与 comment.ts 不符的旧表述
+      expect(result).not.toContain('不会自动分配')
+      expect(result).toContain('自动分配')
+    })
+  })
 })

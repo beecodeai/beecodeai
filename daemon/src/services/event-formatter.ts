@@ -23,6 +23,7 @@ import type { TaskRow } from '../db/tasks'
 import { getBeecodeaiDir } from '../env-config'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
+import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 
 function formatTime(ts: number): string {
   return new Date(ts).toLocaleString('zh-CN')
@@ -101,6 +102,30 @@ function buildAttachmentPathsNode(content: string): string {
 }
 
 /**
+ * 构建 mention-targets 节点：列出这条评论/阶段评论明确 @ 的 agent。
+ *
+ * CDATA 原文不动，@ 关系作为独立 sibling 节点给出（和 <attachment-paths> 同款：
+ * 派生信息走 sibling 节点，元数据走属性）。沿用 formatAgentIds 的 `(你)` 后缀
+ * 标记当前 agent——agent 扫一眼列表就知道"@ 的是不是我"。
+ *
+ * 三态：
+ *  - @ 了当前 agent：列表含 `(你)` → 必须回复/行动
+ *  - @ 了别人没 @ 当前：列表无 `(你)` → 不抢对方分工，涉及自己可澄清
+ *  - 没 @ 任何 agent：`未 @ 任何人` → 按分工/上下文/SOFT 提醒判断
+ *
+ * 设计：只给事实（@ 了谁），不替 agent 做行为决策。不输出"未@你"这种主动标注
+ * （避免弱模型读成"不用管"而偷懒）。判断规则在系统提示词，配合 reply-reminder
+ * 的 SOFT 提醒兜底。
+ */
+function buildMentionTargetsNode(content: string, selfAgentId: string): string {
+  const ids = extractMentionedAgentIds(content)
+  if (ids.length === 0) {
+    return '\n<mention-targets>未 @ 任何人</mention-targets>'
+  }
+  return `\n<mention-targets>${formatAgentIds(ids, selfAgentId)}</mention-targets>`
+}
+
+/**
  * 格式化单个 TaskEvent 为 XML 提示词文本。
  *
  * @param event 业务事件
@@ -149,15 +174,16 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
     case 'comment': {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content)
+      const mentionTargetsNode = buildMentionTargetsNode(content, selfAgentId)
       if (event.author_type === 'human') {
-        return `<boss-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</boss-comment>${pathsNode}`
+        return `<boss-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</boss-comment>${pathsNode}${mentionTargetsNode}`
       }
       if (event.author_type === 'system') {
-        return `<system-notification author="${author}" time="${escapeAttr(time)}">${cdata(content)}</system-notification>${pathsNode}`
+        return `<system-notification author="${author}" time="${escapeAttr(time)}">${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
       }
       // author_type === 'agent'：live 自己评论已被 shouldFilterSelfEcho 过滤，
       // history 回放的自己评论作为上下文保留（正常渲染为 agent-comment）
-      return `<agent-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</agent-comment>${pathsNode}`
+      return `<agent-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</agent-comment>${pathsNode}${mentionTargetsNode}`
     }
 
     case 'tasks_linked':
@@ -177,7 +203,7 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
         attrs.push(`added="${formatAgentIds(event.add_agents, selfAgentId)}"`)
       }
       if (event.content) {
-        return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content)}`
+        return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId)}`
       }
       return `<stage-changed ${attrs.join(' ')} />`
     }

@@ -210,7 +210,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<boss-comment author="boss" time="${BASE_TIME_STR}"><![CDATA[简单讲讲]]></boss-comment>`,
+        `<boss-comment author="boss" time="${BASE_TIME_STR}"><![CDATA[简单讲讲]]></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -223,7 +223,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<system-notification author="system" time="${BASE_TIME_STR}"><![CDATA[系统通知内容]]></system-notification>`,
+        `<system-notification author="system" time="${BASE_TIME_STR}"><![CDATA[系统通知内容]]></system-notification>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -236,7 +236,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<agent-comment author="agent-b" time="${BASE_TIME_STR}"><![CDATA[我处理一下]]></agent-comment>`,
+        `<agent-comment author="agent-b" time="${BASE_TIME_STR}"><![CDATA[我处理一下]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -249,7 +249,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<agent-comment author="agent-a(你)" time="${BASE_TIME_STR}"><![CDATA[我来处理]]></agent-comment>`,
+        `<agent-comment author="agent-a(你)" time="${BASE_TIME_STR}"><![CDATA[我来处理]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -482,6 +482,107 @@ describe('formatTaskEvent — XML 格式化', () => {
     })
   })
 
+  describe('mention-targets 节点（@ 关系事实，CDATA 原文不动）', () => {
+    it('@ 了当前 agent → 列表含 (你)，CDATA 原文不动', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '[@agent-a](mention://agent/agent-a) [@agent-b](mention://agent/agent-b) 先分析',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<mention-targets>agent-a(你), agent-b</mention-targets>')
+      // CDATA 原文保持不动（不做 markdown 改写）
+      expect(out).toContain('[@agent-a](mention://agent/agent-a)')
+      expect(out).toContain('[@agent-b](mention://agent/agent-b)')
+    })
+
+    it('@ 了别人没 @ 当前 → 列表无 (你)', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '[@agent-a](mention://agent/agent-a) 你来做',
+      })
+      const out = formatTaskEvent(event, 'agent-b')
+      expect(out).toContain('<mention-targets>agent-a</mention-targets>')
+      expect(out).not.toContain('(你)')
+    })
+
+    it('没 @ 任何 agent → 未 @ 任何人', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '大家看看这个方案',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<mention-targets>未 @ 任何人</mention-targets>')
+    })
+
+    it('@ boss 不计入（boss 被排除）', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'agent-x',
+        author_type: 'agent',
+        content: '[@boss](mention://agent/boss) [@agent-a](mention://agent/agent-a) 帮看下',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+      const node = out.slice(out.indexOf('<mention-targets>'))
+      expect(node).not.toContain('boss')
+    })
+
+    it('代码块里的 mention 不被识别（跳过代码块）', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content:
+          '示例：\n```ts\nconst x = "[@agent-b](mention://agent/agent-b)"\n```\n真实：[@agent-a](mention://agent/agent-a)',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+      const node = out.slice(out.indexOf('<mention-targets>'))
+      expect(node).not.toContain('agent-b')
+    })
+
+    it('stage_changed 有 content + @ → 加 mention-targets', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'developing',
+        content: '[@agent-a](mention://agent/agent-a) 开始实施',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+    })
+
+    it('stage_changed 无 content → 不加 mention-targets', () => {
+      const event = makeEvent({
+        type: 'stage_changed',
+        author_id: 'boss',
+        old_stage: null,
+        new_stage: 'developing',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).not.toContain('<mention-targets>')
+    })
+
+    it('content 同时含 attachment 和 mention → 两节点并存', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '[@agent-a](mention://agent/agent-a) 看图：![](attachment://20260617/uuid.png)',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<attachment-paths>')
+      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+    })
+  })
+
   describe('stage_changed', () => {
     it('无 content 时输出自闭合标签', () => {
       const event = makeEvent({
@@ -506,7 +607,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<stage-changed author="boss" old="(无)" new="review" time="${BASE_TIME_STR}"><![CDATA[任务已进入 review 阶段]]></stage-changed>`,
+        `<stage-changed author="boss" old="(无)" new="review" time="${BASE_TIME_STR}"><![CDATA[任务已进入 review 阶段]]></stage-changed>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
