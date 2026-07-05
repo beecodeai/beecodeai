@@ -118,7 +118,7 @@ export async function createGooseConnection(
 
     // 5. initialize（race 进程错误）
     // 如果 spawn 失败，initialize 可能在 `goose: command not found` 等场景挂起
-    const initResult = await Promise.race([
+    const _initResult = await Promise.race([
       conn.initialize({
         protocolVersion: acp.PROTOCOL_VERSION,
         clientCapabilities: {
