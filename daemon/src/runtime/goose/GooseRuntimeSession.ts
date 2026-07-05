@@ -38,6 +38,8 @@ export interface GooseSessionInit {
   input: AsyncIterable<SDKUserMessage>
   /** 注册 session/update 回调 */
   onUpdate(handler: SessionUpdateHandler): void
+  /** 系统提示词（可选），首轮 prompt 前注入 */
+  systemPrompt?: string
 }
 
 export class GooseRuntimeSession implements IRuntimeSession {
@@ -49,8 +51,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private readonly input: AsyncIterable<SDKUserMessage>
   private readonly onUpdateConnection: (handler: SessionUpdateHandler) => void
 
+  private readonly systemPrompt?: string
+
   private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private _interrupted = false
+  private _firstTurn = true
   /** 用于唤醒 messages() 的 for-await 阻塞 */
   private _wakeup: (() => void) | null = null
 
@@ -61,6 +66,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this.proc = init.proc
     this.input = init.input
     this.onUpdateConnection = init.onUpdate
+    this.systemPrompt = init.systemPrompt
   }
 
   // ─── IRuntimeSession 方法 ────────────────────────────────────────────
@@ -87,8 +93,14 @@ export class GooseRuntimeSession implements IRuntimeSession {
           return
         }
 
-        const text = extractTextContent(userMsg)
+        let text = extractTextContent(userMsg)
         if (!text) continue
+
+        // 首轮注入系统提示词（与 Claude/Codex 对齐）
+        if (this._firstTurn && this.systemPrompt) {
+          text = `${this.systemPrompt}\n\n---\n\n${text}`
+          this._firstTurn = false
+        }
 
         this._status = 'turn-running'
 

@@ -11,6 +11,7 @@
 
 import { BIN_DIR } from '../../services/exec-utils'
 import { parseModelWithContextWindow } from '../../services/model-utils'
+import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import type { GooseConfig } from './client-connection'
 import { createGooseConnection } from './client-connection'
@@ -60,6 +61,9 @@ export class GooseRuntime implements IRuntime {
       }
     }
 
+    // 构建系统提示词（与 Claude/Codex 对齐：Agent 身份、Repo 信息、工具指南）
+    const systemPrompt = options.agentContext ? buildSystemPrompt(options.agentContext) : undefined
+
     return new GooseRuntimeSession({
       sessionId: options.sessionId,
       extSessionId,
@@ -67,6 +71,7 @@ export class GooseRuntime implements IRuntime {
       proc,
       input: options.input,
       onUpdate,
+      systemPrompt,
     })
   }
 
