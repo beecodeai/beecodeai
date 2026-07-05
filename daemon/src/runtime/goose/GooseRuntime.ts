@@ -35,30 +35,31 @@ export class GooseRuntime implements IRuntime {
     // 2. 创建 ACP 连接
     const { conn, proc, onUpdate } = await createGooseConnection(config, options.workdir)
 
-    // 3. 新建或恢复 session
+    // 3. 新建或恢复 session（失败时确保清理子进程）
     let extSessionId: string
-
-    if (options.extSessionId && options.isResume) {
-      // Resume: 通过 session/load 恢复已有 session
-      // session/load 响应无 sessionId（只有 modes/configOptions），
-      // 使用已知的 extSessionId
-      await conn.loadSession({
-        sessionId: options.extSessionId,
-        cwd: options.workdir,
-        mcpServers: [],
-      })
-      extSessionId = options.extSessionId
-    } else {
-      // New: 创建新 session
-      const session = await conn.newSession({
-        cwd: options.workdir,
-        mcpServers: [],
-      })
-      extSessionId = session.sessionId
-      if (!extSessionId) {
-        proc.kill()
-        throw new Error('GooseRuntime: session/new returned no sessionId')
+    try {
+      if (options.extSessionId && options.isResume) {
+        // Resume: 通过 session/load 恢复已有 session
+        await conn.loadSession({
+          sessionId: options.extSessionId,
+          cwd: options.workdir,
+          mcpServers: [],
+        })
+        extSessionId = options.extSessionId
+      } else {
+        // New: 创建新 session
+        const session = await conn.newSession({
+          cwd: options.workdir,
+          mcpServers: [],
+        })
+        extSessionId = session.sessionId
+        if (!extSessionId) {
+          throw new Error('GooseRuntime: session/new returned no sessionId')
+        }
       }
+    } catch (err) {
+      proc.kill()
+      throw err
     }
 
     // 构建系统提示词（与 Claude/Codex 对齐：Agent 身份、Repo 信息、工具指南）

@@ -55,6 +55,7 @@ export function AgentCreate() {
     claude: 'Claude Code',
     codex: 'Codex',
     opencode: 'OpenCode',
+    goose: 'Goose',
   }
 
   const runtimeItems: PickerItem[] = [
