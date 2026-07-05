@@ -683,4 +683,84 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).toContain('repo1_1')
     expect(out).not.toContain('---')
   })
+
+  // ─── 任务阶段指引（按任务类型推断默认 stage）──────────────
+
+  it('Partial 缺字段（task 只有 id/title）→ 退化为普通任务 discussing', () => {
+    // ctx 的 task 只有 { id, title }，模拟老调用方/未来调用方忘传 stage 字段
+    // 必须始终输出阶段信息，不能静默回退（否则重新引入"agent 不知该讨论还是实施"的问题）
+    const out = buildFirstPrompt([], 'agent-a', ctx)
+    expect(out).toContain('**任务类型**: 普通任务')
+    expect(out).toContain('**当前阶段**: discussing（讨论）')
+    expect(out).toContain('讨论阶段')
+  })
+
+  it('普通任务 stage=null → 当前阶段 discussing + 讨论强指引', () => {
+    const out = buildFirstPrompt([], 'agent-a', {
+      task: { id: 'repo1_1', title: 'T', stage: null, is_recurring: false, recurrence_rule: null },
+    })
+    expect(out).toContain('**任务类型**: 普通任务')
+    expect(out).toContain('**当前阶段**: discussing（讨论）')
+    // 讨论强指引：明确"不要直接实施"（"不要"修饰"改文件/提交代码/创建 PR"整个列表）
+    expect(out).toContain('不要改文件')
+    expect(out).toContain('创建 PR')
+  })
+
+  it('重复任务（定时触发）stage=null → 当前阶段 developing + 实施强指引', () => {
+    const out = buildFirstPrompt([], 'agent-a', {
+      task: {
+        id: 'repo1_2',
+        title: '每日巡检',
+        stage: null,
+        is_recurring: true,
+        recurrence_rule: 'FREQ=DAILY',
+      },
+    })
+    expect(out).toContain('**任务类型**: 重复任务（定时触发）')
+    expect(out).toContain('**当前阶段**: developing（实施）')
+    // 实施强指引：明确"不要等讨论"
+    expect(out).toContain('不要停在')
+    expect(out).toContain('等待讨论确认')
+  })
+
+  it('重复任务（手动触发）stage=null → 当前阶段 developing', () => {
+    const out = buildFirstPrompt([], 'agent-a', {
+      task: {
+        id: 'repo1_3',
+        title: '手动巡检',
+        stage: null,
+        is_recurring: true,
+        recurrence_rule: null,
+      },
+    })
+    expect(out).toContain('**任务类型**: 重复任务（手动触发）')
+    expect(out).toContain('**当前阶段**: developing（实施）')
+  })
+
+  it('显式 stage 优先于任务类型默认值', () => {
+    // 重复任务但 Boss 显式切到 discussing → 按 discussing 走（显式最权威）
+    const out = buildFirstPrompt([], 'agent-a', {
+      task: {
+        id: 'repo1_4',
+        title: '重复任务但先讨论',
+        stage: 'discussing',
+        is_recurring: true,
+        recurrence_rule: 'FREQ=DAILY',
+      },
+    })
+    expect(out).toContain('**任务类型**: 重复任务（定时触发）')
+    expect(out).toContain('**当前阶段**: discussing（讨论）')
+    // 显式 discussing 也输出讨论指引
+    expect(out).toContain('不要改文件')
+  })
+
+  it('reviewing/prmerge/done 只显示阶段，不追加 discussing/developing 强指引', () => {
+    const out = buildFirstPrompt([], 'agent-a', {
+      task: { id: 'repo1_5', title: 'Review', stage: 'reviewing', is_recurring: false },
+    })
+    expect(out).toContain('**当前阶段**: reviewing（代码审查）')
+    // 非 discussing/developing 不加"该不该动手"强指引，靠系统提示词里的通用规则
+    expect(out).not.toContain('不要改文件')
+    expect(out).not.toContain('不要停在')
+  })
 })

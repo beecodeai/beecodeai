@@ -251,7 +251,13 @@ async function doOpen(
 
   // 构建 FirstPromptContext（首次提示词用：任务信息）
   const firstPromptContext: FirstPromptContext = {
-    task: { id: task.id, title: task.title },
+    task: {
+      id: task.id,
+      title: task.title,
+      stage: task.stage,
+      is_recurring: task.is_recurring,
+      recurrence_rule: task.recurrence_rule,
+    },
     isResume,
   }
 

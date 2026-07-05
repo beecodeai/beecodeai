@@ -196,9 +196,63 @@ export function formatBatch(events: TaskEvent[], selfAgentId: string): string {
 }
 
 export interface FirstPromptContext {
-  task: Pick<TaskRow, 'id' | 'title'>
+  task: Pick<TaskRow, 'id' | 'title'> &
+    Partial<Pick<TaskRow, 'stage' | 'is_recurring' | 'recurrence_rule'>>
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
+}
+
+/** Stage slug → 中文标签映射（与 system-prompt.ts 的 5 个 stage 对齐） */
+const STAGE_LABELS: Record<string, string> = {
+  discussing: '讨论',
+  developing: '实施',
+  reviewing: '代码审查',
+  prmerge: '等待合并',
+  done: '完成',
+}
+
+/** 格式化为 "slug（标签）"；未知 slug 只返回原值 */
+function formatStageLabel(stage: string): string {
+  const label = STAGE_LABELS[stage]
+  return label ? `${stage}（${label}）` : stage
+}
+
+interface StageHint {
+  taskType: string
+  currentStageText: string
+  /** discussing/developing 的"该不该动手"强指引；reviewing/prmerge/done 为 null（靠通用规则） */
+  guidance: string | null
+}
+
+/**
+ * 解析任务阶段提示。
+ *
+ * 有效 stage = task.stage（显式最权威）?? 按任务类型默认（重复/定时 → developing，普通 → discussing）。
+ * 始终返回有效结果：缺字段（Partial）也退化为"普通任务 + discussing"，避免调用方忘传字段时
+ * 静默回到"无阶段信息"状态（那会重新引入 agent 不知该讨论还是实施的问题）。
+ */
+function resolveStageHint(task: FirstPromptContext['task']): StageHint {
+  const isRecurring = task.is_recurring === true
+  const currentStage = task.stage ?? (isRecurring ? 'developing' : 'discussing')
+
+  const taskType = !isRecurring
+    ? '普通任务'
+    : task.recurrence_rule
+      ? '重复任务（定时触发）'
+      : '重复任务（手动触发）'
+
+  const guidance =
+    currentStage === 'discussing'
+      ? '⚠️ 当前按讨论阶段：只调研、出方案、做必要验证；不要改文件/提交代码/创建 PR，等 Boss 切到 developing 或明确要求实施后再动手。'
+      : currentStage === 'developing'
+        ? '🚀 当前按实施阶段：直接推进代码、验证、汇报；不要停在"等待讨论确认"。'
+        : null
+
+  return {
+    taskType,
+    currentStageText: formatStageLabel(currentStage),
+    guidance,
+  }
 }
 
 /**
@@ -219,11 +273,20 @@ export function buildFirstPrompt(
   ctx: FirstPromptContext,
 ): string {
   const { task } = ctx
+  const stageHint = resolveStageHint(task)
 
   const header = `## 当前任务
 
 - **任务 ID**: ${task.id}
-- **标题**: ${task.title}`
+- **标题**: ${task.title}
+- **任务类型**: ${stageHint.taskType}
+- **当前阶段**: ${stageHint.currentStageText}${
+    stageHint.guidance
+      ? `
+
+> ${stageHint.guidance}`
+      : ''
+  }`
 
   const eventsText = formatBatch(events, selfAgentId)
   return eventsText ? `${header}\n\n---\n\n${eventsText}` : header
