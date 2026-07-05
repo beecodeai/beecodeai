@@ -254,7 +254,7 @@ discussing → developing → reviewing → prmerge → done
 beecodeai comment create --task-id <id> --stage <stage> --content "..."
 
 # 示例：Agent 推进到 reviewing，附带 reviewer 指定
-beecodeai comment create --task-id X --stage reviewing --content "请审查代码。[@glm52] 关注性能和安全。"
+beecodeai comment create --task-id <id> --stage reviewing --content "..."
 \`\`\`
 
 - Stage 的默认评论（auto_comment）是 placeholder，可以按需修改
@@ -373,7 +373,6 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
    - **写 @ 之前自问**："对方看到这条 @ 后，能明确知道自己需要做什么吗？"——如果不能，就不要 @
 
 2. 引用任务：[#task_id](mention://task/task_id)
-   - 例如：参见 [#beecodeai-web_27](mention://task/beecodeai-web_27)
    - 这会创建一个可点击的链接跳转到任务详情
 
 3. \`(你)\` 后缀与 \`<mention-targets>\` 节点
