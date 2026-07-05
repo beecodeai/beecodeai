@@ -9,11 +9,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-import {
-  getSessionInfo,
-  type HookCallbackMatcher,
-  type Options,
-} from '@anthropic-ai/claude-agent-sdk'
+import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../env-utils'
 import { findClaudeCodePath } from './claude-path'
 import { BIN_DIR } from './exec-utils'
@@ -86,21 +82,14 @@ export function resolveStaleEnvOverrides(
  *  - permissionMode 始终为 'bypassPermissions'
  *  - allowDangerouslySkipPermissions 始终为 true（SDK 使用 bypassPermissions 时必须）
  *
- * SDK sessionId/resume 选择（根据 transcript 是否存在动态决策）：
- *  - `options.sessionId` ⟺ "创建新 session"（Claude Code CLI `--session-id`，transcript 必须**不存在**）
- *  - `options.resume`   ⟺ "恢复现有 session"（Claude Code CLI `--resume`，transcript 必须**存在**）
+ * SDK sessionId/resume 选择（由 isResume 参数决策）：
+ *  - `options.sessionId` ⟺ "创建新 session"（Claude Code CLI `--session-id`）
+ *  - `options.resume`   ⟺ "恢复现有 session"（Claude Code CLI `--resume`）
  *  - 两者**互斥**（Claude Code CLI 强制：同时设置会报 "can only be used with ... if --fork-session is also specified"）
- *  - 两者都能让 SDK transcript 文件名 = sessionId，`session/getMessages` 都能读到
- *  - daemon 始终基于 transcript 存在性自行决策（resume/sessionId 由第 4 个参数传入）
+ *  - isResume 由上层 computeSdkResume() 计算后传入，必填
  *
- * **resume/sessionId 不允许出现在 overrides 里**：
- *  - 这两个是 daemon-internal 字段，由 daemon 基于 transcript 状态决策
- *  - 调用方在 overrides 里传会破坏 daemon 恢复逻辑（曾经是静默删除，现改为显式抛错）
+ *  - resume/sessionId 不允许出现在 overrides 里（daemon-internal 字段）
  *  - wire 边界也通过 SessionOpenParamsSchema 拦截，此处为防御性深度
- *
- * 用 getSessionInfo 检查 transcript 存在性：
- *  - getSessionInfo 返回非空 → transcript 存在 → 用 resume（避免 daemon 重启时撞 "already in use"）
- *  - getSessionInfo 返回空 / 抛错 → transcript 不存在 → 用 sessionId（首次创建）
  *
  * 合并语义：
  *  - overrides.disallowedTools 与 DEFAULT_DISABLED_TOOLS 合并去重
@@ -113,9 +102,11 @@ export function resolveStaleEnvOverrides(
  *  - 当提供 agentId 时，注入 BEECODEAI_AGENT_ID 环境变量
  *  - 当提供 taskId 时，注入 BEECODEAI_TASK_ID 环境变量
  *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook（如 image-read-guard）
+ *  - isResume（必填）由上层 computeSdkResume() 计算后传入，直接决策 resume/sessionId
  */
 export async function buildAgentSdkOptions(
   workdir: string,
+  isResume: boolean,
   context?: AgentContext,
   overrides?: Record<string, unknown>,
   sessionId?: string,
@@ -179,17 +170,8 @@ export async function buildAgentSdkOptions(
     }
   }
 
-  // sessionId/resume 决策：根据 transcript 是否存在
-  let useResume = false
-  if (sessionId) {
-    try {
-      const existing = await getSessionInfo(sessionId, { dir: workdir })
-      useResume = !!existing
-    } catch {
-      // getSessionInfo 抛错时回退到 sessionId，让 Claude Code 自己处理
-      useResume = false
-    }
-  }
+  // sessionId/resume 决策：isResume 由上层 computeSdkResume() 计算后传入，必填
+  const useResume: boolean = isResume
 
   // 查找系统安装的 Claude Code，优先使用系统版本
   const claudePath = await findClaudeCodePath()

@@ -90,6 +90,7 @@ export async function createRuntimeSession(
     agentContext: context,
     providerEnv,
     input: promptStream,
+    isResume,
     ...(extSessionId ? { extSessionId } : {}),
   })
 
