@@ -13,7 +13,8 @@
  *    max_tokens/refusal → error
  * 3. interrupt → session/cancel（通知，fire-and-forget），不重复发送
  * 4. close → session/close + kill 子进程
- * 5. 监听 proc exit/error → 死连接时主动终止 messages()
+ * 5. idle 崩溃检测：Promise.race input.next() vs shutdownSignal，
+ *    进程死亡时主动 yield terminated
  */
 
 import type { ChildProcess } from 'node:child_process'
@@ -56,8 +57,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private _interrupted = false
   private _firstTurn = true
-  /** 用于唤醒 messages() 的 for-await 阻塞 */
-  private _wakeup: (() => void) | null = null
 
   constructor(init: GooseSessionInit) {
     this.sessionId = init.sessionId
@@ -72,26 +71,37 @@ export class GooseRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession 方法 ────────────────────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
-    // 监听子进程崩溃（idle 时也能感知死连接）
+    // shutdown signal：进程死亡时 resolve，让 idle 状态的 input race 退出
+    let shutdownResolve: (() => void) | null = null
+    const shutdownPromise = new Promise<void>((resolve) => {
+      shutdownResolve = resolve
+    })
+
     const onProcError = (): void => {
       if (this._status !== 'dead') {
         this._status = 'dead'
-        this._wakeup?.()
+        shutdownResolve?.()
       }
     }
     this.proc.on('exit', onProcError)
     this.proc.on('error', onProcError)
-
-    // 监听 connection 关闭（SDK 层感知对端断开）
     this.conn.signal.addEventListener('abort', onProcError)
 
     try {
-      for await (const userMsg of this.input) {
-        // 如果进程已死，提前退出
-        if (this._status === 'dead') {
-          yield toSDKMessage({ type: 'terminated', reason: 'process_died' })
-          return
-        }
+      const iterator = this.input[Symbol.asyncIterator]()
+
+      while (this._status !== 'dead') {
+        // Race: 等下一个 input 或进程死亡
+        const { value: userMsg, done } = await Promise.race([
+          iterator.next(),
+          shutdownPromise.then((): { value: undefined; done: true } => ({
+            value: undefined,
+            done: true,
+          })),
+        ])
+
+        if (done) break
+        if (!userMsg) continue
 
         let text = extractTextContent(userMsg)
         if (!text) continue
@@ -104,18 +114,15 @@ export class GooseRuntimeSession implements IRuntimeSession {
 
         this._status = 'turn-running'
 
-        // 收集本轮 session/update 消息
         const pendingMessages: SDKMessage[] = []
         let turnCompleted = false
         let usage: unknown
 
-        // 注册 per-turn session/update 回调
         const handleUpdate: SessionUpdateHandler = (update) => {
           const runtimeMessages = convertSessionUpdate(update)
           for (const rm of runtimeMessages) {
             pendingMessages.push(toSDKMessage(rm))
           }
-          // 收集 usage 信息
           if ((update as Record<string, unknown>).sessionUpdate === 'usage_update') {
             const u = update as Record<string, unknown>
             if (u.used !== undefined || u.size !== undefined) {
@@ -124,10 +131,8 @@ export class GooseRuntimeSession implements IRuntimeSession {
           }
         }
 
-        // 在发 prompt 前注册回调（避免丢失事件）
         this.onUpdateConnection(handleUpdate)
 
-        // 发送 prompt（异步）
         this.conn
           .prompt({
             sessionId: this.extSessionId,
@@ -165,24 +170,17 @@ export class GooseRuntimeSession implements IRuntimeSession {
             turnCompleted = true
           })
 
-        // 消费消息：轮询 pendingMessages + turnCompleted
         while (this._status === 'turn-running') {
-          // pump pending
           while (pendingMessages.length > 0) {
             yield pendingMessages.shift()!
           }
-
           if (turnCompleted) break
           if (this._interrupted) {
-            // cancel 已在 interrupt() 中发出，标记后只发一次
             this._interrupted = false
           }
-
-          // 小 sleep 避免 CPU 空转
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
 
-        // drain 剩余的 pending（result 等）
         while (pendingMessages.length > 0) {
           yield pendingMessages.shift()!
         }
@@ -190,6 +188,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
         if (this._status === 'turn-running') {
           this._status = 'idle'
         }
+      }
+
+      // 进程已死 → yield terminated
+      if (this._status === 'dead') {
+        yield toSDKMessage({ type: 'terminated', reason: 'process_died' })
       }
     } finally {
       this.proc.off('exit', onProcError)
@@ -211,13 +214,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
     try {
       await this.conn.closeSession({ sessionId: this.extSessionId })
     } catch {
-      // ignore — session 可能已不存在
+      // ignore
     }
 
     this._cleanup()
   }
-
-  // ─── helpers ──────────────────────────────────────────────────────────
 
   private _cleanup(): void {
     if (this._status === 'dead') return
@@ -232,9 +233,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
 
 // ─── helpers ─────────────────────────────────────────────────────────────
 
-/**
- * 从 SDKUserMessage 中提取纯文本内容。
- */
 function extractTextContent(msg: SDKUserMessage): string {
   const content = (msg as unknown as Record<string, unknown>)?.message
   if (!content) return ''

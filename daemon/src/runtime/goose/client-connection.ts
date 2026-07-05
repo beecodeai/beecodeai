@@ -95,16 +95,24 @@ export async function createGooseConnection(
           }
         },
         requestPermission(params: unknown) {
-          // 默认自动允许，显式找 kind='allow' 的选项
+          // 默认自动允许，找 allow_once / allow_always
           const p = params as Record<string, unknown>
           const options = (p.options as Array<Record<string, unknown>>) ?? []
-          const allowOption = options.find((o) => (o.kind as string) === 'allow') ?? options[0]
-          return {
-            outcome: {
-              outcome: 'selected' as const,
-              optionId: String(allowOption?.optionId ?? 'allow'),
-            },
-          }
+          const allowOption = options.find(
+            (o) => (o.kind as string) === 'allow_once' || (o.kind as string) === 'allow_always',
+          )
+          return allowOption
+            ? {
+                outcome: {
+                  outcome: 'selected' as const,
+                  optionId: String(allowOption.optionId),
+                },
+              }
+            : {
+                outcome: {
+                  outcome: 'cancelled' as const,
+                },
+              }
         },
         writeTextFile(_params) {
           return {}
