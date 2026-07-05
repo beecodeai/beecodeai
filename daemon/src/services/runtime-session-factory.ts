@@ -109,10 +109,13 @@ export async function createRuntimeSession(
 }
 
 /**
- * 按 runtime 类型返回 SDK 真实 resume 信号，委托给各 runtime 的 canResume()。
+ * 按 runtime 类型返回 SDK 真实 resume 信号，统一委托给各 runtime 的 canResume()。
  *
- * - Codex：per-session app-server 进程，daemon 重启必丢 → 不可 resume
- * - Claude/OpenCode：委托给已注册的 runtime.canResume() 获取真实信号
+ * - Codex：查 DB 取 runtime_session_id，通过 app-server SDK 验证 thread 是否存在。
+ *   app-server 数据持久化于磁盘，daemon 重启后仍可 resume。
+ * - OpenCode：查 DB 取 runtime_session_id，通过 opencode server API 验证 session 是否存在。
+ *   daemon 重启后 server 内存清空 → 不可 resume。
+ * - Claude：通过 SDK getSessionInfo() 检查 workdir 下 session 文件是否存在。
  */
 export async function computeSdkResume(
   _db: ReturnType<typeof getDatabase>,
