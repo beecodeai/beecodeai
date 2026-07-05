@@ -74,8 +74,8 @@ export interface RuntimeSessionOptions {
   /** 外部 Runtime 已有会话 ID，用于 resume（Codex thread ID / OpenCode session ID 等） */
   extSessionId?: string
   /** SDK resume 信号，由 computeSdkResume() 计算后传入。
-   *  true → resume 已有 session；false → 新建；undefined → runtime 内部自查。 */
-  isResume?: boolean
+   *  true → resume 已有 session；false → 新建。 */
+  isResume: boolean
 }
 
 export interface AgentContext {

@@ -21,6 +21,7 @@ export class ClaudeRuntime implements IRuntime {
     // Claude SDK 深度配置由 buildAgentSdkOptions 构建（Claude 专有）
     const options = await buildAgentSdkOptions(
       opts.workdir,
+      opts.isResume,
       opts.agentContext,
       { env: opts.providerEnv },
       opts.sessionId,
@@ -33,7 +34,6 @@ export class ClaudeRuntime implements IRuntime {
         ],
         Stop: [...buildReplyReminderStopHooks(opts.taskId, opts.agentId)],
       },
-      opts.isResume,
     )
 
     return new ClaudeRuntimeSession({

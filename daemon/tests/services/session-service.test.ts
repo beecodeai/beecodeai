@@ -197,22 +197,22 @@ describe('buildAgentSdkOptions', () => {
   })
 
   it('sets cwd from workdir argument', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir')
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
     expect(opts.cwd).toBe('/tmp/workdir')
   })
 
   it('forces permissionMode to bypassPermissions', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir')
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
     expect(opts.permissionMode).toBe('bypassPermissions')
   })
 
   it('forces allowDangerouslySkipPermissions to true', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir')
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
     expect(opts.allowDangerouslySkipPermissions).toBe(true)
   })
 
   it('disallows Plan/Worktree/AskUserQuestion tools by default', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir')
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
     expect(opts.disallowedTools).toEqual(
       expect.arrayContaining([
         'EnterPlanMode',
@@ -235,7 +235,7 @@ describe('buildAgentSdkOptions', () => {
   })
 
   it('merges caller-provided disallowedTools with defaults, deduped', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
       disallowedTools: ['Bash', 'ExitPlanMode', 'WebSearch'],
     })
     expect(opts.disallowedTools).toEqual(
@@ -255,21 +255,21 @@ describe('buildAgentSdkOptions', () => {
   })
 
   it('rejects caller attempt to override permissionMode (safety)', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
       permissionMode: 'default',
     })
     expect(opts.permissionMode).toBe('bypassPermissions')
   })
 
   it('rejects caller attempt to disable allowDangerouslySkipPermissions (safety)', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
       allowDangerouslySkipPermissions: false,
     })
     expect(opts.allowDangerouslySkipPermissions).toBe(true)
   })
 
   it('preserves other caller-provided fields (model, maxTurns)', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
       model: 'claude-sonnet-4-6',
       maxTurns: 10,
     })
@@ -278,7 +278,7 @@ describe('buildAgentSdkOptions', () => {
   })
 
   it('handles undefined overrides gracefully', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, undefined)
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
     expect(opts.cwd).toBe('/tmp/workdir')
     expect(opts.permissionMode).toBe('bypassPermissions')
     expect(opts.allowDangerouslySkipPermissions).toBe(true)
@@ -287,7 +287,7 @@ describe('buildAgentSdkOptions', () => {
 
   describe('env.PATH injection', () => {
     it('injects project bin/ at front of PATH so agent subprocesses can find beecodeai', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       expect(opts.env).toBeDefined()
       expect(opts.env!.PATH).toBeTruthy()
       // PATH 第一段必须是项目 bin/ 目录（优先级最高，agent shell 能直接找到 beecodeai）
@@ -296,7 +296,7 @@ describe('buildAgentSdkOptions', () => {
     })
 
     it('preserves original PATH segments (agent still needs system commands)', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       // 原 PATH 必须保留在后（agent 还要用 git/node/npm 等系统命令）
       const originalPath = process.env.PATH ?? ''
       if (originalPath) {
@@ -313,7 +313,7 @@ describe('buildAgentSdkOptions', () => {
     // settings.env 属于 "flag settings" 层，优先级最高（见 commit 982a57b）。
 
     it('routes user.env to settings.env so provider vars survive settings.json override', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
         env: {
           ANTHROPIC_BASE_URL: 'https://api.example.com',
           ANTHROPIC_AUTH_TOKEN: 'sk-test-token',
@@ -338,7 +338,7 @@ describe('buildAgentSdkOptions', () => {
 
     it('does NOT merge user.env into options.env (only process.env + daemon injection)', async () => {
       // user.env 的自定义变量（非 process.env 已有的）不应出现在 options.env
-      const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
         env: {
           PROVIDER_CUSTOM_VAR: 'should-not-be-in-options-env',
         },
@@ -352,7 +352,7 @@ describe('buildAgentSdkOptions', () => {
     })
 
     it('options.env still has daemon-injected PATH (process.env for subprocess)', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
         env: { ANTHROPIC_MODEL: 'glm-5' },
       })
       // PATH 在 options.env（子进程需要找系统命令）
@@ -364,6 +364,7 @@ describe('buildAgentSdkOptions', () => {
     it('injects BEECODEAI_AGENT_ID into options.env (not settings.env)', async () => {
       const opts = await buildAgentSdkOptions(
         '/tmp/workdir',
+        false,
         undefined,
         { env: { ANTHROPIC_MODEL: 'glm-5' } },
         undefined,
@@ -374,12 +375,12 @@ describe('buildAgentSdkOptions', () => {
     })
 
     it('omits settings when user.env is empty', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       expect(opts.settings).toBeUndefined()
     })
 
     it('preserves user-provided settings fields alongside env', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
         settings: { permissions: { allow: ['Bash(*)'] } },
         env: { ANTHROPIC_MODEL: 'glm-5' },
       })
@@ -431,7 +432,7 @@ describe('buildAgentSdkOptions', () => {
           }),
         )
 
-        const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+        const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
           env: {
             ANTHROPIC_AUTH_TOKEN: 'new-token',
             ANTHROPIC_BASE_URL: 'https://api.example.com',
@@ -461,7 +462,7 @@ describe('buildAgentSdkOptions', () => {
           }),
         )
 
-        const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+        const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
           env: {
             ANTHROPIC_AUTH_TOKEN: 'glm-token',
             ANTHROPIC_BASE_URL: 'https://open.bigmodel.cn/api/anthropic',
@@ -481,7 +482,7 @@ describe('buildAgentSdkOptions', () => {
       it('does not override anything when settings.json has no env block', async () => {
         writeFileSync(settingsPath, JSON.stringify({ permissions: { allow: ['Bash(*)'] } }))
 
-        const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, {
+        const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
           env: {
             ANTHROPIC_AUTH_TOKEN: 'token',
             ANTHROPIC_BASE_URL: 'https://example.com',
@@ -500,63 +501,16 @@ describe('buildAgentSdkOptions', () => {
     })
   })
 
-  describe('sessionId vs resume selection (transcript-aware)', () => {
-    it('uses resume when transcript already exists (daemon restart)', async () => {
-      // 重启恢复场景：daemon 重启后，transcript 已存在
-      // 必须用 resume，否则 Claude Code 报 "already in use" exit 1
-      vi.mocked(getSessionInfo).mockResolvedValue({
-        sessionId: 'uuid-x',
-        summary: 'exists',
-      } as Awaited<ReturnType<typeof getSessionInfo>>)
-
-      const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, undefined, 'uuid-x')
-
-      expect(opts.resume).toBe('uuid-x')
-      expect(opts.sessionId).toBeUndefined()
-      expect(getSessionInfo).toHaveBeenCalledWith('uuid-x', { dir: '/tmp/workdir' })
-    })
-
-    it('uses sessionId when transcript does not exist (first spawn)', async () => {
-      // 首次创建场景：transcript 不存在，用 sessionId 创建
-      vi.mocked(getSessionInfo).mockResolvedValue(undefined)
-
-      const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, undefined, 'uuid-y')
-
-      expect(opts.sessionId).toBe('uuid-y')
-      expect(opts.resume).toBeUndefined()
-      expect(getSessionInfo).toHaveBeenCalledWith('uuid-y', { dir: '/tmp/workdir' })
-    })
-
+  describe('sessionId vs resume selection (isResume-driven)', () => {
     it('omits both sessionId and resume when sessionId arg is undefined', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       expect(opts.sessionId).toBeUndefined()
-      expect(opts.resume).toBeUndefined()
-      // 没 sessionId 时不该查 transcript
-      expect(getSessionInfo).not.toHaveBeenCalled()
-    })
-
-    it('falls back to sessionId when getSessionInfo throws (best effort)', async () => {
-      // SDK API 抛错时不能阻塞启动，回退到 sessionId 让 Claude Code 自己处理
-      vi.mocked(getSessionInfo).mockRejectedValue(new Error('fs permission denied'))
-
-      const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, undefined, 'uuid-z')
-
-      expect(opts.sessionId).toBe('uuid-z')
       expect(opts.resume).toBeUndefined()
     })
 
     it('uses resume when isResume=true, skipping getSessionInfo', async () => {
       // isResume 传入时直接决策，不调 getSessionInfo
-      const opts = await buildAgentSdkOptions(
-        '/tmp/workdir',
-        undefined,
-        undefined,
-        'uuid-r',
-        undefined,
-        undefined,
-        undefined,
-        true,
-      )
+      const opts = await buildAgentSdkOptions('/tmp/workdir', true, undefined, undefined, 'uuid-r')
 
       expect(opts.resume).toBe('uuid-r')
       expect(opts.sessionId).toBeUndefined()
@@ -565,16 +519,7 @@ describe('buildAgentSdkOptions', () => {
 
     it('uses sessionId when isResume=false, skipping getSessionInfo', async () => {
       // isResume=false 时直接走新建路径，不调 getSessionInfo
-      const opts = await buildAgentSdkOptions(
-        '/tmp/workdir',
-        undefined,
-        undefined,
-        'uuid-n',
-        undefined,
-        undefined,
-        undefined,
-        false,
-      )
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, undefined, 'uuid-n')
 
       expect(opts.sessionId).toBe('uuid-n')
       expect(opts.resume).toBeUndefined()
@@ -582,14 +527,14 @@ describe('buildAgentSdkOptions', () => {
     })
 
     it('rejects caller-provided resume in overrides (defense in depth)', async () => {
-      // resume/sessionId 是 daemon-internal 字段，由 daemon 基于 transcript 状态决策。
+      // resume/sessionId 是 daemon-internal 字段，由 daemon 基于 isResume 决策。
       // 调用方在 overrides 里传会破坏 daemon 恢复逻辑 —— 必须显式抛错，
       // 而不是静默删除（曾经是 delete，违背调用方意图）。
-      vi.mocked(getSessionInfo).mockResolvedValue(undefined)
 
       await expect(
         buildAgentSdkOptions(
           '/tmp/workdir',
+          false,
           undefined,
           { resume: 'caller-attempt' },
           'daemon-uuid',
@@ -598,11 +543,10 @@ describe('buildAgentSdkOptions', () => {
     })
 
     it('rejects caller-provided sessionId in overrides (defense in depth)', async () => {
-      vi.mocked(getSessionInfo).mockResolvedValue(undefined)
-
       await expect(
         buildAgentSdkOptions(
           '/tmp/workdir',
+          false,
           undefined,
           { sessionId: 'caller-attempt' },
           'daemon-uuid',
@@ -613,41 +557,47 @@ describe('buildAgentSdkOptions', () => {
 
   describe('new SDK options (settingSources, extraArgs, streaming, hooks)', () => {
     it('sets settingSources to load all config levels', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       expect(opts.settingSources).toEqual(['user', 'project', 'local'])
     })
 
     it('sets extraArgs with replay-user-messages flag', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       expect(opts.extraArgs).toEqual({ 'replay-user-messages': null })
     })
 
     it('disables includePartialMessages to reduce websocket traffic', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       expect(opts.includePartialMessages).toBe(false)
     })
 
     it('enables forwardSubagentText for subagent content', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       expect(opts.forwardSubagentText).toBe(true)
     })
 
     it('enables includeHookEvents for hook lifecycle visibility', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       expect(opts.includeHookEvents).toBe(true)
     })
   })
 
   describe('stderr hook (SDK subprocess stderr → daemon log)', () => {
     it('attaches stderr callback to options', async () => {
-      const opts = await buildAgentSdkOptions('/tmp/workdir')
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
       expect(typeof opts.stderr).toBe('function')
     })
 
     it('writes each stderr line to console.error with [sdk:stderr session=X] prefix', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       try {
-        const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, undefined, 'sid-1')
+        const opts = await buildAgentSdkOptions(
+          '/tmp/workdir',
+          false,
+          undefined,
+          undefined,
+          'sid-1',
+        )
         opts.stderr!('line 1\nline 2\n')
         expect(errSpy).toHaveBeenCalledWith('[sdk:stderr session=sid-1] line 1')
         expect(errSpy).toHaveBeenCalledWith('[sdk:stderr session=sid-1] line 2')
@@ -659,7 +609,13 @@ describe('buildAgentSdkOptions', () => {
     it('handles stderr chunk without trailing newline', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       try {
-        const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, undefined, 'sid-2')
+        const opts = await buildAgentSdkOptions(
+          '/tmp/workdir',
+          false,
+          undefined,
+          undefined,
+          'sid-2',
+        )
         opts.stderr!('single line')
         expect(errSpy).toHaveBeenCalledWith('[sdk:stderr session=sid-2] single line')
       } finally {
@@ -670,7 +626,7 @@ describe('buildAgentSdkOptions', () => {
     it('uses "unknown" prefix when sessionId is not provided', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       try {
-        const opts = await buildAgentSdkOptions('/tmp/workdir')
+        const opts = await buildAgentSdkOptions('/tmp/workdir', false)
         opts.stderr!('test')
         expect(errSpy).toHaveBeenCalledWith('[sdk:stderr session=unknown] test')
       } finally {
@@ -681,7 +637,13 @@ describe('buildAgentSdkOptions', () => {
     it('skips empty lines (no spam)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       try {
-        const opts = await buildAgentSdkOptions('/tmp/workdir', undefined, undefined, 'sid-3')
+        const opts = await buildAgentSdkOptions(
+          '/tmp/workdir',
+          false,
+          undefined,
+          undefined,
+          'sid-3',
+        )
         opts.stderr!('real line\n\n\n')
         // 只打 non-empty 行
         expect(errSpy).toHaveBeenCalledTimes(1)
