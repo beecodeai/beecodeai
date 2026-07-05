@@ -100,8 +100,16 @@ function convertToolCallUpdate(u: Record<string, unknown>): RuntimeMessage[] {
   const toolUseId = u.toolCallId as string
   if (!toolUseId) return []
 
-  const output = u.rawOutput ?? u.content ?? ''
-  const content = typeof output === 'string' ? output : JSON.stringify(output)
+  // rawOutput 优先；content 是 ToolCallContent[]，提取文本
+  const rawOutput = u.rawOutput
+  let content: string
+  if (typeof rawOutput === 'string') {
+    content = rawOutput
+  } else if (rawOutput !== undefined && rawOutput !== null) {
+    content = JSON.stringify(rawOutput)
+  } else {
+    content = extractTextFromToolContent(u.content as unknown)
+  }
 
   return [
     {
@@ -123,4 +131,25 @@ function convertPlan(u: Record<string, unknown>): RuntimeMessage[] {
       data: { plan },
     },
   ]
+}
+
+// ─── helpers ─────────────────────────────────────────────────────────────
+
+/**
+ * 从 ToolCallContent 数组中提取纯文本内容。
+ */
+function extractTextFromToolContent(content: unknown): string {
+  if (!content) return ''
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return JSON.stringify(content)
+
+  for (const item of content) {
+    if (item && typeof item === 'object') {
+      const c = item as Record<string, unknown>
+      if (c.type === 'text' && typeof c.text === 'string') {
+        return c.text
+      }
+    }
+  }
+  return ''
 }

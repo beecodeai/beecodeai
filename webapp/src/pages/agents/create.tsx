@@ -61,6 +61,7 @@ export function AgentCreate() {
     { id: 'claude', label: 'Claude Code', subtitle: 'Anthropic Claude Agent SDK' },
     { id: 'codex', label: 'Codex', subtitle: 'OpenAI Codex CLI' },
     { id: 'opencode', label: 'OpenCode', subtitle: 'OpenCode SDK (460+ forks)' },
+    { id: 'goose', label: 'Goose', subtitle: 'ACP stdio (Linux Foundation AAIF)' },
   ]
 
   const modelItems: PickerItem[] = providers.map((p) => ({

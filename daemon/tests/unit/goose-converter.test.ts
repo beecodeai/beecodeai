@@ -149,6 +149,16 @@ describe('convertSessionUpdate', () => {
     expect(msgs[0]!.content).toBe('{"result":42}')
   })
 
+  it('extracts text from ToolCallContent array', () => {
+    const msgs = convertSessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call_004',
+      status: 'completed',
+      content: [{ type: 'text', text: 'File content from content array' }],
+    })
+    expect(msgs[0]!.content).toBe('File content from content array')
+  })
+
   // ─── plan ────────────────────────────────────────────────────────────
 
   it('converts plan to system message', () => {

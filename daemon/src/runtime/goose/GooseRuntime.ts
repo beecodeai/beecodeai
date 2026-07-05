@@ -6,8 +6,10 @@
  *
  * Provider 通过环境变量注入子进程，整个 session 生命周期内不变。
  * canResume() 通过 session/load 判活。
+ * resume 时通过 session/load 恢复已有 session（抑制回放，只接新 prompt）。
  */
 
+import { BIN_DIR } from '../../services/exec-utils'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import type { GooseConfig } from './client-connection'
@@ -22,19 +24,40 @@ export class GooseRuntime implements IRuntime {
     // 1. 从 providerEnv 提取配置
     const config = mapProviderEnv(options.providerEnv)
 
+    // 注入 beecodeai 上下文 env（与 CodexRuntime 对齐）
+    if (options.agentId) {
+      config.env.BEECODEAI_AGENT_ID = options.agentId
+    }
+    config.env.BEECODEAI_TASK_ID = options.taskId
+    config.env.PATH = `${BIN_DIR}:${config.env.PATH ?? process.env.PATH ?? ''}`
+
     // 2. 创建 ACP 连接
     const { conn, proc, onUpdate } = await createGooseConnection(config, options.workdir)
 
-    // 3. session/new
-    const session = await conn.newSession({
-      cwd: options.workdir,
-      mcpServers: [],
-    })
+    // 3. 新建或恢复 session
+    let extSessionId: string
 
-    const extSessionId = session.sessionId
-    if (!extSessionId) {
-      proc.kill()
-      throw new Error('GooseRuntime: session/new returned no sessionId')
+    if (options.extSessionId && options.isResume) {
+      // Resume: 通过 session/load 恢复已有 session
+      // session/load 响应无 sessionId（只有 modes/configOptions），
+      // 使用已知的 extSessionId
+      await conn.loadSession({
+        sessionId: options.extSessionId,
+        cwd: options.workdir,
+        mcpServers: [],
+      })
+      extSessionId = options.extSessionId
+    } else {
+      // New: 创建新 session
+      const session = await conn.newSession({
+        cwd: options.workdir,
+        mcpServers: [],
+      })
+      extSessionId = session.sessionId
+      if (!extSessionId) {
+        proc.kill()
+        throw new Error('GooseRuntime: session/new returned no sessionId')
+      }
     }
 
     return new GooseRuntimeSession({

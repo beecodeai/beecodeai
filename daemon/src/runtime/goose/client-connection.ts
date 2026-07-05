@@ -44,7 +44,8 @@ export async function createGooseConnection(
   workdir: string,
 ): Promise<GooseConnection> {
   // 1. spawn goose acp 子进程
-  const proc = spawn('goose', ['acp'], {
+  // --with-builtin developer 确保 Goose 有文件读写、shell 执行等基础工具
+  const proc = spawn('goose', ['acp', '--with-builtin', 'developer'], {
     stdio: ['pipe', 'pipe', 'inherit'],
     env: {
       ...process.env,
@@ -80,13 +81,15 @@ export async function createGooseConnection(
         }
       },
       requestPermission(params: unknown) {
-        // 默认选择第一个选项（与 bypassPermissions 行为一致）
+        // 默认自动允许（与 bypassPermissions 行为一致）
+        // 显式找 kind='allow' 的选项，不依赖顺序
         const p = params as Record<string, unknown>
         const options = (p.options as Array<Record<string, unknown>>) ?? []
+        const allowOption = options.find((o) => (o.kind as string) === 'allow') ?? options[0]
         return {
           outcome: {
             outcome: 'selected' as const,
-            optionId: String(options[0]?.optionId ?? 'allow'),
+            optionId: String(allowOption?.optionId ?? 'allow'),
           },
         }
       },

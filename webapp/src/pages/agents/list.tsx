@@ -105,7 +105,9 @@ export function AgentsList() {
                         ? 'Codex'
                         : agent.runtimeType === 'opencode'
                           ? 'OpenCode'
-                          : 'Claude'}{' '}
+                          : agent.runtimeType === 'goose'
+                            ? 'Goose'
+                            : 'Claude'}{' '}
                       · {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
                       {formatDate(agent.updatedAt)}
                     </div>
