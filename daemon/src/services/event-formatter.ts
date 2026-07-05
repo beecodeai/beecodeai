@@ -218,10 +218,11 @@ function formatStageLabel(stage: string): string {
 }
 
 interface StageHint {
-  taskType: string
+  /** 重复/定时任务显示；普通任务为 null（不输出任务类型行） */
+  taskType: string | null
   currentStageText: string
-  /** discussing/developing 的"该不该动手"强指引；reviewing/prmerge/done 为 null（靠通用规则） */
-  guidance: string | null
+  /** discussing/developing 的阶段规则引用行；reviewing/prmerge/done 为 null（无对应"工作阶段"细则） */
+  stageRuleText: string | null
 }
 
 /**
@@ -230,28 +231,32 @@ interface StageHint {
  * 有效 stage = task.stage（显式最权威）?? 按任务类型默认（重复/定时 → developing，普通 → discussing）。
  * 始终返回有效结果：缺字段（Partial）也退化为"普通任务 + discussing"，避免调用方忘传字段时
  * 静默回到"无阶段信息"状态（那会重新引入 agent 不知该讨论还是实施的问题）。
+ *
+ * 阶段规则引用系统提示词的"工作阶段"章节，不在首批 prompt 重复行为细则——
+ * 系统提示词是规则唯一来源，避免两处文案漂移造成歧义。
  */
 function resolveStageHint(task: FirstPromptContext['task']): StageHint {
   const isRecurring = task.is_recurring === true
   const currentStage = task.stage ?? (isRecurring ? 'developing' : 'discussing')
 
+  // 普通任务是默认情况，不输出任务类型行；重复/定时任务需强调类型（解释为什么默认实施）
   const taskType = !isRecurring
-    ? '普通任务'
+    ? null
     : task.recurrence_rule
       ? '重复任务（定时触发）'
       : '重复任务（手动触发）'
 
-  const guidance =
+  const stageRuleText =
     currentStage === 'discussing'
-      ? '⚠️ 当前按讨论阶段：只调研、出方案、做必要验证；不要改文件/提交代码/创建 PR，等 Boss 切到 developing 或明确要求实施后再动手。'
+      ? '按系统提示词的讨论阶段规则执行。'
       : currentStage === 'developing'
-        ? '🚀 当前按实施阶段：直接推进代码、验证、汇报；不要停在"等待讨论确认"。'
+        ? '按系统提示词的实施阶段规则执行。'
         : null
 
   return {
     taskType,
     currentStageText: formatStageLabel(currentStage),
-    guidance,
+    stageRuleText,
   }
 }
 
@@ -275,18 +280,15 @@ export function buildFirstPrompt(
   const { task } = ctx
   const stageHint = resolveStageHint(task)
 
-  const header = `## 当前任务
-
-- **任务 ID**: ${task.id}
-- **标题**: ${task.title}
-- **任务类型**: ${stageHint.taskType}
-- **当前阶段**: ${stageHint.currentStageText}${
-    stageHint.guidance
-      ? `
-
-> ${stageHint.guidance}`
-      : ''
-  }`
+  const lines = ['## 当前任务', '', `- **任务 ID**: ${task.id}`, `- **标题**: ${task.title}`]
+  if (stageHint.taskType) {
+    lines.push(`- **任务类型**: ${stageHint.taskType}`)
+  }
+  lines.push(`- **当前阶段**: ${stageHint.currentStageText}`)
+  if (stageHint.stageRuleText) {
+    lines.push(`- **阶段规则**: ${stageHint.stageRuleText}`)
+  }
+  const header = lines.join('\n')
 
   const eventsText = formatBatch(events, selfAgentId)
   return eventsText ? `${header}\n\n---\n\n${eventsText}` : header

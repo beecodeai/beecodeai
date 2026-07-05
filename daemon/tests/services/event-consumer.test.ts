@@ -122,8 +122,9 @@ describe('consumeEvents', () => {
     // 不含分配标签
     expect(text).not.toContain('你已被分配到此任务')
     expect(text).not.toContain('中途加入')
-    // 首批含当前阶段（ctx 缺字段 → 默认普通任务 discussing）
+    // 首批含当前阶段 + 阶段规则引用行（ctx 缺字段 → 默认普通任务 discussing）
     expect(text).toContain('**当前阶段**: discussing（讨论）')
+    expect(text).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
   })
 
   it('首批事件不含 agents_updated → 仍输出 header（不含分配标签）', async () => {
