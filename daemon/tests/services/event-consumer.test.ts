@@ -122,6 +122,9 @@ describe('consumeEvents', () => {
     // 不含分配标签
     expect(text).not.toContain('你已被分配到此任务')
     expect(text).not.toContain('中途加入')
+    // 首批含当前阶段 + 阶段规则引用行（ctx 缺字段 → 默认普通任务 discussing）
+    expect(text).toContain('**当前阶段**: discussing（讨论）')
+    expect(text).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
   })
 
   it('首批事件不含 agents_updated → 仍输出 header（不含分配标签）', async () => {
@@ -156,6 +159,24 @@ describe('consumeEvents', () => {
     expect(text2).toContain('next')
   })
 
+  it('手动 trigger 复用 session 的后续批次不加首批阶段 header（已知边界）', async () => {
+    const { q, iter } = setup()
+    // 首批：agents_updated 建立 session
+    q.push(L(makeEvent({ id: 1, type: 'agents_updated', add: [SELF], remove: [] })))
+    await takeN(iter, 1)
+
+    // 第二批：task_triggered（手动触发复用 session）
+    q.push(L(makeEvent({ id: 2, type: 'task_triggered', author_type: 'system' })))
+    const second = await takeN(iter, 1)
+    q.close()
+
+    const text = promptOf(second[0])
+    expect(text).toContain('<task-triggered')
+    // 后续批次不加首批 header（已知边界：手动 trigger 复用 session 不重新投递阶段指引）
+    expect(text).not.toContain('## 当前任务')
+    expect(text).not.toContain('当前阶段')
+  })
+
   it('isResume=true 跳过 buildFirstPrompt，首批直接走 formatBatch', async () => {
     const { q, iter } = setup({ isResume: true })
     q.push(L(makeEvent({ id: 1, type: 'comment', author_type: 'human', content: 'resume-event' })))
@@ -167,6 +188,8 @@ describe('consumeEvents', () => {
     // 无 header，直接是事件内容
     expect(text).not.toContain('## 当前任务')
     expect(text).not.toContain('## 说明')
+    // resume 不输出阶段 header（SDK 已恢复完整历史，agent 知道自己状态）
+    expect(text).not.toContain('当前阶段')
     expect(text).toContain('<boss-comment')
     expect(text).toContain('resume-event')
   })

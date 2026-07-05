@@ -196,9 +196,68 @@ export function formatBatch(events: TaskEvent[], selfAgentId: string): string {
 }
 
 export interface FirstPromptContext {
-  task: Pick<TaskRow, 'id' | 'title'>
+  task: Pick<TaskRow, 'id' | 'title'> &
+    Partial<Pick<TaskRow, 'stage' | 'is_recurring' | 'recurrence_rule'>>
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
+}
+
+/** Stage slug → 中文标签映射（与 system-prompt.ts 的 5 个 stage 对齐） */
+const STAGE_LABELS: Record<string, string> = {
+  discussing: '讨论',
+  developing: '实施',
+  reviewing: '代码审查',
+  prmerge: '等待合并',
+  done: '完成',
+}
+
+/** 格式化为 "slug（标签）"；未知 slug 只返回原值 */
+function formatStageLabel(stage: string): string {
+  const label = STAGE_LABELS[stage]
+  return label ? `${stage}（${label}）` : stage
+}
+
+interface StageHint {
+  /** 重复/定时任务显示；普通任务为 null（不输出任务类型行） */
+  taskType: string | null
+  currentStageText: string
+  /** discussing/developing 的阶段规则引用行；reviewing/prmerge/done 为 null（无对应"工作阶段"细则） */
+  stageRuleText: string | null
+}
+
+/**
+ * 解析任务阶段提示。
+ *
+ * 有效 stage = task.stage（显式最权威）?? 按任务类型默认（重复/定时 → developing，普通 → discussing）。
+ * 始终返回有效结果：缺字段（Partial）也退化为"普通任务 + discussing"，避免调用方忘传字段时
+ * 静默回到"无阶段信息"状态（那会重新引入 agent 不知该讨论还是实施的问题）。
+ *
+ * 阶段规则引用系统提示词的"工作阶段"章节，不在首批 prompt 重复行为细则——
+ * 系统提示词是规则唯一来源，避免两处文案漂移造成歧义。
+ */
+function resolveStageHint(task: FirstPromptContext['task']): StageHint {
+  const isRecurring = task.is_recurring === true
+  const currentStage = task.stage ?? (isRecurring ? 'developing' : 'discussing')
+
+  // 普通任务是默认情况，不输出任务类型行；重复/定时任务需强调类型（解释为什么默认实施）
+  const taskType = !isRecurring
+    ? null
+    : task.recurrence_rule
+      ? '重复任务（定时触发）'
+      : '重复任务（手动触发）'
+
+  const stageRuleText =
+    currentStage === 'discussing'
+      ? '按系统提示词的讨论阶段规则执行。'
+      : currentStage === 'developing'
+        ? '按系统提示词的实施阶段规则执行。'
+        : null
+
+  return {
+    taskType,
+    currentStageText: formatStageLabel(currentStage),
+    stageRuleText,
+  }
 }
 
 /**
@@ -219,11 +278,17 @@ export function buildFirstPrompt(
   ctx: FirstPromptContext,
 ): string {
   const { task } = ctx
+  const stageHint = resolveStageHint(task)
 
-  const header = `## 当前任务
-
-- **任务 ID**: ${task.id}
-- **标题**: ${task.title}`
+  const lines = ['## 当前任务', '', `- **任务 ID**: ${task.id}`, `- **标题**: ${task.title}`]
+  if (stageHint.taskType) {
+    lines.push(`- **任务类型**: ${stageHint.taskType}`)
+  }
+  lines.push(`- **当前阶段**: ${stageHint.currentStageText}`)
+  if (stageHint.stageRuleText) {
+    lines.push(`- **阶段规则**: ${stageHint.stageRuleText}`)
+  }
+  const header = lines.join('\n')
 
   const eventsText = formatBatch(events, selfAgentId)
   return eventsText ? `${header}\n\n---\n\n${eventsText}` : header
