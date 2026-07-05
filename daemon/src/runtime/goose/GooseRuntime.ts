@@ -1,0 +1,140 @@
+/**
+ * GooseRuntime — IRuntime 的 Goose ACP 实现
+ *
+ * 每个 createSession() 独立 spawn goose acp 子进程，
+ * 通过 ACP JSON-RPC over stdio 通信。
+ *
+ * Provider 通过环境变量注入子进程，整个 session 生命周期内不变。
+ * canResume() 通过 session/load 判活。
+ */
+
+import { parseModelWithContextWindow } from '../../services/model-utils'
+import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import type { GooseConfig } from './client-connection'
+import { createGooseConnection } from './client-connection'
+import { GooseRuntimeSession } from './GooseRuntimeSession'
+
+export class GooseRuntime implements IRuntime {
+  readonly id = 'goose'
+  readonly name = 'Goose'
+
+  async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
+    // 1. 从 providerEnv 提取配置
+    const config = mapProviderEnv(options.providerEnv)
+
+    // 2. 创建 ACP 连接
+    const { conn, proc, onUpdate } = await createGooseConnection(config, options.workdir)
+
+    // 3. session/new
+    const session = await conn.newSession({
+      cwd: options.workdir,
+      mcpServers: [],
+    })
+
+    const extSessionId = session.sessionId
+    if (!extSessionId) {
+      proc.kill()
+      throw new Error('GooseRuntime: session/new returned no sessionId')
+    }
+
+    return new GooseRuntimeSession({
+      sessionId: options.sessionId,
+      extSessionId,
+      conn,
+      proc,
+      input: options.input,
+      onUpdate,
+    })
+  }
+
+  async canResume(daemonSessionId: string, workdir: string): Promise<boolean> {
+    try {
+      const { getDatabase } = await import('../../db/database')
+      const { getSession } = await import('../../db/sessions')
+      const db = getDatabase()
+      const extSessionId = getSession(db, daemonSessionId)?.runtime_session_id
+      if (!extSessionId) return false
+
+      // 尝试 loadSession 判活
+      const { conn, proc } = await createGooseConnection(
+        { provider: '', model: '', env: {} },
+        workdir,
+      )
+      try {
+        await conn.loadSession({
+          sessionId: extSessionId,
+          cwd: workdir,
+          mcpServers: [],
+        })
+        return true
+      } catch {
+        return false
+      } finally {
+        proc.kill()
+      }
+    } catch {
+      return false
+    }
+  }
+}
+
+// ─── helpers ─────────────────────────────────────────────────────────────
+
+/**
+ * 从 beecodeai 的 providerEnv 映射到 Goose 的 provider/model/env 配置。
+ *
+ * 与 OpenCode 的 resolveProviderModelInfo() 保持一致的判断逻辑：
+ *   1. ANTHROPIC_AUTH_TOKEN → anthropic provider
+ *   2. OPENAI_API_KEY → openai provider
+ */
+export function mapProviderEnv(providerEnv: Record<string, string>): GooseConfig {
+  // Anthropic 路径
+  const anthropicKey = providerEnv.ANTHROPIC_AUTH_TOKEN?.trim()
+  if (anthropicKey) {
+    const modelRaw = providerEnv.ANTHROPIC_MODEL
+    if (!modelRaw) throw new Error('GooseRuntime: ANTHROPIC_MODEL is required')
+    const parsed = parseModelWithContextWindow(modelRaw)
+    if (!parsed) throw new Error('GooseRuntime: failed to parse ANTHROPIC_MODEL')
+
+    const env: Record<string, string> = {
+      ANTHROPIC_API_KEY: anthropicKey,
+    }
+    const baseURL = providerEnv.ANTHROPIC_BASE_URL?.trim()
+    if (baseURL) {
+      env.ANTHROPIC_HOST = baseURL
+    }
+
+    return {
+      provider: 'anthropic',
+      model: parsed.clean,
+      env,
+    }
+  }
+
+  // OpenAI 路径
+  const openaiKey = providerEnv.OPENAI_API_KEY?.trim()
+  if (openaiKey) {
+    const modelRaw = providerEnv.OPENAI_MODEL
+    if (!modelRaw) throw new Error('GooseRuntime: OPENAI_MODEL is required')
+    const parsed = parseModelWithContextWindow(modelRaw)
+    if (!parsed) throw new Error('GooseRuntime: failed to parse OPENAI_MODEL')
+
+    const env: Record<string, string> = {
+      OPENAI_API_KEY: openaiKey,
+    }
+    const baseURL = providerEnv.OPENAI_BASE_URL?.trim()
+    if (baseURL) {
+      env.OPENAI_HOST = baseURL
+    }
+
+    return {
+      provider: 'openai',
+      model: parsed.clean,
+      env,
+    }
+  }
+
+  throw new Error(
+    'GooseRuntime: no valid provider config found. Set ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY in provider env.',
+  )
+}

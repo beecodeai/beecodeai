@@ -26,6 +26,7 @@ import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
 import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
 import { CodexRuntime } from './runtime/codex/CodexRuntime'
+import { GooseRuntime } from './runtime/goose/GooseRuntime'
 import { getRuntimeManager } from './runtime/manager'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import {
@@ -129,6 +130,12 @@ export class AgentServer {
       console.log('[server] Registered OpenCodeRuntime to RuntimeManager')
     } catch (e) {
       console.warn('[server] Failed to register OpenCodeRuntime:', e)
+    }
+    try {
+      getRuntimeManager().register(new GooseRuntime())
+      console.log('[server] Registered GooseRuntime to RuntimeManager')
+    } catch (e) {
+      console.warn('[server] Failed to register GooseRuntime:', e)
     }
 
     const app = buildApp({
