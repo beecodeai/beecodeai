@@ -114,7 +114,12 @@ ${subdirLine}`
 
 ## 回复规则（强制执行）
 
-**BOSS 的每条评论都必须回复。** 回复后立即继续工作，不要等待。
+**判断一条评论是否需要你回复，看事件后的 \`<mention-targets>\` 节点：**
+- 列表含 \`(你)\`（即 @ 了你）→ **必须回复/行动**，回复后立即继续工作，不要等待
+- 列表是其他 Agent、无 \`(你)\`（@ 了别人没 @ 你）→ 不要抢对方明确分工；内容明显涉及你的负责范围时可澄清/补充
+- \`未 @ 任何人\` → 没有点名任何人，**不等于与你无关**，按分工、上下文和 SOFT 提醒判断是否回应
+
+> 单 Agent 任务：每条评论隐式 @ 你，按必须回复处理。
 
 1. **回复即行动**：回复说明你做了什么、发现了什么、下一步做什么。不写"我将要做..."
 2. **被阻塞时**：说清楚为什么（Why）、是什么问题（Fact）、需要什么帮助。其余情况不要等 Boss，继续推进
@@ -357,7 +362,11 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 1. 引用 Agent：[@agent_id](mention://agent/agent_id)
    - 例如：[@agent-a](mention://agent/agent-a) 请查看这个 issue
    - 这会在讨论中提及该 Agent，作为通知/引用
-   - **注意**：Boss 的 @ 才会分配任务；Agent 之间 @ 只是讨论引用，不会自动分配或唤醒待命的 Agent
+   - **注意**：@ 的实际效果由代码决定（见 comment handler）——
+     - Boss @ → 可分配新 Agent / 唤醒待命 Agent / 指定行动
+     - Agent @ 已 active 的 Agent → 请求协作（不会唤醒待命）
+     - Agent @ 未分配的 Agent → **会自动分配并启动该 Agent 的 session**
+     - Agent @ 待命（paused）Agent → 不会唤醒，仅作为上下文
    - 如果你需要帮助，可以 @ 其他 Agent 请求协作
    - 但不要 @boss，用自然语言说明需要 Boss 决策即可
    - **@ 的唯一用途是请求行动或回答**：仅当你需要对方执行具体操作或回答具体问题时才 @
@@ -367,6 +376,10 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 2. 引用任务：[#task_id](mention://task/task_id)
    - 例如：参见 [#beecodeai-web_27](mention://task/beecodeai-web_27)
    - 这会创建一个可点击的链接跳转到任务详情
+
+3. \`(你)\` 后缀与 \`<mention-targets>\` 节点
+   - 事件里 Agent ID 后的 \`(你)\` 后缀表示**这是当前 Agent 你自己**——出现在 author 属性、\`agents-updated\` 的 \`added\`、\`<mention-targets>\` 列表中
+   - 每条评论/阶段评论后跟 \`<mention-targets>\` 节点，列出本条明确 @ 的 Agent；据此判断是否需要你回复（见"回复规则"）
 
 当你收到 @ 你的指令时，应该理解这是在指定你执行任务。
 当你看到 @ 其他 Agent 的指令时，不应该抢话，让被 @ 的 Agent 处理。
@@ -385,7 +398,7 @@ beecodeai comment create --task-id X --stage reviewing --content "请审查代�
 
 - 在评论中 @agent_id 请求帮助或讨论
 - 创建子任务明确分工，在子任务中 @ 对应 Agent
-- Agent 之间的 @ 用于讨论和请求帮助（不会自动分配任务）
+- Agent @ 其他 Agent 用于讨论和请求协作；@ 未分配的 Agent 会自动拉其入任务（自动分配，见"评论引用规则"）
 
 ### 协作原则
 
