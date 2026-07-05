@@ -40,6 +40,39 @@ describe('buildSystemPrompt', () => {
     })
   })
 
+  describe('权限限制', () => {
+    it('禁止直接向主干分支推送，主干变更走 PR/MR', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('禁止直接向')
+      expect(result).toContain('主干分支')
+      expect(result).toContain('PR/MR 合并')
+    })
+
+    it('BPR 用本地 git merge 合并到特性分支', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('BPR 合并到特性分支')
+      expect(result).toContain('git merge')
+    })
+
+    it('prmerge 阶段即 Boss 授权合并当前 PR/MR', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('授权合并当前目标 PR/MR')
+      expect(result).toContain('gh pr merge')
+    })
+
+    it('生产操作需 Boss 明确授权', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('生产数据库')
+      expect(result).toContain('Boss 明确授权')
+    })
+
+    it('旧的无条件禁止措辞已删除', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).not.toContain('BPR 也不要用')
+      expect(result).not.toContain('绝对禁止**：执行')
+    })
+  })
+
   describe('Agent 身份信息', () => {
     it('包含 Agent display_name 和 id', () => {
       const result = buildSystemPrompt(baseContext)
@@ -180,6 +213,7 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('review 通过')
       expect(result).toContain('授权合并')
+      expect(result).toContain('推进到 `prmerge` 后执行')
     })
 
     it('B2: review 意见走任务评论，禁止 gh pr comment/review', () => {
