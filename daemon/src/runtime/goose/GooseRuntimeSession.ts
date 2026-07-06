@@ -33,7 +33,6 @@ export interface GooseSessionInit {
   proc: ChildProcess
   input: AsyncIterable<SDKUserMessage>
   onUpdate(handler: SessionUpdateHandler): void
-  systemPrompt?: string
 }
 
 /** 缓冲的 chunk 类型 */
@@ -46,11 +45,9 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private readonly proc: ChildProcess
   private readonly input: AsyncIterable<SDKUserMessage>
   private readonly onUpdateConnection: (handler: SessionUpdateHandler) => void
-  private readonly systemPrompt?: string
 
   private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private _interrupted = false
-  private _firstTurn = true
 
   constructor(init: GooseSessionInit) {
     this.sessionId = init.sessionId
@@ -59,7 +56,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this.proc = init.proc
     this.input = init.input
     this.onUpdateConnection = init.onUpdate
-    this.systemPrompt = init.systemPrompt
   }
 
   // ─── IRuntimeSession 方法 ────────────────────────────────────────────
@@ -101,22 +97,8 @@ export class GooseRuntimeSession implements IRuntimeSession {
         this._status = 'turn-running'
 
         // 构建 prompt content blocks
-        const promptBlocks: Record<string, unknown>[] = []
-
-        // 首轮注入系统提示词作为 embedded context resource
-        if (this._firstTurn && this.systemPrompt) {
-          promptBlocks.push({
-            type: 'resource',
-            resource: {
-              uri: 'beecodeai://system-prompt',
-              text: this.systemPrompt,
-              mimeType: 'text/plain',
-            },
-          })
-          this._firstTurn = false
-        }
-
-        promptBlocks.push({ type: 'text', text })
+        // 系统提示词已在 createSession 时通过 Goose 扩展方法注入
+        const promptBlocks: Record<string, unknown>[] = [{ type: 'text', text }]
 
         const pendingMessages: SDKMessage[] = []
         let turnCompleted = false

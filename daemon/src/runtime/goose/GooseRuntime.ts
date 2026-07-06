@@ -62,8 +62,24 @@ export class GooseRuntime implements IRuntime {
       throw err
     }
 
-    // 构建系统提示词（与 Claude/Codex 对齐：Agent 身份、Repo 信息、工具指南）
-    const systemPrompt = options.agentContext ? buildSystemPrompt(options.agentContext) : undefined
+    // 注入系统提示词（Goose ACP 扩展方法：_goose/unstable/session/system-prompt/set）
+    if (options.agentContext) {
+      const systemPrompt = buildSystemPrompt(options.agentContext)
+      try {
+        await conn.extMethod('_goose/unstable/session/system-prompt/set', {
+          sessionId: extSessionId,
+          mode: 'append',
+          key: 'beecodeai',
+          text: systemPrompt,
+        })
+      } catch (err) {
+        proc.kill()
+        const msg = err instanceof Error ? err.message : String(err)
+        throw new Error(
+          `GooseRuntime: failed to set system prompt. Ensure goose >= 1.41.0 is installed. ${msg}`,
+        )
+      }
+    }
 
     return new GooseRuntimeSession({
       sessionId: options.sessionId,
@@ -72,7 +88,6 @@ export class GooseRuntime implements IRuntime {
       proc,
       input: options.input,
       onUpdate,
-      systemPrompt,
     })
   }
 
