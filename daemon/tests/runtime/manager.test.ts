@@ -81,9 +81,9 @@ describe('RuntimeManager', () => {
       'opencode',
       'codebuddy',
       'goose',
-      'mimo',
+      'mimocode',
       'qwencode',
-      'kimi-code',
+      'kimicode',
     ])
   })
 

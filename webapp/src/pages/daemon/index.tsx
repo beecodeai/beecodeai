@@ -22,6 +22,7 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { DaemonInfo, DaemonMemory, DaemonMemorySession } from '@/lib/sdk/modules/daemon'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
@@ -51,13 +52,6 @@ function memoryBarColor(pct: number): string {
   if (pct > 0.8) return 'bg-destructive'
   if (pct > 0.5) return 'bg-yellow-500'
   return 'bg-primary'
-}
-
-const RUNTIME_COLORS: Record<string, string> = {
-  claude: 'bg-orange-500/10 text-orange-600',
-  codex: 'bg-purple-500/10 text-purple-600',
-  opencode: 'bg-blue-500/10 text-blue-600',
-  goose: 'bg-teal-500/10 text-teal-600',
 }
 
 // ============================================================================
@@ -490,13 +484,8 @@ function SessionRow({
           <p className="text-[15px] text-foreground truncate font-medium">{label}</p>
           <div className="flex items-center gap-2 mt-0.5">
             <span className="text-xs text-muted-foreground">{agentLabel}</span>
-            <span
-              className={cn(
-                'text-[10px] px-1.5 py-0.5 rounded-full font-medium',
-                RUNTIME_COLORS[session.runtime_type] || 'bg-muted text-muted-foreground',
-              )}
-            >
-              {session.runtime_type}
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium bg-muted text-muted-foreground">
+              {getRuntimeLabel(session.runtime_type)}
             </span>
           </div>
         </button>

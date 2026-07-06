@@ -7,11 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import {
-  convertEvent,
-  getDeltaText,
-  getDeltaTurnId,
-} from '../../../src/runtime/kimi-code/converter'
+import { convertEvent, getDeltaText, getDeltaTurnId } from '../../../src/runtime/kimicode/converter'
 import { toSDKMessage } from '../../../src/runtime/types'
 
 // ─── tool.call.started ────────────────────────────────────────────────

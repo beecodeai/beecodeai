@@ -19,9 +19,9 @@ export const RUNTIME_TYPES = [
   'opencode',
   'codebuddy',
   'goose',
-  'mimo',
+  'mimocode',
   'qwencode',
-  'kimi-code',
+  'kimicode',
 ] as const
 export type RuntimeType = (typeof RUNTIME_TYPES)[number]
 

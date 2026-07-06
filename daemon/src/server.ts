@@ -159,7 +159,7 @@ export class AgentServer {
       console.warn('[server] Failed to register QwenCodeRuntime:', e)
     }
     try {
-      const { KimiCodeRuntime } = require('./runtime/kimi-code/KimiCodeRuntime')
+      const { KimiCodeRuntime } = require('./runtime/kimicode/KimiCodeRuntime')
       getRuntimeManager().register(new KimiCodeRuntime())
       console.log('[server] Registered KimiCodeRuntime to RuntimeManager')
     } catch (e) {
@@ -300,11 +300,11 @@ export class AgentServer {
       const agents = listAgents(db)
       const providers = listModelProviders(db)
 
-      // runtime_type → serveCommand 映射（opencode→opencode, mimo→mimo）
-      const opencodeFamilyTypes = ['opencode', 'mimo'] as const
+      // runtime_type → serveCommand 映射（mimocode→mimo, opencode→opencode）
+      const opencodeFamilyTypes = ['opencode', 'mimocode'] as const
 
       for (const rt of opencodeFamilyTypes) {
-        const serveCommand = rt // currently 1:1 mapping
+        const serveCommand = rt === 'mimocode' ? 'mimo' : rt
         const agentProviderIds = new Set<string>()
         for (const a of agents) {
           if (a.runtime_type === rt && a.provider_id) {

@@ -136,14 +136,13 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
   }
 
   // ═══ OpenCode / MiMo 路径：session.messages() REST API ═══
-  if (session.runtime_type === 'opencode' || session.runtime_type === 'mimo') {
+  if (session.runtime_type === 'opencode' || session.runtime_type === 'mimocode') {
     if (!session.runtime_session_id) {
       // 新建 session 尚未有 opencode/mimo session ID → 返回空
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
 
-    // serveCommand = runtime_type（当前 1:1 映射）
-    const serveCommand = session.runtime_type
+    const serveCommand = session.runtime_type === 'mimocode' ? 'mimo' : session.runtime_type
 
     try {
       const { getOpencodeServerUrl } = await import('../services/opencode-server')

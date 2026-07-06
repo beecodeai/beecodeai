@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   KimiCodeRuntimeSession,
   type KimiSessionInit,
-} from '../../../src/runtime/kimi-code/KimiCodeRuntimeSession'
+} from '../../../src/runtime/kimicode/KimiCodeRuntimeSession'
 
 /** 创建 SDKUserMessage（纯文本 prompt） */
 function userText(text: string): SDKUserMessage {

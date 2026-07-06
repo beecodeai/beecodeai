@@ -265,7 +265,7 @@ async function doOpen(
 
   // OpenCode 协议族：注入 OPENCODE_PROVIDER_ID
   if (
-    (runtimeType === 'opencode' || runtimeType === 'mimo') &&
+    (runtimeType === 'opencode' || runtimeType === 'mimocode') &&
     !providerEnv.OPENCODE_PROVIDER_ID &&
     agent.provider_id
   ) {
@@ -279,7 +279,7 @@ async function doOpen(
     runtimeType === 'opencode' ||
     runtimeType === 'codebuddy' ||
     runtimeType === 'goose' ||
-    runtimeType === 'mimo'
+    runtimeType === 'mimocode'
   ) {
     extConfig = {
       resolveExtSessionId: (sid) => getSession(db, sid)?.runtime_session_id || undefined,
