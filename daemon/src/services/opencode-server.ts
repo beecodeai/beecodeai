@@ -253,15 +253,18 @@ async function startCompatServer(
     stdio: 'pipe',
   })
 
-  // stdout 监听 — 解析就绪 URL（主信号）
+  // stdout 累积 + server URL 捕获
   let stdoutBuffer = ''
+  let pendingUrl: string | null = null
   const onStdout = (chunk: Buffer) => {
     stdoutBuffer += chunk.toString()
+    // 逐行扫描 server listening URL
     const lines = stdoutBuffer.split('\n')
     for (const line of lines) {
       const url = parseListeningUrl(line)
       if (url) {
         console.log(`[opencode-server] "${serveCommand}" stdout: ${line.trim()}`)
+        pendingUrl = url
       }
     }
   }
@@ -286,59 +289,49 @@ async function startCompatServer(
     const healthTimeout = 30_000
     let settled = false
 
-    // 清理所有事件监听器和缓冲区
     const cleanup = () => {
       if (settled) return
       settled = true
+      clearInterval(pollInterval)
       proc.stdout?.removeListener('data', onStdout)
       proc.stderr?.removeListener('data', onStderr)
       proc.removeListener('exit', onExit)
       proc.removeListener('error', onError)
       stdoutBuffer = ''
+      pendingUrl = null
     }
 
-    // 通过 stdout 正则解析 server URL，健康检查做二次确认
-    const resolveWithUrl = async (url: string) => {
-      const label = `[opencode-server] "${serveCommand}"`
-      const healthy = await waitForHealth(url, 5000)
-      if (healthy) {
-        cleanup()
-        console.log(`${label} ready at ${url}`)
-        resolve({
-          url,
-          close() {
-            try {
-              proc.kill('SIGTERM')
-            } catch {
-              // already dead
-            }
-          },
-        })
-      } else {
-        // stdout 声称就绪但健康检查失败 → 继续等（可能是瞬时问题）
-        console.warn(`${label} stdout reported ${url} but health check failed, continuing...`)
-      }
-    }
-
-    // overlay 覆盖 stdout 监听：每次新数据到来时扫描完整 buffer
-    const scanBuffer = () => {
+    // 轮询 pendingUrl（stdout 捕获）→ 健康检查确认
+    const checkUrl = async () => {
       if (settled) return
-      const lines = stdoutBuffer.split('\n')
-      for (const line of lines) {
-        const url = parseListeningUrl(line)
-        if (url) {
-          resolveWithUrl(url)
+      if (pendingUrl && !settled) {
+        const healthy = await waitForHealth(pendingUrl, 5000)
+        if (healthy) {
+          cleanup()
+          console.log(`[opencode-server] "${serveCommand}" ready at ${pendingUrl}`)
+          const url = pendingUrl
+          resolve({
+            url,
+            close() {
+              try {
+                proc.kill('SIGTERM')
+              } catch {
+                // already dead
+              }
+            },
+          })
           return
         }
+        // 健康检查失败 → 重置 pendingUrl，继续等
+        console.warn(
+          `[opencode-server] "${serveCommand}" stdout reported ${pendingUrl} but health check failed, retrying...`,
+        )
+        pendingUrl = null
       }
     }
 
-    // 替换 stdout handler：同时扫描 URL + 做 regular log
-    proc.stdout?.removeListener('data', onStdout)
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      stdoutBuffer += chunk.toString()
-      scanBuffer()
-    })
+    // 每 500ms 检查是否有新 URL
+    const pollInterval = setInterval(checkUrl, 500)
 
     const onExit = (code: number | null) => {
       cleanup()
