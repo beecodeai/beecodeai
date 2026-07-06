@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, resolveLang } from '@/lib/shiki'
 
 interface CodeBlockProps {
@@ -23,7 +23,7 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
   const rawCode = String(children || '').replace(/\n$/, '')
 
   const [html, setHtml] = useState<string>('')
-  const [copied, setCopied] = useState(false)
+  const { copy, copied } = useClipboard()
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -46,16 +46,7 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
   }, [rawCode, lang])
 
   const handleCopy = () => {
-    navigator.clipboard
-      .writeText(rawCode)
-      .then(() => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      })
-      .catch((e) => {
-        console.warn('[CodeBlock] clipboard write failed:', e)
-        toast.error('复制失败')
-      })
+    copy(rawCode)
   }
 
   const lineCount = rawCode.split('\n').length

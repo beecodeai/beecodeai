@@ -7,7 +7,7 @@
 
 import { FilePen, FilePlus, FileText } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { cn } from '@/lib/utils'
 import { generateUnifiedDiff } from '@/utils/line-diff'
@@ -32,7 +32,7 @@ interface ShikiCodeBlockProps {
 
 export function ShikiCodeBlock({ code, lang, filename, className }: ShikiCodeBlockProps) {
   const [html, setHtml] = useState<string>('')
-  const [copied, setCopied] = useState(false)
+  const { copy, copied } = useClipboard()
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -53,16 +53,7 @@ export function ShikiCodeBlock({ code, lang, filename, className }: ShikiCodeBlo
   }, [code, lang])
 
   const handleCopy = () => {
-    navigator.clipboard
-      .writeText(code)
-      .then(() => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      })
-      .catch((e) => {
-        console.warn('[FileToolViews] clipboard write failed:', e)
-        toast.error('复制失败')
-      })
+    copy(code)
   }
 
   const lineCount = code.split('\n').length
@@ -112,19 +103,10 @@ function FilePathHeader({
   filePath: string
   badge?: string
 }) {
-  const [copied, setCopied] = useState(false)
+  const { copy, copied } = useClipboard()
 
   const handleCopy = () => {
-    navigator.clipboard
-      .writeText(filePath)
-      .then(() => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      })
-      .catch((e) => {
-        console.warn('[FilePathHeader] clipboard write failed:', e)
-        toast.error('复制失败')
-      })
+    copy(filePath)
   }
 
   return (

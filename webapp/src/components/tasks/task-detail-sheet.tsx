@@ -4,12 +4,12 @@
  * 信息分组：标题 / 任务 ID（可复制）/ 状态 / 阶段（纯展示）/ Agent（可待命/恢复）/ 统计 / 时间 / 重复配置
  * 点击 DrawerHeader 右上角铅笔图标跳转 Task 编辑页。
  */
-import { Copy, Pause, Pencil, Play, UserMinus } from 'lucide-react'
+import { Check, Copy, Pause, Pencil, Play, UserMinus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
@@ -51,6 +51,7 @@ export function TaskDetailSheet({
   const [actionId, setActionId] = useState<string | null>(null)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [pendingMoving, setPendingMoving] = useState(false)
+  const { copy, copied } = useClipboard()
 
   const hasAnyAgent = task.agentIds.length > 0 || task.pausedAgentIds.length > 0
 
@@ -71,14 +72,9 @@ export function TaskDetailSheet({
     navigate(`/home/tasks/${task.id}/edit`)
   }
 
-  const handleCopyTaskId = async () => {
+  const handleCopyTaskId = () => {
     const markdown = `[#${task.id}](mention://task/${task.id})`
-    try {
-      await navigator.clipboard.writeText(markdown)
-      toast.success('已复制任务引用')
-    } catch {
-      toast.error('复制失败')
-    }
+    copy(markdown)
   }
 
   const handlePauseAgent = async (agentId: string) => {
@@ -140,8 +136,8 @@ export function TaskDetailSheet({
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] font-medium text-slate-600 hover:bg-slate-100 active:scale-95 transition-all shrink-0"
               title="复制任务引用（mention markdown）"
             >
-              <Copy size={12} />
-              复制
+              {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
+              {copied ? '已复制' : '复制'}
             </button>
           </div>
 

@@ -10,6 +10,7 @@
 
 import { Check, Copy, Maximize2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { renderMermaid } from '@/lib/mermaid'
 import { SvgPreviewModal } from './svg-preview-modal'
 
@@ -22,7 +23,7 @@ export function MermaidBlock({ definition, isStreaming }: MermaidBlockProps) {
   const [svg, setSvg] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const { copy, copied } = useClipboard()
   const [previewOpen, setPreviewOpen] = useState(false)
   const reactId = useId()
   const idRef = useRef(`mermaid-${reactId.replace(/:/g, '')}`)
@@ -61,12 +62,7 @@ export function MermaidBlock({ definition, isStreaming }: MermaidBlockProps) {
           </span>
           <button
             type="button"
-            onClick={() => {
-              navigator.clipboard.writeText(definition).then(() => {
-                setCopied(true)
-                setTimeout(() => setCopied(false), 1500)
-              })
-            }}
+            onClick={() => copy(definition)}
             className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
           >
             {copied ? '已复制' : '复制'}
@@ -93,12 +89,7 @@ export function MermaidBlock({ definition, isStreaming }: MermaidBlockProps) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                navigator.clipboard.writeText(definition).then(() => {
-                  setCopied(true)
-                  setTimeout(() => setCopied(false), 1500)
-                })
-              }}
+              onClick={() => copy(definition)}
               className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
             >
               {copied ? (

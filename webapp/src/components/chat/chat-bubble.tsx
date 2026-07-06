@@ -8,7 +8,7 @@
  */
 import { Check, Loader2 } from 'lucide-react'
 import { useCallback, useState } from 'react'
-import { toast } from 'sonner'
+import { useClipboard } from '@/hooks/use-clipboard'
 import type { ContentBlock } from '@/types/chat'
 import { BlockRenderer } from './blocks/block-renderer'
 import { ImagePreviewModal } from './image-preview-modal'
@@ -24,21 +24,12 @@ interface UserBubbleProps {
 }
 
 export function UserBubble({ content, imageUrls, sendStatus }: UserBubbleProps) {
-  const [copied, setCopied] = useState(false)
+  const { copy, copied } = useClipboard()
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const handleClosePreview = useCallback(() => setPreviewUrl(null), [])
 
   const handleCopy = () => {
-    navigator.clipboard
-      .writeText(content)
-      .then(() => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      })
-      .catch((e) => {
-        console.warn('[ChatBubble] clipboard write failed:', e)
-        toast.error('复制失败')
-      })
+    copy(content)
   }
 
   const hasImages = imageUrls && imageUrls.length > 0

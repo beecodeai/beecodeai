@@ -16,8 +16,8 @@
 
 import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, Loader2 } from 'lucide-react'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
+import { useClipboard } from '@/hooks/use-clipboard'
 import type { CommentEvent } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { formatDateTime } from '@/utils/time-format.js'
@@ -82,27 +82,10 @@ export const CommentCard = memo(function CommentCard({
   }, [onToggleExpand])
 
   // 复制评论 Markdown 内容
-  const [copied, setCopied] = useState(false)
-  const timerRef = useRef<ReturnType<typeof setTimeout>>(null)
+  const { copy, copied } = useClipboard()
   const handleCopy = useCallback(() => {
-    navigator.clipboard
-      .writeText(comment.content)
-      .then(() => {
-        setCopied(true)
-        if (timerRef.current) clearTimeout(timerRef.current)
-        timerRef.current = setTimeout(() => setCopied(false), 1500)
-      })
-      .catch((e) => {
-        console.warn('[CommentCard] clipboard write failed:', e)
-        toast.error('复制失败')
-      })
-  }, [comment.content])
-  // 卸载时清理定时器
-  useLayoutEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current)
-    }
-  }, [])
+    copy(comment.content)
+  }, [comment.content, copy])
 
   return (
     <div className={cn('flex flex-col w-full min-w-0', isHuman ? 'items-end' : 'items-start')}>

@@ -6,25 +6,15 @@
  */
 
 import { Terminal } from 'lucide-react'
-import { useState } from 'react'
-import { toast } from 'sonner'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { parseBashInput, parseBashResult } from '@/utils/tool-result-parser'
 import { ShikiCodeBlock } from './file-tool-views'
 
 function BashPathHeader({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false)
+  const { copy, copied } = useClipboard()
 
   const handleCopy = () => {
-    navigator.clipboard
-      .writeText(command)
-      .then(() => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      })
-      .catch((e) => {
-        console.warn('[BashPathHeader] clipboard write failed:', e)
-        toast.error('复制失败')
-      })
+    copy(command)
   }
 
   return (
