@@ -27,7 +27,11 @@ export { getFirstTaskEventId, listCommentEvents, listTaskEvents } from './task-e
  *
  * @returns 写入数据库后的事件（id 已填充为自增主键），不突变入参
  */
-export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabase()): TaskEvent {
+export function handleTaskEventSync(
+  event: TaskEvent,
+  db: DrizzleDb = getDatabase(),
+  opts?: { skipReopen?: boolean },
+): TaskEvent {
   // 安全网：agent 事件必须有 author_task_id（内部路径兜底）
   // human/system 事件不需要，null/undefined 都合法
   if (event.author_type === 'agent' && event.author_task_id === undefined) {
@@ -77,7 +81,7 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
   }
 
   // 3. 双写：push TaskEvent 到该 task 所有已有 TurnQueue 的 session（不过滤）
-  pushEventToActiveSessions(db, eventWithId)
+  pushEventToActiveSessions(db, eventWithId, opts)
 
   return eventWithId
 }
@@ -87,8 +91,11 @@ export function handleTaskEventSync(event: TaskEvent, db: DrizzleDb = getDatabas
  *
  * 普通场景使用此函数；事务内请用 handleTaskEventSync。
  */
-export async function handleTaskEvent(event: TaskEvent): Promise<TaskEvent> {
-  const eventWithId = handleTaskEventSync(event)
+export async function handleTaskEvent(
+  event: TaskEvent,
+  opts?: { skipReopen?: boolean },
+): Promise<TaskEvent> {
+  const eventWithId = handleTaskEventSync(event, undefined, opts)
   // 4. 广播 WebSocket 事件
   broadcastTaskEvent(eventWithId)
   return eventWithId
