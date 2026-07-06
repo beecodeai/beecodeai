@@ -270,7 +270,12 @@ async function doOpen(
 
   // 构建 extSessionConfig（Claude 不需要）
   let extConfig: ExtSessionConfig | undefined
-  if (runtimeType === 'codex' || runtimeType === 'opencode' || runtimeType === 'codebuddy' || runtimeType === 'goose') {
+  if (
+    runtimeType === 'codex' ||
+    runtimeType === 'opencode' ||
+    runtimeType === 'codebuddy' ||
+    runtimeType === 'goose'
+  ) {
     extConfig = {
       resolveExtSessionId: (sid) => getSession(db, sid)?.runtime_session_id || undefined,
       persistExtSessionId: (sid, rs) => {

@@ -170,7 +170,10 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     try {
       const { getCodeBuddyHistory } = await import('../runtime/codebuddy/history')
       let providerEnv: Record<string, string> = {}
-      const provider = getModelProvider(getDatabase(), session.agent_id ? (getAgent(getDatabase(), session.agent_id)?.provider_id ?? '') : '')
+      const provider = getModelProvider(
+        getDatabase(),
+        session.agent_id ? (getAgent(getDatabase(), session.agent_id)?.provider_id ?? '') : '',
+      )
       if (provider) providerEnv = provider.env
       const messages = await getCodeBuddyHistory({
         sessionId: session.runtime_session_id,
