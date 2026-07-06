@@ -72,12 +72,15 @@ async function connectAndSubscribe() {
       if (data.type === 'session-event') {
         const ev = data.event
         events.push(ev)
-        if (ev.type === 'SDKMessage' && ev.message) {
-          const mt = ev.message.type + (ev.message.subtype ? '/' + ev.message.subtype : '')
-          if (mt !== 'system/status') {
+        if (ev.type === 'SDKMessage') {
+        const msg = ev.data
+        if (msg) {
+          const mt = (msg.type || '?') + (msg.subtype ? '/' + msg.subtype : '')
+          if (mt !== 'system/status' && mt !== '?/undefined') {
             log(`  WS SDKMessage: ${mt}`)
           }
         }
+      }
       }
       if (data.type === 'task-event') {
         events.push({ type: 'task-event', event: data.event })
@@ -171,13 +174,17 @@ async function main() {
     }
 
     // Check if turn completed (assistant or result in events)
-    const hasResult = events.some((e) => {
-      if (e.type === 'SDKMessage' && e.message) {
-        return e.message.type === 'result' || e.message.type === 'assistant'
-      }
-      return false
-    })
-    if (hasResult) {
+    const hasAssistant = events.some(
+      (e) => e.type === 'SDKMessage' && e.data?.type === 'assistant',
+    )
+    if (hasAssistant) {
+      log(`got assistant after ${(i + 1) * 2}s`)
+    }
+    // 必须等 result 才算 turn 完成
+    const turnDone = events.some(
+      (e) => e.type === 'SDKMessage' && e.data?.type === 'result',
+    )
+    if (turnDone) {
       log(`turn completed after ${(i + 1) * 2}s`)
       break
     }
@@ -190,8 +197,8 @@ async function main() {
   log('\n=== Step 8: 验证 WS 消息 ===')
   const sdkMessages = events.filter((e) => e.type === 'SDKMessage')
   log(`收到 ${sdkMessages.length} 条 SDKMessage`)
-  const hasAssistant = sdkMessages.some((e) => e.message?.type === 'assistant')
-  const hasResult = sdkMessages.some((e) => e.message?.type === 'result')
+  const hasAssistant = sdkMessages.some((e) => e.data?.type === 'assistant')
+  const hasResult = sdkMessages.some((e) => e.data?.type === 'result')
   log(`assistant: ${hasAssistant ? '✅' : '❌'}  result: ${hasResult ? '✅' : '❌'}`)
   if (!hasAssistant || !hasResult) fail('WS 未收到 assistant/result')
 
