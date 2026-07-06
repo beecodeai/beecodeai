@@ -219,15 +219,11 @@ export function TaskList() {
     [triggerTask],
   )
 
-  const handleRetry = useCallback(async () => {
-    try {
-      await fetchTasks()
-    } catch (_e) {
-      // 错误已设置到 taskStore
-    }
+  const handleRetry = useCallback(() => {
+    fetchTasks()
   }, [fetchTasks])
 
-  const handleCopyError = useCallback(() => {
+  const handleCopyError = useCallback(async () => {
     const now = new Date()
     const timeStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
     const text = `BeeCodeAI 错误报告
@@ -235,8 +231,12 @@ export function TaskList() {
 错误: ${error || '未知错误'}
 详情:
 ${errorDetail || '无详细信息'}`
-    navigator.clipboard.writeText(text)
-    toast.success('错误信息已复制')
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success('错误信息已复制')
+    } catch {
+      toast.error('复制失败，请手动复制')
+    }
   }, [error, errorDetail])
 
   // Comment preview 派生函数：从已订阅的 eventLogs 取最后一条 comment

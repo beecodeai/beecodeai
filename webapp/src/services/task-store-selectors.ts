@@ -83,6 +83,6 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
 
     getTask: (id: string) => get().tasks[id],
 
-    clearError: () => set({ error: null }),
+    clearError: () => set({ error: null, errorDetail: null }),
   }
 }
