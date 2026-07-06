@@ -130,6 +130,8 @@ vi.mock('../../src/runtime/manager.js', () => {
       listRegistered: vi.fn(() => ['claude', 'codex', 'opencode']),
       listSupported: vi.fn(() => ['claude', 'codex', 'opencode']),
     })),
+    isOpencodeFamily: vi.fn((type: string) => type === 'opencode' || type === 'mimocode'),
+    runtimeToServeCommand: vi.fn((type: string) => (type === 'mimocode' ? 'mimo' : type)),
   }
 })
 

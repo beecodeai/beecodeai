@@ -12,7 +12,7 @@ import { listModelProviders } from '../db/model-providers'
 import { listUnfinishedSessions } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
-import { getRuntimeManager } from '../runtime/manager'
+import { getRuntimeManager, runtimeToServeCommand } from '../runtime/manager'
 import {
   type DaemonInfoOut,
   DaemonInfoSchema,
@@ -79,7 +79,7 @@ export const handleOpencodeServerRestart: RpcHandler<
   const providerMap = new Map<string, Set<string>>()
   const opencodeFamilyTypes = ['opencode', 'mimocode'] as const
   for (const rt of opencodeFamilyTypes) {
-    const serveCommand = rt === 'mimocode' ? 'mimo' : rt
+    const serveCommand = runtimeToServeCommand(rt)
     const ids = new Set<string>()
     for (const a of agents) {
       if (a.runtime_type === rt && a.provider_id) {

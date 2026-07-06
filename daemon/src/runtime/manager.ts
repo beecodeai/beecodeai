@@ -28,6 +28,20 @@ export type RuntimeType = (typeof RUNTIME_TYPES)[number]
 /** 默认 runtime type */
 export const DEFAULT_RUNTIME_TYPE: RuntimeType = 'claude'
 
+/** OpenCode 协议族 runtime types */
+const OPENCODE_FAMILY = ['opencode', 'mimocode'] as const satisfies readonly string[]
+
+/** 判断 runtime type 是否属于 OpenCode 协议族 */
+export function isOpencodeFamily(runtimeType: string): boolean {
+  return (OPENCODE_FAMILY as readonly string[]).includes(runtimeType)
+}
+
+/** runtime_type → serveCommand 映射（mimocode→mimo，其余 1:1） */
+export function runtimeToServeCommand(runtimeType: string): string {
+  if (runtimeType === 'mimocode') return 'mimo'
+  return runtimeType
+}
+
 export class RuntimeManager {
   private readonly runtimes = new Map<string, IRuntime>()
 

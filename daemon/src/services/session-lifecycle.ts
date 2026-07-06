@@ -21,7 +21,7 @@ import { listTaskEvents } from '../handlers/task-event'
 import type { CodeBuddyRuntimeSession } from '../runtime/codebuddy/CodeBuddyRuntimeSession'
 import type { CodexRuntimeSession } from '../runtime/codex/CodexRuntimeSession'
 import type { GooseRuntimeSession } from '../runtime/goose/GooseRuntimeSession'
-import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
+import { getRuntimeManager, isOpencodeFamily, type RuntimeManager } from '../runtime/manager'
 import type { OpenCodeRuntimeSession } from '../runtime/opencode/OpenCodeRuntimeSession'
 import type { SessionRegistry } from '../session/registry'
 import type { FirstPromptContext } from './event-formatter'
@@ -264,11 +264,7 @@ async function doOpen(
   }
 
   // OpenCode 协议族：注入 OPENCODE_PROVIDER_ID
-  if (
-    (runtimeType === 'opencode' || runtimeType === 'mimocode') &&
-    !providerEnv.OPENCODE_PROVIDER_ID &&
-    agent.provider_id
-  ) {
+  if (isOpencodeFamily(runtimeType) && !providerEnv.OPENCODE_PROVIDER_ID && agent.provider_id) {
     providerEnv = { ...providerEnv, OPENCODE_PROVIDER_ID: agent.provider_id }
   }
 
