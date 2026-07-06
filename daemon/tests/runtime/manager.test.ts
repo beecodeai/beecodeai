@@ -83,6 +83,7 @@ describe('RuntimeManager', () => {
       'goose',
       'mimo',
       'qwencode',
+      'kimi-code',
     ])
   })
 

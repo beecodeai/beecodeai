@@ -1,0 +1,99 @@
+/**
+ * KimiCodeRuntime — IRuntime 的 Kimi Code SDK 实现
+ *
+ * 通过 @botiverse/kimi-code-sdk 进程内 SDK 驱动 Kimi Code 引擎。
+ *
+ * 配置方式：通过 KIMI_MODEL_* 环境变量纯内存注入（不写 config.toml），
+ * SDK 的 applyEnvModelConfig 在构造 harness 时同步读取 env。
+ *
+ * Provider：复用 daemon 已有的 ANTHROPIC_* / OPENAI_* / KIMI_* 环境变量，
+ * 桥接到 KIMI_MODEL_PROVIDER_TYPE / KIMI_MODEL_API_KEY / KIMI_MODEL_NAME。
+ *
+ * Harness：per-session（避免不同 API key 互相覆盖）。
+ * canResume：listSessions() 匹配（创建时 id 已对齐）。
+ */
+
+import { parseModelWithContextWindow } from '../../services/model-utils'
+import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import { KimiCodeRuntimeSession } from './KimiCodeRuntimeSession'
+
+export class KimiCodeRuntime implements IRuntime {
+  readonly id = 'kimi-code'
+  readonly name = 'Kimi Code'
+
+  async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
+    const env = opts.providerEnv
+    const apiKey = env.ANTHROPIC_API_KEY || env.OPENAI_API_KEY || env.KIMI_API_KEY
+    if (!apiKey) {
+      throw new Error(
+        'KimiCodeRuntime: no API key found in provider env ' +
+          '(need ANTHROPIC_API_KEY, OPENAI_API_KEY, or KIMI_API_KEY)',
+      )
+    }
+
+    // dynamic import 隔离 zod v4
+    // 注意：必须先 await import，再设 env + 构造 harness，确保"设 env →
+    // createKimiHarness"在同一同步段（JS 单线程保证并发安全）。
+    const { createKimiHarness } = await import('@botiverse/kimi-code-sdk')
+
+    // 桥接 daemon provider env → Kimi SDK env（同一同步段，无 await）
+    if (env.ANTHROPIC_API_KEY) {
+      process.env.KIMI_MODEL_PROVIDER_TYPE = 'anthropic'
+      process.env.KIMI_MODEL_API_KEY = env.ANTHROPIC_API_KEY
+      process.env.KIMI_MODEL_BASE_URL = env.ANTHROPIC_BASE_URL || ''
+      const parsed = parseModelWithContextWindow(env.ANTHROPIC_MODEL)
+      process.env.KIMI_MODEL_NAME = parsed?.clean || env.ANTHROPIC_MODEL || ''
+    } else if (env.OPENAI_API_KEY) {
+      process.env.KIMI_MODEL_PROVIDER_TYPE = 'openai'
+      process.env.KIMI_MODEL_API_KEY = env.OPENAI_API_KEY
+      process.env.KIMI_MODEL_BASE_URL = env.OPENAI_BASE_URL || ''
+      const parsed = parseModelWithContextWindow(env.OPENAI_MODEL)
+      process.env.KIMI_MODEL_NAME = parsed?.clean || env.OPENAI_MODEL || ''
+    } else {
+      // fallback: 原生 Kimi provider
+      process.env.KIMI_MODEL_PROVIDER_TYPE = 'kimi'
+      process.env.KIMI_MODEL_API_KEY = env.KIMI_API_KEY
+      process.env.KIMI_MODEL_BASE_URL = env.KIMI_BASE_URL || ''
+      const parsed = parseModelWithContextWindow(env.KIMI_MODEL)
+      process.env.KIMI_MODEL_NAME = parsed?.clean || env.KIMI_MODEL || 'kimi-for-coding'
+    }
+
+    // 构造 harness（同步读 KIMI_MODEL_* 入内存 config）
+    const harness = createKimiHarness({})
+
+    const modelName = process.env.KIMI_MODEL_NAME || 'kimi-for-coding'
+
+    const session = await harness.createSession({
+      id: opts.sessionId, // daemon sessionId = Kimi session id（canResume 对齐）
+      workDir: opts.workdir,
+      model: modelName,
+      permission: 'yolo',
+    })
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sdkSession = session as any
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sdkHarness = harness as any
+
+    return new KimiCodeRuntimeSession({
+      sessionId: opts.sessionId,
+      harness: sdkHarness,
+      session: sdkSession,
+      input: opts.input,
+      model: modelName,
+    })
+  }
+
+  async canResume(sessionId: string): Promise<boolean> {
+    try {
+      const { createKimiHarness } = await import('@botiverse/kimi-code-sdk')
+      const harness = createKimiHarness({})
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sessions = (await harness.listSessions()) as unknown as Array<{ id: string }>
+      await harness.close()
+      return sessions.some((s) => s.id === sessionId)
+    } catch {
+      return false
+    }
+  }
+}
