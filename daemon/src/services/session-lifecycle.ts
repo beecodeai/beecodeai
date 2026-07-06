@@ -263,8 +263,12 @@ async function doOpen(
     isResume,
   }
 
-  // OpenCode：注入 OPENCODE_PROVIDER_ID
-  if (runtimeType === 'opencode' && !providerEnv.OPENCODE_PROVIDER_ID && agent.provider_id) {
+  // OpenCode 协议族：注入 OPENCODE_PROVIDER_ID
+  if (
+    (runtimeType === 'opencode' || runtimeType === 'mimo') &&
+    !providerEnv.OPENCODE_PROVIDER_ID &&
+    agent.provider_id
+  ) {
     providerEnv = { ...providerEnv, OPENCODE_PROVIDER_ID: agent.provider_id }
   }
 
@@ -274,7 +278,8 @@ async function doOpen(
     runtimeType === 'codex' ||
     runtimeType === 'opencode' ||
     runtimeType === 'codebuddy' ||
-    runtimeType === 'goose'
+    runtimeType === 'goose' ||
+    runtimeType === 'mimo'
   ) {
     extConfig = {
       resolveExtSessionId: (sid) => getSession(db, sid)?.runtime_session_id || undefined,
