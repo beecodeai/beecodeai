@@ -31,6 +31,7 @@ import { GooseRuntime } from './runtime/goose/GooseRuntime'
 import { getRuntimeManager } from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
+import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
 import {
   buildOpencodeProviders,
   closeOpencodeServer,
@@ -146,10 +147,18 @@ export class AgentServer {
       console.warn('[server] Failed to register GooseRuntime:', e)
     }
     try {
+    try {
       getRuntimeManager().register(new MimoRuntime())
       console.log('[server] Registered MimoRuntime to RuntimeManager')
     } catch (e) {
       console.warn('[server] Failed to register MimoRuntime:', e)
+    }
+    try {
+      getRuntimeManager().register(new QwenCodeRuntime())
+      console.log('[server] Registered QwenCodeRuntime to RuntimeManager')
+    } catch (e) {
+      console.warn('[server] Failed to register QwenCodeRuntime:', e)
+    }
     }
 
     const app = buildApp({

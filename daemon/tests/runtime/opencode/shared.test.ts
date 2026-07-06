@@ -4,7 +4,7 @@
  * 通过 mock 底层依赖验证 createOpencodeCompatibleSession /
  * canResumeOpencodeSession 的关键行为。
  */
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   mockGetOpencodeServerUrl,
@@ -44,15 +44,13 @@ vi.mock('../../../src/services/model-utils', () => ({
   resolveProviderModelInfo: mockResolveProviderModelInfo,
 }))
 
+import type { RuntimeSessionOptions } from '../../../src/runtime/interface'
 import {
   canResumeOpencodeSession,
   createOpencodeCompatibleSession,
 } from '../../../src/runtime/opencode/shared'
-import type { RuntimeSessionOptions } from '../../../src/runtime/interface'
 
-function makeOptions(
-  overrides: Partial<RuntimeSessionOptions> = {},
-): RuntimeSessionOptions {
+function makeOptions(overrides: Partial<RuntimeSessionOptions> = {}): RuntimeSessionOptions {
   return {
     sessionId: 'test-sid',
     workdir: '/tmp/test',
@@ -138,10 +136,7 @@ describe('createOpencodeCompatibleSession', () => {
   it('复用 session（有 extSessionId）→ 不调用 create', async () => {
     mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
 
-    await createOpencodeCompatibleSession(
-      'opencode',
-      makeOptions({ extSessionId: 'ses_existing' }),
-    )
+    await createOpencodeCompatibleSession('opencode', makeOptions({ extSessionId: 'ses_existing' }))
     expect(mockClientSessionCreate).not.toHaveBeenCalled()
   })
 

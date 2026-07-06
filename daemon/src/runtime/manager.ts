@@ -13,7 +13,15 @@
 import type { IRuntime } from './interface'
 
 /** 当前已实现的 runtime 类型列表（daemon + webapp 各自维护） */
-export const RUNTIME_TYPES = ['claude', 'codex', 'opencode', 'codebuddy', 'goose', 'mimo'] as const
+export const RUNTIME_TYPES = [
+  'claude',
+  'codex',
+  'opencode',
+  'codebuddy',
+  'goose',
+  'mimo',
+  'qwencode',
+] as const
 export type RuntimeType = (typeof RUNTIME_TYPES)[number]
 
 /** 默认 runtime type */
