@@ -2,19 +2,14 @@
  * GooseRuntimeSession — IRuntimeSession 的 Goose ACP 实现
  *
  * 适配模式：push-to-pull 桥接
- *   ACP session/update (push) → pendingMessages 队列 → messages() yield (pull)
+ *   ACP session/update (push) → ChunkAggregator → pendingMessages → yield (pull)
  *
- * 每个 turn:
- *   register onUpdate handler → session/prompt → 消费 pending → yield
+ * System prompt 通过 Goose 专用 ACP 扩展方法注入：
+ *   _goose/unstable/session/system-prompt/set (Goose PR #9478, >= 1.41.0)
  *
  * Chunk 聚合：
- *   Goose 逐 token 发 agent_message_chunk，每个 chunk 文本很短。
- *   session 层缓冲累积 text/thinking chunk，非同类事件或 turn 结束时 flush。
- *   避免前端收到逐字独立 message（726 字 ≠ 726 条 message）。
- *
- * System prompt：
- *   ACP 无标准 system role，通过 resource ContentBlock 作为嵌入式上下文传入
- *   （Goose promptCapabilities.embeddedContext: true）。
+ *   Goose 逐 token 发 agent_message_chunk，通过 ChunkAggregator
+ *   按 _meta.goose.messageId 合并同一条消息，缺失时按连续类型兜底。
  */
 
 import type { ChildProcess } from 'node:child_process'
@@ -22,10 +17,9 @@ import type { ClientSideConnection } from '@agentclientprotocol/sdk'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession } from '../interface'
 import { toSDKMessage } from '../types'
+import { ChunkAggregator } from './chunk-aggregator'
 import type { SessionUpdateHandler } from './client-connection'
-import { convertSessionUpdate } from './converter'
 
-/** 初始化参数 */
 export interface GooseSessionInit {
   sessionId: string
   extSessionId: string
@@ -34,9 +28,6 @@ export interface GooseSessionInit {
   input: AsyncIterable<SDKUserMessage>
   onUpdate(handler: SessionUpdateHandler): void
 }
-
-/** 缓冲的 chunk 类型 */
-type ChunkBuffer = { kind: 'text'; text: string } | { kind: 'thinking'; text: string } | null
 
 export class GooseRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
@@ -57,8 +48,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this.input = init.input
     this.onUpdateConnection = init.onUpdate
   }
-
-  // ─── IRuntimeSession 方法 ────────────────────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
     let shutdownResolve: (() => void) | null = null
@@ -96,73 +85,16 @@ export class GooseRuntimeSession implements IRuntimeSession {
 
         this._status = 'turn-running'
 
-        // 构建 prompt content blocks
-        // 系统提示词已在 createSession 时通过 Goose 扩展方法注入
-        const promptBlocks: Record<string, unknown>[] = [{ type: 'text', text }]
-
         const pendingMessages: SDKMessage[] = []
         let turnCompleted = false
         let usage: unknown
 
-        // chunk 缓冲：聚合同类 chunk，避免逐字独立 message
-        let chunkBuffer: ChunkBuffer = null
-
-        const flushBuffer = (): void => {
-          if (!chunkBuffer) return
-          pendingMessages.push(
-            toSDKMessage({
-              type: chunkBuffer.kind === 'thinking' ? 'thinking' : 'text',
-              content: chunkBuffer.text,
-            }),
-          )
-          chunkBuffer = null
-        }
+        const aggregator = new ChunkAggregator()
 
         const handleUpdate: SessionUpdateHandler = (update) => {
-          const sessionUpdate = update.sessionUpdate as string | undefined
+          aggregator.put(update)
 
-          switch (sessionUpdate) {
-            case 'agent_message_chunk': {
-              const content = update.content as Record<string, unknown> | undefined
-              if (content?.type === 'text' && typeof content.text === 'string') {
-                if (chunkBuffer && chunkBuffer.kind === 'text') {
-                  // 同类型累积
-                  chunkBuffer = { kind: 'text', text: chunkBuffer.text + content.text }
-                } else {
-                  // 不同类型先 flush 再开始新缓冲
-                  flushBuffer()
-                  chunkBuffer = { kind: 'text', text: content.text }
-                }
-              }
-              break
-            }
-            case 'agent_thought_chunk': {
-              const content = update.content as Record<string, unknown> | undefined
-              if (content?.type === 'text' && typeof content.text === 'string') {
-                if (chunkBuffer && chunkBuffer.kind === 'thinking') {
-                  chunkBuffer = { kind: 'thinking', text: chunkBuffer.text + content.text }
-                } else {
-                  flushBuffer()
-                  chunkBuffer = { kind: 'thinking', text: content.text }
-                }
-              }
-              break
-            }
-            case 'tool_call':
-            case 'tool_call_update':
-            case 'plan':
-            case 'user_message_chunk':
-              // 非 text/thinking 事件：先 flush 缓冲，再产出事件本身
-              flushBuffer()
-              for (const rm of convertSessionUpdate(update)) {
-                pendingMessages.push(toSDKMessage(rm))
-              }
-              break
-            default:
-              break
-          }
-
-          if (sessionUpdate === 'usage_update') {
+          if ((update as Record<string, unknown>).sessionUpdate === 'usage_update') {
             const u = update as Record<string, unknown>
             if (u.used !== undefined || u.size !== undefined) {
               usage = { input_tokens: u.used, total: u.size }
@@ -175,12 +107,12 @@ export class GooseRuntimeSession implements IRuntimeSession {
         this.conn
           .prompt({
             sessionId: this.extSessionId,
-            // biome-ignore lint/suspicious/noExplicitAny: ACP accepts resource blocks beyond strict TS union
-            prompt: promptBlocks as any,
+            prompt: [{ type: 'text', text }],
           })
           .then((result) => {
-            // turn 结束：flush 缓冲
-            flushBuffer()
+            // flush 聚合器的缓冲 → 完整 message
+            aggregator.flush()
+            drainAggregator()
 
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled') {
@@ -208,13 +140,22 @@ export class GooseRuntimeSession implements IRuntimeSession {
             turnCompleted = true
           })
           .catch((err) => {
-            flushBuffer()
+            aggregator.flush()
+            drainAggregator()
             const msg = err instanceof Error ? err.message : String(err)
             pendingMessages.push(toSDKMessage({ type: 'result', status: 'error', text: msg }))
             turnCompleted = true
           })
 
+        function drainAggregator(): void {
+          for (const rm of aggregator.drain()) {
+            pendingMessages.push(toSDKMessage(rm))
+          }
+        }
+
         while (this._status === 'turn-running') {
+          // pump pending（drain update → flush → push）
+          drainAggregator()
           while (pendingMessages.length > 0) {
             yield pendingMessages.shift()!
           }
@@ -225,6 +166,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
 
+        drainAggregator()
         while (pendingMessages.length > 0) {
           yield pendingMessages.shift()!
         }
@@ -253,13 +195,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
   async close(): Promise<void> {
     if (this._status === 'dead') return
     this._status = 'closing'
-
     try {
       await this.conn.closeSession({ sessionId: this.extSessionId })
     } catch {
       // ignore
     }
-
     this._cleanup()
   }
 
@@ -274,16 +214,12 @@ export class GooseRuntimeSession implements IRuntimeSession {
   }
 }
 
-// ─── helpers ─────────────────────────────────────────────────────────────
-
 function extractTextContent(msg: SDKUserMessage): string {
   const content = (msg as unknown as Record<string, unknown>)?.message
   if (!content) return ''
-
   const msgContent = (content as Record<string, unknown>)?.content
   if (typeof msgContent === 'string') return msgContent
   if (!Array.isArray(msgContent)) return ''
-
   const parts: string[] = []
   for (const block of msgContent) {
     if (block && typeof block === 'object' && 'type' in block) {
