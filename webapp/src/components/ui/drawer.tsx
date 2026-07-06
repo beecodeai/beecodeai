@@ -22,7 +22,7 @@ DrawerOverlay.displayName = 'DrawerOverlay'
 const DrawerContent = React.forwardRef<
   React.ElementRef<typeof VaulDrawer.Content>,
   React.ComponentPropsWithoutRef<typeof VaulDrawer.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, style, ...props }, ref) => (
   <DrawerPortal>
     <DrawerOverlay />
     <VaulDrawer.Content
@@ -32,7 +32,10 @@ const DrawerContent = React.forwardRef<
         'max-h-[96%]',
         className,
       )}
-      style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
+      style={{
+        ...style,
+        paddingBottom: `max(var(--safe-area-bottom), 0px)${style?.paddingBottom != null ? ` + ${typeof style.paddingBottom === 'number' ? `${style.paddingBottom}px` : style.paddingBottom}` : ''}`,
+      }}
       {...props}
     >
       <div className="mx-auto mt-4 h-1.5 w-12 rounded-full bg-muted" />

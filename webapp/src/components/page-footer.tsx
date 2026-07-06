@@ -7,11 +7,10 @@ interface PageFooterProps {
 
 export function PageFooter({ children, className }: PageFooterProps) {
   return (
-    <div
-      className={cn('px-4 py-3 border-t border-border shrink-0', className)}
-      style={{ paddingBottom: 'calc(12px + var(--safe-area-bottom))' }}
-    >
-      {children}
-    </div>
+    <>
+      <div className={cn('px-4 py-3 border-t border-border shrink-0', className)}>{children}</div>
+      {/* Bottom safe area spacer — won't override caller's padding-bottom */}
+      <div className="shrink-0" style={{ height: 'var(--safe-area-bottom)' }} />
+    </>
   )
 }

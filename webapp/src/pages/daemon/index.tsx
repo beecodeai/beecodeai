@@ -212,7 +212,7 @@ export function DaemonPage() {
     <PageLayout>
       <PageHeader title="Daemon 管理" backButton />
 
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {loading && (
           <div className="flex items-center justify-center min-h-[40vh]">
             <Loader2 size={24} className="animate-spin text-muted-foreground" />

@@ -71,7 +71,11 @@ export function SvgPreviewModal({ svgContent, onClose }: SvgPreviewModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-4 right-4 z-[60] w-10 h-10 rounded-full bg-black/10 backdrop-blur-md flex items-center justify-center text-foreground/60 hover:text-foreground"
+            className="absolute z-[60] w-10 h-10 rounded-full bg-black/10 backdrop-blur-md flex items-center justify-center text-foreground/60 hover:text-foreground"
+            style={{
+              top: 'calc(16px + var(--safe-area-top))',
+              right: 'calc(16px + var(--safe-area-right))',
+            }}
           >
             <X size={20} />
           </button>
