@@ -7,14 +7,14 @@
  * 每个 turn:
  *   register onUpdate handler → session/prompt → 消费 pending → yield
  *
- * 关键约束：
- * 1. session/prompt 是异步的 — 先注册回调，再发 prompt
- * 2. stopReason: end_turn/max_turn_requests → success; cancelled → interrupted;
- *    max_tokens/refusal → error
- * 3. interrupt → session/cancel（通知，fire-and-forget），不重复发送
- * 4. close → session/close + kill 子进程
- * 5. idle 崩溃检测：Promise.race input.next() vs shutdownSignal，
- *    进程死亡时主动 yield terminated
+ * Chunk 聚合：
+ *   Goose 逐 token 发 agent_message_chunk，每个 chunk 文本很短。
+ *   session 层缓冲累积 text/thinking chunk，非同类事件或 turn 结束时 flush。
+ *   避免前端收到逐字独立 message（726 字 ≠ 726 条 message）。
+ *
+ * System prompt：
+ *   ACP 无标准 system role，通过 resource ContentBlock 作为嵌入式上下文传入
+ *   （Goose promptCapabilities.embeddedContext: true）。
  */
 
 import type { ChildProcess } from 'node:child_process'
@@ -27,31 +27,25 @@ import { convertSessionUpdate } from './converter'
 
 /** 初始化参数 */
 export interface GooseSessionInit {
-  /** daemon DB session ID */
   sessionId: string
-  /** Goose ACP session ID (YYYYMMDD_N 格式) */
   extSessionId: string
-  /** ACP 连接 */
   conn: ClientSideConnection
-  /** goose acp 子进程 */
   proc: ChildProcess
-  /** Prompt 输入流 */
   input: AsyncIterable<SDKUserMessage>
-  /** 注册 session/update 回调 */
   onUpdate(handler: SessionUpdateHandler): void
-  /** 系统提示词（可选），首轮 prompt 前注入 */
   systemPrompt?: string
 }
 
+/** 缓冲的 chunk 类型 */
+type ChunkBuffer = { kind: 'text'; text: string } | { kind: 'thinking'; text: string } | null
+
 export class GooseRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
-  /** Goose ACP session ID（YYYYMMDD_N 格式），供 session-lifecycle 持久化用 */
   readonly extSessionId: string
   private readonly conn: ClientSideConnection
   private readonly proc: ChildProcess
   private readonly input: AsyncIterable<SDKUserMessage>
   private readonly onUpdateConnection: (handler: SessionUpdateHandler) => void
-
   private readonly systemPrompt?: string
 
   private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
@@ -71,7 +65,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession 方法 ────────────────────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
-    // shutdown signal：进程死亡时 resolve，让 idle 状态的 input race 退出
     let shutdownResolve: (() => void) | null = null
     const shutdownPromise = new Promise<void>((resolve) => {
       shutdownResolve = resolve
@@ -91,7 +84,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
       const iterator = this.input[Symbol.asyncIterator]()
 
       while (this._status !== 'dead') {
-        // Race: 等下一个 input 或进程死亡
         const { value: userMsg, done } = await Promise.race([
           iterator.next(),
           shutdownPromise.then((): { value: undefined; done: true } => ({
@@ -103,27 +95,92 @@ export class GooseRuntimeSession implements IRuntimeSession {
         if (done) break
         if (!userMsg) continue
 
-        let text = extractTextContent(userMsg)
+        const text = extractTextContent(userMsg)
         if (!text) continue
 
-        // 首轮注入系统提示词（与 Claude/Codex 对齐）
+        this._status = 'turn-running'
+
+        // 构建 prompt content blocks
+        const promptBlocks: Record<string, unknown>[] = []
+
+        // 首轮注入系统提示词作为 embedded context resource
         if (this._firstTurn && this.systemPrompt) {
-          text = `${this.systemPrompt}\n\n---\n\n${text}`
+          promptBlocks.push({
+            type: 'resource',
+            resource: {
+              uri: 'beecodeai://system-prompt',
+              text: this.systemPrompt,
+              mimeType: 'text/plain',
+            },
+          })
           this._firstTurn = false
         }
 
-        this._status = 'turn-running'
+        promptBlocks.push({ type: 'text', text })
 
         const pendingMessages: SDKMessage[] = []
         let turnCompleted = false
         let usage: unknown
 
+        // chunk 缓冲：聚合同类 chunk，避免逐字独立 message
+        let chunkBuffer: ChunkBuffer = null
+
+        const flushBuffer = (): void => {
+          if (!chunkBuffer) return
+          pendingMessages.push(
+            toSDKMessage({
+              type: chunkBuffer.kind === 'thinking' ? 'thinking' : 'text',
+              content: chunkBuffer.text,
+            }),
+          )
+          chunkBuffer = null
+        }
+
         const handleUpdate: SessionUpdateHandler = (update) => {
-          const runtimeMessages = convertSessionUpdate(update)
-          for (const rm of runtimeMessages) {
-            pendingMessages.push(toSDKMessage(rm))
+          const sessionUpdate = update.sessionUpdate as string | undefined
+
+          switch (sessionUpdate) {
+            case 'agent_message_chunk': {
+              const content = update.content as Record<string, unknown> | undefined
+              if (content?.type === 'text' && typeof content.text === 'string') {
+                if (chunkBuffer && chunkBuffer.kind === 'text') {
+                  // 同类型累积
+                  chunkBuffer = { kind: 'text', text: chunkBuffer.text + content.text }
+                } else {
+                  // 不同类型先 flush 再开始新缓冲
+                  flushBuffer()
+                  chunkBuffer = { kind: 'text', text: content.text }
+                }
+              }
+              break
+            }
+            case 'agent_thought_chunk': {
+              const content = update.content as Record<string, unknown> | undefined
+              if (content?.type === 'text' && typeof content.text === 'string') {
+                if (chunkBuffer && chunkBuffer.kind === 'thinking') {
+                  chunkBuffer = { kind: 'thinking', text: chunkBuffer.text + content.text }
+                } else {
+                  flushBuffer()
+                  chunkBuffer = { kind: 'thinking', text: content.text }
+                }
+              }
+              break
+            }
+            case 'tool_call':
+            case 'tool_call_update':
+            case 'plan':
+            case 'user_message_chunk':
+              // 非 text/thinking 事件：先 flush 缓冲，再产出事件本身
+              flushBuffer()
+              for (const rm of convertSessionUpdate(update)) {
+                pendingMessages.push(toSDKMessage(rm))
+              }
+              break
+            default:
+              break
           }
-          if ((update as Record<string, unknown>).sessionUpdate === 'usage_update') {
+
+          if (sessionUpdate === 'usage_update') {
             const u = update as Record<string, unknown>
             if (u.used !== undefined || u.size !== undefined) {
               usage = { input_tokens: u.used, total: u.size }
@@ -136,9 +193,13 @@ export class GooseRuntimeSession implements IRuntimeSession {
         this.conn
           .prompt({
             sessionId: this.extSessionId,
-            prompt: [{ type: 'text', text }],
+            // biome-ignore lint/suspicious/noExplicitAny: ACP accepts resource blocks beyond strict TS union
+            prompt: promptBlocks as any,
           })
           .then((result) => {
+            // turn 结束：flush 缓冲
+            flushBuffer()
+
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled') {
               pendingMessages.push(toSDKMessage({ type: 'interrupted' }))
@@ -165,6 +226,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
             turnCompleted = true
           })
           .catch((err) => {
+            flushBuffer()
             const msg = err instanceof Error ? err.message : String(err)
             pendingMessages.push(toSDKMessage({ type: 'result', status: 'error', text: msg }))
             turnCompleted = true
@@ -190,7 +252,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
         }
       }
 
-      // 进程已死 → yield terminated
       if (this._status === 'dead') {
         yield toSDKMessage({ type: 'terminated', reason: 'process_died' })
       }

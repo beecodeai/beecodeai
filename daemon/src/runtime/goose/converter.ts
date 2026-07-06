@@ -5,28 +5,28 @@
  * 经 toSDKMessage() 统一转换为 SDKMessage。
  *
  * session/update 事件类型（7 种）→ RuntimeMessage（8 种）:
- * - agent_message_chunk → text
- * - agent_thought_chunk → thinking
+ * - agent_message_chunk → text（缓冲区累积，非 text 事件时 flush）
+ * - agent_thought_chunk → thinking（缓冲区累积）
  * - user_message_chunk → user_text（session/load 历史回放）
  * - tool_call → tool_use
  * - tool_call_update → tool_result
  * - plan → system(subtype:plan)
  * - 其他（usage/commands/mode/config）→ 忽略
+ *
+ * Chunk 粒度处理：
+ * Goose 逐 token 发 agent_message_chunk，每个 chunk 文本很短。
+ * converter 只做逐条映射，聚合由 GooseRuntimeSession 的 flush 逻辑处理。
  */
 
 import type { RuntimeMessage } from '../types'
 
 /**
  * Goose session/update 事件的松散类型。
- * 使用 Record 而非 SDK 的精确 Schema 联合类型，
- * 因为 SDK 的 SessionUpdate 是 Zod union，在 TS 中难以精确匹配。
- * 运行时通过 sessionUpdate 字段判断，容错处理。
  */
 export type GooseSessionUpdate = Record<string, unknown>
 
 /**
  * 将单个 session/update 事件转换为 RuntimeMessage 数组。
- * 大多数事件产出 1 个消息，返回空数组表示该事件应忽略。
  */
 export function convertSessionUpdate(update: GooseSessionUpdate): RuntimeMessage[] {
   const type = update.sessionUpdate as string | undefined
@@ -46,8 +46,6 @@ export function convertSessionUpdate(update: GooseSessionUpdate): RuntimeMessage
     case 'plan':
       return convertPlan(update)
     default:
-      // usage_update, available_commands_update, config_option_update,
-      // current_mode_update, session_info_update → 不映射
       return []
   }
 }
@@ -59,6 +57,7 @@ function convertAgentMessageChunk(u: Record<string, unknown>): RuntimeMessage[] 
   if (content?.type !== 'text') return []
   const text = content.text as string
   if (!text) return []
+  // 每个 chunk 单独产出，聚合由 session 层负责
   return [{ type: 'text', content: text }]
 }
 
@@ -94,13 +93,11 @@ function convertToolCall(u: Record<string, unknown>): RuntimeMessage[] {
 
 function convertToolCallUpdate(u: Record<string, unknown>): RuntimeMessage[] {
   const status = u.status as string | undefined
-  // 只取终态（completed / failed）
   if (status !== 'completed' && status !== 'failed') return []
 
   const toolUseId = u.toolCallId as string
   if (!toolUseId) return []
 
-  // rawOutput 优先；content 是 ToolCallContent[]，提取文本
   const rawOutput = u.rawOutput
   let content: string
   if (typeof rawOutput === 'string') {
@@ -135,9 +132,6 @@ function convertPlan(u: Record<string, unknown>): RuntimeMessage[] {
 
 // ─── helpers ─────────────────────────────────────────────────────────────
 
-/**
- * 从 ToolCallContent 数组中提取纯文本内容。
- */
 function extractTextFromToolContent(content: unknown): string {
   if (!content) return ''
   if (typeof content === 'string') return content
