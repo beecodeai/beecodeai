@@ -7,4 +7,5 @@ export interface StatusResponse {
   version: string
   sdk_version: string
   active_queries: number
+  env: string
 }

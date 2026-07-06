@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import { getBeecodeaiDir } from './env-config'
+import { getBeecodeaiDir, getEnv } from './env-config'
 import { errorMessage } from './error-utils'
 import type { ErrorCodeValue } from './errors'
 import { handleUpload } from './handlers/upload'
@@ -64,6 +64,7 @@ export function buildApp(deps: AppDeps): Hono {
       version: pkg.version,
       sdk_version: sdkVersion,
       active_queries: registry.activeCount,
+      env: getEnv(),
     }
     return c.json(body, 200, { 'X-Request-Id': requestId })
   })

@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest'
+
+const libPath = new URL('./codebuddy-daemon-api-lib.mjs', import.meta.url).href
+
+describe('CodeBuddy daemon API e2e script helpers', () => {
+  it('uses the local dev daemon URL and derives the websocket URL by default', async () => {
+    const { buildConfig } = await import(libPath)
+
+    const config = buildConfig({})
+
+    expect(config.daemonUrl).toBe('http://127.0.0.1:9628')
+    expect(config.wsUrl).toBe('ws://127.0.0.1:9628/ws/stream')
+  })
+
+  it('rejects production daemon ports by default', async () => {
+    const { buildConfig } = await import(libPath)
+
+    expect(() => buildConfig({ DAEMON_URL: 'http://127.0.0.1:9688' })).toThrow(/production/i)
+    expect(() => buildConfig({ DAEMON_URL: 'http://127.0.0.1:9689' })).toThrow(/production/i)
+  })
+
+  it('rejects remote daemon URLs unless explicitly allowed', async () => {
+    const { buildConfig } = await import(libPath)
+
+    expect(() => buildConfig({ DAEMON_URL: 'http://192.0.2.12:9628' })).toThrow(/local/i)
+    expect(
+      buildConfig({ DAEMON_URL: 'http://192.0.2.12:9628', ALLOW_REMOTE_DAEMON_E2E: '1' })
+        .daemonUrl,
+    ).toBe('http://192.0.2.12:9628')
+  })
+
+  it('rejects daemon status that points at production env', async () => {
+    const { assertSafeDaemonStatus } = await import(libPath)
+
+    expect(() => assertSafeDaemonStatus({ env: 'v4' })).toThrow(/production/i)
+    expect(() => assertSafeDaemonStatus({ env: 'prod' })).toThrow(/production/i)
+    expect(() => assertSafeDaemonStatus({ env: 'dev' })).not.toThrow()
+  })
+
+  it('builds a human-authored trigger comment so self-echo filtering cannot drop it', async () => {
+    const { buildTriggerCommentParams } = await import(libPath)
+
+    expect(buildTriggerCommentParams({ taskId: 't1', agentId: 'a1', content: 'ping' })).toEqual({
+      task_id: 't1',
+      author_id: 'boss',
+      author_type: 'human',
+      content: '[@a1](mention://agent/a1) ping',
+    })
+  })
+
+  it('detects the interrupt terminal result from websocket events', async () => {
+    const { hasInterruptedResult } = await import(libPath)
+
+    expect(
+      hasInterruptedResult([
+        { type: 'SDKMessage', data: { type: 'result', terminal_reason: 'aborted_streaming' } },
+      ]),
+    ).toBe(true)
+    expect(hasInterruptedResult([{ type: 'SDKMessage', data: { type: 'assistant' } }])).toBe(false)
+  })
+})
