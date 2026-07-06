@@ -14,7 +14,14 @@ export const DaemonInfoSchema = z.object({
   nodeVersion: z.string(),
   registeredRuntimes: z.array(z.string()),
   supportedRuntimes: z.array(z.string()),
-  openCodeServer: z.record(
+  /** 向后兼容：聚合所有 opencode 协议族 server 的概览状态 */
+  openCodeServer: z.object({
+    initialized: z.boolean(),
+    running: z.boolean(),
+    providerCount: z.number().int().nonnegative(),
+  }),
+  /** 新增：per-command server 详情（opencode / mimo） */
+  openCodeServers: z.record(
     z.string(),
     z.object({
       providerCount: z.number().int().nonnegative(),

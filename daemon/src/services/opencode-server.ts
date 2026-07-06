@@ -6,12 +6,11 @@
  * daemon shutdown 时 closeOpencodeServer() 清理所有子进程。
  *
  * 不依赖 @opencode-ai/sdk 的 createOpencodeServer()（硬编码 opencode 命令），
- * 使用 cross-spawn 自启 server + 健康检查确认就绪。
+ * 使用 node:child_process spawn 自启 server（--port 0 原子分配 + stdout 正则解析
+ * + /global/health 健康检查二次确认）。
  */
 
-import type { ChildProcess } from 'node:child_process'
-import { createServer } from 'node:net'
-import spawn from 'cross-spawn'
+import { type ChildProcess, spawn } from 'node:child_process'
 import type { ModelProviderRow } from '../db/model-providers'
 import {
   type ProviderFormat,
@@ -175,19 +174,6 @@ export async function closeOpencodeServer(serveCommand?: string): Promise<void> 
 
 // ─── private helpers ────────────────────────────────────────────────
 
-/** 查找空闲端口 */
-function findFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address()
-      const port = typeof addr === 'object' && addr ? addr.port : 0
-      server.close(() => resolve(port))
-    })
-    server.on('error', reject)
-  })
-}
-
 /** 轮询健康检查直到 server 就绪或超时 */
 async function waitForHealth(url: string, timeoutMs: number): Promise<boolean> {
   const start = Date.now()
@@ -231,13 +217,19 @@ function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknow
   return { provider }
 }
 
+/** 从 stdout 解析 server 就绪 URL */
+function parseListeningUrl(line: string): string | null {
+  const m = line.match(/server listening on (https?:\/\/\S+)/)
+  return m ? m[1] : null
+}
+
 /**
  * 启动兼容 server（不依赖 SDK createOpencodeServer）。
  *
- * 1. 找空闲端口
- * 2. spawn `<cmd> serve --port <port> --hostname 127.0.0.1`
+ * 1. spawn `<cmd> serve --port 0 --hostname 127.0.0.1`（port 0 = OS 原子分配，无 TOCTOU）
+ * 2. 从 stdout 解析 "server listening on <url>" 获取实际端口
  * 3. 注入配置（command → configEnvVar 映射）
- * 4. 等待健康检查通过 + stdout 就绪消息
+ * 4. 健康检查二次确认就绪
  * 5. 返回 { url, close }
  */
 async function startCompatServer(
@@ -245,8 +237,6 @@ async function startCompatServer(
   providers: OpencodeProviderConfig[],
 ): Promise<ServerInstance> {
   const cfg = getCommandConfig(serveCommand)
-  const port = await findFreePort()
-  const url = `http://127.0.0.1:${port}`
   const config = buildConfig(providers)
 
   const env: Record<string, string> = {
@@ -254,49 +244,66 @@ async function startCompatServer(
     [cfg.configEnvVar]: JSON.stringify(config),
   }
 
-  const args = ['serve', `--port=${port}`, `--hostname=127.0.0.1`]
+  const args = ['serve', '--port=0', '--hostname=127.0.0.1']
 
-  console.log(`[opencode-server] Starting "${serveCommand}" on port ${port}...`)
+  console.log(`[opencode-server] Starting "${serveCommand}"...`)
 
-  const proc: ChildProcess = spawn(cfg.spawnCmd, args, { env, stdio: 'pipe' })
+  const proc: ChildProcess = spawn(cfg.spawnCmd, args, {
+    env,
+    stdio: 'pipe',
+  })
 
-  // stdout 监听 "server listening" 就绪消息（二次确认）
+  // stdout 监听 — 解析就绪 URL（主信号）
   let stdoutBuffer = ''
-  proc.stdout?.on('data', (chunk: Buffer) => {
+  const onStdout = (chunk: Buffer) => {
     stdoutBuffer += chunk.toString()
     const lines = stdoutBuffer.split('\n')
     for (const line of lines) {
-      const m = line.match(/server listening on (https?:\/\/\S+)/)
-      if (m) {
+      const url = parseListeningUrl(line)
+      if (url) {
         console.log(`[opencode-server] "${serveCommand}" stdout: ${line.trim()}`)
       }
     }
-  })
+  }
+  proc.stdout?.on('data', onStdout)
 
   // stderr 转发到 daemon 日志
-  proc.stderr?.on('data', (chunk: Buffer) => {
+  const onStderr = (chunk: Buffer) => {
     const text = chunk.toString().trim()
     if (text) {
       for (const line of text.split('\n')) {
         console.error(`[${serveCommand}-server:stderr] ${line}`)
       }
     }
-  })
+  }
+  proc.stderr?.on('data', onStderr)
 
-  // 进程异常退出
   proc.on('error', (err: Error) => {
     console.error(`[opencode-server] "${serveCommand}" process error:`, err.message)
   })
 
   return new Promise<ServerInstance>((resolve, reject) => {
-    const healthTimeout = 15_000
+    const healthTimeout = 30_000
+    let settled = false
 
-    // 定时器：健康检查
-    const check = async () => {
-      const healthy = await waitForHealth(url, healthTimeout)
+    // 清理所有事件监听器和缓冲区
+    const cleanup = () => {
+      if (settled) return
+      settled = true
+      proc.stdout?.removeListener('data', onStdout)
+      proc.stderr?.removeListener('data', onStderr)
+      proc.removeListener('exit', onExit)
+      proc.removeListener('error', onError)
+      stdoutBuffer = ''
+    }
+
+    // 通过 stdout 正则解析 server URL，健康检查做二次确认
+    const resolveWithUrl = async (url: string) => {
+      const label = `[opencode-server] "${serveCommand}"`
+      const healthy = await waitForHealth(url, 5000)
       if (healthy) {
-        clearExitHandler()
-        console.log(`[opencode-server] "${serveCommand}" ready at ${url}`)
+        cleanup()
+        console.log(`${label} ready at ${url}`)
         resolve({
           url,
           close() {
@@ -308,39 +315,61 @@ async function startCompatServer(
           },
         })
       } else {
-        clearExitHandler()
-        const tail = stdoutBuffer.slice(-500)
-        reject(
-          new Error(
-            `Server "${serveCommand}" failed health check after ${healthTimeout}ms. ` +
-              `stdout tail: ${tail || '(empty)'}`,
-          ),
-        )
+        // stdout 声称就绪但健康检查失败 → 继续等（可能是瞬时问题）
+        console.warn(`${label} stdout reported ${url} but health check failed, continuing...`)
       }
     }
 
-    // 进程提前退出处理
-    let exitHandled = false
-    const clearExitHandler = () => {
-      if (exitHandled) return
-      exitHandled = true
-      proc.removeListener('exit', onExit)
+    // overlay 覆盖 stdout 监听：每次新数据到来时扫描完整 buffer
+    const scanBuffer = () => {
+      if (settled) return
+      const lines = stdoutBuffer.split('\n')
+      for (const line of lines) {
+        const url = parseListeningUrl(line)
+        if (url) {
+          resolveWithUrl(url)
+          return
+        }
+      }
     }
 
+    // 替换 stdout handler：同时扫描 URL + 做 regular log
+    proc.stdout?.removeListener('data', onStdout)
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      stdoutBuffer += chunk.toString()
+      scanBuffer()
+    })
+
     const onExit = (code: number | null) => {
-      clearExitHandler()
+      cleanup()
       const tail = stdoutBuffer.slice(-500)
       reject(
         new Error(
-          `Server "${serveCommand}" exited with code ${code} before health check. ` +
+          `Server "${serveCommand}" exited with code ${code} before becoming ready. ` +
             `stdout tail: ${tail || '(empty)'}`,
         ),
       )
     }
     proc.on('exit', onExit)
 
-    // 启动健康检查
-    check()
+    const onError = (err: Error) => {
+      cleanup()
+      reject(err)
+    }
+    proc.on('error', onError)
+
+    // 兜底：30s 超时（即使 stdout 解析失败，给 server 充足启动时间）
+    setTimeout(() => {
+      if (settled) return
+      cleanup()
+      const tail = stdoutBuffer.slice(-500)
+      reject(
+        new Error(
+          `Server "${serveCommand}" startup timed out after ${healthTimeout}ms. ` +
+            `stdout tail: ${tail || '(empty)'}`,
+        ),
+      )
+    }, healthTimeout)
   })
 }
 

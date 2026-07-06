@@ -43,6 +43,14 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
   // opencode 协议族 server 状态（只读，不触发 lazy start）
   const oscStatus = getOpencodeServerStatus()
 
+  // 向后兼容：聚合所有 server 的概览状态
+  const entries = Object.values(oscStatus)
+  const aggregateOpenCodeServer = {
+    initialized: entries.length > 0,
+    running: entries.some((s) => s.running),
+    providerCount: entries.reduce((sum, s) => sum + s.providerCount, 0),
+  }
+
   return DaemonInfoSchema.parse({
     version: pkg.version,
     uptime: Math.floor(process.uptime()),
@@ -50,7 +58,8 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
     nodeVersion: process.version,
     registeredRuntimes: getRuntimeManager().listRegistered(),
     supportedRuntimes: [...getRuntimeManager().listSupported()],
-    openCodeServer: oscStatus,
+    openCodeServer: aggregateOpenCodeServer,
+    openCodeServers: oscStatus,
     opencodeAgentCount,
     mimoAgentCount,
     totalAgents: agents.length,
