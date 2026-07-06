@@ -73,14 +73,14 @@ async function connectAndSubscribe() {
         const ev = data.event
         events.push(ev)
         if (ev.type === 'SDKMessage') {
-        const msg = ev.data
-        if (msg) {
-          const mt = (msg.type || '?') + (msg.subtype ? '/' + msg.subtype : '')
-          if (mt !== 'system/status' && mt !== '?/undefined') {
-            log(`  WS SDKMessage: ${mt}`)
+          const msg = ev.data
+          if (msg) {
+            const mt = (msg.type || '?') + (msg.subtype ? '/' + msg.subtype : '')
+            if (mt !== 'system/status' && mt !== '?/undefined') {
+              log(`  WS SDKMessage: ${mt}`)
+            }
           }
         }
-      }
       }
       if (data.type === 'task-event') {
         events.push({ type: 'task-event', event: data.event })
@@ -174,16 +174,12 @@ async function main() {
     }
 
     // Check if turn completed (assistant or result in events)
-    const hasAssistant = events.some(
-      (e) => e.type === 'SDKMessage' && e.data?.type === 'assistant',
-    )
+    const hasAssistant = events.some((e) => e.type === 'SDKMessage' && e.data?.type === 'assistant')
     if (hasAssistant) {
       log(`got assistant after ${(i + 1) * 2}s`)
     }
     // 必须等 result 才算 turn 完成
-    const turnDone = events.some(
-      (e) => e.type === 'SDKMessage' && e.data?.type === 'result',
-    )
+    const turnDone = events.some((e) => e.type === 'SDKMessage' && e.data?.type === 'result')
     if (turnDone) {
       log(`turn completed after ${(i + 1) * 2}s`)
       break
