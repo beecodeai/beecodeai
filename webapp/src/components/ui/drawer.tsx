@@ -32,6 +32,7 @@ const DrawerContent = React.forwardRef<
         'max-h-[96%]',
         className,
       )}
+      style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
       {...props}
     >
       <div className="mx-auto mt-4 h-1.5 w-12 rounded-full bg-muted" />
