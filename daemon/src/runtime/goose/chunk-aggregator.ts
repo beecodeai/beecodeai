@@ -1,14 +1,15 @@
 /**
  * Chunk 聚合器 — 将 Goose 逐 token 的 session/update 事件合并为完整消息
  *
- * Goose ACP 的 agent_message_chunk / agent_thought_chunk 以逐 token 粒度推送。
+ * Goose ACP 的 agent_message_chunk / agent_thought_chunk 以逐 token 增量推送。
  * Goose 已通过 _meta.goose.messageId 标记同一条消息的多个 chunk（PR #8788）。
  *
  * 聚合策略：
- * - 优先按 _meta.goose.messageId 聚合同一条消息
+ * - 优先按 _meta.goose.messageId 聚合同一条消息（增量 concat）
  * - messageId 缺失时按连续同类型 chunk 聚合
- * - 非 text/thinking 事件（tool_call / plan 等）前自动 flush
- * - flush() 产出 1 条完整 message（text 或 thinking），而非逐 token 碎片
+ * - 非 text/thinking 事件（tool_call / plan 等）前自动 flush 缓冲到 output
+ * - takeReady(): 只取已完成的 output，不 flush 当前缓冲（防 20ms 轮询打碎）
+ * - flushAndDrain(): turn 结束 / history load 完成时 flush 缓冲 + 返回全部
  *
  * GooseRuntimeSession 和 history.ts 共用此模块。
  */
@@ -17,26 +18,20 @@ import type { RuntimeMessage } from '../types'
 import type { GooseSessionUpdate } from './converter'
 import { convertSessionUpdate } from './converter'
 
-/**
- * 聚合后的消息结果。
- * startTurn() 返回一个 Aggregator 实例，put() 喂入原始 update，
- * flush() 产出当前缓冲的完整 text/thinking + 所有非 chunk 事件，
- * 最后调用 done() 产出缓冲残留 + result/interrupted/error。
- */
 export class ChunkAggregator {
   /** 当前缓冲的 messageId（_meta.goose.messageId），null 表示无 messageId */
   private _currentMessageId: string | null = null
   /** 当前缓冲的类型：'text' | 'thinking' | null（无缓冲） */
   private _currentKind: 'text' | 'thinking' | null = null
-  /** 缓冲累积的文本内容 */
+  /** 缓冲增量累积的文本 */
   private _buffer = ''
-
-  /** 产出完整的 RuntimeMessage 数组（含缓冲 flush） */
+  /** 已完成的 RuntimeMessage（由边界事件或 flush 产生） */
   private _output: RuntimeMessage[] = []
 
   /**
    * 喂入一个原始的 session/update 事件。
-   * text/thinking chunk 会被累积；其他事件先 flush 再直接产出。
+   * text/thinking chunk 按 messageId + kind 累积；
+   * 非 chunk 事件先 flush 缓冲到 output 再产出事件本身。
    */
   put(update: GooseSessionUpdate): void {
     const sessionUpdate = update.sessionUpdate as string | undefined
@@ -47,35 +42,30 @@ export class ChunkAggregator {
 
       const kind: 'text' | 'thinking' =
         sessionUpdate === 'agent_thought_chunk' ? 'thinking' : 'text'
-      const messageId =
-        (content._meta as Record<string, unknown> | undefined)?.goose &&
-        typeof (content._meta as Record<string, unknown>).goose === 'object'
-          ? (((content._meta as Record<string, unknown>).goose as Record<string, unknown>)
-              ?.messageId as string | undefined)
-          : undefined
+      const messageId = extractMessageId(update)
 
-      // Same messageId and same kind → continue accumulating
+      // same messageId + same kind → concat
       if (messageId && this._currentMessageId === messageId && this._currentKind === kind) {
         this._buffer += content.text
         return
       }
 
-      // Same kind, no messageId → fallback: accumulate by consecutive type
+      // same kind, no messageId → fallback concat
       if (!messageId && this._currentKind === kind) {
         this._buffer += content.text
         return
       }
 
-      // Different messageId or kind → flush old, start new
-      this._flushBuffer()
+      // boundary: flush old, start new
+      this._flushBufferToOutput()
       this._currentMessageId = messageId ?? null
       this._currentKind = kind
       this._buffer = content.text
       return
     }
 
-    // Non-chunk event: flush buffer first, then emit the event itself
-    this._flushBuffer()
+    // non-chunk event: flush buffer to output, then emit event
+    this._flushBufferToOutput()
     this._currentMessageId = null
     this._currentKind = null
 
@@ -85,27 +75,26 @@ export class ChunkAggregator {
       sessionUpdate === 'plan' ||
       sessionUpdate === 'user_message_chunk'
     ) {
-      const msgs = convertSessionUpdate(update)
-      this._output.push(...msgs)
+      this._output.push(...convertSessionUpdate(update))
     }
   }
 
   /**
-   * 手动 flush 当前缓冲的 chunk 为一个完整 message。
-   * 通常在 prompt 结果到达前调用，确保上次的 text/thinking 被产出。
+   * 取出已完成的消息（非 chunk 事件产生的 output），不 flush 当前缓冲。
+   * 用于 20ms 轮询中安全 drain 而不打断按 messageId 的聚合。
    */
-  flush(): void {
-    this._flushBuffer()
-    this._currentMessageId = null
-    this._currentKind = null
+  takeReady(): RuntimeMessage[] {
+    const result = this._output
+    this._output = []
+    return result
   }
 
   /**
-   * 取出所有已产出的 RuntimeMessage（含 flush 后的缓冲）。
-   * 调用后清空内部状态。
+   * flush 当前缓冲到 output，然后返回全部消息。
+   * 用于 turn 结束 / history load 完成时。
    */
-  drain(): RuntimeMessage[] {
-    this._flushBuffer()
+  flushAndDrain(): RuntimeMessage[] {
+    this._flushBufferToOutput()
     this._currentMessageId = null
     this._currentKind = null
     const result = this._output
@@ -113,7 +102,9 @@ export class ChunkAggregator {
     return result
   }
 
-  private _flushBuffer(): void {
+  // ─── private ──────────────────────────────────────────────────────────
+
+  private _flushBufferToOutput(): void {
     if (this._buffer) {
       this._output.push({
         type: this._currentKind === 'thinking' ? 'thinking' : 'text',
@@ -122,4 +113,13 @@ export class ChunkAggregator {
       this._buffer = ''
     }
   }
+}
+
+/** 从 update.content._meta.goose.messageId 提取 message ID */
+function extractMessageId(update: GooseSessionUpdate): string | undefined {
+  const content = update.content as Record<string, unknown> | undefined
+  if (!content) return undefined
+  const meta = content._meta as Record<string, unknown> | undefined
+  if (!meta?.goose || typeof meta.goose !== 'object') return undefined
+  return (meta.goose as Record<string, unknown>)?.messageId as string | undefined
 }

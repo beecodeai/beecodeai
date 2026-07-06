@@ -110,9 +110,10 @@ export class GooseRuntimeSession implements IRuntimeSession {
             prompt: [{ type: 'text', text }],
           })
           .then((result) => {
-            // flush 聚合器的缓冲 → 完整 message
-            aggregator.flush()
-            drainAggregator()
+            // turn 结束 → flush 缓冲 + 取出全部 message
+            for (const rm of aggregator.flushAndDrain()) {
+              pendingMessages.push(toSDKMessage(rm))
+            }
 
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled') {
@@ -140,22 +141,19 @@ export class GooseRuntimeSession implements IRuntimeSession {
             turnCompleted = true
           })
           .catch((err) => {
-            aggregator.flush()
-            drainAggregator()
+            for (const rm of aggregator.flushAndDrain()) {
+              pendingMessages.push(toSDKMessage(rm))
+            }
             const msg = err instanceof Error ? err.message : String(err)
             pendingMessages.push(toSDKMessage({ type: 'result', status: 'error', text: msg }))
             turnCompleted = true
           })
 
-        function drainAggregator(): void {
-          for (const rm of aggregator.drain()) {
+        while (this._status === 'turn-running') {
+          // 安全 drain：只取已完成的 output，不 flush 当前缓冲 → 不打碎 messageId 聚合
+          for (const rm of aggregator.takeReady()) {
             pendingMessages.push(toSDKMessage(rm))
           }
-        }
-
-        while (this._status === 'turn-running') {
-          // pump pending（drain update → flush → push）
-          drainAggregator()
           while (pendingMessages.length > 0) {
             yield pendingMessages.shift()!
           }
@@ -166,7 +164,10 @@ export class GooseRuntimeSession implements IRuntimeSession {
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
 
-        drainAggregator()
+        // turn 结束后 flush 剩余缓冲
+        for (const rm of aggregator.flushAndDrain()) {
+          pendingMessages.push(toSDKMessage(rm))
+        }
         while (pendingMessages.length > 0) {
           yield pendingMessages.shift()!
         }

@@ -45,8 +45,7 @@ export async function getGooseHistory(
     })
 
     // session/load 完成后 flush 缓冲 → 产出完整 messages
-    aggregator.flush()
-    const messages: SDKMessage[] = aggregator.drain().map(toSDKMessage)
+    const messages: SDKMessage[] = aggregator.flushAndDrain().map(toSDKMessage)
 
     return { messages }
   } finally {
