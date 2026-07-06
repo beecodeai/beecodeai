@@ -3,16 +3,16 @@
  *
  * 验证完整链路：daemon HTTP API → session-lifecycle → CodeBuddyRuntime → WebSocket 推流
  *
- * 用法（需要 daemon 在 http://127.0.0.1:9688 运行）：
- *   node tests/manual/test-codebuddy-daemon-api.mjs
+ * 前置：本地 dev daemon 运行在 http://127.0.0.1:9628，已有 codebuddy provider
  *
- * 环境变量（可选，默认使用 DeepSeek ds provider）：
- *   DAEMON_URL — daemon API 地址，默认 http://127.0.0.1:9688
+ * 用法：
+ *   DAEMON_URL=http://127.0.0.1:9628 node tests/manual/test-codebuddy-daemon-api.mjs
  */
 
-const DAEMON = process.env.DAEMON_URL || 'http://127.0.0.1:9688'
-const PROVIDER_ID = 'ds'
-const REPO_ID = 'beecodeai'
+const DAEMON = process.env.DAEMON_URL || 'http://127.0.0.1:9628'
+const WS_URL = DAEMON.replace(/^http/, 'ws') + '/ws/stream'
+const PROVIDER_ID = process.env.PROVIDER_ID || 'cb-e2e'
+const REPO_ID = process.env.REPO_ID || 'cb-e2e-repo'
 
 // ─── helpers ─────────────────────────────────────────────────────────────
 
@@ -25,7 +25,7 @@ async function api(method, params = {}) {
   })
   if (!res.ok) {
     const body = await res.text()
-    throw new Error(`${method} failed: ${res.status} ${body.slice(0, 200)}`)
+    throw new Error(`${method} failed: ${res.status} ${body.slice(0, 300)}`)
   }
   return res.json()
 }
@@ -34,179 +34,188 @@ function log(msg) {
   console.log(`[${new Date().toISOString().slice(11, 19)}] ${msg}`)
 }
 
+function fail(msg) {
+  console.error(`❌ ${msg}`)
+  process.exit(1)
+}
+
 async function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-// ─── WebSocket 连接 ─────────────────────────────────────────────────────
+// ─── WebSocket ───────────────────────────────────────────────────────────
 
-function connectWS() {
-  const ws = new WebSocket(`ws://127.0.0.1:9688/ws/stream`)
-  return new Promise((resolve, reject) => {
-    ws.onopen = () => {
-      log('WebSocket 已连接')
-      resolve(ws)
-    }
-    ws.onerror = (err) => reject(err)
+async function wsSubscribe(ws, msg) {
+  return new Promise((resolve) => {
+    ws.send(JSON.stringify(msg))
+    ws.addEventListener('message', () => {}) // dummy to keep connection alive
+    resolve()
   })
 }
 
-// ─── 测试流程 ────────────────────────────────────────────────────────────
+async function connectAndSubscribe() {
+  const ws = new WebSocket(WS_URL)
+  await new Promise((resolve, reject) => {
+    ws.addEventListener('open', resolve)
+    ws.addEventListener('error', reject)
+    setTimeout(() => reject(new Error('WS connect timeout')), 5000)
+  })
+  log('WS connected')
+
+  const events = []
+  ws.addEventListener('message', (event) => {
+    try {
+      const data = JSON.parse(event.data.toString())
+      if (data.type === 'session-event') {
+        const ev = data.event
+        events.push(ev)
+        if (ev.type === 'SDKMessage' && ev.message) {
+          const mt = ev.message.type + (ev.message.subtype ? '/' + ev.message.subtype : '')
+          if (mt !== 'system/status') {
+            log(`  WS SDKMessage: ${mt}`)
+          }
+        }
+      }
+      if (data.type === 'task-event') {
+        events.push({ type: 'task-event', event: data.event })
+      }
+    } catch {}
+  })
+
+  return { ws, events }
+}
+
+// ─── main ────────────────────────────────────────────────────────────────
 
 async function main() {
-  log('CodeBuddy daemon API e2e 验证')
-  log(`daemon: ${DAEMON}`)
+  log('CodeBuddy daemon API e2e')
+  log(`daemon: ${DAEMON}  ws: ${WS_URL}`)
   log('')
 
-  // 1. 创建 codebuddy agent
-  log('=== Step 1: 创建 codebuddy agent ===')
-  const agentId = `test-cb-e2e-${Date.now()}`
-  log(`agent ID: ${agentId}`)
+  // 1. 确保 ds provider 存在
+  log('=== Step 1: 验证 provider ===')
+  const providers = await api('model-provider/list', {})
+  const provider = providers.find((p) => p.id === PROVIDER_ID)
+  if (!provider) fail(`Provider "${PROVIDER_ID}" 不存在`)
+  log(`provider: ${provider.id}`)
 
-  // 先删旧的（如果存在）
-  try {
-    await api('agent/delete', { id: agentId })
-  } catch {}
-  await sleep(100)
-
+  // 2. 创建 codebuddy agent
+  log('\n=== Step 2: 创建 codebuddy agent ===')
+  const agentId = `cb-daemon-e2e-${Date.now()}`
   const agent = await api('agent/create', {
     id: agentId,
-    display_name: 'CodeBuddy E2E Test',
+    display_name: 'CB E2E',
     provider_id: PROVIDER_ID,
     runtime_type: 'codebuddy',
   })
-  log(`agent created: ${agent.id}, runtime_type: ${agent.runtime_type}`)
+  if (agent.runtime_type !== 'codebuddy') fail('runtime_type mismatch')
+  log(`agent: ${agent.id} rt=${agent.runtime_type}`)
 
-  // 2. 创建 task（task/create 需要 author_id/author_type/author_task_id）
-  log('\n=== Step 2: 创建 task ===')
-  const taskInputId = `test-cb-task-${Date.now()}`
+  // 3. 创建 task
+  log('\n=== Step 3: 创建 task ===')
+  const taskInputId = `cb-e2e-${Date.now()}`
   const task = await api('task/create', {
     id: taskInputId,
-    title: 'CodeBuddy E2E 验证任务',
+    title: 'CB E2E Test',
     repo_id: REPO_ID,
-    description: '自动测试 CodeBuddy Runtime',
-    author_id: agentId,
-    author_type: 'agent',
-    author_task_id: taskInputId,
+    author_id: 'boss',
+    author_type: 'human',
   })
-  const taskId = task.id // API 可能返回不同于 input 的 ID
-  log(`task created: ${taskId}`)
+  const taskId = task.id
+  log(`task: ${taskId}`)
 
-  // 3. 启动 session（通过发送 comment 触发）
-  log('\n=== Step 3: 触发 session 启动 ===')
+  // 4. 将 agent 添加到 task
+  log('\n=== Step 4: 绑定 agent 到 task ===')
+  await api('task/updateAgents', {
+    id: taskId,
+    add: [agentId],
+    author_id: 'boss',
+    author_type: 'human',
+  })
+  log('agent added to task')
 
-  const ws = await connectWS()
-  const events = []
-  ws.onmessage = (event) => {
-    const data = JSON.parse(event.data.toString())
-    if (data.type === 'session-event') {
-      events.push(data.event)
-      const name = data.event.type || 'unknown'
-      if (name !== 'status' && name !== 'heartbeat') {
-        log(`  WS event: ${name}`)
-      }
-    }
-  }
+  // 5. WS 订阅
+  log('\n=== Step 5: WS 订阅 ===')
+  const { ws, events } = await connectAndSubscribe()
+  await wsSubscribe(ws, { type: 'subscribe-task', taskId })
 
-  // 发送 comment 触发 session 打开
-  // comment/create 需要 author_id/author_type/author_task_id
-  const commentRes = await api('comment/create', {
+  // 6. 发 comment 触发 session
+  log('\n=== Step 6: 触发 session ===')
+  await api('comment/create', {
     task_id: taskId,
     author_id: agentId,
     author_type: 'agent',
     author_task_id: taskId,
-    content: `[@${agentId}](mention://agent/${agentId}) echo hello from codebuddy e2e test`,
+    content: `[@${agentId}](mention://agent/${agentId}) echo codebuddy_daemon_e2e_passed`,
   })
-  log(`comment id: ${commentRes.id}`)
+  log('comment sent, waiting for session...')
 
-  // 等待 session 事件
-  await sleep(5000)
+  // 7. 等待 session 创建 + turn 完成
+  log('\n=== Step 7: 等待 session 和 turn 完成 ===')
+  let sessionId = null
+  for (let i = 0; i < 30; i++) {
+    await sleep(2000)
 
-  // 4. 验证 session 创建
-  log('\n=== Step 4: 验证 session ===')
-  const sessions = await api('session/list', {
-    task_id: taskId,
-    limit: 1,
-  })
-  const session = sessions?.[0]
-  if (!session) {
-    log('⚠️ 未找到 session（可能需要等待更长）')
-  } else {
-    log(`session: ${session.id}`)
-    log(`runtime_type: ${session.runtime_type}`)
-    log(`status: ${session.status}`)
-    log(`runtime_session_id: ${session.runtime_session_id || '(none)'}`)
-
-    // 5. 测试 session/getMessages
-    if (session.runtime_session_id) {
-      log('\n=== Step 5: 测试 session/getMessages ===')
-      try {
-        const msgRes = await api('session/getMessages', {
-          session_id: session.id,
-        })
-        log(`getMessages: ${msgRes.messages?.length || 0} 条消息`)
-        if (msgRes.messages?.length > 0) {
-          for (const m of msgRes.messages.slice(0, 3)) {
-            log(`  ${m.type}/${m.subtype || '-'}`)
-          }
-          log('✅ history 验证通过')
-        } else {
-          log('⚠️ 无历史消息（首次 turn 可能未完成）')
-        }
-      } catch (e) {
-        log(`⚠️ getMessages 失败: ${e.message}`)
-      }
+    // 查 session
+    const sessions = await api('session/list', { task_id: taskId, limit: 1 })
+    if (sessions.length > 0 && !sessionId) {
+      sessionId = sessions[0].id
+      log(`session created: ${sessionId} status=${sessions[0].status} rt=${sessions[0].runtime_type}`)
+      // 订阅 per-session 事件
+      await wsSubscribe(ws, { type: 'subscribe', sessionId })
     }
+
+    // Check if turn completed (assistant or result in events)
+    const hasResult = events.some((e) => {
+      if (e.type === 'SDKMessage' && e.message) {
+        return e.message.type === 'result' || e.message.type === 'assistant'
+      }
+      return false
+    })
+    if (hasResult) {
+      log(`turn completed after ${(i + 1) * 2}s`)
+      break
+    }
+    if (i % 5 === 4) log(`  waiting... (${(i + 1) * 2}s)`)
   }
 
-  // 6. 验证 WebSocket 事件
-  log('\n=== Step 6: WebSocket 事件汇总 ===')
-  const eventTypes = [...new Set(events.map((e) => e.type))]
-  log(`收到 ${events.length} 个事件，类型: ${eventTypes.join(', ')}`)
+  if (!sessionId) fail('Session 未创建')
 
-  // 验证关键事件
-  const hasSessionCreated = events.some((e) => e.type === 'session-created')
-  const hasAgentMessage = events.some(
-    (e) => e.type === 'message' && e.message?.type === 'assistant',
-  )
-  log(`session-created: ${hasSessionCreated ? '✅' : '❌'}`)
-  log(`assistant 消息: ${hasAgentMessage ? '✅' : '⚠️ (可能需要更长等待)'}`)
+  // 8. 验证 WS 收到 assistant/result
+  log('\n=== Step 8: 验证 WS 消息 ===')
+  const sdkMessages = events.filter((e) => e.type === 'SDKMessage')
+  log(`收到 ${sdkMessages.length} 条 SDKMessage`)
+  const hasAssistant = sdkMessages.some((e) => e.message?.type === 'assistant')
+  const hasResult = sdkMessages.some((e) => e.message?.type === 'result')
+  log(`assistant: ${hasAssistant ? '✅' : '❌'}  result: ${hasResult ? '✅' : '❌'}`)
+  if (!hasAssistant || !hasResult) fail('WS 未收到 assistant/result')
 
-  // 7. 清理
-  log('\n=== Step 7: 清理 ===')
-
-  // 关闭 session
-  if (session) {
-    try {
-      await api('session/close', { session_id: session.id })
-      log('session closed')
-    } catch {}
+  // 9. 验证 session/getMessages 历史非空
+  log('\n=== Step 9: 验证 history ===')
+  const msgRes = await api('session/getMessages', { session_id: sessionId })
+  if (!msgRes.messages || msgRes.messages.length === 0) {
+    fail('getMessages 返回空 — history 端到端失败')
   }
+  log(`getMessages: ${msgRes.messages.length} 条`)
+  const histAssistant = msgRes.messages.some((m) => m.type === 'assistant')
+  const histResult = msgRes.messages.some((m) => m.type === 'result')
+  log(`history assistant: ${histAssistant ? '✅' : '❌'}  result: ${histResult ? '✅' : '❌'}`)
+  if (!histAssistant || !histResult) fail('history 缺少 assistant/result')
 
+  // 10. 清理
+  log('\n=== Step 10: 清理 ===')
+  await api('session/close', { id: sessionId })
+  log('session closed')
   ws.close()
-  log('WebSocket closed')
 
-  // 删除 task 和 agent
-  try {
-    await api('task/close', { id: taskId })
-  } catch {}
-  try {
-    await api('agent/delete', { id: agentId })
-  } catch {}
-  log('test resources cleaned')
+  await api('task/close', { id: taskId, author_id: 'boss', author_type: 'human' })
+  await api('agent/delete', { id: agentId })
+  log('resources cleaned')
 
-  // 8. 总结
-  log('\n=== 结果 ===')
-  if (hasSessionCreated && hasAgentMessage) {
-    log('✅ CodeBuddy daemon API e2e 验证通过')
-  } else if (hasSessionCreated) {
-    log('⚠️ Session 已创建但未收到 assistant 消息（可能需要更长时间等待）')
-  } else {
-    log('❌ Session 创建失败 — daemon 链路有问题')
-  }
+  log('\n✅ CodeBuddy daemon API e2e 验证通过')
 }
 
 main().catch((err) => {
-  console.error('FATAL:', err)
+  console.error('FATAL:', err.message)
   process.exit(1)
 })
