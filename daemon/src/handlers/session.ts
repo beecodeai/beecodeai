@@ -161,11 +161,45 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
+  // ═══ CodeBuddy 路径 ═══
+  if (session.runtime_type === 'codebuddy') {
     if (!session.runtime_session_id) {
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
 
     try {
+      const { getCodeBuddyHistory } = await import('../runtime/codebuddy/history')
+      let providerEnv: Record<string, string> = {}
+      const provider = getModelProvider(getDatabase(), session.agent_id ? (getAgent(getDatabase(), session.agent_id)?.provider_id ?? '') : '')
+      if (provider) providerEnv = provider.env
+      const messages = await getCodeBuddyHistory({
+        sessionId: session.runtime_session_id,
+        workdir: session.workdir,
+        providerEnv,
+      })
+      return SessionMessagesEnvelopeSchema.parse({ messages })
+    } catch (e) {
+      console.warn(
+        `[session/getMessages] Failed to get CodeBuddy history for session ${params.session_id}:`,
+        e instanceof Error ? e.message : String(e),
+      )
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
+  }
+
+  // ═══ Goose 路径：短进程 session/load 回放历史 ═══
+  if (session.runtime_type === 'goose') {
+    if (!session.runtime_session_id) {
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
+
+    try {
+      const { getGooseHistory } = await import('../runtime/goose/history')
+      const result = await getGooseHistory(session.runtime_session_id, session.workdir)
+      return SessionMessagesEnvelopeSchema.parse({ messages: result.messages })
+    } catch (e) {
+      console.warn(
+        `[session/getMessages] Failed to get Goose history for session ${params.session_id}:`,
         e instanceof Error ? e.message : String(e),
       )
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })

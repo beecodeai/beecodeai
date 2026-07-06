@@ -286,7 +286,6 @@ async function doOpen(
       },
     }
   }
-  }
 
   await createRuntimeSession(
     {
