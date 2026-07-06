@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
@@ -124,15 +125,7 @@ export function AgentDetail() {
           <FormField label="Runtime">
             <Input
               type="text"
-              value={
-                agent.runtimeType === 'codex'
-                  ? 'Codex'
-                  : agent.runtimeType === 'opencode'
-                    ? 'OpenCode'
-                    : agent.runtimeType === 'goose'
-                      ? 'Goose'
-                      : 'Claude Code'
-              }
+              value={getRuntimeLabel(agent.runtimeType)}
               readOnly
               className="bg-muted/30"
             />

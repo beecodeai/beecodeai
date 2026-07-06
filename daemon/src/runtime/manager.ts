@@ -19,14 +19,28 @@ export const RUNTIME_TYPES = [
   'opencode',
   'codebuddy',
   'goose',
-  'mimo',
+  'mimocode',
   'qwencode',
-  'kimi-code',
+  'kimicode',
 ] as const
 export type RuntimeType = (typeof RUNTIME_TYPES)[number]
 
 /** 默认 runtime type */
 export const DEFAULT_RUNTIME_TYPE: RuntimeType = 'claude'
+
+/** OpenCode 协议族 runtime types（server/handler 统一引用，不各自手写数组） */
+export const OPENCODE_FAMILY_RUNTIME_TYPES = ['opencode', 'mimocode'] as const
+
+/** 判断 runtime type 是否属于 OpenCode 协议族 */
+export function isOpencodeFamily(runtimeType: string): boolean {
+  return (OPENCODE_FAMILY_RUNTIME_TYPES as readonly string[]).includes(runtimeType)
+}
+
+/** runtime_type → serveCommand 映射（mimocode→mimo，其余 1:1） */
+export function runtimeToServeCommand(runtimeType: string): string {
+  if (runtimeType === 'mimocode') return 'mimo'
+  return runtimeType
+}
 
 export class RuntimeManager {
   private readonly runtimes = new Map<string, IRuntime>()

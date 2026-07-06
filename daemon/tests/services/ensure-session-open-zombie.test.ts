@@ -116,6 +116,8 @@ vi.mock('../../src/runtime/manager', () => ({
     listRegistered: vi.fn(() => ['claude']),
     listSupported: vi.fn(() => ['claude', 'codex', 'opencode']),
   })),
+  isOpencodeFamily: vi.fn((type: string) => type === 'opencode' || type === 'mimocode'),
+  runtimeToServeCommand: vi.fn((type: string) => (type === 'mimocode' ? 'mimo' : type)),
 }))
 
 // registry 持有真实实例

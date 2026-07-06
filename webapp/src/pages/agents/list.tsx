@@ -11,6 +11,7 @@ import { AgentAvatar } from '@/components/agent-avatar'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { getAgentStatus, useAgentStore } from '@/services/agent-store'
 import { useProviderStore } from '@/services/provider-store'
 
@@ -101,14 +102,8 @@ export function AgentsList() {
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                      {agent.runtimeType === 'codex'
-                        ? 'Codex'
-                        : agent.runtimeType === 'opencode'
-                          ? 'OpenCode'
-                          : agent.runtimeType === 'goose'
-                            ? 'Goose'
-                            : 'Claude'}{' '}
-                      · {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
+                      {getRuntimeLabel(agent.runtimeType)} ·{' '}
+                      {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
                       {formatDate(agent.updatedAt)}
                     </div>
                   </div>

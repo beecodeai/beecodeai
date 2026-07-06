@@ -12,7 +12,11 @@ import { listModelProviders } from '../db/model-providers'
 import { listUnfinishedSessions } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
-import { getRuntimeManager } from '../runtime/manager'
+import {
+  getRuntimeManager,
+  OPENCODE_FAMILY_RUNTIME_TYPES,
+  runtimeToServeCommand,
+} from '../runtime/manager'
 import {
   type DaemonInfoOut,
   DaemonInfoSchema,
@@ -38,7 +42,7 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
 
   // opencode agent 数量
   const opencodeAgentCount = agents.filter((a) => a.runtime_type === 'opencode').length
-  const mimoAgentCount = agents.filter((a) => a.runtime_type === 'mimo').length
+  const mimoAgentCount = agents.filter((a) => a.runtime_type === 'mimocode').length
 
   // opencode 协议族 server 状态（只读，不触发 lazy start）
   const oscStatus = getOpencodeServerStatus()
@@ -77,9 +81,8 @@ export const handleOpencodeServerRestart: RpcHandler<
 
   // 收集所有 opencode 协议族 agent 对应的 provider_id，按 serveCommand 分组
   const providerMap = new Map<string, Set<string>>()
-  const opencodeFamilyTypes = ['opencode', 'mimo'] as const
-  for (const rt of opencodeFamilyTypes) {
-    const serveCommand = rt // currently 1:1 mapping
+  for (const rt of OPENCODE_FAMILY_RUNTIME_TYPES) {
+    const serveCommand = runtimeToServeCommand(rt)
     const ids = new Set<string>()
     for (const a of agents) {
       if (a.runtime_type === rt && a.provider_id) {

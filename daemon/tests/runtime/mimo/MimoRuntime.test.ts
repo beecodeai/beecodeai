@@ -34,9 +34,9 @@ describe('MimoRuntime', () => {
     vi.clearAllMocks()
   })
 
-  it('id 为 mimo，name 为 MiMo Code', () => {
+  it('id 为 mimocode，name 为 MiMo Code', () => {
     const rt = new MimoRuntime()
-    expect(rt.id).toBe('mimo')
+    expect(rt.id).toBe('mimocode')
     expect(rt.name).toBe('MiMo Code')
   })
 

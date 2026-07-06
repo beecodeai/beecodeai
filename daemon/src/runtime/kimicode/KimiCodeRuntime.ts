@@ -18,7 +18,7 @@ import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interf
 import { KimiCodeRuntimeSession } from './KimiCodeRuntimeSession'
 
 export class KimiCodeRuntime implements IRuntime {
-  readonly id = 'kimi-code'
+  readonly id = 'kimicode'
   readonly name = 'Kimi Code'
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {

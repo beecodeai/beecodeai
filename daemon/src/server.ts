@@ -28,7 +28,11 @@ import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
 import { CodeBuddyRuntime } from './runtime/codebuddy/CodeBuddyRuntime'
 import { CodexRuntime } from './runtime/codex/CodexRuntime'
 import { GooseRuntime } from './runtime/goose/GooseRuntime'
-import { getRuntimeManager } from './runtime/manager'
+import {
+  getRuntimeManager,
+  OPENCODE_FAMILY_RUNTIME_TYPES,
+  runtimeToServeCommand,
+} from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
@@ -159,7 +163,7 @@ export class AgentServer {
       console.warn('[server] Failed to register QwenCodeRuntime:', e)
     }
     try {
-      const { KimiCodeRuntime } = require('./runtime/kimi-code/KimiCodeRuntime')
+      const { KimiCodeRuntime } = require('./runtime/kimicode/KimiCodeRuntime')
       getRuntimeManager().register(new KimiCodeRuntime())
       console.log('[server] Registered KimiCodeRuntime to RuntimeManager')
     } catch (e) {
@@ -300,11 +304,8 @@ export class AgentServer {
       const agents = listAgents(db)
       const providers = listModelProviders(db)
 
-      // runtime_type → serveCommand 映射（opencode→opencode, mimo→mimo）
-      const opencodeFamilyTypes = ['opencode', 'mimo'] as const
-
-      for (const rt of opencodeFamilyTypes) {
-        const serveCommand = rt // currently 1:1 mapping
+      for (const rt of OPENCODE_FAMILY_RUNTIME_TYPES) {
+        const serveCommand = runtimeToServeCommand(rt)
         const agentProviderIds = new Set<string>()
         for (const a of agents) {
           if (a.runtime_type === rt && a.provider_id) {

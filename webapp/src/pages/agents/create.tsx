@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input } from '@/components/ui'
+import { RUNTIME_LABEL_MAP } from '@/lib/runtime-labels'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
@@ -51,19 +52,12 @@ export function AgentCreate() {
         : providerId
       : ''
 
-  const runtimeLabelMap: Record<string, string> = {
-    claude: 'Claude Code',
-    codex: 'Codex',
-    opencode: 'OpenCode',
-    goose: 'Goose',
-  }
+  const runtimeLabelMap = RUNTIME_LABEL_MAP
 
-  const runtimeItems: PickerItem[] = [
-    { id: 'claude', label: 'Claude Code', subtitle: 'Anthropic Claude Agent SDK' },
-    { id: 'codex', label: 'Codex', subtitle: 'OpenAI Codex CLI' },
-    { id: 'opencode', label: 'OpenCode', subtitle: 'OpenCode SDK (460+ forks)' },
-    { id: 'goose', label: 'Goose', subtitle: 'ACP stdio (Linux Foundation AAIF)' },
-  ]
+  const runtimeItems: PickerItem[] = Object.entries(RUNTIME_LABEL_MAP).map(([id, label]) => ({
+    id,
+    label,
+  }))
 
   const modelItems: PickerItem[] = providers.map((p) => ({
     id: p.id,

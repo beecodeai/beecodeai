@@ -19,6 +19,7 @@ import { getModelProvider } from '../db/model-providers'
 import { closeSession, getSession, listSessions } from '../db/sessions'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
+import { isOpencodeFamily, runtimeToServeCommand } from '../runtime/manager'
 import {
   SessionCloseParamsSchema,
   SessionGetContextUsageParamsSchema,
@@ -136,14 +137,13 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
   }
 
   // ═══ OpenCode / MiMo 路径：session.messages() REST API ═══
-  if (session.runtime_type === 'opencode' || session.runtime_type === 'mimo') {
+  if (isOpencodeFamily(session.runtime_type)) {
     if (!session.runtime_session_id) {
       // 新建 session 尚未有 opencode/mimo session ID → 返回空
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
 
-    // serveCommand = runtime_type（当前 1:1 映射）
-    const serveCommand = session.runtime_type
+    const serveCommand = runtimeToServeCommand(session.runtime_type)
 
     try {
       const { getOpencodeServerUrl } = await import('../services/opencode-server')
