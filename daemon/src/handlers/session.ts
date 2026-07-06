@@ -13,7 +13,9 @@
 
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { parseInbound } from '../api-helpers'
+import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
+import { getModelProvider } from '../db/model-providers'
 import { closeSession, getSession, listSessions } from '../db/sessions'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
@@ -155,6 +157,33 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
         e instanceof Error ? e.message : String(e),
       )
       // 降级：返回空消息
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
+  }
+
+  // ═══ CodeBuddy 路径：resumeSession.stream() ═══
+  if (session.runtime_type === 'codebuddy') {
+    if (!session.runtime_session_id) {
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
+
+    try {
+      const agent = getAgent(db, session.agent_id)
+      const provider = agent?.provider_id ? getModelProvider(db, agent.provider_id) : undefined
+      const providerEnv = provider?.env ?? {}
+
+      const { getCodeBuddyHistory } = await import('../runtime/codebuddy/history')
+      const messages = await getCodeBuddyHistory({
+        sessionId: session.runtime_session_id,
+        workdir: session.workdir,
+        providerEnv,
+      })
+      return SessionMessagesEnvelopeSchema.parse({ messages })
+    } catch (e) {
+      console.warn(
+        `[session/getMessages] Failed to get CodeBuddy history for session ${params.session_id}:`,
+        e instanceof Error ? e.message : String(e),
+      )
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
   }

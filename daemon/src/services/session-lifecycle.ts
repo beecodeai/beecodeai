@@ -18,6 +18,7 @@ import {
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import { listTaskEvents } from '../handlers/task-event'
+import type { CodeBuddyRuntimeSession } from '../runtime/codebuddy/CodeBuddyRuntimeSession'
 import type { CodexRuntimeSession } from '../runtime/codex/CodexRuntimeSession'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import type { OpenCodeRuntimeSession } from '../runtime/opencode/OpenCodeRuntimeSession'
@@ -268,12 +269,14 @@ async function doOpen(
 
   // 构建 extSessionConfig（Claude 不需要）
   let extConfig: ExtSessionConfig | undefined
-  if (runtimeType === 'codex' || runtimeType === 'opencode') {
+  if (runtimeType === 'codex' || runtimeType === 'opencode' || runtimeType === 'codebuddy') {
     extConfig = {
       resolveExtSessionId: (sid) => getSession(db, sid)?.runtime_session_id || undefined,
       persistExtSessionId: (sid, rs) => {
         if (runtimeType === 'codex') {
           updateRuntimeSessionId(db, sid, (rs as CodexRuntimeSession).threadId)
+        } else if (runtimeType === 'codebuddy') {
+          updateRuntimeSessionId(db, sid, (rs as CodeBuddyRuntimeSession).codebuddySessionId)
         } else {
           updateRuntimeSessionId(db, sid, (rs as OpenCodeRuntimeSession).opencodeSessionId)
         }
