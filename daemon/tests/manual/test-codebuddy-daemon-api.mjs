@@ -163,7 +163,9 @@ async function main() {
     const sessions = await api('session/list', { task_id: taskId, limit: 1 })
     if (sessions.length > 0 && !sessionId) {
       sessionId = sessions[0].id
-      log(`session created: ${sessionId} status=${sessions[0].status} rt=${sessions[0].runtime_type}`)
+      log(
+        `session created: ${sessionId} status=${sessions[0].status} rt=${sessions[0].runtime_type}`,
+      )
       // 订阅 per-session 事件
       wsSend(ws, { type: 'subscribe', requestId: uuid(), sessionId })
     }
