@@ -34,7 +34,10 @@ const DrawerContent = React.forwardRef<
       )}
       style={{
         ...style,
-        paddingBottom: `max(var(--safe-area-bottom), 0px)${style?.paddingBottom != null ? ` + ${typeof style.paddingBottom === 'number' ? `${style.paddingBottom}px` : style.paddingBottom}` : ''}`,
+        paddingBottom:
+          style?.paddingBottom != null
+            ? `calc(max(var(--safe-area-bottom), 0px) + ${typeof style.paddingBottom === 'number' ? `${style.paddingBottom}px` : style.paddingBottom})`
+            : 'max(var(--safe-area-bottom), 0px)',
       }}
       {...props}
     >
