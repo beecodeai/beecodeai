@@ -45,7 +45,7 @@ export function AgentsList() {
       />
 
       {/* Content */}
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {loading && agents.length === 0 ? (
           <div className="divide-y divide-border">
             {[0, 1, 2].map((i) => (

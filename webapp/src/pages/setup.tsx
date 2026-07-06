@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button, Input } from '@/components/ui'
 import { APP_ENV } from '@/constants/env'
+import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height'
 import { initClient, setDaemonUrl } from '@/services/agent-client'
 
 interface SetupScreenProps {
@@ -10,6 +11,8 @@ interface SetupScreenProps {
 }
 
 export function SetupScreen({ onComplete }: SetupScreenProps) {
+  useVisualViewportHeight()
+
   const [ip, setIp] = useState('localhost')
   const [port, setPort] = useState('9628')
   const [testing, setTesting] = useState(false)

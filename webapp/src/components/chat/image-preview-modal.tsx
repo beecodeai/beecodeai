@@ -75,7 +75,11 @@ export function ImagePreviewModal({ url, onClose }: ImagePreviewModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-4 right-4 z-[60] w-10 h-10 rounded-full bg-black/70 backdrop-blur-md flex items-center justify-center text-white hover:bg-black/85 active:scale-95 transition-all shadow-lg ring-1 ring-white/10"
+            className="absolute z-[60] w-10 h-10 rounded-full bg-black/70 backdrop-blur-md flex items-center justify-center text-white hover:bg-black/85 active:scale-95 transition-all shadow-lg ring-1 ring-white/10"
+            style={{
+              top: 'calc(16px + var(--safe-area-top))',
+              right: 'calc(16px + var(--safe-area-right))',
+            }}
           >
             <X size={20} />
           </button>
