@@ -33,6 +33,8 @@ export interface TaskState {
   lastReadEventId: Record<string, number>
   loading: boolean
   error: string | null
+  /** 完整错误信息（含 stack），用于调试和复制 */
+  errorDetail: string | null
   /** 评论发送中（阻塞连续发送） */
   sending: boolean
 }

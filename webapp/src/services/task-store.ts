@@ -33,6 +33,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   lastReadEventId: loadLastRead(),
   loading: false,
   error: null,
+  errorDetail: null,
   sending: false,
 
   ...createSelectorActions(
@@ -47,7 +48,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   fetchTasks: async (params) => {
     const client = getClient()
     if (!client) return
-    set({ loading: true, error: null })
+    set({ loading: true, error: null, errorDetail: null })
     try {
       const list = await client.task.list(params ?? {})
       const tasks: Record<string, TaskConfig> = {}
@@ -57,7 +58,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       set({ tasks, loading: false })
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
-      set({ error: message, loading: false })
+      const detail = e instanceof Error ? e.stack || e.message : String(e)
+      set({ error: message, errorDetail: detail, loading: false })
     }
   },
 
@@ -77,7 +79,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       }))
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
-      set({ error: message })
+      const detail = e instanceof Error ? e.stack || e.message : String(e)
+      set({ error: message, errorDetail: detail })
     }
   },
 
