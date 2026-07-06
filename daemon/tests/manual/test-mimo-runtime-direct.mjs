@@ -19,10 +19,10 @@
  *   - abort (interrupt) 正常
  */
 
-import { createOpencodeClient } from '@opencode-ai/sdk'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createOpencodeClient } from '@opencode-ai/sdk'
 
 const BASE_URL = process.env.MIMO_URL || 'http://127.0.0.1:19879'
 const WORKDIR = mkdtempSync(join(tmpdir(), 'mimo-test-'))
@@ -101,8 +101,20 @@ async function main() {
 
   // ── 5. 消费 SSE 事件 + Part 类型检查 ────────────────────────────────
   const partTypes = new Set()
-  const sdkTypes = new Set(['text', 'tool', 'reasoning', 'step-start', 'step-finish',
-    'subtask', 'patch', 'agent', 'snapshot', 'retry', 'compaction', 'file'])
+  const sdkTypes = new Set([
+    'text',
+    'tool',
+    'reasoning',
+    'step-start',
+    'step-finish',
+    'subtask',
+    'patch',
+    'agent',
+    'snapshot',
+    'retry',
+    'compaction',
+    'file',
+  ])
   const unknownParts = []
   let messageCount = 0
   let hasIdle = false

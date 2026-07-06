@@ -1,7 +1,7 @@
 /**
  * MimoRuntime 单元测试 — 验证组合委托正确透传 serveCommand='mimo'
  */
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { mockCreateSession, mockCanResume } = vi.hoisted(() => ({
   mockCreateSession: vi.fn(),
@@ -13,12 +13,10 @@ vi.mock('../../../src/runtime/opencode/shared', () => ({
   canResumeOpencodeSession: mockCanResume,
 }))
 
-import { MimoRuntime } from '../../../src/runtime/mimo/MimoRuntime'
 import type { RuntimeSessionOptions } from '../../../src/runtime/interface'
+import { MimoRuntime } from '../../../src/runtime/mimo/MimoRuntime'
 
-function makeOptions(
-  overrides: Partial<RuntimeSessionOptions> = {},
-): RuntimeSessionOptions {
+function makeOptions(overrides: Partial<RuntimeSessionOptions> = {}): RuntimeSessionOptions {
   return {
     sessionId: 'test-sid',
     workdir: '/tmp/test',

@@ -1,0 +1,67 @@
+/**
+ * QwenCodeRuntime — IRuntime 的 Qwen Code 实现
+ *
+ * 通过 @qwen-code/sdk 的 query() spawn CLI 子进程，实现拉模型 session。
+ * 与 ClaudeRuntime 同构：SDK 内部 ProcessTransport spawn CLI → 消息直通。
+ *
+ * 不做：resume、hooks、history、QWEN_HOME（本版最小化接入）。
+ */
+
+import type { SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
+import { query } from '@qwen-code/sdk'
+import { resolveProviderModelInfo } from '../../services/model-utils'
+import { buildSystemPrompt } from '../../services/system-prompt'
+import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import { QwenCodeRuntimeSession } from './QwenCodeRuntimeSession'
+
+export class QwenCodeRuntime implements IRuntime {
+  readonly id = 'qwencode'
+  readonly name = 'Qwen Code'
+
+  async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
+    // 1. 复用共享函数解析 provider（与 OpenCode/Codex 一致）
+    const info = resolveProviderModelInfo(options.providerEnv)
+    const authType = info?.format === 'anthropic' ? 'anthropic' : 'openai'
+    const model = info?.modelID
+
+    // 2. 构建系统提示词（与 Claude/OpenCode 同构）
+    const systemPrompt = options.agentContext
+      ? {
+          type: 'preset' as const,
+          preset: 'qwen_code' as const,
+          append: buildSystemPrompt(options.agentContext),
+        }
+      : undefined
+
+    // 3. stderr 日志钩子（对齐 Claude/Codex）
+    const stderr = (msg: string) => {
+      const lines = msg.replace(/\n$/, '').split('\n')
+      for (const line of lines) {
+        if (line) console.error(`[qwencode:stderr session=${options.sessionId}] ${line}`)
+      }
+    }
+
+    // 4. spawn CLI
+    const q = query({
+      // Claude SDKUserMessage 与 Qwen SDKUserMessage 的 session_id 可选性不同，
+      // 运行时数据保持一致，安全 cast
+      prompt: options.input as AsyncIterable<QwenSDKUserMessage>,
+      options: {
+        cwd: options.workdir,
+        model,
+        authType,
+        env: options.providerEnv,
+        systemPrompt,
+        permissionMode: 'yolo',
+        includePartialMessages: false,
+        sessionId: options.sessionId,
+        stderr,
+      },
+    })
+
+    return new QwenCodeRuntimeSession({
+      sessionId: options.sessionId,
+      query: q,
+    })
+  }
+}

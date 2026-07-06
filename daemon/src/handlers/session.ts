@@ -211,6 +211,11 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
+  // ═══ Qwen Code 路径：本版不读历史，返回空 ═══
+  if (session.runtime_type === 'qwencode') {
+    return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+  }
+
   // ═══ Claude 路径：SDK getSessionMessages ═══
   const rawMessages = await getSessionMessages(params.session_id, {
     dir: session.workdir,
