@@ -29,6 +29,7 @@ import { CodeBuddyRuntime } from './runtime/codebuddy/CodeBuddyRuntime'
 import { CodexRuntime } from './runtime/codex/CodexRuntime'
 import { GooseRuntime } from './runtime/goose/GooseRuntime'
 import { getRuntimeManager } from './runtime/manager'
+import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import {
   buildOpencodeProviders,
@@ -133,6 +134,7 @@ export class AgentServer {
       console.warn('[server] Failed to register OpenCodeRuntime:', e)
     }
     try {
+<<<<<<< HEAD
       getRuntimeManager().register(new CodeBuddyRuntime())
       console.log('[server] Registered CodeBuddyRuntime to RuntimeManager')
     } catch (e) {
@@ -143,6 +145,12 @@ export class AgentServer {
       console.log('[server] Registered GooseRuntime to RuntimeManager')
     } catch (e) {
       console.warn('[server] Failed to register GooseRuntime:', e)
+=======
+      getRuntimeManager().register(new MimoRuntime())
+      console.log('[server] Registered MimoRuntime to RuntimeManager')
+    } catch (e) {
+      console.warn('[server] Failed to register MimoRuntime:', e)
+>>>>>>> 54444bd (feat(runtime): add MiMo Code runtime via OpenCode protocol family composition)
     }
 
     const app = buildApp({
@@ -267,9 +275,10 @@ export class AgentServer {
   // ── OpenCode Server 单例 ────────────────────────────────────────
 
   /**
-   * 初始化 opencode server 单例。
+   * 初始化 opencode 协议族 server pool。
    *
-   * 收集所有 opencode agent 绑定的 provider 配置，传给 initOpencodeServer()。
+   * 收集所有 opencode / mimo agent 绑定的 provider 配置，
+   * 按 serveCommand 分组，分别传给 initOpencodeServer()。
    * 实际 server 在首次 session 创建时才启动（lazy）。
    */
   private initOpencodeServerSingleton(): void {
@@ -278,31 +287,36 @@ export class AgentServer {
       const agents = listAgents(db)
       const providers = listModelProviders(db)
 
-      // 收集所有 opencode agent 对应的 provider_id
-      const agentProviderIds = new Set<string>()
-      for (const a of agents) {
-        if (a.runtime_type === 'opencode' && a.provider_id) {
-          agentProviderIds.add(a.provider_id)
+      // runtime_type → serveCommand 映射（opencode→opencode, mimo→mimo）
+      const opencodeFamilyTypes = ['opencode', 'mimo'] as const
+
+      for (const rt of opencodeFamilyTypes) {
+        const serveCommand = rt // currently 1:1 mapping
+        const agentProviderIds = new Set<string>()
+        for (const a of agents) {
+          if (a.runtime_type === rt && a.provider_id) {
+            agentProviderIds.add(a.provider_id)
+          }
         }
-      }
 
-      if (agentProviderIds.size === 0) {
-        console.log('[server] No opencode agents found, skipping opencode server init')
-        return
-      }
+        if (agentProviderIds.size === 0) {
+          console.log(`[server] No "${rt}" agents found, skipping server init`)
+          continue
+        }
 
-      const opencodeProviders = buildOpencodeProviders(providers, agentProviderIds)
-      if (opencodeProviders.length === 0) {
-        console.log('[server] No opencode provider configs built, skipping opencode server init')
-        return
-      }
+        const configs = buildOpencodeProviders(providers, agentProviderIds)
+        if (configs.length === 0) {
+          console.log(`[server] No "${rt}" provider configs built, skipping server init`)
+          continue
+        }
 
-      initOpencodeServer(opencodeProviders)
-      console.log(
-        `[server] OpenCode server singleton initialized with ${opencodeProviders.length} provider(s): ${opencodeProviders.map((p) => p.providerId).join(', ')}`,
-      )
+        initOpencodeServer(serveCommand, configs)
+        console.log(
+          `[server] "${serveCommand}" server initialized with ${configs.length} provider(s): ${configs.map((p) => p.providerId).join(', ')}`,
+        )
+      }
     } catch (e) {
-      console.warn('[server] Failed to init opencode server singleton:', e)
+      console.warn('[server] Failed to init opencode server pool:', e)
     }
   }
 

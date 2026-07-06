@@ -263,19 +263,27 @@ async function doOpen(
     isResume,
   }
 
-  // OpenCode：注入 OPENCODE_PROVIDER_ID
-  if (runtimeType === 'opencode' && !providerEnv.OPENCODE_PROVIDER_ID && agent.provider_id) {
+  // OpenCode 协议族：注入 OPENCODE_PROVIDER_ID
+  if (
+    (runtimeType === 'opencode' || runtimeType === 'mimo') &&
+    !providerEnv.OPENCODE_PROVIDER_ID &&
+    agent.provider_id
+  ) {
     providerEnv = { ...providerEnv, OPENCODE_PROVIDER_ID: agent.provider_id }
   }
 
   // 构建 extSessionConfig（Claude 不需要）
   let extConfig: ExtSessionConfig | undefined
+<<<<<<< HEAD
   if (
     runtimeType === 'codex' ||
     runtimeType === 'opencode' ||
     runtimeType === 'codebuddy' ||
     runtimeType === 'goose'
   ) {
+=======
+  if (runtimeType === 'codex' || runtimeType === 'opencode' || runtimeType === 'mimo') {
+>>>>>>> 54444bd (feat(runtime): add MiMo Code runtime via OpenCode protocol family composition)
     extConfig = {
       resolveExtSessionId: (sid) => getSession(db, sid)?.runtime_session_id || undefined,
       persistExtSessionId: (sid, rs) => {

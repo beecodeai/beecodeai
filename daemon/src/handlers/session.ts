@@ -135,17 +135,19 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // ═══ OpenCode 路径：session.messages() REST API ═══
-  if (session.runtime_type === 'opencode') {
+  // ═══ OpenCode / MiMo 路径：session.messages() REST API ═══
+  if (session.runtime_type === 'opencode' || session.runtime_type === 'mimo') {
     if (!session.runtime_session_id) {
-      // 新建 session 尚未有 opencode session ID → 返回空
+      // 新建 session 尚未有 opencode/mimo session ID → 返回空
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
 
-    // 用单例 server URL + directory 查询历史
+    // serveCommand = runtime_type（当前 1:1 映射）
+    const serveCommand = session.runtime_type
+
     try {
       const { getOpencodeServerUrl } = await import('../services/opencode-server')
-      const baseUrl = await getOpencodeServerUrl()
+      const baseUrl = await getOpencodeServerUrl(serveCommand)
       const { getOpenCodeHistory } = await import('../runtime/opencode/history')
       const { createOpencodeClient } = await import('@opencode-ai/sdk')
       const client = createOpencodeClient({ baseUrl, directory: session.workdir })

@@ -14,12 +14,15 @@ export const DaemonInfoSchema = z.object({
   nodeVersion: z.string(),
   registeredRuntimes: z.array(z.string()),
   supportedRuntimes: z.array(z.string()),
-  openCodeServer: z.object({
-    initialized: z.boolean(),
-    running: z.boolean(),
-    providerCount: z.number().int().nonnegative(),
-  }),
+  openCodeServer: z.record(
+    z.string(),
+    z.object({
+      providerCount: z.number().int().nonnegative(),
+      running: z.boolean(),
+    }),
+  ),
   opencodeAgentCount: z.number().int().nonnegative(),
+  mimoAgentCount: z.number().int().nonnegative().optional(),
   totalAgents: z.number().int().nonnegative(),
   totalProviders: z.number().int().nonnegative(),
 })

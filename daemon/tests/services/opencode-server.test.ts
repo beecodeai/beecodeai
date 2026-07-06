@@ -294,6 +294,8 @@ function makeOcProvider(id = 'test-p'): OpencodeProviderConfig {
   }
 }
 
+const TEST_SERVE_CMD = 'opencode'
+
 /**
  * restartOpencodeServer / getOpencodeServerStatus 依赖模块级状态，
  * 每个测试前 vi.resetModules() 确保隔离。
@@ -309,30 +311,24 @@ describe('getOpencodeServerStatus', () => {
     initOpencodeServer = mod.initOpencodeServer
   })
 
-  it('未初始化 → initialized=false, running=false, providerCount=0', () => {
+  it('未初始化 → 空 record', () => {
     const status = getOpencodeServerStatus()
-    expect(status).toEqual({
-      initialized: false,
-      running: false,
-      providerCount: 0,
-    })
+    expect(status).toEqual({})
   })
 
-  it('initOpencodeServer 后 → initialized=true, running=false, providerCount=N', () => {
-    initOpencodeServer([makeOcProvider('a'), makeOcProvider('b')])
+  it('initOpencodeServer 后 → providerCount=N, running=false', () => {
+    initOpencodeServer(TEST_SERVE_CMD, [makeOcProvider('a'), makeOcProvider('b')])
     const status = getOpencodeServerStatus()
-    expect(status).toEqual({
-      initialized: true,
-      running: false,
+    expect(status[TEST_SERVE_CMD]).toEqual({
       providerCount: 2,
+      running: false,
     })
   })
 
-  it('initOpencodeServer 空列表 → initialized=true, providerCount=0', () => {
-    initOpencodeServer([])
+  it('initOpencodeServer 空列表 → providerCount=0', () => {
+    initOpencodeServer(TEST_SERVE_CMD, [])
     const status = getOpencodeServerStatus()
-    expect(status.initialized).toBe(true)
-    expect(status.providerCount).toBe(0)
+    expect(status[TEST_SERVE_CMD]!.providerCount).toBe(0)
   })
 })
 
@@ -350,29 +346,30 @@ describe('restartOpencodeServer', () => {
   })
 
   it('未初始化时 restart → 直接 init（无需 close）', async () => {
-    await restartOpencodeServer([makeOcProvider('p1')])
+    await restartOpencodeServer(new Map([[TEST_SERVE_CMD, [makeOcProvider('p1')]]]))
     const status = getOpencodeServerStatus()
-    expect(status.initialized).toBe(true)
-    expect(status.providerCount).toBe(1)
-    expect(status.running).toBe(false)
+    expect(status[TEST_SERVE_CMD]!.providerCount).toBe(1)
+    expect(status[TEST_SERVE_CMD]!.running).toBe(false)
   })
 
   it('已初始化时 restart → close 后重新 init 新 providers', async () => {
-    initOpencodeServer([makeOcProvider('old')])
-    expect(getOpencodeServerStatus().providerCount).toBe(1)
+    initOpencodeServer(TEST_SERVE_CMD, [makeOcProvider('old')])
+    expect(getOpencodeServerStatus()[TEST_SERVE_CMD]!.providerCount).toBe(1)
 
-    await restartOpencodeServer([makeOcProvider('new1'), makeOcProvider('new2')])
+    await restartOpencodeServer(
+      new Map([[TEST_SERVE_CMD, [makeOcProvider('new1'), makeOcProvider('new2')]]]),
+    )
     const status = getOpencodeServerStatus()
-    expect(status.initialized).toBe(true)
-    expect(status.providerCount).toBe(2)
-    expect(status.running).toBe(false)
+    expect(status[TEST_SERVE_CMD]!.providerCount).toBe(2)
+    expect(status[TEST_SERVE_CMD]!.running).toBe(false)
   })
 
   it('restart 后 initOpencodeServer 幂等', async () => {
-    await restartOpencodeServer([makeOcProvider('first')])
-    initOpencodeServer([makeOcProvider('second')]) // 幂等，不会覆盖
+    await restartOpencodeServer(new Map([[TEST_SERVE_CMD, [makeOcProvider('first')]]]))
+    // 幂等：已有 providers 不覆盖
+    initOpencodeServer(TEST_SERVE_CMD, [makeOcProvider('second')])
 
     const status = getOpencodeServerStatus()
-    expect(status.providerCount).toBe(1) // first 还在
+    expect(status[TEST_SERVE_CMD]!.providerCount).toBe(1) // first 还在
   })
 })

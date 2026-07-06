@@ -38,8 +38,9 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
 
   // opencode agent 数量
   const opencodeAgentCount = agents.filter((a) => a.runtime_type === 'opencode').length
+  const mimoAgentCount = agents.filter((a) => a.runtime_type === 'mimo').length
 
-  // opencode server 状态（只读，不触发 lazy start）
+  // opencode 协议族 server 状态（只读，不触发 lazy start）
   const oscStatus = getOpencodeServerStatus()
 
   return DaemonInfoSchema.parse({
@@ -49,12 +50,9 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
     nodeVersion: process.version,
     registeredRuntimes: getRuntimeManager().listRegistered(),
     supportedRuntimes: [...getRuntimeManager().listSupported()],
-    openCodeServer: {
-      initialized: oscStatus.initialized,
-      running: oscStatus.running,
-      providerCount: oscStatus.providerCount,
-    },
+    openCodeServer: oscStatus,
     opencodeAgentCount,
+    mimoAgentCount,
     totalAgents: agents.length,
     totalProviders: providers.length,
   })
@@ -68,22 +66,33 @@ export const handleOpencodeServerRestart: RpcHandler<
   const agents = listAgents(db)
   const providers = listModelProviders(db)
 
-  // 收集所有 opencode agent 对应的 provider_id
-  const agentProviderIds = new Set<string>()
-  for (const a of agents) {
-    if (a.runtime_type === 'opencode' && a.provider_id) {
-      agentProviderIds.add(a.provider_id)
+  // 收集所有 opencode 协议族 agent 对应的 provider_id，按 serveCommand 分组
+  const providerMap = new Map<string, Set<string>>()
+  const opencodeFamilyTypes = ['opencode', 'mimo'] as const
+  for (const rt of opencodeFamilyTypes) {
+    const serveCommand = rt // currently 1:1 mapping
+    const ids = new Set<string>()
+    for (const a of agents) {
+      if (a.runtime_type === rt && a.provider_id) {
+        ids.add(a.provider_id)
+      }
     }
+    if (ids.size > 0) providerMap.set(serveCommand, ids)
   }
 
-  const opencodeProviders = buildOpencodeProviders(providers, agentProviderIds)
+  const providersMap = new Map(
+    [...providerMap.entries()].map(([cmd, ids]) => [cmd, buildOpencodeProviders(providers, ids)]),
+  )
 
-  await restartOpencodeServer(opencodeProviders)
+  await restartOpencodeServer(providersMap)
+
+  const totalProviders = [...providersMap.values()].reduce((sum, cfgs) => sum + cfgs.length, 0)
+  const allProviderIds = [...providersMap.values()].flatMap((cfgs) => cfgs.map((p) => p.providerId))
 
   return RestartResultSchema.parse({
     ok: true as const,
-    providerCount: opencodeProviders.length,
-    providerIds: opencodeProviders.map((p) => p.providerId),
+    providerCount: totalProviders,
+    providerIds: allProviderIds,
   })
 }
 

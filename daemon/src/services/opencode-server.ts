@@ -1,12 +1,17 @@
 /**
- * OpenCode Server 单例 — daemon 级别，真正 lazy 启动
+ * OpenCode 协议族 Server Pool — daemon 级别，多 serve command 支持
  *
- * initOpencodeServer() 只保存 provider 配置，不启动 server。
- * 首次 getOpencodeServerUrl() 调用时才触发 server 启动。
- * daemon shutdown 时 closeOpencodeServer() 清理子进程。
+ * 管理多个 server 实例（opencode / mimo / kilo），每个 serveCommand 一个 server。
+ * 所有 server lazy 启动：首次 getOpencodeServerUrl() 调用时触发。
+ * daemon shutdown 时 closeOpencodeServer() 清理所有子进程。
+ *
+ * 不依赖 @opencode-ai/sdk 的 createOpencodeServer()（硬编码 opencode 命令），
+ * 使用 cross-spawn 自启 server + 健康检查确认就绪。
  */
 
-import { createOpencodeServer } from '@opencode-ai/sdk'
+import type { ChildProcess } from 'node:child_process'
+import { createServer } from 'node:net'
+import spawn from 'cross-spawn'
 import type { ModelProviderRow } from '../db/model-providers'
 import {
   type ProviderFormat,
@@ -23,103 +28,182 @@ export interface OpencodeProviderConfig {
   format: ProviderFormat
 }
 
+interface ServerInstance {
+  url: string
+  close(): void
+}
+
 interface ServerState {
   providers: OpencodeProviderConfig[]
-  promise: Promise<{ url: string; close(): void }> | null
+  promise: Promise<ServerInstance> | null
 }
 
-const state: ServerState = {
-  providers: [],
-  promise: null,
+// ─── command → spawn/env 映射 ─────────────────────────────────────────
+
+interface CommandConfig {
+  /** spawn 命令名 */
+  spawnCmd: string
+  /** 配置注入环境变量名 */
+  configEnvVar: string
 }
-let initialized = false
+
+const COMMAND_CONFIGS: Record<string, CommandConfig> = {
+  opencode: { spawnCmd: 'opencode', configEnvVar: 'OPENCODE_CONFIG_CONTENT' },
+  mimo: { spawnCmd: 'mimo', configEnvVar: 'MIMOCODE_CONFIG_CONTENT' },
+}
+
+function getCommandConfig(serveCommand: string): CommandConfig {
+  const cfg = COMMAND_CONFIGS[serveCommand]
+  if (!cfg) {
+    throw new Error(
+      `Unknown serve command: "${serveCommand}". Supported: ${Object.keys(COMMAND_CONFIGS).join(', ')}`,
+    )
+  }
+  return cfg
+}
+
+// ─── server pool ──────────────────────────────────────────────────────
+
+const servers = new Map<string, ServerState>()
+
+function getServerState(serveCommand: string): ServerState {
+  let s = servers.get(serveCommand)
+  if (!s) {
+    s = { providers: [], promise: null }
+    servers.set(serveCommand, s)
+  }
+  return s
+}
 
 /**
- * 获取单例 server URL。首次调用时启动 server（lazy）。
+ * 获取指定 serveCommand 的 server URL。首次调用时启动 server（lazy）。
  * 启动失败时自动重置状态，下次调用可重试。
  */
-export async function getOpencodeServerUrl(): Promise<string> {
-  if (!initialized) {
-    throw new Error('OpenCode server not initialized. Call initOpencodeServer() first.')
+export async function getOpencodeServerUrl(serveCommand: string = 'opencode'): Promise<string> {
+  const s = getServerState(serveCommand)
+  if (s.providers.length === 0) {
+    throw new Error(
+      `OpenCode server "${serveCommand}" not initialized. Call initOpencodeServer() first.`,
+    )
   }
 
-  if (!state.promise) {
-    state.promise = startServer(state.providers)
+  if (!s.promise) {
+    s.promise = startCompatServer(serveCommand, s.providers)
   }
 
-  const server = await state.promise
+  const server = await s.promise
   return server.url
 }
 
 /**
- * 初始化 opencode server 配置（幂等）。
+ * 初始化指定 serveCommand 的 server 配置（幂等）。
  * 仅保存 providers，不启动 server — 启动延迟到首次 getOpencodeServerUrl() 调用。
  */
-export function initOpencodeServer(providers: OpencodeProviderConfig[]): void {
-  if (initialized) return
-  initialized = true
-  state.providers = providers
+export function initOpencodeServer(
+  serveCommand: string,
+  providers: OpencodeProviderConfig[],
+): void {
+  const s = getServerState(serveCommand)
+  // 已有 providers 则不覆盖（幂等）
+  if (s.providers.length > 0) return
+  s.providers = providers
 
   if (providers.length === 0) {
-    console.log('[opencode-server] No providers configured, skipping')
+    console.log(`[opencode-server] No providers for "${serveCommand}", skipping`)
+  } else {
+    console.log(
+      `[opencode-server] "${serveCommand}" initialized with ${providers.length} provider(s): ${providers.map((p) => p.providerId).join(', ')}`,
+    )
   }
 }
 
 /**
- * 重启 opencode server — 关闭现有 server，用新 providers 重新初始化。
+ * 重启所有 server — 关闭现有 server，用新 providers 重新初始化。
  *
- * 内部完成 close → 重置状态 → init（不立即启动，server 在下次
+ * 内部完成所有 close → 重置 → init（server 在下次
  * getOpencodeServerUrl() 调用时 lazy 启动）。
+ *
+ * @param providersMap — serveCommand → providers 映射
  */
-export async function restartOpencodeServer(providers: OpencodeProviderConfig[]): Promise<void> {
-  if (initialized) {
-    await closeOpencodeServer()
-    state.providers = []
-    initialized = false
-  }
-  initOpencodeServer(providers)
-}
-
-/** 获取 opencode server 状态（供 daemon/info 查询） */
-export function getOpencodeServerStatus(): {
-  initialized: boolean
-  running: boolean
-  providerCount: number
-} {
-  return {
-    initialized,
-    running: state.promise !== null,
-    providerCount: state.providers.length,
+export async function restartOpencodeServer(
+  providersMap: Map<string, OpencodeProviderConfig[]>,
+): Promise<void> {
+  await closeOpencodeServer()
+  servers.clear()
+  for (const [cmd, providers] of providersMap) {
+    initOpencodeServer(cmd, providers)
   }
 }
 
-/** 关闭 opencode server 单例（幂等） */
-export async function closeOpencodeServer(): Promise<void> {
-  if (!state.promise) return
-  try {
-    const server = await state.promise
-    server.close()
-    console.log('[opencode-server] Server closed')
-  } catch (e) {
-    console.warn(
-      '[opencode-server] Failed to close server:',
-      e instanceof Error ? e.message : String(e),
-    )
-  } finally {
-    state.promise = null
+/** 获取所有 server 状态（供 daemon/info 查询） */
+export function getOpencodeServerStatus(): Record<
+  string,
+  { providerCount: number; running: boolean }
+> {
+  const result: Record<string, { providerCount: number; running: boolean }> = {}
+  for (const [cmd, s] of servers) {
+    result[cmd] = {
+      providerCount: s.providers.length,
+      running: s.promise !== null,
+    }
+  }
+  return result
+}
+
+/** 关闭所有 server（幂等）。不传 serveCommand 则关闭全部。 */
+export async function closeOpencodeServer(serveCommand?: string): Promise<void> {
+  const targets = serveCommand
+    ? ([[serveCommand, servers.get(serveCommand)]] as const)
+    : [...servers.entries()]
+
+  for (const [cmd, s] of targets) {
+    if (!s?.promise) continue
+    try {
+      const server = await s.promise
+      server.close()
+      console.log(`[opencode-server] Server "${cmd}" closed`)
+    } catch (e) {
+      console.warn(
+        `[opencode-server] Failed to close server "${cmd}":`,
+        e instanceof Error ? e.message : String(e),
+      )
+    } finally {
+      if (s) s.promise = null
+    }
   }
 }
 
 // ─── private helpers ────────────────────────────────────────────────
 
-/**
- * 确保 baseURL 以 /v1 结尾。
- *
- * 仅用于 Anthropic format。
- * @ai-sdk/anthropic 的 baseURL 用于构造 {baseURL}/messages 端点，
- * 默认 baseURL 为 https://api.anthropic.com/v1（含 /v1）。
- * 自定义 baseURL 时需保持一致，否则请求路径缺失 /v1 段。
- */
+/** 查找空闲端口 */
+function findFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address()
+      const port = typeof addr === 'object' && addr ? addr.port : 0
+      server.close(() => resolve(port))
+    })
+    server.on('error', reject)
+  })
+}
+
+/** 轮询健康检查直到 server 就绪或超时 */
+async function waitForHealth(url: string, timeoutMs: number): Promise<boolean> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const resp = await fetch(`${url}/global/health`)
+      if (resp.ok) return true
+    } catch {
+      // not ready yet
+    }
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  return false
+}
+
+/** 正常化 baseURL — Anthropic 格式确保以 /v1 结尾 */
 function normalizeBaseURL(url: string): string {
   const trimmed = url.endsWith('/') ? url.slice(0, -1) : url
   if (trimmed.endsWith('/v1')) return trimmed
@@ -134,7 +218,6 @@ function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknow
       npm: isAnthropic ? '@ai-sdk/anthropic' : '@ai-sdk/openai-compatible',
       options: {
         apiKey: p.apiKey,
-        // Anthropic: normalize to /v1; OpenAI-compatible: pass through as-is
         baseURL: isAnthropic ? normalizeBaseURL(p.baseURL) : p.baseURL,
       },
       models: {
@@ -148,23 +231,117 @@ function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknow
   return { provider }
 }
 
-async function startServer(
+/**
+ * 启动兼容 server（不依赖 SDK createOpencodeServer）。
+ *
+ * 1. 找空闲端口
+ * 2. spawn `<cmd> serve --port <port> --hostname 127.0.0.1`
+ * 3. 注入配置（command → configEnvVar 映射）
+ * 4. 等待健康检查通过 + stdout 就绪消息
+ * 5. 返回 { url, close }
+ */
+async function startCompatServer(
+  serveCommand: string,
   providers: OpencodeProviderConfig[],
-): Promise<{ url: string; close(): void }> {
-  try {
-    const result = await createOpencodeServer({
-      port: 0,
-      timeout: 15000,
-      config: buildConfig(providers) as Record<string, unknown>,
-    })
-    console.log(`[opencode-server] Server started at ${result.url}`)
-    return result
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error)
-    console.error(`[opencode-server] Failed to start server: ${msg}`)
-    state.promise = null
-    throw error
+): Promise<ServerInstance> {
+  const cfg = getCommandConfig(serveCommand)
+  const port = await findFreePort()
+  const url = `http://127.0.0.1:${port}`
+  const config = buildConfig(providers)
+
+  const env: Record<string, string> = {
+    ...(process.env as Record<string, string>),
+    [cfg.configEnvVar]: JSON.stringify(config),
   }
+
+  const args = ['serve', `--port=${port}`, `--hostname=127.0.0.1`]
+
+  console.log(`[opencode-server] Starting "${serveCommand}" on port ${port}...`)
+
+  const proc: ChildProcess = spawn(cfg.spawnCmd, args, { env, stdio: 'pipe' })
+
+  // stdout 监听 "server listening" 就绪消息（二次确认）
+  let stdoutBuffer = ''
+  proc.stdout?.on('data', (chunk: Buffer) => {
+    stdoutBuffer += chunk.toString()
+    const lines = stdoutBuffer.split('\n')
+    for (const line of lines) {
+      const m = line.match(/server listening on (https?:\/\/\S+)/)
+      if (m) {
+        console.log(`[opencode-server] "${serveCommand}" stdout: ${line.trim()}`)
+      }
+    }
+  })
+
+  // stderr 转发到 daemon 日志
+  proc.stderr?.on('data', (chunk: Buffer) => {
+    const text = chunk.toString().trim()
+    if (text) {
+      for (const line of text.split('\n')) {
+        console.error(`[${serveCommand}-server:stderr] ${line}`)
+      }
+    }
+  })
+
+  // 进程异常退出
+  proc.on('error', (err: Error) => {
+    console.error(`[opencode-server] "${serveCommand}" process error:`, err.message)
+  })
+
+  return new Promise<ServerInstance>((resolve, reject) => {
+    const healthTimeout = 15_000
+
+    // 定时器：健康检查
+    const check = async () => {
+      const healthy = await waitForHealth(url, healthTimeout)
+      if (healthy) {
+        clearExitHandler()
+        console.log(`[opencode-server] "${serveCommand}" ready at ${url}`)
+        resolve({
+          url,
+          close() {
+            try {
+              proc.kill('SIGTERM')
+            } catch {
+              // already dead
+            }
+          },
+        })
+      } else {
+        clearExitHandler()
+        const tail = stdoutBuffer.slice(-500)
+        reject(
+          new Error(
+            `Server "${serveCommand}" failed health check after ${healthTimeout}ms. ` +
+              `stdout tail: ${tail || '(empty)'}`,
+          ),
+        )
+      }
+    }
+
+    // 进程提前退出处理
+    let exitHandled = false
+    const clearExitHandler = () => {
+      if (exitHandled) return
+      exitHandled = true
+      proc.removeListener('exit', onExit)
+    }
+
+    const onExit = (code: number | null) => {
+      clearExitHandler()
+      const tail = stdoutBuffer.slice(-500)
+      reject(
+        new Error(
+          `Server "${serveCommand}" exited with code ${code} before health check. ` +
+            `stdout tail: ${tail || '(empty)'}`,
+        ),
+      )
+    }
+    proc.on('exit', onExit)
+
+    // 启动健康检查
+    check()
+  })
 }
 
 // ─── public helpers ─────────────────────────────────────────────────
