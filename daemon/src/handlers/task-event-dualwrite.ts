@@ -27,7 +27,11 @@ import { getRegistry } from '../session/registry-instance'
  * 对于 comment 事件：如果 task 有已分配的 agent 但没有活跃 session，
  * 自动 reopen 最近一个已关闭的 session（resume 模式恢复对话上下文）。
  */
-export function pushEventToActiveSessions(db: DrizzleDb, event: TaskEvent): void {
+export function pushEventToActiveSessions(
+  db: DrizzleDb,
+  event: TaskEvent,
+  opts?: { skipReopen?: boolean },
+): void {
   let registry: ReturnType<typeof getRegistry>
   try {
     registry = getRegistry()
@@ -58,7 +62,8 @@ export function pushEventToActiveSessions(db: DrizzleDb, event: TaskEvent): void
   }
 
   // 对于评论类事件（comment / stage_changed 带 content）：如果 task 有已分配的 agent 但没有活跃 session，自动 reopen
-  if (event.type === 'comment' || event.type === 'stage_changed') {
+  // skipReopen 选项允许调用方显式跳过 reopen（如 session 启动失败通知不应触发重试）
+  if (!opts?.skipReopen && (event.type === 'comment' || event.type === 'stage_changed')) {
     reopenClosedSessionsForTask(db, registry, event.task_id)
   }
 }
