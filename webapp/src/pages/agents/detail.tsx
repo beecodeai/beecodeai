@@ -129,7 +129,9 @@ export function AgentDetail() {
                   ? 'Codex'
                   : agent.runtimeType === 'opencode'
                     ? 'OpenCode'
-                    : 'Claude Code'
+                    : agent.runtimeType === 'goose'
+                      ? 'Goose'
+                      : 'Claude Code'
               }
               readOnly
               className="bg-muted/30"

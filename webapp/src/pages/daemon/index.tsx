@@ -57,6 +57,7 @@ const RUNTIME_COLORS: Record<string, string> = {
   claude: 'bg-orange-500/10 text-orange-600',
   codex: 'bg-purple-500/10 text-purple-600',
   opencode: 'bg-blue-500/10 text-blue-600',
+  goose: 'bg-teal-500/10 text-teal-600',
 }
 
 // ============================================================================
