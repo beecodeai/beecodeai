@@ -89,7 +89,7 @@ async function main() {
     author_type: 'agent',
     author_task_id: taskInputId,
   })
-  const taskId = task.id  // API 可能返回不同于 input 的 ID
+  const taskId = task.id // API 可能返回不同于 input 的 ID
   log(`task created: ${taskId}`)
 
   // 3. 启动 session（通过发送 comment 触发）
