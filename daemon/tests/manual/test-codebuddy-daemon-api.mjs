@@ -77,16 +77,20 @@ async function main() {
   })
   log(`agent created: ${agent.id}, runtime_type: ${agent.runtime_type}`)
 
-  // 2. 创建 task
+  // 2. 创建 task（task/create 需要 author_id/author_type/author_task_id）
   log('\n=== Step 2: 创建 task ===')
-  const taskId = `test-cb-task-${Date.now()}`
+  const taskInputId = `test-cb-task-${Date.now()}`
   const task = await api('task/create', {
-    id: taskId,
+    id: taskInputId,
     title: 'CodeBuddy E2E 验证任务',
     repo_id: REPO_ID,
     description: '自动测试 CodeBuddy Runtime',
+    author_id: agentId,
+    author_type: 'agent',
+    author_task_id: taskInputId,
   })
-  log(`task created: ${task.id}`)
+  const taskId = task.id  // API 可能返回不同于 input 的 ID
+  log(`task created: ${taskId}`)
 
   // 3. 启动 session（通过发送 comment 触发）
   log('\n=== Step 3: 触发 session 启动 ===')
@@ -104,13 +108,16 @@ async function main() {
     }
   }
 
-  // 发送 comment 触发 session 打开（通过 task 的 agent 绑定）
+  // 发送 comment 触发 session 打开
+  // comment/create 需要 author_id/author_type/author_task_id
   const commentRes = await api('comment/create', {
     task_id: taskId,
-    agent_id: agentId,
-    content: 'echo hello from codebuddy e2e test',
+    author_id: agentId,
+    author_type: 'agent',
+    author_task_id: taskId,
+    content: `[@${agentId}](mention://agent/${agentId}) echo hello from codebuddy e2e test`,
   })
-  log(`comment created: ${commentRes.id}`)
+  log(`comment id: ${commentRes.id}`)
 
   // 等待 session 事件
   await sleep(5000)
