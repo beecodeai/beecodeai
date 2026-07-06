@@ -7,8 +7,8 @@
  */
 
 import { Check, Copy, GitBranch } from 'lucide-react'
-import { useState } from 'react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui'
+import { useClipboard } from '@/hooks/use-clipboard'
 import type { GitInfo } from '@/lib/schemas/agents-rest'
 import { cn } from '@/lib/utils'
 import type { AgentState } from '@/utils/agent-state'
@@ -43,17 +43,11 @@ export function SessionInfoSheet({
   gitInfo,
   memoryUsage,
 }: SessionInfoSheetProps) {
-  const [copied, setCopied] = useState(false)
+  const { copy, copied } = useClipboard()
 
-  const handleCopyWorkdir = async () => {
+  const handleCopyWorkdir = () => {
     if (!workdir) return
-    try {
-      await navigator.clipboard.writeText(workdir)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch (err) {
-      console.error('[SessionInfoSheet] Failed to copy workdir:', err)
-    }
+    copy(workdir)
   }
 
   return (
