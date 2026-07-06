@@ -21,6 +21,7 @@ export const RUNTIME_TYPES = [
   'goose',
   'mimo',
   'qwencode',
+  'kimi-code',
 ] as const
 export type RuntimeType = (typeof RUNTIME_TYPES)[number]
 

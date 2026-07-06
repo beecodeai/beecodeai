@@ -147,7 +147,6 @@ export class AgentServer {
       console.warn('[server] Failed to register GooseRuntime:', e)
     }
     try {
-    try {
       getRuntimeManager().register(new MimoRuntime())
       console.log('[server] Registered MimoRuntime to RuntimeManager')
     } catch (e) {
@@ -159,6 +158,12 @@ export class AgentServer {
     } catch (e) {
       console.warn('[server] Failed to register QwenCodeRuntime:', e)
     }
+    try {
+      const { KimiCodeRuntime } = require('./runtime/kimi-code/KimiCodeRuntime')
+      getRuntimeManager().register(new KimiCodeRuntime())
+      console.log('[server] Registered KimiCodeRuntime to RuntimeManager')
+    } catch (e) {
+      console.warn('[server] Failed to register KimiCodeRuntime:', e)
     }
 
     const app = buildApp({
