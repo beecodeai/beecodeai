@@ -8,11 +8,13 @@ describe('ChunkAggregator', () => {
     const agg = new ChunkAggregator()
     agg.put({
       sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: 'Hello', _meta: { goose: { messageId: 'msg-1' } } },
+      content: { type: 'text', text: 'Hello' },
+      _meta: { goose: { messageId: 'msg-1' } },
     })
     agg.put({
       sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: ' world', _meta: { goose: { messageId: 'msg-1' } } },
+      content: { type: 'text', text: ' world' },
+      _meta: { goose: { messageId: 'msg-1' } },
     })
     const msgs = agg.flushAndDrain()
     expect(msgs).toHaveLength(1)
@@ -23,11 +25,13 @@ describe('ChunkAggregator', () => {
     const agg = new ChunkAggregator()
     agg.put({
       sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: 'Hello', _meta: { goose: { messageId: 'msg-1' } } },
+      content: { type: 'text', text: 'Hello' },
+      _meta: { goose: { messageId: 'msg-1' } },
     })
     agg.put({
       sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: 'World', _meta: { goose: { messageId: 'msg-2' } } },
+      content: { type: 'text', text: 'World' },
+      _meta: { goose: { messageId: 'msg-2' } },
     })
     const msgs = agg.flushAndDrain()
     expect(msgs).toHaveLength(2)
@@ -79,7 +83,8 @@ describe('ChunkAggregator', () => {
     // same messageId, first chunk
     agg.put({
       sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: '你', _meta: { goose: { messageId: 'msg-1' } } },
+      content: { type: 'text', text: '你' },
+      _meta: { goose: { messageId: 'msg-1' } },
     })
 
     // simulate 20ms poll: takeReady should be empty (buffer not flushed)
@@ -88,7 +93,8 @@ describe('ChunkAggregator', () => {
     // second chunk of same messageId
     agg.put({
       sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: '好', _meta: { goose: { messageId: 'msg-1' } } },
+      content: { type: 'text', text: '好' },
+      _meta: { goose: { messageId: 'msg-1' } },
     })
 
     // simulate 20ms poll again: still empty

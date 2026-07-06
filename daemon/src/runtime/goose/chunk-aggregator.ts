@@ -115,11 +115,9 @@ export class ChunkAggregator {
   }
 }
 
-/** 从 update.content._meta.goose.messageId 提取 message ID */
+/** 从 update._meta.goose.messageId（顶层）提取 message ID */
 function extractMessageId(update: GooseSessionUpdate): string | undefined {
-  const content = update.content as Record<string, unknown> | undefined
-  if (!content) return undefined
-  const meta = content._meta as Record<string, unknown> | undefined
+  const meta = update._meta as Record<string, unknown> | undefined
   if (!meta?.goose || typeof meta.goose !== 'object') return undefined
   return (meta.goose as Record<string, unknown>)?.messageId as string | undefined
 }
