@@ -15,9 +15,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clipboard,
   FolderOpen,
   ListTodo,
   Plus,
+  RefreshCw,
+  Wifi,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -154,12 +157,13 @@ function RecurringSection({
 
 export function TaskList() {
   const navigate = useNavigate()
-  const { fetchTasks, getGroupedTasks, isUnread, triggerTask, error } = useTaskStore()
+  const { fetchTasks, getGroupedTasks, isUnread, triggerTask, error, errorDetail } = useTaskStore()
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [triggeringTaskId, setTriggeringTaskId] = useState<string | null>(null)
+  const [showErrorDetail, setShowErrorDetail] = useState(false)
 
   const collections = useCollectionStore((s) => s.collections)
   const activeCollectionId = useCollectionStore((s) => s.activeCollectionId)
@@ -214,6 +218,26 @@ export function TaskList() {
     },
     [triggerTask],
   )
+
+  const handleRetry = useCallback(async () => {
+    try {
+      await fetchTasks()
+    } catch (_e) {
+      // 错误已设置到 taskStore
+    }
+  }, [fetchTasks])
+
+  const handleCopyError = useCallback(() => {
+    const now = new Date()
+    const timeStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    const text = `BeeCodeAI 错误报告
+时间: ${timeStr}
+错误: ${error || '未知错误'}
+详情:
+${errorDetail || '无详细信息'}`
+    navigator.clipboard.writeText(text)
+    toast.success('错误信息已复制')
+  }, [error, errorDetail])
 
   // Comment preview 派生函数：从已订阅的 eventLogs 取最后一条 comment
   const getCommentPreview = useCallback(
@@ -315,74 +339,132 @@ export function TaskList() {
         </div>
       </div>
 
-      {/* 新用户引导 */}
-      <SetupGuide />
+      {/* 内容区 */}
+      {error ? (
+        // 错误状态
+        <div className="flex flex-col items-center justify-center py-16 px-6 gap-4">
+          <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center">
+            <AlertCircle size={32} className="text-destructive" />
+          </div>
+          <div className="text-center">
+            <p className="text-foreground font-medium mb-1">无法连接到 daemon 服务</p>
+            <p className="text-muted-foreground text-sm">请检查 daemon 是否正在运行</p>
+          </div>
 
-      {/* Task 分组列表 */}
-      {canCreateTask && (
-        <div className="py-2">
-          {/* 重复任务区域 */}
-          {grouped.recurring.length > 0 && (
-            <RecurringSection
-              tasks={grouped.recurring}
-              isUnread={(task) => isUnread(task.id)}
-              commentPreviews={getCommentPreview}
-              onTrigger={handleTrigger}
-              onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-              triggeringTaskId={triggeringTaskId}
-            />
+          {/* 详细错误信息 */}
+          {errorDetail && (
+            <div className="w-full max-w-sm">
+              <button
+                type="button"
+                className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+                onClick={() => setShowErrorDetail(!showErrorDetail)}
+              >
+                <ChevronRight
+                  size={14}
+                  className={`transition-transform ${showErrorDetail ? 'rotate-90' : ''}`}
+                />
+                <span>查看详细错误信息</span>
+              </button>
+              {showErrorDetail && (
+                <div className="mt-2 p-3 bg-muted rounded-lg text-xs text-muted-foreground font-mono whitespace-pre-wrap break-all max-h-48 overflow-auto">
+                  {errorDetail}
+                </div>
+              )}
+            </div>
           )}
 
-          <TaskGroup
-            title="进行中"
-            count={grouped.inProgress.length}
-            tasks={grouped.inProgress}
-            defaultOpen
-            isUnread={(task) => isUnread(task.id)}
-            commentPreviews={getCommentPreview}
-            onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-          />
-          <TaskGroup
-            title="待办"
-            count={grouped.backlog.length}
-            tasks={grouped.backlog}
-            defaultOpen
-            isUnread={(task) => isUnread(task.id)}
-            commentPreviews={getCommentPreview}
-            onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-          />
-          <TaskGroup
-            title="已关闭"
-            count={grouped.closed.length}
-            tasks={grouped.closed}
-            defaultOpen={false}
-            isUnread={(task) => isUnread(task.id)}
-            commentPreviews={getCommentPreview}
-            onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-          />
-
-          {/* 空状态（有项目和 Agent 但没有任务时显示） */}
-          {grouped.recurring.length === 0 &&
-            grouped.inProgress.length === 0 &&
-            grouped.backlog.length === 0 &&
-            grouped.closed.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-16 px-6 gap-3">
-                <ListTodo size={40} className="text-muted-foreground/50" />
-                <p className="text-muted-foreground text-sm">暂无任务</p>
-                <Button variant="outline" size="sm" onClick={() => navigate('/home/tasks/create')}>
-                  创建任务
-                </Button>
-              </div>
-            )}
+          {/* 操作按钮 */}
+          <div className="flex flex-col gap-2 w-full max-w-sm mt-2">
+            <Button variant="primary" size="lg" className="w-full" onClick={handleRetry}>
+              <RefreshCw size={16} className="mr-2" />
+              重试连接
+            </Button>
+            <div className="flex gap-2">
+              <Button variant="outline" size="lg" className="flex-1" onClick={handleCopyError}>
+                <Clipboard size={16} className="mr-2" />
+                复制错误信息
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                className="flex-1"
+                onClick={() => navigate('/daemon')}
+              >
+                <Wifi size={16} className="mr-2" />
+                重新配置
+              </Button>
+            </div>
+          </div>
         </div>
-      )}
+      ) : (
+        // 正常状态
+        <>
+          {/* 新用户引导 */}
+          <SetupGuide />
 
-      {/* 错误状态 */}
-      {error && (
-        <div className="flex items-center gap-2 px-4 py-3 text-destructive text-sm">
-          <AlertCircle size={16} />
-          <span>{error}</span>
-        </div>
+          {/* Task 分组列表 */}
+          {canCreateTask && (
+            <div className="py-2">
+              {/* 重复任务区域 */}
+              {grouped.recurring.length > 0 && (
+                <RecurringSection
+                  tasks={grouped.recurring}
+                  isUnread={(task) => isUnread(task.id)}
+                  commentPreviews={getCommentPreview}
+                  onTrigger={handleTrigger}
+                  onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                  triggeringTaskId={triggeringTaskId}
+                />
+              )}
+
+              <TaskGroup
+                title="进行中"
+                count={grouped.inProgress.length}
+                tasks={grouped.inProgress}
+                defaultOpen
+                isUnread={(task) => isUnread(task.id)}
+                commentPreviews={getCommentPreview}
+                onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+              />
+              <TaskGroup
+                title="待办"
+                count={grouped.backlog.length}
+                tasks={grouped.backlog}
+                defaultOpen
+                isUnread={(task) => isUnread(task.id)}
+                commentPreviews={getCommentPreview}
+                onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+              />
+              <TaskGroup
+                title="已关闭"
+                count={grouped.closed.length}
+                tasks={grouped.closed}
+                defaultOpen={false}
+                isUnread={(task) => isUnread(task.id)}
+                commentPreviews={getCommentPreview}
+                onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+              />
+
+              {/* 空状态（有项目和 Agent 但没有任务时显示） */}
+              {grouped.recurring.length === 0 &&
+                grouped.inProgress.length === 0 &&
+                grouped.backlog.length === 0 &&
+                grouped.closed.length === 0 && (
+                  <div className="flex flex-col items-center justify-center py-16 px-6 gap-3">
+                    <ListTodo size={40} className="text-muted-foreground/50" />
+                    <p className="text-muted-foreground text-sm">暂无任务</p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => navigate('/home/tasks/create')}
+                    >
+                      创建任务
+                    </Button>
+                  </div>
+                )}
+            </div>
+          )}
+        </>
       )}
     </div>
   )
