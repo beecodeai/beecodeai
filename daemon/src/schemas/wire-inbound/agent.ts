@@ -4,6 +4,7 @@
 
 import { z } from 'zod'
 import { SlugSchema } from '../../api-helpers'
+import { RUNTIME_TYPES } from '../../runtime/manager'
 
 export const AgentListParamsSchema = z.object({}).strict()
 export type AgentListParams = z.infer<typeof AgentListParamsSchema>
@@ -19,9 +20,7 @@ export const AgentCreateParamsSchema = z.object({
   provider_id: z.string().optional(),
   description: z.string().optional(),
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
-  runtime_type: z
-    .enum(['claude', 'codex', 'opencode', 'codebuddy', 'goose', 'mimocode', 'qwencode', 'kimicode'])
-    .optional(),
+  runtime_type: z.enum(RUNTIME_TYPES).optional(),
   order: z.number().int().nullable().optional(),
 })
 export type AgentCreateParams = z.infer<typeof AgentCreateParamsSchema>

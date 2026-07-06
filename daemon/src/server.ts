@@ -28,7 +28,11 @@ import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
 import { CodeBuddyRuntime } from './runtime/codebuddy/CodeBuddyRuntime'
 import { CodexRuntime } from './runtime/codex/CodexRuntime'
 import { GooseRuntime } from './runtime/goose/GooseRuntime'
-import { getRuntimeManager, runtimeToServeCommand } from './runtime/manager'
+import {
+  getRuntimeManager,
+  OPENCODE_FAMILY_RUNTIME_TYPES,
+  runtimeToServeCommand,
+} from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
@@ -300,10 +304,7 @@ export class AgentServer {
       const agents = listAgents(db)
       const providers = listModelProviders(db)
 
-      // runtime_type → serveCommand 映射（mimocode→mimo, opencode→opencode）
-      const opencodeFamilyTypes = ['opencode', 'mimocode'] as const
-
-      for (const rt of opencodeFamilyTypes) {
+      for (const rt of OPENCODE_FAMILY_RUNTIME_TYPES) {
         const serveCommand = runtimeToServeCommand(rt)
         const agentProviderIds = new Set<string>()
         for (const a of agents) {

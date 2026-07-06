@@ -7,9 +7,12 @@ import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../../src
 import {
   DEFAULT_RUNTIME_TYPE,
   getRuntimeManager,
+  isOpencodeFamily,
+  OPENCODE_FAMILY_RUNTIME_TYPES,
   RUNTIME_TYPES,
   RuntimeManager,
   resetRuntimeManager,
+  runtimeToServeCommand,
 } from '../../src/runtime/manager'
 
 // ─── 测试用 mock runtime ─────────────────────────────────────────────────
@@ -119,5 +122,61 @@ describe('getRuntimeManager / resetRuntimeManager', () => {
     resetRuntimeManager()
     const b = getRuntimeManager()
     expect(a).not.toBe(b)
+  })
+})
+
+describe('isOpencodeFamily', () => {
+  it('opencode → true', () => {
+    expect(isOpencodeFamily('opencode')).toBe(true)
+  })
+
+  it('mimocode → true', () => {
+    expect(isOpencodeFamily('mimocode')).toBe(true)
+  })
+
+  it('claude → false', () => {
+    expect(isOpencodeFamily('claude')).toBe(false)
+  })
+
+  it('codex → false', () => {
+    expect(isOpencodeFamily('codex')).toBe(false)
+  })
+
+  it('codebuddy → false', () => {
+    expect(isOpencodeFamily('codebuddy')).toBe(false)
+  })
+
+  it('未知 runtime → false', () => {
+    expect(isOpencodeFamily('unknown')).toBe(false)
+  })
+})
+
+describe('runtimeToServeCommand', () => {
+  it('mimocode → mimo', () => {
+    expect(runtimeToServeCommand('mimocode')).toBe('mimo')
+  })
+
+  it('opencode → opencode (1:1)', () => {
+    expect(runtimeToServeCommand('opencode')).toBe('opencode')
+  })
+
+  it('claude → claude (1:1)', () => {
+    expect(runtimeToServeCommand('claude')).toBe('claude')
+  })
+
+  it('codex → codex (1:1)', () => {
+    expect(runtimeToServeCommand('codex')).toBe('codex')
+  })
+})
+
+describe('OPENCODE_FAMILY_RUNTIME_TYPES', () => {
+  it('应该包含 opencode 和 mimocode', () => {
+    expect(OPENCODE_FAMILY_RUNTIME_TYPES).toEqual(['opencode', 'mimocode'])
+  })
+
+  it('与 isOpencodeFamily 一致', () => {
+    for (const rt of OPENCODE_FAMILY_RUNTIME_TYPES) {
+      expect(isOpencodeFamily(rt)).toBe(true)
+    }
   })
 })
