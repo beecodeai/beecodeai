@@ -134,7 +134,6 @@ export class AgentServer {
       console.warn('[server] Failed to register OpenCodeRuntime:', e)
     }
     try {
-<<<<<<< HEAD
       getRuntimeManager().register(new CodeBuddyRuntime())
       console.log('[server] Registered CodeBuddyRuntime to RuntimeManager')
     } catch (e) {
@@ -145,12 +144,12 @@ export class AgentServer {
       console.log('[server] Registered GooseRuntime to RuntimeManager')
     } catch (e) {
       console.warn('[server] Failed to register GooseRuntime:', e)
-=======
+    }
+    try {
       getRuntimeManager().register(new MimoRuntime())
       console.log('[server] Registered MimoRuntime to RuntimeManager')
     } catch (e) {
       console.warn('[server] Failed to register MimoRuntime:', e)
->>>>>>> 54444bd (feat(runtime): add MiMo Code runtime via OpenCode protocol family composition)
     }
 
     const app = buildApp({
