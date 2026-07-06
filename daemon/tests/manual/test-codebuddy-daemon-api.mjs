@@ -45,11 +45,14 @@ async function sleep(ms) {
 
 // ─── WebSocket ───────────────────────────────────────────────────────────
 
-async function wsSubscribe(ws, msg) {
-  return new Promise((resolve) => {
-    ws.send(JSON.stringify(msg))
-    ws.addEventListener('message', () => {}) // dummy to keep connection alive
-    resolve()
+function wsSend(ws, msg) {
+  ws.send(JSON.stringify(msg))
+}
+
+function uuid() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
   })
 }
 
@@ -137,7 +140,7 @@ async function main() {
   // 5. WS 订阅
   log('\n=== Step 5: WS 订阅 ===')
   const { ws, events } = await connectAndSubscribe()
-  await wsSubscribe(ws, { type: 'subscribe-task', taskId })
+  wsSend(ws, { type: 'subscribe-task', requestId: uuid(), taskId })
 
   // 6. 发 comment 触发 session
   log('\n=== Step 6: 触发 session ===')
@@ -162,7 +165,7 @@ async function main() {
       sessionId = sessions[0].id
       log(`session created: ${sessionId} status=${sessions[0].status} rt=${sessions[0].runtime_type}`)
       // 订阅 per-session 事件
-      await wsSubscribe(ws, { type: 'subscribe', sessionId })
+      wsSend(ws, { type: 'subscribe', requestId: uuid(), sessionId })
     }
 
     // Check if turn completed (assistant or result in events)
