@@ -41,16 +41,19 @@ export function markSessionFailed(sessionId: string, errorMessage: string): void
     // 写 system comment 到任务时间线
     if (taskId) {
       try {
-        void handleTaskEvent({
-          id: 0,
-          task_id: taskId,
-          type: 'comment',
-          author_id: null,
-          author_type: 'system',
-          author_task_id: null,
-          created_at: Date.now(),
-          content: `❌ Agent session 启动失败：${errorMessage}`,
-        }).catch(() => {
+        void handleTaskEvent(
+          {
+            id: 0,
+            task_id: taskId,
+            type: 'comment',
+            author_id: null,
+            author_type: 'system',
+            author_task_id: null,
+            created_at: Date.now(),
+            content: `❌ Agent session 启动失败：${errorMessage}`,
+          },
+          { skipReopen: true },
+        ).catch(() => {
           // best-effort, 不阻塞 session 清理
         })
       } catch {

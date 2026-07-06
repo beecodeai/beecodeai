@@ -13,7 +13,9 @@
 
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { parseInbound } from '../api-helpers'
+import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
+import { getModelProvider } from '../db/model-providers'
 import { closeSession, getSession, listSessions } from '../db/sessions'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
@@ -159,19 +161,11 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // ═══ Goose 路径：短进程 session/load 回放历史 ═══
-  if (session.runtime_type === 'goose') {
     if (!session.runtime_session_id) {
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
 
     try {
-      const { getGooseHistory } = await import('../runtime/goose/history')
-      const result = await getGooseHistory(session.runtime_session_id, session.workdir)
-      return SessionMessagesEnvelopeSchema.parse({ messages: result.messages })
-    } catch (e) {
-      console.warn(
-        `[session/getMessages] Failed to get Goose history for session ${params.session_id}:`,
         e instanceof Error ? e.message : String(e),
       )
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })

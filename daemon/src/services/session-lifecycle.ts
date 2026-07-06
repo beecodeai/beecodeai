@@ -18,6 +18,7 @@ import {
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import { listTaskEvents } from '../handlers/task-event'
+import type { CodeBuddyRuntimeSession } from '../runtime/codebuddy/CodeBuddyRuntimeSession'
 import type { CodexRuntimeSession } from '../runtime/codex/CodexRuntimeSession'
 import type { GooseRuntimeSession } from '../runtime/goose/GooseRuntimeSession'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
@@ -269,19 +270,22 @@ async function doOpen(
 
   // 构建 extSessionConfig（Claude 不需要）
   let extConfig: ExtSessionConfig | undefined
-  if (runtimeType === 'codex' || runtimeType === 'opencode' || runtimeType === 'goose') {
+  if (runtimeType === 'codex' || runtimeType === 'opencode' || runtimeType === 'codebuddy' || runtimeType === 'goose') {
     extConfig = {
       resolveExtSessionId: (sid) => getSession(db, sid)?.runtime_session_id || undefined,
       persistExtSessionId: (sid, rs) => {
         if (runtimeType === 'codex') {
           updateRuntimeSessionId(db, sid, (rs as CodexRuntimeSession).threadId)
-        } else if (runtimeType === 'opencode') {
-          updateRuntimeSessionId(db, sid, (rs as OpenCodeRuntimeSession).opencodeSessionId)
-        } else {
+        } else if (runtimeType === 'codebuddy') {
+          updateRuntimeSessionId(db, sid, (rs as CodeBuddyRuntimeSession).codebuddySessionId)
+        } else if (runtimeType === 'goose') {
           updateRuntimeSessionId(db, sid, (rs as GooseRuntimeSession).extSessionId)
+        } else {
+          updateRuntimeSessionId(db, sid, (rs as OpenCodeRuntimeSession).opencodeSessionId)
         }
       },
     }
+  }
   }
 
   await createRuntimeSession(
