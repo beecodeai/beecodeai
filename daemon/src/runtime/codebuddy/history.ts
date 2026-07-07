@@ -8,6 +8,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionOptions } from '@tencent-ai/agent-sdk'
 import { convertCodeBuddyMessage } from './converter'
+import { resolveCodeBuddyEnv } from './shared'
 
 /** resumeSession 所需的最小上下文 */
 export interface CodeBuddyHistoryOptions {
@@ -28,23 +29,22 @@ export interface CodeBuddyHistoryOptions {
 export async function getCodeBuddyHistory(opts: CodeBuddyHistoryOptions): Promise<SDKMessage[]> {
   const { unstable_v2_resumeSession } = await import('@tencent-ai/agent-sdk')
 
-  const apiKey = (opts.providerEnv.CODEBUDDY_API_KEY ?? '').trim()
-  if (!apiKey) {
-    throw new Error('getCodeBuddyHistory: CODEBUDDY_API_KEY is required in provider env')
-  }
-
-  const baseUrl = (opts.providerEnv.CODEBUDDY_BASE_URL ?? '').trim() || undefined
-  const model = (opts.providerEnv.CODEBUDDY_MODEL ?? '').trim() || undefined
+  const { apiKey, baseUrl, cleanModel } = resolveCodeBuddyEnv(opts.providerEnv)
 
   const sessionOptions: SessionOptions = {
     cwd: opts.workdir,
-    model,
-    env: {
-      CODEBUDDY_API_KEY: apiKey,
-      ...(baseUrl ? { CODEBUDDY_BASE_URL: baseUrl } : {}),
-    },
+    model: cleanModel,
+    env: {},
     permissionMode: 'bypassPermissions',
     settingSources: ['user', 'project', 'local'],
+    extraArgs: {
+      settings: JSON.stringify({
+        env: {
+          CODEBUDDY_API_KEY: apiKey,
+          CODEBUDDY_BASE_URL: baseUrl,
+        },
+      }),
+    },
     includePartialMessages: false,
   }
 

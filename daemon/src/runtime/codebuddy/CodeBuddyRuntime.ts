@@ -5,9 +5,12 @@
  * 然后创建 CodeBuddyRuntimeSession（V2 Session send/stream 包装）。
  *
  * 对标 ClaudeRuntime 的 buildAgentSdkOptions，但使用 CodeBuddy 的原生 API：
- * - Provider 配置通过 Options.env 传递（Anthropic Messages API 协议）
+ * - Provider 配置通过 Options.env 传递（CodeBuddy 使用 OpenAI API 格式）
  * - systemPrompt 通过 { append } 追加到默认 prompt
  * - permissionMode → 'bypassPermissions'
+ *
+ * Provider 配置解析见 shared.ts 的 resolveCodeBuddyEnv()：
+ * CODEBUDDY_* > OPENAI_*，不 fallback ANTHROPIC_*（不同协议家族）。
  */
 
 import type { SessionOptions } from '@tencent-ai/agent-sdk'
@@ -15,20 +18,15 @@ import { BIN_DIR } from '../../services/exec-utils'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
+import { resolveCodeBuddyEnv } from './shared'
 
 export class CodeBuddyRuntime implements IRuntime {
   readonly id = 'codebuddy'
   readonly name = 'CodeBuddy'
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
-    // 从 providerEnv 提取配置
-    const apiKey = (opts.providerEnv.CODEBUDDY_API_KEY ?? '').trim()
-    if (!apiKey) {
-      throw new Error('CodeBuddyRuntime: CODEBUDDY_API_KEY is required in provider env')
-    }
-
-    const baseUrl = (opts.providerEnv.CODEBUDDY_BASE_URL ?? '').trim() || undefined
-    const model = (opts.providerEnv.CODEBUDDY_MODEL ?? '').trim() || undefined
+    // 从 providerEnv 提取配置（CODEBUDDY_* > OPENAI_*）
+    const { apiKey, baseUrl, cleanModel } = resolveCodeBuddyEnv(opts.providerEnv)
 
     // 构建 system prompt（如果有 agentContext）
     const systemPrompt = opts.agentContext
@@ -44,20 +42,30 @@ export class CodeBuddyRuntime implements IRuntime {
     // CLI 启动/崩溃错误只能从进程退出码 + closeReason 诊断。
     // 后续可追踪上游是否给 V2 SessionOptions 加 stderr 回调。
     const sessionOptions: SessionOptions = {
-      model,
+      model: cleanModel,
       cwd: opts.workdir,
       permissionMode: 'bypassPermissions',
       maxTurns: 500,
       sessionId: opts.sessionId,
       systemPrompt,
       env: {
-        CODEBUDDY_API_KEY: apiKey,
-        ...(baseUrl ? { CODEBUDDY_BASE_URL: baseUrl } : {}),
         PATH: `${BIN_DIR}:${process.env.PATH}`,
         ...(opts.agentId ? { BEECODEAI_AGENT_ID: opts.agentId } : {}),
         ...(opts.taskId ? { BEECODEAI_TASK_ID: opts.taskId } : {}),
       },
       settingSources: ['user', 'project', 'local'],
+      // 通过 extraArgs --settings 注入 provider env，以最高优先级覆盖
+      // settings 文件中的旧 CODEBUDDY_API_KEY/BASE_URL。settings.env 整体
+      // 替换是 session 级隔离的预期行为，hooks/permissions/agents 等非 env
+      // settings 通过 settingSources 正常加载。
+      extraArgs: {
+        settings: JSON.stringify({
+          env: {
+            CODEBUDDY_API_KEY: apiKey,
+            CODEBUDDY_BASE_URL: baseUrl,
+          },
+        }),
+      },
       includePartialMessages: false,
     }
 
