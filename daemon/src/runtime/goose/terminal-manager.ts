@@ -1,16 +1,14 @@
 /**
  * TerminalManager — ACP terminal 生命周期管理
  *
- * 参考 vscode-acp TerminalHandler (MIT License) 和
- * acpx TerminalManager (MIT License) 的实现模式：
- * - spawn: shell: true（vscode-acp）
- * - 输出缓冲: Buffer + UTF-8 安全截断 + 64KB 上限（acpx）
- * - 进程终止: SIGTERM → 1.5s grace → SIGKILL（acpx）
+ * 参考 acpx TerminalManager (MIT License) 的实现模式：
+ * - spawn: 直接 spawn → ENOENT 时 /bin/sh -c fallback
+ * - 输出缓冲: Buffer + UTF-8 安全截断 + 64KB 上限
+ * - 进程终止: process group SIGTERM → 1.5s grace → SIGKILL
  * - env 合并: { ...process.env, ...paramEnv }
  *
  * 简化项（不需要的 acpx 功能）：
  * - 交互式权限（permission handler 已 auto-allow）
- * - process group kill（systemd KillMode=control-group）
  * - Windows 支持
  */
 
@@ -40,6 +38,8 @@ const KILL_GRACE_MS = 1_500
 
 interface ManagedTerminal {
   process: ChildProcess
+  /** 是否通过 shell 包装（/bin/sh -c），需要 process group kill */
+  usesShell: boolean
   output: Buffer
   truncated: boolean
   outputByteLimit: number
@@ -82,6 +82,31 @@ function toEnvObject(env: CreateTerminalRequest['env']): Record<string, string> 
   return merged
 }
 
+function toCommandLine(command: string, args: string[] | undefined): string {
+  if (!args || args.length === 0) return command
+  return `${command} ${args.join(' ')}`
+}
+
+function isNotFoundError(err: unknown): boolean {
+  return err instanceof Error && (err as NodeJS.ErrnoException).code === 'ENOENT'
+}
+
+/** 等待 spawn 成功或 reject spawn error。参考 acpx。 */
+function waitForSpawn(proc: ChildProcess): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onSpawn = (): void => {
+      proc.off('error', onError)
+      resolve()
+    }
+    const onError = (err: Error): void => {
+      proc.off('spawn', onSpawn)
+      reject(err)
+    }
+    proc.once('spawn', onSpawn)
+    proc.once('error', onError)
+  })
+}
+
 // ─── TerminalManager ─────────────────────────────────────────────────────
 
 export class TerminalManager {
@@ -95,16 +120,6 @@ export class TerminalManager {
 
     const env = toEnvObject(params.env)
     const cwd = params.cwd ?? process.cwd()
-
-    // 与 vscode-acp 一致：统一 shell: true，让 shell 解析命令
-    // 无需自己处理 PATH 查找和 shell 语法 fallback
-    const child = spawn(params.command, params.args ?? [], {
-      cwd,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      shell: true,
-    })
-
     const terminalId = randomUUID()
 
     let resolveExit: (response: WaitForTerminalExitResponse) => void = () => {
@@ -115,7 +130,8 @@ export class TerminalManager {
     })
 
     const terminal: ManagedTerminal = {
-      process: child,
+      process: undefined as unknown as ChildProcess, // 在 spawn 后赋值
+      usesShell: false,
       output: Buffer.alloc(0),
       truncated: false,
       outputByteLimit,
@@ -137,22 +153,54 @@ export class TerminalManager {
       }
     }
 
-    const setupProcess = (_id: string, proc: ChildProcess): void => {
+    const settleExit = (exitCode: number | null, signal_: string | null): void => {
+      terminal.exitCode = exitCode
+      terminal.signal = signal_
+      if (!terminal.settled) {
+        terminal.settled = true
+        terminal.resolveExit({ exitCode: exitCode ?? null, signal: signal_ ?? null })
+      }
+    }
+
+    const setupProcess = (proc: ChildProcess, usesShell: boolean): void => {
+      terminal.process = proc
+      terminal.usesShell = usesShell
       proc.stdout?.on('data', appendOutput)
       proc.stderr?.on('data', appendOutput)
-      proc.once('exit', (exitCode, signal) => {
-        terminal.exitCode = exitCode
-        terminal.signal = signal
+      proc.once('exit', settleExit)
+      // spawn error 后 settle exitPromise，避免 waitForTerminalExit 永久挂起
+      proc.on('error', (_err) => {
         if (!terminal.settled) {
-          terminal.settled = true
-          terminal.resolveExit({
-            exitCode: exitCode ?? null,
-            signal: signal ?? null,
-          })
+          settleExit(null, null)
         }
       })
     }
-    setupProcess(terminalId, child)
+
+    // 策略（参考 acpx）：先直接 spawn → ENOENT 时 /bin/sh -c fallback
+    // 直接 spawn 保留 argv 数组，不被 shell 破坏
+    try {
+      const child = spawn(params.command, params.args ?? [], {
+        cwd,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      await waitForSpawn(child)
+      setupProcess(child, false)
+    } catch (err) {
+      if (!isNotFoundError(err)) throw err
+
+      // Shell fallback: 命令不是可执行文件，用 /bin/sh -c 包装
+      // 使用 detached: true 以便 kill 时清理整个 process group
+      const commandLine = toCommandLine(params.command, params.args)
+      const child = spawn('/bin/sh', ['-c', commandLine], {
+        cwd,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: true,
+      })
+      await waitForSpawn(child)
+      setupProcess(child, true)
+    }
 
     this.terminals.set(terminalId, terminal)
     return { terminalId }
@@ -187,11 +235,7 @@ export class TerminalManager {
     const terminal = this.getTerminal(params.terminalId)
     if (!isRunning(terminal)) return {}
 
-    try {
-      terminal.process.kill('SIGTERM')
-    } catch {
-      // best effort
-    }
+    this.signalProcess(terminal, 'SIGTERM')
     return {}
   }
 
@@ -235,11 +279,7 @@ export class TerminalManager {
   private async killProcess(terminal: ManagedTerminal): Promise<void> {
     if (!isRunning(terminal)) return
 
-    try {
-      terminal.process.kill('SIGTERM')
-    } catch {
-      return
-    }
+    this.signalProcess(terminal, 'SIGTERM')
 
     const exitedAfterTerm = await Promise.race([
       terminal.exitPromise.then(() => true),
@@ -248,10 +288,43 @@ export class TerminalManager {
 
     if (exitedAfterTerm) return
 
-    try {
-      terminal.process.kill('SIGKILL')
-    } catch {
-      // best effort
+    this.signalProcess(terminal, 'SIGKILL')
+  }
+
+  /**
+   * 发送信号给进程。
+   * shell 包装的进程使用 process group（kill -pid），直接 spawn 的使用 kill pid。
+   * 参考 acpx signalPosixProcessGroup()。
+   */
+  private signalProcess(terminal: ManagedTerminal, signal: NodeJS.Signals): void {
+    const pid = terminal.process.pid
+    if (!pid) {
+      try {
+        terminal.process.kill(signal)
+      } catch {
+        // best effort
+      }
+      return
+    }
+
+    if (terminal.usesShell) {
+      // shell 包装 → kill 整个 process group
+      try {
+        process.kill(-pid, signal)
+      } catch {
+        // process group 可能已经不存在，回退到 kill pid
+        try {
+          terminal.process.kill(signal)
+        } catch {
+          // best effort
+        }
+      }
+    } else {
+      try {
+        terminal.process.kill(signal)
+      } catch {
+        // best effort
+      }
     }
   }
 }

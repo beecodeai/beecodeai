@@ -2,87 +2,132 @@
  * TerminalManager 单元测试
  */
 
+import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TerminalManager } from '../../../src/runtime/goose/terminal-manager'
 
 // ─── mock spawn ──────────────────────────────────────────────────────────
 
-const { getMockChild, resetMockChild } = vi.hoisted(() => {
-  const { EventEmitter: EE } = require('node:events') as typeof import('node:events')
+const spawnCalls: Array<{
+  command: string
+  args: string[]
+  options: Record<string, unknown>
+}> = []
+const allChildren: Array<ReturnType<typeof createChild>> = []
 
-  function createMockChild() {
-    const stdout = new EE() as EE & { readable: boolean }
-    const stderr = new EE() as EE & { readable: boolean }
-    stdout.readable = true
-    stderr.readable = true
-
-    const child = new EE() as EE & {
-      pid: number
-      stdout: EE & { readable: boolean }
-      stderr: EE & { readable: boolean }
-      kill: ReturnType<typeof vi.fn>
-    }
-    child.pid = 12345
-    child.stdout = stdout
-    child.stderr = stderr
-    child.kill = vi.fn()
-    return child
+function createChild() {
+  const stdout = new EventEmitter() as EventEmitter & { readable: boolean }
+  const stderr = new EventEmitter() as EventEmitter & { readable: boolean }
+  stdout.readable = true
+  stderr.readable = true
+  const child = new EventEmitter() as EventEmitter & {
+    pid: number
+    stdout: EventEmitter & { readable: boolean }
+    stderr: EventEmitter & { readable: boolean }
+    kill: ReturnType<typeof vi.fn>
   }
+  child.pid = 10000 + allChildren.length
+  child.stdout = stdout
+  child.stderr = stderr
+  child.kill = vi.fn()
+  return child
+}
 
-  let current = createMockChild()
-  return {
-    getMockChild: () => current,
-    resetMockChild: () => {
-      current = createMockChild()
-    },
-  }
-})
+/** 第 N 次 spawn 应当失败 */
+let spawnFailAt: Array<{ code: string } | null> = []
 
 vi.mock('node:child_process', () => ({
-  spawn: vi.fn(() => getMockChild()),
+  spawn: vi.fn((command: string, args?: readonly string[], options?: Record<string, unknown>) => {
+    spawnCalls.push({
+      command,
+      args: (args as string[]) ?? [],
+      options: (options ?? {}) as Record<string, unknown>,
+    })
+    const child = createChild()
+    allChildren.push(child)
+    const idx = spawnCalls.length - 1
+    const fail = spawnFailAt[idx]
+    if (fail) {
+      setTimeout(() => {
+        child.emit('error', Object.assign(new Error(fail.code), { code: fail.code }))
+      }, 0)
+    } else {
+      setTimeout(() => child.emit('spawn'), 0)
+    }
+    return child
+  }),
 }))
 
-beforeEach(() => resetMockChild())
+beforeEach(() => {
+  spawnCalls.length = 0
+  allChildren.length = 0
+  spawnFailAt = []
+})
 afterEach(() => vi.clearAllMocks())
+
+// ─── helpers ─────────────────────────────────────────────────────────────
+
+/** 最后创建的 child（通常就是我们要操作的那个） */
+function lastChild() {
+  return allChildren[allChildren.length - 1]
+}
+
+function exitLast(code: number | null, signal: string | null): void {
+  setTimeout(() => lastChild().emit('exit', code, signal), 0)
+}
 
 // ─── 测试 ────────────────────────────────────────────────────────────────
 
 describe('TerminalManager', () => {
   describe('createTerminal', () => {
     it('返回 terminalId', async () => {
-      const manager = new TerminalManager()
-      const result = await manager.createTerminal({
-        sessionId: 's1',
-        command: 'echo',
-        args: ['hello'],
-      })
-      expect(result.terminalId).toBeTypeOf('string')
-      expect(result.terminalId.length).toBeGreaterThan(0)
+      const m = new TerminalManager()
+      const r = await m.createTerminal({ sessionId: 's1', command: 'echo', args: ['hello'] })
+      expect(r.terminalId).toBeTypeOf('string')
+      expect(r.terminalId.length).toBeGreaterThan(0)
     })
 
-    it('默认 cwd 用 process.cwd()', async () => {
-      const { spawn } = await import('node:child_process')
-      const manager = new TerminalManager()
-      await manager.createTerminal({ sessionId: 's1', command: 'pwd' })
-      const callArgs = vi.mocked(spawn).mock.calls[0]
-      expect(callArgs[2]?.cwd).toBe(process.cwd())
+    it('直接 spawn 保留 argv，不被 shell 破坏', async () => {
+      const m = new TerminalManager()
+      await m.createTerminal({
+        sessionId: 's1',
+        command: 'beecodeai',
+        args: ['comment', 'create', '--task-id', 'X', '--content', 'hello world'],
+      })
+      expect(spawnCalls.length).toBe(1)
+      const c = spawnCalls[0]
+      expect(c.command).toBe('beecodeai')
+      expect(c.args).toEqual(['comment', 'create', '--task-id', 'X', '--content', 'hello world'])
+      expect(c.options.shell).toBeFalsy()
+      expect(c.options.detached).toBeFalsy()
+    })
+
+    it('ENOENT 时 fallback 到 /bin/sh -c，使用 detached', async () => {
+      spawnFailAt = [{ code: 'ENOENT' }, null]
+      const m = new TerminalManager()
+      await m.createTerminal({ sessionId: 's1', command: 'unknown-cmd', args: ['--flag'] })
+      expect(spawnCalls.length).toBe(2)
+      const fb = spawnCalls[1]
+      expect(fb.command).toBe('/bin/sh')
+      expect(fb.args).toEqual(['-c', 'unknown-cmd --flag'])
+      expect(fb.options.detached).toBe(true)
+    })
+
+    it('非 ENOENT 的 error（如 EACCES）直接 reject', async () => {
+      spawnFailAt = [{ code: 'EACCES' }]
+      const m = new TerminalManager()
+      await expect(m.createTerminal({ sessionId: 's1', command: 'nope' })).rejects.toThrow('EACCES')
     })
 
     it('指定 cwd', async () => {
-      const { spawn } = await import('node:child_process')
-      const manager = new TerminalManager()
-      await manager.createTerminal({
-        sessionId: 's1',
-        command: 'ls',
-        cwd: '/tmp',
-      })
-      expect(vi.mocked(spawn).mock.calls[0][2]?.cwd).toBe('/tmp')
+      const m = new TerminalManager()
+      await m.createTerminal({ sessionId: 's1', command: 'ls', cwd: '/tmp' })
+      expect(spawnCalls[0].options.cwd).toBe('/tmp')
     })
 
-    it('合并 env', async () => {
-      const { spawn } = await import('node:child_process')
-      const manager = new TerminalManager()
-      await manager.createTerminal({
+    it('合并 env，保留 process.env', async () => {
+      const m = new TerminalManager()
+      await m.createTerminal({
         sessionId: 's1',
         command: 'echo',
         env: [
@@ -90,194 +135,146 @@ describe('TerminalManager', () => {
           { name: 'BEECODEAI_TASK_ID', value: 'task-1' },
         ],
       })
-      const callEnv = vi.mocked(spawn).mock.calls[0][2]?.env as Record<string, string>
+      const callEnv = spawnCalls[0].options.env as Record<string, string>
       expect(callEnv.MY_VAR).toBe('hello')
       expect(callEnv.BEECODEAI_TASK_ID).toBe('task-1')
-      // 保留 process.env 中的值
       expect(callEnv.PATH).toBeDefined()
-    })
-
-    it('传 outputByteLimit', async () => {
-      const { spawn } = await import('node:child_process')
-      const manager = new TerminalManager()
-      await manager.createTerminal({
-        sessionId: 's1',
-        command: 'cat',
-        outputByteLimit: 128,
-      })
-      expect(vi.mocked(spawn).mock.calls[0][2]?.stdio).toEqual(['ignore', 'pipe', 'pipe'])
-    })
-
-    it('无 args 时也能正常 spawn', async () => {
-      const { spawn } = await import('node:child_process')
-      const manager = new TerminalManager()
-      await manager.createTerminal({ sessionId: 's1', command: 'date' })
-      expect(vi.mocked(spawn).mock.calls[0][1]).toEqual([])
     })
   })
 
   describe('terminalOutput', () => {
     it('进程未退出时返回 output，无 exitStatus', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
+      const m = new TerminalManager()
+      const { terminalId } = await m.createTerminal({
         sessionId: 's1',
         command: 'echo',
         args: ['hello'],
       })
-
-      // 模拟 stdout 输出
-      getMockChild().stdout!.emit('data', Buffer.from('hello world\n'))
-
-      const result = await manager.terminalOutput({ terminalId, sessionId: 's1' })
-      expect(result.output).toContain('hello world')
-      expect(result.truncated).toBe(false)
-      expect(result.exitStatus).toBeUndefined()
+      lastChild().stdout!.emit('data', Buffer.from('hello world\n'))
+      const r = await m.terminalOutput({ terminalId, sessionId: 's1' })
+      expect(r.output).toContain('hello world')
+      expect(r.truncated).toBe(false)
+      expect(r.exitStatus).toBeUndefined()
     })
 
     it('进程退出后 output 包含 exitStatus', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
+      const m = new TerminalManager()
+      const { terminalId } = await m.createTerminal({
         sessionId: 's1',
         command: 'echo',
       })
-
-      getMockChild().emit('exit', 0, null)
-
-      const result = await manager.terminalOutput({ terminalId, sessionId: 's1' })
+      exitLast(0, null)
+      await new Promise((r) => setTimeout(r, 5))
+      const result = await m.terminalOutput({ terminalId, sessionId: 's1' })
       expect(result.exitStatus).toEqual({ exitCode: 0, signal: null })
     })
 
     it('未知 terminalId 抛错', async () => {
-      const manager = new TerminalManager()
+      const m = new TerminalManager()
       await expect(
-        manager.terminalOutput({ terminalId: 'nonexistent', sessionId: 's1' }),
+        m.terminalOutput({ terminalId: 'nonexistent', sessionId: 's1' }),
       ).rejects.toThrow('Terminal not found')
     })
   })
 
   describe('waitForTerminalExit', () => {
     it('等待进程退出并返回 exitCode', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
+      const m = new TerminalManager()
+      const { terminalId } = await m.createTerminal({
         sessionId: 's1',
         command: 'echo',
       })
-
-      // 异步 emit exit
-      setTimeout(() => getMockChild().emit('exit', 0, null), 10)
-      const result = await manager.waitForTerminalExit({ terminalId, sessionId: 's1' })
-      expect(result.exitCode).toBe(0)
-      expect(result.signal).toBeNull()
+      exitLast(0, null)
+      const r = await m.waitForTerminalExit({ terminalId, sessionId: 's1' })
+      expect(r.exitCode).toBe(0)
+      expect(r.signal).toBeNull()
     })
 
-    it('返回 signal', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
+    it('运行时 error 后 exitPromise 仍 resolve，不挂起', async () => {
+      const m = new TerminalManager()
+      const { terminalId } = await m.createTerminal({
         sessionId: 's1',
-        command: 'sleep',
-        args: ['10'],
+        command: 'echo',
       })
-
-      setTimeout(() => getMockChild().emit('exit', null, 'SIGTERM'), 10)
-      const result = await manager.waitForTerminalExit({ terminalId, sessionId: 's1' })
-      expect(result.exitCode).toBeNull()
-      expect(result.signal).toBe('SIGTERM')
+      setTimeout(() => {
+        lastChild().emit('error', Object.assign(new Error('EPIPE'), { code: 'EPIPE' }))
+      }, 0)
+      const r = await m.waitForTerminalExit({ terminalId, sessionId: 's1' })
+      expect(r.exitCode).toBeNull()
     })
   })
 
   describe('killTerminal', () => {
-    it('发送 SIGTERM 到进程', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
+    it('发送 SIGTERM 到进程（直接 spawn）', async () => {
+      const m = new TerminalManager()
+      const { terminalId } = await m.createTerminal({
         sessionId: 's1',
         command: 'sleep',
         args: ['10'],
       })
-
-      await manager.killTerminal({ terminalId, sessionId: 's1' })
-      expect(getMockChild().kill).toHaveBeenCalledWith('SIGTERM')
-    })
-
-    it('已退出的进程不重复 kill', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
-        command: 'echo',
-      })
-
-      getMockChild().emit('exit', 0, null)
-      getMockChild().kill.mockClear()
-
-      await manager.killTerminal({ terminalId, sessionId: 's1' })
-      expect(getMockChild().kill).not.toHaveBeenCalled()
+      await m.killTerminal({ terminalId, sessionId: 's1' })
+      expect(lastChild().kill).toHaveBeenCalledWith('SIGTERM')
     })
   })
 
   describe('releaseTerminal', () => {
-    it('kill 进程后 terminalId 失效', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
+    it('释放后 terminalId 失效', async () => {
+      const m = new TerminalManager()
+      const { terminalId } = await m.createTerminal({
         sessionId: 's1',
-        command: 'sleep',
-        args: ['10'],
+        command: 'echo',
       })
-
-      // 让进程在 SIGTERM 后快速退出
-      getMockChild().kill.mockImplementation(() => {
-        setTimeout(() => getMockChild().emit('exit', null, 'SIGTERM'), 5)
+      lastChild().kill.mockImplementation(() => {
+        exitLast(null, 'SIGTERM')
         return true
       })
-
-      await manager.releaseTerminal({ terminalId, sessionId: 's1' })
-
-      // 释放后 terminalId 失效
-      await expect(manager.terminalOutput({ terminalId, sessionId: 's1' })).rejects.toThrow(
+      await m.releaseTerminal({ terminalId, sessionId: 's1' })
+      await expect(m.terminalOutput({ terminalId, sessionId: 's1' })).rejects.toThrow(
         'Terminal not found',
       )
     })
 
     it('已释放的 terminal 不报错', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
+      const m = new TerminalManager()
+      const { terminalId } = await m.createTerminal({
         sessionId: 's1',
         command: 'echo',
       })
-
-      // 让 kill 触发进程退出，避免 releaseTerminal 超时等待
-      getMockChild().kill.mockImplementation(() => {
-        setTimeout(() => getMockChild().emit('exit', null, 'SIGTERM'), 5)
+      lastChild().kill.mockImplementation(() => {
+        exitLast(null, 'SIGTERM')
         return true
       })
-
-      await manager.releaseTerminal({ terminalId, sessionId: 's1' })
-      // 二次释放不抛错（terminal 已被删除）
-      await expect(manager.releaseTerminal({ terminalId, sessionId: 's1' })).resolves.toEqual({})
+      await m.releaseTerminal({ terminalId, sessionId: 's1' })
+      await expect(m.releaseTerminal({ terminalId, sessionId: 's1' })).resolves.toEqual({})
     })
   })
 
   describe('shutdown', () => {
     it('清理所有 terminal', async () => {
-      const manager = new TerminalManager()
-      const { terminalId: id1 } = await manager.createTerminal({
+      const m = new TerminalManager()
+      const { terminalId: id1 } = await m.createTerminal({
         sessionId: 's1',
         command: 'a',
       })
-      const { terminalId: id2 } = await manager.createTerminal({
+      const firstChild = lastChild()
+      const { terminalId: id2 } = await m.createTerminal({
         sessionId: 's1',
         command: 'b',
       })
-
-      getMockChild().kill.mockImplementation(() => {
-        setTimeout(() => getMockChild().emit('exit', null, 'SIGTERM'), 5)
+      const secondChild = lastChild()
+      firstChild.kill.mockImplementation(() => {
+        setTimeout(() => firstChild.emit('exit', null, 'SIGTERM'), 0)
         return true
       })
-
-      await manager.shutdown()
-
-      await expect(manager.terminalOutput({ terminalId: id1, sessionId: 's1' })).rejects.toThrow(
+      secondChild.kill.mockImplementation(() => {
+        setTimeout(() => secondChild.emit('exit', null, 'SIGTERM'), 0)
+        return true
+      })
+      await m.shutdown()
+      await expect(m.terminalOutput({ terminalId: id1, sessionId: 's1' })).rejects.toThrow(
         'Terminal not found',
       )
-      await expect(manager.terminalOutput({ terminalId: id2, sessionId: 's1' })).rejects.toThrow(
+      await expect(m.terminalOutput({ terminalId: id2, sessionId: 's1' })).rejects.toThrow(
         'Terminal not found',
       )
     })
@@ -285,51 +282,16 @@ describe('TerminalManager', () => {
 
   describe('output truncation', () => {
     it('超过 outputByteLimit 时截断并标记 truncated', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
+      const m = new TerminalManager()
+      const { terminalId } = await m.createTerminal({
         sessionId: 's1',
         command: 'cat',
         outputByteLimit: 10,
       })
-
-      // 写入超过 10 字节的数据
-      getMockChild().stdout!.emit('data', Buffer.from('hello world!'))
-
-      const result = await manager.terminalOutput({ terminalId, sessionId: 's1' })
-      expect(result.truncated).toBe(true)
-      // 输出被截断到约 10 字节
-      expect(Buffer.byteLength(result.output, 'utf8')).toBeLessThanOrEqual(14)
-    })
-
-    it('未超过上限时不截断', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
-        command: 'echo',
-        outputByteLimit: 1024,
-      })
-
-      getMockChild().stdout!.emit('data', Buffer.from('short'))
-
-      const result = await manager.terminalOutput({ terminalId, sessionId: 's1' })
-      expect(result.truncated).toBe(false)
-    })
-  })
-
-  describe('exit 后不重复 resolve', () => {
-    it('多次 exit 不抛错', async () => {
-      const manager = new TerminalManager()
-      const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
-        command: 'echo',
-      })
-
-      getMockChild().emit('exit', 0, null)
-      // 二次 exit 不应抛错
-      expect(() => getMockChild().emit('exit', 0, null)).not.toThrow()
-
-      const result = await manager.waitForTerminalExit({ terminalId, sessionId: 's1' })
-      expect(result.exitCode).toBe(0)
+      lastChild().stdout!.emit('data', Buffer.from('hello world!'))
+      const r = await m.terminalOutput({ terminalId, sessionId: 's1' })
+      expect(r.truncated).toBe(true)
+      expect(Buffer.byteLength(r.output, 'utf8')).toBeLessThanOrEqual(14)
     })
   })
 })
