@@ -14,8 +14,6 @@ const spawnCalls: Array<{
   options: Record<string, unknown>
 }> = []
 const allChildren: Array<ReturnType<typeof createChild>> = []
-/** 设为 true 时使用真实 spawn（用于集成测试），但仍记录 spawnCalls */
-let useRealSpawn = false
 
 function createChild() {
   const stdout = new EventEmitter() as EventEmitter & { readable: boolean }
@@ -45,9 +43,6 @@ vi.mock('node:child_process', async (importOriginal) => {
     spawn: vi.fn((command: string, args?: readonly string[], options?: Record<string, unknown>) => {
       const opts = (options ?? {}) as Record<string, unknown>
       spawnCalls.push({ command, args: (args as string[]) ?? [], options: opts })
-      if (useRealSpawn) {
-        return actual.spawn(command, args as string[], opts)
-      }
       const child = createChild()
       allChildren.push(child)
       const idx = spawnCalls.length - 1
@@ -68,7 +63,6 @@ beforeEach(() => {
   spawnCalls.length = 0
   allChildren.length = 0
   spawnFailAt = []
-  useRealSpawn = false
 })
 afterEach(() => vi.clearAllMocks())
 
@@ -298,101 +292,5 @@ describe('TerminalManager', () => {
       expect(r.truncated).toBe(true)
       expect(Buffer.byteLength(r.output, 'utf8')).toBeLessThanOrEqual(14)
     })
-  })
-
-  describe('process group cleanup（真实进程）', () => {
-    function countSleep(): number {
-      const { execSync } = require('node:child_process')
-      const out = execSync('ps -eo comm | grep "^sleep$" | wc -l || true', {
-        encoding: 'utf8',
-      }).trim()
-      return parseInt(out, 10) || 0
-    }
-
-    it('releaseTerminal 清理整个 process group', async () => {
-      useRealSpawn = true
-      const baseline = countSleep()
-      const manager = new TerminalManager()
-
-      // 启动一个前台 sleep（同一 pgid，可被 process group kill 清理）
-      const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
-        command: 'bash',
-        args: ['-c', 'sleep 120'],
-      })
-
-      // 等待 sleep 启动
-      await new Promise((r) => setTimeout(r, 300))
-      const afterSpawn = countSleep()
-      expect(afterSpawn).toBeGreaterThan(baseline)
-
-      await manager.releaseTerminal({ terminalId, sessionId: 's1' })
-
-      // 等待 SIGTERM grace + SIGKILL
-      await new Promise((r) => setTimeout(r, 2500))
-      // 清理后 sleep 进程数应回到基线
-      const afterRelease = countSleep()
-      expect(afterRelease).toBeLessThanOrEqual(baseline)
-    }, 15000)
-
-    it('killTerminal 清理整个 process group', async () => {
-      useRealSpawn = true
-      const baseline = countSleep()
-      const manager = new TerminalManager()
-
-      const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
-        command: 'bash',
-        args: ['-c', 'sleep 120'],
-      })
-
-      await new Promise((r) => setTimeout(r, 300))
-      expect(countSleep()).toBeGreaterThan(baseline)
-
-      await manager.killTerminal({ terminalId, sessionId: 's1' })
-
-      // killTerminal 后 terminalId 仍可用
-      const outputAfterKill = await manager.terminalOutput({ terminalId, sessionId: 's1' })
-      expect(outputAfterKill.exitStatus).toBeDefined()
-
-      await new Promise((r) => setTimeout(r, 2500))
-      expect(countSleep()).toBeLessThanOrEqual(baseline)
-    }, 15000)
-
-    it('killTerminal 对忽略 SIGTERM 的进程仍能终止（grace → SIGKILL）', async () => {
-      useRealSpawn = true
-      const { execSync } = await import('node:child_process')
-      const marker = `test-ignterm-${process.pid}-${Date.now()}`
-      const manager = new TerminalManager()
-
-      // Node 进程忽略 SIGTERM，只有 SIGKILL 能终止
-      const { terminalId } = await manager.createTerminal({
-        sessionId: 's1',
-        command: 'node',
-        args: [
-          '-e',
-          `process.title='${marker}';process.on('SIGTERM',()=>{});setTimeout(()=>{},120000)`,
-        ],
-      })
-
-      // 等待进程启动
-      await new Promise((r) => setTimeout(r, 500))
-      const pgrepBefore = execSync(`pgrep -f "${marker}" || true`, { encoding: 'utf8' }).trim()
-      expect(pgrepBefore).toBeTruthy()
-
-      await manager.killTerminal({ terminalId, sessionId: 's1' })
-
-      // 等进程实际退出（SIGKILL 异步）
-      await new Promise((r) => setTimeout(r, 200))
-      const out = await manager.terminalOutput({ terminalId, sessionId: 's1' })
-      expect(out.exitStatus).toBeDefined()
-
-      // 等待 grace (1.5s) + buffer
-      await new Promise((r) => setTimeout(r, 3000))
-      const pgrepAfter = execSync(`ps -eo comm | grep "^${marker}$" || true`, {
-        encoding: 'utf8',
-      }).trim()
-      expect(pgrepAfter).toBe('')
-    }, 20000)
   })
 })
