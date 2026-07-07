@@ -6,7 +6,7 @@
  * 配置方式：通过 KIMI_MODEL_* 环境变量纯内存注入（不写 config.toml），
  * SDK 的 applyEnvModelConfig 在构造 harness 时同步读取 env。
  *
- * Provider：复用 daemon 已有的 ANTHROPIC_* / OPENAI_* / KIMI_* 环境变量，
+ * Provider：复用 daemon 已有的 ANTHROPIC_AUTH_TOKEN / OPENAI_API_KEY / KIMI_API_KEY，
  * 桥接到 KIMI_MODEL_PROVIDER_TYPE / KIMI_MODEL_API_KEY / KIMI_MODEL_NAME。
  *
  * Harness：per-session（避免不同 API key 互相覆盖）。
@@ -23,11 +23,11 @@ export class KimiCodeRuntime implements IRuntime {
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     const env = opts.providerEnv
-    const apiKey = env.ANTHROPIC_API_KEY || env.OPENAI_API_KEY || env.KIMI_API_KEY
+    const apiKey = env.ANTHROPIC_AUTH_TOKEN || env.OPENAI_API_KEY || env.KIMI_API_KEY
     if (!apiKey) {
       throw new Error(
         'KimiCodeRuntime: no API key found in provider env ' +
-          '(need ANTHROPIC_API_KEY, OPENAI_API_KEY, or KIMI_API_KEY)',
+          '(need ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, or KIMI_API_KEY)',
       )
     }
 
@@ -37,9 +37,9 @@ export class KimiCodeRuntime implements IRuntime {
     const { createKimiHarness } = await import('@botiverse/kimi-code-sdk')
 
     // 桥接 daemon provider env → Kimi SDK env（同一同步段，无 await）
-    if (env.ANTHROPIC_API_KEY) {
+    if (env.ANTHROPIC_AUTH_TOKEN) {
       process.env.KIMI_MODEL_PROVIDER_TYPE = 'anthropic'
-      process.env.KIMI_MODEL_API_KEY = env.ANTHROPIC_API_KEY
+      process.env.KIMI_MODEL_API_KEY = env.ANTHROPIC_AUTH_TOKEN
       process.env.KIMI_MODEL_BASE_URL = env.ANTHROPIC_BASE_URL || ''
       const parsed = parseModelWithContextWindow(env.ANTHROPIC_MODEL)
       process.env.KIMI_MODEL_NAME = parsed?.clean || env.ANTHROPIC_MODEL || ''
