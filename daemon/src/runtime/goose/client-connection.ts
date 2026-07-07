@@ -9,6 +9,7 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
+import { TerminalManager } from './terminal-manager'
 
 /** Goose provider 配置 */
 export interface GooseConfig {
@@ -29,6 +30,8 @@ export interface GooseConnection {
   conn: acp.ClientSideConnection
   /** 子进程 */
   proc: ChildProcess
+  /** Terminal 管理器 */
+  terminalManager: TerminalManager
   /** 注册 session/update 回调 */
   onUpdate(handler: SessionUpdateHandler): void
 }
@@ -83,7 +86,10 @@ export async function createGooseConnection(
     // 3. session/update 回调管理
     let updateHandler: SessionUpdateHandler | null = null
 
-    // 4. 创建 ClientSideConnection
+    // 4. terminal 管理器
+    const terminalManager = new TerminalManager()
+
+    // 5. 创建 ClientSideConnection
     const conn = new acp.ClientSideConnection(
       () => ({
         sessionUpdate(params) {
@@ -120,11 +126,26 @@ export async function createGooseConnection(
         readTextFile(_params) {
           return { content: '' }
         },
+        createTerminal(params) {
+          return terminalManager.createTerminal(params)
+        },
+        terminalOutput(params) {
+          return terminalManager.terminalOutput(params)
+        },
+        waitForTerminalExit(params) {
+          return terminalManager.waitForTerminalExit(params)
+        },
+        killTerminal(params) {
+          return terminalManager.killTerminal(params)
+        },
+        releaseTerminal(params) {
+          return terminalManager.releaseTerminal(params)
+        },
       }),
       stream,
     )
 
-    // 5. initialize（race 进程错误）
+    // 6. initialize（race 进程错误）
     // 如果 spawn 失败，initialize 可能在 `goose: command not found` 等场景挂起
     const _initResult = await Promise.race([
       conn.initialize({
@@ -152,6 +173,7 @@ export async function createGooseConnection(
     return {
       conn,
       proc,
+      terminalManager,
       onUpdate(handler: SessionUpdateHandler) {
         updateHandler = handler
       },
