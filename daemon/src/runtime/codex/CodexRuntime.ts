@@ -294,5 +294,5 @@ function extractConfigOverrides(env: Record<string, string>): {
 } {
   // Default to 'high' for all non-OpenAI models (Mimo, DeepSeek);
   // override via OPENAI_MODEL_REASONING_EFFORT if needed.
-  return { effort: env.OPENAI_MODEL_REASONING_EFFORT || 'high' }
+  return { effort: env.OPENAI_MODEL_REASONING_EFFORT || 'medium' }
 }
