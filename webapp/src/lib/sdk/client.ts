@@ -15,6 +15,7 @@ import { CommentModule } from './modules/comment.js'
 import { DaemonModule } from './modules/daemon.js'
 import { ModelProviderModule } from './modules/provider.js'
 import { RepoModule } from './modules/repo.js'
+import { RuntimeModule } from './modules/runtime.js'
 import { SessionModule } from './modules/session.js'
 import { StageModule } from './modules/stage.js'
 import { TaskModule } from './modules/task.js'
@@ -56,6 +57,7 @@ export class SdkClient {
   readonly daemon: DaemonModule
   readonly agent: AgentModule
   readonly modelProvider: ModelProviderModule
+  readonly runtime: RuntimeModule
   readonly session: SessionModule
   readonly repo: RepoModule
   readonly task: TaskModule
@@ -85,6 +87,7 @@ export class SdkClient {
     this.daemon = new DaemonModule(http)
     this.agent = new AgentModule(http)
     this.modelProvider = new ModelProviderModule(http)
+    this.runtime = new RuntimeModule(http)
     this.session = new SessionModule(http)
     this.repo = new RepoModule(http)
     this.task = new TaskModule(http)
