@@ -75,6 +75,9 @@ export async function startAgentAsync(
       console.error(`[session-service] Failed to update session workdir:`, e)
       errors.push(`更新工作目录失败: ${e instanceof Error ? e.message : String(e)}`)
     }
+  } else if (repo.repo_type === 'test') {
+    // ─── test 类型（系统自检）───
+    // workdir 已由 prepareWorkdir 创建为空目录，跳过 clone / init.sh / 子目录检查
   } else {
     // ─── git 类型（默认）───
     // 1. 在 cloneRoot 中 clone + init

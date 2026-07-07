@@ -24,12 +24,19 @@ import { computeInitialNextRunAt } from './task-recurring'
 
 export const handleTaskList: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('task/list', TaskListParamsSchema, rawParams)
-  return listTasks(getDatabase(), {
+  const db = getDatabase()
+  return listTasks(db, {
     repoId: params.repo_id,
     status: params.status,
     isRecurring: params.is_recurring,
     stage: params.stage,
-  }).map((t) => TaskRowSchema.parse(t))
+  })
+    .filter((t) => {
+      // 过滤自检任务：repo_type='test' 的任务不出现在列表中
+      const repo = getRepo(db, t.repo_id)
+      return repo?.repo_type !== 'test'
+    })
+    .map((t) => TaskRowSchema.parse(t))
 }
 
 export const handleTaskGet: RpcHandler = async (_ctx, rawParams) => {

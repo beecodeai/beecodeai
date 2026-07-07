@@ -67,7 +67,9 @@ function validateRepoParams(
 
 export const handleRepoList: RpcHandler = async (_ctx, rawParams) => {
   parseInbound('repo/list', RepoListParamsSchema, rawParams)
-  return listRepos(getDatabase()).map((r) => RepoRowSchema.parse(r))
+  return listRepos(getDatabase())
+    .filter((r) => r.repo_type !== 'test')
+    .map((r) => RepoRowSchema.parse(r))
 }
 
 export const handleRepoGet: RpcHandler = async (_ctx, rawParams) => {

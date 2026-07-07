@@ -1,5 +1,5 @@
 /**
- * RPC Handlers — Agent CRUD
+ * RPC Handlers — Agent CRUD + Self-Test
  *
  * Handler 错误约定：
  * - 主动抛 RpcError 表达业务错误（特定错误码 + message）
@@ -17,17 +17,25 @@ import {
   validateSlug,
 } from '../db/agents'
 import { getDatabase } from '../db/database'
+import { createRepo, getRepo } from '../db/repos'
+import { closeSession, listSessions } from '../db/sessions'
+import { closeTask, createTask } from '../db/tasks'
 import { errorMessage } from '../error-utils'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
+import type { TaskEvent } from '../schemas/task-events'
 import {
   AgentCreateParamsSchema,
   AgentDeleteParamsSchema,
   AgentGetParamsSchema,
   AgentListParamsSchema,
+  AgentSelfTestParamsSchema,
   AgentUpdateParamsSchema,
 } from '../schemas/wire-inbound/agent'
 import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
+import type { SequencedEvent } from '../session/buffer'
+import { handleCommentCreate } from './comment'
+import { registerTaskEventListener, unregisterTaskEventListener } from './ws-stream'
 
 export const handleAgentList: RpcHandler = async (_ctx, rawParams) => {
   parseInbound('agent/list', AgentListParamsSchema, rawParams)
@@ -115,4 +123,205 @@ export const handleAgentDelete: RpcHandler = async (_ctx, rawParams) => {
     // best-effort
   }
   return AckDeletedSchema.parse({ deleted: true })
+}
+
+// ─── Self-Test ──────────────────────────────────────────────────────────
+
+/** 系统自检用 Repo ID */
+const SELF_TEST_REPO_ID = '__system_test__'
+
+/** 并发保护：同一 Agent 同时只能有一个自检 */
+const selfTestInFlight = new Set<string>()
+
+export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
+  const params = parseInbound('agent/selfTest', AgentSelfTestParamsSchema, rawParams)
+  const db = getDatabase()
+
+  // 1. 校验 Agent
+  const agent = getAgent(db, params.agent_id)
+  if (!agent) {
+    throw new RpcError('AgentNotFound', 'Agent 不存在')
+  }
+  if (!agent.provider_id) {
+    throw new RpcError('InvalidParams', 'Agent 未配置 Provider，请先在 Agent 编辑页绑定 Provider')
+  }
+
+  // 并发保护
+  if (selfTestInFlight.has(agent.id)) {
+    throw new RpcError('InvalidParams', '该 Agent 正在进行自检，请等待完成后再试')
+  }
+  selfTestInFlight.add(agent.id)
+
+  // 外层作用域声明，确保 finally 可访问做 best-effort 清理
+  let task: ReturnType<typeof createTask> | undefined
+  let sessionId: string | undefined
+  let bufferListener: ((event: SequencedEvent) => void) | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let taskListener: ((event: TaskEvent) => void) | undefined
+
+  try {
+    // 2. 确保 test repo 存在（幂等，处理并发竞态）
+    let testRepo = getRepo(db, SELF_TEST_REPO_ID)
+    if (!testRepo) {
+      try {
+        testRepo = createRepo(db, {
+          id: SELF_TEST_REPO_ID,
+          repo_type: 'test',
+          description: '系统自检代码库',
+        })
+      } catch (e) {
+        // 并发竞态：另一个自检已创建 → 重新读取
+        if ((e as { code?: string }).code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
+          testRepo = getRepo(db, SELF_TEST_REPO_ID)!
+        } else {
+          throw e
+        }
+      }
+    }
+
+    // 3. 创建自检 Task
+    task = createTask(db, {
+      repo_id: SELF_TEST_REPO_ID,
+      title: `[自检] ${agent.display_name}`,
+    })
+
+    const startedAt = Date.now()
+    let settled = false
+    let finish:
+      | ((result: { ok: boolean; agent_comment?: string; error?: string }) => void)
+      | undefined
+
+    /** 统一 settle：清理 timer + taskListener + bufferListener + resolve */
+    function settle(result: { ok: boolean; agent_comment?: string; error?: string }): void {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      if (taskListener) unregisterTaskEventListener(task!.id, taskListener)
+      if (bufferListener && sessionId) {
+        const entry = ctx.registry.get(sessionId)
+        entry?.buffer.removeListener(bufferListener)
+      }
+      finish?.(result)
+    }
+
+    // 4. 注册 task 事件监听 + 超时（在 handleCommentCreate 之前，防竞态）
+    const resultPromise = new Promise<{
+      ok: boolean
+      agent_comment?: string
+      error?: string
+    }>((resolve) => {
+      finish = resolve
+      timer = setTimeout(() => {
+        settle({ ok: false, error: '超时：Agent 在 60 秒内未回复' })
+      }, 60_000)
+
+      taskListener = (event: TaskEvent) => {
+        if (
+          event.type === 'comment' &&
+          event.author_type === 'agent' &&
+          event.author_id === agent.id
+        ) {
+          settle({ ok: true, agent_comment: event.content || '' })
+        }
+        // markSessionFailed 写入 system comment 表示启动失败
+        if (event.type === 'comment' && event.author_type === 'system') {
+          settle({ ok: false, error: event.content || 'Session 启动失败' })
+        }
+      }
+      registerTaskEventListener(task!.id, taskListener)
+    })
+
+    // 5. 触发：@Agent + 发评论（handleCommentCreate 内部自动分配 Agent + 启动 Session）
+    try {
+      await handleCommentCreate(ctx, {
+        task_id: task!.id,
+        content: `[@${agent.id}](mention://agent/${agent.id}) 请评论回复"收到"`,
+        author_type: 'human',
+      })
+    } catch (e) {
+      settle({
+        ok: false,
+        error: `自检启动失败: ${e instanceof Error ? e.message : String(e)}`,
+      })
+      return {
+        ok: false,
+        error: `自检启动失败: ${e instanceof Error ? e.message : String(e)}`,
+        duration_ms: Date.now() - startedAt,
+      }
+    }
+
+    // 6. 找到 session entry，注册 buffer 监听（handleCommentCreate 返回后 entry 已存在）
+    const sessions = listSessions(db, { taskId: task!.id, agentId: agent.id })
+    const session = sessions.find((s) => s.ended_at === null)
+    if (session) {
+      sessionId = session.id
+      const entry = ctx.registry.get(sessionId)
+      if (entry) {
+        bufferListener = (seqEvent: SequencedEvent) => {
+          if (seqEvent.event.kind === 'terminal' && seqEvent.event.reason === 'dead') {
+            settle({
+              ok: false,
+              error: seqEvent.event.error?.message || 'Session 进程异常终止',
+            })
+          }
+          if (seqEvent.event.kind === 'sdk' && seqEvent.event.data.type === 'result') {
+            const data = seqEvent.event.data as { is_error?: boolean; result?: string }
+            if (data.is_error) {
+              settle({
+                ok: false,
+                error: data.result || 'Agent 执行出错',
+              })
+            }
+          }
+        }
+        entry.buffer.addListener(bufferListener)
+      }
+    }
+
+    // 7. 等待结果
+    const result = await resultPromise
+    // settle() 已清理 timer + taskListener + bufferListener
+
+    return {
+      ...result,
+      duration_ms: Date.now() - startedAt,
+      task_id: task!.id,
+      session_id: sessionId,
+    }
+  } finally {
+    // best-effort 清理，每一步独立 try/catch，确保 selfTestInFlight 一定释放
+    try {
+      if (timer) clearTimeout(timer)
+    } catch {
+      /* best-effort */
+    }
+    try {
+      if (taskListener && task) unregisterTaskEventListener(task.id, taskListener)
+    } catch {
+      /* best-effort */
+    }
+    try {
+      if (bufferListener && sessionId) {
+        ctx.registry.get(sessionId)?.buffer.removeListener(bufferListener)
+      }
+    } catch {
+      /* best-effort */
+    }
+    try {
+      if (sessionId) {
+        ctx.registry.close(sessionId).catch(() => {
+          /* best-effort */
+        })
+        closeSession(db, sessionId)
+      }
+    } catch {
+      /* best-effort */
+    }
+    try {
+      if (task) closeTask(db, task.id)
+    } catch {
+      /* best-effort */
+    }
+    selfTestInFlight.delete(agent.id)
+  }
 }

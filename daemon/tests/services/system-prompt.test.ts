@@ -345,4 +345,25 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('自动分配')
     })
   })
+
+  describe('repo_type=test', () => {
+    it('显示系统自检代码库信息', () => {
+      const result = buildSystemPrompt({
+        agent: { id: 't', display_name: 'T', description: '' },
+        repo: {
+          id: '__system_test__',
+          repo_type: 'test',
+          git_url: null,
+          branch: 'main',
+          description: null,
+          subdirectory: null,
+          local_path: null,
+        },
+      })
+      expect(result).toContain('系统自检')
+      expect(result).toContain('跳过 clone/init')
+      // 不应出现临时目录的旧文案
+      expect(result).not.toContain('临时目录')
+    })
+  })
 })

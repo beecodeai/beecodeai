@@ -22,6 +22,26 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
   }
 })
 
+// mock db/sessions for markSessionFailed 等错误路径
+vi.mock('../../src/db/sessions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/sessions.js')>()
+  return {
+    ...actual,
+    closeSession: vi.fn(() => ({ id: 's-dummy', ended_at: Date.now() })),
+    getSession: vi.fn(() => ({
+      id: 's-dummy',
+      task_id: 't-dummy',
+      agent_id: 'a-dummy',
+      workdir: '/tmp/dummy',
+      runtime_type: 'claude',
+      runtime_session_id: null,
+      last_consumed_event_id: 0,
+      created_at: 0,
+      ended_at: null,
+    })),
+  }
+})
+
 // 在 mock 之后 import，确保拿到的是 mock 版本
 import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import {
@@ -1101,5 +1121,94 @@ describe('startAgentAsync: 失败时不重复调 markSessionFailed', () => {
     expect(mockEnsureSessionOpen).toHaveBeenCalled()
     // 关键断言：外层不应再调 markSessionFailed
     expect(mockMarkSessionFailed).not.toHaveBeenCalled()
+  })
+})
+
+// ─── startAgentAsync: repo_type='test' skips clone/init ────────────────
+
+describe('startAgentAsync — repo_type=test', () => {
+  const mockEnsureSessionOpen = vi.fn()
+
+  beforeEach(async () => {
+    vi.resetModules()
+    mockEnsureSessionOpen.mockReset()
+    mockEnsureSessionOpen.mockResolvedValue(undefined)
+
+    vi.doMock('../../src/services/session-lifecycle.js', () => ({
+      ensureSessionOpen: mockEnsureSessionOpen,
+      markSessionFailed: vi.fn(),
+      computeSdkResume: vi.fn().mockResolvedValue(false),
+      createRuntimeSession: vi.fn(),
+    }))
+    vi.doMock('../../src/services/workdir.js', () => ({
+      prepareLocalPath: vi.fn(() => ({ workdir: '/tmp/w', error: null })),
+      prepareWorkdir: vi.fn(() => '/tmp/w'),
+      prepareWorkdirForAgent: vi.fn().mockResolvedValue([]),
+      ensureAgentCwd: vi.fn(() => ({ warning: null })),
+      resolveSubdir: vi.fn((root: string) => root),
+    }))
+    vi.doMock('../../src/db/database.js', () => ({
+      getDatabase: vi.fn(() => ({})),
+    }))
+    vi.doMock('../../src/db/sessions.js', () => ({
+      updateSessionWorkdir: vi.fn(),
+      listSessions: vi.fn(() => []),
+      createSession: vi.fn(),
+      getSession: vi.fn(),
+    }))
+    vi.doMock('../../src/db/agents.js', () => ({
+      getAgent: vi.fn(),
+    }))
+    vi.doMock('../../src/db/repos.js', () => ({
+      getRepo: vi.fn(),
+    }))
+    vi.doMock('../../src/db/tasks.js', () => ({
+      getTask: vi.fn(),
+    }))
+    vi.doMock('../../src/handlers/task-event.js', () => ({
+      handleTaskEvent: vi.fn(),
+    }))
+    vi.doMock('../../src/handlers/broadcast.js', () => ({
+      broadcastSessionCreated: vi.fn(),
+    }))
+    vi.doMock('../../src/services/session-status.js', () => ({
+      toSessionRowOut: vi.fn(() => ({})),
+    }))
+  })
+
+  it('test branch skips clone/init and calls ensureSessionOpen', async () => {
+    // 使用 vi.doMock 的工作区模块来 spy
+    const workdirMod = await import('../../src/services/workdir.js')
+    const pfaSpy = vi.mocked(workdirMod.prepareWorkdirForAgent)
+
+    const { startAgentAsync } = await import('../../src/services/session-service.js')
+
+    const repo = {
+      id: '__system_test__',
+      repo_type: 'test',
+      git_url: null,
+      branch: 'main',
+      description: null,
+      subdirectory: null,
+      local_path: null,
+      allow_init_script: false,
+      created_at: 0,
+      updated_at: 0,
+    }
+
+    await startAgentAsync(
+      { get: vi.fn(() => undefined), registerPlaceholder: vi.fn() } as any,
+      's-test',
+      '/tmp/wd',
+      '/tmp/wd',
+      repo,
+      'a1',
+      't1',
+    )
+
+    // test 分支不调 prepareWorkdirForAgent（clone + init.sh）
+    expect(pfaSpy).not.toHaveBeenCalled()
+    // pipeline 走到了 ensureSessionOpen
+    expect(mockEnsureSessionOpen).toHaveBeenCalled()
   })
 })

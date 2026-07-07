@@ -38,3 +38,8 @@ export const AgentDeleteParamsSchema = z.object({
   id: z.string().min(1, '缺少 Agent ID'),
 })
 export type AgentDeleteParams = z.infer<typeof AgentDeleteParamsSchema>
+
+export const AgentSelfTestParamsSchema = z.object({
+  agent_id: z.string().min(1, '缺少 Agent ID'),
+})
+export type AgentSelfTestParams = z.infer<typeof AgentSelfTestParamsSchema>

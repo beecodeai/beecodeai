@@ -1,5 +1,5 @@
 /**
- * handlers/agent.ts 单元测试 — list/get/create/update/delete
+ * handlers/agent.ts 单元测试 — list/get/create/update/delete + selfTest
  *
  * Mock db 模块以避免依赖真实数据库。
  */
@@ -22,6 +22,30 @@ vi.mock('../../src/db/database.js', () => ({
   getDatabase: vi.fn(() => ({})),
 }))
 
+vi.mock('../../src/db/repos.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/repos.js')>()
+  return { ...actual, getRepo: vi.fn(), createRepo: vi.fn() }
+})
+
+vi.mock('../../src/db/tasks.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/tasks.js')>()
+  return { ...actual, createTask: vi.fn(), closeTask: vi.fn() }
+})
+
+vi.mock('../../src/db/sessions.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/sessions.js')>()
+  return { ...actual, listSessions: vi.fn(), closeSession: vi.fn() }
+})
+
+vi.mock('../../src/handlers/comment.js', () => ({
+  handleCommentCreate: vi.fn(),
+}))
+
+vi.mock('../../src/handlers/ws-stream.js', () => ({
+  registerTaskEventListener: vi.fn(),
+  unregisterTaskEventListener: vi.fn(),
+}))
+
 vi.mock('node:fs', async () => {
   const actual = await vi.importActual<typeof import('node:fs')>('node:fs')
   return {
@@ -32,20 +56,30 @@ vi.mock('node:fs', async () => {
 })
 
 import { createAgent, deleteAgent, getAgent, listAgents, updateAgent } from '../../src/db/agents'
+import { createRepo, getRepo } from '../../src/db/repos'
+import { closeSession, listSessions } from '../../src/db/sessions'
+import { closeTask, createTask } from '../../src/db/tasks'
 import {
   handleAgentCreate,
   handleAgentDelete,
   handleAgentGet,
   handleAgentList,
+  handleAgentSelfTest,
   handleAgentUpdate,
 } from '../../src/handlers/agent'
+import { handleCommentCreate } from '../../src/handlers/comment'
+import { registerTaskEventListener } from '../../src/handlers/ws-stream'
 import type { HandlerCtx } from '../../src/rpc'
 import type { SessionRegistry } from '../../src/session/registry'
 
-function makeCtx(): HandlerCtx {
+function makeCtx(overrides: Partial<HandlerCtx> = {}): HandlerCtx {
   return {
-    registry: {} as SessionRegistry,
+    registry: {
+      get: vi.fn(),
+      close: vi.fn(),
+    } as unknown as SessionRegistry,
     requestId: 'test-request-id',
+    ...overrides,
   }
 }
 
@@ -183,5 +217,414 @@ describe('handleAgentDelete', () => {
     vi.mocked(deleteAgent).mockReturnValue(true)
     const r = await handleAgentDelete(makeCtx(), { id: 'a1' })
     expect(r).toEqual({ deleted: true })
+  })
+})
+
+// ─── Self-Test ──────────────────────────────────────────────────────────
+
+describe('handleAgentSelfTest', () => {
+  function makeTask(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 't1',
+      num: 1,
+      repo_id: '__system_test__',
+      title: '[自检] Test',
+      status: 'open',
+      agent_ids: [],
+      last_event_id: null,
+      created_at: 0,
+      updated_at: 0,
+      closed_at: null,
+      is_recurring: false,
+      recurrence_rule: null,
+      dtstart: null,
+      last_triggered_at: null,
+      recurring_agent_ids: [],
+      next_run_at: null,
+      stage: null,
+      paused_agent_ids: [],
+      ...overrides,
+    }
+  }
+
+  function makeSession(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 's1',
+      task_id: 't1',
+      agent_id: 'a1',
+      workdir: '/tmp/test',
+      runtime_type: 'claude',
+      runtime_session_id: null,
+      last_consumed_event_id: 0,
+      created_at: 0,
+      ended_at: null,
+      ...overrides,
+    }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+
+    // 默认：Agent 存在，有 provider
+    vi.mocked(getAgent).mockReturnValue(
+      makeAgent({ id: 'a1', provider_id: 'p1', runtime_type: 'claude' }),
+    )
+
+    // 默认：test repo 不存在（首次创建）
+    vi.mocked(getRepo).mockReturnValue(undefined)
+    vi.mocked(createRepo).mockReturnValue({
+      id: '__system_test__',
+      repo_type: 'test',
+      git_url: null,
+      branch: 'main',
+      description: '系统自检代码库',
+      subdirectory: null,
+      local_path: null,
+      allow_init_script: false,
+      created_at: 0,
+      updated_at: 0,
+    })
+
+    // 默认：任务创建成功
+    vi.mocked(createTask).mockReturnValue(makeTask())
+
+    // 默认：comment 创建成功
+    vi.mocked(handleCommentCreate).mockResolvedValue({
+      id: 1,
+      repo_id: '__system_test__',
+      task_id: 't1',
+      author_id: null,
+      author_type: 'human',
+      content: 'test',
+      created_at: 0,
+    })
+
+    // 默认：session 查询返回空（防止 buffer 监听干扰）
+    vi.mocked(listSessions).mockReturnValue([])
+    vi.mocked(closeSession).mockReturnValue(undefined as never)
+    vi.mocked(closeTask).mockReturnValue(undefined as never)
+  })
+
+  describe('validation', () => {
+    it('agent not found → AgentNotFound', async () => {
+      vi.mocked(getAgent).mockReturnValue(undefined)
+      await expect(handleAgentSelfTest(makeCtx(), { agent_id: 'x' })).rejects.toMatchObject({
+        code: 'AgentNotFound',
+      })
+    })
+
+    it('agent without provider → InvalidParams', async () => {
+      vi.mocked(getAgent).mockReturnValue(makeAgent({ id: 'a1', provider_id: '' }))
+      await expect(handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })).rejects.toMatchObject({
+        code: 'InvalidParams',
+      })
+    })
+
+    it('missing agent_id → InvalidParams', async () => {
+      await expect(handleAgentSelfTest(makeCtx(), {})).rejects.toMatchObject({
+        code: 'InvalidParams',
+      })
+    })
+  })
+
+  describe('comment creation failure', () => {
+    it('returns ok=false when handleCommentCreate throws', async () => {
+      vi.mocked(handleCommentCreate).mockRejectedValue(new Error('Provider not found'))
+      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      expect(result).toMatchObject({ ok: false })
+      expect(result.error).toContain('自检启动失败')
+      expect(closeTask).toHaveBeenCalled()
+    })
+  })
+
+  describe('success path', () => {
+    it('agent comment → ok=true', async () => {
+      // 捕获 task listener
+      let capturedListener: ((event: unknown) => void) | undefined
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        capturedListener = listener as (event: unknown) => void
+      })
+
+      // 触发 handleCommentCreate 后，模拟 agent 回复
+      vi.mocked(handleCommentCreate).mockImplementation(async () => {
+        // 异步触发 agent comment
+        setTimeout(() => {
+          capturedListener?.({
+            id: 2,
+            type: 'comment',
+            author_type: 'agent',
+            author_id: 'a1',
+            task_id: 't1',
+            content: '收到',
+            created_at: Date.now(),
+          })
+        }, 0)
+        return {
+          id: 1,
+          repo_id: '__system_test__',
+          task_id: 't1',
+          author_id: null,
+          author_type: 'human',
+          content: 'test',
+          created_at: 0,
+        }
+      })
+
+      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      expect(result).toMatchObject({ ok: true, agent_comment: '收到' })
+      expect(result.duration_ms).toBeGreaterThanOrEqual(0)
+      expect(result.task_id).toBe('t1')
+    })
+  })
+
+  describe('system failure path', () => {
+    it('system comment → ok=false', async () => {
+      let capturedListener: ((event: unknown) => void) | undefined
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        capturedListener = listener as (event: unknown) => void
+      })
+
+      vi.mocked(handleCommentCreate).mockImplementation(async () => {
+        setTimeout(() => {
+          capturedListener?.({
+            id: 3,
+            type: 'comment',
+            author_type: 'system',
+            author_id: null,
+            task_id: 't1',
+            content: '❌ Agent session 启动失败：API key invalid',
+            created_at: Date.now(),
+          })
+        }, 0)
+        return {
+          id: 1,
+          repo_id: '__system_test__',
+          task_id: 't1',
+          author_id: null,
+          author_type: 'human',
+          content: 'test',
+          created_at: 0,
+        }
+      })
+
+      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      expect(result).toMatchObject({ ok: false })
+      expect(result.error).toContain('启动失败')
+    })
+  })
+
+  describe('buffer error path', () => {
+    it('buffer terminal dead → ok=false', async () => {
+      // 模拟有 session + entry + buffer
+      const bufferListeners: Array<(event: unknown) => void> = []
+      const mockBuffer = {
+        addListener: vi.fn((fn) => bufferListeners.push(fn as (event: unknown) => void)),
+        removeListener: vi.fn(),
+      }
+
+      vi.mocked(listSessions).mockReturnValue([makeSession()])
+
+      const ctx = makeCtx({
+        registry: {
+          get: vi.fn().mockReturnValue({ buffer: mockBuffer }),
+          close: vi.fn().mockResolvedValue(undefined),
+        } as unknown as SessionRegistry,
+      })
+
+      vi.mocked(registerTaskEventListener).mockImplementation(() => {})
+
+      vi.mocked(handleCommentCreate).mockImplementation(async () => {
+        // 异步触发 buffer terminal dead
+        setTimeout(() => {
+          for (const fn of bufferListeners) {
+            fn({
+              seq: 1,
+              sessionId: 's1',
+              timestamp: Date.now(),
+              event: {
+                kind: 'terminal',
+                reason: 'dead',
+                sessionId: 's1',
+                error: { code: 'SDK_CRASH', message: 'Process exited with code 1' },
+              },
+            })
+          }
+        }, 0)
+        return {
+          id: 1,
+          repo_id: '__system_test__',
+          task_id: 't1',
+          author_id: null,
+          author_type: 'human',
+          content: 'test',
+          created_at: 0,
+        }
+      })
+
+      const result = await handleAgentSelfTest(ctx, { agent_id: 'a1' })
+      expect(result).toMatchObject({ ok: false })
+      expect(result.error).toContain('Process exited')
+      expect(mockBuffer.addListener).toHaveBeenCalled()
+    })
+
+    it('buffer result is_error → ok=false', async () => {
+      const bufferListeners: Array<(event: unknown) => void> = []
+      const mockBuffer = {
+        addListener: vi.fn((fn) => bufferListeners.push(fn as (event: unknown) => void)),
+        removeListener: vi.fn(),
+      }
+
+      vi.mocked(listSessions).mockReturnValue([makeSession()])
+
+      const ctx = makeCtx({
+        registry: {
+          get: vi.fn().mockReturnValue({ buffer: mockBuffer }),
+          close: vi.fn().mockResolvedValue(undefined),
+        } as unknown as SessionRegistry,
+      })
+
+      vi.mocked(registerTaskEventListener).mockImplementation(() => {})
+
+      vi.mocked(handleCommentCreate).mockImplementation(async () => {
+        setTimeout(() => {
+          for (const fn of bufferListeners) {
+            fn({
+              seq: 1,
+              sessionId: 's1',
+              timestamp: Date.now(),
+              event: {
+                kind: 'sdk',
+                data: { type: 'result', is_error: true, result: 'API rate limit exceeded' },
+              },
+            })
+          }
+        }, 0)
+        return {
+          id: 1,
+          repo_id: '__system_test__',
+          task_id: 't1',
+          author_id: null,
+          author_type: 'human',
+          content: 'test',
+          created_at: 0,
+        }
+      })
+
+      const result = await handleAgentSelfTest(ctx, { agent_id: 'a1' })
+      expect(result).toMatchObject({ ok: false })
+      expect(result.error).toContain('rate limit')
+    })
+  })
+
+  describe('test repo lifecycle', () => {
+    it('creates test repo on first call when not exists', async () => {
+      vi.mocked(getRepo).mockReturnValue(undefined)
+      vi.mocked(registerTaskEventListener).mockImplementation(() => {})
+
+      // abort early via comment failure to simplify
+      vi.mocked(handleCommentCreate).mockRejectedValue(new Error('early abort'))
+
+      await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      expect(createRepo).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ id: '__system_test__', repo_type: 'test' }),
+      )
+    })
+
+    it('reuses existing test repo', async () => {
+      vi.mocked(getRepo).mockReturnValue({
+        id: '__system_test__',
+        repo_type: 'test',
+        git_url: null,
+        branch: 'main',
+        description: null,
+        subdirectory: null,
+        local_path: null,
+        allow_init_script: false,
+        created_at: 0,
+        updated_at: 0,
+      })
+      vi.mocked(registerTaskEventListener).mockImplementation(() => {})
+      vi.mocked(handleCommentCreate).mockRejectedValue(new Error('early abort'))
+
+      await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      expect(createRepo).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('concurrency guard', () => {
+    it('blocks concurrent self-test for same agent', async () => {
+      let capturedListener: ((event: unknown) => void) | undefined
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        capturedListener = listener as (event: unknown) => void
+      })
+      vi.mocked(handleCommentCreate).mockResolvedValue({
+        id: 1,
+        repo_id: '__system_test__',
+        task_id: 't1',
+        author_id: null,
+        author_type: 'human',
+        content: 'test',
+        created_at: 0,
+      })
+
+      // 第一次自检：不 await，让它卡在 resultPromise
+      const firstPromise = handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+
+      // 第二次同 agent 调用：应被并发保护拦截
+      await expect(handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })).rejects.toMatchObject({
+        code: 'InvalidParams',
+        message: expect.stringContaining('正在进行自检'),
+      })
+
+      // 触发第一次的 agent comment → firstPromise resolve + finally 释放锁
+      capturedListener?.({
+        id: 2,
+        type: 'comment',
+        author_type: 'agent',
+        author_id: 'a1',
+        task_id: 't1',
+        content: '收到',
+        created_at: Date.now(),
+      })
+      const firstResult = await firstPromise
+      expect(firstResult.ok).toBe(true)
+    })
+
+    it('releases lock on exception', async () => {
+      vi.mocked(createTask).mockImplementation(() => {
+        throw new Error('db crash')
+      })
+
+      // 第一次抛异常 → finally 释放锁
+      await expect(handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })).rejects.toThrow('db crash')
+
+      // 第二次不应被 '正在自检' 拦截
+      vi.mocked(createTask).mockReturnValue(makeTask())
+      vi.mocked(registerTaskEventListener).mockImplementation(() => {})
+      vi.mocked(handleCommentCreate).mockRejectedValue(new Error('abort'))
+
+      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      expect(result.ok).toBe(false)
+      expect(result.error).toContain('abort')
+    })
+
+    it('releases lock even when closeTask throws', async () => {
+      // closeTask 抛异常不能阻止 selfTestInFlight.delete
+      vi.mocked(closeTask).mockImplementation(() => {
+        throw new Error('db error on close')
+      })
+      vi.mocked(registerTaskEventListener).mockImplementation(() => {})
+      vi.mocked(handleCommentCreate).mockRejectedValue(new Error('abort'))
+
+      // 第一次抛异常，finally 应释放锁（即使 closeTask 也抛异常）
+      await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+
+      // 第二次不应被 '正在自检' 拦截
+      vi.mocked(closeTask).mockImplementation(() => {})
+      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      expect(result.ok).toBe(false)
+      expect(result.error).toContain('abort')
+    })
   })
 })
