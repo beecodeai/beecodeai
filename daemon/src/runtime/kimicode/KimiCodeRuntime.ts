@@ -62,14 +62,17 @@ export class KimiCodeRuntime implements IRuntime {
     // 构造 harness（同步读 KIMI_MODEL_* 入内存 config）
     const harness = createKimiHarness({})
 
-    const modelName = process.env.KIMI_MODEL_NAME || 'kimi-for-coding'
-
+    // 不传 model：KIMI_MODEL_* 环境变量已通过 applyEnvModelConfig 注入
+    // config.models.__kimi_env_model__（内含 KIMI_MODEL_NAME 作为 API 侧模型名）。
+    // 显式传 model 会导致 SDK 按 model alias 查找 config.models（找不到则报错
+    // "Model xxx is not configured in config.toml"）。
     const session = await harness.createSession({
       id: opts.sessionId, // daemon sessionId = Kimi session id（canResume 对齐）
       workDir: opts.workdir,
-      model: modelName,
       permission: 'yolo',
     })
+
+    const modelName = process.env.KIMI_MODEL_NAME || 'kimi-for-coding'
 
     return new KimiCodeRuntimeSession({
       sessionId: opts.sessionId,

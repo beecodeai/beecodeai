@@ -136,14 +136,17 @@ describe('KimiCodeRuntime.createSession', () => {
     // [1m] 后缀被 parseModelWithContextWindow 剥离
     expect(process.env.KIMI_MODEL_NAME).toBe('deepseek-v4-pro')
 
-    // harness.createSession 被调用
+    // harness.createSession 被调用（不传 model：由 env 模型配置注入 defaultModel）
     expect(mockCreateSession).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'test-session',
         workDir: '/tmp/test-workdir',
-        model: 'deepseek-v4-pro',
         permission: 'yolo',
       }),
+    )
+    // 不应传 model（会让 SDK 找不到 config.models 别名而报错）
+    expect(mockCreateSession).not.toHaveBeenCalledWith(
+      expect.objectContaining({ model: expect.anything() }),
     )
   })
 
@@ -159,9 +162,13 @@ describe('KimiCodeRuntime.createSession', () => {
     expect(process.env.KIMI_MODEL_API_KEY).toBe('sk-token')
     expect(process.env.KIMI_MODEL_NAME).toBe('')
 
-    // model 为空时 createSession 使用兜底值
+    // createSession 不传 model（env 模型配置负责 defaultModel）
     expect(mockCreateSession).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'kimi-for-coding' }),
+      expect.objectContaining({
+        id: 'test-session',
+        workDir: '/tmp/test-workdir',
+        permission: 'yolo',
+      }),
     )
   })
 
