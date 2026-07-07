@@ -4,43 +4,63 @@
  * 使用真实 spawn 验证 process group 清理。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { TerminalManager } from '../../../src/runtime/goose/terminal-manager'
 
-vi.mock('node:child_process', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:child_process')>()
-  return { ...actual }
+// ─── 工具 ──────────────────────────────────────────────────────────────────
+
+/** 等待条件成立，轮询间隔 50ms，默认超时 1000ms */
+async function waitFor(fn: () => boolean, timeoutMs = 1000, intervalMs = 50): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!fn()) {
+    if (Date.now() > deadline) {
+      throw new Error(`waitFor: condition not met within ${timeoutMs}ms`)
+    }
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+}
+
+function countSleep(): number {
+  const { execSync } = require('node:child_process')
+  const out = execSync('ps -eo comm | grep "^sleep$" | wc -l || true', {
+    encoding: 'utf8',
+  }).trim()
+  return parseInt(out, 10) || 0
+}
+
+/** 杀掉所有 sleep 进程，用于测试间清理 */
+function killAllSleep(): void {
+  try {
+    const { execSync } = require('node:child_process')
+    execSync('pkill -9 "^sleep$" 2>/dev/null || true', { encoding: 'utf8' })
+  } catch {
+    // best-effort
+  }
+}
+
+afterEach(() => {
+  killAllSleep()
 })
 
-afterEach(() => vi.clearAllMocks())
-
-// ─── 测试 ────────────────────────────────────────────────────────────────
+// ─── 测试 ──────────────────────────────────────────────────────────────────
 
 describe('process group cleanup（真实进程）', () => {
-  function countSleep(): number {
-    const { execSync } = require('node:child_process')
-    const out = execSync('ps -eo comm | grep "^sleep$" | wc -l || true', {
-      encoding: 'utf8',
-    }).trim()
-    return parseInt(out, 10) || 0
-  }
-
   it('releaseTerminal 清理整个 process group', async () => {
     const baseline = countSleep()
     const manager = new TerminalManager()
 
     const { terminalId } = await manager.createTerminal({
       sessionId: 's1',
-      command: 'bash',
-      args: ['-c', 'sleep 120'],
+      command: 'sleep',
+      args: ['120'],
     })
 
-    await new Promise((r) => setTimeout(r, 300))
+    await waitFor(() => countSleep() > baseline)
     expect(countSleep()).toBeGreaterThan(baseline)
 
     await manager.releaseTerminal({ terminalId, sessionId: 's1' })
 
-    await new Promise((r) => setTimeout(r, 2500))
+    await waitFor(() => countSleep() <= baseline)
     expect(countSleep()).toBeLessThanOrEqual(baseline)
   }, 15000)
 
@@ -50,11 +70,11 @@ describe('process group cleanup（真实进程）', () => {
 
     const { terminalId } = await manager.createTerminal({
       sessionId: 's1',
-      command: 'bash',
-      args: ['-c', 'sleep 120'],
+      command: 'sleep',
+      args: ['120'],
     })
 
-    await new Promise((r) => setTimeout(r, 300))
+    await waitFor(() => countSleep() > baseline)
     expect(countSleep()).toBeGreaterThan(baseline)
 
     await manager.killTerminal({ terminalId, sessionId: 's1' })
@@ -63,7 +83,7 @@ describe('process group cleanup（真实进程）', () => {
     const out = await manager.terminalOutput({ terminalId, sessionId: 's1' })
     expect(out.exitStatus).toBeDefined()
 
-    await new Promise((r) => setTimeout(r, 2500))
+    await waitFor(() => countSleep() <= baseline)
     expect(countSleep()).toBeLessThanOrEqual(baseline)
   }, 15000)
 
