@@ -249,7 +249,10 @@ export function SessionDetail() {
 
       {/* 底部操作栏 - 卡片式设计（所有非终态状态都显示，包括 turn-error 让用户能强制关闭） */}
       {!isTerminalSessionStatus(displayStatus) && (
-        <div className="shrink-0 border-t border-border bg-white px-4 py-3 rounded-t-xl shadow-lg">
+        <div
+          className="shrink-0 border-t border-border bg-white px-4 py-3 rounded-t-xl shadow-lg"
+          style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
+        >
           <div className="flex gap-3">
             {displayStatus === 'turn-running' && (
               <Button
