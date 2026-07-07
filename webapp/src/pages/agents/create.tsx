@@ -125,7 +125,7 @@ export function AgentCreate() {
         id: slug,
         description: description || undefined,
         providerId: activeTab === 'provider' ? providerId : '',
-        builtinModel: activeTab === 'builtin' ? builtinModel : undefined,
+        builtinModel: activeTab === 'builtin' ? builtinModel : '',
         runtimeType,
       })
       toast.success('Agent 已创建')

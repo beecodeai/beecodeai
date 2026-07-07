@@ -43,6 +43,9 @@ import { useProviderStore } from '@/services/provider-store'
 
 type ModelTab = 'provider' | 'builtin'
 
+/** 支持内置模型的 Runtime 类型（与 daemon BUILTIN_MODEL_RUNTIME_TYPES 对应） */
+const BUILTIN_MODEL_RUNTIME_TYPES = new Set(['codebuddy'])
+
 export function AgentDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -110,10 +113,12 @@ export function AgentDetail() {
     // 根据 Agent 现有值决定默认 Tab
     if (agent.providerId) {
       setActiveTab('provider')
-    } else if (agent.builtinModel !== undefined && agent.builtinModel !== '') {
+    } else if (agent.builtinModel) {
+      setActiveTab('builtin')
+    } else if (BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtimeType)) {
+      // 内置 runtime + 两者都空 → 默认用内置模型 Tab
       setActiveTab('builtin')
     } else {
-      // providerId 和 builtinModel 都为空：codebuddy 等内置 runtime 默认用内置 Tab
       setActiveTab('provider')
     }
   }, [agent, fetchBuiltinModels])
@@ -156,7 +161,7 @@ export function AgentDetail() {
       await updateAgent(id!, {
         description,
         providerId: activeTab === 'provider' ? providerId || undefined : '',
-        builtinModel: activeTab === 'builtin' ? builtinModel : undefined,
+        builtinModel: activeTab === 'builtin' ? builtinModel : '',
         order: orderValue,
       })
       toast.success('保存成功')
@@ -215,7 +220,6 @@ export function AgentDetail() {
     builtinModel !== (agent.builtinModel ?? '') ||
     order !== (agent.order != null ? String(agent.order) : '')
 
-  const BUILTIN_MODEL_RUNTIME_TYPES = new Set(['codebuddy'])
   const canSelfTest =
     !!agent.providerId || (!agent.providerId && BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtimeType))
 
