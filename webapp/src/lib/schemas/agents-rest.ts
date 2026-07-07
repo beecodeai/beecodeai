@@ -5,6 +5,7 @@
 export interface AgentResponse {
   id: string
   provider_id: string
+  builtin_model: string
   description: string
   runtime_type: string
   order: number | null
@@ -16,6 +17,8 @@ export interface AgentResponse {
 export interface CreateAgentParams {
   id: string
   provider_id?: string
+  /** Runtime 内置模型名称，与 provider_id 互斥 */
+  builtin_model?: string
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type?: string
@@ -24,6 +27,8 @@ export interface CreateAgentParams {
 
 export interface UpdateAgentParams {
   provider_id?: string
+  /** Runtime 内置模型名称，与 provider_id 互斥 */
+  builtin_model?: string
   description?: string
   order?: number | null
 }

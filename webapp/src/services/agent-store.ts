@@ -18,6 +18,7 @@ import type { ProviderConfig } from '@/services/provider-store.js'
 export interface AgentConfig {
   id: string
   providerId: string
+  builtinModel: string
   description: string
   runtimeType: string
   order: number | null
@@ -36,6 +37,7 @@ interface AgentActions {
   addAgent: (data: {
     id: string
     providerId?: string
+    builtinModel?: string
     description?: string
     runtimeType?: string
     order?: number | null
@@ -44,6 +46,7 @@ interface AgentActions {
     id: string,
     updates: {
       providerId?: string
+      builtinModel?: string
       description?: string
       order?: number | null
     },
@@ -64,6 +67,7 @@ function fromApi(api: AgentResponse): AgentConfig {
   return {
     id: api.id,
     providerId: api.provider_id,
+    builtinModel: api.builtin_model,
     description: api.description,
     runtimeType: api.runtime_type,
     order: api.order,
@@ -102,6 +106,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     const agent = await client.agent.create({
       id: data.id,
       provider_id: data.providerId,
+      builtin_model: data.builtinModel,
       description: data.description,
       runtime_type: data.runtimeType,
       order: data.order,
@@ -117,6 +122,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     const result = await client.agent.update({
       id,
       provider_id: updates.providerId,
+      builtin_model: updates.builtinModel,
       description: updates.description,
       order: updates.order,
     })
@@ -144,8 +150,17 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 // 辅助函数
 // ---------------------------------------------------------------------------
 
+/** 支持内置模型的 Runtime 类型集合（与 daemon BUILTIN_MODEL_RUNTIME_TYPES 对应） */
+const BUILTIN_MODEL_RUNTIME_TYPES = new Set(['codebuddy'])
+
 /** 根据 providers 列表判断 Agent 状态文本 */
 export function getAgentStatus(agent: AgentConfig, providers: ProviderConfig[] | null): string {
+  const isBuiltinRuntime = BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtimeType)
+  // 内置模型路径：provider_id 为空 + runtime 支持内置模型
+  if (!agent.providerId && isBuiltinRuntime) {
+    return agent.builtinModel ? `内置模型 · ${agent.builtinModel}` : '内置模型 · 默认'
+  }
+  // 自配模型路径
   if (!agent.providerId) return '模型未配置'
   if (!providers) return '未连接'
   const model = getProviderModel(agent.providerId, providers)

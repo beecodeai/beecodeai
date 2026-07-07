@@ -249,6 +249,10 @@ export type {
   UpdateRepoParams,
 } from './repos-rest'
 export type {
+  RuntimeListModelsResponse,
+  RuntimeModelInfo,
+} from './runtime-rest'
+export type {
   CreateStageParams,
   DeleteStageParams,
   StageResponse,
