@@ -5,23 +5,15 @@
  * 支持自配模型 / 内置模型 Tab 切换（仅 CodeBuddy 等 Runtime 支持）。
  */
 
-import {
-  CheckCircle,
-  ChevronRight,
-  FlaskConical,
-  Loader2,
-  Save,
-  Trash2,
-  XCircle,
-} from 'lucide-react'
+import { CheckCircle, FlaskConical, Loader2, Save, Trash2, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
+import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import {
   Button,
   Drawer,
@@ -35,13 +27,9 @@ import {
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import type { SelfTestResult } from '@/lib/sdk/index.js'
-import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
-import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
-
-type ModelTab = 'provider' | 'builtin'
 
 /** 支持内置模型的 Runtime 类型（与 daemon BUILTIN_MODEL_RUNTIME_TYPES 对应） */
 const BUILTIN_MODEL_RUNTIME_TYPES = new Set(['codebuddy'])
@@ -62,11 +50,21 @@ export function AgentDetail() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
 
-  const [showModelPicker, setShowModelPicker] = useState(false)
+  // 模型选择值（type 决定当前选中的是内置还是自配）
+  const [modelValue, setModelValue] = useState<ModelSelectValue>(() => ({
+    type: agent?.providerId
+      ? 'provider'
+      : agent?.builtinModel
+        ? 'builtin'
+        : BUILTIN_MODEL_RUNTIME_TYPES.has(agent?.runtimeType ?? '')
+          ? 'builtin'
+          : 'provider',
+    providerId: agent?.providerId ?? '',
+    builtinModel: agent?.builtinModel ?? '',
+  }))
 
   // 内置模型相关状态
   const [builtinModelsInfo, setBuiltinModelsInfo] = useState<RuntimeListModelsResponse | null>(null)
-  const [activeTab, setActiveTab] = useState<ModelTab>('provider')
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
 
   // ── self-test ───────────────────────────────────────────────────────────
@@ -90,9 +88,6 @@ export function AgentDetail() {
       if (!client) return
       const info = await client.runtime.listModels({ runtime_type: rt })
       setBuiltinModelsInfo(info)
-      if (!info.supported) {
-        setActiveTab('provider')
-      }
     } catch {
       setBuiltinModelsInfo(null)
     } finally {
@@ -100,27 +95,26 @@ export function AgentDetail() {
     }
   }, [])
 
-  /** Agent 数据就绪后：初始化内置模型状态 + 默认 Tab */
+  /** Agent 数据就绪后：初始化字段 + 内置模型信息 */
   useEffect(() => {
     if (!agent) return
     setDescription(agent.description ?? '')
     setProviderId(agent.providerId ?? '')
     setBuiltinModel(agent.builtinModel ?? '')
     setOrder(agent.order != null ? String(agent.order) : '')
+    setModelValue({
+      type: agent.providerId
+        ? 'provider'
+        : agent.builtinModel
+          ? 'builtin'
+          : BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtimeType)
+            ? 'builtin'
+            : 'provider',
+      providerId: agent.providerId ?? '',
+      builtinModel: agent.builtinModel ?? '',
+    })
 
     fetchBuiltinModels(agent.runtimeType)
-
-    // 根据 Agent 现有值决定默认 Tab
-    if (agent.providerId) {
-      setActiveTab('provider')
-    } else if (agent.builtinModel) {
-      setActiveTab('builtin')
-    } else if (BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtimeType)) {
-      // 内置 runtime + 两者都空 → 默认用内置模型 Tab
-      setActiveTab('builtin')
-    } else {
-      setActiveTab('provider')
-    }
   }, [agent, fetchBuiltinModels])
 
   if (!agent) {
@@ -137,21 +131,11 @@ export function AgentDetail() {
     )
   }
 
-  const selectedModelLabel =
-    activeTab === 'provider' && providerId
-      ? getProviderModel(providerId, providers)
-        ? `${providerId} (${getProviderModel(providerId, providers)})`
-        : providerId
-      : ''
-
-  const modelItems: PickerItem[] = providers.map((p) => ({
-    id: p.id,
-    label: p.id,
-    subtitle: getProviderModel(p.id, providers) || '未配置模型',
-  }))
-
-  const showTabs = builtinModelsInfo?.supported ?? false
-  const isBuiltinLoggedIn = builtinModelsInfo?.loggedIn ?? false
+  function handleModelChange(v: ModelSelectValue) {
+    setModelValue(v)
+    setProviderId(v.providerId)
+    setBuiltinModel(v.builtinModel)
+  }
 
   async function handleSave() {
     setSaving(true)
@@ -160,8 +144,8 @@ export function AgentDetail() {
       const orderValue = order.trim() ? Number(order) : null
       await updateAgent(id!, {
         description,
-        providerId: activeTab === 'provider' ? providerId || undefined : '',
-        builtinModel: activeTab === 'builtin' ? builtinModel : '',
+        providerId: modelValue.type === 'provider' ? modelValue.providerId || undefined : '',
+        builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
         order: orderValue,
       })
       toast.success('保存成功')
@@ -266,117 +250,13 @@ export function AgentDetail() {
 
           {/* ── 模型选择 ── */}
           <FormField label="模型">
-            {loadingBuiltinModels ? (
-              <div className="flex items-center gap-2 py-2.5 text-sm text-muted-foreground">
-                <Loader2 size={14} className="animate-spin" />
-                <span>加载中...</span>
-              </div>
-            ) : showTabs ? (
-              <div>
-                {/* Tab 栏 */}
-                <div className="flex bg-muted rounded-lg p-0.5 mb-3">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('provider')}
-                    className={cn(
-                      'flex-1 py-2 text-sm font-medium rounded-md transition-colors',
-                      activeTab === 'provider'
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground',
-                    )}
-                  >
-                    自配模型
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('builtin')}
-                    className={cn(
-                      'flex-1 py-2 text-sm font-medium rounded-md transition-colors',
-                      activeTab === 'builtin'
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground',
-                    )}
-                  >
-                    内置模型
-                  </button>
-                </div>
-
-                {/* Tab 内容 */}
-                {activeTab === 'provider' ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowModelPicker(true)}
-                    className={cn(
-                      'w-full flex items-center justify-between py-2.5 text-sm',
-                      selectedModelLabel ? 'text-foreground' : 'text-muted-foreground',
-                    )}
-                  >
-                    <span>{selectedModelLabel || '选择模型'}</span>
-                    <ChevronRight size={16} className="text-muted-foreground" />
-                  </button>
-                ) : isBuiltinLoggedIn ? (
-                  <div className="space-y-0.5">
-                    {builtinModelsInfo?.models.map((m) => (
-                      <label
-                        key={m.value}
-                        className={cn(
-                          'flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-sm',
-                          builtinModel === m.value
-                            ? 'bg-primary/10 text-primary font-medium'
-                            : 'text-foreground',
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name="builtinModel"
-                          value={m.value}
-                          checked={builtinModel === m.value}
-                          onChange={() => setBuiltinModel(m.value)}
-                          className="sr-only"
-                        />
-                        <span
-                          className={cn(
-                            'w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0',
-                            builtinModel === m.value
-                              ? 'border-primary'
-                              : 'border-muted-foreground/30',
-                          )}
-                        >
-                          {builtinModel === m.value && (
-                            <span className="w-2 h-2 rounded-full bg-primary" />
-                          )}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <div className="truncate">{m.displayName}</div>
-                          {m.description && (
-                            <div className="text-xs text-muted-foreground truncate">
-                              {m.description}
-                            </div>
-                          )}
-                        </div>
-                      </label>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="py-3 text-sm text-muted-foreground">
-                    {builtinModelsInfo?.emptyMessage || '暂无可用的内置模型'}
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* 不支持内置模型的 Runtime */
-              <button
-                type="button"
-                onClick={() => setShowModelPicker(true)}
-                className={cn(
-                  'w-full flex items-center justify-between py-2.5 text-sm',
-                  selectedModelLabel ? 'text-foreground' : 'text-muted-foreground',
-                )}
-              >
-                <span>{selectedModelLabel || '选择模型'}</span>
-                <ChevronRight size={16} className="text-muted-foreground" />
-              </button>
-            )}
+            <ModelSelectField
+              value={modelValue}
+              onChange={handleModelChange}
+              providers={providers}
+              builtinModels={builtinModelsInfo}
+              loading={loadingBuiltinModels}
+            />
           </FormField>
         </div>
       </div>
@@ -422,15 +302,6 @@ export function AgentDetail() {
           删除 Agent
         </Button>
       </PageFooter>
-
-      <PickerModal
-        visible={showModelPicker}
-        title="选择模型"
-        items={modelItems}
-        selectedId={providerId}
-        onSelect={(item) => setProviderId(item.id)}
-        onClose={() => setShowModelPicker(false)}
-      />
 
       {/* ── 自检结果（底部抽屉）─────────────────────────────────────── */}
       <Drawer open={testDrawerOpen} onOpenChange={setTestDrawerOpen}>
