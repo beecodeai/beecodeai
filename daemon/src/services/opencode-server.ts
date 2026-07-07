@@ -5,8 +5,8 @@
  * 所有 server lazy 启动：首次 getOpencodeServerUrl() 调用时触发。
  * daemon shutdown 时 closeOpencodeServer() 清理所有子进程。
  *
- * 不依赖 @opencode-ai/sdk 的 createOpencodeServer()（硬编码 opencode 命令），
- * 使用 node:child_process spawn 自启 server（--port 0 原子分配 + stdout 正则解析
+ * opencode 路径委托 SDK 的 createOpencodeServer() 启动，
+ * mimo / 其他路径使用自定义 spawn（--port 0 原子分配 + stdout 正则解析
  * + /global/health 健康检查二次确认）。
  */
 
@@ -87,7 +87,7 @@ export async function getOpencodeServerUrl(serveCommand: string = 'opencode'): P
   }
 
   if (!s.promise) {
-    s.promise = startCompatServer(serveCommand, s.providers)
+    s.promise = startServer(serveCommand, s.providers)
   }
 
   const server = await s.promise
@@ -224,20 +224,32 @@ function parseListeningUrl(line: string): string | null {
 }
 
 /**
- * 启动兼容 server（不依赖 SDK createOpencodeServer）。
+ * 启动 server（按 serveCommand 分派）。
  *
- * 1. spawn `<cmd> serve --port 0 --hostname 127.0.0.1`（port 0 = OS 原子分配，无 TOCTOU）
- * 2. 从 stdout 解析 "server listening on <url>" 获取实际端口
- * 3. 注入配置（command → configEnvVar 映射）
- * 4. 健康检查二次确认就绪
- * 5. 返回 { url, close }
+ * - opencode：委托 SDK 的 createOpencodeServer()，由 SDK 团队维护
+ * - mimo / 其他：自定义 spawn + 健康检查二次确认
+ *
+ * 所有 server 使用 --port 0（OS 原子分配，无 TOCTOU），30s 超时。
  */
-async function startCompatServer(
+async function startServer(
   serveCommand: string,
   providers: OpencodeProviderConfig[],
 ): Promise<ServerInstance> {
-  const cfg = getCommandConfig(serveCommand)
   const config = buildConfig(providers)
+
+  // opencode → 委托 SDK（SDK 硬编码 opencode 命令，无需 getCommandConfig）
+  if (serveCommand === 'opencode') {
+    const { createOpencodeServer } = await import('@opencode-ai/sdk')
+    console.log(`[opencode-server] Starting "${serveCommand}" via SDK...`)
+    return createOpencodeServer({
+      port: 0,
+      timeout: 30_000,
+      config: config as Record<string, unknown>,
+    })
+  }
+
+  // ─── mimo / 其他：自定义 spawn ───────────────────────────────────
+  const cfg = getCommandConfig(serveCommand)
 
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
@@ -246,7 +258,7 @@ async function startCompatServer(
 
   const args = ['serve', '--port=0', '--hostname=127.0.0.1']
 
-  console.log(`[opencode-server] Starting "${serveCommand}"...`)
+  console.log(`[opencode-server] Starting "${serveCommand}" via custom spawn...`)
 
   const proc: ChildProcess = spawn(cfg.spawnCmd, args, {
     env,
@@ -302,14 +314,20 @@ async function startCompatServer(
     }
 
     // 轮询 pendingUrl（stdout 捕获）→ 健康检查确认
+    let checking = false
     const checkUrl = async () => {
       if (settled) return
-      if (pendingUrl && !settled) {
-        const healthy = await waitForHealth(pendingUrl, 5000)
+      // 快照 pendingUrl，避免并发调用时被另一个 checkUrl 置 null
+      const url = pendingUrl
+      if (!url || checking) return
+      checking = true
+      try {
+        if (settled) return
+        const healthy = await waitForHealth(url, 5000)
+        if (settled) return
         if (healthy) {
           cleanup()
-          console.log(`[opencode-server] "${serveCommand}" ready at ${pendingUrl}`)
-          const url = pendingUrl
+          console.log(`[opencode-server] "${serveCommand}" ready at ${url}`)
           resolve({
             url,
             close() {
@@ -324,9 +342,11 @@ async function startCompatServer(
         }
         // 健康检查失败 → 重置 pendingUrl，继续等
         console.warn(
-          `[opencode-server] "${serveCommand}" stdout reported ${pendingUrl} but health check failed, retrying...`,
+          `[opencode-server] "${serveCommand}" stdout reported ${url} but health check failed, retrying...`,
         )
         pendingUrl = null
+      } finally {
+        checking = false
       }
     }
 
