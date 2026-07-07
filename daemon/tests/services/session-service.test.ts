@@ -1017,3 +1017,89 @@ describe('ensureSessionOpen provider resolution', () => {
     )
   })
 })
+
+describe('startAgentAsync: 失败时不重复调 markSessionFailed', () => {
+  const mockMarkSessionFailed = vi.fn()
+  const mockEnsureSessionOpen = vi.fn()
+
+  beforeEach(async () => {
+    vi.resetModules()
+    mockMarkSessionFailed.mockReset()
+    mockEnsureSessionOpen.mockReset()
+
+    vi.doMock('../../src/services/session-lifecycle.js', () => ({
+      ensureSessionOpen: mockEnsureSessionOpen,
+      markSessionFailed: mockMarkSessionFailed,
+    }))
+    vi.doMock('../../src/services/workdir.js', () => ({
+      prepareLocalPath: vi.fn(() => ({ workdir: '/tmp/w', error: null })),
+      prepareWorkdir: vi.fn(() => '/tmp/w'),
+      prepareWorkdirForAgent: vi.fn().mockResolvedValue([]),
+      ensureAgentCwd: vi.fn(() => ({ warning: null })),
+      resolveSubdir: vi.fn((root: string) => root),
+    }))
+    vi.doMock('../../src/db/database.js', () => ({
+      getDatabase: vi.fn(() => ({})),
+    }))
+    vi.doMock('../../src/db/sessions.js', () => ({
+      updateSessionWorkdir: vi.fn(),
+      listSessions: vi.fn(() => []),
+      createSession: vi.fn(),
+      getSession: vi.fn(),
+    }))
+    vi.doMock('../../src/db/agents.js', () => ({
+      getAgent: vi.fn(),
+    }))
+    vi.doMock('../../src/db/repos.js', () => ({
+      getRepo: vi.fn(),
+    }))
+    vi.doMock('../../src/db/tasks.js', () => ({
+      getTask: vi.fn(),
+    }))
+    vi.doMock('../../src/handlers/task-event.js', () => ({
+      handleTaskEvent: vi.fn(),
+    }))
+    vi.doMock('../../src/handlers/broadcast.js', () => ({
+      broadcastSessionCreated: vi.fn(),
+    }))
+    vi.doMock('../../src/services/session-status.js', () => ({
+      toSessionRowOut: vi.fn(() => ({})),
+    }))
+  })
+
+  it('ensureSessionOpen reject 后不调 markSessionFailed（内层已负责）', async () => {
+    mockEnsureSessionOpen.mockRejectedValue(new Error('CODEBUDDY_API_KEY is required'))
+
+    const { startAgentAsync } = await import('../../src/services/session-service.js')
+
+    const fakeRepo = {
+      id: 'repo-1',
+      repo_type: 'git',
+      git_url: 'https://example.com/repo.git',
+      branch: 'main',
+      description: null,
+      subdirectory: null,
+      local_path: null,
+      allow_init_script: false,
+      created_at: 0,
+      updated_at: 0,
+    }
+
+    await startAgentAsync(
+      { get: vi.fn(() => undefined), registerPlaceholder: vi.fn() } as any,
+      'session-1',
+      '/tmp/clone-root',
+      '/tmp/clone-root',
+      fakeRepo as any,
+      'agent-1',
+      'task-1',
+    )
+
+    // 等待异步完成
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(mockEnsureSessionOpen).toHaveBeenCalled()
+    // 关键断言：外层不应再调 markSessionFailed
+    expect(mockMarkSessionFailed).not.toHaveBeenCalled()
+  })
+})

@@ -10,13 +10,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // ─── hoisted mocks ───────────────────────────────────────────────────
 
-const { mockCloseSession, mockGetSession, mockUpdateConsumedEventId, mockGetLastConsumedEventId } =
-  vi.hoisted(() => ({
-    mockCloseSession: vi.fn(),
-    mockGetSession: vi.fn(),
-    mockUpdateConsumedEventId: vi.fn(),
-    mockGetLastConsumedEventId: vi.fn(() => 0),
-  }))
+const {
+  mockCloseSession,
+  mockGetSession,
+  mockUpdateConsumedEventId,
+  mockGetLastConsumedEventId,
+  mockHandleTaskEvent,
+  mockGetAgent,
+} = vi.hoisted(() => ({
+  mockCloseSession: vi.fn(),
+  mockGetSession: vi.fn(),
+  mockUpdateConsumedEventId: vi.fn(),
+  mockGetLastConsumedEventId: vi.fn(() => 0),
+  mockHandleTaskEvent: vi.fn().mockResolvedValue(undefined),
+  mockGetAgent: vi.fn(),
+}))
 
 vi.mock('../../src/db/sessions', () => ({
   closeSession: mockCloseSession,
@@ -30,6 +38,14 @@ vi.mock('../../src/db/database', () => ({ getDatabase: vi.fn(() => ({})) }))
 
 vi.mock('../../src/db/tasks', () => ({
   getTask: vi.fn(() => undefined),
+}))
+
+vi.mock('../../src/db/agents', () => ({
+  getAgent: mockGetAgent,
+}))
+
+vi.mock('../../src/handlers/task-event', () => ({
+  handleTaskEvent: mockHandleTaskEvent,
 }))
 
 // 用 vi.hoisted 持有真实 registry 实例
@@ -65,6 +81,17 @@ describe('markSessionFailed', () => {
       created_at: 1000,
       ended_at: null,
     })
+    mockHandleTaskEvent.mockResolvedValue(undefined)
+    mockGetAgent.mockReturnValue({
+      id: 'a1',
+      display_name: 'Test Agent',
+      provider_id: 'provider-xyz',
+      description: '',
+      runtime_type: 'claude',
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    })
     registryHolder.current = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as never
   })
 
@@ -96,6 +123,38 @@ describe('markSessionFailed', () => {
   it('session 不存在于 DB 时不抛错（优雅降级）', () => {
     mockGetSession.mockReturnValue(undefined)
     expect(() => markSessionFailed('s1', 'test error')).not.toThrow()
+  })
+
+  it('错误评论包含 Agent ID 和 Provider ID', async () => {
+    markSessionFailed('s1', 'CODEBUDDY_API_KEY is required')
+
+    // 等待 microtask（handleTaskEvent 是 fire-and-forget）
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(mockHandleTaskEvent).toHaveBeenCalledTimes(1)
+    const callArg = mockHandleTaskEvent.mock.calls[0][0]
+    const callOpts = mockHandleTaskEvent.mock.calls[0][1]
+    expect(callArg.type).toBe('comment')
+    expect(callArg.content).toContain('Agent: a1')
+    expect(callArg.content).toContain('Provider: provider-xyz')
+    expect(callArg.content).toContain('CODEBUDDY_API_KEY is required')
+    expect(callArg.content).toMatch(
+      /^❌ Agent session 启动失败 \(Agent: a1, Provider: provider-xyz\)：/,
+    )
+    expect(callOpts).toEqual({ skipReopen: true })
+  })
+
+  it('Agent 查不到时 Provider 回退为 unknown', async () => {
+    mockGetAgent.mockReturnValue(undefined)
+
+    markSessionFailed('s1', 'spawn error')
+
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(mockHandleTaskEvent).toHaveBeenCalledTimes(1)
+    const callArg = mockHandleTaskEvent.mock.calls[0][0]
+    expect(callArg.content).toContain('Agent: a1')
+    expect(callArg.content).toContain('Provider: unknown')
   })
 })
 

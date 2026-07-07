@@ -15,16 +15,17 @@ import type { IRuntimeSession } from '../../src/runtime/interface'
 
 // ─── mocks ────────────────────────────────────────────────────────────
 
-const { mockListSessions, mockEnsureSessionOpen } = vi.hoisted(() => ({
+const { mockListSessions, mockEnsureSessionOpen, mockMarkSessionFailed } = vi.hoisted(() => ({
   mockListSessions: vi.fn(),
   mockEnsureSessionOpen: vi.fn(),
+  mockMarkSessionFailed: vi.fn(),
 }))
 
 vi.mock('../../src/db/sessions', () => ({ listSessions: mockListSessions }))
 vi.mock('../../src/db/database', () => ({ getDatabase: vi.fn(() => ({ __mock: true })) }))
 vi.mock('../../src/services/session-lifecycle', () => ({
   ensureSessionOpen: mockEnsureSessionOpen,
-  markSessionFailed: vi.fn(),
+  markSessionFailed: mockMarkSessionFailed,
 }))
 // getTask 返回 undefined → 让 reopenClosedSessionsForTask 提前 return，隔离测试
 vi.mock('../../src/db/tasks', () => ({ getTask: vi.fn(() => undefined) }))
@@ -85,6 +86,7 @@ describe('pushEventToActiveSessions（投递/触发分离）', () => {
     mockListSessions.mockReset()
     mockEnsureSessionOpen.mockReset()
     mockEnsureSessionOpen.mockResolvedValue(undefined)
+    mockMarkSessionFailed.mockReset()
     holder.current = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as never
   })
 
@@ -150,5 +152,19 @@ describe('pushEventToActiveSessions（投递/触发分离）', () => {
     const drained = await reg.get('s1')!.turnQueue.drainAll()
     expect(drained).toHaveLength(1)
     expect(drained[0].event.id).toBe(100)
+  })
+
+  it('ensureSessionOpen 失败时 .catch 不重复调 markSessionFailed（内层已负责）', async () => {
+    mockEnsureSessionOpen.mockRejectedValue(new Error('spawn failed'))
+    mockListSessions.mockReturnValue([makeSession('s1')])
+
+    pushEventToActiveSessions({} as never, makeEvent())
+
+    // 等待 microtask：.catch 回调会在 microtask 队列执行
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(mockEnsureSessionOpen).toHaveBeenCalled()
+    // 关键断言：外层 .catch 不应再调 markSessionFailed
+    expect(mockMarkSessionFailed).not.toHaveBeenCalled()
   })
 })
