@@ -48,6 +48,7 @@ import {
   handleRepoList,
   handleRepoUpdate,
 } from './handlers/repo'
+import { handleRuntimeListModels } from './handlers/runtime'
 import {
   handleSessionClose,
   handleSessionGet,
@@ -140,6 +141,9 @@ export function createRouter(): Router {
   router.register(Methods.session.close, handleSessionClose)
   router.register(Methods.session.getContextUsage, handleSessionGetContextUsage)
   router.register(Methods.session.gitStatus, handleSessionGitStatus)
+
+  // runtime
+  router.register(Methods.runtime.listModels, handleRuntimeListModels)
 
   // subagent
   router.register(Methods.subagent.list, handleListSubagents)

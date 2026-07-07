@@ -53,11 +53,16 @@ export const handleAgentGet: RpcHandler = async (_ctx, rawParams) => {
 
 export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('agent/create', AgentCreateParamsSchema, rawParams)
-  const { id, display_name, provider_id, description, runtime_type, order } = params
+  const { id, display_name, provider_id, builtin_model, description, runtime_type, order } = params
 
   const slugErr = validateSlug(id)
   if (slugErr) {
     throw new RpcError('InvalidParams', slugErr)
+  }
+
+  // provider_id 和 builtin_model 互斥校验
+  if (provider_id && builtin_model) {
+    throw new RpcError('InvalidParams', 'provider_id 和 builtin_model 不能同时设置')
   }
 
   const dir = beeDir(id)
@@ -68,6 +73,7 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
       id,
       display_name,
       provider_id,
+      builtin_model,
       description,
       runtime_type,
       order,
@@ -89,9 +95,23 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
 export const handleAgentUpdate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('agent/update', AgentUpdateParamsSchema, rawParams)
 
+  // provider_id 和 builtin_model 互斥校验（合并当前值后检查）
+  if (params.provider_id !== undefined || params.builtin_model !== undefined) {
+    const existing = getAgent(getDatabase(), params.id)
+    if (!existing) throw new RpcError('AgentNotFound', 'Agent 不存在')
+    const finalProviderId =
+      params.provider_id !== undefined ? params.provider_id : existing.provider_id
+    const finalBuiltinModel =
+      params.builtin_model !== undefined ? params.builtin_model : existing.builtin_model
+    if (finalProviderId && finalBuiltinModel) {
+      throw new RpcError('InvalidParams', 'provider_id 和 builtin_model 不能同时设置')
+    }
+  }
+
   const cleanUpdates: Record<string, unknown> = {}
   if (params.display_name !== undefined) cleanUpdates.display_name = params.display_name
   if (params.provider_id !== undefined) cleanUpdates.provider_id = params.provider_id
+  if (params.builtin_model !== undefined) cleanUpdates.builtin_model = params.builtin_model
   if (params.description !== undefined) cleanUpdates.description = params.description
   if (params.order !== undefined) cleanUpdates.order = params.order
   if (Object.keys(cleanUpdates).length === 0) {
@@ -142,8 +162,12 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
   if (!agent) {
     throw new RpcError('AgentNotFound', 'Agent 不存在')
   }
-  if (!agent.provider_id) {
-    throw new RpcError('InvalidParams', 'Agent 未配置 Provider，请先在 Agent 编辑页绑定 Provider')
+  if (!agent.provider_id && !agent.builtin_model) {
+    // 内置模型默认（builtin_model=""）也是有效配置；完全没配 provider 也没配模型才报错
+    const { BUILTIN_MODEL_RUNTIME_TYPES } = await import('../runtime/manager')
+    if (!BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtime_type)) {
+      throw new RpcError('InvalidParams', 'Agent 未配置 Provider，请先在 Agent 编辑页绑定 Provider')
+    }
   }
 
   // 并发保护

@@ -176,6 +176,13 @@
       "when": 1783181424454,
       "tag": "0024_foamy_molten_man",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1783416144482,
+      "tag": "0025_daffy_firelord",
+      "breakpoints": true
     }
   ]
 }

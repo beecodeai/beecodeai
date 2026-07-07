@@ -30,21 +30,27 @@ export async function getCodeBuddyHistory(opts: CodeBuddyHistoryOptions): Promis
   const { unstable_v2_resumeSession } = await import('@tencent-ai/agent-sdk')
 
   const { apiKey, baseUrl, cleanModel } = resolveCodeBuddyEnv(opts.providerEnv)
+  const isBuiltin = !apiKey && !baseUrl
 
   const sessionOptions: SessionOptions = {
     cwd: opts.workdir,
-    model: cleanModel,
+    model: cleanModel || undefined,
     env: {},
     permissionMode: 'bypassPermissions',
     settingSources: ['user', 'project', 'local'],
-    extraArgs: {
-      settings: JSON.stringify({
-        env: {
-          CODEBUDDY_API_KEY: apiKey,
-          CODEBUDDY_BASE_URL: baseUrl,
-        },
-      }),
-    },
+    // 自配模式：注入 provider env；内置模式：不传 extraArgs
+    ...(isBuiltin
+      ? {}
+      : {
+          extraArgs: {
+            settings: JSON.stringify({
+              env: {
+                CODEBUDDY_API_KEY: apiKey,
+                CODEBUDDY_BASE_URL: baseUrl,
+              },
+            }),
+          },
+        }),
     includePartialMessages: false,
   }
 

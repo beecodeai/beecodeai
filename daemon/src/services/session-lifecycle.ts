@@ -21,7 +21,12 @@ import { listTaskEvents } from '../handlers/task-event'
 import type { CodeBuddyRuntimeSession } from '../runtime/codebuddy/CodeBuddyRuntimeSession'
 import type { CodexRuntimeSession } from '../runtime/codex/CodexRuntimeSession'
 import type { GooseRuntimeSession } from '../runtime/goose/GooseRuntimeSession'
-import { getRuntimeManager, isOpencodeFamily, type RuntimeManager } from '../runtime/manager'
+import {
+  BUILTIN_MODEL_RUNTIME_TYPES,
+  getRuntimeManager,
+  isOpencodeFamily,
+  type RuntimeManager,
+} from '../runtime/manager'
 import type { OpenCodeRuntimeSession } from '../runtime/opencode/OpenCodeRuntimeSession'
 import type { SessionRegistry } from '../session/registry'
 import type { FirstPromptContext } from './event-formatter'
@@ -210,13 +215,22 @@ async function doOpen(
   if (!task) throw new Error(`Task "${session.task_id}" not found`)
   const repo = getRepo(db, task.repo_id)
 
-  // 校验 provider_id（每个 Agent 必须配置 provider）
-  if (!agent.provider_id) throw new Error(`Agent "${session.agent_id}" 未配置 provider_id`)
-
-  // 从数据库获取 provider env
-  const provider = getModelProvider(db, agent.provider_id)
-  if (!provider) throw new Error(`Provider "${agent.provider_id}" 不存在`)
-  let providerEnv: Record<string, string> = provider.env
+  // 校验 provider_id / builtin_model 互斥 + 获取 provider env
+  let providerEnv: Record<string, string>
+  if (agent.provider_id) {
+    // 自配模型路径：从 provider 表获取 env
+    const provider = getModelProvider(db, agent.provider_id)
+    if (!provider) throw new Error(`Provider "${agent.provider_id}" 不存在`)
+    providerEnv = provider.env
+  } else if (BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtime_type || 'claude')) {
+    // 内置模型路径：不查 provider 表，直接构建最小 providerEnv
+    providerEnv = {}
+    if (agent.builtin_model) {
+      providerEnv.CODEBUDDY_MODEL = agent.builtin_model
+    }
+  } else {
+    throw new Error(`Agent "${session.agent_id}" 未配置 provider_id`)
+  }
 
   // 构建 AgentContext（系统提示词用：Agent 身份 + Repo 信息）
   let context: AgentContext | undefined

@@ -72,6 +72,9 @@ export const Methods = {
     update: 'collection/update',
     delete: 'collection/delete',
   },
+  runtime: {
+    listModels: 'runtime/listModels',
+  },
   stage: {
     list: 'stage/list',
     get: 'stage/get',
@@ -92,6 +95,7 @@ export type MethodPath =
   | (typeof Methods.session)[keyof typeof Methods.session]
   | (typeof Methods.subagent)[keyof typeof Methods.subagent]
   | (typeof Methods.collection)[keyof typeof Methods.collection]
+  | (typeof Methods.runtime)[keyof typeof Methods.runtime]
   | (typeof Methods.stage)[keyof typeof Methods.stage]
 
 /** 合法模块名 */

@@ -25,6 +25,9 @@ export const RUNTIME_TYPES = [
 ] as const
 export type RuntimeType = (typeof RUNTIME_TYPES)[number]
 
+/** 支持内置模型（无需外部 Provider）的 runtime type 集合 */
+export const BUILTIN_MODEL_RUNTIME_TYPES: ReadonlySet<string> = new Set(['codebuddy'])
+
 /** 默认 runtime type */
 export const DEFAULT_RUNTIME_TYPE: RuntimeType = 'claude'
 
