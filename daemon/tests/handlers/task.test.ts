@@ -245,6 +245,45 @@ describe('handleTaskList', () => {
       status: 'open',
     })
   })
+
+  it('filters out tasks from test repos', async () => {
+    vi.mocked(listTasks).mockReturnValue([
+      makeTask({ id: 'r1_1', repo_id: 'r1' }),
+      makeTask({ id: '__system_test___1', repo_id: '__system_test__' }),
+      makeTask({ id: 'r2_1', repo_id: 'r2' }),
+    ])
+    vi.mocked(getRepo).mockImplementation((_db, id: string) => {
+      if (id === '__system_test__') {
+        return {
+          id,
+          repo_type: 'test',
+          git_url: null,
+          branch: 'main',
+          description: null,
+          subdirectory: null,
+          local_path: null,
+          allow_init_script: false,
+          created_at: 0,
+          updated_at: 0,
+        }
+      }
+      return {
+        id,
+        repo_type: 'git',
+        git_url: null,
+        branch: 'main',
+        description: null,
+        subdirectory: null,
+        local_path: null,
+        allow_init_script: false,
+        created_at: 0,
+        updated_at: 0,
+      }
+    })
+    const result = await handleTaskList(makeCtx(), {})
+    expect(result).toHaveLength(2)
+    expect(result.map((t) => t.id)).toEqual(['r1_1', 'r2_1'])
+  })
 })
 
 describe('handleTaskGet', () => {

@@ -72,6 +72,17 @@ describe('handleRepoList', () => {
     })
     await expect(handleRepoList(makeCtx(), {})).rejects.toThrow('db')
   })
+
+  it('filters out test repos', async () => {
+    vi.mocked(listRepos).mockReturnValue([
+      makeRepo({ id: 'r1', repo_type: 'git' }),
+      makeRepo({ id: '__system_test__', repo_type: 'test' }),
+      makeRepo({ id: 'r2', repo_type: 'local_path', local_path: '/tmp' }),
+    ])
+    const result = await handleRepoList(makeCtx(), {})
+    expect(result).toHaveLength(2)
+    expect(result.map((r) => r.id)).toEqual(['r1', 'r2'])
+  })
 })
 
 describe('handleRepoGet', () => {

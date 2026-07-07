@@ -42,6 +42,11 @@ export function buildSystemPrompt(context: AgentContext): string {
 - **Repo 类型**: 固定路径
 - **工作目录**: ${repo.local_path || '(未配置)'}
 ${repoDescLine}`
+  } else if (repo.repo_type === 'test') {
+    repoSection = `- **Repo ID**: ${repo.id}
+- **Repo 类型**: 系统自检
+- **工作目录**: 自检空工作目录（自动创建，跳过 clone/init）
+${repoDescLine}`
   } else {
     const subdirLine = repo.subdirectory
       ? `- **工作子目录**: ${repo.subdirectory}\n- **主工作目录已自动设为**: 仓库根目录下的 \`${repo.subdirectory}/\` 子目录\n`

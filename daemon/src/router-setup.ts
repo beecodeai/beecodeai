@@ -16,6 +16,7 @@ import {
   handleAgentDelete,
   handleAgentGet,
   handleAgentList,
+  handleAgentSelfTest,
   handleAgentUpdate,
 } from './handlers/agent'
 import {
@@ -104,6 +105,7 @@ export function createRouter(): Router {
   router.register(Methods.agent.create, handleAgentCreate)
   router.register(Methods.agent.update, handleAgentUpdate)
   router.register(Methods.agent.delete, handleAgentDelete)
+  router.register(Methods.agent.selfTest, handleAgentSelfTest)
 
   // repo CRUD
   router.register(Methods.repo.list, handleRepoList)
