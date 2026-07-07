@@ -5,6 +5,7 @@
  * 写 task comment + 关闭 DB + 清理 registry + 广播。
  */
 
+import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { closeSession, getSession } from '../db/sessions'
 import { broadcastSessionUpdated } from '../handlers/broadcast'
@@ -41,6 +42,10 @@ export function markSessionFailed(sessionId: string, errorMessage: string): void
     // 写 system comment 到任务时间线
     if (taskId) {
       try {
+        // 查询 Agent 获取 provider_id，补充错误上下文
+        const agent = session ? getAgent(db, session.agent_id) : undefined
+        const providerId = agent?.provider_id || 'unknown'
+
         void handleTaskEvent(
           {
             id: 0,
@@ -50,7 +55,7 @@ export function markSessionFailed(sessionId: string, errorMessage: string): void
             author_type: 'system',
             author_task_id: null,
             created_at: Date.now(),
-            content: `❌ Agent session 启动失败：${errorMessage}`,
+            content: `❌ Agent session 启动失败 (Agent: ${session.agent_id}, Provider: ${providerId})：${errorMessage}`,
           },
           { skipReopen: true },
         ).catch(() => {

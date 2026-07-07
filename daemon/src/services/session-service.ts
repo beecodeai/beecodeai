@@ -20,7 +20,7 @@ import { getTask } from '../db/tasks'
 import { broadcastSessionCreated } from '../handlers/broadcast'
 import { handleTaskEvent } from '../handlers/task-event'
 import type { SessionRegistry } from '../session/registry'
-import { ensureSessionOpen, markSessionFailed } from './session-lifecycle'
+import { ensureSessionOpen } from './session-lifecycle'
 import { toSessionRowOut } from './session-status'
 import {
   ensureAgentCwd,
@@ -110,10 +110,9 @@ export async function startAgentAsync(
     // 4. 启动 Agent
     await ensureSessionOpen(registry, sessionId)
   } catch (error) {
-    // 5. 启动失败：标记 session 为 failed
+    // 5. 启动失败：ensureSessionOpen 内部已调用 markSessionFailed，此处仅记录日志
     const errorMsg = error instanceof Error ? error.message : String(error)
     console.error(`[session-service] Failed to start agent ${agentId}:`, errorMsg)
-    markSessionFailed(sessionId, errorMsg)
   }
 }
 

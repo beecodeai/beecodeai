@@ -10,7 +10,7 @@ import type { DrizzleDb } from '../db/database'
 import { listSessions } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
-import { ensureSessionOpen, markSessionFailed } from '../services/session-lifecycle'
+import { ensureSessionOpen } from '../services/session-lifecycle'
 import { getRegistry } from '../session/registry-instance'
 
 /**
@@ -53,7 +53,7 @@ export function pushEventToActiveSessions(
       //    → 后台 ensureSessionOpen 恢复。事件已落 DB，doOpen 的 listTaskEvents 会拉到，不丢。
       void ensureSessionOpen(registry, session.id).catch((e) => {
         console.error(`[task-event] Failed to recover session ${session.id}:`, e)
-        markSessionFailed(session.id, String(e))
+        // ensureSessionOpen 内部已调用 markSessionFailed，此处仅记录日志
       })
     }
     // entry 存在但 turnQueue 未挂（preparing/opening/closing）→ 跳过：
