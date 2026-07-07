@@ -1,11 +1,30 @@
 /**
- * Agent 模块 — Agent 资源 CRUD
+ * Agent 模块 — Agent 资源 CRUD + self-test
  *
  * POST /api/agent/{action}
  */
 
 import type { AgentResponse, CreateAgentParams, UpdateAgentParams } from '../../schemas/index.js'
 import type { HttpClient } from '../http-transport.js'
+
+// ---------------------------------------------------------------------------
+// Self-test
+// ---------------------------------------------------------------------------
+
+export interface SelfTestResult {
+  ok: boolean
+  agent_comment?: string
+  error?: string
+  duration_ms: number
+  /** task_id 在 handleCommentCreate 异常时可能缺失（daemon 代码小瑕疵，前端容错） */
+  task_id?: string
+  /** session_id 在找不到活跃 session 时可能为 undefined */
+  session_id?: string
+}
+
+// ---------------------------------------------------------------------------
+// AgentModule
+// ---------------------------------------------------------------------------
 
 export class AgentModule {
   readonly #http: HttpClient
@@ -28,5 +47,10 @@ export class AgentModule {
 
   delete(params: { id: string }): Promise<{ deleted: true }> {
     return this.#http.post('agent/delete', { ...params })
+  }
+
+  /** 发送一条测试消息给 Agent，验证其能否正常工作 */
+  selfTest(params: { id: string }): Promise<SelfTestResult> {
+    return this.#http.post('agent/selfTest', { agent_id: params.id }, 60_000)
   }
 }
