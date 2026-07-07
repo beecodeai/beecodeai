@@ -22,6 +22,11 @@ export function broadcastTaskCreated(task: TaskRowOut): void {
   broadcastToAll({ type: 'task.created', task })
 }
 
+/** 广播 task.updated 全局通知（task 元数据更新，UI 同步） */
+export function broadcastTaskUpdated(task: TaskRowOut): void {
+  broadcastToAll({ type: 'task.updated', task })
+}
+
 /** 广播 session.created 全局通知（新 session 创建） */
 export function broadcastSessionCreated(session: SessionRowOut): void {
   broadcastToAll({ type: 'session.created', session })

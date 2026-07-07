@@ -7,7 +7,6 @@
 
 export type TaskEvent =
   | TaskCreatedEvent
-  | TitleChangedEvent
   | AgentsUpdatedEvent
   | TaskClosedEvent
   | TaskReopenedEvent
@@ -25,25 +24,12 @@ export interface TaskCreatedEvent {
   author_task_id: string | null
   created_at: number
   // 操作数
-  // new_title 复用 task_events.newTitle 列持久化（与 title_changed 共用列）
+  // title 复用 task_events.newTitle 列持久化
   // repo_id 不持久化（不可变字段），listTaskEvents 时从 tasks 表查回填
-  new_title: string
+  title: string
   repo_id: string
   /** 任务描述（合并自 description → comment 事件，避免拆分为两个事件） */
   content?: string
-}
-
-export interface TitleChangedEvent {
-  id: number
-  task_id: string
-  type: 'title_changed'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  author_task_id: string | null
-  created_at: number
-  // 操作数
-  old_title: string
-  new_title: string
 }
 
 export interface AgentsUpdatedEvent {

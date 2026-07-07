@@ -34,7 +34,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'task_created',
         author_id: 'boss',
-        new_title: '简单介绍一下当前项目',
+        title: '简单介绍一下当前项目',
         repo_id: 'beecodeai-daemon',
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -47,7 +47,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'task_created',
         author_id: 'boss',
-        new_title: '标题含 "双引号"',
+        title: '标题含 "双引号"',
         repo_id: 'repo1',
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -58,7 +58,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'task_created',
         author_id: 'boss',
-        new_title: 'a < b > c & d',
+        title: 'a < b > c & d',
         repo_id: 'repo1',
       })
       const out = formatTaskEvent(event, 'agent-a')
@@ -69,7 +69,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'task_created',
         author_id: 'boss',
-        new_title: '新任务',
+        title: '新任务',
         repo_id: 'repo1',
         content: '这是任务描述',
       })
@@ -83,28 +83,12 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'task_created',
         author_id: 'boss',
-        new_title: '新任务',
+        title: '新任务',
         repo_id: 'repo1',
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
         `<task-created author="boss" title="新任务" repo="repo1" time="${BASE_TIME_STR}" />`,
-      )
-    })
-  })
-
-  describe('title_changed', () => {
-    it('输出 <title-changed> 自闭合标签 + old/new 属性', () => {
-      const event = makeEvent({
-        type: 'title_changed',
-        author_id: 'agent-a',
-        author_type: 'agent',
-        old_title: '旧标题',
-        new_title: '新标题',
-      })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toBe(
-        `<title-changed author="agent-a(你)" old="旧标题" new="新标题" time="${BASE_TIME_STR}" />`,
       )
     })
   })
@@ -689,7 +673,7 @@ describe('formatBatch', () => {
       makeEvent({
         type: 'task_created',
         author_id: 'boss',
-        new_title: 'T1',
+        title: 'T1',
         repo_id: 'repo1',
       }),
       makeEvent({
@@ -746,7 +730,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
         id: 1,
         type: 'task_created',
         author_id: 'boss',
-        new_title: 'T',
+        title: 'T',
         repo_id: 'repo1',
       }),
       makeEvent({

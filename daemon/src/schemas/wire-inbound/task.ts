@@ -168,6 +168,7 @@ export const TaskUpdateParamsSchema = z
   .object({
     id: z.string().min(1, '缺少 Task ID'),
     title: z.string().min(1).optional(),
+    description: z.string().optional(),
     is_recurring: z.boolean().optional(),
     /** RRULE 规则部分（不含 DTSTART），如 "FREQ=DAILY;INTERVAL=1" */
     recurrence_rule: z.string().nullable().optional(),

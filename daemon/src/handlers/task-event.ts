@@ -52,8 +52,8 @@ export function handleTaskEventSync(
       authorTaskId: event.author_task_id ?? null,
       createdAt: event.created_at,
       content: 'content' in event ? event.content : null,
-      oldTitle: 'old_title' in event ? event.old_title : null,
-      newTitle: 'new_title' in event ? event.new_title : null,
+      oldTitle: null,
+      newTitle: event.type === 'task_created' ? event.title : null,
       agentsAdded:
         event.type === 'agents_updated'
           ? JSON.stringify(event.added)

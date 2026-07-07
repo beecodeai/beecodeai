@@ -129,7 +129,7 @@ describe('consumeEvents', () => {
 
   it('首批事件不含 agents_updated → 仍输出 header（不含分配标签）', async () => {
     const { q, iter } = setup()
-    q.push(L(makeEvent({ id: 1, type: 'task_created', new_title: 'x', repo_id: 'r' })))
+    q.push(L(makeEvent({ id: 1, type: 'task_created', title: 'x', repo_id: 'r' })))
 
     const msgs = await takeN(iter, 1)
     q.close()

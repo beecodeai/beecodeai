@@ -23,7 +23,7 @@ import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEvent, handleTaskEventSync } from './task-event'
 import { createNextRecurringInstance } from './task-recurring'
-import { closeTaskSessions, collectUserCommentsBeforeAgent } from './task-shared'
+import { closeTaskSessions } from './task-shared'
 
 export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   const params = parseInbound('task/close', TaskCloseParamsSchema, rawParams)
@@ -44,7 +44,6 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   const closeEvent = buildCloseEvent(params, createdAt)
   const eventsToBroadcast: TaskEvent[] = [closeEvent]
   const shouldChain = task.is_recurring && !isPermanent
-  const description = shouldChain ? collectUserCommentsBeforeAgent(params.id) : undefined
 
   const newTask = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb // drizzle tx 类型缺少 $client，实际可用
@@ -62,7 +61,7 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
     }
 
     return shouldChain
-      ? createNextRecurringInstance(txa, task, closeEvent, description, eventsToBroadcast)
+      ? createNextRecurringInstance(txa, task, closeEvent, eventsToBroadcast)
       : undefined
   })
 

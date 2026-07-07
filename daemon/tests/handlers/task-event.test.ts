@@ -1,7 +1,7 @@
 /**
  * handlers/task-event.ts 集成测试
  *
- * 验证 task_created 事件在事件源表里正确持久化 new_title 字段（复用 newTitle 列），
+ * 验证 task_created 事件在事件源表里正确持久化 title 字段（复用 newTitle 列），
  * 以及 listTaskEvents 能从 tasks 表查 repo_id 回填到事件对象。
  *
  * 用真实 SQLite 数据库（不用 mock），覆盖完整的持久化 → 读取链路。
@@ -37,7 +37,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('task_created 事件持久化 new_title，读出来时还原', async () => {
+  it('task_created 事件持久化 title，读出来时还原', async () => {
     const db = dbModule.getDatabase()
 
     const task = taskDbModule.createTask(db, {
@@ -52,7 +52,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
       author_id: 'boss',
       author_type: 'human',
       created_at: Date.now(),
-      new_title: '初始标题',
+      title: '初始标题',
       repo_id: 'myrepo',
     })
 
@@ -60,7 +60,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     expect(events).toHaveLength(1)
     const created = events[0]
     expect(created.type).toBe('task_created')
-    expect((created as { new_title: string }).new_title).toBe('初始标题')
+    expect((created as { title: string }).title).toBe('初始标题')
     expect((created as { repo_id: string }).repo_id).toBe('myrepo')
   })
 
@@ -79,7 +79,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
       author_id: 'boss',
       author_type: 'human',
       created_at: Date.now(),
-      new_title: 'T',
+      title: 'T',
       repo_id: 'special-repo',
     })
 
@@ -92,12 +92,12 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     expect((events[0] as { repo_id: string }).repo_id).toBe('changed-repo')
   })
 
-  it('title_changed 事件和 task_created 共用 newTitle 列', async () => {
+  it('task_created 事件 title 字段映射到 newTitle 列', async () => {
     const db = dbModule.getDatabase()
 
     const task = taskDbModule.createTask(db, {
       repo_id: 'myrepo',
-      title: '旧标题',
+      title: '测试标题',
     })
 
     await taskEventModule.handleTaskEvent({
@@ -107,32 +107,17 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
       author_id: 'boss',
       author_type: 'human',
       created_at: 1000,
-      new_title: '旧标题',
+      title: '测试标题',
       repo_id: 'myrepo',
     })
 
-    await taskEventModule.handleTaskEvent({
-      id: 0,
-      task_id: task.id,
-      type: 'title_changed',
-      author_id: 'boss',
-      author_type: 'human',
-      created_at: 2000,
-      old_title: '旧标题',
-      new_title: '新标题',
-    })
-
     const events = taskEventModule.listTaskEvents(task.id)
-    expect(events).toHaveLength(2)
+    expect(events).toHaveLength(1)
     expect(events[0].type).toBe('task_created')
-    expect((events[0] as { new_title: string }).new_title).toBe('旧标题')
-    expect(events[1].type).toBe('title_changed')
-    const titleChanged = events[1] as { old_title: string; new_title: string }
-    expect(titleChanged.old_title).toBe('旧标题')
-    expect(titleChanged.new_title).toBe('新标题')
+    expect((events[0] as { title: string }).title).toBe('测试标题')
   })
 
-  it('applyEventToTask 投影 task_created 时用 new_title 写 tasks 表', async () => {
+  it('applyEventToTask 投影 task_created 时用 title 写 tasks 表', async () => {
     const db = dbModule.getDatabase()
 
     const task = taskDbModule.createTask(db, {
@@ -147,7 +132,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
       author_id: 'boss',
       author_type: 'human',
       created_at: Date.now(),
-      new_title: '真实标题',
+      title: '真实标题',
       repo_id: 'myrepo',
     })
 
@@ -171,7 +156,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
       author_id: 'boss',
       author_type: 'human',
       created_at: Date.now(),
-      new_title: '新任务',
+      title: '新任务',
       repo_id: 'myrepo',
       content: '这是任务描述',
     })
@@ -366,7 +351,7 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
         author_id: 'boss',
         author_type: 'human' as const,
         created_at: now,
-        new_title: 'Test',
+        title: 'Test',
         repo_id: 'test-repo',
         content: '任务描述',
       },
@@ -401,24 +386,13 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
         old_stage: 'developing',
         new_stage: 'reviewing',
       },
-      {
-        id: 0,
-        task_id: task.id,
-        type: 'title_changed' as const,
-        author_id: 'boss',
-        author_type: 'human' as const,
-        created_at: now + 4,
-        old_title: 'Old',
-        new_title: 'New',
-      },
     ]
     for (const ev of events) {
       await taskEventModule.handleTaskEvent(ev)
     }
 
     const comments = taskEventModule.listCommentEvents(db, task.id)
-    // 应该返回 3 条：task_created(有 content) + comment + stage_changed(有 content)
-    // stage_changed 无 content 和 title_changed 不在结果中
+    // 返回 3 条：task_created(有 content) + comment + stage_changed(有 content)
     expect(comments).toHaveLength(3)
     expect(comments[0].content).toBe('任务描述')
     expect(comments[1].content).toBe('普通评论')
@@ -454,7 +428,7 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
       author_id: 'boss',
       author_type: 'human',
       created_at: Date.now(),
-      new_title: 'Test',
+      title: 'Test',
       repo_id: 'test-repo',
       // 无 content
     })

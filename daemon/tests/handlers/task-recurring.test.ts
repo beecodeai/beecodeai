@@ -115,6 +115,7 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     num: 1,
     repo_id: 'repo1',
     title: 'Test task',
+    description: '',
     status: 'open',
 
     agent_ids: [],

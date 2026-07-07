@@ -68,10 +68,11 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
   const newTask = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb
 
-    // 1. 创建新任务（仅复制标题）
+    // 1. 创建新任务（复制标题和描述）
     const created = createTask(txa, {
       repo_id: params.target_repo_id,
       title: sourceTask.title,
+      description: sourceTask.description || undefined,
     })
 
     // 2. task_created 事件
@@ -83,7 +84,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
       author_type: params.author_type,
       author_task_id: params.author_task_id ?? null,
       created_at: now,
-      new_title: sourceTask.title,
+      title: sourceTask.title,
       repo_id: params.target_repo_id,
     }
     eventsToBroadcast.push(handleTaskEventSync(createdEvent, txa))

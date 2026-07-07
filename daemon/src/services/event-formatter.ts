@@ -140,7 +140,7 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
     case 'task_created': {
       const attrs = [
         `author="${author}"`,
-        `title="${escapeAttr(event.new_title)}"`,
+        `title="${escapeAttr(event.title)}"`,
         `repo="${escapeAttr(event.repo_id)}"`,
         `time="${escapeAttr(time)}"`,
       ]
@@ -149,9 +149,6 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       }
       return `<task-created ${attrs.join(' ')} />`
     }
-
-    case 'title_changed':
-      return `<title-changed author="${author}" old="${escapeAttr(event.old_title)}" new="${escapeAttr(event.new_title)}" time="${escapeAttr(time)}" />`
 
     case 'agents_updated': {
       const added = event.added || []
