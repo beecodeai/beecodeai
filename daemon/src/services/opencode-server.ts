@@ -5,8 +5,8 @@
  * 所有 server lazy 启动：首次 getOpencodeServerUrl() 调用时触发。
  * daemon shutdown 时 closeOpencodeServer() 清理所有子进程。
  *
- * 不依赖 @opencode-ai/sdk 的 createOpencodeServer()（硬编码 opencode 命令），
- * 使用 node:child_process spawn 自启 server（--port 0 原子分配 + stdout 正则解析
+ * opencode 路径委托 SDK 的 createOpencodeServer() 启动，
+ * mimo / 其他路径使用自定义 spawn（--port 0 原子分配 + stdout 正则解析
  * + /global/health 健康检查二次确认）。
  */
 
@@ -87,7 +87,7 @@ export async function getOpencodeServerUrl(serveCommand: string = 'opencode'): P
   }
 
   if (!s.promise) {
-    s.promise = startCompatServer(serveCommand, s.providers)
+    s.promise = startServer(serveCommand, s.providers)
   }
 
   const server = await s.promise
@@ -231,7 +231,7 @@ function parseListeningUrl(line: string): string | null {
  *
  * 所有 server 使用 --port 0（OS 原子分配，无 TOCTOU），30s 超时。
  */
-async function startCompatServer(
+async function startServer(
   serveCommand: string,
   providers: OpencodeProviderConfig[],
 ): Promise<ServerInstance> {
