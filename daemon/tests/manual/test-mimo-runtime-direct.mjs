@@ -118,7 +118,6 @@ async function main() {
   const unknownParts = []
   let messageCount = 0
   let hasIdle = false
-  let hasError = false
 
   console.log()
   console.log('5. 消费 SSE 事件...')
@@ -145,7 +144,6 @@ async function main() {
         hasIdle = true
         break
       } else if (event.type === 'session.error') {
-        hasError = true
         const errMsg = event.properties?.error?.message || 'unknown'
         fail(`session error: ${errMsg}`)
         break

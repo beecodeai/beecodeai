@@ -49,6 +49,10 @@ interface ErrorPayload {
   message: string
 }
 
+interface SubagentEndPayload {
+  subagentId: string
+}
+
 // ─── Event type 判定 ──────────────────────────────────────────────────
 
 function getEventType(event: KimiEvent): string {
@@ -109,18 +113,19 @@ export function convertEvent(event: KimiEvent): RuntimeMessage[] {
     }
 
     case 'subagent.completed':
-    case 'subagent.failed':
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    case 'subagent.failed': {
+      const p = event as unknown as SubagentEndPayload
       return [
         {
           type: 'system',
           subtype: 'subagent',
           data: {
-            subagentId: (event as any).subagentId,
+            subagentId: p.subagentId,
             status: type === 'subagent.completed' ? 'completed' : 'failed',
           },
         },
       ]
+    }
 
     // ── turn lifecycle（session 层处理）──
     // protocol TurnStartedEvent 仅 {type, turnId, origin}，无 sessionId/model

@@ -17,7 +17,7 @@ import { toSDKMessage } from '../types'
 import { convertEvent, getDeltaText, type KimiEvent } from './converter'
 
 // ─── 动态类型（避免 zod v4 污染 daemon）────────────────────────────
-interface KimiSession {
+export interface KimiSession {
   readonly id: string
   onEvent(listener: (event: KimiEvent) => void): () => void
   setApprovalHandler(handler: ((req: unknown) => { decision: string }) | undefined): void
@@ -27,7 +27,7 @@ interface KimiSession {
   close(): Promise<void>
 }
 
-interface KimiHarness {
+export interface KimiHarness {
   close(): Promise<void>
 }
 
@@ -207,11 +207,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
 
             // ── 错误 ──
             case 'error': {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              const errMsg =
-                typeof (event as any).message === 'string'
-                  ? (event as unknown as { message: string }).message
-                  : 'Kimi Code error'
+              const errMsg = typeof event.message === 'string' ? event.message : 'Kimi Code error'
               yield toSDKMessage({
                 type: 'result',
                 status: 'error',
