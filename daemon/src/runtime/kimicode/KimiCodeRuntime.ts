@@ -66,11 +66,33 @@ export class KimiCodeRuntime implements IRuntime {
     // config.models.__kimi_env_model__（内含 KIMI_MODEL_NAME 作为 API 侧模型名）。
     // 显式传 model 会导致 SDK 按 model alias 查找 config.models（找不到则报错
     // "Model xxx is not configured in config.toml"）。
-    const session = await harness.createSession({
-      id: opts.sessionId, // daemon sessionId = Kimi session id（canResume 对齐）
-      workDir: opts.workdir,
-      permission: 'yolo',
-    })
+
+    // resume 分支：daemon 重启后 session 已在磁盘存在，必须走 resumeSession
+    // 恢复（SDK 字段名是 `id`，非 `sessionId`）。若 resume 失败（如 session 文件
+    // 损坏），fallback 到 createSession 保活（丢历史），与 CodeBuddyRuntime 一致。
+    let session: unknown
+    if (opts.isResume) {
+      try {
+        session = await harness.resumeSession({ id: opts.sessionId })
+      } catch (err) {
+        console.warn(
+          `KimiCodeRuntime: resumeSession failed (sessionId=${opts.sessionId}), ` +
+            `fallback to createSession:`,
+          err,
+        )
+        session = await harness.createSession({
+          id: opts.sessionId, // daemon sessionId = Kimi session id（canResume 对齐）
+          workDir: opts.workdir,
+          permission: 'yolo',
+        })
+      }
+    } else {
+      session = await harness.createSession({
+        id: opts.sessionId, // daemon sessionId = Kimi session id（canResume 对齐）
+        workDir: opts.workdir,
+        permission: 'yolo',
+      })
+    }
 
     const modelName = process.env.KIMI_MODEL_NAME || 'kimi-for-coding'
 
@@ -83,12 +105,16 @@ export class KimiCodeRuntime implements IRuntime {
     })
   }
 
-  async canResume(sessionId: string): Promise<boolean> {
+  async canResume(sessionId: string, workdir: string): Promise<boolean> {
     try {
       const { createKimiHarness } = await import('@botiverse/kimi-code-sdk')
       const harness = createKimiHarness({})
+      // 用 workDir 缩小结果集（SDK listSessions 支持 { workDir } 过滤），
+      // 避免列出全部 session 再过滤。
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const sessions = (await harness.listSessions()) as unknown as Array<{ id: string }>
+      const sessions = (await harness.listSessions({ workDir: workdir })) as unknown as Array<{
+        id: string
+      }>
       await harness.close()
       return sessions.some((s) => s.id === sessionId)
     } catch {
