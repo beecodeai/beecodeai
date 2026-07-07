@@ -84,6 +84,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
     "babel-plugin-react-compiler": "^1.0.0",
+    "fast-check": "^4.8.0",
     "jsdom": "^29.1.1",
     "playwright": "^1.61.0",
     "react-compiler-runtime": "^19.0.0-beta-af1b7da-20250417",
