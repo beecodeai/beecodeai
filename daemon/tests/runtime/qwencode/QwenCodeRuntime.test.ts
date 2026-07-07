@@ -193,6 +193,32 @@ describe('QwenCodeRuntime', () => {
         ANTHROPIC_AUTH_TOKEN: 'key-123',
         ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
         ANTHROPIC_BASE_URL: 'https://api.example.com',
+        ANTHROPIC_API_KEY: 'key-123',
+      })
+    })
+
+    it('ANTHROPIC_API_KEY 已存在时不覆盖', async () => {
+      mockQueryFn.mockReturnValue({
+        [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve({ done: true }) }),
+      })
+
+      await new QwenCodeRuntime().createSession(
+        makeOptions({
+          providerEnv: {
+            ANTHROPIC_AUTH_TOKEN: 'token-xyz',
+            ANTHROPIC_API_KEY: 'existing-key',
+            ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
+            ANTHROPIC_BASE_URL: 'https://api.example.com',
+          },
+        }),
+      )
+
+      const callOptions = mockQueryFn.mock.calls[0][0].options
+      expect(callOptions.env).toEqual({
+        ANTHROPIC_AUTH_TOKEN: 'token-xyz',
+        ANTHROPIC_API_KEY: 'existing-key',
+        ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
+        ANTHROPIC_BASE_URL: 'https://api.example.com',
       })
     })
 
