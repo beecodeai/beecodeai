@@ -351,8 +351,48 @@ describe('TerminalManager', () => {
 
       await manager.killTerminal({ terminalId, sessionId: 's1' })
 
+      // killTerminal 后 terminalId 仍可用
+      const outputAfterKill = await manager.terminalOutput({ terminalId, sessionId: 's1' })
+      expect(outputAfterKill.exitStatus).toBeDefined()
+
       await new Promise((r) => setTimeout(r, 2500))
       expect(countSleep()).toBeLessThanOrEqual(baseline)
     }, 15000)
+
+    it('killTerminal 对忽略 SIGTERM 的进程仍能终止（grace → SIGKILL）', async () => {
+      useRealSpawn = true
+      const { execSync } = await import('node:child_process')
+      const marker = `test-ignterm-${process.pid}-${Date.now()}`
+      const manager = new TerminalManager()
+
+      // Node 进程忽略 SIGTERM，只有 SIGKILL 能终止
+      const { terminalId } = await manager.createTerminal({
+        sessionId: 's1',
+        command: 'node',
+        args: [
+          '-e',
+          `process.title='${marker}';process.on('SIGTERM',()=>{});setTimeout(()=>{},120000)`,
+        ],
+      })
+
+      // 等待进程启动
+      await new Promise((r) => setTimeout(r, 500))
+      const pgrepBefore = execSync(`pgrep -f "${marker}" || true`, { encoding: 'utf8' }).trim()
+      expect(pgrepBefore).toBeTruthy()
+
+      await manager.killTerminal({ terminalId, sessionId: 's1' })
+
+      // 等进程实际退出（SIGKILL 异步）
+      await new Promise((r) => setTimeout(r, 200))
+      const out = await manager.terminalOutput({ terminalId, sessionId: 's1' })
+      expect(out.exitStatus).toBeDefined()
+
+      // 等待 grace (1.5s) + buffer
+      await new Promise((r) => setTimeout(r, 3000))
+      const pgrepAfter = execSync(`ps -eo comm | grep "^${marker}$" || true`, {
+        encoding: 'utf8',
+      }).trim()
+      expect(pgrepAfter).toBe('')
+    }, 20000)
   })
 })

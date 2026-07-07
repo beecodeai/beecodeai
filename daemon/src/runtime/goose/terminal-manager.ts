@@ -239,8 +239,9 @@ export class TerminalManager {
 
   async killTerminal(params: KillTerminalRequest): Promise<KillTerminalResponse> {
     const terminal = this.getTerminal(params.terminalId)
-    // 统一使用 process group kill：即使主进程已退出，进程组内后台子进程可能仍存活
-    this.signalProcessGroup(terminal, 'SIGTERM')
+    // 参考 acpx：killTerminal 应确保命令终止（SIGTERM → grace → SIGKILL），
+    // 但不释放 terminalId，后续仍可用 terminalOutput 取最终输出。
+    await this.killProcess(terminal)
     return {}
   }
 
