@@ -33,7 +33,10 @@ export class GooseRuntime implements IRuntime {
     config.env.PATH = `${BIN_DIR}:${config.env.PATH ?? process.env.PATH ?? ''}`
 
     // 2. 创建 ACP 连接
-    const { conn, proc, onUpdate } = await createGooseConnection(config, options.workdir)
+    const { conn, proc, terminalManager, onUpdate } = await createGooseConnection(
+      config,
+      options.workdir,
+    )
 
     // 3. 新建或恢复 session（失败时确保清理子进程）
     let extSessionId: string
@@ -86,6 +89,7 @@ export class GooseRuntime implements IRuntime {
       extSessionId,
       conn,
       proc,
+      terminalManager,
       input: options.input,
       onUpdate,
     })

@@ -19,12 +19,14 @@ import type { IRuntimeSession } from '../interface'
 import { toSDKMessage } from '../types'
 import { ChunkAggregator } from './chunk-aggregator'
 import type { SessionUpdateHandler } from './client-connection'
+import type { TerminalManager } from './terminal-manager'
 
 export interface GooseSessionInit {
   sessionId: string
   extSessionId: string
   conn: ClientSideConnection
   proc: ChildProcess
+  terminalManager: TerminalManager
   input: AsyncIterable<SDKUserMessage>
   onUpdate(handler: SessionUpdateHandler): void
 }
@@ -34,6 +36,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
   readonly extSessionId: string
   private readonly conn: ClientSideConnection
   private readonly proc: ChildProcess
+  private readonly terminalManager: TerminalManager
   private readonly input: AsyncIterable<SDKUserMessage>
   private readonly onUpdateConnection: (handler: SessionUpdateHandler) => void
 
@@ -45,6 +48,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this.extSessionId = init.extSessionId
     this.conn = init.conn
     this.proc = init.proc
+    this.terminalManager = init.terminalManager
     this.input = init.input
     this.onUpdateConnection = init.onUpdate
   }
@@ -207,6 +211,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private _cleanup(): void {
     if (this._status === 'dead') return
     this._status = 'dead'
+    void this.terminalManager.shutdown()
     try {
       this.proc.kill()
     } catch {
