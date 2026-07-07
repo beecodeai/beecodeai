@@ -4,17 +4,37 @@
  * 表单页风格：Header + 表单区域 + 底部保存按钮，使用 shadcn Input。
  */
 
-import { ChevronRight, Loader2, Save, Trash2 } from 'lucide-react'
+import {
+  CheckCircle,
+  ChevronRight,
+  FlaskConical,
+  Loader2,
+  Save,
+  Trash2,
+  XCircle,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
-import { Button, FormField, Input, Textarea } from '@/components/ui'
+import {
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+  FormField,
+  Input,
+  Textarea,
+} from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
+import type { SelfTestResult } from '@/lib/sdk/index.js'
 import { cn } from '@/lib/utils'
+import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
 import { useProviderStore } from '@/services/provider-store'
@@ -35,6 +55,12 @@ export function AgentDetail() {
   const [error, setError] = useState('')
 
   const [showModelPicker, setShowModelPicker] = useState(false)
+
+  // ── self-test ───────────────────────────────────────────────────────────
+
+  const [testing, setTesting] = useState(false)
+  const [testDrawerOpen, setTestDrawerOpen] = useState(false)
+  const [testResult, setTestResult] = useState<SelfTestResult | null>(null)
 
   useEffect(() => {
     fetchAgents()
@@ -103,6 +129,30 @@ export function AgentDetail() {
       setError(e instanceof Error ? e.message : '删除失败')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  async function handleSelfTest() {
+    setTesting(true)
+    setError('')
+    try {
+      const client = getClient()
+      if (!client) {
+        setError('未连接 daemon')
+        return
+      }
+      const result = await client.agent.selfTest({ id: id! })
+      setTestResult(result)
+      setTestDrawerOpen(true)
+      if (result.ok) {
+        toast.success(`自检通过 (${(result.duration_ms / 1000).toFixed(1)}s)`)
+      } else {
+        toast.error('自检未通过')
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '自检失败')
+    } finally {
+      setTesting(false)
     }
   }
 
@@ -189,6 +239,17 @@ export function AgentDetail() {
         <Button
           variant="outline"
           size="lg"
+          className="w-full"
+          onClick={handleSelfTest}
+          disabled={testing || deleting || saving || !agent.providerId}
+        >
+          {testing && <Loader2 size={16} className="animate-spin mr-1.5" />}
+          {!testing && <FlaskConical size={16} className="mr-1.5" />}
+          {testing ? '自检中...' : '自检'}
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
           className="w-full border-destructive/30 text-destructive"
           onClick={handleDelete}
           disabled={deleting}
@@ -207,6 +268,51 @@ export function AgentDetail() {
         onSelect={(item) => setProviderId(item.id)}
         onClose={() => setShowModelPicker(false)}
       />
+
+      {/* ── 自检结果（底部抽屉）─────────────────────────────────────── */}
+      <Drawer open={testDrawerOpen} onOpenChange={setTestDrawerOpen}>
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle>自检结果</DrawerTitle>
+          </DrawerHeader>
+          {testResult && (
+            <div className="px-4 pb-4 space-y-3">
+              {/* 状态 */}
+              <div className="flex items-center gap-2">
+                {testResult.ok ? (
+                  <CheckCircle size={20} className="text-green-500" />
+                ) : (
+                  <XCircle size={20} className="text-destructive" />
+                )}
+                <span
+                  className={
+                    testResult.ok ? 'text-green-600 font-medium' : 'text-destructive font-medium'
+                  }
+                >
+                  {testResult.ok ? '自检通过' : '自检失败'}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  ({(testResult.duration_ms / 1000).toFixed(1)}s)
+                </span>
+              </div>
+
+              {/* Agent 回复 — 无论成功失败都展示（可能有部分输出的调试信息） */}
+              {testResult.agent_comment && (
+                <div className="rounded-lg border border-border bg-muted/30 p-3 max-h-80 overflow-auto">
+                  <MarkdownRenderer content={testResult.agent_comment} />
+                </div>
+              )}
+
+              {/* 错误信息 */}
+              {testResult.error && (
+                <div className="rounded-lg bg-destructive/10 text-destructive text-sm p-3">
+                  {testResult.error}
+                </div>
+              )}
+            </div>
+          )}
+        </DrawerContent>
+      </Drawer>
     </PageLayout>
   )
 }
