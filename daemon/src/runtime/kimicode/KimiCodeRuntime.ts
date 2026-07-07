@@ -15,6 +15,7 @@
 
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import type { KimiHarness, KimiSession } from './KimiCodeRuntimeSession'
 import { KimiCodeRuntimeSession } from './KimiCodeRuntimeSession'
 
 export class KimiCodeRuntime implements IRuntime {
@@ -70,15 +71,10 @@ export class KimiCodeRuntime implements IRuntime {
       permission: 'yolo',
     })
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sdkSession = session as any
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sdkHarness = harness as any
-
     return new KimiCodeRuntimeSession({
       sessionId: opts.sessionId,
-      harness: sdkHarness,
-      session: sdkSession,
+      harness: harness as unknown as KimiHarness,
+      session: session as unknown as KimiSession,
       input: opts.input,
       model: modelName,
     })
