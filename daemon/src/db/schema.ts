@@ -15,6 +15,8 @@ export const agents = sqliteTable('agents', {
   description: text('description').notNull().default(''),
   /** Runtime 类型: 'claude' | 'codex' | 'opencode' | 'codebuddy' | 'acp' */
   runtimeType: text('runtime_type').notNull().default('claude'),
+  /** Runtime 内置模型名称，空字符串表示使用默认模型或不使用内置模型 */
+  builtinModel: text('builtin_model').notNull().default(''),
   /** 排序序号，null 排最后。值越小越靠前 */
   order: integer('order'),
   createdAt: integer('created_at').notNull(),

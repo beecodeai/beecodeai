@@ -27,11 +27,24 @@ export class CodeBuddyRuntime implements IRuntime {
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // 从 providerEnv 提取配置（CODEBUDDY_* > OPENAI_*）
     const { apiKey, baseUrl, cleanModel } = resolveCodeBuddyEnv(opts.providerEnv)
+    const isBuiltin = !apiKey && !baseUrl
 
     // 构建 system prompt（如果有 agentContext）
     const systemPrompt = opts.agentContext
       ? { append: buildSystemPrompt(opts.agentContext) }
       : undefined
+
+    // 构建 extraArgs（自配模式注入 provider env，内置模式不需要）
+    const extraArgs: SessionOptions['extraArgs'] = isBuiltin
+      ? undefined
+      : {
+          settings: JSON.stringify({
+            env: {
+              CODEBUDDY_API_KEY: apiKey,
+              CODEBUDDY_BASE_URL: baseUrl,
+            },
+          }),
+        }
 
     // 构建 SessionOptions（对标 buildAgentSdkOptions）
     //
@@ -42,7 +55,7 @@ export class CodeBuddyRuntime implements IRuntime {
     // CLI 启动/崩溃错误只能从进程退出码 + closeReason 诊断。
     // 后续可追踪上游是否给 V2 SessionOptions 加 stderr 回调。
     const sessionOptions: SessionOptions = {
-      model: cleanModel,
+      model: cleanModel || undefined,
       cwd: opts.workdir,
       permissionMode: 'bypassPermissions',
       maxTurns: 500,
@@ -54,18 +67,12 @@ export class CodeBuddyRuntime implements IRuntime {
         ...(opts.taskId ? { BEECODEAI_TASK_ID: opts.taskId } : {}),
       },
       settingSources: ['user', 'project', 'local'],
-      // 通过 extraArgs --settings 注入 provider env，以最高优先级覆盖
+      // 自配模式：通过 extraArgs --settings 注入 provider env，以最高优先级覆盖
       // settings 文件中的旧 CODEBUDDY_API_KEY/BASE_URL。settings.env 整体
       // 替换是 session 级隔离的预期行为，hooks/permissions/agents 等非 env
       // settings 通过 settingSources 正常加载。
-      extraArgs: {
-        settings: JSON.stringify({
-          env: {
-            CODEBUDDY_API_KEY: apiKey,
-            CODEBUDDY_BASE_URL: baseUrl,
-          },
-        }),
-      },
+      // 内置模式：不传 extraArgs，使用 CodeBuddy 登录态的默认配置。
+      extraArgs,
       includePartialMessages: false,
     }
 

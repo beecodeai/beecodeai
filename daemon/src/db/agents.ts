@@ -15,6 +15,8 @@ export interface AgentRow {
   id: string
   display_name: string
   provider_id: string
+  /** Runtime 内置模型名称，空字符串表示未选择 */
+  builtin_model: string
   description: string
   /** Runtime 类型: 'claude' | 'codex' | 'opencode' | 'codebuddy' | 'acp' */
   runtime_type: string
@@ -28,6 +30,7 @@ function toAgentRow(row: {
   id: string
   displayName: string
   providerId: string
+  builtinModel: string
   description: string
   runtimeType: string
   order: number | null
@@ -38,6 +41,7 @@ function toAgentRow(row: {
     id: row.id,
     display_name: row.displayName,
     provider_id: row.providerId,
+    builtin_model: row.builtinModel,
     description: row.description,
     runtime_type: row.runtimeType,
     order: row.order,
@@ -100,6 +104,7 @@ interface CreateAgentData {
   id: string
   display_name?: string
   provider_id?: string
+  builtin_model?: string
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type?: string
@@ -113,6 +118,7 @@ export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
       id: data.id,
       displayName: data.display_name ?? '',
       providerId: data.provider_id ?? '',
+      builtinModel: data.builtin_model ?? '',
       description: data.description ?? '',
       runtimeType: data.runtime_type ?? 'claude',
       order: data.order ?? null,
@@ -127,6 +133,7 @@ export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
 interface UpdateAgentData {
   display_name?: string
   provider_id?: string
+  builtin_model?: string
   description?: string
   order?: number | null
 }
@@ -144,6 +151,7 @@ export function updateAgent(
 
   if (data.display_name !== undefined) sets.displayName = data.display_name
   if (data.provider_id !== undefined) sets.providerId = data.provider_id
+  if (data.builtin_model !== undefined) sets.builtinModel = data.builtin_model
   if (data.description !== undefined) sets.description = data.description
   if (data.order !== undefined) sets.order = data.order
 

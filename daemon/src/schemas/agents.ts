@@ -58,6 +58,7 @@ export interface AgentResponse {
   id: string
   display_name: string
   provider_id: string
+  builtin_model: string
   description: string
   runtime_type: string
   order: number | null
@@ -70,6 +71,7 @@ export interface CreateAgentParams {
   id: string
   display_name?: string
   provider_id?: string
+  builtin_model?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type?: string
   order?: number | null
@@ -78,5 +80,6 @@ export interface CreateAgentParams {
 export interface UpdateAgentParams {
   display_name?: string
   provider_id?: string
+  builtin_model?: string
   order?: number | null
 }

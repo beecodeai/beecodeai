@@ -20,6 +20,9 @@ export interface CodeBuddyEnv {
  * 从 provider env 解析 CodeBuddy 所需的环境变量。
  *
  * 优先级：CODEBUDDY_* > OPENAI_*。ANTHROPIC_* 只用于错误诊断，不做 fallback。
+ *
+ * 内置模式：当 apiKey 和 baseUrl 均为空时，使用 CodeBuddy 登录态的内置模型。
+ * 此时只需 model 名（可选，为空则使用默认模型）。自配模式下 apiKey/baseUrl/model 三者缺一不可。
  */
 export function resolveCodeBuddyEnv(providerEnv: Record<string, string>): CodeBuddyEnv {
   const hasAnthropic = !!(
@@ -27,6 +30,24 @@ export function resolveCodeBuddyEnv(providerEnv: Record<string, string>): CodeBu
   )
 
   const apiKey = providerEnv.CODEBUDDY_API_KEY?.trim() || providerEnv.OPENAI_API_KEY?.trim() || ''
+  const baseUrl =
+    providerEnv.CODEBUDDY_BASE_URL?.trim() || providerEnv.OPENAI_BASE_URL?.trim() || ''
+
+  // 内置模式：无 apiKey 且无 baseUrl → 使用 CodeBuddy 登录态的内置模型
+  // 但 Anthropic 配置的 provider 不能用于 CodeBuddy（协议不兼容），需报错
+  if (!apiKey && !baseUrl) {
+    if (hasAnthropic) {
+      throw new Error(
+        'CodeBuddyRuntime: provider is Anthropic-compatible, but CodeBuddy requires ' +
+          'an OpenAI-compatible provider (CODEBUDDY_API_KEY / OPENAI_API_KEY). ' +
+          'Use an OpenAI-compatible provider instead.',
+      )
+    }
+    const modelRaw = providerEnv.CODEBUDDY_MODEL?.trim() || providerEnv.OPENAI_MODEL?.trim() || ''
+    const cleanModel = modelRaw ? (parseModelWithContextWindow(modelRaw)?.clean ?? modelRaw) : ''
+    return { apiKey: '', baseUrl: '', cleanModel }
+  }
+
   if (!apiKey) {
     if (hasAnthropic) {
       throw new Error(
@@ -40,8 +61,6 @@ export function resolveCodeBuddyEnv(providerEnv: Record<string, string>): CodeBu
     )
   }
 
-  const baseUrl =
-    providerEnv.CODEBUDDY_BASE_URL?.trim() || providerEnv.OPENAI_BASE_URL?.trim() || ''
   if (!baseUrl) {
     if (hasAnthropic) {
       throw new Error(
