@@ -82,12 +82,6 @@ function exitLast(code: number | null, signal: string | null): void {
   setTimeout(() => lastChild().emit('exit', code, signal), 0)
 }
 
-/** 将 collected spawnCalls 中最近一次 spawn 的 PID 作为 pgid（detached 模式下 pid=pgid） */
-function lastSpawnPgid(): number | null {
-  if (allChildren.length > 0) return allChildren[allChildren.length - 1].pid
-  return null
-}
-
 // ─── 测试 ────────────────────────────────────────────────────────────────
 
 describe('TerminalManager', () => {
