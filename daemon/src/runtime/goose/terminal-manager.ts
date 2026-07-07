@@ -40,6 +40,8 @@ interface ManagedTerminal {
   process: ChildProcess
   /** 是否通过 shell 包装（/bin/sh -c），需要 process group kill */
   usesShell: boolean
+  /** 进程 pid，用于 shell 已退出后仍能清理 process group */
+  pid: number | undefined
   output: Buffer
   truncated: boolean
   outputByteLimit: number
@@ -132,6 +134,7 @@ export class TerminalManager {
     const terminal: ManagedTerminal = {
       process: undefined as unknown as ChildProcess, // 在 spawn 后赋值
       usesShell: false,
+      pid: undefined,
       output: Buffer.alloc(0),
       truncated: false,
       outputByteLimit,
@@ -165,6 +168,7 @@ export class TerminalManager {
     const setupProcess = (proc: ChildProcess, usesShell: boolean): void => {
       terminal.process = proc
       terminal.usesShell = usesShell
+      terminal.pid = proc.pid ?? undefined
       proc.stdout?.on('data', appendOutput)
       proc.stderr?.on('data', appendOutput)
       proc.once('exit', settleExit)
@@ -235,7 +239,11 @@ export class TerminalManager {
     const terminal = this.getTerminal(params.terminalId)
     if (!isRunning(terminal)) return {}
 
-    this.signalProcess(terminal, 'SIGTERM')
+    if (terminal.usesShell) {
+      this.signalProcessGroup(terminal, 'SIGTERM')
+    } else {
+      this.signalProcess(terminal, 'SIGTERM')
+    }
     return {}
   }
 
@@ -277,51 +285,66 @@ export class TerminalManager {
   }
 
   private async killProcess(terminal: ManagedTerminal): Promise<void> {
-    if (!isRunning(terminal)) return
-
-    this.signalProcess(terminal, 'SIGTERM')
+    // shell 包装的进程：即使主进程已退出，进程组内的后台子进程可能仍存活。
+    // 参考 acpx：killProcessGroup=true 时始终尝试清理 process group。
+    if (terminal.usesShell) {
+      this.signalProcessGroup(terminal, 'SIGTERM')
+    } else {
+      if (!isRunning(terminal)) return
+      this.signalProcess(terminal, 'SIGTERM')
+    }
 
     const exitedAfterTerm = await Promise.race([
       terminal.exitPromise.then(() => true),
       sleep(KILL_GRACE_MS).then(() => false),
     ])
 
-    if (exitedAfterTerm) return
-
-    this.signalProcess(terminal, 'SIGKILL')
-  }
-
-  /**
-   * 发送信号给进程。
-   * shell 包装的进程使用 process group（kill -pid），直接 spawn 的使用 kill pid。
-   * 参考 acpx signalPosixProcessGroup()。
-   */
-  private signalProcess(terminal: ManagedTerminal, signal: NodeJS.Signals): void {
-    const pid = terminal.process.pid
-    if (!pid) {
-      try {
-        terminal.process.kill(signal)
-      } catch {
-        // best effort
+    if (exitedAfterTerm) {
+      // shell 模式下 exitPromise 可能已完成（主 shell 退出），
+      // 但进程组内的后台进程可能仍在运行，需要再 SIGKILL 兜底。
+      if (terminal.usesShell) {
+        this.signalProcessGroup(terminal, 'SIGKILL')
       }
       return
     }
 
     if (terminal.usesShell) {
-      // shell 包装 → kill 整个 process group
+      this.signalProcessGroup(terminal, 'SIGKILL')
+    } else {
+      this.signalProcess(terminal, 'SIGKILL')
+    }
+  }
+
+  /** 发送信号给直接 spawn 的进程。 */
+  private signalProcess(terminal: ManagedTerminal, sig: NodeJS.Signals): void {
+    try {
+      terminal.process.kill(sig)
+    } catch {
+      // best effort
+    }
+  }
+
+  /**
+   * 发送信号给整个 process group（shell fallback 路径）。
+   * 使用保存的 pid，即使 shell 主进程已退出也能清理 group。
+   * 参考 acpx signalPosixProcessGroup()。
+   */
+  private signalProcessGroup(terminal: ManagedTerminal, sig: NodeJS.Signals): void {
+    const pgid = terminal.pid
+    if (pgid) {
       try {
-        process.kill(-pid, signal)
+        process.kill(-pgid, sig)
       } catch {
-        // process group 可能已经不存在，回退到 kill pid
+        // 进程组可能已不存在，回退到 kill pid
         try {
-          terminal.process.kill(signal)
+          terminal.process.kill(sig)
         } catch {
           // best effort
         }
       }
     } else {
       try {
-        terminal.process.kill(signal)
+        terminal.process.kill(sig)
       } catch {
         // best effort
       }

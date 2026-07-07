@@ -36,27 +36,31 @@ function createChild() {
 /** 第 N 次 spawn 应当失败 */
 let spawnFailAt: Array<{ code: string } | null> = []
 
-vi.mock('node:child_process', () => ({
-  spawn: vi.fn((command: string, args?: readonly string[], options?: Record<string, unknown>) => {
-    spawnCalls.push({
-      command,
-      args: (args as string[]) ?? [],
-      options: (options ?? {}) as Record<string, unknown>,
-    })
-    const child = createChild()
-    allChildren.push(child)
-    const idx = spawnCalls.length - 1
-    const fail = spawnFailAt[idx]
-    if (fail) {
-      setTimeout(() => {
-        child.emit('error', Object.assign(new Error(fail.code), { code: fail.code }))
-      }, 0)
-    } else {
-      setTimeout(() => child.emit('spawn'), 0)
-    }
-    return child
-  }),
-}))
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>()
+  return {
+    ...actual,
+    spawn: vi.fn((command: string, args?: readonly string[], options?: Record<string, unknown>) => {
+      spawnCalls.push({
+        command,
+        args: (args as string[]) ?? [],
+        options: (options ?? {}) as Record<string, unknown>,
+      })
+      const child = createChild()
+      allChildren.push(child)
+      const idx = spawnCalls.length - 1
+      const fail = spawnFailAt[idx]
+      if (fail) {
+        setTimeout(() => {
+          child.emit('error', Object.assign(new Error(fail.code), { code: fail.code }))
+        }, 0)
+      } else {
+        setTimeout(() => child.emit('spawn'), 0)
+      }
+      return child
+    }),
+  }
+})
 
 beforeEach(() => {
   spawnCalls.length = 0
@@ -293,5 +297,48 @@ describe('TerminalManager', () => {
       expect(r.truncated).toBe(true)
       expect(Buffer.byteLength(r.output, 'utf8')).toBeLessThanOrEqual(14)
     })
+  })
+
+  describe('process group cleanup（真实进程）', () => {
+    it('shell fallback 后台子进程：release 后进程组被清理，不泄漏', async () => {
+      const { execSync, spawn: realSpawn } =
+        await vi.importActual<typeof import('node:child_process')>('node:child_process')
+      vi.mocked((await import('node:child_process')).spawn).mockImplementation(
+        realSpawn as (...args: unknown[]) => ReturnType<typeof realSpawn>,
+      )
+
+      const manager = new TerminalManager()
+
+      // 使用唯一 tag 避免误杀其他 sleep
+      const tag = `tm-test-${Date.now()}`
+      const { terminalId } = await manager.createTerminal({
+        sessionId: 's1',
+        command: `bash -c '(sleep 120 &) ; echo ${tag}-done'`,
+      })
+
+      // 等待 shell 退出
+      await manager.waitForTerminalExit({ terminalId, sessionId: 's1' })
+
+      // 等待后台 sleep 120 启动
+      await new Promise((r) => setTimeout(r, 500))
+      const beforePs = execSync('ps -eo pid,pgid,comm | grep "sleep" | grep -v grep || true', {
+        encoding: 'utf8',
+      }).trim()
+      // 确认有至少一个 sleep 后台进程
+      const sleepCountBefore = beforePs.split('\n').filter(Boolean).length
+      expect(sleepCountBefore).toBeGreaterThan(0)
+
+      // release 应清理整个 process group（包括后台 sleep）
+      await manager.releaseTerminal({ terminalId, sessionId: 's1' })
+
+      // 等待 SIGTERM grace (1.5s) + 额外 buffer
+      await new Promise((r) => setTimeout(r, 2000))
+      const afterPs = execSync('ps -eo pid,pgid,comm | grep "sleep" | grep -v grep || true', {
+        encoding: 'utf8',
+      }).trim()
+      const sleepCountAfter = afterPs.split('\n').filter(Boolean).length
+      // 后台 sleep 应已被清理（数量减少），至少不增加
+      expect(sleepCountAfter).toBeLessThan(sleepCountBefore)
+    }, 15000)
   })
 })
