@@ -41,6 +41,14 @@ export class QwenCodeRuntime implements IRuntime {
       }
     }
 
+    // 3.5. env key 兼容：Qwen CLI 的 AUTH_ENV_MAPPINGS 只认 ANTHROPIC_API_KEY，
+    // 但 provider 可能只配置了 ANTHROPIC_AUTH_TOKEN（与 Claude/Codex 共用）。
+    // 在传 env 前补齐缺失的 key，避免 CLI 因找不到 ANTHROPIC_API_KEY 启动失败。
+    const env = { ...options.providerEnv }
+    if (authType === 'anthropic' && env.ANTHROPIC_AUTH_TOKEN && !env.ANTHROPIC_API_KEY) {
+      env.ANTHROPIC_API_KEY = env.ANTHROPIC_AUTH_TOKEN
+    }
+
     // 4. spawn CLI
     const q = query({
       // Claude SDKUserMessage 与 Qwen SDKUserMessage 的 session_id 可选性不同，
@@ -50,7 +58,7 @@ export class QwenCodeRuntime implements IRuntime {
         cwd: options.workdir,
         model,
         authType,
-        env: options.providerEnv,
+        env,
         systemPrompt,
         permissionMode: 'yolo',
         includePartialMessages: false,

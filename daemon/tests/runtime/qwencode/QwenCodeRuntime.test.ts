@@ -193,6 +193,7 @@ describe('QwenCodeRuntime', () => {
         ANTHROPIC_AUTH_TOKEN: 'key-123',
         ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
         ANTHROPIC_BASE_URL: 'https://api.example.com',
+        ANTHROPIC_API_KEY: 'key-123',
       })
     })
 
