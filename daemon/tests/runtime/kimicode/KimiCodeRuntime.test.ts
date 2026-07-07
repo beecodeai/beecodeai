@@ -13,21 +13,26 @@ import { KimiCodeRuntime } from '../../../src/runtime/kimicode/KimiCodeRuntime'
 
 // ─── mock @botiverse/kimi-code-sdk ─────────────────────────────────────
 
-const mockCreateSession = vi.fn().mockResolvedValue({
-  id: 'mock-kimi-session-id',
-  onEvent: vi.fn(() => () => {}),
-  setApprovalHandler: vi.fn(),
-  prompt: vi.fn(),
-  cancel: vi.fn(),
-  getUsage: vi.fn(),
-  close: vi.fn(),
-})
+function makeKimiSession(id = 'mock-kimi-session-id') {
+  return {
+    id,
+    onEvent: vi.fn(() => () => {}),
+    setApprovalHandler: vi.fn(),
+    prompt: vi.fn(),
+    cancel: vi.fn(),
+    getUsage: vi.fn(),
+    close: vi.fn(),
+  }
+}
 
+const mockCreateSession = vi.fn().mockResolvedValue(makeKimiSession())
+const mockResumeSession = vi.fn().mockResolvedValue(makeKimiSession())
 const mockListSessions = vi.fn().mockResolvedValue([])
 const mockHarnessClose = vi.fn()
 
 const mockCreateKimiHarness = vi.fn().mockReturnValue({
   createSession: mockCreateSession,
+  resumeSession: mockResumeSession,
   listSessions: mockListSessions,
   close: mockHarnessClose,
 })
@@ -81,16 +86,9 @@ describe('KimiCodeRuntime.createSession', () => {
   beforeEach(() => {
     restoreEnv = saveRestoreEnv()
     vi.clearAllMocks()
-    // 重置 mockCreateSession 默认返回值
-    mockCreateSession.mockResolvedValue({
-      id: 'mock-kimi-session-id',
-      onEvent: vi.fn(() => () => {}),
-      setApprovalHandler: vi.fn(),
-      prompt: vi.fn(),
-      cancel: vi.fn(),
-      getUsage: vi.fn(),
-      close: vi.fn(),
-    })
+    // 重置 mock 默认返回值
+    mockCreateSession.mockResolvedValue(makeKimiSession())
+    mockResumeSession.mockResolvedValue(makeKimiSession())
   })
 
   afterEach(() => {
@@ -260,6 +258,45 @@ describe('KimiCodeRuntime.createSession', () => {
     expect(process.env.KIMI_MODEL_API_KEY).toBe('sk-anthropic')
     expect(process.env.KIMI_MODEL_NAME).toBe('test-anthropic-model')
   })
+
+  // ── resume 路径 ──
+
+  it('isResume=true 时走 resumeSession，且不调 createSession', async () => {
+    const runtime = new KimiCodeRuntime()
+    const providerEnv = { ANTHROPIC_AUTH_TOKEN: 'sk-token' }
+
+    await runtime.createSession({ ...baseOpts, providerEnv, isResume: true })
+
+    // resumeSession 用 { id } 传参（SDK 字段名是 id，不是 sessionId）
+    expect(mockResumeSession).toHaveBeenCalledWith({ id: 'test-session' })
+    expect(mockResumeSession).toHaveBeenCalledTimes(1)
+    // 不应新建 session
+    expect(mockCreateSession).not.toHaveBeenCalled()
+  })
+
+  it('isResume=true 且 resumeSession 抛错时，fallback 到 createSession 并 console.warn', async () => {
+    const runtime = new KimiCodeRuntime()
+    const providerEnv = { ANTHROPIC_AUTH_TOKEN: 'sk-token' }
+    mockResumeSession.mockRejectedValue(new Error('resume boom'))
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await runtime.createSession({ ...baseOpts, providerEnv, isResume: true })
+
+    // fallback：调了 createSession
+    expect(mockCreateSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'test-session',
+        workDir: '/tmp/test-workdir',
+        permission: 'yolo',
+      }),
+    )
+    // 且打了 warn 记录失败原因
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy.mock.calls[0][0]).toContain('resume')
+
+    warnSpy.mockRestore()
+  })
 })
 
 describe('KimiCodeRuntime.canResume', () => {
@@ -267,26 +304,29 @@ describe('KimiCodeRuntime.canResume', () => {
     vi.clearAllMocks()
   })
 
-  it('listSessions 返回匹配 id → true', async () => {
+  it('listSessions 返回匹配 id → true，且按 workdir 过滤', async () => {
     mockListSessions.mockResolvedValue([{ id: 'match-me' }, { id: 'other' }])
     const runtime = new KimiCodeRuntime()
-    const result = await runtime.canResume('match-me')
+    const result = await runtime.canResume('match-me', '/tmp/wd')
     expect(result).toBe(true)
+    // 带 workDir 过滤参数
+    expect(mockListSessions).toHaveBeenCalledWith({ workDir: '/tmp/wd' })
     expect(mockHarnessClose).toHaveBeenCalled()
   })
 
   it('listSessions 无匹配 id → false', async () => {
     mockListSessions.mockResolvedValue([{ id: 'other' }])
     const runtime = new KimiCodeRuntime()
-    const result = await runtime.canResume('not-found')
+    const result = await runtime.canResume('not-found', '/tmp/wd')
     expect(result).toBe(false)
+    expect(mockListSessions).toHaveBeenCalledWith({ workDir: '/tmp/wd' })
     expect(mockHarnessClose).toHaveBeenCalled()
   })
 
   it('listSessions 抛错 → false（优雅降级）', async () => {
     mockListSessions.mockRejectedValue(new Error('disk error'))
     const runtime = new KimiCodeRuntime()
-    const result = await runtime.canResume('any')
+    const result = await runtime.canResume('any', '/tmp/wd')
     expect(result).toBe(false)
   })
 })
