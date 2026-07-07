@@ -156,7 +156,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string; title?: string; description?: string }) => {
         const params: Record<string, unknown> = { id: opts.id, ...author() }
         if (opts.title) params.title = opts.title
-        if (opts.description) params.description = opts.description
+        if (opts.description !== undefined) params.description = opts.description
         const result = await apiCall('task/update', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)

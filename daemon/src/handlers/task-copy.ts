@@ -75,7 +75,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
       description: sourceTask.description || undefined,
     })
 
-    // 2. task_created 事件
+    // 2. task_created 事件（含 description 双写）
     const createdEvent: TaskEvent = {
       id: 0,
       task_id: created.id,
@@ -86,6 +86,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
       created_at: now,
       title: sourceTask.title,
       repo_id: params.target_repo_id,
+      ...(sourceTask.description ? { content: sourceTask.description } : {}),
     }
     eventsToBroadcast.push(handleTaskEventSync(createdEvent, txa))
 

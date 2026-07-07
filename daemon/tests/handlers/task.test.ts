@@ -445,6 +445,7 @@ describe('handleTaskUpdate', () => {
       expect.objectContaining({ title: 'Updated' }),
     )
     expect(handleTaskEvent).not.toHaveBeenCalled()
+    expect(broadcastTaskUpdated).toHaveBeenCalled()
   })
 
   it('updates description via direct DB update', async () => {
