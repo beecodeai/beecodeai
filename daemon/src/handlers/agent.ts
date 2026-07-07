@@ -33,6 +33,7 @@ import {
   AgentUpdateParamsSchema,
 } from '../schemas/wire-inbound/agent'
 import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
+import { sessionFailedEmitter } from '../services/session-failure'
 import type { SequencedEvent } from '../session/buffer'
 import { handleCommentCreate } from './comment'
 import { registerTaskEventListener, unregisterTaskEventListener } from './ws-stream'
@@ -147,8 +148,18 @@ export const handleAgentDelete: RpcHandler = async (_ctx, rawParams) => {
 
 // ─── Self-Test ──────────────────────────────────────────────────────────
 
+/** sessionFailedEmitter 触发的失败事件 */
+interface SessionFailedEvent {
+  sessionId: string
+  taskId: string | null
+  errorMessage: string
+}
+
 /** 系统自检用 Repo ID */
 const SELF_TEST_REPO_ID = '__system_test__'
+
+/** 自检超时时间（ms），略小于前端 HTTP 超时 60s，预留 5s 余量让错误响应送达 */
+const SELF_TEST_TIMEOUT_MS = 55_000
 
 /** 并发保护：同一 Agent 同时只能有一个自检 */
 const selfTestInFlight = new Set<string>()
@@ -182,6 +193,7 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
   let bufferListener: ((event: SequencedEvent) => void) | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let taskListener: ((event: TaskEvent) => void) | undefined
+  let emitterListener: ((e: SessionFailedEvent) => void) | undefined
 
   try {
     // 2. 确保 test repo 存在（幂等，处理并发竞态）
@@ -215,7 +227,7 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
       | ((result: { ok: boolean; agent_comment?: string; error?: string }) => void)
       | undefined
 
-    /** 统一 settle：清理 timer + taskListener + bufferListener + resolve */
+    /** 统一 settle：清理 timer + taskListener + bufferListener + emitter + resolve */
     function settle(result: { ok: boolean; agent_comment?: string; error?: string }): void {
       if (settled) return
       settled = true
@@ -225,10 +237,18 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
         const entry = ctx.registry.get(sessionId)
         entry?.buffer.removeListener(bufferListener)
       }
+      if (emitterListener) sessionFailedEmitter.off('failed', emitterListener)
       finish?.(result)
     }
 
-    // 4. 注册 task 事件监听 + 超时（在 handleCommentCreate 之前，防竞态）
+    // 4. 预订阅 sessionFailedEmitter（在 handleCommentCreate 之前，捕获同步启动失败）
+    emitterListener = (e: SessionFailedEvent) => {
+      if (e.taskId !== task!.id) return
+      settle({ ok: false, error: `Agent session 启动失败：${e.errorMessage}` })
+    }
+    sessionFailedEmitter.on('failed', emitterListener!)
+
+    // 5. 注册 task 事件监听 + 超时
     const resultPromise = new Promise<{
       ok: boolean
       agent_comment?: string
@@ -236,8 +256,12 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
     }>((resolve) => {
       finish = resolve
       timer = setTimeout(() => {
-        settle({ ok: false, error: '超时：Agent 在 60 秒内未回复' })
-      }, 60_000)
+        const sessionState = sessionId ? ctx.registry.get(sessionId)?.status : 'unknown'
+        settle({
+          ok: false,
+          error: `超时：Agent 在 ${SELF_TEST_TIMEOUT_MS / 1000} 秒内未回复 (session: ${sessionState})`,
+        })
+      }, SELF_TEST_TIMEOUT_MS)
 
       taskListener = (event: TaskEvent) => {
         if (
@@ -247,15 +271,13 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
         ) {
           settle({ ok: true, agent_comment: event.content || '' })
         }
-        // markSessionFailed 写入 system comment 表示启动失败
-        if (event.type === 'comment' && event.author_type === 'system') {
-          settle({ ok: false, error: event.content || 'Session 启动失败' })
-        }
+        // system comment 不再在此判断失败——启动失败由 sessionFailedEmitter 处理，
+        // writeSystemComment 的非致命警告不会触发 markSessionFailed → 不会误判
       }
       registerTaskEventListener(task!.id, taskListener)
     })
 
-    // 5. 触发：@Agent + 发评论（handleCommentCreate 内部自动分配 Agent + 启动 Session）
+    // 6. 触发：@Agent + 发评论（handleCommentCreate 内部自动分配 Agent + 启动 Session）
     try {
       await handleCommentCreate(ctx, {
         task_id: task!.id,
@@ -274,7 +296,7 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
       }
     }
 
-    // 6. 找到 session entry，注册 buffer 监听（handleCommentCreate 返回后 entry 已存在）
+    // 7. 找到 session entry，注册 buffer 监听（handleCommentCreate 返回后 entry 已存在）
     const sessions = listSessions(db, { taskId: task!.id, agentId: agent.id })
     const session = sessions.find((s) => s.ended_at === null)
     if (session) {
@@ -302,9 +324,9 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
       }
     }
 
-    // 7. 等待结果
+    // 8. 等待结果
     const result = await resultPromise
-    // settle() 已清理 timer + taskListener + bufferListener
+    // settle() 已清理 timer + taskListener + bufferListener + emitter
 
     return {
       ...result,
@@ -321,6 +343,11 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
     }
     try {
       if (taskListener && task) unregisterTaskEventListener(task.id, taskListener)
+    } catch {
+      /* best-effort */
+    }
+    try {
+      if (emitterListener) sessionFailedEmitter.off('failed', emitterListener)
     } catch {
       /* best-effort */
     }

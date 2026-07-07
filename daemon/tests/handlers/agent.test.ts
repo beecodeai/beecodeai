@@ -70,6 +70,7 @@ import {
 import { handleCommentCreate } from '../../src/handlers/comment'
 import { registerTaskEventListener } from '../../src/handlers/ws-stream'
 import type { HandlerCtx } from '../../src/rpc'
+import { sessionFailedEmitter } from '../../src/services/session-failure'
 import type { SessionRegistry } from '../../src/session/registry'
 
 function makeCtx(overrides: Partial<HandlerCtx> = {}): HandlerCtx {
@@ -264,6 +265,8 @@ describe('handleAgentSelfTest', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    // 清理 emitter 监听器，防止测试间泄漏
+    sessionFailedEmitter.removeAllListeners()
 
     // 默认：Agent 存在，有 provider
     vi.mocked(getAgent).mockReturnValue(
@@ -377,23 +380,17 @@ describe('handleAgentSelfTest', () => {
     })
   })
 
-  describe('system failure path', () => {
-    it('system comment → ok=false', async () => {
-      let capturedListener: ((event: unknown) => void) | undefined
-      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
-        capturedListener = listener as (event: unknown) => void
-      })
+  describe('emitter failure path', () => {
+    it('sessionFailedEmitter → ok=false', async () => {
+      vi.mocked(registerTaskEventListener).mockImplementation(() => {})
 
       vi.mocked(handleCommentCreate).mockImplementation(async () => {
+        // 模拟 markSessionFailed 触发 emitter
         setTimeout(() => {
-          capturedListener?.({
-            id: 3,
-            type: 'comment',
-            author_type: 'system',
-            author_id: null,
-            task_id: 't1',
-            content: '❌ Agent session 启动失败：API key invalid',
-            created_at: Date.now(),
+          sessionFailedEmitter.emit('failed', {
+            sessionId: 's1',
+            taskId: 't1',
+            errorMessage: 'API key invalid',
           })
         }, 0)
         return {
@@ -409,7 +406,95 @@ describe('handleAgentSelfTest', () => {
 
       const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
       expect(result).toMatchObject({ ok: false })
-      expect(result.error).toContain('启动失败')
+      expect(result.error).toContain('API key invalid')
+    })
+
+    it('emitter for different taskId → ignored (agent comment wins)', async () => {
+      let capturedListener: ((event: unknown) => void) | undefined
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        capturedListener = listener as (event: unknown) => void
+      })
+
+      vi.mocked(handleCommentCreate).mockImplementation(async () => {
+        // 不同 taskId 的 emitter 事件 → 应被忽略
+        setTimeout(() => {
+          sessionFailedEmitter.emit('failed', {
+            sessionId: 's2',
+            taskId: 'other-task',
+            errorMessage: 'should be ignored',
+          })
+        }, 0)
+        // agent 正常回复
+        setTimeout(() => {
+          capturedListener?.({
+            id: 2,
+            type: 'comment',
+            author_type: 'agent',
+            author_id: 'a1',
+            task_id: 't1',
+            content: '收到',
+            created_at: Date.now(),
+          })
+        }, 0)
+        return {
+          id: 1,
+          repo_id: '__system_test__',
+          task_id: 't1',
+          author_id: null,
+          author_type: 'human',
+          content: 'test',
+          created_at: 0,
+        }
+      })
+
+      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      expect(result).toMatchObject({ ok: true, agent_comment: '收到' })
+    })
+
+    it('non-fatal system comment (⚠️ warning) → ignored, agent reply wins', async () => {
+      let capturedListener: ((event: unknown) => void) | undefined
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        capturedListener = listener as (event: unknown) => void
+      })
+
+      vi.mocked(handleCommentCreate).mockImplementation(async () => {
+        // 非致命警告（writeSystemComment）— 不应导致失败
+        setTimeout(() => {
+          capturedListener?.({
+            id: 3,
+            type: 'comment',
+            author_type: 'system',
+            author_id: null,
+            task_id: 't1',
+            content: '⚠️ Agent 准备过程中遇到问题：子目录不存在，已回退。Agent 已启动。',
+            created_at: Date.now(),
+          })
+        }, 0)
+        // agent 正常回复
+        setTimeout(() => {
+          capturedListener?.({
+            id: 4,
+            type: 'comment',
+            author_type: 'agent',
+            author_id: 'a1',
+            task_id: 't1',
+            content: '收到',
+            created_at: Date.now(),
+          })
+        }, 0)
+        return {
+          id: 1,
+          repo_id: '__system_test__',
+          task_id: 't1',
+          author_id: null,
+          author_type: 'human',
+          content: 'test',
+          created_at: 0,
+        }
+      })
+
+      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      expect(result).toMatchObject({ ok: true, agent_comment: '收到' })
     })
   })
 

@@ -3,8 +3,10 @@
  *
  * 提供 markSessionFailed 用于 session 失败处理：
  * 写 task comment + 关闭 DB + 清理 registry + 广播。
+ * 同时通过 sessionFailedEmitter 向内部订阅者（如自检）通知失败事件。
  */
 
+import { EventEmitter } from 'node:events'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { closeSession, getSession } from '../db/sessions'
@@ -13,6 +15,9 @@ import { handleTaskEvent } from '../handlers/task-event'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import { getRegistry } from '../session/registry-instance'
 import { toSessionRowOut } from './session-status'
+
+/** session 启动失败时的进程内事件，供自检等内部订阅者使用 */
+export const sessionFailedEmitter = new EventEmitter()
 
 /**
  * 标记 session 为 failed（写 task comment + 关闭 DB + 清理 registry + 广播）。
@@ -64,6 +69,17 @@ export function markSessionFailed(sessionId: string, errorMessage: string): void
       } catch {
         // best-effort
       }
+    }
+
+    // 通知内部订阅者（自检等）session 启动失败
+    try {
+      sessionFailedEmitter.emit('failed', {
+        sessionId,
+        taskId: taskId ?? null,
+        errorMessage,
+      })
+    } catch {
+      // best-effort, 不影响 session 清理
     }
 
     // 清理 registry 中的占位 entry
