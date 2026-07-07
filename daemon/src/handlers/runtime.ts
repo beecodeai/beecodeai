@@ -102,8 +102,19 @@ export const handleRuntimeListModels: RpcHandler<
         // best-effort
       }
     }
-  } catch {
-    // 连接失败 / auth 错误 → 未登录
-    return NOT_LOGGED_IN
+  } catch (err) {
+    // 区分 auth 错误和其他错误，避免误导用户
+    const msg = err instanceof Error ? err.message : String(err)
+    const lower = msg.toLowerCase()
+    if (lower.includes('auth') || lower.includes('login') || lower.includes('unauthorized')) {
+      return NOT_LOGGED_IN
+    }
+    return {
+      supported: true,
+      loggedIn: false,
+      account: null,
+      models: [],
+      emptyMessage: `获取模型列表失败：${msg}`,
+    }
   }
 }

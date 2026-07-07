@@ -60,6 +60,11 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
     throw new RpcError('InvalidParams', slugErr)
   }
 
+  // provider_id 和 builtin_model 互斥校验
+  if (provider_id && builtin_model) {
+    throw new RpcError('InvalidParams', 'provider_id 和 builtin_model 不能同时设置')
+  }
+
   const dir = beeDir(id)
   mkdirSync(dir, { recursive: true })
 
@@ -89,6 +94,19 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
 
 export const handleAgentUpdate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('agent/update', AgentUpdateParamsSchema, rawParams)
+
+  // provider_id 和 builtin_model 互斥校验（合并当前值后检查）
+  if (params.provider_id !== undefined || params.builtin_model !== undefined) {
+    const existing = getAgent(getDatabase(), params.id)
+    if (!existing) throw new RpcError('AgentNotFound', 'Agent 不存在')
+    const finalProviderId =
+      params.provider_id !== undefined ? params.provider_id : existing.provider_id
+    const finalBuiltinModel =
+      params.builtin_model !== undefined ? params.builtin_model : existing.builtin_model
+    if (finalProviderId && finalBuiltinModel) {
+      throw new RpcError('InvalidParams', 'provider_id 和 builtin_model 不能同时设置')
+    }
+  }
 
   const cleanUpdates: Record<string, unknown> = {}
   if (params.display_name !== undefined) cleanUpdates.display_name = params.display_name
