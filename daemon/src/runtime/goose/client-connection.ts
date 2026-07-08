@@ -7,9 +7,67 @@
 
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, resolve } from 'node:path'
 import { Readable, Writable } from 'node:stream'
+import type { ReadTextFileRequest, WriteTextFileRequest } from '@agentclientprotocol/sdk'
 import * as acp from '@agentclientprotocol/sdk'
 import { TerminalManager } from './terminal-manager'
+
+// ─── FS helpers ─────────────────────────────────────────────────────────
+
+/**
+ * 解析文件路径。绝对路径原样返回，相对路径基于 workdir。
+ */
+export function resolveFsPath(rawPath: string, workdir: string): string {
+  if (isAbsolute(rawPath)) return rawPath
+  return resolve(workdir, rawPath)
+}
+
+/**
+ * 读取文本文件内容。
+ *
+ * 支持 line（1-based，0 等同 1）和 limit 分页参数。
+ * 文件不存在或其他 I/O 错误直接抛出。
+ */
+export async function handleReadTextFile(
+  params: ReadTextFileRequest,
+  workdir: string,
+): Promise<acp.ReadTextFileResponse> {
+  const absPath = resolveFsPath(params.path, workdir)
+  const raw = await readFile(absPath, 'utf-8')
+
+  const line = params.line && params.line > 0 ? params.line : 1
+  const limit = params.limit ?? undefined
+
+  if (line === 1 && limit === undefined) {
+    return { content: raw }
+  }
+
+  const lines = raw.split('\n')
+  // 移除 split 产生的最后一个空元素（当文本以 \n 结尾时）
+  const textLines = raw.endsWith('\n') ? lines.slice(0, -1) : lines
+
+  const startIdx = line - 1
+  if (startIdx >= textLines.length) return { content: '' }
+
+  const endIdx = limit !== undefined ? startIdx + limit : textLines.length
+  const selected = textLines.slice(startIdx, endIdx)
+  return { content: `${selected.join('\n')}\n` }
+}
+
+/**
+ * 写入文本文件内容，自动创建父目录。
+ */
+export async function handleWriteTextFile(
+  params: WriteTextFileRequest,
+  workdir: string,
+): Promise<acp.WriteTextFileResponse> {
+  const absPath = resolveFsPath(params.path, workdir)
+  await mkdir(dirname(absPath), { recursive: true })
+  await writeFile(absPath, params.content, 'utf-8')
+  return {}
+}
 
 /** Goose provider 配置 */
 export interface GooseConfig {
@@ -120,11 +178,11 @@ export async function createGooseConnection(
                 },
               }
         },
-        writeTextFile(_params) {
-          return {}
+        writeTextFile(params) {
+          return handleWriteTextFile(params, workdir)
         },
-        readTextFile(_params) {
-          return { content: '' }
+        readTextFile(params) {
+          return handleReadTextFile(params, workdir)
         },
         createTerminal(params) {
           return terminalManager.createTerminal(params)
