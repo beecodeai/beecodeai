@@ -1,0 +1,103 @@
+/**
+ * CgroupResourceScope — 基于 cgroup v2 的 session 资源管控实现
+ *
+ * 通过直接读写 cgroup 文件系统管理 session 级资源：
+ * - attachPid: echo <pid> > cgroup.procs
+ * - kill: echo 1 > cgroup.kill
+ * - stats: 读 cpu.stat / memory.current / io.stat / pids.current
+ * - close: 轮询 cgroup.procs → rmdir
+ */
+
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { ResourceStats, RuntimeResourceScope } from './interface'
+import { parseCpuStat, parseIoStat, parseMemoryCurrent, parsePidsCurrent } from './utils'
+
+/** close 时轮询 cgroup.procs 为空的超时 (ms) */
+const CLOSE_POLL_TIMEOUT_MS = 5_000
+/** close 轮询间隔 (ms) */
+const CLOSE_POLL_INTERVAL_MS = 100
+
+export class CgroupResourceScope implements RuntimeResourceScope {
+  readonly sessionId: string
+  private readonly cgroupPath: string
+
+  constructor(cgroupPath: string, sessionId: string) {
+    this.cgroupPath = cgroupPath
+    this.sessionId = sessionId
+  }
+
+  async attachPid(pid: number): Promise<void> {
+    await writeFile(join(this.cgroupPath, 'cgroup.procs'), String(pid))
+  }
+
+  async kill(): Promise<void> {
+    await writeFile(join(this.cgroupPath, 'cgroup.kill'), '1')
+  }
+
+  async stats(): Promise<ResourceStats> {
+    const cpuContent = await this.readOptional('cpu.stat')
+    const cpuStat = parseCpuStat(cpuContent)
+
+    const memCurrent = parseMemoryCurrent(await this.readOptional('memory.current'))
+
+    let memPeak = memCurrent
+    try {
+      const peakContent = await this.readOptional('memory.peak')
+      if (peakContent) {
+        const peak = parseInt(peakContent.trim(), 10)
+        if (!isNaN(peak) && peak > 0) memPeak = peak
+      }
+    } catch {
+      // memory.peak 在旧内核上不存在，fallback 到 memory.current
+    }
+
+    const pidsCurrent = parsePidsCurrent(await this.readOptional('pids.current'))
+
+    const ioContent = await this.readOptional('io.stat')
+    const ioStats = parseIoStat(ioContent)
+
+    return {
+      cpuUsageUsec: cpuStat.usageUsec,
+      cpuThrottledUsec: cpuStat.throttledUsec,
+      cpuNrThrottled: cpuStat.nrThrottled,
+      memoryCurrent: memCurrent,
+      memoryPeak: memPeak,
+      pidsCurrent,
+      ioStats,
+    }
+  }
+
+  async close(): Promise<void> {
+    const procsPath = join(this.cgroupPath, 'cgroup.procs')
+    const deadline = Date.now() + CLOSE_POLL_TIMEOUT_MS
+
+    // 轮询等待 cgroup.procs 为空
+    while (Date.now() < deadline) {
+      try {
+        const content = await readFile(procsPath, 'utf-8')
+        if (content.trim() === '') break
+      } catch {
+        // 文件不存在 = 进程已清空
+        break
+      }
+      await sleep(CLOSE_POLL_INTERVAL_MS)
+    }
+
+    // 删除 cgroup 目录（空目录才可删除）
+    await rm(this.cgroupPath, { recursive: true, force: true })
+  }
+
+  /** 读取 cgroup 文件，文件不存在或读取失败时返回空字符串 */
+  private async readOptional(filename: string): Promise<string> {
+    try {
+      return await readFile(join(this.cgroupPath, filename), 'utf-8')
+    } catch {
+      return ''
+    }
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}

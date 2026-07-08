@@ -76,6 +76,8 @@ export interface RuntimeSessionOptions {
   /** SDK resume 信号，由 computeSdkResume() 计算后传入。
    *  true → resume 已有 session；false → 新建。 */
   isResume: boolean
+  /** 资源管控 scope（框架注入，Runtime 用 attachPid 挂根进程） */
+  resourceScope?: import('../resources/interface').RuntimeResourceScope
 }
 
 export interface AgentContext {

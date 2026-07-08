@@ -62,6 +62,10 @@ Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
 ExecStart=${cwd}/node_modules/.bin/tsx ${cwd}/src/cli/index.ts daemon run --port ${port}
 KillMode=control-group
 KillSignal=SIGTERM
+	Delegate=cpu io memory pids
+	DelegateSubgroup=daemon
+	CPUAccounting=yes
+	IOAccounting=yes
 TimeoutStopSec=30
 Restart=always
 RestartSec=5
