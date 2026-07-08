@@ -13,20 +13,6 @@ export interface DaemonInfo {
   nodeVersion: string
   registeredRuntimes: string[]
   supportedRuntimes: readonly string[]
-  openCodeServer: {
-    initialized: boolean
-    running: boolean
-    providerCount: number
-  }
-  opencodeAgentCount: number
-  totalAgents: number
-  totalProviders: number
-}
-
-export interface RestartResult {
-  ok: boolean
-  providerCount: number
-  providerIds: string[]
 }
 
 export interface DaemonMemorySession {
@@ -81,9 +67,5 @@ export class DaemonModule {
 
   memory(): Promise<DaemonMemory> {
     return this.#http.post('daemon/memory')
-  }
-
-  restartOpencodeServer(): Promise<RestartResult> {
-    return this.#http.post('daemon/restartOpencodeServer')
   }
 }
