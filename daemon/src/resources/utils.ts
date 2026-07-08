@@ -71,7 +71,7 @@ export function parseCpuStat(content: string): {
     if (spaceIdx < 0) continue
     const key = trimmed.slice(0, spaceIdx)
     const value = parseInt(trimmed.slice(spaceIdx + 1), 10)
-    if (isNaN(value)) continue
+    if (Number.isNaN(value)) continue
     switch (key) {
       case 'usage_usec':
         usageUsec = value
@@ -124,7 +124,7 @@ export function parseIoStat(content: string): IoStatEntry[] {
       if (eqIdx < 0) continue
       const key = field.slice(0, eqIdx)
       const value = parseInt(field.slice(eqIdx + 1), 10)
-      if (isNaN(value)) continue
+      if (Number.isNaN(value)) continue
       switch (key) {
         case 'rbytes':
           entry.rbytes = value

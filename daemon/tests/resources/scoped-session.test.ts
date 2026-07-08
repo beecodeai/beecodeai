@@ -1,7 +1,7 @@
 /**
  * src/resources/scoped-session.ts 单元测试
  */
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { RuntimeResourceScope } from '../../src/resources/interface'
 import { ScopedRuntimeSession } from '../../src/resources/scoped-session'
 import type { IRuntimeSession } from '../../src/runtime/interface'

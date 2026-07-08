@@ -26,10 +26,8 @@ async function main(): Promise<void> {
   console.log(`1. delegated root: ${delegatedRoot}`)
 
   // 检查是否 cgroup v2
-  let isCgroupV2 = false
   try {
-    const controllers = readFileSync('/sys/fs/cgroup/cgroup.controllers', 'utf-8')
-    isCgroupV2 = controllers.length > 0
+    readFileSync('/sys/fs/cgroup/cgroup.controllers', 'utf-8')
     console.log(`   cgroup v2: ${PASS}`)
   } catch {
     console.log(`   cgroup v2: ${FAIL} (cgroup v1 or not Linux)`)
@@ -71,8 +69,9 @@ async function main(): Promise<void> {
     } else {
       console.log(`2. subtree_control: ${FAIL} (无可用控制器)`)
     }
-  } catch (e: any) {
-    console.log(`2. subtree_control: ${FAIL} (${e.message})`)
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e)
+    console.log(`2. subtree_control: ${FAIL} (${msg})`)
   }
 
   // ─── 3. 创建 session cgroup ───
@@ -83,20 +82,20 @@ async function main(): Promise<void> {
   try {
     require('node:fs').mkdirSync(cgroupPath)
     console.log(`3. session cgroup: ${PASS} (${cgroupPath})`)
-  } catch (e: any) {
-    console.log(`3. session cgroup: ${FAIL} (${e.message})`)
+  } catch (e: unknown) {
+    console.log(`3. session cgroup: ${FAIL} (${e instanceof Error ? e.message : String(e)})`)
     process.exit(1)
   }
 
   // ─── 4. 写默认限制 ───
   try {
     require('node:fs').writeFileSync(`${cgroupPath}/cpu.max`, 'max 100000')
-    require('node:fs').writeFileSync(`${cgroupPath}/memory.max`, '8G')
-    require('node:fs').writeFileSync(`${cgroupPath}/memory.high`, '4G')
+    require('node:fs').writeFileSync(`${cgroupPath}/memory.max`, `${8 * 1024 * 1024 * 1024}`)
+    require('node:fs').writeFileSync(`${cgroupPath}/memory.high`, `${4 * 1024 * 1024 * 1024}`)
     require('node:fs').writeFileSync(`${cgroupPath}/pids.max`, '512')
     console.log(`4. limits: ${PASS}`)
-  } catch (e: any) {
-    console.log(`4. limits: ${FAIL} (${e.message})`)
+  } catch (e: unknown) {
+    console.log(`4. limits: ${FAIL} (${e instanceof Error ? e.message : String(e)})`)
   }
 
   // ─── 5. spawn 死循环 + attachPid ───
@@ -114,8 +113,8 @@ async function main(): Promise<void> {
   try {
     require('node:fs').writeFileSync(`${cgroupPath}/cgroup.procs`, String(proc.pid))
     console.log(`6. attachPid: ${PASS}`)
-  } catch (e: any) {
-    console.log(`6. attachPid: ${FAIL} (${e.message})`)
+  } catch (e: unknown) {
+    console.log(`6. attachPid: ${FAIL} (${e instanceof Error ? e.message : String(e)})`)
     proc.kill('SIGKILL')
     cleanup(cgroupPath)
     process.exit(1)
@@ -148,20 +147,24 @@ async function main(): Promise<void> {
     const nrThrottled = parseInt(stats.match(/nr_throttled (\d+)/)?.[1] || '0', 10)
     const throttledUsec = parseInt(stats.match(/throttled_usec (\d+)/)?.[1] || '0', 10)
     if (nrThrottled > 0 || throttledUsec > 0) {
-      console.log(`9. throttling: ${PASS} (nr_throttled=${nrThrottled}, throttled_usec=${throttledUsec})`)
+      console.log(
+        `9. throttling: ${PASS} (nr_throttled=${nrThrottled}, throttled_usec=${throttledUsec})`,
+      )
     } else {
-      console.log(`9. throttling: ？ (nr_throttled=${nrThrottled}, 单核 50% 可能未触发限流，可接受)`)
+      console.log(
+        `9. throttling: ？ (nr_throttled=${nrThrottled}, 单核 50% 可能未触发限流，可接受)`,
+      )
     }
-  } catch (e: any) {
-    console.log(`9. throttling: ${FAIL} (${e.message})`)
+  } catch (e: unknown) {
+    console.log(`9. throttling: ${FAIL} (${e instanceof Error ? e.message : String(e)})`)
   }
 
   // ─── 10. kill 验证 ───
   try {
     require('node:fs').writeFileSync(`${cgroupPath}/cgroup.kill`, '1')
     console.log(`10. cgroup.kill: ${PASS}`)
-  } catch (e: any) {
-    console.log(`10. cgroup.kill: ${FAIL} (${e.message})`)
+  } catch (e: unknown) {
+    console.log(`10. cgroup.kill: ${FAIL} (${e instanceof Error ? e.message : String(e)})`)
     proc.kill('SIGKILL')
   }
 
@@ -208,7 +211,11 @@ function parseCpuUsage(content: string): number {
 function cleanup(cgroupPath: string): void {
   try {
     // 确保 kill 后清理
-    try { require('node:fs').writeFileSync(`${cgroupPath}/cgroup.kill`, '1') } catch {}
+    try {
+      require('node:fs').writeFileSync(`${cgroupPath}/cgroup.kill`, '1')
+    } catch {
+      /* cgroup.kill may fail if already killed */
+    }
     // 简单等待后删除
     const { execSync } = require('node:child_process')
     execSync('sleep 0.3', { stdio: 'ignore' })

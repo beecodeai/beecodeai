@@ -46,7 +46,7 @@ export class CgroupResourceScope implements RuntimeResourceScope {
       const peakContent = await this.readOptional('memory.peak')
       if (peakContent) {
         const peak = parseInt(peakContent.trim(), 10)
-        if (!isNaN(peak) && peak > 0) memPeak = peak
+        if (!Number.isNaN(peak) && peak > 0) memPeak = peak
       }
     } catch {
       // memory.peak 在旧内核上不存在，fallback 到 memory.current

@@ -8,12 +8,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CgroupResourceScope } from './cgroup-scope'
-import type {
-  FallbackReason,
-  ResourceStats,
-  RuntimeCapabilities,
-  RuntimeResourceScope,
-} from './interface'
+import type { FallbackReason, RuntimeCapabilities, RuntimeResourceScope } from './interface'
 import { createNoopScope } from './noop-scope'
 import { enableSubtreeControl, safeSessionId } from './utils'
 
@@ -21,13 +16,14 @@ import { enableSubtreeControl, safeSessionId } from './utils'
 const CGROUP_ROOT = '/sys/fs/cgroup'
 
 /** session cgroup 默认资源限制 */
+const GIB = 1024 * 1024 * 1024
 const DEFAULT_LIMITS = {
   /** CPU 不设硬上限（默认无限，靠监控熔断） */
   cpuMax: 'max 100000',
-  /** 内存软上限 4GB */
-  memoryHigh: '4G',
-  /** 内存硬上限 8GB */
-  memoryMax: '8G',
+  /** 内存软上限 4GB（字节） */
+  memoryHigh: String(4 * GIB),
+  /** 内存硬上限 8GB（字节） */
+  memoryMax: String(8 * GIB),
   /** 最大进程数 */
   pidsMax: '512',
 }
@@ -139,8 +135,16 @@ export class ResourceGuard {
 
     // 启用 subtree_control（idempotent）
     if (!this._isReady) {
-      await this.ensureSubtreeControl()
-      this._isReady = true
+      try {
+        await this.ensureSubtreeControl()
+        this._isReady = true
+      } catch {
+        // controllers-unavailable → 降级 Noop
+        this._fallbackReason = 'controllers-unavailable'
+        const scope = createNoopScope(sessionId, this._fallbackReason)
+        this._currentScope = scope
+        return scope
+      }
     }
 
     // 创建 session cgroup
@@ -169,19 +173,25 @@ export class ResourceGuard {
 
   /** 写入 session cgroup 默认资源限制 */
   private async writeDefaultLimits(cgroupPath: string): Promise<void> {
-    // 这些写入可能因控制器未启用而失败 — 不阻塞 scope 创建
+    // 这些写入可能因控制器未启用而失败
     const limits: Array<[string, string]> = [
       ['cpu.max', DEFAULT_LIMITS.cpuMax],
       ['memory.high', DEFAULT_LIMITS.memoryHigh],
       ['memory.max', DEFAULT_LIMITS.memoryMax],
       ['pids.max', DEFAULT_LIMITS.pidsMax],
     ]
+    let failures = 0
     for (const [file, value] of limits) {
       try {
         await writeFile(join(cgroupPath, file), value)
       } catch {
-        // 控制器不可用时静默跳过
+        failures++
       }
+    }
+    if (failures > 0) {
+      console.warn(
+        `[ResourceGuard] ${failures}/${limits.length} default limits failed for session cgroup ${cgroupPath}`,
+      )
     }
   }
 }
