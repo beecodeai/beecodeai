@@ -9,7 +9,6 @@ export const Methods = {
     ping: 'daemon/ping',
     info: 'daemon/info',
     memory: 'daemon/memory',
-    restartOpencodeServer: 'daemon/restartOpencodeServer',
   },
   modelProvider: {
     list: 'model-provider/list',

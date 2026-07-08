@@ -27,11 +27,7 @@ import {
   handleCollectionUpdate,
 } from './handlers/collection'
 import { handleCommentCreate, handleCommentList } from './handlers/comment'
-import {
-  handleDaemonInfo,
-  handleDaemonMemory,
-  handleOpencodeServerRestart,
-} from './handlers/daemon'
+import { handleDaemonInfo, handleDaemonMemory } from './handlers/daemon'
 import { handlePing } from './handlers/heartbeat'
 import {
   handleModelProviderCreate,
@@ -90,7 +86,6 @@ export function createRouter(): Router {
   router.register(Methods.daemon.ping, handlePing)
   router.register(Methods.daemon.info, handleDaemonInfo)
   router.register(Methods.daemon.memory, handleDaemonMemory)
-  router.register(Methods.daemon.restartOpencodeServer, handleOpencodeServerRestart)
 
   // model-provider CRUD + sync
   router.register(Methods.modelProvider.list, handleModelProviderList)

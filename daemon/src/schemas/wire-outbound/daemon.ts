@@ -1,8 +1,8 @@
 /**
  * Wire outbound — daemon 管理返回值 schema
  *
- * POST /api/daemon/info → DaemonInfoSchema
- * POST /api/daemon/restartOpencodeServer → RestartResultSchema
+ * POST /api/daemon/info   → DaemonInfoSchema
+ * POST /api/daemon/memory → DaemonMemorySchema
  */
 
 import { z } from 'zod'
@@ -14,33 +14,12 @@ export const DaemonInfoSchema = z.object({
   nodeVersion: z.string(),
   registeredRuntimes: z.array(z.string()),
   supportedRuntimes: z.array(z.string()),
-  /** 向后兼容：聚合所有 opencode 协议族 server 的概览状态 */
-  openCodeServer: z.object({
-    initialized: z.boolean(),
-    running: z.boolean(),
-    providerCount: z.number().int().nonnegative(),
-  }),
-  /** 新增：per-command server 详情（opencode / mimo） */
-  openCodeServers: z.record(
-    z.string(),
-    z.object({
-      providerCount: z.number().int().nonnegative(),
-      running: z.boolean(),
-    }),
-  ),
   opencodeAgentCount: z.number().int().nonnegative(),
   mimoAgentCount: z.number().int().nonnegative().optional(),
   totalAgents: z.number().int().nonnegative(),
   totalProviders: z.number().int().nonnegative(),
 })
 export type DaemonInfoOut = z.infer<typeof DaemonInfoSchema>
-
-export const RestartResultSchema = z.object({
-  ok: z.literal(true),
-  providerCount: z.number().int().nonnegative(),
-  providerIds: z.array(z.string()),
-})
-export type RestartResultOut = z.infer<typeof RestartResultSchema>
 
 // ─── daemon/memory ───────────────────────────────────────────────────
 

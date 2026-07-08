@@ -2,9 +2,14 @@
  * OpenCode 协议家族共享 helper — OpenCode / MiMo / Kilo 共用
  *
  * per-session server: 每个 session 启动独立 server 进程，生命周期绑定 session。
+ * OpenCode session 数据持久化在磁盘（opencode.db），新 server 可读取旧 session。
  * OpenCodeRuntime 和 MimoRuntime 都是薄壳，委托本文件的函数。
  */
 
+import { getAgent } from '../../db/agents'
+import { getDatabase } from '../../db/database'
+import { getModelProvider } from '../../db/model-providers'
+import { getSession } from '../../db/sessions'
 import { resolveProviderModelInfo } from '../../services/model-utils'
 import {
   buildOpencodeProviderFromEnv,
@@ -14,17 +19,50 @@ import type { IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
 
 /**
- * per-session server 模式下，daemon 重启后 server 进程一定不存在，
- * 无法 resume。直接返回 false，不走任何 server 查询。
+ * 检查 OpenCode session 是否可恢复。
  *
- * @param _serveCommand — 保留参数兼容旧签名
- * @param _daemonSessionId — 保留参数兼容旧签名
+ * 从 DB 取 runtime_session_id → 临时启动 per-session server →
+ * session.get(id) 验证 → close 临时 server → 返回 true/false。
+ * 失败（session 不存在 / server 启动失败）返回 false，不泄漏进程。
+ *
+ * @param serveCommand — CLI 命令名（'opencode' | 'mimo'）
+ * @param daemonSessionId — daemon 的 sessions.id
  */
 export async function canResumeOpencodeSession(
-  _serveCommand: string,
-  _daemonSessionId: string,
+  serveCommand: string,
+  daemonSessionId: string,
 ): Promise<boolean> {
-  return false
+  try {
+    const db = getDatabase()
+    const sessionRow = getSession(db, daemonSessionId)
+    if (!sessionRow?.runtime_session_id) return false
+
+    // 获取 agent 的 provider 配置（启动 per-session server 需要）
+    const agent = getAgent(db, sessionRow.agent_id)
+    if (!agent?.provider_id) return false
+
+    const provider = getModelProvider(db, agent.provider_id)
+    if (!provider) return false
+
+    const providerConfig = buildOpencodeProviderFromEnv(agent.provider_id, provider.env)
+    if (!providerConfig) return false
+
+    // 临时启动 per-session server，验证 session 是否存在
+    const server = await createPerSessionServer(serveCommand, [providerConfig])
+    try {
+      const { createOpencodeClient } = await import('@opencode-ai/sdk')
+      const client = createOpencodeClient({
+        baseUrl: server.url,
+        directory: sessionRow.workdir,
+      })
+      await client.session.get({ path: { id: sessionRow.runtime_session_id } })
+      return true
+    } finally {
+      server.close() // 临时 server 立即关闭，不泄漏
+    }
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -89,7 +127,7 @@ export async function createOpencodeCompatibleSession(
       opencodeSessionId = session.data!.id
     }
   } catch (err) {
-    // session 创建失败 → 关闭 server 和 client
+    // session 创建失败 → 关闭 server，防止进程泄漏
     server.close()
     throw err
   }

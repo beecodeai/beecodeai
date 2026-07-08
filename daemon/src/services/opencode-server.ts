@@ -323,61 +323,6 @@ export function buildOpencodeProviders(
   return result
 }
 
-// ─── deprecated shared pool no-ops ────────────────────────────────────
-
-/**
- * @deprecated 共享 server pool 已移除，per-session server 在 session 创建时自动启动。
- * 保留此空实现仅供 server.ts stop 路径兼容调用。
- */
-export async function closeOpencodeServer(_serveCommand?: string): Promise<void> {
-  // no-op: per-session servers are closed by OpenCodeRuntimeSession
-}
-
-/**
- * @deprecated 共享 server pool 已移除。
- * 保留此 no-op 供 daemon/restartOpencodeServer handler 兼容。
- */
-export async function restartOpencodeServer(
-  _providersMap: Map<string, OpencodeProviderConfig[]>,
-): Promise<void> {
-  // no-op: new sessions automatically get fresh servers
-}
-
-/**
- * @deprecated 共享 server pool 已移除，始终返回空状态。
- * 保留供 daemon/info handler 兼容。
- */
-export function getOpencodeServerStatus(): Record<
-  string,
-  { providerCount: number; running: boolean }
-> {
-  return {}
-}
-
-/**
- * @deprecated 共享 server pool 已移除。per-session server 在 session 创建时自动启动。
- * 切勿调用此函数 — 调用会抛错以暴露未迁移的旧代码。
- */
-export async function getOpencodeServerUrl(serveCommand: string = 'opencode'): Promise<string> {
-  throw new Error(
-    `getOpencodeServerUrl("${serveCommand}") is removed. ` +
-      `Use createPerSessionServer() for per-session servers instead.`,
-  )
-}
-
-/**
- * @deprecated 共享 server pool 已移除。per-session server 在 session 创建时自动启动。
- * 切勿调用此函数 — 调用会抛错以暴露未迁移的旧代码。
- */
-export function initOpencodeServer(
-  _serveCommand: string,
-  _providers: OpencodeProviderConfig[],
-): void {
-  throw new Error(
-    'initOpencodeServer() is removed. Use createPerSessionServer() for per-session servers instead.',
-  )
-}
-
 // ─── private helpers ────────────────────────────────────────────────
 
 /** 轮询健康检查直到 server 就绪或超时 */

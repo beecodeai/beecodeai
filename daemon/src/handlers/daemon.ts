@@ -1,8 +1,8 @@
 /**
  * Daemon 管理 handler
  *
- * POST /api/daemon/info                    — 查询 daemon 内部状态
- * POST /api/daemon/restartOpencodeServer   — @deprecated 共享 server 已移除，保留 no-op
+ * POST /api/daemon/info    — 查询 daemon 内部状态
+ * POST /api/daemon/memory  — 查询 daemon 内存使用
  */
 
 import { createRequire } from 'node:module'
@@ -18,8 +18,6 @@ import {
   DaemonInfoSchema,
   type DaemonMemoryOut,
   DaemonMemorySchema,
-  type RestartResultOut,
-  RestartResultSchema,
 } from '../schemas/wire-outbound/daemon'
 import { buildSessionInfoList, getMemoryReport } from '../services/memory-service'
 
@@ -31,17 +29,8 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
   const agents = listAgents(db)
   const providers = listModelProviders(db)
 
-  // opencode agent 数量
   const opencodeAgentCount = agents.filter((a) => a.runtime_type === 'opencode').length
   const mimoAgentCount = agents.filter((a) => a.runtime_type === 'mimocode').length
-
-  // 共享 server pool 已移除，始终返回空状态（前端未删字段前保留兼容）
-  const aggregateOpenCodeServer = {
-    initialized: false,
-    running: false,
-    providerCount: 0,
-  }
-  const openCodeServers: Record<string, { providerCount: number; running: boolean }> = {}
 
   return DaemonInfoSchema.parse({
     version: pkg.version,
@@ -50,28 +39,10 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
     nodeVersion: process.version,
     registeredRuntimes: getRuntimeManager().listRegistered(),
     supportedRuntimes: [...getRuntimeManager().listSupported()],
-    openCodeServer: aggregateOpenCodeServer,
-    openCodeServers,
     opencodeAgentCount,
     mimoAgentCount,
     totalAgents: agents.length,
     totalProviders: providers.length,
-  })
-}
-
-/**
- * @deprecated 共享 server pool 已移除。
- * per-session server 在 session 创建时自动启动，无需手动重启。
- * 保留此 no-op 供旧前端兼容，待前端 [#beecodeai_3] 清理后删除。
- */
-export const handleOpencodeServerRestart: RpcHandler<
-  Record<string, unknown>,
-  RestartResultOut
-> = async () => {
-  return RestartResultSchema.parse({
-    ok: true as const,
-    providerCount: 0,
-    providerIds: [],
   })
 }
 
@@ -84,7 +55,6 @@ export const handleDaemonMemory: RpcHandler<
   const sessionInfos = buildSessionInfoList(sessions)
   const report = getMemoryReport(sessionInfos)
 
-  // 补充 task_title 和 agent_display_name
   for (const entry of report.sessions) {
     const task = getTask(db, entry.task_id)
     if (task) entry.task_title = task.title

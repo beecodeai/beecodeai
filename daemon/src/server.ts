@@ -30,7 +30,6 @@ import { getRuntimeManager } from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
-import { closeOpencodeServer } from './services/opencode-server'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
@@ -261,7 +260,6 @@ export class AgentServer {
     this.stopKeepalive()
     stopRecurringScheduler()
     closeDatabase()
-    await closeOpencodeServer()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {
         ws.terminate()

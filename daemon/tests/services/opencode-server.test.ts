@@ -7,10 +7,6 @@ import type { ModelProviderRow } from '../../src/db/model-providers'
 import {
   buildOpencodeProviderFromEnv,
   buildOpencodeProviders,
-  getOpencodeServerStatus,
-  getOpencodeServerUrl,
-  initOpencodeServer,
-  restartOpencodeServer,
 } from '../../src/services/opencode-server'
 
 function makeProvider(overrides: Partial<ModelProviderRow> = {}): ModelProviderRow {
@@ -245,25 +241,5 @@ describe('buildOpencodeProviderFromEnv', () => {
     })
     expect(result?.apiKey).toBe('sk')
     expect(result?.baseURL).toBe('https://api.example.com')
-  })
-})
-
-// ─── deprecated pool no-ops ──────────────────────────────────────────
-
-describe('deprecated pool no-ops', () => {
-  it('getOpencodeServerStatus 返回 {}', () => {
-    expect(getOpencodeServerStatus()).toEqual({})
-  })
-
-  it('restartOpencodeServer 是 no-op（不抛错）', async () => {
-    await expect(restartOpencodeServer(new Map())).resolves.toBeUndefined()
-  })
-
-  it('getOpencodeServerUrl 抛错', async () => {
-    await expect(getOpencodeServerUrl('opencode')).rejects.toThrow('removed')
-  })
-
-  it('initOpencodeServer 抛错', () => {
-    expect(() => initOpencodeServer('opencode', [])).toThrow('removed')
   })
 })

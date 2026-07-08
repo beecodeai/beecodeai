@@ -135,11 +135,51 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // ═══ OpenCode / MiMo 路径：per-session server 无共享 server ═══
-  // per-session server 随 session 关闭而销毁，历史消息查询不可用。
-  // 消息应通过 stream buffer 或前端持久化获取。
+  // ═══ OpenCode / MiMo 路径：临时 per-session server 查询历史 ═══
   if (session.runtime_type === 'opencode' || session.runtime_type === 'mimocode') {
-    return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    if (!session.runtime_session_id) {
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
+
+    try {
+      // 获取 agent provider 配置
+      const agentRow = getAgent(getDatabase(), session.agent_id)
+      if (!agentRow?.provider_id) {
+        return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+      }
+      const provider = getModelProvider(getDatabase(), agentRow.provider_id)
+      if (!provider) {
+        return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+      }
+      const { buildOpencodeProviderFromEnv, createPerSessionServer } = await import(
+        '../services/opencode-server'
+      )
+      const providerConfig = buildOpencodeProviderFromEnv(agentRow.provider_id, provider.env)
+      if (!providerConfig) {
+        return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+      }
+
+      const { runtimeToServeCommand } = await import('../runtime/manager')
+      const serveCommand = runtimeToServeCommand(session.runtime_type)
+
+      // 临时启动 per-session server 查询历史
+      const server = await createPerSessionServer(serveCommand, [providerConfig])
+      try {
+        const { getOpenCodeHistory } = await import('../runtime/opencode/history')
+        const { createOpencodeClient } = await import('@opencode-ai/sdk')
+        const client = createOpencodeClient({ baseUrl: server.url, directory: session.workdir })
+        const result = await getOpenCodeHistory(client, session.runtime_session_id)
+        return SessionMessagesEnvelopeSchema.parse({ messages: result })
+      } finally {
+        server.close()
+      }
+    } catch (e) {
+      console.warn(
+        `[session/getMessages] Failed to get OpenCode history for session ${params.session_id}:`,
+        e instanceof Error ? e.message : String(e),
+      )
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+    }
   }
 
   // ═══ CodeBuddy 路径 ═══
