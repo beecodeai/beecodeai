@@ -18,6 +18,12 @@ export interface TaskCreatedGlobalEvent {
   task: TaskResponse
 }
 
+/** task.updated 全局通知 payload（title/description/recurring 等元数据变更） */
+export interface TaskUpdatedGlobalEvent {
+  type: 'task.updated'
+  task: TaskResponse
+}
+
 /** session.created 全局通知 payload */
 export interface SessionCreatedGlobalEvent {
   type: 'session.created'
@@ -34,5 +40,6 @@ export interface SessionUpdatedGlobalEvent {
 /** v4.3 GlobalStreamEvent 联合类型 */
 export type GlobalStreamEvent =
   | TaskCreatedGlobalEvent
+  | TaskUpdatedGlobalEvent
   | SessionCreatedGlobalEvent
   | SessionUpdatedGlobalEvent

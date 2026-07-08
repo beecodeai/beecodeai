@@ -13,11 +13,11 @@ import { describe, expect, it } from 'vitest'
 import {
   createDefaultDraft,
   draftToRrule,
+  type RecurrenceEnd,
   type RRuleDraft,
   rruleToDraft,
   switchFreq,
   validateDraft,
-  type RecurrenceEnd,
 } from '@/lib/rrule-draft'
 import type { LocalTime } from '@/lib/rrule-utils'
 
@@ -45,17 +45,23 @@ const localTimeArb = fc.record<LocalTime>({
 const weekdayArb = fc.constantFrom('MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' as const)
 
 /** 每周天数集合（1-7 个不重复） */
-const weekdaysArb = fc.set(weekdayArb, { minLength: 1, maxLength: 7, compare: (a, b) => a === b }).map(
-  (s) => [...s].sort((a, b) => ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].indexOf(a) - ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].indexOf(b)),
-)
+const weekdaysArb = fc
+  .set(weekdayArb, { minLength: 1, maxLength: 7, compare: (a, b) => a === b })
+  .map((s) =>
+    [...s].sort(
+      (a, b) =>
+        ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].indexOf(a) -
+        ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].indexOf(b),
+    ),
+  )
 
 /** 每月日期（-31 到 31，不含 0） */
 const dayOfMonthArb = fc.integer({ min: -31, max: 31 }).filter((d) => d !== 0)
 
 /** 每月日期列表（1-5 个） */
-const daysOfMonthArb = fc.set(dayOfMonthArb, { minLength: 1, maxLength: 5, compare: (a, b) => a === b }).map(
-  (s) => [...s],
-)
+const daysOfMonthArb = fc
+  .set(dayOfMonthArb, { minLength: 1, maxLength: 5, compare: (a, b) => a === b })
+  .map((s) => [...s])
 
 /** 结束条件 */
 const endArb = fc.oneof(
@@ -151,7 +157,10 @@ describe('rrule-draft — PBT', () => {
 
           // freq-specific 字段
           if (draft.kind === 'weekly' && restored.kind === 'weekly') {
-            if (sortedWeekdays(restored.weekdays).join(',') !== sortedWeekdays(draft.weekdays).join(',')) {
+            if (
+              sortedWeekdays(restored.weekdays).join(',') !==
+              sortedWeekdays(draft.weekdays).join(',')
+            ) {
               return false
             }
           }

@@ -82,6 +82,7 @@ export function TaskEdit() {
     try {
       await updateTask(id, {
         title: data.title,
+        description: data.description,
         isRecurring: data.isRecurring,
         recurrenceRule: data.recurrenceRule,
         dtstart: data.dtstart,
@@ -101,6 +102,7 @@ export function TaskEdit() {
       <TaskForm
         initialData={{
           title: task.title,
+          description: task.description || undefined,
           repoId: task.repoId,
           isRecurring: task.isRecurring,
           recurrenceRule: task.recurrenceRule,

@@ -75,6 +75,7 @@ export interface TaskActions {
     id: string,
     updates: {
       title?: string
+      description?: string
       stage?: string | null
       isRecurring?: boolean
       recurrenceRule?: string | null
@@ -111,6 +112,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     num: r.num,
     repoId: r.repo_id,
     title: r.title,
+    description: r.description ?? '',
     status: r.status,
     agentIds: r.agent_ids ?? [],
     pausedAgentIds: r.paused_agent_ids ?? [],

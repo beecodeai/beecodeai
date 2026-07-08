@@ -1,7 +1,7 @@
 /**
  * SystemEventCard — 系统事件卡片
  *
- * 渲染非 comment 的 Task 事件（title_changed, stage_changed, agents_updated 等）。
+ * 渲染非 comment 的 Task 事件（stage_changed, agents_updated 等）。
  * 紧凑、居中、灰色样式，区别于 CommentCard 的卡片式布局。
  *
  * 对于有 content 的事件（task_created、stage_changed），使用 CommentCard 展示内容。
@@ -29,8 +29,6 @@ function formatEventText(
   getStageName: (id: string) => string,
 ): string {
   switch (event.type) {
-    case 'title_changed':
-      return `标题从「${event.old_title}」改为「${event.new_title}」`
     case 'stage_changed': {
       const oldStage = event.old_stage ? getStageName(event.old_stage) : '未设置'
       const newStage = event.new_stage ? getStageName(event.new_stage) : '未设置'
@@ -59,11 +57,8 @@ function formatEventText(
       return '重新打开了任务'
     case 'tasks_linked':
       return `关联了 Task #${event.related_task_id}`
-    case 'task_created': {
-      // 兼容 daemon 的 new_title 和 webapp 的 title 字段
-      const title = 'new_title' in event ? event.new_title : event.title
-      return `创建了任务: ${title}`
-    }
+    case 'task_created':
+      return `创建了任务: ${event.title}`
     default:
       return ''
   }

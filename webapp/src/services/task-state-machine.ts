@@ -13,7 +13,6 @@ import type {
   TaskEvent,
   TasksLinkedEvent,
   TaskTriggeredEvent,
-  TitleChangedEvent,
 } from '../lib/schemas/task-events'
 
 type EventHandler = (event: TaskEvent, task: TaskConfig) => TaskConfig
@@ -21,7 +20,6 @@ type EventHandler = (event: TaskEvent, task: TaskConfig) => TaskConfig
 // 事件路由表
 const eventHandlers: Record<string, EventHandler> = {
   task_created: handleTaskCreated,
-  title_changed: handleTitleChanged,
   agents_updated: handleAgentsUpdated,
   stage_changed: handleStageChanged,
   task_closed: handleTaskClosed,
@@ -60,6 +58,7 @@ export function createInitialTaskConfig(): TaskConfig {
     num: 0,
     repoId: '',
     title: '',
+    description: '',
     status: 'open',
     agentIds: [],
     pausedAgentIds: [],
@@ -93,15 +92,6 @@ function handleTaskCreated(event: TaskEvent, task: TaskConfig): TaskConfig {
   }
 }
 
-function handleTitleChanged(event: TaskEvent, task: TaskConfig): TaskConfig {
-  const e = event as TitleChangedEvent
-  return {
-    ...task,
-    title: e.new_title,
-    updatedAt: e.created_at,
-    lastEventId: e.id,
-  }
-}
 function handleAgentsUpdated(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as AgentsUpdatedEvent
   const agentIds = [...task.agentIds]
