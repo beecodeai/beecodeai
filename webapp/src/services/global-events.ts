@@ -35,6 +35,9 @@ export function handleGlobalEvent(event: GlobalStreamEvent | null | undefined): 
     case 'task.created':
       handleTaskCreated(event.task)
       return
+    case 'task.updated':
+      handleTaskUpdated(event.task)
+      return
     case 'session.created':
       handleSessionCreated(event.session)
       return
@@ -71,6 +74,15 @@ function handleTaskCreated(task: TaskResponse | undefined): void {
       console.warn(`[GlobalEvents] task.created subscribe failed for ${task.id}`, err)
     }
   })()
+}
+
+/** task.updated 全局通知：用快照覆盖本地 TaskConfig，不写入 eventLogs */
+function handleTaskUpdated(task: TaskResponse | undefined): void {
+  if (!task?.id) {
+    console.warn('[GlobalEvents] task.updated missing task')
+    return
+  }
+  useTaskStore.getState().addTaskFromApi(task)
 }
 
 function handleSessionCreated(session: SessionRow | undefined): void {

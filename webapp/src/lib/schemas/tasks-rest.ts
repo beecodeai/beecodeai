@@ -7,6 +7,7 @@ export interface TaskResponse {
   num: number
   repo_id: string
   title: string
+  description?: string
   status: 'open' | 'closed'
   agent_ids: string[]
   /** 暂停（待命）的 agent ID 列表，与 agent_ids 互斥 */
@@ -42,6 +43,7 @@ export interface CreateTaskParams {
 export interface UpdateTaskParams {
   id: string
   title?: string
+  description?: string
   stage?: string | null
   author_id: string
   author_type: 'human' | 'agent'

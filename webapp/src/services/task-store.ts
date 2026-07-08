@@ -166,6 +166,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const res = await client.task.update({
       id,
       title: updates.title,
+      description: updates.description,
       stage: updates.stage,
       is_recurring: updates.isRecurring,
       recurrence_rule: updates.recurrenceRule,

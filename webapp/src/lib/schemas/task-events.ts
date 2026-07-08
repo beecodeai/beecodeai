@@ -7,7 +7,6 @@
 
 export type TaskEvent =
   | TaskCreatedEvent
-  | TitleChangedEvent
   | AgentsUpdatedEvent
   | StageChangedEvent
   | TaskClosedEvent
@@ -28,18 +27,6 @@ export interface TaskCreatedEvent {
   repo_id: string
   /** 任务描述（合并自 description → comment 事件） */
   content?: string
-}
-
-export interface TitleChangedEvent {
-  id: number
-  task_id: string
-  type: 'title_changed'
-  author_id: string | null
-  author_type: 'human' | 'agent' | 'system'
-  created_at: number
-  // 操作数
-  old_title: string
-  new_title: string
 }
 
 export interface AgentsUpdatedEvent {
@@ -132,6 +119,7 @@ export interface TaskConfig {
   num: number
   repoId: string
   title: string
+  description: string
   status: 'open' | 'closed'
   agentIds: string[]
   /** 暂停（待命）的 agent ID 列表，与 agentIds 互斥 */
