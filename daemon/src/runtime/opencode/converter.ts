@@ -179,7 +179,15 @@ function convertToolPart(part: Record<string, unknown>): RuntimeMessage[] {
   }
 
   if (status === 'error') {
-    const error = (state.error as string) || 'Unknown error'
+    const rawError = state.error
+    let error: string
+    if (typeof rawError === 'string') {
+      error = rawError
+    } else if (rawError !== undefined && rawError !== null) {
+      error = JSON.stringify(rawError)
+    } else {
+      error = 'Unknown error'
+    }
     return [{ type: 'tool_result', tool_use_id: callID, content: error, is_error: true }]
   }
 

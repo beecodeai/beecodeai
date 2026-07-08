@@ -287,6 +287,60 @@ describe('convertPart', () => {
       ])
     })
 
+    it('should stringify non-string error (object)', () => {
+      const part = {
+        type: 'tool',
+        id: 'prt_4a',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        callID: 'call_err_obj',
+        tool: 'api',
+        state: {
+          status: 'error',
+          input: {},
+          error: { code: 'ENOENT', message: 'File not found' },
+        },
+      }
+      const result = convertPart(part)
+      expect(result[0].content).toBe('{"code":"ENOENT","message":"File not found"}')
+      expect(result[0].is_error).toBe(true)
+    })
+
+    it('should use "Unknown error" for undefined error', () => {
+      const part = {
+        type: 'tool',
+        id: 'prt_4b',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        callID: 'call_err_undef',
+        tool: 'noop',
+        state: {
+          status: 'error',
+          input: {},
+        },
+      }
+      const result = convertPart(part)
+      expect(result[0].content).toBe('Unknown error')
+    })
+
+    it('should use "Unknown error" for null error', () => {
+      const part = {
+        type: 'tool',
+        id: 'prt_4c',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        callID: 'call_err_null',
+        tool: 'noop',
+        state: {
+          status: 'error',
+          input: {},
+          error: null,
+        },
+      }
+      const result = convertPart(part)
+      expect(result[0].content).toBe('Unknown error')
+    })
+
     it('should skip pending tool part', () => {
       const part = {
         type: 'tool',
