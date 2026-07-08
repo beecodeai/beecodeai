@@ -21,17 +21,25 @@ import { extractMentionedAgentIds, extractMentions } from '../../src/utils/markd
 /** agent/task ID（字母数字 + 下划线 + 连字符） */
 const idArb = fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /^[a-z0-9_-]+$/i.test(s))
 
-/** 随机文本片段（不含 mention 协议、代码块标记、HTML 标记字符） */
-const plainTextArb = fc
-  .string({ minLength: 0, maxLength: 30 })
-  .filter(
-    (s) =>
-      !s.includes('mention://') &&
-      !s.includes('attachment://') &&
-      !s.includes('`') &&
-      !s.includes('<') &&
-      !s.includes('>'),
-  )
+/**
+ * 随机"无关文本"片段。
+ *
+ * 命题"插入无关文本不改变 mention 提取结果"只有在文本真正无关时才成立。
+ * markdown 里很多字符会改变块结构（`<` 起 HTML block、行首 `|`/`:-` 起 table、
+ * 反引号起代码、`#`/`>`/`-` 起块级元素等），这类文本会把相邻的 mention 行卷进
+ * 别的块，从而合法地改变解析结果——它们不是"无关文本"。
+ *
+ * 因此只生成安全字符（字母、数字、中文、空格），从根上保证不构造任何 markdown
+ * 结构；再配合下方用空行隔离，noise 与 mention 行永远处于不同段落。
+ */
+const SAFE_TEXT_UNIT = fc.constantFrom(
+  ...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 '.split(''),
+  '你',
+  '好',
+  '世',
+  '界',
+)
+const plainTextArb = fc.string({ minLength: 0, maxLength: 30, unit: SAFE_TEXT_UNIT })
 
 // ─── 测试 ──────────────────────────────────────────────────────────────
 
@@ -56,9 +64,11 @@ describe('markdown mentions — PBT', () => {
         idArb,
         (noise, agentId) => {
           const mentionLink = `[@${agentId}](mention://agent/${agentId})`
-          // 随机插入 noise 到任意位置
-          const before = noise.join('\n')
-          const content = `${before}\n${mentionLink}\n${noise.join(' ')}`
+          // noise 与 mention 行之间用空行隔开，确保各自是独立段落，
+          // 无关文本不会与 mention 行拼进同一个块。
+          const before = noise.join('\n\n')
+          const after = noise.join('\n\n')
+          const content = `${before}\n\n${mentionLink}\n\n${after}`
           const result = extractMentions(content)
           return result.agent_ids.includes(agentId)
         },
@@ -122,6 +132,22 @@ describe('markdown mentions — PBT', () => {
         const result = extractMentionedAgentIds(content)
         // boss 不应出现
         return !result.includes('boss')
+      }),
+      { numRuns: 500 },
+    )
+  })
+
+  // 属性 7: GFM 表格单元格里的 mention 能被提取（回归：官方 walkTokens 覆盖表格）
+  it('表格单元格里的 agent/task mention 能被提取', () => {
+    fc.assert(
+      fc.property(idArb, idArb, (agentId, taskId) => {
+        const content = [
+          '| 负责人 | 关联任务 |',
+          '| --- | --- |',
+          `| [@${agentId}](mention://agent/${agentId}) | [#${taskId}](mention://task/${taskId}) |`,
+        ].join('\n')
+        const result = extractMentions(content)
+        return result.agent_ids.includes(agentId) && result.task_ids.includes(taskId)
       }),
       { numRuns: 500 },
     )

@@ -5,10 +5,11 @@
  * - Agent: `[@agent_id](mention://agent/agent_id)`
  * - Task:  `[#task_id](mention://task/task_id)`
  *
- * 使用 marked lexer 解析 markdown AST，递归遍历提取 link tokens，
- * 避免正则误匹配。
+ * 使用 marked lexer 解析 markdown AST，用官方 walkTokens 遍历提取 link tokens。
+ * 官方 walkTokens 覆盖所有容器结构（段落、列表、引用块、表格单元格等），
+ * 避免手写遍历漏掉某类容器（曾漏表格 header/rows）；也避免正则误匹配。
  */
-import { lexer, type Token } from 'marked'
+import { lexer, walkTokens } from 'marked'
 
 export interface MentionedAgents {
   agent_ids: string[]
@@ -95,24 +96,4 @@ function parseMentionUrl(href: string): { kind: 'agent' | 'task'; id: string } |
   if (kind === 'agent') return { kind: 'agent', id }
   if (kind === 'task') return { kind: 'task', id }
   return null
-}
-
-/**
- * 递归遍历 marked tokens 树（包括 inline tokens）
- */
-function walkTokens(tokens: Token[], callback: (token: Token) => void): void {
-  for (const token of tokens) {
-    callback(token)
-    if ('tokens' in token && Array.isArray(token.tokens)) {
-      walkTokens(token.tokens as Token[], callback)
-    }
-    if ('items' in token && Array.isArray(token.items)) {
-      for (const item of token.items) {
-        callback(item)
-        if ('tokens' in item && Array.isArray(item.tokens)) {
-          walkTokens(item.tokens as Token[], callback)
-        }
-      }
-    }
-  }
 }
