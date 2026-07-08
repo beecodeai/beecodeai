@@ -19,7 +19,6 @@ import { getModelProvider } from '../db/model-providers'
 import { closeSession, getSession, listSessions } from '../db/sessions'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
-import { isOpencodeFamily, runtimeToServeCommand } from '../runtime/manager'
 import {
   SessionCloseParamsSchema,
   SessionGetContextUsageParamsSchema,
@@ -136,31 +135,11 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // ═══ OpenCode / MiMo 路径：session.messages() REST API ═══
-  if (isOpencodeFamily(session.runtime_type)) {
-    if (!session.runtime_session_id) {
-      // 新建 session 尚未有 opencode/mimo session ID → 返回空
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-
-    const serveCommand = runtimeToServeCommand(session.runtime_type)
-
-    try {
-      const { getOpencodeServerUrl } = await import('../services/opencode-server')
-      const baseUrl = await getOpencodeServerUrl(serveCommand)
-      const { getOpenCodeHistory } = await import('../runtime/opencode/history')
-      const { createOpencodeClient } = await import('@opencode-ai/sdk')
-      const client = createOpencodeClient({ baseUrl, directory: session.workdir })
-      const result = await getOpenCodeHistory(client, session.runtime_session_id)
-      return SessionMessagesEnvelopeSchema.parse({ messages: result })
-    } catch (e) {
-      console.warn(
-        `[session/getMessages] Failed to get OpenCode history for session ${params.session_id}:`,
-        e instanceof Error ? e.message : String(e),
-      )
-      // 降级：返回空消息
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
+  // ═══ OpenCode / MiMo 路径：per-session server 无共享 server ═══
+  // per-session server 随 session 关闭而销毁，历史消息查询不可用。
+  // 消息应通过 stream buffer 或前端持久化获取。
+  if (session.runtime_type === 'opencode' || session.runtime_type === 'mimocode') {
+    return SessionMessagesEnvelopeSchema.parse({ messages: [] })
   }
 
   // ═══ CodeBuddy 路径 ═══

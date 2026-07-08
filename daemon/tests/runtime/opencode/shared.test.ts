@@ -1,5 +1,5 @@
 /**
- * shared.ts 核心逻辑测试 — serveCommand 透传、session 创建/复用
+ * shared.ts 核心逻辑测试 — per-session server 创建、canResume 固定 false
  *
  * 通过 mock 底层依赖验证 createOpencodeCompatibleSession /
  * canResumeOpencodeSession 的关键行为。
@@ -7,37 +7,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
-  mockGetOpencodeServerUrl,
+  mockCreatePerSessionServer,
   mockClientCreate,
-  mockClientGet,
   mockClientSessionCreate,
-  mockGetDatabase,
-  mockGetSession,
+  mockBuildOpencodeProviderFromEnv,
   mockResolveProviderModelInfo,
 } = vi.hoisted(() => ({
-  mockGetOpencodeServerUrl: vi.fn(),
+  mockCreatePerSessionServer: vi.fn(),
   mockClientCreate: vi.fn(),
-  mockClientGet: vi.fn(),
   mockClientSessionCreate: vi.fn(),
-  mockGetDatabase: vi.fn(),
-  mockGetSession: vi.fn(),
+  mockBuildOpencodeProviderFromEnv: vi.fn(),
   mockResolveProviderModelInfo: vi.fn(),
 }))
 
 vi.mock('../../../src/services/opencode-server', () => ({
-  getOpencodeServerUrl: mockGetOpencodeServerUrl,
+  createPerSessionServer: mockCreatePerSessionServer,
+  buildOpencodeProviderFromEnv: mockBuildOpencodeProviderFromEnv,
 }))
 
 vi.mock('@opencode-ai/sdk', () => ({
   createOpencodeClient: (...args: unknown[]) => mockClientCreate(...args),
-}))
-
-vi.mock('../../../src/db/database', () => ({
-  getDatabase: () => mockGetDatabase(),
-}))
-
-vi.mock('../../../src/db/sessions', () => ({
-  getSession: mockGetSession,
 }))
 
 vi.mock('../../../src/services/model-utils', () => ({
@@ -56,7 +45,11 @@ function makeOptions(overrides: Partial<RuntimeSessionOptions> = {}): RuntimeSes
     workdir: '/tmp/test',
     agentId: 'agent-1',
     taskId: 'task-1',
-    providerEnv: { OPENCODE_PROVIDER_ID: 'p1' },
+    providerEnv: {
+      OPENCODE_PROVIDER_ID: 'p1',
+      ANTHROPIC_AUTH_TOKEN: 'sk-test',
+      ANTHROPIC_MODEL: 'model[1m]',
+    },
     input: (async function* () {})(),
     isResume: false,
     ...overrides,
@@ -64,63 +57,54 @@ function makeOptions(overrides: Partial<RuntimeSessionOptions> = {}): RuntimeSes
 }
 
 describe('canResumeOpencodeSession', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockGetOpencodeServerUrl.mockResolvedValue('http://127.0.0.1:9999')
-    mockClientCreate.mockReturnValue({ session: { get: mockClientGet } })
-  })
-
-  it('透传 serveCommand 给 getOpencodeServerUrl', async () => {
-    mockGetDatabase.mockReturnValue({})
-    mockGetSession.mockReturnValue({ runtime_session_id: 'ses_123' })
-    mockClientGet.mockRejectedValue(new Error('not found'))
-
-    await canResumeOpencodeSession('mimo', 'daemon-sid')
-    expect(mockGetOpencodeServerUrl).toHaveBeenCalledWith('mimo')
-  })
-
-  it('无 runtime_session_id → 返回 false', async () => {
-    mockGetDatabase.mockReturnValue({})
-    mockGetSession.mockReturnValue(null)
-
+  it('始终返回 false（per-session server 无共享 server 可验证）', async () => {
     const result = await canResumeOpencodeSession('opencode', 'daemon-sid')
     expect(result).toBe(false)
   })
 
-  it('server API 抛错 → 返回 false', async () => {
-    mockGetDatabase.mockReturnValue({})
-    mockGetSession.mockReturnValue({ runtime_session_id: 'ses_123' })
-    mockClientGet.mockRejectedValue(new Error('not found'))
-
-    const result = await canResumeOpencodeSession('opencode', 'daemon-sid')
+  it('不同 serveCommand 也返回 false', async () => {
+    const result = await canResumeOpencodeSession('mimo', 'daemon-sid')
     expect(result).toBe(false)
-  })
-
-  it('server API 成功 → 返回 true', async () => {
-    mockGetDatabase.mockReturnValue({})
-    mockGetSession.mockReturnValue({ runtime_session_id: 'ses_456' })
-    mockClientGet.mockResolvedValue({ data: { id: 'ses_456' } })
-
-    const result = await canResumeOpencodeSession('opencode', 'daemon-sid')
-    expect(result).toBe(true)
   })
 })
 
 describe('createOpencodeCompatibleSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockGetOpencodeServerUrl.mockResolvedValue('http://127.0.0.1:9999')
-    mockResolveProviderModelInfo.mockReturnValue({ modelID: 'm1', format: 'anthropic' })
+    mockCreatePerSessionServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: vi.fn() })
+    mockBuildOpencodeProviderFromEnv.mockReturnValue({
+      providerId: 'p1',
+      apiKey: 'sk-test',
+      baseURL: 'https://api.test.com',
+      modelID: 'model',
+      format: 'anthropic',
+    })
+    mockResolveProviderModelInfo.mockReturnValue({ modelID: 'model', format: 'anthropic' })
     mockClientCreate.mockReturnValue({
       session: { create: mockClientSessionCreate },
     })
   })
 
-  it('透传 serveCommand 给 getOpencodeServerUrl', async () => {
+  it('透传 serveCommand 给 createPerSessionServer', async () => {
     mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
 
     await createOpencodeCompatibleSession('mimo', makeOptions())
-    expect(mockGetOpencodeServerUrl).toHaveBeenCalledWith('mimo')
+    expect(mockCreatePerSessionServer).toHaveBeenCalledWith('mimo', expect.any(Array))
+  })
+
+  it('调用 createPerSessionServer 传入单 provider 配置', async () => {
+    mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
+
+    await createOpencodeCompatibleSession('opencode', makeOptions())
+    expect(mockCreatePerSessionServer).toHaveBeenCalledWith('opencode', [
+      {
+        providerId: 'p1',
+        apiKey: 'sk-test',
+        baseURL: 'https://api.test.com',
+        modelID: 'model',
+        format: 'anthropic',
+      },
+    ])
   })
 
   it('新建 session（无 extSessionId）→ 调用 client.session.create', async () => {
@@ -167,5 +151,51 @@ describe('createOpencodeCompatibleSession', () => {
       makeOptions({ agentContext: ctx }),
     )
     expect(result.sessionId).toBe('test-sid')
+  })
+
+  it('无 OPENCODE_PROVIDER_ID → 抛错', async () => {
+    await expect(
+      createOpencodeCompatibleSession('opencode', makeOptions({ providerEnv: {} })),
+    ).rejects.toThrow('Missing OPENCODE_PROVIDER_ID')
+  })
+
+  it('buildOpencodeProviderFromEnv 返回 undefined → 抛错', async () => {
+    mockBuildOpencodeProviderFromEnv.mockReturnValue(undefined)
+
+    await expect(createOpencodeCompatibleSession('opencode', makeOptions())).rejects.toThrow(
+      'Failed to build provider config',
+    )
+  })
+
+  it('createPerSessionServer 失败 → 抛错', async () => {
+    mockCreatePerSessionServer.mockRejectedValue(new Error('Server spawn failed'))
+
+    await expect(createOpencodeCompatibleSession('opencode', makeOptions())).rejects.toThrow(
+      'Failed to start per-session',
+    )
+  })
+
+  it('client 创建失败 → close server 防止泄漏', async () => {
+    const mockClose = vi.fn()
+    mockCreatePerSessionServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: mockClose })
+    mockClientCreate.mockImplementation(() => {
+      throw new Error('Client creation failed')
+    })
+
+    await expect(createOpencodeCompatibleSession('opencode', makeOptions())).rejects.toThrow(
+      'Client creation failed',
+    )
+    expect(mockClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('session.create 失败 → close server 防止泄漏', async () => {
+    const mockClose = vi.fn()
+    mockCreatePerSessionServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: mockClose })
+    mockClientSessionCreate.mockRejectedValue(new Error('Session create failed'))
+
+    await expect(createOpencodeCompatibleSession('opencode', makeOptions())).rejects.toThrow(
+      'Session create failed',
+    )
+    expect(mockClose).toHaveBeenCalledTimes(1)
   })
 })

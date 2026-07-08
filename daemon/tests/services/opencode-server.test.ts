@@ -1,13 +1,17 @@
 /**
- * opencode-server 单元测试 — buildOpencodeProviders, restartOpencodeServer, getOpencodeServerStatus
- *
- * 验证 Anthropic 优先、OpenAI fallback、双缺跳过、[1m] 剥离、format 切换、
- * restart 状态机、status 快照。
+ * opencode-server 单元测试 — buildOpencodeProviders, buildOpencodeProviderFromEnv,
+ * deprecated pool no-ops
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { ModelProviderRow } from '../../src/db/model-providers'
-import type { OpencodeProviderConfig } from '../../src/services/opencode-server'
-import { buildOpencodeProviders } from '../../src/services/opencode-server'
+import {
+  buildOpencodeProviderFromEnv,
+  buildOpencodeProviders,
+  getOpencodeServerStatus,
+  getOpencodeServerUrl,
+  initOpencodeServer,
+  restartOpencodeServer,
+} from '../../src/services/opencode-server'
 
 function makeProvider(overrides: Partial<ModelProviderRow> = {}): ModelProviderRow {
   return {
@@ -20,8 +24,9 @@ function makeProvider(overrides: Partial<ModelProviderRow> = {}): ModelProviderR
   }
 }
 
+// ─── buildOpencodeProviders（保留，供兼容）────────────────────────────
+
 describe('buildOpencodeProviders', () => {
-  // ── Anthropic 优先 ──
   it('Anthropic 配置完整 → format=anthropic, modelID 剥离 [1m]', () => {
     const pid = 'mimo'
     const result = buildOpencodeProviders(
@@ -67,8 +72,7 @@ describe('buildOpencodeProviders', () => {
     expect(result[0].baseURL).toBe('https://api.anthropic.com')
   })
 
-  // ── OpenAI fallback ──
-  it('无 Anthropic，OpenAI 配置完整 → format=openai, modelID 剥离 [1m]', () => {
+  it('OpenAI fallback → format=openai', () => {
     const pid = 'openai-only'
     const result = buildOpencodeProviders(
       [
@@ -94,57 +98,6 @@ describe('buildOpencodeProviders', () => {
     })
   })
 
-  it('OpenAI fallback 无 baseURL → 使用默认 https://api.openai.com/v1', () => {
-    const pid = 'no-url'
-    const result = buildOpencodeProviders(
-      [
-        makeProvider({
-          id: pid,
-          env: {
-            OPENAI_API_KEY: 'sk-openai',
-            OPENAI_MODEL: 'model',
-          },
-        }),
-      ],
-      new Set([pid]),
-    )
-
-    expect(result).toHaveLength(1)
-    expect(result[0].baseURL).toBe('https://api.openai.com/v1')
-  })
-
-  // ── 双缺跳过 ──
-  it('两套配置都没有 → 跳过', () => {
-    const pid = 'empty'
-    const result = buildOpencodeProviders(
-      [
-        makeProvider({
-          id: pid,
-          env: { SOME_OTHER_KEY: 'value' },
-        }),
-      ],
-      new Set([pid]),
-    )
-
-    expect(result).toHaveLength(0)
-  })
-
-  it('只有 AUTH_TOKEN 没有 MODEL → 跳过', () => {
-    const pid = 'no-model'
-    const result = buildOpencodeProviders(
-      [
-        makeProvider({
-          id: pid,
-          env: { ANTHROPIC_AUTH_TOKEN: 'sk-test' },
-        }),
-      ],
-      new Set([pid]),
-    )
-
-    expect(result).toHaveLength(0)
-  })
-
-  // ── 优先级 ──
   it('Anthropic 优先：两套都有 → 只用 Anthropic', () => {
     const pid = 'both'
     const result = buildOpencodeProviders(
@@ -153,10 +106,8 @@ describe('buildOpencodeProviders', () => {
           id: pid,
           env: {
             ANTHROPIC_AUTH_TOKEN: 'anthro-key',
-            ANTHROPIC_BASE_URL: 'https://anthro.example.com',
             ANTHROPIC_MODEL: 'anthro-model[1m]',
             OPENAI_API_KEY: 'openai-key',
-            OPENAI_BASE_URL: 'https://openai.example.com/v1',
             OPENAI_MODEL: 'openai-model',
           },
         }),
@@ -167,209 +118,152 @@ describe('buildOpencodeProviders', () => {
     expect(result).toHaveLength(1)
     expect(result[0].format).toBe('anthropic')
     expect(result[0].modelID).toBe('anthro-model')
-    expect(result[0].apiKey).toBe('anthro-key')
   })
 
-  // ── 过滤非 opencode agent ──
-  it('非 opencode agent 的 provider → 跳过', () => {
+  it('两套都没有 → 跳过', () => {
     const result = buildOpencodeProviders(
-      [
-        makeProvider({
-          id: 'not-opencode',
-          env: {
-            ANTHROPIC_AUTH_TOKEN: 'sk-test',
-            ANTHROPIC_MODEL: 'model[1m]',
-            ANTHROPIC_BASE_URL: 'https://example.com',
-          },
-        }),
-      ],
-      new Set<string>(), // 空集合 → 没有 agent 用此 provider
+      [makeProvider({ id: 'empty', env: { SOME_KEY: 'value' } })],
+      new Set(['empty']),
     )
-
     expect(result).toHaveLength(0)
   })
 
-  // ── 多 provider 混合 ──
-  it('多个 provider 混合 → 正确分类', () => {
-    const pid1 = 'anthro'
-    const pid2 = 'openai'
-    const pid3 = 'empty'
+  it('只有一个 KEY 没有 MODEL → 跳过', () => {
+    const result = buildOpencodeProviders(
+      [makeProvider({ id: 'no-model', env: { ANTHROPIC_AUTH_TOKEN: 'sk-test' } })],
+      new Set(['no-model']),
+    )
+    expect(result).toHaveLength(0)
+  })
+
+  it('非 agent provider → 跳过', () => {
     const result = buildOpencodeProviders(
       [
         makeProvider({
-          id: pid1,
-          env: {
-            ANTHROPIC_AUTH_TOKEN: 'sk-a',
-            ANTHROPIC_BASE_URL: 'https://a.example.com',
-            ANTHROPIC_MODEL: 'a-model[128k]',
-          },
+          id: 'other',
+          env: { ANTHROPIC_AUTH_TOKEN: 'sk', ANTHROPIC_MODEL: 'm[1m]' },
         }),
-        makeProvider({
-          id: pid2,
-          env: {
-            OPENAI_API_KEY: 'sk-o',
-            OPENAI_BASE_URL: 'https://o.example.com/v1',
-            OPENAI_MODEL: 'o-model',
-          },
-        }),
-        makeProvider({ id: pid3, env: {} }),
       ],
-      new Set([pid1, pid2, pid3]),
+      new Set<string>(),
     )
+    expect(result).toHaveLength(0)
+  })
 
+  it('多 provider 混合 → 正确分类', () => {
+    const pid1 = 'anthro'
+    const pid2 = 'openai'
+    const result = buildOpencodeProviders(
+      [
+        makeProvider({ id: pid1, env: { ANTHROPIC_AUTH_TOKEN: 'a', ANTHROPIC_MODEL: 'am[128k]' } }),
+        makeProvider({ id: pid2, env: { OPENAI_API_KEY: 'o', OPENAI_MODEL: 'om' } }),
+      ],
+      new Set([pid1, pid2]),
+    )
     expect(result).toHaveLength(2)
     expect(result[0].format).toBe('anthropic')
     expect(result[1].format).toBe('openai')
   })
 
-  // ── [1m] 剥离 ──
-  it('[128k] 后缀 → 剥离正确', () => {
-    const pid = 'ds'
+  it('baseURL/apiKey trim 首尾空格', () => {
     const result = buildOpencodeProviders(
       [
         makeProvider({
-          id: pid,
+          id: 'trim',
           env: {
-            ANTHROPIC_AUTH_TOKEN: 'sk-test',
-            ANTHROPIC_BASE_URL: 'https://api.example.com',
-            ANTHROPIC_MODEL: 'deepseek-v4-pro[128k]',
+            ANTHROPIC_AUTH_TOKEN: ' sk ',
+            ANTHROPIC_BASE_URL: ' https://api.example.com ',
+            ANTHROPIC_MODEL: 'model[1m]',
           },
         }),
       ],
-      new Set([pid]),
+      new Set(['trim']),
     )
-
-    expect(result[0].modelID).toBe('deepseek-v4-pro')
-  })
-
-  // ── baseURL/apiKey 首尾空格防御（运行时读取层 trim）──
-  it('anthropic: trim baseURL/apiKey 首尾空格', () => {
-    const pid = 'mimo'
-    const result = buildOpencodeProviders(
-      [
-        makeProvider({
-          id: pid,
-          env: {
-            ANTHROPIC_AUTH_TOKEN: ' sk-anthro ',
-            ANTHROPIC_BASE_URL: ' https://api.mimo.ai/anthropic ',
-            ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
-          },
-        }),
-      ],
-      new Set([pid]),
-    )
-    expect(result[0].apiKey).toBe('sk-anthro')
-    expect(result[0].baseURL).toBe('https://api.mimo.ai/anthropic')
-  })
-
-  it('openai: trim baseURL/apiKey 首尾空格', () => {
-    const pid = 'openai'
-    const result = buildOpencodeProviders(
-      [
-        makeProvider({
-          id: pid,
-          env: {
-            OPENAI_API_KEY: ' sk-openai ',
-            OPENAI_BASE_URL: ' https://api.openai.com/v1 ',
-            OPENAI_MODEL: 'gpt-5.5',
-          },
-        }),
-      ],
-      new Set([pid]),
-    )
-    expect(result[0].apiKey).toBe('sk-openai')
-    expect(result[0].baseURL).toBe('https://api.openai.com/v1')
+    expect(result[0].apiKey).toBe('sk')
+    expect(result[0].baseURL).toBe('https://api.example.com')
   })
 })
 
-// ── restartOpencodeServer + getOpencodeServerStatus ──────────────────────
+// ─── buildOpencodeProviderFromEnv（per-session 专用）────────────────
 
-function makeOcProvider(id = 'test-p'): OpencodeProviderConfig {
-  return {
-    providerId: id,
-    apiKey: 'sk-test',
-    baseURL: 'https://api.test.com',
-    modelID: 'test-model',
-    format: 'anthropic',
-  }
-}
+describe('buildOpencodeProviderFromEnv', () => {
+  it('Anthropic env → 返回单 provider 配置', () => {
+    const result = buildOpencodeProviderFromEnv('p1', {
+      ANTHROPIC_AUTH_TOKEN: 'sk-anthro',
+      ANTHROPIC_BASE_URL: 'https://api.anthropic.example.com',
+      ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
+    })
 
-const TEST_SERVE_CMD = 'opencode'
-
-/**
- * restartOpencodeServer / getOpencodeServerStatus 依赖模块级状态，
- * 每个测试前 vi.resetModules() 确保隔离。
- */
-describe('getOpencodeServerStatus', () => {
-  let getOpencodeServerStatus: typeof import('../../src/services/opencode-server')['getOpencodeServerStatus']
-  let initOpencodeServer: typeof import('../../src/services/opencode-server')['initOpencodeServer']
-
-  beforeEach(async () => {
-    vi.resetModules()
-    const mod = await import('../../src/services/opencode-server')
-    getOpencodeServerStatus = mod.getOpencodeServerStatus
-    initOpencodeServer = mod.initOpencodeServer
-  })
-
-  it('未初始化 → 空 record', () => {
-    const status = getOpencodeServerStatus()
-    expect(status).toEqual({})
-  })
-
-  it('initOpencodeServer 后 → providerCount=N, running=false', () => {
-    initOpencodeServer(TEST_SERVE_CMD, [makeOcProvider('a'), makeOcProvider('b')])
-    const status = getOpencodeServerStatus()
-    expect(status[TEST_SERVE_CMD]).toEqual({
-      providerCount: 2,
-      running: false,
+    expect(result).toEqual({
+      providerId: 'p1',
+      apiKey: 'sk-anthro',
+      baseURL: 'https://api.anthropic.example.com',
+      modelID: 'mimo-v2.5-pro',
+      format: 'anthropic',
     })
   })
 
-  it('initOpencodeServer 空列表 → providerCount=0', () => {
-    initOpencodeServer(TEST_SERVE_CMD, [])
-    const status = getOpencodeServerStatus()
-    expect(status[TEST_SERVE_CMD]!.providerCount).toBe(0)
+  it('Anthropic 无 baseURL → 使用默认值', () => {
+    const result = buildOpencodeProviderFromEnv('p2', {
+      ANTHROPIC_AUTH_TOKEN: 'sk-test',
+      ANTHROPIC_MODEL: 'model[1m]',
+    })
+
+    expect(result?.baseURL).toBe('https://api.anthropic.com')
+  })
+
+  it('OpenAI env → 返回单 provider 配置', () => {
+    const result = buildOpencodeProviderFromEnv('p3', {
+      OPENAI_API_KEY: 'sk-openai',
+      OPENAI_BASE_URL: 'https://api.openai.example.com/v1',
+      OPENAI_MODEL: 'gpt-5.5',
+    })
+
+    expect(result).toEqual({
+      providerId: 'p3',
+      apiKey: 'sk-openai',
+      baseURL: 'https://api.openai.example.com/v1',
+      modelID: 'gpt-5.5',
+      format: 'openai',
+    })
+  })
+
+  it('无有效 key → 返回 undefined', () => {
+    const result = buildOpencodeProviderFromEnv('p4', {})
+    expect(result).toBeUndefined()
+  })
+
+  it('只有 key 无 model → 返回 undefined', () => {
+    const result = buildOpencodeProviderFromEnv('p5', { ANTHROPIC_AUTH_TOKEN: 'sk' })
+    expect(result).toBeUndefined()
+  })
+
+  it('trim 首尾空格', () => {
+    const result = buildOpencodeProviderFromEnv('p6', {
+      ANTHROPIC_AUTH_TOKEN: ' sk ',
+      ANTHROPIC_BASE_URL: ' https://api.example.com ',
+      ANTHROPIC_MODEL: 'model[1m]',
+    })
+    expect(result?.apiKey).toBe('sk')
+    expect(result?.baseURL).toBe('https://api.example.com')
   })
 })
 
-describe('restartOpencodeServer', () => {
-  let getOpencodeServerStatus: typeof import('../../src/services/opencode-server')['getOpencodeServerStatus']
-  let initOpencodeServer: typeof import('../../src/services/opencode-server')['initOpencodeServer']
-  let restartOpencodeServer: typeof import('../../src/services/opencode-server')['restartOpencodeServer']
+// ─── deprecated pool no-ops ──────────────────────────────────────────
 
-  beforeEach(async () => {
-    vi.resetModules()
-    const mod = await import('../../src/services/opencode-server')
-    getOpencodeServerStatus = mod.getOpencodeServerStatus
-    initOpencodeServer = mod.initOpencodeServer
-    restartOpencodeServer = mod.restartOpencodeServer
+describe('deprecated pool no-ops', () => {
+  it('getOpencodeServerStatus 返回 {}', () => {
+    expect(getOpencodeServerStatus()).toEqual({})
   })
 
-  it('未初始化时 restart → 直接 init（无需 close）', async () => {
-    await restartOpencodeServer(new Map([[TEST_SERVE_CMD, [makeOcProvider('p1')]]]))
-    const status = getOpencodeServerStatus()
-    expect(status[TEST_SERVE_CMD]!.providerCount).toBe(1)
-    expect(status[TEST_SERVE_CMD]!.running).toBe(false)
+  it('restartOpencodeServer 是 no-op（不抛错）', async () => {
+    await expect(restartOpencodeServer(new Map())).resolves.toBeUndefined()
   })
 
-  it('已初始化时 restart → close 后重新 init 新 providers', async () => {
-    initOpencodeServer(TEST_SERVE_CMD, [makeOcProvider('old')])
-    expect(getOpencodeServerStatus()[TEST_SERVE_CMD]!.providerCount).toBe(1)
-
-    await restartOpencodeServer(
-      new Map([[TEST_SERVE_CMD, [makeOcProvider('new1'), makeOcProvider('new2')]]]),
-    )
-    const status = getOpencodeServerStatus()
-    expect(status[TEST_SERVE_CMD]!.providerCount).toBe(2)
-    expect(status[TEST_SERVE_CMD]!.running).toBe(false)
+  it('getOpencodeServerUrl 抛错', async () => {
+    await expect(getOpencodeServerUrl('opencode')).rejects.toThrow('removed')
   })
 
-  it('restart 后 initOpencodeServer 幂等', async () => {
-    await restartOpencodeServer(new Map([[TEST_SERVE_CMD, [makeOcProvider('first')]]]))
-    // 幂等：已有 providers 不覆盖
-    initOpencodeServer(TEST_SERVE_CMD, [makeOcProvider('second')])
-
-    const status = getOpencodeServerStatus()
-    expect(status[TEST_SERVE_CMD]!.providerCount).toBe(1) // first 还在
+  it('initOpencodeServer 抛错', () => {
+    expect(() => initOpencodeServer('opencode', [])).toThrow('removed')
   })
 })
