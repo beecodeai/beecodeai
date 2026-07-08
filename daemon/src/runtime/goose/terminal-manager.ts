@@ -1,11 +1,14 @@
 /**
  * TerminalManager — ACP terminal 生命周期管理
  *
- * 参考 acpx TerminalManager (MIT License) 的实现模式：
- * - spawn: 直接 spawn → ENOENT 时 /bin/sh -c fallback
- * - 输出缓冲: Buffer + UTF-8 安全截断 + 64KB 上限
- * - 进程终止: process group SIGTERM → 1.5s grace → SIGKILL
- * - env 合并: { ...process.env, ...paramEnv }
+ * spawn 策略（args 路由）：
+ * - args 为空 → 完整 shell 命令 → /bin/sh -c
+ * - args 非空 → 结构化 argv → 直接 spawn
+ * - 直接 spawn 失败不 fallback（避免参数注入）
+ *
+ * 输出缓冲: Buffer + UTF-8 安全截断 + 64KB 上限
+ * 进程终止: process group SIGTERM → 1.5s grace → SIGKILL
+ * env 合并: { ...process.env, ...paramEnv }
  */
 
 import type { ChildProcess } from 'node:child_process'
@@ -26,10 +29,8 @@ import type {
 } from '@agentclientprotocol/sdk'
 import {
   DEFAULT_OUTPUT_BYTE_LIMIT,
-  isNotFoundError,
   KILL_GRACE_MS,
   sleep,
-  toCommandLine,
   toEnvObject,
   trimToUtf8Boundary,
   waitForSpawn,
@@ -118,28 +119,26 @@ export class TerminalManager {
       })
     }
 
-    // 直接 spawn → ENOENT 时 /bin/sh -c fallback（acpx 模式）
-    try {
-      const child = spawn(params.command, params.args ?? [], {
-        cwd,
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        detached: true,
-      })
-      await waitForSpawn(child)
-      setupProcess(child, true)
-    } catch (err) {
-      if (!isNotFoundError(err)) throw err
-      const commandLine = toCommandLine(params.command, params.args)
-      const child = spawn('/bin/sh', ['-c', commandLine], {
-        cwd,
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        detached: true,
-      })
-      await waitForSpawn(child)
-      setupProcess(child, true)
-    }
+    // args 路由：空 → /bin/sh -c；非空 → 直接 spawn（不 fallback）
+    const args = params.args ?? []
+    const usesShell = args.length === 0
+
+    const child = usesShell
+      ? spawn('/bin/sh', ['-c', params.command], {
+          cwd,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          detached: true,
+        })
+      : spawn(params.command, args, {
+          cwd,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          detached: true,
+        })
+
+    await waitForSpawn(child)
+    setupProcess(child, usesShell)
 
     this.terminals.set(terminalId, terminal)
     return { terminalId }

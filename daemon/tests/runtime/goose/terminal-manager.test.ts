@@ -101,21 +101,27 @@ describe('TerminalManager', () => {
       expect(c.options.detached).toBe(true)
     })
 
-    it('ENOENT 时 fallback 到 /bin/sh -c，使用 detached', async () => {
-      spawnFailAt = [{ code: 'ENOENT' }, null]
+    it('args 为空时走 /bin/sh -c 路由（shell 模式），使用 detached', async () => {
       const m = new TerminalManager()
-      await m.createTerminal({ sessionId: 's1', command: 'unknown-cmd', args: ['--flag'] })
-      expect(spawnCalls.length).toBe(2)
-      const fb = spawnCalls[1]
-      expect(fb.command).toBe('/bin/sh')
-      expect(fb.args).toEqual(['-c', 'unknown-cmd --flag'])
-      expect(fb.options.detached).toBe(true)
+      // 模拟 Goose 行为：完整 shell 命令塞在 command，args 为空
+      await m.createTerminal({
+        sessionId: 's1',
+        command: 'beecodeai comment create --task-id X --content "hello world"',
+      })
+      expect(spawnCalls.length).toBe(1)
+      const c = spawnCalls[0]
+      expect(c.command).toBe('/bin/sh')
+      expect(c.args).toEqual(['-c', 'beecodeai comment create --task-id X --content "hello world"'])
+      expect(c.options.detached).toBe(true)
     })
 
-    it('非 ENOENT 的 error（如 EACCES）直接 reject', async () => {
+    it('args 非空时直接 spawn 失败（如 EACCES）直接 reject，不 fallback', async () => {
       spawnFailAt = [{ code: 'EACCES' }]
       const m = new TerminalManager()
-      await expect(m.createTerminal({ sessionId: 's1', command: 'nope' })).rejects.toThrow('EACCES')
+      await expect(
+        m.createTerminal({ sessionId: 's1', command: 'nope', args: ['--flag'] }),
+      ).rejects.toThrow('EACCES')
+      expect(spawnCalls.length).toBe(1) // 不 fallback
     })
 
     it('指定 cwd', async () => {
