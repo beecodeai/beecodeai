@@ -10,7 +10,6 @@
  */
 
 import { type ChildProcess, spawn } from 'node:child_process'
-import type { ModelProviderRow } from '../db/model-providers'
 import {
   type ProviderFormat,
   type ResolvedModelInfo,
@@ -276,51 +275,6 @@ export function buildOpencodeProviderFromEnv(
     modelID: info.modelID,
     format: info.format,
   }
-}
-
-/**
- * 从 model_providers 列表构建 opencode provider 配置（批量，用于 daemon 级操作）。
- *
- * @deprecated per-session 路径请使用 buildOpencodeProviderFromEnv()。
- * 本函数保留供测试和兼容（daemon/restartOpencodeServer handler）。
- *
- * Fallback 链（使用共享 resolveProviderModelInfo 确保与 client 端一致）：
- *   1. ANTHROPIC_AUTH_TOKEN 存在 → anthropic format, modelID 从 ANTHROPIC_MODEL 取
- *   2. OPENAI_API_KEY 存在 → openai format, modelID 从 OPENAI_MODEL 取
- *   3. 都不存在 → 跳过此 provider
- *
- * 模型名中的 [1m]/[128k] 后缀由 resolveProviderModelInfo 内部剥离。
- */
-export function buildOpencodeProviders(
-  providers: ModelProviderRow[],
-  agentProviderIds: Set<string>,
-): OpencodeProviderConfig[] {
-  const result: OpencodeProviderConfig[] = []
-
-  for (const p of providers) {
-    if (!agentProviderIds.has(p.id)) continue
-
-    const info: ResolvedModelInfo | undefined = resolveProviderModelInfo(p.env)
-    if (!info) continue
-
-    const isAnthropic = info.format === 'anthropic'
-    const baseURL = (
-      isAnthropic
-        ? p.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com'
-        : p.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'
-    ).trim()
-    const apiKey = (isAnthropic ? p.env.ANTHROPIC_AUTH_TOKEN : p.env.OPENAI_API_KEY).trim()
-
-    result.push({
-      providerId: p.id,
-      apiKey,
-      baseURL,
-      modelID: info.modelID,
-      format: info.format,
-    })
-  }
-
-  return result
 }
 
 // ─── private helpers ────────────────────────────────────────────────
