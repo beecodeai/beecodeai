@@ -8,7 +8,7 @@
  * - close: 轮询 cgroup.procs → rmdir
  */
 
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ResourceStats, RuntimeResourceScope } from './interface'
 import { parseCpuStat, parseIoStat, parseMemoryCurrent, parsePidsCurrent } from './utils'
@@ -84,8 +84,8 @@ export class CgroupResourceScope implements RuntimeResourceScope {
       await sleep(CLOSE_POLL_INTERVAL_MS)
     }
 
-    // 删除 cgroup 目录（空目录才可删除）
-    await rm(this.cgroupPath, { recursive: true, force: true })
+    // 删除 cgroup 目录（cgroup 是空内核目录，用 rmdir 而非 recursive rm）
+    await rmdir(this.cgroupPath)
   }
 
   /** 读取 cgroup 文件，文件不存在或读取失败时返回空字符串 */

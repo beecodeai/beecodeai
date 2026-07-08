@@ -7,12 +7,18 @@
  * 本文件为薄壳 — 核心逻辑在 shared.ts，供 OpenCode / MiMo / Kilo 共用。
  */
 
-import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import {
+  DEFAULT_RUNTIME_CAPABILITIES,
+  type IRuntime,
+  type IRuntimeSession,
+  type RuntimeSessionOptions,
+} from '../interface'
 import { canResumeOpencodeSession, createOpencodeCompatibleSession } from './shared'
 
 export class OpenCodeRuntime implements IRuntime {
   readonly id = 'opencode'
   readonly name = 'OpenCode'
+  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
 
   async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
     return canResumeOpencodeSession('opencode', daemonSessionId)

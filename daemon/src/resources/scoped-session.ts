@@ -46,8 +46,17 @@ export class ScopedRuntimeSession implements IRuntimeSession {
 
   private async cleanup(): Promise<void> {
     if (this.cleanedUp) return
+    try {
+      await this.scope.kill()
+    } catch {
+      /* best-effort */
+    }
+    try {
+      await this.scope.close()
+    } catch {
+      /* best-effort — allow retry on next cleanup call */
+      return
+    }
     this.cleanedUp = true
-    await this.scope.kill()
-    await this.scope.close()
   }
 }

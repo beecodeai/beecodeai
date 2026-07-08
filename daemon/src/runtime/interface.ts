@@ -13,12 +13,22 @@
  */
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { RuntimeCapabilities } from '../resources/interface'
+
+/** 默认 Runtime 能力声明（P2 接入 ResourceScope 后更新为 'attach-pid'） */
+export const DEFAULT_RUNTIME_CAPABILITIES: RuntimeCapabilities = {
+  processIsolation: 'unsupported',
+  hardKill: false,
+  resourceStats: false,
+}
 
 export interface IRuntime {
   /** Runtime 标识符: 'claude' | 'codex' | 'opencode' | ... */
   readonly id: string
   /** 人类可读名称 */
   readonly name: string
+  /** 资源管控能力声明（必填，避免 silent unsupported） */
+  readonly capabilities: RuntimeCapabilities
 
   /**
    * 创建并启动 session。

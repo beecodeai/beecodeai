@@ -16,12 +16,18 @@ import { getBeecodeaiDir } from '../../env-config'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import {
+  DEFAULT_RUNTIME_CAPABILITIES,
+  type IRuntime,
+  type IRuntimeSession,
+  type RuntimeSessionOptions,
+} from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
 
 export class CodexRuntime implements IRuntime {
   readonly id = 'codex'
   readonly name = 'Codex'
+  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // trim 首尾空格（运行时读取层防御，修复已存脏数据如 baseURL 尾空格导致请求 URL 非法）

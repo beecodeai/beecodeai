@@ -9,12 +9,18 @@ import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import { buildAgentSdkOptions } from '../../services/agent-options'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import { buildReplyReminderStopHooks } from '../../services/reply-reminder'
-import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import {
+  DEFAULT_RUNTIME_CAPABILITIES,
+  type IRuntime,
+  type IRuntimeSession,
+  type RuntimeSessionOptions,
+} from '../interface'
 import { ClaudeRuntimeSession } from './ClaudeRuntimeSession'
 
 export class ClaudeRuntime implements IRuntime {
   readonly id = 'claude'
   readonly name = 'Claude Code'
+  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // Claude SDK 深度配置由 buildAgentSdkOptions 构建（Claude 专有）
