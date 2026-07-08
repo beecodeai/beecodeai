@@ -75,7 +75,9 @@ export function buildClaudeSpawn(init: ClaudeSpawnInit): (options: SpawnOptions)
 function failClosedKill(child: ChildProcess): void {
   child.kill('SIGTERM')
   setTimeout(() => {
-    if (!child.killed && child.exitCode === null) {
+    // Node 语义：child.killed 只表示信号已发送，不代表进程已退出。
+    // 用 exitCode/signalCode 判断是否仍存活：两者皆 null = 进程还活着。
+    if (child.exitCode === null && child.signalCode === null) {
       child.kill('SIGKILL')
     }
   }, GRACEFUL_KILL_MS).unref?.()

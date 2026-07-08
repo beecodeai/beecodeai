@@ -22,8 +22,11 @@ function createFakeChild(pid: number | undefined) {
   const child = {
     pid,
     stderr,
+    // Node 语义：kill() 只表示信号已发送，killed 立即为 true，
+    // 进程是否真的退出看 exitCode/signalCode（仍为 null = 仍存活）
     killed: false,
     exitCode: null as number | null,
+    signalCode: null as string | null,
     kill: vi.fn((_signal?: string) => {
       child.killed = true
       return true
@@ -160,10 +163,10 @@ describe('buildClaudeSpawn', () => {
     expect(errSpy).toHaveBeenCalled()
   })
 
-  it('attach reject 后 child 仍存活则升级 SIGKILL', async () => {
+  it('SIGTERM 后仍未退出（killed=true 但 exitCode/signalCode 仍 null）则升级 SIGKILL', async () => {
+    // 用默认 fake：kill 设 killed=true 但不改 exitCode/signalCode（贴合 Node 真实语义），
+    // 模拟进程收到 SIGTERM 后未退出——SIGKILL 必须仍然发出
     const child = createFakeChild(999)
-    // kill 不真正终止（模拟进程未响应 SIGTERM）
-    child.kill = vi.fn(() => true)
     const scope = createMockScope(async () => {
       throw new Error('EACCES')
     })
@@ -180,6 +183,32 @@ describe('buildClaudeSpawn', () => {
 
     expect(child.kill).toHaveBeenCalledWith('SIGTERM')
     expect(child.kill).toHaveBeenCalledWith('SIGKILL')
+  })
+
+  it('SIGTERM 后进程已退出（exitCode 非 null）则不发 SIGKILL', async () => {
+    const child = createFakeChild(999)
+    // 收到 SIGTERM 后进程退出
+    child.kill = vi.fn((_signal?: string) => {
+      child.killed = true
+      child.exitCode = 143 // 128 + SIGTERM
+      return true
+    })
+    const scope = createMockScope(async () => {
+      throw new Error('EACCES')
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const spawnFn = buildClaudeSpawn({
+      resourceScope: scope,
+      stderr: () => {},
+      sessionLabel: 'sess-1',
+      spawnImpl: (() => child) as never,
+    })
+    spawnFn(spawnOpts as never)
+    await vi.runAllTimersAsync()
+
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(child.kill).not.toHaveBeenCalledWith('SIGKILL')
   })
 
   it('child.pid 为 undefined 时不调用 attachPid', async () => {
