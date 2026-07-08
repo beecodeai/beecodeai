@@ -21,7 +21,6 @@ describe('ResourceGuard', () => {
 
   describe('createScope', () => {
     it('creates session cgroup and returns CgroupResourceScope', async () => {
-      // 模拟 delegated root 环境
       await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
@@ -31,12 +30,32 @@ describe('ResourceGuard', () => {
       expect(scope.sessionId).toBe('test-session-123')
       expect(scope).toBeDefined()
 
-      // 验证 session cgroup 目录已创建
       const { stat } = await import('node:fs/promises')
       const sessionDir = join(tmpRoot, 'session-test-session-123')
       await expect(stat(sessionDir)).resolves.toBeDefined()
 
+      // close() expects empty dir (cgroup rmdir); remove limit files first
+      await rm(sessionDir, { recursive: true, force: true })
+      await mkdir(sessionDir)
       await scope.close()
+    })
+
+    it('close() removes empty session cgroup directory', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      const scope = await guard.createScope('test-close')
+
+      // 清空目录后 close 应成功
+      const sessionDir = join(tmpRoot, 'session-test-close')
+      await rm(sessionDir, { recursive: true, force: true })
+      await mkdir(sessionDir)
+
+      await scope.close()
+
+      const { stat } = await import('node:fs/promises')
+      await expect(stat(sessionDir)).rejects.toThrow()
     })
 
     it('enables subtree_control on first creation', async () => {
@@ -46,10 +65,8 @@ describe('ResourceGuard', () => {
       const guard = new ResourceGuard(tmpRoot)
       await guard.createScope('test-1')
 
-      // subtree_control 应已被启用
       const { readFile } = await import('node:fs/promises')
       const sc = await readFile(join(tmpRoot, 'cgroup.subtree_control'), 'utf-8')
-      // 包含我们需要的控制器（顺序可能不同）
       expect(sc).toContain('cpu')
       expect(sc).toContain('memory')
       expect(sc).toContain('pids')
@@ -60,7 +77,7 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope = await guard.createScope('test-limits')
+      await guard.createScope('test-limits')
 
       const { readFile } = await import('node:fs/promises')
       const sessionDir = join(tmpRoot, 'session-test-limits')
@@ -73,8 +90,6 @@ describe('ResourceGuard', () => {
 
       const pidsMax = await readFile(join(sessionDir, 'pids.max'), 'utf-8')
       expect(pidsMax.trim()).toBeTruthy()
-
-      await scope.close()
     })
 
     it('subtree_control enablement is idempotent', async () => {
@@ -83,17 +98,11 @@ describe('ResourceGuard', () => {
 
       const guard = new ResourceGuard(tmpRoot)
       await guard.createScope('test-a')
-      // 第二次 create 不会报错
       await guard.createScope('test-b')
 
-      // 两个 session 目录都存在
       const { stat } = await import('node:fs/promises')
       await expect(stat(join(tmpRoot, 'session-test-a'))).resolves.toBeDefined()
       await expect(stat(join(tmpRoot, 'session-test-b'))).resolves.toBeDefined()
-
-      // 清理
-      const scopeA = await guard.createScope('test-a-extra')
-      await scopeA.close()
     })
 
     it('sanitizes sessionId for directory name', async () => {
@@ -101,21 +110,17 @@ describe('ResourceGuard', () => {
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      const scope = await guard.createScope('a/b:c d')
+      await guard.createScope('a/b:c d')
 
       const { stat } = await import('node:fs/promises')
       await expect(stat(join(tmpRoot, 'session-a-b-c-d'))).resolves.toBeDefined()
-
-      await scope.close()
     })
   })
 
   describe('detectEnvironment', () => {
     it('returns not-delegated when directory is not writable', async () => {
-      // tmpRoot 没有正确的 cgroup 文件，应降级
       const guard = new ResourceGuard(tmpRoot)
       const reason = await guard.detectEnvironment()
-      // 缺少 cgroup.controllers → controllers-unavailable 或 not-delegated
       expect(['not-delegated', 'controllers-unavailable']).toContain(reason)
     })
 
