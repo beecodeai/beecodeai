@@ -18,8 +18,8 @@ import {
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { calculateNextRunAt } from '../services/recurring-rule'
-import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
-import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from './task-event'
+import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
+import { handleTaskEventSync, listTaskEvents } from './task-event'
 import { computeInitialNextRunAt } from './task-recurring'
 
 export const handleTaskList: RpcHandler = async (_ctx, rawParams) => {
@@ -68,6 +68,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
     const row = createTask(txa, {
       repo_id: params.repo_id,
       title: params.title,
+      description: params.description,
       is_recurring: params.is_recurring,
       recurrence_rule: params.recurrence_rule,
       dtstart: params.dtstart,
@@ -75,7 +76,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
       next_run_at: computeInitialNextRunAt(params.recurrence_rule ?? null, params.dtstart),
     })
 
-    // 创建 task_created 事件（description 嵌入 content 字段，避免拆分为两个事件）
+    // 创建 task_created 事件（description 嵌入 content 字段，双写保留创建时描述快照）
     const event: TaskEvent = {
       id: 0, // handleTaskEventSync 会返回含自增 ID 的新事件对象
       task_id: row.id,
@@ -84,7 +85,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
       author_type: params.author_type,
       author_task_id: params.author_task_id ?? null,
       created_at: createdAt,
-      new_title: params.title,
+      title: params.title,
       repo_id: params.repo_id,
       ...(params.description ? { content: params.description } : {}),
     }
@@ -120,23 +121,17 @@ export const handleTaskUpdate: RpcHandler = async (_ctx, rawParams) => {
     throw new RpcError('TaskNotFound', '任务 不存在')
   }
 
-  // 创建 title_changed 事件
-  if (params.title !== undefined) {
-    const event: TaskEvent = {
-      id: 0,
-      task_id: params.id,
-      type: 'title_changed',
-      author_id: params.author_id,
-      author_type: params.author_type,
-      author_task_id: params.author_task_id ?? null,
-      created_at: Date.now(),
-      old_title: task.title,
-      new_title: params.title,
-    }
-    await handleTaskEvent(event)
+  // title 和 description：直接 DB 更新，不走事件溯源，不通知 Agent
+  const directUpdates: Parameters<typeof updateTask>[2] = {}
+
+  if (params.title !== undefined) directUpdates.title = params.title
+  if (params.description !== undefined) directUpdates.description = params.description
+
+  if (Object.keys(directUpdates).length > 0) {
+    updateTask(db, params.id, directUpdates)
   }
 
-  // recurring 字段处理（直接 DB 更新，不走事件溯源）
+  // recurring 字段处理
   if (params.is_recurring !== undefined && params.is_recurring !== task.is_recurring) {
     // is_recurring 状态变更
     if (params.is_recurring) {
@@ -181,7 +176,9 @@ export const handleTaskUpdate: RpcHandler = async (_ctx, rawParams) => {
     }
   }
 
-  // 返回更新后的 Task
+  // 返回更新后的 Task + 广播 task.updated
   const updatedTask = getTask(db, params.id)
-  return TaskRowSchema.parse(updatedTask)
+  const parsed = TaskRowSchema.parse(updatedTask)
+  broadcastTaskUpdated(parsed)
+  return parsed
 }

@@ -63,8 +63,6 @@ const EVENT_DETAIL_FIELDS: [string, string][] = [
   ['created_at', '时间'],
   ['content', '内容'],
   ['title', '标题'],
-  ['old_title', '旧标题'],
-  ['new_title', '新标题'],
   ['agent_id', 'Agent'],
   ['related_task_id', '关联任务'],
 ]
@@ -153,10 +151,12 @@ export function registerTaskCommands(program: Command): void {
     .description('更新任务')
     .requiredOption('--id <id>', '任务 ID')
     .option('--title <title>', '新标题')
+    .option('--description <desc>', '任务描述')
     .action(
-      withErrorHandling(async (opts: { id: string; title?: string }) => {
+      withErrorHandling(async (opts: { id: string; title?: string; description?: string }) => {
         const params: Record<string, unknown> = { id: opts.id, ...author() }
         if (opts.title) params.title = opts.title
+        if (opts.description !== undefined) params.description = opts.description
         const result = await apiCall('task/update', params)
         output(result, (data) => {
           formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)

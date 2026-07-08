@@ -19,7 +19,7 @@ import { calculateNextRunAt } from '../services/recurring-rule'
 import { triggerRecurringTask } from '../services/recurring-task'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEventSync } from './task-event'
-import { closeTaskSessions, collectUserCommentsBeforeAgent } from './task-shared'
+import { closeTaskSessions } from './task-shared'
 
 /**
  * 计算重复任务的初始 next_run_at。
@@ -40,22 +40,20 @@ export function computeInitialNextRunAt(
  *
  * 在调用方的事务内执行：创建新任务 + 写入事件。
  * 广播由调用方在事务提交后统一做。
- *
- * @param description 预收集的用户评论（调用方在事务外收集，避免跨连接读问题）
  */
 export function createNextRecurringInstance(
   tx: DrizzleDb,
   task: ReturnType<typeof getTask> & {},
   closeEvent: TaskEvent,
-  description: string | undefined,
   eventsToBroadcast: TaskEvent[],
 ): ReturnType<typeof getTask> & {} {
   const createdAt = closeEvent.created_at
 
-  // 1. 创建新任务（继承模板配置，agent_ids 默认为空等待触发）
+  // 1. 创建新任务（继承模板配置，含 description，agent_ids 默认为空等待触发）
   const newTask = createTask(tx, {
     repo_id: task.repo_id,
     title: task.title,
+    description: task.description || undefined,
     is_recurring: task.is_recurring,
     recurrence_rule: task.recurrence_rule,
     dtstart: task.dtstart,
@@ -63,7 +61,7 @@ export function createNextRecurringInstance(
     next_run_at: task.next_run_at,
   })
 
-  // 2. task_created 事件（系统自动创建，author 为 system）
+  // 2. task_created 事件（系统自动创建，author 为 system；模板 description 写入 content）
   const createdEvent: TaskEvent = {
     id: 0,
     task_id: newTask.id,
@@ -72,27 +70,13 @@ export function createNextRecurringInstance(
     author_type: 'system',
     author_task_id: null,
     created_at: createdAt + 1,
-    new_title: newTask.title,
+    title: newTask.title,
     repo_id: newTask.repo_id,
+    ...(task.description ? { content: task.description } : {}),
   }
   eventsToBroadcast.push(handleTaskEventSync(createdEvent, tx))
 
-  // 3. 如果有 description，发 comment 事件（系统自动迁移）
-  if (description) {
-    const commentEvent: TaskEvent = {
-      id: 0,
-      task_id: newTask.id,
-      type: 'comment',
-      author_id: null,
-      author_type: 'system',
-      author_task_id: null,
-      created_at: createdAt + 2,
-      content: description,
-    }
-    eventsToBroadcast.push(handleTaskEventSync(commentEvent, tx))
-  }
-
-  // 4. 双向 tasks_linked 事件
+  // 3. 双向 tasks_linked 事件
   const linkEvent1: TaskEvent = {
     id: 0,
     task_id: task.id,
@@ -100,7 +84,7 @@ export function createNextRecurringInstance(
     author_id: null,
     author_type: 'system',
     author_task_id: null,
-    created_at: createdAt + 3,
+    created_at: createdAt + 2,
     related_task_id: newTask.id,
   }
   eventsToBroadcast.push(handleTaskEventSync(linkEvent1, tx))
@@ -112,7 +96,7 @@ export function createNextRecurringInstance(
     author_id: null,
     author_type: 'system',
     author_task_id: null,
-    created_at: createdAt + 4,
+    created_at: createdAt + 3,
     related_task_id: task.id,
   }
   eventsToBroadcast.push(handleTaskEventSync(linkEvent2, tx))
@@ -139,10 +123,7 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
   // 1. 关闭所有关联的未结束 session
   await closeTaskSessions(ctx, db, taskId)
 
-  // 2. 事务前收集用户评论（避免跨连接读问题，与 handleTaskClose 一致）
-  const description = collectUserCommentsBeforeAgent(taskId)
-
-  // 3. 事件写入（task_closed + 链式创建）
+  // 2. 事件写入（task_closed + 链式创建）
   const createdAt = Date.now()
   const closeEvent: TaskEvent = {
     id: 0,
@@ -159,7 +140,7 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
     const txa = tx as unknown as DrizzleDb
     const evt = handleTaskEventSync(closeEvent, txa)
     eventsToBroadcast[0] = evt
-    return createNextRecurringInstance(txa, task, evt, description, eventsToBroadcast)
+    return createNextRecurringInstance(txa, task, evt, eventsToBroadcast)
   })
 
   // 3. 事务提交后统一广播

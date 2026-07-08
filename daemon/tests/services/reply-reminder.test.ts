@@ -273,7 +273,7 @@ describe('createReplyReminderStopHook', () => {
       author_type: 'human',
       author_task_id: null,
       created_at: Date.now(),
-      new_title: '测试任务',
+      title: '测试任务',
       repo_id: 'repo-1',
       content: '任务描述：需要实现 X 功能',
     })

@@ -270,6 +270,7 @@ async function doOpen(
     task: {
       id: task.id,
       title: task.title,
+      description: task.description || undefined,
       stage: task.stage,
       is_recurring: task.is_recurring,
       recurrence_rule: task.recurrence_rule,

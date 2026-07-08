@@ -140,7 +140,7 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
     case 'task_created': {
       const attrs = [
         `author="${author}"`,
-        `title="${escapeAttr(event.new_title)}"`,
+        `title="${escapeAttr(event.title)}"`,
         `repo="${escapeAttr(event.repo_id)}"`,
         `time="${escapeAttr(time)}"`,
       ]
@@ -149,9 +149,6 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       }
       return `<task-created ${attrs.join(' ')} />`
     }
-
-    case 'title_changed':
-      return `<title-changed author="${author}" old="${escapeAttr(event.old_title)}" new="${escapeAttr(event.new_title)}" time="${escapeAttr(time)}" />`
 
     case 'agents_updated': {
       const added = event.added || []
@@ -223,7 +220,7 @@ export function formatBatch(events: TaskEvent[], selfAgentId: string): string {
 
 export interface FirstPromptContext {
   task: Pick<TaskRow, 'id' | 'title'> &
-    Partial<Pick<TaskRow, 'stage' | 'is_recurring' | 'recurrence_rule'>>
+    Partial<Pick<TaskRow, 'stage' | 'is_recurring' | 'recurrence_rule' | 'description'>>
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
 }
@@ -307,6 +304,9 @@ export function buildFirstPrompt(
   const stageHint = resolveStageHint(task)
 
   const lines = ['## 当前任务', '', `- **任务 ID**: ${task.id}`, `- **标题**: ${task.title}`]
+  if (task.description) {
+    lines.push(`- **描述**: ${task.description}`)
+  }
   if (stageHint.taskType) {
     lines.push(`- **任务类型**: ${stageHint.taskType}`)
   }

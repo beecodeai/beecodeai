@@ -97,7 +97,7 @@ describe('broadcast — per-task 推送', () => {
       author_id: null,
       author_type: 'system',
       created_at: 0,
-      new_title: 'T',
+      title: 'T',
       repo_id: 'repo1',
     }
     broadcastTaskEvent(event)

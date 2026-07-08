@@ -14,6 +14,7 @@ export interface TaskRow {
   num: number
   repo_id: string
   title: string
+  description: string
   status: 'open' | 'closed'
   agent_ids: string[]
   last_event_id: number | null
@@ -38,6 +39,7 @@ type TaskDbRow = {
   num: number
   repoId: string
   title: string
+  description: string
   status: string
   agentIds: string
   lastEventId: number | null
@@ -61,6 +63,7 @@ function toTaskRow(row: TaskDbRow): TaskRow {
     num: row.num,
     repo_id: row.repoId,
     title: row.title,
+    description: row.description,
     status: row.status as 'open' | 'closed',
     agent_ids: parseJsonArray(row.agentIds),
     last_event_id: row.lastEventId ?? null,
@@ -120,6 +123,7 @@ export function getTask(db: DrizzleDb, id: string): TaskRow | undefined {
 interface CreateTaskData {
   repo_id: string
   title: string
+  description?: string
   is_recurring?: boolean
   recurrence_rule?: string | null
   dtstart?: number | null
@@ -158,6 +162,7 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
         num,
         repoId: data.repo_id,
         title: data.title,
+        description: data.description ?? '',
         status: 'open',
         agentIds: '[]',
         lastEventId: null,
@@ -180,6 +185,7 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
 
 interface UpdateTaskData {
   title?: string
+  description?: string
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
@@ -195,6 +201,7 @@ export function updateTask(db: DrizzleDb, id: string, data: UpdateTaskData): Tas
   const sets: Record<string, unknown> = { updatedAt: now }
 
   if (data.title !== undefined) sets.title = data.title
+  if (data.description !== undefined) sets.description = data.description
   if (data.isRecurring !== undefined) sets.isRecurring = data.isRecurring ? 1 : 0
   if (data.recurrenceRule !== undefined) sets.recurrenceRule = data.recurrenceRule
   if (data.dtstart !== undefined) sets.dtstart = data.dtstart

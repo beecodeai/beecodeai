@@ -51,6 +51,8 @@ export const tasks = sqliteTable(
     num: integer('num').notNull(),
     repoId: text('repo_id').notNull(),
     title: text('title').notNull(),
+    /** 任务描述/重复任务模板，创建时双写 DB + task_created 事件 content */
+    description: text('description').notNull().default(''),
     status: text('status').notNull().default('open'),
     /** JSON 数组字符串，存储分配的 agent ID 列表 */
     agentIds: text('agent_ids').notNull().default('[]'),

@@ -61,15 +61,25 @@ export interface SessionUpdatedEvent {
   session: SessionRowOut
 }
 
+export interface TaskUpdatedEvent {
+  type: 'task.updated'
+  task: TaskRowOut
+}
+
 /**
  * 全局通知事件（无序列号，不持久化，丢失后拉快照恢复）
  *
  * 仅用于「资源进入/离开 list」级别的信号：
  *  - task.created: 新 task 创建
+ *  - task.updated: task 元数据更新（title/description/recurring 等）
  *  - session.created: 新 session 创建
  *  - session.updated: session 任何字段变化（status/opened/ended_at 等）
  */
-export type GlobalStreamEvent = TaskCreatedEvent | SessionCreatedEvent | SessionUpdatedEvent
+export type GlobalStreamEvent =
+  | TaskCreatedEvent
+  | TaskUpdatedEvent
+  | SessionCreatedEvent
+  | SessionUpdatedEvent
 
 // ─── 全局广播 listeners ──────────────────────────────────────────────
 

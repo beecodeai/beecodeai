@@ -33,7 +33,9 @@ export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get()
   const repoId = task?.repoId ?? ''
 
-  return events.map((row) => toTaskEventResponse(row, repoId))
+  return events
+    .filter((row) => row.type !== 'title_changed') // 历史 title_changed 不再展示
+    .map((row) => toTaskEventResponse(row, repoId))
 }
 
 /**
@@ -145,7 +147,7 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
     return {
       ...base,
       type: 'task_created',
-      new_title: row.newTitle ?? '',
+      title: row.newTitle ?? '',
       repo_id: taskRepoId,
       ...(row.content ? { content: row.content } : {}),
     }
@@ -179,12 +181,11 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
     }
   }
 
+  // 通用兜底：comment / task_closed / task_reopened / tasks_linked
   return {
     ...base,
     type: row.type as TaskEvent['type'],
     content: row.content ?? undefined,
-    old_title: row.oldTitle ?? undefined,
-    new_title: row.newTitle ?? undefined,
     related_task_id: row.relatedTaskId ?? undefined,
   } as TaskEvent
 }

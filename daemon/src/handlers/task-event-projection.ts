@@ -26,15 +26,9 @@ export function applyEventToTask(
     case 'task_created':
       return {
         ...base,
-        title: event.new_title,
+        title: event.title,
         repoId: event.repo_id,
         status: 'open',
-      }
-
-    case 'title_changed':
-      return {
-        ...base,
-        title: event.new_title,
       }
 
     case 'agents_updated': {
