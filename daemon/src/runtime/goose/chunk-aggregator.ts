@@ -38,7 +38,10 @@ export class ChunkAggregator {
 
     if (sessionUpdate === 'agent_message_chunk' || sessionUpdate === 'agent_thought_chunk') {
       const content = update.content as Record<string, unknown> | undefined
-      if (content?.type !== 'text' || typeof content.text !== 'string') return
+      if (content?.type !== 'text' || typeof content.text !== 'string') {
+        this._flushBufferToOutput()
+        return
+      }
 
       const kind: 'text' | 'thinking' =
         sessionUpdate === 'agent_thought_chunk' ? 'thinking' : 'text'
