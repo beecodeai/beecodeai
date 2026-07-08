@@ -446,8 +446,19 @@ export function validateDraft(draft: RRuleDraft): string | null {
   if (draft.kind === 'weekly' && draft.weekdays.length === 0) {
     return '请至少选择一个星期'
   }
-  if (draft.kind === 'monthly' && draft.daysOfMonth.length === 0) {
-    return '请至少选择一个日期'
+  if (draft.kind === 'monthly') {
+    if (draft.daysOfMonth.length === 0) {
+      return '请至少选择一个日期'
+    }
+    // BYMONTHDAY 合法范围 -31~31，不含 0
+    const invalidDay = draft.daysOfMonth.find((d) => d === 0 || d < -31 || d > 31)
+    if (invalidDay !== undefined) {
+      return `日期 ${formatDayOfMonth(invalidDay)} 不合法`
+    }
+    // 日期不能重复
+    if (new Set(draft.daysOfMonth).size !== draft.daysOfMonth.length) {
+      return '日期不能重复'
+    }
   }
   if (draft.end.kind === 'count' && draft.end.count < 1) {
     return '重复次数必须 ≥ 1'
