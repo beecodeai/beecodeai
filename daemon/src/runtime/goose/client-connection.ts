@@ -7,9 +7,92 @@
 
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, resolve } from 'node:path'
 import { Readable, Writable } from 'node:stream'
+import type { ReadTextFileRequest, WriteTextFileRequest } from '@agentclientprotocol/sdk'
 import * as acp from '@agentclientprotocol/sdk'
 import { TerminalManager } from './terminal-manager'
+
+// ─── FS helpers ─────────────────────────────────────────────────────────
+
+/**
+ * 解析文件路径。绝对路径原样返回，相对路径基于 workdir。
+ */
+export function resolveFsPath(rawPath: string, workdir: string): string {
+  if (isAbsolute(rawPath)) return rawPath
+  return resolve(workdir, rawPath)
+}
+
+/**
+ * 读取文本文件内容。
+ *
+ * 支持 line（1-based，0 等同 1）和 limit 分页参数。
+ * 文件不存在或其他 I/O 错误直接抛出。
+ */
+export async function handleReadTextFile(
+  params: ReadTextFileRequest,
+  workdir: string,
+): Promise<acp.ReadTextFileResponse> {
+  const absPath = resolveFsPath(params.path, workdir)
+  const raw = await readFile(absPath, 'utf-8')
+
+  const line = params.line && params.line > 0 ? params.line : 1
+  const limit = params.limit ?? undefined
+
+  if (line === 1 && limit === undefined) {
+    return { content: raw }
+  }
+
+  // limit=0 表示不读取任何行
+  if (limit === 0) return { content: '' }
+
+  // 字节偏移量定位 start line（跳过前 line-1 个换行符）
+  let startOffset = 0
+  if (line > 1) {
+    let newlinesFound = 0
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i] === '\n') {
+        newlinesFound++
+        if (newlinesFound === line - 1) {
+          startOffset = i + 1
+          break
+        }
+      }
+    }
+    if (newlinesFound < line - 1) return { content: '' }
+  }
+
+  // 字节偏移量定位 end（从 start 开始数 limit 个换行符）
+  let endOffset = raw.length
+  if (limit !== undefined) {
+    let newlinesFound = 0
+    for (let i = startOffset; i < raw.length; i++) {
+      if (raw[i] === '\n') {
+        newlinesFound++
+        if (newlinesFound === limit) {
+          endOffset = i + 1
+          break
+        }
+      }
+    }
+  }
+
+  return { content: raw.slice(startOffset, endOffset) }
+}
+
+/**
+ * 写入文本文件内容，自动创建父目录。
+ */
+export async function handleWriteTextFile(
+  params: WriteTextFileRequest,
+  workdir: string,
+): Promise<acp.WriteTextFileResponse> {
+  const absPath = resolveFsPath(params.path, workdir)
+  await mkdir(dirname(absPath), { recursive: true })
+  await writeFile(absPath, params.content, 'utf-8')
+  return {}
+}
 
 /** Goose provider 配置 */
 export interface GooseConfig {
@@ -120,11 +203,11 @@ export async function createGooseConnection(
                 },
               }
         },
-        writeTextFile(_params) {
-          return {}
+        writeTextFile(params) {
+          return handleWriteTextFile(params, workdir)
         },
-        readTextFile(_params) {
-          return { content: '' }
+        readTextFile(params) {
+          return handleReadTextFile(params, workdir)
         },
         createTerminal(params) {
           return terminalManager.createTerminal(params)
