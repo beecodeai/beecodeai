@@ -3,7 +3,8 @@
  *
  * 验证 daemon 推送的 global-event 帧分发逻辑：
  * - task.created → taskStore.addTaskFromApi + 立即 subscribe-task + 拉 events
- * - session.created → sessionStore.addSessionFromApi + 立即 subscribe-session + 拉 messages
+ * - task.updated → taskStore.addTaskFromApi（快照覆盖，不写 eventLogs）
+ * - session.created → sessionStore.addSessionFromApi（订阅由页面级管理）
  * - session.updated → sessionStore.updateSessionFromApi + status 变终态时 unsubscribe-session
  * - 未知事件类型不打断（default 分支）
  * - 缺失必要字段不打断（warn 后跳过）
@@ -117,6 +118,43 @@ describe('handleGlobalEvent', () => {
   it('task.created 缺 task 字段时跳过但不抛错', async () => {
     const { handleGlobalEvent } = await import('@/services/global-events.js')
     expect(() => handleGlobalEvent({ type: 'task.created' } as never)).not.toThrow()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(taskStoreMock.addTaskFromApi).not.toHaveBeenCalled()
+  })
+
+  // ─── task.updated ───────────────────────────────────────────────────
+
+  it('task.updated → addTaskFromApi 快照覆盖，不触发 subscribe/getEvents', async () => {
+    const { handleGlobalEvent } = await import('@/services/global-events.js')
+    const task = {
+      id: 'task-2',
+      num: 2,
+      repo_id: 'repo-2',
+      title: 'updated title',
+      description: 'updated desc',
+      status: 'open' as const,
+      agent_ids: [],
+      last_event_id: 5,
+      parent_id: null,
+      related_ids: [],
+      created_at: 1,
+      updated_at: 100,
+      closed_at: null,
+    }
+    handleGlobalEvent({ type: 'task.updated', task })
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(taskStoreMock.addTaskFromApi).toHaveBeenCalledTimes(1)
+    expect(taskStoreMock.addTaskFromApi).toHaveBeenCalledWith(task)
+    // task.updated 不触发 subscribe-task / getEvents / setEventLogs
+    expect(clientMock.subscribeTask).not.toHaveBeenCalled()
+    expect(clientMock.task.getEvents).not.toHaveBeenCalled()
+    expect(taskStoreMock.setEventLogs).not.toHaveBeenCalled()
+  })
+
+  it('task.updated 缺 task 字段时跳过但不抛错', async () => {
+    const { handleGlobalEvent } = await import('@/services/global-events.js')
+    expect(() => handleGlobalEvent({ type: 'task.updated' } as never)).not.toThrow()
     await new Promise((r) => setTimeout(r, 0))
     expect(taskStoreMock.addTaskFromApi).not.toHaveBeenCalled()
   })

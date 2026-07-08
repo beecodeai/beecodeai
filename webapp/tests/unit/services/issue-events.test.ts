@@ -2,7 +2,7 @@
  * task-events 单元测试 (v4.3 三类事件模型 — per-task)
  *
  * 验证 daemon 推送的 task-event 帧分发到 taskStore.applyEvent 的逻辑：
- * - 所有 7 种 TaskEvent 类型（task_created / agents_updated / task_closed / task_reopened / comment / tasks_linked / stage_changed / task_triggered）
+ * - 所有 8 种 TaskEvent 类型（task_created / agents_updated / task_closed / task_reopened / comment / tasks_linked / stage_changed / task_triggered）
  *   都直接走 taskStore.applyEvent（状态机投影）
  * - title_changed 已废弃，daemon 不再产生
  * - 缺失 task_id 字段时不抛错（warn 后跳过）

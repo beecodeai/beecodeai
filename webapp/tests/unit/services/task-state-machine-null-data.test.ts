@@ -7,11 +7,13 @@
 
 import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '@/lib/schemas/task-events'
+import type { TaskResponse } from '@/lib/schemas/tasks-rest'
 import {
   applyEvent,
   buildTaskFromEvents,
   createInitialTaskConfig,
 } from '@/services/task-state-machine'
+import { fromApi } from '@/services/task-store-types'
 
 describe('task-state-machine: 空值/非数组数据防护', () => {
   const baseEvent = {
@@ -95,6 +97,37 @@ describe('task-state-machine: 空值/非数组数据防护', () => {
       const r = { agent_ids: undefined }
       const agentIds = r.agent_ids ?? []
       expect(agentIds).toEqual([])
+    })
+  })
+
+  describe('fromApi: description 映射', () => {
+    const baseTask: TaskResponse = {
+      id: 'task-1',
+      num: 1,
+      repo_id: 'repo-1',
+      title: 'test',
+      status: 'open',
+      agent_ids: [],
+      stage: null,
+      last_event_id: null,
+      created_at: 1000,
+      updated_at: 1000,
+      closed_at: null,
+    }
+
+    it('有值保留原值', () => {
+      const config = fromApi({ ...baseTask, description: '任务描述' })
+      expect(config.description).toBe('任务描述')
+    })
+
+    it('undefined 归一化为空字符串', () => {
+      const config = fromApi({ ...baseTask, description: undefined })
+      expect(config.description).toBe('')
+    })
+
+    it('空字符串保持不变', () => {
+      const config = fromApi({ ...baseTask, description: '' })
+      expect(config.description).toBe('')
     })
   })
 })
