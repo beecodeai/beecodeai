@@ -98,6 +98,22 @@ describe('checkArgv — 裸 git push（无显式 refspec）主干直推防线', 
   it('裸 push 拦截属无条件（不需 stage 授权）', () => {
     expect(checkArgv('git', ['push'], onBranch('main')).needsStageAuth).toBe(false)
   })
+
+  it('裸 HEAD / @ refspec 解析到当前分支：on main 拦截', () => {
+    expect(checkArgv('git', ['push', 'origin', 'HEAD'], onBranch('main')).danger).toBe(true)
+    expect(checkArgv('git', ['push', 'origin', '@'], onBranch('main')).danger).toBe(true)
+  })
+
+  it('裸 HEAD refspec：on feature 放行，currentBranch=null fail-closed 拦截', () => {
+    expect(checkArgv('git', ['push', 'origin', 'HEAD'], onBranch('feature/x')).danger).toBe(false)
+    expect(checkArgv('git', ['push', 'origin', 'HEAD'], onBranch(null)).danger).toBe(true)
+  })
+
+  it('HEAD 与其它 refspec 混用：任一解析到主分支当前分支即拦截', () => {
+    expect(checkArgv('git', ['push', 'origin', 'HEAD', 'feature/y'], onBranch('main')).danger).toBe(
+      true,
+    )
+  })
 })
 
 describe('checkArgv — gh pr merge', () => {

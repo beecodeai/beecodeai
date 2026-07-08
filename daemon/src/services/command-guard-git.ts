@@ -125,6 +125,12 @@ function locateGitSubcommand(argv: string[]): number {
   return i
 }
 
+/** refspec 是否解析到"当前分支"（裸 HEAD / @，无冒号），需查当前分支判定 */
+function resolvesToCurrentBranch(refspec: string): boolean {
+  const stripped = refspec.startsWith('+') ? refspec.slice(1) : refspec
+  return !stripped.includes(':') && (stripped === 'HEAD' || stripped === '@')
+}
+
 function checkGitPush(args: string[], deps: CheckDeps): DangerResult {
   // --all / --mirror：会连主分支一起推，无法证明非主分支 → 拦
   if (args.includes('--all') || args.includes('--mirror')) {
@@ -146,18 +152,15 @@ function checkGitPush(args: string[], deps: CheckDeps): DangerResult {
   if (hasForce) {
     if (refspecs.length === 0) return deny(GIT_REASONS.forcePushNoTarget)
     // 裸 HEAD / @ 解析到当前分支（可能是 main）→ 保守拦
-    for (const refspec of refspecs) {
-      const stripped = refspec.startsWith('+') ? refspec.slice(1) : refspec
-      if (!stripped.includes(':') && (stripped === 'HEAD' || stripped === '@')) {
-        return deny(GIT_REASONS.forcePushNoTarget)
-      }
+    if (refspecs.some(resolvesToCurrentBranch)) {
+      return deny(GIT_REASONS.forcePushNoTarget)
     }
     return safe() // refspec 均已通过主分支校验
   }
 
-  // 无 force、无主分支 refspec：
-  if (refspecs.length === 0) {
-    // 裸 push（无显式 refspec）→ 查当前分支，证明非主分支才放行
+  // 无 force：裸 push（无 refspec）或含裸 HEAD/@ refspec → 解析到当前分支，
+  // 证明非主分支才放行（detached/非 git/失败 → fail-closed 拦）
+  if (refspecs.length === 0 || refspecs.some(resolvesToCurrentBranch)) {
     const branch = deps.currentBranch?.() ?? null
     if (branch === null || isMainBranchRefspec(branch)) {
       return deny(GIT_REASONS.bareMainPush)
