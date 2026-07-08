@@ -12,7 +12,7 @@
  * 6. 事件序列回放确定性 — 同一事件序列多次投影结果一致
  */
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { describe, it } from 'vitest'
 import type { TaskConfig } from '../../../webapp/src/lib/schemas/task-events'
 // webapp 的状态机投影实现（用于交叉验证 daemon 和 webapp 逻辑一致）
 import { applyEvent as webappApplyEvent } from '../../../webapp/src/services/task-state-machine'
@@ -96,6 +96,12 @@ const agentsTripleArb = fc
     }
     return true
   })
+
+/**
+ * 三组允许重叠的 agent ID 集合（added / paused / removed）。
+ * 不 filter，故意测试重叠场景下 added > paused > removed 优先级。
+ */
+const agentsTripleOverlapArb = fc.tuple(agentIdsArb, agentIdsArb, agentIdsArb)
 
 // ─── 事件生成器 ────────────────────────────────────────────────────────
 
@@ -674,6 +680,204 @@ describe('applyEventToTask — PBT', () => {
         },
       ),
       { numRuns: 200 },
+    )
+  })
+
+  // ─── 重叠集合测试（added > paused > removed 优先级）────────────────────
+
+  // 属性 12: 重叠集合下 active ∩ paused = ∅
+  it('重叠集合下 active 与 paused 始终不相交', () => {
+    fc.assert(
+      fc.property(
+        agentIdsArb,
+        agentIdsArb,
+        agentsTripleOverlapArb,
+        (initialActive, initialPaused, [added, paused, removed]) => {
+          // 前置条件：初始状态本身必须合法
+          if (new Set(initialActive).size !== initialActive.length) return true
+          if (new Set(initialPaused).size !== initialPaused.length) return true
+          const activeSetInit = new Set(initialActive)
+          for (const id of initialPaused) {
+            if (activeSetInit.has(id)) return true
+          }
+
+          const state: TaskState = { active: [...initialActive], paused: [...initialPaused] }
+          const event = makeAgentsUpdatedEvent({
+            eventId: 1,
+            ts: 1000,
+            added,
+            paused,
+            removed,
+          })
+          const next = applyAndMerge(event, state)
+
+          // 不变量 1: 不相交
+          const activeSet = new Set(next.active)
+          for (const id of next.paused) {
+            if (activeSet.has(id)) return false
+          }
+
+          // 不变量 2: 无重复
+          if (new Set(next.active).size !== next.active.length) return false
+          if (new Set(next.paused).size !== next.paused.length) return false
+
+          return true
+        },
+      ),
+      { numRuns: 1000 },
+    )
+  })
+
+  // 属性 13: 重叠集合下 added 的 agent 一定出现在 active 中
+  it('重叠集合下 added 的 agent 一定出现在 active 中', () => {
+    fc.assert(
+      fc.property(agentsTripleOverlapArb, ([added, paused, removed]) => {
+        const state: TaskState = { active: [], paused: [] }
+        const event = makeAgentsUpdatedEvent({
+          eventId: 1,
+          ts: 1000,
+          added,
+          paused,
+          removed,
+        })
+        const next = applyAndMerge(event, state)
+
+        const activeSet = new Set(next.active)
+        const addedSet = new Set(added)
+        // added 的 agent 一定在 active 中（不论是否同时在 paused 或 removed 中）
+        for (const id of addedSet) {
+          if (!activeSet.has(id)) return false
+        }
+        return true
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  // 属性 14: 重叠集合下 paused 的非 added agent 不在 active 中
+  it('重叠集合下 paused 的非 added agent 不在 active 中', () => {
+    fc.assert(
+      fc.property(agentsTripleOverlapArb, ([added, paused, removed]) => {
+        const state: TaskState = { active: [], paused: [] }
+        const event = makeAgentsUpdatedEvent({
+          eventId: 1,
+          ts: 1000,
+          added,
+          paused,
+          removed,
+        })
+        const next = applyAndMerge(event, state)
+
+        const activeSet = new Set(next.active)
+        const addedSet = new Set(added)
+        // paused 的 agent（不在 added 中）一定不在 active 中
+        for (const id of paused) {
+          if (!addedSet.has(id) && activeSet.has(id)) return false
+        }
+        return true
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  // 属性 15: 重叠集合下 removed 的非 added 非 paused agent 不在 active 或 paused
+  it('重叠集合下 removed 的非 added 非 paused agent 被清除', () => {
+    fc.assert(
+      fc.property(agentsTripleOverlapArb, ([added, paused, removed]) => {
+        const state: TaskState = { active: [], paused: [] }
+        const event = makeAgentsUpdatedEvent({
+          eventId: 1,
+          ts: 1000,
+          added,
+          paused,
+          removed,
+        })
+        const next = applyAndMerge(event, state)
+
+        const activeSet = new Set(next.active)
+        const pausedSet = new Set(next.paused)
+        const addedSet = new Set(added)
+        const pausedInputSet = new Set(paused)
+        // removed 的 agent（不在 added 且不在 paused 中）一定不在 active 或 paused 中
+        for (const id of removed) {
+          if (!addedSet.has(id) && !pausedInputSet.has(id)) {
+            if (activeSet.has(id) || pausedSet.has(id)) return false
+          }
+        }
+        return true
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  // 属性 16: 重叠集合下 daemon ↔ webapp 交叉验证
+  it('重叠集合下 daemon 和 webapp 的 agents_updated 投影结果一致', () => {
+    fc.assert(
+      fc.property(agentsTripleOverlapArb, ([added, paused, removed]) => {
+        const initialActive = ['a', 'b']
+        const initialPaused: string[] = []
+
+        // === daemon 侧 ===
+        const daemonState: TaskState = { active: [...initialActive], paused: [...initialPaused] }
+        const daemonEvent = makeAgentsUpdatedEvent({
+          eventId: 1,
+          ts: 1000,
+          added,
+          paused,
+          removed,
+        })
+        const daemonResult = applyAndMerge(daemonEvent, daemonState)
+
+        // === webapp 侧 ===
+        const webappTask: TaskConfig = {
+          id: 'task-1',
+          num: 1,
+          repoId: '',
+          title: '',
+          status: 'open',
+          agentIds: [...initialActive],
+          pausedAgentIds: [...initialPaused],
+          stage: null,
+          lastEventId: null,
+          parentId: null,
+          relatedIds: [],
+          createdAt: 0,
+          updatedAt: 0,
+          closedAt: null,
+          isRecurring: false,
+          recurrenceRule: null,
+          dtstart: null,
+          nextRunAt: null,
+          lastTriggeredAt: null,
+          recurringAgentIds: [],
+        }
+        const webappEvent = {
+          ...daemonEvent,
+          id: daemonEvent.id ?? 1,
+          task_id: daemonEvent.task_id,
+          author_task_id: daemonEvent.author_task_id ?? null,
+        } as Parameters<typeof webappApplyEvent>[0]
+        const webappResult = webappApplyEvent(webappEvent, webappTask)
+
+        // 比较 active
+        const daemonActive = new Set(daemonResult.active)
+        const webappActive = new Set(webappResult.agentIds)
+        if (daemonActive.size !== webappActive.size) return false
+        for (const id of daemonActive) {
+          if (!webappActive.has(id)) return false
+        }
+
+        // 比较 paused
+        const daemonPaused = new Set(daemonResult.paused)
+        const webappPaused = new Set(webappResult.pausedAgentIds ?? [])
+        if (daemonPaused.size !== webappPaused.size) return false
+        for (const id of daemonPaused) {
+          if (!webappPaused.has(id)) return false
+        }
+
+        return true
+      }),
+      { numRuns: 1000 },
     )
   })
 })

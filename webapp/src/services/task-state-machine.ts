@@ -111,19 +111,36 @@ function handleAgentsUpdated(event: TaskEvent, task: TaskConfig): TaskConfig {
   const removed = Array.isArray(e.removed) ? e.removed : []
   const addedSet = new Set(added)
   const pausedSet = new Set(paused)
-  const removedSet = new Set(removed)
-  // added: 入 active，从 paused 清（互斥）
+
+  // ─── 优先级：added > paused > removed ───
+  // added: 入 active，从 paused 清
   for (const id of added) {
     if (!agentIds.includes(id)) agentIds.push(id)
+    const idx = pausedIds.indexOf(id)
+    if (idx !== -1) pausedIds.splice(idx, 1)
   }
-  // paused: 入 paused，从 active 清
+  // paused: 入 paused，从 active 清（不影响 added）
   for (const id of paused) {
-    if (!pausedIds.includes(id)) pausedIds.push(id)
+    if (!addedSet.has(id)) {
+      if (!pausedIds.includes(id)) pausedIds.push(id)
+      const idx = agentIds.indexOf(id)
+      if (idx !== -1) agentIds.splice(idx, 1)
+    }
   }
+  // removed: 从 active 和 paused 清（不影响 added 和 paused）
+  for (const id of removed) {
+    if (!addedSet.has(id) && !pausedSet.has(id)) {
+      const idxA = agentIds.indexOf(id)
+      if (idxA !== -1) agentIds.splice(idxA, 1)
+      const idxP = pausedIds.indexOf(id)
+      if (idxP !== -1) pausedIds.splice(idxP, 1)
+    }
+  }
+
   return {
     ...task,
-    agentIds: agentIds.filter((id) => !pausedSet.has(id) && !removedSet.has(id)),
-    pausedAgentIds: pausedIds.filter((id) => !addedSet.has(id) && !removedSet.has(id)),
+    agentIds,
+    pausedAgentIds: pausedIds,
     updatedAt: e.created_at,
     lastEventId: e.id,
   }

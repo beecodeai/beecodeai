@@ -31,6 +31,23 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('InvalidParams', 'add / pause / remove 不能同时为空')
   }
 
+  // 防御：add / pause / remove 三数组两两不相交
+  const pauseSet = new Set(pause)
+  const removeSet = new Set(remove)
+  for (const id of add) {
+    if (pauseSet.has(id)) {
+      throw new RpcError('InvalidParams', `agent "${id}" 同时出现在 add 和 pause 中`)
+    }
+    if (removeSet.has(id)) {
+      throw new RpcError('InvalidParams', `agent "${id}" 同时出现在 add 和 remove 中`)
+    }
+  }
+  for (const id of pause) {
+    if (removeSet.has(id)) {
+      throw new RpcError('InvalidParams', `agent "${id}" 同时出现在 pause 和 remove 中`)
+    }
+  }
+
   const currentAgents = task.agent_ids
   const pausedAgents = task.paused_agent_ids
 
