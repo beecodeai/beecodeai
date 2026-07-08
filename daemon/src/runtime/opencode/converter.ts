@@ -163,7 +163,15 @@ function convertToolPart(part: Record<string, unknown>): RuntimeMessage[] {
 
   if (status === 'completed') {
     const input = state.input || {}
-    const output = (state.output as string) || ''
+    const rawOutput = state.output
+    let output: string
+    if (typeof rawOutput === 'string') {
+      output = rawOutput
+    } else if (rawOutput !== undefined && rawOutput !== null) {
+      output = JSON.stringify(rawOutput)
+    } else {
+      output = ''
+    }
     return [
       { type: 'tool_use', id: callID, name: tool, input },
       { type: 'tool_result', tool_use_id: callID, content: output },

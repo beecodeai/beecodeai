@@ -148,6 +148,119 @@ describe('convertPart', () => {
       ])
     })
 
+    it('should stringify non-string output (object)', () => {
+      const part = {
+        type: 'tool',
+        id: 'prt_3a',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        callID: 'call_obj',
+        tool: 'read',
+        state: {
+          status: 'completed',
+          input: { path: '/tmp/file' },
+          output: { lines: 10, size: 256 },
+        },
+      }
+      const result = convertPart(part)
+      expect(result).toEqual([
+        { type: 'tool_use', id: 'call_obj', name: 'read', input: { path: '/tmp/file' } },
+        { type: 'tool_result', tool_use_id: 'call_obj', content: '{"lines":10,"size":256}' },
+      ])
+    })
+
+    it('should stringify non-string output (number)', () => {
+      const part = {
+        type: 'tool',
+        id: 'prt_3b',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        callID: 'call_num',
+        tool: 'count',
+        state: {
+          status: 'completed',
+          input: {},
+          output: 42,
+        },
+      }
+      const result = convertPart(part)
+      expect(result).toEqual([
+        { type: 'tool_use', id: 'call_num', name: 'count', input: {} },
+        { type: 'tool_result', tool_use_id: 'call_num', content: '42' },
+      ])
+    })
+
+    it('should preserve falsy value 0 as "0"', () => {
+      const part = {
+        type: 'tool',
+        id: 'prt_3c',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        callID: 'call_zero',
+        tool: 'check',
+        state: {
+          status: 'completed',
+          input: {},
+          output: 0,
+        },
+      }
+      const result = convertPart(part)
+      expect(result[1].content).toBe('0')
+    })
+
+    it('should preserve falsy value false as "false"', () => {
+      const part = {
+        type: 'tool',
+        id: 'prt_3d',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        callID: 'call_false',
+        tool: 'check',
+        state: {
+          status: 'completed',
+          input: {},
+          output: false,
+        },
+      }
+      const result = convertPart(part)
+      expect(result[1].content).toBe('false')
+    })
+
+    it('should use empty string for undefined output', () => {
+      const part = {
+        type: 'tool',
+        id: 'prt_3e',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        callID: 'call_undef',
+        tool: 'noop',
+        state: {
+          status: 'completed',
+          input: {},
+        },
+      }
+      const result = convertPart(part)
+      expect(result[1].content).toBe('')
+    })
+
+    it('should use empty string for null output', () => {
+      const part = {
+        type: 'tool',
+        id: 'prt_3f',
+        sessionID: 'ses_1',
+        messageID: 'msg_1',
+        callID: 'call_null',
+        tool: 'noop',
+        state: {
+          status: 'completed',
+          input: {},
+          output: null,
+        },
+      }
+      const result = convertPart(part)
+      expect(result[1].content).toBe('')
+    })
+
     it('should convert error tool part', () => {
       const part = {
         type: 'tool',
