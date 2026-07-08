@@ -14,7 +14,7 @@
  */
 
 import type { SessionOptions } from '@tencent-ai/agent-sdk'
-import { BIN_DIR } from '../../services/exec-utils'
+import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
@@ -62,7 +62,7 @@ export class CodeBuddyRuntime implements IRuntime {
       sessionId: opts.sessionId,
       systemPrompt,
       env: {
-        PATH: `${BIN_DIR}:${process.env.PATH}`,
+        PATH: prependBinDir(),
         ...(opts.agentId ? { BEECODEAI_AGENT_ID: opts.agentId } : {}),
         ...(opts.taskId ? { BEECODEAI_TASK_ID: opts.taskId } : {}),
       },

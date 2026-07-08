@@ -1,0 +1,52 @@
+/**
+ * session-path 单测 — 各 runtime 会话 PATH 前置 BIN_DIR 的单一真相源
+ *
+ * 被测：src/services/session-path.ts 的 prependBinDir
+ *
+ * 覆盖点：claude/codex/goose/codebuddy 通过本助手前置 BIN_DIR；
+ * OpenCode/Mimo 继承 daemon 全局 process.env.PATH（daemon 启动时已含 BIN_DIR）。
+ */
+import { describe, expect, it } from 'vitest'
+import { BIN_DIR } from '../../src/services/exec-utils'
+import { buildOpencodeSpawnEnv } from '../../src/services/opencode-server'
+import { prependBinDir } from '../../src/services/session-path'
+
+describe('prependBinDir', () => {
+  it('把 BIN_DIR 前置到给定 PATH', () => {
+    expect(prependBinDir('/usr/bin:/bin')).toBe(`${BIN_DIR}:/usr/bin:/bin`)
+  })
+
+  it('结果以 BIN_DIR: 开头（wrapper 优先命中）', () => {
+    expect(prependBinDir('/usr/bin').startsWith(`${BIN_DIR}:`)).toBe(true)
+  })
+
+  it('空 base → 仅 BIN_DIR，无尾随冒号', () => {
+    expect(prependBinDir('')).toBe(BIN_DIR)
+  })
+
+  it('未传 base → 回退 process.env.PATH', () => {
+    const saved = process.env.PATH
+    process.env.PATH = '/opt/x'
+    try {
+      expect(prependBinDir()).toBe(`${BIN_DIR}:/opt/x`)
+    } finally {
+      process.env.PATH = saved
+    }
+  })
+})
+
+describe('OpenCode/Mimo server env 继承（buildOpencodeSpawnEnv）', () => {
+  it('完整继承 baseEnv 的 PATH（daemon PATH 含 BIN_DIR）', () => {
+    const base = { PATH: `${BIN_DIR}:/usr/bin`, HOME: '/home/x' } as NodeJS.ProcessEnv
+    const env = buildOpencodeSpawnEnv(base, 'MIMO_CFG', { a: 1 })
+    expect(env.PATH).toBe(`${BIN_DIR}:/usr/bin`)
+    expect(env.HOME).toBe('/home/x')
+  })
+
+  it('注入 config 到指定 env 变量，不污染 PATH', () => {
+    const base = { PATH: '/usr/bin' } as NodeJS.ProcessEnv
+    const env = buildOpencodeSpawnEnv(base, 'MIMO_CFG', { a: 1 })
+    expect(env.MIMO_CFG).toBe('{"a":1}')
+    expect(env.PATH).toBe('/usr/bin')
+  })
+})

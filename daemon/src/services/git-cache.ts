@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CACHE_CLONE_TIMEOUT_MS, CACHE_DIR, execFileAsync, validateGitUrl } from './exec-utils'
+import { resolveRealGit } from './real-bin'
 
 // 进程内锁，按 repoId 互斥。export 用于测试验证锁清理。
 export const locks = new Map<string, Promise<unknown>>()
@@ -38,23 +39,27 @@ export async function withRepoLock<T>(repoId: string, fn: () => Promise<T>): Pro
 
 async function gitClone(url: string, target: string, branch: string): Promise<void> {
   // 使用 -- 分隔选项和参数，防止 URL 被解析为命令行选项
-  await execFileAsync('git', ['clone', '--single-branch', '--branch', branch, '--', url, target], {
-    timeout: CACHE_CLONE_TIMEOUT_MS,
-  })
+  await execFileAsync(
+    resolveRealGit(),
+    ['clone', '--single-branch', '--branch', branch, '--', url, target],
+    {
+      timeout: CACHE_CLONE_TIMEOUT_MS,
+    },
+  )
 }
 
 async function gitFetchAndReset(repoPath: string, branch: string): Promise<void> {
-  await execFileAsync('git', ['fetch', 'origin', branch], {
+  await execFileAsync(resolveRealGit(), ['fetch', 'origin', branch], {
     cwd: repoPath,
     timeout: CACHE_CLONE_TIMEOUT_MS,
   })
-  await execFileAsync('git', ['reset', '--hard', `origin/${branch}`], { cwd: repoPath })
-  await execFileAsync('git', ['clean', '-fdx'], { cwd: repoPath })
+  await execFileAsync(resolveRealGit(), ['reset', '--hard', `origin/${branch}`], { cwd: repoPath })
+  await execFileAsync(resolveRealGit(), ['clean', '-fdx'], { cwd: repoPath })
 }
 
 async function getCurrentRemoteUrl(repoPath: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync('git', ['remote', 'get-url', 'origin'], {
+    const { stdout } = await execFileAsync(resolveRealGit(), ['remote', 'get-url', 'origin'], {
       cwd: repoPath,
     })
     return stdout.trim()
@@ -64,7 +69,7 @@ async function getCurrentRemoteUrl(repoPath: string): Promise<string | null> {
 }
 
 async function getCurrentBranch(repoPath: string): Promise<string> {
-  const { stdout } = await execFileAsync('git', ['symbolic-ref', '--short', 'HEAD'], {
+  const { stdout } = await execFileAsync(resolveRealGit(), ['symbolic-ref', '--short', 'HEAD'], {
     cwd: repoPath,
   })
   return stdout.trim()

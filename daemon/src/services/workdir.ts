@@ -15,6 +15,7 @@ import { promisify } from 'node:util'
 import { getBeecodeaiDir } from '../env-config'
 import { cloneRepoOptimized } from './clone-strategy'
 import { BIN_DIR, execFileAsync } from './exec-utils'
+import { resolveRealGit } from './real-bin'
 
 const execAsync = promisify(exec)
 
@@ -51,7 +52,7 @@ export function prepareWorkdir(agentId: string, taskId: string): string {
  */
 async function getWorkdirRemoteUrl(workdir: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync('git', ['remote', 'get-url', 'origin'], {
+    const { stdout } = await execFileAsync(resolveRealGit(), ['remote', 'get-url', 'origin'], {
       cwd: workdir,
     })
     return stdout.trim()
