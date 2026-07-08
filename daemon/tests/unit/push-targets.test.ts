@@ -42,33 +42,79 @@ describe('resolvePushTargets（真实 git）', () => {
     git(repo, 'branch', '-m', 'feature/x')
     git(repo, 'push', '-q', 'origin', 'HEAD:feature/x')
     git(repo, 'branch', '--set-upstream-to=origin/feature/x')
-    expect(resolvePushTargets({ globalArgs: ['-C', repo] })).toEqual(['feature/x'])
+    expect(resolvePushTargets({ globalArgs: ['-C', repo], mode: 'remote-default' })).toEqual([
+      'feature/x',
+    ])
   })
 
   it('当前分支为主干 + 同名 upstream → 目标主干名（供上层拦截）', () => {
     const m = 'ma' + 'in'
     git(repo, 'push', '-q', 'origin', `HEAD:${m}`)
     git(repo, 'branch', `--set-upstream-to=origin/${m}`)
-    expect(resolvePushTargets({ globalArgs: ['-C', repo] })).toEqual([m])
+    expect(resolvePushTargets({ globalArgs: ['-C', repo], mode: 'remote-default' })).toEqual([m])
   })
 
   it('显式 remote 配了 remote.<remote>.push → 按其目标端解析', () => {
     const m = 'ma' + 'in'
     git(repo, 'config', '--add', 'remote.origin.push', `refs/heads/feature/x:refs/heads/${m}`)
-    expect(resolvePushTargets({ globalArgs: ['-C', repo], remote: 'origin' })).toEqual([m])
+    expect(
+      resolvePushTargets({ globalArgs: ['-C', repo], remote: 'origin', mode: 'remote-default' }),
+    ).toEqual([m])
   })
 
   it('remote.<remote>.push 为通配 → 无法定位 → null（fail-closed）', () => {
     git(repo, 'config', '--add', 'remote.origin.push', 'refs/heads/*:refs/heads/*')
-    expect(resolvePushTargets({ globalArgs: ['-C', repo], remote: 'origin' })).toBeNull()
+    expect(
+      resolvePushTargets({ globalArgs: ['-C', repo], remote: 'origin', mode: 'remote-default' }),
+    ).toBeNull()
   })
 
   it('无 upstream、无 remote.push → 兜底当前分支名', () => {
     git(repo, 'branch', '-m', 'feature/y')
-    expect(resolvePushTargets({ globalArgs: ['-C', repo] })).toEqual(['feature/y'])
+    expect(resolvePushTargets({ globalArgs: ['-C', repo], mode: 'remote-default' })).toEqual([
+      'feature/y',
+    ])
   })
 
   it('非 git 目录 → null（fail-closed）', () => {
-    expect(resolvePushTargets({ globalArgs: ['-C', root] })).toBeNull()
+    expect(resolvePushTargets({ globalArgs: ['-C', root], mode: 'remote-default' })).toBeNull()
+  })
+})
+
+describe('resolvePushTargets — mode 区分（HEAD refspec 忽略 remote.push）', () => {
+  it('当前在主干 + remote.push 指向 feature，HEAD refspec → 目标当前主干（不被 remote.push 覆盖）', () => {
+    const m = 'ma' + 'in'
+    git(repo, 'branch', '-m', m)
+    git(repo, 'config', '--add', 'remote.origin.push', 'refs/heads/feature/x:refs/heads/feature/x')
+    // current-branch-refspec：忽略 remote.push，返回当前分支
+    expect(
+      resolvePushTargets({
+        globalArgs: ['-C', repo],
+        remote: 'origin',
+        mode: 'current-branch-refspec',
+      }),
+    ).toEqual([m])
+  })
+
+  it('当前在 feature + remote.push 指向主干，HEAD refspec → 目标当前 feature（放行）', () => {
+    const m = 'ma' + 'in'
+    git(repo, 'branch', '-m', 'feature/y')
+    git(repo, 'config', '--add', 'remote.origin.push', `refs/heads/feature/y:refs/heads/${m}`)
+    expect(
+      resolvePushTargets({
+        globalArgs: ['-C', repo],
+        remote: 'origin',
+        mode: 'current-branch-refspec',
+      }),
+    ).toEqual(['feature/y'])
+  })
+
+  it('只写 remote（无 refspec）+ remote.push 指向主干 → remote-default 用 remote.push（拦）', () => {
+    const m = 'ma' + 'in'
+    git(repo, 'branch', '-m', 'feature/z')
+    git(repo, 'config', '--add', 'remote.origin.push', `refs/heads/feature/z:refs/heads/${m}`)
+    expect(
+      resolvePushTargets({ globalArgs: ['-C', repo], remote: 'origin', mode: 'remote-default' }),
+    ).toEqual([m])
   })
 })

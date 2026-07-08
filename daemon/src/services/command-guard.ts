@@ -26,18 +26,30 @@ export interface DangerResult {
   needsStageAuth: boolean
 }
 
+/** 裸 push 目标解析模式 */
+export type PushResolveMode = 'remote-default' | 'current-branch-refspec'
+
 /** checkArgv 依赖注入（I/O 部分，便于纯函数单测） */
 export interface CheckDeps {
   /**
    * 解析裸 push / HEAD / @ / 只写 remote 时的真实目标分支名（短名，如 'main'、'feature/x'）。
    *
-   * 交给真实 git 计算（`@{push}` + `remote.<remote>.push`），带原始 git 全局参数
-   * （`-C`/`--git-dir`/`--work-tree`）保留仓库上下文。返回 null/空 → 无法判定 → fail-closed。
+   * 交给真实 git 计算，带原始 git 全局参数（`-C`/`--git-dir`/`--work-tree`）保留仓库上下文。
+   * - mode='current-branch-refspec'（命令行有 HEAD/@ refspec）：目标就是当前 HEAD 分支，
+   *   忽略 remote.push/@{push}（命令行 refspec 覆盖配置）。
+   * - mode='remote-default'（裸 push / 只写 remote，无 refspec）：按 remote.<remote>.push
+   *   或 @{push} 解析。
+   * 返回 null/空 → 无法判定 → fail-closed。
    *
    * @param globalArgs - 'push' 之前的 git 全局参数
    * @param remote - 显式指定的 remote 名（若有）
+   * @param mode - 解析模式
    */
-  resolvePushTargets?: (opts: { globalArgs: string[]; remote?: string }) => string[] | null
+  resolvePushTargets?: (opts: {
+    globalArgs: string[]
+    remote?: string
+    mode: PushResolveMode
+  }) => string[] | null
 }
 
 /** merge 类拦截原因文案 */

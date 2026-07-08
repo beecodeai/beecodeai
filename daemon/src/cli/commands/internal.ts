@@ -33,15 +33,18 @@ function shortBranch(ref: string): string {
  * 解析裸 push / HEAD / @ / 只写 remote 的真实目标分支名，交给真实 git 计算。
  *
  * 带原始 git 全局参数（-C/--git-dir/--work-tree）保留仓库上下文：
- * 1. 若显式指定 remote 且配了 `remote.<remote>.push`：按这些 refspec 的目标端判断
- *    （通配 * 无法定位 → 返回 null → fail-closed）。
- * 2. 否则用 `rev-parse --abbrev-ref '@{push}'`（尊重 push.default/upstream/pushRemote）。
- * 3. 兜底当前分支名（无 upstream 时 simple/current 推同名）。
+ * - mode='current-branch-refspec'（命令行有 HEAD/@ refspec）：目标就是当前 HEAD 分支，
+ *   忽略 remote.push/@{push}（命令行 refspec 覆盖配置，实测 dry-run 证实）。
+ * - mode='remote-default'（裸 push / 只写 remote，无 refspec）：
+ *   1. 显式 remote 且配了 `remote.<remote>.push`：按其目标端判断（通配 * → null）。
+ *   2. 否则 `rev-parse --abbrev-ref '@{push}'`（尊重 push.default/upstream/pushRemote）。
+ *   3. 兜底当前分支名（无 upstream 时 simple/current 推同名）。
  * 拿不到 → null（fail-closed）。
  */
 export function resolvePushTargets(opts: {
   globalArgs: string[]
   remote?: string
+  mode: 'remote-default' | 'current-branch-refspec'
 }): string[] | null {
   const git = resolveRealBin('git')
   if (!git) return null
@@ -57,7 +60,13 @@ export function resolvePushTargets(opts: {
     }
   }
 
-  // 1. 显式 remote 的 push refspec 配置
+  // HEAD/@ 命令行 refspec：目标就是当前分支，忽略 remote.push/@{push}
+  if (opts.mode === 'current-branch-refspec') {
+    const cur = run(['symbolic-ref', '--short', 'HEAD'])
+    return cur ? [cur] : null
+  }
+
+  // remote-default：1. 显式 remote 的 push refspec 配置
   if (opts.remote) {
     const cfg = run(['config', '--get-all', `remote.${opts.remote}.push`])
     if (cfg) {

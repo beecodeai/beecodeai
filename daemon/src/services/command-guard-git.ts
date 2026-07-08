@@ -151,14 +151,17 @@ function checkGitPush(globalArgs: string[], args: string[], deps: CheckDeps): Da
   const refspecs = nonFlag.slice(1)
 
   // 需要 git 解析目标的情形：无显式 refspec（裸 push / 只写 remote）或含裸 HEAD/@
-  const needsResolution = refspecs.length === 0 || refspecs.some(isBareHeadOrAt)
+  const hasHeadRefspec = refspecs.some(isBareHeadOrAt)
+  const needsResolution = refspecs.length === 0 || hasHeadRefspec
   if (!needsResolution) {
     // 全是显式非主干 refspec（主分支已在上面排除）→ 放行
     return safe()
   }
 
-  // 交给真实 git 解析目标分支（@{push} + remote.push），本模块只判主干
-  const targets = deps.resolvePushTargets?.({ globalArgs, remote }) ?? null
+  // HEAD/@ 命令行 refspec：目标就是当前分支，忽略 remote.push/@{push}（命令行覆盖配置）；
+  // 无 refspec 的裸 push / 只写 remote：按 remote.push / @{push} 解析。
+  const mode = hasHeadRefspec ? 'current-branch-refspec' : 'remote-default'
+  const targets = deps.resolvePushTargets?.({ globalArgs, remote, mode }) ?? null
   if (targets === null || targets.length === 0) {
     return deny(GIT_REASONS.bareUnresolved)
   }

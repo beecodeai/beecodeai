@@ -8,15 +8,19 @@
  *
  * I/O 全部经 GuardIO 注入，保证可单测；CLI 层负责注入真实实现。
  */
-import { checkArgv, type GuardTool } from './command-guard'
+import { checkArgv, type GuardTool, type PushResolveMode } from './command-guard'
 
 /** guard I/O 注入 */
 export interface GuardIO {
   /**
-   * 解析裸 push / HEAD / @ / 只写 remote 的真实目标分支名（真实 git @{push}+remote.push）。
+   * 解析裸 push / HEAD / @ / 只写 remote 的真实目标分支名（真实 git）。
    * 拿不到 → null（fail-closed）。
    */
-  resolvePushTargets: (opts: { globalArgs: string[]; remote?: string }) => string[] | null
+  resolvePushTargets: (opts: {
+    globalArgs: string[]
+    remote?: string
+    mode: PushResolveMode
+  }) => string[] | null
   /** 查当前 task 的 stage（无 task/API 失败 → null，fail-closed） */
   getStage: () => Promise<string | null>
   /** 查真实二进制路径（排除 wrapper），找不到 → null */

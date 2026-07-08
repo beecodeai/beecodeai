@@ -107,14 +107,38 @@ describe('checkArgv — git push 需解析（裸/HEAD/@/只写 remote）', () =>
     expect(checkArgv('git', ['push']).danger).toBe(true)
   })
 
-  it('把 git 全局参数(-C/--git-dir)与显式 remote 透传给 resolvePushTargets', () => {
+  it('把 git 全局参数(-C/--git-dir)与显式 remote/mode 透传给 resolvePushTargets', () => {
     const spy = vi.fn(() => ['feature/x'])
+    // 只写 remote（无 refspec）→ remote-default 模式
     checkArgv('git', ['-C', '/repo', 'push', 'origin'], { resolvePushTargets: spy })
-    expect(spy).toHaveBeenCalledWith({ globalArgs: ['-C', '/repo'], remote: 'origin' })
+    expect(spy).toHaveBeenCalledWith({
+      globalArgs: ['-C', '/repo'],
+      remote: 'origin',
+      mode: 'remote-default',
+    })
 
+    // 裸 push → remote-default 模式，remote undefined
     const spy2 = vi.fn(() => ['feature/x'])
     checkArgv('git', ['--git-dir=/y/.git', 'push'], { resolvePushTargets: spy2 })
-    expect(spy2).toHaveBeenCalledWith({ globalArgs: ['--git-dir=/y/.git'], remote: undefined })
+    expect(spy2).toHaveBeenCalledWith({
+      globalArgs: ['--git-dir=/y/.git'],
+      remote: undefined,
+      mode: 'remote-default',
+    })
+  })
+
+  it('HEAD/@ refspec → current-branch-refspec 模式（不读 remote.push）', () => {
+    const spy = vi.fn(() => ['feature/x'])
+    checkArgv('git', ['push', 'origin', 'HEAD'], { resolvePushTargets: spy })
+    expect(spy).toHaveBeenCalledWith({
+      globalArgs: [],
+      remote: 'origin',
+      mode: 'current-branch-refspec',
+    })
+
+    const spy2 = vi.fn(() => ['feature/x'])
+    checkArgv('git', ['push', 'origin', '@'], { resolvePushTargets: spy2 })
+    expect(spy2.mock.calls[0][0].mode).toBe('current-branch-refspec')
   })
 })
 
