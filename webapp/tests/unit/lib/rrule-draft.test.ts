@@ -369,6 +369,39 @@ describe('validateDraft', () => {
     expect(validateDraft(draft)).toBe('请至少选择一个日期')
   })
 
+  it('monthly daysOfMonth 含 0 → 错误', () => {
+    const draft: RRuleDraft = {
+      kind: 'monthly',
+      interval: 1,
+      daysOfMonth: [0],
+      time: { hour: 9, minute: 0 },
+      end: { kind: 'never' },
+    }
+    expect(validateDraft(draft)).toBe('日期 0 号 不合法')
+  })
+
+  it('monthly daysOfMonth 含超出范围值 → 错误', () => {
+    const draft: RRuleDraft = {
+      kind: 'monthly',
+      interval: 1,
+      daysOfMonth: [32],
+      time: { hour: 9, minute: 0 },
+      end: { kind: 'never' },
+    }
+    expect(validateDraft(draft)).toBe('日期 32 号 不合法')
+  })
+
+  it('monthly daysOfMonth 含重复值 → 错误', () => {
+    const draft: RRuleDraft = {
+      kind: 'monthly',
+      interval: 1,
+      daysOfMonth: [1, 1, 15, 15],
+      time: { hour: 9, minute: 0 },
+      end: { kind: 'never' },
+    }
+    expect(validateDraft(draft)).toBe('日期不能重复')
+  })
+
   it('count < 1 → 错误', () => {
     const draft: RRuleDraft = {
       kind: 'daily',
