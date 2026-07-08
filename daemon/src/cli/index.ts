@@ -16,6 +16,7 @@ import { registerAgentCommands } from './commands/agent'
 import { registerCommentCommands } from './commands/comment'
 import { registerConfigCommands } from './commands/config'
 import { registerDaemonCommands } from './commands/daemon'
+import { registerInternalCommands } from './commands/internal'
 import { registerRepoCommands } from './commands/repo'
 import { registerStageCommands } from './commands/stage'
 import { registerTaskCommands } from './commands/task'
@@ -38,6 +39,7 @@ registerAgentCommands(program)
 registerStageCommands(program)
 registerUploadCommands(program)
 registerConfigCommands(program)
+registerInternalCommands(program)
 
 // 默认行为：无参数时启动 daemon
 program.action(() => {

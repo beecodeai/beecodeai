@@ -13,8 +13,8 @@ import { join } from 'node:path'
 import { Writable } from 'node:stream'
 
 import { getBeecodeaiDir } from '../../env-config'
-import { BIN_DIR } from '../../services/exec-utils'
 import { parseModelWithContextWindow } from '../../services/model-utils'
+import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
@@ -56,7 +56,7 @@ export class CodexRuntime implements IRuntime {
     // 注入 taskId，让 agent 内部的 beecodeai CLI 能获取当前 Task 上下文
     env.BEECODEAI_TASK_ID = opts.taskId
     // 确保 PATH 包含 beecodeai 的 bin 目录（与 Claude agent-options.ts 对齐）
-    env.PATH = `${BIN_DIR}:${env.PATH ?? ''}`
+    env.PATH = prependBinDir(env.PATH)
 
     // 构建 app-server 启动参数。
     //

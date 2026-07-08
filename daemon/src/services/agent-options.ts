@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../env-utils'
 import { findClaudeCodePath } from './claude-path'
-import { BIN_DIR } from './exec-utils'
+import { prependBinDir } from './session-path'
 import { type AgentContext, buildSystemPrompt } from './system-prompt'
 
 /**
@@ -148,7 +148,7 @@ export async function buildAgentSdkOptions(
   // options.env 只放 process.env + daemon 注入（PATH/AGENT_ID/TASK_ID）
   // 让 Claude CLI 子进程继承 PATH/HOME 等系统变量
   const envEntries: Record<string, string> = {
-    PATH: `${BIN_DIR}:${process.env.PATH}`,
+    PATH: prependBinDir(),
   }
   if (agentId) {
     envEntries.BEECODEAI_AGENT_ID = agentId

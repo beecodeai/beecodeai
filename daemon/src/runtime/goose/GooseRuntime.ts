@@ -9,8 +9,8 @@
  * resume 时通过 session/load 恢复已有 session（抑制回放，只接新 prompt）。
  */
 
-import { BIN_DIR } from '../../services/exec-utils'
 import { parseModelWithContextWindow } from '../../services/model-utils'
+import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import type { GooseConfig } from './client-connection'
@@ -30,7 +30,7 @@ export class GooseRuntime implements IRuntime {
       config.env.BEECODEAI_AGENT_ID = options.agentId
     }
     config.env.BEECODEAI_TASK_ID = options.taskId
-    config.env.PATH = `${BIN_DIR}:${config.env.PATH ?? process.env.PATH ?? ''}`
+    config.env.PATH = prependBinDir(config.env.PATH ?? process.env.PATH)
 
     // 2. 创建 ACP 连接
     const { conn, proc, terminalManager, onUpdate } = await createGooseConnection(

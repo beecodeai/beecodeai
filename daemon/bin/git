@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# command guard wrapper — 拦截危险的 git 命令（防 Agent 误操作）
+#
+# 调 `beecodeai internal guard git` 做 argv 语义判断：
+#   放行 → stdout 返回真实二进制路径，exec 之
+#   拦截 → exit 126；guard 自身错误 → exit 127（`|| exit $?` 透传）
+#
+# 真实二进制查找由 guard 用 which 排除本目录（BIN_DIR）完成，避免递归。
+set -euo pipefail
+REAL="$(beecodeai internal guard git -- "$@")" || exit $?
+exec "$REAL" "$@"
