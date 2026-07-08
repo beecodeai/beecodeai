@@ -29,10 +29,15 @@ export interface DangerResult {
 /** checkArgv 依赖注入（I/O 部分，便于纯函数单测） */
 export interface CheckDeps {
   /**
-   * 解析当前分支名，接收 git `-C` 生效的 cwd（相对调用方 cwd；未指定为 undefined）。
-   * detached HEAD / 非 git 目录 / 查询失败返回 null（fail-closed）。
+   * 解析裸 push / HEAD / @ / 只写 remote 时的真实目标分支名（短名，如 'main'、'feature/x'）。
+   *
+   * 交给真实 git 计算（`@{push}` + `remote.<remote>.push`），带原始 git 全局参数
+   * （`-C`/`--git-dir`/`--work-tree`）保留仓库上下文。返回 null/空 → 无法判定 → fail-closed。
+   *
+   * @param globalArgs - 'push' 之前的 git 全局参数
+   * @param remote - 显式指定的 remote 名（若有）
    */
-  currentBranch?: (cwd?: string) => string | null
+  resolvePushTargets?: (opts: { globalArgs: string[]; remote?: string }) => string[] | null
 }
 
 /** merge 类拦截原因文案 */
@@ -89,7 +94,7 @@ function isMergeSubcommand(sub: string | null): boolean {
  *
  * @param tool - 工具名（wrapper 传入）
  * @param argv - shell 已解析好的参数数组（不含工具名本身）
- * @param deps - I/O 注入（currentBranch 用于裸 push 判定）
+ * @param deps - I/O 注入（resolvePushTargets 用于裸 push 目标解析）
  */
 export function checkArgv(tool: GuardTool, argv: string[], deps: CheckDeps = {}): DangerResult {
   if (tool === 'git') {

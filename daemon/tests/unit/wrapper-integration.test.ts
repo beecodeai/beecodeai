@@ -68,8 +68,8 @@ describe('wrapper 集成', () => {
     expect(r.stdout).not.toContain('FAKE_GIT_CALLED')
   })
 
-  it('拦截 git push --force（无目标）→ exit 126', () => {
-    const r = runWrapped('git', ['push', '--force'])
+  it('拦截 git push --all origin（静态高危）→ exit 126', () => {
+    const r = runWrapped('git', ['push', '--all', 'origin'])
     expect(r.status).toBe(126)
     expect(r.stdout).not.toContain('FAKE_GIT_CALLED')
   })

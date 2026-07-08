@@ -13,7 +13,6 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { resolve } from 'node:path'
 import { Command } from 'commander'
 import type { GuardTool } from '../../services/command-guard'
 import { runGuard } from '../../services/command-guard-runner'
@@ -22,26 +21,67 @@ import { apiCall, getAuthorTaskId } from '../shared'
 
 const GUARD_TOOLS: ReadonlySet<string> = new Set(['git', 'gh', 'glab', 'mcporter'])
 
+/** 把 ref 归一化为短分支名：refs/heads/main → main；origin/feature/x → feature/x */
+function shortBranch(ref: string): string {
+  if (ref.startsWith('refs/heads/')) return ref.slice('refs/heads/'.length)
+  // @{push} 输出形如 origin/feature/x：剥离第一个路径段（remote 名）
+  const slash = ref.indexOf('/')
+  return slash >= 0 ? ref.slice(slash + 1) : ref
+}
+
 /**
- * 用真实 git 解析当前分支；detached HEAD / 非 git 目录 / 查询失败 → null（fail-closed）。
+ * 解析裸 push / HEAD / @ / 只写 remote 的真实目标分支名，交给真实 git 计算。
  *
- * @param cwd - git `-C` 生效的目录（相对本进程 cwd 解析）；缺省用本进程 cwd。
- *   必须在命令实际生效的仓库里查分支，否则 `git -C <其它仓库> push` 会误判。
+ * 带原始 git 全局参数（-C/--git-dir/--work-tree）保留仓库上下文：
+ * 1. 若显式指定 remote 且配了 `remote.<remote>.push`：按这些 refspec 的目标端判断
+ *    （通配 * 无法定位 → 返回 null → fail-closed）。
+ * 2. 否则用 `rev-parse --abbrev-ref '@{push}'`（尊重 push.default/upstream/pushRemote）。
+ * 3. 兜底当前分支名（无 upstream 时 simple/current 推同名）。
+ * 拿不到 → null（fail-closed）。
  */
-function resolveCurrentBranch(cwd?: string): string | null {
+export function resolvePushTargets(opts: {
+  globalArgs: string[]
+  remote?: string
+}): string[] | null {
   const git = resolveRealBin('git')
   if (!git) return null
-  const dir = cwd ? resolve(process.cwd(), cwd) : process.cwd()
-  try {
-    const out = execFileSync(git, ['symbolic-ref', '--short', 'HEAD'], {
-      cwd: dir,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    return out.trim() || null
-  } catch {
-    return null
+  const run = (args: string[]): string | null => {
+    try {
+      return execFileSync(git, [...opts.globalArgs, ...args], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim()
+    } catch {
+      return null
+    }
   }
+
+  // 1. 显式 remote 的 push refspec 配置
+  if (opts.remote) {
+    const cfg = run(['config', '--get-all', `remote.${opts.remote}.push`])
+    if (cfg) {
+      const targets: string[] = []
+      for (const line of cfg.split('\n').filter(Boolean)) {
+        const colon = line.lastIndexOf(':')
+        if (colon < 0) return null // matching/无目标端 → 无法定位
+        const dst = line.slice(colon + 1)
+        if (dst.includes('*')) return null // 通配 → 无法定位
+        targets.push(shortBranch(dst))
+      }
+      return targets.length > 0 ? targets : null
+    }
+  }
+
+  // 2. @{push}（git 自身计算的 push 目标）
+  const pushRef = run(['rev-parse', '--abbrev-ref', '@{push}'])
+  if (pushRef) return [shortBranch(pushRef)]
+
+  // 3. 兜底当前分支名（无 upstream 时 simple/current 推同名）
+  const cur = run(['symbolic-ref', '--short', 'HEAD'])
+  if (cur) return [cur]
+
+  return null
 }
 
 /** 查当前 task 的 stage；无 task / API 失败 → null（fail-closed 由 runGuard 处理） */
@@ -70,7 +110,7 @@ export function registerInternalCommands(program: Command): void {
       }
 
       const outcome = await runGuard(tool as GuardTool, argv, {
-        currentBranch: resolveCurrentBranch,
+        resolvePushTargets,
         getStage: fetchStage,
         resolveBin: (t) => resolveRealBin(t),
       })

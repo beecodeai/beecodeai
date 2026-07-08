@@ -12,7 +12,7 @@ import { runGuard } from '../../src/services/command-guard-runner'
 
 function io(overrides: Record<string, unknown> = {}) {
   return {
-    currentBranch: () => 'feature/x',
+    resolvePushTargets: () => ['feature/x'],
     getStage: vi.fn(async () => 'prmerge'),
     resolveBin: vi.fn((tool: string) => `/usr/bin/${tool}`),
     ...overrides,
@@ -28,8 +28,8 @@ describe('runGuard — 无条件拦截（不查 stage）', () => {
     expect(deps.getStage).not.toHaveBeenCalled()
   })
 
-  it('裸 git push 在 main → deny 126，不查 stage', async () => {
-    const deps = io({ currentBranch: () => 'main' })
+  it('裸 git push 解析到 main → deny 126，不查 stage', async () => {
+    const deps = io({ resolvePushTargets: () => ['main'] })
     const r = await runGuard('git', ['push'], deps)
     expect(r.code).toBe(126)
     expect(deps.getStage).not.toHaveBeenCalled()
