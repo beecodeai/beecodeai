@@ -122,6 +122,11 @@ export class LongLivedSession implements IRuntimeSession {
         /* ignore */
       }
     }
+    try {
+      await this.runtimeSession.close()
+    } catch {
+      /* best-effort */
+    }
   }
 
   /** Claude-only 能力透传；Codex/OpenCode 无此方法，明确报错 */

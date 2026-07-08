@@ -21,7 +21,7 @@ import { type BufferEvent, SessionStreamBuffer } from '../../src/session/buffer'
 const uuidArb = fc.uuid()
 
 /** SDK event data（模拟） */
-const sdkEventArb = fc.record<{ uuid?: string }>({
+const _sdkEventArb = fc.record<{ uuid?: string }>({
   uuid: fc.option(uuidArb).map((u) => u ?? undefined),
 })
 

@@ -11,12 +11,18 @@ import type { SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
 import { query } from '@qwen-code/sdk'
 import { resolveProviderModelInfo } from '../../services/model-utils'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import {
+  DEFAULT_RUNTIME_CAPABILITIES,
+  type IRuntime,
+  type IRuntimeSession,
+  type RuntimeSessionOptions,
+} from '../interface'
 import { QwenCodeRuntimeSession } from './QwenCodeRuntimeSession'
 
 export class QwenCodeRuntime implements IRuntime {
   readonly id = 'qwencode'
   readonly name = 'Qwen Code'
+  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
 
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // 1. 复用共享函数解析 provider（与 OpenCode/Codex 一致）

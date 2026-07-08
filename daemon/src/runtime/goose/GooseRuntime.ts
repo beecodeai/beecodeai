@@ -12,7 +12,12 @@
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import {
+  DEFAULT_RUNTIME_CAPABILITIES,
+  type IRuntime,
+  type IRuntimeSession,
+  type RuntimeSessionOptions,
+} from '../interface'
 import type { GooseConfig } from './client-connection'
 import { createGooseConnection } from './client-connection'
 import { GooseRuntimeSession } from './GooseRuntimeSession'
@@ -20,6 +25,7 @@ import { GooseRuntimeSession } from './GooseRuntimeSession'
 export class GooseRuntime implements IRuntime {
   readonly id = 'goose'
   readonly name = 'Goose'
+  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
 
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // 1. 从 providerEnv 提取配置

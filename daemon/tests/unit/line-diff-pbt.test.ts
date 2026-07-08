@@ -37,14 +37,14 @@ function splitLines(text: string): string[] {
 
 /** 从 diff 结果重建文本（行数组形式） */
 function applyDiff(diff: ReturnType<typeof computeLineDiff>, oldText: string): string[] {
-  const oldLines = splitLines(oldText)
+  const _oldLines = splitLines(oldText)
   const lines: string[] = []
-  let oldIdx = 0
+  let _oldIdx = 0
 
   for (const d of diff) {
     if (d.type === 'context' || d.type === 'removed') {
       if (d.type === 'context') lines.push(d.text)
-      oldIdx++
+      _oldIdx++
     } else if (d.type === 'added') {
       lines.push(d.text)
     }

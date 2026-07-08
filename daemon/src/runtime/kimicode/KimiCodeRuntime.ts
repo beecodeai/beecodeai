@@ -14,13 +14,19 @@
  */
 
 import { parseModelWithContextWindow } from '../../services/model-utils'
-import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import {
+  DEFAULT_RUNTIME_CAPABILITIES,
+  type IRuntime,
+  type IRuntimeSession,
+  type RuntimeSessionOptions,
+} from '../interface'
 import type { KimiHarness, KimiSession } from './KimiCodeRuntimeSession'
 import { KimiCodeRuntimeSession } from './KimiCodeRuntimeSession'
 
 export class KimiCodeRuntime implements IRuntime {
   readonly id = 'kimicode'
   readonly name = 'Kimi Code'
+  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     const env = opts.providerEnv

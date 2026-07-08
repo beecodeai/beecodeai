@@ -7,6 +7,8 @@
  */
 
 import type { getDatabase } from '../db/database'
+import { getResourceGuard } from '../resources/resource-guard-singleton'
+import { ScopedRuntimeSession } from '../resources/scoped-session'
 import type { IRuntimeSession } from '../runtime/interface'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import type { SessionRegistry } from '../session/registry'
@@ -82,17 +84,41 @@ export async function createRuntimeSession(
       : undefined
     : undefined
 
-  const runtimeSession = await runtime.createSession({
-    sessionId,
-    workdir,
-    agentId,
-    taskId,
-    agentContext: context,
-    providerEnv,
-    input: promptStream,
-    isResume,
-    ...(extSessionId ? { extSessionId } : {}),
-  })
+  // 创建 per-session 资源管控 scope（ResourceGuard 内部处理降级）
+  const resourceGuard = getResourceGuard()
+  const resourceScope = await resourceGuard.createScope(sessionId)
+
+  let runtimeSession: IRuntimeSession
+  try {
+    runtimeSession = await runtime.createSession({
+      sessionId,
+      workdir,
+      agentId,
+      taskId,
+      agentContext: context,
+      providerEnv,
+      input: promptStream,
+      isResume,
+      resourceScope,
+      ...(extSessionId ? { extSessionId } : {}),
+    })
+  } catch (error) {
+    // createSession 失败 → 清理已创建的 scope（best-effort kill + close，保留原始错误）
+    try {
+      await resourceScope.kill()
+    } catch {
+      /* best-effort */
+    }
+    try {
+      await resourceScope.close()
+    } catch {
+      /* best-effort */
+    }
+    throw error
+  }
+
+  // 包装 ScopedRuntimeSession：messages() finally + close() 双层兜底清理 scope
+  const scopedSession = new ScopedRuntimeSession(runtimeSession, resourceScope)
 
   // 新建 session（非 resume）时持久化外部 session ID
   if (extConfig && !extSessionId) extConfig.persistExtSessionId(sessionId, runtimeSession)
@@ -101,7 +127,7 @@ export async function createRuntimeSession(
     sessionId,
     agentId,
     taskId,
-    runtimeSession,
+    runtimeSession: scopedSession,
     runtimeType,
     firstPromptContext,
     initialEvents: [], // 已在 attachTurnQueue 中预填充到 turnQueue

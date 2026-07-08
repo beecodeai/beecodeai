@@ -16,13 +16,19 @@
 import type { SessionOptions } from '@tencent-ai/agent-sdk'
 import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import {
+  DEFAULT_RUNTIME_CAPABILITIES,
+  type IRuntime,
+  type IRuntimeSession,
+  type RuntimeSessionOptions,
+} from '../interface'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
 import { resolveCodeBuddyEnv } from './shared'
 
 export class CodeBuddyRuntime implements IRuntime {
   readonly id = 'codebuddy'
   readonly name = 'CodeBuddy'
+  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // 从 providerEnv 提取配置（CODEBUDDY_* > OPENAI_*）

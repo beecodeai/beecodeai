@@ -4,7 +4,7 @@
  * 被测代码：daemon/src/runtime/goose/chunk-aggregator.ts
  */
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { describe, it } from 'vitest'
 import { ChunkAggregator } from '../../src/runtime/goose/chunk-aggregator'
 
 // ─── 测试 ──────────────────────────────────────────────────────────────

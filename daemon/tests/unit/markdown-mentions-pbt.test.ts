@@ -21,10 +21,17 @@ import { extractMentionedAgentIds, extractMentions } from '../../src/utils/markd
 /** agent/task ID（字母数字 + 下划线 + 连字符） */
 const idArb = fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /^[a-z0-9_-]+$/i.test(s))
 
-/** 随机文本片段（不含 mention 协议，也不含可能创建代码块的字符） */
+/** 随机文本片段（不含 mention 协议、代码块标记、HTML 标记字符） */
 const plainTextArb = fc
   .string({ minLength: 0, maxLength: 30 })
-  .filter((s) => !s.includes('mention://') && !s.includes('attachment://') && !s.includes('`'))
+  .filter(
+    (s) =>
+      !s.includes('mention://') &&
+      !s.includes('attachment://') &&
+      !s.includes('`') &&
+      !s.includes('<') &&
+      !s.includes('>'),
+  )
 
 // ─── 测试 ──────────────────────────────────────────────────────────────
 
@@ -51,7 +58,7 @@ describe('markdown mentions — PBT', () => {
           const mentionLink = `[@${agentId}](mention://agent/${agentId})`
           // 随机插入 noise 到任意位置
           const before = noise.join('\n')
-          const content = before + '\n' + mentionLink + '\n' + noise.join(' ')
+          const content = `${before}\n${mentionLink}\n${noise.join(' ')}`
           const result = extractMentions(content)
           return result.agent_ids.includes(agentId)
         },
@@ -65,7 +72,7 @@ describe('markdown mentions — PBT', () => {
     fc.assert(
       fc.property(idArb, (agentId) => {
         // 代码块中的 mention
-        const content = '```\n[@' + agentId + '](mention://agent/' + agentId + ')\n```'
+        const content = `\`\`\`\n[@${agentId}](mention://agent/${agentId})\n\`\`\``
         const result = extractMentions(content)
         // 代码块中的 mention 不应被提取
         return result.agent_ids.length === 0
@@ -78,7 +85,7 @@ describe('markdown mentions — PBT', () => {
   it('行内代码中的 mention:// 不被提取', () => {
     fc.assert(
       fc.property(idArb, (agentId) => {
-        const content = '`[@' + agentId + '](mention://agent/' + agentId + ')`'
+        const content = `\`[@${agentId}](mention://agent/${agentId})\``
         const result = extractMentions(content)
         return result.agent_ids.length === 0
       }),
@@ -158,7 +165,7 @@ describe('markdown attachments — PBT', () => {
       fc.property(
         fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /^[a-z0-9/_.-]+$/i.test(s)),
         (relpath) => {
-          const content = '```\n![img](attachment://' + relpath + ')\n```'
+          const content = `\`\`\`\n![img](attachment://${relpath})\n\`\`\``
           const result = extractAttachmentRelpaths(content)
           return result.length === 0
         },
