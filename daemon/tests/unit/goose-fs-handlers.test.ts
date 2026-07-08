@@ -188,6 +188,33 @@ describe('handleWriteTextFile / handleReadTextFile', () => {
     expect(result.content).toBe('b\nc\n')
   })
 
+  it('limit=0 返回空字符串', async () => {
+    const content = 'a\nb\nc\n'
+    const absPath = await createTestFile(workdir, 'abc.txt', content)
+
+    const result = await handleReadTextFile({ sessionId: 's1', path: absPath, limit: 0 }, workdir)
+    expect(result.content).toBe('')
+  })
+
+  it('空文件 + limit 返回空字符串', async () => {
+    const absPath = await createTestFile(workdir, 'empty-limit.txt', '')
+
+    const result = await handleReadTextFile({ sessionId: 's1', path: absPath, limit: 1 }, workdir)
+    expect(result.content).toBe('')
+  })
+
+  it('无末尾换行文件分页不额外添加换行', async () => {
+    // 文件末尾无 \n：'a\nb'（2 行，第 2 行末尾无换行）
+    const content = 'a\nb'
+    const absPath = await createTestFile(workdir, 'no-trailing.txt', content)
+
+    const r2 = await handleReadTextFile(
+      { sessionId: 's1', path: absPath, line: 2, limit: 1 },
+      workdir,
+    )
+    expect(r2.content).toBe('b')
+  })
+
   // ── shell 验证 ──
 
   it('写后 cat 可读', async () => {

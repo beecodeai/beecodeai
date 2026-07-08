@@ -44,16 +44,41 @@ export async function handleReadTextFile(
     return { content: raw }
   }
 
-  const lines = raw.split('\n')
-  // 移除 split 产生的最后一个空元素（当文本以 \n 结尾时）
-  const textLines = raw.endsWith('\n') ? lines.slice(0, -1) : lines
+  // limit=0 表示不读取任何行
+  if (limit === 0) return { content: '' }
 
-  const startIdx = line - 1
-  if (startIdx >= textLines.length) return { content: '' }
+  // 字节偏移量定位 start line（跳过前 line-1 个换行符）
+  let startOffset = 0
+  if (line > 1) {
+    let newlinesFound = 0
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i] === '\n') {
+        newlinesFound++
+        if (newlinesFound === line - 1) {
+          startOffset = i + 1
+          break
+        }
+      }
+    }
+    if (newlinesFound < line - 1) return { content: '' }
+  }
 
-  const endIdx = limit !== undefined ? startIdx + limit : textLines.length
-  const selected = textLines.slice(startIdx, endIdx)
-  return { content: `${selected.join('\n')}\n` }
+  // 字节偏移量定位 end（从 start 开始数 limit 个换行符）
+  let endOffset = raw.length
+  if (limit !== undefined) {
+    let newlinesFound = 0
+    for (let i = startOffset; i < raw.length; i++) {
+      if (raw[i] === '\n') {
+        newlinesFound++
+        if (newlinesFound === limit) {
+          endOffset = i + 1
+          break
+        }
+      }
+    }
+  }
+
+  return { content: raw.slice(startOffset, endOffset) }
 }
 
 /**
