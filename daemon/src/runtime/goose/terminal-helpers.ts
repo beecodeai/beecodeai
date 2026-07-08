@@ -48,15 +48,6 @@ export function toEnvObject(env: CreateTerminalRequest['env']): Record<string, s
   return merged
 }
 
-export function toCommandLine(command: string, args: string[] | undefined): string {
-  if (!args || args.length === 0) return command
-  return `${command} ${args.join(' ')}`
-}
-
-export function isNotFoundError(err: unknown): boolean {
-  return err instanceof Error && (err as NodeJS.ErrnoException).code === 'ENOENT'
-}
-
 /** 等待 spawn 成功或 reject spawn error。参考 acpx。 */
 export function waitForSpawn(proc: ChildProcess): Promise<void> {
   return new Promise((resolve, reject) => {
