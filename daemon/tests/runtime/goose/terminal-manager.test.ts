@@ -72,6 +72,28 @@ function lastChild() {
   return allChildren[allChildren.length - 1]
 }
 
+/** 构造 mock RuntimeResourceScope */
+function createMockScope(
+  overrides: Partial<import('../../../src/resources/interface').RuntimeResourceScope> = {},
+): import('../../../src/resources/interface').RuntimeResourceScope {
+  return {
+    sessionId: 'test-session',
+    attachPid: vi.fn().mockResolvedValue(undefined),
+    kill: vi.fn().mockResolvedValue(undefined),
+    stats: vi.fn().mockResolvedValue({
+      cpuUsageUsec: 0,
+      cpuThrottledUsec: 0,
+      cpuNrThrottled: 0,
+      memoryCurrent: 0,
+      memoryPeak: 0,
+      pidsCurrent: 0,
+      ioStats: [],
+    }),
+    close: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  }
+}
+
 function exitLast(code: number | null, signal: string | null): void {
   setTimeout(() => lastChild().emit('exit', code, signal), 0)
 }
@@ -297,6 +319,51 @@ describe('TerminalManager', () => {
       const r = await m.terminalOutput({ terminalId, sessionId: 's1' })
       expect(r.truncated).toBe(true)
       expect(Buffer.byteLength(r.output, 'utf8')).toBeLessThanOrEqual(14)
+    })
+  })
+
+  describe('resourceScope 接入', () => {
+    it('createTerminal 后把子进程 attach 到 scope（shell 路径）', async () => {
+      const scope = createMockScope()
+      const m = new TerminalManager(scope)
+      await m.createTerminal({ sessionId: 's1', command: 'echo hello' })
+      expect(scope.attachPid).toHaveBeenCalledWith(lastChild().pid)
+    })
+
+    it('createTerminal 后把子进程 attach 到 scope（argv 路径）', async () => {
+      const scope = createMockScope()
+      const m = new TerminalManager(scope)
+      await m.createTerminal({ sessionId: 's1', command: 'echo', args: ['hello'] })
+      expect(scope.attachPid).toHaveBeenCalledWith(lastChild().pid)
+    })
+
+    it('attach 失败 → kill 子进程并 reject（fail-closed，不登记）', async () => {
+      const scope = createMockScope({
+        attachPid: vi.fn().mockRejectedValue(new Error('EACCES cgroup.procs')),
+      })
+      const m = new TerminalManager(scope)
+      await expect(m.createTerminal({ sessionId: 's1', command: 'echo hello' })).rejects.toThrow(
+        'EACCES cgroup.procs',
+      )
+      // 子进程必须被 kill，避免逃逸管控的 terminal 留在 daemon cgroup
+      expect(lastChild().kill).toHaveBeenCalled()
+    })
+
+    it('spawn 失败时不调用 attach（先 waitForSpawn 成功才 attach）', async () => {
+      spawnFailAt = [{ code: 'ENOENT' }]
+      const scope = createMockScope()
+      const m = new TerminalManager(scope)
+      await expect(
+        m.createTerminal({ sessionId: 's1', command: 'nope', args: ['--flag'] }),
+      ).rejects.toThrow('ENOENT')
+      expect(scope.attachPid).not.toHaveBeenCalled()
+    })
+
+    it('无 scope 时正常 createTerminal（Noop/未接入兼容）', async () => {
+      const m = new TerminalManager()
+      const r = await m.createTerminal({ sessionId: 's1', command: 'echo hello' })
+      expect(r.terminalId).toBeTypeOf('string')
+      expect(r.terminalId.length).toBeGreaterThan(0)
     })
   })
 })
