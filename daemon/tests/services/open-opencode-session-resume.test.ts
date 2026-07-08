@@ -100,11 +100,6 @@ vi.mock('@opencode-ai/sdk', () => ({
   })),
 }))
 
-// mock opencode-server
-vi.mock('../../src/services/opencode-server.js', () => ({
-  getOpencodeServerUrl: vi.fn().mockResolvedValue('http://localhost:9999'),
-}))
-
 // mock consumeEvents（返回 dummy async iterable 但不阻塞）
 const mockConsumeEvents = vi.fn()
 vi.mock('../../src/services/event-consumer.js', () => ({

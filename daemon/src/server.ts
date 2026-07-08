@@ -13,9 +13,7 @@ import { createServer, type Server } from 'node:http'
 import { createRequire } from 'node:module'
 import { WebSocketServer } from 'ws'
 import { buildApp } from './app-builder'
-import { listAgents } from './db/agents'
 import { closeDatabase, getDatabase } from './db/database'
-import { listModelProviders } from './db/model-providers'
 import { closeSession, getSession, listUnfinishedSessions } from './db/sessions'
 import { getRecurringSchedulerIntervalMs, isRecurringSchedulerEnabled } from './env-config'
 import { broadcastSessionUpdated } from './handlers/broadcast'
@@ -28,19 +26,10 @@ import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
 import { CodeBuddyRuntime } from './runtime/codebuddy/CodeBuddyRuntime'
 import { CodexRuntime } from './runtime/codex/CodexRuntime'
 import { GooseRuntime } from './runtime/goose/GooseRuntime'
-import {
-  getRuntimeManager,
-  OPENCODE_FAMILY_RUNTIME_TYPES,
-  runtimeToServeCommand,
-} from './runtime/manager'
+import { getRuntimeManager } from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
-import {
-  buildOpencodeProviders,
-  closeOpencodeServer,
-  initOpencodeServer,
-} from './services/opencode-server'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
@@ -202,10 +191,7 @@ export class AgentServer {
       })
     })
 
-    // 初始化 opencode server 单例（lazy，首次 opencode session 时才真正启动）
-    // 必须在 restoreUnfinishedSessions() 之前，否则 opencode session 恢复时会因
-    // server 未初始化而失败，导致 session 卡在 opening 状态（entry 残留、ended_at 未设）。
-    this.initOpencodeServerSingleton()
+    // per-session server 在 session 创建时自动启动，无需预初始化
 
     // 启动恢复：daemon 重启后，DB 中 ended_at IS NULL 的 session 内存已清空
     // 按 (agent_id, task_id) 分组，每组只恢复最新的 session
@@ -274,7 +260,6 @@ export class AgentServer {
     this.stopKeepalive()
     stopRecurringScheduler()
     closeDatabase()
-    await closeOpencodeServer()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {
         ws.terminate()
@@ -288,53 +273,6 @@ export class AgentServer {
       })
     })
   }
-
-  // ── OpenCode Server 单例 ────────────────────────────────────────
-
-  /**
-   * 初始化 opencode 协议族 server pool。
-   *
-   * 收集所有 opencode / mimo agent 绑定的 provider 配置，
-   * 按 serveCommand 分组，分别传给 initOpencodeServer()。
-   * 实际 server 在首次 session 创建时才启动（lazy）。
-   */
-  private initOpencodeServerSingleton(): void {
-    try {
-      const db = getDatabase()
-      const agents = listAgents(db)
-      const providers = listModelProviders(db)
-
-      for (const rt of OPENCODE_FAMILY_RUNTIME_TYPES) {
-        const serveCommand = runtimeToServeCommand(rt)
-        const agentProviderIds = new Set<string>()
-        for (const a of agents) {
-          if (a.runtime_type === rt && a.provider_id) {
-            agentProviderIds.add(a.provider_id)
-          }
-        }
-
-        if (agentProviderIds.size === 0) {
-          console.log(`[server] No "${rt}" agents found, skipping server init`)
-          continue
-        }
-
-        const configs = buildOpencodeProviders(providers, agentProviderIds)
-        if (configs.length === 0) {
-          console.log(`[server] No "${rt}" provider configs built, skipping server init`)
-          continue
-        }
-
-        initOpencodeServer(serveCommand, configs)
-        console.log(
-          `[server] "${serveCommand}" server initialized with ${configs.length} provider(s): ${configs.map((p) => p.providerId).join(', ')}`,
-        )
-      }
-    } catch (e) {
-      console.warn('[server] Failed to init opencode server pool:', e)
-    }
-  }
-
-  // ── 心跳 ─────────────────────────────────────────────────────────
 
   private startKeepalive(): void {
     this.keepaliveTimer = setInterval(() => {

@@ -19,7 +19,6 @@ import { getModelProvider } from '../db/model-providers'
 import { closeSession, getSession, listSessions } from '../db/sessions'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
-import { isOpencodeFamily, runtimeToServeCommand } from '../runtime/manager'
 import {
   SessionCloseParamsSchema,
   SessionGetContextUsageParamsSchema,
@@ -136,29 +135,49 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // ═══ OpenCode / MiMo 路径：session.messages() REST API ═══
-  if (isOpencodeFamily(session.runtime_type)) {
+  // ═══ OpenCode / MiMo 路径：临时 per-session server 查询历史 ═══
+  if (session.runtime_type === 'opencode' || session.runtime_type === 'mimocode') {
     if (!session.runtime_session_id) {
-      // 新建 session 尚未有 opencode/mimo session ID → 返回空
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
 
-    const serveCommand = runtimeToServeCommand(session.runtime_type)
-
     try {
-      const { getOpencodeServerUrl } = await import('../services/opencode-server')
-      const baseUrl = await getOpencodeServerUrl(serveCommand)
-      const { getOpenCodeHistory } = await import('../runtime/opencode/history')
-      const { createOpencodeClient } = await import('@opencode-ai/sdk')
-      const client = createOpencodeClient({ baseUrl, directory: session.workdir })
-      const result = await getOpenCodeHistory(client, session.runtime_session_id)
-      return SessionMessagesEnvelopeSchema.parse({ messages: result })
+      // 获取 agent provider 配置
+      const agentRow = getAgent(getDatabase(), session.agent_id)
+      if (!agentRow?.provider_id) {
+        return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+      }
+      const provider = getModelProvider(getDatabase(), agentRow.provider_id)
+      if (!provider) {
+        return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+      }
+      const { buildOpencodeProviderFromEnv, createPerSessionServer } = await import(
+        '../services/opencode-server'
+      )
+      const providerConfig = buildOpencodeProviderFromEnv(agentRow.provider_id, provider.env)
+      if (!providerConfig) {
+        return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+      }
+
+      const { runtimeToServeCommand } = await import('../runtime/manager')
+      const serveCommand = runtimeToServeCommand(session.runtime_type)
+
+      // 临时启动 per-session server 查询历史
+      const server = await createPerSessionServer(serveCommand, [providerConfig])
+      try {
+        const { getOpenCodeHistory } = await import('../runtime/opencode/history')
+        const { createOpencodeClient } = await import('@opencode-ai/sdk')
+        const client = createOpencodeClient({ baseUrl: server.url, directory: session.workdir })
+        const result = await getOpenCodeHistory(client, session.runtime_session_id)
+        return SessionMessagesEnvelopeSchema.parse({ messages: result })
+      } finally {
+        server.close()
+      }
     } catch (e) {
       console.warn(
         `[session/getMessages] Failed to get OpenCode history for session ${params.session_id}:`,
         e instanceof Error ? e.message : String(e),
       )
-      // 降级：返回空消息
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
   }

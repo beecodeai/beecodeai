@@ -61,7 +61,7 @@ export interface ResolvedModelInfo {
 /**
  * Resolve provider format and model ID from a provider's env.
  *
- * Used by both OpenCode Server (buildOpencodeProviders) and OpenCode Runtime
+ * Used by both OpenCode Server (buildOpencodeProviderFromEnv) and OpenCode Runtime
  * (createSession) to ensure format judgment and modelID extraction are consistent.
  *
  * Priority:
