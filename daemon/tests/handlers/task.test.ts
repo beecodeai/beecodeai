@@ -1104,6 +1104,54 @@ describe('handleTaskUpdateAgents', () => {
     expect(r.agent_ids).toContain('a2')
     expect(r.paused_agent_ids).not.toContain('a2')
   })
+
+  it('add ∩ pause 重叠 → InvalidParams', async () => {
+    vi.mocked(getTask).mockReturnValue(makeTask())
+    await expect(
+      handleTaskUpdateAgents(makeCtx(), {
+        id: 'repo1_1',
+        add: ['a1'],
+        pause: ['a1'],
+        author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
+        author_type: 'agent',
+      }),
+    ).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
+
+  it('add ∩ remove 重叠 → InvalidParams', async () => {
+    vi.mocked(getTask).mockReturnValue(makeTask())
+    await expect(
+      handleTaskUpdateAgents(makeCtx(), {
+        id: 'repo1_1',
+        add: ['a1'],
+        remove: ['a1'],
+        author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
+        author_type: 'agent',
+      }),
+    ).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
+
+  it('pause ∩ remove 重叠 → InvalidParams', async () => {
+    vi.mocked(getTask).mockReturnValue(makeTask())
+    await expect(
+      handleTaskUpdateAgents(makeCtx(), {
+        id: 'repo1_1',
+        pause: ['a1'],
+        remove: ['a1'],
+        author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
+        author_type: 'agent',
+      }),
+    ).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+  })
 })
 
 describe('task handlers 透传 author', () => {

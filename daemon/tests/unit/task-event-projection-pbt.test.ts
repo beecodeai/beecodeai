@@ -880,4 +880,28 @@ describe('applyEventToTask — PBT', () => {
       { numRuns: 1000 },
     )
   })
+
+  // 属性 17: paused ∩ removed（非 added）→ agent 最终在 paused（paused 赢 removed）
+  it('paused+removed 重叠（非 added）时 agent 最终在 paused 中', () => {
+    fc.assert(
+      fc.property(agentIdArb, (agentId) => {
+        const state: TaskState = { active: [], paused: [] }
+        const event = makeAgentsUpdatedEvent({
+          eventId: 1,
+          ts: 1000,
+          added: [],
+          paused: [agentId],
+          removed: [agentId],
+        })
+        const next = applyAndMerge(event, state)
+
+        // paused 赢 removed：agent 在 paused 中
+        if (!next.paused.includes(agentId)) return false
+        // agent 不在 active 中
+        if (next.active.includes(agentId)) return false
+        return true
+      }),
+      { numRuns: 1000 },
+    )
+  })
 })
