@@ -7,6 +7,7 @@
  * 由 command-guard.ts 的 checkArgv 分发调用；类型经 type-only import 引入，
  * 无运行时循环依赖。
  */
+import { isAbsolute, join } from 'node:path'
 import type { CheckDeps, DangerResult } from './command-guard'
 
 /** 主分支名列表（不含 dev，避免误伤特性分支） */
@@ -90,12 +91,32 @@ function isBoolGlobalOpt(t: string): boolean {
   return false
 }
 
-/** 跳过 git 全局选项，返回子命令下标 */
-function locateGitSubcommand(argv: string[]): number {
+/** git 全局解析结果：子命令下标 + `-C` 叠加后的 effective cwd（相对调用方 cwd） */
+interface GitGlobal {
+  subIdx: number
+  /** `-C` 目标目录（多次叠加后）；未指定为 undefined */
+  cwd?: string
+}
+
+/**
+ * 跳过 git 全局选项定位子命令，并收集 `-C <path>` 叠加后的 effective cwd。
+ *
+ * `-C` 语义：多次给出时后续非绝对路径相对前一个叠加，绝对路径重置。
+ */
+function parseGitGlobal(argv: string[]): GitGlobal {
   let i = 0
+  let cwd: string | undefined
   while (i < argv.length) {
     const t = argv[i]
-    if (t === '-c' || t === '-C') {
+    if (t === '-C') {
+      const p = argv[i + 1]
+      if (p !== undefined) {
+        cwd = cwd === undefined || isAbsolute(p) ? p : join(cwd, p)
+      }
+      i += 2
+      continue
+    }
+    if (t === '-c') {
       i += 2
       continue
     }
@@ -122,7 +143,7 @@ function locateGitSubcommand(argv: string[]): number {
     }
     break
   }
-  return i
+  return { subIdx: i, cwd }
 }
 
 /** refspec 是否解析到"当前分支"（裸 HEAD / @，无冒号），需查当前分支判定 */
@@ -131,7 +152,7 @@ function resolvesToCurrentBranch(refspec: string): boolean {
   return !stripped.includes(':') && (stripped === 'HEAD' || stripped === '@')
 }
 
-function checkGitPush(args: string[], deps: CheckDeps): DangerResult {
+function checkGitPush(args: string[], deps: CheckDeps, cwd?: string): DangerResult {
   // --all / --mirror：会连主分支一起推，无法证明非主分支 → 拦
   if (args.includes('--all') || args.includes('--mirror')) {
     return deny(GIT_REASONS.pushAll)
@@ -160,8 +181,9 @@ function checkGitPush(args: string[], deps: CheckDeps): DangerResult {
 
   // 无 force：裸 push（无 refspec）或含裸 HEAD/@ refspec → 解析到当前分支，
   // 证明非主分支才放行（detached/非 git/失败 → fail-closed 拦）
+  // 注意：用 `-C` 生效的 cwd 查分支，否则 -C 指向其它仓库时会误判。
   if (refspecs.length === 0 || refspecs.some(resolvesToCurrentBranch)) {
-    const branch = deps.currentBranch?.() ?? null
+    const branch = deps.currentBranch?.(cwd) ?? null
     if (branch === null || isMainBranchRefspec(branch)) {
       return deny(GIT_REASONS.bareMainPush)
     }
@@ -176,10 +198,10 @@ function checkGitPush(args: string[], deps: CheckDeps): DangerResult {
  * 检测 git argv 是否危险（仅 push 子命令有拦截规则）。
  *
  * @param argv - git 之后的参数（不含 'git'）
- * @param deps - I/O 注入（currentBranch 用于裸 push 判定）
+ * @param deps - I/O 注入（currentBranch 用于裸 push 判定，接收 `-C` 生效 cwd）
  */
 export function checkGitArgv(argv: string[], deps: CheckDeps): DangerResult {
-  const subIdx = locateGitSubcommand(argv)
+  const { subIdx, cwd } = parseGitGlobal(argv)
   if (argv[subIdx] !== 'push') return safe()
-  return checkGitPush(argv.slice(subIdx + 1), deps)
+  return checkGitPush(argv.slice(subIdx + 1), deps, cwd)
 }

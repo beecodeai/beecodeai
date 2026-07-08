@@ -182,4 +182,43 @@ describe('checkArgv — mcporter merge_pull', () => {
   it('mcporter list 放行', () => {
     expect(checkArgv('mcporter', ['list']).danger).toBe(false)
   })
+
+  it('全局选项在 call 前仍拦截（--config/--cwd/--log-level x call ...merge_pull）', () => {
+    expect(checkArgv('mcporter', ['--config', 'x', 'call', 'gitee.merge_pull']).danger).toBe(true)
+    expect(checkArgv('mcporter', ['--cwd', '/x', 'call', 'gitee.merge_pull']).danger).toBe(true)
+    expect(checkArgv('mcporter', ['--log-level', 'debug', 'call', 'gitee.merge_pull']).danger).toBe(
+      true,
+    )
+  })
+
+  it('无 call 的 merge_pull 字样不误伤（list --filter merge_pull）', () => {
+    expect(checkArgv('mcporter', ['list', '--filter', 'merge_pull']).danger).toBe(false)
+  })
+})
+
+describe('checkArgv — git -C 指向其它仓库时用正确 cwd 判定当前分支', () => {
+  // currentBranch 桩：按传入 cwd 返回不同分支，模拟 -C 目标仓库在 main
+  const byCwd = {
+    currentBranch: (cwd?: string) => (cwd === '/repo-on-main' ? 'main' : 'feature/current-cwd'),
+  }
+
+  it('git -C <mainRepo> push（裸）→ 用 -C 目标仓库分支(main)判定 → 拦截', () => {
+    expect(checkArgv('git', ['-C', '/repo-on-main', 'push'], byCwd).danger).toBe(true)
+    expect(checkArgv('git', ['-C', '/repo-on-main', 'push', 'origin'], byCwd).danger).toBe(true)
+  })
+
+  it('git -C <mainRepo> push origin HEAD → 拦截', () => {
+    expect(checkArgv('git', ['-C', '/repo-on-main', 'push', 'origin', 'HEAD'], byCwd).danger).toBe(
+      true,
+    )
+  })
+
+  it('git -C <featureRepo> push（裸）→ 目标仓库在 feature → 放行', () => {
+    expect(checkArgv('git', ['-C', '/repo-on-feature', 'push'], byCwd).danger).toBe(false)
+  })
+
+  it('多次 -C 叠加：后一个绝对路径生效', () => {
+    // -C /tmp -C /repo-on-main → effective /repo-on-main
+    expect(checkArgv('git', ['-C', '/tmp', '-C', '/repo-on-main', 'push'], byCwd).danger).toBe(true)
+  })
 })

@@ -12,8 +12,8 @@ import { checkArgv, type GuardTool } from './command-guard'
 
 /** guard I/O 注入 */
 export interface GuardIO {
-  /** 解析当前分支（detached/非 git/失败 → null），用于裸 push 判定 */
-  currentBranch: () => string | null
+  /** 解析当前分支（接收 git `-C` 生效 cwd；detached/非 git/失败 → null），用于裸 push 判定 */
+  currentBranch: (cwd?: string) => string | null
   /** 查当前 task 的 stage（无 task/API 失败 → null，fail-closed） */
   getStage: () => Promise<string | null>
   /** 查真实二进制路径（排除 wrapper），找不到 → null */

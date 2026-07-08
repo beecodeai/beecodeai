@@ -28,8 +28,11 @@ export interface DangerResult {
 
 /** checkArgv 依赖注入（I/O 部分，便于纯函数单测） */
 export interface CheckDeps {
-  /** 解析当前分支名；detached HEAD / 非 git 目录 / 查询失败返回 null（fail-closed） */
-  currentBranch?: () => string | null
+  /**
+   * 解析当前分支名，接收 git `-C` 生效的 cwd（相对调用方 cwd；未指定为 undefined）。
+   * detached HEAD / 非 git 目录 / 查询失败返回 null（fail-closed）。
+   */
+  currentBranch?: (cwd?: string) => string | null
 }
 
 /** merge 类拦截原因文案 */
@@ -108,9 +111,13 @@ export function checkArgv(tool: GuardTool, argv: string[], deps: CheckDeps = {})
   }
 
   if (tool === 'mcporter') {
-    // mcporter call <server.method> ...：命中 gitee 合并方法
-    if (argv[0] === 'call') {
-      const hit = argv.slice(1).some((t) => t === 'merge_pull' || t.includes('.merge_pull'))
+    // mcporter [全局选项...] call <server.method> ...：定位 call（跳过前置全局选项），
+    // 检查其后是否命中 gitee 合并方法。indexOf('call') 天然跳过 call 前的所有选项。
+    const callIdx = argv.indexOf('call')
+    if (callIdx >= 0) {
+      const hit = argv
+        .slice(callIdx + 1)
+        .some((t) => t === 'merge_pull' || t.includes('.merge_pull'))
       if (hit) {
         return { danger: true, needsStageAuth: true, reason: GUARD_REASONS.mergeGitee }
       }

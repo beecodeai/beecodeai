@@ -13,6 +13,7 @@
  */
 
 import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
 import { Command } from 'commander'
 import type { GuardTool } from '../../services/command-guard'
 import { runGuard } from '../../services/command-guard-runner'
@@ -21,13 +22,19 @@ import { apiCall, getAuthorTaskId } from '../shared'
 
 const GUARD_TOOLS: ReadonlySet<string> = new Set(['git', 'gh', 'glab', 'mcporter'])
 
-/** 用真实 git 解析当前分支；detached HEAD / 非 git 目录 / 查询失败 → null（fail-closed） */
-function resolveCurrentBranch(): string | null {
+/**
+ * 用真实 git 解析当前分支；detached HEAD / 非 git 目录 / 查询失败 → null（fail-closed）。
+ *
+ * @param cwd - git `-C` 生效的目录（相对本进程 cwd 解析）；缺省用本进程 cwd。
+ *   必须在命令实际生效的仓库里查分支，否则 `git -C <其它仓库> push` 会误判。
+ */
+function resolveCurrentBranch(cwd?: string): string | null {
   const git = resolveRealBin('git')
   if (!git) return null
+  const dir = cwd ? resolve(process.cwd(), cwd) : process.cwd()
   try {
     const out = execFileSync(git, ['symbolic-ref', '--short', 'HEAD'], {
-      cwd: process.cwd(),
+      cwd: dir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     })
