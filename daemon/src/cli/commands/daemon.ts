@@ -41,6 +41,21 @@ export function generateServiceFile(port: number): string {
   const daemonBin = join(cwd, 'bin')
   const daemonPath = `${opencodeBin}:${daemonBin}:${process.env.PATH}`
 
+  // 服务级资源限额（环境变量配置化，不硬编码机器核数）
+  const cpuQuota = process.env.BEECODEAI_DAEMON_CPU_QUOTA
+  const ioWeight = process.env.BEECODEAI_DAEMON_IO_WEIGHT ?? '50'
+  const ioReadMax = process.env.BEECODEAI_DAEMON_IO_READ_MAX
+  const ioWriteMax = process.env.BEECODEAI_DAEMON_IO_WRITE_MAX
+
+  const resourceLines = [
+    cpuQuota ? `CPUQuota=${cpuQuota}` : '',
+    `IOWeight=${ioWeight}`,
+    ioReadMax ? `IOReadBandwidthMax=${ioReadMax}` : '',
+    ioWriteMax ? `IOWriteBandwidthMax=${ioWriteMax}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+
   return `[Unit]
 Description=BeeCodeAI Daemon — AI 编程助手会话管理服务
 After=network-online.target
@@ -66,6 +81,7 @@ KillSignal=SIGTERM
 	DelegateSubgroup=daemon
 	CPUAccounting=yes
 	IOAccounting=yes
+	${resourceLines}
 TimeoutStopSec=30
 Restart=always
 RestartSec=5
