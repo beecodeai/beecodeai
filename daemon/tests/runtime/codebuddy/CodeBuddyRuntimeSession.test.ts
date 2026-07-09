@@ -111,6 +111,7 @@ function mockScope(overrides: Partial<RuntimeResourceScope> = {}): RuntimeResour
       ioStats: [],
     }),
     close: vi.fn().mockResolvedValue(undefined),
+    isAlive: vi.fn().mockResolvedValue(true),
     ...overrides,
   }
 }

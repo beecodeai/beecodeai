@@ -13,8 +13,10 @@
  * CODEBUDDY_* > OPENAI_*，不 fallback ANTHROPIC_*（不同协议家族）。
  */
 
-import type { SessionOptions } from '@tencent-ai/agent-sdk'
+import type { HookCallbackMatcher, SessionOptions } from '@tencent-ai/agent-sdk'
 import type { RuntimeCapabilities } from '../../resources/interface'
+import { buildImageReadGuardHooks } from '../../services/image-read-guard'
+import { buildReplyReminderStopHooks } from '../../services/reply-reminder'
 import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
@@ -137,6 +139,18 @@ export class CodeBuddyRuntime implements IRuntime {
       // settings 通过 settingSources 正常加载。
       // 内置模式：不传 extraArgs，使用 CodeBuddy 登录态的默认配置。
       extraArgs,
+      // Daemon hooks（与 ClaudeRuntime 对齐）
+      // 服务文件返回 Claude SDK 的 HookCallbackMatcher[]，SessionOptions 期望
+      // CodeBuddy SDK 的类型。两者结构完全一致，仅 HookInput 联合成员有微小差异
+      //（Claude SDK 多了 PostToolBatchHookInput 等），用 as unknown as 桥接。
+      hooks: {
+        PreToolUse: [
+          ...buildImageReadGuardHooks(opts.providerEnv),
+        ] as unknown as HookCallbackMatcher[],
+        Stop: [
+          ...buildReplyReminderStopHooks(opts.taskId, opts.agentId),
+        ] as unknown as HookCallbackMatcher[],
+      },
       includePartialMessages: false,
     }
 

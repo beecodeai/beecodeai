@@ -58,6 +58,9 @@ function createMockScope(
       }
     },
     async close() {},
+    async isAlive() {
+      return true
+    },
   }
 }
 

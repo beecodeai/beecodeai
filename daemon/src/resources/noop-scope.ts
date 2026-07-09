@@ -37,6 +37,11 @@ export class NoopResourceScope implements RuntimeResourceScope {
     // no-op
   }
 
+  async isAlive(): Promise<boolean> {
+    // Noop scope 无实际资源，永远 alive
+    return true
+  }
+
   async kill(): Promise<void> {
     // no-op
   }

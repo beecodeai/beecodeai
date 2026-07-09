@@ -261,4 +261,79 @@ describe('ResourceGuard', () => {
       guard.unregisterScope('nonexistent')
     })
   })
+
+  describe('isAlive stale scope detection', () => {
+    it('reuses alive scope (cgroup directory exists)', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      const scope1 = await guard.createScope('session-alive')
+      const scope2 = await guard.createScope('session-alive')
+
+      // 目录存在 → isAlive() 返回 true → 复用
+      expect(scope2).toBe(scope1)
+      expect(guard.activeScopeCount).toBe(1)
+    })
+
+    it('does NOT reuse stale scope when cgroup directory deleted', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      const scope1 = await guard.createScope('session-stale')
+
+      // 模拟 cgroup 目录被外部删除
+      const { rm } = await import('node:fs/promises')
+      const cgroupPath = join(tmpRoot, 'session-session-stale')
+      await rm(cgroupPath, { recursive: true, force: true })
+
+      const scope2 = await guard.createScope('session-stale')
+
+      // 目录不存在 → isAlive() 返回 false → 不复用，重新创建
+      expect(scope2).not.toBe(scope1)
+      expect(guard.activeScopeCount).toBe(1)
+
+      const { stat } = await import('node:fs/promises')
+      await expect(stat(cgroupPath)).resolves.toBeDefined()
+    })
+
+    it('Noop scope isAlive returns true (throws on create for missing cgroup root)', async () => {
+      // 使用不存在的路径 → createScope 降级为 Noop
+      const guard = new ResourceGuard('/nonexistent/root')
+      const noop1 = await guard.createScope('session-noop-alive')
+      const noop2 = await guard.createScope('session-noop-alive')
+
+      // Noop scope 永远 alive → 幂等复用行为不变
+      expect(noop2).toBe(noop1)
+      expect(guard.activeScopeCount).toBe(1)
+    })
+
+    it('cleanup + close + unregister allows re-create after successful cleanup', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      const scope1 = await guard.createScope('session-recreate')
+
+      // 模拟正常 cleanup: kill + close + unregister
+      await scope1.kill()
+      // 清空目录以允许 rmdir
+      const cgroupPath = join(tmpRoot, 'session-session-recreate')
+      const { rm, mkdir } = await import('node:fs/promises')
+      await rm(cgroupPath, { recursive: true, force: true })
+      await mkdir(cgroupPath)
+      await scope1.close()
+      guard.unregisterScope('session-recreate')
+
+      // 确认已从注册表移除
+      expect(guard.getScope('session-recreate')).toBeUndefined()
+
+      // 再次创建应返回新 scope（不是复用旧对象）
+      const scope2 = await guard.createScope('session-recreate')
+      expect(scope2).not.toBe(scope1)
+      expect(scope2.sessionId).toBe('session-recreate')
+      expect(guard.activeScopeCount).toBe(1)
+    })
+  })
 })

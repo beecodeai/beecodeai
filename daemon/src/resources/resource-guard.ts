@@ -151,10 +151,13 @@ export class ResourceGuard {
    * @param sessionId — DB sessions.id
    */
   async createScope(sessionId: string): Promise<RuntimeResourceScope> {
-    // 幂等：已存在 scope 时复用（reopen/zombie 场景）
+    // 幂等：已存在 scope 时先检查 alive，stale 则移除重新创建
     const existing = this._scopes.get(sessionId)
     if (existing) {
-      return existing
+      if (await existing.isAlive()) {
+        return existing
+      }
+      this._scopes.delete(sessionId)
     }
 
     // 探测环境（仅首次）

@@ -32,6 +32,7 @@ function createMockScope(
       ioStats: [],
     }),
     close: vi.fn().mockResolvedValue(undefined),
+    isAlive: vi.fn().mockResolvedValue(true),
     ...overrides,
   }
 }
