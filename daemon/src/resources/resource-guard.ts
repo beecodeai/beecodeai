@@ -44,6 +44,11 @@ export class ResourceGuard {
     this.delegatedRoot = delegatedRoot || ''
   }
 
+  /** delegated root cgroup 路径（供 monitor 读 daemon 级 PSI） */
+  get daemonCgroupPath(): string {
+    return this.delegatedRoot
+  }
+
   /** 最近创建的 scope（供 factory 层向后兼容） */
   get currentScope(): RuntimeResourceScope | null {
     const entries = [...this._scopes.values()]

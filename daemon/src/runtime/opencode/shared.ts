@@ -102,12 +102,14 @@ export async function createOpencodeCompatibleSession(
   }
 
   // 将 server 进程 PID 挂入 session cgroup（资源管控）
+  // fail-closed：attach 失败代表漏管，必须 close server 并抛错
   if (server.pid && options.resourceScope) {
     try {
       await options.resourceScope.attachPid(server.pid)
     } catch (err) {
-      console.warn(
-        `[opencode-shared] Failed to attach server PID ${server.pid} to resource scope: ${err}`,
+      server.close()
+      throw new Error(
+        `Failed to attach server PID ${server.pid} to resource scope: ${err instanceof Error ? err.message : String(err)}`,
       )
     }
   }

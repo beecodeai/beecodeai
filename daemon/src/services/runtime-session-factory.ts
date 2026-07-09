@@ -103,7 +103,7 @@ export async function createRuntimeSession(
       ...(extSessionId ? { extSessionId } : {}),
     })
   } catch (error) {
-    // createSession 失败 → 清理已创建的 scope（best-effort kill + close，保留原始错误）
+    // createSession 失败 → 清理已创建的 scope + 注销注册表（best-effort，保留原始错误）
     try {
       await resourceScope.kill()
     } catch {
@@ -114,6 +114,7 @@ export async function createRuntimeSession(
     } catch {
       /* best-effort */
     }
+    resourceGuard.unregisterScope(sessionId)
     throw error
   }
 

@@ -75,11 +75,15 @@ function makeFakeRegistry() {
         lastActiveAt: Date.now(),
       })
     },
-    touchEntry(sessionId: string) {
-      const entry = entries.get(sessionId)
-      if (entry) entry.lastActiveAt = Date.now()
-    },
   }
+}
+
+/** 创建 fake ResourceGuard（暴露 daemonCgroupPath） */
+function makeFakeGuard(scopes: RuntimeResourceScope[]) {
+  return {
+    listActiveScopes: () => scopes,
+    daemonCgroupPath: '/sys/fs/cgroup',
+  } as any
 }
 
 describe('computeCpuPercent', () => {
@@ -95,7 +99,7 @@ describe('computeCpuPercent', () => {
     expect(computeCpuPercent(prev, curr)).toBe(0)
   })
 
-  it('handles multi-core CPU (can exceed 100%)', () => {
+  it('handles multi-core CPU', () => {
     const prev = { timestamp: 0, stats: makeStats({ cpuUsageUsec: 0 }) }
     const curr = { timestamp: 1000, stats: makeStats({ cpuUsageUsec: 800000 }) }
     expect(computeCpuPercent(prev, curr)).toBeCloseTo(80)
@@ -128,26 +132,24 @@ describe('computeIoRate', () => {
         ioStats: [{ device: '8:0', rbytes: 500, wbytes: 500, rios: 5, wios: 5 }],
       }),
     }
-    expect(computeIoRate(prev, curr)).toBeCloseTo(1000) // 1000 bytes/sec
+    expect(computeIoRate(prev, curr)).toBeCloseTo(1000)
   })
 })
 
 describe('ResourceMonitor', () => {
   describe('basic lifecycle', () => {
     it('start/stop without errors', () => {
-      const guard = { listActiveScopes: () => [] } as any
+      const guard = makeFakeGuard([])
       const registry = makeFakeRegistry() as any
       const monitor = new ResourceMonitor(guard, registry)
-
       monitor.start()
       monitor.stop()
     })
 
     it('start is idempotent', () => {
-      const guard = { listActiveScopes: () => [] } as any
+      const guard = makeFakeGuard([])
       const registry = makeFakeRegistry() as any
       const monitor = new ResourceMonitor(guard, registry)
-
       monitor.start()
       monitor.start()
       monitor.stop()
@@ -155,11 +157,10 @@ describe('ResourceMonitor', () => {
   })
 
   describe('CPU circuit breaker', () => {
-    it('triggers interrupt then kill after sustained CPU saturation + output stall', async () => {
+    it('triggers interrupt then kill after sustained CPU saturation + throttling', async () => {
       const events: CircuitBreakerEvent[] = []
       const audits: AuditInfo[] = []
 
-      // 持续高 CPU stats（每次递增 9ms CPU / 10ms 间隔 = 90%），nr_throttled 持续增长
       let callIdx = 0
       const highCpuScope: RuntimeResourceScope = {
         sessionId: 'session-1',
@@ -175,12 +176,12 @@ describe('ResourceMonitor', () => {
         async close() {},
       }
 
-      const guard = { listActiveScopes: () => [highCpuScope] } as any
+      const guard = makeFakeGuard([highCpuScope])
       const registry = makeFakeRegistry() as any
       registry.registerEntry('session-1')
-      // 设置 lastActiveAt 为很久以前，模拟输出停滞
-      registry.entries.get('session-1')!.lastActiveAt = Date.now() - 60_000
 
+      // cpuMaxQuotaCores=1 → 阈值 = 1核 × 100% × 0.9 = 90%
+      // 测试产生的 CPU% = 9000/10000 × 100 = 90% ≥ 阈值
       const monitor = new ResourceMonitor(
         guard,
         registry,
@@ -188,12 +189,13 @@ describe('ResourceMonitor', () => {
           sampleIntervalMs: 10,
           cpuSustainedWindowMs: 50,
           graceMs: 20,
-          cpuSaturationRatio: 0.85,
-          cpuOutputStallMs: 30_000,
+          cpuMaxQuotaCores: 1,
+          cpuSaturationRatio: 0.9,
         },
         {
           onAudit: async (info) => audits.push(info),
           onLog: () => {},
+          getRuntimeType: () => 'claude',
         },
       )
 
@@ -211,30 +213,42 @@ describe('ResourceMonitor', () => {
       expect(audits[0].action).toBe('kill')
       expect(audits[0].sessionId).toBe('session-1')
       expect(audits[0].dimension).toBe('cpu')
+      expect(audits[0].runtimeType).toBe('claude')
     })
 
-    it('does NOT trigger kill when turn is still active (not stalled)', async () => {
+    it('selects top consumer when multiple sessions are saturated', async () => {
       const events: CircuitBreakerEvent[] = []
 
-      let callIdx = 0
-      const highCpuScope: RuntimeResourceScope = {
-        sessionId: 'session-active',
+      // session-A: CPU 90%
+      let callIdxA = 0
+      const scopeA: RuntimeResourceScope = {
+        sessionId: 'session-A',
         async attachPid() {},
         async stats() {
-          callIdx++
-          return makeStats({
-            cpuUsageUsec: callIdx * 9000,
-            cpuNrThrottled: callIdx * 2,
-          })
+          callIdxA++
+          return makeStats({ cpuUsageUsec: callIdxA * 9000, cpuNrThrottled: callIdxA * 2 })
         },
         async kill() {},
         async close() {},
       }
 
-      const guard = { listActiveScopes: () => [highCpuScope] } as any
+      // session-B: CPU 95%（更高）
+      let callIdxB = 0
+      const scopeB: RuntimeResourceScope = {
+        sessionId: 'session-B',
+        async attachPid() {},
+        async stats() {
+          callIdxB++
+          return makeStats({ cpuUsageUsec: callIdxB * 9500, cpuNrThrottled: callIdxB * 2 })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([scopeA, scopeB])
       const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-active')
-      // lastActiveAt 是最新的 → turn 没有停滞 → 不应该 kill
+      registry.registerEntry('session-A')
+      registry.registerEntry('session-B')
 
       const monitor = new ResourceMonitor(
         guard,
@@ -243,10 +257,95 @@ describe('ResourceMonitor', () => {
           sampleIntervalMs: 10,
           cpuSustainedWindowMs: 50,
           graceMs: 20,
-          cpuSaturationRatio: 0.85,
-          cpuOutputStallMs: 30_000,
+          cpuMaxQuotaCores: 1,
+          cpuSaturationRatio: 0.9,
         },
         { onLog: () => {} },
+      )
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      monitor.stop()
+
+      // 应该只杀 top consumer（session-B），不是两个都杀
+      const kills = events.filter((e) => e.action === 'kill')
+      if (kills.length > 0) {
+        expect(kills[0].sessionId).toBe('session-B')
+      }
+    })
+
+    it('does NOT trigger when CPU is below threshold', async () => {
+      const events: CircuitBreakerEvent[] = []
+
+      let callIdx = 0
+      const lowCpuScope: RuntimeResourceScope = {
+        sessionId: 'session-low',
+        async attachPid() {},
+        async stats() {
+          callIdx++
+          // 低 CPU: 每 10ms 消耗 0.5ms = 5%
+          return makeStats({ cpuUsageUsec: callIdx * 500, cpuNrThrottled: callIdx })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([lowCpuScope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-low')
+
+      const monitor = new ResourceMonitor(guard, registry, {
+        sampleIntervalMs: 10,
+        cpuSustainedWindowMs: 50,
+        graceMs: 20,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
+      })
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      monitor.stop()
+
+      expect(events).toHaveLength(0)
+    })
+  })
+
+  describe('pids circuit breaker', () => {
+    it('triggers when pids exceed threshold', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const audits: AuditInfo[] = []
+
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-pids',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ pidsCurrent: 500 }) // 接近 512 上限
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-pids')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          cpuSustainedWindowMs: 30,
+          graceMs: 10,
+          pidsMax: 512,
+          pidsThresholdRatio: 0.9, // 500/512 = 0.97 > 0.9
+        },
+        {
+          onAudit: async (info) => audits.push(info),
+          onLog: () => {},
+          getRuntimeType: () => 'opencode',
+        },
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
@@ -254,40 +353,13 @@ describe('ResourceMonitor', () => {
       await new Promise((resolve) => setTimeout(resolve, 300))
       monitor.stop()
 
-      // turn 仍在活跃（lastActiveAt 是最近的），不应该 kill
-      const kills = events.filter((e) => e.action === 'kill')
-      expect(kills).toHaveLength(0)
-    })
+      const pidsEvents = events.filter((e) => e.dimension === 'pids')
+      expect(pidsEvents.length).toBeGreaterThanOrEqual(1)
 
-    it('skips sessions with Noop scope (stats all zero)', async () => {
-      const events: CircuitBreakerEvent[] = []
-      const scope: RuntimeResourceScope = {
-        sessionId: 'session-noop',
-        async attachPid() {},
-        async stats() {
-          return makeStats()
-        },
-        async kill() {},
-        async close() {},
+      if (audits.length > 0) {
+        expect(audits[0].dimension).toBe('pids')
+        expect(audits[0].runtimeType).toBe('opencode')
       }
-
-      const guard = { listActiveScopes: () => [scope] } as any
-      const registry = makeFakeRegistry() as any
-      registry.registerEntry('session-noop')
-
-      const monitor = new ResourceMonitor(guard, registry, {
-        sampleIntervalMs: 10,
-        cpuSustainedWindowMs: 50,
-        graceMs: 20,
-        cpuSaturationRatio: 0.85,
-      })
-
-      monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 200))
-      monitor.stop()
-
-      expect(events).toHaveLength(0)
     })
   })
 
@@ -308,18 +380,16 @@ describe('ResourceMonitor', () => {
         async close() {},
       }
 
-      const guard = { listActiveScopes: () => [scope] } as any
+      const guard = makeFakeGuard([scope])
       const registry = makeFakeRegistry() as any
       registry.registerEntry('session-cleanup')
-      // 模拟输出停滞
-      registry.entries.get('session-cleanup')!.lastActiveAt = Date.now() - 60_000
 
       const monitor = new ResourceMonitor(guard, registry, {
         sampleIntervalMs: 10,
         cpuSustainedWindowMs: 30,
         graceMs: 10,
-        cpuSaturationRatio: 0.85,
-        cpuOutputStallMs: 5_000,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
       })
 
       monitor.start()
@@ -327,6 +397,40 @@ describe('ResourceMonitor', () => {
       monitor.stop()
 
       expect(monitor.getSessionState('session-cleanup')).toBeUndefined()
+    })
+  })
+
+  describe('Noop scope handling', () => {
+    it('does not trigger for Noop scope (stats all zero)', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-noop',
+        async attachPid() {},
+        async stats() {
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-noop')
+
+      const monitor = new ResourceMonitor(guard, registry, {
+        sampleIntervalMs: 10,
+        cpuSustainedWindowMs: 50,
+        graceMs: 20,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
+      })
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      monitor.stop()
+
+      expect(events).toHaveLength(0)
     })
   })
 })

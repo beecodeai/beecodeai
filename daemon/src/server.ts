@@ -25,6 +25,7 @@ import { broadcastSessionUpdated } from './handlers/broadcast'
 import { handleTaskEvent } from './handlers/task-event'
 import { handleStreamWebSocket } from './handlers/ws-stream'
 import { MAX_BODY_BYTES, toNodeHandler } from './http-bridge'
+import type { ResourceGuard } from './resources/resource-guard'
 import { getResourceGuard } from './resources/resource-guard-singleton'
 import { type AuditInfo, ResourceMonitor } from './resources/resource-monitor'
 import type { Router } from './router'
@@ -309,7 +310,7 @@ export class AgentServer {
     const resourceGuard = getResourceGuard()
 
     const auditCallback = async (info: AuditInfo): Promise<void> => {
-      // 构建面向 Agent 的审计消息（专用 resource circuit breaker 语义）
+      // 构建面向 Agent 的审计消息（包含所有必需字段）
       const dimensionLabels: Record<string, string> = {
         cpu: 'CPU 持续满载',
         memory: '内存持续高压',
@@ -323,17 +324,28 @@ export class AgentServer {
         .join('\n')
 
       const msg = [
-        `⚠️ 你的会话因 **${label}** 被系统终止。`,
+        `⚠️ 资源熔断：你的会话因 **${label}** 被系统终止。`,
+        ``,
+        `**会话信息**`,
+        `- sessionId: ${info.sessionId}`,
+        `- taskId: ${info.taskId}`,
+        `- agentId: ${info.agentId}`,
+        `- runtime: ${info.runtimeType}`,
+        ``,
+        `**触发指标**`,
+        `- 维度: ${info.dimension}`,
         metricLines,
         `- 持续时长: ${(info.sustainedMs / 1000).toFixed(1)}s`,
+        ``,
+        `**处置动作**`,
+        `- 动作: ${info.action}`,
         `- kill 成功: ${info.killSuccess ? '是' : '否'}`,
         ``,
         `请检查是否有死循环、无限递归、内存泄漏、或资源密集型操作未正常结束。`,
         `修复后重新启动会话即可继续。`,
       ].join('\n')
 
-      // 写 system comment 到任务时间线（专用路径，不复用 markSessionFailed）
-      this.writeResourceBreakerComment(info.sessionId, info.taskId, info.agentId, msg)
+      this.writeResourceBreakerComment(msg, info.taskId)
     }
 
     this.resourceMonitor = new ResourceMonitor(
@@ -342,14 +354,45 @@ export class AgentServer {
       {
         sampleIntervalMs: getResourceMonitorIntervalMs(),
         cpuSustainedWindowMs: getCpuSustainedWindowMs(),
+        cpuMaxQuotaCores: this.getCpuMaxQuotaCores(resourceGuard),
       },
       {
         onAudit: auditCallback,
         onLog: (msg) => console.log(msg),
+        getRuntimeType: (sessionId) => this.getRuntimeType(sessionId),
       },
     )
 
     this.resourceMonitor.start()
+  }
+
+  /** 从 env-config 百分比换算 session CPU 配额核数 */
+  private getCpuMaxQuotaCores(_resourceGuard: ResourceGuard): number {
+    try {
+      const os = require('node:os') as typeof import('node:os')
+      const envConfig = require('./env-config') as typeof import('./env-config')
+      const daemonPct = envConfig.getDaemonCpuQuotaPercent()
+      const sessionPct = envConfig.getSessionCpuQuotaOfDaemonPercent()
+      return os.cpus().length * (daemonPct / 100) * (sessionPct / 100)
+    } catch {
+      return 0
+    }
+  }
+
+  /** 获取 session 的 runtimeType（从 DB 查 agent） */
+  private getRuntimeType(sessionId: string): string {
+    try {
+      const entry = this.registry.get(sessionId)
+      if (!entry) return 'unknown'
+      const db = getDatabase()
+      const { getAgent } = require('./db/agents') as typeof import('./db/agents')
+      const session = require('./db/sessions').getSession(db, sessionId)
+      if (!session) return 'unknown'
+      const agent = getAgent(db, session.agent_id)
+      return agent?.runtime_type || 'claude'
+    } catch {
+      return 'unknown'
+    }
   }
 
   /**
@@ -358,12 +401,7 @@ export class AgentServer {
    * 专用路径：不复用 markSessionFailed（那有"启动失败"语义）。
    * 走 handleTaskEvent(author_type=system) + closeSession + 广播。
    */
-  private writeResourceBreakerComment(
-    _sessionId: string,
-    taskId: string,
-    _agentId: string,
-    content: string,
-  ): void {
+  private writeResourceBreakerComment(content: string, taskId: string): void {
     try {
       void handleTaskEvent(
         {
