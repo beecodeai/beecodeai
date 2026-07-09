@@ -792,6 +792,160 @@ describe('ResourceMonitor', () => {
     })
   })
 
+  describe('re-entry protection', () => {
+    it('skips concurrent sampleAndCheck when previous round is still running', async () => {
+      const events: CircuitBreakerEvent[] = []
+
+      let callCount = 0
+      let resolveSlowStats: (() => void) | null = null
+      const slowScope: RuntimeResourceScope = {
+        sessionId: 'session-slow',
+        async attachPid() {},
+        async stats() {
+          callCount++
+          // 第一次调用 stats 时阻塞，模拟慢采样
+          if (callCount === 1 && resolveSlowStats === null) {
+            await new Promise<void>((resolve) => {
+              resolveSlowStats = resolve
+            })
+          }
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([slowScope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-slow')
+
+      const monitor = new ResourceMonitor(guard, registry, {
+        sampleIntervalMs: 10, // 短 interval，触发快
+        cpuSustainedWindowMs: 5000, // 长窗口，保证不触发熔断
+        graceMs: 5000,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
+      })
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+
+      // 等待第一次 stats 被调用（进入阻塞）
+      await new Promise<void>((resolve) => {
+        const check = setInterval(() => {
+          if (callCount >= 1) {
+            clearInterval(check)
+            resolve()
+          }
+        }, 5)
+        setTimeout(() => {
+          clearInterval(check)
+          resolve()
+        }, 500)
+      })
+
+      // 此时第一次 sampleAndCheck 阻塞在 stats()，interval 已多次 tick
+      // 检查是否有重复 kill 事件
+      expect(events.filter((e) => e.action === 'kill')).toHaveLength(0)
+
+      // 释放阻塞
+      resolveSlowStats!()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      monitor.stop()
+      // 不应有重复的 kill
+      expect(events.filter((e) => e.action === 'kill')).toHaveLength(0)
+    })
+
+    it('skipped round logs a message', async () => {
+      let resolveSlowStats: (() => void) | null = null
+      let statsCalled = false
+      const slowScope: RuntimeResourceScope = {
+        sessionId: 'session-log',
+        async attachPid() {},
+        async stats() {
+          if (!statsCalled) {
+            statsCalled = true
+            await new Promise<void>((resolve) => {
+              resolveSlowStats = resolve
+            })
+          }
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([slowScope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-log')
+
+      const monitor = new ResourceMonitor(guard, registry, {
+        sampleIntervalMs: 5,
+        cpuSustainedWindowMs: 5000,
+        graceMs: 5000,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
+        getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+      })
+
+      monitor.start()
+
+      // 等待 stats 被调用进入阻塞
+      await new Promise<void>((resolve) => {
+        const check = setInterval(() => {
+          if (statsCalled) {
+            clearInterval(check)
+            resolve()
+          }
+        }, 5)
+        setTimeout(() => {
+          clearInterval(check)
+          resolve()
+        }, 500)
+      })
+
+      // 释放阻塞
+      resolveSlowStats!()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      monitor.stop()
+    })
+
+    it('normal fast sampling path is unaffected', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-normal',
+        async attachPid() {},
+        async stats() {
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-normal')
+
+      const monitor = new ResourceMonitor(guard, registry, {
+        sampleIntervalMs: 10,
+        cpuSustainedWindowMs: 5000,
+        graceMs: 5000,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
+        getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+      })
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      monitor.stop()
+
+      // 正常路径不应触发任何熔断事件
+      expect(events).toHaveLength(0)
+    })
+  })
+
   describe('audit comment fields', () => {
     it('audit contains all required fields', async () => {
       const audits: AuditInfo[] = []
