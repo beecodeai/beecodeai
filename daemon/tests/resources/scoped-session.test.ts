@@ -141,6 +141,7 @@ describe('ScopedRuntimeSession', () => {
     expect(warnSpy).toHaveBeenCalled()
     const warnCall = warnSpy.mock.calls.find((c) => String(c[0]).includes('inner.close() failed'))
     expect(warnCall).toBeDefined()
+    expect(String(warnCall?.[0])).toContain('session=test-session')
 
     warnSpy.mockRestore()
   })
