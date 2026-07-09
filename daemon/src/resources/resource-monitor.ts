@@ -256,6 +256,8 @@ export class ResourceMonitor {
     memory: 'unknown',
     io: 'unknown',
   }
+  /** 最近一次成功采样的 daemon pressure 值（供 executeDaemonCircuitBreaker 复用，避免失败转 0） */
+  private lastDaemonPressure: { memory: number; io: number } | null = null
 
   constructor(
     resourceGuard: ResourceGuard,
@@ -303,6 +305,7 @@ export class ResourceMonitor {
     this.daemonGrace = { interruptedAt: null, interruptedDimension: null, victimSessionId: null }
     this.psiErrorKeys.clear()
     this.psiHealth = { memory: 'unknown', io: 'unknown' }
+    this.lastDaemonPressure = null
     this.callbacks.onLog?.('[ResourceMonitor] stopped')
   }
 
@@ -333,6 +336,8 @@ export class ResourceMonitor {
     // 内存压力
     if (memory.ok) {
       this.trackPsiSuccess('memory')
+      this.lastDaemonPressure = this.lastDaemonPressure ?? { memory: 0, io: 0 }
+      this.lastDaemonPressure.memory = memory.value
       if (memory.value >= this.config.memoryPressureThreshold) {
         if (!this.memoryPressureSince) this.memoryPressureSince = now
       } else {
@@ -346,6 +351,8 @@ export class ResourceMonitor {
     // IO 压力
     if (io.ok) {
       this.trackPsiSuccess('io')
+      this.lastDaemonPressure = this.lastDaemonPressure ?? { memory: 0, io: 0 }
+      this.lastDaemonPressure.io = io.value
       if (io.value >= this.config.ioPressureThreshold) {
         if (!this.ioPressureSince) this.ioPressureSince = now
       } else {
@@ -525,9 +532,9 @@ export class ResourceMonitor {
   ): Promise<void> {
     const sessionId = scope.sessionId
     const stats = await scope.stats()
-    const currentPressure = await this.readDaemonPressure()
-    const memValue = currentPressure.memory.ok ? currentPressure.memory.value : 0
-    const ioValue = currentPressure.io.ok ? currentPressure.io.value : 0
+    // 复用 checkDaemonPressure 中缓存的上一次成功采样值，避免冗余文件读和静默 0
+    const memValue = this.lastDaemonPressure?.memory ?? 0
+    const ioValue = this.lastDaemonPressure?.io ?? 0
 
     const metrics: Record<string, number | string> = {}
     if (dimension === 'memory') {

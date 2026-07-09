@@ -3,6 +3,9 @@
  *
  * 使用 fake scope + spy registry/callbacks 测试监控逻辑。
  */
+
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ResourceStats, RuntimeResourceScope } from '../../src/resources/interface'
 import {
@@ -877,6 +880,101 @@ describe('ResourceMonitor', () => {
         (e) => e.dimension === 'memory' && e.action === 'interrupt',
       )
       expect(memInterrupts.length).toBeGreaterThanOrEqual(1)
+    })
+
+    it('recovers after files are created and logs recovery', async () => {
+      const tmpDir = join(process.cwd(), 'tmp', `psi-test-${Date.now()}`)
+      mkdirSync(tmpDir, { recursive: true })
+      const memFile = join(tmpDir, 'memory.pressure')
+      const ioFile = join(tmpDir, 'io.pressure')
+
+      try {
+        const allLogs: string[] = []
+        const guard = makeFakeGuard([], tmpDir)
+        const registry = makeFakeRegistry() as any
+
+        const monitor = new ResourceMonitor(
+          guard,
+          registry,
+          { sampleIntervalMs: 10 },
+          { onLog: (msg) => allLogs.push(msg) },
+        )
+
+        // Phase 1: start with missing files → errors logged
+        monitor.start()
+        await new Promise((resolve) => setTimeout(resolve, 50))
+
+        // Should have error warnings
+        const failWarnings = allLogs.filter((l) => l.includes('reading failed'))
+        expect(failWarnings.length).toBeGreaterThanOrEqual(1)
+
+        // Phase 2: create valid pressure files while monitor is still running
+        writeFileSync(
+          memFile,
+          'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n',
+        )
+        writeFileSync(
+          ioFile,
+          'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n',
+        )
+
+        // Wait for recovery to be detected
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        const health = monitor.getPsiHealth()
+        monitor.stop()
+
+        // Health should be ok after recovery
+        expect(health.memory).toBe('ok')
+        expect(health.io).toBe('ok')
+
+        const recoveryLogs = allLogs.filter((l) => l.includes('reading recovered'))
+        expect(recoveryLogs.length).toBeGreaterThanOrEqual(1)
+      } finally {
+        try {
+          rmSync(tmpDir, { recursive: true, force: true })
+        } catch {
+          /* ignore cleanup errors */
+        }
+      }
+    })
+
+    it('format error in pressure file is treated as failure', async () => {
+      const tmpDir = join(process.cwd(), 'tmp', `psi-fmt-${Date.now()}`)
+      mkdirSync(tmpDir, { recursive: true })
+      const memFile = join(tmpDir, 'memory.pressure')
+
+      try {
+        // Create a pressure file missing "full avg10=" line
+        writeFileSync(memFile, 'some avg10=12.34 avg60=11.00 avg300=10.00 total=123\n')
+
+        const logs: string[] = []
+        const guard = makeFakeGuard([], tmpDir)
+        const registry = makeFakeRegistry() as any
+
+        const monitor = new ResourceMonitor(
+          guard,
+          registry,
+          { sampleIntervalMs: 10 },
+          { onLog: (msg) => logs.push(msg) },
+        )
+
+        monitor.start()
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        const health = monitor.getPsiHealth()
+        monitor.stop()
+
+        // Missing full avg10 → PARSE_ERROR, not 0
+        const memWarnings = logs.filter((l) => l.includes('PSI memory reading failed'))
+        expect(memWarnings.length).toBe(1)
+        expect(memWarnings[0]).toContain('PARSE_ERROR')
+        expect(health.memory).toBe('error')
+      } finally {
+        try {
+          rmSync(tmpDir, { recursive: true, force: true })
+        } catch {
+          /* ignore cleanup errors */
+        }
+      }
     })
   })
 })
