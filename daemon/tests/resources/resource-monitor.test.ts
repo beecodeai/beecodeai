@@ -3,7 +3,7 @@
  *
  * 使用 fake scope + spy registry/callbacks 测试监控逻辑。
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ResourceStats, RuntimeResourceScope } from '../../src/resources/interface'
 import {
   type AuditInfo,
@@ -423,6 +423,13 @@ describe('ResourceMonitor', () => {
   })
 
   describe('daemon-level memory/IO circuit breaker', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
     it('memory PSI triggers interrupt then kill', async () => {
       const events: CircuitBreakerEvent[] = []
       const audits: AuditInfo[] = []
@@ -431,7 +438,7 @@ describe('ResourceMonitor', () => {
         sessionId: 'session-mem',
         async attachPid() {},
         async stats() {
-          return makeStats({ memoryAnon: 500_000_000 }) // 500MB anon
+          return makeStats({ memoryAnon: 500_000_000 })
         },
         async kill() {},
         async close() {},
@@ -452,9 +459,7 @@ describe('ResourceMonitor', () => {
           getDaemonPressure: async () => ({ memory: 75, io: 0 }),
         },
         {
-          onAudit: async (info) => {
-            audits.push(info)
-          },
+          onAudit: async (info) => audits.push(info),
           onLog: () => {},
           getRuntimeType: () => 'claude',
         },
@@ -462,20 +467,7 @@ describe('ResourceMonitor', () => {
 
       monitor.on('circuit-breaker', (e) => events.push(e))
       monitor.start()
-      // 等待 kill 事件（最多 3s）
-      await new Promise<void>((resolve) => {
-        const check = setInterval(() => {
-          const memEvents = events.filter((e) => e.dimension === 'memory')
-          if (memEvents.some((e) => e.action === 'kill')) {
-            clearInterval(check)
-            resolve()
-          }
-        }, 50)
-        setTimeout(() => {
-          clearInterval(check)
-          resolve()
-        }, 3000)
-      })
+      await vi.advanceTimersByTimeAsync(200)
       monitor.stop()
 
       const memInterrupts = events.filter(
@@ -485,17 +477,16 @@ describe('ResourceMonitor', () => {
       expect(memInterrupts.length).toBeGreaterThanOrEqual(1)
       expect(memKills.length).toBeGreaterThanOrEqual(1)
 
-      if (audits.length > 0) {
-        expect(audits[0].dimension).toBe('memory')
-        expect(audits[0].sessionId).toBe('session-mem')
-        expect(audits[0].metrics.victimAnonBytes).toBe(500_000_000)
-      }
+      expect(audits.length).toBeGreaterThanOrEqual(1)
+      expect(audits[0].dimension).toBe('memory')
+      expect(audits[0].sessionId).toBe('session-mem')
+      expect(audits[0].metrics.victimAnonBytes).toBe(500_000_000)
     })
 
-    it('IO PSI selects victim by delta, triggers interrupt then kill', async () => {
+    it('IO PSI victim selected by delta triggers interrupt then kill', async () => {
       const events: CircuitBreakerEvent[] = []
 
-      // scope-A: has IO but no delta (static)
+      // scope-A: static IO (no delta)
       const scopeA: RuntimeResourceScope = {
         sessionId: 'session-io-a',
         async attachPid() {},
@@ -508,21 +499,21 @@ describe('ResourceMonitor', () => {
         async close() {},
       }
 
-      // scope-B: has growing IO (delta > 0)
-      let ioCallIdx = 0
+      // scope-B: growing IO delta
+      let ioCallIdxB = 0
       const scopeB: RuntimeResourceScope = {
         sessionId: 'session-io-b',
         async attachPid() {},
         async stats() {
-          ioCallIdx++
+          ioCallIdxB++
           return makeStats({
             ioStats: [
               {
                 device: '8:0',
-                rbytes: ioCallIdx * 100_000,
-                wbytes: ioCallIdx * 100_000,
-                rios: ioCallIdx,
-                wios: ioCallIdx,
+                rbytes: ioCallIdxB * 100_000,
+                wbytes: ioCallIdxB * 100_000,
+                rios: ioCallIdxB,
+                wios: ioCallIdxB,
               },
             ],
           })
@@ -546,93 +537,49 @@ describe('ResourceMonitor', () => {
           ioPressureThreshold: 60,
           getDaemonPressure: async () => ({ memory: 0, io: 75 }),
         },
-        {
-          onLog: () => {},
-        },
+        { onLog: () => {} },
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
       monitor.start()
-      await new Promise<void>((resolve) => {
-        const check = setInterval(() => {
-          const ioEvents = events.filter((e) => e.dimension === 'io')
-          if (ioEvents.some((e) => e.action === 'kill')) {
-            clearInterval(check)
-            resolve()
-          }
-        }, 50)
-        setTimeout(() => {
-          clearInterval(check)
-          resolve()
-        }, 3000)
-      })
+      await vi.advanceTimersByTimeAsync(200)
       monitor.stop()
 
       const ioInterrupts = events.filter((e) => e.dimension === 'io' && e.action === 'interrupt')
       const ioKills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
 
-      // Should trigger interrupt and kill for IO
-      if (ioInterrupts.length > 0) {
-        // Victim should be session-io-b (has IO delta), not session-io-a (static)
-        expect(ioInterrupts[0].sessionId).toBe('session-io-b')
-      }
-      if (ioKills.length > 0) {
-        expect(ioKills[0].sessionId).toBe('session-io-b')
+      expect(ioInterrupts.length).toBeGreaterThanOrEqual(1)
+      expect(ioInterrupts[0].sessionId).toBe('session-io-b')
+      expect(ioKills.length).toBeGreaterThanOrEqual(1)
+      expect(ioKills[0].sessionId).toBe('session-io-b')
+      // Verify metrics contains delta (not cumulative)
+      if (typeof ioKills[0].metrics.victimIoDeltaBytes === 'number') {
+        expect(ioKills[0].metrics.victimIoDeltaBytes).toBeGreaterThan(0)
       }
     })
 
-    it('daemon grace kills the SAME victim (does not re-select)', async () => {
+    it('daemon grace kills SAME victim without re-selecting', async () => {
       const events: CircuitBreakerEvent[] = []
 
-      // scope-A: lower IO delta initially, higher after interrupt (but already victim)
-      let callIdxA = 0
       const scopeA: RuntimeResourceScope = {
         sessionId: 'session-grace-a',
         async attachPid() {},
         async stats() {
-          callIdxA++
-          return makeStats({
-            memoryAnon: 200_000_000,
-            ioStats: [
-              { device: '8:0', rbytes: callIdxA * 50_000, wbytes: 0, rios: callIdxA, wios: 0 },
-            ],
-          })
+          return makeStats({ memoryAnon: 200_000_000 })
         },
         async kill() {},
         async close() {},
       }
 
-      // scope-B: higher IO delta than A, but should NOT be killed (A is the victim)
-      let callIdxB = 0
       const scopeB: RuntimeResourceScope = {
         sessionId: 'session-grace-b',
         async attachPid() {},
         async stats() {
-          callIdxB++
-          return makeStats({
-            memoryAnon: 100_000_000,
-            ioStats: [
-              {
-                device: '8:0',
-                rbytes: callIdxB * 100_000,
-                wbytes: 0,
-                rios: callIdxB,
-                wios: 0,
-              },
-            ],
-          })
+          return makeStats({ memoryAnon: 100_000_000 })
         },
         async kill() {},
         async close() {},
       }
-
-      // Note: A listed BEFORE B, so if both have 0 delta initially (first tick),
-      // the first one found becomes victim. With growing delta, B has higher.
-      // But the grace logic MUST use the victimSessionId, not re-select.
-      // First interrupt selects A (bestScore from anon since A=200M > B=100M for IO case
-      // ... wait, for IO dimension it uses delta not anon. Let me use memory dimension instead
-      // where victim is selected by memoryAnon which is stable.
-      // Actually, let me use memory dimension for this test - victim by anon which is stable.
 
       const guard = makeFakeGuard([scopeA, scopeB])
       const registry = makeFakeRegistry() as any
@@ -649,26 +596,12 @@ describe('ResourceMonitor', () => {
           memoryPressureThreshold: 60,
           getDaemonPressure: async () => ({ memory: 80, io: 0 }),
         },
-        {
-          onLog: () => {},
-        },
+        { onLog: () => {} },
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
       monitor.start()
-      await new Promise<void>((resolve) => {
-        const check = setInterval(() => {
-          const memEvents = events.filter((e) => e.dimension === 'memory')
-          if (memEvents.some((e) => e.action === 'kill')) {
-            clearInterval(check)
-            resolve()
-          }
-        }, 50)
-        setTimeout(() => {
-          clearInterval(check)
-          resolve()
-        }, 3000)
-      })
+      await vi.advanceTimersByTimeAsync(200)
       monitor.stop()
 
       const memInterrupts = events.filter(
@@ -676,16 +609,16 @@ describe('ResourceMonitor', () => {
       )
       const memKills = events.filter((e) => e.dimension === 'memory' && e.action === 'kill')
 
-      if (memInterrupts.length > 0) {
-        // A has 200M anon, B has 100M anon -> A should be selected as victim
-        expect(memInterrupts[0].sessionId).toBe('session-grace-a')
-      }
-      if (memKills.length > 0) {
-        // Kill must be the SAME victim as interrupt (not re-selected)
-        expect(memKills[0].sessionId).toBe('session-grace-a')
-        // B should NOT have been killed (even though it has IO growing)
-        expect(memKills.every((e) => e.sessionId === 'session-grace-a')).toBe(true)
-      }
+      // 必须触发 interrupt 和 kill
+      expect(memInterrupts.length).toBeGreaterThanOrEqual(1)
+      expect(memKills.length).toBeGreaterThanOrEqual(1)
+
+      // Victim 是 A（200M anon > 100M anon）
+      expect(memInterrupts[0].sessionId).toBe('session-grace-a')
+      // Kill 必须是同一个 session，不能重新选 victim
+      expect(memKills[0].sessionId).toBe('session-grace-a')
+      // B 不应被杀
+      expect(memKills.every((e) => e.sessionId === 'session-grace-a')).toBe(true)
     })
   })
 
