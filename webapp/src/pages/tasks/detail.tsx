@@ -38,6 +38,10 @@ export function TaskDetail() {
   const [detailSheetOpen, setDetailSheetOpen] = useState(false)
   const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
   const virtuosoRef = useRef<VirtuosoHandle>(null)
+  // 仅当用户自己发送评论时，才在乐观事件插入后滚动到底部一次。
+  // 用于替代 followOutput：避免展开最后一条评论 / Agent 回复 / 图片加载触发自动贴底。
+  const scrollAfterLocalSendRef = useRef(false)
+  const prevDisplayLenRef = useRef(0)
 
   const task = tasks[id ?? '']
 
@@ -87,6 +91,40 @@ export function TaskDetail() {
     }
   }, [hasData])
 
+  // 用户自己发送评论：乐观事件插入后只滚动到底一次。
+  // 不依赖 followOutput，因此展开评论/新消息到达/图片加载都不会抢滚动位置。
+  const handleSendAndScroll = useCallback(
+    async (content: string, stage?: string) => {
+      scrollAfterLocalSendRef.current = true
+      await handleSend(content, stage)
+      // 发送结束（无论成功失败）清空标记，避免未插入乐观事件时长列表不变导致后续误滚动。
+      // 若乐观事件已使长度增加，下方的滚动 effect 已滚动并清过标记，这里再清一次无害。
+      scrollAfterLocalSendRef.current = false
+    },
+    [handleSend],
+  )
+
+  useEffect(() => {
+    const len = displayEvents.length
+    if (scrollAfterLocalSendRef.current && len > prevDisplayLenRef.current && virtuosoRef.current) {
+      const handle = virtuosoRef.current
+      scrollAfterLocalSendRef.current = false
+      // 用 requestAnimationFrame 延后一帧：等 Virtuoso 把刚插入的乐观评论布局/测量完，
+      // 再计算 'LAST' + align:'end' 的终点，避免高度未测准时滚不到绝对底。
+      // 与 react-virtuoso 内部 followOutput 的 rAF 延迟一致。
+      requestAnimationFrame(() => {
+        handle?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' })
+      })
+    }
+    prevDisplayLenRef.current = len
+  }, [displayEvents.length])
+
+  // 每次渲染后清空发送标记：标记只在「置 true → 用户发送乐观事件插入 → 滚动 effect 消费」的瞬间为真，
+  // 之后必须失效，避免发送瞬间秒切任务等极端竞态下误把其他任务滚到底。
+  useEffect(() => {
+    scrollAfterLocalSendRef.current = false
+  })
+
   const hasSessions = useMemo(() => (sessionsMap[id ?? ''] ?? []).length > 0, [sessionsMap, id])
   const getAgentName = useCallback((agentId: string) => agentId, [])
 
@@ -134,7 +172,6 @@ export function TaskDetail() {
           increaseViewportBy={{ top: 800, bottom: 800 }}
           minOverscanItemCount={4}
           skipAnimationFrameInResizeObserver
-          followOutput="smooth"
           computeItemKey={(_index, event) =>
             event.type === 'comment' ? (event.optimisticKey ?? event.id) : event.id
           }
@@ -163,7 +200,7 @@ export function TaskDetail() {
 
         <TaskInputBar
           taskId={id!}
-          onSend={handleSend}
+          onSend={handleSendAndScroll}
           onCloseTask={handleClose}
           onReopenTask={handleReopen}
           onTrigger={handleTrigger}
