@@ -37,6 +37,7 @@ export class GooseRuntime implements IRuntime {
       config.env.BEECODEAI_AGENT_ID = options.agentId
     }
     config.env.BEECODEAI_TASK_ID = options.taskId
+    if (process.env.PORT) config.env.BEECODEAI_PORT = process.env.PORT
     config.env.PATH = prependBinDir(config.env.PATH ?? process.env.PATH)
 
     // 2. 创建 ACP 连接（透传 resourceScope：主进程 + terminal 子进程接入 cgroup）

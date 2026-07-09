@@ -63,6 +63,8 @@ export class CodexRuntime implements IRuntime {
     }
     // 注入 taskId，让 agent 内部的 beecodeai CLI 能获取当前 Task 上下文
     env.BEECODEAI_TASK_ID = opts.taskId
+    // 注入 daemon 端口，让 agent CLI 在多实例环境下连接到正确的 daemon
+    if (process.env.PORT) env.BEECODEAI_PORT = process.env.PORT
     // 确保 PATH 包含 beecodeai 的 bin 目录（与 Claude agent-options.ts 对齐）
     env.PATH = prependBinDir(env.PATH)
 
