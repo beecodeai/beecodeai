@@ -756,6 +756,246 @@ describe('ResourceMonitor', () => {
       // B 不应被杀
       expect(memKills.every((e) => e.sessionId === 'session-grace-a')).toBe(true)
     })
+
+    it('victim vanished during grace: writes audit, does NOT kill new victim', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const audits: AuditInfo[] = []
+      const logs: string[] = []
+
+      const scopeA: RuntimeResourceScope = {
+        sessionId: 'session-v-a',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 500_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+      const scopeB: RuntimeResourceScope = {
+        sessionId: 'session-v-b',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 200_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      let activeScopes = [scopeA, scopeB]
+      const guard = {
+        listActiveScopes: () => activeScopes,
+        daemonCgroupPath: '/sys/fs/cgroup',
+      } as any
+
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-v-a', 'task-a', 'agent-a')
+      registry.registerEntry('session-v-b', 'task-b', 'agent-b')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          memorySustainedWindowMs: 20,
+          graceMs: 10,
+          memoryPressureThreshold: 60,
+          getDaemonPressure: async () => ({ memory: 80, io: 0 }),
+        },
+        {
+          onAudit: async (info) => audits.push(info),
+          onLog: (msg) => logs.push(msg),
+          getRuntimeType: () => 'claude',
+        },
+      )
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+
+      await vi.advanceTimersByTimeAsync(30)
+
+      const interrupts = events.filter((e) => e.dimension === 'memory' && e.action === 'interrupt')
+      expect(interrupts.length).toBeGreaterThanOrEqual(1)
+      expect(interrupts[0].sessionId).toBe('session-v-a')
+
+      activeScopes = [scopeB]
+      registry.entries.delete('session-v-a')
+
+      await vi.advanceTimersByTimeAsync(10)
+
+      monitor.stop()
+
+      const vanished = audits.filter((a) => a.action === 'victim-vanished')
+      expect(vanished.length).toBeGreaterThanOrEqual(1)
+      expect(vanished[0].sessionId).toBe('session-v-a')
+      expect(vanished[0].taskId).toBe('task-a')
+      expect(vanished[0].agentId).toBe('agent-a')
+      expect(vanished[0].dimension).toBe('memory')
+      expect(vanished[0].runtimeType).toBe('claude')
+      expect(vanished[0].killSuccess).toBeUndefined()
+      expect(vanished[0].sustainedMs).toBeGreaterThan(0)
+      expect(typeof vanished[0].metrics.daemonMemoryPressureFullAvg10).toBe('number')
+
+      expect(logs.some((l) => l.includes('vanished'))).toBe(true)
+
+      const kills = events.filter((e) => e.action === 'kill')
+      expect(kills.length).toBe(0)
+    })
+
+    it('victim vanished + pressure continues: next cycle re-interrupts new victim', async () => {
+      const events: CircuitBreakerEvent[] = []
+
+      const scopeA: RuntimeResourceScope = {
+        sessionId: 'session-v2-a',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 500_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+      const scopeB: RuntimeResourceScope = {
+        sessionId: 'session-v2-b',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 200_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      let activeScopes = [scopeA, scopeB]
+      const guard = {
+        listActiveScopes: () => activeScopes,
+        daemonCgroupPath: '/sys/fs/cgroup',
+      } as any
+
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-v2-a', 'task-a', 'agent-a')
+      registry.registerEntry('session-v2-b', 'task-b', 'agent-b')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          memorySustainedWindowMs: 20,
+          graceMs: 10,
+          memoryPressureThreshold: 60,
+          getDaemonPressure: async () => ({ memory: 80, io: 0 }),
+        },
+        { onLog: () => {} },
+      )
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+
+      // advance to trigger interrupt of A
+      await vi.advanceTimersByTimeAsync(30)
+      const aInterrupt = events.find(
+        (e) => e.action === 'interrupt' && e.sessionId === 'session-v2-a',
+      )
+      expect(aInterrupt).toBeDefined()
+
+      // remove A from active scopes
+      activeScopes = [scopeB]
+      registry.entries.delete('session-v2-a')
+
+      // advance past grace → A vanished, daemonGrace cleared
+      await vi.advanceTimersByTimeAsync(10)
+
+      // advance further → pressure still high, B should be selected as new victim
+      // Not killed directly, but interrupted first
+      await vi.advanceTimersByTimeAsync(20)
+
+      monitor.stop()
+
+      const bInterrupt = events.find(
+        (e) => e.action === 'interrupt' && e.sessionId === 'session-v2-b',
+      )
+      const bKill = events.find((e) => e.action === 'kill' && e.sessionId === 'session-v2-b')
+
+      // B was re-interrupted (not directly killed)
+      expect(bInterrupt).toBeDefined()
+      // B was eventually killed (after its own grace)
+      expect(bKill).toBeDefined()
+      // B's interrupt happened before B's kill
+      const bInterruptIdx = events.indexOf(bInterrupt!)
+      const bKillIdx = events.indexOf(bKill!)
+      expect(bInterruptIdx).toBeLessThan(bKillIdx)
+    })
+
+    it('victim vanished + pressure recovered: log only, no audit', async () => {
+      const audits: AuditInfo[] = []
+      const logs: string[] = []
+
+      const scopeA: RuntimeResourceScope = {
+        sessionId: 'session-v3-a',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 500_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+      const scopeB: RuntimeResourceScope = {
+        sessionId: 'session-v3-b',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 200_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      let activeScopes = [scopeA, scopeB]
+      // mutable pressure — lowered mid-test to simulate recovery
+      let daemonPressure = { memory: 80, io: 0 }
+      const guard = {
+        listActiveScopes: () => activeScopes,
+        daemonCgroupPath: '/sys/fs/cgroup',
+      } as any
+
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-v3-a', 'task-a', 'agent-a')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          memorySustainedWindowMs: 20,
+          graceMs: 10,
+          memoryPressureThreshold: 60,
+          getDaemonPressure: async () => daemonPressure,
+        },
+        {
+          onAudit: async (info) => audits.push(info),
+          onLog: (msg) => logs.push(msg),
+          getRuntimeType: () => 'claude',
+        },
+      )
+
+      monitor.start()
+
+      // advance to trigger interrupt of A
+      await vi.advanceTimersByTimeAsync(30)
+
+      // remove A from active scopes + set pressure to recovered
+      activeScopes = [scopeB]
+      registry.entries.delete('session-v3-a')
+      daemonPressure = { memory: 0, io: 0 }
+
+      // advance past grace
+      await vi.advanceTimersByTimeAsync(10)
+
+      monitor.stop()
+
+      // no victim-vanished audit (pressure recovered)
+      expect(audits.filter((a) => a.action === 'victim-vanished')).toHaveLength(0)
+
+      // log contains vanished + pressure recovered
+      expect(logs.some((l) => l.includes('vanished') && l.includes('recovered'))).toBe(true)
+    })
   })
 
   describe('Noop scope handling', () => {
