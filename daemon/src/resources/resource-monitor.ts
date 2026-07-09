@@ -1,0 +1,723 @@
+/**
+ * ResourceMonitor — session 资源监控 + 自动熔断
+ *
+ * 定时采样所有活跃 session 的 cgroup 指标，多维度检测异常，
+ * 自动 interrupt → grace → kill → close → 写审计 comment。
+ *
+ * 监控维度：
+ * - CPU：持续打满配额 + throttling 增长 + buffer 无新输出 → interrupt → kill（选 top consumer）
+ * - 内存：daemon 子树 memory.pressure full avg10 ≥ 阈值持续 N 秒 → 选 anon 最大 victim → kill
+ * - IO：daemon 子树 io.pressure full avg10 ≥ 阈值持续 N 秒 → 选 IO delta 最大 victim → kill
+ * - pids：pids.current / pids.max ≥ 90% → interrupt → kill
+ *
+ * 每个维度独立维护 interrupt/grace 状态，避免跨维度干扰。
+ * buffer.lastAppendAt 作为 turn 输出信号（有输出 = 正常工作，不杀）。
+ */
+
+import { EventEmitter } from 'node:events'
+import { readFile } from 'node:fs/promises'
+import {
+  getCircuitBreakerGraceMs,
+  getCpuSustainedWindowMs,
+  getResourceMonitorIntervalMs,
+} from '../env-config'
+import type { SessionRegistry } from '../session/registry'
+import type { ResourceStats, RuntimeResourceScope } from './interface'
+import type { ResourceGuard } from './resource-guard'
+
+// ─── 类型定义 ──────────────────────────────────────────────────────
+
+export type CircuitBreakerDimension = 'cpu' | 'memory' | 'io' | 'pids'
+
+export interface SamplePoint {
+  timestamp: number
+  stats: ResourceStats
+}
+
+/** 单维度的 interrupt/grace 状态 */
+interface DimensionGraceState {
+  interruptedAt: number | null
+  wasInterrupted: boolean
+}
+
+/** session 监控状态（per-dimension 隔离） */
+interface SessionMonitorState {
+  sessionId: string
+  lastSample: SamplePoint | null
+  /** 各维度持续异常的起始时间 */
+  saturatedSince: Record<CircuitBreakerDimension, number | null>
+  /** 各维度独立的 interrupt/grace 状态 */
+  dimensionState: Record<CircuitBreakerDimension, DimensionGraceState>
+}
+
+/** daemon 级 grace 状态（独立于 per-session） */
+interface DaemonGraceState {
+  interruptedAt: number | null
+  interruptedDimension: 'memory' | 'io' | null
+  victimSessionId: string | null
+  /** interrupt 时的 IO delta（用于审计） */
+  ioDeltaAtInterrupt?: number
+}
+
+export interface CircuitBreakerEvent {
+  sessionId: string
+  dimension: CircuitBreakerDimension
+  action: 'interrupt' | 'kill'
+  metrics: Record<string, number | string>
+  sustainedMs: number
+  killSuccess?: boolean
+}
+
+export interface AuditInfo {
+  sessionId: string
+  taskId: string
+  agentId: string
+  runtimeType: string
+  dimension: CircuitBreakerDimension
+  metrics: Record<string, number | string>
+  sustainedMs: number
+  action: 'kill'
+  killSuccess: boolean
+}
+
+export interface ResourceMonitorConfig {
+  sampleIntervalMs?: number
+  graceMs?: number
+  cpuSustainedWindowMs?: number
+  /** session cpu.max 配额对应的核数（从 env-config 百分比换算） */
+  cpuMaxQuotaCores?: number
+  cpuSaturationRatio?: number
+  /** CPU 输出停滞判定阈值（ms）；buffer.lastAppendAt 超过此值认为 turn 无新输出 */
+  cpuOutputStallMs?: number
+  memoryPressureThreshold?: number
+  memorySustainedWindowMs?: number
+  ioPressureThreshold?: number
+  ioSustainedWindowMs?: number
+  pidsMax?: number
+  pidsThresholdRatio?: number
+  /**
+   * daemon 级压力采样回调（依赖注入，用于测试可控性）。
+   *
+   * 不提供时默认从 cgroup 文件读 real PSI；测试可通过注入返回合成值。
+   */
+  getDaemonPressure?: () => Promise<{ memory: number; io: number }>
+}
+
+export interface ResourceMonitorCallbacks {
+  onAudit?: (info: AuditInfo) => Promise<void>
+  onLog?: (message: string) => void
+  getRuntimeType?: (sessionId: string) => string
+}
+
+// ─── 纯函数 ────────────────────────────────────────────────────────
+
+export function computeCpuPercent(prev: SamplePoint, curr: SamplePoint): number {
+  const deltaWallUs = (curr.timestamp - prev.timestamp) * 1000
+  if (deltaWallUs <= 0) return 0
+  const deltaCpuUs = curr.stats.cpuUsageUsec - prev.stats.cpuUsageUsec
+  return (deltaCpuUs / deltaWallUs) * 100
+}
+
+export function isThrottlingGrowing(prev: SamplePoint, curr: SamplePoint): boolean {
+  return curr.stats.cpuNrThrottled > prev.stats.cpuNrThrottled
+}
+
+export function computeIoRate(prev: SamplePoint, curr: SamplePoint): number {
+  const deltaSec = (curr.timestamp - prev.timestamp) / 1000
+  if (deltaSec <= 0) return 0
+  const prevIo = prev.stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
+  const currIo = curr.stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
+  return (currIo - prevIo) / deltaSec
+}
+
+/** 计算 IO delta（当前累计 - 上次采样累计） */
+export function computeIoDelta(prev: SamplePoint, curr: SamplePoint): number {
+  const prevIo = prev.stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
+  const currIo = curr.stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
+  return Math.max(0, currIo - prevIo)
+}
+
+// ─── daemon 级系统采样 ──────────────────────────────────────────────
+
+async function readDaemonMemoryPressure(daemonCgroupPath: string): Promise<number> {
+  try {
+    const content = await readFile(`${daemonCgroupPath}/memory.pressure`, 'utf-8')
+    const match = content.match(/full avg10=(\d+(?:\.\d+)?)/)
+    return match ? parseFloat(match[1]) : 0
+  } catch {
+    return 0
+  }
+}
+
+async function readDaemonIoPressure(daemonCgroupPath: string): Promise<number> {
+  try {
+    const content = await readFile(`${daemonCgroupPath}/io.pressure`, 'utf-8')
+    const match = content.match(/full avg10=(\d+(?:\.\d+)?)/)
+    return match ? parseFloat(match[1]) : 0
+  } catch {
+    return 0
+  }
+}
+
+// ─── 辅助函数 ──────────────────────────────────────────────────────
+
+/** 创建默认的 per-dimension 状态 */
+function createDimensionStates(): Record<CircuitBreakerDimension, DimensionGraceState> {
+  return {
+    cpu: { interruptedAt: null, wasInterrupted: false },
+    memory: { interruptedAt: null, wasInterrupted: false },
+    io: { interruptedAt: null, wasInterrupted: false },
+    pids: { interruptedAt: null, wasInterrupted: false },
+  }
+}
+
+// ─── ResourceMonitor ───────────────────────────────────────────────
+
+export class ResourceMonitor {
+  private readonly resourceGuard: ResourceGuard
+  private readonly registry: SessionRegistry
+  private readonly config: Required<ResourceMonitorConfig>
+  private readonly callbacks: ResourceMonitorCallbacks
+  private readonly sessionStates = new Map<string, SessionMonitorState>()
+  private timer: ReturnType<typeof setInterval> | null = null
+  private readonly emitter = new EventEmitter()
+  private readonly daemonCgroupPath: string
+  private memoryPressureSince: number | null = null
+  private ioPressureSince: number | null = null
+  private daemonGrace: DaemonGraceState = {
+    interruptedAt: null,
+    interruptedDimension: null,
+    victimSessionId: null,
+  }
+
+  constructor(
+    resourceGuard: ResourceGuard,
+    registry: SessionRegistry,
+    config: ResourceMonitorConfig = {},
+    callbacks: ResourceMonitorCallbacks = {},
+  ) {
+    this.resourceGuard = resourceGuard
+    this.registry = registry
+    this.config = {
+      sampleIntervalMs: config.sampleIntervalMs ?? getResourceMonitorIntervalMs(),
+      graceMs: config.graceMs ?? getCircuitBreakerGraceMs(),
+      cpuSustainedWindowMs: config.cpuSustainedWindowMs ?? getCpuSustainedWindowMs(),
+      cpuMaxQuotaCores: config.cpuMaxQuotaCores ?? 0,
+      cpuSaturationRatio: config.cpuSaturationRatio ?? 0.9,
+      cpuOutputStallMs: config.cpuOutputStallMs ?? 30_000,
+      memoryPressureThreshold: config.memoryPressureThreshold ?? 60,
+      memorySustainedWindowMs: config.memorySustainedWindowMs ?? 30_000,
+      ioPressureThreshold: config.ioPressureThreshold ?? 60,
+      ioSustainedWindowMs: config.ioSustainedWindowMs ?? 30_000,
+      pidsMax: config.pidsMax ?? 512,
+      pidsThresholdRatio: config.pidsThresholdRatio ?? 0.9,
+      getDaemonPressure: config.getDaemonPressure,
+    } as Required<ResourceMonitorConfig>
+    this.callbacks = callbacks
+    this.daemonCgroupPath = resourceGuard.daemonCgroupPath
+  }
+
+  start(): void {
+    if (this.timer) return
+    this.timer = setInterval(() => {
+      void this.sampleAndCheck()
+    }, this.config.sampleIntervalMs)
+    this.callbacks.onLog?.(`[ResourceMonitor] started, interval=${this.config.sampleIntervalMs}ms`)
+  }
+
+  stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = null
+    }
+    this.sessionStates.clear()
+    this.memoryPressureSince = null
+    this.ioPressureSince = null
+    this.daemonGrace = { interruptedAt: null, interruptedDimension: null, victimSessionId: null }
+    this.callbacks.onLog?.('[ResourceMonitor] stopped')
+  }
+
+  on(event: 'circuit-breaker', listener: (event: CircuitBreakerEvent) => void): void {
+    this.emitter.on(event, listener)
+  }
+
+  getSessionState(sessionId: string): SessionMonitorState | undefined {
+    return this.sessionStates.get(sessionId)
+  }
+
+  // ─── 核心循环 ──────────────────────────────────────────────────
+
+  private async sampleAndCheck(): Promise<void> {
+    const scopes = this.resourceGuard.listActiveScopes()
+    const now = Date.now()
+
+    await this.checkDaemonPressure(now)
+    await this.checkDaemonGrace(scopes, now)
+    await this.checkPerSession(scopes, now)
+  }
+
+  // ─── daemon 级内存/IO 监控 ─────────────────────────────────────
+
+  private async checkDaemonPressure(now: number): Promise<void> {
+    const { memory, io } = await this.readDaemonPressure()
+
+    if (memory >= this.config.memoryPressureThreshold) {
+      if (!this.memoryPressureSince) this.memoryPressureSince = now
+    } else {
+      this.memoryPressureSince = null
+    }
+
+    if (io >= this.config.ioPressureThreshold) {
+      if (!this.ioPressureSince) this.ioPressureSince = now
+    } else {
+      this.ioPressureSince = null
+    }
+  }
+
+  /** 读 daemon 级资源压力（优先用注入回调，fallback 到 cgroup 文件） */
+  private async readDaemonPressure(): Promise<{ memory: number; io: number }> {
+    if (this.config.getDaemonPressure) {
+      return this.config.getDaemonPressure()
+    }
+    return {
+      memory: await readDaemonMemoryPressure(this.daemonCgroupPath),
+      io: await readDaemonIoPressure(this.daemonCgroupPath),
+    }
+  }
+
+  private async checkDaemonGrace(scopes: RuntimeResourceScope[], now: number): Promise<void> {
+    if (this.daemonGrace.interruptedAt) {
+      const elapsed = now - this.daemonGrace.interruptedAt
+      if (elapsed < this.config.graceMs) return
+
+      // grace 结束
+      const dim = this.daemonGrace.interruptedDimension!
+      const stillUnderPressure =
+        dim === 'memory' ? this.memoryPressureSince !== null : this.ioPressureSince !== null
+
+      if (stillUnderPressure) {
+        // 仍异常 → kill（必须是同一个 victim）
+        const victimId = this.daemonGrace.victimSessionId!
+        const victim = scopes.find((s) => s.sessionId === victimId)
+        if (victim) {
+          await this.executeDaemonCircuitBreaker(
+            victim,
+            dim,
+            now,
+            true,
+            this.daemonGrace.ioDeltaAtInterrupt,
+          )
+        }
+      }
+      this.daemonGrace = { interruptedAt: null, interruptedDimension: null, victimSessionId: null }
+      return
+    }
+
+    // 无 grace 状态，检查是否需要触发
+    if (this.memoryPressureSince) {
+      const sustainedMs = now - this.memoryPressureSince
+      if (sustainedMs >= this.config.memorySustainedWindowMs) {
+        const victim = await this.selectDaemonVictim('memory', scopes)
+        if (victim) {
+          await this.executeDaemonCircuitBreaker(victim, 'memory', now, false)
+        }
+      }
+    }
+
+    if (this.ioPressureSince && !this.daemonGrace.interruptedAt) {
+      const sustainedMs = now - this.ioPressureSince
+      if (sustainedMs >= this.config.ioSustainedWindowMs) {
+        const victim = await this.selectDaemonVictim('io', scopes)
+        if (victim) {
+          const ioDelta = await this.computeVictimIoDelta(victim)
+          await this.executeDaemonCircuitBreaker(victim, 'io', now, false, ioDelta)
+        }
+      }
+    }
+  }
+
+  /** daemon 级选 victim */
+  private async selectDaemonVictim(
+    dimension: 'memory' | 'io',
+    scopes: RuntimeResourceScope[],
+  ): Promise<RuntimeResourceScope | null> {
+    if (scopes.length === 0) return null
+
+    let bestScope: RuntimeResourceScope | null = null
+    let bestScore = -1
+
+    for (const scope of scopes) {
+      try {
+        const stats = await scope.stats()
+        let score = 0
+        if (dimension === 'memory') {
+          score = stats.memoryAnon
+        } else {
+          // IO delta 速率
+          const state = this.sessionStates.get(scope.sessionId)
+          const prevIo =
+            state?.lastSample?.stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0) ?? 0
+          const currIo = stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
+          score = Math.max(0, currIo - prevIo)
+        }
+        if (score > bestScore) {
+          bestScore = score
+          bestScope = scope
+        }
+      } catch {
+        // skip
+      }
+    }
+
+    return bestScope
+  }
+
+  /** 计算 victim 的 IO delta */
+  private async computeVictimIoDelta(scope: RuntimeResourceScope): Promise<number> {
+    try {
+      const state = this.sessionStates.get(scope.sessionId)
+      if (!state?.lastSample) return 0
+      const stats = await scope.stats()
+      return computeIoDelta(state.lastSample, { timestamp: Date.now(), stats })
+    } catch {
+      return 0
+    }
+  }
+
+  /** daemon 级熔断执行 */
+  private async executeDaemonCircuitBreaker(
+    scope: RuntimeResourceScope,
+    dimension: 'memory' | 'io',
+    now: number,
+    alreadyInterrupted: boolean,
+    ioDelta?: number,
+  ): Promise<void> {
+    const sessionId = scope.sessionId
+    const stats = await scope.stats()
+    const currentPressure = await this.readDaemonPressure()
+
+    const metrics: Record<string, number | string> = {}
+    if (dimension === 'memory') {
+      metrics.daemonMemoryPressureFullAvg10 = currentPressure.memory
+      metrics.memoryPressureThreshold = this.config.memoryPressureThreshold
+      metrics.victimAnonBytes = stats.memoryAnon
+      const sustainedSince = this.memoryPressureSince ?? now
+      metrics.sustainedMs = now - sustainedSince
+    } else {
+      metrics.daemonIoPressureFullAvg10 = currentPressure.io
+      metrics.ioPressureThreshold = this.config.ioPressureThreshold
+      metrics.victimIoDeltaBytes = ioDelta ?? 0
+      const sustainedSince = this.ioPressureSince ?? now
+      metrics.sustainedMs = now - sustainedSince
+    }
+
+    const sustainedMs = Number(metrics.sustainedMs) || 0
+
+    if (!alreadyInterrupted) {
+      this.emitter.emit('circuit-breaker', {
+        sessionId,
+        dimension,
+        action: 'interrupt',
+        metrics,
+        sustainedMs,
+      })
+      this.callbacks.onLog?.(
+        `[ResourceMonitor] ${dimension} daemon pressure interrupt: session=${sessionId}`,
+      )
+
+      try {
+        await this.registry.interrupt(sessionId)
+      } catch {
+        /* best-effort */
+      }
+
+      this.daemonGrace = {
+        interruptedAt: now,
+        interruptedDimension: dimension,
+        victimSessionId: sessionId,
+        ioDeltaAtInterrupt: ioDelta,
+      }
+      return
+    }
+
+    // kill
+    this.emitter.emit('circuit-breaker', {
+      sessionId,
+      dimension,
+      action: 'kill',
+      metrics,
+      sustainedMs,
+    })
+    this.callbacks.onLog?.(
+      `[ResourceMonitor] ${dimension} daemon pressure kill: session=${sessionId}`,
+    )
+
+    let killSuccess = false
+    try {
+      await scope.kill()
+      killSuccess = true
+    } catch {
+      /* best-effort */
+    }
+
+    const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
+    const entry = this.registry.get(sessionId)
+    if (entry && this.callbacks.onAudit) {
+      await this.callbacks
+        .onAudit({
+          sessionId,
+          taskId: entry.taskId,
+          agentId: entry.agentId,
+          runtimeType,
+          dimension,
+          metrics,
+          sustainedMs,
+          action: 'kill',
+          killSuccess,
+        })
+        .catch(() => {
+          /* best-effort */
+        })
+    }
+
+    try {
+      await this.registry.close(sessionId)
+    } catch {
+      /* best-effort */
+    }
+    this.sessionStates.delete(sessionId)
+  }
+
+  // ─── per-session CPU/pids 监控 ────────────────────────────────
+
+  private async checkPerSession(scopes: RuntimeResourceScope[], now: number): Promise<void> {
+    const candidates: Array<{
+      scope: RuntimeResourceScope
+      state: SessionMonitorState
+      cpuPercent: number
+      throttling: boolean
+      pidsRatio: number
+    }> = []
+
+    for (const scope of scopes) {
+      try {
+        const result = await this.sampleSession(scope, now)
+        if (result) candidates.push(result)
+      } catch (err) {
+        this.callbacks.onLog?.(`[ResourceMonitor] error sampling ${scope.sessionId}: ${err}`)
+      }
+    }
+
+    // pids 检查
+    for (const c of candidates) {
+      const dimState = c.state.dimensionState.pids
+      if (c.pidsRatio >= this.config.pidsThresholdRatio) {
+        if (!c.state.saturatedSince.pids) c.state.saturatedSince.pids = now
+        const sustainedMs = now - c.state.saturatedSince.pids
+        if (sustainedMs >= this.config.cpuSustainedWindowMs) {
+          await this.executeSessionCircuitBreaker(
+            c.scope,
+            c.state,
+            'pids',
+            { pidsCurrent: (await c.scope.stats()).pidsCurrent, pidsMax: this.config.pidsMax },
+            sustainedMs,
+            now,
+            dimState.wasInterrupted,
+          )
+        }
+      } else {
+        c.state.saturatedSince.pids = null
+        dimState.wasInterrupted = false
+      }
+    }
+
+    // CPU 检查
+    const quotaPercent = this.config.cpuMaxQuotaCores * 100
+    const cpuCandidates = candidates.filter((c) => {
+      return c.cpuPercent >= quotaPercent * this.config.cpuSaturationRatio && c.throttling
+    })
+
+    for (const c of cpuCandidates) {
+      if (!c.state.saturatedSince.cpu) c.state.saturatedSince.cpu = now
+    }
+    for (const c of candidates) {
+      if (!cpuCandidates.includes(c)) {
+        c.state.saturatedSince.cpu = null
+        c.state.dimensionState.cpu.wasInterrupted = false
+      }
+    }
+
+    // 持续窗口 + 输出停滞检查
+    const sustainedCandidates = cpuCandidates.filter((c) => {
+      const sustainedMs = now - (c.state.saturatedSince.cpu ?? now)
+      if (sustainedMs < this.config.cpuSustainedWindowMs) return false
+
+      // buffer.lastAppendAt 检查：有新输出 → turn 正常工作，不杀
+      const entry = this.registry.get(c.scope.sessionId)
+      if (entry?.buffer) {
+        const lastAppend = entry.buffer.lastAppendAt
+        if (lastAppend > 0 && now - lastAppend < this.config.cpuOutputStallMs) {
+          return false
+        }
+      }
+      return true
+    })
+
+    if (sustainedCandidates.length > 0) {
+      sustainedCandidates.sort((a, b) => b.cpuPercent - a.cpuPercent)
+      const top = sustainedCandidates[0]
+      const sustainedMs = now - (top.state.saturatedSince.cpu ?? now)
+      const dimState = top.state.dimensionState.cpu
+
+      await this.executeSessionCircuitBreaker(
+        top.scope,
+        top.state,
+        'cpu',
+        { cpuPercent: top.cpuPercent, throttled: top.throttling ? 1 : 0 },
+        sustainedMs,
+        now,
+        dimState.wasInterrupted,
+      )
+    }
+  }
+
+  private async sampleSession(
+    scope: RuntimeResourceScope,
+    now: number,
+  ): Promise<{
+    scope: RuntimeResourceScope
+    state: SessionMonitorState
+    cpuPercent: number
+    throttling: boolean
+    pidsRatio: number
+  } | null> {
+    const sessionId = scope.sessionId
+    let state = this.sessionStates.get(sessionId)
+    if (!state) {
+      state = {
+        sessionId,
+        lastSample: null,
+        saturatedSince: { cpu: null, memory: null, io: null, pids: null },
+        dimensionState: createDimensionStates(),
+      }
+      this.sessionStates.set(sessionId, state)
+    }
+
+    // 检查各维度的 grace 状态（per-dimension 独立）
+    for (const dim of ['cpu', 'pids'] as CircuitBreakerDimension[]) {
+      const dimState = state.dimensionState[dim]
+      if (dimState.interruptedAt) {
+        const elapsed = now - dimState.interruptedAt
+        if (elapsed < this.config.graceMs) {
+          // 该维度在 grace 中，不采样不返回候选
+          return null
+        }
+        // grace 结束，清除 interruptedAt，更新 lastSample 基线
+        dimState.interruptedAt = null
+        const stats = await scope.stats()
+        state.lastSample = { timestamp: now, stats }
+        return null
+      }
+    }
+
+    const stats = await scope.stats()
+    const currentSample: SamplePoint = { timestamp: now, stats }
+
+    if (!state.lastSample) {
+      state.lastSample = currentSample
+      return null
+    }
+
+    const cpuPercent = computeCpuPercent(state.lastSample, currentSample)
+    const throttling = isThrottlingGrowing(state.lastSample, currentSample)
+    const pidsRatio = stats.pidsCurrent / this.config.pidsMax
+
+    const result = { scope, state, cpuPercent, throttling, pidsRatio }
+    state.lastSample = currentSample
+    return result
+  }
+
+  /** per-session 熔断执行 */
+  private async executeSessionCircuitBreaker(
+    scope: RuntimeResourceScope,
+    state: SessionMonitorState,
+    dimension: CircuitBreakerDimension,
+    metrics: Record<string, number | string>,
+    sustainedMs: number,
+    now: number,
+    alreadyInterrupted: boolean,
+  ): Promise<void> {
+    const sessionId = scope.sessionId
+    const dimState = state.dimensionState[dimension]
+
+    if (!alreadyInterrupted) {
+      this.emitter.emit('circuit-breaker', {
+        sessionId,
+        dimension,
+        action: 'interrupt',
+        metrics,
+        sustainedMs,
+      })
+      this.callbacks.onLog?.(
+        `[ResourceMonitor] ${dimension} interrupt: session=${sessionId} metrics=${JSON.stringify(metrics)} sustained=${sustainedMs}ms`,
+      )
+
+      try {
+        await this.registry.interrupt(sessionId)
+      } catch {
+        /* best-effort */
+      }
+
+      dimState.interruptedAt = now
+      dimState.wasInterrupted = true
+      return
+    }
+
+    // kill
+    this.emitter.emit('circuit-breaker', {
+      sessionId,
+      dimension,
+      action: 'kill',
+      metrics,
+      sustainedMs,
+    })
+    this.callbacks.onLog?.(
+      `[ResourceMonitor] ${dimension} kill: session=${sessionId} metrics=${JSON.stringify(metrics)} sustained=${sustainedMs}ms`,
+    )
+
+    let killSuccess = false
+    try {
+      await scope.kill()
+      killSuccess = true
+    } catch {
+      /* best-effort */
+    }
+
+    const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
+    const entry = this.registry.get(sessionId)
+    if (entry && this.callbacks.onAudit) {
+      await this.callbacks
+        .onAudit({
+          sessionId,
+          taskId: entry.taskId,
+          agentId: entry.agentId,
+          runtimeType,
+          dimension,
+          metrics,
+          sustainedMs,
+          action: 'kill',
+          killSuccess,
+        })
+        .catch(() => {
+          /* best-effort */
+        })
+    }
+
+    try {
+      await this.registry.close(sessionId)
+    } catch {
+      /* best-effort */
+    }
+    this.sessionStates.delete(sessionId)
+  }
+}

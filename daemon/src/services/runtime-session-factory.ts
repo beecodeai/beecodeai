@@ -103,7 +103,7 @@ export async function createRuntimeSession(
       ...(extSessionId ? { extSessionId } : {}),
     })
   } catch (error) {
-    // createSession 失败 → 清理已创建的 scope（best-effort kill + close，保留原始错误）
+    // createSession 失败 → 清理已创建的 scope + 注销注册表（best-effort，保留原始错误）
     try {
       await resourceScope.kill()
     } catch {
@@ -114,11 +114,15 @@ export async function createRuntimeSession(
     } catch {
       /* best-effort */
     }
+    resourceGuard.unregisterScope(sessionId)
     throw error
   }
 
   // 包装 ScopedRuntimeSession：messages() finally + close() 双层兜底清理 scope
-  const scopedSession = new ScopedRuntimeSession(runtimeSession, resourceScope)
+  // scope 清理完成后注销多 session 注册表
+  const scopedSession = new ScopedRuntimeSession(runtimeSession, resourceScope, (sid) => {
+    resourceGuard.unregisterScope(sid)
+  })
 
   // 新建 session（非 resume）时持久化外部 session ID
   if (extConfig && !extSessionId) extConfig.persistExtSessionId(sessionId, runtimeSession)

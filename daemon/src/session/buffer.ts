@@ -41,6 +41,8 @@ export type BufferEventCallback = (event: SequencedEvent) => void
 export class SessionStreamBuffer {
   readonly sessionId: string
   completed = false
+  /** 最近一次 append 的时间戳（供 ResourceMonitor 判断 turn 是否仍在产出） */
+  lastAppendAt = 0
 
   private events: SequencedEvent[] = []
   private nextSeq = 0
@@ -67,10 +69,12 @@ export class SessionStreamBuffer {
   /** 追加事件，返回分配的 seq */
   append(event: BufferEvent): number {
     const seq = this.nextSeq++
+    const now = Date.now()
+    this.lastAppendAt = now
     const sequenced: SequencedEvent = {
       seq,
       sessionId: this.sessionId,
-      timestamp: Date.now(),
+      timestamp: now,
       event,
     }
     this.events.push(sequenced)

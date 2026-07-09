@@ -8,6 +8,7 @@
  * 代码视角：通过组合复用 OpenCode 协议族共享逻辑。
  */
 
+import type { RuntimeCapabilities } from '../../resources/interface'
 import {
   DEFAULT_RUNTIME_CAPABILITIES,
   type IRuntime,
@@ -16,10 +17,17 @@ import {
 } from '../interface'
 import { canResumeOpencodeSession, createOpencodeCompatibleSession } from '../opencode/shared'
 
+const MIMO_CAPABILITIES: RuntimeCapabilities = {
+  ...DEFAULT_RUNTIME_CAPABILITIES,
+  processIsolation: 'attach-pid',
+  hardKill: true,
+  resourceStats: true,
+}
+
 export class MimoRuntime implements IRuntime {
   readonly id = 'mimocode'
   readonly name = 'MiMo Code'
-  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
+  readonly capabilities = MIMO_CAPABILITIES
 
   async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
     return canResumeOpencodeSession('mimo', daemonSessionId)
