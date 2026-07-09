@@ -14,7 +14,7 @@ import { mergeEnv } from '../env-utils'
 import type { RuntimeResourceScope } from '../resources/interface'
 import { findClaudeCodePath } from './claude-path'
 import { buildClaudeSpawn } from './claude-spawn'
-import { prependBinDir } from './session-path'
+import { buildBeecodeaiContextEnv, prependBinDir } from './session-path'
 import { type AgentContext, buildSystemPrompt } from './system-prompt'
 
 /**
@@ -150,21 +150,10 @@ export async function buildAgentSdkOptions(
     settings = { ...(settings ?? {}), env: userEnv }
   }
 
-  // options.env 只放 process.env + daemon 注入（PATH/AGENT_ID/TASK_ID）
+  // options.env 只放 process.env + daemon 注入（PATH/AGENT_ID/TASK_ID/PORT）
   // 让 Claude CLI 子进程继承 PATH/HOME 等系统变量
-  const envEntries: Record<string, string> = {
-    PATH: prependBinDir(),
-  }
-  if (process.env.PORT) {
-    envEntries.BEECODEAI_PORT = process.env.PORT
-  }
-  if (agentId) {
-    envEntries.BEECODEAI_AGENT_ID = agentId
-  }
-  if (taskId) {
-    envEntries.BEECODEAI_TASK_ID = taskId
-  }
-  const env = mergeEnv(envEntries)
+  const ctxEnv = buildBeecodeaiContextEnv({ agentId, taskId })
+  const env = mergeEnv({ PATH: prependBinDir(), ...ctxEnv })
 
   // stderr hook：把 Claude Code 子进程 stderr 流到 daemon 日志
   // 没有这个 hook，SDK 默认 stdio[2]="ignore"，子进程 stderr 在内核就被丢弃，
