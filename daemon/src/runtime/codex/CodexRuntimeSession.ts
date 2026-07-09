@@ -290,14 +290,14 @@ export class CodexRuntimeSession implements IRuntimeSession {
   async close(): Promise<void> {
     if (this._status === 'dead') return
     this._status = 'closing'
-    if (this._abortController) {
-      this._interrupted = true
-      this._abortController.abort()
-    }
     try {
+      if (this._abortController) {
+        this._interrupted = true
+        this._abortController.abort()
+      }
       await this.client.close()
     } catch {
-      // ignore close errors
+      // ignore close errors (abort may throw on Node 26)
     }
   }
 

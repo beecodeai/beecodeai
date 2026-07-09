@@ -49,7 +49,12 @@ export class ScopedRuntimeSession implements IRuntimeSession {
   }
 
   async close(): Promise<void> {
-    await this.inner.close()
+    try {
+      await this.inner.close()
+    } catch {
+      // close 可能抛异常（如 Node 26 上 codex AbortError），
+      // 但不能因此跳过 cleanup（cgroup 资源必须释放）
+    }
     await this.cleanup()
   }
 

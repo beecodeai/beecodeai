@@ -155,6 +155,9 @@ export async function buildAgentSdkOptions(
   const envEntries: Record<string, string> = {
     PATH: prependBinDir(),
   }
+  if (process.env.PORT) {
+    envEntries.BEECODEAI_PORT = process.env.PORT
+  }
   if (agentId) {
     envEntries.BEECODEAI_AGENT_ID = agentId
   }
