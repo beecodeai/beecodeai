@@ -43,11 +43,18 @@ function makeStats(overrides: Partial<ResourceStats> = {}): ResourceStats {
   }
 }
 
-/** 创建简单的 fake registry */
+/** 创建简单的 fake registry（含 buffer.lastAppendAt） */
 function makeFakeRegistry() {
   const entries = new Map<
     string,
-    { sessionId: string; taskId: string; agentId: string; status: string; lastActiveAt: number }
+    {
+      sessionId: string
+      taskId: string
+      agentId: string
+      status: string
+      lastActiveAt: number
+      buffer: { lastAppendAt: number }
+    }
   >()
   const interrupted = new Set<string>()
   const closed = new Set<string>()
@@ -73,6 +80,7 @@ function makeFakeRegistry() {
         agentId,
         status: 'turn-running',
         lastActiveAt: Date.now(),
+        buffer: { lastAppendAt: 0 }, // 0 = 无输出记录，允许熔断
       })
     },
   }
@@ -161,15 +169,17 @@ describe('ResourceMonitor', () => {
       const events: CircuitBreakerEvent[] = []
       const audits: AuditInfo[] = []
 
-      let callIdx = 0
+      // 每次 stats() 返回递增的 cpuUsageUsec，模拟持续高 CPU
+      // 使用固定增量确保 CPU% 计算稳定
+      let lastCpuUsec = 0
       const highCpuScope: RuntimeResourceScope = {
         sessionId: 'session-1',
         async attachPid() {},
         async stats() {
-          callIdx++
+          lastCpuUsec += 9000 // 每次调用增加 9ms CPU 时间
           return makeStats({
-            cpuUsageUsec: callIdx * 9000,
-            cpuNrThrottled: callIdx * 2,
+            cpuUsageUsec: lastCpuUsec,
+            cpuNrThrottled: Math.floor(lastCpuUsec / 5000), // 持续增长
           })
         },
         async kill() {},

@@ -102,6 +102,8 @@ export interface ResourceMonitorConfig {
   cpuMaxQuotaCores?: number
   /** CPU 满载阈值（占 cpuMaxQuotaCores 的比例，0-1）；默认 0.9 */
   cpuSaturationRatio?: number
+  /** CPU 输出停滞判定阈值（ms）；默认 30000 */
+  cpuOutputStallMs?: number
   // ─── 内存 ───
   memoryPressureThreshold?: number
   memorySustainedWindowMs?: number
@@ -206,6 +208,7 @@ export class ResourceMonitor {
       cpuSustainedWindowMs: config.cpuSustainedWindowMs ?? getCpuSustainedWindowMs(),
       cpuMaxQuotaCores: config.cpuMaxQuotaCores ?? 0,
       cpuSaturationRatio: config.cpuSaturationRatio ?? 0.9,
+      cpuOutputStallMs: config.cpuOutputStallMs ?? 30_000,
       memoryPressureThreshold: config.memoryPressureThreshold ?? 60,
       memorySustainedWindowMs: config.memorySustainedWindowMs ?? 30_000,
       ioPressureThreshold: config.ioPressureThreshold ?? 60,
@@ -345,9 +348,15 @@ export class ResourceMonitor {
         const stats = await scope.stats()
         let score = 0
         if (dimension === 'memory') {
+          // 按 anon 排序
           score = stats.memoryAnon
         } else {
-          score = stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
+          // 按 IO delta 速率排序（用上次采样的累计值计算 delta）
+          const state = this.sessionStates.get(scope.sessionId)
+          const prevIo =
+            state?.lastSample?.stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0) ?? 0
+          const currIo = stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
+          score = Math.max(0, currIo - prevIo) // delta，不是累计
         }
         if (score > bestScore) {
           bestScore = score
@@ -370,18 +379,37 @@ export class ResourceMonitor {
   ): Promise<void> {
     const sessionId = scope.sessionId
 
+    // 构建指标（包含 PSI 值、阈值、victim 信息）
+    const stats = await scope.stats()
+    const metrics: Record<string, number | string> = {}
+    if (dimension === 'memory') {
+      metrics.daemonMemoryPressureFullAvg10 = await readDaemonMemoryPressure(this.daemonCgroupPath)
+      metrics.memoryPressureThreshold = this.config.memoryPressureThreshold
+      metrics.victimAnonBytes = stats.memoryAnon
+      const sustainedSince = this.memoryPressureSince ?? now
+      metrics.sustainedMs = now - sustainedSince
+    } else {
+      metrics.daemonIoPressureFullAvg10 = await readDaemonIoPressure(this.daemonCgroupPath)
+      metrics.ioPressureThreshold = this.config.ioPressureThreshold
+      metrics.victimIoDeltaBytes = stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
+      const sustainedSince = this.ioPressureSince ?? now
+      metrics.sustainedMs = now - sustainedSince
+    }
+
+    const sustainedMs = Number(metrics.sustainedMs) || 0
+
     if (!alreadyInterrupted) {
       // interrupt
       this.emitter.emit('circuit-breaker', {
         sessionId,
         dimension,
         action: 'interrupt',
-        metrics: {},
-        sustainedMs: 0,
+        metrics,
+        sustainedMs,
       })
 
       this.callbacks.onLog?.(
-        `[ResourceMonitor] ${dimension} daemon pressure interrupt: session=${sessionId}`,
+        `[ResourceMonitor] ${dimension} daemon pressure interrupt: session=${sessionId} metrics=${JSON.stringify(metrics)}`,
       )
 
       try {
@@ -390,7 +418,6 @@ export class ResourceMonitor {
         // best-effort
       }
 
-      // 设置 daemon 级 grace 状态
       this.daemonGrace = {
         interruptedAt: now,
         interruptedDimension: dimension,
@@ -400,25 +427,17 @@ export class ResourceMonitor {
     }
 
     // kill
-    const metrics: Record<string, number | string> = {}
-    if (dimension === 'memory') {
-      const stats = await scope.stats()
-      metrics.anonBytes = stats.memoryAnon
-    } else {
-      const stats = await scope.stats()
-      metrics.ioBytes = stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
-    }
 
     this.emitter.emit('circuit-breaker', {
       sessionId,
       dimension,
       action: 'kill',
       metrics,
-      sustainedMs: 0,
+      sustainedMs,
     })
 
     this.callbacks.onLog?.(
-      `[ResourceMonitor] ${dimension} daemon pressure kill: session=${sessionId}`,
+      `[ResourceMonitor] ${dimension} daemon pressure kill: session=${sessionId} metrics=${JSON.stringify(metrics)}`,
     )
 
     let killSuccess = false
@@ -440,7 +459,7 @@ export class ResourceMonitor {
         runtimeType,
         dimension,
         metrics,
-        sustainedMs: 0,
+        sustainedMs,
         action: 'kill',
         killSuccess,
       }
@@ -489,29 +508,28 @@ export class ResourceMonitor {
         if (!c.state.saturatedSince.pids) c.state.saturatedSince.pids = now
         const sustainedMs = now - c.state.saturatedSince.pids
         if (sustainedMs >= this.config.cpuSustainedWindowMs) {
-          const wasInterrupted =
-            c.state.interruptedAt !== null && c.state.interruptedDimension === 'pids'
           await this.executeSessionCircuitBreaker(
             c.scope,
             c.state,
             'pids',
             {
-              pidsCurrent: c.scope.sessionId ? (await c.scope.stats()).pidsCurrent : 0,
+              pidsCurrent: (await c.scope.stats()).pidsCurrent,
               pidsMax: this.config.pidsMax,
             },
             sustainedMs,
             now,
-            wasInterrupted,
+            c.state.wasInterrupted,
           )
         }
       } else {
         c.state.saturatedSince.pids = null
+        // 注意：不在这里重置 wasInterrupted，因为它可能被 CPU 维度使用
       }
     }
 
     // CPU 检查：选 top consumer
+    const quotaPercent = this.config.cpuMaxQuotaCores * 100
     const cpuCandidates = candidates.filter((c) => {
-      const quotaPercent = this.config.cpuMaxQuotaCores * 100
       return c.cpuPercent >= quotaPercent * this.config.cpuSaturationRatio && c.throttling
     })
 
@@ -526,10 +544,21 @@ export class ResourceMonitor {
       }
     }
 
-    // 检查持续窗口
+    // 检查持续窗口 + 输出停滞
     const sustainedCandidates = cpuCandidates.filter((c) => {
       const sustainedMs = now - (c.state.saturatedSince.cpu ?? now)
-      return sustainedMs >= this.config.cpuSustainedWindowMs
+      if (sustainedMs < this.config.cpuSustainedWindowMs) return false
+
+      // 检查输出是否停滞：buffer.lastAppendAt 超过阈值 → turn 无新输出
+      const entry = this.registry.get(c.scope.sessionId)
+      if (entry?.buffer) {
+        const lastAppend = entry.buffer.lastAppendAt
+        if (lastAppend > 0 && now - lastAppend < this.config.cpuOutputStallMs) {
+          return false
+        }
+      }
+      // buffer 无记录或已停滞 → 允许熔断
+      return true
     })
 
     if (sustainedCandidates.length > 0) {
@@ -538,6 +567,9 @@ export class ResourceMonitor {
       const top = sustainedCandidates[0]
       const sustainedMs = now - (top.state.saturatedSince.cpu ?? now)
       const wasInterrupted = top.state.wasInterrupted
+
+      // DEBUG: 临时日志
+      console.log()
 
       await this.executeSessionCircuitBreaker(
         top.scope,
@@ -591,8 +623,7 @@ export class ResourceMonitor {
         state.lastSample = { timestamp: now, stats }
         return null
       }
-      // grace 结束，标记已 interrupt 过，更新 lastSample 基线后返回
-      state.wasInterrupted = true
+      // grace 结束，清除 interruptedAt（wasInterrupted 已在 interrupt 时设置）
       state.interruptedAt = null
       state.interruptedDimension = null
       const stats = await scope.stats()
@@ -650,6 +681,7 @@ export class ResourceMonitor {
 
       state.interruptedAt = now
       state.interruptedDimension = dimension
+      state.wasInterrupted = true
       return
     }
 

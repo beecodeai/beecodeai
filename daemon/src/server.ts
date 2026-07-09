@@ -9,16 +9,20 @@
  */
 
 import { createServer, type Server } from 'node:http'
-// 从 package.json 读取版本号
 import { createRequire } from 'node:module'
+// 从 package.json 读取版本号
+import { cpus } from 'node:os'
 import { WebSocketServer } from 'ws'
 import { buildApp } from './app-builder'
+import { getAgent } from './db/agents'
 import { closeDatabase, getDatabase } from './db/database'
 import { closeSession, getSession, listUnfinishedSessions } from './db/sessions'
 import {
   getCpuSustainedWindowMs,
+  getDaemonCpuQuotaPercent,
   getRecurringSchedulerIntervalMs,
   getResourceMonitorIntervalMs,
+  getSessionCpuQuotaOfDaemonPercent,
   isRecurringSchedulerEnabled,
 } from './env-config'
 import { broadcastSessionUpdated } from './handlers/broadcast'
@@ -368,25 +372,16 @@ export class AgentServer {
 
   /** 从 env-config 百分比换算 session CPU 配额核数 */
   private getCpuMaxQuotaCores(_resourceGuard: ResourceGuard): number {
-    try {
-      const os = require('node:os') as typeof import('node:os')
-      const envConfig = require('./env-config') as typeof import('./env-config')
-      const daemonPct = envConfig.getDaemonCpuQuotaPercent()
-      const sessionPct = envConfig.getSessionCpuQuotaOfDaemonPercent()
-      return os.cpus().length * (daemonPct / 100) * (sessionPct / 100)
-    } catch {
-      return 0
-    }
+    const daemonPct = getDaemonCpuQuotaPercent()
+    const sessionPct = getSessionCpuQuotaOfDaemonPercent()
+    return cpus().length * (daemonPct / 100) * (sessionPct / 100)
   }
 
   /** 获取 session 的 runtimeType（从 DB 查 agent） */
   private getRuntimeType(sessionId: string): string {
     try {
-      const entry = this.registry.get(sessionId)
-      if (!entry) return 'unknown'
       const db = getDatabase()
-      const { getAgent } = require('./db/agents') as typeof import('./db/agents')
-      const session = require('./db/sessions').getSession(db, sessionId)
+      const session = getSession(db, sessionId)
       if (!session) return 'unknown'
       const agent = getAgent(db, session.agent_id)
       return agent?.runtime_type || 'claude'
