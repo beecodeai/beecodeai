@@ -8,8 +8,9 @@
  * 因为 Claude SDK 原生是拉模型（query({prompt: AsyncIterable})），
  * 流注入是"白送的正确"——SDK 懒拉取 + consumeEvents yield 暂停 = 天然背压。
  *
- * Runtime-specific 扩展方法（如 getContextUsage）不进通用接口，
- * 外部通过 duck typing（session.getContextUsage?.()）访问。
+ * Runtime-specific 扩展方法（如 getContextUsage）作为可选方法进通用接口，
+ * 由各 Runtime 自行实现统一语义的 RuntimeContextUsageResult。不实现者
+ * LongLivedSession 的鸭子兜底自动返回 unavailable。
  */
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -48,6 +49,38 @@ export interface IRuntime {
   canResume?(sessionId: string, workdir: string): Promise<boolean>
 }
 
+// ─── Context Usage 统一类型 ─────────────────────────────────────
+
+export interface ContextUsagePayload {
+  totalTokens: number
+  maxTokens: number
+  percentage: number
+  rawMaxTokens?: number
+  categories?: Array<{ name: string; tokens: number; color: string; isDeferred?: boolean }>
+  gridRows?: unknown
+  model?: string
+  source?: string
+}
+
+export interface RuntimeContextUsageAvailable {
+  status: 'available'
+  level: 'full' | 'basic'
+  usage: ContextUsagePayload
+}
+
+export interface RuntimeContextUsageUnavailable {
+  status: 'unavailable'
+  reason: 'sdk_not_supported' | 'no_data'
+  message: string
+  detail?: string
+}
+
+export type RuntimeContextUsageResult =
+  | RuntimeContextUsageAvailable
+  | RuntimeContextUsageUnavailable
+
+// ─── IRuntimeSession ────────────────────────────────────────────
+
 export interface IRuntimeSession {
   /** SDK 层面的 session ID */
   readonly sessionId: string
@@ -64,6 +97,16 @@ export interface IRuntimeSession {
 
   /** 关闭 session，释放资源 */
   close(): Promise<void>
+
+  /**
+   * 获取当前上下文窗口用量（可选扩展能力）。
+   *
+   * 各 Runtime 负责把 SDK 原始数据适配为统一的 RuntimeContextUsageResult：
+   * - Claude/QwenCode: 返回 SDK 原生 getContextUsage() 数据，level='full'
+   * - KimiCode: 映射 getStatus()，level='basic'
+   * - 其他 Runtime: 不实现此方法即可（LongLivedSession 鸭子兜底返回 unavailable）
+   */
+  getContextUsage?(): Promise<RuntimeContextUsageResult>
 }
 
 export interface RuntimeSessionOptions {

@@ -205,4 +205,104 @@ describe('KimiCodeRuntimeSession', () => {
     expect(sessionClose).not.toHaveBeenCalled()
     expect(harnessClose).not.toHaveBeenCalled()
   })
+
+  // ── getContextUsage ────────────────────────────────────────────────
+
+  describe('getContextUsage', () => {
+    it('映射 getStatus() 返回 basic 级别 envelope', async () => {
+      const getStatus = vi.fn().mockResolvedValue({
+        contextTokens: 1000,
+        maxContextTokens: 32000,
+        contextUsage: 0.03125,
+        model: 'kimi-k2',
+      })
+      const session = new KimiCodeRuntimeSession({
+        sessionId: 's1',
+        harness: { close: vi.fn() },
+        session: {
+          id: 's1',
+          onEvent: () => () => {},
+          setApprovalHandler: vi.fn(),
+          prompt: vi.fn(),
+          cancel: vi.fn(),
+          getUsage: vi.fn(),
+          getStatus,
+          close: vi.fn(),
+        },
+        input: (async function* () {})(),
+        model: 'm1',
+      })
+
+      const result = await session.getContextUsage()
+
+      expect(result).toEqual({
+        status: 'available',
+        level: 'basic',
+        usage: {
+          totalTokens: 1000,
+          maxTokens: 32000,
+          rawMaxTokens: 32000,
+          percentage: 3.125,
+          model: 'kimi-k2',
+          source: 'kimicode.getStatus',
+        },
+      })
+    })
+
+    it('getStatus 返回空值 → unavailable', async () => {
+      const getStatus = vi.fn().mockResolvedValue(null)
+      const session = new KimiCodeRuntimeSession({
+        sessionId: 's1',
+        harness: { close: vi.fn() },
+        session: {
+          id: 's1',
+          onEvent: () => () => {},
+          setApprovalHandler: vi.fn(),
+          prompt: vi.fn(),
+          cancel: vi.fn(),
+          getUsage: vi.fn(),
+          getStatus,
+          close: vi.fn(),
+        },
+        input: (async function* () {})(),
+        model: 'm1',
+      })
+
+      const result = await session.getContextUsage()
+
+      expect(result).toEqual({
+        status: 'unavailable',
+        reason: 'no_data',
+        message: '无法获取 Kimi Code 上下文窗口状态。',
+      })
+    })
+
+    it('getStatus 抛错 → unavailable', async () => {
+      const getStatus = vi.fn().mockRejectedValue(new Error('connection lost'))
+      const session = new KimiCodeRuntimeSession({
+        sessionId: 's1',
+        harness: { close: vi.fn() },
+        session: {
+          id: 's1',
+          onEvent: () => () => {},
+          setApprovalHandler: vi.fn(),
+          prompt: vi.fn(),
+          cancel: vi.fn(),
+          getUsage: vi.fn(),
+          getStatus,
+          close: vi.fn(),
+        },
+        input: (async function* () {})(),
+        model: 'm1',
+      })
+
+      const result = await session.getContextUsage()
+
+      expect(result).toEqual({
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Kimi Code SDK getStatus() 调用失败。',
+      })
+    })
+  })
 })

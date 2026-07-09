@@ -12,7 +12,7 @@
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionStatus } from '../../session/sdk-adapter'
-import type { IRuntimeSession } from '../interface'
+import type { IRuntimeSession, RuntimeContextUsageResult } from '../interface'
 import { toSDKMessage } from '../types'
 import { convertEvent, getDeltaText, type KimiEvent } from './converter'
 
@@ -24,6 +24,12 @@ export interface KimiSession {
   prompt(input: string): Promise<void>
   cancel(): Promise<void>
   getUsage(): Promise<{ total?: { input_tokens?: number; output_tokens?: number } } | undefined>
+  getStatus?(): Promise<{
+    contextTokens: number
+    maxContextTokens: number
+    contextUsage: number
+    model?: string
+  }>
   close(): Promise<void>
 }
 
@@ -267,6 +273,38 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
       await this.harness.close()
     } catch {
       // ignore close errors
+    }
+  }
+
+  /** 获取当前上下文窗口用量（映射 getStatus） */
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    try {
+      const s = await this.session.getStatus?.()
+      if (!s) {
+        return {
+          status: 'unavailable',
+          reason: 'no_data',
+          message: '无法获取 Kimi Code 上下文窗口状态。',
+        }
+      }
+      return {
+        status: 'available',
+        level: 'basic',
+        usage: {
+          totalTokens: s.contextTokens,
+          maxTokens: s.maxContextTokens,
+          rawMaxTokens: s.maxContextTokens,
+          percentage: s.contextUsage * 100,
+          model: s.model ?? '',
+          source: 'kimicode.getStatus',
+        },
+      }
+    } catch {
+      return {
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Kimi Code SDK getStatus() 调用失败。',
+      }
     }
   }
 }

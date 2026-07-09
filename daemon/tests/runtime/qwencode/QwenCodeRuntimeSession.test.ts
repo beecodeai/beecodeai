@@ -14,6 +14,7 @@ import { QwenCodeRuntimeSession } from '../../../src/runtime/qwencode/QwenCodeRu
 function makeMockQuery(messages: Array<{ type: string; [key: string]: unknown }> = []) {
   const interrupt = vi.fn().mockResolvedValue(undefined)
   const close = vi.fn().mockResolvedValue(undefined)
+  const getContextUsage = vi.fn().mockResolvedValue(null)
 
   async function* generator() {
     for (const msg of messages) {
@@ -26,10 +27,12 @@ function makeMockQuery(messages: Array<{ type: string; [key: string]: unknown }>
     query: {
       interrupt,
       close,
+      getContextUsage,
       [Symbol.asyncIterator]: () => iterator,
     },
     interrupt,
     close,
+    getContextUsage,
   }
 }
 
@@ -122,6 +125,84 @@ describe('QwenCodeRuntimeSession', () => {
 
       await session.close()
       expect(close).toHaveBeenCalled()
+    })
+  })
+
+  // ── getContextUsage ────────────────────────────────────────────────
+
+  describe('getContextUsage', () => {
+    it('映射 QwenCode CLI 字段到统一 envelope', async () => {
+      const { query, getContextUsage } = makeMockQuery()
+      getContextUsage.mockResolvedValue({
+        totalTokens: 1500,
+        contextWindowSize: 32000,
+        modelName: 'qwen-coder-plus',
+      })
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 'ses-001',
+        query: query as never,
+      })
+
+      const result = await session.getContextUsage()
+
+      expect(result).toEqual({
+        status: 'available',
+        level: 'full',
+        usage: {
+          totalTokens: 1500,
+          maxTokens: 32000,
+          rawMaxTokens: 32000,
+          percentage: (1500 / 32000) * 100,
+          model: 'qwen-coder-plus',
+          source: 'qwencode.getContextUsage',
+        },
+      })
+    })
+
+    it('使用 maxTokens 优先于 contextWindowSize', async () => {
+      const { query, getContextUsage } = makeMockQuery()
+      getContextUsage.mockResolvedValue({
+        totalTokens: 1000,
+        maxTokens: 64000,
+        contextWindowSize: 32000, // 应被忽略
+        model: 'qwen',
+      })
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 'ses-001',
+        query: query as never,
+      })
+
+      const result = await session.getContextUsage()
+      expect(result.status).toBe('available')
+      expect(result.usage?.maxTokens).toBe(64000)
+    })
+
+    it('空数据返回 unavailable', async () => {
+      const { query } = makeMockQuery()
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 'ses-001',
+        query: query as never,
+      })
+
+      const result = await session.getContextUsage()
+
+      expect(result).toEqual({
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Qwen Code SDK getContextUsage() 返回空数据。',
+      })
+    })
+
+    it('getContextUsage 抛错时继续抛出', async () => {
+      const { query, getContextUsage } = makeMockQuery()
+      const realError = new Error('CLI connection lost')
+      getContextUsage.mockRejectedValue(realError)
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 'ses-001',
+        query: query as never,
+      })
+
+      await expect(session.getContextUsage()).rejects.toThrow('CLI connection lost')
     })
   })
 })

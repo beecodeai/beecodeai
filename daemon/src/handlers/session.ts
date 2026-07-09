@@ -367,7 +367,20 @@ export const handleSessionGetContextUsage: RpcHandler = async (ctx, rawParams) =
   if (!entry) {
     throw new RpcError('SessionNotFound', 'Session 不存在或未打开')
   }
-  return entry.session.getContextUsage()
+
+  const db = getDatabase()
+  const session = getSession(db, params.session_id)
+  const runtimeType = session?.runtime_type ?? 'unknown'
+
+  const result = await entry.session.getContextUsage()
+  if (result.status === 'unavailable') {
+    console.info('[session/getContextUsage] unavailable', {
+      session_id: params.session_id,
+      runtime: runtimeType,
+      reason: result.reason,
+    })
+  }
+  return { ...result, runtime: runtimeType }
 }
 
 // ============================================================================
