@@ -19,10 +19,10 @@ import {
   getCpuSustainedWindowMs,
   getRecurringSchedulerIntervalMs,
   getResourceMonitorIntervalMs,
-  getSessionCpuQuotaOfDaemonPercent,
   isRecurringSchedulerEnabled,
 } from './env-config'
 import { broadcastSessionUpdated } from './handlers/broadcast'
+import { handleTaskEvent } from './handlers/task-event'
 import { handleStreamWebSocket } from './handlers/ws-stream'
 import { MAX_BODY_BYTES, toNodeHandler } from './http-bridge'
 import { getResourceGuard } from './resources/resource-guard-singleton'
@@ -39,7 +39,6 @@ import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
-import { markSessionFailed } from './services/session-failure'
 import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
 import type { SessionRegistry } from './session/registry'
@@ -305,31 +304,36 @@ export class AgentServer {
     }
   }
 
-  /** 启动资源监控（采样 + CPU 熔断 + 审计评论） */
+  /** 启动资源监控（总是启动，monitor 内部跳过 Noop/无 active scope） */
   private startResourceMonitor(): void {
     const resourceGuard = getResourceGuard()
 
-    // 只在 cgroup 可用时启动监控
-    const caps = resourceGuard.getCapabilities()
-    if (!caps.resourceStats) {
-      console.log('[server] ResourceMonitor skipped (resource stats unavailable)')
-      return
-    }
-
     const auditCallback = async (info: AuditInfo): Promise<void> => {
-      // 构建面向 Agent 的审计消息
+      // 构建面向 Agent 的审计消息（专用 resource circuit breaker 语义）
+      const dimensionLabels: Record<string, string> = {
+        cpu: 'CPU 持续满载',
+        memory: '内存持续高压',
+        io: 'IO 持续高压',
+        pids: '进程数接近上限',
+      }
+      const label = dimensionLabels[info.dimension] || info.dimension
+
+      const metricLines = Object.entries(info.metrics)
+        .map(([k, v]) => `- ${k}: ${typeof v === 'number' ? v.toFixed(1) : v}`)
+        .join('\n')
+
       const msg = [
-        `⚠️ 你的会话因 **CPU 持续满载** 被系统终止。`,
-        `- CPU 使用率: ${info.cpuPercent.toFixed(1)}%（配额 ${info.cpuQuotaPercent}%）`,
+        `⚠️ 你的会话因 **${label}** 被系统终止。`,
+        metricLines,
         `- 持续时长: ${(info.sustainedMs / 1000).toFixed(1)}s`,
-        `- 处置动作: ${info.action}`,
         `- kill 成功: ${info.killSuccess ? '是' : '否'}`,
         ``,
-        `请检查是否有死循环、无限递归、或 CPU 密集型操作未正常结束。`,
+        `请检查是否有死循环、无限递归、内存泄漏、或资源密集型操作未正常结束。`,
+        `修复后重新启动会话即可继续。`,
       ].join('\n')
 
-      // 复用 markSessionFailed 路径写 system comment
-      markSessionFailed(info.sessionId, msg)
+      // 写 system comment 到任务时间线（专用路径，不复用 markSessionFailed）
+      this.writeResourceBreakerComment(info.sessionId, info.taskId, info.agentId, msg)
     }
 
     this.resourceMonitor = new ResourceMonitor(
@@ -338,7 +342,6 @@ export class AgentServer {
       {
         sampleIntervalMs: getResourceMonitorIntervalMs(),
         cpuSustainedWindowMs: getCpuSustainedWindowMs(),
-        cpuQuotaPercent: getSessionCpuQuotaOfDaemonPercent(),
       },
       {
         onAudit: auditCallback,
@@ -347,5 +350,38 @@ export class AgentServer {
     )
 
     this.resourceMonitor.start()
+  }
+
+  /**
+   * 写资源熔断审计评论到任务时间线。
+   *
+   * 专用路径：不复用 markSessionFailed（那有"启动失败"语义）。
+   * 走 handleTaskEvent(author_type=system) + closeSession + 广播。
+   */
+  private writeResourceBreakerComment(
+    _sessionId: string,
+    taskId: string,
+    _agentId: string,
+    content: string,
+  ): void {
+    try {
+      void handleTaskEvent(
+        {
+          id: 0,
+          task_id: taskId,
+          type: 'comment',
+          author_id: null,
+          author_type: 'system',
+          author_task_id: null,
+          created_at: Date.now(),
+          content,
+        },
+        { skipReopen: true },
+      ).catch(() => {
+        /* best-effort */
+      })
+    } catch {
+      /* best-effort */
+    }
   }
 }
