@@ -85,6 +85,33 @@ describe('extractMentions', () => {
     expect(result.agent_ids).toEqual(['dev', 'designer'])
     expect(result.task_ids).toEqual(['task_1', 'task_2'])
   })
+
+  it('extracts mentions from GFM table body cells', () => {
+    const content = [
+      '| 负责人 | 关联任务 |',
+      '| --- | --- |',
+      '| [@agent-a](mention://agent/agent-a) | [#task_1](mention://task/task_1) |',
+    ].join('\n')
+    const result = extractMentions(content)
+    expect(result.agent_ids).toEqual(['agent-a'])
+    expect(result.task_ids).toEqual(['task_1'])
+  })
+
+  it('extracts mentions from GFM table header cells', () => {
+    const content = ['| [@agent-a](mention://agent/agent-a) | 说明 |', '| --- | --- |'].join('\n')
+    const result = extractMentions(content)
+    expect(result.agent_ids).toEqual(['agent-a'])
+  })
+
+  it('does not extract mentions inside fenced code blocks', () => {
+    const content = '```\n[@agent-a](mention://agent/agent-a)\n```'
+    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [] })
+  })
+
+  it('does not extract mentions inside inline code', () => {
+    const content = '`[@agent-a](mention://agent/agent-a)`'
+    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [] })
+  })
 })
 
 describe('extractMentionedAgentIds', () => {

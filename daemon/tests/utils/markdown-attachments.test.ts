@@ -54,6 +54,20 @@ describe('extractAttachmentRelpaths', () => {
     expect(extractAttachmentRelpaths('[x](https://example.com/a.png)')).toEqual([])
   })
 
+  it('GFM 表格单元格里的 attachment 图片被提取', () => {
+    const content = [
+      '| 图 | 说明 |',
+      '| --- | --- |',
+      '| ![](attachment://20260630/a.png) | ok |',
+    ].join('\n')
+    expect(extractAttachmentRelpaths(content)).toEqual(['20260630/a.png'])
+  })
+
+  it('GFM 表格单元格里的 attachment 文件链接被提取', () => {
+    const content = ['| 文件 |', '| --- |', '| [f](attachment://20260630/b.txt) |'].join('\n')
+    expect(extractAttachmentRelpaths(content)).toEqual(['20260630/b.txt'])
+  })
+
   it('空内容返回空数组', () => {
     expect(extractAttachmentRelpaths('')).toEqual([])
   })
