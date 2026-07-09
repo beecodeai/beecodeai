@@ -19,29 +19,31 @@ export function convertCodeBuddyMessage(msg: Message): SDKMessage | null {
   const m = msg as unknown as Raw
   switch (m.type) {
     case 'system':
-      return convertSystemMessage(m)
+      return withRequestId(convertSystemMessage(m), m._requestId)
     case 'assistant':
-      return convertAssistantMessage(m)
+      return withRequestId(convertAssistantMessage(m), m._requestId)
     case 'user':
-      return convertUserMessage(m)
+      return withRequestId(convertUserMessage(m), m._requestId)
     case 'result':
-      return convertResultMessage(m)
+      return withRequestId(convertResultMessage(m), m._requestId)
     case 'stream_event':
       // includePartialMessages=false 时不产出，保留此分支以防未来开启
       return null
     case 'error':
-      // ErrorMessage → result/error（对齐 session.error 语义）
-      return {
-        type: 'result',
-        subtype: 'error_during_execution',
-        result: m.error,
-        is_error: true,
-        errors: [m.error],
-      } as SDKMessage
+      return withRequestId(convertErrorMessage(m), m._requestId)
     default:
-      // file-history-snapshot / topic / ai-title / tool_progress / status → 跳过
+      // 上游 SDK 新增的消息类型 → 记录日志，不静默丢弃
+      console.warn(`[codebuddy-converter] Unknown message type: "${m.type}", skipping`)
       return null
   }
+}
+
+/** 如果 requestId 存在则附加到 SDKMessage */
+function withRequestId(msg: SDKMessage | null, requestId: unknown): SDKMessage | null {
+  if (msg && requestId != null) {
+    return { ...msg, _requestId: requestId } as SDKMessage
+  }
+  return msg
 }
 
 /** system/init → system/init SDKMessage */
@@ -64,7 +66,10 @@ function convertSystemMessage(msg: Raw): SDKMessage | null {
       subtype: 'compact_boundary',
     } as SDKMessage
   }
-  // 其他 status subtype → 跳过
+  // subtype=status 等 → 跳过，记录日志
+  if (msg.subtype != null) {
+    console.warn(`[codebuddy-converter] Unknown system subtype: "${msg.subtype}", skipping`)
+  }
   return null
 }
 
@@ -102,6 +107,22 @@ function convertResultMessage(msg: Raw): SDKMessage {
     num_turns: msg.num_turns,
     total_cost_usd: msg.total_cost_usd,
     usage: msg.usage,
-    ...(msg.is_error && 'errors' in msg ? { errors: msg.errors } : {}),
+    ...(msg.is_error ? { errors: 'errors' in msg ? msg.errors : [] } : {}),
+  } as SDKMessage
+}
+
+/**
+ * ErrorMessage → result/error SDKMessage（对齐 session.error 语义）。
+ * 保留 _requestId 和 session_id 用于问题排查。
+ */
+function convertErrorMessage(msg: Raw): SDKMessage | null {
+  const errorStr = msg.error != null ? String(msg.error) : 'Unknown error'
+  return {
+    type: 'result',
+    subtype: 'error_during_execution',
+    result: errorStr,
+    is_error: true,
+    errors: [errorStr],
+    ...(msg.session_id != null ? { session_id: msg.session_id } : {}),
   } as SDKMessage
 }
