@@ -15,10 +15,18 @@ import { WebSocketServer } from 'ws'
 import { buildApp } from './app-builder'
 import { closeDatabase, getDatabase } from './db/database'
 import { closeSession, getSession, listUnfinishedSessions } from './db/sessions'
-import { getRecurringSchedulerIntervalMs, isRecurringSchedulerEnabled } from './env-config'
+import {
+  getCpuSustainedWindowMs,
+  getRecurringSchedulerIntervalMs,
+  getResourceMonitorIntervalMs,
+  getSessionCpuQuotaOfDaemonPercent,
+  isRecurringSchedulerEnabled,
+} from './env-config'
 import { broadcastSessionUpdated } from './handlers/broadcast'
 import { handleStreamWebSocket } from './handlers/ws-stream'
 import { MAX_BODY_BYTES, toNodeHandler } from './http-bridge'
+import { getResourceGuard } from './resources/resource-guard-singleton'
+import { type AuditInfo, ResourceMonitor } from './resources/resource-monitor'
 import type { Router } from './router'
 import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
@@ -31,6 +39,7 @@ import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
+import { markSessionFailed } from './services/session-failure'
 import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
 import type { SessionRegistry } from './session/registry'
@@ -60,6 +69,7 @@ export class AgentServer {
   private registry: SessionRegistry
   private router: Router
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null
+  private resourceMonitor: ResourceMonitor | null = null
 
   constructor(config?: Partial<ServerConfig>) {
     this.config = { ...DEFAULT_CONFIG, ...config }
@@ -207,6 +217,9 @@ export class AgentServer {
         '[server] Recurring scheduler disabled (set BEECODEAI_RECURRING_SCHEDULER_ENABLED=1 to enable)',
       )
     }
+
+    // 启动资源监控（采样 + CPU 熔断）
+    this.startResourceMonitor()
   }
 
   /**
@@ -259,6 +272,7 @@ export class AgentServer {
   async stop(): Promise<void> {
     this.stopKeepalive()
     stopRecurringScheduler()
+    this.resourceMonitor?.stop()
     closeDatabase()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {
@@ -289,5 +303,49 @@ export class AgentServer {
       clearInterval(this.keepaliveTimer)
       this.keepaliveTimer = null
     }
+  }
+
+  /** 启动资源监控（采样 + CPU 熔断 + 审计评论） */
+  private startResourceMonitor(): void {
+    const resourceGuard = getResourceGuard()
+
+    // 只在 cgroup 可用时启动监控
+    const caps = resourceGuard.getCapabilities()
+    if (!caps.resourceStats) {
+      console.log('[server] ResourceMonitor skipped (resource stats unavailable)')
+      return
+    }
+
+    const auditCallback = async (info: AuditInfo): Promise<void> => {
+      // 构建面向 Agent 的审计消息
+      const msg = [
+        `⚠️ 你的会话因 **CPU 持续满载** 被系统终止。`,
+        `- CPU 使用率: ${info.cpuPercent.toFixed(1)}%（配额 ${info.cpuQuotaPercent}%）`,
+        `- 持续时长: ${(info.sustainedMs / 1000).toFixed(1)}s`,
+        `- 处置动作: ${info.action}`,
+        `- kill 成功: ${info.killSuccess ? '是' : '否'}`,
+        ``,
+        `请检查是否有死循环、无限递归、或 CPU 密集型操作未正常结束。`,
+      ].join('\n')
+
+      // 复用 markSessionFailed 路径写 system comment
+      markSessionFailed(info.sessionId, msg)
+    }
+
+    this.resourceMonitor = new ResourceMonitor(
+      resourceGuard,
+      this.registry,
+      {
+        sampleIntervalMs: getResourceMonitorIntervalMs(),
+        cpuSustainedWindowMs: getCpuSustainedWindowMs(),
+        cpuQuotaPercent: getSessionCpuQuotaOfDaemonPercent(),
+      },
+      {
+        onAudit: auditCallback,
+        onLog: (msg) => console.log(msg),
+      },
+    )
+
+    this.resourceMonitor.start()
   }
 }

@@ -84,12 +84,22 @@ describe('ResourceGuard', () => {
 
       const cpuMax = await readFile(join(sessionDir, 'cpu.max'), 'utf-8')
       expect(cpuMax.trim()).toBeTruthy()
+      // cpu.max 格式: quota period
+      const parts = cpuMax.trim().split(' ')
+      expect(parts).toHaveLength(2)
+      expect(Number(parts[0])).toBeGreaterThan(0)
+
+      const memHigh = await readFile(join(sessionDir, 'memory.high'), 'utf-8')
+      expect(Number(memHigh.trim())).toBeGreaterThan(0)
 
       const memMax = await readFile(join(sessionDir, 'memory.max'), 'utf-8')
-      expect(memMax.trim()).toBeTruthy()
+      expect(Number(memMax.trim())).toBeGreaterThan(0)
 
       const pidsMax = await readFile(join(sessionDir, 'pids.max'), 'utf-8')
-      expect(pidsMax.trim()).toBeTruthy()
+      expect(pidsMax.trim()).toBe('512')
+
+      const oomGroup = await readFile(join(sessionDir, 'memory.oom.group'), 'utf-8')
+      expect(oomGroup.trim()).toBe('1')
     })
 
     it('subtree_control enablement is idempotent', async () => {
@@ -166,6 +176,86 @@ describe('ResourceGuard', () => {
       const guard = new ResourceGuard(tmpRoot)
       const scope = await guard.createScope('test-scope-ref')
       expect(guard.currentScope).toBe(scope)
+    })
+  })
+
+  describe('multi-session registry', () => {
+    it('tracks multiple active scopes', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      const scope1 = await guard.createScope('session-1')
+      const scope2 = await guard.createScope('session-2')
+
+      expect(guard.getScope('session-1')).toBe(scope1)
+      expect(guard.getScope('session-2')).toBe(scope2)
+      expect(guard.activeScopeCount).toBe(2)
+    })
+
+    it('unregisterScope removes scope from registry', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      await guard.createScope('session-1')
+      await guard.createScope('session-2')
+
+      guard.unregisterScope('session-1')
+      expect(guard.getScope('session-1')).toBeUndefined()
+      expect(guard.activeScopeCount).toBe(1)
+    })
+
+    it('listActiveScopes returns all active scopes', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      await guard.createScope('session-a')
+      await guard.createScope('session-b')
+
+      const scopes = guard.listActiveScopes()
+      expect(scopes).toHaveLength(2)
+      expect(scopes).toContainEqual(expect.objectContaining({ sessionId: 'session-a' }))
+      expect(scopes).toContainEqual(expect.objectContaining({ sessionId: 'session-b' }))
+    })
+
+    it('currentScope returns the most recently created scope', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      await guard.createScope('session-1')
+      const scope2 = await guard.createScope('session-2')
+
+      expect(guard.currentScope).toBe(scope2)
+    })
+
+    it('createScope with existing sessionId throws', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      await guard.createScope('session-dup')
+
+      await expect(guard.createScope('session-dup')).rejects.toThrow(/already exists/)
+    })
+
+    it('getScope returns undefined for unknown sessionId', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      expect(guard.getScope('nonexistent')).toBeUndefined()
+    })
+
+    it('unregisterScope is idempotent for unknown sessionId', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      // should not throw
+      guard.unregisterScope('nonexistent')
     })
   })
 })

@@ -3,37 +3,40 @@
  *
  * 启动时探测 cgroup 环境，创建 session 级资源管控 scope。
  * 不可用时降级为 NoopResourceScope，开发环境不崩。
+ *
+ * 资源限额采用百分比配置，运行时按本机 /proc/meminfo + nproc 换算为绝对值。
+ * - daemon 级：CPUQuota=70%, MemoryHigh=50%, MemoryMax=60%
+ * - per-session 级：CPU=daemon×50%, Memory=daemon×30%
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import {
+  getDaemonCpuQuotaPercent,
+  getDaemonMemoryHighPercent,
+  getDaemonMemoryMaxPercent,
+  getSessionCpuQuotaOfDaemonPercent,
+  getSessionMemoryHighOfDaemonPercent,
+  getSessionMemoryMaxOfDaemonPercent,
+} from '../env-config'
 import { CgroupResourceScope } from './cgroup-scope'
 import type { FallbackReason, RuntimeCapabilities, RuntimeResourceScope } from './interface'
 import { createNoopScope } from './noop-scope'
+import { computeCpuMax, computeMemoryBytes, getSystemInfo } from './system-info'
 import { enableSubtreeControl, safeSessionId } from './utils'
 
 /** 系统 cgroup v2 挂载点 */
 const CGROUP_ROOT = '/sys/fs/cgroup'
 
-/** session cgroup 默认资源限制 */
-const GIB = 1024 * 1024 * 1024
-const DEFAULT_LIMITS = {
-  /** CPU 不设硬上限（默认无限，靠监控熔断） */
-  cpuMax: 'max 100000',
-  /** 内存软上限 4GB（字节） */
-  memoryHigh: String(4 * GIB),
-  /** 内存硬上限 8GB（字节） */
-  memoryMax: String(8 * GIB),
-  /** 最大进程数 */
-  pidsMax: '512',
-}
+/** per-session pids 硬上限（固定护栏，非百分比） */
+const PIDS_MAX = '512'
 
 /** 用 process.env 控制是否显式禁用资源管控（测试/开发用） */
 const EXPLICIT_DISABLE = process.env.BEECODEAI_DISABLE_RESOURCE_GUARD === '1'
 
 export class ResourceGuard {
   private readonly delegatedRoot: string
-  private _currentScope: RuntimeResourceScope | null = null
+  private readonly _scopes = new Map<string, RuntimeResourceScope>()
   private _isReady = false
   private _fallbackReason: FallbackReason | 'cgroup-ready' | null = null
 
@@ -41,9 +44,30 @@ export class ResourceGuard {
     this.delegatedRoot = delegatedRoot || ''
   }
 
-  /** 最近创建的 scope（供 factory 层使用） */
+  /** 最近创建的 scope（供 factory 层向后兼容） */
   get currentScope(): RuntimeResourceScope | null {
-    return this._currentScope
+    const entries = [...this._scopes.values()]
+    return entries.length > 0 ? entries[entries.length - 1] : null
+  }
+
+  /** 当前活跃 scope 数量 */
+  get activeScopeCount(): number {
+    return this._scopes.size
+  }
+
+  /** 获取指定 session 的 scope */
+  getScope(sessionId: string): RuntimeResourceScope | undefined {
+    return this._scopes.get(sessionId)
+  }
+
+  /** 列出所有活跃 scope */
+  listActiveScopes(): RuntimeResourceScope[] {
+    return [...this._scopes.values()]
+  }
+
+  /** 注销 scope（session 关闭时调用） */
+  unregisterScope(sessionId: string): void {
+    this._scopes.delete(sessionId)
   }
 
   /** 获取当前环境的资源管控能力声明 */
@@ -122,6 +146,11 @@ export class ResourceGuard {
    * @param sessionId — DB sessions.id
    */
   async createScope(sessionId: string): Promise<RuntimeResourceScope> {
+    // 防重复注册
+    if (this._scopes.has(sessionId)) {
+      throw new Error(`Resource scope already exists for session: ${sessionId}`)
+    }
+
     // 探测环境（仅首次）
     if (this._fallbackReason === null) {
       await this.detectEnvironment()
@@ -129,7 +158,7 @@ export class ResourceGuard {
 
     if (this._fallbackReason !== 'cgroup-ready') {
       const scope = createNoopScope(sessionId, this._fallbackReason!)
-      this._currentScope = scope
+      this._scopes.set(sessionId, scope)
       return scope
     }
 
@@ -142,7 +171,7 @@ export class ResourceGuard {
         // controllers-unavailable → 降级 Noop
         this._fallbackReason = 'controllers-unavailable'
         const scope = createNoopScope(sessionId, this._fallbackReason)
-        this._currentScope = scope
+        this._scopes.set(sessionId, scope)
         return scope
       }
     }
@@ -156,7 +185,7 @@ export class ResourceGuard {
     await this.writeDefaultLimits(cgroupPath)
 
     const scope = new CgroupResourceScope(cgroupPath, sessionId)
-    this._currentScope = scope
+    this._scopes.set(sessionId, scope)
     return scope
   }
 
@@ -171,15 +200,47 @@ export class ResourceGuard {
     await writeFile(join(this.delegatedRoot, 'cgroup.subtree_control'), enable)
   }
 
-  /** 写入 session cgroup 默认资源限制 */
+  /**
+   * 写入 session cgroup 默认资源限制（百分比 → 运行时换算）。
+   *
+   * 换算逻辑：
+   * - CPU: daemon CPUQuota% × session% → cpu.max quota/period
+   * - 内存: 物理内存 × daemon% × session% → memory.high/max 字节
+   * - pids: 固定 512
+   * - oom.group: 1（整组干净杀）
+   */
   private async writeDefaultLimits(cgroupPath: string): Promise<void> {
-    // 这些写入可能因控制器未启用而失败
+    const sysInfo = await getSystemInfo()
+
+    // daemon 级百分比
+    const daemonCpuPercent = getDaemonCpuQuotaPercent()
+    const daemonMemHighPercent = getDaemonMemoryHighPercent()
+    const daemonMemMaxPercent = getDaemonMemoryMaxPercent()
+
+    // per-session 占 daemon 的百分比
+    const sessionCpuPercent = getSessionCpuQuotaOfDaemonPercent()
+    const sessionMemHighPercent = getSessionMemoryHighOfDaemonPercent()
+    const sessionMemMaxPercent = getSessionMemoryMaxOfDaemonPercent()
+
+    // 换算为绝对值
+    // CPU: daemon 的 CPUQuota% 的 session%
+    const effectiveCpuPercent = (daemonCpuPercent * sessionCpuPercent) / 100
+    const cpuMax = computeCpuMax(effectiveCpuPercent, sysInfo.cpuCores)
+
+    // 内存: 物理内存 × daemon% × session%
+    const effectiveMemHighPercent = (daemonMemHighPercent * sessionMemHighPercent) / 100
+    const effectiveMemMaxPercent = (daemonMemMaxPercent * sessionMemMaxPercent) / 100
+    const memoryHigh = computeMemoryBytes(effectiveMemHighPercent, sysInfo.memTotalBytes)
+    const memoryMax = computeMemoryBytes(effectiveMemMaxPercent, sysInfo.memTotalBytes)
+
     const limits: Array<[string, string]> = [
-      ['cpu.max', DEFAULT_LIMITS.cpuMax],
-      ['memory.high', DEFAULT_LIMITS.memoryHigh],
-      ['memory.max', DEFAULT_LIMITS.memoryMax],
-      ['pids.max', DEFAULT_LIMITS.pidsMax],
+      ['cpu.max', cpuMax],
+      ['memory.high', memoryHigh],
+      ['memory.max', memoryMax],
+      ['pids.max', PIDS_MAX],
+      ['memory.oom.group', '1'],
     ]
+
     let failures = 0
     for (const [file, value] of limits) {
       try {

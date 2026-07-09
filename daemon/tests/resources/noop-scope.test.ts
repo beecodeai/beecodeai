@@ -23,15 +23,19 @@ describe('NoopResourceScope', () => {
   it('stats returns all zeros', async () => {
     const scope = createNoopScope('test', 'cgroup-v1')
     const stats = await scope.stats()
-    expect(stats).toEqual({
-      cpuUsageUsec: 0,
-      cpuThrottledUsec: 0,
-      cpuNrThrottled: 0,
-      memoryCurrent: 0,
-      memoryPeak: 0,
-      pidsCurrent: 0,
-      ioStats: [],
-    })
+    expect(stats.cpuUsageUsec).toBe(0)
+    expect(stats.cpuThrottledUsec).toBe(0)
+    expect(stats.cpuNrThrottled).toBe(0)
+    expect(stats.memoryCurrent).toBe(0)
+    expect(stats.memoryPeak).toBe(0)
+    expect(stats.memoryAnon).toBe(0)
+    expect(stats.memoryFile).toBe(0)
+    expect(stats.memoryEvents.high).toBe(0)
+    expect(stats.memoryEvents.oomKill).toBe(0)
+    expect(stats.pidsCurrent).toBe(0)
+    expect(stats.ioStats).toEqual([])
+    expect(stats.cpuPressure.some.avg10).toBe(0)
+    expect(stats.memoryPressure.full.total).toBe(0)
   })
 
   it('close is no-op (does not throw)', async () => {

@@ -93,3 +93,50 @@ export function getRecurringSchedulerIntervalMs(): number {
     1,
   )
 }
+
+// ─── 资源限额参数 ────────────────────────────────────────────────
+
+/** daemon 整体 CPU 配额（占总核数百分比）；默认 70% */
+export function getDaemonCpuQuotaPercent(): number {
+  return readInt('BEECODEAI_DAEMON_CPU_QUOTA_PERCENT', 70, 1)
+}
+
+/** daemon 整体内存软线（占物理内存百分比）；默认 50% */
+export function getDaemonMemoryHighPercent(): number {
+  return readInt('BEECODEAI_DAEMON_MEMORY_HIGH_PERCENT', 50, 1)
+}
+
+/** daemon 整体内存硬上限（占物理内存百分比）；默认 60% */
+export function getDaemonMemoryMaxPercent(): number {
+  return readInt('BEECODEAI_DAEMON_MEMORY_MAX_PERCENT', 60, 1)
+}
+
+/** per-session CPU 配额（占 daemon CPU 配额百分比）；默认 50% */
+export function getSessionCpuQuotaOfDaemonPercent(): number {
+  return readInt('BEECODEAI_SESSION_CPU_QUOTA_PERCENT', 50, 1)
+}
+
+/** per-session 内存软线（占 daemon 内存软线百分比）；默认 30% */
+export function getSessionMemoryHighOfDaemonPercent(): number {
+  return readInt('BEECODEAI_SESSION_MEMORY_HIGH_PERCENT', 30, 1)
+}
+
+/** per-session 内存硬上限（占 daemon 内存硬上限百分比）；默认 30% */
+export function getSessionMemoryMaxOfDaemonPercent(): number {
+  return readInt('BEECODEAI_SESSION_MEMORY_MAX_PERCENT', 30, 1)
+}
+
+/** 资源监控采样间隔（ms）；默认 3000ms */
+export function getResourceMonitorIntervalMs(): number {
+  return readInt('BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS', 3000, 1000)
+}
+
+/** CPU 持续满载触发熔断的窗口时间（ms）；默认 15000ms */
+export function getCpuSustainedWindowMs(): number {
+  return readInt('BEECODEAI_CPU_SUSTAINED_WINDOW_MS', 15000, 1000)
+}
+
+/** 熔断 interrupt 后 grace period（ms）；默认 5000ms */
+export function getCircuitBreakerGraceMs(): number {
+  return readInt('BEECODEAI_CIRCUIT_BREAKER_GRACE_MS', 5000, 1000)
+}

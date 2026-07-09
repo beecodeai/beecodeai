@@ -11,7 +11,15 @@
 import { readFile, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ResourceStats, RuntimeResourceScope } from './interface'
-import { parseCpuStat, parseIoStat, parseMemoryCurrent, parsePidsCurrent } from './utils'
+import {
+  parseCpuStat,
+  parseIoStat,
+  parseMemoryCurrent,
+  parseMemoryEvents,
+  parseMemoryStat,
+  parsePidsCurrent,
+  parsePressure,
+} from './utils'
 
 /** close 时轮询 cgroup.procs 为空的超时 (ms) */
 const CLOSE_POLL_TIMEOUT_MS = 5_000
@@ -52,10 +60,17 @@ export class CgroupResourceScope implements RuntimeResourceScope {
       // memory.peak 在旧内核上不存在，fallback 到 memory.current
     }
 
+    const memStat = parseMemoryStat(await this.readOptional('memory.stat'))
+    const memEvents = parseMemoryEvents(await this.readOptional('memory.events'))
+
     const pidsCurrent = parsePidsCurrent(await this.readOptional('pids.current'))
 
     const ioContent = await this.readOptional('io.stat')
     const ioStats = parseIoStat(ioContent)
+
+    const cpuPressure = parsePressure(await this.readOptional('cpu.pressure'))
+    const memPressure = parsePressure(await this.readOptional('memory.pressure'))
+    const ioPressure = parsePressure(await this.readOptional('io.pressure'))
 
     return {
       cpuUsageUsec: cpuStat.usageUsec,
@@ -63,8 +78,14 @@ export class CgroupResourceScope implements RuntimeResourceScope {
       cpuNrThrottled: cpuStat.nrThrottled,
       memoryCurrent: memCurrent,
       memoryPeak: memPeak,
+      memoryAnon: memStat.anon,
+      memoryFile: memStat.file,
+      memoryEvents: memEvents,
       pidsCurrent,
       ioStats,
+      cpuPressure,
+      memoryPressure: memPressure,
+      ioPressure,
     }
   }
 

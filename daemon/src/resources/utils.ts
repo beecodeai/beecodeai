@@ -5,7 +5,7 @@
  * 文件 IO 操作在 cgroup-scope.ts 和 resource-guard.ts 中。
  */
 
-import type { IoStatEntry } from './interface'
+import type { IoStatEntry, MemoryEvents, MemoryStat, PressureData } from './interface'
 
 /** 我们需要的 cgroup 控制器列表 */
 const REQUIRED_CONTROLLERS = ['cpu', 'io', 'memory', 'pids'] as const
@@ -143,4 +143,96 @@ export function parseIoStat(content: string): IoStatEntry[] {
     entries.push(entry)
   }
   return entries
+}
+
+/**
+ * 解析 memory.stat 文件内容。
+ *
+ * 格式: `key value` 每行一对。
+ * 我们只关心 anon（真实匿名内存）和 file（page cache）。
+ */
+export function parseMemoryStat(content: string): MemoryStat {
+  let anon = 0
+  let file = 0
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const spaceIdx = trimmed.indexOf(' ')
+    if (spaceIdx < 0) continue
+    const key = trimmed.slice(0, spaceIdx)
+    const value = parseInt(trimmed.slice(spaceIdx + 1), 10)
+    if (Number.isNaN(value)) continue
+    if (key === 'anon') anon = value
+    else if (key === 'file') file = value
+  }
+  return { anon, file }
+}
+
+/**
+ * 解析 memory.events 文件内容。
+ *
+ * 格式: `key value` 每行一对。
+ */
+export function parseMemoryEvents(content: string): MemoryEvents {
+  const events: MemoryEvents = { high: 0, max: 0, oom: 0, oomKill: 0, oomGroupKill: 0 }
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const spaceIdx = trimmed.indexOf(' ')
+    if (spaceIdx < 0) continue
+    const key = trimmed.slice(0, spaceIdx)
+    const value = parseInt(trimmed.slice(spaceIdx + 1), 10)
+    if (Number.isNaN(value)) continue
+    switch (key) {
+      case 'high':
+        events.high = value
+        break
+      case 'max':
+        events.max = value
+        break
+      case 'oom':
+        events.oom = value
+        break
+      case 'oom_kill':
+        events.oomKill = value
+        break
+      case 'oom_group_kill':
+        events.oomGroupKill = value
+        break
+    }
+  }
+  return events
+}
+
+/**
+ * 解析 *.pressure 文件内容。
+ *
+ * 格式:
+ * ```
+ * some avg10=N.NN avg60=N.NN avg300=N.NN total=NNNNN
+ * full avg10=N.NN avg60=N.NN avg300=N.NN total=NNNNN
+ * ```
+ */
+export function parsePressure(content: string): PressureData {
+  const result: PressureData = {
+    some: { avg10: 0, avg60: 0, avg300: 0, total: 0 },
+    full: { avg10: 0, avg60: 0, avg300: 0, total: 0 },
+  }
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const type = trimmed.startsWith('some') ? 'some' : trimmed.startsWith('full') ? 'full' : null
+    if (!type) continue
+
+    const avg10Match = trimmed.match(/avg10=(\d+(?:\.\d+)?)/)
+    const avg60Match = trimmed.match(/avg60=(\d+(?:\.\d+)?)/)
+    const avg300Match = trimmed.match(/avg300=(\d+(?:\.\d+)?)/)
+    const totalMatch = trimmed.match(/total=(\d+)/)
+
+    if (avg10Match) result[type].avg10 = parseFloat(avg10Match[1])
+    if (avg60Match) result[type].avg60 = parseFloat(avg60Match[1])
+    if (avg300Match) result[type].avg300 = parseFloat(avg300Match[1])
+    if (totalMatch) result[type].total = parseInt(totalMatch[1], 10)
+  }
+  return result
 }

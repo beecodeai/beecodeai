@@ -118,7 +118,10 @@ export async function createRuntimeSession(
   }
 
   // 包装 ScopedRuntimeSession：messages() finally + close() 双层兜底清理 scope
-  const scopedSession = new ScopedRuntimeSession(runtimeSession, resourceScope)
+  // scope 清理完成后注销多 session 注册表
+  const scopedSession = new ScopedRuntimeSession(runtimeSession, resourceScope, (sid) => {
+    resourceGuard.unregisterScope(sid)
+  })
 
   // 新建 session（非 resume）时持久化外部 session ID
   if (extConfig && !extSessionId) extConfig.persistExtSessionId(sessionId, runtimeSession)
