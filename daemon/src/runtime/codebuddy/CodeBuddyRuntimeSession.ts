@@ -10,6 +10,7 @@
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Session } from '@tencent-ai/agent-sdk'
+import type { RuntimeResourceScope } from '../../resources/interface'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type { IRuntimeSession } from '../interface'
 import { toSDKMessage } from '../types'
@@ -22,6 +23,8 @@ export interface CodeBuddySessionInit {
   cbSession: Session
   /** Prompt 输入流 */
   input: AsyncIterable<SDKUserMessage>
+  /** 资源管控 scope（框架注入，用于 attach CLI 进程 PID） */
+  resourceScope?: RuntimeResourceScope
 }
 
 export class CodeBuddyRuntimeSession implements IRuntimeSession {
@@ -30,16 +33,19 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
   readonly codebuddySessionId: string
   private readonly cbSession: Session
   private readonly input: AsyncIterable<SDKUserMessage>
+  private readonly resourceScope?: RuntimeResourceScope
 
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _interrupted = false
+  private _pidAttached = false
 
   constructor(init: CodeBuddySessionInit) {
     this.sessionId = init.sessionId
     this.cbSession = init.cbSession
     this.codebuddySessionId = init.cbSession.sessionId
     this.input = init.input
+    this.resourceScope = init.resourceScope
   }
 
   get status(): SessionStatus {
@@ -74,6 +80,61 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
 
         // 发送消息到 CodeBuddy session
         await this.cbSession.send(text)
+
+        // 首次 send() 触发 CLI 进程启动（lazy connect），尝试 attach PID 到 cgroup。
+        // SDK 的 ProcessTransport 将 ChildProcess 存在私有字段 _transport.process 中，
+        // 无公开 getter，只能通过私有字段访问获取 PID。
+        //
+        // fail-closed: attachPid 失败时立即关闭 CLI 进程（不是 fire-and-forget 忽略错误），
+        // 避免 session 声明 hardKill/resourceStats=true 但实际无 cgroup 管控。
+        if (this.resourceScope && !this._pidAttached) {
+          // biome-ignore lint/suspicious/noExplicitAny: private SDK field _transport has no public API
+          const transport = (this.cbSession as any)._transport as
+            | { process?: { pid?: number } }
+            | undefined
+          if (transport?.process?.pid !== undefined) {
+            const pid = transport.process.pid
+            try {
+              await this.resourceScope.attachPid(pid)
+              this._pidAttached = true
+            } catch (err: unknown) {
+              // fail-closed: cgroup 写入失败 → 不可在此 session 上继续运行
+              console.error(
+                `[codebuddy] attachPid failed for session ${this.sessionId} (pid=${pid}): ${String(err)}, failing closed`,
+              )
+              try {
+                this.cbSession.close()
+              } catch {
+                // best-effort
+              }
+              this._status = 'dead'
+              yield toSDKMessage({
+                type: 'result',
+                status: 'error',
+                text: `cgroup attach failed: ${String(err)}`,
+              })
+              return
+            }
+          } else {
+            // PID 不可用 = 无法证明进程已 cgroup 管控 → fail-closed
+            // 有 resourceScope 但拿不到 PID，声明 hardKill/resourceStats 就是假支持
+            console.error(
+              `[codebuddy] PID not available for session ${this.sessionId}, cgroup attach impossible, failing closed`,
+            )
+            try {
+              this.cbSession.close()
+            } catch {
+              // best-effort
+            }
+            this._status = 'dead'
+            yield toSDKMessage({
+              type: 'result',
+              status: 'error',
+              text: 'cgroup attach failed: CLI process PID not available',
+            })
+            return
+          }
+        }
 
         // 消费流式响应到 result
         try {
