@@ -271,7 +271,7 @@ describe('createOpencodeCompatibleSession', () => {
     expect(mockClose).toHaveBeenCalledTimes(1)
   })
 
-  it('server 无 pid 时不调用 attachPid', async () => {
+  it('server 无 pid + resourceScope → close server + 抛错 (fail-closed)', async () => {
     const mockClose = vi.fn()
     const mockAttachPid = vi.fn()
     const resourceScope: RuntimeResourceScope = {
@@ -290,7 +290,11 @@ describe('createOpencodeCompatibleSession', () => {
     })
     mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
 
-    await createOpencodeCompatibleSession('opencode', makeOptions({ resourceScope }))
+    await expect(
+      createOpencodeCompatibleSession('opencode', makeOptions({ resourceScope })),
+    ).rejects.toThrow('PID missing')
+
+    expect(mockClose).toHaveBeenCalledTimes(1)
     expect(mockAttachPid).not.toHaveBeenCalled()
   })
 })
