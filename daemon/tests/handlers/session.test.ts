@@ -588,4 +588,67 @@ describe('handleSessionGetContextUsage', () => {
     expect(entry.session.getContextUsage).toHaveBeenCalled()
     expect(r).toEqual({ ...mockUsage, runtime: 'claude' })
   })
+
+  it('should return unavailable for unsupported runtime (CodeBuddy)', async () => {
+    const ctx = createMockContext()
+    const entry = createMockRegistryEntry({
+      session: {
+        getContextUsage: vi.fn().mockResolvedValue({
+          status: 'unavailable',
+          reason: 'sdk_not_supported',
+          message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+        }),
+      },
+    })
+    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(entry)
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue({ runtime_type: 'codebuddy' })
+
+    const r = await handleSessionGetContextUsage(ctx, { session_id: 's1' })
+
+    expect(r).toEqual({
+      status: 'unavailable',
+      reason: 'sdk_not_supported',
+      message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+      runtime: 'codebuddy',
+    })
+  })
+
+  it('should return available with basic level (KimiCode)', async () => {
+    const ctx = createMockContext()
+    const mockUsage = {
+      status: 'available' as const,
+      level: 'basic' as const,
+      usage: {
+        totalTokens: 1000,
+        maxTokens: 32000,
+        rawMaxTokens: 32000,
+        percentage: 3.125,
+        model: 'kimi-k2',
+        source: 'kimicode.getStatus',
+      },
+    }
+    const entry = createMockRegistryEntry({
+      session: { getContextUsage: vi.fn().mockResolvedValue(mockUsage) },
+    })
+    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(entry)
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue({ runtime_type: 'kimicode' })
+
+    const r = await handleSessionGetContextUsage(ctx, { session_id: 's1' })
+
+    expect(r).toEqual({ ...mockUsage, runtime: 'kimicode' })
+  })
+
+  it('should propagate real errors from getContextUsage', async () => {
+    const ctx = createMockContext()
+    const realError = new Error('SDK call failed')
+    const entry = createMockRegistryEntry({
+      session: { getContextUsage: vi.fn().mockRejectedValue(realError) },
+    })
+    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(entry)
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue({ runtime_type: 'claude' })
+
+    await expect(handleSessionGetContextUsage(ctx, { session_id: 's1' })).rejects.toThrow(
+      'SDK call failed',
+    )
+  })
 })

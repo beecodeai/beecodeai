@@ -152,11 +152,31 @@ describe('ClaudeRuntimeSession', () => {
 
   it('getContextUsage() 代理到 SDK query.getContextUsage()', async () => {
     const session = makeSession()
-    mockGetContextUsage.mockResolvedValue({ totalTokens: 42 })
+    mockGetContextUsage.mockResolvedValue({
+      totalTokens: 42,
+      maxTokens: 100,
+      percentage: 42,
+      rawMaxTokens: 100,
+      categories: [{ name: 'System prompt', tokens: 42, color: 'promptBorder' }],
+      gridRows: [],
+      model: 'claude-sonnet-4-20250514',
+    })
 
     const result = await session.getContextUsage()
     expect(mockGetContextUsage).toHaveBeenCalledOnce()
-    expect(result).toEqual({ totalTokens: 42 })
+    expect(result).toEqual({
+      status: 'available',
+      level: 'full',
+      usage: {
+        totalTokens: 42,
+        maxTokens: 100,
+        percentage: 42,
+        rawMaxTokens: 100,
+        categories: [{ name: 'System prompt', tokens: 42, color: 'promptBorder' }],
+        gridRows: [],
+        model: 'claude-sonnet-4-20250514',
+      },
+    })
   })
 
   // ── markTurnStart ──────────────────────────────────────────────────

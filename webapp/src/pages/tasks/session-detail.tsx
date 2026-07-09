@@ -71,6 +71,7 @@ export function SessionDetail() {
   const [showAbandonDialog, setShowAbandonDialog] = useState(false)
   const [gitInfo, setGitInfo] = useState<GitInfo | null>(null)
   const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
+  const [contextUsageMessage, setContextUsageMessage] = useState<string | null>(null)
   const [sessionMemory, setSessionMemory] = useState<{
     rss_bytes: number
     process_count: number
@@ -110,8 +111,11 @@ export function SessionDetail() {
         const result = await client.session.getContextUsage({ session_id: sessionId })
         if (result.status === 'available' && result.usage) {
           setContextUsage({ used: result.usage.totalTokens, total: result.usage.maxTokens })
+          setContextUsageMessage(null)
+        } else if (result.status === 'unavailable' && result.message) {
+          setContextUsage(null)
+          setContextUsageMessage(result.message)
         }
-        // unavailable: contextUsage 保持 null，ring 不渲染
       } catch (err) {
         console.error('[SessionDetail] Failed to load context usage:', err)
       }
@@ -323,6 +327,7 @@ export function SessionDetail() {
         model={model}
         workdir={session?.workdir}
         contextUsage={contextUsage}
+        contextUsageMessage={contextUsageMessage}
         gitInfo={gitInfo}
         memoryUsage={sessionMemory}
       />
