@@ -296,8 +296,8 @@ export class CodexRuntimeSession implements IRuntimeSession {
         this._abortController.abort()
       }
       await this.client.close()
-    } catch {
-      // ignore close errors (abort may throw on Node 26)
+    } catch (e) {
+      console.warn(`[CodexRuntimeSession] close error (session=${this.sessionId}):`, e)
     }
   }
 

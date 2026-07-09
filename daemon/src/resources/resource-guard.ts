@@ -9,7 +9,7 @@
  * - per-session 级：CPU=daemon×50%, Memory=daemon×30%
  */
 
-import { mkdir, readFile, rmdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   getDaemonCpuQuotaPercent,
@@ -253,12 +253,12 @@ export class ResourceGuard {
         return false // kill 失败，目录仍有活进程
       }
     }
-    // 进程已清空，删除残留目录
+    // 进程已清空，删除残留目录（含 limit 文件等）
     try {
-      await rmdir(cgroupPath)
+      await rm(cgroupPath, { recursive: true, force: true })
       return true
     } catch {
-      return false // rmdir 失败（目录可能有非 cgroup 文件）
+      return false
     }
   }
 
