@@ -9,7 +9,7 @@
  * - per-session 级：CPU=daemon×50%, Memory=daemon×30%
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   getDaemonCpuQuotaPercent,
@@ -188,7 +188,21 @@ export class ResourceGuard {
     // 创建 session cgroup
     const safeId = safeSessionId(sessionId)
     const cgroupPath = join(this.delegatedRoot, `session-${safeId}`)
-    await mkdir(cgroupPath)
+    // 处理目录已存在的情况：daemon 崩溃恢复时 cgroup 目录残留
+    // （close() 未执行），导致 mkdir 抛 EEXIST。先尝试 rmdir（仅当空目录时成功），
+    // 再 mkdir。rmdir 失败则复用已有目录（可能是同一 session 重入）。
+    try {
+      await rmdir(cgroupPath)
+    } catch {
+      // 目录非空或不存在 → 忽略
+    }
+    try {
+      await mkdir(cgroupPath)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      // 目录已存在且非空（session 重入）→ 复用
+      console.warn(`[ResourceGuard] reusing existing cgroup: ${cgroupPath}`)
+    }
 
     // 写入默认资源限制
     await this.writeDefaultLimits(cgroupPath)

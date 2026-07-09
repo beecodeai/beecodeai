@@ -129,6 +129,7 @@ export class CodeBuddyRuntime implements IRuntime {
       systemPrompt,
       env: {
         PATH: prependBinDir(),
+        ...(process.env.PORT ? { BEECODEAI_PORT: process.env.PORT } : {}),
         ...(opts.agentId ? { BEECODEAI_AGENT_ID: opts.agentId } : {}),
         ...(opts.taskId ? { BEECODEAI_TASK_ID: opts.taskId } : {}),
       },
