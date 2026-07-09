@@ -21,6 +21,8 @@ export interface SessionRow {
   last_consumed_event_id: number
   created_at: number
   ended_at: number | null
+  /** 结束原因：NULL=未结束/历史数据, 'closed'=正常关闭, 'failed'=启动失败, 'abandoned'=用户废弃 */
+  ended_reason: string | null
 }
 
 /** drizzle 查询结果行类型 */
@@ -34,6 +36,7 @@ type SessionDbRow = {
   lastConsumedEventId: number
   createdAt: number
   endedAt: number | null
+  endedReason: string | null
 }
 
 /** 将 drizzle 查询结果映射为 SessionRow（snake_case） */
@@ -48,6 +51,7 @@ function toSessionRow(row: SessionDbRow): SessionRow {
     last_consumed_event_id: row.lastConsumedEventId ?? 0,
     created_at: row.createdAt,
     ended_at: row.endedAt,
+    ended_reason: row.endedReason ?? null,
   }
 }
 
@@ -116,12 +120,30 @@ export function closeSession(db: DrizzleDb, id: string): SessionRow | undefined 
   return getSession(db, id)
 }
 
-/** 重新打开已关闭的 session（清除 ended_at） */
+/** 废弃 session：设 ended_at（如未设）+ ended_reason='abandoned'，禁止后续 reopen */
+export function abandonSession(db: DrizzleDb, id: string): SessionRow | undefined {
+  const existing = getSession(db, id)
+  if (!existing) return undefined
+
+  const updates: Partial<typeof sessions.$inferInsert> = { endedReason: 'abandoned' }
+  if (existing.ended_at === null) {
+    updates.endedAt = Date.now()
+  }
+  db.update(sessions).set(updates).where(eq(sessions.id, id)).run()
+  return getSession(db, id)
+}
+
+/** 更新 session 的 ended_reason */
+export function updateEndedReason(db: DrizzleDb, id: string, reason: string): void {
+  db.update(sessions).set({ endedReason: reason }).where(eq(sessions.id, id)).run()
+}
+
+/** 重新打开已关闭的 session（清除 ended_at + ended_reason） */
 export function openSession(db: DrizzleDb, id: string): SessionRow | undefined {
   const existing = getSession(db, id)
   if (!existing) return undefined
 
-  db.update(sessions).set({ endedAt: null }).where(eq(sessions.id, id)).run()
+  db.update(sessions).set({ endedAt: null, endedReason: null }).where(eq(sessions.id, id)).run()
   return getSession(db, id)
 }
 

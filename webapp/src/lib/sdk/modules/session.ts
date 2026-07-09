@@ -33,6 +33,10 @@ export class SessionModule {
     return this.#http.post('session/close', { ...params })
   }
 
+  abandon(params: { id: string }): Promise<SessionRow> {
+    return this.#http.post('session/abandon', { ...params })
+  }
+
   getMessages(params: {
     sessionId: string
     limit?: number

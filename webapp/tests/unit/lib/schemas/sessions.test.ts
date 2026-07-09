@@ -16,6 +16,7 @@ const VALID_ROW = {
   workdir: '/tmp',
   created_at: 1700000000000,
   ended_at: null,
+  ended_reason: null,
 } as const
 
 describe('SessionRowSchema — status 字段', () => {

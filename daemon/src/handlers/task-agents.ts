@@ -55,7 +55,7 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   for (const agentId of add) {
     if (pausedAgents.includes(agentId)) {
       const closedSessions = listSessions(db, { taskId: params.id, agentId }).filter(
-        (s) => s.ended_at !== null,
+        (s) => s.ended_at !== null && s.ended_reason !== 'abandoned',
       )
       const latest = closedSessions[0]
       if (latest) {

@@ -17,6 +17,7 @@ export const SessionRowSchema = z.object({
   status: z.enum(AGENT_STATE_VALUES),
   created_at: z.number(),
   ended_at: z.number().nullable(),
+  ended_reason: z.string().nullable(),
 })
 
 export type SessionRow = z.infer<typeof SessionRowSchema>

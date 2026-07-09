@@ -46,6 +46,7 @@ import {
 } from './handlers/repo'
 import { handleRuntimeListModels } from './handlers/runtime'
 import {
+  handleSessionAbandon,
   handleSessionClose,
   handleSessionGet,
   handleSessionGetContextUsage,
@@ -134,6 +135,7 @@ export function createRouter(): Router {
   router.register(Methods.session.getMessages, handleSessionGetMessages)
   router.register(Methods.session.interrupt, handleSessionInterrupt)
   router.register(Methods.session.close, handleSessionClose)
+  router.register(Methods.session.abandon, handleSessionAbandon)
   router.register(Methods.session.getContextUsage, handleSessionGetContextUsage)
   router.register(Methods.session.gitStatus, handleSessionGitStatus)
 

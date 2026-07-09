@@ -15,6 +15,7 @@ export interface SessionConfig {
   status: AgentState
   createdAt: number
   endedAt: number | null
+  endedReason: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -75,6 +76,7 @@ export interface SessionRowResponse {
   status: AgentState
   created_at: number
   ended_at: number | null
+  ended_reason: string | null
 }
 
 export function fromApi(api: SessionRowResponse): SessionConfig {
@@ -86,5 +88,6 @@ export function fromApi(api: SessionRowResponse): SessionConfig {
     status: api.status,
     createdAt: api.created_at,
     endedAt: api.ended_at,
+    endedReason: api.ended_reason,
   }
 }

@@ -176,7 +176,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       // Boss 唤醒待命 agent：reopen 最近已关闭的 session（保留上下文）
       for (const agentId of agentsToResume) {
         const closedSessions = listSessions(db, { taskId: params.task_id, agentId }).filter(
-          (s) => s.ended_at !== null,
+          (s) => s.ended_at !== null && s.ended_reason !== 'abandoned',
         )
         const latest = closedSessions[0]
         if (latest) {

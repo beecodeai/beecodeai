@@ -167,6 +167,8 @@ export const sessions = sqliteTable(
     lastConsumedEventId: integer('last_consumed_event_id').notNull().default(0),
     createdAt: integer('created_at').notNull(),
     endedAt: integer('ended_at'),
+    /** 结束原因：NULL=未结束/历史数据, 'closed'=正常关闭, 'failed'=启动失败, 'abandoned'=用户废弃 */
+    endedReason: text('ended_reason'),
   },
   (table) => [
     index('idx_sessions_task_id').on(table.taskId),

@@ -9,7 +9,7 @@
 import { EventEmitter } from 'node:events'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
-import { closeSession, getSession } from '../db/sessions'
+import { closeSession, getSession, updateEndedReason } from '../db/sessions'
 import { broadcastSessionUpdated } from '../handlers/broadcast'
 import { handleTaskEvent } from '../handlers/task-event'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
@@ -33,14 +33,17 @@ export function markSessionFailed(sessionId: string, errorMessage: string): void
     const session = getSession(db, sessionId)
     const taskId = session?.task_id
 
-    // 关闭数据库记录
+    // 关闭数据库记录 + 设置结束原因
     const updated = closeSession(db, sessionId)
     if (updated) {
+      updateEndedReason(db, sessionId, 'failed')
+      // 重新读取以获得 ended_reason
+      const fresh = getSession(db, sessionId)!
       try {
-        broadcastSessionUpdated(toSessionRowOut(getRegistry(), updated))
+        broadcastSessionUpdated(toSessionRowOut(getRegistry(), fresh))
       } catch {
         // registry 未初始化，用简单格式广播
-        broadcastSessionUpdated(SessionRowSchema.parse({ ...updated, status: 'failed' }))
+        broadcastSessionUpdated(SessionRowSchema.parse({ ...fresh, status: 'failed' }))
       }
     }
 

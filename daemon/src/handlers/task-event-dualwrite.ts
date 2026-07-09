@@ -88,8 +88,10 @@ function reopenClosedSessionsForTask(
     const hasActive = agentSessions.some((s) => s.ended_at === null)
     if (hasActive) continue
 
-    // 没有活跃 session → reopen 最近一个已关闭的 session
-    const closedSession = agentSessions.find((s) => s.ended_at !== null)
+    // 没有活跃 session → reopen 最近一个已关闭的 session（排除已废弃的）
+    const closedSession = agentSessions.find(
+      (s) => s.ended_at !== null && s.ended_reason !== 'abandoned',
+    )
     if (!closedSession) continue
 
     // 后台异步 reopen（不阻塞事件处理）

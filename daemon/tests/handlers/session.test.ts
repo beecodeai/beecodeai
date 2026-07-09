@@ -20,6 +20,8 @@ vi.mock('../../src/db/sessions', () => ({
   listSessions: vi.fn(),
   getSession: vi.fn(),
   closeSession: vi.fn(),
+  abandonSession: vi.fn(),
+  updateEndedReason: vi.fn(),
 }))
 
 // Mock broadcast
@@ -51,7 +53,14 @@ vi.mock('../../src/services/session-status', () => ({
 }))
 
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
-import { closeSession, getSession, listSessions } from '../../src/db/sessions'
+import {
+  abandonSession,
+  closeSession,
+  getSession,
+  listSessions,
+  updateEndedReason,
+} from '../../src/db/sessions'
+import { broadcastSessionUpdated } from '../../src/handlers/broadcast'
 import { ensureSessionOpen } from '../../src/services/session-lifecycle'
 import { deriveSessionStatus, toSessionRowOut } from '../../src/services/session-status'
 
@@ -62,6 +71,7 @@ const {
   handleSessionGetMessages,
   handleSessionInterrupt,
   handleSessionClose,
+  handleSessionAbandon,
   handleSessionGetContextUsage,
 } = await import('../../src/handlers/session.js')
 
@@ -459,6 +469,77 @@ describe('handleSessionClose', () => {
     await expect(handleSessionClose(ctx, { id: 's1' })).rejects.toMatchObject({
       code: 'SessionUpdateFailed',
     })
+  })
+
+  it('should NOT overwrite ended_reason when session is already abandoned', async () => {
+    const ctx = createMockContext()
+    const fakeSession = createFakeSession({ ended_at: null, ended_reason: 'abandoned' })
+    const closedSession = { ...fakeSession, ended_at: Date.now() }
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
+    ;(ctx.registry.close as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
+    ;(closeSession as ReturnType<typeof vi.fn>).mockReturnValue(closedSession)
+    // getSession 在 handleSessionClose 中被调用两次：一次检查存在，一次取 fresh
+    // 需要先返回 fakeSession（检查），再返回 finalRow（fresh）
+    const finalRow = { ...closedSession, ended_reason: 'abandoned' }
+    ;(getSession as ReturnType<typeof vi.fn>)
+      .mockReturnValueOnce(fakeSession)
+      .mockReturnValueOnce(finalRow)
+    const outRow = { ...finalRow, status: 'ended' }
+    vi.mocked(toSessionRowOut).mockReturnValue(outRow as never)
+
+    await handleSessionClose(ctx, { id: 's1' })
+
+    // updateEndedReason 不应被调用（已有 ended_reason）
+    expect(updateEndedReason).not.toHaveBeenCalled()
+    expect(broadcastSessionUpdated).toHaveBeenCalled()
+  })
+})
+
+// ─── handleSessionAbandon ──────────────────────────────────────────
+
+describe('handleSessionAbandon', () => {
+  it('should throw SessionNotFound when session not found', async () => {
+    const ctx = createMockContext()
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(undefined)
+
+    await expect(handleSessionAbandon(ctx, { id: 'nonexistent' })).rejects.toMatchObject({
+      code: 'SessionNotFound',
+    })
+  })
+
+  it('should abandon active session (ended_at=null) with ended_reason=abandoned', async () => {
+    const ctx = createMockContext()
+    const fakeSession = createFakeSession({ ended_at: null })
+    const abandonedSession = { ...fakeSession, ended_at: Date.now(), ended_reason: 'abandoned' }
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
+    ;(ctx.registry.close as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
+    ;(abandonSession as ReturnType<typeof vi.fn>).mockReturnValue(abandonedSession)
+    const outRow = { ...abandonedSession, status: 'ended' }
+    vi.mocked(toSessionRowOut).mockReturnValue(outRow as never)
+
+    const r = await handleSessionAbandon(ctx, { id: 's1' })
+
+    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+    expect(abandonSession).toHaveBeenCalledWith(mockDb, 's1')
+    expect(r).toHaveProperty('status', 'ended')
+    expect(broadcastSessionUpdated).toHaveBeenCalled()
+  })
+
+  it('should abandon already-ended session without calling registry.close', async () => {
+    const ctx = createMockContext()
+    const endedAt = Date.now()
+    const fakeSession = createFakeSession({ ended_at: endedAt })
+    const abandonedSession = { ...fakeSession, ended_reason: 'abandoned' }
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
+    ;(abandonSession as ReturnType<typeof vi.fn>).mockReturnValue(abandonedSession)
+    const outRow = { ...abandonedSession, status: 'ended' }
+    vi.mocked(toSessionRowOut).mockReturnValue(outRow as never)
+
+    await handleSessionAbandon(ctx, { id: 's1' })
+
+    expect(ctx.registry.close).not.toHaveBeenCalled()
+    expect(abandonSession).toHaveBeenCalledWith(mockDb, 's1')
+    expect(broadcastSessionUpdated).toHaveBeenCalled()
   })
 })
 

@@ -57,6 +57,7 @@ export const Methods = {
     getMessages: 'session/getMessages',
     interrupt: 'session/interrupt',
     close: 'session/close',
+    abandon: 'session/abandon',
     getContextUsage: 'session/getContextUsage',
     gitStatus: 'session/gitStatus',
   },
