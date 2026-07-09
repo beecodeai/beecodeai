@@ -8,8 +8,8 @@
  * 因为 Claude SDK 原生是拉模型（query({prompt: AsyncIterable})），
  * 流注入是"白送的正确"——SDK 懒拉取 + consumeEvents yield 暂停 = 天然背压。
  *
- * Claude 深度能力（setModel/setMcpServers/reloadPlugins 等）不进通用接口，
- * 外部通过 session instanceof ClaudeRuntimeSession 判断并直接访问扩展方法。
+ * Runtime-specific 扩展方法（如 getContextUsage）不进通用接口，
+ * 外部通过 duck typing（session.getContextUsage?.()）访问。
  */
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
