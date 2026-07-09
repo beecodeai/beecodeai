@@ -239,6 +239,9 @@ export function registerDaemonCommands(program: Command): void {
             statusData.version = data.version
             statusData.sdk_version = data.sdk_version
             statusData.active_queries = data.active_queries
+            if (data.resource_monitor) {
+              statusData.resource_monitor = data.resource_monitor
+            }
           } else {
             statusData.http_status = response.status
           }
@@ -256,6 +259,13 @@ export function registerDaemonCommands(program: Command): void {
           console.log(`版本: ${d.version}`)
           console.log(`SDK 版本: ${d.sdk_version}`)
           console.log(`活跃查询: ${d.active_queries}`)
+        }
+        if (d.resource_monitor) {
+          const rm = d.resource_monitor as Record<string, unknown>
+          const psi = rm.psi as Record<string, unknown> | undefined
+          if (psi) {
+            console.log(`PSI 健康: memory=${psi.memory ?? 'unknown'} io=${psi.io ?? 'unknown'}`)
+          }
         }
         if (d.http_error) {
           console.log(`HTTP: ${d.http_error}`)

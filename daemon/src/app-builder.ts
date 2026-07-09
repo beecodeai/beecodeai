@@ -20,6 +20,7 @@ import type { ErrorCodeValue } from './errors'
 import { handleUpload } from './handlers/upload'
 import { parseHonoJsonBody } from './http-bridge'
 import { logHttpIn, logHttpOut } from './request-logger'
+import type { PsiHealth } from './resources/resource-monitor'
 import type { Router } from './router'
 import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
@@ -28,6 +29,8 @@ export interface AppDeps {
   registry: SessionRegistry
   router: Router
   pkg: { version: string; dependencies: Record<string, string> }
+  /** 可选：获取 ResourceMonitor PSI 健康状态（monitor 未启动时不传） */
+  getResourceMonitorHealth?: () => PsiHealth | null
 }
 
 function buildErrorBody(code: ErrorCodeValue, message: string, data?: unknown): unknown {
@@ -59,12 +62,16 @@ export function buildApp(deps: AppDeps): Hono {
     const sdkVersion =
       pkg.dependencies['@anthropic-ai/claude-agent-sdk']?.replace(/^\^/, '') ?? 'unknown'
     const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
-    const body = {
+    const body: Record<string, unknown> = {
       status: 'ok',
       version: pkg.version,
       sdk_version: sdkVersion,
       active_queries: registry.activeCount,
       env: getEnv(),
+    }
+    const health = deps.getResourceMonitorHealth?.()
+    if (health) {
+      body.resource_monitor = { psi: health }
     }
     return c.json(body, 200, { 'X-Request-Id': requestId })
   })

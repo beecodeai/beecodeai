@@ -29,6 +29,30 @@ import type { ResourceGuard } from './resource-guard'
 
 export type CircuitBreakerDimension = 'cpu' | 'memory' | 'io' | 'pids'
 
+/** PSI 读取成功结果 */
+export interface PsiReadOk {
+  ok: true
+  value: number
+}
+
+/** PSI 读取失败结果 */
+export interface PsiReadError {
+  ok: false
+  error: { code: string; message: string }
+}
+
+export type PsiReadResult = PsiReadOk | PsiReadError
+
+/** PSI 健康状态（暴露给 /api/status 和 CLI status） */
+export interface PsiHealth {
+  memory: 'unknown' | 'ok' | 'error'
+  io: 'unknown' | 'ok' | 'error'
+  path: string
+}
+
+/** PSI 维度标签 */
+export type PsiDimension = 'memory' | 'io'
+
 export interface SamplePoint {
   timestamp: number
   stats: ResourceStats
@@ -141,23 +165,59 @@ export function computeIoDelta(prev: SamplePoint, curr: SamplePoint): number {
 
 // ─── daemon 级系统采样 ──────────────────────────────────────────────
 
-async function readDaemonMemoryPressure(daemonCgroupPath: string): Promise<number> {
+async function readDaemonMemoryPressure(daemonCgroupPath: string): Promise<PsiReadResult> {
+  if (!daemonCgroupPath) {
+    return { ok: false, error: { code: 'EMPTY_PATH', message: 'daemonCgroupPath is empty' } }
+  }
   try {
     const content = await readFile(`${daemonCgroupPath}/memory.pressure`, 'utf-8')
     const match = content.match(/full avg10=(\d+(?:\.\d+)?)/)
-    return match ? parseFloat(match[1]) : 0
-  } catch {
-    return 0
+    if (!match) {
+      return {
+        ok: false,
+        error: { code: 'PARSE_ERROR', message: 'missing full avg10 in memory.pressure' },
+      }
+    }
+    const value = parseFloat(match[1])
+    if (Number.isNaN(value)) {
+      return {
+        ok: false,
+        error: { code: 'PARSE_ERROR', message: 'full avg10 is NaN in memory.pressure' },
+      }
+    }
+    return { ok: true, value }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? 'UNKNOWN'
+    const message = (err as Error).message ?? String(err)
+    return { ok: false, error: { code, message } }
   }
 }
 
-async function readDaemonIoPressure(daemonCgroupPath: string): Promise<number> {
+async function readDaemonIoPressure(daemonCgroupPath: string): Promise<PsiReadResult> {
+  if (!daemonCgroupPath) {
+    return { ok: false, error: { code: 'EMPTY_PATH', message: 'daemonCgroupPath is empty' } }
+  }
   try {
     const content = await readFile(`${daemonCgroupPath}/io.pressure`, 'utf-8')
     const match = content.match(/full avg10=(\d+(?:\.\d+)?)/)
-    return match ? parseFloat(match[1]) : 0
-  } catch {
-    return 0
+    if (!match) {
+      return {
+        ok: false,
+        error: { code: 'PARSE_ERROR', message: 'missing full avg10 in io.pressure' },
+      }
+    }
+    const value = parseFloat(match[1])
+    if (Number.isNaN(value)) {
+      return {
+        ok: false,
+        error: { code: 'PARSE_ERROR', message: 'full avg10 is NaN in io.pressure' },
+      }
+    }
+    return { ok: true, value }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? 'UNKNOWN'
+    const message = (err as Error).message ?? String(err)
+    return { ok: false, error: { code, message } }
   }
 }
 
@@ -192,6 +252,15 @@ export class ResourceMonitor {
     interruptedDimension: null,
     victimSessionId: null,
   }
+  /** PSI 错误追踪：key = "path:filename:errorCode" → 首次发生时间 */
+  private readonly psiErrorKeys = new Map<string, number>()
+  /** PSI 健康维度状态 */
+  private psiHealth: { memory: 'unknown' | 'ok' | 'error'; io: 'unknown' | 'ok' | 'error' } = {
+    memory: 'unknown',
+    io: 'unknown',
+  }
+  /** 最近一次成功采样的 daemon pressure 值（供 executeDaemonCircuitBreaker 复用，避免失败转 0） */
+  private lastDaemonPressure: { memory: number; io: number } | null = null
 
   constructor(
     resourceGuard: ResourceGuard,
@@ -237,6 +306,9 @@ export class ResourceMonitor {
     this.memoryPressureSince = null
     this.ioPressureSince = null
     this.daemonGrace = { interruptedAt: null, interruptedDimension: null, victimSessionId: null }
+    this.psiErrorKeys.clear()
+    this.psiHealth = { memory: 'unknown', io: 'unknown' }
+    this.lastDaemonPressure = null
     this.callbacks.onLog?.('[ResourceMonitor] stopped')
   }
 
@@ -283,23 +355,89 @@ export class ResourceMonitor {
   private async checkDaemonPressure(now: number): Promise<void> {
     const { memory, io } = await this.readDaemonPressure()
 
-    if (memory >= this.config.memoryPressureThreshold) {
-      if (!this.memoryPressureSince) this.memoryPressureSince = now
+    // 内存压力
+    if (memory.ok) {
+      this.trackPsiSuccess('memory')
+      this.lastDaemonPressure = this.lastDaemonPressure ?? { memory: 0, io: 0 }
+      this.lastDaemonPressure.memory = memory.value
+      if (memory.value >= this.config.memoryPressureThreshold) {
+        if (!this.memoryPressureSince) this.memoryPressureSince = now
+      } else {
+        this.memoryPressureSince = null
+      }
     } else {
+      this.trackPsiError('memory', memory.error)
       this.memoryPressureSince = null
     }
 
-    if (io >= this.config.ioPressureThreshold) {
-      if (!this.ioPressureSince) this.ioPressureSince = now
+    // IO 压力
+    if (io.ok) {
+      this.trackPsiSuccess('io')
+      this.lastDaemonPressure = this.lastDaemonPressure ?? { memory: 0, io: 0 }
+      this.lastDaemonPressure.io = io.value
+      if (io.value >= this.config.ioPressureThreshold) {
+        if (!this.ioPressureSince) this.ioPressureSince = now
+      } else {
+        this.ioPressureSince = null
+      }
     } else {
+      this.trackPsiError('io', io.error)
       this.ioPressureSince = null
     }
   }
 
+  /** 记录 PSI 读取成功，如有恢复则打 info */
+  private trackPsiSuccess(dimension: PsiDimension): void {
+    if (this.psiHealth[dimension] === 'error') {
+      const filename = dimension === 'memory' ? 'memory.pressure' : 'io.pressure'
+      this.callbacks.onLog?.(
+        `[ResourceMonitor] PSI ${dimension} reading recovered (${this.daemonCgroupPath}/${filename})`,
+      )
+    }
+    this.psiHealth[dimension] = 'ok'
+    // 清理该维度的所有错误 key
+    const prefix = `${this.daemonCgroupPath}:${dimension === 'memory' ? 'memory.pressure' : 'io.pressure'}:`
+    for (const key of this.psiErrorKeys.keys()) {
+      if (key.startsWith(prefix)) this.psiErrorKeys.delete(key)
+    }
+  }
+
+  /** 记录 PSI 读取失败，首次或错误变化时才告警 */
+  private trackPsiError(dimension: PsiDimension, error: { code: string; message: string }): void {
+    const filename = dimension === 'memory' ? 'memory.pressure' : 'io.pressure'
+    const key = `${this.daemonCgroupPath}:${filename}:${error.code}`
+
+    if (!this.psiErrorKeys.has(key)) {
+      this.psiErrorKeys.set(key, Date.now())
+      this.callbacks.onLog?.(
+        `[ResourceMonitor] PSI ${dimension} reading failed: ` +
+          `path=${this.daemonCgroupPath}/${filename} ` +
+          `error=${error.code}: ${error.message}`,
+      )
+    }
+    this.psiHealth[dimension] = 'error'
+  }
+
+  /** 暴露 PSI 健康状态（供 /api/status 使用） */
+  getPsiHealth(): PsiHealth {
+    return {
+      memory: this.psiHealth.memory,
+      io: this.psiHealth.io,
+      path: this.daemonCgroupPath,
+    }
+  }
+
   /** 读 daemon 级资源压力（优先用注入回调，fallback 到 cgroup 文件） */
-  private async readDaemonPressure(): Promise<{ memory: number; io: number }> {
+  private async readDaemonPressure(): Promise<{
+    memory: PsiReadResult
+    io: PsiReadResult
+  }> {
     if (this.config.getDaemonPressure) {
-      return this.config.getDaemonPressure()
+      const result = await this.config.getDaemonPressure()
+      return {
+        memory: { ok: true, value: result.memory },
+        io: { ok: true, value: result.io },
+      }
     }
     return {
       memory: await readDaemonMemoryPressure(this.daemonCgroupPath),
@@ -416,17 +554,19 @@ export class ResourceMonitor {
   ): Promise<void> {
     const sessionId = scope.sessionId
     const stats = await scope.stats()
-    const currentPressure = await this.readDaemonPressure()
+    // 复用 checkDaemonPressure 中缓存的上一次成功采样值，避免冗余文件读和静默 0
+    const memValue = this.lastDaemonPressure?.memory ?? 0
+    const ioValue = this.lastDaemonPressure?.io ?? 0
 
     const metrics: Record<string, number | string> = {}
     if (dimension === 'memory') {
-      metrics.daemonMemoryPressureFullAvg10 = currentPressure.memory
+      metrics.daemonMemoryPressureFullAvg10 = memValue
       metrics.memoryPressureThreshold = this.config.memoryPressureThreshold
       metrics.victimAnonBytes = stats.memoryAnon
       const sustainedSince = this.memoryPressureSince ?? now
       metrics.sustainedMs = now - sustainedSince
     } else {
-      metrics.daemonIoPressureFullAvg10 = currentPressure.io
+      metrics.daemonIoPressureFullAvg10 = ioValue
       metrics.ioPressureThreshold = this.config.ioPressureThreshold
       metrics.victimIoDeltaBytes = ioDelta ?? 0
       const sustainedSince = this.ioPressureSince ?? now

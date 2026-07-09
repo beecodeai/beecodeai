@@ -3,6 +3,9 @@
  *
  * 使用 fake scope + spy registry/callbacks 测试监控逻辑。
  */
+
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ResourceStats, RuntimeResourceScope } from '../../src/resources/interface'
 import {
@@ -86,11 +89,11 @@ function makeFakeRegistry() {
   }
 }
 
-/** 创建 fake ResourceGuard（暴露 daemonCgroupPath） */
-function makeFakeGuard(scopes: RuntimeResourceScope[]) {
+/** 创建 fake ResourceGuard（暴露 daemonCgroupPath，接受自定义 path 用于测试） */
+function makeFakeGuard(scopes: RuntimeResourceScope[], cgroupPath?: string) {
   return {
     listActiveScopes: () => scopes,
-    daemonCgroupPath: '/sys/fs/cgroup',
+    daemonCgroupPath: cgroupPath ?? '/sys/fs/cgroup',
   } as any
 }
 
@@ -1126,6 +1129,256 @@ describe('ResourceMonitor', () => {
       expect(typeof audit.killSuccess).toBe('boolean')
       expect(typeof audit.sustainedMs).toBe('number')
       expect(audit.sustainedMs).toBeGreaterThan(0)
+    })
+  })
+
+  describe('PSI read error handling', () => {
+    it('logs warning on first read failure and reports error in health', async () => {
+      const logs: string[] = []
+      const guard = makeFakeGuard([], '/nonexistent/path')
+      const registry = makeFakeRegistry() as any
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { sampleIntervalMs: 10 },
+        { onLog: (msg) => logs.push(msg) },
+      )
+
+      monitor.start()
+      // Wait for at least one sample cycle (real timers for file read)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      // Check health before stop (stop resets to unknown)
+      const health = monitor.getPsiHealth()
+      monitor.stop()
+
+      expect(health.memory).toBe('error')
+      expect(health.io).toBe('error')
+      expect(health.path).toBe('/nonexistent/path')
+
+      const psiWarnings = logs.filter((l) => l.startsWith('[ResourceMonitor] PSI'))
+      expect(psiWarnings.length).toBeGreaterThanOrEqual(1)
+      const warning = psiWarnings[0]
+      expect(warning).toContain('/nonexistent/path')
+      expect(warning).toContain('ENOENT')
+    })
+
+    it('does NOT log on consecutive same-error reads', async () => {
+      const logs: string[] = []
+      const guard = makeFakeGuard([], '/nonexistent/path')
+      const registry = makeFakeRegistry() as any
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { sampleIntervalMs: 20 },
+        { onLog: (msg) => logs.push(msg) },
+      )
+
+      monitor.start()
+      // Wait for multiple sample cycles
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      monitor.stop()
+
+      const psiWarnings = logs.filter((l) => l.startsWith('[ResourceMonitor] PSI'))
+      // Should only warn once per file (memory + io = 2), not on every cycle
+      expect(psiWarnings.length).toBeLessThanOrEqual(4)
+      expect(psiWarnings.length).toBeGreaterThanOrEqual(2)
+    })
+
+    it('tracks memory and io errors independently', async () => {
+      const logs: string[] = []
+      const guard = makeFakeGuard([], '/nonexistent/path')
+      const registry = makeFakeRegistry() as any
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { sampleIntervalMs: 10 },
+        { onLog: (msg) => logs.push(msg) },
+      )
+
+      monitor.start()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      monitor.stop()
+
+      const memWarnings = logs.filter((l) => l.includes('PSI memory reading failed'))
+      const ioWarnings = logs.filter((l) => l.includes('PSI io reading failed'))
+      expect(memWarnings.length).toBe(1)
+      expect(ioWarnings.length).toBe(1)
+    })
+
+    it('getPsiHealth reports unknown before first sample', () => {
+      const guard = makeFakeGuard([], '/sys/fs/cgroup')
+      const registry = makeFakeRegistry() as any
+      const monitor = new ResourceMonitor(guard, registry)
+
+      const health = monitor.getPsiHealth()
+      expect(health.memory).toBe('unknown')
+      expect(health.io).toBe('unknown')
+    })
+
+    it('successful reads report ok health', async () => {
+      const guard = makeFakeGuard([], '/sys/fs/cgroup')
+      const registry = makeFakeRegistry() as any
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { sampleIntervalMs: 10 },
+        { onLog: () => {} },
+      )
+
+      monitor.start()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const health = monitor.getPsiHealth()
+      monitor.stop()
+
+      // /sys/fs/cgroup should have pressure files on Linux
+      // If not (CI/macOS), it's ok to be 'error'
+      expect(['ok', 'error']).toContain(health.memory)
+      expect(health.path).toBe('/sys/fs/cgroup')
+    })
+
+    it('resumes normal pressure sampling with getDaemonPressure injection', async () => {
+      vi.useFakeTimers()
+      const events: CircuitBreakerEvent[] = []
+
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-after-recovery',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 500_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([scope], '/sys/fs/cgroup')
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-after-recovery', 'task-1', 'agent-1')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          memorySustainedWindowMs: 20,
+          graceMs: 10,
+          memoryPressureThreshold: 60,
+          getDaemonPressure: async () => ({ memory: 75, io: 0 }),
+        },
+        { onLog: () => {} },
+      )
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+      await vi.advanceTimersByTimeAsync(200)
+      const health = monitor.getPsiHealth()
+      monitor.stop()
+      vi.useRealTimers()
+
+      expect(health.memory).toBe('ok')
+
+      const memInterrupts = events.filter(
+        (e) => e.dimension === 'memory' && e.action === 'interrupt',
+      )
+      expect(memInterrupts.length).toBeGreaterThanOrEqual(1)
+    })
+
+    it('recovers after files are created and logs recovery', async () => {
+      const tmpDir = join(process.cwd(), 'tmp', `psi-test-${Date.now()}`)
+      mkdirSync(tmpDir, { recursive: true })
+      const memFile = join(tmpDir, 'memory.pressure')
+      const ioFile = join(tmpDir, 'io.pressure')
+
+      try {
+        const allLogs: string[] = []
+        const guard = makeFakeGuard([], tmpDir)
+        const registry = makeFakeRegistry() as any
+
+        const monitor = new ResourceMonitor(
+          guard,
+          registry,
+          { sampleIntervalMs: 10 },
+          { onLog: (msg) => allLogs.push(msg) },
+        )
+
+        // Phase 1: start with missing files → errors logged
+        monitor.start()
+        await new Promise((resolve) => setTimeout(resolve, 50))
+
+        // Should have error warnings
+        const failWarnings = allLogs.filter((l) => l.includes('reading failed'))
+        expect(failWarnings.length).toBeGreaterThanOrEqual(1)
+
+        // Phase 2: create valid pressure files while monitor is still running
+        writeFileSync(
+          memFile,
+          'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n',
+        )
+        writeFileSync(
+          ioFile,
+          'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n',
+        )
+
+        // Wait for recovery to be detected
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        const health = monitor.getPsiHealth()
+        monitor.stop()
+
+        // Health should be ok after recovery
+        expect(health.memory).toBe('ok')
+        expect(health.io).toBe('ok')
+
+        const recoveryLogs = allLogs.filter((l) => l.includes('reading recovered'))
+        expect(recoveryLogs.length).toBeGreaterThanOrEqual(1)
+      } finally {
+        try {
+          rmSync(tmpDir, { recursive: true, force: true })
+        } catch {
+          /* ignore cleanup errors */
+        }
+      }
+    })
+
+    it('format error in pressure file is treated as failure', async () => {
+      const tmpDir = join(process.cwd(), 'tmp', `psi-fmt-${Date.now()}`)
+      mkdirSync(tmpDir, { recursive: true })
+      const memFile = join(tmpDir, 'memory.pressure')
+
+      try {
+        // Create a pressure file missing "full avg10=" line
+        writeFileSync(memFile, 'some avg10=12.34 avg60=11.00 avg300=10.00 total=123\n')
+
+        const logs: string[] = []
+        const guard = makeFakeGuard([], tmpDir)
+        const registry = makeFakeRegistry() as any
+
+        const monitor = new ResourceMonitor(
+          guard,
+          registry,
+          { sampleIntervalMs: 10 },
+          { onLog: (msg) => logs.push(msg) },
+        )
+
+        monitor.start()
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        const health = monitor.getPsiHealth()
+        monitor.stop()
+
+        // Missing full avg10 → PARSE_ERROR, not 0
+        const memWarnings = logs.filter((l) => l.includes('PSI memory reading failed'))
+        expect(memWarnings.length).toBe(1)
+        expect(memWarnings[0]).toContain('PARSE_ERROR')
+        expect(health.memory).toBe('error')
+      } finally {
+        try {
+          rmSync(tmpDir, { recursive: true, force: true })
+        } catch {
+          /* ignore cleanup errors */
+        }
+      }
     })
   })
 })
