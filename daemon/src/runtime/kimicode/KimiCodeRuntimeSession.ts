@@ -216,16 +216,28 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
             }
 
             // ── 中断 ──
-            case 'turn.step.interrupted':
+            case 'turn.step.interrupted': {
               if (this._interrupted) {
                 yield toSDKMessage({ type: 'interrupted' })
                 turnEnded = true
+                break
+              }
+              const errMsg = getErrorMessage(event)
+              if (errMsg) {
+                yield toSDKMessage({
+                  type: 'result',
+                  status: 'error',
+                  text: errMsg,
+                })
+                this._status = 'dead'
+                return
               }
               break
+            }
 
             // ── 错误 ──
             case 'error': {
-              const errMsg = typeof event.message === 'string' ? event.message : 'Kimi Code error'
+              const errMsg = getErrorMessage(event) || 'Kimi Code error'
               yield toSDKMessage({
                 type: 'result',
                 status: 'error',
@@ -319,6 +331,17 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
       }
     }
   }
+}
+
+function getErrorMessage(event: KimiEvent): string | undefined {
+  const record = event as unknown as Record<string, unknown>
+  if (typeof record.message === 'string' && record.message) return record.message
+  if (typeof record.error === 'string' && record.error) return record.error
+  if (record.error && typeof record.error === 'object') {
+    const error = record.error as Record<string, unknown>
+    if (typeof error.message === 'string' && error.message) return error.message
+  }
+  return undefined
 }
 
 // ─── helpers ────────────────────────────────────────────────────────
