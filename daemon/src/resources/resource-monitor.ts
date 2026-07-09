@@ -630,32 +630,27 @@ export class ResourceMonitor {
         `[ResourceMonitor] ${dimension} daemon pressure interrupt: session=${sessionId}`,
       )
 
-      try {
-        await this.registry.interrupt(sessionId)
-      } catch {
-        /* best-effort */
-      }
+      // 在 interrupt 之前缓存审计上下文（interrupt 可能触发 SDK 自关闭，清除 registry entry + scope）
+      const entry = this.registry.get(sessionId)
+      const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
 
       this.daemonGrace = {
         interruptedAt: now,
         interruptedDimension: dimension,
         victimSessionId: sessionId,
-        victimTaskId: null,
-        victimAgentId: null,
-        runtimeType: null,
-        interruptMetrics: null,
-        interruptSustainedMs: null,
+        victimTaskId: entry?.taskId ?? null,
+        victimAgentId: entry?.agentId ?? null,
+        runtimeType,
+        interruptMetrics: metrics,
+        interruptSustainedMs: sustainedMs,
         ioDeltaAtInterrupt: ioDelta,
       }
 
-      // 捕获审计上下文（registry entry 可能在 grace 期间消失）
-      const entry = this.registry.get(sessionId)
-      const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
-      this.daemonGrace.victimTaskId = entry?.taskId ?? null
-      this.daemonGrace.victimAgentId = entry?.agentId ?? null
-      this.daemonGrace.runtimeType = runtimeType
-      this.daemonGrace.interruptMetrics = metrics
-      this.daemonGrace.interruptSustainedMs = sustainedMs
+      try {
+        await this.registry.interrupt(sessionId)
+      } catch {
+        /* best-effort */
+      }
       return
     }
 
