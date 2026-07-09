@@ -60,7 +60,7 @@ export function generateServiceFile(port: number): string {
     `MemoryHigh=${memHighPercent}%`,
     `MemoryMax=${memMaxPercent}%`,
     `IOWeight=${ioWeight}`,
-  ].join('\n')
+  ].join('\n\t')
 
   return `[Unit]
 Description=BeeCodeAI Daemon — AI 编程助手会话管理服务

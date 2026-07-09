@@ -568,9 +568,6 @@ export class ResourceMonitor {
       const sustainedMs = now - (top.state.saturatedSince.cpu ?? now)
       const wasInterrupted = top.state.wasInterrupted
 
-      // DEBUG: 临时日志
-      console.log()
-
       await this.executeSessionCircuitBreaker(
         top.scope,
         top.state,

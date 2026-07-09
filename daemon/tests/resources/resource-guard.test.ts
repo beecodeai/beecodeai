@@ -231,14 +231,17 @@ describe('ResourceGuard', () => {
       expect(guard.currentScope).toBe(scope2)
     })
 
-    it('createScope with existing sessionId throws', async () => {
+    it('createScope with existing sessionId returns existing scope (idempotent)', async () => {
       await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
 
       const guard = new ResourceGuard(tmpRoot)
-      await guard.createScope('session-dup')
+      const scope1 = await guard.createScope('session-dup')
+      const scope2 = await guard.createScope('session-dup')
 
-      await expect(guard.createScope('session-dup')).rejects.toThrow(/already exists/)
+      // 幂等：返回已存在的 scope，不抛错
+      expect(scope2).toBe(scope1)
+      expect(guard.activeScopeCount).toBe(1)
     })
 
     it('getScope returns undefined for unknown sessionId', async () => {

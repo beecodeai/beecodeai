@@ -151,9 +151,10 @@ export class ResourceGuard {
    * @param sessionId — DB sessions.id
    */
   async createScope(sessionId: string): Promise<RuntimeResourceScope> {
-    // 防重复注册
-    if (this._scopes.has(sessionId)) {
-      throw new Error(`Resource scope already exists for session: ${sessionId}`)
+    // 幂等：已存在 scope 时复用（reopen/zombie 场景）
+    const existing = this._scopes.get(sessionId)
+    if (existing) {
+      return existing
     }
 
     // 探测环境（仅首次）
