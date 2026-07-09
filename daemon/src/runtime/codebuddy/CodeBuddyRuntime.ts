@@ -25,6 +25,23 @@ import {
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
 import { resolveCodeBuddyEnv } from './shared'
 
+/**
+ * CodeBuddy session 禁用的交互式工具列表。
+ *
+ * daemon 启动的 Agent 是无人值守的，无法处理 Plan 审批、Worktree 隔离、
+ * 用户问询、定时任务等需要人介入的交互，所以统一禁用。
+ */
+const CODEBUDDY_DISABLED_TOOLS = [
+  'EnterPlanMode',
+  'ExitPlanMode',
+  'EnterWorktree',
+  'LeaveWorktree',
+  'AskUserQuestion',
+  'CronCreate',
+  'CronDelete',
+  'CronList',
+]
+
 export class CodeBuddyRuntime implements IRuntime {
   readonly id = 'codebuddy'
   readonly name = 'CodeBuddy'
@@ -64,6 +81,7 @@ export class CodeBuddyRuntime implements IRuntime {
       model: cleanModel || undefined,
       cwd: opts.workdir,
       permissionMode: 'bypassPermissions',
+      disallowedTools: CODEBUDDY_DISABLED_TOOLS,
       maxTurns: 500,
       sessionId: opts.sessionId,
       systemPrompt,
