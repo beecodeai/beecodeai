@@ -51,11 +51,16 @@ const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
 /**
  * 从 provider.env 判断当前主模型是否不支持视觉理解。
  *
- * provider.env 中存在 ANTHROPIC_MODEL 环境变量（如 "mimo-v2.5-pro[1m]"），
- * 由 daemon 从 ccc.json → DB → doOpen 传入。
+ * 模型名可能存放在不同的 env var 中，取决于 runtime：
+ * - Claude runtime: ANTHROPIC_MODEL
+ * - CodeBuddy runtime: CODEBUDDY_MODEL 或 OPENAI_MODEL
+ *
+ * 按 ANTHROPIC_MODEL → CODEBUDDY_MODEL → OPENAI_MODEL 优先级查找，
+ * 覆盖所有 runtime 的模型命名习惯。
  */
 function isNoVisionModel(providerEnv: Record<string, string>): boolean {
-  const model = providerEnv.ANTHROPIC_MODEL ?? ''
+  const model =
+    providerEnv.ANTHROPIC_MODEL ?? providerEnv.CODEBUDDY_MODEL ?? providerEnv.OPENAI_MODEL ?? ''
   const lower = model.toLowerCase()
   return NO_VISION_MODEL_PATTERNS.some((p) => lower.includes(p))
 }
@@ -91,7 +96,11 @@ export function createImageReadGuardHook(providerEnv: Record<string, string>): H
 
     // Gate 3: 主线程？（agent_id 为 undefined = 主线程，有值 = 子 agent）
     // 子 agent 可能用了 haiku 档（支持视觉），放行
-    if (hookInput.agent_id) return {}
+    //
+    // 注意：CodeBuddy SDK 的 PreToolUseHookInput 类型声明缺 agent_id，
+    // 但运行时 CLI 确实发送（CLI changelog + 源码确认）。使用双重 cast
+    // 绕过类型声明缺口；Claude SDK 有 agent_id 声明，获取逻辑等价。
+    if ((input as unknown as Record<string, unknown>).agent_id) return {}
 
     // Gate 4: 提取 file_path
     const toolInput = hookInput.tool_input as Record<string, unknown> | undefined

@@ -4,8 +4,8 @@
  * 每个 OpenCode / MiMo session 启动独立 server，不再使用共享 server pool。
  * Server 生命周期绑定 session：创建时启动，close 时 kill。
  *
- * - opencode 路径委托 SDK 的 createOpencodeServer() 启动
- * - mimo / 其他路径使用自定义 spawn（--port 0 原子分配 + stdout 正则解析
+ * - opencode 路径：SDK 内联改写，Node.js spawn 启动 + pid 返回（资源管控需求）
+ * - mimo / 其他路径：使用自定义 spawn（--port 0 原子分配 + stdout 正则解析
  *   + /global/health 健康检查二次确认）
  */
 
@@ -100,14 +100,121 @@ export async function createPerSessionServer(
 
   const config = buildConfig(providers)
 
-  // opencode → 委托 SDK
+  // opencode → SDK 内联改写（保留 SDK 原版语义 + 增加 pid 返回）
   if (serveCommand === 'opencode') {
-    const { createOpencodeServer } = await import('@opencode-ai/sdk')
-    console.log(`[opencode-server] Starting "${serveCommand}" per-session via SDK...`)
-    return createOpencodeServer({
-      port: 0,
-      timeout: 30_000,
-      config: config as Record<string, unknown>,
+    console.log(`[opencode-server] Starting "${serveCommand}" per-session via inline spawn...`)
+
+    const proc: ChildProcess = spawn('opencode', ['serve', '--hostname=127.0.0.1', '--port=0'], {
+      env: {
+        ...(process.env as Record<string, string>),
+        OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+      },
+      stdio: 'pipe',
+    })
+
+    const onStderr = (chunk: Buffer) => {
+      const text = chunk.toString().trim()
+      if (text) {
+        for (const line of text.split('\n')) {
+          console.error(`[opencode-server:stderr] ${line}`)
+        }
+      }
+    }
+    proc.stderr?.on('data', onStderr)
+
+    proc.on('error', (err: Error) => {
+      console.error(`[opencode-server] opencode process error:`, err.message)
+    })
+
+    return new Promise<ServerInstance>((resolve, reject) => {
+      const startupTimeout = 30_000
+      let stdoutBuffer = ''
+      let settled = false
+
+      const cleanup = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timeoutTimer)
+        proc.stdout?.removeListener('data', onStdout)
+        proc.stderr?.removeListener('data', onStderr)
+        proc.removeListener('exit', onExit)
+        proc.removeListener('error', onError)
+        stdoutBuffer = ''
+      }
+
+      const onStdout = (chunk: Buffer) => {
+        if (settled) return
+        stdoutBuffer += chunk.toString()
+        const lines = stdoutBuffer.split('\n')
+        for (const line of lines) {
+          if (line.startsWith('opencode server listening')) {
+            const m = line.match(/on\s+(https?:\/\/[^\s]+)/)
+            if (m) {
+              cleanup()
+              const url = m[1]
+              console.log(`[opencode-server] opencode ready at ${url}`)
+              resolve({
+                url,
+                pid: proc.pid,
+                close() {
+                  try {
+                    proc.kill('SIGTERM')
+                  } catch {
+                    // already dead
+                  }
+                },
+              })
+              return
+            }
+          }
+        }
+      }
+      proc.stdout?.on('data', onStdout)
+
+      const onExit = (code: number | null) => {
+        cleanup()
+        try {
+          proc.kill('SIGKILL')
+        } catch {
+          // already dead
+        }
+        const tail = stdoutBuffer.slice(-500)
+        reject(
+          new Error(
+            `Server opencode exited with code ${code} before becoming ready. ` +
+              `stdout tail: ${tail || '(empty)'}`,
+          ),
+        )
+      }
+      proc.on('exit', onExit)
+
+      const onError = (err: Error) => {
+        cleanup()
+        try {
+          proc.kill('SIGKILL')
+        } catch {
+          // already dead
+        }
+        reject(err)
+      }
+      proc.on('error', onError)
+
+      const timeoutTimer = setTimeout(() => {
+        if (settled) return
+        cleanup()
+        try {
+          proc.kill('SIGKILL')
+        } catch {
+          // already dead
+        }
+        const tail = stdoutBuffer.slice(-500)
+        reject(
+          new Error(
+            `Server opencode startup timed out after ${startupTimeout}ms. ` +
+              `stdout tail: ${tail || '(empty)'}`,
+          ),
+        )
+      }, startupTimeout)
     })
   }
 
