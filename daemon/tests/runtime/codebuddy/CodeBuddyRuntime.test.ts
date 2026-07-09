@@ -137,6 +137,68 @@ describe('CodeBuddyRuntime disallowedTools', () => {
   })
 })
 
+describe('CodeBuddyRuntime hooks injection', () => {
+  it('createSession 注入 PreToolUse + Stop hooks（mimo 模型）', async () => {
+    capturedOptions = undefined
+    const runtime = new CodeBuddyRuntime()
+    await runtime.createSession({
+      ...baseOpts({ CODEBUDDY_MODEL: 'mimo-v2.5-pro[1m]' }),
+      agentId: 'test-agent',
+      taskId: 'test-task',
+    } as never)
+
+    const hooks = capturedOptions!.hooks as Record<string, unknown>
+    expect(hooks).toBeDefined()
+
+    // PreToolUse: mimo-v2.5-pro 不支持视觉，应注入 Read matcher
+    const preToolUse = hooks.PreToolUse as Array<Record<string, unknown>>
+    expect(preToolUse).toBeDefined()
+    expect(preToolUse).toHaveLength(1)
+    expect(preToolUse[0].matcher).toBe('Read')
+    expect(preToolUse[0].hooks).toHaveLength(1)
+
+    // Stop: 有 agentId / taskId，应注入 reply-reminder
+    const stop = hooks.Stop as Array<Record<string, unknown>>
+    expect(stop).toBeDefined()
+    expect(stop).toHaveLength(1)
+    expect(stop[0].hooks).toHaveLength(1)
+  })
+
+  it('createSession PreToolUse hooks 为空当模型支持视觉', async () => {
+    capturedOptions = undefined
+    const runtime = new CodeBuddyRuntime()
+    await runtime.createSession({
+      ...baseOpts({ CODEBUDDY_MODEL: 'gpt-5.5' }),
+      agentId: 'test-agent',
+      taskId: 'test-task',
+    } as never)
+
+    const hooks = capturedOptions!.hooks as Record<string, unknown>
+    expect(hooks).toBeDefined()
+
+    // PreToolUse: gpt-5.5 支持视觉，应为空数组
+    const preToolUse = hooks.PreToolUse as Array<unknown>
+    expect(preToolUse).toEqual([])
+  })
+
+  it('createSession 无 agentId 时 Stop hooks 为空但不影响 hooks 结构', async () => {
+    capturedOptions = undefined
+    const runtime = new CodeBuddyRuntime()
+    await runtime.createSession({
+      ...baseOpts({ CODEBUDDY_MODEL: 'mimo-v2.5-pro[1m]' }),
+      // 无 agentId
+    } as never)
+
+    const hooks = capturedOptions!.hooks as Record<string, unknown>
+    expect(hooks).toBeDefined()
+
+    // Stop: 无 agentId → reply-reminder 返回空数组
+    // 但 hooks.Stop 字段应存在（空数组），不破坏 SDK 的类型结构
+    const stop = hooks.Stop as Array<unknown>
+    expect(stop).toEqual([])
+  })
+})
+
 describe('CodeBuddyRuntime stderr injection', () => {
   it('new session 创建后 _transport.options.stderr 被安装', async () => {
     capturedOptions = undefined
