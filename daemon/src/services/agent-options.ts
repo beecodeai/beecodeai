@@ -11,7 +11,9 @@ import { join } from 'node:path'
 
 import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../env-utils'
+import type { RuntimeResourceScope } from '../resources/interface'
 import { findClaudeCodePath } from './claude-path'
+import { buildClaudeSpawn } from './claude-spawn'
 import { prependBinDir } from './session-path'
 import { type AgentContext, buildSystemPrompt } from './system-prompt'
 
@@ -103,6 +105,8 @@ export function resolveStaleEnvOverrides(
  *  - 当提供 taskId 时，注入 BEECODEAI_TASK_ID 环境变量
  *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook（如 image-read-guard）
  *  - isResume（必填）由上层 computeSdkResume() 计算后传入，直接决策 resume/sessionId
+ *  - resourceScope（可选）由框架注入；提供时设置 spawnClaudeCodeProcess，将 Claude CLI
+ *    根进程挂入 session cgroup（子进程自动继承）；不提供时走 SDK 原生 spawn 路径
  */
 export async function buildAgentSdkOptions(
   workdir: string,
@@ -113,6 +117,7 @@ export async function buildAgentSdkOptions(
   agentId?: string,
   taskId?: string,
   hooks?: Partial<Record<string, HookCallbackMatcher[]>>,
+  resourceScope?: RuntimeResourceScope,
 ): Promise<Options> {
   const user = overrides ?? {}
   const userDisabled = Array.isArray(user.disallowedTools) ? user.disallowedTools : []
@@ -217,6 +222,17 @@ export async function buildAgentSdkOptions(
   // 需要改为 merge 逻辑（daemon hooks 优先级更高），避免覆盖用户 hooks。
   if (hooks && Object.keys(hooks).length > 0) {
     ;(result as Record<string, unknown>).hooks = hooks
+  }
+
+  // 资源管控接入：提供 resourceScope 时设置 spawnClaudeCodeProcess，
+  // 将 Claude CLI 根进程挂入 session cgroup。自定义 spawn 后 SDK 不再走
+  // 内置 spawnLocalProcess()，故在回调内手动复刻 stderr 转发（复用上面的 stderr）。
+  if (resourceScope) {
+    result.spawnClaudeCodeProcess = buildClaudeSpawn({
+      resourceScope,
+      stderr,
+      sessionLabel,
+    })
   }
 
   // 防御性深度校验：resume/sessionId 是 daemon-internal 字段，不允许出现在 overrides 里。
