@@ -60,6 +60,14 @@ function mimoProEnv(): Record<string, string> {
   return { ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]' }
 }
 
+function mimoProCodeBuddyEnv(): Record<string, string> {
+  return { CODEBUDDY_MODEL: 'mimo-v2.5-pro[1m]' }
+}
+
+function mimoProOpenAIEnv(): Record<string, string> {
+  return { OPENAI_MODEL: 'mimo-v2.5-pro[1m]' }
+}
+
 function claudeOpusEnv(): Record<string, string> {
   return { ANTHROPIC_MODEL: 'claude-opus-4-8' }
 }
@@ -254,5 +262,72 @@ describe('buildImageReadGuardHooks', () => {
   it('returns empty array for Mimo v2.5 (haiku) which supports vision', () => {
     const hooks = buildImageReadGuardHooks({ ANTHROPIC_MODEL: 'mimo-v2.5[1m]' })
     expect(hooks).toEqual([])
+  })
+})
+
+// --------------- CodeBuddy provider env — image-read-guard ---------------
+
+describe('CodeBuddy provider env detection', () => {
+  describe('buildImageReadGuardHooks', () => {
+    it('returns Read-matcher for CODEBUDDY_MODEL=mimo-v2.5-pro (built-in)', () => {
+      const hooks = buildImageReadGuardHooks({
+        CODEBUDDY_MODEL: 'mimo-v2.5-pro[1m]',
+      })
+      expect(hooks).toHaveLength(1)
+      expect(hooks[0].matcher).toBe('Read')
+      expect(hooks[0].hooks).toHaveLength(1)
+    })
+
+    it('returns Read-matcher for OPENAI_MODEL=mimo-v2.5-pro (self-hosted)', () => {
+      const hooks = buildImageReadGuardHooks({
+        OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
+      })
+      expect(hooks).toHaveLength(1)
+      expect(hooks[0].matcher).toBe('Read')
+      expect(hooks[0].hooks).toHaveLength(1)
+    })
+
+    it('CODEBUDDY_MODEL takes priority over OPENAI_MODEL when both set', () => {
+      // Both set; CODEBUDDY_MODEL checked first, both match → returns hooks
+      const hooks = buildImageReadGuardHooks({
+        CODEBUDDY_MODEL: 'mimo-v2.5-pro[1m]',
+        OPENAI_MODEL: 'gpt-5.5',
+      })
+      expect(hooks).toHaveLength(1)
+    })
+
+    it('returns empty for CODEBUDDY_MODEL=vision-capable model', () => {
+      const hooks = buildImageReadGuardHooks({
+        CODEBUDDY_MODEL: 'claude-opus-4-8',
+      })
+      expect(hooks).toEqual([])
+    })
+
+    it('returns empty for OPENAI_MODEL=vision-capable model', () => {
+      const hooks = buildImageReadGuardHooks({
+        OPENAI_MODEL: 'gpt-5.5',
+      })
+      expect(hooks).toEqual([])
+    })
+  })
+
+  describe('createImageReadGuardHook — CodeBuddy env vars block Read', () => {
+    it('blocks Read on image with CODEBUDDY_MODEL=mimo-v2.5-pro', async () => {
+      const input = makeMainThreadInput({ tool_input: { file_path: '/tmp/screenshot.png' } })
+      const denied = await isDenied(mimoProCodeBuddyEnv(), input)
+      expect(denied).toBe(true)
+    })
+
+    it('blocks Read on image with OPENAI_MODEL=mimo-v2.5-pro', async () => {
+      const input = makeMainThreadInput({ tool_input: { file_path: '/tmp/screenshot.png' } })
+      const denied = await isDenied(mimoProOpenAIEnv(), input)
+      expect(denied).toBe(true)
+    })
+
+    it('does not block with CODEBUDDY_MODEL=vision-capable', async () => {
+      const input = makeMainThreadInput({ tool_input: { file_path: '/tmp/screenshot.png' } })
+      const denied = await isDenied({ CODEBUDDY_MODEL: 'gpt-5.5' }, input)
+      expect(denied).toBe(false)
+    })
   })
 })
