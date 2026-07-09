@@ -22,6 +22,7 @@ interface SessionInfoSheetProps {
   agentId?: string
   taskStatus?: 'open' | 'closed'
   sessionStatus?: AgentState
+  endedReason?: string | null
   model?: string
   workdir?: string
   contextUsage: { used: number; total: number } | null
@@ -37,6 +38,7 @@ export function SessionInfoSheet({
   agentId,
   taskStatus,
   sessionStatus,
+  endedReason,
   model,
   workdir,
   contextUsage,
@@ -70,6 +72,18 @@ export function SessionInfoSheet({
             {agentId && <InfoRow label="Agent ID" value={agentId} />}
             {taskStatus && <InfoRow label="任务状态" value={taskStatus} />}
             {sessionStatus && <InfoRow label="Session 状态" value={sessionStatus} />}
+            {endedReason && (
+              <InfoRow
+                label="结束原因"
+                value={
+                  endedReason === 'abandoned'
+                    ? '已废弃'
+                    : endedReason === 'failed'
+                      ? '启动失败'
+                      : endedReason
+                }
+              />
+            )}
             {model && <InfoRow label="模型" value={model} />}
           </div>
 

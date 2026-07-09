@@ -9,6 +9,7 @@
  * 生命周期操作：
  * 4. session/interrupt — 中断当前 turn
  * 5. session/close — 关闭 session（设置 ended_at + 广播）
+ * 6. session/abandon — 废弃 session（永久关闭，不可 reopen）
  */
 
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
@@ -16,10 +17,17 @@ import { parseInbound } from '../api-helpers'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { getModelProvider } from '../db/model-providers'
-import { closeSession, getSession, listSessions } from '../db/sessions'
+import {
+  abandonSession,
+  closeSession,
+  getSession,
+  listSessions,
+  updateEndedReason,
+} from '../db/sessions'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import {
+  SessionAbandonParamsSchema,
   SessionCloseParamsSchema,
   SessionGetContextUsageParamsSchema,
   SessionGetMessagesParamsSchema,
@@ -299,9 +307,50 @@ export const handleSessionClose: RpcHandler = async (ctx, rawParams) => {
   if (!updated) {
     throw new RpcError('SessionUpdateFailed', '更新 Session 状态失败')
   }
+  // 仅在尚未设置原因时写 ended_reason='closed'（不覆盖已有的 'abandoned' 等值）
+  if (session.ended_reason === null) {
+    updateEndedReason(db, params.id, 'closed')
+  }
+  // 重新读取以获得 ended_reason
+  const fresh = getSession(db, params.id)!
 
-  broadcastSessionUpdated(toSessionRowOut(ctx.registry, updated))
-  return toSessionRowOut(ctx.registry, updated)
+  const sessionOut = toSessionRowOut(ctx.registry, fresh)
+  broadcastSessionUpdated(sessionOut)
+  return sessionOut
+}
+
+// ============================================================================
+// session/abandon — 废弃 session（永久关闭）
+// ============================================================================
+
+export const handleSessionAbandon: RpcHandler = async (ctx, rawParams) => {
+  const params = parseInbound('session/abandon', SessionAbandonParamsSchema, rawParams)
+  const db = getDatabase()
+
+  // 检查 session 存在
+  const session = getSession(db, params.id)
+  if (!session) {
+    throw new RpcError('SessionNotFound', 'Session 不存在')
+  }
+
+  // 关闭 SDK session（如果未结束）
+  if (session.ended_at === null) {
+    try {
+      await ctx.registry.close(params.id)
+    } catch (err) {
+      console.debug('[session/abandon] registry.close 失败（session 可能已关闭）:', err)
+    }
+  }
+
+  // 废弃：设 ended_at（如未设）+ ended_reason='abandoned'
+  const updated = abandonSession(db, params.id)
+  if (!updated) {
+    throw new RpcError('SessionUpdateFailed', '更新 Session 状态失败')
+  }
+
+  const sessionOut = toSessionRowOut(ctx.registry, updated)
+  broadcastSessionUpdated(sessionOut)
+  return sessionOut
 }
 
 // ============================================================================

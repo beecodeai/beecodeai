@@ -49,5 +49,6 @@ export function toSessionRowOut(registry: SessionRegistry, dbSession: SessionRow
     status: deriveSessionStatus(registry, dbSession),
     created_at: dbSession.created_at,
     ended_at: dbSession.ended_at,
+    ended_reason: dbSession.ended_reason,
   })
 }

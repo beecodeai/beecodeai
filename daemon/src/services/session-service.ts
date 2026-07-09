@@ -158,7 +158,7 @@ export async function ensureAgentSessionsStarted(
     if (sessions.length === 0) {
       // 优先 reopen 最近已关闭的 session（保留上下文）而非新建
       const closedSessions = listSessions(db, { taskId, agentId }).filter(
-        (s) => s.ended_at !== null,
+        (s) => s.ended_at !== null && s.ended_reason !== 'abandoned',
       )
       if (closedSessions.length > 0) {
         // reopen 最近一个已关闭的 session

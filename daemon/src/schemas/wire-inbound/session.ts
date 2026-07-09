@@ -43,6 +43,12 @@ export const SessionCloseParamsSchema = z.object({
 })
 export type SessionCloseParams = z.infer<typeof SessionCloseParamsSchema>
 
+// session/abandon：废弃 session（永久关闭，不可 reopen）
+export const SessionAbandonParamsSchema = z.object({
+  id: z.string().min(1),
+})
+export type SessionAbandonParams = z.infer<typeof SessionAbandonParamsSchema>
+
 // session/getContextUsage：获取上下文用量
 export const SessionGetContextUsageParamsSchema = z.object({
   session_id: z.string().min(1),

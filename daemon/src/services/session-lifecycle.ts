@@ -93,6 +93,11 @@ export async function ensureSessionOpen(
   const session = getSession(db, sessionId)
   if (!session) throw new Error(`Session ${sessionId} not found in database`)
 
+  // ═══ 防御：废弃的 session 禁止 reopen ═══
+  if (session.ended_reason === 'abandoned') {
+    throw new Error(`Session ${sessionId} has been abandoned and cannot be reopened`)
+  }
+
   // ═══ 第三层：Reopen（session 已关闭）═══
   if (session.ended_at !== null) {
     if (!existing) {

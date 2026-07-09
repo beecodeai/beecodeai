@@ -65,8 +65,10 @@ export function SessionDetail() {
   // 操作/UI 状态
   const [isInterrupting, setIsInterrupting] = useState(false)
   const [isClosing, setIsClosing] = useState(false)
+  const [isAbandoning, setIsAbandoning] = useState(false)
   const [showInterruptDialog, setShowInterruptDialog] = useState(false)
   const [showCloseDialog, setShowCloseDialog] = useState(false)
+  const [showAbandonDialog, setShowAbandonDialog] = useState(false)
   const [gitInfo, setGitInfo] = useState<GitInfo | null>(null)
   const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
   const [sessionMemory, setSessionMemory] = useState<{
@@ -149,11 +151,11 @@ export function SessionDetail() {
     /* placeholder */
   }, [])
 
-  // ─── 中断 / 关闭 Session ──────────────────────────────────────────
+  // ─── 中断 / 关闭 / 废弃 Session ────────────────────────────────────
 
   const handleSessionAction = useCallback(
     async (
-      action: 'interrupt' | 'close',
+      action: 'interrupt' | 'close' | 'abandon',
       setLoading: (v: boolean) => void,
       closeDialog: () => void,
     ) => {
@@ -163,14 +165,15 @@ export function SessionDetail() {
         const client = getClient()
         if (!client) throw new Error('客户端未连接')
         if (action === 'interrupt') await client.session.interrupt({ session_id: sessionId })
-        else await client.session.close({ id: sessionId })
+        else if (action === 'close') await client.session.close({ id: sessionId })
+        else await client.session.abandon({ id: sessionId })
         closeDialog()
       } catch (err) {
         console.error(`[SessionDetail] ${action} failed:`, err)
         toast.error(
           err instanceof Error
             ? err.message
-            : `${action === 'interrupt' ? '中断会话' : '关闭 Session'}失败`,
+            : `${action === 'interrupt' ? '中断会话' : action === 'close' ? '关闭 Session' : '废弃 Session'}失败`,
         )
       } finally {
         setLoading(false)
@@ -185,6 +188,10 @@ export function SessionDetail() {
   )
   const handleClose = useCallback(
     () => handleSessionAction('close', setIsClosing, () => setShowCloseDialog(false)),
+    [handleSessionAction],
+  )
+  const handleAbandon = useCallback(
+    () => handleSessionAction('abandon', setIsAbandoning, () => setShowAbandonDialog(false)),
     [handleSessionAction],
   )
 
@@ -247,8 +254,8 @@ export function SessionDetail() {
         onUseSuggestedPrompt={noop}
       />
 
-      {/* 底部操作栏 - 卡片式设计（所有非终态状态都显示，包括 turn-error 让用户能强制关闭） */}
-      {!isTerminalSessionStatus(displayStatus) && (
+      {/* 底部操作栏 - 废弃后不显示，其他状态均显示 */}
+      {session?.endedReason !== 'abandoned' && (
         <div
           className="shrink-0 border-t border-border bg-white px-4 py-3 rounded-t-xl shadow-lg"
           style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
@@ -264,13 +271,23 @@ export function SessionDetail() {
                 {isInterrupting ? '中断中...' : '中断会话'}
               </Button>
             )}
+            {!isTerminalSessionStatus(displayStatus) && (
+              <Button
+                variant="ghost"
+                className="flex-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-full"
+                onClick={() => setShowCloseDialog(true)}
+                disabled={isClosing}
+              >
+                {isClosing ? '关闭中...' : '关闭 Session'}
+              </Button>
+            )}
             <Button
               variant="ghost"
-              className="flex-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-full"
-              onClick={() => setShowCloseDialog(true)}
-              disabled={isClosing}
+              className="flex-1 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-full"
+              onClick={() => setShowAbandonDialog(true)}
+              disabled={isAbandoning}
             >
-              {isClosing ? '关闭中...' : '关闭 Session'}
+              {isAbandoning ? '废弃中...' : '废弃 Session'}
             </Button>
           </div>
         </div>
@@ -285,6 +302,10 @@ export function SessionDetail() {
         setShowCloseDialog={setShowCloseDialog}
         isClosing={isClosing}
         handleClose={handleClose}
+        showAbandonDialog={showAbandonDialog}
+        setShowAbandonDialog={setShowAbandonDialog}
+        isAbandoning={isAbandoning}
+        handleAbandon={handleAbandon}
       />
 
       {/* Session 信息面板 */}
@@ -297,6 +318,7 @@ export function SessionDetail() {
         agentId={session?.agentId}
         taskStatus={task?.status}
         sessionStatus={displayStatus}
+        endedReason={session?.endedReason}
         model={model}
         workdir={session?.workdir}
         contextUsage={contextUsage}

@@ -22,6 +22,10 @@ interface SessionConfirmDialogsProps {
   setShowCloseDialog: (open: boolean) => void
   isClosing: boolean
   handleClose: () => void
+  showAbandonDialog: boolean
+  setShowAbandonDialog: (open: boolean) => void
+  isAbandoning: boolean
+  handleAbandon: () => void
 }
 
 export function SessionConfirmDialogs({
@@ -33,6 +37,10 @@ export function SessionConfirmDialogs({
   setShowCloseDialog,
   isClosing,
   handleClose,
+  showAbandonDialog,
+  setShowAbandonDialog,
+  isAbandoning,
+  handleAbandon,
 }: SessionConfirmDialogsProps) {
   return (
     <>
@@ -87,6 +95,35 @@ export function SessionConfirmDialogs({
               disabled={isClosing}
             >
               {isClosing ? '关闭中...' : '确认关闭'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showAbandonDialog} onOpenChange={setShowAbandonDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>废弃 Session</DialogTitle>
+            <DialogDescription>
+              确定要废弃此 Session
+              吗？废弃后此会话将被永久丢弃，后续投递消息时将自动创建新会话。此操作不可撤销。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">
+            <Button
+              variant="ghost"
+              className="w-full sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
+              onClick={() => setShowAbandonDialog(false)}
+            >
+              取消
+            </Button>
+            <Button
+              variant="ghost"
+              className="w-full sm:w-auto bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-full"
+              onClick={handleAbandon}
+              disabled={isAbandoning}
+            >
+              {isAbandoning ? '废弃中...' : '确认废弃'}
             </Button>
           </DialogFooter>
         </DialogContent>
