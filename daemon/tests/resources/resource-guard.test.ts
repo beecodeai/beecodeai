@@ -360,7 +360,10 @@ describe('ResourceGuard', () => {
       const guard = new ResourceGuard(tmpRoot)
       const scope = await guard.createScope('ee-procs')
       expect(scope.sessionId).toBe('ee-procs')
+      // 清理测试文件后 close
       const sd = join(tmpRoot, 'session-ee-procs')
+      await rm(join(sd, 'cgroup.procs'), { force: true })
+      // limits 文件由 writeDefaultLimits 写入，rmdir 需清空
       await rm(sd, { recursive: true, force: true })
       await mkdir(sd)
       await scope.close()
