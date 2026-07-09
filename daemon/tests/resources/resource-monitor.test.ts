@@ -792,6 +792,271 @@ describe('ResourceMonitor', () => {
     })
   })
 
+  describe('re-entry protection', () => {
+    it('skips concurrent entry when previous round is still running', async () => {
+      let callCount = 0
+      let resolveSlowStats: (() => void) | null = null
+      const slowScope: RuntimeResourceScope = {
+        sessionId: 'session-slow',
+        async attachPid() {},
+        async stats() {
+          callCount++
+          if (callCount === 1 && resolveSlowStats === null) {
+            await new Promise<void>((resolve) => {
+              resolveSlowStats = resolve
+            })
+          }
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([slowScope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-slow')
+
+      const monitor = new ResourceMonitor(guard, registry, {
+        sampleIntervalMs: 10,
+        cpuSustainedWindowMs: 5000,
+        graceMs: 5000,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
+        getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+      })
+
+      monitor.start()
+
+      // 等待第一次 stats 被调用并进入阻塞
+      await new Promise<void>((resolve) => {
+        const check = setInterval(() => {
+          if (callCount >= 1) {
+            clearInterval(check)
+            resolve()
+          }
+        }, 5)
+        setTimeout(() => {
+          clearInterval(check)
+          resolve()
+        }, 500)
+      })
+
+      // 等待多个 interval 周期，确认没有并发进入
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      // callCount 应仍为 1：并发被 guard 阻止
+      expect(callCount).toBe(1)
+
+      // 释放阻塞
+      resolveSlowStats!()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      // 释放后后续采样可恢复
+      expect(callCount).toBeGreaterThan(1)
+
+      monitor.stop()
+    })
+
+    it('skipped round logs a message', async () => {
+      const logMessages: string[] = []
+      let resolveSlowStats: (() => void) | null = null
+      let statsCalled = false
+      const slowScope: RuntimeResourceScope = {
+        sessionId: 'session-log',
+        async attachPid() {},
+        async stats() {
+          if (!statsCalled) {
+            statsCalled = true
+            await new Promise<void>((resolve) => {
+              resolveSlowStats = resolve
+            })
+          }
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([slowScope])
+      const registry = makeFakeRegistry() as any
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 5,
+          cpuSustainedWindowMs: 5000,
+          graceMs: 5000,
+          cpuMaxQuotaCores: 8,
+          cpuSaturationRatio: 0.9,
+          getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+        },
+        {
+          onLog: (msg) => logMessages.push(msg),
+        },
+      )
+
+      monitor.start()
+
+      // 等待 stats 被调用进入阻塞
+      await new Promise<void>((resolve) => {
+        const check = setInterval(() => {
+          if (statsCalled) {
+            clearInterval(check)
+            resolve()
+          }
+        }, 5)
+        setTimeout(() => {
+          clearInterval(check)
+          resolve()
+        }, 500)
+      })
+
+      // 等待足够多的 interval 周期，确保 skip 被触发
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      // 释放阻塞
+      resolveSlowStats!()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      monitor.stop()
+
+      // 断言 skip log 确实发生
+      expect(logMessages.some((m) => m.includes('skipped'))).toBe(true)
+    })
+
+    it('normal fast sampling path is unaffected', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-normal',
+        async attachPid() {},
+        async stats() {
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-normal')
+
+      const monitor = new ResourceMonitor(guard, registry, {
+        sampleIntervalMs: 10,
+        cpuSustainedWindowMs: 5000,
+        graceMs: 5000,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
+        getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+      })
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      monitor.stop()
+
+      expect(events).toHaveLength(0)
+    })
+
+    it('prevents duplicate kill and audit during slow sampling that triggers circuit breaker', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const audits: AuditInfo[] = []
+
+      let callCount = 0
+      let cpuUsec = 0
+      let resolveSlowStats: (() => void) | null = null
+
+      // 模拟会触发 CPU 熔断的场景（90%+ CPU + 持续 throttling），
+      // 但第一次 stats 阻塞足够久，保证 interval 多次 tick
+      const slowHighCpuScope: RuntimeResourceScope = {
+        sessionId: 'session-reentry-kill',
+        async attachPid() {},
+        async stats() {
+          callCount++
+          cpuUsec += 9000 // 每 10ms 消耗 9ms CPU → 90%
+          if (callCount === 1 && resolveSlowStats === null) {
+            await new Promise<void>((resolve) => {
+              resolveSlowStats = resolve
+            })
+          }
+          return makeStats({
+            cpuUsageUsec: cpuUsec,
+            cpuNrThrottled: callCount, // 持续增长
+          })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([slowHighCpuScope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-reentry-kill')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          cpuSustainedWindowMs: 40,
+          graceMs: 10,
+          cpuMaxQuotaCores: 1,
+          cpuSaturationRatio: 0.9,
+        },
+        {
+          onAudit: async (info) => audits.push(info),
+          onLog: () => {},
+          getRuntimeType: () => 'claude',
+        },
+      )
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+
+      // 等待第一次 stats 被调用并阻塞
+      await new Promise<void>((resolve) => {
+        const check = setInterval(() => {
+          if (callCount >= 1) {
+            clearInterval(check)
+            resolve()
+          }
+        }, 5)
+        setTimeout(() => {
+          clearInterval(check)
+          resolve()
+        }, 500)
+      })
+
+      // 并发被阻止：阻塞期间 callCount 仍为 1
+      expect(callCount).toBe(1)
+
+      // 释放阻塞
+      resolveSlowStats!()
+
+      // 等待 kill 事件
+      await new Promise<void>((resolve) => {
+        const check = setInterval(() => {
+          if (events.some((e) => e.action === 'kill')) {
+            clearInterval(check)
+            resolve()
+          }
+        }, 20)
+        setTimeout(() => {
+          clearInterval(check)
+          resolve()
+        }, 3000)
+      })
+      monitor.stop()
+
+      const kills = events.filter((e) => e.action === 'kill')
+      expect(kills.length).toBe(1)
+      expect(kills[0].sessionId).toBe('session-reentry-kill')
+      expect(kills[0].dimension).toBe('cpu')
+
+      expect(audits.length).toBe(1)
+      expect(audits[0].action).toBe('kill')
+      expect(audits[0].sessionId).toBe('session-reentry-kill')
+    })
+  })
+
   describe('audit comment fields', () => {
     it('audit contains all required fields', async () => {
       const audits: AuditInfo[] = []

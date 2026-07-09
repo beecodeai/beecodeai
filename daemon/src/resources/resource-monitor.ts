@@ -182,6 +182,7 @@ export class ResourceMonitor {
   private readonly callbacks: ResourceMonitorCallbacks
   private readonly sessionStates = new Map<string, SessionMonitorState>()
   private timer: ReturnType<typeof setInterval> | null = null
+  private running = false
   private readonly emitter = new EventEmitter()
   private readonly daemonCgroupPath: string
   private memoryPressureSince: number | null = null
@@ -250,20 +251,31 @@ export class ResourceMonitor {
   // ─── 核心循环 ──────────────────────────────────────────────────
 
   private async sampleAndCheck(): Promise<void> {
-    const scopes = this.resourceGuard.listActiveScopes()
-    const now = Date.now()
-
-    // GC: remove states for sessions no longer in active scopes
-    const activeIds = new Set(scopes.map((s) => s.sessionId))
-    for (const sessionId of this.sessionStates.keys()) {
-      if (!activeIds.has(sessionId)) {
-        this.sessionStates.delete(sessionId)
-      }
+    if (this.running) {
+      this.callbacks.onLog?.(
+        '[ResourceMonitor] sampleAndCheck skipped: previous round still running',
+      )
+      return
     }
+    this.running = true
+    try {
+      const scopes = this.resourceGuard.listActiveScopes()
+      const now = Date.now()
 
-    await this.checkDaemonPressure(now)
-    await this.checkDaemonGrace(scopes, now)
-    await this.checkPerSession(scopes, now)
+      // GC: remove states for sessions no longer in active scopes
+      const activeIds = new Set(scopes.map((s) => s.sessionId))
+      for (const sessionId of this.sessionStates.keys()) {
+        if (!activeIds.has(sessionId)) {
+          this.sessionStates.delete(sessionId)
+        }
+      }
+
+      await this.checkDaemonPressure(now)
+      await this.checkDaemonGrace(scopes, now)
+      await this.checkPerSession(scopes, now)
+    } finally {
+      this.running = false
+    }
   }
 
   // ─── daemon 级内存/IO 监控 ─────────────────────────────────────
