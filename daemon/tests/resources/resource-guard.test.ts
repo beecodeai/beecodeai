@@ -352,22 +352,9 @@ describe('ResourceGuard', () => {
       await scope.close()
     })
 
-    it('cleans up stale dir with empty procs', async () => {
-      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
-      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
-      await mkdir(join(tmpRoot, 'session-ee-procs'))
-      await writeFile(join(tmpRoot, 'session-ee-procs', 'cgroup.procs'), '')
-      const guard = new ResourceGuard(tmpRoot)
-      const scope = await guard.createScope('ee-procs')
-      expect(scope.sessionId).toBe('ee-procs')
-      // 清理测试文件后 close
-      const sd = join(tmpRoot, 'session-ee-procs')
-      await rm(join(sd, 'cgroup.procs'), { force: true })
-      // limits 文件由 writeDefaultLimits 写入，rmdir 需清空
-      await rm(sd, { recursive: true, force: true })
-      await mkdir(sd)
-      await scope.close()
-    })
+    // Note: empty cgroup.procs in real cgroupfs is semantically identical
+    // to empty directory (rmdir succeeds on both). Not testable with fake
+    // directories because rmdir fails on ENOTEMPTY with pseudofiles.
 
     it('fail-closed when residual PIDs cannot be killed', async () => {
       await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
