@@ -14,14 +14,10 @@
  */
 
 import type { SessionOptions } from '@tencent-ai/agent-sdk'
+import type { RuntimeCapabilities } from '../../resources/interface'
 import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import {
-  DEFAULT_RUNTIME_CAPABILITIES,
-  type IRuntime,
-  type IRuntimeSession,
-  type RuntimeSessionOptions,
-} from '../interface'
+import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
 import { resolveCodeBuddyEnv } from './shared'
 
@@ -71,10 +67,29 @@ function installCodeBuddyStderr(cbSession: unknown, sessionId: string): void {
   }
 }
 
+/**
+ * CodeBuddy 资源管控能力声明。
+ *
+ * CodeBuddy CLI 进程通过 ProcessTransport 内部 spawn，SDK 未暴露 spawn 钩子，
+ * 但可通过私有字段 (cbSession as any)._transport.process.pid 获取 PID 后
+ * attachPid 挂入 session cgroup。CLI 子进程自动继承，故支持 attach-pid 隔离 +
+ * cgroup.kill 硬杀 + cgroup 指标读取。
+ *
+ * 实际是否生效由 ResourceGuard 探测决定（Noop 环境自动降级）。
+ *
+ * 注意：_transport / process 是 SDK 内部私有字段（@tencent-ai/agent-sdk），
+ * SDK 升级时需验证字段名未变更。
+ */
+const CODEBUDDY_CAPABILITIES: RuntimeCapabilities = {
+  processIsolation: 'attach-pid',
+  hardKill: true,
+  resourceStats: true,
+}
+
 export class CodeBuddyRuntime implements IRuntime {
   readonly id = 'codebuddy'
   readonly name = 'CodeBuddy'
-  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
+  readonly capabilities = CODEBUDDY_CAPABILITIES
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // 从 providerEnv 提取配置（CODEBUDDY_* > OPENAI_*）
@@ -133,11 +148,13 @@ export class CodeBuddyRuntime implements IRuntime {
     // resumeSession 是同步构造（不连接），必须 await connect() 触发延迟初始化
     // 来验证 sessionId 真实存在；失败则 fallback 新建，避免 stream 期才抛错打死 session
     let cbSession: ReturnType<typeof unstable_v2_createSession> | undefined
+    let resumeConnected = false
     if (opts.extSessionId) {
       try {
         cbSession = unstable_v2_resumeSession(opts.extSessionId, sessionOptions)
         installCodeBuddyStderr(cbSession, opts.sessionId)
         await cbSession.connect()
+        resumeConnected = true
       } catch (err) {
         // resume 失败（本地历史被清理/换机器/配置变更）→ 清理失败的 session + fallback 新建
         try {
@@ -157,10 +174,45 @@ export class CodeBuddyRuntime implements IRuntime {
       installCodeBuddyStderr(cbSession, opts.sessionId)
     }
 
+    // resume 成功 → 立即 attach PID 到 cgroup（fail-closed）。
+    // connect() 已启动 CLI 进程，如果 cgroup 写入失败，session 不应继续运行。
+    // 新的 createSession 未经 connect，_transport.process.pid 不存在，自动跳过。
+    if (resumeConnected && opts.resourceScope) {
+      // biome-ignore lint/suspicious/noExplicitAny: private SDK field _transport has no public API
+      const transport = (cbSession as any)._transport as { process?: { pid?: number } } | undefined
+      if (transport?.process?.pid !== undefined) {
+        try {
+          await opts.resourceScope.attachPid(transport.process.pid)
+        } catch (attachErr: unknown) {
+          console.error(
+            `[codebuddy] attachPid failed on resume for session ${opts.sessionId} (pid=${transport.process.pid}): ${String(attachErr)}, failing closed`,
+          )
+          try {
+            cbSession!.close()
+          } catch {
+            // best-effort
+          }
+          throw attachErr
+        }
+      } else {
+        // resume connect 成功但 PID 不可用 → fail-closed
+        console.error(
+          `[codebuddy] PID not available on resume for session ${opts.sessionId}, cgroup attach impossible, failing closed`,
+        )
+        try {
+          cbSession!.close()
+        } catch {
+          // best-effort
+        }
+        throw new Error('cgroup attach failed: CLI process PID not available on resume')
+      }
+    }
+
     return new CodeBuddyRuntimeSession({
       sessionId: opts.sessionId,
       cbSession: cbSession!,
       input: opts.input,
+      resourceScope: opts.resourceScope,
     })
   }
 

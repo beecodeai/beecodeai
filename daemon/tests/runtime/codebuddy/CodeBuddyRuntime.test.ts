@@ -69,7 +69,9 @@ describe('CodeBuddyRuntime disallowedTools', () => {
   it('capabilities 与 Claude runtime 对齐', () => {
     const runtime = new CodeBuddyRuntime()
     expect(runtime.id).toBe('codebuddy')
-    expect(runtime.capabilities.hardKill).toBe(false)
+    expect(runtime.capabilities.processIsolation).toBe('attach-pid')
+    expect(runtime.capabilities.hardKill).toBe(true)
+    expect(runtime.capabilities.resourceStats).toBe(true)
   })
 
   it('createSession 注入 disallowedTools（自配 provider）', async () => {
