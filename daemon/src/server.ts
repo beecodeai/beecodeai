@@ -370,7 +370,7 @@ export class AgentServer {
     this.resourceMonitor.start()
   }
 
-  /** 从 env-config 百分比换算 session CPU 配额核数 */
+  /** 从 env-config 百分比换算 session CPU 配额核数（daemon% × session% × nproc） */
   private getCpuMaxQuotaCores(_resourceGuard: ResourceGuard): number {
     const daemonPct = getDaemonCpuQuotaPercent()
     const sessionPct = getSessionCpuQuotaOfDaemonPercent()

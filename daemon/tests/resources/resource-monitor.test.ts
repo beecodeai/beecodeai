@@ -211,7 +211,8 @@ describe('ResourceMonitor', () => {
 
       monitor.on('circuit-breaker', (e) => events.push(e))
       monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 500))
+      // interrupt(50ms) + grace(20ms) + kill(50ms) = 120ms min, wait 1000ms for safety
+      await new Promise((resolve) => setTimeout(resolve, 1000))
       monitor.stop()
 
       const interrupts = events.filter((e) => e.action === 'interrupt')
