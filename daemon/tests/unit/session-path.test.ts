@@ -1,7 +1,7 @@
 /**
  * session-path 单测 — 各 runtime 会话 PATH 前置 BIN_DIR 的单一真相源
  *
- * 被测：src/services/session-path.ts 的 prependBinDir
+ * 被测：src/services/session-path.ts 的 prependBinDir、buildBeecodeaiContextEnv
  *
  * 覆盖点：claude/codex/goose/codebuddy 通过本助手前置 BIN_DIR；
  * OpenCode/Mimo 继承 daemon 全局 process.env.PATH（daemon 启动时已含 BIN_DIR）。
@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import { BIN_DIR } from '../../src/services/exec-utils'
 import { buildOpencodeSpawnEnv } from '../../src/services/opencode-server'
-import { prependBinDir } from '../../src/services/session-path'
+import { buildBeecodeaiContextEnv, prependBinDir } from '../../src/services/session-path'
 
 describe('prependBinDir', () => {
   it('把 BIN_DIR 前置到给定 PATH', () => {
@@ -48,5 +48,51 @@ describe('OpenCode/Mimo server env 继承（buildOpencodeSpawnEnv）', () => {
     const env = buildOpencodeSpawnEnv(base, 'MIMO_CFG', { a: 1 })
     expect(env.MIMO_CFG).toBe('{"a":1}')
     expect(env.PATH).toBe('/usr/bin')
+  })
+})
+
+describe('buildBeecodeaiContextEnv', () => {
+  it('注入 agentId 和 taskId', () => {
+    const env = buildBeecodeaiContextEnv({ agentId: 'agent-x', taskId: 'task-1' })
+    expect(env.BEECODEAI_AGENT_ID).toBe('agent-x')
+    expect(env.BEECODEAI_TASK_ID).toBe('task-1')
+  })
+
+  it('注入 BEECODEAI_PORT from process.env.PORT', () => {
+    const saved = process.env.PORT
+    process.env.PORT = '9629'
+    delete process.env.BEECODEAI_PORT
+    try {
+      const env = buildBeecodeaiContextEnv({})
+      expect(env.BEECODEAI_PORT).toBe('9629')
+      expect(env.BEECODEAI_AGENT_ID).toBeUndefined()
+    } finally {
+      process.env.PORT = saved
+    }
+  })
+
+  it('BEECODEAI_PORT 优先于 PORT', () => {
+    const savedPort = process.env.PORT
+    process.env.PORT = '9629'
+    process.env.BEECODEAI_PORT = '9999'
+    try {
+      const env = buildBeecodeaiContextEnv({})
+      expect(env.BEECODEAI_PORT).toBe('9999')
+    } finally {
+      process.env.PORT = savedPort
+      delete process.env.BEECODEAI_PORT
+    }
+  })
+
+  it('无端口时不注入 BEECODEAI_PORT', () => {
+    const saved = process.env.PORT
+    delete process.env.PORT
+    delete process.env.BEECODEAI_PORT
+    try {
+      const env = buildBeecodeaiContextEnv({})
+      expect(env.BEECODEAI_PORT).toBeUndefined()
+    } finally {
+      process.env.PORT = saved
+    }
   })
 })

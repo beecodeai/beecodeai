@@ -189,20 +189,21 @@ export class ResourceGuard {
     const safeId = safeSessionId(sessionId)
     const cgroupPath = join(this.delegatedRoot, `session-${safeId}`)
     // 处理目录已存在的情况：daemon 崩溃恢复时 cgroup 目录残留
-    // （close() 未执行），导致 mkdir 抛 EEXIST。先尝试 rmdir（仅当空目录时成功），
-    // 再 mkdir。rmdir 失败则复用已有目录（可能是同一 session 重入）。
-    try {
-      await rmdir(cgroupPath)
-    } catch {
-      // 目录非空或不存在 → 忽略
+    // （close() 未执行），导致 mkdir 抛 EEXIST。
+    //
+    // 策略：
+    // 1. 尝试 rmdir → 成功 = 空残留，重建
+    // 2. rmdir 失败 = 目录非空 → 检查 cgroup.procs
+    //    a. procs 为空 → 目录有文件但无活进程，删除重建
+    //    b. procs 非空 → 有活进程，kill 后删除重建
+    //       kill 失败 → fail-closed
+    const cleaned = await this.tryCleanupStaleCgroup(cgroupPath)
+    if (!cleaned) {
+      throw new Error(
+        `Cannot create session cgroup: "${cgroupPath}" exists with residual processes`,
+      )
     }
-    try {
-      await mkdir(cgroupPath)
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-      // 目录已存在且非空（session 重入）→ 复用
-      console.warn(`[ResourceGuard] reusing existing cgroup: ${cgroupPath}`)
-    }
+    await mkdir(cgroupPath)
 
     // 写入默认资源限制
     await this.writeDefaultLimits(cgroupPath)
@@ -210,6 +211,55 @@ export class ResourceGuard {
     const scope = new CgroupResourceScope(cgroupPath, sessionId)
     this._scopes.set(sessionId, scope)
     return scope
+  }
+
+  /** 检查 cgroup 目录是否仍有残留进程 */
+  private async hasLiveProcesses(cgroupPath: string): Promise<boolean> {
+    try {
+      const procs = await readFile(join(cgroupPath, 'cgroup.procs'), 'utf-8')
+      return procs.trim().length > 0
+    } catch {
+      return false // 文件不存在 = 无进程
+    }
+  }
+
+  /**
+   * 尝试清理残留的 session cgroup 目录。
+   *
+   * @returns true = 目录已清理或不存在，可以 mkdir；false = 清理失败
+   */
+  private async tryCleanupStaleCgroup(cgroupPath: string): Promise<boolean> {
+    try {
+      await rmdir(cgroupPath)
+      return true // 空目录，已清理
+    } catch (e) {
+      // ENOENT = 目录不存在，无需清理
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return true
+    }
+    // 目录非空 → 检查是否有活进程
+    const hasProcs = await this.hasLiveProcesses(cgroupPath)
+    if (hasProcs) {
+      // 尝试 kill 残留进程
+      try {
+        await writeFile(join(cgroupPath, 'cgroup.kill'), '1')
+        for (let i = 0; i < 30; i++) {
+          await new Promise((r) => setTimeout(r, 100))
+          if (!(await this.hasLiveProcesses(cgroupPath))) break
+        }
+      } catch {
+        /* best-effort */
+      }
+      if (await this.hasLiveProcesses(cgroupPath)) {
+        return false // kill 失败，目录仍有活进程
+      }
+    }
+    // 进程已清空，删除残留目录
+    try {
+      await rmdir(cgroupPath)
+      return true
+    } catch {
+      return false // rmdir 失败（目录可能有非 cgroup 文件）
+    }
   }
 
   /** 启用 delegated root 的 subtree_control */
