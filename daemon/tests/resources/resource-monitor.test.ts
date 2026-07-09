@@ -455,4 +455,73 @@ describe('ResourceMonitor', () => {
       expect(events).toHaveLength(0)
     })
   })
+
+  describe('audit comment fields', () => {
+    it('audit contains all required fields', async () => {
+      const audits: AuditInfo[] = []
+
+      let lastCpuUsec = 0
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-audit',
+        async attachPid() {},
+        async stats() {
+          lastCpuUsec += 9000
+          return makeStats({
+            cpuUsageUsec: lastCpuUsec,
+            cpuNrThrottled: Math.floor(lastCpuUsec / 5000),
+          })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-audit', 'task-42', 'agent-7')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          cpuSustainedWindowMs: 30,
+          graceMs: 10,
+          cpuMaxQuotaCores: 1,
+          cpuSaturationRatio: 0.9,
+        },
+        {
+          onAudit: async (info) => audits.push(info),
+          onLog: () => {},
+          getRuntimeType: () => 'opencode',
+        },
+      )
+
+      monitor.start()
+      await new Promise<void>((resolve) => {
+        const check = setInterval(() => {
+          if (audits.length > 0) {
+            clearInterval(check)
+            resolve()
+          }
+        }, 50)
+        setTimeout(() => {
+          clearInterval(check)
+          resolve()
+        }, 3000)
+      })
+      monitor.stop()
+
+      expect(audits.length).toBeGreaterThanOrEqual(1)
+      const audit = audits[0]
+      expect(audit.sessionId).toBe('session-audit')
+      expect(audit.taskId).toBe('task-42')
+      expect(audit.agentId).toBe('agent-7')
+      expect(audit.runtimeType).toBe('opencode')
+      expect(audit.dimension).toBe('cpu')
+      expect(audit.action).toBe('kill')
+      expect(typeof audit.killSuccess).toBe('boolean')
+      expect(typeof audit.sustainedMs).toBe('number')
+      expect(audit.sustainedMs).toBeGreaterThan(0)
+    })
+  })
 })
