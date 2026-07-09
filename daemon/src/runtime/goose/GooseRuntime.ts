@@ -9,15 +9,11 @@
  * resume 时通过 session/load 恢复已有 session（抑制回放，只接新 prompt）。
  */
 
+import type { RuntimeCapabilities } from '../../resources/interface'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import {
-  DEFAULT_RUNTIME_CAPABILITIES,
-  type IRuntime,
-  type IRuntimeSession,
-  type RuntimeSessionOptions,
-} from '../interface'
+import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import type { GooseConfig } from './client-connection'
 import { createGooseConnection } from './client-connection'
 import { GooseRuntimeSession } from './GooseRuntimeSession'
@@ -25,7 +21,12 @@ import { GooseRuntimeSession } from './GooseRuntimeSession'
 export class GooseRuntime implements IRuntime {
   readonly id = 'goose'
   readonly name = 'Goose'
-  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
+  // P2c: goose ACP 主进程 + terminal 子进程均通过 attachPid 接入 session cgroup。
+  readonly capabilities: RuntimeCapabilities = {
+    processIsolation: 'attach-pid',
+    hardKill: true,
+    resourceStats: true,
+  }
 
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // 1. 从 providerEnv 提取配置
@@ -38,10 +39,11 @@ export class GooseRuntime implements IRuntime {
     config.env.BEECODEAI_TASK_ID = options.taskId
     config.env.PATH = prependBinDir(config.env.PATH ?? process.env.PATH)
 
-    // 2. 创建 ACP 连接
+    // 2. 创建 ACP 连接（透传 resourceScope：主进程 + terminal 子进程接入 cgroup）
     const { conn, proc, terminalManager, onUpdate } = await createGooseConnection(
       config,
       options.workdir,
+      options.resourceScope,
     )
 
     // 3. 新建或恢复 session（失败时确保清理子进程）

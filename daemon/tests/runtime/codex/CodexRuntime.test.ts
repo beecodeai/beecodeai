@@ -16,7 +16,11 @@ const mockThreadRead = vi.fn().mockResolvedValue({})
 const mockThreadResume = vi.fn()
 const mockClientClose = vi.fn()
 
+/** app-server 子进程 mock（ManagedAppServerClient.process getter 返回真实 ChildProcess） */
+const MOCK_APP_SERVER_PID = 12345
+
 const mockCreateClient = vi.fn().mockResolvedValue({
+  process: { pid: MOCK_APP_SERVER_PID },
   thread: {
     start: mockThreadStart,
     resume: mockThreadResume,
@@ -29,6 +33,28 @@ const mockCreateClient = vi.fn().mockResolvedValue({
 vi.mock('codex-app-server-client', () => ({
   createClient: mockCreateClient,
 }))
+
+/** 构造 mock RuntimeResourceScope */
+function createMockScope(
+  overrides: Partial<import('../../../src/resources/interface').RuntimeResourceScope> = {},
+): import('../../../src/resources/interface').RuntimeResourceScope {
+  return {
+    sessionId: 'test-session',
+    attachPid: vi.fn().mockResolvedValue(undefined),
+    kill: vi.fn().mockResolvedValue(undefined),
+    stats: vi.fn().mockResolvedValue({
+      cpuUsageUsec: 0,
+      cpuThrottledUsec: 0,
+      cpuNrThrottled: 0,
+      memoryCurrent: 0,
+      memoryPeak: 0,
+      pidsCurrent: 0,
+      ioStats: [],
+    }),
+    close: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  }
+}
 
 afterEach(() => {
   mockThreadStart.mockClear()
@@ -206,6 +232,93 @@ describe('CodexRuntime', () => {
 
     const callArgs = mockThreadStart.mock.calls.at(-1)?.[0]
     expect(callArgs.model).toBe('mimo-v2.5-pro')
+  })
+})
+
+// ═══ resourceScope attach 测试 ═══
+//
+// P2c: Codex app-server 子进程通过 client.process.pid attach 到 session cgroup。
+// SDK 不支持 custom spawn，只暴露 PID → 能力为 attach-pid。
+
+describe('CodexRuntime resourceScope 接入', () => {
+  const baseOpts: RuntimeSessionOptions = {
+    sessionId: 'test-session',
+    workdir: '/tmp/test',
+    agentId: 'test-agent',
+    taskId: 'test-task',
+    providerEnv: { OPENAI_API_KEY: 'test-key' },
+    isResume: false,
+    input: (async function* () {})(),
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockThreadStart.mockResolvedValue({ thread: { id: 'test-thread-id' } })
+    mockClientClose.mockResolvedValue(undefined)
+    mockCreateClient.mockResolvedValue({
+      process: { pid: MOCK_APP_SERVER_PID },
+      thread: { start: mockThreadStart, resume: mockThreadResume, read: mockThreadRead },
+      close: mockClientClose,
+      onNotification: vi.fn(),
+    })
+  })
+
+  it('capabilities 声明为 attach-pid', () => {
+    const runtime = new CodexRuntime()
+    expect(runtime.capabilities).toEqual({
+      processIsolation: 'attach-pid',
+      hardKill: true,
+      resourceStats: true,
+    })
+  })
+
+  it('createSession 后把 app-server PID attach 到 resourceScope', async () => {
+    const scope = createMockScope()
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({ ...baseOpts, resourceScope: scope })
+
+    expect(scope.attachPid).toHaveBeenCalledWith(MOCK_APP_SERVER_PID)
+  })
+
+  it('attach 必须在 thread.start 之前完成（先隔离再启动 turn）', async () => {
+    const order: string[] = []
+    const scope = createMockScope({
+      attachPid: vi.fn().mockImplementation(async () => {
+        order.push('attach')
+      }),
+    })
+    mockThreadStart.mockImplementation(async () => {
+      order.push('start')
+      return { thread: { id: 'test-thread-id' } }
+    })
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({ ...baseOpts, resourceScope: scope })
+
+    expect(order).toEqual(['attach', 'start'])
+  })
+
+  it('attach 失败 → close client 并抛出原始错误（fail-closed）', async () => {
+    const scope = createMockScope({
+      attachPid: vi.fn().mockRejectedValue(new Error('EACCES cgroup.procs')),
+    })
+    const runtime = new CodexRuntime()
+
+    await expect(runtime.createSession({ ...baseOpts, resourceScope: scope })).rejects.toThrow(
+      'EACCES cgroup.procs',
+    )
+
+    expect(mockClientClose).toHaveBeenCalled()
+    // fail-closed：attach 失败不应继续启动 thread
+    expect(mockThreadStart).not.toHaveBeenCalled()
+  })
+
+  it('无 resourceScope 时正常创建 session（Noop/未接入兼容）', async () => {
+    const runtime = new CodexRuntime()
+    const session = await runtime.createSession({ ...baseOpts })
+    expect(session).toBeDefined()
+    expect(mockThreadStart).toHaveBeenCalled()
   })
 })
 

@@ -14,7 +14,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-
 import type {
   CreateTerminalRequest,
   CreateTerminalResponse,
@@ -27,6 +26,7 @@ import type {
   WaitForTerminalExitRequest,
   WaitForTerminalExitResponse,
 } from '@agentclientprotocol/sdk'
+import type { RuntimeResourceScope } from '../../resources/interface'
 import {
   DEFAULT_OUTPUT_BYTE_LIMIT,
   KILL_GRACE_MS,
@@ -56,6 +56,16 @@ interface ManagedTerminal {
 
 export class TerminalManager {
   private readonly terminals = new Map<string, ManagedTerminal>()
+  private readonly resourceScope: RuntimeResourceScope | undefined
+
+  /**
+   * @param resourceScope 可选的 session 资源 scope。terminal 子进程由 daemon 直接
+   *   spawn（ACP client handler），父进程是 daemon 而非 goose 主进程，不会继承 goose
+   *   的 session cgroup，因此每个 terminal 都需单独 attach。未传时（Noop/未接入）不管控。
+   */
+  constructor(resourceScope?: RuntimeResourceScope) {
+    this.resourceScope = resourceScope
+  }
 
   async createTerminal(params: CreateTerminalRequest): Promise<CreateTerminalResponse> {
     const outputByteLimit =
@@ -138,6 +148,25 @@ export class TerminalManager {
         })
 
     await waitForSpawn(child)
+
+    // P2c: terminal 子进程由 daemon 直接 spawn，不会继承 goose 主进程的 session cgroup，
+    // 必须在此单独 attach。时机：waitForSpawn 成功之后、命令 fork 出孙进程之前 —— 保证
+    // 该 terminal 的所有后代都落入 session cgroup。
+    if (this.resourceScope && child.pid != null) {
+      try {
+        await this.resourceScope.attachPid(child.pid)
+      } catch (err) {
+        // fail-closed：attach 失败必须 kill 子进程且不登记，避免逃逸管控的 terminal
+        // 长期留在 daemon cgroup。
+        try {
+          child.kill('SIGKILL')
+        } catch {
+          /* best-effort */
+        }
+        throw err
+      }
+    }
+
     setupProcess(child, usesShell)
 
     this.terminals.set(terminalId, terminal)

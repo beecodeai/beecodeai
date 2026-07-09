@@ -12,6 +12,7 @@ import { dirname, isAbsolute, resolve } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import type { ReadTextFileRequest, WriteTextFileRequest } from '@agentclientprotocol/sdk'
 import * as acp from '@agentclientprotocol/sdk'
+import type { RuntimeResourceScope } from '../../resources/interface'
 import { TerminalManager } from './terminal-manager'
 
 // ─── FS helpers ─────────────────────────────────────────────────────────
@@ -128,6 +129,7 @@ export interface GooseConnection {
 export async function createGooseConnection(
   config: GooseConfig,
   workdir: string,
+  resourceScope?: RuntimeResourceScope,
 ): Promise<GooseConnection> {
   // 1. spawn goose acp 子进程
   // --with-builtin developer 确保 Goose 有文件读写、shell 执行等基础工具
@@ -156,6 +158,22 @@ export async function createGooseConnection(
   proc.on('error', onSpawnError)
   proc.on('exit', onSpawnExit)
 
+  // P2c: 把 goose ACP 主进程 attach 到 session cgroup。时机：spawn 之后、
+  // initialize/prompt 之前 —— 之后 goose 主进程 fork 的后代自动继承该 cgroup。
+  // （注意：ACP terminal 子进程由 daemon 直接 spawn，需 TerminalManager 单独 attach。）
+  if (resourceScope && proc.pid != null) {
+    try {
+      await resourceScope.attachPid(proc.pid)
+    } catch (err) {
+      // fail-closed：attach 失败不能让 goose 逃逸资源管控，kill 进程并抛错。
+      proc.off('error', onSpawnError)
+      proc.off('exit', onSpawnExit)
+      proc.kill()
+      const msg = err instanceof Error ? err.message : String(err)
+      throw new Error(`GooseRuntime: failed to attach goose acp process to resource scope: ${msg}`)
+    }
+  }
+
   try {
     // 2. ndJson stream
     // Node.js Readable.toWeb() 的 ReadableStream 类型与现代 WHATWG 类型有细微差异
@@ -169,8 +187,8 @@ export async function createGooseConnection(
     // 3. session/update 回调管理
     let updateHandler: SessionUpdateHandler | null = null
 
-    // 4. terminal 管理器
-    const terminalManager = new TerminalManager()
+    // 4. terminal 管理器（透传 resourceScope：terminal 子进程需单独 attach）
+    const terminalManager = new TerminalManager(resourceScope)
 
     // 5. 创建 ClientSideConnection
     const conn = new acp.ClientSideConnection(

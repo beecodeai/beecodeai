@@ -13,21 +13,23 @@ import { join } from 'node:path'
 import { Writable } from 'node:stream'
 
 import { getBeecodeaiDir } from '../../env-config'
+import type { RuntimeCapabilities } from '../../resources/interface'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import {
-  DEFAULT_RUNTIME_CAPABILITIES,
-  type IRuntime,
-  type IRuntimeSession,
-  type RuntimeSessionOptions,
-} from '../interface'
+import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
 
 export class CodexRuntime implements IRuntime {
   readonly id = 'codex'
   readonly name = 'Codex'
-  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
+  // P2c: app-server 根进程通过 client.process.pid attach 到 session cgroup；
+  // SDK 不支持 custom spawn，只暴露 PID → attach-pid（非 native）。
+  readonly capabilities: RuntimeCapabilities = {
+    processIsolation: 'attach-pid',
+    hardKill: true,
+    resourceStats: true,
+  }
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // trim 首尾空格（运行时读取层防御，修复已存脏数据如 baseURL 尾空格导致请求 URL 非法）
@@ -133,6 +135,23 @@ export class CodexRuntime implements IRuntime {
       capabilities: { experimentalApi: true },
       stderr,
     })
+
+    // P2c: 把 app-server 根进程 attach 到 session cgroup。
+    // 时机：createClient 已完成 spawn（SDK 内部 waitForProcessSpawn 保证 pid 就绪），
+    // 且在 thread.start/resume/turn.run 之前 —— 之后 app-server spawn 的所有工具子进程
+    // （bash/grep/python 等）会自动继承该 cgroup。
+    const rootPid = client.process.pid
+    if (rootPid != null) {
+      try {
+        await opts.resourceScope?.attachPid(rootPid)
+      } catch (err) {
+        // fail-closed：attach 失败不能让 app-server 逃逸资源管控，关闭 client 并抛原错。
+        await client.close().catch(() => {
+          /* best-effort */
+        })
+        throw err
+      }
+    }
 
     // Subscribe to ALL server notifications for observability.
     // TurnStreamCollector (upstream SDK) only subscribes to 5 turn-stream events
