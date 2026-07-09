@@ -565,21 +565,27 @@ describe('handleSessionGetContextUsage', () => {
   it('should return context usage from SDK adapter', async () => {
     const ctx = createMockContext()
     const mockUsage = {
-      categories: [
-        { name: 'System prompt', tokens: 201, color: 'promptBorder' },
-        { name: 'Messages', tokens: 500, color: 'purple' },
-      ],
-      totalTokens: 701,
-      maxTokens: 200000,
+      status: 'available' as const,
+      level: 'full' as const,
+      usage: {
+        categories: [
+          { name: 'System prompt', tokens: 201, color: 'promptBorder' },
+          { name: 'Messages', tokens: 500, color: 'purple' },
+        ],
+        totalTokens: 701,
+        maxTokens: 200000,
+        percentage: 0.35,
+      },
     }
     const entry = createMockRegistryEntry({
       session: { getContextUsage: vi.fn().mockResolvedValue(mockUsage) },
     })
     ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(entry)
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue({ runtime_type: 'claude' })
 
     const r = await handleSessionGetContextUsage(ctx, { session_id: 's1' })
 
     expect(entry.session.getContextUsage).toHaveBeenCalled()
-    expect(r).toEqual(mockUsage)
+    expect(r).toEqual({ ...mockUsage, runtime: 'claude' })
   })
 })

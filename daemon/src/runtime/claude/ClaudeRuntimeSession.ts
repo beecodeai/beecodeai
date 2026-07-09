@@ -8,7 +8,7 @@
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionStatus } from '../../session/sdk-adapter'
-import type { IRuntimeSession } from '../interface'
+import type { IRuntimeSession, RuntimeContextUsageResult } from '../interface'
 
 /** ClaudeRuntimeSession 初始化参数 */
 export interface ClaudeSessionInit {
@@ -88,9 +88,22 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     this._lastTurnAt = Date.now()
   }
 
-  // ─── Claude 扩展能力（仅 getContextUsage，通过 duck typing 访问）───
+  // ─── 上下文窗口用量（统一语义）───
 
-  getContextUsage(): ReturnType<Query['getContextUsage']> {
-    return this.query.getContextUsage()
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    const usage = await this.query.getContextUsage()
+    return {
+      status: 'available',
+      level: 'full',
+      usage: {
+        totalTokens: usage.totalTokens,
+        maxTokens: usage.maxTokens,
+        percentage: usage.percentage,
+        rawMaxTokens: usage.rawMaxTokens,
+        categories: usage.categories,
+        gridRows: usage.gridRows,
+        model: usage.model,
+      },
+    }
   }
 }

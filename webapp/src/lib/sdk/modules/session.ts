@@ -10,6 +10,30 @@ import type { SessionMessage } from '../../schemas/index.js'
 import type { SessionRow } from '../../schemas/sessions.js'
 import type { HttpClient } from '../http-transport.js'
 
+// ─── Context Usage ────────────────────────────────────────────────
+
+export interface ContextUsagePayload {
+  totalTokens: number
+  maxTokens: number
+  percentage: number
+  rawMaxTokens?: number
+  categories?: Array<{ name: string; tokens: number; color: string; isDeferred?: boolean }>
+  gridRows?: unknown
+  model?: string
+  source?: string
+}
+
+export interface ContextUsageResponse {
+  status: 'available' | 'unavailable'
+  runtime: string
+  level?: 'full' | 'basic'
+  usage?: ContextUsagePayload
+  reason?: string
+  message?: string
+}
+
+// ─── Session Module ────────────────────────────────────────────────
+
 export class SessionModule {
   readonly #http: HttpClient
 
@@ -61,12 +85,7 @@ export class SessionModule {
     return this.#http.post('session/gitStatus', { ...params })
   }
 
-  getContextUsage(params: { session_id: string }): Promise<{
-    totalTokens: number
-    maxTokens: number
-    percentage: number
-    categories?: Array<{ name: string; tokens: number; color: string }>
-  } | null> {
+  getContextUsage(params: { session_id: string }): Promise<ContextUsageResponse> {
     return this.#http.post('session/getContextUsage', { ...params })
   }
 }

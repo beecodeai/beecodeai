@@ -281,7 +281,11 @@ describe('LongLivedSession (Route S)', () => {
 
 describe('LongLivedSession getContextUsage 代理', () => {
   it('getContextUsage 应透传到 runtimeSession', async () => {
-    const getContextUsageSpy = vi.fn().mockResolvedValue({ totalTokens: 42 })
+    const getContextUsageSpy = vi.fn().mockResolvedValue({
+      status: 'available',
+      level: 'full',
+      usage: { totalTokens: 42, maxTokens: 100, percentage: 42 },
+    })
     const rs = makeMockRuntimeSession({ getContextUsage: getContextUsageSpy })
     const session = new LongLivedSession({
       sessionId: 's1',
@@ -290,16 +294,25 @@ describe('LongLivedSession getContextUsage 代理', () => {
     })
     const result = await session.getContextUsage()
     expect(getContextUsageSpy).toHaveBeenCalledOnce()
-    expect(result).toEqual({ totalTokens: 42 })
+    expect(result).toEqual({
+      status: 'available',
+      level: 'full',
+      usage: { totalTokens: 42, maxTokens: 100, percentage: 42 },
+    })
   })
 
-  it('runtimeSession 无 getContextUsage 时应抛明确错误', async () => {
+  it('runtimeSession 无 getContextUsage 时应返回 unavailable', async () => {
     const rs = makeMockRuntimeSession()
     const session = new LongLivedSession({
       sessionId: 's2',
       runtimeSession: rs,
       events: { onMessage: () => {} },
     })
-    await expect(session.getContextUsage()).rejects.toThrow('not available')
+    const result = await session.getContextUsage()
+    expect(result).toEqual({
+      status: 'unavailable',
+      reason: 'sdk_not_supported',
+      message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+    })
   })
 })

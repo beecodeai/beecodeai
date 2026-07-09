@@ -108,9 +108,10 @@ export function SessionDetail() {
     void (async () => {
       try {
         const result = await client.session.getContextUsage({ session_id: sessionId })
-        if (result) {
-          setContextUsage({ used: result.totalTokens, total: result.maxTokens })
+        if (result.status === 'available' && result.usage) {
+          setContextUsage({ used: result.usage.totalTokens, total: result.usage.maxTokens })
         }
+        // unavailable: contextUsage 保持 null，ring 不渲染
       } catch (err) {
         console.error('[SessionDetail] Failed to load context usage:', err)
       }

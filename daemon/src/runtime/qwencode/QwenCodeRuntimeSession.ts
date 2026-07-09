@@ -13,7 +13,11 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Query } from '@qwen-code/sdk'
-import type { IRuntimeSession } from '../interface'
+import type {
+  IRuntimeSession,
+  RuntimeContextUsageAvailable,
+  RuntimeContextUsageResult,
+} from '../interface'
 
 /** QwenCodeRuntimeSession 初始化参数 */
 export interface QwenCodeSessionInit {
@@ -48,5 +52,22 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
 
   async close(): Promise<void> {
     await this.query.close()
+  }
+
+  /** 获取当前上下文窗口用量 */
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    const usage = await this.query.getContextUsage()
+    if (!usage) {
+      return {
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Qwen Code SDK getContextUsage() 返回空数据。',
+      }
+    }
+    return {
+      status: 'available',
+      level: 'full',
+      usage: usage as unknown as RuntimeContextUsageAvailable['usage'],
+    }
   }
 }
