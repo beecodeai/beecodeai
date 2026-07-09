@@ -251,6 +251,14 @@ export class ResourceMonitor {
     const scopes = this.resourceGuard.listActiveScopes()
     const now = Date.now()
 
+    // GC: remove states for sessions no longer in active scopes
+    const activeIds = new Set(scopes.map((s) => s.sessionId))
+    for (const sessionId of this.sessionStates.keys()) {
+      if (!activeIds.has(sessionId)) {
+        this.sessionStates.delete(sessionId)
+      }
+    }
+
     await this.checkDaemonPressure(now)
     await this.checkDaemonGrace(scopes, now)
     await this.checkPerSession(scopes, now)

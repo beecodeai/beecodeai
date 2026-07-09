@@ -94,6 +94,16 @@ function makeFakeGuard(scopes: RuntimeResourceScope[]) {
   } as any
 }
 
+/** 创建可变的 fake ResourceGuard（scopes 数组可外部修改以模拟 session 关闭） */
+function makeMutableGuard(initialScopes: RuntimeResourceScope[]) {
+  const scopes = [...initialScopes]
+  return {
+    scopes,
+    listActiveScopes: () => scopes,
+    daemonCgroupPath: '/sys/fs/cgroup',
+  } as any
+}
+
 describe('computeCpuPercent', () => {
   it('computes CPU percentage from delta', () => {
     const prev = { timestamp: 1000, stats: makeStats({ cpuUsageUsec: 0 }) }
@@ -419,6 +429,102 @@ describe('ResourceMonitor', () => {
       monitor.stop()
 
       expect(monitor.getSessionState('session-cleanup')).toBeUndefined()
+    })
+  })
+
+  describe('session state GC', () => {
+    it('removes stale state when scope is no longer active', async () => {
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-gc',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ cpuUsageUsec: 1000, cpuNrThrottled: 0 })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeMutableGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-gc')
+
+      const monitor = new ResourceMonitor(guard, registry, {
+        sampleIntervalMs: 10,
+        cpuSustainedWindowMs: 999_999,
+        graceMs: 999_999,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
+      })
+
+      monitor.start()
+      // 等采样建立 state
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      expect(monitor.getSessionState('session-gc')).toBeDefined()
+
+      // 模拟 session 关闭：从 active scopes 移除 scope
+      guard.scopes.length = 0
+
+      // 等下一次采样触发 GC
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      expect(monitor.getSessionState('session-gc')).toBeUndefined()
+
+      monitor.stop()
+    })
+
+    it('sessionId reuse starts from clean baseline after GC', async () => {
+      const scope1: RuntimeResourceScope = {
+        sessionId: 'session-reuse',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ cpuUsageUsec: 1000, cpuNrThrottled: 0 })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeMutableGuard([scope1])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-reuse')
+
+      const monitor = new ResourceMonitor(guard, registry, {
+        sampleIntervalMs: 10,
+        cpuSustainedWindowMs: 999_999,
+        graceMs: 999_999,
+        cpuMaxQuotaCores: 8,
+        cpuSaturationRatio: 0.9,
+      })
+
+      monitor.start()
+      // 采样两次，让 lastSample 有具体的值
+      await new Promise((resolve) => setTimeout(resolve, 60))
+
+      // 移除旧 scope，触发 GC
+      guard.scopes.length = 0
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      expect(monitor.getSessionState('session-reuse')).toBeUndefined()
+
+      // 创建同 sessionId 的新 scope（模拟 reopen）
+      const scope2: RuntimeResourceScope = {
+        sessionId: 'session-reuse',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ cpuUsageUsec: 5000, cpuNrThrottled: 0 })
+        },
+        async kill() {},
+        async close() {},
+      }
+      guard.scopes.push(scope2)
+      registry.registerEntry('session-reuse')
+
+      // 采样一次，验证新 state 的 lastSample 是新 session 的数据
+      await new Promise((resolve) => setTimeout(resolve, 60))
+
+      const newState = monitor.getSessionState('session-reuse')
+      expect(newState).toBeDefined()
+      // lastSample 应为当前 scope 的 stats 值（5000），而非旧 session 的 1000 残留
+      expect(newState!.lastSample!.stats.cpuUsageUsec).toBe(5000)
+
+      monitor.stop()
     })
   })
 
