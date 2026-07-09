@@ -1,7 +1,7 @@
 /**
  * Daemon 管理页面
  *
- * 展示 daemon 内部状态 + 系统内存 + Session 内存 + 重启 OpenCode Server。
+ * 展示 daemon 内部状态 + 系统内存 + Session 内存。
  */
 
 import {
@@ -64,7 +64,6 @@ export function DaemonPage() {
   const [memory, setMemory] = useState<DaemonMemory | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [restarting, setRestarting] = useState(false)
   const [showUnattributed, setShowUnattributed] = useState(false)
   const [closingSessions, setClosingSessions] = useState<Set<string>>(new Set())
   const visibleRef = useRef(true)
@@ -158,27 +157,6 @@ export function DaemonPage() {
         next.delete(sessionId)
         return next
       })
-    }
-  }
-
-  // ── restart opencode server ─────────────────────────────────────────
-
-  async function handleRestart() {
-    if (!window.confirm('确定要重启 OpenCode Server？已有 SSE 连接会断开。')) return
-    setRestarting(true)
-    try {
-      const client = getClient()
-      if (!client) {
-        toast.error('未连接 daemon')
-        return
-      }
-      const result = await client.daemon.restartOpencodeServer()
-      toast.success(`OpenCode Server 已重启（${result.providerCount} provider）`)
-      await fetchInfo()
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : '重启失败')
-    } finally {
-      setRestarting(false)
     }
   }
 
@@ -278,58 +256,6 @@ export function DaemonPage() {
                     label="管辖总量"
                     value={formatBytes(daemonManagedTotal)}
                   />
-                </div>
-                <div className="h-2 bg-muted" />
-              </>
-            )}
-
-            {/* ── OpenCode Server ──────────────────────────────────── */}
-            {info && (
-              <>
-                <div className="px-4 py-3 border-b border-border">
-                  <h2 className="text-sm font-semibold text-foreground">OpenCode Server</h2>
-                </div>
-                <div className="divide-y divide-border">
-                  <InfoRow
-                    icon={Server}
-                    label="状态"
-                    value={
-                      info.openCodeServer.running
-                        ? '运行中'
-                        : info.openCodeServer.initialized
-                          ? '已初始化（待启动）'
-                          : '未初始化'
-                    }
-                  />
-                  <InfoRow
-                    icon={Server}
-                    label="Provider 数"
-                    value={String(info.openCodeServer.providerCount)}
-                  />
-                  <InfoRow
-                    icon={Server}
-                    label="OpenCode Agent 数"
-                    value={String(info.opencodeAgentCount)}
-                  />
-                </div>
-                <div className="px-4 py-4">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="w-full"
-                    onClick={handleRestart}
-                    disabled={restarting}
-                  >
-                    {restarting ? (
-                      <Loader2 size={16} className="animate-spin mr-1.5" />
-                    ) : (
-                      <RefreshCw size={16} className="mr-1.5" />
-                    )}
-                    重启 OpenCode Server
-                  </Button>
-                  <p className="text-xs text-muted-foreground text-center mt-1">
-                    重新读取 provider 配置并重启 opencode 服务
-                  </p>
                 </div>
                 <div className="h-2 bg-muted" />
               </>
