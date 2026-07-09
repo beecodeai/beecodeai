@@ -177,6 +177,7 @@ export class AgentServer {
       registry: this.registry,
       router: this.router,
       pkg,
+      getResourceMonitorHealth: () => this.resourceMonitor?.getPsiHealth() ?? null,
     })
 
     this.httpServer = createServer(toNodeHandler(app))

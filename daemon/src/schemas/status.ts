@@ -8,4 +8,12 @@ export interface StatusResponse {
   sdk_version: string
   active_queries: number
   env: string
+  /** ResourceMonitor PSI 健康状态（monitor 未启动时不返回） */
+  resource_monitor?: {
+    psi: {
+      memory: 'unknown' | 'ok' | 'error'
+      io: 'unknown' | 'ok' | 'error'
+      path: string
+    }
+  }
 }

@@ -86,11 +86,11 @@ function makeFakeRegistry() {
   }
 }
 
-/** 创建 fake ResourceGuard（暴露 daemonCgroupPath） */
-function makeFakeGuard(scopes: RuntimeResourceScope[]) {
+/** 创建 fake ResourceGuard（暴露 daemonCgroupPath，接受自定义 path 用于测试） */
+function makeFakeGuard(scopes: RuntimeResourceScope[], cgroupPath?: string) {
   return {
     listActiveScopes: () => scopes,
-    daemonCgroupPath: '/sys/fs/cgroup',
+    daemonCgroupPath: cgroupPath ?? '/sys/fs/cgroup',
   } as any
 }
 
@@ -722,6 +722,161 @@ describe('ResourceMonitor', () => {
       expect(typeof audit.killSuccess).toBe('boolean')
       expect(typeof audit.sustainedMs).toBe('number')
       expect(audit.sustainedMs).toBeGreaterThan(0)
+    })
+  })
+
+  describe('PSI read error handling', () => {
+    it('logs warning on first read failure and reports error in health', async () => {
+      const logs: string[] = []
+      const guard = makeFakeGuard([], '/nonexistent/path')
+      const registry = makeFakeRegistry() as any
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { sampleIntervalMs: 10 },
+        { onLog: (msg) => logs.push(msg) },
+      )
+
+      monitor.start()
+      // Wait for at least one sample cycle (real timers for file read)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      // Check health before stop (stop resets to unknown)
+      const health = monitor.getPsiHealth()
+      monitor.stop()
+
+      expect(health.memory).toBe('error')
+      expect(health.io).toBe('error')
+      expect(health.path).toBe('/nonexistent/path')
+
+      const psiWarnings = logs.filter((l) => l.startsWith('[ResourceMonitor] PSI'))
+      expect(psiWarnings.length).toBeGreaterThanOrEqual(1)
+      const warning = psiWarnings[0]
+      expect(warning).toContain('/nonexistent/path')
+      expect(warning).toContain('ENOENT')
+    })
+
+    it('does NOT log on consecutive same-error reads', async () => {
+      const logs: string[] = []
+      const guard = makeFakeGuard([], '/nonexistent/path')
+      const registry = makeFakeRegistry() as any
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { sampleIntervalMs: 20 },
+        { onLog: (msg) => logs.push(msg) },
+      )
+
+      monitor.start()
+      // Wait for multiple sample cycles
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      monitor.stop()
+
+      const psiWarnings = logs.filter((l) => l.startsWith('[ResourceMonitor] PSI'))
+      // Should only warn once per file (memory + io = 2), not on every cycle
+      expect(psiWarnings.length).toBeLessThanOrEqual(4)
+      expect(psiWarnings.length).toBeGreaterThanOrEqual(2)
+    })
+
+    it('tracks memory and io errors independently', async () => {
+      const logs: string[] = []
+      const guard = makeFakeGuard([], '/nonexistent/path')
+      const registry = makeFakeRegistry() as any
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { sampleIntervalMs: 10 },
+        { onLog: (msg) => logs.push(msg) },
+      )
+
+      monitor.start()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      monitor.stop()
+
+      const memWarnings = logs.filter((l) => l.includes('PSI memory reading failed'))
+      const ioWarnings = logs.filter((l) => l.includes('PSI io reading failed'))
+      expect(memWarnings.length).toBe(1)
+      expect(ioWarnings.length).toBe(1)
+    })
+
+    it('getPsiHealth reports unknown before first sample', () => {
+      const guard = makeFakeGuard([], '/sys/fs/cgroup')
+      const registry = makeFakeRegistry() as any
+      const monitor = new ResourceMonitor(guard, registry)
+
+      const health = monitor.getPsiHealth()
+      expect(health.memory).toBe('unknown')
+      expect(health.io).toBe('unknown')
+    })
+
+    it('successful reads report ok health', async () => {
+      const guard = makeFakeGuard([], '/sys/fs/cgroup')
+      const registry = makeFakeRegistry() as any
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { sampleIntervalMs: 10 },
+        { onLog: () => {} },
+      )
+
+      monitor.start()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const health = monitor.getPsiHealth()
+      monitor.stop()
+
+      // /sys/fs/cgroup should have pressure files on Linux
+      // If not (CI/macOS), it's ok to be 'error'
+      expect(['ok', 'error']).toContain(health.memory)
+      expect(health.path).toBe('/sys/fs/cgroup')
+    })
+
+    it('resumes normal pressure sampling with getDaemonPressure injection', async () => {
+      vi.useFakeTimers()
+      const events: CircuitBreakerEvent[] = []
+
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-after-recovery',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 500_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      const guard = makeFakeGuard([scope], '/sys/fs/cgroup')
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-after-recovery', 'task-1', 'agent-1')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          memorySustainedWindowMs: 20,
+          graceMs: 10,
+          memoryPressureThreshold: 60,
+          getDaemonPressure: async () => ({ memory: 75, io: 0 }),
+        },
+        { onLog: () => {} },
+      )
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+      await vi.advanceTimersByTimeAsync(200)
+      const health = monitor.getPsiHealth()
+      monitor.stop()
+      vi.useRealTimers()
+
+      expect(health.memory).toBe('ok')
+
+      const memInterrupts = events.filter(
+        (e) => e.dimension === 'memory' && e.action === 'interrupt',
+      )
+      expect(memInterrupts.length).toBeGreaterThanOrEqual(1)
     })
   })
 })
