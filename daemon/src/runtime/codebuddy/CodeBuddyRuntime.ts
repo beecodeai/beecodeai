@@ -42,6 +42,35 @@ const CODEBUDDY_DISABLED_TOOLS = [
   'CronList',
 ]
 
+/**
+ * 运行时注入 CodeBuddy Session 的 stderr 回调，将 CLI 子进程 stderr
+ * 实时转发到 daemon 日志（日志格式与 Claude Runtime 一致）。
+ *
+ * V2 SessionOptions 缺少 stderr 回调字段（V1 Options 有），但 SDK 内部
+ * ProcessTransport 已支持 options.stderr 实时转发。此处通过运行时访问
+ * private _transport 注入回调，弥补类型声明缺口。
+ *
+ * 时序保证：createSession()/resumeSession() 仅创建 transport 未启动进程，
+ * 注入在进程 spawn 之前完成，不会丢失 stderr 数据。
+ */
+function installCodeBuddyStderr(cbSession: unknown, sessionId: string): void {
+  try {
+    const transport = (cbSession as Record<string, unknown>)?._transport
+    if (transport && typeof transport === 'object' && 'options' in transport) {
+      ;((transport as Record<string, unknown>).options as Record<string, unknown>).stderr = (
+        data: string,
+      ): void => {
+        const text = data.endsWith('\n') ? data.slice(0, -1) : data
+        for (const line of text.split('\n')) {
+          if (line) console.error(`[sdk:stderr session=${sessionId}] ${line}`)
+        }
+      }
+    }
+  } catch {
+    // best-effort: stderr 注入失败不应影响 session 创建
+  }
+}
+
 export class CodeBuddyRuntime implements IRuntime {
   readonly id = 'codebuddy'
   readonly name = 'CodeBuddy'
@@ -71,12 +100,8 @@ export class CodeBuddyRuntime implements IRuntime {
 
     // 构建 SessionOptions（对标 buildAgentSdkOptions）
     //
-    // 注意：V2 SessionOptions 无 stderr 回调字段（V1 Options 有）。SDK 内部
-    // ProcessTransport 会将 CLI stderr 缓冲在 _stderrBuffer 中（最多 4KB），
-    // 仅在进程退出时附加到 closeReason。正常运行时 stderr 不实时输出。
-    // 运行时错误通过 stream 中的 ErrorMessage（type:'error'）暴露；
-    // CLI 启动/崩溃错误只能从进程退出码 + closeReason 诊断。
-    // 后续可追踪上游是否给 V2 SessionOptions 加 stderr 回调。
+    // stderr 实时转发通过 installCodeBuddyStderr() 运行时注入 SDK 内部
+    // ProcessTransport.options.stderr 实现（V2 SessionOptions 缺失此字段）。
     const sessionOptions: SessionOptions = {
       model: cleanModel || undefined,
       cwd: opts.workdir,
@@ -111,6 +136,7 @@ export class CodeBuddyRuntime implements IRuntime {
     if (opts.extSessionId) {
       try {
         cbSession = unstable_v2_resumeSession(opts.extSessionId, sessionOptions)
+        installCodeBuddyStderr(cbSession, opts.sessionId)
         await cbSession.connect()
       } catch (err) {
         // resume 失败（本地历史被清理/换机器/配置变更）→ 清理失败的 session + fallback 新建
@@ -124,9 +150,11 @@ export class CodeBuddyRuntime implements IRuntime {
           err instanceof Error ? err.message : String(err),
         )
         cbSession = unstable_v2_createSession(sessionOptions)
+        installCodeBuddyStderr(cbSession, opts.sessionId)
       }
     } else {
       cbSession = unstable_v2_createSession(sessionOptions)
+      installCodeBuddyStderr(cbSession, opts.sessionId)
     }
 
     return new CodeBuddyRuntimeSession({
