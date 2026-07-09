@@ -119,4 +119,22 @@ describe('ScopedRuntimeSession', () => {
     await wrapped.close()
     expect(inner.closeCalled).toBe(true)
   })
+
+  it('close() does not throw and still cleans up when inner.close() throws', async () => {
+    const inner = {
+      ...createMockSession(),
+      async close() {
+        throw new Error('simulated close failure')
+      },
+    }
+    const scope = createMockScope()
+    const wrapped = new ScopedRuntimeSession(inner, scope)
+
+    // Should not throw
+    await wrapped.close()
+
+    // Cleanup should still run despite inner.close() failing
+    expect(scope.killCalls).toBe(1)
+    expect(scope.closeCalls).toBe(1)
+  })
 })
