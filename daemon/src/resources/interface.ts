@@ -26,6 +26,9 @@ export interface RuntimeResourceScope {
 
   /** 等待 cgroup 内进程退出并删除 cgroup 目录 */
   close(): Promise<void>
+
+  /** 检查 scope 是否仍可用（cgroup 目录存在 / Noop 永远 alive）。用于幂等复用前的防 stale 检查。 */
+  isAlive(): Promise<boolean>
 }
 
 /** 资源累计指标（cgroup 原始值，非速率/百分比） */

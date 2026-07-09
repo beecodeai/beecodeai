@@ -8,7 +8,7 @@
  * - close: 轮询 cgroup.procs → rmdir
  */
 
-import { readFile, rmdir, writeFile } from 'node:fs/promises'
+import { readFile, rmdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ResourceStats, RuntimeResourceScope } from './interface'
 import {
@@ -33,6 +33,15 @@ export class CgroupResourceScope implements RuntimeResourceScope {
   constructor(cgroupPath: string, sessionId: string) {
     this.cgroupPath = cgroupPath
     this.sessionId = sessionId
+  }
+
+  async isAlive(): Promise<boolean> {
+    try {
+      await stat(this.cgroupPath)
+      return true
+    } catch {
+      return false
+    }
   }
 
   async attachPid(pid: number): Promise<void> {

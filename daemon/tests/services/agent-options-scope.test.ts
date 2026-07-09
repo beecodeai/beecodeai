@@ -35,6 +35,9 @@ function fakeScope(): RuntimeResourceScope {
       }
     },
     async close() {},
+    async isAlive() {
+      return true
+    },
   }
 }
 

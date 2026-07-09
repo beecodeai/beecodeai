@@ -229,6 +229,7 @@ describe('createOpencodeCompatibleSession', () => {
       stats: async () => makeStats(),
       kill: async () => {},
       close: async () => {},
+      isAlive: async () => true,
     }
 
     mockCreatePerSessionServer.mockResolvedValue({
@@ -253,6 +254,7 @@ describe('createOpencodeCompatibleSession', () => {
       stats: async () => makeStats(),
       kill: async () => {},
       close: async () => {},
+      isAlive: async () => true,
     }
 
     mockCreatePerSessionServer.mockResolvedValue({
@@ -278,6 +280,7 @@ describe('createOpencodeCompatibleSession', () => {
       stats: async () => makeStats(),
       kill: async () => {},
       close: async () => {},
+      isAlive: async () => true,
     }
 
     // server has no pid

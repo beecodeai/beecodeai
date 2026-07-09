@@ -184,6 +184,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([highCpuScope])
@@ -252,6 +255,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       // session-B: CPU 95%（更高）
@@ -265,6 +271,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([scopeA, scopeB])
@@ -311,6 +320,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([lowCpuScope])
@@ -347,6 +359,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([scope])
@@ -400,6 +415,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([scope])
@@ -442,6 +460,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([scope])
@@ -497,6 +518,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       // scope-B: growing IO delta
@@ -520,6 +544,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([scopeA, scopeB])
@@ -569,6 +596,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const scopeB: RuntimeResourceScope = {
@@ -579,6 +609,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([scopeA, scopeB])
@@ -633,6 +666,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([scope])
@@ -673,6 +709,9 @@ describe('ResourceMonitor', () => {
         },
         async kill() {},
         async close() {},
+        async isAlive() {
+          return true
+        },
       }
 
       const guard = makeFakeGuard([scope])
