@@ -315,7 +315,6 @@ export class AgentServer {
     const resourceGuard = getResourceGuard()
 
     const auditCallback = async (info: AuditInfo): Promise<void> => {
-      // 构建面向 Agent 的审计消息（包含所有必需字段）
       const dimensionLabels: Record<string, string> = {
         cpu: 'CPU 持续满载',
         memory: '内存持续高压',
@@ -328,8 +327,31 @@ export class AgentServer {
         .map(([k, v]) => `- ${k}: ${typeof v === 'number' ? v.toFixed(1) : v}`)
         .join('\n')
 
+      const isKill = info.action === 'kill'
+      const sectionHeader = isKill
+        ? `⚠️ 资源熔断：你的会话因 **${label}** 被系统终止。`
+        : `⚠️ 资源熔断：daemon **${label}** 已触发，已 interrupt 会话，但 grace 期间会话已关闭，未执行 kill。`
+
+      const actionLines = isKill
+        ? [
+            `**处置动作**`,
+            `- 动作: ${info.action}`,
+            `- kill 成功: ${info.killSuccess ? '是' : '否'}`,
+          ]
+        : [
+            `**处置动作**`,
+            `- 动作: victim-vanished（victim 在 grace 期间已关闭/结束/被清理，未执行 kill）`,
+          ]
+
+      const footerLines = isKill
+        ? [
+            `请检查是否有死循环、无限递归、内存泄漏、或资源密集型操作未正常结束。`,
+            `修复后重新启动会话即可继续。`,
+          ]
+        : [`若 daemon 资源压力仍持续，将重新选择会话处理（interrupt→grace→kill）。`]
+
       const msg = [
-        `⚠️ 资源熔断：你的会话因 **${label}** 被系统终止。`,
+        sectionHeader,
         ``,
         `**会话信息**`,
         `- sessionId: ${info.sessionId}`,
@@ -342,12 +364,9 @@ export class AgentServer {
         metricLines,
         `- 持续时长: ${(info.sustainedMs / 1000).toFixed(1)}s`,
         ``,
-        `**处置动作**`,
-        `- 动作: ${info.action}`,
-        `- kill 成功: ${info.killSuccess ? '是' : '否'}`,
+        ...actionLines,
         ``,
-        `请检查是否有死循环、无限递归、内存泄漏、或资源密集型操作未正常结束。`,
-        `修复后重新启动会话即可继续。`,
+        ...footerLines,
       ].join('\n')
 
       this.writeResourceBreakerComment(msg, info.taskId)

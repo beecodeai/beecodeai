@@ -756,6 +756,90 @@ describe('ResourceMonitor', () => {
       // B 不应被杀
       expect(memKills.every((e) => e.sessionId === 'session-grace-a')).toBe(true)
     })
+
+    it('victim vanished during grace: writes audit, does NOT kill new victim', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const audits: AuditInfo[] = []
+      const logs: string[] = []
+
+      const scopeA: RuntimeResourceScope = {
+        sessionId: 'session-v-a',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 500_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+      const scopeB: RuntimeResourceScope = {
+        sessionId: 'session-v-b',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 200_000_000 })
+        },
+        async kill() {},
+        async close() {},
+      }
+
+      let activeScopes = [scopeA, scopeB]
+      const guard = {
+        listActiveScopes: () => activeScopes,
+        daemonCgroupPath: '/sys/fs/cgroup',
+      } as any
+
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-v-a', 'task-a', 'agent-a')
+      registry.registerEntry('session-v-b', 'task-b', 'agent-b')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          memorySustainedWindowMs: 20,
+          graceMs: 10,
+          memoryPressureThreshold: 60,
+          getDaemonPressure: async () => ({ memory: 80, io: 0 }),
+        },
+        {
+          onAudit: async (info) => audits.push(info),
+          onLog: (msg) => logs.push(msg),
+          getRuntimeType: () => 'claude',
+        },
+      )
+
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      monitor.start()
+
+      await vi.advanceTimersByTimeAsync(30)
+
+      const interrupts = events.filter((e) => e.dimension === 'memory' && e.action === 'interrupt')
+      expect(interrupts.length).toBeGreaterThanOrEqual(1)
+      expect(interrupts[0].sessionId).toBe('session-v-a')
+
+      activeScopes = [scopeB]
+      registry.entries.delete('session-v-a')
+
+      await vi.advanceTimersByTimeAsync(10)
+
+      monitor.stop()
+
+      const vanished = audits.filter((a) => a.action === 'victim-vanished')
+      expect(vanished.length).toBeGreaterThanOrEqual(1)
+      expect(vanished[0].sessionId).toBe('session-v-a')
+      expect(vanished[0].taskId).toBe('task-a')
+      expect(vanished[0].agentId).toBe('agent-a')
+      expect(vanished[0].dimension).toBe('memory')
+      expect(vanished[0].runtimeType).toBe('claude')
+      expect(vanished[0].killSuccess).toBeUndefined()
+      expect(vanished[0].sustainedMs).toBeGreaterThan(0)
+      expect(typeof vanished[0].metrics.daemonMemoryPressureFullAvg10).toBe('number')
+
+      expect(logs.some((l) => l.includes('vanished'))).toBe(true)
+
+      const kills = events.filter((e) => e.action === 'kill')
+      expect(kills.length).toBe(0)
+    })
   })
 
   describe('Noop scope handling', () => {

@@ -81,6 +81,11 @@ interface DaemonGraceState {
   interruptedAt: number | null
   interruptedDimension: 'memory' | 'io' | null
   victimSessionId: string | null
+  victimTaskId: string | null
+  victimAgentId: string | null
+  runtimeType: string | null
+  interruptMetrics: Record<string, number | string> | null
+  interruptSustainedMs: number | null
   /** interrupt 时的 IO delta（用于审计） */
   ioDeltaAtInterrupt?: number
 }
@@ -102,8 +107,8 @@ export interface AuditInfo {
   dimension: CircuitBreakerDimension
   metrics: Record<string, number | string>
   sustainedMs: number
-  action: 'kill'
-  killSuccess: boolean
+  action: 'kill' | 'victim-vanished'
+  killSuccess?: boolean
 }
 
 export interface ResourceMonitorConfig {
@@ -251,6 +256,11 @@ export class ResourceMonitor {
     interruptedAt: null,
     interruptedDimension: null,
     victimSessionId: null,
+    victimTaskId: null,
+    victimAgentId: null,
+    runtimeType: null,
+    interruptMetrics: null,
+    interruptSustainedMs: null,
   }
   /** PSI 错误追踪：key = "path:filename:errorCode" → 首次发生时间 */
   private readonly psiErrorKeys = new Map<string, number>()
@@ -305,7 +315,16 @@ export class ResourceMonitor {
     this.sessionStates.clear()
     this.memoryPressureSince = null
     this.ioPressureSince = null
-    this.daemonGrace = { interruptedAt: null, interruptedDimension: null, victimSessionId: null }
+    this.daemonGrace = {
+      interruptedAt: null,
+      interruptedDimension: null,
+      victimSessionId: null,
+      victimTaskId: null,
+      victimAgentId: null,
+      runtimeType: null,
+      interruptMetrics: null,
+      interruptSustainedMs: null,
+    }
     this.psiErrorKeys.clear()
     this.psiHealth = { memory: 'unknown', io: 'unknown' }
     this.lastDaemonPressure = null
@@ -467,9 +486,33 @@ export class ResourceMonitor {
             true,
             this.daemonGrace.ioDeltaAtInterrupt,
           )
+        } else {
+          // victim 在 grace 期间消失 → 记录审计/日志，不杀新 victim
+          this.callbacks.onLog?.(
+            `[ResourceMonitor] ${dim} daemon grace: victim ${victimId} vanished during grace period, not killed (pressure=${stillUnderPressure})`,
+          )
+          await this.auditVictimVanished()
+        }
+      } else {
+        // 压力已恢复且 victim 不在 scopes → 打日志即可，不写 comment
+        const victimId = this.daemonGrace.victimSessionId!
+        const victim = scopes.find((s) => s.sessionId === victimId)
+        if (!victim) {
+          this.callbacks.onLog?.(
+            `[ResourceMonitor] ${dim} daemon grace: victim ${victimId} vanished during grace period, pressure recovered, not killed`,
+          )
         }
       }
-      this.daemonGrace = { interruptedAt: null, interruptedDimension: null, victimSessionId: null }
+      this.daemonGrace = {
+        interruptedAt: null,
+        interruptedDimension: null,
+        victimSessionId: null,
+        victimTaskId: null,
+        victimAgentId: null,
+        runtimeType: null,
+        interruptMetrics: null,
+        interruptSustainedMs: null,
+      }
       return
     }
 
@@ -597,8 +640,22 @@ export class ResourceMonitor {
         interruptedAt: now,
         interruptedDimension: dimension,
         victimSessionId: sessionId,
+        victimTaskId: null,
+        victimAgentId: null,
+        runtimeType: null,
+        interruptMetrics: null,
+        interruptSustainedMs: null,
         ioDeltaAtInterrupt: ioDelta,
       }
+
+      // 捕获审计上下文（registry entry 可能在 grace 期间消失）
+      const entry = this.registry.get(sessionId)
+      const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
+      this.daemonGrace.victimTaskId = entry?.taskId ?? null
+      this.daemonGrace.victimAgentId = entry?.agentId ?? null
+      this.daemonGrace.runtimeType = runtimeType
+      this.daemonGrace.interruptMetrics = metrics
+      this.daemonGrace.interruptSustainedMs = sustainedMs
       return
     }
 
@@ -648,6 +705,30 @@ export class ResourceMonitor {
       /* best-effort */
     }
     this.sessionStates.delete(sessionId)
+  }
+
+  /** victim 在 daemon grace 期间消失 → 写审计 comment */
+  private async auditVictimVanished(): Promise<void> {
+    if (!this.callbacks.onAudit) return
+    const taskId = this.daemonGrace.victimTaskId
+    const sessionId = this.daemonGrace.victimSessionId
+    const dim = this.daemonGrace.interruptedDimension
+    if (!taskId || !sessionId || !dim) return
+
+    await this.callbacks
+      .onAudit({
+        sessionId,
+        taskId,
+        agentId: this.daemonGrace.victimAgentId ?? '',
+        runtimeType: this.daemonGrace.runtimeType ?? 'unknown',
+        dimension: dim,
+        metrics: this.daemonGrace.interruptMetrics ?? {},
+        sustainedMs: this.daemonGrace.interruptSustainedMs ?? 0,
+        action: 'victim-vanished',
+      })
+      .catch(() => {
+        /* best-effort */
+      })
   }
 
   // ─── per-session CPU/pids 监控 ────────────────────────────────
