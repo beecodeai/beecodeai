@@ -471,7 +471,7 @@ describe('ResourceMonitor', () => {
       monitor.stop()
     })
 
-    it('sessionId reuse starts from clean baseline after GC', async () => {
+    it('sessionId reuse with immediate reopen gets fresh baseline', async () => {
       const scope1: RuntimeResourceScope = {
         sessionId: 'session-reuse',
         async attachPid() {},
@@ -495,15 +495,10 @@ describe('ResourceMonitor', () => {
       })
 
       monitor.start()
-      // 采样两次，让 lastSample 有具体的值
+      // 采样，让 state 建立并获取 lastSample
       await new Promise((resolve) => setTimeout(resolve, 60))
 
-      // 移除旧 scope，触发 GC
-      guard.scopes.length = 0
-      await new Promise((resolve) => setTimeout(resolve, 60))
-      expect(monitor.getSessionState('session-reuse')).toBeUndefined()
-
-      // 创建同 sessionId 的新 scope（模拟 reopen）
+      // 用新 scope 原子替换旧 scope（不经过 GC 空窗，模拟立即 reopen）
       const scope2: RuntimeResourceScope = {
         sessionId: 'session-reuse',
         async attachPid() {},
@@ -513,15 +508,14 @@ describe('ResourceMonitor', () => {
         async kill() {},
         async close() {},
       }
-      guard.scopes.push(scope2)
-      registry.registerEntry('session-reuse')
+      guard.scopes[0] = scope2
 
-      // 采样一次，验证新 state 的 lastSample 是新 session 的数据
+      // 采样，应通过 scopeRef !== scope 检测，重建 fresh baseline
       await new Promise((resolve) => setTimeout(resolve, 60))
 
       const newState = monitor.getSessionState('session-reuse')
       expect(newState).toBeDefined()
-      // lastSample 应为当前 scope 的 stats 值（5000），而非旧 session 的 1000 残留
+      // lastSample 应为新 scope 的 stats 值（5000），非旧 scope 的 1000 残留
       expect(newState!.lastSample!.stats.cpuUsageUsec).toBe(5000)
 
       monitor.stop()
