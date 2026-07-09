@@ -95,6 +95,12 @@ export interface ResourceMonitorConfig {
   ioSustainedWindowMs?: number
   pidsMax?: number
   pidsThresholdRatio?: number
+  /**
+   * daemon 级压力采样回调（依赖注入，用于测试可控性）。
+   *
+   * 不提供时默认从 cgroup 文件读 real PSI；测试可通过注入返回合成值。
+   */
+  getDaemonPressure?: () => Promise<{ memory: number; io: number }>
 }
 
 export interface ResourceMonitorCallbacks {
@@ -205,7 +211,8 @@ export class ResourceMonitor {
       ioSustainedWindowMs: config.ioSustainedWindowMs ?? 30_000,
       pidsMax: config.pidsMax ?? 512,
       pidsThresholdRatio: config.pidsThresholdRatio ?? 0.9,
-    }
+      getDaemonPressure: config.getDaemonPressure,
+    } as Required<ResourceMonitorConfig>
     this.callbacks = callbacks
     this.daemonCgroupPath = resourceGuard.daemonCgroupPath
   }
@@ -252,19 +259,29 @@ export class ResourceMonitor {
   // ─── daemon 级内存/IO 监控 ─────────────────────────────────────
 
   private async checkDaemonPressure(now: number): Promise<void> {
-    const memPressure = await readDaemonMemoryPressure(this.daemonCgroupPath)
-    const ioPressure = await readDaemonIoPressure(this.daemonCgroupPath)
+    const { memory, io } = await this.readDaemonPressure()
 
-    if (memPressure >= this.config.memoryPressureThreshold) {
+    if (memory >= this.config.memoryPressureThreshold) {
       if (!this.memoryPressureSince) this.memoryPressureSince = now
     } else {
       this.memoryPressureSince = null
     }
 
-    if (ioPressure >= this.config.ioPressureThreshold) {
+    if (io >= this.config.ioPressureThreshold) {
       if (!this.ioPressureSince) this.ioPressureSince = now
     } else {
       this.ioPressureSince = null
+    }
+  }
+
+  /** 读 daemon 级资源压力（优先用注入回调，fallback 到 cgroup 文件） */
+  private async readDaemonPressure(): Promise<{ memory: number; io: number }> {
+    if (this.config.getDaemonPressure) {
+      return this.config.getDaemonPressure()
+    }
+    return {
+      memory: await readDaemonMemoryPressure(this.daemonCgroupPath),
+      io: await readDaemonIoPressure(this.daemonCgroupPath),
     }
   }
 
@@ -377,16 +394,17 @@ export class ResourceMonitor {
   ): Promise<void> {
     const sessionId = scope.sessionId
     const stats = await scope.stats()
+    const currentPressure = await this.readDaemonPressure()
 
     const metrics: Record<string, number | string> = {}
     if (dimension === 'memory') {
-      metrics.daemonMemoryPressureFullAvg10 = await readDaemonMemoryPressure(this.daemonCgroupPath)
+      metrics.daemonMemoryPressureFullAvg10 = currentPressure.memory
       metrics.memoryPressureThreshold = this.config.memoryPressureThreshold
       metrics.victimAnonBytes = stats.memoryAnon
       const sustainedSince = this.memoryPressureSince ?? now
       metrics.sustainedMs = now - sustainedSince
     } else {
-      metrics.daemonIoPressureFullAvg10 = await readDaemonIoPressure(this.daemonCgroupPath)
+      metrics.daemonIoPressureFullAvg10 = currentPressure.io
       metrics.ioPressureThreshold = this.config.ioPressureThreshold
       metrics.victimIoDeltaBytes = ioDelta ?? 0
       const sustainedSince = this.ioPressureSince ?? now
