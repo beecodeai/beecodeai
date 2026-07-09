@@ -66,7 +66,13 @@ export class KimiCodeRuntime implements IRuntime {
     }
 
     // 构造 harness（同步读 KIMI_MODEL_* 入内存 config）
-    const harness = createKimiHarness({})
+    let harness: ReturnType<typeof createKimiHarness>
+    try {
+      harness = createKimiHarness({})
+    } catch (e) {
+      console.error('[KimiCodeRuntime] createKimiHarness failed:', e)
+      throw new Error(`KimiCode harness creation failed: ${(e as Error).message}`)
+    }
 
     // 不传 model：KIMI_MODEL_* 环境变量已通过 applyEnvModelConfig 注入
     // config.models.__kimi_env_model__（内含 KIMI_MODEL_NAME 作为 API 侧模型名）。
