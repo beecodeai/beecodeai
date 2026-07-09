@@ -43,6 +43,8 @@ interface DimensionGraceState {
 /** session 监控状态（per-dimension 隔离） */
 interface SessionMonitorState {
   sessionId: string
+  /** 创建该 state 时对应的 scope（用于检测 scope 替换，如 reopen 场景） */
+  scopeRef: RuntimeResourceScope
   lastSample: SamplePoint | null
   /** 各维度持续异常的起始时间 */
   saturatedSince: Record<CircuitBreakerDimension, number | null>
@@ -250,6 +252,14 @@ export class ResourceMonitor {
   private async sampleAndCheck(): Promise<void> {
     const scopes = this.resourceGuard.listActiveScopes()
     const now = Date.now()
+
+    // GC: remove states for sessions no longer in active scopes
+    const activeIds = new Set(scopes.map((s) => s.sessionId))
+    for (const sessionId of this.sessionStates.keys()) {
+      if (!activeIds.has(sessionId)) {
+        this.sessionStates.delete(sessionId)
+      }
+    }
 
     await this.checkDaemonPressure(now)
     await this.checkDaemonGrace(scopes, now)
@@ -593,9 +603,10 @@ export class ResourceMonitor {
   } | null> {
     const sessionId = scope.sessionId
     let state = this.sessionStates.get(sessionId)
-    if (!state) {
+    if (!state || state.scopeRef !== scope) {
       state = {
         sessionId,
+        scopeRef: scope,
         lastSample: null,
         saturatedSince: { cpu: null, memory: null, io: null, pids: null },
         dimensionState: createDimensionStates(),
