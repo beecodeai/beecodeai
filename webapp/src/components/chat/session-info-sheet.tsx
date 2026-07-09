@@ -26,6 +26,7 @@ interface SessionInfoSheetProps {
   model?: string
   workdir?: string
   contextUsage: { used: number; total: number } | null
+  contextUsageMessage?: string | null
   gitInfo?: GitInfo | null
   memoryUsage?: { rss_bytes: number; process_count: number } | null
 }
@@ -42,6 +43,7 @@ export function SessionInfoSheet({
   model,
   workdir,
   contextUsage,
+  contextUsageMessage,
   gitInfo,
   memoryUsage,
 }: SessionInfoSheetProps) {
@@ -103,7 +105,7 @@ export function SessionInfoSheet({
           )}
 
           {/* Context Usage */}
-          {contextUsage && contextUsage.total > 0 && (
+          {contextUsage && contextUsage.total > 0 ? (
             <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-sm font-medium text-foreground">上下文用量</span>
@@ -127,7 +129,14 @@ export function SessionInfoSheet({
                 />
               </div>
             </div>
-          )}
+          ) : contextUsageMessage ? (
+            <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
+              <span className="text-sm font-medium text-foreground">上下文用量</span>
+              <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                {contextUsageMessage}
+              </p>
+            </div>
+          ) : null}
 
           {/* Workdir */}
           {workdir && (

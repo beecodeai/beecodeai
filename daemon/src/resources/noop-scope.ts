@@ -48,8 +48,23 @@ export class NoopResourceScope implements RuntimeResourceScope {
       cpuNrThrottled: 0,
       memoryCurrent: 0,
       memoryPeak: 0,
+      memoryAnon: 0,
+      memoryFile: 0,
+      memoryEvents: { high: 0, max: 0, oom: 0, oomKill: 0, oomGroupKill: 0 },
       pidsCurrent: 0,
       ioStats: [],
+      cpuPressure: {
+        some: { avg10: 0, avg60: 0, avg300: 0, total: 0 },
+        full: { avg10: 0, avg60: 0, avg300: 0, total: 0 },
+      },
+      memoryPressure: {
+        some: { avg10: 0, avg60: 0, avg300: 0, total: 0 },
+        full: { avg10: 0, avg60: 0, avg300: 0, total: 0 },
+      },
+      ioPressure: {
+        some: { avg10: 0, avg60: 0, avg300: 0, total: 0 },
+        full: { avg10: 0, avg60: 0, avg300: 0, total: 0 },
+      },
     }
   }
 

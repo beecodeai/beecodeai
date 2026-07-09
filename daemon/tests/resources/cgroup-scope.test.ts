@@ -84,6 +84,76 @@ describe('CgroupResourceScope', () => {
       expect(stats.ioStats[0].device).toBe('8:0')
     })
 
+    it('reads memory.stat anon/file, memory.events, and pressure files', async () => {
+      await writeFile(
+        join(tmpCgroup, 'cpu.stat'),
+        'usage_usec 100000\nnr_throttled 2\nthrottled_usec 5000\n',
+      )
+      await writeFile(join(tmpCgroup, 'memory.current'), '1048576')
+      await writeFile(join(tmpCgroup, 'memory.peak'), '2097152')
+      await writeFile(join(tmpCgroup, 'memory.stat'), 'anon 524288\nfile 262144\nkernel 131072\n')
+      await writeFile(join(tmpCgroup, 'memory.events'), 'high 3\nmax 0\noom 0\noom_kill 0\n')
+      await writeFile(join(tmpCgroup, 'pids.current'), '42')
+      await writeFile(
+        join(tmpCgroup, 'io.stat'),
+        '8:0 rbytes=1000 wbytes=2000 rios=10 wios=20 dbytes=0 dios=0\n',
+      )
+      await writeFile(
+        join(tmpCgroup, 'cpu.pressure'),
+        'some avg10=5.00 avg60=2.00 avg300=1.00 total=10000\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n',
+      )
+      await writeFile(
+        join(tmpCgroup, 'memory.pressure'),
+        'some avg10=10.00 avg60=5.00 avg300=2.00 total=20000\nfull avg10=3.00 avg60=1.00 avg300=0.50 total=5000\n',
+      )
+      await writeFile(
+        join(tmpCgroup, 'io.pressure'),
+        'some avg10=1.00 avg60=0.50 avg300=0.20 total=3000\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n',
+      )
+
+      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
+      const stats = await scope.stats()
+
+      // existing fields
+      expect(stats.cpuUsageUsec).toBe(100000)
+      expect(stats.memoryCurrent).toBe(1048576)
+      expect(stats.memoryPeak).toBe(2097152)
+      expect(stats.pidsCurrent).toBe(42)
+
+      // new fields: memory.stat
+      expect(stats.memoryAnon).toBe(524288)
+      expect(stats.memoryFile).toBe(262144)
+
+      // new fields: memory.events
+      expect(stats.memoryEvents.high).toBe(3)
+      expect(stats.memoryEvents.max).toBe(0)
+      expect(stats.memoryEvents.oom).toBe(0)
+      expect(stats.memoryEvents.oomKill).toBe(0)
+      expect(stats.memoryEvents.oomGroupKill).toBe(0)
+
+      // new fields: pressure
+      expect(stats.cpuPressure.some.avg10).toBeCloseTo(5.0)
+      expect(stats.memoryPressure.some.avg10).toBeCloseTo(10.0)
+      expect(stats.memoryPressure.full.avg10).toBeCloseTo(3.0)
+      expect(stats.ioPressure.some.avg10).toBeCloseTo(1.0)
+    })
+
+    it('handles missing new files gracefully (defaults to zero)', async () => {
+      await writeFile(join(tmpCgroup, 'cpu.stat'), 'usage_usec 0\n')
+      await writeFile(join(tmpCgroup, 'memory.current'), '0')
+      await writeFile(join(tmpCgroup, 'pids.current'), '0')
+      await writeFile(join(tmpCgroup, 'io.stat'), '')
+
+      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
+      const stats = await scope.stats()
+
+      expect(stats.memoryAnon).toBe(0)
+      expect(stats.memoryFile).toBe(0)
+      expect(stats.memoryEvents.high).toBe(0)
+      expect(stats.cpuPressure.some.avg10).toBe(0)
+      expect(stats.memoryPressure.full.total).toBe(0)
+    })
+
     it('handles missing memory.peak gracefully', async () => {
       await writeFile(join(tmpCgroup, 'cpu.stat'), 'usage_usec 0\n')
       await writeFile(join(tmpCgroup, 'memory.current'), '0')

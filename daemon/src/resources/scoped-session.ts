@@ -13,14 +13,23 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession } from '../runtime/interface'
 import type { RuntimeResourceScope } from './interface'
 
+/** scope 清理完成后的回调（用于注销多 session 注册表） */
+export type ScopeCleanupCallback = (sessionId: string) => void
+
 export class ScopedRuntimeSession implements IRuntimeSession {
   private readonly inner: IRuntimeSession
   private readonly scope: RuntimeResourceScope
+  private readonly onScopeCleanup?: ScopeCleanupCallback
   private cleanedUp = false
 
-  constructor(inner: IRuntimeSession, scope: RuntimeResourceScope) {
+  constructor(
+    inner: IRuntimeSession,
+    scope: RuntimeResourceScope,
+    onScopeCleanup?: ScopeCleanupCallback,
+  ) {
     this.inner = inner
     this.scope = scope
+    this.onScopeCleanup = onScopeCleanup
   }
 
   get sessionId(): string {
@@ -58,5 +67,11 @@ export class ScopedRuntimeSession implements IRuntimeSession {
       return
     }
     this.cleanedUp = true
+    // 通知外部注销 scope（多 session 注册表）
+    try {
+      this.onScopeCleanup?.(this.scope.sessionId)
+    } catch {
+      /* best-effort */
+    }
   }
 }

@@ -14,16 +14,12 @@
  */
 
 import type { SessionOptions } from '@tencent-ai/agent-sdk'
+import type { RuntimeCapabilities } from '../../resources/interface'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import { buildReplyReminderStopHooks } from '../../services/reply-reminder'
 import { prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import {
-  DEFAULT_RUNTIME_CAPABILITIES,
-  type IRuntime,
-  type IRuntimeSession,
-  type RuntimeSessionOptions,
-} from '../interface'
+import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
 import { resolveCodeBuddyEnv } from './shared'
 
@@ -44,10 +40,58 @@ const CODEBUDDY_DISABLED_TOOLS = [
   'CronList',
 ]
 
+/**
+ * 运行时注入 CodeBuddy Session 的 stderr 回调，将 CLI 子进程 stderr
+ * 实时转发到 daemon 日志（日志格式与 Claude Runtime 一致）。
+ *
+ * V2 SessionOptions 缺少 stderr 回调字段（V1 Options 有），但 SDK 内部
+ * ProcessTransport 已支持 options.stderr 实时转发。此处通过运行时访问
+ * private _transport 注入回调，弥补类型声明缺口。
+ *
+ * 时序保证：createSession()/resumeSession() 仅创建 transport 未启动进程，
+ * 注入在进程 spawn 之前完成，不会丢失 stderr 数据。
+ */
+function installCodeBuddyStderr(cbSession: unknown, sessionId: string): void {
+  try {
+    const transport = (cbSession as Record<string, unknown>)?._transport
+    if (transport && typeof transport === 'object' && 'options' in transport) {
+      ;((transport as Record<string, unknown>).options as Record<string, unknown>).stderr = (
+        data: string,
+      ): void => {
+        const text = data.endsWith('\n') ? data.slice(0, -1) : data
+        for (const line of text.split('\n')) {
+          if (line) console.error(`[sdk:stderr session=${sessionId}] ${line}`)
+        }
+      }
+    }
+  } catch {
+    // best-effort: stderr 注入失败不应影响 session 创建
+  }
+}
+
+/**
+ * CodeBuddy 资源管控能力声明。
+ *
+ * CodeBuddy CLI 进程通过 ProcessTransport 内部 spawn，SDK 未暴露 spawn 钩子，
+ * 但可通过私有字段 (cbSession as any)._transport.process.pid 获取 PID 后
+ * attachPid 挂入 session cgroup。CLI 子进程自动继承，故支持 attach-pid 隔离 +
+ * cgroup.kill 硬杀 + cgroup 指标读取。
+ *
+ * 实际是否生效由 ResourceGuard 探测决定（Noop 环境自动降级）。
+ *
+ * 注意：_transport / process 是 SDK 内部私有字段（@tencent-ai/agent-sdk），
+ * SDK 升级时需验证字段名未变更。
+ */
+const CODEBUDDY_CAPABILITIES: RuntimeCapabilities = {
+  processIsolation: 'attach-pid',
+  hardKill: true,
+  resourceStats: true,
+}
+
 export class CodeBuddyRuntime implements IRuntime {
   readonly id = 'codebuddy'
   readonly name = 'CodeBuddy'
-  readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
+  readonly capabilities = CODEBUDDY_CAPABILITIES
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // 从 providerEnv 提取配置（CODEBUDDY_* > OPENAI_*）
@@ -73,12 +117,8 @@ export class CodeBuddyRuntime implements IRuntime {
 
     // 构建 SessionOptions（对标 buildAgentSdkOptions）
     //
-    // 注意：V2 SessionOptions 无 stderr 回调字段（V1 Options 有）。SDK 内部
-    // ProcessTransport 会将 CLI stderr 缓冲在 _stderrBuffer 中（最多 4KB），
-    // 仅在进程退出时附加到 closeReason。正常运行时 stderr 不实时输出。
-    // 运行时错误通过 stream 中的 ErrorMessage（type:'error'）暴露；
-    // CLI 启动/崩溃错误只能从进程退出码 + closeReason 诊断。
-    // 后续可追踪上游是否给 V2 SessionOptions 加 stderr 回调。
+    // stderr 实时转发通过 installCodeBuddyStderr() 运行时注入 SDK 内部
+    // ProcessTransport.options.stderr 实现（V2 SessionOptions 缺失此字段）。
     const sessionOptions: SessionOptions = {
       model: cleanModel || undefined,
       cwd: opts.workdir,
@@ -118,10 +158,13 @@ export class CodeBuddyRuntime implements IRuntime {
     // resumeSession 是同步构造（不连接），必须 await connect() 触发延迟初始化
     // 来验证 sessionId 真实存在；失败则 fallback 新建，避免 stream 期才抛错打死 session
     let cbSession: ReturnType<typeof unstable_v2_createSession> | undefined
+    let resumeConnected = false
     if (opts.extSessionId) {
       try {
         cbSession = unstable_v2_resumeSession(opts.extSessionId, sessionOptions)
+        installCodeBuddyStderr(cbSession, opts.sessionId)
         await cbSession.connect()
+        resumeConnected = true
       } catch (err) {
         // resume 失败（本地历史被清理/换机器/配置变更）→ 清理失败的 session + fallback 新建
         try {
@@ -134,15 +177,52 @@ export class CodeBuddyRuntime implements IRuntime {
           err instanceof Error ? err.message : String(err),
         )
         cbSession = unstable_v2_createSession(sessionOptions)
+        installCodeBuddyStderr(cbSession, opts.sessionId)
       }
     } else {
       cbSession = unstable_v2_createSession(sessionOptions)
+      installCodeBuddyStderr(cbSession, opts.sessionId)
+    }
+
+    // resume 成功 → 立即 attach PID 到 cgroup（fail-closed）。
+    // connect() 已启动 CLI 进程，如果 cgroup 写入失败，session 不应继续运行。
+    // 新的 createSession 未经 connect，_transport.process.pid 不存在，自动跳过。
+    if (resumeConnected && opts.resourceScope) {
+      // biome-ignore lint/suspicious/noExplicitAny: private SDK field _transport has no public API
+      const transport = (cbSession as any)._transport as { process?: { pid?: number } } | undefined
+      if (transport?.process?.pid !== undefined) {
+        try {
+          await opts.resourceScope.attachPid(transport.process.pid)
+        } catch (attachErr: unknown) {
+          console.error(
+            `[codebuddy] attachPid failed on resume for session ${opts.sessionId} (pid=${transport.process.pid}): ${String(attachErr)}, failing closed`,
+          )
+          try {
+            cbSession!.close()
+          } catch {
+            // best-effort
+          }
+          throw attachErr
+        }
+      } else {
+        // resume connect 成功但 PID 不可用 → fail-closed
+        console.error(
+          `[codebuddy] PID not available on resume for session ${opts.sessionId}, cgroup attach impossible, failing closed`,
+        )
+        try {
+          cbSession!.close()
+        } catch {
+          // best-effort
+        }
+        throw new Error('cgroup attach failed: CLI process PID not available on resume')
+      }
     }
 
     return new CodeBuddyRuntimeSession({
       sessionId: opts.sessionId,
       cbSession: cbSession!,
       input: opts.input,
+      resourceScope: opts.resourceScope,
     })
   }
 

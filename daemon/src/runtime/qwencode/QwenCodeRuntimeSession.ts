@@ -13,7 +13,7 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Query } from '@qwen-code/sdk'
-import type { IRuntimeSession } from '../interface'
+import type { IRuntimeSession, RuntimeContextUsageResult } from '../interface'
 
 /** QwenCodeRuntimeSession 初始化参数 */
 export interface QwenCodeSessionInit {
@@ -48,5 +48,57 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
 
   async close(): Promise<void> {
     await this.query.close()
+  }
+
+  /** 获取当前上下文窗口用量 */
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    const usage = await this.query.getContextUsage()
+    if (!usage) {
+      return {
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Qwen Code SDK getContextUsage() 返回空数据。',
+      }
+    }
+    return mapQwenUsage(usage)
+  }
+}
+
+// ─── helpers ──────────────────────────────────────────────────────────
+
+function safeNumber(v: unknown): number {
+  if (typeof v === 'number' && !Number.isNaN(v)) return v
+  return 0
+}
+
+function safeStr(v: unknown): string {
+  return typeof v === 'string' ? v : ''
+}
+
+/**
+ * 将 QwenCode SDK getContextUsage 返回的 Record 映射为统一 ContextUsagePayload。
+ *
+ * QwenCode CLI 返回字段（与 Claude 不同）：
+ *   totalTokens / contextWindowSize / modelName / breakdown / isEstimated / ...
+ */
+function mapQwenUsage(raw: Record<string, unknown>): RuntimeContextUsageResult {
+  const totalTokens = safeNumber(raw.totalTokens)
+  const maxTokens = safeNumber(raw.maxTokens ?? raw.contextWindowSize)
+  const percentage = safeNumber(
+    raw.percentage ?? (maxTokens > 0 ? (totalTokens / maxTokens) * 100 : 0),
+  )
+  const model = safeStr(raw.model ?? raw.modelName)
+
+  return {
+    status: 'available',
+    level: 'full',
+    usage: {
+      totalTokens,
+      maxTokens,
+      rawMaxTokens: maxTokens,
+      percentage,
+      model,
+      source: 'qwencode.getContextUsage',
+    },
   }
 }

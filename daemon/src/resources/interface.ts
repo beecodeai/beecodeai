@@ -40,10 +40,57 @@ export interface ResourceStats {
   memoryCurrent: number
   /** memory.peak 历史峰值字节（内核 >= 5.19 支持，否则返回 memory.current） */
   memoryPeak: number
+  /** memory.stat anon 字节（真实匿名内存，不含 page cache） */
+  memoryAnon: number
+  /** memory.stat file 字节（page cache，可回收） */
+  memoryFile: number
+  /** memory.events 计数器 */
+  memoryEvents: MemoryEvents
   /** pids.current 当前进程数 */
   pidsCurrent: number
   /** io.stat 多设备汇总 */
   ioStats: IoStatEntry[]
+  /** cpu.pressure */
+  cpuPressure: PressureData
+  /** memory.pressure */
+  memoryPressure: PressureData
+  /** io.pressure */
+  ioPressure: PressureData
+}
+
+/** memory.events 计数器 */
+export interface MemoryEvents {
+  /** 撞 memory.high 软线次数 */
+  high: number
+  /** 撞 memory.max 硬上限次数 */
+  max: number
+  /** 触发 OOM 次数 */
+  oom: number
+  /** OOM kill 次数 */
+  oomKill: number
+  /** OOM group kill 次数（oom.group=1 时） */
+  oomGroupKill: number
+}
+
+/** PSI（Pressure Stall Information）数据 */
+export interface PressureData {
+  some: PressureAvg
+  full: PressureAvg
+}
+
+/** PSI avg 值 */
+export interface PressureAvg {
+  avg10: number
+  avg60: number
+  avg300: number
+  /** 累计微秒 */
+  total: number
+}
+
+/** memory.stat 解析结果 */
+export interface MemoryStat {
+  anon: number
+  file: number
 }
 
 /** 单个块设备的 io.stat 指标 */

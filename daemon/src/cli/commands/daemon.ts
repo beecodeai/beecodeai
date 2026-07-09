@@ -14,7 +14,15 @@
 import { execSync } from 'node:child_process'
 import { join } from 'node:path'
 import type { Command } from 'commander'
-import { DEPLOY_ENV, DEPLOY_PORT, DEV_PORT, getEnvSuffixFor } from '../../env-config'
+import {
+  DEPLOY_ENV,
+  DEPLOY_PORT,
+  DEV_PORT,
+  getDaemonCpuQuotaPercent,
+  getDaemonMemoryHighPercent,
+  getDaemonMemoryMaxPercent,
+  getEnvSuffixFor,
+} from '../../env-config'
 import { output, resolveDaemonPort } from '../shared'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
@@ -41,20 +49,18 @@ export function generateServiceFile(port: number): string {
   const daemonBin = join(cwd, 'bin')
   const daemonPath = `${opencodeBin}:${daemonBin}:${process.env.PATH}`
 
-  // 服务级资源限额（环境变量配置化，不硬编码机器核数）
-  const cpuQuota = process.env.BEECODEAI_DAEMON_CPU_QUOTA
+  // 服务级资源限额（百分比配置化，运行时自动适配机器）
+  const cpuQuotaPercent = getDaemonCpuQuotaPercent()
+  const memHighPercent = getDaemonMemoryHighPercent()
+  const memMaxPercent = getDaemonMemoryMaxPercent()
   const ioWeight = process.env.BEECODEAI_DAEMON_IO_WEIGHT ?? '50'
-  const ioReadMax = process.env.BEECODEAI_DAEMON_IO_READ_MAX
-  const ioWriteMax = process.env.BEECODEAI_DAEMON_IO_WRITE_MAX
 
   const resourceLines = [
-    cpuQuota ? `CPUQuota=${cpuQuota}` : '',
+    `CPUQuota=${cpuQuotaPercent}%`,
+    `MemoryHigh=${memHighPercent}%`,
+    `MemoryMax=${memMaxPercent}%`,
     `IOWeight=${ioWeight}`,
-    ioReadMax ? `IOReadBandwidthMax=${ioReadMax}` : '',
-    ioWriteMax ? `IOWriteBandwidthMax=${ioWriteMax}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n')
+  ].join('\n\t')
 
   return `[Unit]
 Description=BeeCodeAI Daemon — AI 编程助手会话管理服务
@@ -86,9 +92,6 @@ TimeoutStopSec=30
 Restart=always
 RestartSec=5
 LimitNOFILE=65536
-MemoryMax=14G
-MemoryHigh=10G
-MemorySwapMax=4G
 TasksMax=2048
 OOMPolicy=continue
 StandardOutput=journal

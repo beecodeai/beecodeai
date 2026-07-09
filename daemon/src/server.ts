@@ -9,16 +9,29 @@
  */
 
 import { createServer, type Server } from 'node:http'
-// 从 package.json 读取版本号
 import { createRequire } from 'node:module'
+// 从 package.json 读取版本号
+import { cpus } from 'node:os'
 import { WebSocketServer } from 'ws'
 import { buildApp } from './app-builder'
+import { getAgent } from './db/agents'
 import { closeDatabase, getDatabase } from './db/database'
 import { closeSession, getSession, listUnfinishedSessions } from './db/sessions'
-import { getRecurringSchedulerIntervalMs, isRecurringSchedulerEnabled } from './env-config'
+import {
+  getCpuSustainedWindowMs,
+  getDaemonCpuQuotaPercent,
+  getRecurringSchedulerIntervalMs,
+  getResourceMonitorIntervalMs,
+  getSessionCpuQuotaOfDaemonPercent,
+  isRecurringSchedulerEnabled,
+} from './env-config'
 import { broadcastSessionUpdated } from './handlers/broadcast'
+import { handleTaskEvent } from './handlers/task-event'
 import { handleStreamWebSocket } from './handlers/ws-stream'
 import { MAX_BODY_BYTES, toNodeHandler } from './http-bridge'
+import type { ResourceGuard } from './resources/resource-guard'
+import { getResourceGuard } from './resources/resource-guard-singleton'
+import { type AuditInfo, ResourceMonitor } from './resources/resource-monitor'
 import type { Router } from './router'
 import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
@@ -60,6 +73,7 @@ export class AgentServer {
   private registry: SessionRegistry
   private router: Router
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null
+  private resourceMonitor: ResourceMonitor | null = null
 
   constructor(config?: Partial<ServerConfig>) {
     this.config = { ...DEFAULT_CONFIG, ...config }
@@ -207,6 +221,9 @@ export class AgentServer {
         '[server] Recurring scheduler disabled (set BEECODEAI_RECURRING_SCHEDULER_ENABLED=1 to enable)',
       )
     }
+
+    // 启动资源监控（采样 + CPU 熔断）
+    this.startResourceMonitor()
   }
 
   /**
@@ -259,6 +276,7 @@ export class AgentServer {
   async stop(): Promise<void> {
     this.stopKeepalive()
     stopRecurringScheduler()
+    this.resourceMonitor?.stop()
     closeDatabase()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {
@@ -288,6 +306,115 @@ export class AgentServer {
     if (this.keepaliveTimer) {
       clearInterval(this.keepaliveTimer)
       this.keepaliveTimer = null
+    }
+  }
+
+  /** 启动资源监控（总是启动，monitor 内部跳过 Noop/无 active scope） */
+  private startResourceMonitor(): void {
+    const resourceGuard = getResourceGuard()
+
+    const auditCallback = async (info: AuditInfo): Promise<void> => {
+      // 构建面向 Agent 的审计消息（包含所有必需字段）
+      const dimensionLabels: Record<string, string> = {
+        cpu: 'CPU 持续满载',
+        memory: '内存持续高压',
+        io: 'IO 持续高压',
+        pids: '进程数接近上限',
+      }
+      const label = dimensionLabels[info.dimension] || info.dimension
+
+      const metricLines = Object.entries(info.metrics)
+        .map(([k, v]) => `- ${k}: ${typeof v === 'number' ? v.toFixed(1) : v}`)
+        .join('\n')
+
+      const msg = [
+        `⚠️ 资源熔断：你的会话因 **${label}** 被系统终止。`,
+        ``,
+        `**会话信息**`,
+        `- sessionId: ${info.sessionId}`,
+        `- taskId: ${info.taskId}`,
+        `- agentId: ${info.agentId}`,
+        `- runtime: ${info.runtimeType}`,
+        ``,
+        `**触发指标**`,
+        `- 维度: ${info.dimension}`,
+        metricLines,
+        `- 持续时长: ${(info.sustainedMs / 1000).toFixed(1)}s`,
+        ``,
+        `**处置动作**`,
+        `- 动作: ${info.action}`,
+        `- kill 成功: ${info.killSuccess ? '是' : '否'}`,
+        ``,
+        `请检查是否有死循环、无限递归、内存泄漏、或资源密集型操作未正常结束。`,
+        `修复后重新启动会话即可继续。`,
+      ].join('\n')
+
+      this.writeResourceBreakerComment(msg, info.taskId)
+    }
+
+    this.resourceMonitor = new ResourceMonitor(
+      resourceGuard,
+      this.registry,
+      {
+        sampleIntervalMs: getResourceMonitorIntervalMs(),
+        cpuSustainedWindowMs: getCpuSustainedWindowMs(),
+        cpuMaxQuotaCores: this.getCpuMaxQuotaCores(resourceGuard),
+      },
+      {
+        onAudit: auditCallback,
+        onLog: (msg) => console.log(msg),
+        getRuntimeType: (sessionId) => this.getRuntimeType(sessionId),
+      },
+    )
+
+    this.resourceMonitor.start()
+  }
+
+  /** 从 env-config 百分比换算 session CPU 配额核数（daemon% × session% × nproc） */
+  private getCpuMaxQuotaCores(_resourceGuard: ResourceGuard): number {
+    const daemonPct = getDaemonCpuQuotaPercent()
+    const sessionPct = getSessionCpuQuotaOfDaemonPercent()
+    return cpus().length * (daemonPct / 100) * (sessionPct / 100)
+  }
+
+  /** 获取 session 的 runtimeType（从 DB 查 agent） */
+  private getRuntimeType(sessionId: string): string {
+    try {
+      const db = getDatabase()
+      const session = getSession(db, sessionId)
+      if (!session) return 'unknown'
+      const agent = getAgent(db, session.agent_id)
+      return agent?.runtime_type || 'claude'
+    } catch {
+      return 'unknown'
+    }
+  }
+
+  /**
+   * 写资源熔断审计评论到任务时间线。
+   *
+   * 专用路径：不复用 markSessionFailed（那有"启动失败"语义）。
+   * 走 handleTaskEvent(author_type=system) + closeSession + 广播。
+   */
+  private writeResourceBreakerComment(content: string, taskId: string): void {
+    try {
+      void handleTaskEvent(
+        {
+          id: 0,
+          task_id: taskId,
+          type: 'comment',
+          author_id: null,
+          author_type: 'system',
+          author_task_id: null,
+          created_at: Date.now(),
+          content,
+        },
+        { skipReopen: true },
+      ).catch(() => {
+        /* best-effort */
+      })
+    } catch {
+      /* best-effort */
     }
   }
 }

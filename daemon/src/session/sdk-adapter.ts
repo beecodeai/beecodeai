@@ -11,7 +11,7 @@
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { IRuntimeSession } from '../runtime/interface'
+import type { IRuntimeSession, RuntimeContextUsageResult } from '../runtime/interface'
 
 export type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
 
@@ -129,14 +129,14 @@ export class LongLivedSession implements IRuntimeSession {
     }
   }
 
-  /** Claude-only 能力透传；Codex/OpenCode 无此方法，明确报错 */
-  async getContextUsage(): Promise<unknown> {
-    const session = this.runtimeSession as {
-      getContextUsage?: () => Promise<unknown>
-    }
-    if (session.getContextUsage) {
-      return session.getContextUsage()
-    }
-    throw new Error('LongLivedSession: getContextUsage not available for this runtime session')
+  /** 上下文窗口用量：Runtime 支持则透传，不支持则返回 unavailable */
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    return (
+      this.runtimeSession.getContextUsage?.() ?? {
+        status: 'unavailable',
+        reason: 'sdk_not_supported',
+        message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+      }
+    )
   }
 }

@@ -52,11 +52,12 @@ describe('generateServiceFile', () => {
 
   it('配置资源限制防止异常子进程拖垮系统', () => {
     const content = generateServiceFile(9688)
-    // 内存软水位：超出后内核优先回收该 cgroup 内存，而非灌入 swap
-    // 14G 用于 32G 物理内存设备，留一半给 docker/postgres 等系统服务
-    expect(content).toMatch(/^MemoryHigh=10G$/m)
-    // Swap 硬上限：阻止 daemon 无限制吃 swap
-    expect(content).toMatch(/^MemorySwapMax=4G$/m)
+    // 内存限额：百分比化，运行时按本机物理内存换算
+    // MemoryHigh=50%（软线），MemoryMax=60%（硬上限）
+    expect(content).toMatch(/^\s*MemoryHigh=\d+%$/m)
+    expect(content).toMatch(/^\s*MemoryMax=\d+%$/m)
+    // CPU 配额：百分比化，运行时按本机核数换算
+    expect(content).toMatch(/^\s*CPUQuota=\d+%$/m)
     // 进程/线程数上限：防 fork 炸弹与进程泄漏
     expect(content).toMatch(/^TasksMax=2048$/m)
     // OOM 时只杀越界子进程，daemon 继续运行（而非重启整个服务）

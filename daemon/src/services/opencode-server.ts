@@ -25,8 +25,10 @@ export interface OpencodeProviderConfig {
   format: ProviderFormat
 }
 
-interface ServerInstance {
+export interface ServerInstance {
   url: string
+  /** server 进程 PID（用于 attachPid 到 cgroup）；SDK 启动时可能为 undefined */
+  pid?: number
   close(): void
 }
 
@@ -186,6 +188,7 @@ export async function createPerSessionServer(
           console.log(`[opencode-server] "${serveCommand}" ready at ${url}`)
           resolve({
             url,
+            pid: proc.pid,
             close() {
               try {
                 proc.kill('SIGTERM')

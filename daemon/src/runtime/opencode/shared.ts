@@ -92,13 +92,26 @@ export async function createOpencodeCompatibleSession(
   }
 
   // 启动 per-session server（只配当前 agent 一个 provider）
-  let server: { url: string; close(): void }
+  let server: { url: string; pid?: number; close(): void }
   try {
     server = await createPerSessionServer(serveCommand, [providerConfig])
   } catch (err) {
     throw new Error(
       `Failed to start per-session "${serveCommand}" server: ${err instanceof Error ? err.message : String(err)}`,
     )
+  }
+
+  // 将 server 进程 PID 挂入 session cgroup（资源管控）
+  // fail-closed：attach 失败代表漏管，必须 close server 并抛错
+  if (server.pid && options.resourceScope) {
+    try {
+      await options.resourceScope.attachPid(server.pid)
+    } catch (err) {
+      server.close()
+      throw new Error(
+        `Failed to attach server PID ${server.pid} to resource scope: ${err instanceof Error ? err.message : String(err)}`,
+      )
+    }
   }
 
   // 创建 client（指向 per-session server）

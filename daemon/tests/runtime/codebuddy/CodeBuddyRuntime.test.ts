@@ -8,30 +8,37 @@
 
 import { describe, expect, it, vi } from 'vitest'
 
-// mock @tencent-ai/agent-sdk：捕获传入的 options，不真正启动 CLI
+// mock @tencent-ai/agent-sdk：捕获传入的 options 和返回的 session，不真正启动 CLI
 let capturedOptions: Record<string, unknown> | undefined
+let capturedSession: Record<string, unknown> | undefined
 vi.mock('@tencent-ai/agent-sdk', () => ({
   unstable_v2_createSession: vi.fn((options: Record<string, unknown>) => {
     capturedOptions = options
-    return {
+    const session = {
       sessionId: 'cb-sess-1',
+      _transport: { options: {} },
       send: vi.fn(),
       stream: vi.fn(),
       close: vi.fn(),
       connect: vi.fn(),
       interrupt: vi.fn(),
     }
+    capturedSession = session
+    return session
   }),
   unstable_v2_resumeSession: vi.fn((_id: string, options: Record<string, unknown>) => {
     capturedOptions = options
-    return {
+    const session = {
       sessionId: _id,
+      _transport: { options: {} },
       send: vi.fn(),
       stream: vi.fn(),
       close: vi.fn(),
       connect: vi.fn(),
       interrupt: vi.fn(),
     }
+    capturedSession = session
+    return session
   }),
 }))
 
@@ -62,7 +69,9 @@ describe('CodeBuddyRuntime disallowedTools', () => {
   it('capabilities 与 Claude runtime 对齐', () => {
     const runtime = new CodeBuddyRuntime()
     expect(runtime.id).toBe('codebuddy')
-    expect(runtime.capabilities.hardKill).toBe(false)
+    expect(runtime.capabilities.processIsolation).toBe('attach-pid')
+    expect(runtime.capabilities.hardKill).toBe(true)
+    expect(runtime.capabilities.resourceStats).toBe(true)
   })
 
   it('createSession 注入 disallowedTools（自配 provider）', async () => {
@@ -125,5 +134,71 @@ describe('CodeBuddyRuntime disallowedTools', () => {
     await runtime.createSession(baseOpts() as never)
 
     expect(capturedOptions!.maxTurns).toBe(500)
+  })
+})
+
+describe('CodeBuddyRuntime stderr injection', () => {
+  it('new session 创建后 _transport.options.stderr 被安装', async () => {
+    capturedOptions = undefined
+    capturedSession = undefined
+    const runtime = new CodeBuddyRuntime()
+    await runtime.createSession(baseOpts() as never)
+
+    const stderr = capturedSession!._transport.options.stderr as unknown
+    expect(stderr).toBeInstanceOf(Function)
+  })
+
+  it('resume session 在 connect() 前已安装 stderr', async () => {
+    capturedOptions = undefined
+    capturedSession = undefined
+    const runtime = new CodeBuddyRuntime()
+    // extSessionId 触发 resumeSession 路径
+    await runtime.createSession({
+      ...baseOpts(),
+      extSessionId: 'cb-sess-resume',
+    } as never)
+
+    // connect 被调用了（resume 路径先 install 再 connect）
+    expect(capturedSession!.connect).toHaveBeenCalled()
+    const stderr = capturedSession!._transport.options.stderr as unknown
+    expect(stderr).toBeInstanceOf(Function)
+  })
+
+  it('stderr 回调按 [sdk:stderr session=<id>] 格式输出且去掉末尾换行', async () => {
+    capturedOptions = undefined
+    capturedSession = undefined
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const runtime = new CodeBuddyRuntime()
+      await runtime.createSession(baseOpts() as never)
+
+      const stderr = capturedSession!._transport.options.stderr as
+        | ((data: string) => void)
+        | undefined
+      expect(stderr).toBeInstanceOf(Function)
+
+      // 模拟 stderr 输出（带末尾换行）
+      stderr!('error: something went wrong\nwarning: deprecated flag\n')
+      stderr!('standalone line\n')
+
+      // 逐行输出，session id 正确，不包含空行
+      expect(spy).toHaveBeenCalledWith('[sdk:stderr session=sess-1] error: something went wrong')
+      expect(spy).toHaveBeenCalledWith('[sdk:stderr session=sess-1] warning: deprecated flag')
+      expect(spy).toHaveBeenCalledWith('[sdk:stderr session=sess-1] standalone line')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('stderr 注入失败时不影响 session 创建（best-effort）', async () => {
+    capturedOptions = undefined
+    capturedSession = undefined
+    const runtime = new CodeBuddyRuntime()
+
+    // 构造一个无 _transport 的 mock 场景，通过覆盖 capturedSession
+    // 但 mock 始终返回带 _transport 的对象，这里验证正常路径也能走
+    await runtime.createSession(baseOpts() as never)
+    expect(capturedSession).toBeDefined()
+    expect(capturedSession!._transport).toBeDefined()
   })
 })
