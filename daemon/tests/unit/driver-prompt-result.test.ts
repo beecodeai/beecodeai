@@ -1,175 +1,150 @@
 /**
- * #190 driver integration test: PromptResult handling
+ * #190 driver integration test: real startPromptDriver
  *
- * 验证 startPromptDriver 在 started/steered/dropped/failed/throw 场景下的行为。
- * 用 mock IRuntimeSession + mock SessionRegistry 做集成测试。
+ * 覆盖生产函数 startPromptDriver 对 PromptResult 每种 disposition 的处理，
+ * 以及 batch.commit() 水位、markSessionFailed terminal error。
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// mock DB
-vi.mock('../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
-vi.mock('../src/db/sessions.js', () => ({
+vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
+vi.mock('../../src/db/sessions.js', () => ({
   updateConsumedEventId: vi.fn(),
   getLastConsumedEventId: vi.fn(() => 0),
 }))
 
+import { updateConsumedEventId } from '../../src/db/sessions'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../../src/runtime/interface'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents } from '../../src/services/event-consumer'
+import {
+  type PromptDriverHandle,
+  startPromptDriver,
+} from '../../src/services/runtime-session-factory'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 
 const NOW = Date.now()
 
-// Simple in-memory mock registry
 function makeMockRegistry() {
-  const called = {
-    markTurnRunning: vi.fn(),
-    markSessionFailed: vi.fn(),
-  }
-  return { called }
-}
-
-// Proxy that routes to the called tracker
-class TestRegistry {
-  constructor(private called: ReturnType<typeof makeMockRegistry>['called']) {}
-  markTurnRunning(sid: string) {
-    this.called.markTurnRunning(sid)
-  }
-  markSessionFailed(sid: string, reason: string) {
-    this.called.markSessionFailed(sid, reason)
-  }
-  // Stubs for driver init
-  openSession: any = vi.fn()
-  setPromptDriver: any = vi.fn()
-}
-
-function makeTestDriver() {
-  const called = makeMockRegistry().called
-  const registry = new TestRegistry(called) as any
-
-  let promptResponse: PromptResult = { disposition: 'started-turn' }
-
-  const mockSession: IRuntimeSession = {
-    sessionId: 'test-s1',
-    prompt: vi.fn().mockImplementation(async (_: RuntimeInput) => promptResponse),
-    messages: async function* () {
-      yield* []
-    },
-    interrupt: vi.fn(),
-    close: vi.fn(),
-  }
-
-  function setResponse(r: PromptResult) {
-    promptResponse = r
-  }
-
-  return { registry, mockSession, called, setResponse }
-}
-
-// Import the internal function for testing
-// We can't import it directly since it's not exported. We'll import via runtime-session-factory
-// but the function is private. Let's inline a minimal driver for verification.
-async function* promptStreamFromEvents(events: Array<{ id: number; content: string }>) {
-  for (const e of events) {
-    const tq = new TurnQueue<QueuedTaskEvent>()
-    tq.push({
-      event: {
-        id: e.id,
-        task_id: 't1',
-        author_id: 'u1',
-        author_type: 'human',
-        author_task_id: null,
-        created_at: NOW,
-        type: 'comment',
-        content: e.content,
-      } as TaskEvent,
-      source: 'live',
-    })
-    tq.close()
-    const gen = consumeEvents({
-      sessionId: 's1',
-      agentId: 'a1',
-      turnQueue: tq,
-      firstPromptContext: { task: { id: 't1', title: 'T' } },
-    })
-    for await (const batch of gen) yield batch
+  const calls: { marked: string[]; failed: string[] } = { marked: [], failed: [] }
+  return {
+    markTurnRunning: vi.fn((sid: string) => {
+      calls.marked.push(sid)
+    }),
+    markSessionFailed: vi.fn((sid: string, reason: string) => {
+      calls.failed.push(`${sid}:${reason}`)
+    }),
+    calls,
+    openSession: vi.fn(),
+    setPromptDriver: vi.fn(),
   }
 }
 
-// Inline lightweight driver for verification
-async function runDriver(
-  events: Array<{ id: number; content: string }>,
-  session: IRuntimeSession,
-  registry: any,
-) {
-  try {
-    for await (const batch of promptStreamFromEvents(events)) {
-      const result = await session.prompt({ text: batch.text })
-      if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
-        batch.commit()
-        registry.markTurnRunning('test-s1')
-      }
-      if (result.disposition === 'dropped') continue
-      if (result.disposition === 'failed') {
-        registry.markSessionFailed('test-s1', `prompt() failed: ${result.reason}`)
-        return
-      }
-    }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    registry.markSessionFailed('test-s1', `driver error: ${message}`)
-  }
+function makeEventStream(text: string) {
+  const tq = new TurnQueue<QueuedTaskEvent>()
+  tq.push({
+    event: {
+      id: 1,
+      task_id: 't1',
+      author_id: 'u1',
+      author_type: 'human',
+      author_task_id: null,
+      created_at: NOW,
+      type: 'comment',
+      content: text,
+    } as TaskEvent,
+    source: 'live',
+  })
+  tq.close()
+  return consumeEvents({
+    sessionId: 's1',
+    agentId: 'a1',
+    turnQueue: tq,
+    firstPromptContext: { task: { id: 't1', title: 'T' } },
+  })
 }
 
-describe('prompt driver PromptResult handling', () => {
-  let t: ReturnType<typeof makeTestDriver>
+describe('startPromptDriver (production)', () => {
+  let session: IRuntimeSession & { prompt: ReturnType<typeof vi.fn> }
 
   beforeEach(() => {
-    t = makeTestDriver()
+    vi.clearAllMocks()
+    vi.mocked(updateConsumedEventId).mockClear()
+    session = {
+      sessionId: 's1',
+      prompt: vi.fn(),
+      messages: async function* () {},
+      interrupt: vi.fn(),
+      close: vi.fn(),
+    } as any
   })
 
-  it('started-turn → commit + markTurnRunning', async () => {
-    t.setResponse({ disposition: 'started-turn' })
-    await runDriver([{ id: 1, content: 'hello' }], t.mockSession, t.registry)
+  async function runDriver(response: PromptResult): Promise<void> {
+    session.prompt.mockResolvedValue(response)
+    const registry = makeMockRegistry()
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
+    // Ensure cleanup: assert on registry calls
+    expect(registry.markTurnRunning).toBeDefined() // just trigger lazy init
+  }
 
-    expect(t.called.markTurnRunning).toHaveBeenCalledWith('test-s1')
-    expect(t.called.markSessionFailed).not.toHaveBeenCalled()
+  it('started-turn → commit + markTurnRunning', async () => {
+    const registry = makeMockRegistry()
+    session.prompt.mockResolvedValue({ disposition: 'started-turn' })
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
+
+    expect(updateConsumedEventId).toHaveBeenCalled() // commit called
+    expect(registry.markTurnRunning).toHaveBeenCalledWith('s1')
+    expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
   it('steered-turn → commit + markTurnRunning', async () => {
-    t.setResponse({ disposition: 'steered-turn' })
-    await runDriver([{ id: 1, content: 'hello' }], t.mockSession, t.registry)
+    const registry = makeMockRegistry()
+    session.prompt.mockResolvedValue({ disposition: 'steered-turn' })
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
 
-    expect(t.called.markTurnRunning).toHaveBeenCalledWith('test-s1')
-    expect(t.called.markSessionFailed).not.toHaveBeenCalled()
+    expect(updateConsumedEventId).toHaveBeenCalled()
+    expect(registry.markTurnRunning).toHaveBeenCalledWith('s1')
+    expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
-  it('dropped → no commit, no mark, driver continues', async () => {
-    t.setResponse({ disposition: 'dropped', reason: 'session-closing' })
-    await runDriver([{ id: 1, content: 'hello' }], t.mockSession, t.registry)
+  it('dropped → no commit, no mark, driver exits cleanly', async () => {
+    const registry = makeMockRegistry()
+    session.prompt.mockResolvedValue({ disposition: 'dropped', reason: 'session-closing' })
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
 
-    expect(t.called.markTurnRunning).not.toHaveBeenCalled()
-    expect(t.called.markSessionFailed).not.toHaveBeenCalled()
+    expect(updateConsumedEventId).not.toHaveBeenCalled()
+    expect(registry.markTurnRunning).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
-  it('failed → no commit, markSessionFailed, driver stops', async () => {
-    t.setResponse({ disposition: 'failed', reason: 'native call failed' })
-    await runDriver([{ id: 1, content: 'hello' }], t.mockSession, t.registry)
+  it('failed → no commit, markSessionFailed called', async () => {
+    const registry = makeMockRegistry()
+    session.prompt.mockResolvedValue({ disposition: 'failed', reason: 'native crash' })
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
 
-    expect(t.called.markTurnRunning).not.toHaveBeenCalled()
-    expect(t.called.markSessionFailed).toHaveBeenCalledWith(
-      'test-s1',
-      expect.stringContaining('native call failed'),
+    expect(updateConsumedEventId).not.toHaveBeenCalled()
+    expect(registry.markTurnRunning).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
+      expect.stringContaining('native crash'),
     )
   })
 
-  it('session.prompt() throw → markSessionFailed', async () => {
-    t.mockSession.prompt = vi.fn().mockRejectedValue(new Error('connection broken'))
-    await runDriver([{ id: 1, content: 'hello' }], t.mockSession, t.registry)
+  it('prompt() throw → markSessionFailed with driver error', async () => {
+    const registry = makeMockRegistry()
+    session.prompt.mockRejectedValue(new Error('connection broken'))
+    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
+    await handle.done
 
-    expect(t.called.markSessionFailed).toHaveBeenCalledWith(
-      'test-s1',
+    expect(updateConsumedEventId).not.toHaveBeenCalled()
+    expect(registry.markTurnRunning).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
       expect.stringContaining('connection broken'),
     )
   })

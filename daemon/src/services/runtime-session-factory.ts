@@ -157,7 +157,7 @@ export interface PromptDriverHandle {
  * 返回 handle，close 时可通过 cancel() 优雅停止。
  * driver 异常时通过 handle.done reject 传播，调用方可追踪。
  */
-function startPromptDriver(
+export function startPromptDriver(
   promptStream: AsyncGenerator<EventBatch>,
   session: IRuntimeSession,
   sessionId: string,
