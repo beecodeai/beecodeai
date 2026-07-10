@@ -14,13 +14,10 @@ vi.mock('../../src/db/sessions.js', () => ({
 }))
 
 import { updateConsumedEventId } from '../../src/db/sessions'
-import type { IRuntimeSession, PromptResult, RuntimeInput } from '../../src/runtime/interface'
+import type { IRuntimeSession } from '../../src/runtime/interface'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents } from '../../src/services/event-consumer'
-import {
-  type PromptDriverHandle,
-  startPromptDriver,
-} from '../../src/services/runtime-session-factory'
+import { startPromptDriver } from '../../src/services/runtime-session-factory'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 
 const NOW = Date.now()
@@ -79,7 +76,7 @@ describe('startPromptDriver (production)', () => {
     } as any
   })
 
-  async function runDriver(response: PromptResult): Promise<void> {
+  async function _runDriver(response: PromptResult): Promise<void> {
     session.prompt.mockResolvedValue(response)
     const registry = makeMockRegistry()
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
