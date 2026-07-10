@@ -21,7 +21,7 @@ vi.mock('../../src/db/sessions.js', () => ({
 import { updateConsumedEventId } from '../../src/db/sessions'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents } from '../../src/services/event-consumer'
-import type { FirstPromptContext } from '../../src/services/event-formatter'
+import type { FirstPromptContext } from '../../src/services/event-first-prompt'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 
 const SELF = 'self-agent'

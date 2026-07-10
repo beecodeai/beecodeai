@@ -33,7 +33,8 @@ import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
 import { type DataSourceContextMap, formatDataSourceContext } from './event-data-source-context'
-import { buildFirstPrompt, type FirstPromptContext, formatBatch } from './event-formatter'
+import { buildFirstPrompt, type FirstPromptContext } from './event-first-prompt'
+import { formatBatch } from './event-formatter'
 
 /**
  * 判断是否应该过滤掉自己发出的回声（防死循环）。

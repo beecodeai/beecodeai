@@ -15,6 +15,7 @@ import type { HandlerCtx, RpcHandler } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { TaskTriggerParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
+import { cleanupTaskResources } from '../services/data-source-materializer'
 import { calculateNextRunAt } from '../services/recurring-rule'
 import { triggerRecurringTask } from '../services/recurring-task'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
@@ -149,6 +150,12 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
   }
   if (newTask) {
     broadcastTaskCreated(TaskRowSchema.parse(newTask))
+  }
+
+  // 4. 清理任务级资源目录（best-effort）
+  cleanupTaskResources(taskId)
+  if (newTask) {
+    cleanupTaskResources(newTask.id)
   }
 }
 

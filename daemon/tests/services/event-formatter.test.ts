@@ -12,7 +12,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events'
-import { buildFirstPrompt, formatBatch, formatTaskEvent } from '../../src/services/event-formatter'
+import { buildFirstPrompt } from '../../src/services/event-first-prompt'
+import { formatBatch, formatTaskEvent } from '../../src/services/event-formatter'
 
 const BASE_TIME = new Date('2026-06-16T14:30:30Z').getTime()
 const BASE_TIME_STR = new Date(BASE_TIME).toLocaleString('zh-CN')
