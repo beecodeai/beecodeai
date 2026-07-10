@@ -52,6 +52,20 @@ export class CgroupResourceScope implements RuntimeResourceScope {
     await writeFile(join(this.cgroupPath, 'cgroup.kill'), '1')
   }
 
+  async readCpuMax(): Promise<{ quota: number; period: number; isMax: boolean }> {
+    try {
+      const content = await this.readOptional('cpu.max')
+      const parts = content.trim().split(/\s+/)
+      if (parts.length < 2) return { quota: 0, period: 100_000, isMax: true }
+      const period = parseInt(parts[1], 10) || 100_000
+      if (parts[0] === 'max') return { quota: 0, period, isMax: true }
+      const quota = parseInt(parts[0], 10) || 0
+      return { quota, period, isMax: quota <= 0 }
+    } catch {
+      return { quota: 0, period: 100_000, isMax: true }
+    }
+  }
+
   async stats(): Promise<ResourceStats> {
     const cpuContent = await this.readOptional('cpu.stat')
     const cpuStat = parseCpuStat(cpuContent)

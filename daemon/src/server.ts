@@ -282,7 +282,7 @@ export class AgentServer {
     this.stopKeepalive()
     stopRecurringScheduler()
     this.resourceMonitor?.stop()
-    this.stallDetector?.stop()
+    this.coordinator?.stop()
     closeDatabase()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {
@@ -393,17 +393,18 @@ export class AgentServer {
     )
 
     // 创建 StallDetector（进度停滞检测）
-    this.stallDetector = new StallDetector(this.registry)
+    this.stallDetector = new StallDetector(this.registry, resourceGuard)
 
     // 创建 Coordinator 并注册两个检测器
     this.coordinator = new CircuitBreakerCoordinator(this.registry)
     this.coordinator.registerDetector(this.resourceMonitor)
     this.coordinator.registerDetector(this.stallDetector)
 
-    // 使用 Coordinator 的统一 tick 替代直接启�� ResourceMonitor
-    // ResourceMonitor 仍保持内部事件驱动以兼容现有测试
-    this.stallDetector.start()
+    // ResourceMonitor 仍保持内部定时器（memory/io/pids 直接执行）
     this.resourceMonitor.start()
+
+    // Coordinator 定时调用两个 detector 的 evaluate() 并合并执行
+    this.coordinator.start(getResourceMonitorIntervalMs())
   }
 
   /** 从 env-config 百分比换算 session CPU 配额核数（daemon% × session% × nproc） */

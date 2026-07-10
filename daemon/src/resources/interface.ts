@@ -29,6 +29,9 @@ export interface RuntimeResourceScope {
 
   /** 检查 scope 是否仍可用（cgroup 目录存在 / Noop 永远 alive）。用于幂等复用前的防 stale 检查。 */
   isAlive(): Promise<boolean>
+
+  /** 读取 session cgroup 的 cpu.max，返回 { quota, period, isMax } */
+  readCpuMax(): Promise<{ quota: number; period: number; isMax: boolean }>
 }
 
 /** 资源累计指标（cgroup 原始值，非速率/百分比） */

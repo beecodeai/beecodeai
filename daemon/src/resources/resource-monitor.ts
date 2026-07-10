@@ -78,6 +78,12 @@ interface SessionMonitorState {
   saturatedSince: Record<CircuitBreakerDimension, number | null>
   /** 各维度独立的 interrupt/grace 状态 */
   dimensionState: Record<CircuitBreakerDimension, DimensionGraceState>
+  /** 该 session 的实际 cpu.max 配额核数（-1 = 未读取，0 = isMax 禁用 CPU 熔断） */
+  cpuMaxQuotaCores: number
+  /** CPU 维度 strike 计数 */
+  cpuStrikes: number
+  /** 上次采样的 buffer.appendCount（用于计算 appendRate delta） */
+  lastAppendCount: number
 }
 
 /** daemon 级 grace 状态（独立于 per-session） */
@@ -287,6 +293,10 @@ export class ResourceMonitor {
   }
   /** 最近一次成功采样的 daemon pressure 值（供 executeDaemonCircuitBreaker 复用，避免失败转 0） */
   private lastDaemonPressure: { memory: number; io: number } | null = null
+  /** 是否在 proposal 收集模式（evaluate() 调用中）；true 时不直接执行 interrupt/kill */
+  private collectionMode = false
+  /** proposal 收集模式下的暂存队列 */
+  private pendingProposals: ActionProposal[] = []
 
   constructor(
     resourceGuard: ResourceGuard,
@@ -389,45 +399,19 @@ export class ResourceMonitor {
 
   /**
    * Coordinator 接口：执行一轮采样并将检测结果输出为 ActionProposal[]。
-   * 不直接执行 interrupt/kill，由 Coordinator 合并去重后统一执行。
+   * 设置 collectionMode 后内部方法不直接执行 interrupt/kill，改为收集 proposal。
    */
   async evaluate(): Promise<ActionProposal[]> {
-    // Temporarily swap to proposal-collection mode
-    const proposals: ActionProposal[] = []
-
-    // Save the original emitter
-    const origEmit = this.emitter.emit.bind(this.emitter)
-
-    // Intercept circuit-breaker events to convert to proposals
-    const capturedEvents: CircuitBreakerEvent[] = []
-    this.emitter.emit = ((event: string, ...args: unknown[]) => {
-      if (event === 'circuit-breaker') {
-        capturedEvents.push(args[0] as CircuitBreakerEvent)
-      }
-      return true
-    }) as typeof this.emitter.emit
+    this.collectionMode = true
+    this.pendingProposals = []
 
     try {
       await this.sampleAndCheck()
-
-      // Convert captured events to proposals
-      for (const e of capturedEvents) {
-        proposals.push({
-          sessionId: e.sessionId,
-          source: 'resource-monitor',
-          dimension: e.dimension as ActionProposal['dimension'],
-          action: e.action,
-          priority: 0, // Coordinator assigns
-          metrics: e.metrics,
-          sustainedMs: e.sustainedMs,
-        })
-      }
+      return [...this.pendingProposals]
     } finally {
-      // Restore original emitter
-      this.emitter.emit = origEmit
+      this.collectionMode = false
+      this.pendingProposals = []
     }
-
-    return proposals
   }
 
   // ─── daemon 级内存/IO 监控 ─────────────────────────────────────
@@ -691,6 +675,20 @@ export class ResourceMonitor {
         `[ResourceMonitor] ${dimension} daemon pressure interrupt: session=${sessionId}`,
       )
 
+      // Collection mode: push proposal instead of executing
+      if (this.collectionMode) {
+        this.pendingProposals.push({
+          sessionId,
+          source: 'resource-monitor',
+          dimension: dimension as ActionProposal['dimension'],
+          action: 'interrupt',
+          priority: 0,
+          metrics: { ...metrics, sustainedMs },
+          sustainedMs,
+        })
+        return
+      }
+
       // 在 interrupt 之前缓存审计上下文（interrupt 可能触发 SDK 自关闭，清除 registry entry + scope）
       const entry = this.registry.get(sessionId)
       const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
@@ -726,6 +724,54 @@ export class ResourceMonitor {
     this.callbacks.onLog?.(
       `[ResourceMonitor] ${dimension} daemon pressure kill: session=${sessionId}`,
     )
+
+    // Collection mode: push proposal instead of executing
+    if (this.collectionMode) {
+      this.pendingProposals.push({
+        sessionId,
+        source: 'resource-monitor',
+        dimension: dimension as ActionProposal['dimension'],
+        action: 'kill',
+        priority: 0,
+        metrics: { ...metrics, sustainedMs },
+        sustainedMs,
+        onAccepted: async () => {
+          let killSuccess = false
+          try {
+            await scope.kill()
+            killSuccess = true
+          } catch {
+            /* best-effort */
+          }
+          const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
+          const entry = this.registry.get(sessionId)
+          if (entry && this.callbacks.onAudit) {
+            await this.callbacks
+              .onAudit({
+                sessionId,
+                taskId: entry.taskId,
+                agentId: entry.agentId,
+                runtimeType,
+                dimension,
+                metrics,
+                sustainedMs,
+                action: 'kill',
+                killSuccess,
+              })
+              .catch(() => {
+                /* best-effort */
+              })
+          }
+          try {
+            await this.registry.close(sessionId)
+          } catch {
+            /* best-effort */
+          }
+          this.sessionStates.delete(sessionId)
+        },
+      })
+      return
+    }
 
     let killSuccess = false
     try {
@@ -789,11 +835,7 @@ export class ResourceMonitor {
 
   // ─── per-session CPU/pids 监控 ────────────────────────────────
 
-  private async checkPerSession(
-    scopes: RuntimeResourceScope[],
-    now: number,
-  ): Promise<ActionProposal[]> {
-    const proposals: ActionProposal[] = []
+  private async checkPerSession(scopes: RuntimeResourceScope[], now: number): Promise<void> {
     const candidates: Array<{
       scope: RuntimeResourceScope
       state: SessionMonitorState
@@ -836,13 +878,11 @@ export class ResourceMonitor {
       }
     }
 
-    // CPU 检查 — skip if quota is 0 (cpu.max = max)
-    if (this.config.cpuMaxQuotaCores <= 0) {
-      return proposals
-    }
-
-    const quotaPercent = this.config.cpuMaxQuotaCores * 100
+    // CPU 检查 — per-session quota based on actual cpu.max
     const cpuCandidates = candidates.filter((c) => {
+      // Skip if cpu.max=isMax (no quota) for this session
+      if (c.state.cpuMaxQuotaCores <= 0) return false
+      const quotaPercent = c.state.cpuMaxQuotaCores * 100
       return (
         c.cpuPercent >= quotaPercent * this.config.cpuSaturationRatio &&
         c.throttleRatio >= this.config.cpuThrottleRatioThreshold
@@ -856,33 +896,47 @@ export class ResourceMonitor {
       if (!cpuCandidates.includes(c)) {
         c.state.saturatedSince.cpu = null
         c.state.dimensionState.cpu.wasInterrupted = false
+        // Reset strikes when session recovers from CPU saturation
+        if (c.state.cpuStrikes > 0) c.state.cpuStrikes = 0
       }
     }
 
-    // Output classification: decide action strength
+    // Output classification: three categories → different strike thresholds
     const sustainedCandidates = cpuCandidates.filter((c) => {
       const sustainedMs = now - (c.state.saturatedSince.cpu ?? now)
       if (sustainedMs < this.config.cpuSustainedWindowMs) return false
 
-      // Check output staleness and rate
       const entry = this.registry.get(c.scope.sessionId)
-      if (!entry?.buffer) return true // no buffer = no output guard → treat as stalled
+      if (!entry?.buffer) return true // no buffer → treat as NO_OUTPUT
 
       const outputAge = now - entry.buffer.lastAppendAt
       const outputStalled =
         entry.buffer.lastAppendAt <= 0 || outputAge >= this.config.cpuOutputStallMs
 
-      // High-freq output (spam-hot): don't filter out — it's a valid candidate with stronger action
-      if (!outputStalled && this.config.cpuHighFreqAppendRate > 0) {
-        // Check append rate — if buffer has appendCount, use delta
-        // For now, high-freq output is treated as still a candidate (spam-hot style)
-        // It goes through with higher strikes
+      // Compute actual append rate from buffer
+      const cState = this.sessionStates.get(c.scope.sessionId)
+      let appendRate = 0
+      if (cState?.lastSample) {
+        const dtSec = (now - cState.lastSample.timestamp) / 1000
+        if (dtSec > 0) {
+          const acDelta = entry.buffer.appendCount - cState.lastAppendCount
+          appendRate = acDelta / dtSec
+        }
+      }
+      // Track appendCount for next delta calculation
+      if (cState) {
+        cState.lastAppendCount = entry.buffer.appendCount
+      }
+
+      // HIGH_FREQ output: don't filter out — it's a valid candidate with stronger action
+      if (!outputStalled && appendRate >= this.config.cpuHighFreqAppendRate) {
         return true
       }
 
-      // Normal output: skip as safe
+      // NORMAL output: skip as safe
       if (!outputStalled) return false
 
+      // NO_OUTPUT: allow through (stalled output)
       return true
     })
 
@@ -892,6 +946,19 @@ export class ResourceMonitor {
       const sustainedMs = now - (top.state.saturatedSince.cpu ?? now)
       const dimState = top.state.dimensionState.cpu
 
+      // Increment strike count
+      top.state.cpuStrikes++
+      const strikes = top.state.cpuStrikes
+
+      // Determine action: interrupt first, kill only after multiple strikes
+      // 3 strikes for NO_OUTPUT, 2 strikes for HIGH_FREQ
+      const outputAge = (() => {
+        const entry = this.registry.get(top.scope.sessionId)
+        if (!entry?.buffer) return 999_999
+        return now - entry.buffer.lastAppendAt
+      })()
+      const isHighFreq = outputAge < this.config.cpuOutputStallMs && outputAge >= 0
+
       await this.executeSessionCircuitBreaker(
         top.scope,
         top.state,
@@ -899,14 +966,14 @@ export class ResourceMonitor {
         {
           cpuPercent: top.cpuPercent,
           throttleRatio: top.throttleRatio,
+          strikes,
+          outputCategory: isHighFreq ? 'high-freq' : 'no-output',
         },
         sustainedMs,
         now,
         dimState.wasInterrupted,
       )
     }
-
-    return proposals
   }
 
   private async sampleSession(
@@ -929,8 +996,26 @@ export class ResourceMonitor {
         lastSample: null,
         saturatedSince: { cpu: null, memory: null, io: null, pids: null },
         dimensionState: createDimensionStates(),
+        cpuMaxQuotaCores: -1,
+        cpuStrikes: 0,
+        lastAppendCount: 0,
       }
       this.sessionStates.set(sessionId, state)
+    }
+
+    // Read actual cpu.max once per session
+    if (state.cpuMaxQuotaCores < 0) {
+      try {
+        const cpuMax = await scope.readCpuMax()
+        if (cpuMax.isMax || cpuMax.quota <= 0) {
+          state.cpuMaxQuotaCores = 0 // 0 = disabled
+        } else {
+          state.cpuMaxQuotaCores = cpuMax.quota / cpuMax.period
+        }
+      } catch {
+        // fallback to global config when cgroup read fails (e.g., noop scope)
+        state.cpuMaxQuotaCores = this.config.cpuMaxQuotaCores
+      }
     }
 
     // 检查各维度的 grace 状态（per-dimension 独立）
@@ -993,6 +1078,24 @@ export class ResourceMonitor {
         `[ResourceMonitor] ${dimension} interrupt: session=${sessionId} metrics=${JSON.stringify(metrics)} sustained=${sustainedMs}ms`,
       )
 
+      // Collection mode: push proposal instead of executing
+      if (this.collectionMode) {
+        this.pendingProposals.push({
+          sessionId,
+          source: 'resource-monitor',
+          dimension: dimension as ActionProposal['dimension'],
+          action: 'interrupt',
+          priority: 0,
+          metrics: { ...metrics, sustainedMs },
+          sustainedMs,
+          onAccepted: () => {
+            dimState.interruptedAt = now
+            dimState.wasInterrupted = true
+          },
+        })
+        return
+      }
+
       try {
         await this.registry.interrupt(sessionId)
       } catch {
@@ -1016,6 +1119,38 @@ export class ResourceMonitor {
       `[ResourceMonitor] ${dimension} kill: session=${sessionId} metrics=${JSON.stringify(metrics)} sustained=${sustainedMs}ms`,
     )
 
+    // Collection mode: push proposal instead of executing
+    if (this.collectionMode) {
+      this.pendingProposals.push({
+        sessionId,
+        source: 'resource-monitor',
+        dimension: dimension as ActionProposal['dimension'],
+        action: 'kill',
+        priority: 0,
+        metrics: { ...metrics, sustainedMs },
+        sustainedMs,
+        onAccepted: async () => {
+          try {
+            await this.doKill(scope, sessionId, dimension, metrics, sustainedMs)
+          } catch {
+            /* best-effort */
+          }
+        },
+      })
+      return
+    }
+
+    await this.doKill(scope, sessionId, dimension, metrics, sustainedMs)
+  }
+
+  /** 执行 kill 动作（audit + scope.kill + registry.close） */
+  private async doKill(
+    scope: RuntimeResourceScope,
+    sessionId: string,
+    dimension: CircuitBreakerDimension,
+    metrics: Record<string, number | string>,
+    sustainedMs: number,
+  ): Promise<void> {
     let killSuccess = false
     try {
       await scope.kill()

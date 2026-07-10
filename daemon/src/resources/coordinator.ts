@@ -67,6 +67,7 @@ export class CircuitBreakerCoordinator {
   private detectors: Array<{
     evaluate: () => Promise<ActionProposal[]>
   }> = []
+  private timer: ReturnType<typeof setInterval> | null = null
 
   constructor(registry: SessionRegistry) {
     this.registry = registry
@@ -75,6 +76,22 @@ export class CircuitBreakerCoordinator {
   /** 注册检测器（顺序影响同 priority 下的选择） */
   registerDetector(detector: { evaluate: () => Promise<ActionProposal[]> }): void {
     this.detectors.push(detector)
+  }
+
+  /** 启动定时 tick */
+  start(intervalMs: number): void {
+    if (this.timer) return
+    this.timer = setInterval(() => {
+      void this.tick()
+    }, intervalMs)
+  }
+
+  /** 停止定时 tick */
+  stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = null
+    }
   }
 
   /** 执行一轮采样与协调 */
@@ -123,18 +140,12 @@ export class CircuitBreakerCoordinator {
       if (!entry) continue
 
       try {
-        switch (p.action) {
-          case 'interrupt':
-            await this.registry.interrupt(p.sessionId)
-            break
-          case 'kill': {
-            // kill 由 ResourceMonitor 的原 circuit-breaker 事件驱动
-            // 此处只调用 interrupt 作为保底，实际 kill 流程通过 onAccepted 回调触发
-            await this.registry.interrupt(p.sessionId)
-            break
-          }
+        // 先执行 interrupt（如果 proposal 没有 onAccepted 或者 action=interrupt）
+        if (p.action === 'interrupt') {
+          await this.registry.interrupt(p.sessionId)
         }
-        // 执行成功 → 推进 detector 状态
+
+        // 推进 detector 状态（strike/grace 变更）
         p.onAccepted?.()
       } catch (err) {
         console.error(`[Coordinator] failed to execute action for ${p.sessionId}:`, err)
