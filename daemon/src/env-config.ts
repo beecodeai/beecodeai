@@ -163,7 +163,74 @@ export function getCpuOutputStallMs(): number {
   return readInt('BEECODEAI_CPU_OUTPUT_STALL_MS', 120000, 1000)
 }
 
-/** CPU 高频输出判定阈值 (events/s)；默认 50 */
+/** CPU 高频输出判定阈值 (events/s)；默认 100（保守，待实测校准） */
 export function getCpuHighFreqAppendRate(): number {
-  return readInt('BEECODEAI_CPU_HIGH_FREQ_APPEND_RATE', 50, 1)
+  return readInt('BEECODEAI_CPU_HIGH_FREQ_APPEND_RATE', 100, 1)
+}
+
+// ─── StallDetector 配置 ──────────────────────────────────────────
+
+/** StallDetector 采样间隔 (ms)；默认 30000 */
+export function getStallDetectorIntervalMs(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_INTERVAL_MS', 30000, 1000)
+}
+
+/** StallDetector turn 最小运行时长 (ms)；默认 600000 (10min) */
+export function getStallDetectorMinTurnAgeMs(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_MIN_TURN_AGE_MS', 600000, 1000)
+}
+
+/** StallDetector CPU hot 判定阈值 (单核百分比)；默认 80 */
+export function getStallDetectorCpuHotPercent(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_CPU_HOT_PERCENT', 80, 1)
+}
+
+/** StallDetector I/O idle 阈值 (bytes/s)；默认 10000 */
+export function getStallDetectorIoIdleBytesPerSec(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_IO_IDLE_BPS', 10000, 1)
+}
+
+/** StallDetector spam 输出速率阈值 (events/s)；默认 100 */
+export function getStallDetectorSpamRateThreshold(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_SPAM_RATE', 100, 1)
+}
+
+/** StallDetector spam-hot 窗口 (ms)；默认 180000 (3min) */
+export function getStallDetectorSpamHotWindowMs(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_SPAM_HOT_WINDOW_MS', 180000, 1000)
+}
+
+/** StallDetector spam-hot max strikes；默认 2 */
+export function getStallDetectorSpamHotMaxStrikes(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_SPAM_HOT_MAX_STRIKES', 2, 1)
+}
+
+/** StallDetector spam-hot auto-kill 开关；默认 false */
+export function getStallDetectorSpamHotAutoKillEnabled(): boolean {
+  return readInt('BEECODEAI_STALL_DETECTOR_SPAM_HOT_AUTO_KILL', 0, 0) === 1
+}
+
+/** StallDetector quiet-hot 输出停滞窗口 (ms)；默认 600000 (10min) */
+export function getStallDetectorQuietHotOutputStallMs(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_QUIET_HOT_OUTPUT_STALL_MS', 600000, 1000)
+}
+
+/** StallDetector quiet-hot max strikes；默认 3 */
+export function getStallDetectorQuietHotMaxStrikes(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_QUIET_HOT_MAX_STRIKES', 3, 1)
+}
+
+/** StallDetector quiet-idle 窗口 (ms)；默认 900000 (15min) */
+export function getStallDetectorQuietIdleWindowMs(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_QUIET_IDLE_WINDOW_MS', 900000, 1000)
+}
+
+/** StallDetector quiet-idle cooldown (ms)；默认 900000 (15min) */
+export function getStallDetectorQuietIdleCooldownMs(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_QUIET_IDLE_COOLDOWN_MS', 900000, 1000)
+}
+
+/** StallDetector grace (ms)；默认 30000 */
+export function getStallDetectorGraceMs(): number {
+  return readInt('BEECODEAI_STALL_DETECTOR_GRACE_MS', 30000, 1000)
 }

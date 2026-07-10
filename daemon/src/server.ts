@@ -23,6 +23,19 @@ import {
   getRecurringSchedulerIntervalMs,
   getResourceMonitorIntervalMs,
   getSessionCpuQuotaOfDaemonPercent,
+  getStallDetectorCpuHotPercent,
+  getStallDetectorGraceMs,
+  getStallDetectorIntervalMs,
+  getStallDetectorIoIdleBytesPerSec,
+  getStallDetectorMinTurnAgeMs,
+  getStallDetectorQuietHotMaxStrikes,
+  getStallDetectorQuietHotOutputStallMs,
+  getStallDetectorQuietIdleCooldownMs,
+  getStallDetectorQuietIdleWindowMs,
+  getStallDetectorSpamHotAutoKillEnabled,
+  getStallDetectorSpamHotMaxStrikes,
+  getStallDetectorSpamHotWindowMs,
+  getStallDetectorSpamRateThreshold,
   isRecurringSchedulerEnabled,
 } from './env-config'
 import { broadcastSessionUpdated } from './handlers/broadcast'
@@ -393,7 +406,21 @@ export class AgentServer {
     )
 
     // 创建 StallDetector（进度停滞检测）并设置 kill 审计回调
-    this.stallDetector = new StallDetector(this.registry, resourceGuard)
+    this.stallDetector = new StallDetector(this.registry, resourceGuard, {
+      sampleIntervalMs: getStallDetectorIntervalMs(),
+      minTurnAgeMs: getStallDetectorMinTurnAgeMs(),
+      cpuHotPercent: getStallDetectorCpuHotPercent(),
+      ioIdleBytesPerSec: getStallDetectorIoIdleBytesPerSec(),
+      spamRateThreshold: getStallDetectorSpamRateThreshold(),
+      spamHotWindowMs: getStallDetectorSpamHotWindowMs(),
+      spamHotMaxStrikes: getStallDetectorSpamHotMaxStrikes(),
+      spamHotAutoKillEnabled: getStallDetectorSpamHotAutoKillEnabled(),
+      quietHotOutputStallMs: getStallDetectorQuietHotOutputStallMs(),
+      quietHotMaxStrikes: getStallDetectorQuietHotMaxStrikes(),
+      quietIdleWindowMs: getStallDetectorQuietIdleWindowMs(),
+      quietIdleCooldownMs: getStallDetectorQuietIdleCooldownMs(),
+      graceMs: getStallDetectorGraceMs(),
+    })
     this.stallDetector.setOnKillAudit(async (sessionId, metrics) => {
       try {
         const db = getDatabase()
