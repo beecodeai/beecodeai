@@ -176,6 +176,18 @@ export const sessions = sqliteTable(
   ],
 )
 
+export const dataSources = sqliteTable('data_sources', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().default(''),
+  description: text('description').notNull().default(''),
+  /** Markdown 使用说明，注入 Agent 上下文 */
+  instructions: text('instructions').notNull().default(''),
+  /** .env 格式密钥文本，不注入 Agent 上下文，写入 task-resources 文件 */
+  envText: text('env_text').notNull().default(''),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+})
+
 export const modelProviders = sqliteTable('model_providers', {
   id: text('id').primaryKey(),
   /** JSON 字符串，存储 env 配置（ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL 等） */

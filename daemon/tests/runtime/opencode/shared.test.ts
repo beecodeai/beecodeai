@@ -172,7 +172,8 @@ describe('createOpencodeCompatibleSession', () => {
   it('透传 serveCommand 给 createPerSessionServer', async () => {
     mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
     await createOpencodeCompatibleSession('mimo', makeOptions())
-    expect(mockCreatePerSessionServer).toHaveBeenCalledWith('mimo', expect.any(Array))
+    // 无 resourceScope → options 为 undefined
+    expect(mockCreatePerSessionServer).toHaveBeenCalledWith('mimo', expect.any(Array), undefined)
   })
 
   it('新建 session（无 extSessionId）→ 调用 client.session.create', async () => {
@@ -220,13 +221,12 @@ describe('createOpencodeCompatibleSession', () => {
     expect(result.sessionId).toBe('test-sid')
   })
 
-  it('server 有 pid 且 resourceScope 存在 → 调用 attachPid', async () => {
-    const mockClose = vi.fn()
+  it('resourceScope 存在 → 传 onSpawn 回调给 factory（attach 内聚到 spawn 后）', async () => {
     const mockAttachPid = vi.fn().mockResolvedValue(undefined)
     const resourceScope: RuntimeResourceScope = {
       sessionId: 'test-sid',
       attachPid: mockAttachPid,
-      stats: async () => makeStats(),
+      stats: async () => ({ cpuUsageUsec: 0, memoryBytes: 0, pidsCurrent: 0 }),
       kill: async () => {},
       close: async () => {},
       isAlive: async () => true,
@@ -235,66 +235,23 @@ describe('createOpencodeCompatibleSession', () => {
     mockCreatePerSessionServer.mockResolvedValue({
       url: 'http://127.0.0.1:9999',
       pid: 54321,
-      close: mockClose,
+      close: vi.fn(),
     })
     mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
 
     await createOpencodeCompatibleSession('opencode', makeOptions({ resourceScope }))
-    expect(mockAttachPid).toHaveBeenCalledTimes(1)
+
+    // factory 被调用时传了 onSpawn 选项
+    const factoryCall = mockCreatePerSessionServer.mock.calls[0]
+    const factoryOptions = factoryCall[2] as
+      | { onSpawn?: (pid: number) => Promise<void> }
+      | undefined
+    expect(factoryOptions).toBeDefined()
+    expect(factoryOptions!.onSpawn).toBeDefined()
+    expect(typeof factoryOptions!.onSpawn).toBe('function')
+
+    // 手动调用 onSpawn 验证它调用 scope.attachPid
+    await factoryOptions!.onSpawn!(54321)
     expect(mockAttachPid).toHaveBeenCalledWith(54321)
-  })
-
-  it('attachPid 失败 → server.close() + 抛错 (fail-closed)', async () => {
-    const mockClose = vi.fn()
-    const attachError = new Error('EACCES cgroup.procs')
-    const mockAttachPid = vi.fn().mockRejectedValue(attachError)
-    const resourceScope: RuntimeResourceScope = {
-      sessionId: 'test-sid',
-      attachPid: mockAttachPid,
-      stats: async () => makeStats(),
-      kill: async () => {},
-      close: async () => {},
-      isAlive: async () => true,
-    }
-
-    mockCreatePerSessionServer.mockResolvedValue({
-      url: 'http://127.0.0.1:9999',
-      pid: 54321,
-      close: mockClose,
-    })
-    mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
-
-    await expect(
-      createOpencodeCompatibleSession('opencode', makeOptions({ resourceScope })),
-    ).rejects.toThrow('Failed to attach server PID 54321')
-
-    expect(mockClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('server 无 pid + resourceScope → close server + 抛错 (fail-closed)', async () => {
-    const mockClose = vi.fn()
-    const mockAttachPid = vi.fn()
-    const resourceScope: RuntimeResourceScope = {
-      sessionId: 'test-sid',
-      attachPid: mockAttachPid,
-      stats: async () => makeStats(),
-      kill: async () => {},
-      close: async () => {},
-      isAlive: async () => true,
-    }
-
-    // server has no pid
-    mockCreatePerSessionServer.mockResolvedValue({
-      url: 'http://127.0.0.1:9999',
-      close: mockClose,
-    })
-    mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
-
-    await expect(
-      createOpencodeCompatibleSession('opencode', makeOptions({ resourceScope })),
-    ).rejects.toThrow('PID missing')
-
-    expect(mockClose).toHaveBeenCalledTimes(1)
-    expect(mockAttachPid).not.toHaveBeenCalled()
   })
 })

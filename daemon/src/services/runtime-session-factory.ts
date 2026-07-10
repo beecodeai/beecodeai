@@ -17,7 +17,7 @@ import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { consumeEvents, type EventBatch } from './event-consumer'
-import type { FirstPromptContext } from './event-formatter'
+import type { FirstPromptContext } from './event-first-prompt'
 import type { AgentContext } from './system-prompt'
 
 export interface RuntimeSessionCreateOpts {

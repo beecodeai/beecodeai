@@ -90,9 +90,16 @@ export function buildOpencodeSpawnEnv(
  * @param providers — 当前 session 的 provider 配置（通常只有 1 个）
  * @returns { url, close } — server URL 和清理函数
  */
+export interface CreatePerSessionServerOptions {
+  /** 回调：进程 spawn 成功后立即调用，用于将 PID 提前挂入 cgroup。
+   *  不传→不 attach（探测/临时路径）；传→spawn 后立即执行，失败则 kill+抛错。 */
+  onSpawn?: (pid: number) => Promise<void>
+}
+
 export async function createPerSessionServer(
   serveCommand: string,
   providers: OpencodeProviderConfig[],
+  options: CreatePerSessionServerOptions = {},
 ): Promise<ServerInstance> {
   if (providers.length === 0) {
     throw new Error(`Cannot start "${serveCommand}" server with 0 providers`)
@@ -111,6 +118,25 @@ export async function createPerSessionServer(
       },
       stdio: 'pipe',
     })
+
+    // 提前 attach：spawn 后立即将 PID 挂入 cgroup（消除逃逸窗口）
+    const spawnPid = proc.pid
+    if (options.onSpawn) {
+      if (spawnPid === undefined) {
+        // PID 缺失 → fail-closed：kill 进程、不进入 ready 等待
+        try {
+          proc.kill('SIGKILL')
+        } catch {
+          /* already dead */
+        }
+        throw new Error(
+          `Server opencode spawn succeeded but PID missing (required by resource scope)`,
+        )
+      }
+      // 不 await — attach 与 ready 并行，ready resolve 时 join 结果
+    }
+    const attachPromise =
+      spawnPid !== undefined && options.onSpawn ? options.onSpawn(spawnPid) : Promise.resolve()
 
     const onStderr = (chunk: Buffer) => {
       const text = chunk.toString().trim()
@@ -142,6 +168,19 @@ export async function createPerSessionServer(
         stdoutBuffer = ''
       }
 
+      // attach 失败 → fail-closed：杀进程 + 拒绝
+      // （与 exit / timeout / error 共享 settled 互斥保护）
+      attachPromise.catch((err: Error) => {
+        if (settled) return
+        cleanup()
+        try {
+          proc.kill('SIGKILL')
+        } catch {
+          /* already dead */
+        }
+        reject(new Error(`Failed to attach PID ${spawnPid} to resource scope: ${err.message}`))
+      })
+
       const onStdout = (chunk: Buffer) => {
         if (settled) return
         stdoutBuffer += chunk.toString()
@@ -150,20 +189,30 @@ export async function createPerSessionServer(
           if (line.startsWith('opencode server listening')) {
             const m = line.match(/on\s+(https?:\/\/[^\s]+)/)
             if (m) {
-              cleanup()
               const url = m[1]
-              console.log(`[opencode-server] opencode ready at ${url}`)
-              resolve({
-                url,
-                pid: proc.pid,
-                close() {
-                  try {
-                    proc.kill('SIGTERM')
-                  } catch {
-                    // already dead
-                  }
+              // ready 命中 → 等待 attach 完成（无论成败），收束两条分支
+              attachPromise.then(
+                () => {
+                  if (settled) return
+                  cleanup()
+                  console.log(`[opencode-server] opencode ready at ${url}`)
+                  resolve({
+                    url,
+                    pid: proc.pid,
+                    close() {
+                      try {
+                        proc.kill('SIGTERM')
+                      } catch {
+                        /* already dead */
+                      }
+                    },
+                  })
                 },
-              })
+                // attach 已失败 → catch 分支已 reject，这里不重复处理
+                () => {
+                  /* attach failure already handled by catch above */
+                },
+              )
               return
             }
           }
@@ -232,6 +281,23 @@ export async function createPerSessionServer(
     stdio: 'pipe',
   })
 
+  // 提前 attach：spawn 后立即将 PID 挂入 cgroup（消除逃逸窗口）
+  const spawnPid = proc.pid
+  if (options.onSpawn) {
+    if (spawnPid === undefined) {
+      try {
+        proc.kill('SIGKILL')
+      } catch {
+        /* already dead */
+      }
+      throw new Error(
+        `Server "${serveCommand}" spawn succeeded but PID missing (required by resource scope)`,
+      )
+    }
+  }
+  const attachPromise =
+    spawnPid !== undefined && options.onSpawn ? options.onSpawn(spawnPid) : Promise.resolve()
+
   // stdout 累积 + server URL 捕获
   let stdoutBuffer = ''
   let pendingUrl: string | null = null
@@ -279,6 +345,18 @@ export async function createPerSessionServer(
       pendingUrl = null
     }
 
+    // attach 失败 → fail-closed：杀进程 + 拒绝
+    attachPromise.catch((err: Error) => {
+      if (settled) return
+      cleanup()
+      try {
+        proc.kill('SIGKILL')
+      } catch {
+        /* already dead */
+      }
+      reject(new Error(`Failed to attach PID ${spawnPid} to resource scope: ${err.message}`))
+    })
+
     // 轮询 pendingUrl（stdout 捕获）→ 健康检查确认
     let checking = false
     const checkUrl = async () => {
@@ -291,19 +369,29 @@ export async function createPerSessionServer(
         const healthy = await waitForHealth(url, 5000)
         if (settled) return
         if (healthy) {
-          cleanup()
-          console.log(`[opencode-server] "${serveCommand}" ready at ${url}`)
-          resolve({
-            url,
-            pid: proc.pid,
-            close() {
-              try {
-                proc.kill('SIGTERM')
-              } catch {
-                // already dead
-              }
+          // health ok → 等待 attach 完成再 resolve
+          attachPromise.then(
+            () => {
+              if (settled) return
+              cleanup()
+              console.log(`[opencode-server] "${serveCommand}" ready at ${url}`)
+              resolve({
+                url,
+                pid: proc.pid,
+                close() {
+                  try {
+                    proc.kill('SIGTERM')
+                  } catch {
+                    /* already dead */
+                  }
+                },
+              })
             },
-          })
+            // attach 已失败 → catch 分支已 reject，不重复处理
+            () => {
+              /* attach failure already handled by catch above */
+            },
+          )
           return
         }
         console.warn(

@@ -6,7 +6,7 @@
  */
 
 import type { TaskEvent } from '../schemas/task-events'
-import type { FirstPromptContext } from '../services/event-formatter'
+import type { FirstPromptContext } from '../services/event-first-prompt'
 import type { SessionStreamBuffer } from './buffer'
 import type { LongLivedSession } from './sdk-adapter'
 import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
