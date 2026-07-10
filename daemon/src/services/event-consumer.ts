@@ -32,13 +32,8 @@ import { getLastConsumedEventId, updateConsumedEventId } from '../db/sessions'
 import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
-import {
-  buildFirstPrompt,
-  type DataSourceContextMap,
-  type FirstPromptContext,
-  formatBatch,
-  formatDataSourceContext,
-} from './event-formatter'
+import { type DataSourceContextMap, formatDataSourceContext } from './event-data-source-context'
+import { buildFirstPrompt, type FirstPromptContext, formatBatch } from './event-formatter'
 
 /**
  * 判断是否应该过滤掉自己发出的回声（防死循环）。
