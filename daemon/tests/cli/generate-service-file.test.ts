@@ -7,8 +7,9 @@
  *   避免 `node --import tsx` 的 bare specifier 解析在非项目目录下失败）
  * - 端口通过 --port 命令行参数传递，不再用 Environment=PORT（冗余且易误解）
  */
+import { cpus } from 'node:os'
 import { describe, expect, it } from 'vitest'
-import { generateServiceFile } from '../../src/cli/commands/daemon'
+import { computeDaemonCpuQuotaPercent, generateServiceFile } from '../../src/cli/commands/daemon'
 
 describe('generateServiceFile', () => {
   it('ExecStart 通过 cli daemon run 入口启动', () => {
@@ -64,9 +65,35 @@ describe('generateServiceFile', () => {
     expect(content).toMatch(/^OOMPolicy=continue$/m)
   })
 
+  describe('CPUQuota 按全系统核数换算（systemd 的 CPUQuota=N% 相对单核）', () => {
+    it('computeDaemonCpuQuotaPercent = 配置百分比 × 核数', () => {
+      // systemd CPUQuota=100% = 1 核；要「全系统 70%」需写 70×nproc%
+      expect(computeDaemonCpuQuotaPercent(70, 16)).toBe(1120)
+      expect(computeDaemonCpuQuotaPercent(70, 8)).toBe(560)
+      expect(computeDaemonCpuQuotaPercent(70, 1)).toBe(70)
+      expect(computeDaemonCpuQuotaPercent(50, 4)).toBe(200)
+    })
+
+    it('生成的 CPUQuota 已乘本机核数（不再是单核百分比）', () => {
+      const content = generateServiceFile(9688)
+      const match = content.match(/^\s*CPUQuota=(\d+)%$/m)
+      expect(match).not.toBeNull()
+      const quota = Number(match![1])
+      // 值等于「配置百分比 × 本机核数」；多核机上必然 > 100
+      expect(quota % cpus().length).toBe(0)
+      expect(quota).toBeGreaterThanOrEqual(cpus().length) // 每核至少 1%（percent≥1）
+      if (cpus().length > 1) expect(quota).toBeGreaterThan(100)
+    })
+  })
+
   it('通过环境变量把 idle 超时设为 1 小时（默认 24h 太长导致进程堆积）', () => {
     const content = generateServiceFile(9688)
     expect(content).toMatch(/^Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000$/m)
+  })
+
+  it('显式落地资源监控采样间隔为 5s（不依赖代码隐性默认）', () => {
+    const content = generateServiceFile(9688)
+    expect(content).toMatch(/^Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000$/m)
   })
 
   it('WorkingDirectory 来自当前 cwd', () => {

@@ -64,13 +64,15 @@ function getPriority(p: ActionProposal): number {
 
 export class CircuitBreakerCoordinator {
   private readonly registry: SessionRegistry
+  private readonly onLog?: (message: string) => void
   private detectors: Array<{
     evaluate: () => Promise<ActionProposal[]>
   }> = []
   private timer: ReturnType<typeof setInterval> | null = null
 
-  constructor(registry: SessionRegistry) {
+  constructor(registry: SessionRegistry, opts: { onLog?: (message: string) => void } = {}) {
     this.registry = registry
+    this.onLog = opts.onLog
   }
 
   /** 注册检测器（顺序影响同 priority 下的选择） */
@@ -84,6 +86,9 @@ export class CircuitBreakerCoordinator {
     this.timer = setInterval(() => {
       void this.tick()
     }, intervalMs)
+    this.onLog?.(
+      `[Coordinator] started, interval=${intervalMs}ms, detectors=${this.detectors.length}`,
+    )
   }
 
   /** 停止定时 tick */
