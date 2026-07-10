@@ -282,6 +282,55 @@ export class SessionRegistry {
     }
   }
 
+  /** 标记 session 失败（prompt driver fatal / prompt() failed 触发） */
+  markSessionFailed(sessionId: string, reason: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry) return
+    if (entry.status === 'closing') return
+
+    const prevStatus = entry.status
+    entry.status = 'closing'
+    this.idleTimers.cancel(sessionId)
+    this.cancelPromptDriver(sessionId)
+
+    // Write terminal to buffer so subscribers see the failure
+    entry.buffer.append({ kind: 'terminal', reason: 'dead', sessionId })
+    entry.buffer.markCompleted()
+
+    this.onStatusChange?.(sessionId, 'closing')
+
+    // Close session (best-effort)
+    try {
+      void entry.session.close()
+    } catch {
+      /* best-effort */
+    }
+
+    // Close turnQueue
+    if (entry.turnQueue) {
+      try {
+        entry.turnQueue.close()
+      } catch {
+        /* best-effort */
+      }
+    }
+
+    // Clean up entry
+    this.entries.delete(sessionId)
+    this.buffers.remove(sessionId)
+    this.promptDrivers.delete(sessionId)
+
+    // Notify upper layer — DB cleanup + WS broadcast
+    this.onSessionDead?.(sessionId, {
+      code: 'SESSION_FAILED',
+      message: reason,
+    })
+
+    console.error(
+      `[session-registry] session ${sessionId} marked as failed (prev_status=${prevStatus}): ${reason}`,
+    )
+  }
+
   /** 返回 no-op prompt 流（input 已由 runtimeSession 内部消费）。 */
   private buildPromptStream(
     _args: OpenSessionArgs,

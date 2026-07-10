@@ -182,20 +182,15 @@ function startPromptDriver(
         // dropped → session 在关闭/死亡，不 commit（消息可 resume 重读）
         if (result.disposition === 'dropped') continue
 
-        // failed → session 已死，记录并退出 driver
+        // failed → 标记 session failed，通知 registry 清理
         if (result.disposition === 'failed') {
-          console.error(`[prompt-driver] session ${sessionId} prompt failed: ${result.reason}`)
+          registry.markSessionFailed(sessionId, `prompt() failed: ${result.reason}`)
           return
         }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      console.error(`[prompt-driver] session ${sessionId} driver error: ${message}`)
-      try {
-        await session.close()
-      } catch {
-        /* best-effort */
-      }
+      registry.markSessionFailed(sessionId, `driver error: ${message}`)
     }
   })()
 
