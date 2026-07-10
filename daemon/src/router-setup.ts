@@ -28,6 +28,13 @@ import {
 } from './handlers/collection'
 import { handleCommentCreate, handleCommentList } from './handlers/comment'
 import { handleDaemonInfo, handleDaemonMemory } from './handlers/daemon'
+import {
+  handleDataSourceCreate,
+  handleDataSourceDelete,
+  handleDataSourceGet,
+  handleDataSourceList,
+  handleDataSourceUpdate,
+} from './handlers/data-source'
 import { handlePing } from './handlers/heartbeat'
 import {
   handleModelProviderCreate,
@@ -159,6 +166,13 @@ export function createRouter(): Router {
   router.register(Methods.stage.create, handleStageCreate)
   router.register(Methods.stage.update, handleStageUpdate)
   router.register(Methods.stage.delete, handleStageDelete)
+
+  // data-source CRUD
+  router.register(Methods.dataSource.list, handleDataSourceList)
+  router.register(Methods.dataSource.get, handleDataSourceGet)
+  router.register(Methods.dataSource.create, handleDataSourceCreate)
+  router.register(Methods.dataSource.update, handleDataSourceUpdate)
+  router.register(Methods.dataSource.delete, handleDataSourceDelete)
 
   return router
 }

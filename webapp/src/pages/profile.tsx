@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Bot,
   Cpu,
+  Database,
   FolderOpen,
   GitBranch,
   Layers,
@@ -145,6 +146,7 @@ export function Profile() {
           count={stages.length}
           onClick={() => navigate('/stages')}
         />
+        <ListItem icon={Database} label="数据源" onClick={() => navigate('/data-sources')} />
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
         <ListItem icon={Server} label="Daemon 管理" onClick={() => navigate('/daemon')} />
       </div>

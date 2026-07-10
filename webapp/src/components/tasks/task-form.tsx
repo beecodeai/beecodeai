@@ -7,8 +7,10 @@
  * - 重复任务配置（创建/编辑模式均可编辑）
  */
 
+import { Database } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PageFooter } from '@/components/page-footer'
+import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import {
   DEFAULT_RECURRING_STATE,
   type RecurringFormState,
@@ -20,6 +22,8 @@ import { TitleField } from '@/components/tasks/title-field.js'
 import { Button, Textarea } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
 import { draftToRrule, rruleToDraft } from '@/lib/rrule-draft'
+import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
+import { getClient } from '@/services/agent-client.js'
 import type { AgentConfig } from '@/services/agent-store'
 import type { RepoConfig } from '@/services/repo-store.js'
 
@@ -88,6 +92,8 @@ export function TaskForm({
     initialData ? initStateFromData(initialData) : DEFAULT_RECURRING_STATE,
   )
   const [closingPermanent, setClosingPermanent] = useState(false)
+  const [dataSourcePickerOpen, setDataSourcePickerOpen] = useState(false)
+  const [dataSources, setDataSources] = useState<DataSourceResponse[]>([])
 
   // 只有一个 repo 时自动选中
   useEffect(() => {
@@ -95,6 +101,18 @@ export function TaskForm({
       setRepoId(availableRepos[0].id)
     }
   }, [availableRepos, repoId, isEdit])
+
+  // Fetch data sources for picker
+  useEffect(() => {
+    const client = getClient()
+    if (!client) return
+    client.dataSource
+      .list()
+      .then(setDataSources)
+      .catch(() => {
+        // Ignore errors
+      })
+  }, [])
 
   const recurringError = validateRecurringState(recurringState)
   const canSubmit = title.trim() && repoId && !recurringError
@@ -110,6 +128,17 @@ export function TaskForm({
       setClosingPermanent(false)
     }
   }
+
+  const handleDataSourcePick = (item: PickerItem) => {
+    const mention = `[@${item.label}](mention://data-source/${item.id})`
+    setDescription((prev) => (prev ? `${prev} ${mention}` : mention))
+  }
+
+  const dataSourcePickerItems: PickerItem[] = dataSources.map((ds) => ({
+    id: ds.id,
+    label: ds.name,
+    subtitle: ds.description || undefined,
+  }))
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -181,6 +210,14 @@ export function TaskForm({
               rows={2}
               className="min-h-[60px] max-h-40 resize-none text-[15px] leading-[22px] w-full border-0 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent placeholder:text-muted-foreground px-0 py-0"
             />
+            <button
+              type="button"
+              onClick={() => setDataSourcePickerOpen(true)}
+              className="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 rounded-full text-[13px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all"
+            >
+              <Database size={13} />
+              引用数据源
+            </button>
           </div>
 
           <div className="h-px bg-border mx-4" />
@@ -222,6 +259,16 @@ export function TaskForm({
           {submitting ? '提交中...' : isEdit ? '保存' : '创建任务'}
         </Button>
       </PageFooter>
+
+      {/* Data Source Picker */}
+      <PickerModal
+        visible={dataSourcePickerOpen}
+        title="引用数据源"
+        items={dataSourcePickerItems}
+        onSelect={handleDataSourcePick}
+        onClose={() => setDataSourcePickerOpen(false)}
+        emptyText="暂无数据源"
+      />
     </form>
   )
 }

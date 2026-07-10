@@ -18,6 +18,7 @@ import {
   TaskUpdateStageParamsSchema,
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
+import { cleanupTaskResources } from '../services/data-source-materializer'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
@@ -71,6 +72,12 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   }
   if (newTask) {
     broadcastTaskCreated(TaskRowSchema.parse(newTask))
+  }
+
+  // 4. 清理任务级资源目录（best-effort，不影响主流程）
+  cleanupTaskResources(params.id)
+  if (newTask) {
+    cleanupTaskResources(newTask.id)
   }
 
   const updatedTask = getTask(db, params.id)

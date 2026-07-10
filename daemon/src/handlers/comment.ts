@@ -27,10 +27,15 @@ import { RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/wire-inbound/comment'
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
+import { materializeDataSources } from '../services/data-source-materializer'
 import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { filterExistingAgents } from '../utils/agent-validators'
-import { extractMentionedAgentIds, extractMentionedTaskIds } from '../utils/markdown-mentions'
+import {
+  extractMentionedAgentIds,
+  extractMentionedDataSourceIds,
+  extractMentionedTaskIds,
+} from '../utils/markdown-mentions'
 import { handleTaskEvent, listCommentEvents } from './task-event'
 
 export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
@@ -71,6 +76,12 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
   const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds, 'comment')
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
+  const mentionedDataSourceIds = extractMentionedDataSourceIds(params.content)
+
+  // ─── 物化 data source（必须在事件推送前完成，避免 Agent 读取时文件未就绪）───
+  if (mentionedDataSourceIds.length > 0) {
+    materializeDataSources(db, params.task_id, mentionedDataSourceIds)
+  }
 
   // ─── 创建主事件 ───
   // 如果指定了 stage 且阶段有变更 → 只发 stage_changed 事件（包含 content）

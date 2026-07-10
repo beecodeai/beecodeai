@@ -71,12 +71,13 @@ describe('database initialization', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('新库：从空文件初始化，建出全部 6 张业务表', () => {
+  it('新库：从空文件初始化，建出全部 9 张业务表', () => {
     const db = databaseModule.getDatabase()
     const sqlite = db.$client as unknown as Database.Database
     expect(readTableNames(sqlite)).toEqual([
       'agents',
       'collections',
+      'data_sources',
       'model_providers',
       'repos',
       'sessions',
@@ -92,8 +93,8 @@ describe('database initialization', () => {
     const rows = sqlite
       .prepare('SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at')
       .all() as Array<{ hash: string; created_at: number }>
-    // 新库有 baseline + 0001~0027 migration = 28 条记录（baseline 自身 + 27 = 28）
-    expect(rows).toHaveLength(28)
+    // 新库有 baseline + 0001~0028 migration = 29 条记录（baseline 自身 + 28 = 29）
+    expect(rows).toHaveLength(29)
     expect(rows[0].hash).toBe(computeBaselineHash())
   })
 

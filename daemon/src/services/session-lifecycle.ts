@@ -29,7 +29,7 @@ import {
 } from '../runtime/manager'
 import type { OpenCodeRuntimeSession } from '../runtime/opencode/OpenCodeRuntimeSession'
 import type { SessionRegistry } from '../session/registry'
-import type { FirstPromptContext } from './event-formatter'
+import type { FirstPromptContext } from './event-first-prompt'
 import type { AgentContext } from './system-prompt'
 
 export {

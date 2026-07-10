@@ -8,13 +8,25 @@
  * Row 4: 操作栏（📎 + @ 左侧 / 发送 右侧）
  */
 
-import { AtSign, Flag, Image, ImagePlus, Loader2, Play, Send, X, XCircle } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import {
+  AtSign,
+  Database,
+  Flag,
+  Image,
+  ImagePlus,
+  Loader2,
+  Play,
+  Send,
+  X,
+  XCircle,
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getAttachmentMarkdown } from '@/components/tasks/image-upload.js'
 import { StageSelectorSheet } from '@/components/tasks/stage-selector-sheet.js'
 import { Button } from '@/components/ui'
+import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
 import { cn } from '@/lib/utils.js'
 import { getClient } from '@/services/agent-client.js'
 import type { AgentConfig } from '@/services/agent-store.js'
@@ -59,6 +71,8 @@ export function TaskInputBar({
   const editorRef = useRef<MentionEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
   const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
+  const [dataSourcePickerOpen, setDataSourcePickerOpen] = useState(false)
+  const [dataSources, setDataSources] = useState<DataSourceResponse[]>([])
 
   // 选中的 Stage（用于本次评论，不立即生效）
   const [selectedStage, setSelectedStage] = useState<string | null>(null)
@@ -254,6 +268,32 @@ export function TaskInputBar({
     setMentionPickerOpen(true)
   }, [])
 
+  // Fetch data sources for picker
+  useEffect(() => {
+    const client = getClient()
+    if (!client) return
+    client.dataSource
+      .list()
+      .then(setDataSources)
+      .catch(() => {
+        // Ignore errors
+      })
+  }, [])
+
+  const handleDataSourcePick = useCallback(
+    (item: PickerItem) => {
+      const text = `[@${item.label}](mention://data-source/${item.id})`
+      setDraft(taskId, input ? `${input} ${text}` : text, images)
+    },
+    [taskId, input, images, setDraft],
+  )
+
+  const dataSourcePickerItems: PickerItem[] = dataSources.map((ds) => ({
+    id: ds.id,
+    label: ds.name,
+    subtitle: ds.description || undefined,
+  }))
+
   const handleStageConfirm = useCallback(
     async (stageId: string | null) => {
       setSelectedStage(stageId)
@@ -445,6 +485,15 @@ export function TaskInputBar({
             >
               <ImagePlus size={20} />
             </button>
+            <button
+              type="button"
+              onClick={() => setDataSourcePickerOpen(true)}
+              disabled={sending}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
+              title="引用数据源"
+            >
+              <Database size={20} />
+            </button>
           </div>
           <Button
             variant={input.trim() || hasImages ? 'primary' : 'secondary'}
@@ -476,6 +525,16 @@ export function TaskInputBar({
         currentStage={selectedStage ?? currentStage}
         onClose={() => setStageSelectorOpen(false)}
         onConfirm={handleStageConfirm}
+      />
+
+      {/* Data Source Picker */}
+      <PickerModal
+        visible={dataSourcePickerOpen}
+        title="引用数据源"
+        items={dataSourcePickerItems}
+        onSelect={handleDataSourcePick}
+        onClose={() => setDataSourcePickerOpen(false)}
+        emptyText="暂无数据源"
       />
     </div>
   )
