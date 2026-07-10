@@ -1,9 +1,45 @@
 /**
- * opencode-server 单元测试 — buildOpencodeProviderFromEnv
+ * opencode-server 单元测试 — buildOpencodeProviderFromEnv + createPerSessionServer spawn 层
  */
 
-import { describe, expect, it } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildOpencodeProviderFromEnv } from '../../src/services/opencode-server'
+
+// ─── spawn mock helpers（factory 层 onSpawn 测试用）─────────────────────
+
+const procKillMock = vi.fn()
+const { mockSpawn } = vi.hoisted(() => ({
+  mockSpawn: vi.fn(),
+}))
+
+vi.mock('node:child_process', async () => {
+  const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process')
+  return { ...actual, spawn: mockSpawn }
+})
+
+function makeFakeProc(pid?: number) {
+  const proc = new EventEmitter() as Record<string, unknown>
+  const stdout = new EventEmitter()
+  const stderr = new EventEmitter()
+  proc.pid = pid
+  proc.stdout = stdout
+  proc.stderr = stderr
+  proc.kill = procKillMock
+  return { proc, stdout, stderr }
+}
+
+function makeProviders() {
+  return [
+    {
+      providerId: 'p1',
+      apiKey: 'sk-test',
+      baseURL: 'https://api.test.com',
+      modelID: 'model',
+      format: 'anthropic' as const,
+    },
+  ]
+}
 
 describe('buildOpencodeProviderFromEnv', () => {
   it('Anthropic env → 返回单 provider 配置', () => {
@@ -105,5 +141,153 @@ describe('buildOpencodeProviderFromEnv', () => {
     })
     expect(result?.apiKey).toBe('sk-openai')
     expect(result?.baseURL).toBe('https://api.openai.com/v1')
+  })
+})
+
+// ─── createPerSessionServer spawn 层 — onSpawn 提前 attach ─────────────
+
+describe('createPerSessionServer — onSpawn (early attach)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockSpawn.mockReset()
+    procKillMock.mockReset()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  // 延迟导入 createPerSessionServer，确保在 mock 设置后加载
+  async function importCreatePerSessionServer() {
+    const mod = await import('../../src/services/opencode-server')
+    return mod.createPerSessionServer
+  }
+
+  describe('opencode 路径', () => {
+    it('onSpawn 在 spawn 后立即被调用（早于 ready）', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+      const onSpawn = vi.fn().mockResolvedValue(undefined)
+
+      const promise = createPerSessionServer('opencode', makeProviders(), { onSpawn })
+
+      // onSpawn 在 createPerSessionServer 同步执行体内被调用（spawn 后立即）
+      expect(onSpawn).toHaveBeenCalledTimes(1)
+      expect(onSpawn).toHaveBeenCalledWith(12345)
+
+      // 触发 ready
+      stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:1234\n'))
+
+      const result = await promise
+      expect(result.url).toBe('http://127.0.0.1:1234')
+      expect(result.pid).toBe(12345)
+    })
+
+    it('onSpawn reject → fail-closed：kill 进程 + reject', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+      const onSpawn = vi.fn().mockRejectedValue(new Error('EACCES cgroup.procs'))
+
+      const promise = createPerSessionServer('opencode', makeProviders(), { onSpawn })
+
+      await expect(promise).rejects.toThrow(
+        'Failed to attach PID 12345 to resource scope: EACCES cgroup.procs',
+      )
+      expect(procKillMock).toHaveBeenCalled()
+    })
+
+    it('pid=undefined + onSpawn → fail-closed：kill + reject（不进 ready）', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(undefined)
+      mockSpawn.mockReturnValue(proc)
+      const onSpawn = vi.fn()
+
+      const promise = createPerSessionServer('opencode', makeProviders(), { onSpawn })
+
+      await expect(promise).rejects.toThrow('PID missing')
+      expect(onSpawn).not.toHaveBeenCalled()
+      expect(procKillMock).toHaveBeenCalled()
+    })
+
+    it('无 onSpawn → 行为不变，正常 resolve（向后兼容）', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+
+      const promise = createPerSessionServer('opencode', makeProviders())
+
+      stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:1234\n'))
+
+      const result = await promise
+      expect(result.url).toBe('http://127.0.0.1:1234')
+      expect(result.pid).toBe(12345)
+    })
+
+    it('进程在 ready 前退出 → reject + kill', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+
+      const promise = createPerSessionServer('opencode', makeProviders())
+
+      proc.emit('exit', 1)
+
+      await expect(promise).rejects.toThrow('exited with code 1')
+    })
+  })
+
+  describe('mimo 路径', () => {
+    it('onSpawn 在 spawn 后立即被调用', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+      const onSpawn = vi.fn().mockResolvedValue(undefined)
+
+      createPerSessionServer('mimo', makeProviders(), { onSpawn })
+
+      // onSpawn 在 createPerSessionServer 同步执行体内被调用
+      expect(onSpawn).toHaveBeenCalledTimes(1)
+      expect(onSpawn).toHaveBeenCalledWith(12345)
+    })
+
+    it('onSpawn reject → fail-closed', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+      const onSpawn = vi.fn().mockRejectedValue(new Error('EACCES'))
+
+      const promise = createPerSessionServer('mimo', makeProviders(), { onSpawn })
+
+      await expect(promise).rejects.toThrow('Failed to attach PID 12345')
+      expect(procKillMock).toHaveBeenCalled()
+    })
+
+    it('pid=undefined + onSpawn → fail-closed', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(undefined)
+      mockSpawn.mockReturnValue(proc)
+      const onSpawn = vi.fn()
+
+      const promise = createPerSessionServer('mimo', makeProviders(), { onSpawn })
+
+      await expect(promise).rejects.toThrow('PID missing')
+      expect(onSpawn).not.toHaveBeenCalled()
+      expect(procKillMock).toHaveBeenCalled()
+    })
+
+    it('进程在 ready 前退出 → reject + kill', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+
+      const promise = createPerSessionServer('mimo', makeProviders())
+
+      proc.emit('exit', 1)
+
+      await expect(promise).rejects.toThrow('exited with code 1')
+    })
   })
 })
