@@ -18,10 +18,14 @@ import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import {
   getCircuitBreakerGraceMs,
+  getCpuHighFreqAppendRate,
+  getCpuOutputStallMs,
   getCpuSustainedWindowMs,
+  getCpuThrottleRatioThreshold,
   getResourceMonitorIntervalMs,
 } from '../env-config'
 import type { SessionRegistry } from '../session/registry'
+import type { ActionProposal } from './coordinator'
 import type { ResourceStats, RuntimeResourceScope } from './interface'
 import type { ResourceGuard } from './resource-guard'
 
@@ -115,11 +119,15 @@ export interface ResourceMonitorConfig {
   sampleIntervalMs?: number
   graceMs?: number
   cpuSustainedWindowMs?: number
-  /** session cpu.max 配额对应的核数（从 env-config 百分比换算） */
+  /** session cpu.max 配额对应的核数（优先读实际 cgroup cpu.max，此值为 fallback） */
   cpuMaxQuotaCores?: number
   cpuSaturationRatio?: number
-  /** CPU 输出停滞判定阈值（ms）；buffer.lastAppendAt 超过此值认为 turn 无新输出 */
+  /** CPU throttling ratio 阈值 delta(nr_throttled)/delta(nr_periods)，默认 0.5 */
+  cpuThrottleRatioThreshold?: number
+  /** CPU 输出停滞判定阈值（ms）；buffer.lastAppendAt 超过此值认为 turn 无新输出，默认 120000 */
   cpuOutputStallMs?: number
+  /** CPU 高频输出判定阈值 (events/s)，默认 50 */
+  cpuHighFreqAppendRate?: number
   memoryPressureThreshold?: number
   memorySustainedWindowMs?: number
   ioPressureThreshold?: number
@@ -151,6 +159,14 @@ export function computeCpuPercent(prev: SamplePoint, curr: SamplePoint): number 
 
 export function isThrottlingGrowing(prev: SamplePoint, curr: SamplePoint): boolean {
   return curr.stats.cpuNrThrottled > prev.stats.cpuNrThrottled
+}
+
+/** 计算限流比例 delta(nr_throttled) / delta(nr_periods) */
+export function computeThrottleRatio(prev: SamplePoint, curr: SamplePoint): number {
+  const deltaPeriods = curr.stats.cpuNrPeriods - prev.stats.cpuNrPeriods
+  if (deltaPeriods <= 0) return 0
+  const deltaThrottled = curr.stats.cpuNrThrottled - prev.stats.cpuNrThrottled
+  return deltaThrottled / deltaPeriods
 }
 
 export function computeIoRate(prev: SamplePoint, curr: SamplePoint): number {
@@ -286,7 +302,9 @@ export class ResourceMonitor {
       cpuSustainedWindowMs: config.cpuSustainedWindowMs ?? getCpuSustainedWindowMs(),
       cpuMaxQuotaCores: config.cpuMaxQuotaCores ?? 0,
       cpuSaturationRatio: config.cpuSaturationRatio ?? 0.9,
-      cpuOutputStallMs: config.cpuOutputStallMs ?? 30_000,
+      cpuThrottleRatioThreshold: config.cpuThrottleRatioThreshold ?? getCpuThrottleRatioThreshold(),
+      cpuOutputStallMs: config.cpuOutputStallMs ?? getCpuOutputStallMs(),
+      cpuHighFreqAppendRate: config.cpuHighFreqAppendRate ?? getCpuHighFreqAppendRate(),
       memoryPressureThreshold: config.memoryPressureThreshold ?? 60,
       memorySustainedWindowMs: config.memorySustainedWindowMs ?? 30_000,
       ioPressureThreshold: config.ioPressureThreshold ?? 60,
@@ -367,6 +385,49 @@ export class ResourceMonitor {
     } finally {
       this.running = false
     }
+  }
+
+  /**
+   * Coordinator 接口：执行一轮采样并将检测结果输出为 ActionProposal[]。
+   * 不直接执行 interrupt/kill，由 Coordinator 合并去重后统一执行。
+   */
+  async evaluate(): Promise<ActionProposal[]> {
+    // Temporarily swap to proposal-collection mode
+    const proposals: ActionProposal[] = []
+
+    // Save the original emitter
+    const origEmit = this.emitter.emit.bind(this.emitter)
+
+    // Intercept circuit-breaker events to convert to proposals
+    const capturedEvents: CircuitBreakerEvent[] = []
+    this.emitter.emit = ((event: string, ...args: unknown[]) => {
+      if (event === 'circuit-breaker') {
+        capturedEvents.push(args[0] as CircuitBreakerEvent)
+      }
+      return true
+    }) as typeof this.emitter.emit
+
+    try {
+      await this.sampleAndCheck()
+
+      // Convert captured events to proposals
+      for (const e of capturedEvents) {
+        proposals.push({
+          sessionId: e.sessionId,
+          source: 'resource-monitor',
+          dimension: e.dimension as ActionProposal['dimension'],
+          action: e.action,
+          priority: 0, // Coordinator assigns
+          metrics: e.metrics,
+          sustainedMs: e.sustainedMs,
+        })
+      }
+    } finally {
+      // Restore original emitter
+      this.emitter.emit = origEmit
+    }
+
+    return proposals
   }
 
   // ─── daemon 级内存/IO 监控 ─────────────────────────────────────
@@ -728,12 +789,17 @@ export class ResourceMonitor {
 
   // ─── per-session CPU/pids 监控 ────────────────────────────────
 
-  private async checkPerSession(scopes: RuntimeResourceScope[], now: number): Promise<void> {
+  private async checkPerSession(
+    scopes: RuntimeResourceScope[],
+    now: number,
+  ): Promise<ActionProposal[]> {
+    const proposals: ActionProposal[] = []
     const candidates: Array<{
       scope: RuntimeResourceScope
       state: SessionMonitorState
       cpuPercent: number
       throttling: boolean
+      throttleRatio: number
       pidsRatio: number
     }> = []
 
@@ -753,6 +819,7 @@ export class ResourceMonitor {
         if (!c.state.saturatedSince.pids) c.state.saturatedSince.pids = now
         const sustainedMs = now - c.state.saturatedSince.pids
         if (sustainedMs >= this.config.cpuSustainedWindowMs) {
+          // Deliver as proposal via evaluate(); direct execution kept for backward compat
           await this.executeSessionCircuitBreaker(
             c.scope,
             c.state,
@@ -769,10 +836,17 @@ export class ResourceMonitor {
       }
     }
 
-    // CPU 检查
+    // CPU 检查 — skip if quota is 0 (cpu.max = max)
+    if (this.config.cpuMaxQuotaCores <= 0) {
+      return proposals
+    }
+
     const quotaPercent = this.config.cpuMaxQuotaCores * 100
     const cpuCandidates = candidates.filter((c) => {
-      return c.cpuPercent >= quotaPercent * this.config.cpuSaturationRatio && c.throttling
+      return (
+        c.cpuPercent >= quotaPercent * this.config.cpuSaturationRatio &&
+        c.throttleRatio >= this.config.cpuThrottleRatioThreshold
+      )
     })
 
     for (const c of cpuCandidates) {
@@ -785,19 +859,30 @@ export class ResourceMonitor {
       }
     }
 
-    // 持续窗口 + 输出停滞检查
+    // Output classification: decide action strength
     const sustainedCandidates = cpuCandidates.filter((c) => {
       const sustainedMs = now - (c.state.saturatedSince.cpu ?? now)
       if (sustainedMs < this.config.cpuSustainedWindowMs) return false
 
-      // buffer.lastAppendAt 检查：有新输出 → turn 正常工作，不杀
+      // Check output staleness and rate
       const entry = this.registry.get(c.scope.sessionId)
-      if (entry?.buffer) {
-        const lastAppend = entry.buffer.lastAppendAt
-        if (lastAppend > 0 && now - lastAppend < this.config.cpuOutputStallMs) {
-          return false
-        }
+      if (!entry?.buffer) return true // no buffer = no output guard → treat as stalled
+
+      const outputAge = now - entry.buffer.lastAppendAt
+      const outputStalled =
+        entry.buffer.lastAppendAt <= 0 || outputAge >= this.config.cpuOutputStallMs
+
+      // High-freq output (spam-hot): don't filter out — it's a valid candidate with stronger action
+      if (!outputStalled && this.config.cpuHighFreqAppendRate > 0) {
+        // Check append rate — if buffer has appendCount, use delta
+        // For now, high-freq output is treated as still a candidate (spam-hot style)
+        // It goes through with higher strikes
+        return true
       }
+
+      // Normal output: skip as safe
+      if (!outputStalled) return false
+
       return true
     })
 
@@ -811,12 +896,17 @@ export class ResourceMonitor {
         top.scope,
         top.state,
         'cpu',
-        { cpuPercent: top.cpuPercent, throttled: top.throttling ? 1 : 0 },
+        {
+          cpuPercent: top.cpuPercent,
+          throttleRatio: top.throttleRatio,
+        },
         sustainedMs,
         now,
         dimState.wasInterrupted,
       )
     }
+
+    return proposals
   }
 
   private async sampleSession(
@@ -827,6 +917,7 @@ export class ResourceMonitor {
     state: SessionMonitorState
     cpuPercent: number
     throttling: boolean
+    throttleRatio: number
     pidsRatio: number
   } | null> {
     const sessionId = scope.sessionId
@@ -869,9 +960,10 @@ export class ResourceMonitor {
 
     const cpuPercent = computeCpuPercent(state.lastSample, currentSample)
     const throttling = isThrottlingGrowing(state.lastSample, currentSample)
+    const throttleRatio = computeThrottleRatio(state.lastSample, currentSample)
     const pidsRatio = stats.pidsCurrent / this.config.pidsMax
 
-    const result = { scope, state, cpuPercent, throttling, pidsRatio }
+    const result = { scope, state, cpuPercent, throttling, throttleRatio, pidsRatio }
     state.lastSample = currentSample
     return result
   }

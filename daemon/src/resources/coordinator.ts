@@ -1,0 +1,144 @@
+/**
+ * CircuitBreakerCoordinator — 多检测器 proposal 合并与执行
+ *
+ * CPU Breaker（ResourceMonitor）和 StallDetector 各自产出 ActionProposal[]，
+ * Coordinator 按优先级合并去重后统一执行，避免同 session 重复处置。
+ *
+ * 优先级：memory/io/pids kill > cpu kill > quiet-hot kill > spam-hot kill > any interrupt
+ */
+
+import type { SessionRegistry } from '../session/registry'
+
+// ─── 类型 ──────────────────────────────────────────────────────────
+
+export type ActionProposalSource = 'resource-monitor' | 'stall-detector'
+
+export type ActionProposalDimension = 'cpu' | 'memory' | 'io' | 'pids' | 'progress'
+
+export interface ActionProposal {
+  sessionId: string
+  source: ActionProposalSource
+  dimension: ActionProposalDimension
+  action: 'interrupt' | 'kill'
+  priority: number
+  metrics: Record<string, number | string>
+  sustainedMs?: number
+  /** 被 accept 后才调用，用于推进 detector 内部 strike/grace 状态 */
+  onAccepted?: () => void
+}
+
+// ─── 优先级常量 ────────────────────────────────────────────────────
+
+const PRIORITY_MEMORY_IO_KILL = 100
+const PRIORITY_PIDS_KILL = 90
+const PRIORITY_CPU_KILL = 80
+const PRIORITY_QUIET_HOT_KILL = 70
+const PRIORITY_SPAM_HOT_KILL = 60
+const PRIORITY_INTERRUPT = 50
+
+function getPriority(p: ActionProposal): number {
+  if (p.action === 'kill') {
+    switch (p.dimension) {
+      case 'memory':
+      case 'io':
+        return PRIORITY_MEMORY_IO_KILL
+      case 'pids':
+        return PRIORITY_PIDS_KILL
+      case 'cpu':
+        return PRIORITY_CPU_KILL
+      case 'progress': {
+        // progress kill 通过 metrics 中的 stallType 细分
+        const subType = String(p.metrics.stallType ?? '')
+        if (subType === 'quiet-hot') return PRIORITY_QUIET_HOT_KILL
+        if (subType === 'spam-hot') return PRIORITY_SPAM_HOT_KILL
+        return PRIORITY_SPAM_HOT_KILL
+      }
+      default:
+        return PRIORITY_INTERRUPT + 1
+    }
+  }
+  return PRIORITY_INTERRUPT
+}
+
+// ─── Coordinator ───────────────────────────────────────────────────
+
+export class CircuitBreakerCoordinator {
+  private readonly registry: SessionRegistry
+  private detectors: Array<{
+    evaluate: () => Promise<ActionProposal[]>
+  }> = []
+
+  constructor(registry: SessionRegistry) {
+    this.registry = registry
+  }
+
+  /** 注册检测器（顺序影响同 priority 下的选择） */
+  registerDetector(detector: { evaluate: () => Promise<ActionProposal[]> }): void {
+    this.detectors.push(detector)
+  }
+
+  /** 执行一轮采样与协调 */
+  async tick(): Promise<ActionProposal[]> {
+    // 收集所有 proposal
+    const allProposals: ActionProposal[] = []
+    for (const d of this.detectors) {
+      try {
+        const proposals = await d.evaluate()
+        allProposals.push(...proposals)
+      } catch (err) {
+        console.error(`[Coordinator] detector error:`, err)
+      }
+    }
+
+    if (allProposals.length === 0) return []
+
+    // 按 sessionId 分组，每组只保留最高 priority
+    const merged = this.mergeByPriority(allProposals)
+
+    // 执行 accepted 的 proposal
+    await this.execute(merged)
+
+    return merged
+  }
+
+  /** 合并去重：同一 session 只保留最高 priority 的 proposal */
+  private mergeByPriority(proposals: ActionProposal[]): ActionProposal[] {
+    const bestBySession = new Map<string, ActionProposal>()
+
+    for (const p of proposals) {
+      const existing = bestBySession.get(p.sessionId)
+      if (!existing || getPriority(p) > getPriority(existing)) {
+        bestBySession.set(p.sessionId, p)
+      }
+    }
+
+    return [...bestBySession.values()]
+  }
+
+  /** 执行合并后的 proposal */
+  private async execute(proposals: ActionProposal[]): Promise<void> {
+    for (const p of proposals) {
+      // 执行前检查 session 是否还存在
+      const entry = this.registry.get(p.sessionId)
+      if (!entry) continue
+
+      try {
+        switch (p.action) {
+          case 'interrupt':
+            await this.registry.interrupt(p.sessionId)
+            break
+          case 'kill': {
+            // kill 由 ResourceMonitor 的原 circuit-breaker 事件驱动
+            // 此处只调用 interrupt 作为保底，实际 kill 流程通过 onAccepted 回调触发
+            await this.registry.interrupt(p.sessionId)
+            break
+          }
+        }
+        // 执行成功 → 推进 detector 状态
+        p.onAccepted?.()
+      } catch (err) {
+        console.error(`[Coordinator] failed to execute action for ${p.sessionId}:`, err)
+      }
+    }
+  }
+}

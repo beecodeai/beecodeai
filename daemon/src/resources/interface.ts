@@ -39,6 +39,12 @@ export interface ResourceStats {
   cpuThrottledUsec: number
   /** cpu.stat nr_throttled 累计被限流次数 */
   cpuNrThrottled: number
+  /** cpu.stat user_usec 累计用户态 CPU 微秒 */
+  cpuUserUsec: number
+  /** cpu.stat system_usec 累计内核态 CPU 微秒 */
+  cpuSystemUsec: number
+  /** cpu.stat nr_periods 累计调度周期数 */
+  cpuNrPeriods: number
   /** memory.current 当前字节 */
   memoryCurrent: number
   /** memory.peak 历史峰值字节（内核 >= 5.19 支持，否则返回 memory.current） */

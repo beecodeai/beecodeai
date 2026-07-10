@@ -49,6 +49,9 @@ export class NoopResourceScope implements RuntimeResourceScope {
   async stats(): Promise<ResourceStats> {
     return {
       cpuUsageUsec: 0,
+      cpuUserUsec: 0,
+      cpuSystemUsec: 0,
+      cpuNrPeriods: 0,
       cpuThrottledUsec: 0,
       cpuNrThrottled: 0,
       memoryCurrent: 0,

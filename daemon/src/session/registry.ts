@@ -50,6 +50,15 @@ export class SessionRegistry {
     return this.entries.get(sessionId)
   }
 
+  /** 列出所有 status === 'turn-running' 的 entry（供 StallDetector 遍历） */
+  listTurnRunningEntries(): SessionEntry[] {
+    const result: SessionEntry[] = []
+    for (const entry of this.entries.values()) {
+      if (entry.status === 'turn-running') result.push(entry)
+    }
+    return result
+  }
+
   /** 注册占位 entry（只创建 buffer，不创建 TurnQueue 和 LongLivedSession）。 */
   registerPlaceholder(sessionId: string): SessionEntry {
     if (this.entries.has(sessionId)) {

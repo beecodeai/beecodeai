@@ -21,6 +21,9 @@ import {
 function makeStats(overrides: Partial<ResourceStats> = {}): ResourceStats {
   return {
     cpuUsageUsec: 0,
+    cpuUserUsec: 0,
+    cpuSystemUsec: 0,
+    cpuNrPeriods: 0,
     cpuThrottledUsec: 0,
     cpuNrThrottled: 0,
     memoryCurrent: 0,
@@ -193,6 +196,7 @@ describe('ResourceMonitor', () => {
           return makeStats({
             cpuUsageUsec: lastCpuUsec,
             cpuNrThrottled: Math.floor(lastCpuUsec / 5000), // 持续增长
+            cpuNrPeriods: Math.floor(lastCpuUsec / 5000),
           })
         },
         async kill() {},
@@ -1224,6 +1228,7 @@ describe('ResourceMonitor', () => {
           return makeStats({
             cpuUsageUsec: cpuUsec,
             cpuNrThrottled: callCount, // 持续增长
+            cpuNrPeriods: callCount * 2,
           })
         },
         async kill() {},
@@ -1313,6 +1318,7 @@ describe('ResourceMonitor', () => {
           return makeStats({
             cpuUsageUsec: lastCpuUsec,
             cpuNrThrottled: Math.floor(lastCpuUsec / 5000),
+            cpuNrPeriods: Math.floor(lastCpuUsec / 5000),
           })
         },
         async kill() {},

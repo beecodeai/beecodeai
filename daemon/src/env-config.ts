@@ -39,6 +39,18 @@ function readInt(name: string, fallback: number, min: number): number {
   return n
 }
 
+/** 读取浮点环境变量；NaN 或 < min 时回退 fallback */
+function readFloat(name: string, fallback: number, min: number): number {
+  const raw = process.env[name]
+  if (raw === undefined || raw === '') return fallback
+  const n = Number(raw)
+  if (Number.isNaN(n) || n < min) {
+    console.warn(`[env-config] invalid ${name}="${raw}", using default ${fallback}`)
+    return fallback
+  }
+  return n
+}
+
 // ─── 环境函数 ──────────────────────────────────────────────────────
 
 /** 运行时环境（默认 dev，Secure by Default） */
@@ -139,4 +151,19 @@ export function getCpuSustainedWindowMs(): number {
 /** 熔断 interrupt 后 grace period（ms）；默认 5000ms */
 export function getCircuitBreakerGraceMs(): number {
   return readInt('BEECODEAI_CIRCUIT_BREAKER_GRACE_MS', 5000, 1000)
+}
+
+/** CPU 限流比例阈值 delta(nr_throttled)/delta(nr_periods)；默认 0.5 */
+export function getCpuThrottleRatioThreshold(): number {
+  return readFloat('BEECODEAI_CPU_THROTTLE_RATIO_THRESHOLD', 0.5, 0)
+}
+
+/** CPU 输出停滞判定阈值（ms）；默认 120000 (2min) */
+export function getCpuOutputStallMs(): number {
+  return readInt('BEECODEAI_CPU_OUTPUT_STALL_MS', 120000, 1000)
+}
+
+/** CPU 高频输出判定阈值 (events/s)；默认 50 */
+export function getCpuHighFreqAppendRate(): number {
+  return readInt('BEECODEAI_CPU_HIGH_FREQ_APPEND_RATE', 50, 1)
 }

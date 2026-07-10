@@ -83,6 +83,9 @@ export class CgroupResourceScope implements RuntimeResourceScope {
 
     return {
       cpuUsageUsec: cpuStat.usageUsec,
+      cpuUserUsec: cpuStat.userUsec,
+      cpuSystemUsec: cpuStat.systemUsec,
+      cpuNrPeriods: cpuStat.nrPeriods,
       cpuThrottledUsec: cpuStat.throttledUsec,
       cpuNrThrottled: cpuStat.nrThrottled,
       memoryCurrent: memCurrent,

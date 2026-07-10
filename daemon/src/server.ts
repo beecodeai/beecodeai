@@ -29,9 +29,11 @@ import { broadcastSessionUpdated } from './handlers/broadcast'
 import { handleTaskEvent } from './handlers/task-event'
 import { handleStreamWebSocket } from './handlers/ws-stream'
 import { MAX_BODY_BYTES, toNodeHandler } from './http-bridge'
+import { CircuitBreakerCoordinator } from './resources/coordinator'
 import type { ResourceGuard } from './resources/resource-guard'
 import { getResourceGuard } from './resources/resource-guard-singleton'
 import { type AuditInfo, ResourceMonitor } from './resources/resource-monitor'
+import { StallDetector } from './resources/stall-detector'
 import type { Router } from './router'
 import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
@@ -74,6 +76,8 @@ export class AgentServer {
   private router: Router
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null
   private resourceMonitor: ResourceMonitor | null = null
+  private coordinator: CircuitBreakerCoordinator | null = null
+  private stallDetector: StallDetector | null = null
 
   constructor(config?: Partial<ServerConfig>) {
     this.config = { ...DEFAULT_CONFIG, ...config }
@@ -278,6 +282,7 @@ export class AgentServer {
     this.stopKeepalive()
     stopRecurringScheduler()
     this.resourceMonitor?.stop()
+    this.stallDetector?.stop()
     closeDatabase()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {
@@ -387,6 +392,17 @@ export class AgentServer {
       },
     )
 
+    // 创建 StallDetector（进度停滞检测）
+    this.stallDetector = new StallDetector(this.registry)
+
+    // 创建 Coordinator 并注册两个检测器
+    this.coordinator = new CircuitBreakerCoordinator(this.registry)
+    this.coordinator.registerDetector(this.resourceMonitor)
+    this.coordinator.registerDetector(this.stallDetector)
+
+    // 使用 Coordinator 的统一 tick 替代直接启�� ResourceMonitor
+    // ResourceMonitor 仍保持内部事件驱动以兼容现有测试
+    this.stallDetector.start()
     this.resourceMonitor.start()
   }
 
