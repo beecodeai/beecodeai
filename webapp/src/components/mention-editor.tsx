@@ -9,7 +9,7 @@
  */
 
 import Mention from '@tiptap/extension-mention'
-import { EditorContent, useEditor } from '@tiptap/react'
+import { type Editor, EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 
@@ -31,8 +31,10 @@ export interface MentionEditorProps {
 }
 
 export interface MentionEditorRef {
-  /** Insert a mention chip at the current cursor position */
+  /** Insert an agent mention chip at the current cursor position */
   insertMention: (agentId: string) => void
+  /** Insert a data source mention chip at the current cursor position */
+  insertDataSourceMention: (dataSourceId: string) => void
   /** Set content programmatically */
   setContent: (content: string) => void
   /** Focus the editor */
@@ -60,7 +62,9 @@ export function serializeToMarkdown(json: TipTapJSON): string {
   function walk(nodes: TipTapNode[]) {
     for (const node of nodes) {
       if (node.type === 'mention') {
-        parts.push(`[@${node.attrs?.label}](mention://agent/${node.attrs?.id})`)
+        const category = node.attrs?.category || 'agent'
+        const url = `mention://${category}/${node.attrs?.id}`
+        parts.push(`[@${node.attrs?.label}](${url})`)
       } else if (node.type === 'hardBreak') {
         parts.push('\n')
       } else if (node.type === 'text') {
@@ -82,7 +86,7 @@ export function serializeToMarkdown(json: TipTapJSON): string {
 /** Parse markdown with mention syntax to TipTap JSON */
 export function parseMarkdownToNodes(text: string): TipTapNode[] {
   const nodes: TipTapNode[] = []
-  const mentionRegex = /\[(@[^\]]+)\]\(mention:\/\/agent\/([^)]+)\)/g
+  const mentionRegex = /\[(@[^\]]+)\]\(mention:\/\/(agent|data-source)\/([^)]+)\)/g
   let lastIndex = 0
   let match: RegExpExecArray | null = mentionRegex.exec(text)
 
@@ -100,10 +104,11 @@ export function parseMarkdownToNodes(text: string): TipTapNode[] {
     // Use replace(/^@+/, '') to also normalize historical corrupted content (e.g. @@agent)
     // that may have been written by the very bug this fixes.
     const label = match[1].replace(/^@+/, '') // e.g. "Claude" (handles @Claude / @@Claude)
-    const id = match[2] // e.g. "agent-1"
+    const category = match[2] // 'agent' or 'data-source'
+    const id = match[3] // e.g. "agent-1"
     nodes.push({
       type: 'mention',
-      attrs: { id, label },
+      attrs: { id, label, category },
     })
 
     lastIndex = match.index + match[0].length
@@ -119,6 +124,48 @@ export function parseMarkdownToNodes(text: string): TipTapNode[] {
   }
 
   return nodes.length > 0 ? nodes : [{ type: 'text', text: '' }]
+}
+
+// --- Component Helper ---
+
+function insertMentionNode(editor: Editor | null, id: string, category: 'agent' | 'data-source') {
+  if (!editor) return
+  // Delete the @ character that triggered the mention (if present)
+  const { from } = editor.state.selection
+  if (from > 0) {
+    const charBefore = editor.state.doc.textBetween(from - 1, from)
+    if (charBefore === '@') {
+      editor
+        .chain()
+        .deleteRange({ from: from - 1, to: from })
+        .run()
+    }
+  }
+  // Add a space before the mention if needed
+  const { $from } = editor.state.selection
+  const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
+  if (textBefore && !/\s$/.test(textBefore)) {
+    editor.chain().insertContent(' ').run()
+  }
+  // Insert mention chip (+ trailing space only if next char is not whitespace)
+  const { $from: $fromAfter } = editor.state.selection
+  const textAfter = $fromAfter.parent.textContent.slice($fromAfter.parentOffset)
+  const addTrailingSpace = !textAfter || !/^\s/.test(textAfter)
+  editor
+    .chain()
+    .focus()
+    .insertContent([
+      {
+        type: 'mention',
+        attrs: {
+          id,
+          label: id,
+          category,
+        },
+      },
+      ...(addTrailingSpace ? [{ type: 'text' as const, text: ' ' }] : []),
+    ])
+    .run()
 }
 
 // --- Main Component ---
@@ -206,42 +253,10 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
     // Expose editor methods
     useImperativeHandle(ref, () => ({
       insertMention: (agentId: string) => {
-        if (!editor) return
-        // Delete the @ character that triggered the mention (if present)
-        const { from } = editor.state.selection
-        if (from > 0) {
-          const charBefore = editor.state.doc.textBetween(from - 1, from)
-          if (charBefore === '@') {
-            editor
-              .chain()
-              .deleteRange({ from: from - 1, to: from })
-              .run()
-          }
-        }
-        // Add a space before the mention if needed
-        const { $from } = editor.state.selection
-        const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
-        if (textBefore && !/\s$/.test(textBefore)) {
-          editor.chain().insertContent(' ').run()
-        }
-        // Insert mention chip (+ trailing space only if next char is not whitespace)
-        const { $from: $fromAfter } = editor.state.selection
-        const textAfter = $fromAfter.parent.textContent.slice($fromAfter.parentOffset)
-        const addTrailingSpace = !textAfter || !/^\s/.test(textAfter)
-        editor
-          .chain()
-          .focus()
-          .insertContent([
-            {
-              type: 'mention',
-              attrs: {
-                id: agentId,
-                label: agentId,
-              },
-            },
-            ...(addTrailingSpace ? [{ type: 'text' as const, text: ' ' }] : []),
-          ])
-          .run()
+        insertMentionNode(editor, agentId, 'agent')
+      },
+      insertDataSourceMention: (dataSourceId: string) => {
+        insertMentionNode(editor, dataSourceId, 'data-source')
       },
       setContent: (newContent: string) => {
         if (editor) {

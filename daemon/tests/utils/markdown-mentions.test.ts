@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   EXCLUDED_MENTION_AGENT_IDS,
   extractMentionedAgentIds,
+  extractMentionedDataSourceIds,
   extractMentionedTaskIds,
   extractMentions,
 } from '../../src/utils/markdown-mentions'
@@ -32,12 +33,12 @@ describe('extractMentions', () => {
   })
 
   it('handles empty content', () => {
-    expect(extractMentions('')).toEqual({ agent_ids: [], task_ids: [] })
+    expect(extractMentions('')).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
   })
 
   it('handles content with no mentions', () => {
     const content = 'Hello world, no mentions here'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [] })
+    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
   })
 
   it('ignores non-mention links', () => {
@@ -49,12 +50,12 @@ describe('extractMentions', () => {
 
   it('ignores mention links with unknown kind', () => {
     const content = '[x](mention://unknown/id)'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [] })
+    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
   })
 
   it('ignores malformed mention URLs', () => {
     const content = '[x](mention://) [y](mention://agent/) [z](mention://task/)'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [] })
+    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
   })
 
   it('extracts mentions nested in other elements', () => {
@@ -105,12 +106,12 @@ describe('extractMentions', () => {
 
   it('does not extract mentions inside fenced code blocks', () => {
     const content = '```\n[@agent-a](mention://agent/agent-a)\n```'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [] })
+    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
   })
 
   it('does not extract mentions inside inline code', () => {
     const content = '`[@agent-a](mention://agent/agent-a)`'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [] })
+    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
   })
 })
 
@@ -135,6 +136,19 @@ describe('extractMentionedTaskIds', () => {
   it('returns only task ids', () => {
     const content = '[@agent](mention://agent/agent) [#task](mention://task/task)'
     expect(extractMentionedTaskIds(content)).toEqual(['task'])
+  })
+})
+
+describe('extractMentionedDataSourceIds', () => {
+  it('returns data source ids from mentions', () => {
+    const content =
+      '用 [@生产数据库](mention://data-source/prod-db) 和 [@测试库](mention://data-source/test-db) 分析'
+    expect(extractMentionedDataSourceIds(content)).toEqual(['prod-db', 'test-db'])
+  })
+
+  it('returns empty array when no data-source mentioned', () => {
+    const content = '[@agent](mention://agent/agent) [#task](mention://task/task)'
+    expect(extractMentionedDataSourceIds(content)).toEqual([])
   })
 })
 

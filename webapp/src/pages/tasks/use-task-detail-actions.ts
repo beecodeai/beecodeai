@@ -170,6 +170,8 @@ export function useTaskDetailActions(taskId: string | undefined) {
           return
         }
         navigate(`/home/tasks/${mention.id}`)
+      } else if (mention.type === 'data-source') {
+        navigate(`/data-sources/${mention.id}/edit`)
       }
     },
     [taskId, navigate],

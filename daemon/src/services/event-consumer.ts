@@ -26,11 +26,19 @@
  */
 
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { getDataSource } from '../db/data-sources'
 import { getDatabase } from '../db/database'
 import { getLastConsumedEventId, updateConsumedEventId } from '../db/sessions'
 import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
-import { buildFirstPrompt, type FirstPromptContext, formatBatch } from './event-formatter'
+import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
+import {
+  buildFirstPrompt,
+  type DataSourceContextMap,
+  type FirstPromptContext,
+  formatBatch,
+  formatDataSourceContext,
+} from './event-formatter'
 
 /**
  * 判断是否应该过滤掉自己发出的回声（防死循环）。
@@ -58,6 +66,37 @@ function coercePrompt(prompt: string): SDKUserMessage {
     message: { role: 'user', content: prompt },
     parent_tool_use_id: null,
   } as unknown as SDKUserMessage
+}
+
+/**
+ * 从一批事件中提取所有 data-source mention，构建 DataSourceContextMap。
+ * 每个 data source 的节点只生成一次（去重）。
+ */
+function buildDataSourceContextMap(events: TaskEvent[], taskId: string): DataSourceContextMap {
+  const db = getDatabase()
+  const dsIds = new Set<string>()
+  for (const event of events) {
+    const content = (event as { content?: string }).content
+    if (content) {
+      for (const id of extractMentionedDataSourceIds(content)) {
+        dsIds.add(id)
+      }
+    }
+  }
+  const map: DataSourceContextMap = {}
+  for (const id of dsIds) {
+    const ds = getDataSource(db, id)
+    if (ds) {
+      map[id] = formatDataSourceContext({
+        id: ds.id,
+        name: ds.name,
+        instructions: ds.instructions,
+        env_text: ds.env_text,
+        taskId,
+      })
+    }
+  }
+  return map
 }
 
 export interface ConsumeEventsOptions {
@@ -123,11 +162,13 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
 
     // 5. 生成提示词（首批 / 后续）
     let prompt: string
+    const taskId = firstPromptContext.task.id
+    const dsContexts = buildDataSourceContextMap(filtered, taskId)
     if (!hasDeliveredFirst) {
       hasDeliveredFirst = true
-      prompt = buildFirstPrompt(filtered, agentId, firstPromptContext)
+      prompt = buildFirstPrompt(filtered, agentId, firstPromptContext, dsContexts)
     } else {
-      prompt = formatBatch(filtered, agentId)
+      prompt = formatBatch(filtered, agentId, dsContexts)
     }
 
     // 6. 标记 turn 开始（过滤后 + yield 前，确保只有真正传给 SDK 时才标记 turn-running）

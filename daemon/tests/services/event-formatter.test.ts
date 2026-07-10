@@ -857,3 +857,103 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).not.toContain('不要改文件')
   })
 })
+
+describe('formatBatch with DataSourceContextMap', () => {
+  const dsContexts = {
+    'prod-db':
+      '<data-source id="prod-db" name="生产数据库">\n<instructions>只读</instructions>\n<env-file>/tmp/task-resources/t1/datasources/prod-db.env</env-file>\n<env-vars>PGHOST, PGPASSWORD</env-vars>\n</data-source>',
+  }
+
+  it('event 含 data-source mention 时追加节点', () => {
+    const event = {
+      id: 1,
+      task_id: 't1',
+      type: 'comment' as const,
+      author_id: 'agent-a',
+      author_type: 'agent' as const,
+      author_task_id: null,
+      created_at: 0,
+      content: '[@生产数据库](mention://data-source/prod-db)',
+    }
+    const out = formatBatch([event], 'agent-a', dsContexts)
+    expect(out).toContain('<data-source id="prod-db"')
+    expect(out).toContain('<env-file>/tmp/task-resources/t1/datasources/prod-db.env</env-file>')
+    expect(out).toContain('<env-vars>PGHOST, PGPASSWORD</env-vars>')
+  })
+
+  it('无 mention 不追加节点', () => {
+    const event = {
+      id: 1,
+      task_id: 't1',
+      type: 'comment' as const,
+      author_id: 'agent-a',
+      author_type: 'agent' as const,
+      author_task_id: null,
+      created_at: 0,
+      content: 'hello world',
+    }
+    const out = formatBatch([event], 'agent-a', dsContexts)
+    expect(out).not.toContain('<data-source')
+  })
+
+  it('同一批多个 event 各自独立追加', () => {
+    const e1 = {
+      id: 1,
+      task_id: 't1',
+      type: 'comment' as const,
+      author_id: 'agent-a',
+      author_type: 'agent' as const,
+      author_task_id: null,
+      created_at: 0,
+      content: '[@生产数据库](mention://data-source/prod-db)',
+    }
+    const e2 = {
+      id: 2,
+      task_id: 't1',
+      type: 'comment' as const,
+      author_id: 'boss',
+      author_type: 'human' as const,
+      author_task_id: null,
+      created_at: 1,
+      content: 'no mention here',
+    }
+    const out = formatBatch([e1, e2], 'agent-a', dsContexts)
+    // e1 应该有
+    const idx1 = out.indexOf('<data-source')
+    expect(idx1).not.toBe(-1)
+    // e2 不应有第二个
+    const idx2 = out.indexOf('<data-source', idx1 + 1)
+    expect(idx2).toBe(-1)
+  })
+
+  it('输出不包含 env_text 值', () => {
+    const event = {
+      id: 1,
+      task_id: 't1',
+      type: 'comment' as const,
+      author_id: 'agent-a',
+      author_type: 'agent' as const,
+      author_task_id: null,
+      created_at: 0,
+      content: '[@生产数据库](mention://data-source/prod-db)',
+    }
+    const out = formatBatch([event], 'agent-a', dsContexts)
+    expect(out).not.toContain('abc123')
+    expect(out).not.toContain('env_text')
+  })
+
+  it('dsContexts 未提供时不影响正常格式化', () => {
+    const event = {
+      id: 1,
+      task_id: 't1',
+      type: 'comment' as const,
+      author_id: 'agent-a',
+      author_type: 'agent' as const,
+      author_task_id: null,
+      created_at: 0,
+      content: '[@生产数据库](mention://data-source/prod-db)',
+    }
+    const out = formatBatch([event], 'agent-a')
+    expect(out).not.toContain('<data-source')
+  })
+})

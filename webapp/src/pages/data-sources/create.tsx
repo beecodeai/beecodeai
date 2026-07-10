@@ -1,0 +1,266 @@
+/**
+ * Data Source Create/Edit Page — 创建/编辑数据源
+ *
+ * 表单页风格：Header + 表单区域 + 底部保存按钮。
+ * 支持 create 和 edit 两种模式。
+ */
+
+import { Loader2, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
+import { PageFooter } from '@/components/page-footer'
+import { PageHeader } from '@/components/page-header'
+import { PageLayout } from '@/components/page-layout'
+import { Button, FormField, Input, Textarea } from '@/components/ui'
+import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
+import { getClient } from '@/services/agent-client.js'
+import { validateSlug } from '@/utils/validation'
+
+export function DataSourceCreate() {
+  const { id } = useParams<{ id?: string }>()
+  const navigate = useNavigate()
+  const isEdit = !!id
+
+  const [slug, setSlug] = useState('')
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [instructions, setInstructions] = useState('')
+  const [envText, setEnvText] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+  const [existingIds, setExistingIds] = useState<string[]>([])
+
+  // Fetch existing data sources to validate duplicate ID on create
+  useEffect(() => {
+    const client = getClient()
+    if (!client) return
+    client.dataSource
+      .list()
+      .then((list) => {
+        setExistingIds(list.map((ds) => ds.id))
+      })
+      .catch(() => {
+        // Ignore errors here
+      })
+  }, [])
+
+  // Load existing data for edit mode
+  useEffect(() => {
+    if (!isEdit || !id) return
+    const client = getClient()
+    if (!client) return
+    setSaving(true)
+    client.dataSource
+      .get({ id })
+      .then((ds: DataSourceResponse) => {
+        setSlug(ds.id)
+        setName(ds.name)
+        setDescription(ds.description || '')
+        setInstructions(ds.instructions || '')
+        setEnvText(ds.env_text || '')
+      })
+      .catch((e: Error) => {
+        setError(e.message || '加载数据源失败')
+      })
+      .finally(() => {
+        setSaving(false)
+      })
+  }, [isEdit, id])
+
+  const slugError = slug && !isEdit ? validateSlug(slug, '数据源 ID') : null
+  const slugDuplicate = !isEdit && existingIds.includes(slug)
+
+  async function handleSave() {
+    const client = getClient()
+    if (!client) {
+      setError('SDK client 未初始化')
+      return
+    }
+
+    if (!isEdit) {
+      const slugErr = validateSlug(slug, '数据源 ID')
+      if (slugErr) {
+        setError(slugErr)
+        return
+      }
+      if (slugDuplicate) {
+        setError('该数据源 ID 已存在')
+        return
+      }
+    }
+
+    if (!name.trim()) {
+      setError('名称不能为空')
+      return
+    }
+
+    setError('')
+    setSaving(true)
+    try {
+      if (isEdit && id) {
+        await client.dataSource.update({
+          id,
+          name: name.trim(),
+          description: description.trim() || undefined,
+          instructions: instructions || undefined,
+          env_text: envText || undefined,
+        })
+        toast.success('数据源已更新')
+      } else {
+        await client.dataSource.create({
+          id: slug,
+          name: name.trim(),
+          description: description.trim() || undefined,
+          instructions: instructions || undefined,
+          env_text: envText || undefined,
+        })
+        toast.success('数据源已创建')
+      }
+      navigate(-1)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!id) return
+    const client = getClient()
+    if (!client) return
+
+    const confirmed = window.confirm(`确定要删除数据源 "${name || id}" 吗？`)
+    if (!confirmed) return
+
+    setDeleting(true)
+    try {
+      await client.dataSource.delete({ id })
+      toast.success('数据源已删除')
+      navigate('/data-sources', { replace: true })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '删除失败')
+      setDeleting(false)
+    }
+  }
+
+  const canSave = !isEdit
+    ? slug && !validateSlug(slug, '数据源 ID') && !slugDuplicate && name.trim() && !saving
+    : name.trim() && !saving
+
+  return (
+    <PageLayout>
+      <PageHeader title={isEdit ? `编辑 ${name || id}` : '创建数据源'} backButton />
+
+      {/* Form */}
+      <div className="flex-1 overflow-auto">
+        <div className="mt-2 divide-y divide-border">
+          <FormField label="ID" required={!isEdit}>
+            {isEdit ? (
+              <div className="py-2.5 text-[17px] text-foreground">{id}</div>
+            ) : (
+              <Input
+                type="text"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                placeholder="github-issues"
+                autoComplete="off"
+                disabled={saving}
+                error={
+                  slugError || (slugDuplicate && !slugError ? '该数据源 ID 已存在' : undefined)
+                }
+              />
+            )}
+            <p className="text-xs text-muted-foreground mt-1">英文标识，作为数据源唯一标识</p>
+          </FormField>
+
+          <FormField label="名称" required>
+            <Input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="GitHub Issues"
+              autoComplete="off"
+              disabled={saving}
+            />
+            <p className="text-xs text-muted-foreground mt-1">数据源显示名称</p>
+          </FormField>
+
+          <FormField label="描述">
+            <Input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="简短描述"
+              autoComplete="off"
+              disabled={saving}
+            />
+            <p className="text-xs text-muted-foreground mt-1">可选，简要说明数据源用途</p>
+          </FormField>
+
+          <FormField label="使用说明 (Instructions)">
+            <Textarea
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              placeholder="Agent 使用此数据源的操作说明（Markdown 格式）"
+              autoHeight
+              rows={4}
+              className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5"
+              disabled={saving}
+            />
+            <p className="text-xs text-muted-foreground mt-1">Markdown 格式，Agent 使用指南</p>
+          </FormField>
+
+          <FormField label="环境变量 (env_text)">
+            <Textarea
+              value={envText}
+              onChange={(e) => setEnvText(e.target.value)}
+              placeholder={'GITHUB_TOKEN=ghp_xxx\nGITHUB_OWNER=my-org\nGITHUB_REPO=my-repo'}
+              autoHeight
+              rows={4}
+              className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5 font-mono text-sm"
+              disabled={saving}
+            />
+            <p className="text-xs text-muted-foreground mt-1">.env 格式，用于存储密钥等敏感信息</p>
+          </FormField>
+        </div>
+      </div>
+
+      <PageFooter>
+        {error && (
+          <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-destructive/10 text-destructive text-sm mb-3">
+            <span className="shrink-0 mt-0.5">⚠</span>
+            <span>{error}</span>
+          </div>
+        )}
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          onClick={handleSave}
+          disabled={!canSave}
+        >
+          {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
+          {isEdit ? '保存' : '创建'}
+        </Button>
+        {isEdit && (
+          <Button
+            variant="ghost"
+            size="lg"
+            className="w-full mt-2 text-destructive hover:text-destructive"
+            onClick={handleDelete}
+            disabled={saving || deleting}
+          >
+            {deleting ? (
+              <Loader2 size={16} className="animate-spin mr-1.5" />
+            ) : (
+              <Trash2 size={16} className="mr-1.5" />
+            )}
+            删除数据源
+          </Button>
+        )}
+      </PageFooter>
+    </PageLayout>
+  )
+}

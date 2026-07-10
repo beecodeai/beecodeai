@@ -82,6 +82,13 @@ export const Methods = {
     update: 'stage/update',
     delete: 'stage/delete',
   },
+  dataSource: {
+    list: 'data-source/list',
+    get: 'data-source/get',
+    create: 'data-source/create',
+    update: 'data-source/update',
+    delete: 'data-source/delete',
+  },
 } as const
 
 /** 所有合法 method 路径的扁平类型 */
@@ -97,6 +104,7 @@ export type MethodPath =
   | (typeof Methods.collection)[keyof typeof Methods.collection]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
   | (typeof Methods.stage)[keyof typeof Methods.stage]
+  | (typeof Methods.dataSource)[keyof typeof Methods.dataSource]
 
 /** 合法模块名 */
 export type ModuleName = keyof typeof Methods

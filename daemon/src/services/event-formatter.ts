@@ -23,7 +23,7 @@ import type { TaskRow } from '../db/tasks'
 import { getBeecodeaiDir } from '../env-config'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
-import { extractMentionedAgentIds } from '../utils/markdown-mentions'
+import { extractMentionedAgentIds, extractMentionedDataSourceIds } from '../utils/markdown-mentions'
 
 function formatTime(ts: number): string {
   return new Date(ts).toLocaleString('zh-CN')
@@ -213,9 +213,43 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
   }
 }
 
+/**
+ * 预计算的数据源上下文，供 formatBatch/buildFirstPrompt 注入。
+ * key = data source id, value = 预格式化的 XML 字符串。
+ */
+export type DataSourceContextMap = Record<string, string>
+
 /** 合并一批事件为一个字符串（事件之间用空行分隔） */
-export function formatBatch(events: TaskEvent[], selfAgentId: string): string {
-  return events.map((e) => formatTaskEvent(e, selfAgentId)).join('\n\n')
+export function formatBatch(
+  events: TaskEvent[],
+  selfAgentId: string,
+  dsContexts?: DataSourceContextMap,
+): string {
+  return events
+    .map((e) => {
+      const formatted = formatTaskEvent(e, selfAgentId)
+      const nodes = buildDataSourceNodes(e, dsContexts)
+      return nodes ? `${formatted}\n${nodes}` : formatted
+    })
+    .join('\n\n')
+}
+
+/**
+ * 从事件 content 中提取 data-source mention，返回对应 XML 节点字符串。
+ * 一个事件可以引用多个数据源，返回多个节点的拼接。
+ */
+function buildDataSourceNodes(event: TaskEvent, dsContexts?: DataSourceContextMap): string | null {
+  if (!dsContexts) return null
+  const content = (event as { content?: string }).content
+  if (!content) return null
+
+  const dsIds = extractMentionedDataSourceIds(content)
+  if (dsIds.length === 0) return null
+
+  return dsIds
+    .filter((id) => dsContexts[id])
+    .map((id) => dsContexts[id])
+    .join('\n')
 }
 
 export interface FirstPromptContext {
@@ -299,6 +333,7 @@ export function buildFirstPrompt(
   events: TaskEvent[],
   selfAgentId: string,
   ctx: FirstPromptContext,
+  dsContexts?: DataSourceContextMap,
 ): string {
   const { task } = ctx
   const stageHint = resolveStageHint(task)
@@ -316,6 +351,48 @@ export function buildFirstPrompt(
   }
   const header = lines.join('\n')
 
-  const eventsText = formatBatch(events, selfAgentId)
+  const eventsText = formatBatch(events, selfAgentId, dsContexts)
   return eventsText ? `${header}\n\n---\n\n${eventsText}` : header
+}
+
+/**
+ * 格式化单个数据源的 Agent 上下文节点。
+ *
+ * 用于在 comment 事件后追加 data source 信息。
+ * env_text 中的变量名通过 split('=') 提取 key 列表。
+ */
+export interface DataSourceContextInput {
+  id: string
+  name: string
+  instructions: string
+  env_text: string
+  taskId: string
+}
+
+export function formatDataSourceContext(ds: DataSourceContextInput): string {
+  const beecodeaiDir = getBeecodeaiDir()
+  const envFile = join(beecodeaiDir, 'task-resources', ds.taskId, 'datasources', `${ds.id}.env`)
+  const envVars = ds.env_text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#') && line.includes('='))
+    .map((line) => line.split('=')[0].trim())
+    .join(', ')
+
+  return [
+    `<data-source id="${escapeAttr(ds.id)}" name="${escapeAttr(ds.name)}">`,
+    `<instructions>${cdata(ds.instructions)}</instructions>`,
+    `<env-file>${escapeAttr(envFile)}</env-file>`,
+    envVars ? `<env-vars>${escapeAttr(envVars)}</env-vars>` : `<env-vars>(空)</env-vars>`,
+    cdata(
+      [
+        `source/load_dotenv 此文件后即可使用变量。`,
+        `禁止运行 env/printenv 命令。`,
+        `禁止将密钥写入代码、文件、日志或评论。`,
+        `如果要让框架（Next/Vite/Django）自动加载，执行:`,
+        `  cp ${envFile} .env.local （先确认 .env.local 在 .gitignore 中）`,
+      ].join('\n'),
+    ),
+    `</data-source>`,
+  ].join('\n')
 }
