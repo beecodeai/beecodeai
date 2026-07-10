@@ -111,8 +111,11 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
       prompt = formatBatch(filtered, agentId)
     }
 
-    // 延迟 commit：调用方在 prompt() accepted 后调用
+    // 延迟 commit：调用方在 prompt() accepted 后调用（幂等，只写一次）
+    let committed = false
     const commit = (): void => {
+      if (committed) return
+      committed = true
       try {
         updateConsumedEventId(getDatabase(), sessionId, maxEventId)
       } catch (e) {
