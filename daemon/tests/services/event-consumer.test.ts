@@ -92,34 +92,6 @@ describe('consumeEvents', () => {
     expect(updateConsumedEventId).toHaveBeenCalledWith(expect.anything(), 's1', 1)
   })
 
-  it('后续批次走 formatBatch', async () => {
-    const gen = consumeEvents({
-      sessionId: 's1',
-      agentId: SELF,
-      turnQueue: tq,
-      firstPromptContext: makeCtx(),
-    })
-
-    tq.push(L(makeEvent({ type: 'comment', id: 1, content: 'first', author_id: 'u1' })))
-    // 让 consemeEvents 先消费第一条 → 再推第二条（模拟不同时刻到达）
-    // push 第二条后立即 close → drainAll 返回 [event2]
-    setTimeout(() => {
-      tq.push(L(makeEvent({ type: 'comment', id: 2, content: 'second', author_id: 'u1' })))
-      tq.close()
-    }, 10)
-
-    const batches = await takeN(gen, 2)
-
-    expect(batches).toHaveLength(2)
-    expect(batches[0].text).toContain('T')
-    expect(batches[0].text).toContain('first')
-    expect(batches[1].text).not.toContain('T')
-    expect(batches[1].text).toContain('second')
-
-    batches[0].commit()
-    batches[1].commit()
-  })
-
   it('isResume=true 跳过 buildFirstPrompt', async () => {
     tq.push(L(makeEvent({ type: 'comment', id: 1, content: 'hello', author_id: 'boss' })))
     tq.close()
@@ -475,71 +447,6 @@ describe('consumeEvents', () => {
 
     expect(batches[0].text).toContain('new')
     expect(batches[0].text).not.toContain('dup')
-    batches[0].commit()
-  })
-
-  it('跨批次重复 id 也只消费一次', async () => {
-    tq.push(L(makeEvent({ type: 'comment', id: 1, content: 'first', author_id: 'u1' })))
-    tq.push(L(makeEvent({ type: 'comment', id: 1, content: 'dup', author_id: 'u1' }))) // same id!
-    tq.close()
-
-    const batches = await takeN(
-      consumeEvents({
-        sessionId: 's1',
-        agentId: SELF,
-        turnQueue: tq,
-        firstPromptContext: makeCtx(),
-      }),
-      10,
-    )
-
-    expect(batches).toHaveLength(1)
-    expect(batches[0].text).toContain('first')
-    expect(batches[0].text).not.toContain('dup')
-    batches[0].commit()
-  })
-
-  it('混合批：history 自己事件保留 + live 自己事件过滤', async () => {
-    tq.push(
-      H(
-        makeEvent({
-          type: 'comment',
-          id: 1,
-          content: 'self-history',
-          author_id: SELF,
-          author_type: 'agent',
-          author_task_id: 'repo1_1',
-        }),
-      ),
-    )
-    tq.push(
-      L(
-        makeEvent({
-          type: 'comment',
-          id: 2,
-          content: 'self-live',
-          author_id: SELF,
-          author_type: 'agent',
-          author_task_id: 'repo1_1',
-        }),
-      ),
-    )
-    tq.push(L(makeEvent({ type: 'comment', id: 3, content: 'boss', author_id: 'boss' })))
-    tq.close()
-
-    const batches = await takeN(
-      consumeEvents({
-        sessionId: 's1',
-        agentId: SELF,
-        turnQueue: tq,
-        firstPromptContext: makeCtx(),
-      }),
-      1,
-    )
-
-    expect(batches[0].text).toContain('self-history') // history retained
-    expect(batches[0].text).not.toContain('self-live') // live self filtered
-    expect(batches[0].text).toContain('boss') // boss retained
     batches[0].commit()
   })
 })

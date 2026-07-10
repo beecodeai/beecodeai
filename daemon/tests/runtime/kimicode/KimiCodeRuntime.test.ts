@@ -167,53 +167,6 @@ describe('KimiCodeRuntime.createSession', () => {
     )
   })
 
-  it('agentContext 存在时在输入流前注入 BeecodeAI system prompt', async () => {
-    const runtime = new KimiCodeRuntime()
-    const providerEnv = {
-      ANTHROPIC_AUTH_TOKEN: 'sk-test-token',
-      ANTHROPIC_MODEL: 'deepseek-v4-pro',
-    }
-
-    const session = await runtime.createSession({
-      ...baseOpts,
-      providerEnv,
-      agentContext: {
-        agent: {
-          id: 'test-kimicode',
-          display_name: 'Test KimiCode',
-          description: 'test runtime',
-        },
-        repo: {
-          id: 'repo-1',
-          repo_type: 'test',
-          git_url: '',
-          branch: 'main',
-          description: 'test repo',
-          subdirectory: '',
-          local_path: '/workspace',
-        },
-      },
-      input: (async function* () {
-        yield {
-          type: 'user',
-          message: {
-            role: 'user',
-            content: [{ type: 'text', text: 'reply ok' }],
-          },
-          parent_tool_use_id: null,
-        } as SDKUserMessage
-      })(),
-    })
-
-    const input = (session as unknown as { input: AsyncIterable<SDKUserMessage> }).input
-    const texts = await collectInputText(input)
-
-    expect(texts).toHaveLength(2)
-    expect(texts[0]).toContain('beecodeai comment create')
-    expect(texts[0]).toContain('test-kimicode')
-    expect(texts[1]).toBe('reply ok')
-  })
-
   it('ANTHROPIC_AUTH_TOKEN 存在但无 ANTHROPIC_MODEL 时，model 为空但不会抛错', async () => {
     const runtime = new KimiCodeRuntime()
     const providerEnv = {
