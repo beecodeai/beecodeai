@@ -294,7 +294,12 @@ export class SessionRegistry {
     this.cancelPromptDriver(sessionId)
 
     // Write terminal to buffer so subscribers see the failure
-    entry.buffer.append({ kind: 'terminal', reason: 'dead', sessionId })
+    entry.buffer.append({
+      kind: 'terminal',
+      reason: 'dead',
+      sessionId,
+      error: { code: 'SESSION_FAILED', message: reason },
+    })
     entry.buffer.markCompleted()
 
     this.onStatusChange?.(sessionId, 'closing')
