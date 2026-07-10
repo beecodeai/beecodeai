@@ -43,6 +43,8 @@ export class SessionStreamBuffer {
   completed = false
   /** 最近一次 append 的时间戳（供 ResourceMonitor 判断 turn 是否仍在产出） */
   lastAppendAt = 0
+  /** 累计 append 次数（供 StallDetector/ResourceMonitor 计算输出速率） */
+  appendCount = 0
 
   private events: SequencedEvent[] = []
   private nextSeq = 0
@@ -71,6 +73,7 @@ export class SessionStreamBuffer {
     const seq = this.nextSeq++
     const now = Date.now()
     this.lastAppendAt = now
+    this.appendCount++
     const sequenced: SequencedEvent = {
       seq,
       sessionId: this.sessionId,

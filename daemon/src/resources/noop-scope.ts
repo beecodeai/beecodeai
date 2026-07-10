@@ -46,9 +46,17 @@ export class NoopResourceScope implements RuntimeResourceScope {
     // no-op
   }
 
+  async readCpuMax(): Promise<{ quota: number; period: number; isMax: boolean }> {
+    // Noop scope 无 cgroup，返回 isMax 禁用 CPU 熔断
+    return { quota: 0, period: 100_000, isMax: true }
+  }
+
   async stats(): Promise<ResourceStats> {
     return {
       cpuUsageUsec: 0,
+      cpuUserUsec: 0,
+      cpuSystemUsec: 0,
+      cpuNrPeriods: 0,
       cpuThrottledUsec: 0,
       cpuNrThrottled: 0,
       memoryCurrent: 0,

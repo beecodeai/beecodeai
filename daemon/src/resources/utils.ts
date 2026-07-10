@@ -58,12 +58,18 @@ export function enableSubtreeControl(availableControllers: string): string {
  */
 export function parseCpuStat(content: string): {
   usageUsec: number
-  throttledUsec: number
+  userUsec: number
+  systemUsec: number
+  nrPeriods: number
   nrThrottled: number
+  throttledUsec: number
 } {
   let usageUsec = 0
-  let throttledUsec = 0
+  let userUsec = 0
+  let systemUsec = 0
+  let nrPeriods = 0
   let nrThrottled = 0
+  let throttledUsec = 0
   for (const line of content.split('\n')) {
     const trimmed = line.trim()
     if (!trimmed) continue
@@ -76,15 +82,24 @@ export function parseCpuStat(content: string): {
       case 'usage_usec':
         usageUsec = value
         break
-      case 'throttled_usec':
-        throttledUsec = value
+      case 'user_usec':
+        userUsec = value
+        break
+      case 'system_usec':
+        systemUsec = value
+        break
+      case 'nr_periods':
+        nrPeriods = value
         break
       case 'nr_throttled':
         nrThrottled = value
         break
+      case 'throttled_usec':
+        throttledUsec = value
+        break
     }
   }
-  return { usageUsec, throttledUsec, nrThrottled }
+  return { usageUsec, userUsec, systemUsec, nrPeriods, nrThrottled, throttledUsec }
 }
 
 /**
