@@ -11,7 +11,12 @@
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { IRuntimeSession, RuntimeContextUsageResult } from '../runtime/interface'
+import type {
+  IRuntimeSession,
+  PromptResult,
+  RuntimeContextUsageResult,
+  RuntimeInput,
+} from '../runtime/interface'
 
 export type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
 
@@ -107,6 +112,10 @@ export class LongLivedSession implements IRuntimeSession {
   }
 
   // ─── IRuntimeSession 代理方法 ──────────────────────────────────────
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    return this.runtimeSession.prompt(input)
+  }
 
   async interrupt(): Promise<void> {
     await this.runtimeSession.interrupt()

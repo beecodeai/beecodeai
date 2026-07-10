@@ -1,32 +1,41 @@
 /**
  * ClaudeRuntimeSession — IRuntimeSession 的 Claude SDK 实现
  *
- * 包装 SDK 的 query()，实现拉模型接口。
- * 输入通过构造时的 input 流注入（SDK 内部懒拉取 = 天然背压）。
+ * push→pull 桥接：InputInbox 暴露为 AsyncIterable 喂给 SDK query()，
+ * SDK 的 detached streamInput() 从 inbox drain → write stdin。
+ * prompt() 往 inbox push 即可，mid-turn 注入由 SDK 原生 stdin 常开保证。
  */
 
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionStatus } from '../../session/sdk-adapter'
-import type { IRuntimeSession, RuntimeContextUsageResult } from '../interface'
+import type {
+  IRuntimeSession,
+  PromptResult,
+  RuntimeContextUsageResult,
+  RuntimeInput,
+} from '../interface'
+import { InputInbox } from '../shared/input-inbox'
 
 /** ClaudeRuntimeSession 初始化参数 */
 export interface ClaudeSessionInit {
   sessionId: string
   options: Options
-  input: AsyncIterable<SDKUserMessage>
 }
 
 export class ClaudeRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
   private readonly query: Query
+  private readonly inbox = new InputInbox<SDKUserMessage>()
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
+  private _closing = false
 
   constructor(init: ClaudeSessionInit) {
     this.sessionId = init.sessionId
+    // SDK 的 streamInput 从 inbox drain（替���外部 AsyncIterable）
     this.query = sdkQuery({
-      prompt: init.input,
+      prompt: this.inbox,
       options: init.options,
     })
   }
@@ -39,20 +48,41 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     return this._lastTurnAt
   }
 
-  // ─── IRuntimeSession 方法 ──────────────────────────────────────
+  // ─── IRuntimeSession: prompt() ────────────────────────────────
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    if (this._closing || this._status === 'dead') {
+      const reason: 'session-closing' | 'session-dead' =
+        this._status === 'dead' ? 'session-dead' : 'session-closing'
+      return { disposition: 'dropped', reason }
+    }
+
+    const wasIdle = this._status === 'idle'
+
+    // push 到 inbox → SDK streamInput 立即 drain → write stdin
+    await this.inbox.push({
+      type: 'user',
+      message: { role: 'user', content: input.text },
+      parent_tool_use_id: null,
+    } as unknown as SDKUserMessage)
+
+    // Claude 的 stdin write 不区分 new-turn vs steer——写进去就是注入
+    // 但据输出侧真实状态报 disposition（telemetry 诚实）
+    return { disposition: wasIdle ? 'started-turn' : 'steered-turn' }
+  }
+
+  // ─── IRuntimeSession: messages() ─────────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
     try {
       for await (const msg of this.query) {
         const m = msg as { type: string }
-        // result 消息到达 → turn 结束（先更新状态再 yield，避免 yield 挂起期间的竞态）
         if (m.type === 'result') {
           if (this._status === 'turn-running') {
             this._status = 'idle'
           }
           this._lastTurnAt = undefined
         } else if (this._status === 'idle') {
-          // 非 result 消息且当前 idle → turn 开始（对齐 CodexRuntimeSession:78）
           this._status = 'turn-running'
           this._lastTurnAt = Date.now()
         }
@@ -68,6 +98,8 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     // 不创建独立的 consumer 循环；output 由 messages() 拉取
   }
 
+  // ─── IRuntimeSession: interrupt / close ────────────────────────
+
   async interrupt(): Promise<void> {
     if (this._status !== 'turn-running') return
     try {
@@ -78,8 +110,10 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   }
 
   async close(): Promise<void> {
-    if (this._status === 'dead') return
+    if (this._status === 'dead' || this._closing) return
+    this._closing = true
     this._status = 'closing'
+    this.inbox.close() // ← 关闭 inbox → iterator return → streamInput 收尾 → endInput() → stdin EOF
   }
 
   markTurnStart(): void {

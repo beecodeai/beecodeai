@@ -17,7 +17,8 @@ import type { OpencodeClient } from '@opencode-ai/sdk'
 import type { AgentContext } from '../../services/system-prompt'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { SessionStatus } from '../../session/sdk-adapter'
-import type { IRuntimeSession } from '../interface'
+import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
 
@@ -28,8 +29,6 @@ export interface OpenCodeSessionInit {
   opencodeSessionId: string
   /** OpenCode 客户端 */
   client: OpencodeClient
-  /** Prompt 输入流 */
-  input: AsyncIterable<SDKUserMessage>
   /** agent 名称（可选） */
   agentName?: string
   /** model 配置（可选） */
@@ -38,6 +37,7 @@ export interface OpenCodeSessionInit {
   agentContext?: AgentContext
   /** server 实例（自动启动时需要 close） */
   serverInstance?: { close(): void } | null
+  input?: AsyncIterable<SDKUserMessage>
 }
 
 export class OpenCodeRuntimeSession implements IRuntimeSession {
@@ -45,11 +45,12 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   /** OpenCode 服务端 session ID（ses_xxx），供调用方持久化等操作 */
   readonly opencodeSessionId: string
   private readonly client: OpencodeClient
-  private readonly input: AsyncIterable<SDKUserMessage>
   private readonly agentName?: string
   private readonly modelConfig?: { providerID: string; modelID: string }
   private readonly systemPrompt?: string
   private readonly serverInstance?: { close(): void } | null
+  input?: AsyncIterable<SDKUserMessage>
+  readonly #inputQueue = new InputInbox<SDKUserMessage>()
 
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
@@ -60,11 +61,17 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     this.sessionId = init.sessionId
     this.opencodeSessionId = init.opencodeSessionId
     this.client = init.client
-    this.input = init.input
     this.agentName = init.agentName
     this.modelConfig = init.modelConfig
     this.systemPrompt = init.agentContext ? buildSystemPrompt(init.agentContext) : undefined
     this.serverInstance = init.serverInstance
+    if (init.input) {
+      void (async () => {
+        for await (const msg of init.input!) {
+          await this.#inputQueue.push(msg as SDKUserMessage)
+        }
+      })()
+    }
   }
 
   get status(): SessionStatus {
@@ -83,11 +90,22 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     this._interrupted = false
   }
 
+  // ─── IRuntimeSession: prompt() ──────────────────────────────
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    await this.#inputQueue.push({
+      type: 'user',
+      message: { role: 'user', content: input.text },
+      parent_tool_use_id: null,
+    } as unknown as SDKUserMessage)
+    return { disposition: 'started-turn' }
+  }
+
   // ─── IRuntimeSession 方法 ──────────────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
     try {
-      for await (const userMsg of this.input) {
+      for await (const userMsg of this.#inputQueue) {
         // 提取纯文本内容
         const text = extractTextContent(userMsg)
         if (!text) continue
@@ -286,6 +304,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         }
       }
     } finally {
+      this.#inputQueue.close()
       // 清理 server 实例（如果是自动启动的）
       if (this.serverInstance) {
         try {
@@ -324,6 +343,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   async close(): Promise<void> {
     if (this._status === 'dead') return
     this._status = 'closing'
+    this.#inputQueue.close()
 
     // 关闭当前 stream
     if (this._currentStream) {

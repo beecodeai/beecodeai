@@ -1,20 +1,16 @@
 /**
  * CodexRuntimeSession — IRuntimeSession 的 app-server 实现
  *
- * 适配模式：拉-驱-推 循环
- *   for await (userMsg of input) → client.turn.run() → onEvent → EventQueue → yield
- *
- * 输入通过构造时的 input 流注入（Route S）。
- * 每个 turn 使用 turn.run()（内置 notification 订阅/turnId 过滤/completionTimeoutMs 兜底），
- * onEvent 回调将事件推入 EventQueue，messages() 生成器从 EventQueue 拉取并流式 yield。
- *
- * interrupt() 通过 AbortSignal 中断 turn.run()。
+ * 临时桥接：内部 InputInbox 接收 prompt() push →
+ * 现有 per-turn 逻辑继续从 queue drain。
+ * 完整迁移见 #187（TurnOrientedSession + turn.start + steer）。
  */
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ManagedAppServerClient } from 'codex-app-server-client'
 import type { SessionStatus } from '../../session/sdk-adapter'
-import type { IRuntimeSession } from '../interface'
+import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { EventQueue, type TurnEvent } from './event-queue'
 import type { AppServerThreadItem } from './message-mapper'
@@ -27,8 +23,8 @@ export interface CodexSessionInit {
   client: ManagedAppServerClient
   /** Codex thread ID */
   threadId: string
-  /** Prompt 输入流（Route S: consumeEvents AsyncIterable） */
-  input: AsyncIterable<SDKUserMessage>
+  /** 临时兼容：旧测试通过 input 构造传参 */
+  input?: AsyncIterable<SDKUserMessage>
   /** model 名称 */
   model?: string
   /** reasoning effort: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' */
@@ -39,7 +35,6 @@ export class CodexRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
   private readonly client: ManagedAppServerClient
   readonly threadId: string
-  private readonly input: AsyncIterable<SDKUserMessage>
   private readonly model: string
   private readonly effort: string | undefined
   private _status: SessionStatus = 'idle'
@@ -47,14 +42,22 @@ export class CodexRuntimeSession implements IRuntimeSession {
   private _abortController: AbortController | null = null
   private _interrupted = false
   private _currentTurnId: string | null = null
+  readonly #inputQueue = new InputInbox<SDKUserMessage>()
 
   constructor(init: CodexSessionInit) {
     this.sessionId = init.sessionId
     this.client = init.client
     this.threadId = init.threadId
-    this.input = init.input
     this.model = init.model ?? 'codex'
     this.effort = init.effort
+    // 临时兼容：旧测试通过 input 构造传参
+    if (init.input) {
+      void (async () => {
+        for await (const msg of init.input!) {
+          await this.#inputQueue.push(msg as SDKUserMessage)
+        }
+      })()
+    }
   }
 
   get status(): SessionStatus {
@@ -65,11 +68,22 @@ export class CodexRuntimeSession implements IRuntimeSession {
     return this._lastTurnAt
   }
 
+  // ─── IRuntimeSession: prompt() ──────────────────────────────
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    await this.#inputQueue.push({
+      type: 'user',
+      message: { role: 'user', content: input.text },
+      parent_tool_use_id: null,
+    } as unknown as SDKUserMessage)
+    return { disposition: 'started-turn' }
+  }
+
   // ─── IRuntimeSession 方法 ──────────────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
     try {
-      for await (const userMsg of this.input) {
+      for await (const userMsg of this.#inputQueue) {
         // 提取纯文本内容（过滤 tool_result — Codex 自己管理工具上下文）
         const text = extractTextContent(userMsg)
         if (!text) continue
@@ -114,8 +128,6 @@ export class CodexRuntimeSession implements IRuntimeSession {
         let turnError: Error | null = null
         for await (const event of eventQueue) {
           switch (event.method) {
-            // ── item/completed: 完整 ThreadItem（userMessage / reasoning / agentMessage /
-            //     fileChange / commandExecution / mcpToolCall / webSearch / plan）──
             case 'item/completed': {
               const item = event.params.item as AppServerThreadItem
               if (!item) break
@@ -126,7 +138,6 @@ export class CodexRuntimeSession implements IRuntimeSession {
               break
             }
 
-            // ── turn/completed: Turn 结束（成功或失败）──
             case 'turn/completed': {
               const turn = event.params.turn as {
                 status?: string
@@ -153,68 +164,22 @@ export class CodexRuntimeSession implements IRuntimeSession {
               break
             }
 
-            // ── turn/started: 保存 turnId 供 interrupt() 使用 ──
             case 'turn/started':
               if (event.params.turn && typeof event.params.turn === 'object') {
                 this._currentTurnId = (event.params.turn as { id?: string }).id ?? null
               }
               break
 
-            // ── 以下为 TurnStreamCollector 订阅但本项目主动忽略的事件 ──
-
-            // item/started — item 生命周期开始通知，item/completed 已有完整数据，不需要
+            // 以下为忽略事件
             case 'item/started':
-              break
-
-            // item/agentMessage/delta — 模型文本流式增量（逐 token）
-            // 忽略原因：item/completed 一次性拿到完整文本，流式增量消息量太大（一次 turn 30+ 条），
-            //           Boss 明确指示不加，避免前端噪音和带宽浪费
             case 'item/agentMessage/delta':
-              break
-
-            // ── 以下不会经过 TurnStreamCollector，仅 onNotification 通道可能收到 ──
-
-            // error — 全局错误通知
-            // turn/completed.turn.error 已携带同样的错误信息，此事件在 TurnStreamCollector
-            // 不订阅，仅在 onNotification 层 log（见 CodexRuntime.ts）
             case 'error':
-              break
-
-            // item/reasoning/textDelta — 推理过程流式增量
-            // 忽略原因：item/completed 已拿到完整 reasoning 内容（通过 convertThreadItem
-            //           → thinking RuntimeMessage），不需要逐 token 推送到前端
             case 'item/reasoning/textDelta':
-              break
-
-            // item/reasoning/summaryTextDelta — 推理摘要流式增量
-            // 忽略原因：同上，完整摘要通过 item/completed 拿到
             case 'item/reasoning/summaryTextDelta':
-              break
-
-            // item/reasoning/summaryPartAdded — 推理摘要块完成
-            // 忽略原因：同上
             case 'item/reasoning/summaryPartAdded':
-              break
-
-            // item/commandExecution/outputDelta — 命令执行实时输出流
-            // 忽略原因：item/completed 的 function_call_output 已包含完整 stdout/stderr，
-            //          流式增量不需要推送到前端（一次命令可能产生上百条 delta）
             case 'item/commandExecution/outputDelta':
-              break
-
-            // item/fileChange/outputDelta — 文件变更流式输出
-            // 忽略原因：文件写操作完成后由 item/completed 的 function_call_output 携带
-            //          完整结果，流式增量不需要
             case 'item/fileChange/outputDelta':
-              break
-
-            // turn/diff/updated — 代码变更 diff 更新
-            // 忽略原因：前端暂无 diff 展示需求，app-server 也较少发送此事件
             case 'turn/diff/updated':
-              break
-
-            // turn/plan/updated — 执行计划更新
-            // 忽略原因：前端暂无 plan 展示需求
             case 'turn/plan/updated':
               break
 
@@ -223,25 +188,19 @@ export class CodexRuntimeSession implements IRuntimeSession {
           }
         }
 
-        // 检查 turn.run() 的最终结果
         turnError = eventQueue.errorValue
-
         try {
           await turnPromise
         } catch (err) {
           turnError = err instanceof Error ? err : new Error(String(err))
         }
-
         this._abortController = null
-
         if (turnError) {
           if (this._interrupted) {
             yield toSDKMessage({ type: 'interrupted' })
           } else {
             const errMsg = turnError.message
             console.error(`[codex-runtime] session ${this.sessionId} turn error: ${errMsg}`)
-            // 使用 result/error 而非 terminated：让错误消息进入 chat 显示流，
-            // toSDKMessage 自动注入 errors 数组，前端据此区分 API 错误与用户中断
             yield toSDKMessage({
               type: 'result',
               status: 'error',
@@ -251,53 +210,46 @@ export class CodexRuntimeSession implements IRuntimeSession {
             return
           }
         }
-
         this._interrupted = false
         if (this._status === 'turn-running') {
           this._status = 'idle'
         }
       }
     } finally {
-      // stream 结束 → 关闭 app-server client
       try {
         await this.client.close()
       } catch {
-        // ignore close errors
+        /* ignore */
       }
+      this.#inputQueue.close()
     }
   }
 
   async interrupt(): Promise<void> {
     if (this._status !== 'turn-running' || !this._abortController) return
     this._interrupted = true
-
-    // 先尝试礼貌的 turn/interrupt
     if (this._currentTurnId) {
       try {
-        await this.client.turn.interrupt({
-          threadId: this.threadId,
-          turnId: this._currentTurnId,
-        })
+        await this.client.turn.interrupt({ threadId: this.threadId, turnId: this._currentTurnId })
       } catch {
-        // interrupt 可能因 turn 已结束而失败，忽略
+        /* ignore */
       }
     }
-
-    // 兜底：abort signal（中断客户端等待）
     this._abortController.abort()
   }
 
   async close(): Promise<void> {
     if (this._status === 'dead') return
     this._status = 'closing'
+    this.#inputQueue.close()
+    if (this._abortController) {
+      this._interrupted = true
+      this._abortController.abort()
+    }
     try {
-      if (this._abortController) {
-        this._interrupted = true
-        this._abortController.abort()
-      }
       await this.client.close()
-    } catch (e) {
-      console.warn(`[CodexRuntimeSession] close error (session=${this.sessionId}):`, e)
+    } catch {
+      /* ignore */
     }
   }
 
@@ -308,24 +260,16 @@ export class CodexRuntimeSession implements IRuntimeSession {
   }
 }
 
-// ─── helpers ──────────────────────────────────────────────────────────
-
-/**
- * 从 SDKUserMessage 中提取纯文本内容。
- * 只取 text block 的文本内容，跳过 tool_result 等非文本内容。
- */
 function extractTextContent(msg: SDKUserMessage): string {
   const content = msg?.message?.content
   if (!content) return ''
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
-
   const parts: string[] = []
   for (const block of content) {
     if (block.type === 'text' && 'text' in block) {
       parts.push(block.text)
     }
-    // 跳过 tool_result — Codex 自己管理工具上下文
   }
   return parts.join('\n')
 }

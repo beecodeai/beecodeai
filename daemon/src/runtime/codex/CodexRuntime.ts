@@ -213,7 +213,6 @@ export class CodexRuntime implements IRuntime {
       sessionId: opts.sessionId,
       client,
       threadId,
-      input: opts.input,
       model: model ?? 'codex',
       effort: extraConfig.effort,
     })

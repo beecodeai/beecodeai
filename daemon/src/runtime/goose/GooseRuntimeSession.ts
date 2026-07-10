@@ -1,21 +1,16 @@
 /**
  * GooseRuntimeSession — IRuntimeSession 的 Goose ACP 实现
  *
- * 适配模式：push-to-pull 桥接
- *   ACP session/update (push) → ChunkAggregator → pendingMessages → yield (pull)
- *
- * System prompt 通过 Goose 专用 ACP 扩展方法注入：
- *   _goose/unstable/session/system-prompt/set (Goose PR #9478, >= 1.41.0)
- *
- * Chunk 聚合：
- *   Goose 逐 token 发 agent_message_chunk，通过 ChunkAggregator
- *   按 _meta.goose.messageId 合并同一条消息，缺失时按连续类型兜底。
+ * 临时桥接：内部 InputInbox 接收 prompt() push →
+ * 现有 per-turn 逻辑继续从 queue drain。
+ * ACP 协议不支持 steer，完整实现见 #185 讨论的缓冲降级方案。
  */
 
 import type { ChildProcess } from 'node:child_process'
 import type { ClientSideConnection } from '@agentclientprotocol/sdk'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { IRuntimeSession } from '../interface'
+import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { ChunkAggregator } from './chunk-aggregator'
 import type { SessionUpdateHandler } from './client-connection'
@@ -24,21 +19,22 @@ import type { TerminalManager } from './terminal-manager'
 export interface GooseSessionInit {
   sessionId: string
   extSessionId: string
+  input?: AsyncIterable<SDKUserMessage>
   conn: ClientSideConnection
   proc: ChildProcess
   terminalManager: TerminalManager
-  input: AsyncIterable<SDKUserMessage>
   onUpdate(handler: SessionUpdateHandler): void
 }
 
 export class GooseRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
   readonly extSessionId: string
+  input?: AsyncIterable<SDKUserMessage>
   private readonly conn: ClientSideConnection
   private readonly proc: ChildProcess
   private readonly terminalManager: TerminalManager
-  private readonly input: AsyncIterable<SDKUserMessage>
   private readonly onUpdateConnection: (handler: SessionUpdateHandler) => void
+  readonly #inputQueue = new InputInbox<SDKUserMessage>()
 
   private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private _interrupted = false
@@ -49,8 +45,23 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this.conn = init.conn
     this.proc = init.proc
     this.terminalManager = init.terminalManager
-    this.input = init.input
+    if (init.input) {
+      void (async () => {
+        for await (const msg of init.input!) {
+          await this.#inputQueue.push(msg as SDKUserMessage)
+        }
+      })()
+    }
     this.onUpdateConnection = init.onUpdate
+  }
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    await this.#inputQueue.push({
+      type: 'user',
+      message: { role: 'user', content: input.text },
+      parent_tool_use_id: null,
+    } as unknown as SDKUserMessage)
+    return { disposition: 'started-turn' }
   }
 
   async *messages(): AsyncGenerator<SDKMessage> {
@@ -70,17 +81,14 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this.conn.signal.addEventListener('abort', onProcError)
 
     try {
-      const iterator = this.input[Symbol.asyncIterator]()
-
       while (this._status !== 'dead') {
         const { value: userMsg, done } = await Promise.race([
-          iterator.next(),
+          this.#inputQueue[Symbol.asyncIterator]().next(),
           shutdownPromise.then((): { value: undefined; done: true } => ({
             value: undefined,
             done: true,
           })),
         ])
-
         if (done) break
         if (!userMsg) continue
 
@@ -88,16 +96,13 @@ export class GooseRuntimeSession implements IRuntimeSession {
         if (!text) continue
 
         this._status = 'turn-running'
-
         const pendingMessages: SDKMessage[] = []
         let turnCompleted = false
         let usage: unknown
-
         const aggregator = new ChunkAggregator()
 
         const handleUpdate: SessionUpdateHandler = (update) => {
           aggregator.put(update)
-
           if ((update as Record<string, unknown>).sessionUpdate === 'usage_update') {
             const u = update as Record<string, unknown>
             if (u.used !== undefined || u.size !== undefined) {
@@ -105,39 +110,27 @@ export class GooseRuntimeSession implements IRuntimeSession {
             }
           }
         }
-
         this.onUpdateConnection(handleUpdate)
 
         this.conn
-          .prompt({
-            sessionId: this.extSessionId,
-            prompt: [{ type: 'text', text }],
-          })
+          .prompt({ sessionId: this.extSessionId, prompt: [{ type: 'text', text }] })
           .then((result) => {
-            // turn 结束 → flush 缓冲 + 取出全部 message
             for (const rm of aggregator.flushAndDrain()) {
               pendingMessages.push(toSDKMessage(rm))
             }
-
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled') {
               pendingMessages.push(toSDKMessage({ type: 'interrupted' }))
             } else if (stopReason === 'end_turn' || stopReason === 'max_turn_requests') {
               pendingMessages.push(
-                toSDKMessage({
-                  type: 'result',
-                  status: 'success',
-                  text: 'Turn completed',
-                  usage,
-                }),
+                toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed', usage }),
               )
             } else {
-              const reason = stopReason ?? 'unknown stop reason'
               pendingMessages.push(
                 toSDKMessage({
                   type: 'result',
                   status: 'error',
-                  text: reason,
+                  text: stopReason ?? 'unknown stop reason',
                   usage,
                 }),
               )
@@ -154,7 +147,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
           })
 
         while (this._status === 'turn-running') {
-          // 安全 drain：只取已完成的 output，不 flush 当前缓冲 → 不打碎 messageId 聚合
           for (const rm of aggregator.takeReady()) {
             pendingMessages.push(toSDKMessage(rm))
           }
@@ -167,20 +159,16 @@ export class GooseRuntimeSession implements IRuntimeSession {
           }
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
-
-        // turn 结束后 flush 剩余缓冲
         for (const rm of aggregator.flushAndDrain()) {
           pendingMessages.push(toSDKMessage(rm))
         }
         while (pendingMessages.length > 0) {
           yield pendingMessages.shift()!
         }
-
         if (this._status === 'turn-running') {
           this._status = 'idle'
         }
       }
-
       if (this._status === 'dead') {
         yield toSDKMessage({ type: 'terminated', reason: 'process_died' })
       }
@@ -200,10 +188,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
   async close(): Promise<void> {
     if (this._status === 'dead') return
     this._status = 'closing'
+    this.#inputQueue.close()
     try {
       await this.conn.closeSession({ sessionId: this.extSessionId })
     } catch {
-      // ignore
+      /* ignore */
     }
     this._cleanup()
   }
@@ -211,11 +200,12 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private _cleanup(): void {
     if (this._status === 'dead') return
     this._status = 'dead'
+    this.#inputQueue.close()
     void this.terminalManager.shutdown()
     try {
       this.proc.kill()
     } catch {
-      // ignore
+      /* ignore */
     }
   }
 }

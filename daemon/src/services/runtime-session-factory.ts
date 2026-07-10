@@ -1,11 +1,15 @@
 /**
  * Runtime Session Factory — 统一 Runtime Session 创建
  *
- * 消除 Claude/Codex/OpenCode 三套重复逻辑。
- * 通用流程：consumeEvents → markTurnRunning → runtime.createSession() →
- *            持久化外部 session ID → registry.openSession()。
+ * 通用流程：
+ *   runtime.createSession() → ScopedRuntimeSession → registry.openSession() →
+ *   启动 driver 循环: consumeEvents → session.prompt()。
+ *
+ * prompt() 取代了构造期 input 参数，consumeEvents 的全部逻辑原样保留
+ * （批量合并/自回声过滤/水位推进/首批 buildFirstPrompt）。
  */
 
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { getDatabase } from '../db/database'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { ScopedRuntimeSession } from '../resources/scoped-session'
@@ -37,15 +41,7 @@ export interface ExtSessionConfig {
 }
 
 /**
- * 创建 Runtime Session 并打开 registry entry。
- *
- * 统一 Claude / Codex / OpenCode 的 session 创建流程：
- *   1. 从 RuntimeManager 获取 runtime 实例
- *   2. 构建 consumeEvents prompt 流
- *   3. 解析 extSessionId（Codex/OpenCode；Claude 无）
- *   4. 调用 runtime.createSession()
- *   5. 持久化外部 session ID（Codex thread ID / OpenCode session ID）
- *   6. 调用 registry.openSession()
+ * 创建 Runtime Session 并打开 registry entry，启动 driver 循环。
  */
 export async function createRuntimeSession(
   opts: RuntimeSessionCreateOpts,
@@ -69,14 +65,6 @@ export async function createRuntimeSession(
   const runtime = runtimeManager.getRuntime(runtimeType)
   if (!runtime) throw new Error(`Runtime "${runtimeType}" not registered in RuntimeManager`)
 
-  const promptStream = consumeEvents({
-    sessionId,
-    agentId,
-    turnQueue,
-    firstPromptContext,
-    onTurnStart: () => registry.markTurnRunning(sessionId),
-  })
-
   // 仅当 canResume 确认存在时才复用外部 session ID
   const extSessionId = extConfig
     ? isResume
@@ -84,7 +72,7 @@ export async function createRuntimeSession(
       : undefined
     : undefined
 
-  // 创建 per-session 资源管控 scope（ResourceGuard 内部处理降级）
+  // 创建 per-session 资源管控 scope
   const resourceGuard = getResourceGuard()
   const resourceScope = await resourceGuard.createScope(sessionId)
 
@@ -97,13 +85,11 @@ export async function createRuntimeSession(
       taskId,
       agentContext: context,
       providerEnv,
-      input: promptStream,
       isResume,
       resourceScope,
       ...(extSessionId ? { extSessionId } : {}),
     })
   } catch (error) {
-    // createSession 失败 → 清理已创建的 scope + 注销注册表（best-effort，保留原始错误）
     try {
       await resourceScope.kill()
     } catch {
@@ -118,13 +104,10 @@ export async function createRuntimeSession(
     throw error
   }
 
-  // 包装 ScopedRuntimeSession：messages() finally + close() 双层兜底清理 scope
-  // scope 清理完成后注销多 session 注册表
   const scopedSession = new ScopedRuntimeSession(runtimeSession, resourceScope, (sid) => {
     resourceGuard.unregisterScope(sid)
   })
 
-  // 新建 session（非 resume）时持久化外部 session ID
   if (extConfig && !extSessionId) extConfig.persistExtSessionId(sessionId, runtimeSession)
 
   registry.openSession({
@@ -134,18 +117,70 @@ export async function createRuntimeSession(
     runtimeSession: scopedSession,
     runtimeType,
     firstPromptContext,
-    initialEvents: [], // 已在 attachTurnQueue 中预填充到 turnQueue
+    initialEvents: [],
   })
+
+  // ── 启动 driver 循环: consumeEvents → prompt() ──────────────
+  // consumeEvents 全部逻辑原样保留（批量合并/回声过滤/水位/首轮格式化）
+  // 只是产物从"被 SDK pull"变成"主动调 prompt() push"
+  const promptStream = consumeEvents({
+    sessionId,
+    agentId,
+    turnQueue,
+    firstPromptContext,
+    // markTurnRunning 在 prompt() accepted 后触发（不在 yield 前）
+  })
+
+  void startPromptDriver(promptStream, scopedSession, sessionId, registry)
 }
 
 /**
- * 按 runtime 类型返回 SDK 真实 resume 信号，统一委托给各 runtime 的 canResume()。
- *
- * - Codex：查 DB 取 runtime_session_id，通过 app-server SDK 验证 thread 是否存在。
- *   app-server 数据持久化于磁盘，daemon 重启后仍可 resume。
- * - OpenCode：查 DB 取 runtime_session_id，通过 opencode server API 验证 session 是否存在。
- *   daemon 重启后 server 内存清空 → 不可 resume。
- * - Claude：通过 SDK getSessionInfo() 检查 workdir 下 session 文件是否存在。
+ * 受控 driver 任务：消费 consumeEvents 产出，逐批调 session.prompt()。
+ * 随 turnQueue.close() 或 session 死亡后自然退出。
+ */
+async function startPromptDriver(
+  promptStream: AsyncGenerator<SDKUserMessage>,
+  session: IRuntimeSession,
+  sessionId: string,
+  registry: SessionRegistry,
+): Promise<void> {
+  try {
+    for await (const userMsg of promptStream) {
+      // 提取纯文本内容
+      const content = userMsg?.message?.content
+      const text =
+        typeof content === 'string'
+          ? content
+          : Array.isArray(content)
+            ? content.map((b: unknown) => (b as { text?: string })?.text ?? '').join('\n')
+            : ''
+
+      if (!text) continue
+
+      const result = await session.prompt({ text })
+
+      // 在 accepted 后标记 turn running（dropped/failed 不标记）
+      if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
+        registry.markTurnRunning(sessionId)
+      }
+
+      if (result.disposition === 'dropped' || result.disposition === 'failed') {
+        // session 死亡或关闭 → 退出 driver 循环
+        if (result.disposition === 'failed') {
+          return
+        }
+        // dropped 是优雅关闭竞态窗口，继续循环直到 turnQueue close
+      }
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error(`[prompt-driver] session ${sessionId} driver error: ${message}`)
+    // driver 异常，记录错误后退出。session 的 inner 负责自己的错误处理。
+  }
+}
+
+/**
+ * 按 runtime 类型返回 SDK 真实 resume 信号。
  */
 export async function computeSdkResume(
   _db: ReturnType<typeof getDatabase>,

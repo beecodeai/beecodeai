@@ -224,7 +224,6 @@ export class CodeBuddyRuntime implements IRuntime {
     return new CodeBuddyRuntimeSession({
       sessionId: opts.sessionId,
       cbSession: cbSession!,
-      input: opts.input,
       resourceScope: opts.resourceScope,
     })
   }

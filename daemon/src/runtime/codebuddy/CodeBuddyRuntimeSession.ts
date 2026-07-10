@@ -1,18 +1,17 @@
 /**
  * CodeBuddyRuntimeSession — IRuntimeSession 的 CodeBuddy V2 Session API 实现
  *
- * 对标 OpenCodeRuntimeSession 的 per-turn send/stream 模式：
- *   for-await (userMsg of input) → session.send(text) → for-await (msg of session.stream()) → yield
- *
- * 和 ClaudeRuntimeSession 不同（后者是 1 个 query 全生命周期），
- * CodeBuddy 的 V2 Session API 是 send/stream 复用同一 session。
+ * 临时桥接：内部 InputInbox 接收 prompt() push →
+ * 现有 per-turn 逻辑继续从 queue drain。
+ * 完整迁移见 #186（切 V1 Query API）。
  */
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Session } from '@tencent-ai/agent-sdk'
 import type { RuntimeResourceScope } from '../../resources/interface'
 import type { SessionStatus } from '../../session/sdk-adapter'
-import type { IRuntimeSession } from '../interface'
+import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertCodeBuddyMessage } from './converter'
 
@@ -21,10 +20,9 @@ export interface CodeBuddySessionInit {
   sessionId: string
   /** CodeBuddy V2 Session 实例 */
   cbSession: Session
-  /** Prompt 输入流 */
-  input: AsyncIterable<SDKUserMessage>
   /** 资源管控 scope（框架注入，用于 attach CLI 进程 PID） */
   resourceScope?: RuntimeResourceScope
+  input?: AsyncIterable<SDKUserMessage>
 }
 
 export class CodeBuddyRuntimeSession implements IRuntimeSession {
@@ -32,8 +30,9 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
   /** CodeBuddy 服务端 session ID，供调用方持久化到 runtime_session_id */
   readonly codebuddySessionId: string
   private readonly cbSession: Session
-  private readonly input: AsyncIterable<SDKUserMessage>
   private readonly resourceScope?: RuntimeResourceScope
+  input?: AsyncIterable<SDKUserMessage>
+  readonly #inputQueue = new InputInbox<SDKUserMessage>()
 
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
@@ -44,8 +43,14 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
     this.sessionId = init.sessionId
     this.cbSession = init.cbSession
     this.codebuddySessionId = init.cbSession.sessionId
-    this.input = init.input
     this.resourceScope = init.resourceScope
+    if (init.input) {
+      void (async () => {
+        for await (const msg of init.input!) {
+          await this.#inputQueue.push(msg as SDKUserMessage)
+        }
+      })()
+    }
   }
 
   get status(): SessionStatus {
@@ -63,30 +68,33 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
     this._interrupted = false
   }
 
+  // ─── IRuntimeSession: prompt() ──────────────────────────────
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    await this.#inputQueue.push({
+      type: 'user',
+      message: { role: 'user', content: input.text },
+      parent_tool_use_id: null,
+    } as unknown as SDKUserMessage)
+    return { disposition: 'started-turn' }
+  }
+
   // ─── IRuntimeSession 方法 ──────────────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
     try {
       let initYielded = false
 
-      for await (const userMsg of this.input) {
+      for await (const userMsg of this.#inputQueue) {
         this._status = 'turn-running'
         this._lastTurnAt = Date.now()
         this._interrupted = false
 
-        // 提取纯文本内容
         const text = extractTextContent(userMsg)
         if (!text) continue
 
-        // 发送消息到 CodeBuddy session
         await this.cbSession.send(text)
 
-        // 首次 send() 触发 CLI 进程启动（lazy connect），尝试 attach PID 到 cgroup。
-        // SDK 的 ProcessTransport 将 ChildProcess 存在私有字段 _transport.process 中，
-        // 无公开 getter，只能通过私有字段访问获取 PID。
-        //
-        // fail-closed: attachPid 失败时立即关闭 CLI 进程（不是 fire-and-forget 忽略错误），
-        // 避免 session 声明 hardKill/resourceStats=true 但实际无 cgroup 管控。
         if (this.resourceScope && !this._pidAttached) {
           // biome-ignore lint/suspicious/noExplicitAny: private SDK field _transport has no public API
           const transport = (this.cbSession as any)._transport as
@@ -98,14 +106,13 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
               await this.resourceScope.attachPid(pid)
               this._pidAttached = true
             } catch (err: unknown) {
-              // fail-closed: cgroup 写入失败 → 不可在此 session 上继续运行
               console.error(
                 `[codebuddy] attachPid failed for session ${this.sessionId} (pid=${pid}): ${String(err)}, failing closed`,
               )
               try {
                 this.cbSession.close()
               } catch {
-                // best-effort
+                /* best-effort */
               }
               this._status = 'dead'
               yield toSDKMessage({
@@ -116,15 +123,13 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
               return
             }
           } else {
-            // PID 不可用 = 无法证明进程已 cgroup 管控 → fail-closed
-            // 有 resourceScope 但拿不到 PID，声明 hardKill/resourceStats 就是假支持
             console.error(
               `[codebuddy] PID not available for session ${this.sessionId}, cgroup attach impossible, failing closed`,
             )
             try {
               this.cbSession.close()
             } catch {
-              // best-effort
+              /* best-effort */
             }
             this._status = 'dead'
             yield toSDKMessage({
@@ -136,10 +141,8 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
           }
         }
 
-        // 消费流式响应到 result
         try {
           for await (const msg of this.cbSession.stream()) {
-            // result 到达时检查中断标志，产出 interrupted 而非 result:success
             if (msg.type === 'result') {
               if (this._interrupted) {
                 yield toSDKMessage({ type: 'interrupted' })
@@ -149,10 +152,8 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
               }
               break
             }
-
             const sdkMsg = convertCodeBuddyMessage(msg)
             if (sdkMsg) {
-              // 确保 system/init 只 yield 一次（每次 turn 的 stream 都会产出 init）
               if (
                 sdkMsg.type === 'system' &&
                 (sdkMsg as Record<string, unknown>).subtype === 'init'
@@ -186,8 +187,9 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
       try {
         this.cbSession.close()
       } catch {
-        // best-effort
+        /* best-effort */
       }
+      this.#inputQueue.close()
     }
   }
 
@@ -197,35 +199,28 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
     try {
       await this.cbSession.interrupt()
     } catch {
-      // ignore
+      /* ignore */
     }
   }
 
   async close(): Promise<void> {
     if (this._status === 'dead') return
     this._status = 'closing'
+    this.#inputQueue.close()
     try {
       this.cbSession.close()
     } catch {
-      // best-effort
+      /* best-effort */
     }
   }
 }
 
-// ─── helpers ──────────────────────────────────────────────────────────
-
-/**
- * 从 SDKUserMessage 中提取纯文本内容。
- * 取 text block 的文本内容，跳过 tool_result 等非文本内容。
- */
 function extractTextContent(msg: SDKUserMessage): string {
   const content = (msg as unknown as Record<string, unknown>)?.message
   if (!content) return ''
-
   const msgContent = (content as Record<string, unknown>)?.content
   if (typeof msgContent === 'string') return msgContent
   if (!Array.isArray(msgContent)) return ''
-
   const parts: string[] = []
   for (const block of msgContent) {
     if (block && typeof block === 'object' && 'type' in block) {

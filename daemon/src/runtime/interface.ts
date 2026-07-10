@@ -2,18 +2,24 @@
  * Runtime 抽象接口 — 多 Runtime 支持的基础层
  *
  * IRuntime: 工厂，创建 IRuntimeSession
- * IRuntimeSession: 统一的拉模型 session 接口
+ * IRuntimeSession: 统一的 push 模型 session 接口
  *
- * 输入通过 RuntimeSessionOptions.input 流注入（不是 prompt() 方法），
- * 因为 Claude SDK 原生是拉模型（query({prompt: AsyncIterable})），
- * 流注入是"白送的正确"——SDK 懒拉取 + consumeEvents yield 暂停 = 天然背压。
+ * 输入通过 prompt() 方法 push（不是构造期 AsyncIterable），
+ * Runtime 内部根据 turn 状态决定起新 turn 还是 steer 注入活跃 turn。
+ * 输出通过 messages() 持久流（跨 turn，非 per-turn）。
+ *
+ * 两族实现：
+ * - StreamingSession (Claude/QwenCode/CodeBuddy-V1): SDK 自带并发 driver，
+ *   prompt() push 到内部 inbox → SDK streamInput drain → write stdin
+ * - TurnOrientedSession (Codex/KimiCode/OpenCode): 显式状态机，
+ *   prompt() → idle 起 launchTurn / running 走 steer / 竞态兜底
  *
  * Runtime-specific 扩展方法（如 getContextUsage）作为可选方法进通用接口，
  * 由各 Runtime 自行实现统一语义的 RuntimeContextUsageResult。不实现者
  * LongLivedSession 的鸭子兜底自动返回 unavailable。
  */
 
-import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeCapabilities } from '../resources/interface'
 
 /** 默认 Runtime 能力声明（P2 接入 ResourceScope 后更新为 'attach-pid'） */
@@ -79,6 +85,23 @@ export type RuntimeContextUsageResult =
   | RuntimeContextUsageAvailable
   | RuntimeContextUsageUnavailable
 
+// ─── Prompt 输入/输出类型 ───────────────────────────────────────
+
+/**
+ * 中性输入类型——不再是 Claude 的 SDKUserMessage。
+ * text 是 consumeEvents 格式化后的批量提示词文本。
+ */
+export interface RuntimeInput {
+  text: string
+}
+
+/** prompt() 返回结果——仅用于可观测性（log/telemetry），daemon 不据此分支。 */
+export type PromptResult =
+  | { disposition: 'started-turn' }
+  | { disposition: 'steered-turn' }
+  | { disposition: 'dropped'; reason: 'session-closing' | 'session-dead' }
+  | { disposition: 'failed'; reason: string }
+
 // ─── IRuntimeSession ────────────────────────────────────────────
 
 export interface IRuntimeSession {
@@ -86,7 +109,18 @@ export interface IRuntimeSession {
   readonly sessionId: string
 
   /**
-   * 消息输出流（拉模型）。
+   * 提交一条输入。语义由 session 内部状态决定：
+   *  - idle → 起新 turn → 返回 started-turn
+   *  - turn-running → steer 进当前 turn → 返回 steered-turn
+   *  - closing / dead → 返回 dropped（不抛异常）
+   *  - 原生调用失败 → 返回 failed
+   *
+   * 返回值仅用于可观测性，daemon 不据此分支控制流。
+   */
+  prompt(input: RuntimeInput): Promise<PromptResult>
+
+  /**
+   * 持久输出流（跨 turn，整个 session 生命周期）。
    *
    * 调用方通过 for-await 消费，持续产出直到 session 关闭或死亡。
    */
@@ -122,8 +156,6 @@ export interface RuntimeSessionOptions {
   agentContext?: AgentContext
   /** Provider 环境变量（API key、base URL、model 等，opaque 配置袋） */
   providerEnv: Record<string, string>
-  /** Prompt 输入流（= consumeEvents(drainAll→filter→format→yield)） */
-  input: AsyncIterable<SDKUserMessage>
   /** 外部 Runtime 已有会话 ID，用于 resume（Codex thread ID / OpenCode session ID 等） */
   extSessionId?: string
   /** SDK resume 信号，由 computeSdkResume() 计算后传入。

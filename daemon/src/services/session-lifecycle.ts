@@ -301,13 +301,21 @@ async function doOpen(
       resolveExtSessionId: (sid) => getSession(db, sid)?.runtime_session_id || undefined,
       persistExtSessionId: (sid, rs) => {
         if (runtimeType === 'codex') {
-          updateRuntimeSessionId(db, sid, (rs as CodexRuntimeSession).threadId)
+          updateRuntimeSessionId(db, sid, (rs as unknown as CodexRuntimeSession).threadId)
         } else if (runtimeType === 'codebuddy') {
-          updateRuntimeSessionId(db, sid, (rs as CodeBuddyRuntimeSession).codebuddySessionId)
+          updateRuntimeSessionId(
+            db,
+            sid,
+            (rs as unknown as CodeBuddyRuntimeSession).codebuddySessionId,
+          )
         } else if (runtimeType === 'goose') {
-          updateRuntimeSessionId(db, sid, (rs as GooseRuntimeSession).extSessionId)
+          updateRuntimeSessionId(db, sid, (rs as unknown as GooseRuntimeSession).extSessionId)
         } else {
-          updateRuntimeSessionId(db, sid, (rs as OpenCodeRuntimeSession).opencodeSessionId)
+          updateRuntimeSessionId(
+            db,
+            sid,
+            (rs as unknown as OpenCodeRuntimeSession).opencodeSessionId,
+          )
         }
       },
     }

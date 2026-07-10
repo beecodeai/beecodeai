@@ -98,7 +98,6 @@ export class GooseRuntime implements IRuntime {
       conn,
       proc,
       terminalManager,
-      input: options.input,
       onUpdate,
     })
   }
