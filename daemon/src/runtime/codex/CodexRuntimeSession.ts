@@ -10,6 +10,7 @@ import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ManagedAppServerClient } from 'codex-app-server-client'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import { combinedInputSource } from '../shared/combined-input'
 import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { EventQueue, type TurnEvent } from './event-queue'
@@ -43,6 +44,7 @@ export class CodexRuntimeSession implements IRuntimeSession {
   private _interrupted = false
   private _currentTurnId: string | null = null
   readonly #inputQueue = new InputInbox<SDKUserMessage>()
+  #legacyInput?: AsyncIterable<SDKUserMessage>
 
   constructor(init: CodexSessionInit) {
     this.sessionId = init.sessionId
@@ -51,13 +53,7 @@ export class CodexRuntimeSession implements IRuntimeSession {
     this.model = init.model ?? 'codex'
     this.effort = init.effort
     // 临时兼容：旧测试通过 input 构造传参
-    if (init.input) {
-      void (async () => {
-        for await (const msg of init.input!) {
-          await this.#inputQueue.push(msg as SDKUserMessage)
-        }
-      })()
-    }
+    this.#legacyInput = init.input
   }
 
   get status(): SessionStatus {
@@ -83,7 +79,7 @@ export class CodexRuntimeSession implements IRuntimeSession {
 
   async *messages(): AsyncGenerator<SDKMessage> {
     try {
-      for await (const userMsg of this.#inputQueue) {
+      for await (const userMsg of combinedInputSource(this.#legacyInput, this.#inputQueue)) {
         // 提取纯文本内容（过滤 tool_result — Codex 自己管理工具上下文）
         const text = extractTextContent(userMsg)
         if (!text) continue

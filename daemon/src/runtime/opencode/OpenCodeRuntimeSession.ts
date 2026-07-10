@@ -18,6 +18,7 @@ import type { AgentContext } from '../../services/system-prompt'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import { combinedInputSource } from '../shared/combined-input'
 import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
@@ -51,6 +52,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   private readonly serverInstance?: { close(): void } | null
   input?: AsyncIterable<SDKUserMessage>
   readonly #inputQueue = new InputInbox<SDKUserMessage>()
+  #legacyInput?: AsyncIterable<SDKUserMessage>
 
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
@@ -65,13 +67,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     this.modelConfig = init.modelConfig
     this.systemPrompt = init.agentContext ? buildSystemPrompt(init.agentContext) : undefined
     this.serverInstance = init.serverInstance
-    if (init.input) {
-      void (async () => {
-        for await (const msg of init.input!) {
-          await this.#inputQueue.push(msg as SDKUserMessage)
-        }
-      })()
-    }
+    this.#legacyInput = init.input
   }
 
   get status(): SessionStatus {
@@ -105,7 +101,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
 
   async *messages(): AsyncGenerator<SDKMessage> {
     try {
-      for await (const userMsg of this.#inputQueue) {
+      for await (const userMsg of combinedInputSource(this.#legacyInput, this.#inputQueue)) {
         // 提取纯文本内容
         const text = extractTextContent(userMsg)
         if (!text) continue

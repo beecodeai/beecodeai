@@ -11,6 +11,7 @@ import type { Session } from '@tencent-ai/agent-sdk'
 import type { RuntimeResourceScope } from '../../resources/interface'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import { combinedInputSource } from '../shared/combined-input'
 import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertCodeBuddyMessage } from './converter'
@@ -33,6 +34,7 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
   private readonly resourceScope?: RuntimeResourceScope
   input?: AsyncIterable<SDKUserMessage>
   readonly #inputQueue = new InputInbox<SDKUserMessage>()
+  #legacyInput?: AsyncIterable<SDKUserMessage>
 
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
@@ -44,13 +46,7 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
     this.cbSession = init.cbSession
     this.codebuddySessionId = init.cbSession.sessionId
     this.resourceScope = init.resourceScope
-    if (init.input) {
-      void (async () => {
-        for await (const msg of init.input!) {
-          await this.#inputQueue.push(msg as SDKUserMessage)
-        }
-      })()
-    }
+    this.#legacyInput = init.input
   }
 
   get status(): SessionStatus {
@@ -85,7 +81,7 @@ export class CodeBuddyRuntimeSession implements IRuntimeSession {
     try {
       let initYielded = false
 
-      for await (const userMsg of this.#inputQueue) {
+      for await (const userMsg of combinedInputSource(this.#legacyInput, this.#inputQueue)) {
         this._status = 'turn-running'
         this._lastTurnAt = Date.now()
         this._interrupted = false

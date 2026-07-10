@@ -18,6 +18,7 @@ import type {
   RuntimeContextUsageResult,
   RuntimeInput,
 } from '../interface'
+import { combinedInputSource } from '../shared/combined-input'
 import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertEvent, getDeltaText, type KimiEvent } from './converter'
@@ -111,6 +112,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
   private readonly model: string
   input?: AsyncIterable<SDKUserMessage>
   readonly #inputQueue = new InputInbox<SDKUserMessage>()
+  #legacyInput?: AsyncIterable<SDKUserMessage>
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _interrupted = false
@@ -120,13 +122,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
     this.harness = init.harness
     this.session = init.session
     this.model = init.model
-    if (init.input) {
-      void (async () => {
-        for await (const msg of init.input!) {
-          await this.#inputQueue.push(msg as SDKUserMessage)
-        }
-      })()
-    }
+    this.#legacyInput = init.input
   }
 
   get status(): SessionStatus {
@@ -168,7 +164,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
 
     // 3. 开始 agent 循环
     try {
-      for await (const userMsg of this.#inputQueue) {
+      for await (const userMsg of combinedInputSource(this.#legacyInput, this.#inputQueue)) {
         const text = extractTextContent(userMsg)
         if (!text) continue
 
