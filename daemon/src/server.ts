@@ -23,15 +23,30 @@ import {
   getRecurringSchedulerIntervalMs,
   getResourceMonitorIntervalMs,
   getSessionCpuQuotaOfDaemonPercent,
+  getStallDetectorCpuHotPercent,
+  getStallDetectorGraceMs,
+  getStallDetectorIntervalMs,
+  getStallDetectorIoIdleBytesPerSec,
+  getStallDetectorMinTurnAgeMs,
+  getStallDetectorQuietHotMaxStrikes,
+  getStallDetectorQuietHotOutputStallMs,
+  getStallDetectorQuietIdleCooldownMs,
+  getStallDetectorQuietIdleWindowMs,
+  getStallDetectorSpamHotAutoKillEnabled,
+  getStallDetectorSpamHotMaxStrikes,
+  getStallDetectorSpamHotWindowMs,
+  getStallDetectorSpamRateThreshold,
   isRecurringSchedulerEnabled,
 } from './env-config'
 import { broadcastSessionUpdated } from './handlers/broadcast'
 import { handleTaskEvent } from './handlers/task-event'
 import { handleStreamWebSocket } from './handlers/ws-stream'
 import { MAX_BODY_BYTES, toNodeHandler } from './http-bridge'
+import { CircuitBreakerCoordinator } from './resources/coordinator'
 import type { ResourceGuard } from './resources/resource-guard'
 import { getResourceGuard } from './resources/resource-guard-singleton'
 import { type AuditInfo, ResourceMonitor } from './resources/resource-monitor'
+import { StallDetector } from './resources/stall-detector'
 import type { Router } from './router'
 import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
@@ -74,6 +89,8 @@ export class AgentServer {
   private router: Router
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null
   private resourceMonitor: ResourceMonitor | null = null
+  private coordinator: CircuitBreakerCoordinator | null = null
+  private stallDetector: StallDetector | null = null
 
   constructor(config?: Partial<ServerConfig>) {
     this.config = { ...DEFAULT_CONFIG, ...config }
@@ -278,6 +295,7 @@ export class AgentServer {
     this.stopKeepalive()
     stopRecurringScheduler()
     this.resourceMonitor?.stop()
+    this.coordinator?.stop()
     closeDatabase()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {
@@ -387,7 +405,70 @@ export class AgentServer {
       },
     )
 
-    this.resourceMonitor.start()
+    // 创建 StallDetector（进度停滞检测）并设置 kill 审计回调
+    this.stallDetector = new StallDetector(this.registry, resourceGuard, {
+      sampleIntervalMs: getStallDetectorIntervalMs(),
+      minTurnAgeMs: getStallDetectorMinTurnAgeMs(),
+      cpuHotPercent: getStallDetectorCpuHotPercent(),
+      ioIdleBytesPerSec: getStallDetectorIoIdleBytesPerSec(),
+      spamRateThreshold: getStallDetectorSpamRateThreshold(),
+      spamHotWindowMs: getStallDetectorSpamHotWindowMs(),
+      spamHotMaxStrikes: getStallDetectorSpamHotMaxStrikes(),
+      spamHotAutoKillEnabled: getStallDetectorSpamHotAutoKillEnabled(),
+      quietHotOutputStallMs: getStallDetectorQuietHotOutputStallMs(),
+      quietHotMaxStrikes: getStallDetectorQuietHotMaxStrikes(),
+      quietIdleWindowMs: getStallDetectorQuietIdleWindowMs(),
+      quietIdleCooldownMs: getStallDetectorQuietIdleCooldownMs(),
+      graceMs: getStallDetectorGraceMs(),
+    })
+    this.stallDetector.setOnKillAudit(async (sessionId, metrics) => {
+      try {
+        const db = getDatabase()
+        const session = getSession(db, sessionId)
+        if (!session) return
+        const stallType = (metrics.stallType as string) || 'unknown'
+        const msg = [
+          '⏸️ 进度停滞：你的会话 turn 长时间无可观测进展，已被系统终止。',
+          '',
+          `**会话信息**`,
+          `- sessionId: ${sessionId}`,
+          `- taskId: ${session.task_id}`,
+          `- agentId: ${session.agent_id}`,
+          '',
+          `**触发信息**`,
+          `- 停滞类型: ${stallType}`,
+          `- kill 成功: ${metrics.killSuccess === 1 ? '是' : '否'}`,
+          `- 来源: stall-detector`,
+          '',
+          '请检查 Agent 是否陷入死循环、卡死在 I/O 等待、或 LLM API 挂起。',
+        ].join('\n')
+        void handleTaskEvent(
+          {
+            id: 0,
+            task_id: session.task_id,
+            type: 'comment',
+            author_id: null,
+            author_type: 'system',
+            author_task_id: null,
+            created_at: Date.now(),
+            content: msg,
+          },
+          { skipReopen: true },
+        ).catch(() => {
+          /* best-effort */
+        })
+      } catch {
+        /* best-effort */
+      }
+    })
+
+    // 创建 Coordinator 并注册两个检测器
+    this.coordinator = new CircuitBreakerCoordinator(this.registry)
+    this.coordinator.registerDetector(this.resourceMonitor)
+    this.coordinator.registerDetector(this.stallDetector)
+
+    // Coordinator 统一调度所有检测器（替代各自的独立 timer）
+    this.coordinator.start(getResourceMonitorIntervalMs())
   }
 
   /** 从 env-config 百分比换算 session CPU 配额核数（daemon% × session% × nproc） */
