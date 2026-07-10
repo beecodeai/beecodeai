@@ -392,17 +392,55 @@ export class AgentServer {
       },
     )
 
-    // 创建 StallDetector（进度停滞检测）
+    // 创建 StallDetector（进度停滞检测）并设置 kill 审计回调
     this.stallDetector = new StallDetector(this.registry, resourceGuard)
+    this.stallDetector.setOnKillAudit(async (sessionId, metrics) => {
+      try {
+        const db = getDatabase()
+        const session = getSession(db, sessionId)
+        if (!session) return
+        const stallType = (metrics.stallType as string) || 'unknown'
+        const msg = [
+          '⏸️ 进度停滞：你的会话 turn 长时间无可观测进展，已被系统终止。',
+          '',
+          `**会话信息**`,
+          `- sessionId: ${sessionId}`,
+          `- taskId: ${session.task_id}`,
+          `- agentId: ${session.agent_id}`,
+          '',
+          `**触发信息**`,
+          `- 停滞类型: ${stallType}`,
+          `- kill 成功: ${metrics.killSuccess === 1 ? '是' : '否'}`,
+          `- 来源: stall-detector`,
+          '',
+          '请检查 Agent 是否陷入死循环、卡死在 I/O 等待、或 LLM API 挂起。',
+        ].join('\n')
+        void handleTaskEvent(
+          {
+            id: 0,
+            task_id: session.task_id,
+            type: 'comment',
+            author_id: null,
+            author_type: 'system',
+            author_task_id: null,
+            created_at: Date.now(),
+            content: msg,
+          },
+          { skipReopen: true },
+        ).catch(() => {
+          /* best-effort */
+        })
+      } catch {
+        /* best-effort */
+      }
+    })
 
-    // 创建 Coordinator 并注册 StallDetector
+    // 创建 Coordinator 并注册两个检测器
     this.coordinator = new CircuitBreakerCoordinator(this.registry)
+    this.coordinator.registerDetector(this.resourceMonitor)
     this.coordinator.registerDetector(this.stallDetector)
 
-    // ResourceMonitor 直接定时运行（memory/io/pids/CPU 直接执行）
-    this.resourceMonitor.start()
-
-    // Coordinator 定时运行 StallDetector 并执行其 proposals
+    // Coordinator 统一调度所有检测器（替代各自的独立 timer）
     this.coordinator.start(getResourceMonitorIntervalMs())
   }
 

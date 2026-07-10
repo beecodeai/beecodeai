@@ -140,11 +140,21 @@ export class CircuitBreakerCoordinator {
       if (!entry) continue
 
       try {
-        // interrupt 作为信号发给 SDK（kill 和 interrupt 都需要）
-        await this.registry.interrupt(p.sessionId)
-
-        // 推进 detector 状态（kill 的 onAccepted 包含完整的 kill+close+audit 逻辑）
-        p.onAccepted?.()
+        if (p.action === 'kill') {
+          // kill 是强制兜底：先 best-effort interrupt（信号），然后执行 kill
+          try {
+            await this.registry.interrupt(p.sessionId)
+          } catch {
+            // interrupt 失败不影响 kill 执行
+          }
+          // 等待 onAccepted 完成（包含 scope.kill + close + audit）
+          await p.onAccepted?.()
+        } else {
+          // interrupt: 执行 SDK 中断信号
+          await this.registry.interrupt(p.sessionId)
+          // 等待 onAccepted 推进 detector 状态
+          await p.onAccepted?.()
+        }
       } catch (err) {
         console.error(`[Coordinator] failed to execute action for ${p.sessionId}:`, err)
       }

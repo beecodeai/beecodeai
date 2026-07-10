@@ -80,6 +80,7 @@ export class StallDetector {
   private readonly sessionStates = new Map<string, SessionStallState>()
   private timer: ReturnType<typeof setInterval> | null = null
   private log: (msg: string) => void
+  private onKillAudit?: (sessionId: string, metrics: Record<string, number | string>) => void
 
   constructor(
     registry: SessionRegistry,
@@ -115,6 +116,13 @@ export class StallDetector {
     this.log(`[StallDetector] started, interval=${this.config.sampleIntervalMs}ms`)
   }
 
+  /** 设置 kill 审计回调 */
+  setOnKillAudit(
+    cb: (sessionId: string, metrics: Record<string, number | string>) => Promise<void>,
+  ): void {
+    this.onKillAudit = cb
+  }
+
   stop(): void {
     if (this.timer) {
       clearInterval(this.timer)
@@ -126,6 +134,10 @@ export class StallDetector {
 
   async evaluate(): Promise<ActionProposal[]> {
     return this.sampleAndEvaluate()
+  }
+
+  getState(sessionId: string): SessionStallState | undefined {
+    return this.sessionStates.get(sessionId)
   }
 
   // ─── 核心逻辑 ──────────────────────────────────────────────────
@@ -315,6 +327,8 @@ export class StallDetector {
           ? 'kill'
           : 'interrupt'
 
+    const isKill = action === 'kill'
+
     return {
       sessionId: state.sessionId,
       source: 'stall-detector',
@@ -326,12 +340,16 @@ export class StallDetector {
         strikes: nextStrikes,
         turnAgeMs: now - (state.activeSince ?? now),
       },
-      onAccepted: () => {
+      onAccepted: async () => {
         // 只在被 Coordinator accept 后才推进 strike/cooldown
         state.strikesByType[type] = nextStrikes
         state.interruptedAtByType[type] = now
         if (isQuietIdle) {
           state.cooldownUntilByType['quiet-idle'] = now + this.config.quietIdleCooldownMs
+        }
+        // 如果 proposal 是 kill，执行真实 kill 流程（await 完成）
+        if (isKill) {
+          await this.executeKill(state.sessionId, type)
         }
       },
     }
@@ -349,6 +367,39 @@ export class StallDetector {
       return { cpuUsageUsec: stats.cpuUsageUsec, ioStats: stats.ioStats }
     } catch {
       return null
+    }
+  }
+
+  /** 执行真实的 kill 流程：scope.kill + registry.close + audit */
+  private async executeKill(sessionId: string, type: StallType): Promise<void> {
+    const scope = this.resourceGuard?.getScope(sessionId)
+    let killSuccess = false
+    if (scope) {
+      try {
+        await scope.kill()
+        killSuccess = true
+      } catch {
+        /* best-effort */
+      }
+    }
+    try {
+      await this.registry.close(sessionId)
+    } catch {
+      /* best-effort */
+    }
+    this.sessionStates.delete(sessionId)
+    this.log(`[StallDetector] killed session ${sessionId} (type=${type})`)
+    // 写审计 comment
+    if (this.onKillAudit) {
+      try {
+        await this.onKillAudit(sessionId, {
+          stallType: type,
+          killSuccess: killSuccess ? 1 : 0,
+          source: 'stall-detector',
+        })
+      } catch {
+        /* best-effort */
+      }
     }
   }
 }
