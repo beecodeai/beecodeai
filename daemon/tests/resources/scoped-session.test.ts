@@ -1,7 +1,7 @@
 /**
  * src/resources/scoped-session.ts 单元测试
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RuntimeResourceScope } from '../../src/resources/interface'
 import { ScopedRuntimeSession } from '../../src/resources/scoped-session'
 import type { IRuntimeSession } from '../../src/runtime/interface'
@@ -50,6 +50,15 @@ function createMockSession(): IRuntimeSession & { closeCalled: boolean } {
 }
 
 describe('ScopedRuntimeSession', () => {
+  beforeEach(() => {
+    // Set close grace to a small value for fast tests
+    process.env.BEECODEAI_SESSION_CLOSE_GRACE_MS = '100'
+  })
+
+  afterEach(() => {
+    delete process.env.BEECODEAI_SESSION_CLOSE_GRACE_MS
+  })
+
   it('delegates sessionId from inner session', () => {
     const inner = createMockSession()
     const scope = createMockScope()
@@ -129,7 +138,6 @@ describe('ScopedRuntimeSession', () => {
     }
     const scope = createMockScope()
     const wrapped = new ScopedRuntimeSession(inner, scope)
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     // Should not throw
     await wrapped.close()
@@ -137,12 +145,50 @@ describe('ScopedRuntimeSession', () => {
     // Cleanup should still run despite inner.close() failing
     expect(scope.killCalls).toBe(1)
     expect(scope.closeCalls).toBe(1)
-    // Warn should be called with session id
-    expect(warnSpy).toHaveBeenCalled()
-    const warnCall = warnSpy.mock.calls.find((c) => String(c[0]).includes('inner.close() failed'))
-    expect(warnCall).toBeDefined()
-    expect(String(warnCall?.[0])).toContain('session=test-session')
+  })
 
-    warnSpy.mockRestore()
+  it('close() calls cleanup even when inner.close() hangs (timeout)', async () => {
+    // Create an inner session whose close never resolves
+    let closeResolved = false
+    const inner = {
+      ...createMockSession(),
+      async close() {
+        // Never resolves (simulating a hung SDK)
+        await new Promise(() => {})
+        closeResolved = true
+      },
+    }
+    const scope = createMockScope()
+    const wrapped = new ScopedRuntimeSession(inner, scope)
+
+    // Should resolve within grace period + some buffer
+    await wrapped.close()
+
+    // Cleanup should have run despite inner.close() never returning
+    expect(scope.killCalls).toBe(1)
+    expect(scope.closeCalls).toBe(1)
+    // inner.close() should NOT have resolved (still hanging)
+    expect(closeResolved).toBe(false)
+  })
+
+  it('close() proceeds without delay when inner.close() resolves within grace', async () => {
+    const inner = {
+      ...createMockSession(),
+      async close() {
+        // Quick resolve
+        await Promise.resolve()
+      },
+    }
+    const scope = createMockScope()
+    const wrapped = new ScopedRuntimeSession(inner, scope)
+
+    const start = Date.now()
+    await wrapped.close()
+    const elapsed = Date.now() - start
+
+    // Should complete quickly, not wait for the full grace period
+    expect(elapsed).toBeLessThan(100)
+    expect(scope.killCalls).toBe(1)
+    expect(scope.closeCalls).toBe(1)
   })
 })

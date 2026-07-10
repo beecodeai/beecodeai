@@ -27,7 +27,8 @@ import {
   handleCollectionUpdate,
 } from './handlers/collection'
 import { handleCommentCreate, handleCommentList } from './handlers/comment'
-import { handleDaemonInfo, handleDaemonMemory } from './handlers/daemon'
+import { handleDaemonInfo } from './handlers/daemon'
+import { handleDaemonResource } from './handlers/daemon-resource'
 import {
   handleDataSourceCreate,
   handleDataSourceDelete,
@@ -93,7 +94,7 @@ export function createRouter(): Router {
   // daemon
   router.register(Methods.daemon.ping, handlePing)
   router.register(Methods.daemon.info, handleDaemonInfo)
-  router.register(Methods.daemon.memory, handleDaemonMemory)
+  router.register(Methods.daemon.resource, handleDaemonResource)
 
   // model-provider CRUD + sync
   router.register(Methods.modelProvider.list, handleModelProviderList)

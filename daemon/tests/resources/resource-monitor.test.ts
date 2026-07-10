@@ -1740,4 +1740,70 @@ describe('ResourceMonitor', () => {
       expect(interrupts.length).toBeGreaterThanOrEqual(2)
     })
   })
+
+  describe('freezeSnapshot', () => {
+    it('computes CPU cores correctly (5.6 cores full = 5.6, NOT 31.36)', async () => {
+      vi.useFakeTimers()
+
+      let callCount = 0
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-fs',
+        async attachPid() {},
+        async stats() {
+          callCount++
+          // 5.6 cores × 3s = 16.8M usec of CPU per sample
+          const cpuUsec = callCount * 5.6 * 3_000_000
+          return makeStats({
+            cpuUsageUsec: cpuUsec,
+            cpuNrThrottled: callCount * 2,
+            cpuNrPeriods: callCount * 10,
+          })
+        },
+        async kill() {},
+        async close() {},
+        async readCpuMax() {
+          return { quota: 560_000, period: 100_000, isMax: false }
+        },
+        async isAlive() {
+          return true
+        },
+      }
+
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-fs')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 3000,
+          cpuMaxQuotaCores: 1, // fallback only
+          cpuOutputStallMs: 10,
+          getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+        },
+        {
+          onLog: () => {},
+          getRuntimeType: () => 'claude',
+        },
+      )
+
+      // Seed two samples so lastSample exists (first returns null, second has delta)
+      await monitor.evaluate()
+      vi.advanceTimersByTime(3000)
+      await monitor.evaluate()
+      vi.advanceTimersByTime(3000)
+
+      const snapshot = await monitor.freezeSnapshot()
+
+      vi.useRealTimers()
+
+      expect(snapshot.activeSessionCount).toBe(1)
+      expect(snapshot.sessions).toHaveLength(1)
+      expect(snapshot.sessions[0].sessionId).toBe('session-fs')
+      expect(snapshot.sessions[0].cpuCores).toBeCloseTo(5.6, 0)
+      expect(snapshot.sessions[0].cpuCores).toBeLessThan(10) // not 31.36
+      expect(snapshot.sessions[0].cpuQuotaCores).toBe(5.6)
+    })
+  })
 })
