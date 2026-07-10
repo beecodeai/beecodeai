@@ -24,7 +24,7 @@ export interface ActionProposal {
   metrics: Record<string, number | string>
   sustainedMs?: number
   /** 被 accept 后才调用，用于推进 detector 内部 strike/grace 状态 */
-  onAccepted?: () => void
+  onAccepted?: () => void | Promise<void>
 }
 
 // ─── 优先级常量 ────────────────────────────────────────────────────

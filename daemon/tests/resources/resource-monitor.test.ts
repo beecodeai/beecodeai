@@ -7,6 +7,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CircuitBreakerCoordinator } from '../../src/resources/coordinator'
 import type { ResourceStats, RuntimeResourceScope } from '../../src/resources/interface'
 import {
   type AuditInfo,
@@ -221,6 +222,7 @@ describe('ResourceMonitor', () => {
           graceMs: 20,
           cpuMaxQuotaCores: 1,
           cpuSaturationRatio: 0.9,
+          cpuOutputStallMs: 10,
         },
         {
           onAudit: async (info) => audits.push(info),
@@ -1625,6 +1627,127 @@ describe('ResourceMonitor', () => {
           /* ignore cleanup errors */
         }
       }
+    })
+  })
+
+  describe('Coordinator integration', () => {
+    it('daemon memory pressure → interrupt grace → kill via coordinator', async () => {
+      const scope: RuntimeResourceScope = {
+        sessionId: 'coord-mem',
+        async attachPid() {},
+        async stats() {
+          return makeStats({ memoryAnon: 1_000_000_000 })
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+
+      const guard = makeMutableGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('coord-mem', 'task-coord', 'agent-coord')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          memorySustainedWindowMs: 10,
+          graceMs: 20,
+          memoryPressureThreshold: 60,
+          getDaemonPressure: async () => ({ memory: 80, io: 0 }),
+        },
+        {
+          onAudit: async () => {},
+          onLog: () => {},
+          getRuntimeType: () => 'claude',
+        },
+      )
+
+      const coordinator = new CircuitBreakerCoordinator(registry)
+      coordinator.registerDetector(monitor)
+
+      // Build up sustained pressure and trigger interrupt
+      for (let i = 0; i < 3; i++) {
+        await coordinator.tick()
+        await new Promise((r) => setTimeout(r, 15))
+      }
+
+      expect(registry.interrupted.has('coord-mem')).toBe(true)
+
+      // Wait for grace to expire
+      await new Promise((r) => setTimeout(r, 30))
+
+      // Next ticks: pressure still high → kill
+      for (let i = 0; i < 3; i++) {
+        await coordinator.tick()
+        await new Promise((r) => setTimeout(r, 15))
+      }
+
+      expect(registry.closed.has('coord-mem')).toBe(true)
+    })
+
+    it('CPU no-output: 1st and 2nd strikes interrupt, 3rd kills', async () => {
+      let lastCpuUsec = 0
+      const scope: RuntimeResourceScope = {
+        sessionId: 'coord-cpu',
+        async attachPid() {},
+        async stats() {
+          lastCpuUsec += 9000
+          return makeStats({
+            cpuUsageUsec: lastCpuUsec,
+            cpuNrThrottled: Math.floor(lastCpuUsec / 5000),
+            cpuNrPeriods: Math.floor(lastCpuUsec / 5000),
+          })
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+
+      const guard = makeMutableGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('coord-cpu')
+
+      const events: CircuitBreakerEvent[] = []
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          sampleIntervalMs: 10,
+          cpuSustainedWindowMs: 10,
+          graceMs: 10,
+          cpuMaxQuotaCores: 1,
+          cpuSaturationRatio: 0.9,
+          cpuThrottleRatioThreshold: 0.5,
+          cpuOutputStallMs: 10,
+        },
+        { onLog: () => {} },
+      )
+      monitor.on('circuit-breaker', (e) => events.push(e))
+
+      const coordinator = new CircuitBreakerCoordinator(registry)
+      coordinator.registerDetector(monitor)
+
+      // Run until kill (up to 100 iterations, short delays)
+      let killEvent: CircuitBreakerEvent | null = null
+      for (let i = 0; i < 100; i++) {
+        await coordinator.tick()
+        await new Promise((r) => setTimeout(r, 5))
+        const ke = events.find((e) => e.action === 'kill' && e.dimension === 'cpu')
+        if (ke) {
+          killEvent = ke
+          break
+        }
+      }
+
+      expect(killEvent).not.toBeNull()
+      const interrupts = events.filter((e) => e.action === 'interrupt' && e.dimension === 'cpu')
+      expect(interrupts.length).toBeGreaterThanOrEqual(2)
     })
   })
 })

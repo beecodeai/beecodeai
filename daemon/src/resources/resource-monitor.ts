@@ -677,6 +677,12 @@ export class ResourceMonitor {
 
       // Collection mode: push proposal instead of executing
       if (this.collectionMode) {
+        // Capture daemon grace context for onAccepted
+        const entry = this.registry.get(sessionId)
+        const taskId = entry?.taskId ?? ''
+        const agentId = entry?.agentId ?? ''
+        const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
+        const _ioDelta = ioDelta
         this.pendingProposals.push({
           sessionId,
           source: 'resource-monitor',
@@ -685,6 +691,19 @@ export class ResourceMonitor {
           priority: 0,
           metrics: { ...metrics, sustainedMs },
           sustainedMs,
+          onAccepted: () => {
+            this.daemonGrace = {
+              interruptedAt: now,
+              interruptedDimension: dimension,
+              victimSessionId: sessionId,
+              victimTaskId: taskId,
+              victimAgentId: agentId,
+              runtimeType,
+              interruptMetrics: metrics,
+              interruptSustainedMs: sustainedMs,
+              ioDeltaAtInterrupt: _ioDelta,
+            }
+          },
         })
         return
       }
@@ -931,9 +950,11 @@ export class ResourceMonitor {
       const top = sustainedCandidates[0]
       const sustainedMs = now - (top.state.saturatedSince.cpu ?? now)
 
-      // Increment strike count
-      top.state.cpuStrikes++
-      const strikes = top.state.cpuStrikes
+      // Increment strike (deferred to onAccepted in collectionMode, eager in non-collectionMode)
+      const nextStrikes = top.state.cpuStrikes + 1
+      if (!this.collectionMode) {
+        top.state.cpuStrikes = nextStrikes
+      }
 
       // Determine action: interrupt first, kill only after multiple strikes
       // 3 strikes for NO_OUTPUT, 2 strikes for HIGH_FREQ
@@ -944,7 +965,7 @@ export class ResourceMonitor {
       })()
       const isHighFreq = outputAge < this.config.cpuOutputStallMs && outputAge >= 0
       const maxStrikes = isHighFreq ? 2 : 3
-      const isKillAction = strikes >= maxStrikes
+      const isKillAction = nextStrikes >= maxStrikes
 
       await this.executeSessionCircuitBreaker(
         top.scope,
@@ -953,7 +974,7 @@ export class ResourceMonitor {
         {
           cpuPercent: top.cpuPercent,
           throttleRatio: top.throttleRatio,
-          strikes,
+          strikes: nextStrikes,
           outputCategory: isHighFreq ? 'high-freq' : 'no-output',
         },
         sustainedMs,
@@ -1090,6 +1111,10 @@ export class ResourceMonitor {
           onAccepted: () => {
             dimState.interruptedAt = now
             dimState.wasInterrupted = true
+            // Defer CPU strike increment to proposal acceptance
+            if (dimension === 'cpu') {
+              state.cpuStrikes++
+            }
           },
         })
         return
