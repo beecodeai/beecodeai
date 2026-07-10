@@ -395,15 +395,14 @@ export class AgentServer {
     // 创建 StallDetector（进度停滞检测）
     this.stallDetector = new StallDetector(this.registry, resourceGuard)
 
-    // 创建 Coordinator 并注册两个检测器
+    // 创建 Coordinator 并注册 StallDetector
     this.coordinator = new CircuitBreakerCoordinator(this.registry)
-    this.coordinator.registerDetector(this.resourceMonitor)
     this.coordinator.registerDetector(this.stallDetector)
 
-    // ResourceMonitor 仍保持内部定时器（memory/io/pids 直接执行）
+    // ResourceMonitor 直接定时运行（memory/io/pids/CPU 直接执行）
     this.resourceMonitor.start()
 
-    // Coordinator 定时调用两个 detector 的 evaluate() 并合并执行
+    // Coordinator 定时运行 StallDetector 并执行其 proposals
     this.coordinator.start(getResourceMonitorIntervalMs())
   }
 

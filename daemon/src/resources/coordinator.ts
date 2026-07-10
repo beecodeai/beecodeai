@@ -140,12 +140,10 @@ export class CircuitBreakerCoordinator {
       if (!entry) continue
 
       try {
-        // 先执行 interrupt（如果 proposal 没有 onAccepted 或者 action=interrupt）
-        if (p.action === 'interrupt') {
-          await this.registry.interrupt(p.sessionId)
-        }
+        // interrupt 作为信号发给 SDK（kill 和 interrupt 都需要）
+        await this.registry.interrupt(p.sessionId)
 
-        // 推进 detector 状态（strike/grace 变更）
+        // 推进 detector 状态（kill 的 onAccepted 包含完整的 kill+close+audit 逻辑）
         p.onAccepted?.()
       } catch (err) {
         console.error(`[Coordinator] failed to execute action for ${p.sessionId}:`, err)

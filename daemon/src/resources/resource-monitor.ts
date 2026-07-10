@@ -843,6 +843,7 @@ export class ResourceMonitor {
       throttling: boolean
       throttleRatio: number
       pidsRatio: number
+      appendRate: number
     }> = []
 
     for (const scope of scopes) {
@@ -913,23 +914,8 @@ export class ResourceMonitor {
       const outputStalled =
         entry.buffer.lastAppendAt <= 0 || outputAge >= this.config.cpuOutputStallMs
 
-      // Compute actual append rate from buffer
-      const cState = this.sessionStates.get(c.scope.sessionId)
-      let appendRate = 0
-      if (cState?.lastSample) {
-        const dtSec = (now - cState.lastSample.timestamp) / 1000
-        if (dtSec > 0) {
-          const acDelta = entry.buffer.appendCount - cState.lastAppendCount
-          appendRate = acDelta / dtSec
-        }
-      }
-      // Track appendCount for next delta calculation
-      if (cState) {
-        cState.lastAppendCount = entry.buffer.appendCount
-      }
-
-      // HIGH_FREQ output: don't filter out — it's a valid candidate with stronger action
-      if (!outputStalled && appendRate >= this.config.cpuHighFreqAppendRate) {
+      // HIGH_FREQ output: use pre-computed appendRate from sampleSession
+      if (!outputStalled && c.appendRate >= this.config.cpuHighFreqAppendRate) {
         return true
       }
 
@@ -944,7 +930,6 @@ export class ResourceMonitor {
       sustainedCandidates.sort((a, b) => b.cpuPercent - a.cpuPercent)
       const top = sustainedCandidates[0]
       const sustainedMs = now - (top.state.saturatedSince.cpu ?? now)
-      const dimState = top.state.dimensionState.cpu
 
       // Increment strike count
       top.state.cpuStrikes++
@@ -958,6 +943,8 @@ export class ResourceMonitor {
         return now - entry.buffer.lastAppendAt
       })()
       const isHighFreq = outputAge < this.config.cpuOutputStallMs && outputAge >= 0
+      const maxStrikes = isHighFreq ? 2 : 3
+      const isKillAction = strikes >= maxStrikes
 
       await this.executeSessionCircuitBreaker(
         top.scope,
@@ -971,7 +958,7 @@ export class ResourceMonitor {
         },
         sustainedMs,
         now,
-        dimState.wasInterrupted,
+        isKillAction,
       )
     }
   }
@@ -986,6 +973,7 @@ export class ResourceMonitor {
     throttling: boolean
     throttleRatio: number
     pidsRatio: number
+    appendRate: number
   } | null> {
     const sessionId = scope.sessionId
     let state = this.sessionStates.get(sessionId)
@@ -1048,7 +1036,18 @@ export class ResourceMonitor {
     const throttleRatio = computeThrottleRatio(state.lastSample, currentSample)
     const pidsRatio = stats.pidsCurrent / this.config.pidsMax
 
-    const result = { scope, state, cpuPercent, throttling, throttleRatio, pidsRatio }
+    // Compute appendRate BEFORE updating lastSample (uses old timestamp)
+    let appendRate = 0
+    const entry = this.registry.get(sessionId)
+    if (entry?.buffer) {
+      const dtSec = (now - state.lastSample.timestamp) / 1000
+      if (dtSec > 0) {
+        appendRate = (entry.buffer.appendCount - state.lastAppendCount) / dtSec
+      }
+      state.lastAppendCount = entry.buffer.appendCount
+    }
+
+    const result = { scope, state, cpuPercent, throttling, throttleRatio, pidsRatio, appendRate }
     state.lastSample = currentSample
     return result
   }

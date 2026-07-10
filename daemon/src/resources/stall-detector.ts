@@ -268,9 +268,11 @@ export class StallDetector {
       case 'spam-hot':
         return activeDuration >= this.config.spamHotWindowMs
       case 'quiet-hot':
-        return activeDuration >= this.config.quietHotOutputStallMs
+        // outputAge already checked >= quietHotOutputStallMs, trigger immediately
+        return true
       case 'quiet-idle':
-        return activeDuration >= this.config.quietIdleWindowMs
+        // outputAge already checked >= quietIdleWindowMs, trigger immediately
+        return true
     }
   }
 
