@@ -66,8 +66,12 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
       parent_tool_use_id: null,
     } as unknown as SDKUserMessage)
 
-    // Claude 的 stdin write 不区分 new-turn vs steer——写进去就是注入
-    // 但据输出侧真实状态报 disposition（telemetry 诚实）
+    // 立即置状态为非 idle，确保连续 prompt() 在首输出前到达时也能正确报 disposition
+    if (this._status === 'idle') {
+      this._status = 'turn-running'
+      this._lastTurnAt = Date.now()
+    }
+
     return { disposition: wasIdle ? 'started-turn' : 'steered-turn' }
   }
 

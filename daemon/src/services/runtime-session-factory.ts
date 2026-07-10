@@ -3,13 +3,12 @@
  *
  * 通用流程：
  *   runtime.createSession() → ScopedRuntimeSession → registry.openSession() →
- *   启动 driver 循环: consumeEvents → session.prompt()。
+ *   启动 driver 循环: consumeEvents → session.prompt() → accepted → commit 水位。
  *
  * prompt() 取代了构造期 input 参数，consumeEvents 的全部逻辑原样保留
- * （批量合并/自回声过滤/水位推进/首批 buildFirstPrompt）。
+ * （批量合并/自回声过滤/水位延迟提交/首批 buildFirstPrompt）。
  */
 
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { getDatabase } from '../db/database'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { ScopedRuntimeSession } from '../resources/scoped-session'
@@ -17,7 +16,7 @@ import type { IRuntimeSession } from '../runtime/interface'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
-import { consumeEvents } from './event-consumer'
+import { consumeEvents, type EventBatch } from './event-consumer'
 import type { FirstPromptContext } from './event-formatter'
 import type { AgentContext } from './system-prompt'
 
@@ -41,7 +40,7 @@ export interface ExtSessionConfig {
 }
 
 /**
- * 创建 Runtime Session 并打开 registry entry，启动 driver 循环。
+ * 创建 Runtime Session 并打开 registry entry，启动 prompt driver 循环。
  */
 export async function createRuntimeSession(
   opts: RuntimeSessionCreateOpts,
@@ -65,14 +64,12 @@ export async function createRuntimeSession(
   const runtime = runtimeManager.getRuntime(runtimeType)
   if (!runtime) throw new Error(`Runtime "${runtimeType}" not registered in RuntimeManager`)
 
-  // 仅当 canResume 确认存在时才复用外部 session ID
   const extSessionId = extConfig
     ? isResume
       ? extConfig.resolveExtSessionId(sessionId) || undefined
       : undefined
     : undefined
 
-  // 创建 per-session 资源管控 scope
   const resourceGuard = getResourceGuard()
   const resourceScope = await resourceGuard.createScope(sessionId)
 
@@ -120,62 +117,80 @@ export async function createRuntimeSession(
     initialEvents: [],
   })
 
-  // ── 启动 driver 循环: consumeEvents → prompt() ──────────────
-  // consumeEvents 全部逻辑原样保留（批量合并/回声过滤/水位/首轮格式化）
-  // 只是产物从"被 SDK pull"变成"主动调 prompt() push"
+  // ── 启动受控 prompt driver ──────────────────────────────────
   const promptStream = consumeEvents({
     sessionId,
     agentId,
     turnQueue,
     firstPromptContext,
-    // markTurnRunning 在 prompt() accepted 后触发（不在 yield 前）
   })
 
-  void startPromptDriver(promptStream, scopedSession, sessionId, registry)
+  startPromptDriver(promptStream, scopedSession, sessionId, registry)
+}
+
+/** 返回 driver 停止句柄，供调用方取消 */
+export interface PromptDriverHandle {
+  /** 等待 driver 正常结束 */
+  done: Promise<void>
+  /** 取消 driver（close 时调用） */
+  cancel(): void
 }
 
 /**
- * 受控 driver 任务：消费 consumeEvents 产出，逐批调 session.prompt()。
- * 随 turnQueue.close() 或 session 死亡后自然退出。
+ * 受控 driver 任务：消费 consumeEvents → session.prompt() →
+ * accepted → commit 水位 + markTurnRunning。
+ *
+ * 返回 handle，close 时可通过 cancel() 优雅停止。
+ * driver 异常时通过 handle.done reject 传播，调用方可追踪。
  */
-async function startPromptDriver(
-  promptStream: AsyncGenerator<SDKUserMessage>,
+function startPromptDriver(
+  promptStream: AsyncGenerator<EventBatch>,
   session: IRuntimeSession,
   sessionId: string,
   registry: SessionRegistry,
-): Promise<void> {
-  try {
-    for await (const userMsg of promptStream) {
-      // 提取纯文本内容
-      const content = userMsg?.message?.content
-      const text =
-        typeof content === 'string'
-          ? content
-          : Array.isArray(content)
-            ? content.map((b: unknown) => (b as { text?: string })?.text ?? '').join('\n')
-            : ''
+): PromptDriverHandle {
+  let cancelled = false
+  const abort = new AbortController()
 
-      if (!text) continue
+  const done = (async (): Promise<void> => {
+    try {
+      for await (const batch of promptStream) {
+        if (cancelled || abort.signal.aborted) return
 
-      const result = await session.prompt({ text })
+        const result = await session.prompt({ text: batch.text })
 
-      // 在 accepted 后标记 turn running（dropped/failed 不标记）
-      if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
-        registry.markTurnRunning(sessionId)
-      }
+        // accepted → commit 水位 + mark turn running
+        if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
+          batch.commit()
+          registry.markTurnRunning(sessionId)
+        }
 
-      if (result.disposition === 'dropped' || result.disposition === 'failed') {
-        // session 死亡或关闭 → 退出 driver 循环
+        // dropped → session 在关闭/死亡，不 commit（消息可 resume 重读）
+        if (result.disposition === 'dropped') continue
+
+        // failed → session 已死，记录并退出 driver
         if (result.disposition === 'failed') {
+          console.error(`[prompt-driver] session ${sessionId} prompt failed: ${result.reason}`)
           return
         }
-        // dropped 是优雅关闭竞态窗口，继续循环直到 turnQueue close
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.error(`[prompt-driver] session ${sessionId} driver error: ${message}`)
+      try {
+        await session.close()
+      } catch {
+        /* best-effort */
       }
     }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    console.error(`[prompt-driver] session ${sessionId} driver error: ${message}`)
-    // driver 异常，记录错误后退出。session 的 inner 负责自己的错误处理。
+  })()
+
+  return {
+    done,
+    cancel: () => {
+      cancelled = true
+      abort.abort()
+    },
   }
 }
 

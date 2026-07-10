@@ -28,6 +28,7 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   private readonly query: Query
   private readonly inbox: InputInbox<QwenSDKUserMessage>
   private _closing = false
+  private _dead = false
 
   constructor(init: QwenCodeSessionInit) {
     this.sessionId = init.sessionId
@@ -38,6 +39,9 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession: prompt() ────────────────────────────────
 
   async prompt(input: RuntimeInput): Promise<PromptResult> {
+    if (this._dead) {
+      return { disposition: 'dropped', reason: 'session-dead' }
+    }
     if (this._closing) {
       return { disposition: 'dropped', reason: 'session-closing' }
     }

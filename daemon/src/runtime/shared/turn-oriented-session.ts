@@ -74,8 +74,13 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
       try {
         const ok = await this.steer(input.text)
         if (ok) return { disposition: 'steered-turn' }
-      } catch {
-        // steer 调用本身失败 → fall through 起新 turn
+        // false = 无活跃 turn（竞态）→ fall through 起新 turn
+      } catch (err) {
+        // Native steer 失败（网络/传输错误等）→ session dead
+        const message = err instanceof Error ? err.message : String(err)
+        this.status = 'dead'
+        this.closeQueue()
+        return { disposition: 'failed', reason: message }
       }
     }
 
