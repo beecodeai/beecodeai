@@ -79,7 +79,7 @@ const baseOpts: RuntimeSessionOptions = {
   isResume: false,
 }
 
-async function collectInputText(input: AsyncIterable<SDKUserMessage>): Promise<string[]> {
+async function _collectInputText(input: AsyncIterable<SDKUserMessage>): Promise<string[]> {
   const result: string[] = []
   for await (const msg of input) {
     const content = msg.message.content
