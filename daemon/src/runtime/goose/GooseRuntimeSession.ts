@@ -10,7 +10,6 @@ import type { ChildProcess } from 'node:child_process'
 import type { ClientSideConnection } from '@agentclientprotocol/sdk'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
-import { combinedInputSource } from '../shared/combined-input'
 import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { ChunkAggregator } from './chunk-aggregator'
@@ -36,7 +35,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private readonly terminalManager: TerminalManager
   private readonly onUpdateConnection: (handler: SessionUpdateHandler) => void
   readonly #inputQueue = new InputInbox<SDKUserMessage>()
-  #legacyInput?: AsyncIterable<SDKUserMessage>
 
   private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private _interrupted = false
@@ -47,7 +45,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
     this.conn = init.conn
     this.proc = init.proc
     this.terminalManager = init.terminalManager
-    this.#legacyInput = init.input
 
     this.onUpdateConnection = init.onUpdate
   }
