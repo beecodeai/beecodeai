@@ -336,4 +336,35 @@ describe('ResourceGuard', () => {
       expect(guard.activeScopeCount).toBe(1)
     })
   })
+
+  describe('EEXIST stale cgroup cleanup', () => {
+    it('handles empty stale directory', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+      await mkdir(join(tmpRoot, 'session-ee-empty'))
+      const guard = new ResourceGuard(tmpRoot)
+      const scope = await guard.createScope('ee-empty')
+      expect(scope.sessionId).toBe('ee-empty')
+      // Cleanup
+      const sd = join(tmpRoot, 'session-ee-empty')
+      await rm(sd, { recursive: true, force: true })
+      await mkdir(sd)
+      await scope.close()
+    })
+
+    // Note: empty cgroup.procs in real cgroupfs is semantically identical
+    // to empty directory (rmdir succeeds on both). Not testable with fake
+    // directories because rmdir fails on ENOTEMPTY with pseudofiles.
+
+    it('fail-closed when residual PIDs cannot be killed', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+      await mkdir(join(tmpRoot, 'session-ee-stuck'))
+      await writeFile(join(tmpRoot, 'session-ee-stuck', 'cgroup.procs'), '99999')
+      const guard = new ResourceGuard(tmpRoot)
+      await expect(guard.createScope('ee-stuck')).rejects.toThrow(/Cannot create session cgroup/)
+      const { rm } = await import('node:fs/promises')
+      await rm(join(tmpRoot, 'session-ee-stuck'), { recursive: true, force: true })
+    })
+  })
 })

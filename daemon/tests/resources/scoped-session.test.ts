@@ -1,7 +1,7 @@
 /**
  * src/resources/scoped-session.ts 单元测试
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RuntimeResourceScope } from '../../src/resources/interface'
 import { ScopedRuntimeSession } from '../../src/resources/scoped-session'
 import type { IRuntimeSession } from '../../src/runtime/interface'
@@ -118,5 +118,31 @@ describe('ScopedRuntimeSession', () => {
 
     await wrapped.close()
     expect(inner.closeCalled).toBe(true)
+  })
+
+  it('close() does not throw and still cleans up when inner.close() throws', async () => {
+    const inner = {
+      ...createMockSession(),
+      async close() {
+        throw new Error('simulated close failure')
+      },
+    }
+    const scope = createMockScope()
+    const wrapped = new ScopedRuntimeSession(inner, scope)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    // Should not throw
+    await wrapped.close()
+
+    // Cleanup should still run despite inner.close() failing
+    expect(scope.killCalls).toBe(1)
+    expect(scope.closeCalls).toBe(1)
+    // Warn should be called with session id
+    expect(warnSpy).toHaveBeenCalled()
+    const warnCall = warnSpy.mock.calls.find((c) => String(c[0]).includes('inner.close() failed'))
+    expect(warnCall).toBeDefined()
+    expect(String(warnCall?.[0])).toContain('session=test-session')
+
+    warnSpy.mockRestore()
   })
 })

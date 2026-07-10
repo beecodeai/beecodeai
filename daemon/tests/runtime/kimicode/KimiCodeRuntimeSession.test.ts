@@ -129,6 +129,49 @@ describe('KimiCodeRuntimeSession', () => {
     expect(messages.length).toBeGreaterThan(0)
   })
 
+  it('turn.step.interrupted with SDK error returns an error result', async () => {
+    const emitter = createEmitter()
+    const ks = {
+      id: 's1',
+      onEvent: (fn: (e: unknown) => void) => emitter.onEvent(fn),
+      setApprovalHandler: vi.fn(),
+      prompt: vi.fn().mockImplementation(async () => {
+        emitter.emit({
+          type: 'turn.step.interrupted',
+          error: { message: '402 membership benefits' },
+        })
+        emitter.emit({ type: 'turn.ended' })
+      }),
+      cancel: vi.fn().mockResolvedValue(undefined),
+      getUsage: vi.fn().mockResolvedValue({ total: {} }),
+      close: vi.fn().mockResolvedValue(undefined),
+    }
+
+    const session = new KimiCodeRuntimeSession({
+      sessionId: 's1',
+      harness: { close: vi.fn() },
+      session: ks,
+      input: (async function* () {
+        yield userText('hello')
+      })(),
+      model: 'm1',
+    })
+
+    const messages: unknown[] = []
+    for await (const msg of session.messages()) {
+      messages.push(msg)
+    }
+
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        type: 'result',
+        subtype: 'error_during_execution',
+        result: '402 membership benefits',
+        is_error: true,
+      }),
+    )
+  })
+
   it('interrupt() calls session.cancel()', async () => {
     const cancel = vi.fn().mockResolvedValue(undefined)
     const session = new KimiCodeRuntimeSession({

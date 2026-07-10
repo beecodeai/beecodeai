@@ -17,7 +17,7 @@ import type { HookCallbackMatcher, SessionOptions } from '@tencent-ai/agent-sdk'
 import type { RuntimeCapabilities } from '../../resources/interface'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import { buildReplyReminderStopHooks } from '../../services/reply-reminder'
-import { prependBinDir } from '../../services/session-path'
+import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
@@ -129,8 +129,7 @@ export class CodeBuddyRuntime implements IRuntime {
       systemPrompt,
       env: {
         PATH: prependBinDir(),
-        ...(opts.agentId ? { BEECODEAI_AGENT_ID: opts.agentId } : {}),
-        ...(opts.taskId ? { BEECODEAI_TASK_ID: opts.taskId } : {}),
+        ...buildBeecodeaiContextEnv({ agentId: opts.agentId, taskId: opts.taskId }),
       },
       settingSources: ['user', 'project', 'local'],
       // 自配模式：通过 extraArgs --settings 注入 provider env，以最高优先级覆盖

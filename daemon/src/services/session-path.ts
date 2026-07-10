@@ -20,3 +20,28 @@ export function prependBinDir(basePath?: string): string {
   const base = basePath ?? process.env.PATH ?? ''
   return base ? `${BIN_DIR}:${base}` : BIN_DIR
 }
+
+/**
+ * 构建 agent 子进程统一的 beecodeai 上下文环境变量。
+ *
+ * 所有 runtime 在启动 agent 子进程时调用此函数，确保：
+ * - agent 内部的 beecodeai CLI 知道调用者身份（AGENT_ID/TASK_ID）
+ * - agent CLI 能连到正确的 daemon 端口（BEECODEAI_PORT）
+ * - 多实例 daemon 场景下 agent 不会连错端口
+ *
+ * BEECODEAI_PORT 取值：process.env.BEECODEAI_PORT ?? process.env.PORT
+ * systemd unit Environment 和 CLI --port 两种启动方式都会设置 process.env.PORT。
+ *
+ * @returns 部分 env 对象（不含 PATH），调用方需自行合并到子进程 env 中
+ */
+export function buildBeecodeaiContextEnv(opts: {
+  agentId?: string
+  taskId?: string
+}): Record<string, string> {
+  const port = process.env.BEECODEAI_PORT ?? process.env.PORT
+  const env: Record<string, string> = {}
+  if (port) env.BEECODEAI_PORT = port
+  if (opts.agentId) env.BEECODEAI_AGENT_ID = opts.agentId
+  if (opts.taskId) env.BEECODEAI_TASK_ID = opts.taskId
+  return env
+}

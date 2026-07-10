@@ -161,9 +161,21 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
         const buf: TurnBuffer = { text: '', thinking: '' }
 
         for await (const event of eventQueue) {
-          if (turnEnded) break
-
           const type = typeof event.type === 'string' ? event.type : ''
+
+          // 错误事件优先处理：即使 turnEnded=true，error 也必须暴露
+          if (type === 'error') {
+            const errMsg = typeof event.message === 'string' ? event.message : 'Kimi Code error'
+            yield toSDKMessage({
+              type: 'result',
+              status: 'error',
+              text: errMsg,
+            })
+            this._status = 'dead'
+            return
+          }
+
+          if (turnEnded) break
 
           switch (type) {
             // ── delta：累积（无 messageId，按 turn 内单桶）──
@@ -185,7 +197,6 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
               if (buf.text) {
                 yield toSDKMessage({ type: 'text', content: buf.text })
               }
-              // usage
               let usage: unknown
               try {
                 const u = await this.session.getUsage()
@@ -200,20 +211,33 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
                 usage,
               })
               turnEnded = true
+              // 不立即 break：turn.ended 后可能还有队列中的 error
               break
             }
 
             // ── 中断 ──
-            case 'turn.step.interrupted':
+            case 'turn.step.interrupted': {
               if (this._interrupted) {
                 yield toSDKMessage({ type: 'interrupted' })
                 turnEnded = true
+                break
+              }
+              const errMsg = getErrorMessage(event)
+              if (errMsg) {
+                yield toSDKMessage({
+                  type: 'result',
+                  status: 'error',
+                  text: errMsg,
+                })
+                this._status = 'dead'
+                return
               }
               break
+            }
 
             // ── 错误 ──
             case 'error': {
-              const errMsg = typeof event.message === 'string' ? event.message : 'Kimi Code error'
+              const errMsg = getErrorMessage(event) || 'Kimi Code error'
               yield toSDKMessage({
                 type: 'result',
                 status: 'error',
@@ -307,6 +331,17 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
       }
     }
   }
+}
+
+function getErrorMessage(event: KimiEvent): string | undefined {
+  const record = event as unknown as Record<string, unknown>
+  if (typeof record.message === 'string' && record.message) return record.message
+  if (typeof record.error === 'string' && record.error) return record.error
+  if (record.error && typeof record.error === 'object') {
+    const error = record.error as Record<string, unknown>
+    if (typeof error.message === 'string' && error.message) return error.message
+  }
+  return undefined
 }
 
 // ─── helpers ────────────────────────────────────────────────────────

@@ -13,7 +13,9 @@
  * canResume：listSessions() 匹配（创建时 id 已对齐）。
  */
 
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { parseModelWithContextWindow } from '../../services/model-utils'
+import { buildSystemPrompt } from '../../services/system-prompt'
 import {
   DEFAULT_RUNTIME_CAPABILITIES,
   type IRuntime,
@@ -66,7 +68,13 @@ export class KimiCodeRuntime implements IRuntime {
     }
 
     // 构造 harness（同步读 KIMI_MODEL_* 入内存 config）
-    const harness = createKimiHarness({})
+    let harness: ReturnType<typeof createKimiHarness>
+    try {
+      harness = createKimiHarness({})
+    } catch (e) {
+      console.error('[KimiCodeRuntime] createKimiHarness failed:', e)
+      throw new Error(`KimiCode harness creation failed: ${(e as Error).message}`)
+    }
 
     // 不传 model：KIMI_MODEL_* 环境变量已通过 applyEnvModelConfig 注入
     // config.models.__kimi_env_model__（内含 KIMI_MODEL_NAME 作为 API 侧模型名）。
@@ -102,11 +110,16 @@ export class KimiCodeRuntime implements IRuntime {
 
     const modelName = process.env.KIMI_MODEL_NAME || 'kimi-for-coding'
 
+    // 注入 BeecodeAI system prompt，让 kimi agent 知道使用
+    // beecodeai comment create CLI 回复任务评论（对齐其他 runtime）。
+    const systemPrompt = opts.agentContext ? buildSystemPrompt(opts.agentContext) : undefined
+    const input = systemPrompt ? prependAgentInitMessage(opts.input, systemPrompt) : opts.input
+
     return new KimiCodeRuntimeSession({
       sessionId: opts.sessionId,
       harness: harness as unknown as KimiHarness,
       session: session as unknown as KimiSession,
-      input: opts.input,
+      input,
       model: modelName,
     })
   }
@@ -127,4 +140,25 @@ export class KimiCodeRuntime implements IRuntime {
       return false
     }
   }
+}
+
+// ─── helpers ────────────────────────────────────────────────────────
+
+/**
+ * 在 input stream 前 prepend 一条包含系统提示的 user message。
+ * 对齐其他 runtime 注入 buildSystemPrompt 的行为。
+ */
+async function* prependAgentInitMessage(
+  input: AsyncIterable<SDKUserMessage>,
+  systemPrompt: string,
+): AsyncIterable<SDKUserMessage> {
+  yield {
+    type: 'user',
+    message: {
+      role: 'user',
+      content: systemPrompt,
+    },
+    parent_tool_use_id: null,
+  } as SDKUserMessage
+  yield* input
 }

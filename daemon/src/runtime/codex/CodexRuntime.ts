@@ -15,7 +15,7 @@ import { Writable } from 'node:stream'
 import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeCapabilities } from '../../resources/interface'
 import { parseModelWithContextWindow } from '../../services/model-utils'
-import { prependBinDir } from '../../services/session-path'
+import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
@@ -57,12 +57,8 @@ export class CodexRuntime implements IRuntime {
       ),
     )
     env.CODEX_API_KEY = apiKey
-    // 注入 agentId，让 agent 内部的 beecodeai CLI 能识别调用者身份
-    if (opts.agentId) {
-      env.BEECODEAI_AGENT_ID = opts.agentId
-    }
-    // 注入 taskId，让 agent 内部的 beecodeai CLI 能获取当前 Task 上下文
-    env.BEECODEAI_TASK_ID = opts.taskId
+    // 注入 beecodeai 上下文 env
+    Object.assign(env, buildBeecodeaiContextEnv({ agentId: opts.agentId, taskId: opts.taskId }))
     // 确保 PATH 包含 beecodeai 的 bin 目录（与 Claude agent-options.ts 对齐）
     env.PATH = prependBinDir(env.PATH)
 

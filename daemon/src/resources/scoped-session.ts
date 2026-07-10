@@ -49,7 +49,11 @@ export class ScopedRuntimeSession implements IRuntimeSession {
   }
 
   async close(): Promise<void> {
-    await this.inner.close()
+    try {
+      await this.inner.close()
+    } catch (e) {
+      console.warn(`[ScopedRuntimeSession] inner.close() failed (session=${this.sessionId}):`, e)
+    }
     await this.cleanup()
   }
 
