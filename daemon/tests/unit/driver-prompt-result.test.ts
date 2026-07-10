@@ -14,7 +14,6 @@ vi.mock('../src/db/sessions.js', () => ({
   getLastConsumedEventId: vi.fn(() => 0),
 }))
 
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../../src/runtime/interface'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents } from '../../src/services/event-consumer'
