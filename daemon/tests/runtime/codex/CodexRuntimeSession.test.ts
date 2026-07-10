@@ -59,7 +59,7 @@ function makeMockClient(status: 'completed' | 'failed', errorMsg?: string) {
 
 async function collectMessages(
   session: CodexRuntimeSession,
-  expectedCount: number,
+  _expectedCount: number,
 ): Promise<unknown[]> {
   const msgs: unknown[] = []
   for await (const msg of session.messages()) {

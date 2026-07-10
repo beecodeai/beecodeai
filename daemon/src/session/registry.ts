@@ -8,6 +8,7 @@
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { TaskEvent } from '../schemas/task-events'
+import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
@@ -23,6 +24,7 @@ export type { SessionEntry, SessionEntryStatus, SessionRegistryOptions } from '.
 
 export class SessionRegistry {
   private readonly entries = new Map<string, SessionEntry>()
+  private readonly promptDrivers = new Map<string, PromptDriverHandle>()
   private readonly buffers: SessionStreamBufferManager
   private readonly idleTimers: IdleTimerManager
   private readonly now: () => number
@@ -211,6 +213,7 @@ export class SessionRegistry {
     entry.status = 'closing'
     this.onStatusChange?.(sessionId, 'closing')
     this.idleTimers.cancel(sessionId)
+    this.cancelPromptDriver(sessionId) // ← 先取消 driver，再关闭 turnQueue
 
     // 先在 buffer 写入 SessionTerminated{closed}，让订阅者识别"主动关闭"
     entry.buffer.append({ kind: 'terminal', reason: 'closed', sessionId })
@@ -263,6 +266,20 @@ export class SessionRegistry {
     this.scheduleIdleCheck(sessionId)
     this.onStatusChange?.(sessionId, entry.status)
     entry.session?.markTurnStart()
+  }
+
+  /** 注册 prompt driver handle，供生命周期管理 */
+  setPromptDriver(sessionId: string, handle: PromptDriverHandle): void {
+    this.promptDrivers.set(sessionId, handle)
+  }
+
+  /** 取消 prompt driver（close 前调用） */
+  private cancelPromptDriver(sessionId: string): void {
+    const handle = this.promptDrivers.get(sessionId)
+    if (handle) {
+      handle.cancel()
+      this.promptDrivers.delete(sessionId)
+    }
   }
 
   /** 返回 no-op prompt 流（input 已由 runtimeSession 内部消费）。 */

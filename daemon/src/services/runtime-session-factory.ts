@@ -125,7 +125,21 @@ export async function createRuntimeSession(
     firstPromptContext,
   })
 
-  startPromptDriver(promptStream, scopedSession, sessionId, registry)
+  const driverHandle = startPromptDriver(promptStream, scopedSession, sessionId, registry)
+
+  // 注册到 registry：close() 时取消 driver
+  registry.setPromptDriver(sessionId, driverHandle)
+
+  // 监控 driver fatal error → 通知 registry close session
+  void driverHandle.done.catch(async (err) => {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error(`[prompt-driver] session ${sessionId} driver fatal: ${message}`)
+    try {
+      await registry.close(sessionId)
+    } catch {
+      /* best-effort */
+    }
+  })
 }
 
 /** 返回 driver 停止句柄，供调用方取消 */
