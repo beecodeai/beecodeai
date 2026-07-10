@@ -1,8 +1,12 @@
 /**
  * #190 driver integration test: real startPromptDriver
  *
- * 覆盖生产函数 startPromptDriver 对 PromptResult 每种 disposition 的处理，
- * 以及 batch.commit() 水位、markSessionFailed terminal error。
+ * 覆盖生产函数 startPromptDriver 对 PromptResult 每种 disposition 的处理：
+ * started/steered → commit 水位 + markTurnRunning；dropped → 不 commit、不 mark；
+ * failed / prompt() throw → 不 commit + 调 registry.markSessionFailed()。
+ *
+ * markSessionFailed 本身产生的 terminal error 事件（{code:'SESSION_FAILED'}）
+ * 由 tests/session/registry.test.ts 用真实 SessionRegistry 覆盖。
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -75,15 +79,6 @@ describe('startPromptDriver (production)', () => {
       close: vi.fn(),
     } as any
   })
-
-  async function _runDriver(response: PromptResult): Promise<void> {
-    session.prompt.mockResolvedValue(response)
-    const registry = makeMockRegistry()
-    const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
-    await handle.done
-    // Ensure cleanup: assert on registry calls
-    expect(registry.markTurnRunning).toBeDefined() // just trigger lazy init
-  }
 
   it('started-turn → commit + markTurnRunning', async () => {
     const registry = makeMockRegistry()
