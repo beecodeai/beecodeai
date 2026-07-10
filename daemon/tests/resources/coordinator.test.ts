@@ -45,4 +45,42 @@ describe('CircuitBreakerCoordinator', () => {
     const startLogs = logs.filter((m) => m.includes('[Coordinator]') && m.includes('started'))
     expect(startLogs).toHaveLength(1)
   })
+
+  it('tick 重入保护：上一轮未结束时并发 tick 直接跳过并打日志，不并发调用 evaluate', async () => {
+    const logs: string[] = []
+    let evalCount = 0
+    let release!: () => void
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const slowDetector = {
+      evaluate: async () => {
+        evalCount++
+        await gate // 第一轮阻塞，模拟一轮 evaluate 超过采样间隔
+        return []
+      },
+    }
+
+    const coordinator = new CircuitBreakerCoordinator(makeFakeRegistry(), {
+      onLog: (m) => logs.push(m),
+    })
+    coordinator.registerDetector(slowDetector)
+
+    // 第一轮进入并阻塞（不 await）
+    const p1 = coordinator.tick()
+    await new Promise((r) => setTimeout(r, 10)) // 让第一轮进入 evaluate
+    expect(evalCount).toBe(1)
+
+    // 第二轮并发触发：应命中重入守卫，立即返回、不调用 evaluate
+    const r2 = await coordinator.tick()
+    expect(evalCount).toBe(1)
+    expect(r2).toEqual([])
+    expect(logs.some((m) => m.includes('[Coordinator]') && m.includes('skipped'))).toBe(true)
+
+    // 释放后可恢复
+    release()
+    await p1
+    await coordinator.tick()
+    expect(evalCount).toBe(2)
+  })
 })

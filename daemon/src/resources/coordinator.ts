@@ -69,6 +69,7 @@ export class CircuitBreakerCoordinator {
     evaluate: () => Promise<ActionProposal[]>
   }> = []
   private timer: ReturnType<typeof setInterval> | null = null
+  private ticking = false
 
   constructor(registry: SessionRegistry, opts: { onLog?: (message: string) => void } = {}) {
     this.registry = registry
@@ -99,28 +100,43 @@ export class CircuitBreakerCoordinator {
     }
   }
 
-  /** 执行一轮采样与协调 */
+  /**
+   * 执行一轮采样与协调。
+   *
+   * 重入保护：上一轮未结束时本轮直接跳过（打日志），避免 tick 并发进入——
+   * 否则并发的 detector.evaluate() 会互相重置 collectionMode/pendingProposals，
+   * 导致 action 绕过 Coordinator 直接执行。定时器每轮独立触发，故必须在此兜底。
+   */
   async tick(): Promise<ActionProposal[]> {
-    // 收集所有 proposal
-    const allProposals: ActionProposal[] = []
-    for (const d of this.detectors) {
-      try {
-        const proposals = await d.evaluate()
-        allProposals.push(...proposals)
-      } catch (err) {
-        console.error(`[Coordinator] detector error:`, err)
-      }
+    if (this.ticking) {
+      this.onLog?.('[Coordinator] tick skipped: previous round still running')
+      return []
     }
+    this.ticking = true
+    try {
+      // 收集所有 proposal
+      const allProposals: ActionProposal[] = []
+      for (const d of this.detectors) {
+        try {
+          const proposals = await d.evaluate()
+          allProposals.push(...proposals)
+        } catch (err) {
+          console.error(`[Coordinator] detector error:`, err)
+        }
+      }
 
-    if (allProposals.length === 0) return []
+      if (allProposals.length === 0) return []
 
-    // 按 sessionId 分组，每组只保留最高 priority
-    const merged = this.mergeByPriority(allProposals)
+      // 按 sessionId 分组，每组只保留最高 priority
+      const merged = this.mergeByPriority(allProposals)
 
-    // 执行 accepted 的 proposal
-    await this.execute(merged)
+      // 执行 accepted 的 proposal
+      await this.execute(merged)
 
-    return merged
+      return merged
+    } finally {
+      this.ticking = false
+    }
   }
 
   /** 合并去重：同一 session 只保留最高 priority 的 proposal */
