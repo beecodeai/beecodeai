@@ -170,19 +170,29 @@ export class GooseRuntimeSession implements IRuntimeSession {
           })
 
         while (this._status === 'turn-running') {
-          for (const rm of aggregator.takeReady()) {
-            // Text/thinking are aggregated results → emit as aggregated_text raw + normalized
-            if (rm.type === 'text' || rm.type === 'thinking') {
-              const msg = toSDKMessage(rm)
-              pendingMessages.push({
-                kind: 'aggregated',
-                payload: {
-                  raw: { type: 'aggregated_text', kind: rm.type, reason: 'batch' },
-                  normalized: [msg],
-                },
-              })
-            } else {
-              pendingMessages.push({ kind: 'sdk', msg: toSDKMessage(rm) })
+          const ready = aggregator.takeReady()
+          if (ready.length > 0) {
+            const meta = aggregator.lastBatchMeta()
+            for (const rm of ready) {
+              // Text/thinking: aggregated_text raw with chunk metadata
+              if (rm.type === 'text' || rm.type === 'thinking') {
+                const msg = toSDKMessage(rm)
+                pendingMessages.push({
+                  kind: 'aggregated',
+                  payload: {
+                    raw: {
+                      type: 'aggregated_text',
+                      kind: rm.type,
+                      messageId: meta.messageId,
+                      chunkCount: meta.chunkCount,
+                      reason: 'non_delta_flush',
+                    },
+                    normalized: [msg],
+                  },
+                })
+              } else {
+                pendingMessages.push({ kind: 'sdk', msg: toSDKMessage(rm) })
+              }
             }
           }
           // Yield raw-only for each delta_chunk

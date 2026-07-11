@@ -276,6 +276,58 @@ describe('SessionSqliteStore', () => {
     expect(messages[0].refSeq).toBe(1)
     expect(messages[1].refSeq).toBe(1)
   })
+
+  it('handles Goose N→1 cardinality (delta raw-only + aggregated_text + normalized)', () => {
+    // N delta_chunk raw-only → 1 aggregated_text raw + 1 normalized
+    store.append(
+      {
+        runtimeType: 'goose',
+        kind: 'raw',
+        contentType: 'delta_chunk',
+        refSeq: null,
+        content: '{"text":"hello"}',
+      },
+      [],
+    )
+    store.append(
+      {
+        runtimeType: 'goose',
+        kind: 'raw',
+        contentType: 'delta_chunk',
+        refSeq: null,
+        content: '{"text":" world"}',
+      },
+      [],
+    )
+    const result = store.append(
+      {
+        runtimeType: 'goose',
+        kind: 'raw',
+        contentType: 'aggregated_text',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'aggregated_text',
+          kind: 'text',
+          chunkCount: 2,
+          reason: 'turn_completed',
+        }),
+      },
+      [
+        {
+          runtimeType: 'goose',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: '{"text":"hello world"}',
+        },
+      ],
+    )
+    expect(store.maxSeq()).toBe(4)
+    const msgs = store.listNormalizedAfter(0)
+    expect(msgs).toHaveLength(1)
+    expect(msgs[0].refSeq).toBe(result.rawSeq)
+    expect(msgs[0].contentType).toBe('sdk_message')
+  })
 })
 
 describe('serializeRawForStoreSafe', () => {

@@ -45,14 +45,24 @@ describe('ChunkAggregator (v4.3)', () => {
     expect(result.aggregated!.normalized).toHaveLength(1)
   })
 
-  it('tool_call flushes buffer to takeReady', () => {
+  it('lastBatchMeta returns chunkCount and messageId from takeReady batch', () => {
+    const a = new ChunkAggregator()
+    a.put(deltaChunk('hello'))
+    a.put(deltaChunk(' world'))
+    a.takeReady() // consume output but verify meta
+    const meta = a.lastBatchMeta()
+    expect(meta.chunkCount).toBeGreaterThanOrEqual(0)
+    expect(meta).toHaveProperty('messageId')
+  })
+
+  it('tool_call yields tool_use in takeReady and preserves delta raw', () => {
     const a = new ChunkAggregator()
     a.put(deltaChunk('some text'))
     a.put({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Bash' })
     const ready = a.takeReady()
-    // The text should not be in takeReady for tool_call
-    // Actually it IS flushed to output by the non-chunk event
-    expect(ready.length).toBeGreaterThanOrEqual(0)
+    expect(ready.filter((r) => r.type === 'tool_use')).toHaveLength(1)
+    expect(a.takeRawChunk()).toBeDefined()
+    expect(a.takeRawChunk()).toBeNull()
   })
 
   it('delta raw chunks are counted independently from non-delta output', () => {

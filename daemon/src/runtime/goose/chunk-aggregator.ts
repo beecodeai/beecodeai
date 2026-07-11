@@ -144,6 +144,14 @@ export class ChunkAggregator {
       this._buffer = ''
     }
   }
+
+  /**
+   * 返回 takeReady 对应的 chunk 元数据。
+   * 调用 takeReady() 后立即取此值可获得该批 text/thinking 的 delta 累积计数。
+   */
+  lastBatchMeta(): { chunkCount: number; messageId: string | null } {
+    return { chunkCount: this._chunkCount, messageId: this._currentMessageId }
+  }
 }
 
 function extractMessageId(update: GooseSessionUpdate): string | undefined {
