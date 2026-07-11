@@ -38,6 +38,8 @@ interface BufferSinkCleanup {
   buffers: { remove(sessionId: string): void }
   clearIdleTimer: (sessionId: string) => void
   onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
+  /** 运行中 turn 出错（如 Provider 400）回调：用于写任务评论，让错误对用户可见 */
+  onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
   onStatusChange?: (sessionId: string, newStatus: SessionEntry['status']) => void
 }
 
@@ -77,8 +79,19 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
           console.error('[session-registry] cause:', info.cause)
         }
         cleanup.onSessionDead?.(entry.sessionId, errorInfo)
+      } else if (info.status === 'turn-error') {
+        // 运行中 turn 出错：更新状态为 turn-error，并触发 onTurnError 让错误对用户可见。
+        // 注意：session 不在这里关闭——历史可能受污染（如 image_url），由上层决定是否放弃重开。
+        entry.status = 'turn-error'
+        cleanup.onStatusChange?.(entry.sessionId, 'turn-error')
+        if (info.errorMessage) {
+          cleanup.onTurnError?.(entry.sessionId, {
+            code: 'TURN_ERROR',
+            message: info.errorMessage,
+          })
+        }
       } else {
-        entry.status = info.status === 'turn-error' ? 'turn-error' : 'idle'
+        entry.status = 'idle'
         cleanup.onStatusChange?.(entry.sessionId, entry.status)
       }
     },

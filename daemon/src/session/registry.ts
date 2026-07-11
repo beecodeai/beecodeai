@@ -32,6 +32,10 @@ export class SessionRegistry {
     sessionId: string,
     error: { code: string; message: string },
   ) => void
+  private readonly onTurnError?: (
+    sessionId: string,
+    error: { code: string; message: string },
+  ) => void
   private readonly onSessionClosed?: (sessionId: string) => void
   private readonly onStatusChange?: (sessionId: string, newStatus: SessionEntryStatus) => void
 
@@ -40,6 +44,7 @@ export class SessionRegistry {
     this.idleTimers = new IdleTimerManager(opts.idleTimeoutMs ?? getIdleTimeoutMs())
     this.now = opts.now ?? Date.now
     this.onSessionDead = opts.onSessionDead
+    this.onTurnError = opts.onTurnError
     this.onSessionClosed = opts.onSessionClosed
     this.onStatusChange = opts.onStatusChange
   }
@@ -356,6 +361,7 @@ export class SessionRegistry {
       buffers: this.buffers,
       clearIdleTimer: (sessionId: string) => this.idleTimers.cancel(sessionId),
       onSessionDead: this.onSessionDead,
+      onTurnError: this.onTurnError,
       onStatusChange: this.onStatusChange,
     }
   }

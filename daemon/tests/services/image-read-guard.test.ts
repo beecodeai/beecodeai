@@ -72,6 +72,19 @@ function claudeOpusEnv(): Record<string, string> {
   return { ANTHROPIC_MODEL: 'claude-opus-4-8' }
 }
 
+// DeepSeek 全系列为纯文本模型，应被拦截（覆盖三种 env var 命名习惯）
+function deepseekAnthropicEnv(): Record<string, string> {
+  return { ANTHROPIC_MODEL: 'deepseek-v4-pro[1m]' }
+}
+
+function deepseekCodeBuddyEnv(): Record<string, string> {
+  return { CODEBUDDY_MODEL: 'deepseek-v4-pro[1m]' }
+}
+
+function deepseekOpenAIEnv(): Record<string, string> {
+  return { OPENAI_MODEL: 'deepseek-v4-pro[1m]' }
+}
+
 // --------------- createImageReadGuardHook ---------------
 
 describe('createImageReadGuardHook', () => {
@@ -103,11 +116,21 @@ describe('createImageReadGuardHook', () => {
       })
     }
 
-    it('uses English systemMessage', async () => {
+    it('uses model-agnostic English systemMessage', async () => {
       const hook = createImageReadGuardHook(mimoProEnv())
       const input = makeMainThreadInput({ tool_input: { file_path: '/tmp/screenshot.png' } })
       const result = await hook(input, undefined, { signal: new AbortController().signal })
-      expect(result.systemMessage).toContain('Mimo v2.5 Pro')
+      // 提示应包含实际模型名（来自 providerEnv），而非 hardcode 特定模型
+      expect(result.systemMessage).toContain('mimo-v2.5-pro')
+      expect(result.systemMessage).toContain('visual understanding')
+      expect(result.systemMessage).toContain('cannot read images')
+    })
+
+    it('systemMessage reflects the deepseek model name', async () => {
+      const hook = createImageReadGuardHook(deepseekOpenAIEnv())
+      const input = makeMainThreadInput({ tool_input: { file_path: '/tmp/screenshot.png' } })
+      const result = await hook(input, undefined, { signal: new AbortController().signal })
+      expect(result.systemMessage).toContain('deepseek-v4-pro')
       expect(result.systemMessage).toContain('visual understanding')
       expect(result.systemMessage).toContain('cannot read images')
     })
@@ -329,5 +352,70 @@ describe('CodeBuddy provider env detection', () => {
       const denied = await isDenied({ CODEBUDDY_MODEL: 'gpt-5.5' }, input)
       expect(denied).toBe(false)
     })
+  })
+})
+
+// --------------- DeepSeek text models — should block image Read ---------------
+// 相关任务：beecodeai_169。DeepSeek 全系列为纯文本模型，Read 图片会触发
+// 接口 400（unknown variant image_url, expected text），污染会话历史。
+
+describe('DeepSeek text models — block image Read', () => {
+  const imageInput = () => makeMainThreadInput({ tool_input: { file_path: '/tmp/screenshot.png' } })
+
+  describe('buildImageReadGuardHooks returns Read-matcher for deepseek', () => {
+    it('ANTHROPIC_MODEL=deepseek-v4-pro[1m]', () => {
+      const hooks = buildImageReadGuardHooks(deepseekAnthropicEnv())
+      expect(hooks).toHaveLength(1)
+      expect(hooks[0].matcher).toBe('Read')
+      expect(hooks[0].hooks).toHaveLength(1)
+    })
+
+    it('CODEBUDDY_MODEL=deepseek-v4-pro[1m]', () => {
+      const hooks = buildImageReadGuardHooks(deepseekCodeBuddyEnv())
+      expect(hooks).toHaveLength(1)
+      expect(hooks[0].matcher).toBe('Read')
+      expect(hooks[0].hooks).toHaveLength(1)
+    })
+
+    it('OPENAI_MODEL=deepseek-v4-pro[1m]', () => {
+      const hooks = buildImageReadGuardHooks(deepseekOpenAIEnv())
+      expect(hooks).toHaveLength(1)
+      expect(hooks[0].matcher).toBe('Read')
+      expect(hooks[0].hooks).toHaveLength(1)
+    })
+
+    it('does NOT block a vision-capable openai model (gpt-5.5)', () => {
+      // 回归保护：pattern 是 "deepseek"，不应误伤其他文本模型
+      const hooks = buildImageReadGuardHooks({ OPENAI_MODEL: 'gpt-5.5' })
+      expect(hooks).toEqual([])
+    })
+  })
+
+  describe('createImageReadGuardHook — deepseek blocks Read (all env vars)', () => {
+    for (const [label, env] of [
+      ['ANTHROPIC_MODEL', deepseekAnthropicEnv()],
+      ['CODEBUDDY_MODEL', deepseekCodeBuddyEnv()],
+      ['OPENAI_MODEL', deepseekOpenAIEnv()],
+    ] as const) {
+      it(`blocks Read on image with ${label}=deepseek-v4-pro[1m]`, async () => {
+        const denied = await isDenied(env, imageInput())
+        expect(denied).toBe(true)
+      })
+    }
+  })
+
+  describe('deepseek variant models also blocked (suffix coverage)', () => {
+    const variants = [
+      'deepseek-v4-pro',
+      'deepseek-v4-pro[1m]',
+      'deepseek-chat',
+      'deepseek-reasoner',
+    ]
+    for (const m of variants) {
+      it(`blocks ${m}`, async () => {
+        const denied = await isDenied({ OPENAI_MODEL: m }, imageInput())
+        expect(denied).toBe(true)
+      })
+    }
   })
 })

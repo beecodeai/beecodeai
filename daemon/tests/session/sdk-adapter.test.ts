@@ -207,7 +207,10 @@ describe('LongLivedSession (Route S)', () => {
     await new Promise((r) => setTimeout(r, 10))
 
     expect(onTurnEnd).toHaveBeenCalledTimes(1)
-    expect(onTurnEnd).toHaveBeenCalledWith({ status: 'turn-error' })
+    expect(onTurnEnd).toHaveBeenCalledWith({
+      status: 'turn-error',
+      errorMessage: 'API Error: 402 ...',
+    })
     expect(session.status).toBe('idle')
     expect(onMessage).toHaveBeenCalledTimes(2)
   })
@@ -244,7 +247,7 @@ describe('LongLivedSession (Route S)', () => {
     session.markTurnStart()
     session.start()
     await new Promise((r) => setTimeout(r, 10))
-    expect(onTurnEnd).toHaveBeenCalledWith({ status: 'turn-error' })
+    expect(onTurnEnd).toHaveBeenCalledWith({ status: 'turn-error', errorMessage: 'boom' })
     expect(session.status).toBe('idle')
   })
 

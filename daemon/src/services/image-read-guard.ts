@@ -1,8 +1,10 @@
 /**
- * PreToolUse Hook — 阻止 Mimo v2.5 Pro 主线程读取图片文件
+ * PreToolUse Hook — 阻止不支持视觉的纯文本模型主线程读取图片文件
  *
- * Mimo v2.5 Pro 模型不支持视觉理解，通过 Read 工具读取图片会导致程序崩溃。
- * 此 Hook 在主线程（agent_id 为空）调用 Read 图片时提前拦截。
+ * 纯文本模型（Mimo v2.5 Pro、DeepSeek 全系列等）不支持视觉理解。
+ * 通过 Read 工具读取图片会被运行时转成 image_url 写进对话历史，
+ * 而文本模型接口只接受 text，导致 HTTP 400 且历史被污染、会话持续失败。
+ * 此 Hook 在主线程（agent_id 为空）调用 Read 图片时提前拦截，从源头阻止污染。
  *
  * 子 agent（如委托了 haiku 档的子 agent）的 Read 调用不受影响。
  *
@@ -11,7 +13,7 @@
  * - agent_id 在子 agent 中存在，主线程为 undefined（sdk.d.ts JSDoc 确认）
  * - 模型信息通过 provider.env 传入（daemon doOpen 中获取）
  *
- * 相关任务：beecodeai_36
+ * 相关任务：beecodeai_36、beecodeai_169
  */
 
 import type {
@@ -22,12 +24,16 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk'
 
 /**
- * 已知不支持视觉理解的模型 pattern 列表。
+ * 已知不支持视觉理解的模型 pattern 列表（子串匹配，大小写不敏感）。
  *
- * 注意：仅 mimo-v2.5-pro 不支持读图，mimo-v2.5 (haiku 档) 支持读图。
- * 使用精确匹配 "mimo-v2.5-pro"，不要用 "mimo" 子串。
+ * 匹配策略：
+ *  - "mimo-v2.5-pro"：Mimo v2.5 Pro 主线程不支持视觉（haiku 档 mimo-v2.5 支持，故用全名不用 "mimo"）。
+ *  - "deepseek"：DeepSeek 全系列（V3/V4/R1）均为纯文本模型，OpenAI/Anthropic 兼容接口均不支持 image_url。
+ *    使用 "deepseek" 子串可覆盖 "deepseek-v4-pro"、"deepseek-v4-pro[1m]" 等带后缀变体。
+ *
+ * 说明：Claude 全系列、GPT-4o/5 等视觉模型不在此列表，读图放行。
  */
-const NO_VISION_MODEL_PATTERNS: readonly string[] = ['mimo-v2.5-pro']
+const NO_VISION_MODEL_PATTERNS: readonly string[] = ['mimo-v2.5-pro', 'deepseek']
 
 /**
  * 已知图片文件扩展名（不区分大小写）。
@@ -84,6 +90,12 @@ function isImageByExtension(filePath: string): boolean {
  */
 export function createImageReadGuardHook(providerEnv: Record<string, string>): HookCallback {
   const noVision = isNoVisionModel(providerEnv)
+  // 用于错误提示的模型标识：优先取主模型 env，避免 hardcode 特定模型名
+  const modelName =
+    providerEnv.ANTHROPIC_MODEL ??
+    providerEnv.CODEBUDDY_MODEL ??
+    providerEnv.OPENAI_MODEL ??
+    'this model'
 
   return async (input, _toolUseID, _options): Promise<HookJSONOutput> => {
     // Gate 1: 非视觉模型？不拦截
@@ -112,16 +124,13 @@ export function createImageReadGuardHook(providerEnv: Record<string, string>): H
     if (!isImageByExtension(filePath)) return {}
 
     // ===== 拦截图片读取 =====
+    const reason = `${modelName} does not support visual understanding and cannot read images.`
     return {
-      systemMessage:
-        'Mimo v2.5 Pro model does not support visual understanding and cannot read images.',
+      systemMessage: reason,
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
-        permissionDecisionReason: [
-          `Blocked Read of image file '${filePath}'.`,
-          'Mimo v2.5 Pro does not support visual understanding and cannot read images.',
-        ].join(' '),
+        permissionDecisionReason: [`Blocked Read of image file '${filePath}'.`, reason].join(' '),
       },
     }
   }

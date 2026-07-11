@@ -228,6 +228,79 @@ describe('SessionRegistry (Route S)', () => {
     expect(onSessionDead).not.toHaveBeenCalled()
   })
 
+  // ─── onTurnError（运行中 turn 出错：如 Provider 400 / 图片不支持）─────
+  // 相关任务：beecodeai_169。CodeBuddy 读图触发 400 时 generator 正常 return（不 throw），
+  // 只走 onTurnEnd(turn-error) 而非 onDead —— 必须在此路径把错误写进任务评论，不能静默卡死。
+
+  it('onTurnError invoked when a turn ends with result/error (image_url 400 path)', async () => {
+    const onTurnError = vi.fn()
+    const onSessionDead = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onTurnError, onSessionDead })
+    const rs = makeMockRuntimeSession({
+      messages: async function* () {
+        yield {
+          type: 'result',
+          subtype: 'error_during_execution',
+          is_error: true,
+          result:
+            'Failed to deserialize the JSON body into the target type: messages[259]: unknown variant image_url, expected text',
+          errors: [
+            'Failed to deserialize the JSON body into the target type: messages[259]: unknown variant image_url, expected text',
+          ],
+        } as any
+        // 模拟 SDK 不 throw、继续等待下一条 input（CodeBuddy path B）
+        await new Promise(() => {})
+      },
+    })
+    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    // 让 consumer 循环消费到 result 消息（onTurnError 在 onTurnEnd 内同步触发）
+    await new Promise((r) => setTimeout(r, 20))
+    expect(onTurnError).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({
+        code: 'TURN_ERROR',
+        message: expect.stringContaining('image_url'),
+      }),
+    )
+    // 不应走 SDK 死亡路径
+    expect(onSessionDead).not.toHaveBeenCalled()
+    // session 仍保留在 registry（本次不关闭），状态为 turn-error
+    expect(registry.get('s1')).toBeDefined()
+    expect(registry.get('s1')!.status).toBe('turn-error')
+  })
+
+  it('onTurnError NOT invoked on a successful (completed) turn', async () => {
+    const onTurnError = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onTurnError })
+    const rs = makeMockRuntimeSession({
+      messages: async function* () {
+        yield { type: 'result', subtype: 'success', is_error: false, result: 'done' } as any
+        await new Promise(() => {})
+      },
+    })
+    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(onTurnError).not.toHaveBeenCalled()
+    expect(registry.get('s1')!.status).toBe('idle')
+  })
+
+  it('onTurnError NOT invoked on explicit close (no error result)', async () => {
+    const onTurnError = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onTurnError })
+    let closed = false
+    const rs = makeMockRuntimeSession({
+      messages: async function* () {
+        while (!closed) {
+          await new Promise((r) => setTimeout(r, 5))
+        }
+      },
+    })
+    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    closed = true
+    await registry.close('s1')
+    expect(onTurnError).not.toHaveBeenCalled()
+  })
+
   it('onSessionClosed callback invoked on explicit close', async () => {
     const onSessionClosed = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed })
