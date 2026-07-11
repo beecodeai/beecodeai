@@ -120,14 +120,6 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     this.inbox.close() // ← 关闭 inbox → iterator return → streamInput 收尾 → endInput() → stdin EOF
   }
 
-  markTurnStart(): void {
-    if (this._status === 'dead' || this._status === 'closing') return
-    this._status = 'turn-running'
-    this._lastTurnAt = Date.now()
-  }
-
-  // ─── 上下文窗口用量（统一语义）───
-
   async getContextUsage(): Promise<RuntimeContextUsageResult> {
     const usage = await this.query.getContextUsage()
     return {

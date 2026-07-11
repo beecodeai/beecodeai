@@ -59,12 +59,6 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   get lastTurnStartedAt(): number | undefined {
     return this._lastTurnAt
   }
-  markTurnStart(): void {
-    if (this._status === 'dead' || this._status === 'closing') return
-    this._status = 'turn-running'
-    this._lastTurnAt = Date.now()
-    this._interrupted = false
-  }
 
   async prompt(input: RuntimeInput): Promise<PromptResult> {
     await this.#inputQueue.push({

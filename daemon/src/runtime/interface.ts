@@ -9,9 +9,9 @@
  * 输出通过 messages() 持久流（跨 turn，非 per-turn）。
  *
  * 两族实现：
- * - StreamingSession (Claude/QwenCode/CodeBuddy-V1): SDK 自带并发 driver，
- *   prompt() push 到内部 inbox → SDK streamInput drain → write stdin
- * - TurnOrientedSession (Codex/KimiCode/OpenCode): 显式状态机，
+ * - 直接 IRuntimeSession 实现 (Claude/QwenCode/Goose): prompt() push 到
+ *   内部 inbox → SDK/ACP streamInput drain
+ * - TurnOrientedSession 子类 (Codex/KimiCode/OpenCode/CodeBuddy): 显式状态机，
  *   prompt() → idle 起 launchTurn / running 走 steer / 竞态兜底
  *
  * Runtime-specific 扩展方法（如 getContextUsage）作为可选方法进通用接口，
@@ -40,9 +40,8 @@ export interface IRuntime {
   /**
    * 创建并启动 session。
    *
-   * 输入通过 options.input 流注入（不是 prompt() 方法）：
-   * - Claude: SDK 内部懒拉取，yield 暂停 = 天然背压
-   * - Codex/OpenCode: for-await 消费，await run()/prompt() 阻塞 = 背压
+   * 输入通过 prompt() 方法 push 注入，Runtime 内部根据 turn 状态
+   * 决定起新 turn 还是 steer 注入活跃 turn。
    *
    * @returns 已启动的 session（创建即就绪，不需要额外 start()）
    */

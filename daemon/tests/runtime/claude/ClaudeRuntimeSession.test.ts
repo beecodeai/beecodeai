@@ -178,20 +178,4 @@ describe('ClaudeRuntimeSession', () => {
       },
     })
   })
-
-  // ── markTurnStart ──────────────────────────────────────────────────
-
-  it('markTurnStart() 在 idle 状态应设为 turn-running', () => {
-    const session = makeSession()
-    session.markTurnStart()
-    expect(session.status).toBe('turn-running')
-  })
-
-  it('markTurnStart() 在 dead 状态不应变更', () => {
-    const session = makeSession()
-    // 用反射设置 _status 为 dead（内部状态）
-    ;(session as unknown as { _status: string })._status = 'dead'
-    session.markTurnStart()
-    expect(session.status).toBe('dead')
-  })
 })
