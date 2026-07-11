@@ -7,7 +7,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serializeRawForStoreSafe } from '../../src/session/message-store/schema'
-import { SessionSqliteStore } from '../../src/session/message-store/sqlite-store'
+import {
+  closeStore,
+  getOrCreateStore,
+  SessionSqliteStore,
+} from '../../src/session/message-store/sqlite-store'
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'message-store-test-'))
@@ -327,6 +331,61 @@ describe('SessionSqliteStore', () => {
     expect(msgs).toHaveLength(1)
     expect(msgs[0].refSeq).toBe(result.rawSeq)
     expect(msgs[0].contentType).toBe('sdk_message')
+  })
+
+  it('user_prompt written with raw+normalized content_type', () => {
+    const result = store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'user_prompt',
+        refSeq: null,
+        content: JSON.stringify({ role: 'user', content: 'hello' }),
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: JSON.stringify({ role: 'user', content: 'hello' }),
+        },
+      ],
+    )
+    expect(store.maxSeq()).toBe(2)
+    const msgs = store.listNormalizedAfter(0)
+    expect(msgs[0].refSeq).toBe(result.rawSeq)
+    expect(msgs[0].contentType).toBe('sdk_message')
+  })
+
+  it('close + reopen preserves data via getOrCreateStore', () => {
+    store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: '{}',
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: '{"msg":1}',
+        },
+      ],
+    )
+    store.close()
+    closeStore('test-session')
+    const reopened = getOrCreateStore('test-session', dbPath)
+    try {
+      expect(reopened.maxSeq()).toBe(2)
+      expect(reopened.listNormalizedAfter(0)).toHaveLength(1)
+    } finally {
+      reopened.close()
+    }
   })
 })
 
