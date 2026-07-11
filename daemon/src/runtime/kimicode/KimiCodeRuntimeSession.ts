@@ -17,7 +17,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeContextUsageResult } from '../interface'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
-import { convertEvent, getDeltaText, type KimiEvent } from './converter'
+import { convertEvent, getDeltaText, getDeltaTurnId, type KimiEvent } from './converter'
 
 // ─── 动态类型（避免 zod v4 污染 daemon）────────────────────────────
 export interface KimiSession {
@@ -233,6 +233,9 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
   private async runEventPump(queue: EventQueue<KimiEvent>): Promise<void> {
     const buf: TurnBuffer = { text: '', thinking: '' }
     let turnInterrupted = false
+    let deltaTextCount = 0
+    let deltaThinkingCount = 0
+    let currentTurnId = 0
 
     try {
       for await (const event of queue) {
@@ -242,12 +245,16 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
           // ── delta：累积 + raw-only output ──
           case 'assistant.delta': {
             buf.text += getDeltaText(event)
+            currentTurnId = getDeltaTurnId(event) || currentTurnId
+            deltaTextCount++
             this.pushOutput({ raw: event, normalized: [] })
             break
           }
 
           case 'thinking.delta': {
             buf.thinking += getDeltaText(event)
+            currentTurnId = getDeltaTurnId(event) || currentTurnId
+            deltaThinkingCount++
             this.pushOutput({ raw: event, normalized: [] })
             break
           }
@@ -272,6 +279,11 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
               text: buf.text,
               thinking: buf.thinking,
               turnReason: reason ?? 'completed',
+              turnId: currentTurnId,
+              chunkCount: {
+                text: deltaTextCount,
+                thinking: deltaThinkingCount,
+              },
             }
             const normalized: SDKMessage[] = []
             if (buf.thinking) {
@@ -310,6 +322,9 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             buf.text = ''
             buf.thinking = ''
             turnInterrupted = false
+            deltaTextCount = 0
+            deltaThinkingCount = 0
+            currentTurnId = 0
             break
           }
 
