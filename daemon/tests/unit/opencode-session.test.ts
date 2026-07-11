@@ -72,7 +72,8 @@ async function drainMessages(
   await session.close()
 
   const msgs: unknown[] = []
-  for await (const msg of session.messages()) {
+  for await (const output of session.messages()) {
+    const msg = output.normalized[0] // v4.3 unwrap {
     msgs.push(msg)
   }
   return msgs

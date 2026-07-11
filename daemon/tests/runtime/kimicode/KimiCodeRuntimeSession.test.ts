@@ -167,7 +167,8 @@ describe('KimiCodeRuntimeSession', () => {
 
     const messages: Array<Record<string, unknown>> = []
     const consumer = (async () => {
-      for await (const msg of session.messages()) {
+      for await (const output of session.messages()) {
+        const msg = output.normalized[0] // v4.3 unwrap {
         messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
@@ -221,7 +222,8 @@ describe('KimiCodeRuntimeSession', () => {
 
     const messages: Array<Record<string, unknown>> = []
     const consumer = (async () => {
-      for await (const msg of session.messages()) {
+      for await (const output of session.messages()) {
+        const msg = output.normalized[0] // v4.3 unwrap {
         messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
@@ -276,7 +278,8 @@ describe('KimiCodeRuntimeSession', () => {
 
     const messages: Array<Record<string, unknown>> = []
     const consumer = (async () => {
-      for await (const msg of session.messages()) {
+      for await (const output of session.messages()) {
+        const msg = output.normalized[0] // v4.3 unwrap {
         messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
@@ -342,7 +345,8 @@ describe('KimiCodeRuntimeSession', () => {
 
     const messages: Array<Record<string, unknown>> = []
     const consumer = (async () => {
-      for await (const msg of session.messages()) {
+      for await (const output of session.messages()) {
+        const msg = output.normalized[0] // v4.3 unwrap {
         messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
@@ -375,7 +379,8 @@ describe('KimiCodeRuntimeSession', () => {
 
     const messages: Array<Record<string, unknown>> = []
     const consumer = (async () => {
-      for await (const msg of session.messages()) {
+      for await (const output of session.messages()) {
+        const msg = output.normalized[0] // v4.3 unwrap {
         messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
@@ -411,7 +416,8 @@ describe('KimiCodeRuntimeSession', () => {
 
     const messages: Array<Record<string, unknown>> = []
     const consumer = (async () => {
-      for await (const msg of session.messages()) {
+      for await (const output of session.messages()) {
+        const msg = output.normalized[0] // v4.3 unwrap {
         messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
@@ -456,7 +462,8 @@ describe('KimiCodeRuntimeSession', () => {
 
     const messages: Array<Record<string, unknown>> = []
     const consumer = (async () => {
-      for await (const msg of session.messages()) {
+      for await (const output of session.messages()) {
+        const msg = output.normalized[0] // v4.3 unwrap {
         messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
