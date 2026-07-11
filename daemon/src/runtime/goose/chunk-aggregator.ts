@@ -119,8 +119,6 @@ export class ChunkAggregator {
 
   flushAndDrain(): FlushResult {
     this._flushBuffer()
-    const mid = this._currentMessageId
-    const count = this._chunkCount
     this._currentMessageId = null
     this._currentKind = null
     this._rawChunks = []
@@ -129,51 +127,48 @@ export class ChunkAggregator {
     const batches = this._output
     this._output = []
 
-    if (batches.length === 0 && count === 0) return { aggregated: null, extras: [] }
+    if (batches.length === 0) return { aggregated: null, extras: [] }
 
-    // Separate text/thinking from non-delta batches
-    const textBatches = batches.filter((b) => b.isDelta)
-    const nonDeltaBatches = batches.filter((b) => !b.isDelta)
+    // Each text/thinking batch gets its own aggregated_text raw with per-batch meta.
+    // Non-delta batches get their original update as raw.
+    const extras: FlushItem[] = batches.map((b) => {
+      if (b.isDelta) {
+        return {
+          msg: toSDKMessage(b.message),
+          raw: {
+            type: 'aggregated_text' as const,
+            messageId: b.meta.messageId,
+            kind: b.message.type === 'thinking' ? 'thinking' : 'text',
+            chunkCount: b.meta.chunkCount,
+            reason: 'flush',
+          },
+        }
+      }
+      return { msg: toSDKMessage(b.message), raw: b.raw }
+    })
 
-    // Non-delta → extras with raw preserved
-    const extras: FlushItem[] = nonDeltaBatches.map((b) => ({
-      msg: toSDKMessage(b.message),
-      raw: b.raw,
-    }))
+    // First text/thinking batch becomes the primary aggregated output
+    const firstDelta = batches.find((b) => b.isDelta)
+    if (!firstDelta) return { aggregated: null, extras }
 
-    if (textBatches.length === 0) return { aggregated: null, extras }
-
-    // Text/thinking: first becomes aggregated_text, rest become extras with their own meta
-    const firstBatch = textBatches[0]
-    const firstMsg = toSDKMessage(firstBatch.message)
-    const aggregatedMeta = firstBatch.meta
-
-    // Remaining text/thinking batches go to extras with their own raw metadata
-    for (let i = 1; i < textBatches.length; i++) {
-      const b = textBatches[i]
-      extras.push({
-        msg: toSDKMessage(b.message),
-        raw: b.raw,
-      })
-    }
-
-    const aggregated = {
-      type: 'aggregated_text' as const,
-      messageId: mid,
-      kind: 'text',
-      chunkCount: aggregatedMeta.chunkCount,
-      reason: 'flush',
-    }
-
+    const firstMsg = toSDKMessage(firstDelta.message)
     return {
-      aggregated: { raw: aggregated, normalized: [firstMsg] } as FlushResult['aggregated'],
+      aggregated: {
+        raw: {
+          type: 'aggregated_text' as const,
+          messageId: firstDelta.meta.messageId,
+          kind: firstDelta.message.type === 'thinking' ? 'thinking' : 'text',
+          chunkCount: firstDelta.meta.chunkCount,
+          reason: 'flush',
+        },
+        normalized: [firstMsg],
+      } as FlushResult['aggregated'],
       extras,
     }
   }
 
   private _flushBuffer(): void {
     if (!this._buffer) return
-    // Capture metadata BEFORE resetting _currentMessageId
     const meta: OutputMeta = { chunkCount: this._chunkCount, messageId: this._currentMessageId }
     this._output.push({
       message: {
@@ -184,6 +179,8 @@ export class ChunkAggregator {
       isDelta: true,
     })
     this._buffer = ''
+    // Reset per-batch chunk counter
+    this._chunkCount = 0
   }
 }
 

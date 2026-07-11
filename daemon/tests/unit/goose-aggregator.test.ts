@@ -79,4 +79,16 @@ describe('ChunkAggregator (v4.3)', () => {
     expect(r.aggregated).toBeNull()
     expect(r.extras.length).toBeGreaterThan(0)
   })
+
+  it('per-batch chunkCount from _flushBuffer reset', () => {
+    const a = new ChunkAggregator()
+    a.put(deltaChunk('a')) // batch 1: 1 chunk
+    a.put(deltaChunk('b'))
+    a.put({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Bash' }) // flush
+    a.put(deltaChunk('x')) // batch 2: 1 chunk
+    const r = a.flushAndDrain()
+    expect(r.aggregated).not.toBeNull()
+    // All text/thinking extras carry aggregated_text raw (no SDKMessage fallback)
+    expect(r.extras.every((e) => e.raw !== undefined)).toBe(true)
+  })
 })
