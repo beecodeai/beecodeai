@@ -2,7 +2,7 @@
  * 单元测试 — WsTransport (v4.2 RPC 化)
  *
  * v4.2 新行为：
- *  - subscribe(sessionId, lastSeq?, lastUUID?) → Promise<{firstAvailableSeq, status}>
+ *  - subscribe(sessionId, lastSeq?, lastSeq?) → Promise<{firstAvailableSeq, status}>
  *  - unsubscribe(sessionId) → Promise<void>
  *  - 内部 wsCall<T>(type, payload, timeoutMs?) → Promise<T>
  *    生成 requestId、维护 inflight Map、超时拒绝、根据 *-response 帧匹配 resolve/reject

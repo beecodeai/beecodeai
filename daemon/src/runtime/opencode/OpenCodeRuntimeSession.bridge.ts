@@ -183,11 +183,13 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
               if (this._status === 'turn-running') this._status = 'idle'
               continue
             }
-            yield toSDKMessage({
-              type: 'result',
-              status: 'error',
-              text: err instanceof Error ? err.message : String(err),
-            })
+            yield wo(
+              toSDKMessage({
+                type: 'result',
+                status: 'error',
+                text: err instanceof Error ? err.message : String(err),
+              }),
+            )
             this._status = 'dead'
             return
           }

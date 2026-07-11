@@ -1,30 +1,33 @@
 /**
- * Chunk 聚合器 — 将 Goose 逐 token 的 session/update 事件合并为完整消息
+ * Chunk 聚合器 — Goose delta → RuntimeOutput (v4.3 带回 raw capture)
  *
- * Goose ACP 的 agent_message_chunk / agent_thought_chunk 以逐 token 增量推送。
- * Goose 已通过 _meta.goose.messageId 标记同一条消息的多个 chunk（PR #8788）。
- *
- * 聚合策略：
- * - 优先按 _meta.goose.messageId 聚合同一条消息（增量 concat）
- * - messageId 缺失时按连续同类型 chunk 聚合
- * - 非 text/thinking 事件（tool_call / plan 等）前自动 flush 缓冲到 output
- * - takeReady(): 只取已完成的 output，不 flush 当前缓冲（防 20ms 轮询打碎）
- * - flushAndDrain(): turn 结束 / history load 完成时 flush 缓冲 + 返回全部
- *
- * GooseRuntimeSession 和 history.ts 共用此模块。
+ * put(): 喂入 session/update 事件，text/thinking 累积，非 chunk 转到 output
+ * takeReady(): 取出非 chunk 事件的 RuntimeMessage[]（用于 polling 消费）
+ * takeRawChunk(): 取出单个原始 delta_chunk 事件（逐帧 raw-only yield）
+ * flushAndDrain(): flush 缓冲，返回聚合后的 RuntimeOutput（aggregated_text raw + 1 normalized sdk_message）
+ *                  以及非 text/thinking 的附加 normalized 消息
  */
 
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeMessage } from '../types'
+import { toSDKMessage } from '../types'
 import type { GooseSessionUpdate } from './converter'
 import { convertSessionUpdate } from './converter'
+
+export interface FlushResult {
+  /** 聚合输出：aggregated_text raw + normalized sdk_message（可能 null 若无聚合内容） */
+  aggregated: { raw: unknown; normalized: [SDKMessage] } | null
+  /** flush 产生的附加 normalized（tool_call/tool_result 等非 delta 事件 + 剩余的 thinking/text 分片） */
+  extras: SDKMessage[]
+}
 
 export class ChunkAggregator {
   private _currentMessageId: string | null = null
   private _currentKind: 'text' | 'thinking' | null = null
   private _buffer = ''
   private _output: RuntimeMessage[] = []
-  /** 累积的原始 delta_chunk 事件（逐帧保真） */
   private _rawChunks: GooseSessionUpdate[] = []
+  private _chunkCount = 0
 
   put(update: GooseSessionUpdate): void {
     const sessionUpdate = update.sessionUpdate as string | undefined
@@ -40,14 +43,13 @@ export class ChunkAggregator {
         sessionUpdate === 'agent_thought_chunk' ? 'thinking' : 'text'
       const messageId = extractMessageId(update)
 
-      // Track raw chunk event
       this._rawChunks.push(update)
+      this._chunkCount++
 
       if (messageId && this._currentMessageId === messageId && this._currentKind === kind) {
         this._buffer += content.text
         return
       }
-
       if (!messageId && this._currentKind === kind) {
         this._buffer += content.text
         return
@@ -80,27 +82,47 @@ export class ChunkAggregator {
     return result
   }
 
-  /** 取出并清空累积的原始 delta_chunk 事件 */
-  takeRawChunks(): GooseSessionUpdate[] {
-    const result = this._rawChunks
-    this._rawChunks = []
-    return result
+  /** 取出单个原始 delta_chunk 事件（逐帧 raw-only） */
+  takeRawChunk(): GooseSessionUpdate | null {
+    return this._rawChunks.shift() ?? null
   }
 
-  /** flush 缓冲 + 返回 { messages, chunkCount, messageId } */
-  flushAndDrain(): { messages: RuntimeMessage[]; chunkCount: number; messageId: string | null } {
+  /**
+   * flush 缓冲，返回聚合输出 + 附加消息。
+   * 聚合输出：aggregated_text raw + 1 条 normalized sdk_message
+   */
+  flushAndDrain(): FlushResult {
     this._flushBufferToOutput()
     const mid = this._currentMessageId
-    const count = this._rawChunks.length
+    const count = this._chunkCount
     this._currentMessageId = null
     this._currentKind = null
     this._rawChunks = []
-    const messages = this._output
-    this._output = []
-    return { messages, chunkCount: count, messageId: mid }
-  }
+    this._chunkCount = 0
 
-  // ─── private ──────────────────────────────────────────────────────────
+    const msgs = this._output
+    this._output = []
+
+    // 聚合所有 flush 产生的消息为一条 normalized sdk_message
+    const extras: SDKMessage[] = msgs.map(toSDKMessage)
+
+    // 构造 aggregated_text raw（N 条 delta → 1 条 aggregated）
+    const aggregated = {
+      type: 'aggregated_text' as const,
+      messageId: mid,
+      kind: 'text',
+      chunkCount: count,
+      reason: 'flush',
+    }
+
+    return {
+      aggregated: {
+        raw: aggregated,
+        normalized: [extras.shift()! as SDKMessage],
+      } as FlushResult['aggregated'],
+      extras,
+    }
+  }
 
   private _flushBufferToOutput(): void {
     if (this._buffer) {
@@ -113,7 +135,6 @@ export class ChunkAggregator {
   }
 }
 
-/** 从 update._meta.goose.messageId（顶层）提取 message ID */
 function extractMessageId(update: GooseSessionUpdate): string | undefined {
   const meta = update._meta as Record<string, unknown> | undefined
   if (!meta?.goose || typeof meta.goose !== 'object') return undefined

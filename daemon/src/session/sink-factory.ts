@@ -202,7 +202,22 @@ function determineRawContentType(raw: unknown): string {
     if (r.sessionUpdate === 'user_message_chunk') return 'user_prompt'
   }
 
-  // ThreadItem（Codex）
+  // ThreadItem（Codex）: 按 type 枚举识别
+  if (typeof r.type === 'string') {
+    const codexTypes = new Set([
+      'userMessage',
+      'agentMessage',
+      'reasoning',
+      'commandExecution',
+      'fileChange',
+      'mcpToolCall',
+      'webSearch',
+      'plan',
+    ])
+    if (codexTypes.has(r.type as string)) return 'thread_item'
+  }
+
+  // ThreadItem 无 type 字段但有标志字段（兼容旧格式）
   if (r.changes || r.command) return 'thread_item'
 
   // KimiCode delta event

@@ -2,7 +2,7 @@
  * 单元测试 — handlers/ws-stream (v4.2)
  *
  * v4.2 RPC 化 WS 控制帧：
- *  - subscribe {type, requestId, sessionId, lastSeq?, lastUUID?}
+ *  - subscribe {type, requestId, sessionId, lastSeq?, lastSeq?}
  *    → subscribe-response {type, requestId, ok:true, result:{firstAvailableSeq, status}}
  *      或 {type, requestId, ok:false, error:{code, message}}
  *  - unsubscribe {type, requestId, sessionId}

@@ -14,6 +14,7 @@ import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { ChunkAggregator } from './chunk-aggregator'
 import type { SessionUpdateHandler } from './client-connection'
+import type { GooseSessionUpdate } from './converter'
 import type { TerminalManager } from './terminal-manager'
 
 export interface GooseSessionInit {
@@ -108,17 +109,13 @@ export class GooseRuntimeSession implements IRuntimeSession {
           .prompt({ sessionId: this.extSessionId, prompt: [{ type: 'text', text }] })
           .then((result) => {
             const flushed = aggregator.flushAndDrain()
-            for (const rm of flushed.messages) {
-              pendingMessages.push(toSDKMessage(rm))
-            }
-            // 产 �� aggregated_text raw + 后续 normalized (injected as first pending)
-            if (flushed.messageId || flushed.chunkCount > 0) {
-              pendingMessages.unshift({
-                __aggregated_text__: true,
-                messageId: flushed.messageId,
-                chunkCount: flushed.chunkCount,
-                kind: 'text',
+            if (flushed.aggregated) {
+              pendingMessages.push({
+                __flush_aggregated__: flushed.aggregated,
               } as unknown as SDKMessage)
+            }
+            for (const extra of flushed.extras) {
+              pendingMessages.push(extra)
             }
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled') {
@@ -141,8 +138,13 @@ export class GooseRuntimeSession implements IRuntimeSession {
           })
           .catch((err) => {
             const flushed = aggregator.flushAndDrain()
-            for (const rm of flushed.messages) {
-              pendingMessages.push(toSDKMessage(rm))
+            if (flushed.aggregated) {
+              pendingMessages.push({
+                __flush_aggregated__: flushed.aggregated,
+              } as unknown as SDKMessage)
+            }
+            for (const extra of flushed.extras) {
+              pendingMessages.push(extra)
             }
             const msg = err instanceof Error ? err.message : String(err)
             pendingMessages.push(toSDKMessage({ type: 'result', status: 'error', text: msg }))
@@ -153,24 +155,19 @@ export class GooseRuntimeSession implements IRuntimeSession {
           for (const rm of aggregator.takeReady()) {
             pendingMessages.push(toSDKMessage(rm))
           }
-          // Yield raw-only RuntimeOutput for each delta_chunk event (single raw per envelope)
-          for (const chunk of aggregator.takeRawChunks()) {
+          // Yield raw-only for each delta_chunk
+          for (
+            let chunk = aggregator.takeRawChunk();
+            chunk !== null;
+            chunk = aggregator.takeRawChunk()
+          ) {
             yield { raw: chunk, normalized: [] }
           }
           while (pendingMessages.length > 0) {
             const msg = pendingMessages.shift()!
             const raw = msg as unknown as Record<string, unknown>
-            if (raw.__aggregated_text__) {
-              yield {
-                raw: {
-                  type: 'aggregated_text',
-                  messageId: raw.messageId,
-                  kind: raw.kind,
-                  chunkCount: raw.chunkCount,
-                  reason: 'turn_completed',
-                },
-                normalized: pendingMessages.length > 0 ? [pendingMessages.shift()!] : [],
-              }
+            if (raw.__flush_aggregated__) {
+              yield raw.__flush_aggregated__ as { raw: unknown; normalized: [SDKMessage] }
             } else {
               yield { raw: msg, normalized: [msg] }
             }
@@ -182,8 +179,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
         const flushed = aggregator.flushAndDrain()
-        for (const rm of flushed.messages) {
-          pendingMessages.push(toSDKMessage(rm))
+        if (flushed.aggregated) {
+          yield flushed.aggregated
+        }
+        for (const extra of flushed.extras) {
+          yield { raw: extra, normalized: [extra] }
         }
         while (pendingMessages.length > 0) {
           const msg = pendingMessages.shift()!
