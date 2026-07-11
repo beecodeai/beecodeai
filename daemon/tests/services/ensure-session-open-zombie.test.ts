@@ -70,15 +70,6 @@ vi.mock('../../src/db/model-providers', () => ({
   })),
 }))
 
-// Agent options
-vi.mock('../../src/services/agent-options', () => ({
-  buildAgentSdkOptions: vi.fn(async () => ({
-    model: 'claude-test',
-    pathToClaudeCodeExecutable: '/usr/bin/true',
-    cwd: '/tmp/w',
-  })),
-}))
-
 // Claude SDK
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   query: vi.fn(() => ({
