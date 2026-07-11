@@ -119,7 +119,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
               })
             }
             for (const extra of flushed.extras) {
-              pendingMessages.push({ kind: 'sdk', msg: extra })
+              pendingMessages.push({ kind: 'sdk', msg: extra.msg, raw: extra.raw })
             }
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled') {
@@ -159,7 +159,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
               })
             }
             for (const extra of flushed.extras) {
-              pendingMessages.push({ kind: 'sdk', msg: extra })
+              pendingMessages.push({ kind: 'sdk', msg: extra.msg, raw: extra.raw })
             }
             const msg = err instanceof Error ? err.message : String(err)
             pendingMessages.push({
@@ -222,7 +222,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
           yield flushed.aggregated
         }
         for (const extra of flushed.extras) {
-          yield { raw: extra, normalized: [extra] }
+          yield { raw: extra.raw ?? extra.msg, normalized: [extra.msg] }
         }
         while (pendingMessages.length > 0) {
           const item = pendingMessages.shift()!

@@ -22,9 +22,15 @@ export interface BatchItem {
   isDelta: boolean
 }
 
+/** A flushed item carrying message + optional raw fact */
+export interface FlushItem {
+  msg: SDKMessage
+  raw?: GooseSessionUpdate
+}
+
 export interface FlushResult {
   aggregated: { raw: unknown; normalized: [SDKMessage] } | null
-  extras: SDKMessage[]
+  extras: FlushItem[]
 }
 
 export class ChunkAggregator {
@@ -129,28 +135,38 @@ export class ChunkAggregator {
     const textBatches = batches.filter((b) => b.isDelta)
     const nonDeltaBatches = batches.filter((b) => !b.isDelta)
 
-    // Non-delta go to extras
-    const extras: SDKMessage[] = nonDeltaBatches.map((b) => toSDKMessage(b.message))
+    // Non-delta → extras with raw preserved
+    const extras: FlushItem[] = nonDeltaBatches.map((b) => ({
+      msg: toSDKMessage(b.message),
+      raw: b.raw,
+    }))
 
-    // Text/thinking → aggregated_text
-    if (textBatches.length === 0) {
-      return { aggregated: null, extras }
+    if (textBatches.length === 0) return { aggregated: null, extras }
+
+    // Text/thinking: first becomes aggregated_text, rest become extras with their own meta
+    const firstBatch = textBatches[0]
+    const firstMsg = toSDKMessage(firstBatch.message)
+    const aggregatedMeta = firstBatch.meta
+
+    // Remaining text/thinking batches go to extras with their own raw metadata
+    for (let i = 1; i < textBatches.length; i++) {
+      const b = textBatches[i]
+      extras.push({
+        msg: toSDKMessage(b.message),
+        raw: b.raw,
+      })
     }
-
-    const textMsgs = textBatches.map((b) => toSDKMessage(b.message))
-    const first = textMsgs.shift()!
-    extras.push(...textMsgs) // remaining text/thinking go to extras
 
     const aggregated = {
       type: 'aggregated_text' as const,
       messageId: mid,
       kind: 'text',
-      chunkCount: count,
+      chunkCount: aggregatedMeta.chunkCount,
       reason: 'flush',
     }
 
     return {
-      aggregated: { raw: aggregated, normalized: [first] } as FlushResult['aggregated'],
+      aggregated: { raw: aggregated, normalized: [firstMsg] } as FlushResult['aggregated'],
       extras,
     }
   }
