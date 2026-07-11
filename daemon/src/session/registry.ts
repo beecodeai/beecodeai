@@ -315,14 +315,15 @@ export class SessionRegistry {
     const entry = this.entries.get(sessionId)
     if (!entry?.store) return
     try {
-      const content = JSON.stringify({ role: 'user', content: text })
+      const rawContent = JSON.stringify({ role: 'user', content: text })
+      const normContent = JSON.stringify({ type: 'user', message: { role: 'user', content: text } })
       const result = entry.store.append(
         {
           runtimeType: entry.runtimeType,
           kind: 'raw',
           contentType: 'user_prompt',
           refSeq: null,
-          content,
+          content: rawContent,
         },
         [
           {
@@ -330,7 +331,7 @@ export class SessionRegistry {
             kind: 'normalized',
             contentType: 'sdk_message',
             refSeq: null,
-            content,
+            content: normContent,
           },
         ],
       )
