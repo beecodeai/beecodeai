@@ -3,6 +3,8 @@
  *
  * 验证每轮 promptAsync 都携带 system 字段
  * （OpenCode 的 system 是 per-user-message，不复用历史）
+ *
+ * 输入通过 prompt() push（V1 新版 API），不再通过构造参数传递。
  */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -56,6 +58,23 @@ const dummyContext: AgentContext = {
   },
 }
 
+/** 通过 prompt() push 输入并 drain messages() */
+async function drainMessages(
+  session: OpenCodeRuntimeSession,
+  inputs: string[],
+): Promise<unknown[]> {
+  for (const text of inputs) {
+    await session.prompt({ text })
+  }
+  await session.close()
+
+  const msgs: unknown[] = []
+  for await (const msg of session.messages()) {
+    msgs.push(msg)
+  }
+  return msgs
+}
+
 describe('OpenCodeRuntimeSession — system prompt injection', () => {
   it('首轮 promptAsync 携带 system 字段', async () => {
     const { client, promptAsyncSpy } = mockClient()
@@ -64,12 +83,11 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
       sessionId: 's1',
       opencodeSessionId: 'ses_test',
       client: client as never,
-      input: (async function* () {
-        yield { type: 'user', message: { role: 'user', content: 'hello' } } as never
-      })(),
       agentContext: dummyContext,
     })
 
+    await session.prompt({ text: 'hello' })
+    await session.close()
     for await (const _ of session.messages()) {
       // drain
     }
@@ -88,13 +106,12 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
       sessionId: 's2',
       opencodeSessionId: 'ses_test',
       client: client as never,
-      input: (async function* () {
-        yield { type: 'user', message: { role: 'user', content: 'turn 1' } } as never
-        yield { type: 'user', message: { role: 'user', content: 'turn 2' } } as never
-      })(),
       agentContext: dummyContext,
     })
 
+    await session.prompt({ text: 'turn 1' })
+    await session.prompt({ text: 'turn 2' })
+    await session.close()
     for await (const _ of session.messages()) {
       // drain all turns
     }
@@ -119,12 +136,11 @@ describe('OpenCodeRuntimeSession — system prompt injection', () => {
       sessionId: 's3',
       opencodeSessionId: 'ses_test',
       client: client as never,
-      input: (async function* () {
-        yield { type: 'user', message: { role: 'user', content: 'hello' } } as never
-      })(),
       // agentContext 未提供
     })
 
+    await session.prompt({ text: 'hello' })
+    await session.close()
     for await (const _ of session.messages()) {
       // drain
     }
@@ -166,15 +182,9 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
       sessionId: 's_err',
       opencodeSessionId: 'ses_test',
       client: client as never,
-      input: (async function* () {
-        yield { type: 'user', message: { role: 'user', content: 'hi' } } as never
-      })(),
     })
 
-    const messages: unknown[] = []
-    for await (const msg of session.messages()) {
-      messages.push(msg)
-    }
+    const messages = await drainMessages(session, ['hi'])
 
     // 应该产出 error result，不是 success
     const resultMsgs = messages.filter((m) => (m as Record<string, unknown>).type === 'result')
@@ -195,15 +205,9 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
       sessionId: 's_ok',
       opencodeSessionId: 'ses_test',
       client: client as never,
-      input: (async function* () {
-        yield { type: 'user', message: { role: 'user', content: 'hi' } } as never
-      })(),
     })
 
-    const messages: unknown[] = []
-    for await (const msg of session.messages()) {
-      messages.push(msg)
-    }
+    const messages = await drainMessages(session, ['hi'])
 
     const resultMsgs = messages.filter((m) => (m as Record<string, unknown>).type === 'result')
     expect(resultMsgs).toHaveLength(1)
@@ -241,15 +245,9 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
       sessionId: 's_warn',
       opencodeSessionId: 'ses_test',
       client: client as never,
-      input: (async function* () {
-        yield { type: 'user', message: { role: 'user', content: 'hi' } } as never
-      })(),
     })
 
-    const messages: unknown[] = []
-    for await (const msg of session.messages()) {
-      messages.push(msg)
-    }
+    const messages = await drainMessages(session, ['hi'])
 
     // 已收到 parts，不触发 error result
     const resultMsgs = messages.filter((m) => (m as Record<string, unknown>).type === 'result')
