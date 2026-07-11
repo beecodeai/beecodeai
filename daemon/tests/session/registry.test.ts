@@ -352,7 +352,7 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
     registry.openSession({ sessionId: 's1', runtimeSession: makeMockRuntimeSession() })
     // 提前持有 buffer 引用：markSessionFailed 会清理 entry，之后 registry.get 返回 undefined
-    const buffer = registry.get('s1')!.buffer
+    const _buffer = registry.get('s1')!.buffer
 
     // 挂一个 driver，验证 markSessionFailed 会取消它
     let driverCancelled = false

@@ -14,7 +14,6 @@ import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { ChunkAggregator } from './chunk-aggregator'
 import type { SessionUpdateHandler } from './client-connection'
-import type { GooseSessionUpdate } from './converter'
 import type { TerminalManager } from './terminal-manager'
 
 export interface GooseSessionInit {

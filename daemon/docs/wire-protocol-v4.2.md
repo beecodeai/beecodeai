@@ -79,7 +79,7 @@ v4.1 → v4.2 没有 HTTP RPC 方法层面的变更。
 
 | 帧类型 | 形状 | 说明 |
 |---|---|---|
-| `subscribe` | `{ type, requestId, sessionId, lastSeq?, lastUUID? }` | 订阅 session 事件流，**requestId 必填** |
+| `subscribe` | `{ type, requestId, sessionId, lastSeq?, lastSeq? }` | 订阅 session 事件流，**requestId 必填** |
 | `unsubscribe` | `{ type, requestId, sessionId }` | 取消订阅，**requestId 必填** |
 | `ping` | `{ type:'ping' }` | 心跳，不需要 requestId |
 
