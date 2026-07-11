@@ -18,7 +18,6 @@ import {
   TaskUpdateStageParamsSchema,
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
-import { cleanupTaskResources } from '../services/data-source-materializer'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
@@ -74,11 +73,8 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
     broadcastTaskCreated(TaskRowSchema.parse(newTask))
   }
 
-  // 4. 清理任务级资源目录（best-effort，不影响主流程）
-  cleanupTaskResources(params.id)
-  if (newTask) {
-    cleanupTaskResources(newTask.id)
-  }
+  // 注：task 数据（workdirs/data-sources/sessions）不在 close 时清理，
+  // 由 TTL 清理器（task-data-cleaner）按 closed_at + TTL 统一删除整个 tasks/{taskId}。
 
   const updatedTask = getTask(db, params.id)
   return TaskRowSchema.parse(updatedTask)

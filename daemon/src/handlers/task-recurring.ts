@@ -15,7 +15,6 @@ import type { HandlerCtx, RpcHandler } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { TaskTriggerParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
-import { cleanupTaskResources } from '../services/data-source-materializer'
 import { calculateNextRunAt } from '../services/recurring-rule'
 import { triggerRecurringTask } from '../services/recurring-task'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
@@ -152,11 +151,7 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
     broadcastTaskCreated(TaskRowSchema.parse(newTask))
   }
 
-  // 4. 清理任务级资源目录（best-effort）
-  cleanupTaskResources(taskId)
-  if (newTask) {
-    cleanupTaskResources(newTask.id)
-  }
+  // 注：task 数据不在 close/滚动时清理，由 TTL 清理器统一按 closed_at + TTL 删除。
 }
 
 /**

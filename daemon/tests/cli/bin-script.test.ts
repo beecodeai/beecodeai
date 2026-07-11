@@ -6,7 +6,7 @@
  * 防回归背景：
  *  历史上 `bin/beecodeai` 用 `node --import tsx` 加载 TypeScript，其中 `tsx` 是
  *  bare specifier，Node.js 从 CWD 向上查找 node_modules。Agent 子进程 CWD 是
- *  workdir（~/.beecodeai/workdirs/...），那里没有 node_modules，导致
+ *  workdir（~/.beecodeai/tasks/{taskId}/workdirs/{agentId}/...），那里没有 node_modules，导致
  *  `ERR_MODULE_NOT_FOUND: Cannot find package 'tsx'`。
  *
  * 修复后改用项目内 `node_modules/.bin/tsx`（绝对路径，CWD 无关），本测试守护
