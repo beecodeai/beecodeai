@@ -15,8 +15,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
   return { ...actual }
 })
 
-import type { RuntimeResourceScope } from '../../src/resources/interface'
-import { buildAgentSdkOptions } from '../../src/services/agent-options'
+import type { RuntimeResourceScope } from '../../../src/resources/interface'
+import { buildAgentSdkOptions } from '../../../src/runtime/claude/options'
 
 function fakeScope(): RuntimeResourceScope {
   return {

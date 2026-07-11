@@ -1,17 +1,17 @@
 /**
  * ClaudeRuntime — IRuntime 的 Claude SDK 实现
  *
- * createSession() 内部调用 buildAgentSdkOptions 构建 Claude SDK Options，
+ * createSession() 内部调用本地 options.ts 构建 Claude SDK Options，
  * 然后创建 ClaudeRuntimeSession（SDK query() 包装）。
  */
 
 import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeCapabilities } from '../../resources/interface'
-import { buildAgentSdkOptions } from '../../services/agent-options'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import { buildReplyReminderStopHooks } from '../../services/reply-reminder'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { ClaudeRuntimeSession } from './ClaudeRuntimeSession'
+import { buildAgentSdkOptions } from './options'
 
 /**
  * Claude 资源管控能力声明。
