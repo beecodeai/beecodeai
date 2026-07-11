@@ -2,7 +2,11 @@
 
 - **版本**：v1.0
 - **日期**：2026-06-27
-- **状态**：规划（未实施）
+- **状态**：⚠️ 历史文档 — 已废弃，不再更新。当前实现见 PR #262 (per-session SQLite message store)。
+
+---
+
+**⚠️ 本文件中的 History 架构（`getSessionMessages + injectSubagentMessages`、`history.ts`、`getAfterSeq`）已被 per-session SQLite store 替代。当前架构以 store 为唯一事实源，history 与 realtime 同源。详见 `src/session/message-store/`。**
 
 ---
 

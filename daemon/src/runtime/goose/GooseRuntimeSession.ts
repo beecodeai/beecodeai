@@ -171,7 +171,19 @@ export class GooseRuntimeSession implements IRuntimeSession {
 
         while (this._status === 'turn-running') {
           for (const rm of aggregator.takeReady()) {
-            pendingMessages.push({ kind: 'sdk', msg: toSDKMessage(rm) })
+            // Text/thinking are aggregated results → emit as aggregated_text raw + normalized
+            if (rm.type === 'text' || rm.type === 'thinking') {
+              const msg = toSDKMessage(rm)
+              pendingMessages.push({
+                kind: 'aggregated',
+                payload: {
+                  raw: { type: 'aggregated_text', kind: rm.type, reason: 'batch' },
+                  normalized: [msg],
+                },
+              })
+            } else {
+              pendingMessages.push({ kind: 'sdk', msg: toSDKMessage(rm) })
+            }
           }
           // Yield raw-only for each delta_chunk
           for (
