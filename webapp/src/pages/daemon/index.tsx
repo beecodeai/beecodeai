@@ -1,144 +1,100 @@
 /**
- * Daemon 管理页面
+ * 系统页
  *
- * 展示 daemon 内部状态 + 系统内存 + Session 内存。
+ * 展示 daemon cgroup 资源管控：整体健康 + daemon 级压力/额度 +
+ * 各活跃会话的 CPU/内存/IO/进程 + 隔离/熔断状态 + 一键关闭释放。
+ *
+ * 数据为按需快照（打开拉一次 + 手动刷新，不做网络轮询）；
+ * 顶部标注"更新于 X"提示时效，真正的实时兜底是后端自动熔断。
  */
 
 import {
-  BarChart3,
   ChevronDown,
   ChevronRight,
   Cpu,
+  Gauge,
   Layers,
   Loader2,
   RefreshCw,
   Server,
+  ShieldAlert,
+  ShieldCheck,
   Terminal,
-  X,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
-import { getRuntimeLabel } from '@/lib/runtime-labels'
-import type { DaemonInfo, DaemonMemory, DaemonMemorySession } from '@/lib/sdk/modules/daemon'
-import { cn } from '@/lib/utils'
+import type { DaemonInfo, DaemonResource } from '@/lib/sdk/modules/daemon'
 import { getClient } from '@/services/agent-client'
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-const GB = 1024 * 1024 * 1024
-const MB = 1024 * 1024
-
-function formatBytes(bytes: number): string {
-  if (bytes >= GB) return `${(bytes / GB).toFixed(1)} GB`
-  if (bytes >= MB) return `${Math.round(bytes / MB)} MB`
-  return `${Math.round(bytes / 1024)} KB`
-}
-
-function formatUptime(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  return `${h}h ${m}m`
-}
-
-function memoryBarColor(pct: number): string {
-  if (pct > 0.8) return 'bg-destructive'
-  if (pct > 0.5) return 'bg-yellow-500'
-  return 'bg-primary'
-}
-
-// ============================================================================
-// DaemonPage
-// ============================================================================
+import { HealthBanner, InfoRow, PsiPill } from './overview'
+import {
+  deriveHealth,
+  formatAgo,
+  formatBytes,
+  formatCores,
+  formatUptime,
+  sortSessions,
+} from './resource-format'
+import { SessionResourceRow } from './session-resource-row'
 
 export function DaemonPage() {
   const navigate = useNavigate()
   const [info, setInfo] = useState<DaemonInfo | null>(null)
-  const [memory, setMemory] = useState<DaemonMemory | null>(null)
+  const [resource, setResource] = useState<DaemonResource | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [showUnattributed, setShowUnattributed] = useState(false)
+  const [showInfo, setShowInfo] = useState(false)
   const [closingSessions, setClosingSessions] = useState<Set<string>>(new Set())
-  const visibleRef = useRef(true)
-  const memoryIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  // ── fetch info ──────────────────────────────────────────────────────
+  const [fetchedAt, setFetchedAt] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
 
   const fetchInfo = useCallback(async () => {
+    const client = getClient()
+    if (!client) return
+    setInfo(await client.daemon.info())
+  }, [])
+
+  const fetchResource = useCallback(async () => {
     setError(null)
-    try {
-      const client = getClient()
-      if (!client) {
-        setError('未连接 daemon')
-        return
-      }
-      setInfo(await client.daemon.info())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '获取信息失败')
+    const client = getClient()
+    if (!client) {
+      setError('未连接 daemon')
+      return
     }
+    setResource(await client.daemon.resource())
+    setFetchedAt(Date.now())
   }, [])
 
-  // ── fetch memory ────────────────────────────────────────────────────
-
-  const fetchMemory = useCallback(async () => {
-    try {
-      const client = getClient()
-      if (!client) return
-      setMemory(await client.daemon.memory())
-    } catch {
-      // memory fetch 静默失败，不影响 daemon info 展示
-    }
-  }, [])
-
-  // ── init + auto-refresh ─────────────────────────────────────────────
-
+  // 初次加载：拉 info + resource，不做网络轮询
   useEffect(() => {
     let cancelled = false
-    async function init() {
-      await Promise.all([fetchInfo(), fetchMemory()])
-      if (!cancelled) setLoading(false)
-    }
-    init()
-
-    // 10s auto-refresh when page is visible
-    const startInterval = () => {
-      if (memoryIntervalRef.current) clearInterval(memoryIntervalRef.current)
-      memoryIntervalRef.current = setInterval(() => {
-        if (visibleRef.current) fetchMemory()
-      }, 10_000)
-    }
-    startInterval()
-
-    const handleVisibility = () => {
-      visibleRef.current = document.visibilityState === 'visible'
-      if (visibleRef.current) {
-        fetchMemory()
-        startInterval()
-      } else if (memoryIntervalRef.current) {
-        clearInterval(memoryIntervalRef.current)
-        memoryIntervalRef.current = null
+    void (async () => {
+      try {
+        await Promise.all([fetchInfo(), fetchResource()])
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : '获取资源失败')
+      } finally {
+        if (!cancelled) setLoading(false)
       }
-    }
-    document.addEventListener('visibilitychange', handleVisibility)
-
+    })()
+    // 仅刷新"更新于 X"相对时间标签，不拉数据
+    const ticker = setInterval(() => setNow(Date.now()), 30_000)
     return () => {
       cancelled = true
-      document.removeEventListener('visibilitychange', handleVisibility)
-      if (memoryIntervalRef.current) clearInterval(memoryIntervalRef.current)
+      clearInterval(ticker)
     }
-  }, [fetchInfo, fetchMemory])
+  }, [fetchInfo, fetchResource])
 
-  // ── close session ───────────────────────────────────────────────────
+  const handleRefresh = useCallback(() => {
+    setNow(Date.now())
+    void fetchResource().catch((e) => setError(e instanceof Error ? e.message : '刷新失败'))
+  }, [fetchResource])
 
   async function handleCloseSession(sessionId: string) {
-    if (!window.confirm('确定要关闭此 Session？对应 Agent 会停止运行。')) return
+    if (!window.confirm('关闭会话？将优雅停止并强制释放其占用的 CPU/内存/进程。')) return
     setClosingSessions((prev) => new Set(prev).add(sessionId))
     try {
       const client = getClient()
@@ -147,8 +103,8 @@ export function DaemonPage() {
         return
       }
       await client.session.close({ id: sessionId })
-      toast.success('Session 已关闭')
-      await fetchMemory()
+      toast.success('会话已关闭')
+      await fetchResource()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '关闭失败')
     } finally {
@@ -160,46 +116,29 @@ export function DaemonPage() {
     }
   }
 
-  // ── computed values ─────────────────────────────────────────────────
-
-  // sessions 按 workdir 展开，同 workdir 多 session 共享一份 RSS → 去重求和
-  const sessionsTotalRss = memory
-    ? [...new Map(memory.sessions.map((s) => [s.workdir, s.rss_bytes] as const)).values()].reduce(
-        (a, b) => a + b,
-        0,
-      )
-    : 0
-  const daemonManagedTotal = memory
-    ? memory.daemon.rss_bytes + sessionsTotalRss + memory.unattributed.rss_bytes
-    : 0
-
-  const maxSessionRss = memory ? Math.max(0, ...memory.sessions.map((s) => s.rss_bytes)) : 0
-  const uniqueWorkdirCount = memory ? new Set(memory.sessions.map((s) => s.workdir)).size : 0
-
-  // =====================================================================
-  // Render
-  // =====================================================================
+  const health = resource ? deriveHealth(resource) : null
+  const sessions = resource ? sortSessions(resource.sessions) : []
 
   return (
     <PageLayout>
-      <PageHeader title="Daemon 管理" backButton />
+      <PageHeader title="系统" backButton />
 
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {loading && (
-          <div className="flex items-center justify-center min-h-[40vh]">
+          <div className="flex min-h-[40vh] items-center justify-center">
             <Loader2 size={24} className="animate-spin text-muted-foreground" />
           </div>
         )}
 
         {!loading && error && (
-          <div className="flex flex-col items-center justify-center min-h-[40vh] gap-3 px-6">
+          <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 px-6">
             <p className="text-sm text-muted-foreground">{error}</p>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 setLoading(true)
-                void Promise.all([fetchInfo(), fetchMemory()]).finally(() => setLoading(false))
+                void Promise.all([fetchInfo(), fetchResource()]).finally(() => setLoading(false))
               }}
             >
               重试
@@ -207,242 +146,114 @@ export function DaemonPage() {
           </div>
         )}
 
-        {!loading && !error && (
+        {!loading && !error && resource && health && (
           <div className="animate-page-enter">
-            {/* ── 基本信息 ──────────────────────────────────────────── */}
-            {info && (
-              <>
-                <div className="divide-y divide-border">
-                  <InfoRow icon={Server} label="版本" value={info.version} />
-                  <InfoRow icon={Cpu} label="运行时长" value={formatUptime(info.uptime)} />
-                  <InfoRow icon={Terminal} label="PID" value={String(info.pid)} />
-                  <InfoRow icon={Terminal} label="Node.js" value={info.nodeVersion} />
-                </div>
-                <div className="h-2 bg-muted" />
-              </>
-            )}
+            {/* ── 健康横幅 ── */}
+            <HealthBanner level={health.level} text={health.text} />
 
-            {/* ── 系统内存 ──────────────────────────────────────────── */}
-            {memory && (
-              <>
-                <div className="px-4 py-3 border-b border-border">
-                  <h2 className="text-sm font-semibold text-foreground">系统内存</h2>
+            {/* ── daemon 概览 ── */}
+            <div className="divide-y divide-border">
+              <InfoRow
+                icon={resource.isolation === 'cgroup' ? ShieldCheck : ShieldAlert}
+                label="隔离"
+                value={
+                  resource.isolation === 'cgroup'
+                    ? 'cgroup 隔离生效'
+                    : `降级：${resource.fallback_reason ?? '未知'}`
+                }
+              />
+              <div className="flex items-center gap-3 px-4 py-3">
+                <Gauge size={18} className="shrink-0 text-muted-foreground" />
+                <span className="shrink-0 text-[15px] text-foreground/70">系统压力</span>
+                <div className="flex flex-1 items-center justify-end gap-3">
+                  <PsiPill label="内存" level={resource.guard.psi.memory} />
+                  <PsiPill label="IO" level={resource.guard.psi.io} />
                 </div>
-                <div className="px-4 py-4">
-                  <div className="h-5 bg-muted rounded-full overflow-hidden mb-2">
-                    <div
-                      className={cn(
-                        'h-full rounded-full transition-all',
-                        memoryBarColor(memory.system.used_bytes / memory.system.total_bytes),
-                      )}
-                      style={{
-                        width: `${Math.min(100, (memory.system.used_bytes / memory.system.total_bytes) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                  <p className="text-xs text-muted-foreground text-center">
-                    已用 {formatBytes(memory.system.used_bytes)} / 共{' '}
-                    {formatBytes(memory.system.total_bytes)}
-                  </p>
-                </div>
-                <div className="divide-y divide-border">
-                  <InfoRow
-                    icon={Server}
-                    label="Daemon 自身"
-                    value={formatBytes(memory.daemon.rss_bytes)}
-                  />
-                  <InfoRow
-                    icon={BarChart3}
-                    label="管辖总量"
-                    value={formatBytes(daemonManagedTotal)}
-                  />
-                </div>
-                <div className="h-2 bg-muted" />
-              </>
-            )}
+              </div>
+              <InfoRow
+                icon={Cpu}
+                label="Daemon 额度"
+                value={`CPU ${formatCores(resource.guard.limits.cpu_cores)} 核 · 内存 ${formatBytes(resource.guard.limits.memory_high_bytes)}/${formatBytes(resource.guard.limits.memory_max_bytes)}`}
+              />
+              <InfoRow
+                icon={Layers}
+                label="活跃会话"
+                value={String(resource.active_session_count)}
+              />
+            </div>
 
-            {/* ── Runtime ──────────────────────────────────────────── */}
-            {info && (
-              <>
-                <div className="px-4 py-3 border-b border-border">
-                  <h2 className="text-sm font-semibold text-foreground">Runtime</h2>
-                </div>
-                <div className="divide-y divide-border">
-                  <InfoRow
-                    icon={Layers}
-                    label="已注册"
-                    value={info.registeredRuntimes.join(', ') || '(无)'}
-                  />
-                  <InfoRow
-                    icon={Layers}
-                    label="支持"
-                    value={info.supportedRuntimes?.join(', ') || ''}
-                  />
-                </div>
-                <div className="h-2 bg-muted" />
-              </>
-            )}
-
-            {/* ── Session 内存 ──────────────────────────────────────── */}
-            {memory && memory.sessions.length > 0 && (
-              <>
-                <div className="px-4 py-3 border-b border-border">
-                  <h2 className="text-sm font-semibold text-foreground">
-                    Session · {uniqueWorkdirCount} 个 · {formatBytes(sessionsTotalRss)}
-                  </h2>
-                </div>
-                <div className="divide-y divide-border">
-                  {memory.sessions.map((s) => (
-                    <SessionRow
-                      key={s.session_id}
-                      session={s}
-                      baseRss={maxSessionRss || daemonManagedTotal || 1}
-                      closing={closingSessions.has(s.session_id)}
-                      onClose={() => handleCloseSession(s.session_id)}
-                      onClick={() => navigate(`/home/tasks/${s.task_id}`)}
-                    />
-                  ))}
-                </div>
-                <div className="h-2 bg-muted" />
-              </>
-            )}
-
-            {/* ── 未归属 ────────────────────────────────────────────── */}
-            {memory && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShowUnattributed(!showUnattributed)}
-                  className="w-full flex items-center gap-2 px-4 py-3 border-b border-border text-left"
-                >
-                  {showUnattributed ? (
-                    <ChevronDown size={16} className="text-muted-foreground" />
-                  ) : (
-                    <ChevronRight size={16} className="text-muted-foreground" />
-                  )}
-                  <h2 className="text-sm font-semibold text-foreground">
-                    未归属 · {formatBytes(memory.unattributed.rss_bytes)}
-                  </h2>
-                </button>
-                {showUnattributed && (
-                  <div className="px-4 py-3 text-sm text-muted-foreground">
-                    <p>
-                      {memory.unattributed.process_count} 个进程，
-                      {formatBytes(memory.unattributed.rss_bytes)}
-                    </p>
-                    <p className="text-xs mt-1 opacity-70">{memory.unattributed.note}</p>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* ── Refresh ───────────────────────────────────────────── */}
-            <div className="px-4 py-4">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full"
-                onClick={() => {
-                  void Promise.all([fetchInfo(), fetchMemory()])
-                }}
-              >
+            {/* 快照时效 + 刷新 */}
+            <div className="flex items-center justify-between px-4 py-2">
+              <span className="text-xs text-muted-foreground">
+                {fetchedAt > 0 ? `更新于 ${formatAgo(now - fetchedAt)}` : ''}
+              </span>
+              <Button variant="ghost" size="sm" onClick={handleRefresh}>
                 <RefreshCw size={14} className="mr-1.5" />
                 刷新
               </Button>
             </div>
+
+            <div className="h-2 bg-muted" />
+
+            {/* ── 会话资源列表 ── */}
+            <div className="border-b border-border px-4 py-3">
+              <h2 className="text-sm font-semibold text-foreground">
+                会话 · {sessions.length} 个 · 按 CPU 降序
+              </h2>
+            </div>
+            {sessions.length === 0 ? (
+              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                当前没有活跃会话
+              </p>
+            ) : (
+              <div className="divide-y divide-border">
+                {sessions.map((s) => (
+                  <SessionResourceRow
+                    key={s.session_id}
+                    session={s}
+                    closing={closingSessions.has(s.session_id)}
+                    onClose={() => handleCloseSession(s.session_id)}
+                    onClick={() => navigate(`/home/tasks/${s.task_id}`)}
+                  />
+                ))}
+              </div>
+            )}
+
+            <div className="h-2 bg-muted" />
+
+            {/* ── Daemon 信息（折叠） ── */}
+            {info && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowInfo(!showInfo)}
+                  className="flex w-full items-center gap-2 border-b border-border px-4 py-3 text-left"
+                >
+                  {showInfo ? (
+                    <ChevronDown size={16} className="text-muted-foreground" />
+                  ) : (
+                    <ChevronRight size={16} className="text-muted-foreground" />
+                  )}
+                  <h2 className="text-sm font-semibold text-foreground">Daemon 信息</h2>
+                </button>
+                {showInfo && (
+                  <div className="divide-y divide-border">
+                    <InfoRow icon={Server} label="版本" value={info.version} />
+                    <InfoRow icon={Cpu} label="运行时长" value={formatUptime(info.uptime)} />
+                    <InfoRow icon={Terminal} label="PID" value={String(info.pid)} />
+                    <InfoRow icon={Terminal} label="Node.js" value={info.nodeVersion} />
+                    <InfoRow
+                      icon={Layers}
+                      label="Runtime"
+                      value={info.registeredRuntimes.join(', ') || '(无)'}
+                    />
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>
     </PageLayout>
-  )
-}
-
-// ============================================================================
-// InfoRow
-// ============================================================================
-
-function InfoRow({
-  icon: Icon,
-  label,
-  value,
-}: {
-  icon: React.ElementType
-  label: string
-  value: string
-}) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      <Icon size={18} className="text-muted-foreground shrink-0" />
-      <span className="text-[15px] text-foreground/70 shrink-0">{label}</span>
-      <span className="flex-1 text-[15px] text-foreground text-right truncate font-mono text-sm">
-        {value}
-      </span>
-    </div>
-  )
-}
-
-// ============================================================================
-// SessionRow
-// ============================================================================
-
-function SessionRow({
-  session,
-  baseRss,
-  closing,
-  onClose,
-  onClick,
-}: {
-  session: DaemonMemorySession
-  baseRss: number
-  closing: boolean
-  onClose: () => void
-  onClick: () => void
-}) {
-  const pct = baseRss > 0 ? Math.min(1, session.rss_bytes / baseRss) : 0
-  const label = session.task_title || session.task_id
-  const agentLabel = session.agent_display_name || session.agent_id
-
-  return (
-    <div className="px-4 py-3">
-      <div className="flex items-start justify-between gap-2">
-        {/* clickable area navigates to task */}
-        <button type="button" onClick={onClick} className="flex-1 min-w-0 text-left">
-          <p className="text-[15px] text-foreground truncate font-medium">{label}</p>
-          <div className="flex items-center gap-2 mt-0.5">
-            <span className="text-xs text-muted-foreground">{agentLabel}</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium bg-muted text-muted-foreground">
-              {getRuntimeLabel(session.runtime_type)}
-            </span>
-          </div>
-        </button>
-
-        {/* close button */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onClose()
-          }}
-          disabled={closing}
-          className="shrink-0 p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-          title="关闭 Session"
-        >
-          {closing ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
-        </button>
-      </div>
-
-      {/* mini progress bar */}
-      <div className="mt-2 flex items-center gap-2">
-        <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
-          <div
-            className={cn('h-full rounded-full transition-all', memoryBarColor(pct))}
-            style={{ width: `${pct * 100}%` }}
-          />
-        </div>
-        <span className="text-xs text-muted-foreground shrink-0 tabular-nums">
-          {formatBytes(session.rss_bytes)} · {session.process_count} 进程
-        </span>
-      </div>
-    </div>
   )
 }

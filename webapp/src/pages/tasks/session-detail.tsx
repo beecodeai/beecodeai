@@ -120,16 +120,19 @@ export function SessionDetail() {
         console.error('[SessionDetail] Failed to load context usage:', err)
       }
     })()
-    // 获取 daemon 内存（找到当前 session 的内存占用）
+    // 获取会话资源占用（从 cgroup 资源快照中找到当前 session）
     void (async () => {
       try {
-        const mem = await client.daemon.memory()
-        const entry = mem.sessions.find((s) => s.session_id === sessionId)
+        const res = await client.daemon.resource()
+        const entry = res.sessions.find((s) => s.session_id === sessionId)
         if (entry) {
-          setSessionMemory({ rss_bytes: entry.rss_bytes, process_count: entry.process_count })
+          setSessionMemory({
+            rss_bytes: entry.memory.current_bytes,
+            process_count: entry.pids.current,
+          })
         }
       } catch (err) {
-        console.error('[SessionDetail] Failed to load memory:', err)
+        console.error('[SessionDetail] Failed to load resource:', err)
       }
     })()
   }, [sessionId])

@@ -1,0 +1,152 @@
+/**
+ * 系统资源页纯展示逻辑单测
+ *
+ * 测试意图：deriveHealth 的分档优先级、sortSessions 的排序规则、
+ * 格式化函数的边界。这些是纯函数逻辑（非 UI），需覆盖。
+ */
+
+import { describe, expect, it } from 'vitest'
+import type { DaemonResource, DaemonResourceSession } from '@/lib/sdk/modules/daemon'
+import {
+  deriveHealth,
+  formatAgo,
+  formatBps,
+  formatBytes,
+  formatCores,
+  sortSessions,
+} from '@/pages/daemon/resource-format'
+
+function makeSession(over: Partial<DaemonResourceSession> = {}): DaemonResourceSession {
+  return {
+    session_id: 's1',
+    task_id: 't1',
+    agent_id: 'a1',
+    runtime_type: 'claude',
+    task_title: 'T',
+    agent_display_name: 'A',
+    isolation: 'cgroup',
+    cpu: { cores: 1, quota_cores: 5.6, throttle_ratio: 0 },
+    memory: { current_bytes: 100, peak_bytes: 100, max_bytes: 1000, oom_killed: false },
+    io: { read_bps: 0, write_bps: 0 },
+    pids: { current: 10, max: 512 },
+    breaker: { state: 'normal', dimension: null, since: null },
+    ...over,
+  }
+}
+
+function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
+  return {
+    isolation: 'cgroup',
+    fallback_reason: null,
+    guard: {
+      psi: { memory: 'ok', io: 'ok' },
+      limits: { cpu_cores: 11, memory_high_bytes: 1, memory_max_bytes: 2 },
+    },
+    active_session_count: 0,
+    sessions: [],
+    ...over,
+  }
+}
+
+describe('deriveHealth', () => {
+  it('全局 noop → degraded，带降级原因', () => {
+    const h = deriveHealth(makeResource({ isolation: 'noop', fallback_reason: 'not-delegated' }))
+    expect(h.level).toBe('degraded')
+    expect(h.text).toContain('not-delegated')
+  })
+
+  it('有会话被压制 → critical', () => {
+    const h = deriveHealth(
+      makeResource({
+        active_session_count: 1,
+        sessions: [makeSession({ breaker: { state: 'interrupted', dimension: 'cpu', since: 1 } })],
+      }),
+    )
+    expect(h.level).toBe('critical')
+    expect(h.text).toContain('压制')
+  })
+
+  it('内存 PSI critical → critical（即使无会话被压制）', () => {
+    const h = deriveHealth(
+      makeResource({
+        guard: { psi: { memory: 'critical', io: 'ok' }, limits: makeResource().guard.limits },
+      }),
+    )
+    expect(h.level).toBe('critical')
+    expect(h.text).toContain('内存高压')
+  })
+
+  it('PSI warning → busy', () => {
+    const h = deriveHealth(
+      makeResource({
+        guard: { psi: { memory: 'warning', io: 'ok' }, limits: makeResource().guard.limits },
+      }),
+    )
+    expect(h.level).toBe('busy')
+  })
+
+  it('会话 CPU 超 80% 配额 → busy', () => {
+    const h = deriveHealth(
+      makeResource({
+        sessions: [makeSession({ cpu: { cores: 5.0, quota_cores: 5.6, throttle_ratio: 0 } })],
+      }),
+    )
+    expect(h.level).toBe('busy')
+  })
+
+  it('一切正常 → ok', () => {
+    const h = deriveHealth(makeResource({ active_session_count: 3 }))
+    expect(h.level).toBe('ok')
+    expect(h.text).toContain('3')
+  })
+})
+
+describe('sortSessions', () => {
+  it('被压制的会话置顶，其余按 CPU 降序', () => {
+    const low = makeSession({
+      session_id: 'low',
+      cpu: { cores: 1, quota_cores: 5.6, throttle_ratio: 0 },
+    })
+    const high = makeSession({
+      session_id: 'high',
+      cpu: { cores: 4, quota_cores: 5.6, throttle_ratio: 0 },
+    })
+    const broken = makeSession({
+      session_id: 'broken',
+      cpu: { cores: 0.1, quota_cores: 5.6, throttle_ratio: 0 },
+      breaker: { state: 'interrupted', dimension: 'memory', since: 1 },
+    })
+    const sorted = sortSessions([low, high, broken])
+    expect(sorted.map((s) => s.session_id)).toEqual(['broken', 'high', 'low'])
+  })
+
+  it('不修改原数组', () => {
+    const arr = [makeSession({ session_id: 'a' }), makeSession({ session_id: 'b' })]
+    const copy = [...arr]
+    sortSessions(arr)
+    expect(arr).toEqual(copy)
+  })
+})
+
+describe('formatters', () => {
+  it('formatBytes', () => {
+    expect(formatBytes(1024 * 1024 * 1024 * 2)).toBe('2.0 GB')
+    expect(formatBytes(1024 * 1024 * 5)).toBe('5 MB')
+    expect(formatBytes(1024 * 3)).toBe('3 KB')
+  })
+
+  it('formatCores', () => {
+    expect(formatCores(5.6)).toBe('5.6')
+  })
+
+  it('formatBps', () => {
+    expect(formatBps(1024 * 1024 * 12)).toBe('12.0 MB/s')
+    expect(formatBps(0)).toBe('0 B/s')
+  })
+
+  it('formatAgo', () => {
+    expect(formatAgo(2000)).toBe('刚刚')
+    expect(formatAgo(30_000)).toBe('30 秒前')
+    expect(formatAgo(120_000)).toBe('2 分钟前')
+  })
+})
