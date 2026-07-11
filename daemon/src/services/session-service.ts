@@ -198,7 +198,7 @@ export async function ensureAgentSessionsStarted(
       }
     }
 
-    // ─── 物化任务全历史中引用的 data source ───
+    // ─── 物化任务全历史中引用的 data source + repo 关联数据源 ───
     const task = getTask(db, taskId)
     if (task) {
       // 扫描任务描述 + 所有历史评论中的 data-source mention
@@ -220,6 +220,13 @@ export async function ensureAgentSessionsStarted(
         }
       } catch (e) {
         console.error(`[session-service] Failed to scan task events for data-source mentions:`, e)
+      }
+      // repo 关联的数据源：无需在任务中 @ 即默认可用
+      const repo = getRepo(db, task.repo_id)
+      if (repo) {
+        for (const id of repo.data_source_ids) {
+          if (id) allDsIds.add(id)
+        }
       }
       if (allDsIds.size > 0) {
         materializeDataSources(db, taskId, [...allDsIds])

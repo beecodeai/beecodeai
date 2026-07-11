@@ -38,6 +38,8 @@ export const repos = sqliteTable(
     localPath: text('local_path'),
     /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
     allowInitScript: integer('allow_init_script').notNull().default(0),
+    /** 关联的数据源 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
+    dataSourceIds: text('data_source_ids').notNull().default('[]'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

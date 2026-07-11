@@ -21,6 +21,8 @@ export interface RepoRow {
   local_path: string | null
   /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
   allow_init_script: boolean
+  /** 关联的数据源 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
+  data_source_ids: string[]
   created_at: number
   updated_at: number
 }
@@ -35,8 +37,23 @@ type RepoDbRow = {
   subdirectory: string | null
   localPath: string | null
   allowInitScript: number
+  dataSourceIds: string
   createdAt: number
   updatedAt: number
+}
+
+/** 将 data_source_ids 原始 JSON 串解析为字符串数组，失败/非法时回退空数组 */
+function parseDataSourceIds(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) {
+      return parsed.filter((v): v is string => typeof v === 'string')
+    }
+    return []
+  } catch {
+    return []
+  }
 }
 
 /** 将 drizzle 查询结果映射为 RepoRow（snake_case） */
@@ -50,6 +67,7 @@ function toRepoRow(row: RepoDbRow): RepoRow {
     subdirectory: row.subdirectory ?? null,
     local_path: row.localPath ?? null,
     allow_init_script: row.allowInitScript === 1,
+    data_source_ids: parseDataSourceIds(row.dataSourceIds),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -64,6 +82,8 @@ interface CreateRepoData {
   subdirectory?: string | null
   local_path?: string | null
   allow_init_script?: boolean
+  /** 关联的数据源 ID 列表 */
+  data_source_ids?: string[]
 }
 
 interface UpdateRepoData {
@@ -74,6 +94,8 @@ interface UpdateRepoData {
   subdirectory?: string | null
   local_path?: string | null
   allow_init_script?: boolean
+  /** 关联的数据源 ID 列表 */
+  data_source_ids?: string[]
 }
 
 export function listRepos(db: DrizzleDb): RepoRow[] {
@@ -98,6 +120,7 @@ export function createRepo(db: DrizzleDb, data: CreateRepoData): RepoRow {
       subdirectory: data.subdirectory ?? null,
       localPath: data.local_path ?? null,
       allowInitScript: data.allow_init_script ? 1 : 0,
+      dataSourceIds: JSON.stringify(data.data_source_ids ?? []),
       createdAt: now,
       updatedAt: now,
     })
@@ -119,6 +142,7 @@ export function updateRepo(db: DrizzleDb, id: string, data: UpdateRepoData): Rep
   if (data.subdirectory !== undefined) sets.subdirectory = data.subdirectory
   if (data.local_path !== undefined) sets.localPath = data.local_path
   if (data.allow_init_script !== undefined) sets.allowInitScript = data.allow_init_script ? 1 : 0
+  if (data.data_source_ids !== undefined) sets.dataSourceIds = JSON.stringify(data.data_source_ids)
 
   db.update(repos).set(sets).where(eq(repos.id, id)).run()
   return getRepo(db, id)

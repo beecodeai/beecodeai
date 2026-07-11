@@ -92,6 +92,7 @@ export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
     subdirectory,
     local_path,
     allow_init_script,
+    data_source_ids,
   } = params
 
   const slugErr = validateSlug(id)
@@ -123,6 +124,7 @@ export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
         subdirectory,
         local_path,
         allow_init_script,
+        data_source_ids,
       }),
     )
   } catch (e: unknown) {
@@ -152,6 +154,7 @@ export const handleRepoUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.local_path !== undefined) cleanUpdates.local_path = params.local_path
   if (params.allow_init_script !== undefined)
     cleanUpdates.allow_init_script = params.allow_init_script
+  if (params.data_source_ids !== undefined) cleanUpdates.data_source_ids = params.data_source_ids
   if (Object.keys(cleanUpdates).length === 0) {
     throw new RpcError('InvalidParams', '请求体为空')
   }

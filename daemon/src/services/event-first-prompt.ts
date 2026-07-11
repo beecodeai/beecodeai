@@ -10,12 +10,14 @@
  */
 import type { TaskRow } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
-import type { DataSourceContextMap } from './event-data-source-context'
+import { buildRepoDataSourceSection, type DataSourceContextMap } from './event-data-source-context'
 import { formatBatch } from './event-formatter'
 
 export interface FirstPromptContext {
   task: Pick<TaskRow, 'id' | 'title'> &
     Partial<Pick<TaskRow, 'stage' | 'is_recurring' | 'recurrence_rule' | 'description'>>
+  /** repo 关联的数据源 ID 列表（无需在任务中 @ 即默认可用） */
+  repoDataSourceIds?: string[]
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
 }
@@ -104,6 +106,14 @@ export function buildFirstPrompt(
   }
   const header = lines.join('\n')
 
+  // repo 关联数据源：与评论临时 @ 的 data-source 节点格式一致，包裹在 <repo-data-sources> 容器内
+  const repoDsSection = buildRepoDataSourceSection(ctx.repoDataSourceIds ?? [], task.id)
+
   const eventsText = formatBatch(events, selfAgentId, dsContexts)
-  return eventsText ? `${header}\n\n---\n\n${eventsText}` : header
+  if (eventsText) {
+    return repoDsSection
+      ? `${header}\n\n${repoDsSection}\n\n---\n\n${eventsText}`
+      : `${header}\n\n---\n\n${eventsText}`
+  }
+  return repoDsSection ? `${header}\n\n${repoDsSection}` : header
 }
