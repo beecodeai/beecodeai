@@ -367,4 +367,56 @@ describe('ResourceGuard', () => {
       await rm(join(tmpRoot, 'session-ee-stuck'), { recursive: true, force: true })
     })
   })
+
+  describe('cleanupStaleSessionCgroups', () => {
+    // 用真正空目录测试：真实 cgroupfs 里进程清空后 rmdir 空 cgroup 会成功；
+    // 测试目录里带真实 cgroup.procs 文件会 ENOTEMPTY（见上文 createScope 注释），故这里只造空目录。
+    it('删除 0 进程的残留 session cgroup 空目录', async () => {
+      const { stat } = await import('node:fs/promises')
+      await mkdir(join(tmpRoot, 'session-empty-a'))
+      await mkdir(join(tmpRoot, 'session-empty-b'))
+
+      const guard = new ResourceGuard(tmpRoot)
+      const result = await guard.cleanupStaleSessionCgroups()
+
+      expect(result.removed).toBe(2)
+      await expect(stat(join(tmpRoot, 'session-empty-a'))).rejects.toThrow()
+      await expect(stat(join(tmpRoot, 'session-empty-b'))).rejects.toThrow()
+    })
+
+    it('不删除仍有活进程的 session cgroup（边界：非空必须保留）', async () => {
+      const { stat, rm } = await import('node:fs/promises')
+      await mkdir(join(tmpRoot, 'session-live'))
+      await writeFile(join(tmpRoot, 'session-live', 'cgroup.procs'), '12345')
+
+      const guard = new ResourceGuard(tmpRoot)
+      const result = await guard.cleanupStaleSessionCgroups()
+
+      expect(result.removed).toBe(0)
+      expect(result.skipped).toBe(1)
+      await expect(stat(join(tmpRoot, 'session-live'))).resolves.toBeDefined()
+      await rm(join(tmpRoot, 'session-live'), { recursive: true, force: true })
+    })
+
+    it('不碰非 session-* 目录（边界：daemon 叶子/其它目录不受影响）', async () => {
+      const { stat } = await import('node:fs/promises')
+      await mkdir(join(tmpRoot, 'daemon'))
+      await mkdir(join(tmpRoot, 'other-dir'))
+      await mkdir(join(tmpRoot, 'session-stale'))
+
+      const guard = new ResourceGuard(tmpRoot)
+      const result = await guard.cleanupStaleSessionCgroups()
+
+      expect(result.removed).toBe(1) // 只删了 session-stale
+      await expect(stat(join(tmpRoot, 'daemon'))).resolves.toBeDefined()
+      await expect(stat(join(tmpRoot, 'other-dir'))).resolves.toBeDefined()
+      await expect(stat(join(tmpRoot, 'session-stale'))).rejects.toThrow()
+    })
+
+    it('delegatedRoot 不存在时安全返回零（不抛）', async () => {
+      const guard = new ResourceGuard(join(tmpRoot, 'nonexistent'))
+      const result = await guard.cleanupStaleSessionCgroups()
+      expect(result).toEqual({ removed: 0, skipped: 0 })
+    })
+  })
 })

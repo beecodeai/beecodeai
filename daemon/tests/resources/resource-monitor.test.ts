@@ -111,6 +111,22 @@ function makeMutableGuard(initialScopes: RuntimeResourceScope[]) {
   } as any
 }
 
+/**
+ * 直接逐轮驱动 monitor.sampleAndCheck()（非 collection 模式，直接执行 interrupt/kill），
+ * 每轮之间真实小睡让 Date.now() 推进，替代已删除的 start() 自调度 timer。
+ */
+async function driveRounds(
+  monitor: ResourceMonitor,
+  opts: { rounds?: number; gapMs?: number; until?: () => boolean } = {},
+): Promise<void> {
+  const { rounds = 30, gapMs = 12, until } = opts
+  for (let i = 0; i < rounds; i++) {
+    await monitor.sampleAndCheck()
+    if (until?.()) return
+    if (i < rounds - 1) await new Promise((r) => setTimeout(r, gapMs))
+  }
+}
+
 describe('computeCpuPercent', () => {
   it('computes CPU percentage from delta', () => {
     const prev = { timestamp: 1000, stats: makeStats({ cpuUsageUsec: 0 }) }
@@ -162,25 +178,6 @@ describe('computeIoRate', () => {
 })
 
 describe('ResourceMonitor', () => {
-  describe('basic lifecycle', () => {
-    it('start/stop without errors', () => {
-      const guard = makeFakeGuard([])
-      const registry = makeFakeRegistry() as any
-      const monitor = new ResourceMonitor(guard, registry)
-      monitor.start()
-      monitor.stop()
-    })
-
-    it('start is idempotent', () => {
-      const guard = makeFakeGuard([])
-      const registry = makeFakeRegistry() as any
-      const monitor = new ResourceMonitor(guard, registry)
-      monitor.start()
-      monitor.start()
-      monitor.stop()
-    })
-  })
-
   describe('CPU circuit breaker', () => {
     it('triggers interrupt then kill after sustained CPU saturation + throttling', async () => {
       const events: CircuitBreakerEvent[] = []
@@ -217,7 +214,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           cpuSustainedWindowMs: 50,
           graceMs: 20,
           cpuMaxQuotaCores: 1,
@@ -232,21 +228,12 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      // 等待 kill 事件（最多 3 秒）
-      await new Promise<void>((resolve) => {
-        const check = setInterval(() => {
-          if (events.some((e) => e.action === 'kill')) {
-            clearInterval(check)
-            resolve()
-          }
-        }, 50)
-        setTimeout(() => {
-          clearInterval(check)
-          resolve()
-        }, 3000)
+      // gap 小于 10ms：确保 9000us/轮 → cpuPercent 稳定高于 90% 阈值
+      await driveRounds(monitor, {
+        rounds: 200,
+        gapMs: 5,
+        until: () => events.some((e) => e.action === 'kill'),
       })
-      monitor.stop()
 
       const interrupts = events.filter((e) => e.action === 'interrupt')
       const kills = events.filter((e) => e.action === 'kill')
@@ -304,7 +291,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           cpuSustainedWindowMs: 50,
           graceMs: 20,
           cpuMaxQuotaCores: 1,
@@ -314,9 +300,11 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      monitor.stop()
+      await driveRounds(monitor, {
+        rounds: 200,
+        gapMs: 5,
+        until: () => events.some((e) => e.action === 'kill'),
+      })
 
       // 应该只杀 top consumer（session-B），不是两个都杀
       const kills = events.filter((e) => e.action === 'kill')
@@ -349,7 +337,6 @@ describe('ResourceMonitor', () => {
       registry.registerEntry('session-low')
 
       const monitor = new ResourceMonitor(guard, registry, {
-        sampleIntervalMs: 10,
         cpuSustainedWindowMs: 50,
         graceMs: 20,
         cpuMaxQuotaCores: 8,
@@ -357,9 +344,7 @@ describe('ResourceMonitor', () => {
       })
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      monitor.stop()
+      await driveRounds(monitor, { rounds: 30, gapMs: 12 })
 
       expect(events).toHaveLength(0)
     })
@@ -391,7 +376,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           cpuSustainedWindowMs: 30,
           graceMs: 10,
           pidsMax: 512,
@@ -405,9 +389,11 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      monitor.stop()
+      await driveRounds(monitor, {
+        rounds: 60,
+        gapMs: 12,
+        until: () => events.some((e) => e.dimension === 'pids' && e.action === 'kill'),
+      })
 
       const pidsEvents = events.filter((e) => e.dimension === 'pids')
       expect(pidsEvents.length).toBeGreaterThanOrEqual(1)
@@ -430,6 +416,9 @@ describe('ResourceMonitor', () => {
           return makeStats({
             cpuUsageUsec: callIdx * 9000,
             cpuNrThrottled: callIdx * 2,
+            // cpuNrPeriods 必须与 throttled 一起增长，否则 throttleRatio=0（除零）永远达不到
+            // 0.5 阈值，CPU 熔断不会触发。原 scope 缺此字段（写于 throttleRatio 门槛引入之前）。
+            cpuNrPeriods: callIdx * 2,
           })
         },
         async kill() {},
@@ -444,16 +433,20 @@ describe('ResourceMonitor', () => {
       registry.registerEntry('session-cleanup')
 
       const monitor = new ResourceMonitor(guard, registry, {
-        sampleIntervalMs: 10,
         cpuSustainedWindowMs: 30,
         graceMs: 10,
-        cpuMaxQuotaCores: 8,
+        // cpuMaxQuotaCores:1 → 阈值 90%；scope 产 90%+ CPU 可触发 kill（该测试意图即"kill 后清理 state"）。
+        // 原值 8（阈值 720%）为拷贝自"below threshold"用例的笔误，会使 kill 永不发生、intent 无法达成。
+        cpuMaxQuotaCores: 1,
         cpuSaturationRatio: 0.9,
       })
 
-      monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      monitor.stop()
+      // gap<10ms 保证 9000us/轮 → cpuPercent 稳定高于 90%，命中 state 清理即停
+      await driveRounds(monitor, {
+        rounds: 200,
+        gapMs: 5,
+        until: () => monitor.getSessionState('session-cleanup') === undefined,
+      })
 
       expect(monitor.getSessionState('session-cleanup')).toBeUndefined()
     })
@@ -476,26 +469,22 @@ describe('ResourceMonitor', () => {
       registry.registerEntry('session-gc')
 
       const monitor = new ResourceMonitor(guard, registry, {
-        sampleIntervalMs: 10,
         cpuSustainedWindowMs: 999_999,
         graceMs: 999_999,
         cpuMaxQuotaCores: 8,
         cpuSaturationRatio: 0.9,
       })
 
-      monitor.start()
-      // 等采样建立 state
-      await new Promise((resolve) => setTimeout(resolve, 60))
+      // 采样建立 state
+      await driveRounds(monitor, { rounds: 6, gapMs: 12 })
       expect(monitor.getSessionState('session-gc')).toBeDefined()
 
       // 模拟 session 关闭：从 active scopes 移除 scope
       guard.scopes.length = 0
 
-      // 等下一次采样触发 GC
-      await new Promise((resolve) => setTimeout(resolve, 60))
+      // 下一轮采样触发 GC
+      await driveRounds(monitor, { rounds: 6, gapMs: 12 })
       expect(monitor.getSessionState('session-gc')).toBeUndefined()
-
-      monitor.stop()
     })
 
     it('sessionId reuse with immediate reopen gets fresh baseline', async () => {
@@ -514,16 +503,14 @@ describe('ResourceMonitor', () => {
       registry.registerEntry('session-reuse')
 
       const monitor = new ResourceMonitor(guard, registry, {
-        sampleIntervalMs: 10,
         cpuSustainedWindowMs: 999_999,
         graceMs: 999_999,
         cpuMaxQuotaCores: 8,
         cpuSaturationRatio: 0.9,
       })
 
-      monitor.start()
       // 采样，让 state 建立并获取 lastSample
-      await new Promise((resolve) => setTimeout(resolve, 60))
+      await driveRounds(monitor, { rounds: 6, gapMs: 12 })
 
       // 用新 scope 原子替换旧 scope（不经过 GC 空窗，模拟立即 reopen）
       const scope2: RuntimeResourceScope = {
@@ -538,14 +525,12 @@ describe('ResourceMonitor', () => {
       guard.scopes[0] = scope2
 
       // 采样，应通过 scopeRef !== scope 检测，重建 fresh baseline
-      await new Promise((resolve) => setTimeout(resolve, 60))
+      await driveRounds(monitor, { rounds: 6, gapMs: 12 })
 
       const newState = monitor.getSessionState('session-reuse')
       expect(newState).toBeDefined()
       // lastSample 应为新 scope 的 stats 值（5000），非旧 scope 的 1000 残留
       expect(newState!.lastSample!.stats.cpuUsageUsec).toBe(5000)
-
-      monitor.stop()
     })
   })
 
@@ -582,7 +567,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
@@ -596,9 +580,11 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await vi.advanceTimersByTimeAsync(200)
-      monitor.stop()
+      // 假 timer 下手动逐轮：advance 推进 Date.now()，再采样（模拟 10ms 采样间隔）
+      for (let i = 0; i < 20; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
 
       const memInterrupts = events.filter(
         (e) => e.dimension === 'memory' && e.action === 'interrupt',
@@ -667,7 +653,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           ioSustainedWindowMs: 20,
           graceMs: 10,
           ioPressureThreshold: 60,
@@ -677,9 +662,10 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await vi.advanceTimersByTimeAsync(200)
-      monitor.stop()
+      for (let i = 0; i < 20; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
 
       const ioInterrupts = events.filter((e) => e.dimension === 'io' && e.action === 'interrupt')
       const ioKills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
@@ -732,7 +718,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
@@ -742,9 +727,10 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await vi.advanceTimersByTimeAsync(200)
-      monitor.stop()
+      for (let i = 0; i < 20; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
 
       const memInterrupts = events.filter(
         (e) => e.dimension === 'memory' && e.action === 'interrupt',
@@ -801,7 +787,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
@@ -815,9 +800,12 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
 
-      await vi.advanceTimersByTimeAsync(30)
+      // 阶段1：推进 30ms（3 轮）→ 触发对 A 的 interrupt
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
 
       const interrupts = events.filter((e) => e.dimension === 'memory' && e.action === 'interrupt')
       expect(interrupts.length).toBeGreaterThanOrEqual(1)
@@ -826,9 +814,9 @@ describe('ResourceMonitor', () => {
       activeScopes = [scopeB]
       registry.entries.delete('session-v-a')
 
+      // 阶段2：推进 10ms（1 轮）→ grace 到期发现 victim 消失
       await vi.advanceTimersByTimeAsync(10)
-
-      monitor.stop()
+      await monitor.sampleAndCheck()
 
       const vanished = audits.filter((a) => a.action === 'victim-vanished')
       expect(vanished.length).toBeGreaterThanOrEqual(1)
@@ -883,7 +871,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
@@ -893,27 +880,26 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
 
-      // advance to trigger interrupt of A
-      await vi.advanceTimersByTimeAsync(30)
+      // 推进触发对 A 的 interrupt（3 轮 = 30ms）
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
       const aInterrupt = events.find(
         (e) => e.action === 'interrupt' && e.sessionId === 'session-v2-a',
       )
       expect(aInterrupt).toBeDefined()
 
-      // remove A from active scopes
+      // 从 active scopes 移除 A
       activeScopes = [scopeB]
       registry.entries.delete('session-v2-a')
 
-      // advance past grace → A vanished, daemonGrace cleared
-      await vi.advanceTimersByTimeAsync(10)
-
-      // advance further → pressure still high, B should be selected as new victim
-      // Not killed directly, but interrupted first
-      await vi.advanceTimersByTimeAsync(20)
-
-      monitor.stop()
+      // 继续推进：过 grace → A vanished、daemonGrace 清空；压力仍高 → B 被选为新 victim（先 interrupt 再 kill）
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
 
       const bInterrupt = events.find(
         (e) => e.action === 'interrupt' && e.sessionId === 'session-v2-b',
@@ -968,7 +954,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
@@ -981,20 +966,20 @@ describe('ResourceMonitor', () => {
         },
       )
 
-      monitor.start()
+      // 推进触发对 A 的 interrupt（3 轮 = 30ms）
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
 
-      // advance to trigger interrupt of A
-      await vi.advanceTimersByTimeAsync(30)
-
-      // remove A from active scopes + set pressure to recovered
+      // 从 active scopes 移除 A + 压力恢复
       activeScopes = [scopeB]
       registry.entries.delete('session-v3-a')
       daemonPressure = { memory: 0, io: 0 }
 
-      // advance past grace
+      // 推进过 grace（1 轮）
       await vi.advanceTimersByTimeAsync(10)
-
-      monitor.stop()
+      await monitor.sampleAndCheck()
 
       // no victim-vanished audit (pressure recovered)
       expect(audits.filter((a) => a.action === 'victim-vanished')).toHaveLength(0)
@@ -1025,7 +1010,6 @@ describe('ResourceMonitor', () => {
       registry.registerEntry('session-noop')
 
       const monitor = new ResourceMonitor(guard, registry, {
-        sampleIntervalMs: 10,
         cpuSustainedWindowMs: 50,
         graceMs: 20,
         cpuMaxQuotaCores: 8,
@@ -1033,9 +1017,7 @@ describe('ResourceMonitor', () => {
       })
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 200))
-      monitor.stop()
+      await driveRounds(monitor, { rounds: 25, gapMs: 12 })
 
       expect(events).toHaveLength(0)
     })
@@ -1066,7 +1048,6 @@ describe('ResourceMonitor', () => {
       registry.registerEntry('session-slow')
 
       const monitor = new ResourceMonitor(guard, registry, {
-        sampleIntervalMs: 10,
         cpuSustainedWindowMs: 5000,
         graceMs: 5000,
         cpuMaxQuotaCores: 8,
@@ -1074,7 +1055,8 @@ describe('ResourceMonitor', () => {
         getDaemonPressure: async () => ({ memory: 0, io: 0 }),
       })
 
-      monitor.start()
+      // 启动第一轮但不 await：其 stats() 会阻塞，running 守卫置位
+      const p1 = monitor.sampleAndCheck()
 
       // 等待第一次 stats 被调用并进入阻塞
       await new Promise<void>((resolve) => {
@@ -1090,20 +1072,19 @@ describe('ResourceMonitor', () => {
         }, 500)
       })
 
-      // 等待多个 interval 周期，确认没有并发进入
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      // 第二轮：应命中 running 守卫立即返回，不进入 stats
+      await monitor.sampleAndCheck()
 
       // callCount 应仍为 1：并发被 guard 阻止
       expect(callCount).toBe(1)
 
-      // 释放阻塞
+      // 释放阻塞，等第一轮结束
       resolveSlowStats!()
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      await p1
 
-      // 释放后后续采样可恢复
+      // 释放后再驱动，后续采样可恢复
+      await monitor.sampleAndCheck()
       expect(callCount).toBeGreaterThan(1)
-
-      monitor.stop()
     })
 
     it('skipped round logs a message', async () => {
@@ -1133,7 +1114,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 5,
           cpuSustainedWindowMs: 5000,
           graceMs: 5000,
           cpuMaxQuotaCores: 8,
@@ -1145,7 +1125,8 @@ describe('ResourceMonitor', () => {
         },
       )
 
-      monitor.start()
+      // 启动第一轮但不 await：stats() 阻塞，running 守卫置位
+      const p1 = monitor.sampleAndCheck()
 
       // 等待 stats 被调用进入阻塞
       await new Promise<void>((resolve) => {
@@ -1161,13 +1142,12 @@ describe('ResourceMonitor', () => {
         }, 500)
       })
 
-      // 等待足够多的 interval 周期，确保 skip 被触发
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      // 第二轮命中 running 守卫 → 打 skipped 日志
+      await monitor.sampleAndCheck()
 
-      // 释放阻塞
+      // 释放阻塞，等第一轮结束
       resolveSlowStats!()
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      monitor.stop()
+      await p1
 
       // 断言 skip log 确实发生
       expect(logMessages.some((m) => m.includes('skipped'))).toBe(true)
@@ -1190,7 +1170,6 @@ describe('ResourceMonitor', () => {
       registry.registerEntry('session-normal')
 
       const monitor = new ResourceMonitor(guard, registry, {
-        sampleIntervalMs: 10,
         cpuSustainedWindowMs: 5000,
         graceMs: 5000,
         cpuMaxQuotaCores: 8,
@@ -1199,9 +1178,7 @@ describe('ResourceMonitor', () => {
       })
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      monitor.stop()
+      await driveRounds(monitor, { rounds: 12, gapMs: 12 })
 
       expect(events).toHaveLength(0)
     })
@@ -1245,7 +1222,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           cpuSustainedWindowMs: 40,
           graceMs: 10,
           cpuMaxQuotaCores: 1,
@@ -1259,7 +1235,9 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
+
+      // 启动第一轮但不 await：第一次 stats 阻塞，running 守卫置位
+      const p1 = monitor.sampleAndCheck()
 
       // 等待第一次 stats 被调用并阻塞
       await new Promise<void>((resolve) => {
@@ -1275,26 +1253,20 @@ describe('ResourceMonitor', () => {
         }, 500)
       })
 
-      // 并发被阻止：阻塞期间 callCount 仍为 1
+      // 并发被阻止：第二轮命中 running 守卫，callCount 仍为 1
+      await monitor.sampleAndCheck()
       expect(callCount).toBe(1)
 
-      // 释放阻塞
+      // 释放阻塞，等第一轮结束
       resolveSlowStats!()
+      await p1
 
-      // 等待 kill 事件
-      await new Promise<void>((resolve) => {
-        const check = setInterval(() => {
-          if (events.some((e) => e.action === 'kill')) {
-            clearInterval(check)
-            resolve()
-          }
-        }, 20)
-        setTimeout(() => {
-          clearInterval(check)
-          resolve()
-        }, 3000)
+      // 逐轮驱动至 kill（gap 小于 10ms 保证 90%+ CPU），命中即停避免重复 kill
+      await driveRounds(monitor, {
+        rounds: 200,
+        gapMs: 5,
+        until: () => events.some((e) => e.action === 'kill'),
       })
-      monitor.stop()
 
       const kills = events.filter((e) => e.action === 'kill')
       expect(kills.length).toBe(1)
@@ -1304,6 +1276,74 @@ describe('ResourceMonitor', () => {
       expect(audits.length).toBe(1)
       expect(audits[0].action).toBe('kill')
       expect(audits[0].sessionId).toBe('session-reentry-kill')
+    })
+  })
+
+  describe('slow round observability', () => {
+    it('一轮采样耗时超过 slowRoundLogMs 阈值时打慢轮告警（含耗时与 scope 数）', async () => {
+      const logs: string[] = []
+      const slowScope: RuntimeResourceScope = {
+        sessionId: 'session-slowround',
+        async attachPid() {},
+        async stats() {
+          // 阻塞 ~40ms，使单轮耗时超过 10ms 阈值
+          await new Promise((r) => setTimeout(r, 40))
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+
+      const guard = makeFakeGuard([slowScope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-slowround')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { slowRoundLogMs: 10, getDaemonPressure: async () => ({ memory: 0, io: 0 }) },
+        { onLog: (m) => logs.push(m) },
+      )
+
+      await monitor.sampleAndCheck()
+
+      const slowLog = logs.find((m) => m.includes('[ResourceMonitor]') && m.includes('slow'))
+      expect(slowLog).toBeDefined()
+      expect(slowLog).toMatch(/\d+ms/)
+      expect(slowLog).toContain('scopes=1')
+    })
+
+    it('正常快轮不打慢轮告警', async () => {
+      const logs: string[] = []
+      const fastScope: RuntimeResourceScope = {
+        sessionId: 'session-fastround',
+        async attachPid() {},
+        async stats() {
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+      const guard = makeFakeGuard([fastScope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-fastround')
+
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        { slowRoundLogMs: 5000, getDaemonPressure: async () => ({ memory: 0, io: 0 }) },
+        { onLog: (m) => logs.push(m) },
+      )
+
+      await monitor.sampleAndCheck()
+
+      expect(logs.some((m) => m.includes('slow'))).toBe(false)
     })
   })
 
@@ -1338,7 +1378,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           cpuSustainedWindowMs: 30,
           graceMs: 10,
           cpuMaxQuotaCores: 1,
@@ -1351,20 +1390,11 @@ describe('ResourceMonitor', () => {
         },
       )
 
-      monitor.start()
-      await new Promise<void>((resolve) => {
-        const check = setInterval(() => {
-          if (audits.length > 0) {
-            clearInterval(check)
-            resolve()
-          }
-        }, 50)
-        setTimeout(() => {
-          clearInterval(check)
-          resolve()
-        }, 3000)
+      await driveRounds(monitor, {
+        rounds: 200,
+        gapMs: 5,
+        until: () => audits.length > 0,
       })
-      monitor.stop()
 
       expect(audits.length).toBeGreaterThanOrEqual(1)
       const audit = audits[0]
@@ -1386,19 +1416,11 @@ describe('ResourceMonitor', () => {
       const guard = makeFakeGuard([], '/nonexistent/path')
       const registry = makeFakeRegistry() as any
 
-      const monitor = new ResourceMonitor(
-        guard,
-        registry,
-        { sampleIntervalMs: 10 },
-        { onLog: (msg) => logs.push(msg) },
-      )
+      const monitor = new ResourceMonitor(guard, registry, {}, { onLog: (msg) => logs.push(msg) })
 
-      monitor.start()
-      // Wait for at least one sample cycle (real timers for file read)
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      // Check health before stop (stop resets to unknown)
+      // 多轮采样触发文件读取（真实 timer 让读取完成）
+      await driveRounds(monitor, { rounds: 5, gapMs: 12 })
       const health = monitor.getPsiHealth()
-      monitor.stop()
 
       expect(health.memory).toBe('error')
       expect(health.io).toBe('error')
@@ -1416,17 +1438,10 @@ describe('ResourceMonitor', () => {
       const guard = makeFakeGuard([], '/nonexistent/path')
       const registry = makeFakeRegistry() as any
 
-      const monitor = new ResourceMonitor(
-        guard,
-        registry,
-        { sampleIntervalMs: 20 },
-        { onLog: (msg) => logs.push(msg) },
-      )
+      const monitor = new ResourceMonitor(guard, registry, {}, { onLog: (msg) => logs.push(msg) })
 
-      monitor.start()
-      // Wait for multiple sample cycles
-      await new Promise((resolve) => setTimeout(resolve, 150))
-      monitor.stop()
+      // 多轮采样，验证同一错误只告警一次
+      await driveRounds(monitor, { rounds: 8, gapMs: 12 })
 
       const psiWarnings = logs.filter((l) => l.startsWith('[ResourceMonitor] PSI'))
       // Should only warn once per file (memory + io = 2), not on every cycle
@@ -1439,16 +1454,9 @@ describe('ResourceMonitor', () => {
       const guard = makeFakeGuard([], '/nonexistent/path')
       const registry = makeFakeRegistry() as any
 
-      const monitor = new ResourceMonitor(
-        guard,
-        registry,
-        { sampleIntervalMs: 10 },
-        { onLog: (msg) => logs.push(msg) },
-      )
+      const monitor = new ResourceMonitor(guard, registry, {}, { onLog: (msg) => logs.push(msg) })
 
-      monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      monitor.stop()
+      await driveRounds(monitor, { rounds: 5, gapMs: 12 })
 
       const memWarnings = logs.filter((l) => l.includes('PSI memory reading failed'))
       const ioWarnings = logs.filter((l) => l.includes('PSI io reading failed'))
@@ -1470,17 +1478,10 @@ describe('ResourceMonitor', () => {
       const guard = makeFakeGuard([], '/sys/fs/cgroup')
       const registry = makeFakeRegistry() as any
 
-      const monitor = new ResourceMonitor(
-        guard,
-        registry,
-        { sampleIntervalMs: 10 },
-        { onLog: () => {} },
-      )
+      const monitor = new ResourceMonitor(guard, registry, {}, { onLog: () => {} })
 
-      monitor.start()
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      await driveRounds(monitor, { rounds: 5, gapMs: 12 })
       const health = monitor.getPsiHealth()
-      monitor.stop()
 
       // /sys/fs/cgroup should have pressure files on Linux
       // If not (CI/macOS), it's ok to be 'error'
@@ -1510,7 +1511,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
@@ -1520,10 +1520,11 @@ describe('ResourceMonitor', () => {
       )
 
       monitor.on('circuit-breaker', (e) => events.push(e))
-      monitor.start()
-      await vi.advanceTimersByTimeAsync(200)
+      for (let i = 0; i < 20; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
       const health = monitor.getPsiHealth()
-      monitor.stop()
       vi.useRealTimers()
 
       expect(health.memory).toBe('ok')
@@ -1548,19 +1549,18 @@ describe('ResourceMonitor', () => {
         const monitor = new ResourceMonitor(
           guard,
           registry,
-          { sampleIntervalMs: 10 },
+          {},
           { onLog: (msg) => allLogs.push(msg) },
         )
 
-        // Phase 1: start with missing files → errors logged
-        monitor.start()
-        await new Promise((resolve) => setTimeout(resolve, 50))
+        // Phase 1: 文件缺失 → 记录错误
+        await driveRounds(monitor, { rounds: 5, gapMs: 12 })
 
         // Should have error warnings
         const failWarnings = allLogs.filter((l) => l.includes('reading failed'))
         expect(failWarnings.length).toBeGreaterThanOrEqual(1)
 
-        // Phase 2: create valid pressure files while monitor is still running
+        // Phase 2: 运行中创建合法 pressure 文件
         writeFileSync(
           memFile,
           'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n',
@@ -1570,10 +1570,9 @@ describe('ResourceMonitor', () => {
           'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n',
         )
 
-        // Wait for recovery to be detected
-        await new Promise((resolve) => setTimeout(resolve, 50))
+        // 继续采样，检测恢复
+        await driveRounds(monitor, { rounds: 5, gapMs: 12 })
         const health = monitor.getPsiHealth()
-        monitor.stop()
 
         // Health should be ok after recovery
         expect(health.memory).toBe('ok')
@@ -1603,17 +1602,10 @@ describe('ResourceMonitor', () => {
         const guard = makeFakeGuard([], tmpDir)
         const registry = makeFakeRegistry() as any
 
-        const monitor = new ResourceMonitor(
-          guard,
-          registry,
-          { sampleIntervalMs: 10 },
-          { onLog: (msg) => logs.push(msg) },
-        )
+        const monitor = new ResourceMonitor(guard, registry, {}, { onLog: (msg) => logs.push(msg) })
 
-        monitor.start()
-        await new Promise((resolve) => setTimeout(resolve, 50))
+        await driveRounds(monitor, { rounds: 5, gapMs: 12 })
         const health = monitor.getPsiHealth()
-        monitor.stop()
 
         // Missing full avg10 → PARSE_ERROR, not 0
         const memWarnings = logs.filter((l) => l.includes('PSI memory reading failed'))
@@ -1653,7 +1645,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           memorySustainedWindowMs: 10,
           graceMs: 20,
           memoryPressureThreshold: 60,
@@ -1718,7 +1709,6 @@ describe('ResourceMonitor', () => {
         guard,
         registry,
         {
-          sampleIntervalMs: 10,
           cpuSustainedWindowMs: 10,
           graceMs: 10,
           cpuMaxQuotaCores: 1,

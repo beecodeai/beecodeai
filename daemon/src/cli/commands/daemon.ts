@@ -12,6 +12,7 @@
  */
 
 import { execSync } from 'node:child_process'
+import { cpus } from 'node:os'
 import { join } from 'node:path'
 import type { Command } from 'commander'
 import {
@@ -27,6 +28,21 @@ import { output, resolveDaemonPort } from '../shared'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
+
+/**
+ * 换算 daemon 级 CPUQuota 的 systemd 百分比值。
+ *
+ * systemd 的 `CPUQuota=N%` 是**相对单核**的：`CPUQuota=100%` = 1 核，
+ * `CPUQuota=200%` = 2 核。因此「全系统 CPU 的 X%」必须写成 `X × 核数 %`，
+ * 直接写 `X%` 会把整个服务限死在不足 1 核（X<100 时）。
+ *
+ * @param cpuQuotaPercent — 期望占「全系统总核数」的百分比（如 70）
+ * @param cpuCores — 本机 CPU 核数
+ * @returns systemd CPUQuota 的百分比数值（如 70×16 → 1120）
+ */
+export function computeDaemonCpuQuotaPercent(cpuQuotaPercent: number, cpuCores: number): number {
+  return cpuQuotaPercent * cpuCores
+}
 
 /**
  * 生成 systemd service 文件内容
@@ -50,7 +66,10 @@ export function generateServiceFile(port: number): string {
   const daemonPath = `${opencodeBin}:${daemonBin}:${process.env.PATH}`
 
   // 服务级资源限额（百分比配置化，运行时自动适配机器）
-  const cpuQuotaPercent = getDaemonCpuQuotaPercent()
+  // CPU：配置值是「占全系统总核数的百分比」，但 systemd CPUQuota 相对单核，
+  // 故必须 × 本机核数（见 computeDaemonCpuQuotaPercent）。内存百分比 systemd
+  // 本就相对物理内存总量，无需换算。
+  const cpuQuotaPercent = computeDaemonCpuQuotaPercent(getDaemonCpuQuotaPercent(), cpus().length)
   const memHighPercent = getDaemonMemoryHighPercent()
   const memMaxPercent = getDaemonMemoryMaxPercent()
   const ioWeight = process.env.BEECODEAI_DAEMON_IO_WEIGHT ?? '50'
@@ -80,6 +99,7 @@ Environment=HOST=0.0.0.0
 Environment=BEECODEAI_ENV=${DEPLOY_ENV}
 Environment=BEECODEAI_RECURRING_SCHEDULER_ENABLED=1
 Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
+Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000
 ExecStart=${cwd}/node_modules/.bin/tsx ${cwd}/src/cli/index.ts daemon run --port ${port}
 KillMode=control-group
 KillSignal=SIGTERM
