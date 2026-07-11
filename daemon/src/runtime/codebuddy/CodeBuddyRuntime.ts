@@ -136,6 +136,17 @@ export class CodeBuddyRuntime implements IRuntime {
       codebuddySessionId,
       initialMode,
       resourceScope: opts.resourceScope,
+      // fallback 到新 session 后，把真实生效的 CodeBuddy session id 持久化到
+      // DB 的 runtime_session_id（最佳努力；失败不影响本次 turn）。
+      persistSessionId: async (id: string) => {
+        try {
+          const { getDatabase } = await import('../../db/database')
+          const { updateRuntimeSessionId } = await import('../../db/sessions')
+          updateRuntimeSessionId(getDatabase(), opts.sessionId, id)
+        } catch (e) {
+          console.error(`[codebuddy] failed to persist fallback session id ${id}: ${String(e)}`)
+        }
+      },
     })
   }
 

@@ -39,16 +39,24 @@ export interface CodeBuddySessionInit {
   initialMode: 'resume' | 'new'
   /** 资源管控 scope（框架注入，用于 attach CLI 进程 PID） */
   resourceScope?: RuntimeResourceScope
+  /**
+   * fallback 到新 session 后，把真实生效的 CodeBuddy session id 持久化到
+   * DB（runtime_session_id）。调用方注入（最佳努力，失败不影响本次 turn）。
+   * 不传则在 fallback 后仅更新内存中的 codebuddySessionId。
+   */
+  persistSessionId?: (codebuddySessionId: string) => void | Promise<void>
 }
 
 type TurnMode = 'new' | 'resume'
 
 export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
-  /** CodeBuddy 服务端 session ID，供调用方持久化到 runtime_session_id */
-  readonly codebuddySessionId: string
+  /** CodeBuddy 服务端 session ID，供调用方持久化到 runtime_session_id。
+   *  fallback 到新 session 后可被更新为真实生效的 id。 */
+  codebuddySessionId: string
   private readonly baseOptions: Options
   private readonly resourceScope?: RuntimeResourceScope
+  private readonly persistSessionId?: (codebuddySessionId: string) => void | Promise<void>
 
   private currentMode: TurnMode
   private resumeId: string
@@ -65,6 +73,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     this.baseOptions = init.baseOptions
     this.codebuddySessionId = init.codebuddySessionId
     this.resourceScope = init.resourceScope
+    this.persistSessionId = init.persistSessionId
     this.currentMode = init.initialMode
     this.resumeId = init.codebuddySessionId
   }
@@ -117,12 +126,41 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       }
     }
 
-    // 首轮成功后，后续轮次统一 resume 当前已存在的 session
+    // 记录真实生效的 CodeBuddy session id，供后续轮 resume 与调用方持久化：
+    // - new / fallback 新建路径：CLI 用 options.sessionId = this.sessionId
+    // - resume 路径（未 fallback）：CLI 用 options.resume = 初始 resumeId
+    const activeId = this.currentMode === 'new' ? this.sessionId : this.resumeId
+    this.resumeId = activeId
+    if (this.codebuddySessionId !== activeId) {
+      // fallback 后 active session id 变化 → 同步暴露字段并持久化到 DB，
+      // 避免下一轮重复 resume 已失效的旧 extSessionId，且 DB runtime_session_id 保持一致
+      this.codebuddySessionId = activeId
+      try {
+        await this.persistSessionId?.(activeId)
+      } catch (persistErr) {
+        console.error(
+          `[codebuddy] failed to persist fallback session id ${activeId} for ${this.sessionId}: ${String(persistErr)}`,
+        )
+      }
+    }
     this.currentMode = 'resume'
-    this.resumeId = this.codebuddySessionId
 
-    // 启动后台输入流（mid-turn 注入通道）与输出消费循环
-    void query.streamInput(this.inbox)
+    // 启动后台输入流（mid-turn 注入通道）与输出消费循环。
+    // streamInput 失败必须受控处理：未处理的 rejection 会让 session 永远停在
+    // running 且无终态。这里产出 error 并 markDead 以给出明确终态。
+    void query.streamInput(this.inbox).catch((streamErr: unknown) => {
+      console.error(
+        `[codebuddy] streamInput failed for session ${this.sessionId}: ${String(streamErr)}, terminating session`,
+      )
+      this.pushOutput(
+        toSDKMessage({
+          type: 'result',
+          status: 'error',
+          text: `streamInput failed: ${String(streamErr)}`,
+        }),
+      )
+      this.markDead()
+    })
     void this.drainQuery(query)
   }
 
@@ -199,9 +237,17 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         }
       }
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      this.pushOutput(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
-      this.markDead()
+      if (this._interrupted) {
+        // 用户 interrupt 触发 CLI 产出 error result（SDK 抛 ExecutionError，不 yield 该 result）
+        // → 视为正常中断：产出 interrupted 并回到可用状态，而非把 session 打死。
+        this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+        this._interrupted = false
+        this.markTurnEnded()
+      } else {
+        const errMsg = err instanceof Error ? err.message : String(err)
+        this.pushOutput(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
+        this.markDead()
+      }
     } finally {
       // 轮结束 → streamInput 的 inbox 关闭，避免悬挂的 reader
       try {

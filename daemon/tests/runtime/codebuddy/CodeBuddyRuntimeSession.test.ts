@@ -30,6 +30,8 @@ interface MockQueryConfig {
   messages?: Array<Record<string, unknown>>
   /** connect 是否 reject（模拟 resume 失败） */
   connectRejects?: boolean
+  /** streamInput 是否 reject（模拟 mid-turn 通道断裂） */
+  streamInputRejects?: boolean
 }
 
 let mockConfig: MockQueryConfig = {}
@@ -53,11 +55,19 @@ interface FakeQuery {
   streamInput: ReturnType<typeof vi.fn>
   interrupt: ReturnType<typeof vi.fn>
   return: ReturnType<typeof vi.fn>
+  /** interrupt() 置位并放行挂起的迭代器，使其 throw，模拟 SDK 中断抛 ExecutionError */
+  _interrupted?: boolean
+  _interruptPromise?: Promise<void>
+  _interruptResolve?: () => void
   [Symbol.asyncIterator]: () => AsyncGenerator<Record<string, unknown>>
 }
 
 function makeFakeQuery(params: { prompt?: string }): FakeQuery {
   const cfg = mockConfig
+  let interruptResolve: (() => void) | undefined
+  const interruptPromise = new Promise<void>((resolve) => {
+    interruptResolve = resolve
+  })
   const q: FakeQuery = {
     prompt: params.prompt,
     transport: cfg.pid !== undefined ? { process: { pid: cfg.pid } } : {},
@@ -67,16 +77,33 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
       }
       return Promise.resolve(undefined)
     }),
-    streamInput: vi.fn().mockResolvedValue(undefined),
-    interrupt: vi.fn().mockResolvedValue(undefined),
+    streamInput: cfg.streamInputRejects
+      ? vi.fn().mockRejectedValue(new Error('streamInput EPIPE'))
+      : vi.fn().mockResolvedValue(undefined),
+    interrupt: vi.fn().mockImplementation(function (this: FakeQuery) {
+      this._interrupted = true
+      interruptResolve?.()
+      return Promise.resolve(undefined)
+    }),
     return: vi.fn().mockResolvedValue(undefined),
+    _interruptPromise: interruptPromise,
+    _interruptResolve: interruptResolve,
   }
-  q[Symbol.asyncIterator] = async function* () {
+  q[Symbol.asyncIterator] = async function* (this: FakeQuery) {
     // 多轮测试按创建顺序取各自消息；单轮测试回退到 mockConfig.messages
     const msgs = perTurnMessages[queryIndex++] ??
       cfg.messages ?? [{ type: 'result', subtype: 'success', result: 'ok', is_error: false }]
-    for (const m of msgs) yield m
-  }
+    let ended = false
+    for (const m of msgs) {
+      yield m
+      if ((m as { type: string }).type === 'result') ended = true
+    }
+    if (ended) return
+    // running（无 result）：挂起直到 interrupt 信号；被中断后 throw，
+    // 等价 CLI 收到 interrupt 后以 ExecutionError 形式抛错（不 yield error result）
+    await this._interruptPromise
+    throw new Error('ExecutionError: session interrupted')
+  }.bind(q)
   return q
 }
 
@@ -106,6 +133,7 @@ function makeSession(opts: {
   scope?: RuntimeResourceScope
   initialMode?: 'new' | 'resume'
   codebuddySessionId?: string
+  persistSessionId?: (id: string) => void | Promise<void>
 }): CodeBuddyRuntimeSession {
   return new CodeBuddyRuntimeSession({
     sessionId: 'sess-1',
@@ -113,6 +141,7 @@ function makeSession(opts: {
     codebuddySessionId: opts.codebuddySessionId ?? 'cb-sess-1',
     initialMode: opts.initialMode ?? 'new',
     resourceScope: opts.scope,
+    ...(opts.persistSessionId ? { persistSessionId: opts.persistSessionId } : {}),
   })
 }
 
@@ -241,6 +270,37 @@ describe('CodeBuddyRuntimeSession V1 — PID attach', () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('falling back to new session'))
     warnSpy.mockRestore()
   })
+
+  it('resume 失败 fallback 后：第二轮 resume 新 session id（不再 resume 旧 ext-1）并持久化', async () => {
+    mockConfig = { pid: 12345, connectRejects: true }
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const persistSpy = vi.fn()
+    const scope = mockScope()
+    const session = makeSession({
+      scope,
+      initialMode: 'resume',
+      codebuddySessionId: 'ext-1',
+      persistSessionId: persistSpy,
+    })
+
+    const drained = drainMessages(session)
+    await session.prompt({ text: 'turn 1' }) // resume ext-1 失败 → fallback new sess-1
+    await tick()
+    await session.prompt({ text: 'turn 2' }) // 应 resume sess-1，而非再次 resume 失效的 ext-1
+    await tick()
+    session.close()
+    await drained
+
+    // 共 3 次 query：turn1 resume(ext-1, fail) + turn1 fallback new(sess-1) + turn2 resume(sess-1)
+    expect(mockQuery).toHaveBeenCalledTimes(3)
+    const thirdOptions = mockQuery.mock.calls[2][0].options as Record<string, unknown>
+    expect(thirdOptions.resume).toBe('sess-1')
+    expect(thirdOptions.resume).not.toBe('ext-1')
+    // fallback 后暴露的 session id 已更新为真实生效值，并持久化到 DB
+    expect(session.codebuddySessionId).toBe('sess-1')
+    expect(persistSpy).toHaveBeenCalledWith('sess-1')
+    warnSpy.mockRestore()
+  })
 })
 
 describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
@@ -261,9 +321,10 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
 
     expect(mockQuery).toHaveBeenCalledTimes(2)
     expect(scope.attachPid).toHaveBeenCalledTimes(2)
-    // 第二轮应 resume 同一 session
+    // 第二轮应 resume 真实生效的 session id。首轮为 new 模式（options.sessionId=sess-1），
+    // launchTurn 后将 resumeId 修正为 sess-1，故第二轮 resume 的是 sess-1 而非初始 ext id。
     const secondOptions = mockQuery.mock.calls[1][0].options as Record<string, unknown>
-    expect(secondOptions.resume).toBe('cb-sess-1')
+    expect(secondOptions.resume).toBe('sess-1')
   })
 
   it('生命周期：首个 result 后 query 结束，第二轮新建 query 的输出仍到达同一 messages() consumer', async () => {
@@ -314,7 +375,7 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     expect(texts).toEqual(['turn1-out', 'turn2-out'])
   })
 
-  it('interrupt：running 状态调用 interrupt → 活跃 query.interrupt() 被触发', async () => {
+  it('interrupt：active query interrupt 后 iterator throw，产出 interrupted 且仍可接受下一轮', async () => {
     // 不产出 result → turn 保持 running，模拟 agent 执行中可被中断
     mockConfig = {
       pid: 12345,
@@ -329,17 +390,44 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     const session = makeSession({ scope })
 
     const drained = drainMessages(session)
-    await session.prompt({ text: 'turn 1' })
+    const r1 = await session.prompt({ text: 'turn 1' })
+    expect(r1.disposition).toBe('started-turn')
     await tick()
 
+    // 中断：active query.interrupt() 被触发，SDK 在中断后以 ExecutionError 形式 throw
+    // （不 yield error result）。drainQuery catch 应产出 interrupted 而非打死 session。
     await session.interrupt()
     await tick()
 
     const activeQuery = mockQuery.mock.results[0].value as FakeQuery
     expect(activeQuery.interrupt).toHaveBeenCalledOnce()
 
+    // 中断后 session 回到可用状态，下一轮 prompt 应被接受（started-turn）
+    const r2 = await session.prompt({ text: 'turn 2' })
+    expect(r2.disposition).toBe('started-turn')
+    await tick()
     session.close()
-    await drained
+    const out = await drained
+
+    // 两个独立 query（turn1 因 interrupt 终止 + turn2）
+    expect(mockQuery).toHaveBeenCalledTimes(2)
+    // turn1 被中断 → 产出 interrupted（而非 session dead 的 error）。
+    // toSDKMessage 将内部 interrupted 映射为 SDKMessage: type:'result' + terminal_reason:'aborted_streaming'
+    expect(
+      out.some(
+        (m) =>
+          (m as { type: string }).type === 'result' &&
+          (m as { terminal_reason?: string }).terminal_reason === 'aborted_streaming',
+      ),
+    ).toBe(true)
+    // 绝不是 error_during_execution（那代表 session 被打死）
+    expect(
+      out.some(
+        (m) =>
+          (m as { type: string }).type === 'result' &&
+          (m as { subtype?: string }).subtype === 'error_during_execution',
+      ),
+    ).toBe(false)
   })
 
   it('mid-turn 注入：running 状态 prompt 走 steer 推入 inbox', async () => {
@@ -366,5 +454,32 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
 
     session.close()
     await drained
+  })
+
+  it('streamInput 通道断裂：reject 时产出 error 并 markDead，session 进入终态', async () => {
+    mockConfig = { pid: 12345, streamInputRejects: true }
+    const scope = mockScope()
+    const session = makeSession({ scope })
+
+    const drained = drainMessages(session)
+    await session.prompt({ text: 'turn 1' })
+    await tick(60) // 等待后台 streamInput reject 的 .catch 处理
+
+    const out = await drained
+    // 通道断裂 → 产出 error result（明确终态），且不残留 running。
+    // toSDKMessage 将 status:'error' 映射为 SDKMessage 的 subtype:'error_during_execution' + is_error:true
+    expect(
+      out.some(
+        (m) =>
+          (m as { type: string }).type === 'result' &&
+          (m as { subtype?: string }).subtype === 'error_during_execution' &&
+          (m as { is_error?: boolean }).is_error === true,
+      ),
+    ).toBe(true)
+
+    // session 已 dead，后续 prompt 被 dropped（不再假装 running）
+    const after = await session.prompt({ text: 'x' })
+    expect(after.disposition).toBe('dropped')
+    expect(after.reason).toBe('session-dead')
   })
 })
