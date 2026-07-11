@@ -18,6 +18,8 @@ const mockClientClose = vi.fn()
 
 /** app-server 子进程 mock（ManagedAppServerClient.process getter 返回真实 ChildProcess） */
 const MOCK_APP_SERVER_PID = 12345
+/** Codex CLI 两层结构：wrapper (node) fork binary (rust) — binary PID */
+const MOCK_BINARY_PID = 12346
 
 const mockCreateClient = vi.fn().mockResolvedValue({
   process: { pid: MOCK_APP_SERVER_PID },
@@ -32,6 +34,16 @@ const mockCreateClient = vi.fn().mockResolvedValue({
 
 vi.mock('codex-app-server-client', () => ({
   createClient: mockCreateClient,
+}))
+
+// hoisted mock — 必须在 vi.mock 之前定义（vitest hoisting 规则）
+// vi.hoisted() 内不能引用模块级变量，必须自给自定
+const { mockGetChildPids } = vi.hoisted(() => ({
+  mockGetChildPids: vi.fn<() => number[]>().mockReturnValue([12346]),
+}))
+
+vi.mock('../../../src/runtime/codex/process-utils.js', () => ({
+  getChildPids: mockGetChildPids,
 }))
 
 /** 构造 mock RuntimeResourceScope */
@@ -238,8 +250,9 @@ describe('CodexRuntime', () => {
 
 // ═══ resourceScope attach 测试 ═══
 //
-// P2c: Codex app-server 子进程通过 client.process.pid attach 到 session cgroup。
-// SDK 不支持 custom spawn，只暴露 PID → 能力为 attach-pid。
+// P2c: Codex app-server 有两层进程：Node.js wrapper (MainThread) → Rust binary。
+// createClient 返回 client.process.pid = wrapper PID。
+// 必须同时 attach binary（wrapper 的子进程）和 wrapper 到 session cgroup。
 
 describe('CodexRuntime resourceScope 接入', () => {
   const baseOpts: RuntimeSessionOptions = {
@@ -273,13 +286,31 @@ describe('CodexRuntime resourceScope 接入', () => {
     })
   })
 
-  it('createSession 后把 app-server PID attach 到 resourceScope', async () => {
+  it('createSession 后把 binary 和 wrapper 都 attach 到 resourceScope', async () => {
     const scope = createMockScope()
     const runtime = new CodexRuntime()
 
     await runtime.createSession({ ...baseOpts, resourceScope: scope })
 
+    // binary (child) 先 attach，wrapper 后 attach
+    expect(scope.attachPid).toHaveBeenCalledWith(MOCK_BINARY_PID)
     expect(scope.attachPid).toHaveBeenCalledWith(MOCK_APP_SERVER_PID)
+    // 一共两次 attach 调用（binary + wrapper）
+    expect(scope.attachPid).toHaveBeenCalledTimes(2)
+  })
+
+  it('attach 顺序：binary 先于 wrapper（先 attach 真正吃资源的进程）', async () => {
+    const order: string[] = []
+    const scope = createMockScope({
+      attachPid: vi.fn().mockImplementation(async (pid: number) => {
+        order.push(pid === MOCK_BINARY_PID ? 'binary' : 'wrapper')
+      }),
+    })
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({ ...baseOpts, resourceScope: scope })
+
+    expect(order).toEqual(['binary', 'wrapper'])
   })
 
   it('attach 必须在 thread.start 之前完成（先隔离再启动 turn）', async () => {
@@ -297,7 +328,7 @@ describe('CodexRuntime resourceScope 接入', () => {
 
     await runtime.createSession({ ...baseOpts, resourceScope: scope })
 
-    expect(order).toEqual(['attach', 'start'])
+    expect(order).toEqual(['attach', 'attach', 'start'])
   })
 
   it('attach 失败 → close client 并抛出原始错误（fail-closed）', async () => {
@@ -313,6 +344,40 @@ describe('CodexRuntime resourceScope 接入', () => {
     expect(mockClientClose).toHaveBeenCalled()
     // fail-closed：attach 失败不应继续启动 thread
     expect(mockThreadStart).not.toHaveBeenCalled()
+  })
+
+  it('binary attach 失败也触发 fail-closed（不依赖当前 scope 中已 attach 的进程）', async () => {
+    // scope.attachPid 第一次调用（binary）抛出，第二次（wrapper）不应被调用
+    const scope = createMockScope({
+      attachPid: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('ESRCH no such process'))
+        .mockImplementation(async () => {
+          /* wrapper — 不应走到这里 */
+        }),
+    })
+    const runtime = new CodexRuntime()
+
+    await expect(runtime.createSession({ ...baseOpts, resourceScope: scope })).rejects.toThrow(
+      'ESRCH',
+    )
+
+    expect(mockClientClose).toHaveBeenCalled()
+    expect(mockThreadStart).not.toHaveBeenCalled()
+    // wrapper attach 不应该被调用（binary attach 已抛错）
+    expect(scope.attachPid).toHaveBeenCalledTimes(1)
+  })
+
+  it('childPids 为空时只 attach wrapper（向后兼容）', async () => {
+    mockGetChildPids.mockReturnValue([])
+    const scope = createMockScope()
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({ ...baseOpts, resourceScope: scope })
+
+    // 只有 wrapper pid
+    expect(scope.attachPid).toHaveBeenCalledWith(MOCK_APP_SERVER_PID)
+    expect(scope.attachPid).toHaveBeenCalledTimes(1)
   })
 
   it('无 resourceScope 时正常创建 session（Noop/未接入兼容）', async () => {

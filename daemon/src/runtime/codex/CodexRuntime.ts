@@ -19,12 +19,13 @@ import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
+import { getChildPids } from './process-utils'
 
 export class CodexRuntime implements IRuntime {
   readonly id = 'codex'
   readonly name = 'Codex'
-  // P2c: app-server 根进程通过 client.process.pid attach 到 session cgroup；
-  // SDK 不支持 custom spawn，只暴露 PID → attach-pid（非 native）。
+  // P2c: app-server 进程（wrapper + binary）通过 getChildPids + client.process.pid
+  // attach 到 session cgroup；SDK 不支持 custom spawn，只暴露 PID → attach-pid（非 native）。
   readonly capabilities: RuntimeCapabilities = {
     processIsolation: 'attach-pid',
     hardKill: true,
@@ -132,13 +133,29 @@ export class CodexRuntime implements IRuntime {
       stderr,
     })
 
-    // P2c: 把 app-server 根进程 attach 到 session cgroup。
-    // 时机：createClient 已完成 spawn（SDK 内部 waitForProcessSpawn 保证 pid 就绪），
-    // 且在 thread.start/resume/turn.run 之前 —— 之后 app-server spawn 的所有工具子进程
-    // （bash/grep/python 等）会自动继承该 cgroup。
+    // P2c: 把 app-server 进程及其子进程 attach 到 session cgroup。
+    //
+    // Codex CLI 有两层：Node.js wrapper (MainThread) → Rust binary (codex app-server)。
+    // createClient 返回 client.process.pid = wrapper PID，但真正的 app-server 是
+    // wrapper fork 出的 Rust binary。binary 在 createClient() 返回前已 fork，
+    // 初始在 daemon cgroup。若不单独 attach binary，它会永久停在 daemon cgroup：
+    // cgroup v2 子进程只会在 fork 时继承父进程 cgroup，wrapper 之后被 attachPid
+    // 迁移到的 session cgroup 不会牵连已 fork 的 binary。
+    //
+    // 解法：先 attach binary（真正吃资源的主进程），再 attach wrapper。
+    // wrapper 被 attach 后，后续 fork 的工具子进程（bash/grep/python 等）会自动
+    // 继承 session cgroup。
+    //
+    // 时机：createClient 已完成 spawn + initialize（RPC 握手依赖 binary
+    // 已运行），所以 binary PID 此刻必然可用。
     const rootPid = client.process.pid
     if (rootPid != null) {
       try {
+        // 先 attach binary（wrapper 的子进程），再 attach wrapper
+        const childPids = getChildPids(rootPid)
+        for (const pid of childPids) {
+          await opts.resourceScope?.attachPid(pid)
+        }
         await opts.resourceScope?.attachPid(rootPid)
       } catch (err) {
         // fail-closed：attach 失败不能让 app-server 逃逸资源管控，关闭 client 并抛原错。
