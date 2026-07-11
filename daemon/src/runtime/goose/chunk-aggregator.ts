@@ -40,7 +40,6 @@ export class ChunkAggregator {
   private _output: BatchItem[] = []
   private _rawChunks: GooseSessionUpdate[] = []
   private _chunkCount = 0
-  private _nonDeltaRaws: GooseSessionUpdate[] = []
 
   put(update: GooseSessionUpdate): void {
     const sessionUpdate = update.sessionUpdate as string | undefined
@@ -85,7 +84,6 @@ export class ChunkAggregator {
       sessionUpdate === 'plan' ||
       sessionUpdate === 'user_message_chunk'
     ) {
-      this._nonDeltaRaws.push(update)
       const rms = convertSessionUpdate(update)
       for (const rm of rms) {
         this._output.push({
@@ -110,18 +108,10 @@ export class ChunkAggregator {
     return this._rawChunks.shift() ?? null
   }
 
-  /** Return raw non-delta events captured alongside their converted messages */
-  takeNonDeltaRaws(): GooseSessionUpdate[] {
-    const result = this._nonDeltaRaws
-    this._nonDeltaRaws = []
-    return result
-  }
-
   flushAndDrain(): FlushResult {
     this._flushBuffer()
     this._currentMessageId = null
     this._currentKind = null
-    this._rawChunks = []
     this._chunkCount = 0
 
     const batches = this._output

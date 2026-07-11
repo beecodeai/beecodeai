@@ -61,15 +61,12 @@ describe('ChunkAggregator (v4.3)', () => {
     expect(textBatches[0].meta.chunkCount).toBe(2)
   })
 
-  it('tool_call captured as non-delta raw fact', () => {
+  it('tool_call captured as non-delta with batch.raw', () => {
     const a = new ChunkAggregator()
     const evt = { sessionUpdate: 'tool_call', toolCallId: 't42', title: 'Write', rawInput: {} }
     a.put(evt)
     const ready = a.takeReady()
-    expect(ready.filter((b) => b.message.type === 'tool_use')).toHaveLength(1)
-    const raws = a.takeNonDeltaRaws()
-    expect(raws).toHaveLength(1)
-    expect(raws[0]).toEqual(evt)
+    expect(ready.some((b) => b.message.type === 'tool_use' && b.raw === evt)).toBe(true)
   })
 
   it('non-delta-only flushAndDrain returns aggregated:null', () => {
@@ -101,5 +98,13 @@ describe('ChunkAggregator (v4.3)', () => {
     const aggMsg = r.aggregated!.normalized[0]
     const extrasContainAgg = r.extras.some((e) => e.msg === aggMsg)
     expect(extrasContainAgg).toBe(false)
+  })
+
+  it('raw chunks survive flushAndDrain for takeRawChunk', () => {
+    const a = new ChunkAggregator()
+    a.put(deltaChunk('hello'))
+    a.flushAndDrain() // flush clears output but NOT raw chunks
+    expect(a.takeRawChunk()).toBeDefined()
+    expect(a.takeRawChunk()).toBeNull()
   })
 })
