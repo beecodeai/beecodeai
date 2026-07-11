@@ -11,7 +11,6 @@ import type { AgentContext } from '../../services/system-prompt'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
-import { combinedInputSource } from '../shared/combined-input'
 import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
@@ -24,7 +23,6 @@ export interface LegacySessionInit {
   modelConfig?: { providerID: string; modelID: string }
   agentContext?: AgentContext
   serverInstance?: { close(): void } | null
-  input?: AsyncIterable<SDKUserMessage>
 }
 
 export class OpenCodeRuntimeSession implements IRuntimeSession {
@@ -38,9 +36,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   private readonly modelConfig?: { providerID: string; modelID: string }
   private readonly systemPrompt?: string
   private readonly serverInstance?: { close(): void } | null
-  input?: AsyncIterable<SDKUserMessage>
   readonly #inputQueue = new InputInbox<SDKUserMessage>()
-  #legacyInput?: AsyncIterable<SDKUserMessage>
 
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
@@ -55,7 +51,6 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     this.modelConfig = init.modelConfig
     this.systemPrompt = init.agentContext ? buildSystemPrompt(init.agentContext) : undefined
     this.serverInstance = init.serverInstance
-    this.#legacyInput = init.input
   }
 
   get status(): SessionStatus {
@@ -82,7 +77,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
 
   async *messages(): AsyncGenerator<SDKMessage> {
     try {
-      for await (const userMsg of combinedInputSource(this.#legacyInput, this.#inputQueue)) {
+      for await (const userMsg of this.#inputQueue) {
         const text = extractTextContent(userMsg)
         if (!text) continue
         this._status = 'turn-running'

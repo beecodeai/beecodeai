@@ -19,7 +19,6 @@ import type { TerminalManager } from './terminal-manager'
 export interface GooseSessionInit {
   sessionId: string
   extSessionId: string
-  input?: AsyncIterable<SDKUserMessage>
   conn: ClientSideConnection
   proc: ChildProcess
   terminalManager: TerminalManager
@@ -29,7 +28,6 @@ export interface GooseSessionInit {
 export class GooseRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
   readonly extSessionId: string
-  input?: AsyncIterable<SDKUserMessage>
   private readonly conn: ClientSideConnection
   private readonly proc: ChildProcess
   private readonly terminalManager: TerminalManager

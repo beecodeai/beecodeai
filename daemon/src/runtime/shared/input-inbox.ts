@@ -5,7 +5,7 @@
  * asyncIterator: 暴露为 AsyncIterable 喂给 SDK 的 streamInput()。
  * close(): 关闭 inbox → iterator return → streamInput 自然退出 → endInput() → stdin EOF → CLI 进程干净退出。
  *
- * drainLegacyInput(): 临时向后兼容 — 同步推进老旧 input iterable 到队列（避免测试超时）
+
  */
 
 export class InputInbox<T> {
@@ -62,17 +62,6 @@ export class InputInbox<T> {
       })
       if (result.done) return
       yield result.value
-    }
-  }
-
-  /**
-   * 临时向后兼容：从旧 input AsyncIterable 同步推进队列。
-   * 先 push 第一条消息，然后异步 drain 剩余。
-   * 避免测试超时（test iterable 通常只有一条消息）。
-   */
-  static async drainLegacyInput<T>(inbox: InputInbox<T>, input: AsyncIterable<T>): Promise<void> {
-    for await (const msg of input) {
-      await inbox.push(msg)
     }
   }
 
