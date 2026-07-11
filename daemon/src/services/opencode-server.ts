@@ -10,6 +10,9 @@
  */
 
 import { type ChildProcess, spawn } from 'node:child_process'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { getBeecodeaiDir } from '../env-config'
 import {
   type ProviderFormat,
   type ResolvedModelInfo,
@@ -94,6 +97,9 @@ export interface CreatePerSessionServerOptions {
   /** 回调：进程 spawn 成功后立即调用，用于将 PID 提前挂入 cgroup。
    *  不传→不 attach（探测/临时路径）；传→spawn 后立即执行，失败则 kill+抛错。 */
   onSpawn?: (pid: number) => Promise<void>
+  /** V2 config 目录路径（opencode.json 所在目录）。
+   *  如果提供，设置 OPENCODE_CONFIG_DIR env，V2 runtime 从此目录读 provider/agent 配置。 */
+  v2ConfigDir?: string
 }
 
 export async function createPerSessionServer(
@@ -111,11 +117,16 @@ export async function createPerSessionServer(
   if (serveCommand === 'opencode') {
     console.log(`[opencode-server] Starting "${serveCommand}" per-session via inline spawn...`)
 
+    const envVars: Record<string, string> = {
+      ...(process.env as Record<string, string>),
+      OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+    }
+    if (options.v2ConfigDir) {
+      envVars.OPENCODE_CONFIG_DIR = options.v2ConfigDir
+    }
+
     const proc: ChildProcess = spawn('opencode', ['serve', '--hostname=127.0.0.1', '--port=0'], {
-      env: {
-        ...(process.env as Record<string, string>),
-        OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
-      },
+      env: envVars,
       stdio: 'pipe',
     })
 
@@ -543,4 +554,101 @@ function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknow
 function parseListeningUrl(line: string): string | null {
   const m = line.match(/server listening on (https?:\/\/\S+)/)
   return m ? m[1] : null
+}
+
+// ─── V2 Config (opencode.json via OPENCODE_CONFIG_DIR) ─────────────────
+
+/** V2 agent 名称前缀（每个 session 生成唯一 agent 名） */
+const V2_AGENT_PREFIX = 'beecodeai'
+
+/**
+ * 构建 V2 项目的 opencode.json 内容。
+ *
+ * 包含 provider 配置（与 V1 格式相同）和 agent 配置（含 model + system prompt）。
+ * V2 runtime 通过 OPencode_CONFIG_DIR 读此文件。
+ */
+function buildV2Config(
+  providers: OpencodeProviderConfig[],
+  systemPrompt?: string,
+): Record<string, unknown> {
+  const config: Record<string, unknown> = {}
+
+  // Provider 配置（与 V1 格式相同，V2 也认）
+  const provider: Record<string, unknown> = {}
+  for (const p of providers) {
+    const isAnthropic = p.format === 'anthropic'
+    provider[p.providerId] = {
+      npm: isAnthropic ? '@ai-sdk/anthropic' : '@ai-sdk/openai-compatible',
+      options: {
+        apiKey: p.apiKey,
+        baseURL: isAnthropic ? normalizeBaseURL(p.baseURL) : p.baseURL,
+      },
+      models: {
+        [p.modelID]: {
+          id: p.modelID,
+          name: p.modelID,
+        },
+      },
+    }
+  }
+  config.provider = provider
+
+  // Agent 配置（含 model + system prompt）
+  if (providers.length > 0) {
+    const p = providers[0]
+    const agentName = `${V2_AGENT_PREFIX}-${p.providerId}`
+    const agent: Record<string, unknown> = {
+      model: `${p.providerId}/${p.modelID}`,
+    }
+    if (systemPrompt) {
+      agent.prompt = systemPrompt
+    }
+    config.agent = { [agentName]: agent }
+  }
+
+  return config
+}
+
+/** V2 config 目录基础路径 */
+function getV2ConfigDir(sessionId: string): string {
+  return join(getBeecodeaiDir(), 'opencode-v2-configs', sessionId)
+}
+
+/** 返回当前 session 的 V2 agent 名称（供 v2.session.create 使用） */
+export function getV2AgentName(providerId: string): string {
+  return `${V2_AGENT_PREFIX}-${providerId}`
+}
+
+/**
+ * 创建 V2 config 目录并写入 opencode.json。
+ *
+ * @returns config 目录绝对路径（OPENCODE_CONFIG_DIR 的值）
+ */
+export function createV2ConfigDir(
+  sessionId: string,
+  providers: OpencodeProviderConfig[],
+  systemPrompt?: string,
+): string {
+  const dir = getV2ConfigDir(sessionId)
+  mkdirSync(dir, { recursive: true })
+
+  const config = buildV2Config(providers, systemPrompt)
+  const content = JSON.stringify(config, null, 2)
+  writeFileSync(join(dir, 'opencode.json'), content, 'utf-8')
+
+  return dir
+}
+
+/**
+ * 清理 V2 config 目录。
+ *
+ * session close 时调用，删除 opencode.json + config 子目录。
+ */
+export function cleanupV2ConfigDir(sessionId: string): void {
+  const dir = getV2ConfigDir(sessionId)
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch {
+    // best-effort cleanup
+  }
 }
