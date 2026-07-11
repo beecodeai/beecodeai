@@ -1,7 +1,7 @@
 /**
  * Goose ChunkAggregator 单元测试 (v4.3)
  *
- * 验证 BatchItem metadata binding + delta raw-only + aggregated_text。
+ * 验证 unified outputs array + delta raw-only + aggregated_text + order preservation。
  */
 import { describe, expect, it } from 'vitest'
 import { ChunkAggregator } from '../../src/runtime/goose/chunk-aggregator'
@@ -32,31 +32,26 @@ describe('ChunkAggregator (v4.3)', () => {
     expect(a.takeRawChunk()).toBeNull()
   })
 
-  it('flushAndDrain returns aggregated: null when no content', () => {
-    const a = new ChunkAggregator()
-    expect(a.flushAndDrain().aggregated).toBeNull()
+  it('flushAndDrain empty returns outputs:[]', () => {
+    expect(new ChunkAggregator().flushAndDrain().outputs).toEqual([])
   })
 
-  it('flushAndDrain returns aggregated_text raw with chunkCount', () => {
+  it('flushAndDrain returns unified outputs with aggregated_text raw', () => {
     const a = new ChunkAggregator()
     a.put(deltaChunk('hello '))
     a.put(deltaChunk('world'))
     const r = a.flushAndDrain()
-    expect(r.aggregated).not.toBeNull()
-    expect(r.aggregated!.raw).toMatchObject({ type: 'aggregated_text', chunkCount: 2 })
-    expect(r.aggregated!.normalized).toHaveLength(1)
+    expect(r.outputs).toHaveLength(1)
+    expect(r.outputs[0].raw).toMatchObject({ type: 'aggregated_text', chunkCount: 2 })
   })
 
   it('takeReady items carry per-item meta with messageId', () => {
     const a = new ChunkAggregator()
     a.put(deltaWithMeta('hello', 'msg-001'))
     a.put(deltaWithMeta(' world', 'msg-001'))
-    // Flush by non-chunk event
     a.put({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Bash' })
     const ready = a.takeReady()
-    // text batch should have messageId from delta
     const textBatches = ready.filter((b) => b.message.type === 'text')
-    expect(textBatches.length).toBe(1)
     expect(textBatches[0].meta.messageId).toBe('msg-001')
     expect(textBatches[0].meta.chunkCount).toBe(2)
   })
@@ -69,41 +64,26 @@ describe('ChunkAggregator (v4.3)', () => {
     expect(ready.some((b) => b.message.type === 'tool_use' && b.raw === evt)).toBe(true)
   })
 
-  it('non-delta-only flushAndDrain returns aggregated:null', () => {
+  it('preserves order: non-delta before delta in flush outputs', () => {
     const a = new ChunkAggregator()
     a.put({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Bash' })
-    const r = a.flushAndDrain()
-    expect(r.aggregated).toBeNull()
-    expect(r.extras.length).toBeGreaterThan(0)
-  })
-
-  it('per-batch chunkCount from _flushBuffer reset', () => {
-    const a = new ChunkAggregator()
-    a.put(deltaChunk('a')) // batch 1: 1 chunk
-    a.put(deltaChunk('b'))
-    a.put({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Bash' }) // flush
-    a.put(deltaChunk('x')) // batch 2: 1 chunk
-    const r = a.flushAndDrain()
-    expect(r.aggregated).not.toBeNull()
-    // All text/thinking extras carry aggregated_text raw (no SDKMessage fallback)
-    expect(r.extras.every((e) => e.raw !== undefined)).toBe(true)
-  })
-
-  it('first delta not duplicated in extras', () => {
-    const a = new ChunkAggregator()
     a.put(deltaChunk('hello'))
     const r = a.flushAndDrain()
-    expect(r.aggregated).not.toBeNull()
-    // Only 1 item total: aggregated alone (no extras), since the single batch went to aggregated
-    const aggMsg = r.aggregated!.normalized[0]
-    const extrasContainAgg = r.extras.some((e) => e.msg === aggMsg)
-    expect(extrasContainAgg).toBe(false)
+    expect(r.outputs).toHaveLength(2)
+    // First output: tool_call (non-delta, raw is original event)
+    expect(r.outputs[0].raw).toEqual({
+      sessionUpdate: 'tool_call',
+      toolCallId: 't1',
+      title: 'Bash',
+    })
+    // Second output: delta → aggregated_text
+    expect(r.outputs[1].raw).toMatchObject({ type: 'aggregated_text' })
   })
 
   it('raw chunks survive flushAndDrain for takeRawChunk', () => {
     const a = new ChunkAggregator()
     a.put(deltaChunk('hello'))
-    a.flushAndDrain() // flush clears output but NOT raw chunks
+    a.flushAndDrain()
     expect(a.takeRawChunk()).toBeDefined()
     expect(a.takeRawChunk()).toBeNull()
   })

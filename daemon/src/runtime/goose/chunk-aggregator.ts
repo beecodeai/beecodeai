@@ -22,16 +22,14 @@ export interface BatchItem {
   isDelta: boolean
 }
 
-/** A flushed item carrying message + optional raw fact */
-export interface FlushItem {
+/** Single ordered flush output — preserves arrival order */
+export interface FlushOutput {
   msg: SDKMessage
-  raw?: GooseSessionUpdate
+  raw: unknown
 }
 
-export interface FlushResult {
-  aggregated: { raw: unknown; normalized: [SDKMessage] } | null
-  extras: FlushItem[]
-}
+/** No more aggregated+extras dual channel — single ordered array */
+export type FlushResult = { outputs: FlushOutput[] }
 
 export class ChunkAggregator {
   private _currentMessageId: string | null = null
@@ -117,14 +115,11 @@ export class ChunkAggregator {
     const batches = this._output
     this._output = []
 
-    if (batches.length === 0) return { aggregated: null, extras: [] }
-
-    // Each text/thinking batch gets its own aggregated_text raw with per-batch meta.
-    // Non-delta batches get their original update as raw.
-    const extras: FlushItem[] = batches.map((b) => {
+    const outputs: FlushOutput[] = batches.map((b) => {
+      const msg = toSDKMessage(b.message)
       if (b.isDelta) {
         return {
-          msg: toSDKMessage(b.message),
+          msg,
           raw: {
             type: 'aggregated_text' as const,
             messageId: b.meta.messageId,
@@ -134,32 +129,10 @@ export class ChunkAggregator {
           },
         }
       }
-      return { msg: toSDKMessage(b.message), raw: b.raw }
+      return { msg, raw: b.raw ?? b.message }
     })
 
-    // First text/thinking batch becomes the primary aggregated output
-    const firstDeltaIdx = batches.findIndex((b) => b.isDelta)
-    if (firstDeltaIdx < 0) return { aggregated: null, extras }
-
-    const firstDelta = batches[firstDeltaIdx]
-    const firstMsg = toSDKMessage(firstDelta.message)
-
-    // Exclude firstDelta from extras to prevent double-write
-    const filteredExtras = extras.filter((_, i) => i !== firstDeltaIdx)
-
-    return {
-      aggregated: {
-        raw: {
-          type: 'aggregated_text' as const,
-          messageId: firstDelta.meta.messageId,
-          kind: firstDelta.message.type === 'thinking' ? 'thinking' : 'text',
-          chunkCount: firstDelta.meta.chunkCount,
-          reason: 'flush',
-        },
-        normalized: [firstMsg],
-      } as FlushResult['aggregated'],
-      extras: filteredExtras,
-    }
+    return { outputs }
   }
 
   private _flushBuffer(): void {
