@@ -5,7 +5,7 @@
  * 仅 MiMo/Kilo 使用；opencode 已迁移到纯 V2（OpenCodeRuntimeSession extends TurnOrientedSession）。
  */
 
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { OpencodeClient } from '@opencode-ai/sdk'
 import type { AgentContext } from '../../services/system-prompt'
 import { buildSystemPrompt } from '../../services/system-prompt'
@@ -14,6 +14,10 @@ import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
 import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
+
+function wo(msg: SDKMessage): import('../interface').RuntimeOutput {
+  return { raw: msg, normalized: [msg] }
+}
 
 export interface LegacySessionInit {
   sessionId: string
@@ -120,7 +124,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                   const rms = convertPart(part)
                   for (const rm of rms) {
                     if (rm.type === 'text' || rm.type === 'thinking') pendingParts.delete(partId)
-                    yield toSDKMessage(rm)
+                    yield wo(toSDKMessage(rm))
                   }
                 }
                 break
@@ -143,7 +147,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                   messageError || (props?.error as { message?: string })?.message || 'Session error'
                 console.error(`[opencode-runtime] session ${this.sessionId} error: ${errMsg}`)
                 if (!hasResult) {
-                  yield toSDKMessage({ type: 'result', status: 'error', text: errMsg })
+                  yield wo(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
                   hasResult = true
                 }
                 this._status = 'dead'
@@ -151,13 +155,15 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
               }
               case 'session.idle': {
                 for (const [, p] of pendingParts)
-                  yield toSDKMessage({ type: p.type, content: p.content })
+                  yield wo(toSDKMessage({ type: p.type, content: p.content }))
                 pendingParts.clear()
                 if (!hasResult) {
-                  yield toSDKMessage(
-                    messageError && !hasReceivedParts
-                      ? { type: 'result', status: 'error', text: `模型调用失败: ${messageError}` }
-                      : { type: 'result', status: 'success', text: 'Turn completed' },
+                  yield wo(
+                    toSDKMessage(
+                      messageError && !hasReceivedParts
+                        ? { type: 'result', status: 'error', text: `模型调用失败: ${messageError}` }
+                        : { type: 'result', status: 'success', text: 'Turn completed' },
+                    ),
                   )
                   hasResult = true
                 }
@@ -171,7 +177,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         } catch (err) {
           if (!hasResult) {
             if (this._interrupted) {
-              yield toSDKMessage({ type: 'interrupted' })
+              yield wo(toSDKMessage({ type: 'interrupted' }))
               this._currentStream = null
               this._interrupted = false
               if (this._status === 'turn-running') this._status = 'idle'
@@ -187,7 +193,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
           }
         }
         this._currentStream = null
-        if (!hasResult && this._interrupted) yield toSDKMessage({ type: 'interrupted' })
+        if (!hasResult && this._interrupted) yield wo(toSDKMessage({ type: 'interrupted' }))
         this._interrupted = false
         if (this._status === 'turn-running') this._status = 'idle'
       }
