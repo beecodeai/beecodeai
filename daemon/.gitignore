@@ -99,3 +99,4 @@ logs/
 coverage/
 .claude-worktrees/
 .firecrawl/
+.mimocode/
