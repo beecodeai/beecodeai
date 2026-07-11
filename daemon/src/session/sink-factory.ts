@@ -144,12 +144,9 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
             })
           }
         } else {
-          entry.buffer.broadcast({
-            seq: 0,
-            sessionId: entry.sessionId,
-            timestamp: Date.now(),
-            event: terminalEvent,
-          })
+          console.error(
+            `[buffer-sink] no store for session ${entry.sessionId}, terminal event not broadcast`,
+          )
         }
 
         entry.buffer.markCompleted()

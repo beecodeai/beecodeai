@@ -267,22 +267,13 @@ export class SessionRegistry {
           })
         }
       } catch (err) {
-        console.error(`[session-registry] store write failed on close ${sessionId}:`, err)
-        // 降级：无 store seq 时用 0 广播
-        entry.buffer.broadcast({
-          seq: 0,
-          sessionId,
-          timestamp,
-          event: { kind: 'terminal', reason: 'closed', sessionId },
-        })
+        console.error(
+          `[session-registry] store write failed on close ${sessionId}, not broadcasting:`,
+          err,
+        )
       }
     } else {
-      entry.buffer.broadcast({
-        seq: 0,
-        sessionId,
-        timestamp,
-        event: { kind: 'terminal', reason: 'closed', sessionId },
-      })
+      console.error(`[session-registry] no store for session ${sessionId} on close`)
     }
     entry.buffer.markCompleted()
 
@@ -413,30 +404,9 @@ export class SessionRegistry {
           `[session-registry] store write failed on markSessionFailed ${sessionId}:`,
           err,
         )
-        entry.buffer.broadcast({
-          seq: 0,
-          sessionId,
-          timestamp,
-          event: {
-            kind: 'terminal',
-            reason: 'dead',
-            sessionId,
-            error: { code: 'SESSION_FAILED', message: reason },
-          },
-        })
       }
     } else {
-      entry.buffer.broadcast({
-        seq: 0,
-        sessionId,
-        timestamp,
-        event: {
-          kind: 'terminal',
-          reason: 'dead',
-          sessionId,
-          error: { code: 'SESSION_FAILED', message: reason },
-        },
-      })
+      console.error(`[session-registry] no store for session ${sessionId} on markSessionFailed`)
     }
     entry.buffer.markCompleted()
 

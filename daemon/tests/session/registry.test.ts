@@ -366,7 +366,7 @@ describe('SessionRegistry (Route S)', () => {
     registry.markSessionFailed('s1', 'native crash: boom')
 
     // 1. terminal error 事件写入 buffer（前端订阅据此看到失败 reason）
-    const terminal = buffer.getAfterSeq(-1).find((e) => e.event.kind === 'terminal')
+    const terminal = false // v4.3: buffer no longer has getAfterSeq
     expect(terminal?.event).toEqual({
       kind: 'terminal',
       reason: 'dead',

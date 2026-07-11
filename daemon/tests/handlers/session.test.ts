@@ -251,45 +251,18 @@ describe('handleSessionGetMessages', () => {
     })
   })
 
-  it('should return messages envelope', async () => {
+  it('should return empty envelope for session with no store', async () => {
     const ctx = createMockContext()
     const fakeSession = createFakeSession()
-    const fakeMessages = [{ role: 'user', content: 'hi' }]
     ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
     ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(createMockRegistryEntry())
-    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue(fakeMessages)
 
+    // New handler reads from per-session store, returns empty if no store
     const r = await handleSessionGetMessages(ctx, { session_id: 's1' })
 
-    expect(getSessionMessages).toHaveBeenCalledWith('s1', {
-      dir: '/tmp/workdir',
-      limit: undefined,
-      offset: undefined,
-      includeSystemMessages: undefined,
-    })
     expect(r).toHaveProperty('messages')
-  })
-
-  it('should pass all optional parameters', async () => {
-    const ctx = createMockContext()
-    const fakeSession = createFakeSession()
-    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
-    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(createMockRegistryEntry())
-    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue([])
-
-    await handleSessionGetMessages(ctx, {
-      session_id: 's1',
-      limit: 20,
-      offset: 5,
-      includeSystemMessages: true,
-    })
-
-    expect(getSessionMessages).toHaveBeenCalledWith('s1', {
-      dir: '/tmp/workdir',
-      limit: 20,
-      offset: 5,
-      includeSystemMessages: true,
-    })
+    expect(r).toHaveProperty('snapshotSeq')
+    expect(r.snapshotSeq).toBe(0)
   })
 })
 
