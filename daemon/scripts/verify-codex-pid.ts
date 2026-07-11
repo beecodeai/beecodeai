@@ -10,8 +10,7 @@
  * 4. 尝试无 API key 场景（应 spawn 成功，初始化失败）
  */
 
-import { readFileSync } from 'node:fs'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -49,7 +48,7 @@ async function main() {
         clientInfo: { name: 'verify-codex-pid', version: '1.0.0' },
         cwd: testDir,
         env: {
-          ...process.env as Record<string, string>,
+          ...(process.env as Record<string, string>),
           CODEX_API_KEY: 'test-fake-key-for-pid-verification',
         },
         args: ['app-server', '--listen', 'stdio://'],
@@ -132,7 +131,9 @@ async function main() {
   console.log(`总结: ${ITERATIONS} 次迭代, ${succeeded} 成功, ${failed} 失败`)
   console.log(`\n详细结果:`)
   for (const r of results) {
-    console.log(`  #${r.iteration}: pid=${r.pid} type=${r.pidType} isNum=${r.pidIsNumber} cgroup=${r.cgroup}${r.error ? ` err=${r.error}` : ''}`)
+    console.log(
+      `  #${r.iteration}: pid=${r.pid} type=${r.pidType} isNum=${r.pidIsNumber} cgroup=${r.cgroup}${r.error ? ` err=${r.error}` : ''}`,
+    )
   }
 
   if (failed > 0) {

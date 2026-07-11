@@ -8,8 +8,7 @@
  * 4. 测试 close 后进程是否完全退出（无泄漏）
  */
 
-import { readFileSync, writeFileSync } from 'node:fs'
-import { mkdtempSync, mkdirSync, rmSync, rmdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -49,7 +48,7 @@ async function main() {
 
   const testDir = mkdtempSync(join(tmpdir(), 'codex-attach-test-'))
   const delegatedRoot = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v4.service'
-  const testCgroupName = 'test-codex-attach-' + Date.now()
+  const testCgroupName = `test-codex-attach-${Date.now()}`
   const testCgroupPath = join(delegatedRoot, testCgroupName)
 
   try {
@@ -158,9 +157,12 @@ async function main() {
     } catch (e) {
       console.log(`  test cgroup cleanup failed: ${e}`)
     }
-
   } finally {
-    try { rmSync(testDir, { recursive: true, force: true }) } catch {}
+    try {
+      rmSync(testDir, { recursive: true, force: true })
+    } catch {
+      /* best-effort cleanup */
+    }
   }
 }
 

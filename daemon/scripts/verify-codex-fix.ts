@@ -7,12 +7,13 @@
  *   3. 把 binary 和 wrapper 都 attach 到 test cgroup
  *   4. 验证 cgroup.procs 中包含两个 PID
  *   5. close + cleanup
+ *
+ * 复用生产代码 `getChildPids` 确保脚本和行为和实现一致。
  */
 
-import { readFileSync, writeFileSync } from 'node:fs'
-import { mkdirSync, rmSync, rmdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { getChildPids } from '../src/runtime/codex/process-utils'
 
 function readProcCgroup(pid: number): string {
   try {
@@ -21,15 +22,6 @@ function readProcCgroup(pid: number): string {
     return match ? match[1] : content.split('\n')[0] || 'unknown'
   } catch {
     return 'N/A'
-  }
-}
-
-function getChildPids(pid: number): number[] {
-  try {
-    const content = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf-8')
-    return content.trim().split(/\s+/).filter(Boolean).map(Number)
-  } catch {
-    return []
   }
 }
 
@@ -49,7 +41,7 @@ async function main() {
   console.log('=== verify-codex-fix: 验证 child process attach 修复 ===\n')
 
   const delegatedRoot = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v4.service'
-  const testCgroupName = 'test-codex-fix-' + Date.now()
+  const testCgroupName = `test-codex-fix-${Date.now()}`
   const testCgroupPath = join(delegatedRoot, testCgroupName)
 
   try {
@@ -74,12 +66,12 @@ async function main() {
     const wrapperPid = client.process.pid as number
     console.log(`2. Wrapper PID: ${wrapperPid}`)
 
-    // Get child processes (the real binary)
+    // Get child processes via production getChildPids (scans all task/*/children)
     const childPids = getChildPids(wrapperPid)
     console.log(`3. Child PIDs: [${childPids.join(', ')}]`)
 
     if (childPids.length === 0) {
-      console.log('   ⚠ No child PIDs found — binary may not have spawned yet')
+      console.log('   Warning: No child PIDs found — binary may not have spawned yet')
       console.log('   This may be a timing issue or SDK wrapper architecture change')
     }
 
@@ -87,10 +79,10 @@ async function main() {
     console.log('\n4. Attaching to cgroup...')
     for (const pid of childPids) {
       writeFileSync(join(testCgroupPath, 'cgroup.procs'), String(pid))
-      console.log(`   binary ${pid} → ${readProcCgroup(pid)}`)
+      console.log(`   binary ${pid} => ${readProcCgroup(pid)}`)
     }
     writeFileSync(join(testCgroupPath, 'cgroup.procs'), String(wrapperPid))
-    console.log(`   wrapper ${wrapperPid} → ${readProcCgroup(wrapperPid)}`)
+    console.log(`   wrapper ${wrapperPid} => ${readProcCgroup(wrapperPid)}`)
 
     // Verify cgroup.procs
     await new Promise((r) => setTimeout(r, 100))
@@ -101,21 +93,31 @@ async function main() {
     const allAttached = allPids.every((pid) => procs.includes(pid))
     console.log(`\n${'='.repeat(60)}`)
     if (allAttached) {
-      console.log('✓ FIX VERIFIED: wrapper + all children in session cgroup')
+      console.log('Fix verified: wrapper + all children in session cgroup')
       console.log(`  ${childPids.length} binary process(es) attached correctly`)
     } else {
       const missing = allPids.filter((pid) => !procs.includes(pid))
-      console.log(`✗ FAIL: missing PIDs in cgroup: [${missing.join(', ')}]`)
+      console.log(`FAIL: missing PIDs in cgroup: [${missing.join(', ')}]`)
     }
 
     // Cleanup
     await client.close()
     await new Promise((r) => setTimeout(r, 500))
-    try { rmdirSync(testCgroupPath) } catch {}
-
+    // best-effort cleanup of test cgroup
+    try {
+      const { rmdirSync } = await import('node:fs')
+      rmdirSync(testCgroupPath)
+    } catch {
+      /* best-effort: cgroup directory may be auto-cleaned */
+    }
   } finally {
-    // Cleanup test cgroup if still exists
-    try { rmdirSync(testCgroupPath) } catch {}
+    // Ensure test cgroup cleanup even on error
+    try {
+      const { rmdirSync } = await import('node:fs')
+      rmdirSync(testCgroupPath)
+    } catch {
+      /* best-effort */
+    }
   }
 }
 

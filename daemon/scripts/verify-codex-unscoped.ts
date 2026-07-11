@@ -16,10 +16,9 @@ const CONCURRENT = 5
 
 function countCodexProcesses(): { count: number; pids: number[] } {
   try {
-    const output = execSync(
-      "ps -eo pid,comm --no-headers | grep -w 'codex' | awk '{print $1}'",
-      { encoding: 'utf-8' }
-    ).trim()
+    const output = execSync("ps -eo pid,comm --no-headers | grep -w 'codex' | awk '{print $1}'", {
+      encoding: 'utf-8',
+    }).trim()
     const pids = output.split('\n').filter(Boolean).map(Number)
     return { count: pids.length, pids }
   } catch {
@@ -40,7 +39,7 @@ async function main() {
     const { createClient } = await import('codex-app-server-client')
     const client = await createClient({
       clientInfo: { name: 'verify-unscoped', version: '1.0.0' },
-      env: { ...process.env as Record<string, string>, CODEX_API_KEY: 'test-fake-key' },
+      env: { ...(process.env as Record<string, string>), CODEX_API_KEY: 'test-fake-key' },
       args: ['app-server', '--listen', 'stdio://'],
     })
     const pid = client.process.pid as number
@@ -51,7 +50,9 @@ async function main() {
 
     const after = countCodexProcesses()
     const leaked = after.count - before.count
-    console.log(`  #${i + 1}: pid=${pid}, deltas: +1 spawn, +${leaked} after close (${leaked > 0 ? '⚠ LEAK' : '✓ clean'})`)
+    console.log(
+      `  #${i + 1}: pid=${pid}, deltas: +1 spawn, +${leaked} after close (${leaked > 0 ? '⚠ LEAK' : '✓ clean'})`,
+    )
   }
 
   // ── 测试 2: 并发 spawn + close ──
@@ -62,16 +63,16 @@ async function main() {
       const { createClient } = await import('codex-app-server-client')
       const client = await createClient({
         clientInfo: { name: `verify-concurrent-${i}`, version: '1.0.0' },
-        env: { ...process.env as Record<string, string>, CODEX_API_KEY: 'test-fake-key' },
+        env: { ...(process.env as Record<string, string>), CODEX_API_KEY: 'test-fake-key' },
         args: ['app-server', '--listen', 'stdio://'],
       })
       return { pid: client.process.pid as number, client }
     })
 
     const clients = await Promise.all(spawns)
-    console.log(`  并发 spawn: ${clients.length} 进程 (${clients.map(c => c.pid).join(', ')})`)
+    console.log(`  并发 spawn: ${clients.length} 进程 (${clients.map((c) => c.pid).join(', ')})`)
 
-    await Promise.all(clients.map(c => c.client.close()))
+    await Promise.all(clients.map((c) => c.client.close()))
     await new Promise((r) => setTimeout(r, 1000))
 
     const after = countCodexProcesses()
@@ -86,7 +87,7 @@ async function main() {
     const { createClient } = await import('codex-app-server-client')
     const client = await createClient({
       clientInfo: { name: 'verify-error', version: '1.0.0' },
-      env: { ...process.env as Record<string, string>, CODEX_API_KEY: 'test-fake-key' },
+      env: { ...(process.env as Record<string, string>), CODEX_API_KEY: 'test-fake-key' },
       args: ['app-server', '--listen', 'stdio://'],
       closeTimeoutMs: 1000, // 短超时
     })
@@ -122,7 +123,7 @@ async function main() {
     const { createClient } = await import('codex-app-server-client')
     const probeClient = await createClient({
       clientInfo: { name: 'verify-canresume', version: '1.0.0' },
-      env: { ...process.env as Record<string, string>, CODEX_API_KEY: 'test-fake-key' },
+      env: { ...(process.env as Record<string, string>), CODEX_API_KEY: 'test-fake-key' },
       args: ['app-server', '--listen', 'stdio://'],
     })
     const probePid = probeClient.process.pid as number
@@ -144,7 +145,7 @@ async function main() {
     // Step 2: createSession 实际 spawn
     const sessionClient = await createClient({
       clientInfo: { name: 'verify-session', version: '1.0.0' },
-      env: { ...process.env as Record<string, string>, CODEX_API_KEY: 'test-fake-key' },
+      env: { ...(process.env as Record<string, string>), CODEX_API_KEY: 'test-fake-key' },
       args: ['app-server', '--listen', 'stdio://'],
     })
     const sessionPid = sessionClient.process.pid as number
@@ -157,7 +158,9 @@ async function main() {
     await new Promise((r) => setTimeout(r, 500))
 
     const after = countCodexProcesses()
-    console.log(`  最终: delta=${after.count - before.count} (${after.count - before.count > 0 ? '⚠ LEAK' : '✓ clean'})`)
+    console.log(
+      `  最终: delta=${after.count - before.count} (${after.count - before.count > 0 ? '⚠ LEAK' : '✓ clean'})`,
+    )
   }
 
   // ── 最终统计 ──
@@ -165,10 +168,12 @@ async function main() {
   console.log(`\n${'='.repeat(60)}`)
   console.log(`最终 codex 进程数: ${final.count}`)
   console.log(`初始 codex 进程数: ${initial.count}`)
-  console.log(`净泄漏: ${final.count - initial.count} (${final.count - initial.count > 0 ? '⚠' : '✓'})`)
+  console.log(
+    `净泄漏: ${final.count - initial.count} (${final.count - initial.count > 0 ? '⚠' : '✓'})`,
+  )
 
   if (final.count > initial.count) {
-    console.log(`\n残留进程: ${final.pids.filter(p => !initial.pids.includes(p)).join(', ')}`)
+    console.log(`\n残留进程: ${final.pids.filter((p) => !initial.pids.includes(p)).join(', ')}`)
     process.exit(1)
   }
 }

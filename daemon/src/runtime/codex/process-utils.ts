@@ -27,11 +27,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 export function getChildPids(pid: number): number[] {
   const seen = new Set<number>()
   try {
-    const taskDir = '/proc/' + pid + '/task'
+    const taskDir = `/proc/${pid}/task`
     const threads = readdirSync(taskDir)
     for (const tid of threads) {
       try {
-        const content = readFileSync(taskDir + '/' + tid + '/children', 'utf-8')
+        const content = readFileSync(`${taskDir}/${tid}/children`, 'utf-8')
         for (const token of content.trim().split(/\s+/)) {
           if (!token) continue
           const childPid = Number(token)
