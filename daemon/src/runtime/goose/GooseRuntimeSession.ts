@@ -111,6 +111,15 @@ export class GooseRuntimeSession implements IRuntimeSession {
             for (const rm of flushed.messages) {
               pendingMessages.push(toSDKMessage(rm))
             }
+            // 产 �� aggregated_text raw + 后续 normalized (injected as first pending)
+            if (flushed.messageId || flushed.chunkCount > 0) {
+              pendingMessages.unshift({
+                __aggregated_text__: true,
+                messageId: flushed.messageId,
+                chunkCount: flushed.chunkCount,
+                kind: 'text',
+              } as unknown as SDKMessage)
+            }
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled') {
               pendingMessages.push(toSDKMessage({ type: 'interrupted' }))
@@ -144,14 +153,27 @@ export class GooseRuntimeSession implements IRuntimeSession {
           for (const rm of aggregator.takeReady()) {
             pendingMessages.push(toSDKMessage(rm))
           }
-          // Yield raw-only RuntimeOutput for accumulated delta_chunk events
-          const rawChunks = aggregator.takeRawChunks()
-          if (rawChunks.length > 0) {
-            yield { raw: rawChunks, normalized: [] }
+          // Yield raw-only RuntimeOutput for each delta_chunk event (single raw per envelope)
+          for (const chunk of aggregator.takeRawChunks()) {
+            yield { raw: chunk, normalized: [] }
           }
           while (pendingMessages.length > 0) {
             const msg = pendingMessages.shift()!
-            yield { raw: msg, normalized: [msg] }
+            const raw = msg as unknown as Record<string, unknown>
+            if (raw.__aggregated_text__) {
+              yield {
+                raw: {
+                  type: 'aggregated_text',
+                  messageId: raw.messageId,
+                  kind: raw.kind,
+                  chunkCount: raw.chunkCount,
+                  reason: 'turn_completed',
+                },
+                normalized: pendingMessages.length > 0 ? [pendingMessages.shift()!] : [],
+              }
+            } else {
+              yield { raw: msg, normalized: [msg] }
+            }
           }
           if (turnCompleted) break
           if (this._interrupted) {

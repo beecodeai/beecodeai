@@ -238,7 +238,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         }
 
         const sdk = convertCodeBuddyMessage(msg)
-        if (sdk) this.pushOutput({ raw: sdk, normalized: [sdk] })
+        if (sdk) this.pushOutput({ raw: msg, normalized: [sdk] })
 
         if (m.type === 'result') {
           if (this._interrupted) {

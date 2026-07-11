@@ -7,6 +7,7 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IMessageStore } from './message-store/interface'
+import { serializeRawForStoreSafe } from './message-store/schema'
 import { LongLivedSession } from './sdk-adapter'
 import type { TurnSink } from './turn-executor'
 import { makeSinkEvents } from './turn-executor'
@@ -60,8 +61,8 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         return
       }
 
-      // 序列化 raw
-      const rawContent = JSON.stringify(output.raw)
+      // 序列化 raw（safe: 处理 Error/BigInt/Buffer/cycle）
+      const rawContent = serializeRawForStoreSafe(output.raw)
 
       // 序列化 normalized entries
       const normalizedEntries = output.normalized.map((msg) => JSON.stringify(msg))
@@ -186,9 +187,14 @@ function determineRawContentType(raw: unknown): string {
 
   const r = raw as Record<string, unknown>
 
-  // SDKMessage（Claude 等直出）
+  // 显式 aggregated_text 标识（Goose/KimiCode flush）
   if (typeof r.type === 'string') {
+    if (r.type === 'aggregated_text') return 'aggregated_text'
     if (r.type === 'user') return 'user_prompt'
+  }
+
+  // Goose/Kimi delta_chunk（sessionUpdate 字段）
+  if (typeof r.sessionUpdate === 'string') {
     if (r.sessionUpdate === 'agent_message_chunk' || r.sessionUpdate === 'agent_thought_chunk')
       return 'delta_chunk'
     if (r.sessionUpdate === 'tool_call' || r.sessionUpdate === 'tool_call_update')
@@ -197,7 +203,11 @@ function determineRawContentType(raw: unknown): string {
   }
 
   // ThreadItem（Codex）
-  if (r.changes || r.command || r.text) return 'thread_item'
+  if (r.changes || r.command) return 'thread_item'
+
+  // KimiCode delta event
+  if (typeof r.type === 'string' && (r.type === 'assistant.delta' || r.type === 'thinking.delta'))
+    return 'delta_chunk'
 
   return 'sdk_message'
 }

@@ -113,7 +113,7 @@ export class HttpWireClient {
     return this.http.post<{ messages: unknown[]; snapshotSeq: number; hasMore?: boolean }>(
       'session/getMessages',
       {
-        sessionId,
+        session_id: sessionId,
         ...options,
       },
     )

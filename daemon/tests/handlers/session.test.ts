@@ -4,7 +4,6 @@ import type { SessionRegistry } from '../../src/session/registry'
 
 // Mock SDK session functions
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
-  getSessionMessages: vi.fn(),
   listSubagents: vi.fn(),
   getSubagentMessages: vi.fn(),
 }))
@@ -42,7 +41,6 @@ vi.mock('../../src/services/session-status', () => ({
   toSessionRowOut: vi.fn(),
 }))
 
-import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import {
   abandonSession,
   closeSession,
@@ -239,7 +237,6 @@ describe('handleSessionGetMessages', () => {
     await expect(handleSessionGetMessages(ctx, {})).rejects.toMatchObject({
       code: 'InvalidParams',
     })
-    expect(getSessionMessages).not.toHaveBeenCalled()
   })
 
   it('should throw SessionNotFound when session not found', async () => {
