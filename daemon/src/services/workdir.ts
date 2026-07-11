@@ -12,10 +12,10 @@ import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { getBeecodeaiDir } from '../env-config'
 import { cloneRepoOptimized } from './clone-strategy'
 import { BIN_DIR, execFileAsync } from './exec-utils'
 import { resolveRealGit } from './real-bin'
+import { taskWorkdir } from './task-paths'
 
 const execAsync = promisify(exec)
 
@@ -38,10 +38,10 @@ export function expandTilde(rawPath: string): string {
  * 准备工作目录（同步创建目录）。
  *
  * 只负责创建目录，不执行 clone 或 init.sh。
- * 返回工作目录的绝对路径。
+ * 返回工作目录的绝对路径 `tasks/{taskId}/workdirs/{agentId}`（路径由 task-paths 统一构造）。
  */
 export function prepareWorkdir(agentId: string, taskId: string): string {
-  const abs = join(getBeecodeaiDir(), 'workdirs', agentId, taskId)
+  const abs = taskWorkdir(taskId, agentId)
   mkdirSync(abs, { recursive: true })
   return abs
 }
@@ -195,7 +195,7 @@ export async function prepareWorkdirForAgent(
  * - 拒绝包含 `..` 段的路径（防止目录穿越）
  * - 解析后校验结果仍在 cloneRoot 内
  *
- * @param cloneRoot - clone 的根目录（如 ~/.beecodeai-v4/workdirs/agent/task）
+ * @param cloneRoot - clone 的根目录（如 ~/.beecodeai-v4/tasks/{taskId}/workdirs/{agentId}）
  * @param subdirectory - Repo 配置的子目录（相对路径，可空）
  * @returns Agent 的实际工作目录绝对路径
  * @throws {Error} 子目录不安全时抛出

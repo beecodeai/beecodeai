@@ -3,9 +3,9 @@
  */
 
 import { execSync } from 'node:child_process'
-import { join, sep } from 'node:path'
 
-import { DEPLOY_ENV, DEV_PORT, getBeecodeaiDir, getEnvSuffixFor } from '../env-config'
+import { DEPLOY_ENV, DEV_PORT, getEnvSuffixFor } from '../env-config'
+import { parseTaskWorkdirCwd } from '../services/task-paths'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const DEFAULT_PORT = DEV_PORT
@@ -58,16 +58,13 @@ export function resolveDaemonPort(): number {
 /**
  * 从 CWD 路径解析 agent id。
  *
- * workdir 路径格式：<beecodeaiDir>/workdirs/<agentId>/<taskId>/...
- * 复用 getBeecodeaiDir() 确保路径来源与 workdir.ts:42 一致。
+ * workdir 路径格式：<beecodeaiDir>/tasks/<taskId>/workdirs/<agentId>/...
+ * 复用 task-paths 的 parseTaskWorkdirCwd，确保段位顺序与 prepareWorkdir 写入端一致。
  *
  * @param _cwd 可注入 CWD（测试用），默认 process.cwd()
  */
 export function resolveAgentIdFromCwd(_cwd?: string): string | null {
-  const root = join(getBeecodeaiDir(), 'workdirs')
-  const cwd = _cwd ?? process.cwd()
-  if (!cwd.startsWith(root + sep)) return null
-  return cwd.slice(root.length + 1).split(sep)[0] ?? null
+  return parseTaskWorkdirCwd(_cwd ?? process.cwd())?.agentId ?? null
 }
 
 /**
@@ -103,15 +100,11 @@ export function requireAgentId(): string {
 /**
  * 从 CWD 路径解析 task id。
  *
- * workdir 路径格式：<beecodeaiDir>/workdirs/<agentId>/<taskId>/...
- * 复用 getBeecodeaiDir() 确保路径来源与 workdir.ts:42 一致。
+ * workdir 路径格式：<beecodeaiDir>/tasks/<taskId>/workdirs/<agentId>/...
+ * 复用 task-paths 的 parseTaskWorkdirCwd，确保段位顺序与 prepareWorkdir 写入端一致。
  */
 export function resolveTaskIdFromCwd(_cwd?: string): string | null {
-  const root = join(getBeecodeaiDir(), 'workdirs')
-  const cwd = _cwd ?? process.cwd()
-  if (!cwd.startsWith(root + sep)) return null
-  const parts = cwd.slice(root.length + 1).split(sep)
-  return parts[1] ?? null
+  return parseTaskWorkdirCwd(_cwd ?? process.cwd())?.taskId ?? null
 }
 
 /**

@@ -25,6 +25,7 @@ describe('config get', () => {
     delete process.env.BEECODEAI_PORT
     delete process.env.BEECODEAI_AGENT_ID
     delete process.env.PORT
+    vi.restoreAllMocks()
   })
 
   it('端口来自 resolveDaemonPort（不读 process.env.PORT）', async () => {
@@ -45,13 +46,16 @@ describe('config get', () => {
     expect(data.agentId).toBe('claude-dev')
   })
 
-  it('未设置 env 时从 CWD 解析 agent id', async () => {
+  it('未设置 env 时从新结构 CWD 解析 agent id', async () => {
     delete process.env.BEECODEAI_AGENT_ID
+    process.env.BEECODEAI_ENV = 'v4'
     const { getConfigData } = await import('../../src/cli/commands/config.js')
+    const { getBeecodeaiDir } = await import('../../src/env-config.js')
+    vi.spyOn(process, 'cwd').mockReturnValue(
+      `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
+    )
     const data = getConfigData()
-    // CWD 在 workdir 下时能从路径解析出 agent id
-    expect(data.agentId).toBeTruthy()
-    expect(data.agentId).not.toContain('/')
+    expect(data.agentId).toBe('test-agent')
   })
 
   it('包含必要的路径字段', async () => {
@@ -62,6 +66,6 @@ describe('config get', () => {
     expect(data).toHaveProperty('host')
     expect(data).toHaveProperty('database')
     expect(data).toHaveProperty('uploads')
-    expect(data).toHaveProperty('workdirs')
+    expect(data).toHaveProperty('tasks')
   })
 })

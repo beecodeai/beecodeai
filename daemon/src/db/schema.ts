@@ -182,7 +182,7 @@ export const dataSources = sqliteTable('data_sources', {
   description: text('description').notNull().default(''),
   /** Markdown 使用说明，注入 Agent 上下文 */
   instructions: text('instructions').notNull().default(''),
-  /** .env 格式密钥文本，不注入 Agent 上下文，写入 task-resources 文件 */
+  /** .env 格式密钥文本，不注入 Agent 上下文，物化为 tasks/{taskId}/data-sources 下的 .env 文件 */
   envText: text('env_text').notNull().default(''),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),

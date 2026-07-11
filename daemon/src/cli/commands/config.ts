@@ -19,7 +19,7 @@ export interface ConfigData {
   host: string
   database: string
   uploads: string
-  workdirs: string
+  tasks: string
   env: string
 }
 
@@ -27,7 +27,7 @@ export function getConfigData(): ConfigData {
   const dbName = `beecodeai${getEnvSuffix()}.db`
   const dbPath = join(BEECODEAI_DIR, dbName)
   const uploadsDir = join(BEECODEAI_DIR, 'uploads')
-  const workdirsDir = join(BEECODEAI_DIR, 'workdirs')
+  const tasksDir = join(BEECODEAI_DIR, 'tasks')
 
   return {
     dataDir: BEECODEAI_DIR,
@@ -36,7 +36,7 @@ export function getConfigData(): ConfigData {
     host: process.env.HOST ?? '0.0.0.0',
     database: existsSync(dbPath) ? dbPath : '未创建',
     uploads: existsSync(uploadsDir) ? uploadsDir : '未创建',
-    workdirs: existsSync(workdirsDir) ? workdirsDir : '未创建',
+    tasks: existsSync(tasksDir) ? tasksDir : '未创建',
     env: getEnv(),
   }
 }
@@ -50,7 +50,7 @@ function formatConfigTable(data: unknown): void {
   console.log(`Host: ${d.host}`)
   console.log(`数据库: ${d.database}`)
   console.log(`上传目录: ${d.uploads}`)
-  console.log(`工作目录: ${d.workdirs}`)
+  console.log(`任务数据根: ${d.tasks}`)
 }
 
 export function registerConfigCommands(program: Command): void {

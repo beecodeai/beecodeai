@@ -73,6 +73,7 @@ describe('getAgentId', () => {
 
   afterEach(() => {
     delete process.env.BEECODEAI_AGENT_ID
+    vi.restoreAllMocks()
   })
 
   it('返回 BEECODEAI_AGENT_ID 环境变量值', async () => {
@@ -81,20 +82,26 @@ describe('getAgentId', () => {
     expect(getAgentId()).toBe('claude-dev')
   })
 
-  it('env 为空时从 CWD 路径解析 agent id', async () => {
+  it('env 为空时从新结构 CWD 路径解析 agent id', async () => {
     delete process.env.BEECODEAI_AGENT_ID
+    process.env.BEECODEAI_ENV = 'v4'
     const { getAgentId } = await import('../../src/cli/shared.js')
-    const agentId = getAgentId()
-    expect(agentId).toBeTruthy()
-    expect(agentId).not.toContain('/')
+    const { getBeecodeaiDir } = await import('../../src/env-config.js')
+    vi.spyOn(process, 'cwd').mockReturnValue(
+      `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
+    )
+    expect(getAgentId()).toBe('test-agent')
   })
 
   it('env 为空字符串时视为未设置，走 CWD 解析', async () => {
     process.env.BEECODEAI_AGENT_ID = ''
+    process.env.BEECODEAI_ENV = 'v4'
     const { getAgentId } = await import('../../src/cli/shared.js')
-    const agentId = getAgentId()
-    expect(agentId).toBeTruthy()
-    expect(agentId).not.toContain('/')
+    const { getBeecodeaiDir } = await import('../../src/env-config.js')
+    vi.spyOn(process, 'cwd').mockReturnValue(
+      `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
+    )
+    expect(getAgentId()).toBe('test-agent')
   })
 
   it('resolveAgentIdFromCwd 不在 workdir 下返回 null', async () => {
@@ -102,16 +109,18 @@ describe('getAgentId', () => {
     expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
     expect(resolveAgentIdFromCwd('/')).toBeNull()
     // 前缀相似但不匹配 beecodeai 根
-    expect(resolveAgentIdFromCwd('/home/user/some-other/workdirs/foo/bar')).toBeNull()
+    expect(resolveAgentIdFromCwd('/home/user/some-other/tasks/t/workdirs/foo/bar')).toBeNull()
   })
 
-  it('从已知 workdir 路径解析 agent id', async () => {
+  it('从新结构 workdir 路径解析 agent id（tasks/{taskId}/workdirs/{agentId}）', async () => {
     process.env.BEECODEAI_ENV = 'v4'
     const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
     const { getBeecodeaiDir } = await import('../../src/env-config.js')
-    const workdir = `${getBeecodeaiDir()}/workdirs/test-agent/task-123/daemon`
+    const workdir = `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`
     expect(resolveAgentIdFromCwd(workdir)).toBe('test-agent')
     expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
+    // data-sources 子路径不被误判为 agent workdir
+    expect(resolveAgentIdFromCwd(`${getBeecodeaiDir()}/tasks/task-123/data-sources`)).toBeNull()
   })
 })
 
@@ -134,10 +143,13 @@ describe('requireAgentId', () => {
 
   it('env 为空但 CWD 在 workdir 下时不抛异常', async () => {
     delete process.env.BEECODEAI_AGENT_ID
+    process.env.BEECODEAI_ENV = 'v4'
     const { requireAgentId } = await import('../../src/cli/shared.js')
-    const id = requireAgentId()
-    expect(id).toBeTruthy()
-    expect(id).not.toContain('/')
+    const { getBeecodeaiDir } = await import('../../src/env-config.js')
+    vi.spyOn(process, 'cwd').mockReturnValue(
+      `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
+    )
+    expect(requireAgentId()).toBe('test-agent')
   })
 
   it('env 无且 CWD 不在 workdir 下时抛异常', async () => {
@@ -167,9 +179,13 @@ describe('requireTaskId', () => {
 
   it('env 为空但 CWD 在 workdir 下时不抛异常', async () => {
     delete process.env.BEECODEAI_TASK_ID
+    process.env.BEECODEAI_ENV = 'v4'
     const { requireTaskId } = await import('../../src/cli/shared.js')
-    const id = requireTaskId()
-    expect(id).toBeTruthy()
+    const { getBeecodeaiDir } = await import('../../src/env-config.js')
+    vi.spyOn(process, 'cwd').mockReturnValue(
+      `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
+    )
+    expect(requireTaskId()).toBe('task-123')
   })
 
   it('env 无且 CWD 不在 workdir 下时抛异常', async () => {

@@ -7,11 +7,10 @@
  *
  * 注入点：formatBatch / buildFirstPrompt（在 event-formatter.ts 中编排）。
  */
-import { join } from 'node:path'
-import { getBeecodeaiDir } from '../env-config'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
 import { cdata, escapeAttr } from './event-formatter'
+import { taskDataSourceEnv } from './task-paths'
 
 export interface DataSourceContextInput {
   id: string
@@ -31,8 +30,7 @@ export type DataSourceContextMap = Record<string, string>
  * env_text 中的变量名通过 split('=') 提取 key 列表。
  */
 export function formatDataSourceContext(ds: DataSourceContextInput): string {
-  const beecodeaiDir = getBeecodeaiDir()
-  const envFile = join(beecodeaiDir, 'task-resources', ds.taskId, 'datasources', `${ds.id}.env`)
+  const envFile = taskDataSourceEnv(ds.taskId, ds.id)
   const envVars = ds.env_text
     .split('\n')
     .map((line) => line.trim())

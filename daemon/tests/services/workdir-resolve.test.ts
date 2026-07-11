@@ -10,7 +10,7 @@ import { CACHE_DIR } from '../../src/services/exec-utils'
 import { cloneRepo, ensureAgentCwd, resolveSubdir } from '../../src/services/workdir'
 
 describe('resolveSubdir', () => {
-  const cloneRoot = '/home/user/.beecodeai/workdirs/agent1/task1'
+  const cloneRoot = '/home/user/.beecodeai/tasks/task1/workdirs/agent1'
 
   it('返回 cloneRoot 当 subdirectory 为 null', () => {
     expect(resolveSubdir(cloneRoot, null)).toBe(cloneRoot)

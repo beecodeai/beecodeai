@@ -862,7 +862,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
 describe('formatBatch with DataSourceContextMap', () => {
   const dsContexts = {
     'prod-db':
-      '<data-source id="prod-db" name="生产数据库">\n<instructions>只读</instructions>\n<env-file>/tmp/task-resources/t1/datasources/prod-db.env</env-file>\n<env-vars>PGHOST, PGPASSWORD</env-vars>\n</data-source>',
+      '<data-source id="prod-db" name="生产数据库">\n<instructions>只读</instructions>\n<env-file>/tmp/tasks/t1/data-sources/prod-db.env</env-file>\n<env-vars>PGHOST, PGPASSWORD</env-vars>\n</data-source>',
   }
 
   it('event 含 data-source mention 时追加节点', () => {
@@ -878,7 +878,7 @@ describe('formatBatch with DataSourceContextMap', () => {
     }
     const out = formatBatch([event], 'agent-a', dsContexts)
     expect(out).toContain('<data-source id="prod-db"')
-    expect(out).toContain('<env-file>/tmp/task-resources/t1/datasources/prod-db.env</env-file>')
+    expect(out).toContain('<env-file>/tmp/tasks/t1/data-sources/prod-db.env</env-file>')
     expect(out).toContain('<env-vars>PGHOST, PGPASSWORD</env-vars>')
   })
 

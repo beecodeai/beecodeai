@@ -184,6 +184,27 @@ npx tsx src/cli/index.ts daemon logs -n 50             # 必看：检查启动�
 daemon 启动时检测到旧版数据库（有 `agents` 表）会自动把当前 baseline 标记为已应用，跳过建表，避免冲突。新库则会完整执行 baseline。
 
 
+## Task 数据目录与 TTL 清理
+
+每个 task 的运行数据集中在 task 数据根下，`{beecodeaiDir}` 由 `DEPLOY_ENV` 决定（见上表）：
+
+```
+{beecodeaiDir}/tasks/{taskId}/
+  workdirs/{agentId}/               # daemon 管的 git/test clone workdir
+  sessions/                         # session 消息 store（预留，路径由 task-paths 提供）
+  data-sources/{dataSourceId}.env   # task 共享 datasource env（0600）
+```
+
+- 路径由 `src/services/task-paths.ts` 统一构造（正向 `taskWorkdir` 等 + 反向 `parseTaskWorkdirCwd`），CLI 身份解析与写入端共用同一段位顺序。
+- `local_path` 类型 repo 的 workdir 是用户目录，不在 `tasks/` 下，daemon 不移动、不删除。
+- **close/reopen 不清理任何数据**；清理只由 TTL 清理器负责（`src/services/task-data-cleaner.ts`）：定期扫描 `closed_at + TTL < now` 的任务，删除整个 `tasks/{taskId}`。
+
+| 环境变量 | 默认 | 说明 |
+|---|---|---|
+| `BEECODEAI_TASK_DATA_TTL_MS` | 7 天 | closed task 数据保留时长；`0` = 禁用清理 |
+| `BEECODEAI_TASK_DATA_CLEANUP_INTERVAL_MS` | 1 小时 | 清理器扫描间隔 |
+
+
 ## 资源管控
 
 daemon 通过 Linux cgroup v2 对每个 Agent Session 进行 CPU/内存/IO/进程数隔离，并具备自动熔断保护。

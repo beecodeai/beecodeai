@@ -36,6 +36,7 @@ import {
   getStallDetectorSpamHotMaxStrikes,
   getStallDetectorSpamHotWindowMs,
   getStallDetectorSpamRateThreshold,
+  getTaskDataCleanupIntervalMs,
   isRecurringSchedulerEnabled,
 } from './env-config'
 import { broadcastSessionUpdated } from './handlers/broadcast'
@@ -62,6 +63,7 @@ import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
+import { startTaskDataCleaner, stopTaskDataCleaner } from './services/task-data-cleaner'
 import type { SessionRegistry } from './session/registry'
 import { initRegistry } from './session/registry-instance'
 
@@ -274,6 +276,9 @@ export class AgentServer {
       )
     }
 
+    // 启动 task 数据 TTL 清理器（默认启用；BEECODEAI_TASK_DATA_TTL_MS=0 时内部自动禁用）
+    startTaskDataCleaner(getTaskDataCleanupIntervalMs())
+
     // 启动资源监控（采样 + CPU 熔断）
     this.startResourceMonitor()
   }
@@ -328,6 +333,7 @@ export class AgentServer {
   async stop(): Promise<void> {
     this.stopKeepalive()
     stopRecurringScheduler()
+    stopTaskDataCleaner()
     this.coordinator?.stop()
     closeDatabase()
     return new Promise((resolve, reject) => {

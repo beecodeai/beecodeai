@@ -267,6 +267,21 @@ export function listDueRecurringTasks(db: DrizzleDb, now: number): TaskRow[] {
 }
 
 /**
+ * 查询已过期的已关闭任务：status='closed' 且 closed_at <= cutoff。
+ *
+ * 用于 TTL 清理器扫描待删除的 task 数据目录。reopen 的任务 status='open' 且
+ * closed_at=null，天然被 status 过滤排除。
+ */
+export function listExpiredClosedTasks(db: DrizzleDb, cutoff: number): TaskRow[] {
+  const rows = db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.status, 'closed'), isNotNull(tasks.closedAt), lte(tasks.closedAt, cutoff)))
+    .all() as TaskDbRow[]
+  return rows.map(toTaskRow)
+}
+
+/**
  * 直接更新 next_run_at 字段（调度器兜底用：triggerRecurringTask 失败时调用，
  * 避免 next_run_at 一直是过去时间导致死循环）。
  */
