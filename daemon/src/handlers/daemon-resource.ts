@@ -1,0 +1,136 @@
+/**
+ * Daemon 资源 handler
+ *
+ * POST /api/daemon/resource — 查询 daemon 资源状态（全局 + per-session）
+ */
+
+import { getAgent } from '../db/agents'
+import { getDatabase } from '../db/database'
+import { listUnfinishedSessions } from '../db/sessions'
+import { getTask } from '../db/tasks'
+import {
+  getDaemonCpuQuotaPercent,
+  getDaemonMemoryHighPercent,
+  getDaemonMemoryMaxPercent,
+  getSessionMemoryMaxOfDaemonPercent,
+} from '../env-config'
+import { getResourceGuard } from '../resources/resource-guard-singleton'
+import { getResourceMonitor } from '../resources/resource-monitor-singleton'
+import { computeCpuMax, getSystemInfo } from '../resources/system-info'
+import type { RpcHandler } from '../rpc'
+import type { DaemonResourceOut } from '../schemas/wire-outbound/daemon-resource'
+import { DaemonResourceSchema } from '../schemas/wire-outbound/daemon-resource'
+
+/** PSI 健康态映射：ResourceMonitor 内部状态 → wire 三档 */
+function mapPsiLevel(level: string): 'ok' | 'warning' | 'critical' {
+  if (level === 'error') return 'critical'
+  if (level === 'unknown') return 'warning'
+  return 'ok'
+}
+
+export const handleDaemonResource: RpcHandler<
+  Record<string, unknown>,
+  DaemonResourceOut
+> = async () => {
+  const resourceGuard = getResourceGuard()
+  const resourceMonitor = getResourceMonitor()
+  const capabilities = resourceGuard.getCapabilities()
+  const psiHealth = resourceMonitor?.getPsiHealth() ?? {
+    memory: 'unknown' as const,
+    io: 'unknown' as const,
+    path: '',
+  }
+
+  const sysInfo = await getSystemInfo()
+  const daemonCpuQuota = getDaemonCpuQuotaPercent()
+  const daemonMemHigh = getDaemonMemoryHighPercent()
+  const daemonMemMax = getDaemonMemoryMaxPercent()
+
+  const cpuMaxStr = computeCpuMax(daemonCpuQuota, sysInfo.cpuCores)
+  const cpuQuotaMatch = cpuMaxStr.split(' ')
+  const cpuCores =
+    cpuMaxStr === 'max' ? sysInfo.cpuCores : Number(cpuQuotaMatch[0]) / Number(cpuQuotaMatch[1])
+
+  const isolation: 'cgroup' | 'noop' = capabilities.resourceStats ? 'cgroup' : 'noop'
+  // 'cgroup-ready' means working normally → null；others are the actual reason
+  const rawReason = resourceGuard.fallbackReason
+  const fallbackReason: string | null = rawReason && rawReason !== 'cgroup-ready' ? rawReason : null
+
+  const db = getDatabase()
+  const unfinishedSessions = listUnfinishedSessions(db)
+
+  // per-session memory max (same formula as ResourceGuard.writeDefaultLimits)
+  const sessionMemMaxPercent = (daemonMemMax * getSessionMemoryMaxOfDaemonPercent()) / 100
+  const sessionMemMaxBytes = Math.floor(sysInfo.memTotalBytes * (sessionMemMaxPercent / 100))
+
+  const sessionMeta = new Map<string, { taskId: string; agentId: string; runtimeType: string }>()
+  for (const s of unfinishedSessions) {
+    sessionMeta.set(s.id, {
+      taskId: s.task_id,
+      agentId: s.agent_id,
+      runtimeType: s.runtime_type,
+    })
+  }
+
+  const snapshots = resourceMonitor
+    ? await resourceMonitor.freezeSnapshot()
+    : { activeSessionCount: 0, sessions: [] }
+
+  const sessions = snapshots.sessions.map((s) => {
+    const meta = sessionMeta.get(s.sessionId)
+    const task = meta ? getTask(db, meta.taskId) : null
+    const agent = meta ? getAgent(db, meta.agentId) : null
+
+    return {
+      session_id: s.sessionId,
+      task_id: meta?.taskId ?? '',
+      agent_id: meta?.agentId ?? '',
+      runtime_type: meta?.runtimeType ?? '',
+      task_title: task?.title ?? null,
+      agent_display_name: agent?.display_name ?? null,
+      isolation: capabilities.resourceStats ? ('cgroup' as const) : ('noop' as const),
+      cpu: {
+        cores: s.cpuCores,
+        quota_cores: s.cpuQuotaCores,
+        throttle_ratio: s.cpuThrottleRatio,
+      },
+      memory: {
+        current_bytes: s.memoryCurrentBytes,
+        peak_bytes: s.memoryPeakBytes,
+        max_bytes: sessionMemMaxBytes,
+        oom_killed: s.memoryOomKills > 0,
+      },
+      io: {
+        read_bps: s.ioReadBps,
+        write_bps: s.ioWriteBps,
+      },
+      pids: {
+        current: s.pidsCurrent,
+        max: s.pidsMax,
+      },
+      breaker: {
+        state: s.breaker.state,
+        dimension: s.breaker.dimension ?? null,
+        since: s.breaker.since ?? null,
+      },
+    }
+  })
+
+  return DaemonResourceSchema.parse({
+    isolation,
+    fallback_reason: fallbackReason,
+    guard: {
+      psi: {
+        memory: mapPsiLevel(psiHealth.memory),
+        io: mapPsiLevel(psiHealth.io),
+      },
+      limits: {
+        cpu_cores: cpuCores,
+        memory_high_bytes: Math.floor(sysInfo.memTotalBytes * (daemonMemHigh / 100)),
+        memory_max_bytes: Math.floor(sysInfo.memTotalBytes * (daemonMemMax / 100)),
+      },
+    },
+    active_session_count: snapshots.activeSessionCount,
+    sessions,
+  })
+}

@@ -8,7 +8,7 @@ export const Methods = {
   daemon: {
     ping: 'daemon/ping',
     info: 'daemon/info',
-    memory: 'daemon/memory',
+    resource: 'daemon/resource',
   },
   modelProvider: {
     list: 'model-provider/list',

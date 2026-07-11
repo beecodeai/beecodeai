@@ -184,6 +184,31 @@ npx tsx src/cli/index.ts daemon logs -n 50             # 必看：检查启动�
 daemon 启动时检测到旧版数据库（有 `agents` 表）会自动把当前 baseline 标记为已应用，跳过建表，避免冲突。新库则会完整执行 baseline。
 
 
+## 资源管控
+
+daemon 通过 Linux cgroup v2 对每个 Agent Session 进行 CPU/内存/IO/进程数隔离，并具备自动熔断保护。
+
+### 快速参考
+
+| 操作 | 方式 |
+|------|------|
+| 查看资源状态 | `POST /api/daemon/resource` 或 前端「系统」页 |
+| 手动关闭 session | 前端 ✕ 按钮（优雅关 + `cgroup.kill` 硬杀释放） |
+| 禁用所有管控 | `BEECODEAI_DISABLE_RESOURCE_GUARD=1` |
+| 调整限额/阈值 | 环境变量（全部已 env 化） |
+
+### 熔断行为
+
+| 维度 | 触发条件 | 动作 |
+|------|---------|------|
+| CPU | session CPU 满载 + 限流增长 + 输出停滞 | interrupt → strike ×3 → kill |
+| 内存 | daemon 级 memory.pressure full avg10 ≥ 60 | 选 anon 最大 session → interrupt → kill |
+| IO | daemon 级 io.pressure full avg10 ≥ 60 | 选 IO 最大 session → interrupt → kill |
+| 进程 | pids.current / pids.max ≥ 90% | interrupt → kill |
+
+完整配置项和调优指南见 [docs/resource-guard.md](docs/resource-guard.md)。
+
+
 ## 文档索引
 
 ### 协议规范

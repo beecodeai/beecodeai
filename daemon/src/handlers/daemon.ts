@@ -1,25 +1,16 @@
 /**
  * Daemon 管理 handler
  *
- * POST /api/daemon/info    — 查询 daemon 内部状态
- * POST /api/daemon/memory  — 查询 daemon 内存使用
+ * POST /api/daemon/info — 查询 daemon 内部状态
  */
 
 import { createRequire } from 'node:module'
-import { getAgent, listAgents } from '../db/agents'
+import { listAgents } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { listModelProviders } from '../db/model-providers'
-import { listUnfinishedSessions } from '../db/sessions'
-import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
 import { getRuntimeManager } from '../runtime/manager'
-import {
-  type DaemonInfoOut,
-  DaemonInfoSchema,
-  type DaemonMemoryOut,
-  DaemonMemorySchema,
-} from '../schemas/wire-outbound/daemon'
-import { buildSessionInfoList, getMemoryReport } from '../services/memory-service'
+import { type DaemonInfoOut, DaemonInfoSchema } from '../schemas/wire-outbound/daemon'
 
 const require = createRequire(import.meta.url)
 const pkg = require('../../package.json') as { version: string }
@@ -44,23 +35,4 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
     totalAgents: agents.length,
     totalProviders: providers.length,
   })
-}
-
-export const handleDaemonMemory: RpcHandler<
-  Record<string, unknown>,
-  DaemonMemoryOut
-> = async () => {
-  const db = getDatabase()
-  const sessions = listUnfinishedSessions(db)
-  const sessionInfos = buildSessionInfoList(sessions)
-  const report = getMemoryReport(sessionInfos)
-
-  for (const entry of report.sessions) {
-    const task = getTask(db, entry.task_id)
-    if (task) entry.task_title = task.title
-    const agent = getAgent(db, entry.agent_id)
-    if (agent) entry.agent_display_name = agent.display_name
-  }
-
-  return DaemonMemorySchema.parse(report)
 }

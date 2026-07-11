@@ -234,3 +234,8 @@ export function getStallDetectorQuietIdleCooldownMs(): number {
 export function getStallDetectorGraceMs(): number {
   return readInt('BEECODEAI_STALL_DETECTOR_GRACE_MS', 30000, 1000)
 }
+
+/** Session close 优雅关闭等待超时 (ms)，超时后强制执行 scope.kill()；默认 3000 */
+export function getSessionCloseGraceMs(): number {
+  return readInt('BEECODEAI_SESSION_CLOSE_GRACE_MS', 3000, 100)
+}

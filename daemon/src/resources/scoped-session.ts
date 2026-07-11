@@ -10,6 +10,7 @@
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import { getSessionCloseGraceMs } from '../env-config'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../runtime/interface'
 import type { RuntimeResourceScope } from './interface'
 
@@ -53,11 +54,25 @@ export class ScopedRuntimeSession implements IRuntimeSession {
   }
 
   async close(): Promise<void> {
-    try {
-      await this.inner.close()
-    } catch (e) {
-      console.warn(`[ScopedRuntimeSession] inner.close() failed (session=${this.sessionId}):`, e)
-    }
+    const graceMs = getSessionCloseGraceMs()
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const timeoutPromise = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, graceMs)
+      if (timer && typeof timer.unref === 'function') {
+        timer.unref()
+      }
+    })
+
+    // Catch rejected inner.close() to prevent unhandledRejection
+    // when Promise.race discards the losing promise
+    const innerClose = this.inner.close().catch(() => {
+      /* intentionally swallow — promise discarded by race */
+    })
+
+    await Promise.race([innerClose, timeoutPromise])
+
+    if (timer) clearTimeout(timer)
     await this.cleanup()
   }
 

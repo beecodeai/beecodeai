@@ -46,6 +46,7 @@ import { CircuitBreakerCoordinator } from './resources/coordinator'
 import type { ResourceGuard } from './resources/resource-guard'
 import { getResourceGuard } from './resources/resource-guard-singleton'
 import { type AuditInfo, ResourceMonitor } from './resources/resource-monitor'
+import { setResourceMonitor } from './resources/resource-monitor-singleton'
 import { StallDetector } from './resources/stall-detector'
 import type { Router } from './router'
 import { createRouter } from './router-setup'
@@ -417,6 +418,8 @@ export class AgentServer {
         getRuntimeType: (sessionId) => this.getRuntimeType(sessionId),
       },
     )
+
+    setResourceMonitor(this.resourceMonitor)
 
     // 创建 StallDetector（进度停滞检测）并设置 kill 审计回调
     this.stallDetector = new StallDetector(this.registry, resourceGuard, {

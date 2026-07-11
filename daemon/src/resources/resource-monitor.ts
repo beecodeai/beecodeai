@@ -108,6 +108,36 @@ export interface CircuitBreakerEvent {
   killSuccess?: boolean
 }
 
+/** Per-session breaker snapshot (只读，供 API/前端使用) */
+export interface BreakerSnapshot {
+  state: 'normal' | 'interrupted'
+  dimension?: CircuitBreakerDimension
+  since?: number
+}
+
+/** Per-session 资源快照 (只读，供 daemon/resource API 使用) */
+export interface SessionResourceSnapshot {
+  sessionId: string
+  cpuCores: number
+  cpuQuotaCores: number
+  cpuThrottleRatio: number
+  memoryCurrentBytes: number
+  memoryAnonBytes: number
+  memoryPeakBytes: number
+  memoryOomKills: number
+  ioReadBps: number
+  ioWriteBps: number
+  pidsCurrent: number
+  pidsMax: number
+  breaker: BreakerSnapshot
+}
+
+/** 全局资源快照 (只读，供 daemon/resource API 使用) */
+export interface ResourceSnapshot {
+  activeSessionCount: number
+  sessions: SessionResourceSnapshot[]
+}
+
 export interface AuditInfo {
   sessionId: string
   taskId: string
@@ -470,6 +500,122 @@ export class ResourceMonitor {
       memory: this.psiHealth.memory,
       io: this.psiHealth.io,
       path: this.daemonCgroupPath,
+    }
+  }
+
+  /** Breaker 快照（只读，供前端熔断徽章） */
+  getBreakerSnapshots(): Map<string, BreakerSnapshot> {
+    const result = new Map<string, BreakerSnapshot>()
+    for (const [sessionId, state] of this.sessionStates) {
+      let breaker: BreakerSnapshot = { state: 'normal' }
+      for (const dim of ['cpu', 'memory', 'io', 'pids'] as CircuitBreakerDimension[]) {
+        const dimState = state.dimensionState[dim]
+        if (dimState.interruptedAt) {
+          breaker = {
+            state: 'interrupted',
+            dimension: dim,
+            since: dimState.interruptedAt,
+          }
+          break
+        }
+      }
+      result.set(sessionId, breaker)
+    }
+
+    // Also include daemon-level grace victim (memory/IO pressure)
+    if (
+      this.daemonGrace.interruptedAt &&
+      this.daemonGrace.victimSessionId &&
+      this.daemonGrace.interruptedDimension
+    ) {
+      const dim = this.daemonGrace.interruptedDimension
+      result.set(this.daemonGrace.victimSessionId, {
+        state: 'interrupted',
+        dimension: dim,
+        since: this.daemonGrace.interruptedAt,
+      })
+    }
+
+    return result
+  }
+
+  /** 资源快照（只读，供 daemon/resource API，不碰监控主循环） */
+  async freezeSnapshot(): Promise<ResourceSnapshot> {
+    const scopes = this.resourceGuard.listActiveScopes()
+    const breakers = this.getBreakerSnapshots()
+    const sessions: SessionResourceSnapshot[] = []
+
+    for (const scope of scopes) {
+      const sessionId = scope.sessionId
+      const state = this.sessionStates.get(sessionId)
+
+      try {
+        const stats = await scope.stats()
+        const now = Date.now()
+
+        // CPU rate from last sample
+        let cpuCores = 0
+        let cpuThrottleRatio = 0
+        if (state?.lastSample) {
+          const currSample: SamplePoint = { timestamp: now, stats }
+          // computeCpuPercent returns single-core percentage (e.g. 560 = 5.6 cores)
+          cpuCores = computeCpuPercent(state.lastSample, currSample) / 100
+          cpuThrottleRatio = computeThrottleRatio(state.lastSample, currSample)
+        }
+
+        // IO rate (read/write separated)
+        let ioReadBps = 0
+        let ioWriteBps = 0
+        if (state?.lastSample) {
+          const prevIoRead = state.lastSample.stats.ioStats.reduce((sum, e) => sum + e.rbytes, 0)
+          const prevIoWrite = state.lastSample.stats.ioStats.reduce((sum, e) => sum + e.wbytes, 0)
+          const currIoRead = stats.ioStats.reduce((sum, e) => sum + e.rbytes, 0)
+          const currIoWrite = stats.ioStats.reduce((sum, e) => sum + e.wbytes, 0)
+          const deltaSec = (now - state.lastSample.timestamp) / 1000
+          if (deltaSec > 0) {
+            ioReadBps = Math.max(0, (currIoRead - prevIoRead) / deltaSec)
+            ioWriteBps = Math.max(0, (currIoWrite - prevIoWrite) / deltaSec)
+          }
+        }
+
+        // CPU quota cores
+        let cpuQuotaCores = 0
+        if (state?.cpuMaxQuotaCores && state.cpuMaxQuotaCores > 0) {
+          cpuQuotaCores = state.cpuMaxQuotaCores
+        } else {
+          try {
+            const cpuMax = await scope.readCpuMax()
+            if (!cpuMax.isMax && cpuMax.quota > 0) {
+              cpuQuotaCores = cpuMax.quota / cpuMax.period
+            }
+          } catch {
+            // leave as 0
+          }
+        }
+
+        sessions.push({
+          sessionId,
+          cpuCores,
+          cpuQuotaCores,
+          cpuThrottleRatio,
+          memoryCurrentBytes: stats.memoryCurrent,
+          memoryAnonBytes: stats.memoryAnon,
+          memoryPeakBytes: stats.memoryPeak,
+          memoryOomKills: stats.memoryEvents.oomKill,
+          ioReadBps,
+          ioWriteBps,
+          pidsCurrent: stats.pidsCurrent,
+          pidsMax: this.config.pidsMax,
+          breaker: breakers.get(sessionId) ?? { state: 'normal' },
+        })
+      } catch {
+        /* scope may have closed between listActiveScopes and stats() */
+      }
+    }
+
+    return {
+      activeSessionCount: scopes.length,
+      sessions,
     }
   }
 
