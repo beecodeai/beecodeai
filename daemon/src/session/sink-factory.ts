@@ -235,7 +235,10 @@ function determineRawContentType(raw: unknown): string {
       'webSearch',
       'plan',
     ])
-    if (codexTypes.has(r.type as string)) return 'thread_item'
+    if (codexTypes.has(r.type as string)) {
+      if (r.type === 'userMessage') return 'user_prompt'
+      return 'thread_item'
+    }
   }
 
   // ThreadItem 无 type 字段但有标志字段（兼容旧格式）
