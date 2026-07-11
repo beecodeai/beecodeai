@@ -12,7 +12,14 @@
 
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionStatus } from '../../session/sdk-adapter'
-import type { IRuntimeSession, RuntimeContextUsageResult } from '../interface'
+import type {
+  IRuntimeSession,
+  PromptResult,
+  RuntimeContextUsageResult,
+  RuntimeInput,
+} from '../interface'
+import { combinedInputSource } from '../shared/combined-input'
+import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertEvent, getDeltaText, type KimiEvent } from './converter'
 
@@ -91,10 +98,9 @@ export interface KimiSessionInit {
   sessionId: string
   harness: KimiHarness
   session: KimiSession
-  /** Prompt 输入流（Route S: consumeEvents AsyncIterable） */
-  input: AsyncIterable<SDKUserMessage>
   /** Model 名称（用于 system/init 消息） */
   model: string
+  input?: AsyncIterable<SDKUserMessage>
 }
 
 // ─── KimiCodeRuntimeSession ──────────────────────────────────────────
@@ -103,8 +109,10 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
   private readonly harness: KimiHarness
   private readonly session: KimiSession
-  private readonly input: AsyncIterable<SDKUserMessage>
   private readonly model: string
+  input?: AsyncIterable<SDKUserMessage>
+  readonly #inputQueue = new InputInbox<SDKUserMessage>()
+  #legacyInput?: AsyncIterable<SDKUserMessage>
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _interrupted = false
@@ -113,8 +121,8 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
     this.sessionId = init.sessionId
     this.harness = init.harness
     this.session = init.session
-    this.input = init.input
     this.model = init.model
+    this.#legacyInput = init.input
   }
 
   get status(): SessionStatus {
@@ -133,6 +141,17 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
     this._interrupted = false
   }
 
+  // ─── IRuntimeSession: prompt() ──────────────────────────────
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    await this.#inputQueue.push({
+      type: 'user',
+      message: { role: 'user', content: input.text },
+      parent_tool_use_id: null,
+    } as unknown as SDKUserMessage)
+    return { disposition: 'started-turn' }
+  }
+
   // ─── IRuntimeSession 方法 ────────────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
@@ -145,7 +164,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
 
     // 3. 开始 agent 循环
     try {
-      for await (const userMsg of this.input) {
+      for await (const userMsg of combinedInputSource(this.#legacyInput, this.#inputQueue)) {
         const text = extractTextContent(userMsg)
         if (!text) continue
 
@@ -271,7 +290,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
       }
     } finally {
       unsub()
-      // 不关 harness —— harness 生命周期由 close() 管理
+      this.#inputQueue.close()
     }
   }
 
@@ -288,6 +307,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
   async close(): Promise<void> {
     if (this._status === 'dead') return
     this._status = 'closing'
+    this.#inputQueue.close()
     try {
       await this.session.close()
     } catch {

@@ -1,42 +1,69 @@
 /**
  * QwenCodeRuntimeSession — IRuntimeSession 的 Qwen Code SDK 实现
  *
- * 包装 @qwen-code/sdk 的 query()，实现拉模型接口。
- * 输入通过构造时的 input 流注入（SDK 内部 ProcessTransport 懒拉取 = 天然背压）。
- *
- * 消息直通：Qwen SDKMessage 是 Claude SDKMessage 的 structural superset，
- * 无需转换，直接 yield msg as unknown as SDKMessage。
- *
- * 注意：markTurnStart / turn 边界 / onMessage 回调由 LongLivedSession 代理层统一处理，
- * 本类只需实现 IRuntimeSession 的 4 个方法。
+ * push→pull 桥接：InputInbox 暴露为 AsyncIterable 喂给 SDK query()，
+ * SDK 的 detached streamInput() 从 inbox drain → write stdin。
+ * prompt() 往 inbox push 即可。
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Query } from '@qwen-code/sdk'
-import type { IRuntimeSession, RuntimeContextUsageResult } from '../interface'
+import type { Query, SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
+import type {
+  IRuntimeSession,
+  PromptResult,
+  RuntimeContextUsageResult,
+  RuntimeInput,
+} from '../interface'
+import { InputInbox } from '../shared/input-inbox'
 
 /** QwenCodeRuntimeSession 初始化参数 */
 export interface QwenCodeSessionInit {
   sessionId: string
   query: Query
+  inbox?: InputInbox<QwenSDKUserMessage>
 }
 
 export class QwenCodeRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
   private readonly query: Query
+  private readonly inbox: InputInbox<QwenSDKUserMessage>
+  private _closing = false
+  private _dead = false
 
   constructor(init: QwenCodeSessionInit) {
     this.sessionId = init.sessionId
     this.query = init.query
+    this.inbox = init.inbox ?? new InputInbox<QwenSDKUserMessage>()
   }
 
-  // ─── IRuntimeSession 方法 ──────────────────────────────────────
+  // ─── IRuntimeSession: prompt() ────────────────────────────────
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    if (this._dead) {
+      return { disposition: 'dropped', reason: 'session-dead' }
+    }
+    if (this._closing) {
+      return { disposition: 'dropped', reason: 'session-closing' }
+    }
+
+    await this.inbox.push({
+      type: 'user',
+      message: { role: 'user', content: input.text },
+      parent_tool_use_id: null,
+    } as unknown as QwenSDKUserMessage)
+
+    return { disposition: 'started-turn' }
+  }
+
+  // ─── IRuntimeSession: messages() ──────────────────────────────
 
   async *messages(): AsyncGenerator<SDKMessage> {
     for await (const msg of this.query) {
       yield msg as unknown as SDKMessage
     }
   }
+
+  // ─── IRuntimeSession: interrupt / close ───────────────────────
 
   async interrupt(): Promise<void> {
     try {
@@ -47,7 +74,14 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   }
 
   async close(): Promise<void> {
-    await this.query.close()
+    if (this._closing) return
+    this._closing = true
+    this.inbox.close()
+    try {
+      await this.query.close()
+    } catch {
+      // ignore
+    }
   }
 
   /** 获取当前上下文窗口用量 */
@@ -75,12 +109,6 @@ function safeStr(v: unknown): string {
   return typeof v === 'string' ? v : ''
 }
 
-/**
- * 将 QwenCode SDK getContextUsage 返回的 Record 映射为统一 ContextUsagePayload。
- *
- * QwenCode CLI 返回字段（与 Claude 不同）：
- *   totalTokens / contextWindowSize / modelName / breakdown / isEstimated / ...
- */
 function mapQwenUsage(raw: Record<string, unknown>): RuntimeContextUsageResult {
   const totalTokens = safeNumber(raw.totalTokens)
   const maxTokens = safeNumber(raw.maxTokens ?? raw.contextWindowSize)

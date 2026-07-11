@@ -366,10 +366,15 @@ describe('CodeBuddyRuntime resourceScope 透传', () => {
       agentId: 'agent-1',
       taskId: 'task-1',
       providerEnv: {},
-      input: singleTextInput('test'),
       isResume: false,
       resourceScope: scope,
     } as any)
+
+    // 使用 prompt() 代替旧 input 参数；调度 close 让 messages() 循环自然结束
+    await (session as any).prompt({ text: 'test' })
+    setTimeout(() => {
+      void (session as any).close()
+    }, 50)
 
     // 消费 messages → send() 触发 lazy connect → PID attach
     await drainMessages(session as any)

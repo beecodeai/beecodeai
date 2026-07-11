@@ -271,6 +271,56 @@ describe('SessionRegistry (Route S)', () => {
     consoleSpy.mockRestore()
   })
 
+  // ─── markSessionFailed（driver fatal / prompt failed 的 terminal 终态）─────
+
+  it('markSessionFailed appends dead terminal with SESSION_FAILED error, cancels driver, fires onSessionDead, cleans up', () => {
+    const onSessionDead = vi.fn()
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
+    registry.openSession({ sessionId: 's1', runtimeSession: makeMockRuntimeSession() })
+    // 提前持有 buffer 引用：markSessionFailed 会清理 entry，之后 registry.get 返回 undefined
+    const buffer = registry.get('s1')!.buffer
+
+    // 挂一个 driver，验证 markSessionFailed 会取消它
+    let driverCancelled = false
+    registry.setPromptDriver('s1', {
+      done: Promise.resolve(),
+      cancel: () => {
+        driverCancelled = true
+      },
+    })
+
+    registry.markSessionFailed('s1', 'native crash: boom')
+
+    // 1. terminal error 事件写入 buffer（前端订阅据此看到失败 reason）
+    const terminal = buffer.getAfterSeq(-1).find((e) => e.event.kind === 'terminal')
+    expect(terminal?.event).toEqual({
+      kind: 'terminal',
+      reason: 'dead',
+      sessionId: 's1',
+      error: { code: 'SESSION_FAILED', message: 'native crash: boom' },
+    })
+    // 2. prompt driver 被取消（避免坏掉的 driver 悬挂）
+    expect(driverCancelled).toBe(true)
+    // 3. onSessionDead 被触发（上层据此清理 DB + 广播）
+    expect(onSessionDead).toHaveBeenCalledWith('s1', {
+      code: 'SESSION_FAILED',
+      message: 'native crash: boom',
+    })
+    // 4. entry 清理
+    expect(registry.get('s1')).toBeUndefined()
+    expect(registry.activeCount).toBe(0)
+
+    consoleSpy.mockRestore()
+  })
+
+  it('markSessionFailed is a no-op on unknown session', () => {
+    const onSessionDead = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
+    registry.markSessionFailed('unknown', 'x')
+    expect(onSessionDead).not.toHaveBeenCalled()
+  })
+
   it('idle TTL auto-closes after idleTimeoutMs', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 50 })
     registry.openSession({

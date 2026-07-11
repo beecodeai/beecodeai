@@ -1,9 +1,12 @@
 /**
  * Runtime Session Factory — 统一 Runtime Session 创建
  *
- * 消除 Claude/Codex/OpenCode 三套重复逻辑。
- * 通用流程：consumeEvents → markTurnRunning → runtime.createSession() →
- *            持久化外部 session ID → registry.openSession()。
+ * 通用流程：
+ *   runtime.createSession() → ScopedRuntimeSession → registry.openSession() →
+ *   启动 driver 循环: consumeEvents → session.prompt() → accepted → commit 水位。
+ *
+ * prompt() 取代了构造期 input 参数，consumeEvents 的全部逻辑原样保留
+ * （批量合并/自回声过滤/水位延迟提交/首批 buildFirstPrompt）。
  */
 
 import type { getDatabase } from '../db/database'
@@ -13,7 +16,7 @@ import type { IRuntimeSession } from '../runtime/interface'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
-import { consumeEvents } from './event-consumer'
+import { consumeEvents, type EventBatch } from './event-consumer'
 import type { FirstPromptContext } from './event-first-prompt'
 import type { AgentContext } from './system-prompt'
 
@@ -37,15 +40,7 @@ export interface ExtSessionConfig {
 }
 
 /**
- * 创建 Runtime Session 并打开 registry entry。
- *
- * 统一 Claude / Codex / OpenCode 的 session 创建流程：
- *   1. 从 RuntimeManager 获取 runtime 实例
- *   2. 构建 consumeEvents prompt 流
- *   3. 解析 extSessionId（Codex/OpenCode；Claude 无）
- *   4. 调用 runtime.createSession()
- *   5. 持久化外部 session ID（Codex thread ID / OpenCode session ID）
- *   6. 调用 registry.openSession()
+ * 创建 Runtime Session 并打开 registry entry，启动 prompt driver 循环。
  */
 export async function createRuntimeSession(
   opts: RuntimeSessionCreateOpts,
@@ -69,22 +64,12 @@ export async function createRuntimeSession(
   const runtime = runtimeManager.getRuntime(runtimeType)
   if (!runtime) throw new Error(`Runtime "${runtimeType}" not registered in RuntimeManager`)
 
-  const promptStream = consumeEvents({
-    sessionId,
-    agentId,
-    turnQueue,
-    firstPromptContext,
-    onTurnStart: () => registry.markTurnRunning(sessionId),
-  })
-
-  // 仅当 canResume 确认存在时才复用外部 session ID
   const extSessionId = extConfig
     ? isResume
       ? extConfig.resolveExtSessionId(sessionId) || undefined
       : undefined
     : undefined
 
-  // 创建 per-session 资源管控 scope（ResourceGuard 内部处理降级）
   const resourceGuard = getResourceGuard()
   const resourceScope = await resourceGuard.createScope(sessionId)
 
@@ -97,13 +82,11 @@ export async function createRuntimeSession(
       taskId,
       agentContext: context,
       providerEnv,
-      input: promptStream,
       isResume,
       resourceScope,
       ...(extSessionId ? { extSessionId } : {}),
     })
   } catch (error) {
-    // createSession 失败 → 清理已创建的 scope + 注销注册表（best-effort，保留原始错误）
     try {
       await resourceScope.kill()
     } catch {
@@ -118,13 +101,10 @@ export async function createRuntimeSession(
     throw error
   }
 
-  // 包装 ScopedRuntimeSession：messages() finally + close() 双层兜底清理 scope
-  // scope 清理完成后注销多 session 注册表
   const scopedSession = new ScopedRuntimeSession(runtimeSession, resourceScope, (sid) => {
     resourceGuard.unregisterScope(sid)
   })
 
-  // 新建 session（非 resume）时持久化外部 session ID
   if (extConfig && !extSessionId) extConfig.persistExtSessionId(sessionId, runtimeSession)
 
   registry.openSession({
@@ -134,18 +114,97 @@ export async function createRuntimeSession(
     runtimeSession: scopedSession,
     runtimeType,
     firstPromptContext,
-    initialEvents: [], // 已在 attachTurnQueue 中预填充到 turnQueue
+    initialEvents: [],
+  })
+
+  // ── 启动受控 prompt driver ──────────────────────────────────
+  const promptStream = consumeEvents({
+    sessionId,
+    agentId,
+    turnQueue,
+    firstPromptContext,
+  })
+
+  const driverHandle = startPromptDriver(promptStream, scopedSession, sessionId, registry)
+
+  // 注册到 registry：close() 时取消 driver
+  registry.setPromptDriver(sessionId, driverHandle)
+
+  // 监控 driver fatal error → 通知 registry close session
+  void driverHandle.done.catch(async (err) => {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error(`[prompt-driver] session ${sessionId} driver fatal: ${message}`)
+    try {
+      await registry.close(sessionId)
+    } catch {
+      /* best-effort */
+    }
   })
 }
 
+/** 返回 driver 停止句柄，供调用方取消 */
+export interface PromptDriverHandle {
+  /** 等待 driver 正常结束 */
+  done: Promise<void>
+  /** 取消 driver（close 时调用） */
+  cancel(): void
+}
+
 /**
- * 按 runtime 类型返回 SDK 真实 resume 信号，统一委托给各 runtime 的 canResume()。
+ * 受控 driver 任务：消费 consumeEvents → session.prompt() →
+ * accepted → commit 水位 + markTurnRunning。
  *
- * - Codex：查 DB 取 runtime_session_id，通过 app-server SDK 验证 thread 是否存在。
- *   app-server 数据持久化于磁盘，daemon 重启后仍可 resume。
- * - OpenCode：查 DB 取 runtime_session_id，通过 opencode server API 验证 session 是否存在。
- *   daemon 重启后 server 内存清空 → 不可 resume。
- * - Claude：通过 SDK getSessionInfo() 检查 workdir 下 session 文件是否存在。
+ * 返回 handle，close 时可通过 cancel() 优雅停止。
+ * driver 异常时通过 handle.done reject 传播，调用方可追踪。
+ */
+export function startPromptDriver(
+  promptStream: AsyncGenerator<EventBatch>,
+  session: IRuntimeSession,
+  sessionId: string,
+  registry: SessionRegistry,
+): PromptDriverHandle {
+  let cancelled = false
+  const abort = new AbortController()
+
+  const done = (async (): Promise<void> => {
+    try {
+      for await (const batch of promptStream) {
+        if (cancelled || abort.signal.aborted) return
+
+        const result = await session.prompt({ text: batch.text })
+
+        // accepted → commit 水位 + mark turn running
+        if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
+          batch.commit()
+          registry.markTurnRunning(sessionId)
+        }
+
+        // dropped → session 在关闭/死亡，不 commit（消息可 resume 重读）
+        if (result.disposition === 'dropped') continue
+
+        // failed → 标记 session failed，通知 registry 清理
+        if (result.disposition === 'failed') {
+          registry.markSessionFailed(sessionId, `prompt() failed: ${result.reason}`)
+          return
+        }
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      registry.markSessionFailed(sessionId, `driver error: ${message}`)
+    }
+  })()
+
+  return {
+    done,
+    cancel: () => {
+      cancelled = true
+      abort.abort()
+    },
+  }
+}
+
+/**
+ * 按 runtime 类型返回 SDK 真实 resume 信号。
  */
 export async function computeSdkResume(
   _db: ReturnType<typeof getDatabase>,

@@ -51,7 +51,6 @@ export class ClaudeRuntime implements IRuntime {
     return new ClaudeRuntimeSession({
       sessionId: opts.sessionId,
       options,
-      input: opts.input,
     })
   }
 

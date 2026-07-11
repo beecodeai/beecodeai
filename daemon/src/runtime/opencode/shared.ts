@@ -154,7 +154,6 @@ export async function createOpencodeCompatibleSession(
     sessionId: options.sessionId,
     opencodeSessionId,
     client,
-    input: options.input,
     agentName,
     modelConfig,
     agentContext: options.agentContext,

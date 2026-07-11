@@ -10,7 +10,7 @@
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { IRuntimeSession } from '../runtime/interface'
+import type { IRuntimeSession, PromptResult, RuntimeInput } from '../runtime/interface'
 import type { RuntimeResourceScope } from './interface'
 
 /** scope 清理完成后的回调（用于注销多 session 注册表） */
@@ -42,6 +42,10 @@ export class ScopedRuntimeSession implements IRuntimeSession {
     } finally {
       await this.cleanup()
     }
+  }
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    return this.inner.prompt(input)
   }
 
   async interrupt(): Promise<void> {

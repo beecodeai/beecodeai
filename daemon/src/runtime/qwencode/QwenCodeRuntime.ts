@@ -17,6 +17,7 @@ import {
   type IRuntimeSession,
   type RuntimeSessionOptions,
 } from '../interface'
+import { InputInbox } from '../shared/input-inbox'
 import { QwenCodeRuntimeSession } from './QwenCodeRuntimeSession'
 
 export class QwenCodeRuntime implements IRuntime {
@@ -55,11 +56,10 @@ export class QwenCodeRuntime implements IRuntime {
       env.ANTHROPIC_API_KEY = env.ANTHROPIC_AUTH_TOKEN
     }
 
-    // 4. spawn CLI
+    // 4. 创建 push→pull 桥接 inbox + spawn CLI
+    const inbox = new InputInbox<QwenSDKUserMessage>()
     const q = query({
-      // Claude SDKUserMessage 与 Qwen SDKUserMessage 的 session_id 可选性不同，
-      // 运行时数据保持一致，安全 cast
-      prompt: options.input as AsyncIterable<QwenSDKUserMessage>,
+      prompt: inbox,
       options: {
         cwd: options.workdir,
         model,
@@ -76,6 +76,7 @@ export class QwenCodeRuntime implements IRuntime {
     return new QwenCodeRuntimeSession({
       sessionId: options.sessionId,
       query: q,
+      inbox,
     })
   }
 }

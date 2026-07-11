@@ -4,11 +4,9 @@
  * 用最小 mock 验证 turn/completed 的 success/failure 分支。
  */
 
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { CodexRuntimeSession } from '../../../src/runtime/codex/CodexRuntimeSession'
 
-// mock turn run — 不调用真实 app-server，通过 onEvent 注入假事件
 function makeMockClient(status: 'completed' | 'failed', errorMsg?: string) {
   return {
     turn: {
@@ -20,7 +18,6 @@ function makeMockClient(status: 'completed' | 'failed', errorMsg?: string) {
           },
         ) => {
           const onEvent = opts.onEvent!
-          // 模拟 turn stream 事件序列
           onEvent({
             method: 'turn/started',
             params: { turn: { id: 'turn-1' }, threadId: 'thread-1' },
@@ -60,52 +57,43 @@ function makeMockClient(status: 'completed' | 'failed', errorMsg?: string) {
   }
 }
 
-async function collectMessages(session: CodexRuntimeSession): Promise<unknown[]> {
+async function collectMessages(
+  session: CodexRuntimeSession,
+  _expectedCount: number,
+): Promise<unknown[]> {
   const msgs: unknown[] = []
   for await (const msg of session.messages()) {
     msgs.push(msg)
+    if (msg && (msg as Record<string, unknown>).type === 'result') {
+      msgs.push(msg)
+      break
+    }
+    if (msgs.length >= 20) break
   }
   return msgs
 }
 
 describe('CodexRuntimeSession', () => {
-  function makeInput(): AsyncIterable<SDKUserMessage> {
-    let done = false
-    return {
-      [Symbol.asyncIterator]() {
-        return {
-          async next() {
-            if (done) return { value: undefined as unknown as SDKUserMessage, done: true as const }
-            done = true
-            return {
-              value: {
-                type: 'user',
-                message: { role: 'user', content: [{ type: 'text', text: 'hello' }] },
-                parent_tool_use_id: null,
-              } as SDKUserMessage,
-              done: false as const,
-            }
-          },
-        }
-      },
-    }
-  }
-
   it('turn/completed status=completed 应该 yield success result', async () => {
     const client = makeMockClient('completed')
     const session = new CodexRuntimeSession({
       sessionId: 'test-session',
       client: client as never,
       threadId: 'thread-1',
-      input: makeInput(),
+    })
+    await session.prompt({ text: 'hello' })
+
+    const msgsProm = collectMessages(session, 20).then((msgs) => {
+      const result = msgs.find((m: Record<string, unknown>) => m.type === 'result') as
+        | Record<string, unknown>
+        | undefined
+      return { result, msgs }
     })
 
-    const msgs = await collectMessages(session)
-    const result = msgs.find((m: Record<string, unknown>) => m.type === 'result') as
-      | Record<string, unknown>
-      | undefined
+    const { result } = await msgsProm
     expect(result).toBeDefined()
-    expect(result?.subtype).toBe('success')
+    expect((result as Record<string, unknown>)?.subtype).toBe('success')
+    session.close()
   })
 
   it('turn/completed status=failed 应该 yield error result', async () => {
@@ -114,16 +102,21 @@ describe('CodexRuntimeSession', () => {
       sessionId: 'test-session',
       client: client as never,
       threadId: 'thread-1',
-      input: makeInput(),
+    })
+    await session.prompt({ text: 'hello' })
+
+    const msgsProm = collectMessages(session, 20).then((msgs) => {
+      const result = msgs.find((m: Record<string, unknown>) => m.type === 'result') as
+        | Record<string, unknown>
+        | undefined
+      return { result, msgs }
     })
 
-    const msgs = await collectMessages(session)
-    const result = msgs.find((m: Record<string, unknown>) => m.type === 'result') as
-      | Record<string, unknown>
-      | undefined
+    const { result } = await msgsProm
     expect(result).toBeDefined()
-    expect(result?.subtype).toBe('error_during_execution')
-    expect(result?.is_error).toBe(true)
-    expect(result?.result).toContain('bad model name')
+    expect((result as Record<string, unknown>)?.subtype).toBe('error_during_execution')
+    expect((result as Record<string, unknown>)?.is_error).toBe(true)
+    expect((result as Record<string, unknown>)?.result).toContain('bad model name')
+    session.close()
   })
 })
