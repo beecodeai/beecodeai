@@ -106,13 +106,10 @@ export class KimiCodeRuntime implements IRuntime {
       })
     }
 
-    const modelName = process.env.KIMI_MODEL_NAME || 'kimi-for-coding'
-
     return new KimiCodeRuntimeSession({
       sessionId: opts.sessionId,
       harness: harness as unknown as KimiHarness,
       session: session as unknown as KimiSession,
-      model: modelName,
     })
   }
 

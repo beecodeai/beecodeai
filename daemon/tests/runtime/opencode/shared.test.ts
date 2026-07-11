@@ -12,6 +12,10 @@ const {
   mockResolveProviderModelInfo,
   mockGetDatabase,
   mockGetSession,
+  mockCreateV2ConfigDir,
+  mockCleanupV2ConfigDir,
+  mockGetV2AgentName,
+  mockBuildSystemPrompt,
 } = vi.hoisted(() => ({
   mockCreatePerSessionServer: vi.fn(),
   mockClientCreate: vi.fn(),
@@ -20,6 +24,10 @@ const {
   mockResolveProviderModelInfo: vi.fn(),
   mockGetDatabase: vi.fn(() => ({})),
   mockGetSession: vi.fn(),
+  mockCreateV2ConfigDir: vi.fn(),
+  mockCleanupV2ConfigDir: vi.fn(),
+  mockGetV2AgentName: vi.fn(() => 'beecodeai-p1'),
+  mockBuildSystemPrompt: vi.fn(() => 'system prompt'),
 }))
 
 vi.mock('../../../src/db/database.js', () => ({
@@ -33,14 +41,25 @@ vi.mock('../../../src/db/sessions.js', () => ({
 vi.mock('../../../src/services/opencode-server.js', () => ({
   createPerSessionServer: (...args: unknown[]) => mockCreatePerSessionServer(...args),
   buildOpencodeProviderFromEnv: (...args: unknown[]) => mockBuildOpencodeProviderFromEnv(...args),
+  createV2ConfigDir: (...args: unknown[]) => mockCreateV2ConfigDir(...args),
+  cleanupV2ConfigDir: (...args: unknown[]) => mockCleanupV2ConfigDir(...args),
+  getV2AgentName: (...args: unknown[]) => mockGetV2AgentName(...args),
 }))
 
 vi.mock('@opencode-ai/sdk', () => ({
   createOpencodeClient: (...args: unknown[]) => mockClientCreate(...args),
 }))
 
+vi.mock('@opencode-ai/sdk/v2/client', () => ({
+  createOpencodeClient: (...args: unknown[]) => mockClientCreate(...args),
+}))
+
 vi.mock('../../../src/services/model-utils.js', () => ({
   resolveProviderModelInfo: mockResolveProviderModelInfo,
+}))
+
+vi.mock('../../../src/services/system-prompt.js', () => ({
+  buildSystemPrompt: (...args: unknown[]) => mockBuildSystemPrompt(...args),
 }))
 
 import type { RuntimeResourceScope } from '../../../src/resources/interface'
@@ -134,8 +153,11 @@ describe('canResumeOpencodeSession', () => {
 // ─── createOpencodeCompatibleSession ────────────────────────────────
 
 describe('createOpencodeCompatibleSession', () => {
+  const mockClientV2SessionCreate = vi.fn()
+
   beforeEach(() => {
     vi.clearAllMocks()
+    mockClientV2SessionCreate.mockReset()
     mockCreatePerSessionServer.mockResolvedValue({
       url: 'http://127.0.0.1:9999',
       close: vi.fn(),
@@ -148,27 +170,46 @@ describe('createOpencodeCompatibleSession', () => {
       format: 'anthropic',
     })
     mockResolveProviderModelInfo.mockReturnValue({ modelID: 'model', format: 'anthropic' })
-    mockClientCreate.mockReturnValue({ session: { create: mockClientSessionCreate } })
+    mockClientCreate.mockReturnValue({
+      session: { create: mockClientSessionCreate },
+      v2: {
+        session: {
+          create: mockClientV2SessionCreate,
+          events: vi.fn(() => Promise.resolve({ stream: (async function* () {})() })),
+        },
+      },
+    })
+    mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
+    mockClientV2SessionCreate.mockResolvedValue({ data: { data: { id: 'ses_new' } } })
+    mockCreateV2ConfigDir.mockReturnValue('/tmp/mock-config-dir')
   })
 
   it('透传 serveCommand 给 createPerSessionServer', async () => {
     mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
     await createOpencodeCompatibleSession('mimo', makeOptions())
-    // 无 resourceScope → options 为 undefined
-    expect(mockCreatePerSessionServer).toHaveBeenCalledWith('mimo', expect.any(Array), undefined)
+    // mimo 不传 resourceScope
+    const callArgs = mockCreatePerSessionServer.mock.calls[0] as unknown[]
+    expect(callArgs[0]).toBe('mimo')
+    expect(callArgs.length).toBeGreaterThan(2)
+    const opts = callArgs[2] as Record<string, unknown> | undefined
+    expect(opts?.onSpawn).toBeUndefined()
   })
 
-  it('新建 session（无 extSessionId）→ 调用 client.session.create', async () => {
-    mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
+  it('新建 session（无 extSessionId）→ 调用 v2.session.create（opencode V2 路径）', async () => {
     await createOpencodeCompatibleSession('opencode', makeOptions())
-    expect(mockClientSessionCreate).toHaveBeenCalledWith({
-      body: { title: 'BeeCodeAI Session test-sid' },
-    })
+    expect(mockClientV2SessionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agent: expect.any(String),
+        model: { id: 'model', providerID: 'p1' },
+        location: { directory: expect.any(String) },
+      }),
+    )
   })
 
-  it('复用 session（有 extSessionId）→ 不调用 create', async () => {
+  it('opencode 不复用 extSessionId（V2 暂不支持）', async () => {
     await createOpencodeCompatibleSession('opencode', makeOptions({ extSessionId: 'ses_existing' }))
-    expect(mockClientSessionCreate).not.toHaveBeenCalled()
+    // V2 路径忽略 extSessionId，始终走 v2.session.create
+    expect(mockClientV2SessionCreate).toHaveBeenCalled()
   })
 
   it('无 OPENCODE_PROVIDER_ID → 抛错', async () => {
@@ -180,7 +221,7 @@ describe('createOpencodeCompatibleSession', () => {
   it('server 启动失败 → 抛错', async () => {
     mockCreatePerSessionServer.mockRejectedValue(new Error('fail'))
     await expect(createOpencodeCompatibleSession('opencode', makeOptions())).rejects.toThrow(
-      'Failed to start per-session',
+      'Failed to start "opencode" server',
     )
   })
 
@@ -190,7 +231,7 @@ describe('createOpencodeCompatibleSession', () => {
       url: 'http://127.0.0.1:9999',
       close: mockClose,
     })
-    mockClientSessionCreate.mockRejectedValue(new Error('create failed'))
+    mockClientV2SessionCreate.mockRejectedValue(new Error('create failed'))
     await expect(createOpencodeCompatibleSession('opencode', makeOptions())).rejects.toThrow(
       'create failed',
     )
@@ -198,7 +239,6 @@ describe('createOpencodeCompatibleSession', () => {
   })
 
   it('返回 session 的 sessionId 正确', async () => {
-    mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
     const result = await createOpencodeCompatibleSession('opencode', makeOptions())
     expect(result.sessionId).toBe('test-sid')
   })

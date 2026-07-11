@@ -2,8 +2,9 @@
  * OpenCode 协议家族共享 helper — OpenCode / MiMo / Kilo 共用
  *
  * per-session server: 每个 session 启动独立 server 进程，生命周期绑定 session。
- * OpenCode session 数据持久化在磁盘（opencode.db），新 server 可读取旧 session。
- * OpenCodeRuntime 和 MimoRuntime 都是薄壳，委托本文件的函数。
+ *
+ * - opencode: 纯 V2 路径（V2 client + config dir + delivery:'steer' 支持）
+ * - mimo/kilo: V1 bridge（保留当前行为，临时兼容）
  */
 
 import { getDatabase } from '../../db/database'
@@ -11,19 +12,15 @@ import { getSession } from '../../db/sessions'
 import { resolveProviderModelInfo } from '../../services/model-utils'
 import {
   buildOpencodeProviderFromEnv,
+  cleanupV2ConfigDir,
   createPerSessionServer,
+  createV2ConfigDir,
+  getV2AgentName,
 } from '../../services/opencode-server'
+import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
 
-/**
- * 检查 OpenCode session 是否可恢复。
- *
- * 纯 DB 判断：runtime_session_id 非空且 ended_reason 不为 'abandoned'。
- * 不启动临时 server，避免资源管控逃逸。
- *
- * @param daemonSessionId — daemon 的 sessions.id
- */
 export async function canResumeOpencodeSession(daemonSessionId: string): Promise<boolean> {
   try {
     const db = getDatabase()
@@ -36,70 +33,67 @@ export async function canResumeOpencodeSession(daemonSessionId: string): Promise
   }
 }
 
-/**
- * 创建 OpenCode 兼容 session（OpenCode / MiMo / Kilo 共用）。
- *
- * 每 session 启动独立 server，只注入当前 agent 的 provider。
- * Server 实例传给 OpenCodeRuntimeSession.serverInstance，session close 时自动清理。
- *
- * @param serveCommand — CLI 命令名（'opencode' | 'mimo' | 'kilo'）
- * @param options — RuntimeSessionOptions
- */
 export async function createOpencodeCompatibleSession(
   serveCommand: string,
   options: RuntimeSessionOptions,
 ): Promise<IRuntimeSession> {
-  // 构建当前 agent 的单 provider 配置
   const providerID = options.providerEnv.OPENCODE_PROVIDER_ID
-  if (!providerID) {
-    throw new Error('Missing OPENCODE_PROVIDER_ID in providerEnv')
-  }
+  if (!providerID) throw new Error('Missing OPENCODE_PROVIDER_ID in providerEnv')
 
   const providerConfig = buildOpencodeProviderFromEnv(providerID, options.providerEnv)
-  if (!providerConfig) {
-    throw new Error(
-      `Failed to build provider config for "${providerID}": no valid API key/model found in env`,
-    )
+  if (!providerConfig) throw new Error(`Failed to build provider config for "${providerID}"`)
+
+  const isV2 = serveCommand === 'opencode'
+  let v2ConfigDir: string | undefined
+
+  if (isV2) {
+    const systemPrompt = options.agentContext ? buildSystemPrompt(options.agentContext) : undefined
+    v2ConfigDir = createV2ConfigDir(options.sessionId, [providerConfig], systemPrompt)
   }
 
-  // 启动 per-session server（只配当前 agent 一个 provider）
-  // resourceScope → 通过 onSpawn 回调在 spawn 后立即 attach PID（消除逃逸窗口）
+  const serverOptions = {
+    ...(options.resourceScope
+      ? {
+          onSpawn: async (pid: number) => {
+            await options.resourceScope!.attachPid(pid)
+          },
+        }
+      : {}),
+    v2ConfigDir,
+  }
+
   let server: { url: string; pid?: number; close(): void }
   try {
-    server = await createPerSessionServer(
-      serveCommand,
-      [providerConfig],
-      options.resourceScope
-        ? {
-            onSpawn: async (pid) => {
-              await options.resourceScope!.attachPid(pid)
-            },
-          }
-        : undefined,
-    )
+    server = await createPerSessionServer(serveCommand, [providerConfig], serverOptions)
   } catch (err) {
-    throw new Error(
-      `Failed to start per-session "${serveCommand}" server: ${err instanceof Error ? err.message : String(err)}`,
-    )
+    if (v2ConfigDir) cleanupV2ConfigDir(options.sessionId)
+    const msg = err instanceof Error ? err.message : String(err)
+    throw new Error(`Failed to start "${serveCommand}" server: ${msg}`)
   }
 
-  // 创建 client（指向 per-session server）
-  let client: ReturnType<typeof import('@opencode-ai/sdk').createOpencodeClient>
   try {
+    if (isV2) {
+      const { createOpencodeClient } = await import('@opencode-ai/sdk/v2/client')
+      const client = createOpencodeClient({ baseUrl: server.url, directory: options.workdir })
+      const info = resolveProviderModelInfo(options.providerEnv)
+      const session = await client.v2.session.create({
+        agent: getV2AgentName(providerID),
+        model: info ? { id: info.modelID, providerID } : undefined,
+        location: { directory: options.workdir },
+      })
+      return new OpenCodeRuntimeSession({
+        sessionId: options.sessionId,
+        opencodeSessionId: session.data!.data!.id,
+        client,
+        v2ConfigDir,
+        serverInstance: server,
+      })
+    }
+
+    // V1 bridge (MiMo/Kilo)
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
-    client = createOpencodeClient({
-      baseUrl: server.url,
-      directory: options.workdir,
-    })
-  } catch (err) {
-    // client 创建失败 → 关闭 server，防止进程泄漏
-    server.close()
-    throw err
-  }
-
-  // 创建或复用 opencode session
-  let opencodeSessionId: string
-  try {
+    const client = createOpencodeClient({ baseUrl: server.url, directory: options.workdir })
+    let opencodeSessionId: string
     if (options.extSessionId) {
       opencodeSessionId = options.extSessionId
     } else {
@@ -108,27 +102,22 @@ export async function createOpencodeCompatibleSession(
       })
       opencodeSessionId = session.data!.id
     }
+    const info = resolveProviderModelInfo(options.providerEnv)
+    const { OpenCodeRuntimeSession: LegacySession } = await import(
+      './OpenCodeRuntimeSession.bridge'
+    )
+    return new LegacySession({
+      sessionId: options.sessionId,
+      opencodeSessionId,
+      client,
+      agentName: options.providerEnv.OPENCODE_AGENT,
+      modelConfig: providerID && info ? { providerID, modelID: info.modelID } : undefined,
+      agentContext: options.agentContext,
+      serverInstance: server,
+    })
   } catch (err) {
-    // session 创建失败 → 关闭 server，防止进程泄漏
     server.close()
+    if (v2ConfigDir) cleanupV2ConfigDir(options.sessionId)
     throw err
   }
-
-  // modelID 从共享函数解析（确保与 server 端 config 一致）
-  const info = resolveProviderModelInfo(options.providerEnv)
-  const modelConfig = providerID && info ? { providerID, modelID: info.modelID } : undefined
-
-  // agent 名称
-  const agentName = options.providerEnv.OPENCODE_AGENT
-
-  return new OpenCodeRuntimeSession({
-    sessionId: options.sessionId,
-    opencodeSessionId,
-    client,
-    agentName,
-    modelConfig,
-    agentContext: options.agentContext,
-    // per-session server: session close/messages() finally 时自动关闭
-    serverInstance: server,
-  })
 }

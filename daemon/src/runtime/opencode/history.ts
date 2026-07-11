@@ -6,9 +6,15 @@
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { OpencodeClient } from '@opencode-ai/sdk'
 import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
+
+/** V2 与 V1 OpencodeClient 均支持的 session 查询接口（松散类型） */
+interface OpencodeClientLike {
+  session: {
+    messages(params: unknown): Promise<{ data?: Array<unknown> }>
+  }
+}
 
 /**
  * 获取 OpenCode session 的历史消息。
@@ -18,21 +24,23 @@ import { convertPart } from './converter'
  * @returns SDKMessage[]
  */
 export async function getOpenCodeHistory(
-  client: OpencodeClient,
+  client: OpencodeClientLike,
   opencodeSessionId: string,
 ): Promise<SDKMessage[]> {
-  const response = await client.session.messages({
-    path: { id: opencodeSessionId },
-  })
+  const s = client.session as unknown as {
+    messages: (p: unknown) => Promise<{ data?: Array<Record<string, unknown>> }>
+  }
+  const response = await s.messages({ sessionID: opencodeSessionId } as never)
 
   const messages = response.data ?? []
   const result: SDKMessage[] = []
 
-  for (const msg of messages) {
+  for (const msg of messages as Array<Record<string, unknown>>) {
+    const info = msg.info as Record<string, unknown>
     // 用户消息
-    if (msg.info.role === 'user') {
-      // 提取用户消息的文本
-      for (const part of msg.parts) {
+    if (info.role === 'user') {
+      const parts = (msg.parts as Array<Record<string, unknown>>) || []
+      for (const part of parts) {
         if (part.type === 'text') {
           result.push({
             type: 'user',
@@ -47,11 +55,8 @@ export async function getOpenCodeHistory(
     }
 
     // assistant 消息
-    if (msg.info.role === 'assistant') {
-      const info = msg.info as Record<string, unknown>
-
-      // 检查 message 级错误：当 parts 为空时，错误信息在 info.error 中
-      const parts = msg.parts ?? []
+    if (info.role === 'assistant') {
+      const parts = (msg.parts as Array<Record<string, unknown>>) || []
       if (info.error && parts.length === 0) {
         const errInfo = info.error as Record<string, unknown>
         const errData = errInfo.data as Record<string, unknown> | undefined

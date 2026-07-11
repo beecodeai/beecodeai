@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { OpenCodeRuntimeSession } from '../../src/runtime/opencode/OpenCodeRuntimeSession'
+import { OpenCodeRuntimeSession } from '../../src/runtime/opencode/OpenCodeRuntimeSession.bridge'
 import type { AgentContext } from '../../src/services/system-prompt'
 import { buildSystemPrompt } from '../../src/services/system-prompt'
 
