@@ -1,16 +1,15 @@
 /**
  * CodexRuntimeSession 事件处理测试
  *
- * 使用 TurnOrientedSession 基类的 launchTurn/steer 原语，
- * mock client.onEvent + client.turn.start + client.turn.steer。
- *
- * 覆盖 6 个竞态场景：
+ * 覆盖场景：
  * 1. pre-start buffer: start resolve 前收到 item/completed → 不丢
  * 2. steer 成功: running 态 prompt() → steer → steered-turn
  * 3. stale expectedTurnId → steer false → fallback 新 turn
  * 4. steer RPC 错误(非 stale) → failed + dead
  * 5. interrupt → status=interrupted → markTurnEnded
  * 6. close → unsubscribe + client.close
+ * 7. pre-start buffer filters by threadId
+ * 8. fast turn completed in pre-start → unsubscribe called
  */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -27,6 +26,7 @@ function makeMockClient() {
   const turnSteer = vi.fn()
   const turnInterrupt = vi.fn()
   const clientClose = vi.fn()
+  let unsubCallCount = 0
 
   return {
     listeners,
@@ -34,10 +34,18 @@ function makeMockClient() {
     turnSteer,
     turnInterrupt,
     clientClose,
+    getUnsubCallCount: () => unsubCallCount,
     mock: {
-      onEvent: vi.fn((method: string, listener: StoredListener['listener']) => {
-        listeners.push({ method, listener })
-        return vi.fn() // unsubscribe function
+      onEvent: vi.fn((_method: string, listener: StoredListener['listener']) => {
+        const entry = { method: _method, listener }
+        listeners.push(entry)
+        // Proper unsubscribe that removes from listeners array
+        const unsub = () => {
+          unsubCallCount++
+          const idx = listeners.indexOf(entry)
+          if (idx !== -1) listeners.splice(idx, 1)
+        }
+        return unsub
       }),
       turn: {
         start: turnStart,
@@ -54,30 +62,45 @@ function fireEvent(
   method: string,
   params: Record<string, unknown>,
 ): void {
-  for (const l of listeners) {
+  // Copy because listeners may be mutated during iteration (by unsubscribe)
+  for (const l of [...listeners]) {
     if (l.method === method) {
-      // mirror onNotification format
       l.listener({ method, params } as never)
     }
   }
 }
 
-async function collectMessages(session: CodexRuntimeSession): Promise<unknown[]> {
-  const msgs: unknown[] = []
-  for await (const msg of session.messages()) {
-    msgs.push(msg)
-    if (msg && (msg as Record<string, unknown>).type === 'result') break
-    if (msgs.length >= 20) break
-  }
-  return msgs
+/**
+ * Concurrent message collection: starts a collector, fires an event that
+ * pushes a result, closes the session to end the messages loop.
+ */
+async function collectThenClose(
+  session: CodexRuntimeSession,
+  fire: () => void,
+): Promise<unknown[]> {
+  const collected: unknown[] = []
+  const done = new Promise<unknown[]>((resolve) => {
+    void (async () => {
+      for await (const msg of session.messages()) {
+        collected.push(msg)
+      }
+      resolve(collected)
+    })()
+  })
+
+  fire()
+  // Let the event propagate
+  await new Promise((r) => setTimeout(r, 10))
+  await session.close()
+
+  return done
 }
 
 describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   // ── 场景 1: pre-start buffer ──────────────────────────────────
-  it('pre-start buffer: event before turn.start resolves must not be lost', async () => {
+  it('pre-start buffer: event before turn.start resolves', async () => {
     const { listeners, turnStart, mock } = makeMockClient()
 
-    // turn.start 延迟 resolve，模拟慢启动
     let resolveStart: (v: unknown) => void = () => {}
     turnStart.mockReturnValue(
       new Promise((r) => {
@@ -91,40 +114,41 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    // 触发 prompt → launchTurn
     const promptPromise = session.prompt({ text: 'hello' })
 
-    // 此时 turn.start 被调用但未 resolve
-    // 在 resolve 前发送一个 item/completed 事件
     fireEvent(listeners, 'item/completed', {
       item: { type: 'userMessage', id: 'msg-pre', content: [] },
       threadId: 'thread-1',
       turnId: 'turn-pre',
     })
 
-    // 同时发送 turn/completed（fast turn 场景）
-    fireEvent(listeners, 'turn/completed', {
-      threadId: 'thread-1',
-      turn: { id: 'turn-pre', status: 'completed', error: null },
+    // Start collecting messages concurrently before resolving start
+    const collected: unknown[] = []
+    const collectDone = new Promise<unknown[]>((resolve) => {
+      void (async () => {
+        for await (const msg of session.messages()) {
+          collected.push(msg)
+        }
+        resolve(collected)
+      })()
     })
 
-    // 现在 resolve turn.start
+    // Resolve start (which replays buffered events including item/completed)
     resolveStart({ turn: { id: 'turn-pre', status: 'inProgress', items: [] } })
+    await promptPromise
 
-    await expect(promptPromise).resolves.toEqual({ disposition: 'started-turn' })
+    // Close after giving time for replay
+    await new Promise((r) => setTimeout(r, 10))
+    await session.close()
 
-    // 收集消息 — 被缓冲的消息应该被 consume
-    const msgs = await collectMessages(session)
-    expect(msgs.length).toBeGreaterThanOrEqual(2) // userMessage item + result
-
-    session.close().catch(() => {})
+    const msgs = await collectDone
+    expect(msgs.length).toBeGreaterThanOrEqual(1) // userMessage item
   })
 
   // ── 场景 2: steer 成功 ────────────────────────────────────────
   it('steer success: running prompt() → steer → steered-turn', async () => {
     const { listeners, turnStart, turnSteer, mock } = makeMockClient()
 
-    // 第一个 turn 正常启动，但不立即完成
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
     })
@@ -136,38 +160,30 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       threadId: 'thread-1',
     })
 
-    // 起第一个 turn
     const r1 = await session.prompt({ text: 'task 1' })
     expect(r1).toEqual({ disposition: 'started-turn' })
 
-    // turn 运行中 — steer
     const r2 = await session.prompt({ text: 'inject mid-turn' })
     expect(r2).toEqual({ disposition: 'steered-turn' })
-
-    // steer 被调用了
     expect(turnSteer).toHaveBeenCalledWith(expect.objectContaining({ expectedTurnId: 'turn-1' }))
 
-    // 完成 turn
-    fireEvent(listeners, 'turn/completed', {
-      threadId: 'thread-1',
-      turn: { id: 'turn-1', status: 'completed', error: null },
+    // Complete turn and collect
+    const msgs = await collectThenClose(session, () => {
+      fireEvent(listeners, 'turn/completed', {
+        threadId: 'thread-1',
+        turn: { id: 'turn-1', status: 'completed', error: null },
+      })
     })
-
-    await collectMessages(session)
-
-    session.close().catch(() => {})
+    expect(msgs.length).toBeGreaterThan(0)
   })
 
-  // ── 场景 3: stale expectedTurnId → fallback 新 turn ───────────
-  it('stale expectedTurnId: steer false → fallback launchTurn', async () => {
-    const { listeners, turnStart, turnSteer, mock } = makeMockClient()
+  // ── 场景 3: stale expectedTurnId → fallback ───────────────────
+  it('stale expectedTurnId: steer returns false → fallback launchTurn', async () => {
+    const { turnStart, turnSteer, mock } = makeMockClient()
 
-    // 第一个 turn
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
     })
-    // steer 失败 — turn 已结束
-    turnSteer.mockRejectedValueOnce(new Error('no active turn to steer'))
 
     const session = new CodexRuntimeSession({
       sessionId: 'test-stale',
@@ -178,39 +194,33 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     await session.prompt({ text: 'task 1' })
     expect(turnStart).toHaveBeenCalledTimes(1)
 
-    // 标记 turn 已结束
-    fireEvent(listeners, 'turn/completed', {
-      threadId: 'thread-1',
-      turn: { id: 'turn-1', status: 'completed', error: null },
-    })
-    // give time for markTurnEnded
-    await new Promise((r) => setTimeout(r, 10))
-
-    // steer 会返回 false，base 兜底 launchTurn
+    // Session is still turn-running — steer will be called and fail
+    turnSteer.mockRejectedValueOnce(new Error('no active turn to steer'))
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
     })
 
     const r2 = await session.prompt({ text: 'task 2' })
-    // base 在 steer 返回 false 后会 fallback 到 launchTurn，返回 started-turn
-    // 注意：steer 错误 msg 匹配我们的保守逻辑 → 返回 false 而不是 throw
-    // Actually looking at the steer implementation: it only returns false for
-    // specific messages. 'no active turn to steer' matches → returns false
-    // Then base falls through to launchTurn → started-turn
+
+    // steer WAS called with stale expectedTurnId
+    expect(turnSteer).toHaveBeenCalledTimes(1)
+    expect(turnSteer).toHaveBeenCalledWith(expect.objectContaining({ expectedTurnId: 'turn-1' }))
+
+    // steer returned false → base fallback launchTurn
     expect(r2).toEqual({ disposition: 'started-turn' })
     expect(turnStart).toHaveBeenCalledTimes(2)
+    expect(turnStart.mock.calls[1][0]).toMatchObject({ threadId: 'thread-1' })
 
     session.close().catch(() => {})
   })
 
-  // ── 场景 4: steer RPC 错误(非 stale) → failed + dead ─────────
+  // ── 场景 4: steer RPC 错误(非 stale) → failed ────────────────
   it('steer non-stale error: throw → failed disposition', async () => {
     const { turnStart, turnSteer, mock } = makeMockClient()
 
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
     })
-    // RPC 传输错误 — 不是 optimistic lock 失败
     turnSteer.mockRejectedValueOnce(new Error('RPC timeout'))
 
     const session = new CodexRuntimeSession({
@@ -221,15 +231,13 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
 
     await session.prompt({ text: 'task 1' })
 
-    // steer 会 throw RPC timeout — base 应该返回 failed
     const r2 = await session.prompt({ text: 'inject' })
-    // RPC timeout is NOT a stale/optimistic lock error → steer throws → base returns failed
     expect(r2).toEqual({ disposition: 'failed', reason: 'RPC timeout' })
 
     session.close().catch(() => {})
   })
 
-  // ── 场景 5: interrupt → status=interrupted → markTurnEnded ────
+  // ── 场景 5: interrupt ────────────────────────────────────────
   it('interrupt: after interrupted, status returns to idle and accepts new turn', async () => {
     const { listeners, turnStart, turnInterrupt, mock } = makeMockClient()
 
@@ -246,19 +254,19 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
 
     await session.prompt({ text: 'task 1' })
 
-    // interrupt → app-server sends turn/completed interrupted
     await session.interrupt()
     expect(turnInterrupt).toHaveBeenCalledWith(expect.objectContaining({ turnId: 'turn-1' }))
 
+    // Fire interrupted → handleTurnCompleted → markTurnEnded → status idle
     fireEvent(listeners, 'turn/completed', {
       threadId: 'thread-1',
       turn: { id: 'turn-1', status: 'interrupted', error: null },
     })
 
-    // 等事件处理完成
+    // Wait for synchronous handler to complete
     await new Promise((r) => setTimeout(r, 10))
 
-    // session 应该回到 idle 状态，可以接受新 turn
+    // Status should be idle → second prompt starts new turn
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
     })
@@ -269,9 +277,9 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     session.close().catch(() => {})
   })
 
-  // ── 场景 6: close → unsubscribe + client.close ─────────────────
+  // ── 场景 6: close ─────────────────────────────────────────────
   it('close: unsubscribe all events and call client.close', async () => {
-    const { listeners, turnStart, clientClose, mock } = makeMockClient()
+    const { turnStart, clientClose, getUnsubCallCount, mock } = makeMockClient()
 
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
@@ -284,14 +292,111 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     })
 
     await session.prompt({ text: 'task 1' })
-    expect(listeners.length).toBeGreaterThan(0)
 
     await session.close()
     expect(clientClose).toHaveBeenCalled()
+    expect(getUnsubCallCount()).toBeGreaterThan(0)
 
-    // 关闭后不应该再处理事件
-    const msgs = await collectMessages(session)
+    // After close, messages returns nothing
+    const msgs: unknown[] = []
+    for await (const msg of session.messages()) {
+      msgs.push(msg)
+    }
     expect(msgs.length).toBe(0)
+  })
+
+  // ── 场景 7: pre-start buffer 过滤 other threadId ───────────────
+  it('pre-start buffer: ignores events from other threadId', async () => {
+    const { listeners, turnStart, mock } = makeMockClient()
+
+    let resolveStart: (v: unknown) => void = () => {}
+    turnStart.mockReturnValue(
+      new Promise((r) => {
+        resolveStart = r
+      }),
+    )
+
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-filter',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+
+    const promptPromise = session.prompt({ text: 'hello' })
+
+    // Fire event from OTHER thread — bufferIfPending should filter it
+    fireEvent(listeners, 'item/completed', {
+      item: { type: 'userMessage', id: 'msg-other', content: [] },
+      threadId: 'thread-999',
+      turnId: 'turn-other',
+    })
+
+    // Collect concurrently
+    const collected: unknown[] = []
+    const collectDone = new Promise<unknown[]>((resolve) => {
+      void (async () => {
+        for await (const msg of session.messages()) {
+          collected.push(msg)
+        }
+        resolve(collected)
+      })()
+    })
+
+    resolveStart({ turn: { id: 'turn-pre', status: 'inProgress', items: [] } })
+    await promptPromise
+
+    await new Promise((r) => setTimeout(r, 10))
+    await session.close()
+
+    const msgs = await collectDone
+    // No item from thread-999 should have been replayed
+    const otherMsg = msgs.find(
+      (m: unknown) => (m as Record<string, unknown>)?.rawMessage?.id === 'msg-other',
+    )
+    expect(otherMsg).toBeUndefined()
+  })
+
+  // ── 场景 8: fast turn completed in pre-start → unsubscribe ─────
+  it('fast turn: pre-start completed triggers unsubscribe', async () => {
+    const { listeners, turnStart, getUnsubCallCount, mock } = makeMockClient()
+
+    let resolveStart: (v: unknown) => void = () => {}
+    turnStart.mockReturnValue(
+      new Promise((r) => {
+        resolveStart = r
+      }),
+    )
+
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-fast',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+
+    const promptPromise = session.prompt({ text: 'hello' })
+
+    // Fast turn: fire completed event before start resolves
+    fireEvent(listeners, 'turn/completed', {
+      threadId: 'thread-1',
+      turn: { id: 'turn-pre', status: 'completed', error: null },
+    })
+
+    const unsubCallsBefore = getUnsubCallCount()
+
+    // Resolve start — replay should call handleTurnCompleted → finishTurn → unsubscribe
+    resolveStart({ turn: { id: 'turn-pre', status: 'inProgress', items: [] } })
+    await promptPromise
+
+    // After fast turn replay, handleTurnCompleted calls finishTurn → unsubscribeTurn
+    expect(getUnsubCallCount()).toBeGreaterThan(unsubCallsBefore)
+
+    // Session should be idle after completed fast turn
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
+    })
+    const r2 = await session.prompt({ text: 'task 2' })
+    expect(r2).toEqual({ disposition: 'started-turn' })
+    expect(turnStart).toHaveBeenCalledTimes(2)
 
     session.close().catch(() => {})
   })

@@ -34,6 +34,12 @@ interface CodexUserInput {
   text_elements: Array<unknown>
 }
 
+/** Pre-start buffer 条目 */
+interface PendingEvent {
+  method: string
+  params: Record<string, unknown>
+}
+
 export class CodexRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
   readonly #client: ManagedAppServerClient
@@ -79,8 +85,8 @@ export class CodexRuntimeSession extends TurnOrientedSession {
    * 契约：先注册 client.onEvent() 订阅，再调用 client.turn.start()，
    * 拿到 turnId 后立即返回。turn 完成由 turn/completed 事件异步通知。
    *
-   * Pre-start buffer：start 响应返回前缓冲事件 by threadId，
-   * resolve 后 replayByTurnId — 防止 fast turn 场景丢事件。
+   * Pre-start buffer：复制 SDK TurnStreamCollector 语义 —
+   * 只缓冲当前 threadId 的事件，replay 时只处理当前 turnId 的事件。
    */
   protected async launchTurn(text: string): Promise<void> {
     if (this.#dead) throw new Error('session is dead')
@@ -88,15 +94,15 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     this.#lastTurnAt = Date.now()
 
     // ── 1. Pre-start buffer ──────────────────────────────────────
-    const pending: Array<{
-      method: string
-      params: Record<string, unknown>
-    }> = []
+    const pending: PendingEvent[] = []
     let startResolved = false
     let resolvedTurnId: string | null = null
 
     const bufferIfPending = (method: string, params: Record<string, unknown>): void => {
       if (!startResolved) {
+        // 只缓冲当前 threadId 的事件（同 client 上可能有其他 thread 的通知）
+        const eventThreadId = params.threadId as string | undefined
+        if (eventThreadId !== this.#threadId) return
         pending.push({ method, params })
       }
     }
@@ -134,44 +140,10 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
         if (!startResolved) return
         if (ev.params.threadId !== this.#threadId) return
-        if (turn.status && resolvedTurnId) {
-          // 检查是否是当前 turn
-          if (ev.params.turn.id !== resolvedTurnId) return
-        }
+        // 只处理当前 turn
+        if (ev.params.turn.id !== resolvedTurnId) return
 
-        if (turn.status === 'completed') {
-          this.pushOutput(
-            toSDKMessage({
-              type: 'result',
-              status: 'success',
-              text: 'Turn completed',
-            }),
-          )
-          this.markTurnEnded()
-        } else if (turn.status === 'interrupted') {
-          this.pushOutput(toSDKMessage({ type: 'interrupted' }))
-          this.markTurnEnded()
-        } else {
-          // failed
-          const errMsg = turn.error?.message ?? 'Turn failed'
-          console.error(
-            `[codex-runtime] session ${this.sessionId} turn failed:`,
-            errMsg.slice(0, 500),
-          )
-          this.pushOutput(
-            toSDKMessage({
-              type: 'result',
-              status: 'error',
-              text: errMsg,
-            }),
-          )
-          this.#dead = true
-          this.markDead()
-        }
-
-        // 清理当前 turn 订阅
-        this.#unsubscribeTurn()
-        this.#currentTurnId = null
+        this.#handleTurnCompleted(turn)
       }),
     )
 
@@ -232,10 +204,17 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     startResolved = true
 
     // ── 4. Replay pre-start buffer ──────────────────────────────
+    // 只处理当前 turnId 的事件（buffer 阶段已过滤 threadId，这里再过滤 turnId）
     for (const ev of pending) {
+      const evTurnId = (ev.params.turnId ?? (ev.params.turn as { id?: string })?.id) as
+        | string
+        | undefined
+      if (evTurnId && evTurnId !== turnId) continue
+
       switch (ev.method) {
         case 'item/completed': {
           const item = ev.params.item as AppServerThreadItem
+          if (!item) break
           const rms = convertThreadItem(item)
           for (const rm of rms) {
             this.pushOutput(toSDKMessage(rm))
@@ -243,25 +222,12 @@ export class CodexRuntimeSession extends TurnOrientedSession {
           break
         }
         case 'turn/completed': {
-          // 如果 turn 在 start 响应返回前就完成了（fast turn），
-          // turn/completed handler 已在上面注册，这里不重复处理
-          // 但需要确保状态正确：如果没有别的 item 处理过，直接标记完成
-          const tp = ev.params as { turn?: { status?: string } }
-          if (tp.turn?.status === 'completed' || tp.turn?.status === 'interrupted') {
-            if (tp.turn.status === 'interrupted') {
-              this.pushOutput(toSDKMessage({ type: 'interrupted' }))
-            } else {
-              this.pushOutput(
-                toSDKMessage({
-                  type: 'result',
-                  status: 'success',
-                  text: 'Turn completed',
-                }),
-              )
-            }
-            this.markTurnEnded()
-            this.#currentTurnId = null
+          const turnCompleted = ev.params.turn as {
+            status?: string
+            error?: { message?: string } | null
           }
+          // 用统一的 handleTurnCompleted，确保 unsubscribe 不会被遗漏
+          this.#handleTurnCompleted(turnCompleted)
           break
         }
         case 'turn/started':
@@ -295,24 +261,14 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       return true
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      // 只有 "no active turn" / "expectedTurnId mismatch" 这类乐观锁失败
-      // 才返回 false 触发 fallback launchTurn
+      // 只有明确的 optimistic lock 失败才返回 false 触发 fallback
       if (
-        msg.includes('no active turn') ||
-        msg.includes('expected') ||
-        msg.includes('turn') ||
-        msg.includes('steer')
+        msg.includes('no active turn to steer') ||
+        msg.includes('expected turn') ||
+        msg.includes('stale') ||
+        msg.includes('not active')
       ) {
-        // 可能是乐观锁失败 — 检查是否是明确的 steer 相关错误
-        if (
-          msg.includes('no active turn to steer') ||
-          msg.includes('expected turn') ||
-          msg.includes('stale') ||
-          msg.includes('not active')
-        ) {
-          return false
-        }
-        // 不够明确的错误消息 → 也可能是传输错误，保守一点 throw
+        return false
       }
       throw err
     }
@@ -341,6 +297,51 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   }
 
   // ── 内部 ──────────────────────────────────────────────────────
+
+  /**
+   * 统一处理 turn/completed 事件。
+   *
+   * completed / interrupted → push result → markTurnEnded
+   * failed → push error result → markDead
+   *
+   * 所有路径统一调用 #finishTurn() 清理订阅 + 清 currentTurnId。
+   */
+  #handleTurnCompleted(turn: { status?: string; error?: { message?: string } | null }): void {
+    if (turn.status === 'completed') {
+      this.pushOutput(
+        toSDKMessage({
+          type: 'result',
+          status: 'success',
+          text: 'Turn completed',
+        }),
+      )
+      this.markTurnEnded()
+    } else if (turn.status === 'interrupted') {
+      this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+      this.markTurnEnded()
+    } else {
+      // failed
+      const errMsg = turn.error?.message ?? 'Turn failed'
+      console.error(`[codex-runtime] session ${this.sessionId} turn failed:`, errMsg.slice(0, 500))
+      this.pushOutput(
+        toSDKMessage({
+          type: 'result',
+          status: 'error',
+          text: errMsg,
+        }),
+      )
+      this.#dead = true
+      this.markDead()
+    }
+
+    this.#finishTurn()
+  }
+
+  /** 清理当前 turn 的订阅和状态 */
+  #finishTurn(): void {
+    this.#unsubscribeTurn()
+    this.#currentTurnId = null
+  }
 
   #unsubscribeTurn(): void {
     for (const u of this.#turnUnsubs) {
