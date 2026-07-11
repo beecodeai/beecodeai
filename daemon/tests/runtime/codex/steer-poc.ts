@@ -252,11 +252,12 @@ async function main() {
 
   // 等 turn/completed (最多 120s)
   await new Promise<void>((resolve) => {
+    const timeout = setTimeout(resolve, 120000)
     const u = client.onEvent('turn/completed', () => {
+      clearTimeout(timeout)
       u()
       resolve()
     })
-    setTimeout(resolve, 120000)
   })
 
   const totalMs = nowMs()
