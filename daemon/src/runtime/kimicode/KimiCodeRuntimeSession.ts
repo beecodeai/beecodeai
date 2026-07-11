@@ -223,9 +223,15 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
    * turn.ended 时 flush buffer + push result + markTurnEnded + reset buffer，
    * 不结束循环——steer 注入后同一 turn 可能继续产出事件，
    * turn 完全结束后可能有新 turn 产生新事件。
+   *
+   * turn.ended 的 reason 字段决定终端类型：
+   *   completed / 无 reason → success
+   *   cancelled → interrupted/aborted
+   *   failed / filtered → error result + dead
    */
   private async runEventPump(queue: EventQueue<KimiEvent>): Promise<void> {
     const buf: TurnBuffer = { text: '', thinking: '' }
+    let turnInterrupted = false
 
     try {
       for await (const event of queue) {
@@ -243,32 +249,57 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             break
           }
 
-          // ── turn 结束：flush + result + 继续 ──
+          // ── turn 结束：按 reason 分支 ──
           case 'turn.ended': {
+            const reason = getTurnEndedReason(event)
+
+            if (reason === 'failed' || reason === 'filtered') {
+              // SDK 异常：产出 error（不产出 success）
+              const errMsg = getTurnEndedError(event) || `Turn ${reason}`
+              this.pushOutput(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
+              this.markDead()
+              return
+            }
+
+            // flush buffer（所有正常结束共享）
             if (buf.thinking) {
               this.pushOutput(toSDKMessage({ type: 'thinking', content: buf.thinking }))
             }
             if (buf.text) {
               this.pushOutput(toSDKMessage({ type: 'text', content: buf.text }))
             }
-            let usage: unknown
-            try {
-              const u = await this.session.getUsage()
-              if (u?.total) usage = u.total
-            } catch {
-              // getUsage 失败不影响主流程
+
+            if (reason === 'cancelled') {
+              // 用户取消：如果之前已经 push 了 interrupted（通过 turn.step.interrupted），
+              // 这里不再重复 push success，直接 markTurnEnded。
+              // 如果没收到过 interrupted，补一个 aborted terminal。
+              if (!turnInterrupted) {
+                this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+              }
+              this.markTurnEnded()
+            } else {
+              // completed 或无 reason：success
+              let usage: unknown
+              try {
+                const u = await this.session.getUsage()
+                if (u?.total) usage = u.total
+              } catch {
+                // getUsage 失败不影响主流程
+              }
+              this.pushOutput(
+                toSDKMessage({
+                  type: 'result',
+                  status: 'success',
+                  text: 'Turn completed',
+                  usage,
+                }),
+              )
+              this.markTurnEnded()
             }
-            this.pushOutput(
-              toSDKMessage({
-                type: 'result',
-                status: 'success',
-                text: 'Turn completed',
-                usage,
-              }),
-            )
-            this.markTurnEnded()
+
             buf.text = ''
             buf.thinking = ''
+            turnInterrupted = false
             break
           }
 
@@ -301,17 +332,10 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
               this.markDead()
               return
             }
-            // 纯用户中断 → 产出 interrupted + flush buffer
+            // 纯用户中断 → 记录标志 + push interrupted，
+            // 但不 markTurnEnded / reset buffer —— 等最终 turn.ended 收口
+            turnInterrupted = true
             this.pushOutput(toSDKMessage({ type: 'interrupted' }))
-            if (buf.thinking) {
-              this.pushOutput(toSDKMessage({ type: 'thinking', content: buf.thinking }))
-            }
-            if (buf.text) {
-              this.pushOutput(toSDKMessage({ type: 'text', content: buf.text }))
-            }
-            this.markTurnEnded()
-            buf.text = ''
-            buf.thinking = ''
             break
           }
 
@@ -330,6 +354,23 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
       this.unsubEvents?.()
     }
   }
+}
+
+function getTurnEndedReason(event: KimiEvent): string | undefined {
+  const record = event as unknown as Record<string, unknown>
+  if (typeof record.reason === 'string') return record.reason
+  return undefined
+}
+
+function getTurnEndedError(event: KimiEvent): string | undefined {
+  const record = event as unknown as Record<string, unknown>
+  if (typeof record.error === 'string' && record.error) return record.error
+  if (record.error && typeof record.error === 'object') {
+    const e = record.error as Record<string, unknown>
+    if (typeof e.message === 'string' && e.message) return e.message
+  }
+  if (typeof record.message === 'string' && record.message) return record.message
+  return undefined
 }
 
 function getErrorMessage(event: KimiEvent): string | undefined {

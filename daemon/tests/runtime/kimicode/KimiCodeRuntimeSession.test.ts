@@ -389,11 +389,14 @@ describe('KimiCodeRuntimeSession', () => {
     )
   })
 
-  it('turn.step.interrupted without error → interrupted（用户主动中止）', async () => {
+  // ── turn.ended reason 分支 ──────────────────────────────────────────
+
+  it('turn.step.interrupted → turn.ended reason=cancelled：不产出 success', async () => {
     const emitter = createEmitter()
     const ks = createMockSession(emitter, {
       prompt: vi.fn().mockImplementation(async () => {
         emitter.emit({ type: 'turn.step.interrupted' })
+        emitter.emit({ type: 'turn.ended', reason: 'cancelled' })
       }),
     })
     const session = new KimiCodeRuntimeSession({
@@ -409,20 +412,95 @@ describe('KimiCodeRuntimeSession', () => {
       }
     })()
 
-    // prompt 触发用户中断 → event pump markTurnEnded → 队列未关闭
     await session.prompt({ text: 'test' })
 
-    // 中断后 markTurnEnded 不会 close queue，手动 close 让 consumer 结束
+    // cancelled 后 markTurnEnded 不会 close queue，手动 close 让 consumer 结束
     await new Promise((r) => setTimeout(r, 100))
     await session.close()
     await consumer
 
-    // toSDKMessage 把 'interrupted' 映射为 result + is_error=false + terminal_reason=aborted_streaming
+    // 不应有 "Turn completed" success（只有 interrupted with terminal_reason）
+    const successMsgs = messages.filter(
+      (m) => m.type === 'result' && m.subtype === 'success' && m.result === 'Turn completed',
+    )
+    expect(successMsgs.length).toBe(0)
+
+    // 应有 interrupted（由 turn.step.interrupted push）
     const interruptedMsgs = messages.filter(
       (m) =>
         m.type === 'result' && m.is_error === false && m.terminal_reason === 'aborted_streaming',
     )
-    expect(interruptedMsgs.length).toBeGreaterThan(0)
+    expect(interruptedMsgs.length).toBe(1)
+  })
+
+  it('turn.ended reason=failed → error result，不先产出 success', async () => {
+    const emitter = createEmitter()
+    const ks = createMockSession(emitter, {
+      prompt: vi.fn().mockImplementation(async () => {
+        emitter.emit({
+          type: 'turn.ended',
+          reason: 'failed',
+          error: { message: 'boom' },
+        })
+      }),
+    })
+    const session = new KimiCodeRuntimeSession({
+      sessionId: 's1',
+      harness: { close: vi.fn() },
+      session: ks,
+    })
+
+    const messages: Array<Record<string, unknown>> = []
+    const consumer = (async () => {
+      for await (const msg of session.messages()) {
+        messages.push(msg as unknown as Record<string, unknown>)
+      }
+    })()
+
+    await session.prompt({ text: 'test' })
+    await consumer // markDead → closeQueue → consumer 自然结束
+
+    // 不应有 "Turn completed" success
+    const successMsgs = messages.filter(
+      (m) => m.type === 'result' && m.subtype === 'success' && m.result === 'Turn completed',
+    )
+    expect(successMsgs.length).toBe(0)
+
+    // 应有 error result
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        type: 'result',
+        is_error: true,
+      }),
+    )
+  })
+
+  it('turn.step.interrupted 后、turn.ended 前，prompt() 命中 steer（不误调 session.prompt()）', async () => {
+    const emitter = createEmitter()
+    const ks = createMockSession(emitter, {
+      prompt: vi.fn().mockImplementation(async () => {
+        emitter.emit({ type: 'turn.step.interrupted' })
+        // 注意：先不 emit turn.ended，模拟 interrupted 后 turn 仍 active
+      }),
+    })
+    const session = new KimiCodeRuntimeSession({
+      sessionId: 's1',
+      harness: { close: vi.fn() },
+      session: ks,
+    })
+
+    // 首次 prompt 启动 turn
+    await session.prompt({ text: 'first' })
+
+    // 短暂等待 event pump 处理 interrupted
+    await new Promise((r) => setTimeout(r, 50))
+
+    // 此时 turn 仍 running（turn.ended 未 emit），再次 prompt 应走 steer
+    const result = await session.prompt({ text: 'second' })
+    expect(result).toEqual({ disposition: 'steered-turn' })
+    expect(ks.steer).toHaveBeenCalledWith('second')
+    // prompt() 只调了一次（首次）
+    expect(ks.prompt).toHaveBeenCalledTimes(1)
   })
 
   // ── interrupt / close ──────────────────────────────────────────────
