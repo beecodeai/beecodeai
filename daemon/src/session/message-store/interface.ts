@@ -44,9 +44,6 @@ export interface ListNormalizedPageResult {
 export interface IMessageStore {
   append(raw: AppendEntry, normalized: AppendEntry[]): AppendResult
 
-  /** 在已有 raw 行后追加 normalized 行（ref_seq 指向 rawSeq，不创建新 raw） */
-  appendNormalized(rawSeq: number, normalized: AppendEntry[]): number[]
-
   listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult
   listNormalizedAfter(afterSeq: number): SessionMessage[]
   maxSeq(): number

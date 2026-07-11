@@ -142,26 +142,6 @@ export class SessionSqliteStore implements IMessageStore {
     return txn()
   }
 
-  appendNormalized(rawSeq: number, normalized: AppendEntry[]): number[] {
-    const txn = this.db.transaction(() => {
-      const createdAt = Date.now()
-      const seqs: number[] = []
-      for (const n of normalized) {
-        const result = this.insertStmt.run({
-          created_at: n.createdAt ?? createdAt,
-          runtime_type: n.runtimeType,
-          kind: n.kind,
-          content_type: n.contentType,
-          ref_seq: rawSeq,
-          content: n.content,
-        })
-        seqs.push(Number(result.lastInsertRowid))
-      }
-      return seqs
-    })
-    return txn()
-  }
-
   // ─── 查询 ─────────────────────────────────────────────────────────
 
   listNormalizedAfter(afterSeq: number): SessionMessage[] {
