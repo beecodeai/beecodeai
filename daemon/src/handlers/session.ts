@@ -153,7 +153,15 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
       // 尝试复用活跃 session 的 server client
       const activeEntry = ctx.registry.get(params.session_id)
       if (activeEntry) {
-        const runtimeSession = activeEntry.session.getRuntimeSession()
+        let runtimeSession = activeEntry.session.getRuntimeSession()
+        // Unwrap ScopedRuntimeSession to reach the actual runtime session
+        if ('getInner' in runtimeSession) {
+          runtimeSession = (
+            runtimeSession as unknown as {
+              getInner(): import('../runtime/interface').IRuntimeSession
+            }
+          ).getInner()
+        }
         const { OpenCodeRuntimeSession } = await import(
           '../runtime/opencode/OpenCodeRuntimeSession'
         )
@@ -207,23 +215,12 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // ═══ Goose 路径：短进程 session/load 回放历史 ═══
+  // ═══ Goose 路径：降级返回空 ═══
+  // Goose session 历史查询需要独立 goose acp 进程（session/load 回放），
+  // 无法安全复用活跃连接（共享事件通道，会干扰当前 turn），
+  // 且启动临时进程构成资源管控逃逸。降级返回空消息。
   if (session.runtime_type === 'goose') {
-    if (!session.runtime_session_id) {
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-
-    try {
-      const { getGooseHistory } = await import('../runtime/goose/history')
-      const result = await getGooseHistory(session.runtime_session_id, session.workdir)
-      return SessionMessagesEnvelopeSchema.parse({ messages: result.messages })
-    } catch (e) {
-      console.warn(
-        `[session/getMessages] Failed to get Goose history for session ${params.session_id}:`,
-        e instanceof Error ? e.message : String(e),
-      )
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
+    return SessionMessagesEnvelopeSchema.parse({ messages: [] })
   }
 
   // ═══ Qwen Code 路径：本版不读历史，返回空 ═══
