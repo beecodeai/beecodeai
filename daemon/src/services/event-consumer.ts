@@ -20,7 +20,6 @@
  *  - 自回声/重复事件的 event.id 推进到 maxEventId（通过 commit 一次性写入）
  */
 
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { getDataSource } from '../db/data-sources'
 import { getDatabase } from '../db/database'
 import { getLastConsumedEventId, updateConsumedEventId } from '../db/sessions'
@@ -165,13 +164,4 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
 
     yield { text: prompt, maxEventId, commit }
   }
-}
-
-/** 把字符串包装成 SDKUserMessage（向后兼容，用于旧调用路径） */
-export function coercePrompt(prompt: string): SDKUserMessage {
-  return {
-    type: 'user',
-    message: { role: 'user', content: prompt },
-    parent_tool_use_id: null,
-  } as unknown as SDKUserMessage
 }
