@@ -22,7 +22,6 @@ import {
   getCpuOutputStallMs,
   getCpuSustainedWindowMs,
   getCpuThrottleRatioThreshold,
-  getResourceMonitorIntervalMs,
 } from '../env-config'
 import type { SessionRegistry } from '../session/registry'
 import type { ActionProposal } from './coordinator'
@@ -122,7 +121,6 @@ export interface AuditInfo {
 }
 
 export interface ResourceMonitorConfig {
-  sampleIntervalMs?: number
   graceMs?: number
   cpuSustainedWindowMs?: number
   /** session cpu.max 配额对应的核数（优先读实际 cgroup cpu.max，此值为 fallback） */
@@ -140,6 +138,8 @@ export interface ResourceMonitorConfig {
   ioSustainedWindowMs?: number
   pidsMax?: number
   pidsThresholdRatio?: number
+  /** 单轮采样耗时超过此阈值（ms）时打慢轮告警（观测采样成本/卡死）；默认 3000 */
+  slowRoundLogMs?: number
   /**
    * daemon 级压力采样回调（依赖注入，用于测试可控性）。
    *
@@ -268,7 +268,6 @@ export class ResourceMonitor {
   private readonly config: Required<ResourceMonitorConfig>
   private readonly callbacks: ResourceMonitorCallbacks
   private readonly sessionStates = new Map<string, SessionMonitorState>()
-  private timer: ReturnType<typeof setInterval> | null = null
   private running = false
   private readonly emitter = new EventEmitter()
   private readonly daemonCgroupPath: string
@@ -307,7 +306,6 @@ export class ResourceMonitor {
     this.resourceGuard = resourceGuard
     this.registry = registry
     this.config = {
-      sampleIntervalMs: config.sampleIntervalMs ?? getResourceMonitorIntervalMs(),
       graceMs: config.graceMs ?? getCircuitBreakerGraceMs(),
       cpuSustainedWindowMs: config.cpuSustainedWindowMs ?? getCpuSustainedWindowMs(),
       cpuMaxQuotaCores: config.cpuMaxQuotaCores ?? 0,
@@ -321,42 +319,11 @@ export class ResourceMonitor {
       ioSustainedWindowMs: config.ioSustainedWindowMs ?? 30_000,
       pidsMax: config.pidsMax ?? 512,
       pidsThresholdRatio: config.pidsThresholdRatio ?? 0.9,
+      slowRoundLogMs: config.slowRoundLogMs ?? 3000,
       getDaemonPressure: config.getDaemonPressure,
     } as Required<ResourceMonitorConfig>
     this.callbacks = callbacks
     this.daemonCgroupPath = resourceGuard.daemonCgroupPath
-  }
-
-  start(): void {
-    if (this.timer) return
-    this.timer = setInterval(() => {
-      void this.sampleAndCheck()
-    }, this.config.sampleIntervalMs)
-    this.callbacks.onLog?.(`[ResourceMonitor] started, interval=${this.config.sampleIntervalMs}ms`)
-  }
-
-  stop(): void {
-    if (this.timer) {
-      clearInterval(this.timer)
-      this.timer = null
-    }
-    this.sessionStates.clear()
-    this.memoryPressureSince = null
-    this.ioPressureSince = null
-    this.daemonGrace = {
-      interruptedAt: null,
-      interruptedDimension: null,
-      victimSessionId: null,
-      victimTaskId: null,
-      victimAgentId: null,
-      runtimeType: null,
-      interruptMetrics: null,
-      interruptSustainedMs: null,
-    }
-    this.psiErrorKeys.clear()
-    this.psiHealth = { memory: 'unknown', io: 'unknown' }
-    this.lastDaemonPressure = null
-    this.callbacks.onLog?.('[ResourceMonitor] stopped')
   }
 
   on(event: 'circuit-breaker', listener: (event: CircuitBreakerEvent) => void): void {
@@ -369,7 +336,14 @@ export class ResourceMonitor {
 
   // ─── 核心循环 ──────────────────────────────────────────────────
 
-  private async sampleAndCheck(): Promise<void> {
+  /**
+   * 执行一轮采样与检测。
+   *
+   * 生产由 Coordinator 经 evaluate()（collection 模式，产出 proposal）驱动；
+   * 单元测试可直接调用本方法（非 collection 模式，直接执行 interrupt/kill）逐轮推进。
+   * `running` 重入保护确保上一轮未结束时本轮跳过，不堆积。
+   */
+  async sampleAndCheck(): Promise<void> {
     if (this.running) {
       this.callbacks.onLog?.(
         '[ResourceMonitor] sampleAndCheck skipped: previous round still running',
@@ -392,6 +366,14 @@ export class ResourceMonitor {
       await this.checkDaemonPressure(now)
       await this.checkDaemonGrace(scopes, now)
       await this.checkPerSession(scopes, now)
+
+      // 慢轮告警：单轮耗时超阈值 → 采样成本过高或某个 await 卡住，用于观测/校准
+      const elapsed = Date.now() - now
+      if (elapsed >= this.config.slowRoundLogMs) {
+        this.callbacks.onLog?.(
+          `[ResourceMonitor] slow sampling round: ${elapsed}ms (scopes=${scopes.length})`,
+        )
+      }
     } finally {
       this.running = false
     }

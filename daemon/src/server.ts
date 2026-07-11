@@ -225,6 +225,21 @@ export class AgentServer {
 
     // per-session server 在 session 创建时自动启动，无需预初始化
 
+    // 启动清理：移除上次运行遗留的空 session cgroup 目录（daemon 崩溃/未走 close 时残留）。
+    // 必须在 restoreUnfinishedSessions 重建 scope 之前执行，避免与活跃 session 竞态。
+    try {
+      const { removed, skipped } = await getResourceGuard().cleanupStaleSessionCgroups()
+      if (removed > 0 || skipped > 0) {
+        console.log(
+          `[startup] stale session cgroup cleanup: removed=${removed}, skipped=${skipped}`,
+        )
+      }
+    } catch (err) {
+      console.error(
+        `[startup] stale session cgroup cleanup failed: ${err instanceof Error ? err.message : err}`,
+      )
+    }
+
     // 启动恢复：daemon 重启后，DB 中 ended_at IS NULL 的 session 内存已清空
     // 按 (agent_id, task_id) 分组，每组只恢复最新的 session
     await this.restoreUnfinishedSessions()
@@ -294,7 +309,6 @@ export class AgentServer {
   async stop(): Promise<void> {
     this.stopKeepalive()
     stopRecurringScheduler()
-    this.resourceMonitor?.stop()
     this.coordinator?.stop()
     closeDatabase()
     return new Promise((resolve, reject) => {
@@ -394,7 +408,6 @@ export class AgentServer {
       resourceGuard,
       this.registry,
       {
-        sampleIntervalMs: getResourceMonitorIntervalMs(),
         cpuSustainedWindowMs: getCpuSustainedWindowMs(),
         cpuMaxQuotaCores: this.getCpuMaxQuotaCores(resourceGuard),
       },
@@ -463,7 +476,9 @@ export class AgentServer {
     })
 
     // 创建 Coordinator 并注册两个检测器
-    this.coordinator = new CircuitBreakerCoordinator(this.registry)
+    this.coordinator = new CircuitBreakerCoordinator(this.registry, {
+      onLog: (msg) => console.log(msg),
+    })
     this.coordinator.registerDetector(this.resourceMonitor)
     this.coordinator.registerDetector(this.stallDetector)
 

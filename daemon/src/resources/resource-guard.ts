@@ -9,7 +9,7 @@
  * - per-session 级：CPU=daemon×50%, Memory=daemon×30%
  */
 
-import { mkdir, readFile, rmdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   getDaemonCpuQuotaPercent,
@@ -221,6 +221,46 @@ export class ResourceGuard {
     } catch {
       return false // 文件不存在 = 无进程
     }
+  }
+
+  /**
+   * 清理残留的空 session cgroup 目录。
+   *
+   * 残留成因：daemon 崩溃 / 未走正常 close() 时，session cgroup 目录未被 rmdir，
+   * 进程虽已随重启（KillMode=control-group）清空，但空目录长期堆积。
+   *
+   * 边界保护（只删「确定安全」的）：
+   * - 只处理 `session-*` 目录，不碰 daemon 叶子及任何其它目录；
+   * - 只删 `cgroup.procs` 为空（无活进程）的目录；仍有活进程的一律跳过；
+   * - rmdir 失败（如目录非空/竞态）计入 skipped，不抛。
+   *
+   * 仅在 daemon 启动、尚未重建任何 session scope 时调用（此时不会与活跃 session 竞态）。
+   */
+  async cleanupStaleSessionCgroups(): Promise<{ removed: number; skipped: number }> {
+    let removed = 0
+    let skipped = 0
+    let entries: string[]
+    try {
+      entries = await readdir(this.delegatedRoot)
+    } catch {
+      return { removed: 0, skipped: 0 } // delegatedRoot 不存在/不可读 → 无事可做
+    }
+
+    for (const name of entries) {
+      if (!name.startsWith('session-')) continue
+      const dir = join(this.delegatedRoot, name)
+      if (await this.hasLiveProcesses(dir)) {
+        skipped++
+        continue
+      }
+      try {
+        await rmdir(dir)
+        removed++
+      } catch {
+        skipped++ // 目录非空（残留控制文件外的内容）或竞态 → 保守跳过
+      }
+    }
+    return { removed, skipped }
   }
 
   /**
