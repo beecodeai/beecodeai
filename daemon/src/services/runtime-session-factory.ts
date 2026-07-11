@@ -171,17 +171,17 @@ export function startPromptDriver(
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
 
-        // Write user prompt before prompt() to maintain seq order.
-        // If prompt() fails, the stored normalized is benign — no assistant
-        // response follows, and the client handles orphan user messages.
-        registry.writeUserPrompt(sessionId, batch.text)
+        // Phase 1: Write user prompt to store (seq order before any runtime output)
+        const userPromptSeqs = registry.writeUserPrompt(sessionId, batch.text)
         const result = await session.prompt({ text: batch.text })
 
-        // accepted → commit 水位 + mark turn running
+        // accepted → Phase 2: broadcast + commit + mark turn running
         if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
+          registry.broadcastUserPrompt(sessionId, userPromptSeqs, batch.text)
           batch.commit()
           registry.markTurnRunning(sessionId)
         }
+        // dropped/failed: store has the rows (for debugging), but never broadcast
 
         // dropped → session 在关闭/死亡，不 commit（消息可 resume 重读）
         if (result.disposition === 'dropped') continue
