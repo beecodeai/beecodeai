@@ -11,6 +11,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { QwenCodeRuntimeSession } from '../../../src/runtime/qwencode/QwenCodeRuntimeSession'
 
+function wrap(msg: unknown): RuntimeOutput {
+  return { raw: msg, normalized: [msg] }
+}
 function makeMockQuery(messages: Array<{ type: string; [key: string]: unknown }> = []) {
   const interrupt = vi.fn().mockResolvedValue(undefined)
   const close = vi.fn().mockResolvedValue(undefined)

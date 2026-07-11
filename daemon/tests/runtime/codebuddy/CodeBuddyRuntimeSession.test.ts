@@ -22,6 +22,9 @@ vi.mock('@tencent-ai/agent-sdk', () => ({
 import type { RuntimeResourceScope } from '../../../src/resources/interface'
 import { CodeBuddyRuntimeSession } from '../../../src/runtime/codebuddy/CodeBuddyRuntimeSession'
 
+function wrap(msg: unknown): RuntimeOutput {
+  return { raw: msg, normalized: [msg] }
+}
 // ─── mock 配置（测试前设置）─────────────────────────────────────
 
 interface MockQueryConfig {

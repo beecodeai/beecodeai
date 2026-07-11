@@ -96,6 +96,9 @@ import { AgentServer } from '../src/server'
 import { ensureSessionOpen } from '../src/services/session-lifecycle'
 import { getRegistry, resetRegistry } from '../src/session/registry-instance'
 
+function wrap(msg: unknown): RuntimeOutput {
+  return { raw: msg, normalized: [msg] }
+}
 describe('AgentServer startup: restoreUnfinishedSessions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -323,13 +326,13 @@ describe('AgentServer session error visibility', () => {
     const rs = {
       sessionId: 'rs1',
       messages: async function* () {
-        yield {
+        yield wrap({
           type: 'result',
           subtype: 'error_during_execution',
           is_error: true,
           result: 'unknown variant image_url, expected text',
           errors: ['unknown variant image_url, expected text'],
-        } as never
+        } as never)
         // 模拟 SDK 不 throw、继续等待下一条 input（CodeBuddy path B）
         await new Promise(() => {})
       },
@@ -358,13 +361,13 @@ describe('AgentServer session error visibility', () => {
     const rs = {
       sessionId: 'rs1',
       messages: async function* () {
-        yield {
+        yield wrap({
           type: 'result',
           subtype: 'error_during_execution',
           is_error: true,
           result: 'boom',
           errors: ['boom'],
-        } as never
+        } as never)
         await new Promise((r) => setTimeout(r, 5))
         throw new Error('boom')
       },
