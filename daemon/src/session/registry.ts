@@ -316,7 +316,7 @@ export class SessionRegistry {
     if (!entry?.store) return
     try {
       const content = JSON.stringify({ role: 'user', content: text })
-      entry.store.append(
+      const result = entry.store.append(
         {
           runtimeType: entry.runtimeType,
           kind: 'raw',
@@ -334,6 +334,23 @@ export class SessionRegistry {
           },
         ],
       )
+      // Broadcast normalized user message via buffer
+      const timestamp = Date.now()
+      const userSdkMessage = {
+        type: 'user' as const,
+        message: { role: 'user' as const, content: text },
+      }
+      for (const seq of result.normalizedSeqs) {
+        entry.buffer.broadcast({
+          seq,
+          sessionId,
+          timestamp,
+          event: {
+            kind: 'sdk',
+            data: userSdkMessage as import('@anthropic-ai/claude-agent-sdk').SDKMessage,
+          },
+        })
+      }
     } catch (err) {
       console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
     }
