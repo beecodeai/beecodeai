@@ -194,10 +194,10 @@ ALTER TABLE agents ADD COLUMN runtime_type TEXT NOT NULL DEFAULT 'claude';
 **关键实现细节**：
 
 - `prompt()`：调用现有 `registry.sendPrompt()` → SDK `query()`
-- `messages()`：包装现有 `SessionStreamBuffer.getAfterSeq()` 返回的事件流
+- `messages()`：包装现有 `SessionStreamBuffer.broadcast()` 返回的事件流
 - `interrupt()`：调用现有 `registry.interrupt()`
 - `close()`：调用现有 `registry.closeSession()`
-- `getMessages()`：调用现有 `getSessionMessages() + injectSubagentMessages()`
+- `getMessages()`：调用现有 `per-session SQLite store`
 
 **扩展接口**（ClaudeRuntime 专有，IRuntimeSession 之外）：
 
@@ -225,7 +225,7 @@ daemon/src/
     claude/
       index.ts            # ClaudeRuntime 实现
       session.ts          # ClaudeRuntimeSession（包装现有 registry + buffer 逻辑）
-      history.ts          # getMessages 实现（getSessionMessages + injectSubagentMessages）
+                # getMessages 实现（getSessionMessages + injectSubagentMessages）
       options.ts          # buildAgentSdkOptions（从现有 agent-options.ts 迁移）
 ```
 
@@ -509,17 +509,17 @@ daemon/
       claude/
         index.ts                      # ClaudeRuntime 实现
         session.ts                    # ClaudeRuntimeSession
-        history.ts                    # getMessages（transcript + subagent inject）
+                            # getMessages（transcript + subagent inject）
         options.ts                    # buildAgentSdkOptions（从 services/ 迁移）
       codex/                          # Phase 2
         index.ts
         session.ts
-        history.ts
+        
         message-mapper.ts             # Codex Item → SDKMessage
       opencode/                       # Phase 3
         index.ts
         session.ts
-        history.ts
+        
         message-mapper.ts             # OpenCode Part → SDKMessage
       acp/                            # Phase 4
         index.ts

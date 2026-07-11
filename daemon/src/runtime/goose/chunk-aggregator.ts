@@ -103,10 +103,21 @@ export class ChunkAggregator {
     const msgs = this._output
     this._output = []
 
-    // 聚合所有 flush 产生的消息为一条 normalized sdk_message
+    // No aggregated content → return null
+    if (msgs.length === 0 && count === 0) {
+      return { aggregated: null, extras: [] }
+    }
+
+    // 聚合所有 flush 产生的消息为 extras
     const extras: SDKMessage[] = msgs.map(toSDKMessage)
 
     // 构造 aggregated_text raw（N 条 delta → 1 条 aggregated）
+    // 取第一条 extras 作为 normalized，其余保留在 extras
+    const first = extras.shift()
+    if (!first) {
+      return { aggregated: null, extras }
+    }
+
     const aggregated = {
       type: 'aggregated_text' as const,
       messageId: mid,
@@ -118,7 +129,7 @@ export class ChunkAggregator {
     return {
       aggregated: {
         raw: aggregated,
-        normalized: [extras.shift()! as SDKMessage],
+        normalized: [first] as [SDKMessage],
       } as FlushResult['aggregated'],
       extras,
     }
