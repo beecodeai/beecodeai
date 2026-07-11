@@ -10,10 +10,6 @@ import {
   type KimiSessionInit,
 } from '../../../src/runtime/kimicode/KimiCodeRuntimeSession'
 
-function wrap(msg: unknown): import('../../../src/runtime/interface').RuntimeOutput {
-  return { raw: msg, normalized: [msg] }
-}
-
 /** 简易 EventEmitter（模拟 Kimi SDK onEvent） */
 interface MockEmitter {
   listeners: Array<(e: unknown) => void>

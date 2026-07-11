@@ -12,9 +12,6 @@ import { OpenCodeRuntimeSession } from '../../src/runtime/opencode/OpenCodeRunti
 import type { AgentContext } from '../../src/services/system-prompt'
 import { buildSystemPrompt } from '../../src/services/system-prompt'
 
-function wrap(msg: unknown): RuntimeOutput {
-  return { raw: msg, normalized: [msg] }
-}
 /** 最小化 mock：使 messages() 走完一轮即结束 */
 function mockClient(opts?: {
   streamEvents?: Array<{ type: string; properties?: Record<string, unknown> }>
