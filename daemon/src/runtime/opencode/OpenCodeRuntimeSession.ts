@@ -13,6 +13,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { OpencodeClient } from '@opencode-ai/sdk/v2/client'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
+import { toSDKMessage } from '../types'
 import { convertV2Event, parseV2SSEEvent } from './converter-v2'
 
 /** OpenCodeRuntimeSession 初始化参数 */
@@ -157,10 +158,8 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
         const result = convertV2Event(parsed)
 
-        // 产出消息
-        for (const msg of result.messages) {
-          this.pushSdkMessage(msg as unknown as SDKMessage)
-        }
+        // 产出消息（0..N normalized + raw）
+        this.pushOutput({ raw: parsed, normalized: result.messages })
 
         // 生命周期信号
         if (result.turnEnded) {
@@ -175,11 +174,12 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       if (signal?.aborted) return
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[opencode-v2] session ${this.sessionId} SSE pump fatal:`, message)
-      this.pushSdkMessage({
+      const errMsg = toSDKMessage({
         type: 'result',
         status: 'error',
         text: `SSE connection error: ${message}`,
       } as never)
+      this.pushOutput({ raw: { error: message }, normalized: [errMsg as SDKMessage] })
       this.markDead()
     }
   }

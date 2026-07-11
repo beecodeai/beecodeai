@@ -124,8 +124,8 @@ export class CodexRuntimeSession extends TurnOrientedSession {
         if (ev.params.turnId !== resolvedTurnId) return
 
         const rms = convertThreadItem(item)
-        for (const rm of rms) {
-          this.pushSdkMessage(toSDKMessage(rm))
+        if (rms.length > 0) {
+          this.pushOutput({ raw: item, normalized: rms.map(toSDKMessage) })
         }
       }),
     )
@@ -216,8 +216,8 @@ export class CodexRuntimeSession extends TurnOrientedSession {
           const item = ev.params.item as AppServerThreadItem
           if (!item) break
           const rms = convertThreadItem(item)
-          for (const rm of rms) {
-            this.pushSdkMessage(toSDKMessage(rm))
+          if (rms.length > 0) {
+            this.pushOutput({ raw: item, normalized: rms.map(toSDKMessage) })
           }
           break
         }
@@ -308,28 +308,18 @@ export class CodexRuntimeSession extends TurnOrientedSession {
    */
   #handleTurnCompleted(turn: { status?: string; error?: { message?: string } | null }): void {
     if (turn.status === 'completed') {
-      this.pushSdkMessage(
-        toSDKMessage({
-          type: 'result',
-          status: 'success',
-          text: 'Turn completed',
-        }),
-      )
+      const msg = toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed' })
+      this.pushOutput({ raw: { turnStatus: 'completed' }, normalized: [msg] })
       this.markTurnEnded()
     } else if (turn.status === 'interrupted') {
-      this.pushSdkMessage(toSDKMessage({ type: 'interrupted' }))
+      const msg = toSDKMessage({ type: 'interrupted' })
+      this.pushOutput({ raw: { turnStatus: 'interrupted' }, normalized: [msg] })
       this.markTurnEnded()
     } else {
-      // failed
       const errMsg = turn.error?.message ?? 'Turn failed'
       console.error(`[codex-runtime] session ${this.sessionId} turn failed:`, errMsg.slice(0, 500))
-      this.pushSdkMessage(
-        toSDKMessage({
-          type: 'result',
-          status: 'error',
-          text: errMsg,
-        }),
-      )
+      const msg = toSDKMessage({ type: 'result', status: 'error', text: errMsg })
+      this.pushOutput({ raw: { turnStatus: 'failed', error: errMsg }, normalized: [msg] })
       this.#dead = true
       this.markDead()
     }
