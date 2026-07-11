@@ -34,11 +34,16 @@ interface MockQueryConfig {
 
 let mockConfig: MockQueryConfig = {}
 let connectCount = 0
+/** 每个 query 的消息序列（按创建顺序）；为空时回退到 mockConfig.messages */
+let perTurnMessages: Array<Array<Record<string, unknown>>> = []
+let queryIndex = 0
 
 beforeEach(() => {
   mockQuery.mockClear()
   mockQuery.mockImplementation((params: { prompt?: string }) => makeFakeQuery(params))
   connectCount = 0
+  perTurnMessages = []
+  queryIndex = 0
 })
 
 interface FakeQuery {
@@ -67,9 +72,9 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
     return: vi.fn().mockResolvedValue(undefined),
   }
   q[Symbol.asyncIterator] = async function* () {
-    const msgs = cfg.messages ?? [
-      { type: 'result', subtype: 'success', result: 'ok', is_error: false },
-    ]
+    // 多轮测试按创建顺序取各自消息；单轮测试回退到 mockConfig.messages
+    const msgs = perTurnMessages[queryIndex++] ??
+      cfg.messages ?? [{ type: 'result', subtype: 'success', result: 'ok', is_error: false }]
     for (const m of msgs) yield m
   }
   return q
@@ -259,6 +264,82 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     // 第二轮应 resume 同一 session
     const secondOptions = mockQuery.mock.calls[1][0].options as Record<string, unknown>
     expect(secondOptions.resume).toBe('cb-sess-1')
+  })
+
+  it('生命周期：首个 result 后 query 结束，第二轮新建 query 的输出仍到达同一 messages() consumer', async () => {
+    // 关键验收点（codex 红线）：一个 CodeBuddy V1 Query 在首个 result 后
+    // SDK cleanup 关闭 transport；本实现每轮独立 query，故 consumer 不应随
+    // 首轮结束而终止。这里实测两轮输出按序到达同一持久 messages() 流。
+    perTurnMessages = [
+      [
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'turn1-out' }] },
+        },
+        { type: 'result', subtype: 'success', result: 'r1', is_error: false },
+      ],
+      [
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'turn2-out' }] },
+        },
+        { type: 'result', subtype: 'success', result: 'r2', is_error: false },
+      ],
+    ]
+    mockConfig = { pid: 12345 }
+    const scope = mockScope()
+    const session = makeSession({ scope })
+
+    const drained = drainMessages(session)
+    // 轮 1
+    const r1 = await session.prompt({ text: 'turn 1' })
+    expect(r1.disposition).toBe('started-turn')
+    await tick()
+    // 轮 1 已结束（result）→ 状态回到 idle，验证 consumer 仍存活
+    // 轮 2：必须创建新 query 且输出到达同一 consumer
+    const r2 = await session.prompt({ text: 'turn 2' })
+    expect(r2.disposition).toBe('started-turn')
+    await tick()
+    session.close()
+    const out = await drained
+
+    // 两个 query 各自独立
+    expect(mockQuery).toHaveBeenCalledTimes(2)
+    // 两轮输出都到达 consumer，且顺序正确（证明首轮 result 未终止 consumer）
+    const texts = out
+      .filter((m) => (m as { type: string }).type === 'assistant')
+      .map(
+        (m) => (m as { message: { content: Array<{ text?: string }> } }).message.content[0]?.text,
+      )
+    expect(texts).toEqual(['turn1-out', 'turn2-out'])
+  })
+
+  it('interrupt：running 状态调用 interrupt → 活跃 query.interrupt() 被触发', async () => {
+    // 不产出 result → turn 保持 running，模拟 agent 执行中可被中断
+    mockConfig = {
+      pid: 12345,
+      messages: [
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
+        },
+      ],
+    }
+    const scope = mockScope()
+    const session = makeSession({ scope })
+
+    const drained = drainMessages(session)
+    await session.prompt({ text: 'turn 1' })
+    await tick()
+
+    await session.interrupt()
+    await tick()
+
+    const activeQuery = mockQuery.mock.results[0].value as FakeQuery
+    expect(activeQuery.interrupt).toHaveBeenCalledOnce()
+
+    session.close()
+    await drained
   })
 
   it('mid-turn 注入：running 状态 prompt 走 steer 推入 inbox', async () => {
