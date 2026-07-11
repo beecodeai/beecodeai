@@ -310,6 +310,35 @@ export class SessionRegistry {
     this.scheduleIdleCheck(sessionId)
   }
 
+  /** 将用户输入写入 store（入 turn 队列前） */
+  writeUserPrompt(sessionId: string, text: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry?.store) return
+    try {
+      const content = JSON.stringify({ role: 'user', content: text })
+      entry.store.append(
+        {
+          runtimeType: entry.runtimeType,
+          kind: 'raw',
+          contentType: 'user_prompt',
+          refSeq: null,
+          content,
+        },
+        [
+          {
+            runtimeType: entry.runtimeType,
+            kind: 'normalized',
+            contentType: 'sdk_message',
+            refSeq: null,
+            content,
+          },
+        ],
+      )
+    } catch (err) {
+      console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
+    }
+  }
+
   /** 标记 turn 开始 — 更新 entry 状态并广播（Route S 路径用）。 */
   markTurnRunning(sessionId: string): void {
     const entry = this.entries.get(sessionId)
