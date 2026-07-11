@@ -57,6 +57,11 @@ export class LongLivedSession implements IRuntimeSession {
     return this._lastTurnAt
   }
 
+  /** 获取底层 runtime session（供 getMessages 等历史查询复用 client） */
+  getRuntimeSession(): IRuntimeSession {
+    return this.runtimeSession
+  }
+
   /** 启动后台 for-await 消费循环。必须在 session 注册到 registry 后调用一次。 */
   start(): void {
     if (this.consumerDone) return

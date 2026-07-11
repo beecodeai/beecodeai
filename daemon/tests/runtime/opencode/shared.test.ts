@@ -1,5 +1,5 @@
 /**
- * shared.ts 核心逻辑测试 — per-session server 创建、canResume temp server 验证
+ * shared.ts 核心逻辑测试 — per-session server 创建、canResume DB 判断
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,24 +8,18 @@ const {
   mockCreatePerSessionServer,
   mockClientCreate,
   mockClientSessionCreate,
-  mockClientSessionGet,
   mockBuildOpencodeProviderFromEnv,
   mockResolveProviderModelInfo,
   mockGetDatabase,
   mockGetSession,
-  mockGetAgent,
-  mockGetModelProvider,
 } = vi.hoisted(() => ({
   mockCreatePerSessionServer: vi.fn(),
   mockClientCreate: vi.fn(),
   mockClientSessionCreate: vi.fn(),
-  mockClientSessionGet: vi.fn(),
   mockBuildOpencodeProviderFromEnv: vi.fn(),
   mockResolveProviderModelInfo: vi.fn(),
   mockGetDatabase: vi.fn(() => ({})),
   mockGetSession: vi.fn(),
-  mockGetAgent: vi.fn(),
-  mockGetModelProvider: vi.fn(),
 }))
 
 vi.mock('../../../src/db/database.js', () => ({
@@ -34,14 +28,6 @@ vi.mock('../../../src/db/database.js', () => ({
 
 vi.mock('../../../src/db/sessions.js', () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
-}))
-
-vi.mock('../../../src/db/agents.js', () => ({
-  getAgent: (...args: unknown[]) => mockGetAgent(...args),
-}))
-
-vi.mock('../../../src/db/model-providers.js', () => ({
-  getModelProvider: (...args: unknown[]) => mockGetModelProvider(...args),
 }))
 
 vi.mock('../../../src/services/opencode-server.js', () => ({
@@ -84,68 +70,64 @@ function makeOptions(overrides: Partial<RuntimeSessionOptions> = {}): RuntimeSes
 // ─── canResumeOpencodeSession ──────────────────────────────────────
 
 describe('canResumeOpencodeSession', () => {
-  const mockClose = vi.fn()
-
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('runtime_session_id 非空且 ended_reason 非 abandoned → true', async () => {
     mockGetSession.mockReturnValue({
       runtime_session_id: 'ses_abc',
-      agent_id: 'agent-1',
-      workdir: '/tmp/work',
+      ended_reason: null,
     })
-    mockGetAgent.mockReturnValue({ provider_id: 'p1' })
-    mockGetModelProvider.mockReturnValue({
-      env: { ANTHROPIC_AUTH_TOKEN: 'sk', ANTHROPIC_MODEL: 'model' },
-    })
-    mockBuildOpencodeProviderFromEnv.mockReturnValue({
-      providerId: 'p1',
-      apiKey: 'sk',
-      baseURL: 'https://api.test.com',
-      modelID: 'model',
-      format: 'anthropic',
-    })
-    mockCreatePerSessionServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: mockClose })
-    mockClientCreate.mockReturnValue({ session: { get: mockClientSessionGet } })
-    mockClientSessionGet.mockResolvedValue({ data: { id: 'ses_abc' } })
-  })
-
-  it('session 存在 → 启动 temp server, 验证后 close, 返回 true', async () => {
-    const result = await canResumeOpencodeSession('opencode', 'daemon-sid')
+    const result = await canResumeOpencodeSession('daemon-sid')
     expect(result).toBe(true)
-    expect(mockCreatePerSessionServer).toHaveBeenCalledTimes(1)
-    expect(mockCreatePerSessionServer).toHaveBeenCalledWith('opencode', expect.any(Array))
-    expect(mockClose).toHaveBeenCalledTimes(1)
   })
 
-  it('透传 serveCommand', async () => {
-    await canResumeOpencodeSession('mimo', 'daemon-sid')
-    expect(mockCreatePerSessionServer).toHaveBeenCalledWith('mimo', expect.any(Array))
+  it('runtime_session_id 非空且 ended_reason 为 closed → true', async () => {
+    mockGetSession.mockReturnValue({
+      runtime_session_id: 'ses_abc',
+      ended_reason: 'closed',
+    })
+    const result = await canResumeOpencodeSession('daemon-sid')
+    expect(result).toBe(true)
   })
 
-  it('DB 中无 runtime_session_id → false（不启动 server）', async () => {
+  it('DB 中无 runtime_session_id → false', async () => {
     mockGetSession.mockReturnValue({ runtime_session_id: null })
-    const result = await canResumeOpencodeSession('opencode', 'daemon-sid')
+    const result = await canResumeOpencodeSession('daemon-sid')
     expect(result).toBe(false)
+  })
+
+  it('sessionRow 不存在 → false', async () => {
+    mockGetSession.mockReturnValue(undefined)
+    const result = await canResumeOpencodeSession('daemon-sid')
+    expect(result).toBe(false)
+  })
+
+  it('ended_reason 为 abandoned → false', async () => {
+    mockGetSession.mockReturnValue({
+      runtime_session_id: 'ses_abc',
+      ended_reason: 'abandoned',
+    })
+    const result = await canResumeOpencodeSession('daemon-sid')
+    expect(result).toBe(false)
+  })
+
+  it('DB 异常 → false', async () => {
+    mockGetSession.mockImplementation(() => {
+      throw new Error('DB error')
+    })
+    const result = await canResumeOpencodeSession('daemon-sid')
+    expect(result).toBe(false)
+  })
+
+  it('不启动 server（纯 DB 判断，无副作用）', async () => {
+    mockGetSession.mockReturnValue({
+      runtime_session_id: 'ses_abc',
+      ended_reason: null,
+    })
+    await canResumeOpencodeSession('daemon-sid')
     expect(mockCreatePerSessionServer).not.toHaveBeenCalled()
-  })
-
-  it('agent 无 provider_id → false', async () => {
-    mockGetAgent.mockReturnValue({ provider_id: null })
-    const result = await canResumeOpencodeSession('opencode', 'daemon-sid')
-    expect(result).toBe(false)
-  })
-
-  it('server.get 抛错 → false 且 server.close 调用了', async () => {
-    mockClientSessionGet.mockRejectedValue(new Error('Not Found'))
-    const result = await canResumeOpencodeSession('opencode', 'daemon-sid')
-    expect(result).toBe(false)
-    expect(mockClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('server 启动失败 → false', async () => {
-    mockCreatePerSessionServer.mockRejectedValue(new Error('Spawn failed'))
-    const result = await canResumeOpencodeSession('opencode', 'daemon-sid')
-    expect(result).toBe(false)
   })
 })
 

@@ -143,44 +143,40 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // ═══ OpenCode / MiMo 路径：临时 per-session server 查询历史 ═══
+  // ═══ OpenCode / MiMo 路径：复用活跃 server 查询历史 ═══
   if (session.runtime_type === 'opencode' || session.runtime_type === 'mimocode') {
     if (!session.runtime_session_id) {
       return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     }
 
     try {
-      // 获取 agent provider 配置
-      const agentRow = getAgent(getDatabase(), session.agent_id)
-      if (!agentRow?.provider_id) {
-        return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-      }
-      const provider = getModelProvider(getDatabase(), agentRow.provider_id)
-      if (!provider) {
-        return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-      }
-      const { buildOpencodeProviderFromEnv, createPerSessionServer } = await import(
-        '../services/opencode-server'
-      )
-      const providerConfig = buildOpencodeProviderFromEnv(agentRow.provider_id, provider.env)
-      if (!providerConfig) {
-        return SessionMessagesEnvelopeSchema.parse({ messages: [] })
+      // 尝试复用活跃 session 的 server client
+      const activeEntry = ctx.registry.get(params.session_id)
+      if (activeEntry) {
+        let runtimeSession = activeEntry.session.getRuntimeSession()
+        // Unwrap ScopedRuntimeSession to reach the actual runtime session
+        if ('getInner' in runtimeSession) {
+          runtimeSession = (
+            runtimeSession as unknown as {
+              getInner(): import('../runtime/interface').IRuntimeSession
+            }
+          ).getInner()
+        }
+        const { OpenCodeRuntimeSession } = await import(
+          '../runtime/opencode/OpenCodeRuntimeSession'
+        )
+        if (runtimeSession instanceof OpenCodeRuntimeSession) {
+          const { getOpenCodeHistory } = await import('../runtime/opencode/history')
+          const result = await getOpenCodeHistory(
+            runtimeSession.opencodeClient,
+            session.runtime_session_id,
+          )
+          return SessionMessagesEnvelopeSchema.parse({ messages: result })
+        }
       }
 
-      const { runtimeToServeCommand } = await import('../runtime/manager')
-      const serveCommand = runtimeToServeCommand(session.runtime_type)
-
-      // 临时启动 per-session server 查询历史
-      const server = await createPerSessionServer(serveCommand, [providerConfig])
-      try {
-        const { getOpenCodeHistory } = await import('../runtime/opencode/history')
-        const { createOpencodeClient } = await import('@opencode-ai/sdk')
-        const client = createOpencodeClient({ baseUrl: server.url, directory: session.workdir })
-        const result = await getOpenCodeHistory(client, session.runtime_session_id)
-        return SessionMessagesEnvelopeSchema.parse({ messages: result })
-      } finally {
-        server.close()
-      }
+      // 无活跃 server 或 client 不可用 → 降级返回空
+      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
     } catch (e) {
       console.warn(
         `[session/getMessages] Failed to get OpenCode history for session ${params.session_id}:`,
@@ -219,23 +215,12 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // ═══ Goose 路径：短进程 session/load 回放历史 ═══
+  // ═══ Goose 路径：降级返回空 ═══
+  // Goose session 历史查询需要独立 goose acp 进程（session/load 回放），
+  // 无法安全复用活跃连接（共享事件通道，会干扰当前 turn），
+  // 且启动临时进程构成资源管控逃逸。降级返回空消息。
   if (session.runtime_type === 'goose') {
-    if (!session.runtime_session_id) {
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-
-    try {
-      const { getGooseHistory } = await import('../runtime/goose/history')
-      const result = await getGooseHistory(session.runtime_session_id, session.workdir)
-      return SessionMessagesEnvelopeSchema.parse({ messages: result.messages })
-    } catch (e) {
-      console.warn(
-        `[session/getMessages] Failed to get Goose history for session ${params.session_id}:`,
-        e instanceof Error ? e.message : String(e),
-      )
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
+    return SessionMessagesEnvelopeSchema.parse({ messages: [] })
   }
 
   // ═══ Qwen Code 路径：本版不读历史，返回空 ═══

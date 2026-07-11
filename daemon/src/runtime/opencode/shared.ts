@@ -6,9 +6,7 @@
  * OpenCodeRuntime 和 MimoRuntime 都是薄壳，委托本文件的函数。
  */
 
-import { getAgent } from '../../db/agents'
 import { getDatabase } from '../../db/database'
-import { getModelProvider } from '../../db/model-providers'
 import { getSession } from '../../db/sessions'
 import { resolveProviderModelInfo } from '../../services/model-utils'
 import {
@@ -21,45 +19,18 @@ import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
 /**
  * 检查 OpenCode session 是否可恢复。
  *
- * 从 DB 取 runtime_session_id → 临时启动 per-session server →
- * session.get(id) 验证 → close 临时 server → 返回 true/false。
- * 失败（session 不存在 / server 启动失败）返回 false，不泄漏进程。
+ * 纯 DB 判断：runtime_session_id 非空且 ended_reason 不为 'abandoned'。
+ * 不启动临时 server，避免资源管控逃逸。
  *
- * @param serveCommand — CLI 命令名（'opencode' | 'mimo'）
  * @param daemonSessionId — daemon 的 sessions.id
  */
-export async function canResumeOpencodeSession(
-  serveCommand: string,
-  daemonSessionId: string,
-): Promise<boolean> {
+export async function canResumeOpencodeSession(daemonSessionId: string): Promise<boolean> {
   try {
     const db = getDatabase()
     const sessionRow = getSession(db, daemonSessionId)
     if (!sessionRow?.runtime_session_id) return false
-
-    // 获取 agent 的 provider 配置（启动 per-session server 需要）
-    const agent = getAgent(db, sessionRow.agent_id)
-    if (!agent?.provider_id) return false
-
-    const provider = getModelProvider(db, agent.provider_id)
-    if (!provider) return false
-
-    const providerConfig = buildOpencodeProviderFromEnv(agent.provider_id, provider.env)
-    if (!providerConfig) return false
-
-    // 临时启动 per-session server，验证 session 是否存在
-    const server = await createPerSessionServer(serveCommand, [providerConfig])
-    try {
-      const { createOpencodeClient } = await import('@opencode-ai/sdk')
-      const client = createOpencodeClient({
-        baseUrl: server.url,
-        directory: sessionRow.workdir,
-      })
-      await client.session.get({ path: { id: sessionRow.runtime_session_id } })
-      return true
-    } finally {
-      server.close() // 临时 server 立即关闭，不泄漏
-    }
+    if (sessionRow.ended_reason === 'abandoned') return false
+    return true
   } catch {
     return false
   }

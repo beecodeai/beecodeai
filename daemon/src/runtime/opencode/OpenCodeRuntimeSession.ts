@@ -45,6 +45,10 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
   /** OpenCode 服务端 session ID（ses_xxx），供调用方持久化等操作 */
   readonly opencodeSessionId: string
+  /** OpenCode 客户端（供 getMessages 等历史查询复用） */
+  get opencodeClient(): OpencodeClient {
+    return this.client
+  }
   private readonly client: OpencodeClient
   private readonly agentName?: string
   private readonly modelConfig?: { providerID: string; modelID: string }

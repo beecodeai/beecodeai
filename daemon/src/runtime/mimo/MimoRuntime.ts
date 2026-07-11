@@ -30,7 +30,7 @@ export class MimoRuntime implements IRuntime {
   readonly capabilities = MIMO_CAPABILITIES
 
   async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
-    return canResumeOpencodeSession('mimo', daemonSessionId)
+    return canResumeOpencodeSession(daemonSessionId)
   }
 
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {

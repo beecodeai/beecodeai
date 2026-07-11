@@ -33,6 +33,11 @@ export class ScopedRuntimeSession implements IRuntimeSession {
     this.onScopeCleanup = onScopeCleanup
   }
 
+  /** 获取被包装的底层 runtime session（供 history query 等场景类型窄化） */
+  getInner(): IRuntimeSession {
+    return this.inner
+  }
+
   get sessionId(): string {
     return this.inner.sessionId
   }
