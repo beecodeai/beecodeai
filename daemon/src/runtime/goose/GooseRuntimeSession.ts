@@ -107,7 +107,8 @@ export class GooseRuntimeSession implements IRuntimeSession {
         this.conn
           .prompt({ sessionId: this.extSessionId, prompt: [{ type: 'text', text }] })
           .then((result) => {
-            for (const rm of aggregator.flushAndDrain()) {
+            const flushed = aggregator.flushAndDrain()
+            for (const rm of flushed.messages) {
               pendingMessages.push(toSDKMessage(rm))
             }
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
@@ -130,7 +131,8 @@ export class GooseRuntimeSession implements IRuntimeSession {
             turnCompleted = true
           })
           .catch((err) => {
-            for (const rm of aggregator.flushAndDrain()) {
+            const flushed = aggregator.flushAndDrain()
+            for (const rm of flushed.messages) {
               pendingMessages.push(toSDKMessage(rm))
             }
             const msg = err instanceof Error ? err.message : String(err)
@@ -142,6 +144,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
           for (const rm of aggregator.takeReady()) {
             pendingMessages.push(toSDKMessage(rm))
           }
+          // Yield raw-only RuntimeOutput for accumulated delta_chunk events
+          const rawChunks = aggregator.takeRawChunks()
+          if (rawChunks.length > 0) {
+            yield { raw: rawChunks, normalized: [] }
+          }
           while (pendingMessages.length > 0) {
             const msg = pendingMessages.shift()!
             yield { raw: msg, normalized: [msg] }
@@ -152,7 +159,8 @@ export class GooseRuntimeSession implements IRuntimeSession {
           }
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
-        for (const rm of aggregator.flushAndDrain()) {
+        const flushed = aggregator.flushAndDrain()
+        for (const rm of flushed.messages) {
           pendingMessages.push(toSDKMessage(rm))
         }
         while (pendingMessages.length > 0) {

@@ -19,20 +19,13 @@ import type { GooseSessionUpdate } from './converter'
 import { convertSessionUpdate } from './converter'
 
 export class ChunkAggregator {
-  /** 当前缓冲的 messageId（_meta.goose.messageId），null 表示无 messageId */
   private _currentMessageId: string | null = null
-  /** 当前缓冲的类型：'text' | 'thinking' | null（无缓冲） */
   private _currentKind: 'text' | 'thinking' | null = null
-  /** 缓冲增量累积的文本 */
   private _buffer = ''
-  /** 已完成的 RuntimeMessage（由边界事件或 flush 产生） */
   private _output: RuntimeMessage[] = []
+  /** 累积的原始 delta_chunk 事件（逐帧保真） */
+  private _rawChunks: GooseSessionUpdate[] = []
 
-  /**
-   * 喂入一个原始的 session/update 事件。
-   * text/thinking chunk 按 messageId + kind 累积；
-   * 非 chunk 事件先 flush 缓冲到 output 再产出事件本身。
-   */
   put(update: GooseSessionUpdate): void {
     const sessionUpdate = update.sessionUpdate as string | undefined
 
@@ -47,19 +40,19 @@ export class ChunkAggregator {
         sessionUpdate === 'agent_thought_chunk' ? 'thinking' : 'text'
       const messageId = extractMessageId(update)
 
-      // same messageId + same kind → concat
+      // Track raw chunk event
+      this._rawChunks.push(update)
+
       if (messageId && this._currentMessageId === messageId && this._currentKind === kind) {
         this._buffer += content.text
         return
       }
 
-      // same kind, no messageId → fallback concat
       if (!messageId && this._currentKind === kind) {
         this._buffer += content.text
         return
       }
 
-      // boundary: flush old, start new
       this._flushBufferToOutput()
       this._currentMessageId = messageId ?? null
       this._currentKind = kind
@@ -67,7 +60,6 @@ export class ChunkAggregator {
       return
     }
 
-    // non-chunk event: flush buffer to output, then emit event
     this._flushBufferToOutput()
     this._currentMessageId = null
     this._currentKind = null
@@ -82,27 +74,30 @@ export class ChunkAggregator {
     }
   }
 
-  /**
-   * 取出已完成的消息（非 chunk 事件产生的 output），不 flush 当前缓冲。
-   * 用于 20ms 轮询中安全 drain 而不打断按 messageId 的聚合。
-   */
   takeReady(): RuntimeMessage[] {
     const result = this._output
     this._output = []
     return result
   }
 
-  /**
-   * flush 当前缓冲到 output，然后返回全部消息。
-   * 用于 turn 结束 / history load 完成时。
-   */
-  flushAndDrain(): RuntimeMessage[] {
+  /** 取出并清空累积的原始 delta_chunk 事件 */
+  takeRawChunks(): GooseSessionUpdate[] {
+    const result = this._rawChunks
+    this._rawChunks = []
+    return result
+  }
+
+  /** flush 缓冲 + 返回 { messages, chunkCount, messageId } */
+  flushAndDrain(): { messages: RuntimeMessage[]; chunkCount: number; messageId: string | null } {
     this._flushBufferToOutput()
+    const mid = this._currentMessageId
+    const count = this._rawChunks.length
     this._currentMessageId = null
     this._currentKind = null
-    const result = this._output
+    this._rawChunks = []
+    const messages = this._output
     this._output = []
-    return result
+    return { messages, chunkCount: count, messageId: mid }
   }
 
   // ─── private ──────────────────────────────────────────────────────────
