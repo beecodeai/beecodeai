@@ -5,12 +5,15 @@
  * 类型定义见 types.ts，sink/工厂见 sink-factory.ts，idle 定时器见 idle-timer.ts。
  */
 
+import { join } from 'node:path'
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { TaskEvent } from '../schemas/task-events'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
+import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
+import { getOrCreateStore } from './message-store/sqlite-store'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
@@ -170,6 +173,13 @@ export class SessionRegistry {
       )
     }
     const turnQueue = entry.turnQueue
+
+    // 创建 per-session message store
+    if (entry.taskId && !entry.store) {
+      const storePath = join(taskSessionsDir(entry.taskId), `${entry.sessionId}.sqlite`)
+      entry.store = getOrCreateStore(entry.sessionId, storePath)
+    }
+
     const refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry } = {
       entry,
     }
@@ -288,6 +298,12 @@ export class SessionRegistry {
         // ignore
       }
     }
+
+    // 关闭 store（保留文件供后续 getMessages 读取）
+    if (entry.store) {
+      entry.store.close()
+    }
+
     this.entries.delete(sessionId)
     this.buffers.remove(sessionId)
 
