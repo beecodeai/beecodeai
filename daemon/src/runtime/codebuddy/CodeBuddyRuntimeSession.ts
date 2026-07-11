@@ -1,229 +1,240 @@
 /**
- * CodeBuddyRuntimeSession — IRuntimeSession 的 CodeBuddy V2 Session API 实现
+ * CodeBuddyRuntimeSession — IRuntimeSession 的 CodeBuddy V1 Query API 实现
  *
- * 临时桥接：内部 InputInbox 接收 prompt() push →
- * 现有 per-turn 逻辑继续从 queue drain。
- * 完整迁移见 #186（切 V1 Query API）。
+ * 关键事实：CodeBuddy 的 V1 `query()` 是「单轮」的——CLI 每轮产出一条
+ * `result` 消息，SDK 的 createIterator 在首个 `result` 处无条件 break
+ * （lib/query.js）。这与 Claude SDK 的 V1 `query()`（跨轮持续产出）不同构。
+ * 因此本类基于 TurnOrientedSession：每个 turn 用一次独立的 V1 `query()`，
+ * 后续轮通过 `options.resume` 复用同一 session（prompt 传本轮首条文本 →
+ * hasPrompt=true → CLI 不重放历史），mid-turn 注入通过本轮 query 的
+ * `streamInput(inbox)` 并发写入 stdin 实现。
+ *
+ * 对比 ClaudeRuntimeSession（单持久 query + prompt=inbox）：
+ * - 相同点：mid-turn 注入均通过 SDK streamInput 原生支持。
+ * - 不同点：CodeBuddy 每轮新建 query（新 CLI 进程），故 system/init 每轮
+ *   都会产出，需要 dedup；cgroup PID 每轮重新 attach（cgroup.procs 写入，
+ *   子进程继承，符合预期）。
  */
 
-import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Session } from '@tencent-ai/agent-sdk'
+import type { Options, Query, UserMessage } from '@tencent-ai/agent-sdk'
+import { query as sdkQuery } from '@tencent-ai/agent-sdk'
 import type { RuntimeResourceScope } from '../../resources/interface'
-import type { SessionStatus } from '../../session/sdk-adapter'
-import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
-import { combinedInputSource } from '../shared/combined-input'
 import { InputInbox } from '../shared/input-inbox'
+import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 import { convertCodeBuddyMessage } from './converter'
 
 /** CodeBuddyRuntimeSession 初始化参数 */
 export interface CodeBuddySessionInit {
+  /** daemon 预生成的 session ID（持久化用） */
   sessionId: string
-  /** CodeBuddy V2 Session 实例 */
-  cbSession: Session
+  /** 每轮 query 共享的基础 Options（不含 sessionId/resume，由本类按轮填充） */
+  baseOptions: Options
+  /**
+   * 复用/恢复的 CodeBuddy 服务端 session ID（持久化到 runtime_session_id）。
+   * resume 场景 = extSessionId；新建场景 = sessionId。
+   */
+  codebuddySessionId: string
+  /** 首轮模式：resume（恢复已有 session）/ new（新建） */
+  initialMode: 'resume' | 'new'
   /** 资源管控 scope（框架注入，用于 attach CLI 进程 PID） */
   resourceScope?: RuntimeResourceScope
-  input?: AsyncIterable<SDKUserMessage>
 }
 
-export class CodeBuddyRuntimeSession implements IRuntimeSession {
+type TurnMode = 'new' | 'resume'
+
+export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
   /** CodeBuddy 服务端 session ID，供调用方持久化到 runtime_session_id */
   readonly codebuddySessionId: string
-  private readonly cbSession: Session
+  private readonly baseOptions: Options
   private readonly resourceScope?: RuntimeResourceScope
-  input?: AsyncIterable<SDKUserMessage>
-  readonly #inputQueue = new InputInbox<SDKUserMessage>()
-  #legacyInput?: AsyncIterable<SDKUserMessage>
 
-  private _status: SessionStatus = 'idle'
-  private _lastTurnAt: number | undefined
+  private currentMode: TurnMode
+  private resumeId: string
+  private fallbackTried = false
+
+  private activeQuery: Query | null = null
+  private inbox: InputInbox<UserMessage> | null = null
   private _interrupted = false
-  private _pidAttached = false
+  private initYielded = false
 
   constructor(init: CodeBuddySessionInit) {
+    super()
     this.sessionId = init.sessionId
-    this.cbSession = init.cbSession
-    this.codebuddySessionId = init.cbSession.sessionId
+    this.baseOptions = init.baseOptions
+    this.codebuddySessionId = init.codebuddySessionId
     this.resourceScope = init.resourceScope
-    this.#legacyInput = init.input
+    this.currentMode = init.initialMode
+    this.resumeId = init.codebuddySessionId
   }
 
-  get status(): SessionStatus {
-    return this._status
-  }
+  // ─── 原语 1: launchTurn（起一个新轮）─────────────────────────────
 
-  get lastTurnStartedAt(): number | undefined {
-    return this._lastTurnAt
-  }
+  protected async launchTurn(text: string): Promise<void> {
+    let query = this.createQuery(text)
+    this.activeQuery = query
+    this.inbox = new InputInbox<UserMessage>()
 
-  markTurnStart(): void {
-    if (this._status === 'dead' || this._status === 'closing') return
-    this._status = 'turn-running'
-    this._lastTurnAt = Date.now()
-    this._interrupted = false
-  }
-
-  // ─── IRuntimeSession: prompt() ──────────────────────────────
-
-  async prompt(input: RuntimeInput): Promise<PromptResult> {
-    await this.#inputQueue.push({
-      type: 'user',
-      message: { role: 'user', content: input.text },
-      parent_tool_use_id: null,
-    } as unknown as SDKUserMessage)
-    return { disposition: 'started-turn' }
-  }
-
-  // ─── IRuntimeSession 方法 ──────────────────────────────────────
-
-  async *messages(): AsyncGenerator<SDKMessage> {
     try {
-      let initYielded = false
-
-      for await (const userMsg of combinedInputSource(this.#legacyInput, this.#inputQueue)) {
-        this._status = 'turn-running'
-        this._lastTurnAt = Date.now()
-        this._interrupted = false
-
-        const text = extractTextContent(userMsg)
-        if (!text) continue
-
-        await this.cbSession.send(text)
-
-        if (this.resourceScope && !this._pidAttached) {
-          // biome-ignore lint/suspicious/noExplicitAny: private SDK field _transport has no public API
-          const transport = (this.cbSession as any)._transport as
-            | { process?: { pid?: number } }
-            | undefined
-          if (transport?.process?.pid !== undefined) {
-            const pid = transport.process.pid
-            try {
-              await this.resourceScope.attachPid(pid)
-              this._pidAttached = true
-            } catch (err: unknown) {
-              console.error(
-                `[codebuddy] attachPid failed for session ${this.sessionId} (pid=${pid}): ${String(err)}, failing closed`,
-              )
-              try {
-                this.cbSession.close()
-              } catch {
-                /* best-effort */
-              }
-              this._status = 'dead'
-              yield toSDKMessage({
-                type: 'result',
-                status: 'error',
-                text: `cgroup attach failed: ${String(err)}`,
-              })
-              return
-            }
-          } else {
-            console.error(
-              `[codebuddy] PID not available for session ${this.sessionId}, cgroup attach impossible, failing closed`,
-            )
-            try {
-              this.cbSession.close()
-            } catch {
-              /* best-effort */
-            }
-            this._status = 'dead'
-            yield toSDKMessage({
-              type: 'result',
-              status: 'error',
-              text: 'cgroup attach failed: CLI process PID not available',
-            })
-            return
-          }
-        }
-
-        try {
-          for await (const msg of this.cbSession.stream()) {
-            if (msg.type === 'result') {
-              if (this._interrupted) {
-                yield toSDKMessage({ type: 'interrupted' })
-              } else {
-                const sdkMsg = convertCodeBuddyMessage(msg)
-                if (sdkMsg) yield sdkMsg
-              }
-              break
-            }
-            const sdkMsg = convertCodeBuddyMessage(msg)
-            if (sdkMsg) {
-              if (
-                sdkMsg.type === 'system' &&
-                (sdkMsg as Record<string, unknown>).subtype === 'init'
-              ) {
-                if (!initYielded) {
-                  initYielded = true
-                  yield sdkMsg
-                }
-                continue
-              }
-              yield sdkMsg
-            }
-          }
-        } catch (err) {
-          if (this._interrupted) {
-            yield toSDKMessage({ type: 'interrupted' })
-            this._interrupted = false
-          } else {
-            const errMsg = err instanceof Error ? err.message : String(err)
-            yield toSDKMessage({ type: 'result', status: 'error', text: errMsg })
-            this._status = 'dead'
-            return
-          }
-        }
-
-        if (this._status === 'turn-running') {
-          this._status = 'idle'
-        }
+      // 等待 CLI 就绪（spawn + initialize）→ PID 可用，fail-closed attach
+      await query.connect()
+    } catch (err) {
+      // resume 失败（本地历史被清理/换机器/配置变更）→ fallback 新建，保活
+      if (this.currentMode === 'resume' && !this.fallbackTried) {
+        this.fallbackTried = true
+        console.warn(
+          `[codebuddy] resume failed for session ${this.sessionId}, falling back to new session: ${String(err)}`,
+        )
+        this.currentMode = 'new'
+        query = this.createQuery(text)
+        this.activeQuery = query
+        await query.connect()
+      } else {
+        throw err
       }
-    } finally {
-      try {
-        this.cbSession.close()
-      } catch {
-        /* best-effort */
-      }
-      this.#inputQueue.close()
     }
+
+    // fail-closed PID attach（每轮新进程，各自挂入 cgroup）
+    if (this.resourceScope) {
+      const pid = this.getPid(query)
+      if (pid !== undefined) {
+        try {
+          await this.resourceScope.attachPid(pid)
+        } catch (attachErr: unknown) {
+          console.error(
+            `[codebuddy] attachPid failed for session ${this.sessionId} (pid=${pid}): ${String(attachErr)}, failing closed`,
+          )
+          await this.safeReturn(query)
+          throw attachErr
+        }
+      } else {
+        console.error(
+          `[codebuddy] PID not available for session ${this.sessionId}, cgroup attach impossible, failing closed`,
+        )
+        await this.safeReturn(query)
+        throw new Error('cgroup attach failed: CLI process PID not available')
+      }
+    }
+
+    // 首轮成功后，后续轮次统一 resume 当前已存在的 session
+    this.currentMode = 'resume'
+    this.resumeId = this.codebuddySessionId
+
+    // 启动后台输入流（mid-turn 注入通道）与输出消费循环
+    void query.streamInput(this.inbox)
+    void this.drainQuery(query)
   }
 
-  async interrupt(): Promise<void> {
-    if (this._status !== 'turn-running') return
+  /** 按当前模式构造一轮 query：首条文本作为 prompt（hasPrompt=true → 不重放历史） */
+  private createQuery(text: string): Query {
+    const options: Options = { ...this.baseOptions }
+    if (this.currentMode === 'resume') {
+      delete (options as Record<string, unknown>).sessionId
+      options.resume = this.resumeId
+    } else {
+      delete (options as Record<string, unknown>).resume
+      options.sessionId = this.sessionId
+    }
+    return sdkQuery({ prompt: text, options })
+  }
+
+  // ─── 原语 2: steer（mid-turn 注入当前活跃轮）──────────────────────
+
+  protected async steer(text: string): Promise<boolean> {
+    if (!this.inbox || !this.activeQuery) return false
+    await this.inbox.push(this.buildUserMessage(text))
+    return true
+  }
+
+  // ─── 原语 3: doInterrupt ─────────────────────────────────────────
+
+  protected async doInterrupt(): Promise<void> {
     this._interrupted = true
     try {
-      await this.cbSession.interrupt()
+      await this.activeQuery?.interrupt()
     } catch {
-      /* ignore */
+      // SDK 端 interrupt 抛错时忽略
     }
   }
 
-  async close(): Promise<void> {
-    if (this._status === 'dead') return
-    this._status = 'closing'
-    this.#inputQueue.close()
+  // ─── 原语 4: doClose ────────────────────────────────────────────
+
+  protected async doClose(): Promise<void> {
     try {
-      this.cbSession.close()
+      this.inbox?.close()
+    } catch {
+      /* best-effort */
+    }
+    try {
+      await this.safeReturn(this.activeQuery)
     } catch {
       /* best-effort */
     }
   }
-}
 
-function extractTextContent(msg: SDKUserMessage): string {
-  const content = (msg as unknown as Record<string, unknown>)?.message
-  if (!content) return ''
-  const msgContent = (content as Record<string, unknown>)?.content
-  if (typeof msgContent === 'string') return msgContent
-  if (!Array.isArray(msgContent)) return ''
-  const parts: string[] = []
-  for (const block of msgContent) {
-    if (block && typeof block === 'object' && 'type' in block) {
-      if (block.type === 'text' && 'text' in block) {
-        parts.push(block.text as string)
+  // ─── 输出消费循环 ───────────────────────────────────────────────
+
+  private async drainQuery(query: Query): Promise<void> {
+    const inbox = this.inbox
+    try {
+      for await (const msg of query) {
+        const m = msg as { type: string; subtype?: string }
+
+        // system/init 仅首轮产出，后续轮（新 CLI 进程）dedup
+        if (m.type === 'system' && m.subtype === 'init') {
+          if (this.initYielded) continue
+          this.initYielded = true
+        }
+
+        const sdk = convertCodeBuddyMessage(msg)
+        if (sdk) this.pushOutput(sdk)
+
+        if (m.type === 'result') {
+          if (this._interrupted) {
+            this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+            this._interrupted = false
+          }
+          this.markTurnEnded()
+        }
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err)
+      this.pushOutput(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
+      this.markDead()
+    } finally {
+      // 轮结束 → streamInput 的 inbox 关闭，避免悬挂的 reader
+      try {
+        inbox?.close()
+      } catch {
+        /* best-effort */
       }
     }
   }
-  return parts.join('\n')
+
+  // ─── 辅助 ───────────────────────────────────────────────────────
+
+  private buildUserMessage(text: string): UserMessage {
+    return {
+      type: 'user',
+      session_id: this.codebuddySessionId,
+      message: { role: 'user', content: text },
+      parent_tool_use_id: null,
+    }
+  }
+
+  /** 从 query 的 transport 取 CLI 进程 PID（私有字段，无公共 API） */
+  private getPid(query: Query): number | undefined {
+    const transport = (query as unknown as { transport?: { process?: { pid?: number } } }).transport
+    return transport?.process?.pid
+  }
+
+  private async safeReturn(query: Query | null): Promise<void> {
+    if (!query) return
+    try {
+      await query.return()
+    } catch {
+      /* best-effort */
+    }
+  }
 }
