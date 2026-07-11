@@ -106,15 +106,19 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   }
 
   protected async doClose(): Promise<void> {
-    // 关闭 SSE pump
+    // 关闭 SSE pump（fire-and-forget: 持久流 return() 会挂住，用 abort + timeout 确保不阻塞）
     this.sseAborter?.abort()
     this.sseAborter = null
     if (this.sseStream) {
-      try {
-        await this.sseStream.return(undefined)
-      } catch {
-        // ignore
-      }
+      // 不 await return() — 后台 for-await 持续读，return() 会无限等
+      Promise.race([this.sseStream.return(undefined), new Promise((r) => setTimeout(r, 2000))])
+        .catch(() => {
+          /* ignore cleanup errors */
+        })
+        .finally(() => {
+          this.sseStream = null
+        })
+    } else {
       this.sseStream = null
     }
 

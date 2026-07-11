@@ -84,3 +84,58 @@ export async function getOpenCodeHistory(
 
   return result
 }
+
+/**
+ * OpenCode V2 session 历史查询。
+ *
+ * V2 projected message shape:
+ *   { type: "user"|"assistant", text?: string, content?: Array<{type,text}> }
+ */
+export async function getOpenCodeHistoryV2(
+  client: {
+    v2: {
+      session: {
+        messages: (p: {
+          sessionID: string
+        }) => Promise<{ data?: { data?: Array<Record<string, unknown>> } }>
+      }
+    }
+  },
+  opencodeSessionId: string,
+): Promise<SDKMessage[]> {
+  const response = await client.v2.session.messages({ sessionID: opencodeSessionId })
+  const messages = response.data?.data ?? []
+  const result: SDKMessage[] = []
+
+  for (const msg of messages) {
+    const msgType = msg.type as string
+
+    if (msgType === 'user') {
+      result.push({
+        type: 'user',
+        message: { role: 'user', content: msg.text ? [{ type: 'text', text: msg.text }] : [] },
+        parent_tool_use_id: null,
+      } as unknown as SDKMessage)
+    }
+
+    if (msgType === 'assistant') {
+      const content = (msg.content as Array<Record<string, unknown>>) || []
+      for (const item of content) {
+        const itemType = item.type as string
+        if (itemType === 'text' && item.text) {
+          result.push(toSDKMessage({ type: 'text', content: item.text as string }))
+        } else if (itemType === 'reasoning' && item.text) {
+          result.push(toSDKMessage({ type: 'thinking', content: item.text as string }))
+        } else if (itemType === 'tool') {
+          // V2 projected tool items
+          const runtimeMessages = convertPart(item)
+          for (const rm of runtimeMessages) {
+            result.push(toSDKMessage(rm))
+          }
+        }
+      }
+    }
+  }
+
+  return result
+}

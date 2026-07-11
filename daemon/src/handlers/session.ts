@@ -163,36 +163,41 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
           ).getInner()
         }
         // 检查是否为 OpenCode 协议族 session（V2 + legacy bridge）
-        let isOpencodeSession = false
+        let isV2Opencode = false
+        let isLegacyOpencode = false
         try {
           const { OpenCodeRuntimeSession: V2Session } = await import(
             '../runtime/opencode/OpenCodeRuntimeSession'
           )
           if (runtimeSession instanceof V2Session) {
-            isOpencodeSession = true
+            isV2Opencode = true
           }
         } catch {
           /* ignore */
         }
-        if (!isOpencodeSession) {
+        if (!isV2Opencode) {
           try {
             const { OpenCodeRuntimeSession: LegacySession } = await import(
               '../runtime/opencode/OpenCodeRuntimeSession.bridge'
             )
             if (runtimeSession instanceof LegacySession) {
-              isOpencodeSession = true
+              isLegacyOpencode = true
             }
           } catch {
             /* ignore */
           }
         }
-        if (isOpencodeSession) {
-          const { getOpenCodeHistory } = await import('../runtime/opencode/history')
-          const result = await getOpenCodeHistory(
-            (runtimeSession as unknown as Record<string, unknown>).opencodeClient as never,
-            session.runtime_session_id,
-          )
-          return SessionMessagesEnvelopeSchema.parse({ messages: result })
+        if (isV2Opencode || isLegacyOpencode) {
+          const client = (runtimeSession as unknown as Record<string, unknown>).opencodeClient
+          if (isV2Opencode) {
+            const { getOpenCodeHistoryV2 } = await import('../runtime/opencode/history')
+            const result = await getOpenCodeHistoryV2(client as never, session.runtime_session_id)
+            return SessionMessagesEnvelopeSchema.parse({ messages: result })
+          } else {
+            const { getOpenCodeHistory } = await import('../runtime/opencode/history')
+            const result = await getOpenCodeHistory(client as never, session.runtime_session_id)
+            return SessionMessagesEnvelopeSchema.parse({ messages: result })
+          }
         }
       }
 
