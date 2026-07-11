@@ -108,12 +108,12 @@ export function getRecurringSchedulerIntervalMs(): number {
 
 // ─── Task 数据 TTL 清理 ──────────────────────────────────────────
 
-const DEFAULT_TASK_DATA_TTL_MS = 7 * 24 * 60 * 60_000
+const DEFAULT_TASK_DATA_TTL_MS = 30 * 24 * 60 * 60_000
 const DEFAULT_TASK_DATA_CLEANUP_INTERVAL_MS = 60 * 60_000
 
 /**
  * closed task 数据（tasks/{taskId} 下 workdirs/data-sources/sessions）的保留时长（ms）。
- * 默认 7 天。特殊值 0 表示禁用清理（与 idle timeout 一致），避免误配一键清库。
+ * 默认 30 天。特殊值 0 表示禁用清理（与 idle timeout 一致），避免误配一键清库。
  */
 export function getTaskDataTtlMs(): number {
   return readInt('BEECODEAI_TASK_DATA_TTL_MS', DEFAULT_TASK_DATA_TTL_MS, 0)

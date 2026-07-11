@@ -201,7 +201,7 @@ daemon 启动时检测到旧版数据库（有 `agents` 表）会自动把当前
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
-| `BEECODEAI_TASK_DATA_TTL_MS` | 7 天 | closed task 数据保留时长；`0` = 禁用清理 |
+| `BEECODEAI_TASK_DATA_TTL_MS` | 30 天 | closed task 数据保留时长；`0` = 禁用清理 |
 | `BEECODEAI_TASK_DATA_CLEANUP_INTERVAL_MS` | 1 小时 | 清理器扫描间隔 |
 
 

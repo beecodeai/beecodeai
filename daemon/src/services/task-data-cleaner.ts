@@ -13,7 +13,7 @@
  * - 单个 task 删除失败只记日志，不阻断其他 task。
  *
  * 配置：
- * - BEECODEAI_TASK_DATA_TTL_MS（默认 7 天，0=禁用）
+ * - BEECODEAI_TASK_DATA_TTL_MS（默认 30 天，0=禁用）
  * - BEECODEAI_TASK_DATA_CLEANUP_INTERVAL_MS（默认 1 小时）
  *
  * 生命周期：startTaskDataCleaner / stopTaskDataCleaner（幂等）。默认随 server 启动
