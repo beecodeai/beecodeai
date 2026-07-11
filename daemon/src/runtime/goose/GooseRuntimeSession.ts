@@ -170,12 +170,8 @@ export class GooseRuntimeSession implements IRuntimeSession {
           })
 
         while (this._status === 'turn-running') {
-          const ready = aggregator.takeReady()
-          // Raw non-delta events to use as raw facts
-          const nonDeltaRaws = aggregator.takeNonDeltaRaws()
-          let rawIdx = 0
-          for (const batch of ready) {
-            if (batch.message.type === 'text' || batch.message.type === 'thinking') {
+          for (const batch of aggregator.takeReady()) {
+            if (batch.isDelta) {
               const msg = toSDKMessage(batch.message)
               pendingMessages.push({
                 kind: 'aggregated',
@@ -191,9 +187,12 @@ export class GooseRuntimeSession implements IRuntimeSession {
                 },
               })
             } else {
-              // Non-delta: use original GooseSessionUpdate as raw
-              const raw = rawIdx < nonDeltaRaws.length ? nonDeltaRaws[rawIdx++] : batch.message
-              pendingMessages.push({ kind: 'sdk', msg: toSDKMessage(batch.message), raw })
+              // Non-delta: use original Goose update as raw (carried in batch.raw)
+              pendingMessages.push({
+                kind: 'sdk',
+                msg: toSDKMessage(batch.message),
+                raw: batch.raw,
+              })
             }
           }
           // Yield raw-only for each delta_chunk

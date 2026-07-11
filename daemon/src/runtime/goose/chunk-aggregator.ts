@@ -17,6 +17,9 @@ export interface OutputMeta {
 export interface BatchItem {
   message: RuntimeMessage
   meta: OutputMeta
+  raw?: GooseSessionUpdate
+  /** true for text/thinking (delta-aggregated), false for non-delta events */
+  isDelta: boolean
 }
 
 export interface FlushResult {
@@ -79,7 +82,12 @@ export class ChunkAggregator {
       this._nonDeltaRaws.push(update)
       const rms = convertSessionUpdate(update)
       for (const rm of rms) {
-        this._output.push({ message: rm, meta: { chunkCount: this._chunkCount, messageId: null } })
+        this._output.push({
+          message: rm,
+          meta: { chunkCount: this._chunkCount, messageId: null },
+          raw: update,
+          isDelta: false,
+        })
       }
     }
   }
@@ -117,9 +125,21 @@ export class ChunkAggregator {
 
     if (batches.length === 0 && count === 0) return { aggregated: null, extras: [] }
 
-    const extras: SDKMessage[] = batches.map((b) => toSDKMessage(b.message))
-    const first = extras.shift()
-    if (!first) return { aggregated: null, extras }
+    // Separate text/thinking from non-delta batches
+    const textBatches = batches.filter((b) => b.isDelta)
+    const nonDeltaBatches = batches.filter((b) => !b.isDelta)
+
+    // Non-delta go to extras
+    const extras: SDKMessage[] = nonDeltaBatches.map((b) => toSDKMessage(b.message))
+
+    // Text/thinking → aggregated_text
+    if (textBatches.length === 0) {
+      return { aggregated: null, extras }
+    }
+
+    const textMsgs = textBatches.map((b) => toSDKMessage(b.message))
+    const first = textMsgs.shift()!
+    extras.push(...textMsgs) // remaining text/thinking go to extras
 
     const aggregated = {
       type: 'aggregated_text' as const,
@@ -145,6 +165,7 @@ export class ChunkAggregator {
         content: this._buffer,
       },
       meta,
+      isDelta: true,
     })
     this._buffer = ''
   }

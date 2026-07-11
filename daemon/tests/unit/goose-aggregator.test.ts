@@ -71,4 +71,12 @@ describe('ChunkAggregator (v4.3)', () => {
     expect(raws).toHaveLength(1)
     expect(raws[0]).toEqual(evt)
   })
+
+  it('non-delta-only flushAndDrain returns aggregated:null', () => {
+    const a = new ChunkAggregator()
+    a.put({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Bash' })
+    const r = a.flushAndDrain()
+    expect(r.aggregated).toBeNull()
+    expect(r.extras.length).toBeGreaterThan(0)
+  })
 })
