@@ -171,17 +171,14 @@ export function startPromptDriver(
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
 
-        // Phase 1: Write raw-only user prompt fact before any runtime output
-        const userRawSeq = registry.writeUserPrompt(sessionId, batch.text)
+        // Write user prompt + broadcast before any runtime output
+        registry.writeUserPrompt(sessionId, batch.text)
         const result = await session.prompt({ text: batch.text })
 
-        // accepted → Phase 2: normalized + broadcast + commit
         if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
-          registry.acceptUserPrompt(sessionId, userRawSeq, batch.text)
           batch.commit()
           registry.markTurnRunning(sessionId)
         }
-        // dropped/failed: raw-only fact in store, no normalized visible to client
 
         // dropped → session 在关闭/死亡，不 commit（消息可 resume 重读）
         if (result.disposition === 'dropped') continue

@@ -310,12 +310,16 @@ export class SessionRegistry {
     this.scheduleIdleCheck(sessionId)
   }
 
-  /** 将用户输入原始事实写入 store（raw-only，入 turn 队列前）。返回 raw seq。 */
-  writeUserPrompt(sessionId: string, text: string): number {
+  /** 将用户输入写入 store + 广播（入 turn 队列前同步完成） */
+  writeUserPrompt(sessionId: string, text: string): void {
     const entry = this.entries.get(sessionId)
-    if (!entry?.store) return 0
+    if (!entry?.store) return
     try {
       const rawContent = JSON.stringify({ role: 'user', content: text })
+      const normContent = JSON.stringify({
+        type: 'user',
+        message: { role: 'user', content: text },
+      })
       const result = entry.store.append(
         {
           runtimeType: entry.runtimeType,
@@ -324,36 +328,22 @@ export class SessionRegistry {
           refSeq: null,
           content: rawContent,
         },
-        [],
+        [
+          {
+            runtimeType: entry.runtimeType,
+            kind: 'normalized',
+            contentType: 'sdk_message',
+            refSeq: null,
+            content: normContent,
+          },
+        ],
       )
-      return result.rawSeq
-    } catch (err) {
-      console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
-      return 0
-    }
-  }
-
-  /** prompt accepted 后写 normalized + 广播 */
-  acceptUserPrompt(sessionId: string, rawSeq: number, text: string): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry?.store || rawSeq <= 0) return
-    try {
-      const normContent = JSON.stringify({ type: 'user', message: { role: 'user', content: text } })
-      const seqs = entry.store.appendNormalized(rawSeq, [
-        {
-          runtimeType: entry.runtimeType,
-          kind: 'normalized',
-          contentType: 'sdk_message',
-          refSeq: rawSeq,
-          content: normContent,
-        },
-      ])
       const timestamp = Date.now()
       const userSdkMessage = {
         type: 'user' as const,
         message: { role: 'user' as const, content: text },
       }
-      for (const seq of seqs) {
+      for (const seq of result.normalizedSeqs) {
         entry.buffer.broadcast({
           seq,
           sessionId,
@@ -365,7 +355,7 @@ export class SessionRegistry {
         })
       }
     } catch (err) {
-      console.error(`[session-registry] acceptUserPrompt failed for ${sessionId}:`, err)
+      console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
     }
   }
 
