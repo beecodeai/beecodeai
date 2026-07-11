@@ -1,8 +1,8 @@
 /**
- * 单元测试 — turn-executor (makeSinkEvents)
+ * 单元测试 — turn-executor (makeSinkEvents) (v4.3)
  *
- * makeSinkEvents 将 LongLivedSession 事件（onMessage/onTurnEnd/onDead）
- * 映射到 TurnSink 接口（onSdkMessage/onTerminal）。
+ * makeSinkEvents 将 LongLivedSession 事件（onOutput/onTurnEnd/onDead）
+ * 映射到 TurnSink 接口（onRuntimeOutput/onTerminal）。
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -18,21 +18,19 @@ function asssistantMsg(): SDKMessage {
 }
 
 function makeSink() {
-  const onSdkMessage = vi.fn()
+  const onRuntimeOutput = vi.fn()
   const onTerminal = vi.fn()
-  const sink: TurnSink = { onSdkMessage, onTerminal }
-  return { sink, onSdkMessage, onTerminal }
+  const sink: TurnSink = { onRuntimeOutput, onTerminal }
+  return { sink, onRuntimeOutput, onTerminal }
 }
 
-// ─── makeSinkEvents 单测 ──────────────────────────────────────────────
-
 describe('makeSinkEvents', () => {
-  it('routes onMessage → sink.onSdkMessage', () => {
-    const { sink, onSdkMessage } = makeSink()
+  it('routes onOutput → sink.onRuntimeOutput', () => {
+    const { sink, onRuntimeOutput } = makeSink()
     const ev = makeSinkEvents(sink)
     const msg = asssistantMsg()
-    ev.onMessage?.(msg)
-    expect(onSdkMessage).toHaveBeenCalledWith(msg)
+    ev.onOutput?.({ raw: msg, normalized: [msg] })
+    expect(onRuntimeOutput).toHaveBeenCalledWith({ raw: msg, normalized: [msg] })
   })
 
   it('routes onTurnEnd(completed) → onTerminal(completed)', () => {
