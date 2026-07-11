@@ -165,7 +165,10 @@ function makeSession(opts: {
 async function drainMessages(session: CodeBuddyRuntimeSession): Promise<unknown[]> {
   const out: unknown[] = []
   try {
-    for await (const m of session.messages()) out.push(m)
+    for await (const output of session.messages()) {
+      const m = output.normalized[0]
+      if (m) out.push(m)
+    }
   } catch {
     /* ignore */
   }

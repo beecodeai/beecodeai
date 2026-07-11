@@ -169,7 +169,7 @@ describe('KimiCodeRuntimeSession', () => {
     const consumer = (async () => {
       for await (const output of session.messages()) {
         const msg = output.normalized[0] // v4.3 unwrap {
-        messages.push(msg as unknown as Record<string, unknown>)
+        if (msg) messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
 
@@ -224,7 +224,7 @@ describe('KimiCodeRuntimeSession', () => {
     const consumer = (async () => {
       for await (const output of session.messages()) {
         const msg = output.normalized[0] // v4.3 unwrap {
-        messages.push(msg as unknown as Record<string, unknown>)
+        if (msg) messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
 
@@ -280,7 +280,7 @@ describe('KimiCodeRuntimeSession', () => {
     const consumer = (async () => {
       for await (const output of session.messages()) {
         const msg = output.normalized[0] // v4.3 unwrap {
-        messages.push(msg as unknown as Record<string, unknown>)
+        if (msg) messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
 
@@ -296,9 +296,9 @@ describe('KimiCodeRuntimeSession', () => {
     expect(steerEmitted).toBe(true)
     expect(ks.steer).toHaveBeenCalled()
 
-    // 验证所有事件都通过 messages() 产出
+    // Verify all events emitted via messages()
     const hasToolUse = messages.some((m) => {
-      if (m.type !== 'assistant') return false
+      if (!m?.type || m.type !== 'assistant') return false
       const content = (m.message as Record<string, unknown>)?.content as
         | Array<Record<string, unknown>>
         | undefined
@@ -347,7 +347,7 @@ describe('KimiCodeRuntimeSession', () => {
     const consumer = (async () => {
       for await (const output of session.messages()) {
         const msg = output.normalized[0] // v4.3 unwrap {
-        messages.push(msg as unknown as Record<string, unknown>)
+        if (msg) messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
 
@@ -381,7 +381,7 @@ describe('KimiCodeRuntimeSession', () => {
     const consumer = (async () => {
       for await (const output of session.messages()) {
         const msg = output.normalized[0] // v4.3 unwrap {
-        messages.push(msg as unknown as Record<string, unknown>)
+        if (msg) messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
 
@@ -418,7 +418,7 @@ describe('KimiCodeRuntimeSession', () => {
     const consumer = (async () => {
       for await (const output of session.messages()) {
         const msg = output.normalized[0] // v4.3 unwrap {
-        messages.push(msg as unknown as Record<string, unknown>)
+        if (msg) messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
 
@@ -431,7 +431,7 @@ describe('KimiCodeRuntimeSession', () => {
 
     // 不应有 "Turn completed" success（只有 interrupted with terminal_reason）
     const successMsgs = messages.filter(
-      (m) => m.type === 'result' && m.subtype === 'success' && m.result === 'Turn completed',
+      (m) => m?.type === 'result' && m.subtype === 'success' && m.result === 'Turn completed',
     )
     expect(successMsgs.length).toBe(0)
 
@@ -464,7 +464,7 @@ describe('KimiCodeRuntimeSession', () => {
     const consumer = (async () => {
       for await (const output of session.messages()) {
         const msg = output.normalized[0] // v4.3 unwrap {
-        messages.push(msg as unknown as Record<string, unknown>)
+        if (msg) messages.push(msg as unknown as Record<string, unknown>)
       }
     })()
 
@@ -473,7 +473,7 @@ describe('KimiCodeRuntimeSession', () => {
 
     // 不应有 "Turn completed" success
     const successMsgs = messages.filter(
-      (m) => m.type === 'result' && m.subtype === 'success' && m.result === 'Turn completed',
+      (m) => m?.type === 'result' && m.subtype === 'success' && m.result === 'Turn completed',
     )
     expect(successMsgs.length).toBe(0)
 
