@@ -61,14 +61,35 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         return
       }
 
-      // 序列化 raw（safe: 处理 Error/BigInt/Buffer/cycle）
+      // 确定 content_type
+      const rawContentType = determineRawContentType(output.raw)
+
+      // Runtime user echo: only write raw (daemon already wrote user_prompt normalized)
+      if (rawContentType === 'user_prompt' && output.normalized.length > 0) {
+        // Check if this is runtime echo by examining normalized content
+        const firstNormalized = output.normalized[0] as Record<string, unknown>
+        if (firstNormalized?.type === 'user') {
+          // Echo: write only raw row, skip normalized
+          store.append(
+            {
+              runtimeType,
+              kind: 'raw',
+              contentType: rawContentType,
+              refSeq: null,
+              content: serializeRawForStoreSafe(output.raw),
+            },
+            [],
+          )
+          return
+        }
+      }
+
+      // 序列化 raw
       const rawContent = serializeRawForStoreSafe(output.raw)
 
       // 序列化 normalized entries
       const normalizedEntries = output.normalized.map((msg) => JSON.stringify(msg))
 
-      // 确定 content_type
-      const rawContentType = determineRawContentType(output.raw)
       const normalizedContentType = 'sdk_message'
 
       // 写入 store 事务
