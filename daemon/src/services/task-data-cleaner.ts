@@ -19,7 +19,7 @@
  * 生命周期：startTaskDataCleaner / stopTaskDataCleaner（幂等）。默认随 server 启动
  * （与 recurring 功能开关不同——数据生命周期清理应默认开）。
  */
-import { rmSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { isAbsolute, relative } from 'node:path'
 import { getDatabase } from '../db/database'
 import { listExpiredClosedTasks } from '../db/tasks'
@@ -43,19 +43,21 @@ export function safeTaskDataDir(taskId: string): string {
   return target
 }
 
-/** 删除单个 task 的数据目录（经安全校验）。 */
-export function deleteTaskData(taskId: string): void {
-  rmSync(safeTaskDataDir(taskId), { recursive: true, force: true })
+/** 删除单个 task 的数据目录（经安全校验）。异步删除，避免大 workdir 阻塞主线程。 */
+export async function deleteTaskData(taskId: string): Promise<void> {
+  await rm(safeTaskDataDir(taskId), { recursive: true, force: true })
 }
 
 /**
  * 单次清理：删除所有 closed_at + TTL 已过期的 task 数据目录。
  *
  * TTL<=0 视为禁用，直接返回。逐 task catch，失败只记日志。
+ * 异步删除（fs/promises.rm），避免整个 task root（含 git workdir/node_modules）
+ * 的递归删除阻塞 daemon 主线程。
  *
  * @param now 当前时间戳（ms），显式传入便于测试
  */
-export function runOnce(now: number): void {
+export async function runOnce(now: number): Promise<void> {
   const ttl = getTaskDataTtlMs()
   if (ttl <= 0) return
 
@@ -70,7 +72,7 @@ export function runOnce(now: number): void {
     const expired = listExpiredClosedTasks(db, cutoff)
     for (const task of expired) {
       try {
-        deleteTaskData(task.id)
+        await deleteTaskData(task.id)
         console.log(`[task-data-cleaner] Deleted data for closed task ${task.id}`)
       } catch (e) {
         console.error(`[task-data-cleaner] delete ${task.id} failed:`, e)
@@ -94,11 +96,9 @@ export function startTaskDataCleaner(intervalMs: number): void {
     return
   }
   timer = setInterval(() => {
-    try {
-      runOnce(Date.now())
-    } catch (e) {
+    void runOnce(Date.now()).catch((e) => {
       console.error('[task-data-cleaner] tick failed:', e)
-    }
+    })
   }, intervalMs)
   console.log(`[task-data-cleaner] Started (ttl=${ttl}ms interval=${intervalMs}ms)`)
 }

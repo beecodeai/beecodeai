@@ -110,7 +110,7 @@ describe('runOnce', () => {
     const dFresh = await seedTaskDir(fresh.id)
     const dOpen = await seedTaskDir(open.id)
 
-    runOnce(now)
+    await runOnce(now)
 
     expect(existsSync(dExpired)).toBe(false)
     expect(existsSync(dFresh)).toBe(true)
@@ -132,7 +132,7 @@ describe('runOnce', () => {
     db.update(schema.tasks).set({ closedAt: 1 }).where(eq(schema.tasks.id, t.id)).run()
 
     const dir = await seedTaskDir(t.id)
-    runOnce(Number.MAX_SAFE_INTEGER)
+    await runOnce(Number.MAX_SAFE_INTEGER)
 
     expect(existsSync(dir)).toBe(true)
   })
