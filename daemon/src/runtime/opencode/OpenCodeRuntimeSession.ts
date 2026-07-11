@@ -106,21 +106,22 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   }
 
   protected async doClose(): Promise<void> {
-    // 关闭 SSE pump（fire-and-forget: 持久流 return() 会挂住，用 abort + timeout 确保不阻塞）
+    // 先 abort → 关闭 server → SSE 连接自然断开，pump catch 因 abort 静默退出
     this.sseAborter?.abort()
     this.sseAborter = null
-    if (this.sseStream) {
-      // 不 await return() — 后台 for-await 持续读，return() 会无限等
-      Promise.race([this.sseStream.return(undefined), new Promise((r) => setTimeout(r, 2000))])
-        .catch(() => {
-          /* ignore cleanup errors */
-        })
-        .finally(() => {
-          this.sseStream = null
-        })
-    } else {
-      this.sseStream = null
+
+    // 关闭 server 实例（先于 SSE cleanup，server close 会断开底层连接，
+    // SSE for-await 自然抛错 → pump catch 检测到 abort → 静默退出，无 handle 泄漏）
+    if (this.serverInstance) {
+      try {
+        this.serverInstance.close()
+      } catch {
+        // ignore
+      }
     }
+
+    // SSE stream 清理（server 已关闭，连接已断，无需 await return）
+    this.sseStream = null
 
     // 清理 V2 config 目录
     if (this.v2ConfigDir) {
@@ -129,15 +130,6 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
         rmSync(this.v2ConfigDir, { recursive: true, force: true })
       } catch {
         // best-effort
-      }
-    }
-
-    // 关闭 server 实例
-    if (this.serverInstance) {
-      try {
-        this.serverInstance.close()
-      } catch {
-        // ignore
       }
     }
   }

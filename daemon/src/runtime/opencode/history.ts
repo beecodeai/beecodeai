@@ -97,13 +97,19 @@ export async function getOpenCodeHistoryV2(
       session: {
         messages: (p: {
           sessionID: string
+          order?: 'asc' | 'desc'
+          limit?: number
+          cursor?: string
         }) => Promise<{ data?: { data?: Array<Record<string, unknown>> } }>
       }
     }
   },
   opencodeSessionId: string,
 ): Promise<SDKMessage[]> {
-  const response = await client.v2.session.messages({ sessionID: opencodeSessionId })
+  const response = await client.v2.session.messages({
+    sessionID: opencodeSessionId,
+    order: 'asc',
+  })
   const messages = response.data?.data ?? []
   const result: SDKMessage[] = []
 
