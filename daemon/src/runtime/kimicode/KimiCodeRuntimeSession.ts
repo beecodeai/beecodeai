@@ -1,25 +1,20 @@
 /**
- * KimiCodeRuntimeSession — IRuntimeSession 的 Kimi Code SDK 实现
+ * KimiCodeRuntimeSession — TurnOrientedSession 的 Kimi Code SDK 实现
  *
- * 适配模式：拉-驱-推 循环
- *   for await (userMsg of input) → session.prompt() → onEvent → EventQueue → yield
+ * 继承 TurnOrientedSession 共享基类，实现 4 个原语：
+ *   launchTurn / steer / doInterrupt / doClose
  *
- * Kimi SDK 的 onEvent 是 push 模式回调，通过 EventQueue 桥接为 pull 模式的
- * AsyncGenerator。每个 turn 消费事件队列直到 turn.ended。
+ * 基类提供：prompt() 状态机分发、持久 outQueue + messages()、interrupt()/close() 模板。
  *
- * delta 按 messageId 分桶累积，turn.ended 时逐条 flush 全量文本/思考。
+ * Session 级持久 event pump：首次 launchTurn() 或 steer() 时 idempotent 启动，
+ * 通过 session.onEvent() 订阅 + EventQueue 桥接，持续处理事件直到 session 关闭。
+ * steer 注入后新事件通过同一 onEvent 订阅产出，pump 不停止。
+ *
+ * delta 按 turn 内单桶累积，turn.ended 时 flush 全量文本/思考。
  */
 
-import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { SessionStatus } from '../../session/sdk-adapter'
-import type {
-  IRuntimeSession,
-  PromptResult,
-  RuntimeContextUsageResult,
-  RuntimeInput,
-} from '../interface'
-import { combinedInputSource } from '../shared/combined-input'
-import { InputInbox } from '../shared/input-inbox'
+import type { RuntimeContextUsageResult } from '../interface'
+import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 import { convertEvent, getDeltaText, type KimiEvent } from './converter'
 
@@ -29,6 +24,7 @@ export interface KimiSession {
   onEvent(listener: (event: KimiEvent) => void): () => void
   setApprovalHandler(handler: ((req: unknown) => { decision: string }) | undefined): void
   prompt(input: string): Promise<void>
+  steer(input: string): Promise<void>
   cancel(): Promise<void>
   getUsage(): Promise<{ total?: { input_tokens?: number; output_tokens?: number } } | undefined>
   getStatus?(): Promise<{
@@ -85,7 +81,7 @@ class EventQueue<T> {
   }
 }
 
-// ─── 累积 buffer ────────────────────────────────────────────────────
+// ─── 累积 buffer ───────────────────────────────��────────────────────
 
 /** delta 事件无 messageId（仅 turnId），按 turn 内单桶累积 */
 interface TurnBuffer {
@@ -98,205 +94,42 @@ export interface KimiSessionInit {
   sessionId: string
   harness: KimiHarness
   session: KimiSession
-  /** Model 名称（用于 system/init 消息） */
-  model: string
-  input?: AsyncIterable<SDKUserMessage>
 }
 
-// ─── KimiCodeRuntimeSession ──────────────────────────────────────────
+// ─── KimiCodeRuntimeSession ───────────────────────────────��──────────
 
-export class KimiCodeRuntimeSession implements IRuntimeSession {
+export class KimiCodeRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
   private readonly harness: KimiHarness
   private readonly session: KimiSession
-  private readonly model: string
-  input?: AsyncIterable<SDKUserMessage>
-  readonly #inputQueue = new InputInbox<SDKUserMessage>()
-  #legacyInput?: AsyncIterable<SDKUserMessage>
-  private _status: SessionStatus = 'idle'
-  private _lastTurnAt: number | undefined
-  private _interrupted = false
+
+  // event pump 相关
+  private eventQueue?: EventQueue<KimiEvent>
+  private unsubEvents?: () => void
+  private pumpStarted = false
+  private pumpPromise?: Promise<void>
 
   constructor(init: KimiSessionInit) {
+    super()
     this.sessionId = init.sessionId
     this.harness = init.harness
     this.session = init.session
-    this.model = init.model
-    this.#legacyInput = init.input
   }
 
-  get status(): SessionStatus {
-    return this._status
+  // ─── TurnOrientedSession 原语 ─────────────────────────────────
+
+  protected async launchTurn(text: string): Promise<void> {
+    this.ensurePumpStarted()
+    await this.session.prompt(text)
   }
 
-  get lastTurnStartedAt(): number | undefined {
-    return this._lastTurnAt
+  protected async steer(text: string): Promise<boolean> {
+    this.ensurePumpStarted()
+    await this.session.steer(text)
+    return true
   }
 
-  /** 标记 turn 开始（registry 调用） */
-  markTurnStart(): void {
-    if (this._status === 'dead' || this._status === 'closing') return
-    this._status = 'turn-running'
-    this._lastTurnAt = Date.now()
-    this._interrupted = false
-  }
-
-  // ─── IRuntimeSession: prompt() ──────────────────────────────
-
-  async prompt(input: RuntimeInput): Promise<PromptResult> {
-    await this.#inputQueue.push({
-      type: 'user',
-      message: { role: 'user', content: input.text },
-      parent_tool_use_id: null,
-    } as unknown as SDKUserMessage)
-    return { disposition: 'started-turn' }
-  }
-
-  // ─── IRuntimeSession 方法 ────────────────────────────────────
-
-  async *messages(): AsyncGenerator<SDKMessage> {
-    // 1. 订阅事件
-    const eventQueue = new EventQueue<KimiEvent>()
-    const unsub = this.session.onEvent((event) => eventQueue.push(event))
-
-    // 2. 自动 approve（YOLO 模式）
-    this.session.setApprovalHandler(() => ({ decision: 'approved' }))
-
-    // 3. 开始 agent 循环
-    try {
-      for await (const userMsg of combinedInputSource(this.#legacyInput, this.#inputQueue)) {
-        const text = extractTextContent(userMsg)
-        if (!text) continue
-
-        // 开始 turn
-        this._status = 'turn-running'
-        this._lastTurnAt = Date.now()
-
-        // 发送 prompt（fire-and-forget）
-        await this.session.prompt(text)
-
-        // 消费事件直到 turn 结束
-        let turnEnded = false
-        const buf: TurnBuffer = { text: '', thinking: '' }
-
-        for await (const event of eventQueue) {
-          const type = typeof event.type === 'string' ? event.type : ''
-
-          // 错误事件优先处理：即使 turnEnded=true，error 也必须暴露
-          if (type === 'error') {
-            const errMsg = typeof event.message === 'string' ? event.message : 'Kimi Code error'
-            yield toSDKMessage({
-              type: 'result',
-              status: 'error',
-              text: errMsg,
-            })
-            this._status = 'dead'
-            return
-          }
-
-          if (turnEnded) break
-
-          switch (type) {
-            // ── delta：累积（无 messageId，按 turn 内单桶）──
-            case 'assistant.delta': {
-              buf.text += getDeltaText(event)
-              break
-            }
-
-            case 'thinking.delta': {
-              buf.thinking += getDeltaText(event)
-              break
-            }
-
-            // ── turn 结束：flush + result ──
-            case 'turn.ended': {
-              if (buf.thinking) {
-                yield toSDKMessage({ type: 'thinking', content: buf.thinking })
-              }
-              if (buf.text) {
-                yield toSDKMessage({ type: 'text', content: buf.text })
-              }
-              let usage: unknown
-              try {
-                const u = await this.session.getUsage()
-                if (u?.total) usage = u.total
-              } catch {
-                // getUsage 失败不影响主流程
-              }
-              yield toSDKMessage({
-                type: 'result',
-                status: 'success',
-                text: 'Turn completed',
-                usage,
-              })
-              turnEnded = true
-              // 不立即 break：turn.ended 后可能还有队列中的 error
-              break
-            }
-
-            // ── 中断 ──
-            case 'turn.step.interrupted': {
-              if (this._interrupted) {
-                yield toSDKMessage({ type: 'interrupted' })
-                turnEnded = true
-                break
-              }
-              const errMsg = getErrorMessage(event)
-              if (errMsg) {
-                yield toSDKMessage({
-                  type: 'result',
-                  status: 'error',
-                  text: errMsg,
-                })
-                this._status = 'dead'
-                return
-              }
-              break
-            }
-
-            // ── 错误 ──
-            case 'error': {
-              const errMsg = getErrorMessage(event) || 'Kimi Code error'
-              yield toSDKMessage({
-                type: 'result',
-                status: 'error',
-                text: errMsg,
-              })
-              this._status = 'dead'
-              return
-            }
-
-            // ── 其他事件走 converter ──
-            default: {
-              const rms = convertEvent(event)
-              for (const rm of rms) {
-                yield toSDKMessage(rm)
-              }
-              break
-            }
-          }
-
-          // switch 之后检查：turnEnded 时 break for-await 循环
-          // 必须在 switch 之后，不能放在 for-await 顶部（因为 for-await
-          // 每次迭代先调用 eventQueue.next() 再进入循环体，顶部检查无法
-          // 阻止 next() 调用导致的永久等待）。
-          if (turnEnded) break
-        }
-
-        if (this._status === 'turn-running') {
-          this._status = 'idle'
-        }
-        this._interrupted = false
-      }
-    } finally {
-      unsub()
-      this.#inputQueue.close()
-    }
-  }
-
-  async interrupt(): Promise<void> {
-    if (this._status !== 'turn-running') return
-    this._interrupted = true
+  protected async doInterrupt(): Promise<void> {
     try {
       await this.session.cancel()
     } catch {
@@ -304,21 +137,32 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
     }
   }
 
-  async close(): Promise<void> {
-    if (this._status === 'dead') return
-    this._status = 'closing'
-    this.#inputQueue.close()
+  protected async doClose(): Promise<void> {
+    // 关闭 event pump
+    this.eventQueue?.close()
+    this.unsubEvents?.()
+
+    // 等待 pump 结束
+    try {
+      await this.pumpPromise
+    } catch {
+      // pump 可能已经以错误结束
+    }
+
+    // 关闭 SDK 资源
     try {
       await this.session.close()
     } catch {
-      // ignore close errors
+      // ignore
     }
     try {
       await this.harness.close()
     } catch {
-      // ignore close errors
+      // ignore
     }
   }
+
+  // ─── context usage ────────────────────────────────────────────
 
   /** 获取当前上下文窗口用量（映射 getStatus） */
   async getContextUsage(): Promise<RuntimeContextUsageResult> {
@@ -351,6 +195,141 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
       }
     }
   }
+
+  // ─── event pump（idempotent 启动）─────────────────────────────
+
+  /**
+   * 确保 event pump 已启动（幂等）。
+   * 在首次 launchTurn() 或 steer() 调用时触发，
+   * 不依赖 LongLivedSession 的启动顺序。
+   */
+  private ensurePumpStarted(): void {
+    if (this.pumpStarted) return
+    this.pumpStarted = true
+
+    const queue = new EventQueue<KimiEvent>()
+    this.eventQueue = queue
+    this.unsubEvents = this.session.onEvent((event) => queue.push(event))
+    this.session.setApprovalHandler(() => ({ decision: 'approved' }))
+
+    // 启动 event pump（fire-and-forget，内部 catch 所有错误）
+    this.pumpPromise = this.runEventPump(queue)
+  }
+
+  /**
+   * Session 级持久 event pump。
+   *
+   * 持续处理事件直到 eventQueue 关闭（doClose 触发）。
+   * turn.ended 时 flush buffer + push result + markTurnEnded + reset buffer，
+   * 不结束循环——steer 注入后同一 turn 可能继续产出事件，
+   * turn 完全结束后可能有新 turn 产生新事件。
+   */
+  private async runEventPump(queue: EventQueue<KimiEvent>): Promise<void> {
+    const buf: TurnBuffer = { text: '', thinking: '' }
+
+    try {
+      for await (const event of queue) {
+        const type = typeof event.type === 'string' ? event.type : ''
+
+        switch (type) {
+          // ── delta：累积 ──
+          case 'assistant.delta': {
+            buf.text += getDeltaText(event)
+            break
+          }
+
+          case 'thinking.delta': {
+            buf.thinking += getDeltaText(event)
+            break
+          }
+
+          // ── turn 结束：flush + result + 继续 ──
+          case 'turn.ended': {
+            if (buf.thinking) {
+              this.pushOutput(toSDKMessage({ type: 'thinking', content: buf.thinking }))
+            }
+            if (buf.text) {
+              this.pushOutput(toSDKMessage({ type: 'text', content: buf.text }))
+            }
+            let usage: unknown
+            try {
+              const u = await this.session.getUsage()
+              if (u?.total) usage = u.total
+            } catch {
+              // getUsage 失败不影响主流程
+            }
+            this.pushOutput(
+              toSDKMessage({
+                type: 'result',
+                status: 'success',
+                text: 'Turn completed',
+                usage,
+              }),
+            )
+            this.markTurnEnded()
+            buf.text = ''
+            buf.thinking = ''
+            break
+          }
+
+          // ── 错误：产出 error result + mark dead + 退出 ──
+          case 'error': {
+            const errMsg = getErrorMessage(event) || 'Kimi Code error'
+            this.pushOutput(
+              toSDKMessage({
+                type: 'result',
+                status: 'error',
+                text: errMsg,
+              }),
+            )
+            this.markDead()
+            return
+          }
+
+          // ── 中断 ──
+          case 'turn.step.interrupted': {
+            // 有 error message → SDK 错误（非用户主动中断）
+            const errMsg = getErrorMessage(event)
+            if (errMsg) {
+              this.pushOutput(
+                toSDKMessage({
+                  type: 'result',
+                  status: 'error',
+                  text: errMsg,
+                }),
+              )
+              this.markDead()
+              return
+            }
+            // 纯用户中断 → 产出 interrupted + flush buffer
+            this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+            if (buf.thinking) {
+              this.pushOutput(toSDKMessage({ type: 'thinking', content: buf.thinking }))
+            }
+            if (buf.text) {
+              this.pushOutput(toSDKMessage({ type: 'text', content: buf.text }))
+            }
+            this.markTurnEnded()
+            buf.text = ''
+            buf.thinking = ''
+            break
+          }
+
+          // ── 其他事件走 converter ──
+          default: {
+            const rms = convertEvent(event)
+            for (const rm of rms) {
+              this.pushOutput(toSDKMessage(rm))
+            }
+            break
+          }
+        }
+      }
+    } finally {
+      // pump 自然结束（queue closed）—— 确保资源清理
+      this.unsubEvents?.()
+    }
+  }
 }
 
 function getErrorMessage(event: KimiEvent): string | undefined {
@@ -362,30 +341,4 @@ function getErrorMessage(event: KimiEvent): string | undefined {
     if (typeof error.message === 'string' && error.message) return error.message
   }
   return undefined
-}
-
-// ─── helpers ────────────────────────────────────────────────────────
-
-/**
- * 从 SDKUserMessage 中提取纯文本内容。
- * 取 text block 的文本内容，跳过 tool_result 等非文本内容。
- */
-function extractTextContent(msg: SDKUserMessage): string {
-  const content = (msg as unknown as Record<string, unknown>)?.message as
-    | Record<string, unknown>
-    | undefined
-  if (!content) return ''
-  const msgContent = content.content
-  if (typeof msgContent === 'string') return msgContent
-  if (!Array.isArray(msgContent)) return ''
-
-  const parts: string[] = []
-  for (const block of msgContent) {
-    if (block && typeof block === 'object' && 'type' in block) {
-      if (block.type === 'text' && 'text' in block) {
-        parts.push(block.text as string)
-      }
-    }
-  }
-  return parts.join('\n')
 }
