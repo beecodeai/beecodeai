@@ -339,30 +339,21 @@ export class SessionRegistry {
     if (!entry?.store || rawSeq <= 0) return
     try {
       const normContent = JSON.stringify({ type: 'user', message: { role: 'user', content: text } })
-      const result = entry.store.append(
+      const seqs = entry.store.appendNormalized(rawSeq, [
         {
           runtimeType: entry.runtimeType,
-          kind: 'raw',
-          contentType: 'user_prompt_accepted',
-          refSeq: null,
-          content: '{}',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: rawSeq,
+          content: normContent,
         },
-        [
-          {
-            runtimeType: entry.runtimeType,
-            kind: 'normalized',
-            contentType: 'sdk_message',
-            refSeq: rawSeq,
-            content: normContent,
-          },
-        ],
-      )
+      ])
       const timestamp = Date.now()
       const userSdkMessage = {
         type: 'user' as const,
         message: { role: 'user' as const, content: text },
       }
-      for (const seq of result.normalizedSeqs) {
+      for (const seq of seqs) {
         entry.buffer.broadcast({
           seq,
           sessionId,

@@ -42,30 +42,13 @@ export interface ListNormalizedPageResult {
 // ─── Store 接口 ──────────────────────────────────────────────────────
 
 export interface IMessageStore {
-  /**
-   * 追加一条 raw + 0..N 条 normalized。
-   * 事务内写入，提交后返回分配的 seq。
-   */
   append(raw: AppendEntry, normalized: AppendEntry[]): AppendResult
 
-  /**
-   * 分页查询 normalized 消息（倒序翻页）。
-   * beforeSeq: 翻页锚点；limit: 每页条数。
-   */
+  /** 在已有 raw 行后追加 normalized 行（ref_seq 指向 rawSeq，不创建新 raw） */
+  appendNormalized(rawSeq: number, normalized: AppendEntry[]): number[]
+
   listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult
-
-  /**
-   * 查询 seq > afterSeq 的所有 normalized 消息。
-   * 用于 WS subscribe replay。
-   */
   listNormalizedAfter(afterSeq: number): SessionMessage[]
-
-  /**
-   * 获取当前 store 中的最大 seq（含 raw 行）。
-   * 用于 snapshotSeq。
-   */
   maxSeq(): number
-
-  /** 关闭 store 连接 */
   close(): void
 }
