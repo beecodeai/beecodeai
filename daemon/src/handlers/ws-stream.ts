@@ -251,7 +251,7 @@ async function handleSubscribe(
 
   // ── subscribe-first：先挂 listener，再读 store replay，再 flush ──
 
-  // Stage 1: 如果有 live entry，先挂 listener 进 queue（避免读 store 期间漏事件）
+  // Stage 1: 如果有 live entry，先挂 listener 进 queue
   const bufferedLiveEvents: SequencedEvent[] = []
   let liveListener: ((event: SequencedEvent) => void) | null = null
   const buffer = entry?.buffer
@@ -263,35 +263,55 @@ async function handleSubscribe(
     buffer.addListener(liveListener)
   }
 
-  // Stage 2: 读 store replay（kind='normalized', seq > lastSeq）
+  // Stage 2: 读 store replay。无 live entry 时从 disk 打开 store
   const replayMessages: SequencedEvent[] = []
-  const store = entry?.store
+  let store = entry?.store
+
+  // 无 live entry 但 DB session 存在：从 disk 打开 store 读取
+  if (!store && session.task_id) {
+    try {
+      const { join } = await import('node:path')
+      const { taskSessionsDir } = await import('../services/task-paths')
+      const { getOrCreateStore } = await import('../session/message-store/sqlite-store')
+      const storePath = join(taskSessionsDir(session.task_id), `${sessionId}.sqlite`)
+      store = getOrCreateStore(sessionId, storePath)
+    } catch (err) {
+      console.warn(`[stream-ws] failed to open store for replay ${sessionId}:`, err)
+    }
+  }
+
   if (store) {
     try {
       const msgs = store.listNormalizedAfter(effectiveLastSeq)
       const timestamp = Date.now()
       for (const msg of msgs) {
-        // Determine event kind from content_type
         if (msg.contentType === 'session_terminated') {
+          let reason: 'dead' | 'closed' = 'closed'
+          let error: { code: string; message: string } | undefined
+          try {
+            const parsed = msg.content as Record<string, unknown>
+            if (parsed?.reason === 'dead') reason = 'dead'
+            if (parsed?.code || parsed?.message) {
+              error = {
+                code: (parsed.code as string) || 'UNKNOWN',
+                message: (parsed.message as string) || '',
+              }
+            }
+          } catch {
+            // fallback to closed
+          }
           replayMessages.push({
             seq: msg.seq,
             sessionId,
             timestamp,
-            event: {
-              kind: 'terminal',
-              reason: 'closed',
-              sessionId,
-            },
+            event: { kind: 'terminal', reason, sessionId, error },
           })
         } else {
           replayMessages.push({
             seq: msg.seq,
             sessionId,
             timestamp,
-            event: {
-              kind: 'sdk',
-              data: msg.content as SDKMessage,
-            },
+            event: { kind: 'sdk', data: msg.content as SDKMessage },
           })
         }
       }
@@ -301,12 +321,13 @@ async function handleSubscribe(
   }
 
   // 发送 subscribe-response.ok
+  const status: string = buffer ? subscribedStatusFor(entry!.status) : store ? 'ended' : 'idle'
   ws.send(
     JSON.stringify({
       type: 'subscribe-response',
       requestId,
       ok: true,
-      result: { status: buffer ? subscribedStatusFor(entry!.status) : ('ended' as const) },
+      result: { status },
     }),
   )
 
@@ -330,12 +351,12 @@ async function handleSubscribe(
     buffer.removeListener(liveListener)
   }
 
-  // If buffer is completed or no live entry, done
+  // No live entry or buffer completed → replay only
   if (!buffer || buffer.completed) {
     return
   }
 
-  // Switch to direct listener
+  // Switch to direct listener for live events
   const directListener = (event: SequencedEvent) => {
     if (ws.readyState === WebSocket.OPEN) {
       sendStreamEvent(ws, event)
