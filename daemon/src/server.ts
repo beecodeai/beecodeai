@@ -112,6 +112,37 @@ export class AgentServer {
         console.error(`[server] Failed to clean up dead session ${sessionId}:`, e)
       }
     }
+    // 运行中 turn 出错（如 Provider 400 / 模型不支持图片）：把错误写进任务评论，
+    // 让用户看到明确错误而非会话静默卡死。session 不在此关闭（历史可能已污染，交由用户/上层决策）。
+    // 与 onSessionDead 互斥：本回调在 "turn 正常结束但结果错误" 时触发，不抛异常。
+    registryOpts.onTurnError = (sessionId, error) => {
+      try {
+        const db = getDatabase()
+        const session = getSession(db, sessionId)
+        const taskId = session?.task_id
+        const agentId = session?.agent_id
+        if (taskId) {
+          void handleTaskEvent(
+            {
+              id: 0,
+              task_id: taskId,
+              type: 'comment',
+              author_id: null,
+              author_type: 'system',
+              author_task_id: null,
+              created_at: Date.now(),
+              content: `❌ Agent session 运行出错 (Agent: ${agentId})：${error.message}`,
+            },
+            { skipReopen: true },
+          ).catch(() => {
+            /* best-effort */
+          })
+        }
+        console.error(`[server] session ${sessionId} turn error: ${error.message}`)
+      } catch (e) {
+        console.error(`[server] Failed to report turn error for ${sessionId}:`, e)
+      }
+    }
     // 显式关闭或 idle 超时关闭时设置 ended_at + 广播
     registryOpts.onSessionClosed = (sessionId) => {
       try {

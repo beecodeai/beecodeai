@@ -20,11 +20,32 @@ import type {
 
 export type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
 
+/**
+ * 从 result/error 消息中提取可读错误文本。
+ *
+ * result 消息的错误文本可能位于：
+ *  - errors[0]（CodeBuddy 400 / ExecutionError 会写入，含原始 provider 错误）
+ *  - result（toSDKMessage 的 text 字段）
+ * 优先取 errors[0]，缺失时回退 result，保证日志/任务评论能保留原始 Provider 错误
+ * （如 HTTP 400 "unknown variant image_url, expected text"）。
+ */
+function extractErrorMessage(msg: { result?: unknown; errors?: unknown }): string | undefined {
+  const errors = (msg as { errors?: unknown }).errors
+  if (Array.isArray(errors) && errors.length > 0) {
+    const first = errors[0]
+    if (typeof first === 'string' && first.length > 0) return first
+    if (first != null) return String(first)
+  }
+  const result = msg.result
+  if (typeof result === 'string' && result.length > 0) return result
+  return undefined
+}
+
 export interface SessionEvents {
   /** 单条 SDK 消息到达（不区分 turn 边界，由调用方根据消息类型判别） */
   onMessage: (msg: SDKMessage) => void
   /** turn 结束（收到 SDKResultMessage 后） */
-  onTurnEnd: (info: { status: 'completed' | 'turn-error' }) => void
+  onTurnEnd: (info: { status: 'completed' | 'turn-error'; errorMessage?: string }) => void
   /** SDK 子进程异常退出 / for-await 抛出，session 不可用 */
   onDead: (err: unknown) => void
 }
@@ -86,7 +107,12 @@ export class LongLivedSession implements IRuntimeSession {
             this._status = 'idle'
           }
           this._lastTurnAt = undefined
-          this.events.onTurnEnd?.({ status })
+          this.events.onTurnEnd?.({
+            status,
+            errorMessage: isError
+              ? extractErrorMessage(m as { result?: unknown; errors?: unknown })
+              : undefined,
+          })
         }
         yield msg
       }

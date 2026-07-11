@@ -47,6 +47,13 @@ export interface SessionRegistryOptions {
    */
   onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
   /**
+   * 运行中 turn 出错回调（如 Provider 返回 400、模型不支持图片等）。
+   * 由上层（server.ts）注册，用于把错误写进任务评论，避免用户只看到会话卡死。
+   * 与 onSessionDead 互斥：onTurnError 是"turn 正常结束但结果错误"；
+   * onSessionDead 是"consumer 抛异常 / session 不可用"。
+   */
+  onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
+  /**
    * Session 关闭回调（显式 close 或 idle 超时关闭时触发）。
    * 由上层（server.ts）注册，用于设置 ended_at 并广播。
    * 与 onSessionDead 互斥：SDK 死亡走 onSessionDead，正常关闭走 onSessionClosed。

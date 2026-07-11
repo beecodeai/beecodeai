@@ -11,7 +11,7 @@ import type { SessionEvents } from './sdk-adapter'
 
 export type TerminalInfo =
   | { status: 'completed' }
-  | { status: 'turn-error' }
+  | { status: 'turn-error'; errorMessage?: string }
   | {
       status: 'error'
       error: { code: string; message: string }
@@ -38,7 +38,8 @@ function pickErrCode(err: unknown): string {
 export function makeSinkEvents(sink: TurnSink): Partial<SessionEvents> {
   return {
     onMessage: (msg) => sink.onSdkMessage(msg),
-    onTurnEnd: ({ status }) => sink.onTerminal({ status }),
+    onTurnEnd: ({ status, errorMessage }) =>
+      sink.onTerminal(status === 'turn-error' ? { status, errorMessage } : { status }),
     onDead: (err) =>
       sink.onTerminal({
         status: 'error',
