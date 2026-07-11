@@ -171,11 +171,14 @@ export function startPromptDriver(
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
 
+        // Write user prompt before prompt() to maintain seq order.
+        // If prompt() fails, the stored normalized is benign — no assistant
+        // response follows, and the client handles orphan user messages.
+        registry.writeUserPrompt(sessionId, batch.text)
         const result = await session.prompt({ text: batch.text })
 
-        // accepted → write user_prompt + commit 水位 + mark turn running
+        // accepted → commit 水位 + mark turn running
         if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
-          registry.writeUserPrompt(sessionId, batch.text)
           batch.commit()
           registry.markTurnRunning(sessionId)
         }
