@@ -32,6 +32,8 @@ interface MockQueryConfig {
   connectRejects?: boolean
   /** streamInput 是否 reject（模拟 mid-turn 通道断裂） */
   streamInputRejects?: boolean
+  /** 迭代器在未产出 result 时直接抛错（非 interrupt，模拟 CLI 运行期异常） */
+  iteratorThrows?: string
 }
 
 let mockConfig: MockQueryConfig = {}
@@ -50,11 +52,14 @@ beforeEach(() => {
 
 interface FakeQuery {
   prompt?: string
-  transport: { process?: { pid?: number } }
+  transport: { process?: { pid?: number }; close: ReturnType<typeof vi.fn> }
   connect: ReturnType<typeof vi.fn>
   streamInput: ReturnType<typeof vi.fn>
   interrupt: ReturnType<typeof vi.fn>
   return: ReturnType<typeof vi.fn>
+  /** 真实 SDK 的私有 cleanup()：释放 session lock + 关闭 transport。
+   *  这里模拟为调用 transport.close()，用于断言资源是否被真正释放。 */
+  cleanup: ReturnType<typeof vi.fn>
   /** interrupt() 置位并放行挂起的迭代器，使其 throw，模拟 SDK 中断抛 ExecutionError */
   _interrupted?: boolean
   _interruptPromise?: Promise<void>
@@ -68,9 +73,13 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
   const interruptPromise = new Promise<void>((resolve) => {
     interruptResolve = resolve
   })
+  const transport: FakeQuery['transport'] = {
+    ...(cfg.pid !== undefined ? { process: { pid: cfg.pid } } : {}),
+    close: vi.fn(),
+  }
   const q: FakeQuery = {
     prompt: params.prompt,
-    transport: cfg.pid !== undefined ? { process: { pid: cfg.pid } } : {},
+    transport,
     connect: vi.fn().mockImplementation(() => {
       if (cfg.connectRejects && connectCount++ === 0) {
         return Promise.reject(new Error('resume session not found'))
@@ -85,7 +94,10 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
       interruptResolve?.()
       return Promise.resolve(undefined)
     }),
-    return: vi.fn().mockResolvedValue(undefined),
+    return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
+    cleanup: vi.fn().mockImplementation(function (this: FakeQuery) {
+      this.transport.close()
+    }),
     _interruptPromise: interruptPromise,
     _interruptResolve: interruptResolve,
   }
@@ -99,8 +111,9 @@ function makeFakeQuery(params: { prompt?: string }): FakeQuery {
       if ((m as { type: string }).type === 'result') ended = true
     }
     if (ended) return
-    // running（无 result）：挂起直到 interrupt 信号；被中断后 throw，
+    // running（无 result）：默认挂起直到 interrupt 信号；被中断后 throw，
     // 等价 CLI 收到 interrupt 后以 ExecutionError 形式抛错（不 yield error result）
+    if (cfg.iteratorThrows) throw new Error(cfg.iteratorThrows)
     await this._interruptPromise
     throw new Error('ExecutionError: session interrupted')
   }.bind(q)
@@ -202,6 +215,9 @@ describe('CodeBuddyRuntimeSession V1 — PID attach', () => {
 
     expect(scope.attachPid).not.toHaveBeenCalled()
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('PID not available'))
+    // fail-closed：未挂入 cgroup 的 CLI 必须真正关闭（而非仅 interrupt）
+    const failedQ = mockQuery.mock.results[0].value as FakeQuery
+    expect(failedQ.transport.close).toHaveBeenCalled()
     errorSpy.mockRestore()
   })
 
@@ -216,6 +232,9 @@ describe('CodeBuddyRuntimeSession V1 — PID attach', () => {
 
     expect(scope.attachPid).toHaveBeenCalledOnce()
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('attachPid failed'))
+    // fail-closed：attach 失败的 CLI 必须真正关闭
+    const failedQ = mockQuery.mock.results[0].value as FakeQuery
+    expect(failedQ.transport.close).toHaveBeenCalled()
     errorSpy.mockRestore()
   })
 
@@ -299,6 +318,10 @@ describe('CodeBuddyRuntimeSession V1 — PID attach', () => {
     // fallback 后暴露的 session id 已更新为真实生效值，并持久化到 DB
     expect(session.codebuddySessionId).toBe('sess-1')
     expect(persistSpy).toHaveBeenCalledWith('sess-1')
+    // 关键：resume 失败被替换掉的旧 query 必须真正关闭（cleanup → transport.close），
+    // 否则 CLI 子进程 + session lock 泄漏（下次 resume 报 "already in use"）
+    const failedQuery = mockQuery.mock.results[0].value as FakeQuery
+    expect(failedQuery.transport.close).toHaveBeenCalled()
     warnSpy.mockRestore()
   })
 })
@@ -476,10 +499,70 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
           (m as { is_error?: boolean }).is_error === true,
       ),
     ).toBe(true)
+    // 异常路径同样必须真正关闭 CLI（而非仅 interrupt 留着泄漏）
+    const brokenQ = mockQuery.mock.results[0].value as FakeQuery
+    expect(brokenQ.transport.close).toHaveBeenCalled()
 
     // session 已 dead，后续 prompt 被 dropped（不再假装 running）
     const after = await session.prompt({ text: 'x' })
     expect(after.disposition).toBe('dropped')
     expect(after.reason).toBe('session-dead')
+  })
+
+  it('session.close() 释放 active query 资源（closeQuery → transport.close）', async () => {
+    mockConfig = { pid: 12345 }
+    const scope = mockScope()
+    const session = makeSession({ scope })
+
+    const drained = drainMessages(session)
+    await session.prompt({ text: 'turn 1' })
+    await tick()
+    // 显式关闭 session → doClose 必须真正关闭 CLI（而非仅 interrupt 留泄漏）
+    await session.close()
+    await drained
+
+    const activeQ = mockQuery.mock.results[0].value as FakeQuery
+    expect(activeQ.transport.close).toHaveBeenCalled()
+  })
+
+  it('query 迭代抛非中断错误 → markDead 且真正关闭 CLI（transport.close）', async () => {
+    // 不产出 result（只给 assistant），且迭代器直接抛运行期异常（非用户 interrupt）。
+    // 注意：必须提供 messages 且不含 result，否则会落到默认 success result 直接正常结束。
+    mockConfig = {
+      pid: 12345,
+      messages: [
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
+        },
+      ],
+      iteratorThrows: 'CLI crashed: ECONNRESET',
+    }
+    const scope = mockScope()
+    const session = makeSession({ scope })
+
+    const drained = drainMessages(session)
+    await session.prompt({ text: 'turn 1' })
+    await tick(60) // 等待后台迭代器抛错 → catch → markDead + closeQuery
+
+    const out = await drained
+    // 运行期异常 → error_during_execution（非 interrupted）
+    expect(
+      out.some(
+        (m) =>
+          (m as { type: string }).type === 'result' &&
+          (m as { subtype?: string }).subtype === 'error_during_execution',
+      ),
+    ).toBe(true)
+    expect(
+      out.some(
+        (m) =>
+          (m as { type: string }).type === 'result' &&
+          (m as { terminal_reason?: string }).terminal_reason === 'aborted_streaming',
+      ),
+    ).toBe(false)
+    // 异常路径必须真正关闭 CLI
+    const erroredQ = mockQuery.mock.results[0].value as FakeQuery
+    expect(erroredQ.transport.close).toHaveBeenCalled()
   })
 })

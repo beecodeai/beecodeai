@@ -95,6 +95,10 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         console.warn(
           `[codebuddy] resume failed for session ${this.sessionId}, falling back to new session: ${String(err)}`,
         )
+        // 先关闭失败的旧 query：SDK 仅在迭代 finally 调私有 cleanup() 才释放
+        // session lock / 关闭 transport；此处迭代未启动，必须手动 closeQuery，
+        // 否则残留 CLI 子进程 + session lock（下次 resume 报 "already in use"）。
+        await this.closeQuery(query)
         this.currentMode = 'new'
         query = this.createQuery(text)
         this.activeQuery = query
@@ -114,14 +118,16 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
           console.error(
             `[codebuddy] attachPid failed for session ${this.sessionId} (pid=${pid}): ${String(attachErr)}, failing closed`,
           )
-          await this.safeReturn(query)
+          // fail-closed：必须真正关闭 CLI（而非仅 interrupt），否则未挂入 cgroup 的
+          // 子进程泄漏。
+          await this.closeQuery(query)
           throw attachErr
         }
       } else {
         console.error(
           `[codebuddy] PID not available for session ${this.sessionId}, cgroup attach impossible, failing closed`,
         )
-        await this.safeReturn(query)
+        await this.closeQuery(query)
         throw new Error('cgroup attach failed: CLI process PID not available')
       }
     }
@@ -147,7 +153,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
 
     // 启动后台输入流（mid-turn 注入通道）与输出消费循环。
     // streamInput 失败必须受控处理：未处理的 rejection 会让 session 永远停在
-    // running 且无终态。这里产出 error 并 markDead 以给出明确终态。
+    // running 且无终态。这里产出 error 并 markDead 以给出明确终态，并真正关闭 CLI。
     void query.streamInput(this.inbox).catch((streamErr: unknown) => {
       console.error(
         `[codebuddy] streamInput failed for session ${this.sessionId}: ${String(streamErr)}, terminating session`,
@@ -160,6 +166,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         }),
       )
       this.markDead()
+      void this.closeQuery(query)
     })
     void this.drainQuery(query)
   }
@@ -204,8 +211,10 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     } catch {
       /* best-effort */
     }
+    // 真正关闭 active query（closeQuery: return + 私有 cleanup 释放 lock / 关闭 transport），
+    // 否则 CLI 子进程与 session lock 泄漏。
     try {
-      await this.safeReturn(this.activeQuery)
+      await this.closeQuery(this.activeQuery)
     } catch {
       /* best-effort */
     }
@@ -247,6 +256,9 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         const errMsg = err instanceof Error ? err.message : String(err)
         this.pushOutput(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
         this.markDead()
+        // 迭代抛错 → SDK 的 finally 本应 cleanup，但保险起见显式关闭 CLI，
+        // 避免子进程 / session lock 泄漏。
+        void this.closeQuery(query)
       }
     } finally {
       // 轮结束 → streamInput 的 inbox 关闭，避免悬挂的 reader
@@ -275,12 +287,46 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     return transport?.process?.pid
   }
 
-  private async safeReturn(query: Query | null): Promise<void> {
+  /**
+   * 真正关闭一个 CodeBuddy V1 Query / CLI 子进程。
+   *
+   * 关键事实（来自 `@tencent-ai/agent-sdk/lib/query.js`）：
+   * - `query.return()` 仅调用 `interrupt()`，**不会** close transport / 释放 session lock。
+   * - 真正释放 lock + 关闭 transport 的私有 `cleanup()` 只会在 `createIterator()` 的
+   *   `finally` 中触发。**若迭代未自然走到 finally**（resume 失败 fallback、attach
+   *   失败、PID 缺失、session.close、streamInput/迭代异常），`query.return()` 不足以
+   *   释放资源 → CLI 子进程与 session lock 泄漏。
+   *
+   * 因此这里：先 `return()`（best-effort 优雅中断），再调用私有 `cleanup()`（释放
+   * lock + 关闭 transport）；SDK 无 cleanup 时退化为直接 `transport.close()`。
+   */
+  private async closeQuery(query: Query | null): Promise<void> {
     if (!query) return
+    const q = query as unknown as {
+      return?: () => Promise<unknown>
+      cleanup?: () => void | Promise<void>
+      transport?: { close?: () => void | Promise<void> }
+    }
+    // 1) 优雅中断（best-effort）
     try {
-      await query.return()
+      await q.return?.()
     } catch {
       /* best-effort */
+    }
+    // 2) 真正释放资源：优先私有 cleanup()（同时释放 session lock + 关闭 transport）
+    try {
+      if (typeof q.cleanup === 'function') {
+        await q.cleanup()
+      } else {
+        await q.transport?.close?.()
+      }
+    } catch {
+      // 兜底：cleanup 抛错时仍尝试直接关闭 transport
+      try {
+        await q.transport?.close?.()
+      } catch {
+        /* best-effort */
+      }
     }
   }
 }
