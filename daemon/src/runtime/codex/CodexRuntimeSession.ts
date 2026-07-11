@@ -1,19 +1,16 @@
 /**
- * CodexRuntimeSession — IRuntimeSession 的 app-server 实现
+ * CodexRuntimeSession — IRuntimeSession 的 app-server 实现。
  *
- * 临时桥接：内部 InputInbox 接收 prompt() push →
- * 现有 per-turn 逻辑继续从 queue drain。
- * 完整迁移见 #187（TurnOrientedSession + turn.start + steer）。
+ * 基于 TurnOrientedSession 共享基类，使用持久 client.onEvent() 订阅 +
+ * client.turn.start() / steer() / interrupt() 实现 turn 生命周期。
+ *
+ * 支持 mid-turn 注入：turn 活跃期间 prompt() → steer() → 当前 turn 的下一个
+ * step 边界被 LLM 消费（POC 已验证，Mimo + Responses API）。
  */
 
-import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { ManagedAppServerClient } from 'codex-app-server-client'
-import type { SessionStatus } from '../../session/sdk-adapter'
-import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
-import { combinedInputSource } from '../shared/combined-input'
-import { InputInbox } from '../shared/input-inbox'
+import type { ManagedAppServerClient, TurnStartResponse } from 'codex-app-server-client'
+import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
-import { EventQueue, type TurnEvent } from './event-queue'
 import type { AppServerThreadItem } from './message-mapper'
 import { convertThreadItem } from './message-mapper'
 
@@ -24,248 +21,336 @@ export interface CodexSessionInit {
   client: ManagedAppServerClient
   /** Codex thread ID */
   threadId: string
-  /** 临时兼容：旧测试通过 input 构造传参 */
-  input?: AsyncIterable<SDKUserMessage>
   /** model 名称 */
   model?: string
   /** reasoning effort: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' */
   effort?: string
 }
 
-export class CodexRuntimeSession implements IRuntimeSession {
+/** Codex UserInput 类型（从 codex-app-server-client 内联，避免直接依赖内部路径） */
+interface CodexUserInput {
+  type: 'text'
+  text: string
+  text_elements: Array<unknown>
+}
+
+/** Pre-start buffer 条目 */
+interface PendingEvent {
+  method: string
+  params: Record<string, unknown>
+}
+
+export class CodexRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
-  private readonly client: ManagedAppServerClient
-  readonly threadId: string
-  private readonly model: string
-  private readonly effort: string | undefined
-  private _status: SessionStatus = 'idle'
-  private _lastTurnAt: number | undefined
-  private _abortController: AbortController | null = null
-  private _interrupted = false
-  private _currentTurnId: string | null = null
-  readonly #inputQueue = new InputInbox<SDKUserMessage>()
-  #legacyInput?: AsyncIterable<SDKUserMessage>
+  readonly #client: ManagedAppServerClient
+  readonly #threadId: string
+  readonly #model: string
+  readonly #effort: string | undefined
+
+  /** 当前活跃 turn 的 ID（steer 的 expectedTurnId 使用） */
+  #currentTurnId: string | null = null
+
+  /** 上次 turn 开始时间戳 */
+  #lastTurnAt: number | undefined
+
+  /** 当前 turn 事件订阅的取消函数列表 */
+  #turnUnsubs: Array<() => void> = []
+
+  /** 是否已标记为 dead（防止重复 markDead） */
+  #dead = false
 
   constructor(init: CodexSessionInit) {
+    super()
     this.sessionId = init.sessionId
-    this.client = init.client
-    this.threadId = init.threadId
-    this.model = init.model ?? 'codex'
-    this.effort = init.effort
-    // 临时兼容：旧测试通过 input 构造传参
-    this.#legacyInput = init.input
-  }
-
-  get status(): SessionStatus {
-    return this._status
+    this.#client = init.client
+    this.#threadId = init.threadId
+    this.#model = init.model ?? 'codex'
+    this.#effort = init.effort
   }
 
   get lastTurnStartedAt(): number | undefined {
-    return this._lastTurnAt
+    return this.#lastTurnAt
   }
 
-  // ─── IRuntimeSession: prompt() ──────────────────────────────
-
-  async prompt(input: RuntimeInput): Promise<PromptResult> {
-    await this.#inputQueue.push({
-      type: 'user',
-      message: { role: 'user', content: input.text },
-      parent_tool_use_id: null,
-    } as unknown as SDKUserMessage)
-    return { disposition: 'started-turn' }
+  /** Codex thread ID（供 session-lifecycle 持久化） */
+  get threadId(): string {
+    return this.#threadId
   }
 
-  // ─── IRuntimeSession 方法 ──────────────────────────────────────
+  // ── TurnOrientedSession 原语 ──────────────────────────────────
 
-  async *messages(): AsyncGenerator<SDKMessage> {
+  /**
+   * 启动一个新 turn。
+   *
+   * 契约：先注册 client.onEvent() 订阅，再调用 client.turn.start()，
+   * 拿到 turnId 后立即返回。turn 完成由 turn/completed 事件异步通知。
+   *
+   * Pre-start buffer：复制 SDK TurnStreamCollector 语义 —
+   * 只缓冲当前 threadId 的事件，replay 时只处理当前 turnId 的事件。
+   */
+  protected async launchTurn(text: string): Promise<void> {
+    if (this.#dead) throw new Error('session is dead')
+
+    this.#lastTurnAt = Date.now()
+
+    // ── 1. Pre-start buffer ──────────────────────────────────────
+    const pending: PendingEvent[] = []
+    let startResolved = false
+    let resolvedTurnId: string | null = null
+
+    const bufferIfPending = (method: string, params: Record<string, unknown>): void => {
+      if (!startResolved) {
+        // 只缓冲当前 threadId 的事件（同 client 上可能有其他 thread 的通知）
+        const eventThreadId = params.threadId as string | undefined
+        if (eventThreadId !== this.#threadId) return
+        pending.push({ method, params })
+      }
+    }
+
+    // ── 2. 注册持久事件订阅（在 turn.start 之前） ───────────────
+    const unsubs: Array<() => void> = []
+
+    unsubs.push(
+      this.#client.onEvent('item/completed', (ev) => {
+        if (this.#dead) return
+
+        const item = ev.params.item as AppServerThreadItem
+        if (!item) return
+
+        bufferIfPending(ev.method, ev.params as Record<string, unknown>)
+
+        if (!startResolved) return
+        // 只处理当前 turn
+        if (ev.params.turnId !== resolvedTurnId) return
+
+        const rms = convertThreadItem(item)
+        for (const rm of rms) {
+          this.pushOutput(toSDKMessage(rm))
+        }
+      }),
+    )
+
+    unsubs.push(
+      this.#client.onEvent('turn/completed', (ev) => {
+        if (this.#dead) return
+
+        const turn = ev.params.turn as { status?: string; error?: { message?: string } | null }
+
+        bufferIfPending(ev.method, ev.params as Record<string, unknown>)
+
+        if (!startResolved) return
+        if (ev.params.threadId !== this.#threadId) return
+        // 只处理当前 turn
+        if (ev.params.turn.id !== resolvedTurnId) return
+
+        this.#handleTurnCompleted(turn)
+      }),
+    )
+
+    unsubs.push(
+      this.#client.onEvent('turn/started', (ev) => {
+        if (this.#dead) return
+        bufferIfPending(ev.method, ev.params as Record<string, unknown>)
+      }),
+    )
+
+    // 额外事件 — ignored but logged for debugging
+    const ignoredMethods = new Set([
+      'item/started',
+      'item/agentMessage/delta',
+      'item/reasoning/textDelta',
+      'item/reasoning/summaryTextDelta',
+      'item/reasoning/summaryPartAdded',
+      'item/commandExecution/outputDelta',
+      'item/fileChange/outputDelta',
+      'turn/diff/updated',
+      'turn/plan/updated',
+    ])
+
+    for (const method of ignoredMethods) {
+      unsubs.push(
+        this.#client.onEvent(method as Parameters<ManagedAppServerClient['onEvent']>[0], () => {
+          // noop — events are logged via onNotification in CodexRuntime
+        }),
+      )
+    }
+
+    this.#turnUnsubs = unsubs
+
+    // ── 3. 启动 turn ────────────────────────────────────────────
+    const input: CodexUserInput[] = [{ type: 'text', text, text_elements: [] }]
+    let startResponse: TurnStartResponse
+
     try {
-      for await (const userMsg of combinedInputSource(this.#legacyInput, this.#inputQueue)) {
-        // 提取纯文本内容（过滤 tool_result — Codex 自己管理工具上下文）
-        const text = extractTextContent(userMsg)
-        if (!text) continue
-
-        // 开始 turn
-        this._status = 'turn-running'
-        this._lastTurnAt = Date.now()
-        this._abortController = new AbortController()
-
-        // EventQueue 桥接 onEvent 回调 → messages() 生成器
-        const eventQueue = new EventQueue<TurnEvent>()
-
-        // 启动 turn.run()（非阻塞，onEvent 推入 queue）
-        const turnPromise = this.client.turn
-          .run(
-            {
-              threadId: this.threadId,
-              input: [{ type: 'text', text, text_elements: [] }],
-              ...(this.effort
-                ? {
-                    effort: this.effort as 'minimal' | 'low' | 'medium' | 'high' | 'xhigh',
-                  }
-                : {}),
-            },
-            {
-              signal: this._abortController.signal,
-              completionTimeoutMs: 60 * 60 * 1000, // 1h 兜底
-              onEvent: (event) => {
-                eventQueue.push({
-                  method: event.method,
-                  params: event.params as Record<string, unknown>,
-                })
-              },
-            },
-          )
-          .then(
-            () => eventQueue.close(),
-            (err) => eventQueue.error(err instanceof Error ? err : new Error(String(err))),
-          )
-
-        // 流式消费事件
-        let turnError: Error | null = null
-        for await (const event of eventQueue) {
-          switch (event.method) {
-            case 'item/completed': {
-              const item = event.params.item as AppServerThreadItem
-              if (!item) break
-              const rms = convertThreadItem(item)
-              for (const rm of rms) {
-                yield toSDKMessage(rm)
-              }
-              break
+      startResponse = await this.#client.turn.start({
+        threadId: this.#threadId,
+        input: input as never,
+        ...(this.#effort
+          ? {
+              effort: this.#effort as 'minimal' | 'low' | 'medium' | 'high' | 'xhigh',
             }
-
-            case 'turn/completed': {
-              const turn = event.params.turn as {
-                status?: string
-                error?: { message?: string; codexErrorInfo?: unknown } | null
-              }
-              if (turn?.status === 'failed') {
-                const errMsg = turn.error?.message ?? 'Turn failed'
-                console.error(
-                  `[codex-runtime] session ${this.sessionId} turn failed:`,
-                  errMsg.slice(0, 500),
-                )
-                yield toSDKMessage({
-                  type: 'result',
-                  status: 'error',
-                  text: errMsg,
-                })
-              } else {
-                yield toSDKMessage({
-                  type: 'result',
-                  status: 'success',
-                  text: 'Turn completed',
-                })
-              }
-              break
-            }
-
-            case 'turn/started':
-              if (event.params.turn && typeof event.params.turn === 'object') {
-                this._currentTurnId = (event.params.turn as { id?: string }).id ?? null
-              }
-              break
-
-            // 以下为忽略事件
-            case 'item/started':
-            case 'item/agentMessage/delta':
-            case 'error':
-            case 'item/reasoning/textDelta':
-            case 'item/reasoning/summaryTextDelta':
-            case 'item/reasoning/summaryPartAdded':
-            case 'item/commandExecution/outputDelta':
-            case 'item/fileChange/outputDelta':
-            case 'turn/diff/updated':
-            case 'turn/plan/updated':
-              break
-
-            default:
-              break
-          }
-        }
-
-        turnError = eventQueue.errorValue
-        try {
-          await turnPromise
-        } catch (err) {
-          turnError = err instanceof Error ? err : new Error(String(err))
-        }
-        this._abortController = null
-        if (turnError) {
-          if (this._interrupted) {
-            yield toSDKMessage({ type: 'interrupted' })
-          } else {
-            const errMsg = turnError.message
-            console.error(`[codex-runtime] session ${this.sessionId} turn error: ${errMsg}`)
-            yield toSDKMessage({
-              type: 'result',
-              status: 'error',
-              text: errMsg,
-            })
-            this._status = 'dead'
-            return
-          }
-        }
-        this._interrupted = false
-        if (this._status === 'turn-running') {
-          this._status = 'idle'
-        }
-      }
-    } finally {
-      try {
-        await this.client.close()
-      } catch {
-        /* ignore */
-      }
-      this.#inputQueue.close()
+          : {}),
+      })
+    } catch (err) {
+      // start 失败 → 清理订阅
+      for (const u of unsubs) u()
+      this.#turnUnsubs = []
+      throw err
     }
+
+    const turnId = startResponse.turn.id
+    this.#currentTurnId = turnId
+    resolvedTurnId = turnId
+    startResolved = true
+
+    // ── 4. Replay pre-start buffer ──────────────────────────────
+    // 只处理当前 turnId 的事件（buffer 阶段已过滤 threadId，这里再过滤 turnId）
+    for (const ev of pending) {
+      const evTurnId = (ev.params.turnId ?? (ev.params.turn as { id?: string })?.id) as
+        | string
+        | undefined
+      if (evTurnId && evTurnId !== turnId) continue
+
+      switch (ev.method) {
+        case 'item/completed': {
+          const item = ev.params.item as AppServerThreadItem
+          if (!item) break
+          const rms = convertThreadItem(item)
+          for (const rm of rms) {
+            this.pushOutput(toSDKMessage(rm))
+          }
+          break
+        }
+        case 'turn/completed': {
+          const turnCompleted = ev.params.turn as {
+            status?: string
+            error?: { message?: string } | null
+          }
+          // 用统一的 handleTurnCompleted，确保 unsubscribe 不会被遗漏
+          this.#handleTurnCompleted(turnCompleted)
+          break
+        }
+        case 'turn/started':
+          // noop — 我们已经有了 turnId
+          break
+      }
+    }
+
+    pending.length = 0
   }
 
-  async interrupt(): Promise<void> {
-    if (this._status !== 'turn-running' || !this._abortController) return
-    this._interrupted = true
-    if (this._currentTurnId) {
-      try {
-        await this.client.turn.interrupt({ threadId: this.threadId, turnId: this._currentTurnId })
-      } catch {
-        /* ignore */
-      }
-    }
-    this._abortController.abort()
-  }
+  /**
+   * 注入一条消息到当前活跃 turn。
+   *
+   * 乐观锁：expectedTurnId 必须匹配当前活跃 turn 的 ID。
+   *
+   * @returns true = 注入成功; false = turn 已结束（竞态），基类兜底 launchTurn
+   * @throws 传输错误 / 协议错误 / invalid input → 不应该被 catch 为 false
+   */
+  protected async steer(text: string): Promise<boolean> {
+    if (!this.#currentTurnId) return false
 
-  async close(): Promise<void> {
-    if (this._status === 'dead') return
-    this._status = 'closing'
-    this.#inputQueue.close()
-    if (this._abortController) {
-      this._interrupted = true
-      this._abortController.abort()
-    }
+    const input: CodexUserInput[] = [{ type: 'text', text, text_elements: [] }]
+
     try {
-      await this.client.close()
+      await this.#client.turn.steer({
+        threadId: this.#threadId,
+        input: input as never,
+        expectedTurnId: this.#currentTurnId,
+      })
+      return true
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      // 只有明确的 optimistic lock 失败才返回 false 触发 fallback
+      if (
+        msg.includes('no active turn to steer') ||
+        msg.includes('expected turn') ||
+        msg.includes('stale') ||
+        msg.includes('not active')
+      ) {
+        return false
+      }
+      throw err
+    }
+  }
+
+  protected async doInterrupt(): Promise<void> {
+    if (!this.#currentTurnId) return
+    try {
+      await this.#client.turn.interrupt({
+        threadId: this.#threadId,
+        turnId: this.#currentTurnId,
+      })
     } catch {
-      /* ignore */
+      // best-effort — turn 可能已经结束了
     }
   }
 
-  markTurnStart(): void {
-    if (this._status === 'dead' || this._status === 'closing') return
-    this._status = 'turn-running'
-    this._lastTurnAt = Date.now()
-  }
-}
-
-function extractTextContent(msg: SDKUserMessage): string {
-  const content = msg?.message?.content
-  if (!content) return ''
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  const parts: string[] = []
-  for (const block of content) {
-    if (block.type === 'text' && 'text' in block) {
-      parts.push(block.text)
+  protected async doClose(): Promise<void> {
+    this.#dead = true
+    this.#unsubscribeTurn()
+    try {
+      await this.#client.close()
+    } catch {
+      /* best-effort */
     }
   }
-  return parts.join('\n')
+
+  // ── 内部 ──────────────────────────────────────────────────────
+
+  /**
+   * 统一处理 turn/completed 事件。
+   *
+   * completed / interrupted → push result → markTurnEnded
+   * failed → push error result → markDead
+   *
+   * 所有路径统一调用 #finishTurn() 清理订阅 + 清 currentTurnId。
+   */
+  #handleTurnCompleted(turn: { status?: string; error?: { message?: string } | null }): void {
+    if (turn.status === 'completed') {
+      this.pushOutput(
+        toSDKMessage({
+          type: 'result',
+          status: 'success',
+          text: 'Turn completed',
+        }),
+      )
+      this.markTurnEnded()
+    } else if (turn.status === 'interrupted') {
+      this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+      this.markTurnEnded()
+    } else {
+      // failed
+      const errMsg = turn.error?.message ?? 'Turn failed'
+      console.error(`[codex-runtime] session ${this.sessionId} turn failed:`, errMsg.slice(0, 500))
+      this.pushOutput(
+        toSDKMessage({
+          type: 'result',
+          status: 'error',
+          text: errMsg,
+        }),
+      )
+      this.#dead = true
+      this.markDead()
+    }
+
+    this.#finishTurn()
+  }
+
+  /** 清理当前 turn 的订阅和状态 */
+  #finishTurn(): void {
+    this.#unsubscribeTurn()
+    this.#currentTurnId = null
+  }
+
+  #unsubscribeTurn(): void {
+    for (const u of this.#turnUnsubs) {
+      try {
+        u()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.#turnUnsubs = []
+  }
 }
