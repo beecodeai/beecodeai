@@ -148,10 +148,15 @@ export class ChunkAggregator {
     })
 
     // First text/thinking batch becomes the primary aggregated output
-    const firstDelta = batches.find((b) => b.isDelta)
-    if (!firstDelta) return { aggregated: null, extras }
+    const firstDeltaIdx = batches.findIndex((b) => b.isDelta)
+    if (firstDeltaIdx < 0) return { aggregated: null, extras }
 
+    const firstDelta = batches[firstDeltaIdx]
     const firstMsg = toSDKMessage(firstDelta.message)
+
+    // Exclude firstDelta from extras to prevent double-write
+    const filteredExtras = extras.filter((_, i) => i !== firstDeltaIdx)
+
     return {
       aggregated: {
         raw: {
@@ -163,7 +168,7 @@ export class ChunkAggregator {
         },
         normalized: [firstMsg],
       } as FlushResult['aggregated'],
-      extras,
+      extras: filteredExtras,
     }
   }
 

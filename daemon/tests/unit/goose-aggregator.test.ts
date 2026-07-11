@@ -91,4 +91,15 @@ describe('ChunkAggregator (v4.3)', () => {
     // All text/thinking extras carry aggregated_text raw (no SDKMessage fallback)
     expect(r.extras.every((e) => e.raw !== undefined)).toBe(true)
   })
+
+  it('first delta not duplicated in extras', () => {
+    const a = new ChunkAggregator()
+    a.put(deltaChunk('hello'))
+    const r = a.flushAndDrain()
+    expect(r.aggregated).not.toBeNull()
+    // Only 1 item total: aggregated alone (no extras), since the single batch went to aggregated
+    const aggMsg = r.aggregated!.normalized[0]
+    const extrasContainAgg = r.extras.some((e) => e.msg === aggMsg)
+    expect(extrasContainAgg).toBe(false)
+  })
 })
