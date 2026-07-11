@@ -13,14 +13,15 @@
  * 所以 Part 参数用 any 类型，运行时按 type 字段判断。
  */
 
+import { createHash } from 'node:crypto'
 import type { RuntimeMessage } from '../types'
 
-let toolUseCounter = 0
-
-/** 生成稳定的 tool_use ID（基于递增计数，同 session 可重现） */
-function stableToolUseId(suffix: string): string {
-  toolUseCounter++
-  return `oc_tu_${suffix}_${toolUseCounter}`
+/** 从上游稳定字段派生 tool_use ID（replay 可重现） */
+function deriveToolUseId(upstreamId: string | undefined, fallback: string): string {
+  if (upstreamId) return `oc_tu_${upstreamId}`
+  // 无上游 ID 时用内容 hash 保证同一输入重复计算 ID 一致
+  const hash = createHash('sha256').update(fallback).digest('hex').slice(0, 12)
+  return `oc_tu_${hash}`
 }
 
 /**
@@ -160,7 +161,9 @@ function convertToolPart(part: Record<string, unknown>): RuntimeMessage[] {
   if (!state) return []
 
   const status = state.status as string
-  const callID = (part.callID as string) || stableToolUseId('tool')
+  const callID =
+    (part.callID as string) ||
+    deriveToolUseId(undefined, `tool_${typeof part.type === 'string' ? part.type : 'unknown'}`)
   const tool = (part.tool as string) || 'unknown'
 
   if (status === 'completed') {
@@ -211,7 +214,7 @@ function convertSubtaskPart(part: Record<string, unknown>): RuntimeMessage[] {
   return [
     {
       type: 'tool_use',
-      id: stableToolUseId('agent'),
+      id: deriveToolUseId(undefined, `${agent}_${prompt}`.slice(0, 80)),
       name: 'Agent',
       input: { prompt, agent, description },
     },

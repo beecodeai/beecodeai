@@ -1,8 +1,8 @@
 /**
- * session/sink-factory — LongLivedSession 与 TurnSink 工厂
+ * session/sink-factory — LongLivedSession 与 TurnSink 工厂 (v4.3)
  *
- * v4.3: sink 支持 store-aware 写入。有 store 时走 store 事务→广播；
- *       无 store 时降级为纯内存广播（兼容测试和过渡期）。
+ * sink 接收 RuntimeOutput，写入 store（事务提交后广播）。
+ * 无 store 时直接拒绝——store 是 history/realtime 同源的基础设施。
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -40,61 +40,64 @@ interface BufferSinkCleanup {
   clearIdleTimer: (sessionId: string) => void
   store?: IMessageStore
   onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
-  /** 运行中 turn 出错（如 Provider 400）回调 */
   onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
   onStatusChange?: (sessionId: string, newStatus: SessionEntry['status']) => void
 }
 
 /**
- * 创建 session 的 TurnSink：写入 store（如有）→ 广播。
+ * 创建 session 的 TurnSink：RuntimeOutput → store 事务 → 广播 normalized。
  *
- * v4.3: 有 store 时走 append 事务 + 广播 normalized；
- *       无 store 时降级为 buffer.broadcast（测试/兼容）。
+ * 无 store 时报错（不降级纯内存——history/realtime 必须同源）。
  */
 export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup): TurnSink {
   const store = cleanup.store ?? entry.store
-  const runtimeType = '' // TODO: 从 entry 获取 runtimeType
+  const runtimeType = entry.runtimeType
 
   return {
-    onSdkMessage: (msg: SDKMessage) => {
-      if (store) {
-        // 写入 store：raw + normalized
-        const content = JSON.stringify(msg)
-        const result = store.append(
-          {
-            runtimeType,
-            kind: 'raw',
-            contentType: 'sdk_message',
-            refSeq: null,
-            content,
-          },
-          [
-            {
-              runtimeType,
-              kind: 'normalized',
-              contentType: 'sdk_message',
-              refSeq: null,
-              content,
-            },
-          ],
-        )
-        // 按顺序广播每条 normalized
-        const timestamp = Date.now()
-        for (const seq of result.normalizedSeqs) {
-          entry.buffer.broadcast({
-            seq,
-            sessionId: entry.sessionId,
-            timestamp,
-            event: { kind: 'sdk', data: msg },
-          })
-        }
-      } else {
-        // 降级：直接广播（seq 来自 buffer 内部计数，仅测试用）
+    onRuntimeOutput: (output) => {
+      if (!store) {
+        console.error(`[buffer-sink] session ${entry.sessionId} has no store, dropping output`)
+        return
+      }
+
+      // 序列化 raw
+      const rawContent = JSON.stringify(output.raw)
+
+      // 序列化 normalized entries
+      const normalizedEntries = output.normalized.map((msg) => JSON.stringify(msg))
+
+      // 确定 content_type
+      const rawContentType = determineRawContentType(output.raw)
+      const normalizedContentType = 'sdk_message'
+
+      // 写入 store 事务
+      const result = store.append(
+        {
+          runtimeType,
+          kind: 'raw',
+          contentType: rawContentType,
+          refSeq: null,
+          content: rawContent,
+        },
+        normalizedEntries.map((content) => ({
+          runtimeType,
+          kind: 'normalized' as const,
+          contentType: normalizedContentType,
+          refSeq: null,
+          content,
+        })),
+      )
+
+      // 广播每条 normalized
+      const timestamp = Date.now()
+      for (let i = 0; i < result.normalizedSeqs.length; i++) {
+        const seq = result.normalizedSeqs[i]
+        const msg = output.normalized[i]
         entry.buffer.broadcast({
-          seq: 0,
+          seq,
           sessionId: entry.sessionId,
-          timestamp: Date.now(),
-          event: { kind: 'sdk', data: msg },
+          timestamp,
+          event: { kind: 'sdk', data: msg as SDKMessage },
         })
       }
     },
@@ -112,7 +115,6 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         }
 
         if (store) {
-          // 写 terminal raw + session_terminated normalized
           const terminalContent = JSON.stringify({ ...errorInfo, reason: 'dead' })
           const result = store.append(
             {
@@ -178,4 +180,27 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
       }
     },
   }
+}
+
+/** 根据 raw fact 类型判断 content_type */
+function determineRawContentType(raw: unknown): string {
+  if (raw === null || raw === undefined) return 'unknown'
+  if (typeof raw !== 'object') return 'unknown'
+
+  const r = raw as Record<string, unknown>
+
+  // SDKMessage（Claude 等直出）
+  if (typeof r.type === 'string') {
+    if (r.type === 'user') return 'user_prompt'
+    if (r.sessionUpdate === 'agent_message_chunk' || r.sessionUpdate === 'agent_thought_chunk')
+      return 'delta_chunk'
+    if (r.sessionUpdate === 'tool_call' || r.sessionUpdate === 'tool_call_update')
+      return 'durable_event'
+    if (r.sessionUpdate === 'user_message_chunk') return 'user_prompt'
+  }
+
+  // ThreadItem（Codex）
+  if (r.changes || r.command || r.text) return 'thread_item'
+
+  return 'sdk_message'
 }

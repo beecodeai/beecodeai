@@ -84,6 +84,18 @@ export type RuntimeContextUsageResult =
   | RuntimeContextUsageAvailable
   | RuntimeContextUsageUnavailable
 
+// ─── RuntimeOutput ──────────────────────────────────────────────
+
+/**
+ * Runtime adapter 产出的 envelope。
+ * raw: 单条原始事实（上游 ThreadItem/Part/delta/Error 等）
+ * normalized: 0..N 条对外 SDKMessage（dropped/delta-only 时空数组）
+ */
+export interface RuntimeOutput {
+  raw: unknown
+  normalized: SDKMessage[]
+}
+
 // ─── Prompt 输入/输出类型 ───────────────────────────────────────
 
 /**
@@ -121,9 +133,9 @@ export interface IRuntimeSession {
   /**
    * 持久输出流（跨 turn，整个 session 生命周期）。
    *
-   * 调用方通过 for-await 消费，持续产出直到 session 关闭或死亡。
+   * 调用方通过 for-await 消费，持续产出 RuntimeOutput 直到 session 关闭或死亡。
    */
-  messages(): AsyncIterable<SDKMessage>
+  messages(): AsyncIterable<RuntimeOutput>
 
   /** 中断当前 turn */
   interrupt(): Promise<void>

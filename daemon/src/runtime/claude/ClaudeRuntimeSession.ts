@@ -6,7 +6,7 @@
  * prompt() 往 inbox push 即可，mid-turn 注入由 SDK 原生 stdin 常开保证。
  */
 
-import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type {
@@ -77,7 +77,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
 
   // ─── IRuntimeSession: messages() ─────────────────────────────────
 
-  async *messages(): AsyncGenerator<SDKMessage> {
+  async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
     try {
       for await (const msg of this.query) {
         const m = msg as { type: string }
@@ -90,7 +90,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
           this._status = 'turn-running'
           this._lastTurnAt = Date.now()
         }
-        yield msg
+        yield { raw: msg, normalized: [msg] }
       }
     } finally {
       // stream 结束

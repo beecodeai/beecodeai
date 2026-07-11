@@ -125,7 +125,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
         const rms = convertThreadItem(item)
         for (const rm of rms) {
-          this.pushOutput(toSDKMessage(rm))
+          this.pushSdkMessage(toSDKMessage(rm))
         }
       }),
     )
@@ -217,7 +217,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
           if (!item) break
           const rms = convertThreadItem(item)
           for (const rm of rms) {
-            this.pushOutput(toSDKMessage(rm))
+            this.pushSdkMessage(toSDKMessage(rm))
           }
           break
         }
@@ -308,7 +308,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
    */
   #handleTurnCompleted(turn: { status?: string; error?: { message?: string } | null }): void {
     if (turn.status === 'completed') {
-      this.pushOutput(
+      this.pushSdkMessage(
         toSDKMessage({
           type: 'result',
           status: 'success',
@@ -317,13 +317,13 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       )
       this.markTurnEnded()
     } else if (turn.status === 'interrupted') {
-      this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+      this.pushSdkMessage(toSDKMessage({ type: 'interrupted' }))
       this.markTurnEnded()
     } else {
       // failed
       const errMsg = turn.error?.message ?? 'Turn failed'
       console.error(`[codex-runtime] session ${this.sessionId} turn failed:`, errMsg.slice(0, 500))
-      this.pushOutput(
+      this.pushSdkMessage(
         toSDKMessage({
           type: 'result',
           status: 'error',

@@ -158,7 +158,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       console.error(
         `[codebuddy] streamInput failed for session ${this.sessionId}: ${String(streamErr)}, terminating session`,
       )
-      this.pushOutput(
+      this.pushSdkMessage(
         toSDKMessage({
           type: 'result',
           status: 'error',
@@ -235,11 +235,11 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         }
 
         const sdk = convertCodeBuddyMessage(msg)
-        if (sdk) this.pushOutput(sdk)
+        if (sdk) this.pushSdkMessage(sdk)
 
         if (m.type === 'result') {
           if (this._interrupted) {
-            this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+            this.pushSdkMessage(toSDKMessage({ type: 'interrupted' }))
             this._interrupted = false
           }
           this.markTurnEnded()
@@ -249,12 +249,12 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       if (this._interrupted) {
         // 用户 interrupt 触发 CLI 产出 error result（SDK 抛 ExecutionError，不 yield 该 result）
         // → 视为正常中断：产出 interrupted 并回到可用状态，而非把 session 打死。
-        this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+        this.pushSdkMessage(toSDKMessage({ type: 'interrupted' }))
         this._interrupted = false
         this.markTurnEnded()
       } else {
         const errMsg = err instanceof Error ? err.message : String(err)
-        this.pushOutput(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
+        this.pushSdkMessage(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
         this.markDead()
         // 迭代抛错 → SDK 的 finally 本应 cleanup，但保险起见显式关闭 CLI，
         // 避免子进程 / session lock 泄漏。

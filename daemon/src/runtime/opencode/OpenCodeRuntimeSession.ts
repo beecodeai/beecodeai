@@ -159,7 +159,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
         // 产出消息
         for (const msg of result.messages) {
-          this.pushOutput(msg as unknown as SDKMessage)
+          this.pushSdkMessage(msg as unknown as SDKMessage)
         }
 
         // 生命周期信号
@@ -175,7 +175,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       if (signal?.aborted) return
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[opencode-v2] session ${this.sessionId} SSE pump fatal:`, message)
-      this.pushOutput({
+      this.pushSdkMessage({
         type: 'result',
         status: 'error',
         text: `SSE connection error: ${message}`,

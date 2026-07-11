@@ -56,7 +56,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
     return { disposition: 'started-turn' }
   }
 
-  async *messages(): AsyncGenerator<SDKMessage> {
+  async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
     let shutdownResolve: (() => void) | null = null
     const shutdownPromise = new Promise<void>((resolve) => {
       shutdownResolve = resolve
@@ -143,7 +143,8 @@ export class GooseRuntimeSession implements IRuntimeSession {
             pendingMessages.push(toSDKMessage(rm))
           }
           while (pendingMessages.length > 0) {
-            yield pendingMessages.shift()!
+            const msg = pendingMessages.shift()!
+            yield { raw: msg, normalized: [msg] }
           }
           if (turnCompleted) break
           if (this._interrupted) {
@@ -155,14 +156,16 @@ export class GooseRuntimeSession implements IRuntimeSession {
           pendingMessages.push(toSDKMessage(rm))
         }
         while (pendingMessages.length > 0) {
-          yield pendingMessages.shift()!
+          const msg = pendingMessages.shift()!
+          yield { raw: msg, normalized: [msg] }
         }
         if (this._status === 'turn-running') {
           this._status = 'idle'
         }
       }
       if (this._status === 'dead') {
-        yield toSDKMessage({ type: 'terminated', reason: 'process_died' })
+        const terminatedMsg = toSDKMessage({ type: 'terminated', reason: 'process_died' })
+        yield { raw: terminatedMsg, normalized: [terminatedMsg] }
       }
     } finally {
       this.proc.off('exit', onProcError)

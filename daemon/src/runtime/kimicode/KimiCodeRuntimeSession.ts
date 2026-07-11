@@ -256,17 +256,17 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             if (reason === 'failed' || reason === 'filtered') {
               // SDK 异常：产出 error（不产出 success）
               const errMsg = getTurnEndedError(event) || `Turn ${reason}`
-              this.pushOutput(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
+              this.pushSdkMessage(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
               this.markDead()
               return
             }
 
             // flush buffer（所有正常结束共享）
             if (buf.thinking) {
-              this.pushOutput(toSDKMessage({ type: 'thinking', content: buf.thinking }))
+              this.pushSdkMessage(toSDKMessage({ type: 'thinking', content: buf.thinking }))
             }
             if (buf.text) {
-              this.pushOutput(toSDKMessage({ type: 'text', content: buf.text }))
+              this.pushSdkMessage(toSDKMessage({ type: 'text', content: buf.text }))
             }
 
             if (reason === 'cancelled') {
@@ -274,7 +274,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
               // 这里不再重复 push success，直接 markTurnEnded。
               // 如果没收到过 interrupted，补一个 aborted terminal。
               if (!turnInterrupted) {
-                this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+                this.pushSdkMessage(toSDKMessage({ type: 'interrupted' }))
               }
               this.markTurnEnded()
             } else {
@@ -286,7 +286,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
               } catch {
                 // getUsage 失败不影响主流程
               }
-              this.pushOutput(
+              this.pushSdkMessage(
                 toSDKMessage({
                   type: 'result',
                   status: 'success',
@@ -306,7 +306,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
           // ── 错误：产出 error result + mark dead + 退出 ──
           case 'error': {
             const errMsg = getErrorMessage(event) || 'Kimi Code error'
-            this.pushOutput(
+            this.pushSdkMessage(
               toSDKMessage({
                 type: 'result',
                 status: 'error',
@@ -322,7 +322,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             // 有 error message → SDK 错误（非用户主动中断）
             const errMsg = getErrorMessage(event)
             if (errMsg) {
-              this.pushOutput(
+              this.pushSdkMessage(
                 toSDKMessage({
                   type: 'result',
                   status: 'error',
@@ -335,7 +335,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             // 纯用户中断 → 记录标志 + push interrupted，
             // 但不 markTurnEnded / reset buffer —— 等最终 turn.ended 收口
             turnInterrupted = true
-            this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+            this.pushSdkMessage(toSDKMessage({ type: 'interrupted' }))
             break
           }
 
@@ -343,7 +343,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
           default: {
             const rms = convertEvent(event)
             for (const rm of rms) {
-              this.pushOutput(toSDKMessage(rm))
+              this.pushSdkMessage(toSDKMessage(rm))
             }
             break
           }

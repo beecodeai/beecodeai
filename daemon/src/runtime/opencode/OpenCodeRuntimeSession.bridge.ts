@@ -5,7 +5,7 @@
  * 仅 MiMo/Kilo 使用；opencode 已迁移到纯 V2（OpenCodeRuntimeSession extends TurnOrientedSession）。
  */
 
-import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { OpencodeClient } from '@opencode-ai/sdk'
 import type { AgentContext } from '../../services/system-prompt'
 import { buildSystemPrompt } from '../../services/system-prompt'
@@ -69,7 +69,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     return { disposition: 'started-turn' }
   }
 
-  async *messages(): AsyncGenerator<SDKMessage> {
+  async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
     try {
       for await (const userMsg of this.#inputQueue) {
         const text = extractTextContent(userMsg)
