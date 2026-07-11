@@ -36,6 +36,8 @@ const sessionStoreMock = {
   setMessages: vi.fn(),
   buildTurns: vi.fn(),
   messages: {} as Record<string, unknown[]>,
+  lastSeq: {} as Record<string, number>,
+  setLastSeq: vi.fn(),
 }
 
 const clientMock = {
@@ -170,7 +172,7 @@ describe('ReconnectHandler', () => {
       lastEventId: 100,
     })
     expect(clientMock.subscribeSession).toHaveBeenCalledWith('session-1', {
-      lastUUID: undefined,
+      lastSeq: 0,
     })
   })
 

@@ -95,12 +95,20 @@ export function useSessionSubscription({
       const t0 = performance.now()
       updateSessionState(sid, { messagesError: null })
       const res = await client.session.getMessages({ sessionId: sid })
-      const msgs = res && Array.isArray(res.messages) ? res.messages : []
-      useSessionStore.getState().setMessages(sid, msgs as unknown[])
+      // 新协议 envelope：{ messages: StoredSessionMessage[], snapshotSeq }
+      const rows = res && Array.isArray(res.messages) ? res.messages : []
+      // 解包：只有 contentType==='sdk_message' 的 content 是真正的 SDKMessage；
+      // session_terminated 等控制行不进 chat state machine，仅参与 seq 锚点。
+      const sdkMessages = rows
+        .filter((r) => r.contentType === 'sdk_message')
+        .map((r) => r.content as unknown)
+      useSessionStore.getState().setMessages(sid, sdkMessages)
       useSessionStore.getState().buildTurns(sid)
+      // 用快照 MAX(seq) 作为订阅锚点 / 去重水位（raw 行空隙不影响）。
+      useSessionStore.getState().setLastSeq(sid, res?.snapshotSeq ?? 0)
       const elapsed = Math.round(performance.now() - t0)
       console.log(
-        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${msgs.length} messages`,
+        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${sdkMessages.length}/${rows.length} messages, snapshotSeq=${res?.snapshotSeq ?? 0}`,
       )
       return elapsed
     },
@@ -187,9 +195,9 @@ export function useSessionSubscription({
       updateSessionState(sid, { loadTiming: { ...timing } })
       updateSessionState(sid, { loadPhase: 'ws-subscribe' })
       const wsT0 = performance.now()
-      const { lastUUID } = getIncrementalAnchor(sid)
+      const { lastSeq } = getIncrementalAnchor(sid)
       try {
-        await client.subscribeSession(sid, { lastUUID })
+        await client.subscribeSession(sid, { lastSeq })
         timing.wsDurationMs = Math.round(performance.now() - wsT0)
         console.log(
           `[SessionDetail] WS subscribe completed in ${timing.wsDurationMs}ms, sid=${sid}`,
