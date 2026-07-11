@@ -310,13 +310,12 @@ export class SessionRegistry {
     this.scheduleIdleCheck(sessionId)
   }
 
-  /** 将用户输入写入 store（入 turn 队列前，不广播）。返回 normalized seqs。 */
-  writeUserPrompt(sessionId: string, text: string): number[] {
+  /** 将用户输入原始事实写入 store（raw-only，入 turn 队列前）。返回 raw seq。 */
+  writeUserPrompt(sessionId: string, text: string): number {
     const entry = this.entries.get(sessionId)
-    if (!entry?.store) return []
+    if (!entry?.store) return 0
     try {
       const rawContent = JSON.stringify({ role: 'user', content: text })
-      const normContent = JSON.stringify({ type: 'user', message: { role: 'user', content: text } })
       const result = entry.store.append(
         {
           runtimeType: entry.runtimeType,
@@ -325,42 +324,57 @@ export class SessionRegistry {
           refSeq: null,
           content: rawContent,
         },
+        [],
+      )
+      return result.rawSeq
+    } catch (err) {
+      console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
+      return 0
+    }
+  }
+
+  /** prompt accepted 后写 normalized + 广播 */
+  acceptUserPrompt(sessionId: string, rawSeq: number, text: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry?.store || rawSeq <= 0) return
+    try {
+      const normContent = JSON.stringify({ type: 'user', message: { role: 'user', content: text } })
+      const result = entry.store.append(
+        {
+          runtimeType: entry.runtimeType,
+          kind: 'raw',
+          contentType: 'user_prompt_accepted',
+          refSeq: null,
+          content: '{}',
+        },
         [
           {
             runtimeType: entry.runtimeType,
             kind: 'normalized',
             contentType: 'sdk_message',
-            refSeq: null,
+            refSeq: rawSeq,
             content: normContent,
           },
         ],
       )
-      return result.normalizedSeqs
+      const timestamp = Date.now()
+      const userSdkMessage = {
+        type: 'user' as const,
+        message: { role: 'user' as const, content: text },
+      }
+      for (const seq of result.normalizedSeqs) {
+        entry.buffer.broadcast({
+          seq,
+          sessionId,
+          timestamp,
+          event: {
+            kind: 'sdk',
+            data: userSdkMessage as import('@anthropic-ai/claude-agent-sdk').SDKMessage,
+          },
+        })
+      }
     } catch (err) {
-      console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
-      return []
-    }
-  }
-
-  /** 广播已写入的 user prompt normalized 行（prompt accepted 后调用） */
-  broadcastUserPrompt(sessionId: string, seqs: number[], text: string): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry || seqs.length === 0) return
-    const timestamp = Date.now()
-    const userSdkMessage = {
-      type: 'user' as const,
-      message: { role: 'user' as const, content: text },
-    }
-    for (const seq of seqs) {
-      entry.buffer.broadcast({
-        seq,
-        sessionId,
-        timestamp,
-        event: {
-          kind: 'sdk',
-          data: userSdkMessage as import('@anthropic-ai/claude-agent-sdk').SDKMessage,
-        },
-      })
+      console.error(`[session-registry] acceptUserPrompt failed for ${sessionId}:`, err)
     }
   }
 
