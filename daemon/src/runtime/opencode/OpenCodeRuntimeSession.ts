@@ -141,9 +141,12 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     if (signal?.aborted) return
 
     try {
-      const sseRes = await this.client.v2.session.events({
-        sessionID: this.opencodeSessionId,
-      })
+      const sseRes = await this.client.v2.session.events(
+        {
+          sessionID: this.opencodeSessionId,
+        },
+        { signal: signal },
+      )
       this.sseStream = sseRes.stream as AsyncGenerator<unknown>
 
       for await (const raw of this.sseStream) {
