@@ -5,7 +5,7 @@
  * 通过 ACP JSON-RPC over stdio 通信。
  *
  * Provider 通过环境变量注入子进程，整个 session 生命周期内不变。
- * canResume() 通过 session/load 判活。
+ * canResume() 通过 DB runtime_session_id 判活（纯 DB 判断，不启动进程）。
  * resume 时通过 session/load 恢复已有 session（抑制回放，只接新 prompt）。
  */
 
@@ -103,31 +103,15 @@ export class GooseRuntime implements IRuntime {
     })
   }
 
-  async canResume(daemonSessionId: string, workdir: string): Promise<boolean> {
+  async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
     try {
       const { getDatabase } = await import('../../db/database')
       const { getSession } = await import('../../db/sessions')
       const db = getDatabase()
-      const extSessionId = getSession(db, daemonSessionId)?.runtime_session_id
-      if (!extSessionId) return false
-
-      // 尝试 loadSession 判活
-      const { conn, proc } = await createGooseConnection(
-        { provider: '', model: '', env: {} },
-        workdir,
-      )
-      try {
-        await conn.loadSession({
-          sessionId: extSessionId,
-          cwd: workdir,
-          mcpServers: [],
-        })
-        return true
-      } catch {
-        return false
-      } finally {
-        proc.kill()
-      }
+      const sessionRow = getSession(db, daemonSessionId)
+      if (!sessionRow?.runtime_session_id) return false
+      if (sessionRow.ended_reason === 'abandoned') return false
+      return true
     } catch {
       return false
     }

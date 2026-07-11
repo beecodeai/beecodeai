@@ -29,7 +29,7 @@ export class OpenCodeRuntime implements IRuntime {
   readonly capabilities = OPENCODE_CAPABILITIES
 
   async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
-    return canResumeOpencodeSession('opencode', daemonSessionId)
+    return canResumeOpencodeSession(daemonSessionId)
   }
 
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {

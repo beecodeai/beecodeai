@@ -52,13 +52,13 @@ describe('MimoRuntime', () => {
     expect(proto.constructor.name).toBe('MimoRuntime')
   })
 
-  it('canResume 透传 serveCommand="mimo" 给 shared helper', async () => {
+  it('canResume 委托给 shared helper（不传 serveCommand）', async () => {
     const rt = new MimoRuntime()
     mockCanResume.mockResolvedValue(true)
 
     const result = await rt.canResume('daemon-sid', '/tmp/test')
     expect(result).toBe(true)
-    expect(mockCanResume).toHaveBeenCalledWith('mimo', 'daemon-sid')
+    expect(mockCanResume).toHaveBeenCalledWith('daemon-sid')
   })
 
   it('createSession 透传 serveCommand="mimo" 给 shared helper', async () => {
