@@ -5,18 +5,17 @@
  * 根据 repo_type 显示不同的字段集合。
  */
 
-import { Database, FolderOpen, GitBranch, Loader2, Save, Trash2, X } from 'lucide-react'
+import { FolderOpen, GitBranch, Loader2, Save, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
-import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
-import { getClient } from '@/services/agent-client'
 import { useRepoStore } from '@/services/repo-store'
+import { RepoDataSourceField } from './repo-data-source-field'
+import { sameArray, useRepoDataSources } from './use-repo-data-sources'
 
 export function RepoDetail() {
   const { id } = useParams<{ id: string }>()
@@ -34,25 +33,12 @@ export function RepoDetail() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
 
-  // 关联数据源
-  const [dataSourceIds, setDataSourceIds] = useState<string[]>(() => repo?.dataSourceIds ?? [])
-  const [dataSources, setDataSources] = useState<DataSourceResponse[]>([])
-  const [dataSourcePickerOpen, setDataSourcePickerOpen] = useState(false)
+  // 关联数据源（加载列表 / 多选 / 移除逻辑在 hook 内复用）
+  const dsPicker = useRepoDataSources(repo?.dataSourceIds ?? [])
 
   useEffect(() => {
     fetchRepos()
   }, [fetchRepos])
-
-  useEffect(() => {
-    const client = getClient()
-    if (!client) return
-    client.dataSource
-      .list()
-      .then(setDataSources)
-      .catch(() => {
-        // 忽略错误
-      })
-  }, [])
 
   useEffect(() => {
     if (repo) {
@@ -62,9 +48,9 @@ export function RepoDetail() {
       setSubdirectory(repo.subdirectory ?? '')
       setLocalPath(repo.localPath ?? '')
       setAllowInitScript(repo.allowInitScript ?? false)
-      setDataSourceIds(repo.dataSourceIds ?? [])
+      dsPicker.setDataSourceIds(repo.dataSourceIds ?? [])
     }
-  }, [repo])
+  }, [repo, dsPicker.setDataSourceIds])
 
   if (!repo) {
     return (
@@ -97,14 +83,14 @@ export function RepoDetail() {
     updateRepo(
       id!,
       isLocalPath
-        ? { ...base, localPath: localPath || null, dataSourceIds }
+        ? { ...base, localPath: localPath || null, dataSourceIds: dsPicker.dataSourceIds }
         : {
             ...base,
             gitUrl: gitUrl || undefined,
             branch: branch || undefined,
             subdirectory: subdirectory || null,
             allowInitScript,
-            dataSourceIds,
+            dataSourceIds: dsPicker.dataSourceIds,
           },
     )
       .then(() => {
@@ -137,41 +123,16 @@ export function RepoDetail() {
       })
   }
 
-  const sameArray = (a: string[], b: string[]) =>
-    a.length === b.length && a.every((v, i) => v === b[i])
-
   const hasChanges = isLocalPath
     ? localPath !== (repo.localPath ?? '') ||
       description !== (repo.description ?? '') ||
-      !sameArray(dataSourceIds, repo.dataSourceIds ?? [])
+      !sameArray(dsPicker.dataSourceIds, repo.dataSourceIds ?? [])
     : description !== (repo.description ?? '') ||
       gitUrl !== (repo.gitUrl ?? '') ||
       branch !== repo.branch ||
       subdirectory !== (repo.subdirectory ?? '') ||
       allowInitScript !== (repo.allowInitScript ?? false) ||
-      !sameArray(dataSourceIds, repo.dataSourceIds ?? [])
-
-  // 已关联数据源（按 id 解析名称/描述，被删的回退显示 id）
-  const selectedDataSources = dataSourceIds.map((id) => {
-    const ds = dataSources.find((d) => d.id === id)
-    return { id, name: ds?.name ?? id, description: ds?.description ?? '' }
-  })
-
-  const dataSourcePickerItems: PickerItem[] = dataSources.map((ds) => ({
-    id: ds.id,
-    label: ds.name,
-    subtitle: ds.description || undefined,
-  }))
-
-  const handleDataSourceToggle = (item: PickerItem) => {
-    setDataSourceIds((prev) =>
-      prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id],
-    )
-  }
-
-  const removeDataSource = (id: string) => {
-    setDataSourceIds((prev) => prev.filter((x) => x !== id))
-  }
+      !sameArray(dsPicker.dataSourceIds, repo.dataSourceIds ?? [])
 
   return (
     <PageLayout>
@@ -283,50 +244,7 @@ export function RepoDetail() {
             </>
           )}
 
-          <FormField label="关联数据源">
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => setDataSourcePickerOpen(true)}
-                className="inline-flex items-center gap-1.5 self-start px-3 py-1.5 rounded-full text-[13px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all"
-              >
-                <Database size={13} />
-                关联数据源
-              </button>
-
-              {selectedDataSources.length > 0 ? (
-                <div className="flex flex-col gap-2">
-                  {selectedDataSources.map((ds) => (
-                    <div
-                      key={ds.id}
-                      className="flex items-start gap-2 rounded-lg bg-muted/40 px-3 py-2"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm text-foreground truncate">{ds.name}</div>
-                        {ds.description && (
-                          <div className="text-xs text-muted-foreground mt-0.5 leading-[18px] line-clamp-2">
-                            {ds.description}
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeDataSource(ds.id)}
-                        className="shrink-0 p-1 rounded-md text-muted-foreground hover:bg-muted active:scale-90 transition-all"
-                        aria-label="移除关联"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  未关联。关联后该代码库下任务无需在描述中 @ 数据源即可默认可用。
-                </p>
-              )}
-            </div>
-          </FormField>
+          <RepoDataSourceField picker={dsPicker} />
         </div>
 
         {isLocalPath ? (
@@ -370,18 +288,6 @@ export function RepoDetail() {
           删除代码库
         </Button>
       </PageFooter>
-
-      {/* 关联数据源 Picker */}
-      <PickerModal
-        visible={dataSourcePickerOpen}
-        title="关联数据源"
-        items={dataSourcePickerItems}
-        mode="multi"
-        selectedIds={dataSourceIds}
-        onToggle={handleDataSourceToggle}
-        onClose={() => setDataSourcePickerOpen(false)}
-        emptyText="暂无数据源"
-      />
     </PageLayout>
   )
 }
