@@ -13,7 +13,7 @@ import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
-import { getOrCreateStore } from './message-store/sqlite-store'
+import { closeStore, getOrCreateStore } from './message-store/sqlite-store'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
@@ -290,9 +290,9 @@ export class SessionRegistry {
       }
     }
 
-    // 关闭 store（保留文件供后续 getMessages 读取）
+    // 关闭 store（closeStore removes from cache, file preserved on disk）
     if (entry.store) {
-      entry.store.close()
+      closeStore(entry.sessionId)
     }
 
     this.entries.delete(sessionId)
