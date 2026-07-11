@@ -13,12 +13,14 @@
  * 所以 Part 参数用 any 类型，运行时按 type 字段判断。
  */
 
-import crypto from 'node:crypto'
 import type { RuntimeMessage } from '../types'
 
-/** 生成随机 tool_use ID */
-function generateToolUseId(): string {
-  return `oc_tu_${crypto.randomUUID()}`
+let toolUseCounter = 0
+
+/** 生成稳定的 tool_use ID（基于递增计数，同 session 可重现） */
+function stableToolUseId(suffix: string): string {
+  toolUseCounter++
+  return `oc_tu_${suffix}_${toolUseCounter}`
 }
 
 /**
@@ -158,7 +160,7 @@ function convertToolPart(part: Record<string, unknown>): RuntimeMessage[] {
   if (!state) return []
 
   const status = state.status as string
-  const callID = (part.callID as string) || generateToolUseId()
+  const callID = (part.callID as string) || stableToolUseId('tool')
   const tool = (part.tool as string) || 'unknown'
 
   if (status === 'completed') {
@@ -209,7 +211,7 @@ function convertSubtaskPart(part: Record<string, unknown>): RuntimeMessage[] {
   return [
     {
       type: 'tool_use',
-      id: generateToolUseId(),
+      id: stableToolUseId('agent'),
       name: 'Agent',
       input: { prompt, agent, description },
     },

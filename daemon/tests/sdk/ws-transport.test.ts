@@ -130,13 +130,13 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
     const { transport, connectAndOpen } = makeTransport()
     const ws = await connectAndOpen()
 
-    const p = transport.subscribe('s-1', 'uuid-x')
+    const p = transport.subscribe('s-1', 42)
 
     expect(ws.sent.length).toBe(1)
     const frame = ws.lastSent()!
     expect(frame.type).toBe('subscribe')
     expect(frame.sessionId).toBe('s-1')
-    expect(frame.lastUUID).toBe('uuid-x')
+    expect(frame.lastSeq).toBe(42)
     expect(typeof frame.requestId).toBe('string')
     expect((frame.requestId as string).length).toBeGreaterThan(0)
 
@@ -150,13 +150,13 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
     await expect(p).resolves.toEqual({ status: 'idle' })
   })
 
-  it('omits lastUUID from frame when not provided', async () => {
+  it('omits lastSeq from frame when not provided', async () => {
     const { transport, connectAndOpen } = makeTransport()
     const ws = await connectAndOpen()
 
     const p = transport.subscribe('s-1')
     const frame = ws.lastSent()!
-    expect(frame.lastUUID).toBeUndefined()
+    expect(frame.lastSeq).toBeUndefined()
 
     ws.fireMessage({
       type: 'subscribe-response',

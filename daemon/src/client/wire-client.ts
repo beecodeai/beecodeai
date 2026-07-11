@@ -77,8 +77,8 @@ export class HttpWireClient {
 
   // ─── 流式传输 ──────────────────────────────────────────────────────
 
-  subscribe(sessionId: string, lastUUID?: string): Promise<SubscribeResult> {
-    return this.ws.subscribe(sessionId, lastUUID)
+  subscribe(sessionId: string, lastSeq?: number): Promise<SubscribeResult> {
+    return this.ws.subscribe(sessionId, lastSeq)
   }
 
   unsubscribe(sessionId: string): Promise<void> {
@@ -109,12 +109,14 @@ export class HttpWireClient {
   async getSessionMessages(
     sessionId: string,
     options?: WireSessionMessagesOptions,
-  ): Promise<SessionMessage[]> {
-    const result = await this.http.post<{ messages: SessionMessage[] }>('session/getMessages', {
-      sessionId,
-      ...options,
-    })
-    return result.messages
+  ): Promise<{ messages: unknown[]; snapshotSeq: number; hasMore?: boolean }> {
+    return this.http.post<{ messages: unknown[]; snapshotSeq: number; hasMore?: boolean }>(
+      'session/getMessages',
+      {
+        sessionId,
+        ...options,
+      },
+    )
   }
 
   async renameSession(

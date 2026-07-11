@@ -9,8 +9,6 @@
  * 基于 codex-app-server-client 的 generated/stable/v2 类型定义。
  */
 
-import crypto from 'node:crypto'
-
 import type { RuntimeMessage } from '../types'
 
 // ─── App Server 类型（从 codex-app-server-client 协议生成，camelCase）───
@@ -96,8 +94,9 @@ export type AppServerThreadItem =
 
 // ─── helpers ──────────────────────────────────────────────────────────
 
-function nextToolUseId(): string {
-  return `codex_tu_${crypto.randomUUID()}`
+/** 生成稳定的 tool_use id，由 ThreadItem id + 索引派生。前端靠此配对 replay。 */
+function stableToolUseId(itemId: string, suffix: string): string {
+  return `codex_tu_${itemId}_${suffix}`
 }
 
 function extractUserText(content: UserInput[]): string {
@@ -110,7 +109,7 @@ function extractUserText(content: UserInput[]): string {
 // ─── item 转换 ────────────────────────────────────────────────────────
 
 function convertCommandExecution(item: CommandExecutionItem): RuntimeMessage[] {
-  const tuId = nextToolUseId()
+  const tuId = stableToolUseId(item.id, 'cmd')
   const isError = item.status === 'failed' || (item.exitCode !== null && item.exitCode !== 0)
 
   return [
@@ -138,7 +137,7 @@ function convertFileChange(item: FileChangeItem): RuntimeMessage[] {
     // add→Write, update→Edit, delete→Write (overwrite/remove)
     const toolName = ch.kind.type === 'add' ? 'Write' : ch.kind.type === 'delete' ? 'Write' : 'Edit'
 
-    const tuId = nextToolUseId()
+    const tuId = stableToolUseId(item.id, ch.path)
 
     msgs.push({
       type: 'tool_use',
@@ -159,7 +158,7 @@ function convertFileChange(item: FileChangeItem): RuntimeMessage[] {
 }
 
 function convertMcpToolCall(item: McpToolCallItem): RuntimeMessage[] {
-  const tuId = nextToolUseId()
+  const tuId = stableToolUseId(item.id, `${item.server}_${item.tool}`)
   const toolName = `mcp__${item.server}__${item.tool}`
 
   let resultContent = ''

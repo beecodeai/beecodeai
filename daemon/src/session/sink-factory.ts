@@ -1,11 +1,12 @@
 /**
  * session/sink-factory — LongLivedSession 与 TurnSink 工厂
  *
- * 从 SessionRegistry 提取的工厂函数，将 session/sink 创建逻辑独立为无状态模块。
- * 通过回调参数注入 registry 引用，避免循环依赖。
+ * v4.3: sink 支持 store-aware 写入。有 store 时走 store 事务→广播；
+ *       无 store 时降级为纯内存广播（兼容测试和过渡期）。
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { IMessageStore } from './message-store/interface'
 import { LongLivedSession } from './sdk-adapter'
 import type { TurnSink } from './turn-executor'
 import { makeSinkEvents } from './turn-executor'
@@ -37,22 +38,65 @@ interface BufferSinkCleanup {
   entries: Map<string, SessionEntry>
   buffers: { remove(sessionId: string): void }
   clearIdleTimer: (sessionId: string) => void
+  store?: IMessageStore
   onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
-  /** 运行中 turn 出错（如 Provider 400）回调：用于写任务评论，让错误对用户可见 */
+  /** 运行中 turn 出错（如 Provider 400）回调 */
   onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
   onStatusChange?: (sessionId: string, newStatus: SessionEntry['status']) => void
 }
 
 /**
- * 创建 session 的 TurnSink：将 SDK 消息写入 buffer，处理终态（死亡/完成）。
+ * 创建 session 的 TurnSink：写入 store（如有）→ 广播。
  *
- * @param entry 关联的 SessionEntry
- * @param cleanup 清理回调（registry 内部状态：entries、buffers、idleTimer 等）
+ * v4.3: 有 store 时走 append 事务 + 广播 normalized；
+ *       无 store 时降级为 buffer.broadcast（测试/兼容）。
  */
 export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup): TurnSink {
+  const store = cleanup.store ?? entry.store
+  const runtimeType = '' // TODO: 从 entry 获取 runtimeType
+
   return {
     onSdkMessage: (msg: SDKMessage) => {
-      entry.buffer.append({ kind: 'sdk', data: msg })
+      if (store) {
+        // 写入 store：raw + normalized
+        const content = JSON.stringify(msg)
+        const result = store.append(
+          {
+            runtimeType,
+            kind: 'raw',
+            contentType: 'sdk_message',
+            refSeq: null,
+            content,
+          },
+          [
+            {
+              runtimeType,
+              kind: 'normalized',
+              contentType: 'sdk_message',
+              refSeq: null,
+              content,
+            },
+          ],
+        )
+        // 按顺序广播每条 normalized
+        const timestamp = Date.now()
+        for (const seq of result.normalizedSeqs) {
+          entry.buffer.broadcast({
+            seq,
+            sessionId: entry.sessionId,
+            timestamp,
+            event: { kind: 'sdk', data: msg },
+          })
+        }
+      } else {
+        // 降级：直接广播（seq 来自 buffer 内部计数，仅测试用）
+        entry.buffer.broadcast({
+          seq: 0,
+          sessionId: entry.sessionId,
+          timestamp: Date.now(),
+          event: { kind: 'sdk', data: msg },
+        })
+      }
     },
     onTerminal: (info) => {
       if (info.status === 'error') {
@@ -60,12 +104,52 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
           code: String(info.error.code),
           message: info.error.message,
         }
-        entry.buffer.append({
-          kind: 'terminal',
-          reason: 'dead',
+        const terminalEvent = {
+          kind: 'terminal' as const,
+          reason: 'dead' as const,
           sessionId: entry.sessionId,
           error: errorInfo,
-        })
+        }
+
+        if (store) {
+          // 写 terminal raw + session_terminated normalized
+          const terminalContent = JSON.stringify({ ...errorInfo, reason: 'dead' })
+          const result = store.append(
+            {
+              runtimeType,
+              kind: 'raw',
+              contentType: 'terminal',
+              refSeq: null,
+              content: terminalContent,
+            },
+            [
+              {
+                runtimeType,
+                kind: 'normalized',
+                contentType: 'session_terminated',
+                refSeq: null,
+                content: terminalContent,
+              },
+            ],
+          )
+          const timestamp = Date.now()
+          for (const seq of result.normalizedSeqs) {
+            entry.buffer.broadcast({
+              seq,
+              sessionId: entry.sessionId,
+              timestamp,
+              event: terminalEvent,
+            })
+          }
+        } else {
+          entry.buffer.broadcast({
+            seq: 0,
+            sessionId: entry.sessionId,
+            timestamp: Date.now(),
+            event: terminalEvent,
+          })
+        }
+
         entry.buffer.markCompleted()
         cleanup.clearIdleTimer(entry.sessionId)
         cleanup.entries.delete(entry.sessionId)
@@ -80,8 +164,6 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         }
         cleanup.onSessionDead?.(entry.sessionId, errorInfo)
       } else if (info.status === 'turn-error') {
-        // 运行中 turn 出错：更新状态为 turn-error，并触发 onTurnError 让错误对用户可见。
-        // 注意：session 不在这里关闭——历史可能受污染（如 image_url），由上层决定是否放弃重开。
         entry.status = 'turn-error'
         cleanup.onStatusChange?.(entry.sessionId, 'turn-error')
         if (info.errorMessage) {

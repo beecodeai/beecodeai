@@ -76,6 +76,7 @@ export class SessionRegistry {
       sessionId,
       agentId: '',
       taskId: '',
+      runtimeType: '',
       session: null as never,
       turnQueue: null as never,
       buffer,
@@ -128,6 +129,7 @@ export class SessionRegistry {
     ) {
       existing.agentId = args.agentId ?? ''
       existing.taskId = args.taskId ?? ''
+      existing.runtimeType = args.runtimeType ?? ''
       return this.startSession(existing, args)
     } else if (existing) {
       if (existing.status === 'closing') {
@@ -143,6 +145,7 @@ export class SessionRegistry {
       sessionId: args.sessionId,
       agentId: args.agentId ?? '',
       taskId: args.taskId ?? '',
+      runtimeType: args.runtimeType ?? '',
       session: null as never,
       turnQueue: null as never,
       buffer,
@@ -220,8 +223,57 @@ export class SessionRegistry {
     this.idleTimers.cancel(sessionId)
     this.cancelPromptDriver(sessionId) // ← 先取消 driver，再关闭 turnQueue
 
-    // 先在 buffer 写入 SessionTerminated{closed}，让订阅者识别"主动关闭"
-    entry.buffer.append({ kind: 'terminal', reason: 'closed', sessionId })
+    // 写入 store + 广播 SessionTerminated{closed}
+    const timestamp = Date.now()
+    if (entry.store) {
+      try {
+        const terminalContent = JSON.stringify({ reason: 'closed' })
+        const result = entry.store.append(
+          {
+            runtimeType: entry.runtimeType,
+            kind: 'raw',
+            contentType: 'terminal',
+            refSeq: null,
+            content: terminalContent,
+            createdAt: timestamp,
+          },
+          [
+            {
+              runtimeType: entry.runtimeType,
+              kind: 'normalized',
+              contentType: 'session_terminated',
+              refSeq: null,
+              content: terminalContent,
+              createdAt: timestamp,
+            },
+          ],
+        )
+        for (const seq of result.normalizedSeqs) {
+          entry.buffer.broadcast({
+            seq,
+            sessionId,
+            timestamp,
+            event: { kind: 'terminal', reason: 'closed', sessionId },
+          })
+        }
+      } catch (err) {
+        console.error(`[session-registry] store write failed on close ${sessionId}:`, err)
+        // 降级：无 store seq 时用 0 广播
+        entry.buffer.broadcast({
+          seq: 0,
+          sessionId,
+          timestamp,
+          event: { kind: 'terminal', reason: 'closed', sessionId },
+        })
+      }
+    } else {
+      entry.buffer.broadcast({
+        seq: 0,
+        sessionId,
+        timestamp,
+        event: { kind: 'terminal', reason: 'closed', sessionId },
+      })
+    }
     entry.buffer.markCompleted()
 
     // 关闭 TurnQueue → consumeEvents 的 drainAll 返回 [] → SDK for-await 自然结束
@@ -298,13 +350,78 @@ export class SessionRegistry {
     this.idleTimers.cancel(sessionId)
     this.cancelPromptDriver(sessionId)
 
-    // Write terminal to buffer so subscribers see the failure
-    entry.buffer.append({
-      kind: 'terminal',
-      reason: 'dead',
-      sessionId,
-      error: { code: 'SESSION_FAILED', message: reason },
-    })
+    // Write terminal to store + buffer so subscribers see the failure
+    const timestamp = Date.now()
+    if (entry.store) {
+      try {
+        const terminalContent = JSON.stringify({
+          reason: 'dead',
+          code: 'SESSION_FAILED',
+          message: reason,
+        })
+        const result = entry.store.append(
+          {
+            runtimeType: entry.runtimeType,
+            kind: 'raw',
+            contentType: 'terminal',
+            refSeq: null,
+            content: terminalContent,
+            createdAt: timestamp,
+          },
+          [
+            {
+              runtimeType: entry.runtimeType,
+              kind: 'normalized',
+              contentType: 'session_terminated',
+              refSeq: null,
+              content: terminalContent,
+              createdAt: timestamp,
+            },
+          ],
+        )
+        for (const seq of result.normalizedSeqs) {
+          entry.buffer.broadcast({
+            seq,
+            sessionId,
+            timestamp,
+            event: {
+              kind: 'terminal',
+              reason: 'dead',
+              sessionId,
+              error: { code: 'SESSION_FAILED', message: reason },
+            },
+          })
+        }
+      } catch (err) {
+        console.error(
+          `[session-registry] store write failed on markSessionFailed ${sessionId}:`,
+          err,
+        )
+        entry.buffer.broadcast({
+          seq: 0,
+          sessionId,
+          timestamp,
+          event: {
+            kind: 'terminal',
+            reason: 'dead',
+            sessionId,
+            error: { code: 'SESSION_FAILED', message: reason },
+          },
+        })
+      }
+    } else {
+      entry.buffer.broadcast({
+        seq: 0,
+        sessionId,
+        timestamp,
+        event: {
+          kind: 'terminal',
+          reason: 'dead',
+          sessionId,
+          error: { code: 'SESSION_FAILED', message: reason },
+        },
+      })
+    }
     entry.buffer.markCompleted()
 
     this.onStatusChange?.(sessionId, 'closing')

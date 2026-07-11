@@ -33,12 +33,12 @@ export const WireSessionInfoOptionsSchema = z.object({
 
 export type WireSessionInfoOptions = z.infer<typeof WireSessionInfoOptionsSchema>
 
-// WireSessionMessagesOptions
+// WireSessionMessagesOptions（v4.3: seq-based 分页）
 export const WireSessionMessagesOptionsSchema = z.object({
-  dir: z.string().optional(),
+  /** 翻页锚点：只返回 seq < beforeSeq 的消息；不传表示从最新开始 */
+  beforeSeq: z.number().optional(),
+  /** 每页条数 */
   limit: z.number().optional(),
-  offset: z.number().optional(),
-  includeSystemMessages: z.boolean().optional(),
 })
 
 export type WireSessionMessagesOptions = z.infer<typeof WireSessionMessagesOptionsSchema>

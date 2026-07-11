@@ -147,7 +147,7 @@ describe('handleStreamWebSocket — subscribe', () => {
     expect((ws.sent[2] as { event: { seq: number } }).event.seq).toBe(1)
   })
 
-  it('replays only events after lastUUID', () => {
+  it('replays only events after lastSeq', () => {
     const registry = setupRegistry('s1')
     const buffer = registry.get('s1')!.buffer
     buffer.append({
@@ -161,7 +161,8 @@ describe('handleStreamWebSocket — subscribe', () => {
 
     const ws = new FakeWebSocket()
     handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
-    ws.recv({ type: 'subscribe', requestId: 'r1', sessionId: 's1', lastUUID: 'u-0' })
+    // lastSeq=0 → replay seq > 0
+    ws.recv({ type: 'subscribe', requestId: 'r1', sessionId: 's1', lastSeq: 0 })
 
     expect(ws.sent.length).toBe(2) // 1 response + 1 event (only u-1)
     expect((ws.sent[1] as { event: { seq: number } }).event.seq).toBe(1)
@@ -238,11 +239,11 @@ describe('handleStreamWebSocket — subscribe', () => {
     const resp = ws.sent[0] as { ok: true; result: { status: string } }
     expect(resp.ok).toBe(true)
     expect(resp.result.status).toBe('idle')
-    // 无 lastUUID → effectiveLastSeq=-1 → 重放全部 4 个事件
+    // 无 lastSeq → effectiveLastSeq=-1 → 重放全部 4 个事件
     expect(ws.sent.length).toBe(5) // 1 response + 4 events
   })
 
-  it('resolves lastUUID before lastSeq', () => {
+  it('replays after specified lastSeq', () => {
     const registry = setupRegistry('s1')
     const buffer = registry.get('s1')!.buffer
     buffer.append({
@@ -260,7 +261,7 @@ describe('handleStreamWebSocket — subscribe', () => {
 
     const ws = new FakeWebSocket()
     handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
-    ws.recv({ type: 'subscribe', requestId: 'r4', sessionId: 's1', lastSeq: -1, lastUUID: 'u-1' })
+    ws.recv({ type: 'subscribe', requestId: 'r4', sessionId: 's1', lastSeq: 1 })
 
     expect(ws.sent.length).toBe(2)
     expect((ws.sent[1] as { event: { seq: number } }).event.seq).toBe(2)

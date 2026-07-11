@@ -20,7 +20,8 @@ export const SubscribeFrameSchema = z.object({
   type: z.literal('subscribe'),
   requestId: z.string().min(1),
   sessionId: z.string().min(1),
-  lastUUID: z.string().optional(),
+  /** 客户端最后收到的 seq（默认 0），daemon replay seq > lastSeq 的 normalized 行 */
+  lastSeq: z.number().optional().default(0),
 })
 export type SubscribeFrame = z.infer<typeof SubscribeFrameSchema>
 

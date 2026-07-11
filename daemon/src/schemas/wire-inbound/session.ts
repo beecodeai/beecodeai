@@ -22,12 +22,13 @@ export const SessionGetParamsSchema = z.object({
 })
 export type SessionGetParams = z.infer<typeof SessionGetParamsSchema>
 
-// session/getMessages：获取消息历史
+// session/getMessages：获取消息历史（分页，按 seq 倒序）
 export const SessionGetMessagesParamsSchema = z.object({
   session_id: z.string().min(1),
+  /** 翻页锚点：只返回 seq < beforeSeq 的消息；不传表示从最新开始 */
+  beforeSeq: z.number().optional(),
+  /** 每页条数，默认 50 */
   limit: z.number().optional(),
-  offset: z.number().optional(),
-  includeSystemMessages: z.boolean().optional(),
 })
 export type SessionGetMessagesParams = z.infer<typeof SessionGetMessagesParamsSchema>
 

@@ -12,11 +12,8 @@
  * 6. session/abandon — 废弃 session（永久关闭，不可 reopen）
  */
 
-import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { parseInbound } from '../api-helpers'
-import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
-import { getModelProvider } from '../db/model-providers'
 import {
   abandonSession,
   closeSession,
@@ -41,9 +38,7 @@ import {
   SessionInterruptResponseSchema,
   SessionMessagesEnvelopeSchema,
 } from '../schemas/wire-outbound/sessions'
-import { ensureSessionOpen } from '../services/session-lifecycle'
 import { deriveSessionStatus, toSessionRowOut } from '../services/session-status'
-import { injectSubagentMessages } from '../session/subagent-injector'
 import { broadcastSessionUpdated } from './broadcast'
 import { getGitInfo } from './git-status'
 
@@ -85,10 +80,10 @@ export const handleSessionGet: RpcHandler = async (ctx, rawParams) => {
 }
 
 // ============================================================================
-// session/getMessages — 获取消息历史
+// session/getMessages — 获取消息历史（v4.3: 读 per-session store）
 // ============================================================================
 
-export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
+export const handleSessionGetMessages: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('session/getMessages', SessionGetMessagesParamsSchema, rawParams)
   const db = getDatabase()
 
@@ -98,173 +93,38 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('SessionNotFound', 'Session 不存在')
   }
 
-  // 容错重启：DB 中 ended_at IS NULL 但 registry 内存里没有 entry
-  // 场景：daemon 重启 / SDK 死亡后被 onSessionDead 回调清理（但可能尚未触发）
-  // 重新拉起 SDK 以便 getMessages 能读到新生成的消息
-  if (session.ended_at === null && !ctx.registry.get(params.session_id)) {
-    try {
-      await ensureSessionOpen(ctx.registry, params.session_id)
-    } catch (e) {
-      // 重启失败不阻塞，继续返回历史消息（如果 SDK 之前产生过 transcript）
-      console.warn(
-        `[session/getMessages] Failed to restart session ${params.session_id}:`,
-        e instanceof Error ? e.message : String(e),
-      )
-      // 兜底清理：ensureSessionOpen 内部 throw 前已调用 markSessionFailed
-      // （含 closeSession + system comment），此处只补充清理 registry 中
-      // 可能残留的 preparing entry（markSessionFailed 的 registry.close 是
-      // fire-and-forget，异步失败时 entry 会残留）
-      try {
-        ctx.registry.close(params.session_id).catch(() => undefined)
-      } catch {
-        // best-effort
-      }
+  // 尝试从 per-session store 读取
+  try {
+    const { join } = await import('node:path')
+    const { taskSessionsDir } = await import('../services/task-paths')
+    const storePath = join(taskSessionsDir(session.task_id), `${params.session_id}.sqlite`)
+    const { getOrCreateStore } = await import('../session/message-store/sqlite-store')
+
+    const store = getOrCreateStore(params.session_id, storePath)
+    const maxSeq = store.maxSeq()
+
+    if (maxSeq === 0) {
+      // 空 store：session 尚未产生消息或旧 session 无 store
+      return SessionMessagesEnvelopeSchema.parse({ messages: [], snapshotSeq: 0, hasMore: false })
     }
+
+    const beforeSeq = params.beforeSeq ?? maxSeq + 1
+    const limit = params.limit ?? 50
+    const { messages, hasMore } = store.listNormalizedPage({ beforeSeq, limit })
+
+    return SessionMessagesEnvelopeSchema.parse({
+      messages,
+      snapshotSeq: maxSeq,
+      hasMore,
+    })
+  } catch (e) {
+    // Store 打开失败（文件不存在等）→ 返回空
+    console.warn(
+      `[session/getMessages] Failed to read store for session ${params.session_id}:`,
+      e instanceof Error ? e.message : String(e),
+    )
+    return SessionMessagesEnvelopeSchema.parse({ messages: [], snapshotSeq: 0, hasMore: false })
   }
-
-  // ═══ Codex 路径：app-server thread/read ═══
-  if (session.runtime_type === 'codex') {
-    if (!session.runtime_session_id) {
-      // 新建 session 尚未有 thread_id（首次 turn 未完成）→ 返回空
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-
-    try {
-      const { getCodexHistory } = await import('../runtime/codex/history')
-      const result = await getCodexHistory(session.runtime_session_id)
-      return SessionMessagesEnvelopeSchema.parse({ messages: result.messages })
-    } catch (e) {
-      console.warn(
-        `[session/getMessages] Failed to get Codex history for session ${params.session_id}:`,
-        e instanceof Error ? e.message : String(e),
-      )
-      // 降级：返回空消息（不抛错，前端有最坏情况的回退显示）
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-  }
-
-  // ═══ OpenCode / MiMo 路径：复用活跃 server 查询历史 ═══
-  if (session.runtime_type === 'opencode' || session.runtime_type === 'mimocode') {
-    if (!session.runtime_session_id) {
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-
-    try {
-      // 尝试复用活跃 session 的 server client
-      const activeEntry = ctx.registry.get(params.session_id)
-      if (activeEntry) {
-        let runtimeSession = activeEntry.session.getRuntimeSession()
-        // Unwrap ScopedRuntimeSession to reach the actual runtime session
-        if ('getInner' in runtimeSession) {
-          runtimeSession = (
-            runtimeSession as unknown as {
-              getInner(): import('../runtime/interface').IRuntimeSession
-            }
-          ).getInner()
-        }
-        // 检查是否为 OpenCode 协议族 session（V2 + legacy bridge）
-        let isV2Opencode = false
-        let isLegacyOpencode = false
-        try {
-          const { OpenCodeRuntimeSession: V2Session } = await import(
-            '../runtime/opencode/OpenCodeRuntimeSession'
-          )
-          if (runtimeSession instanceof V2Session) {
-            isV2Opencode = true
-          }
-        } catch {
-          /* ignore */
-        }
-        if (!isV2Opencode) {
-          try {
-            const { OpenCodeRuntimeSession: LegacySession } = await import(
-              '../runtime/opencode/OpenCodeRuntimeSession.bridge'
-            )
-            if (runtimeSession instanceof LegacySession) {
-              isLegacyOpencode = true
-            }
-          } catch {
-            /* ignore */
-          }
-        }
-        if (isV2Opencode || isLegacyOpencode) {
-          const client = (runtimeSession as unknown as Record<string, unknown>).opencodeClient
-          if (isV2Opencode) {
-            const { getOpenCodeHistoryV2 } = await import('../runtime/opencode/history')
-            const result = await getOpenCodeHistoryV2(client as never, session.runtime_session_id)
-            return SessionMessagesEnvelopeSchema.parse({ messages: result })
-          } else {
-            const { getOpenCodeHistory } = await import('../runtime/opencode/history')
-            const result = await getOpenCodeHistory(client as never, session.runtime_session_id)
-            return SessionMessagesEnvelopeSchema.parse({ messages: result })
-          }
-        }
-      }
-
-      // 无活跃 server 或 client 不可用 → 降级返回空
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    } catch (e) {
-      console.warn(
-        `[session/getMessages] Failed to get OpenCode history for session ${params.session_id}:`,
-        e instanceof Error ? e.message : String(e),
-      )
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-  }
-
-  // ═══ CodeBuddy 路径 ═══
-  if (session.runtime_type === 'codebuddy') {
-    if (!session.runtime_session_id) {
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-
-    try {
-      const { getCodeBuddyHistory } = await import('../runtime/codebuddy/history')
-      let providerEnv: Record<string, string> = {}
-      const provider = getModelProvider(
-        getDatabase(),
-        session.agent_id ? (getAgent(getDatabase(), session.agent_id)?.provider_id ?? '') : '',
-      )
-      if (provider) providerEnv = provider.env
-      const messages = await getCodeBuddyHistory({
-        sessionId: session.runtime_session_id,
-        workdir: session.workdir,
-        providerEnv,
-      })
-      return SessionMessagesEnvelopeSchema.parse({ messages })
-    } catch (e) {
-      console.warn(
-        `[session/getMessages] Failed to get CodeBuddy history for session ${params.session_id}:`,
-        e instanceof Error ? e.message : String(e),
-      )
-      return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-    }
-  }
-
-  // ═══ Goose 路径：降级返回空 ═══
-  // Goose session 历史查询需要独立 goose acp 进程（session/load 回放），
-  // 无法安全复用活跃连接（共享事件通道，会干扰当前 turn），
-  // 且启动临时进程构成资源管控逃逸。降级返回空消息。
-  if (session.runtime_type === 'goose') {
-    return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-  }
-
-  // ═══ Qwen Code 路径：本版不读历史，返回空 ═══
-  if (session.runtime_type === 'qwencode') {
-    return SessionMessagesEnvelopeSchema.parse({ messages: [] })
-  }
-
-  // ═══ Claude 路径：SDK getSessionMessages ═══
-  const rawMessages = await getSessionMessages(params.session_id, {
-    dir: session.workdir,
-    limit: params.limit,
-    offset: params.offset,
-    includeSystemMessages: params.includeSystemMessages,
-  })
-
-  // 注入 subagent 消息
-  const messages = await injectSubagentMessages(params.session_id, rawMessages)
-  return SessionMessagesEnvelopeSchema.parse({ messages })
 }
 
 // ============================================================================
