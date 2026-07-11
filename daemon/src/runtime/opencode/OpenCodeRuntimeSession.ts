@@ -175,7 +175,13 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     } catch (err) {
       if (signal?.aborted) return
       const message = err instanceof Error ? err.message : String(err)
-      console.error(`[opencode-v2] session ${this.sessionId} SSE error:`, message)
+      console.error(`[opencode-v2] session ${this.sessionId} SSE pump fatal:`, message)
+      this.pushOutput({
+        type: 'result',
+        status: 'error',
+        text: `SSE connection error: ${message}`,
+      } as never)
+      this.markDead()
     }
   }
 }

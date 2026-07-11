@@ -162,13 +162,34 @@ export const handleSessionGetMessages: RpcHandler = async (ctx, rawParams) => {
             }
           ).getInner()
         }
-        const { OpenCodeRuntimeSession } = await import(
-          '../runtime/opencode/OpenCodeRuntimeSession'
-        )
-        if (runtimeSession instanceof OpenCodeRuntimeSession) {
+        // 检查是否为 OpenCode 协议族 session（V2 + legacy bridge）
+        let isOpencodeSession = false
+        try {
+          const { OpenCodeRuntimeSession: V2Session } = await import(
+            '../runtime/opencode/OpenCodeRuntimeSession'
+          )
+          if (runtimeSession instanceof V2Session) {
+            isOpencodeSession = true
+          }
+        } catch {
+          /* ignore */
+        }
+        if (!isOpencodeSession) {
+          try {
+            const { OpenCodeRuntimeSession: LegacySession } = await import(
+              '../runtime/opencode/OpenCodeRuntimeSession.bridge'
+            )
+            if (runtimeSession instanceof LegacySession) {
+              isOpencodeSession = true
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+        if (isOpencodeSession) {
           const { getOpenCodeHistory } = await import('../runtime/opencode/history')
           const result = await getOpenCodeHistory(
-            runtimeSession.opencodeClient,
+            (runtimeSession as unknown as Record<string, unknown>).opencodeClient as never,
             session.runtime_session_id,
           )
           return SessionMessagesEnvelopeSchema.parse({ messages: result })

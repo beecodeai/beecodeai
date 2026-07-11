@@ -45,50 +45,38 @@ export interface ConvertV2Result {
 /**
  * 解析 SSE event 为 V2ParsedEvent。
  *
- * V2 SSE event 格式：
- * - data 字段可能是 JSON 字符串（需 JSON.parse）
- * - event 字段可能是事件类型（如 "session.next.text.ended"）
- * - 也可能 data 本身已经是对象（hey-api 客户端行为）
+ * hey-api SSE 客户端事件格式（实测）：
+ * - raw.type → 事件类型（如 "session.next.text.ended"）
+ * - raw.data → JSON 字符串（需 JSON.parse）
+ * - 部分版本 data 可能已被自动 parse 为对象
  */
 export function parseV2SSEEvent(raw: unknown): V2ParsedEvent | null {
   if (!raw || typeof raw !== 'object') return null
 
   const obj = raw as Record<string, unknown>
 
-  // 尝试从 data 字段解析
+  // 事件类型：raw.type（hey-api）优先，其次 raw.event
+  const eventType = (obj.type as string) || (obj.event as string) || undefined
+
+  // data 可能是 JSON 字符串（最常见）或已 parse 的对象
+  let data: Record<string, unknown> | undefined
   if (typeof obj.data === 'string') {
     try {
-      const parsed = JSON.parse(obj.data) as Record<string, unknown>
-      return {
-        type: (obj.event as string) || (parsed.type as string),
-        data: parsed,
-        id: (obj.id as string) || (parsed.id as string),
-      }
+      data = JSON.parse(obj.data) as Record<string, unknown>
     } catch {
       return null
     }
+  } else if (obj.data && typeof obj.data === 'object') {
+    data = obj.data as Record<string, unknown>
   }
 
-  // data 已经是对象（hey-api 自动 parse 的情况）
-  if (obj.data && typeof obj.data === 'object') {
-    const data = obj.data as Record<string, unknown>
-    return {
-      type: (obj.event as string) || (data.type as string),
-      data,
-      id: (obj.id as string) || (data.id as string),
-    }
-  }
+  if (!eventType && !data) return null
 
-  // data 是其他类型
-  if (obj.event) {
-    return {
-      type: obj.event as string,
-      data: obj.data as Record<string, unknown> | undefined,
-      id: obj.id as string,
-    }
-  }
+  // 如果 data 是事件 payload 但它自带 type 字段，优先用 data.type
+  const type = eventType || (data?.type as string) || undefined
+  const id = (obj.id as string) || (data?.id as string) || undefined
 
-  return null
+  return { type, data, id }
 }
 
 // ─── 主转换函数 ──────────────────────────────────────────────────

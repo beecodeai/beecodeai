@@ -598,7 +598,7 @@ function buildV2Config(
     const p = providers[0]
     const agentName = `${V2_AGENT_PREFIX}-${p.providerId}`
     const agent: Record<string, unknown> = {
-      model: { providerID: p.providerId, id: p.modelID },
+      model: `${p.providerId}/${p.modelID}`,
     }
     if (systemPrompt) {
       agent.prompt = systemPrompt

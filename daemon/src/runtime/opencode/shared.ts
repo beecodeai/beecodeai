@@ -77,6 +77,7 @@ export async function createOpencodeCompatibleSession(
       const client = createOpencodeClient({ baseUrl: server.url, directory: options.workdir })
       const info = resolveProviderModelInfo(options.providerEnv)
       const session = await client.v2.session.create({
+        ...(options.extSessionId ? { id: options.extSessionId } : {}),
         agent: getV2AgentName(providerID),
         model: info ? { id: info.modelID, providerID } : undefined,
         location: { directory: options.workdir },
