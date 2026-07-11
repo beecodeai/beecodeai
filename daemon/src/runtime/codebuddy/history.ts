@@ -1,18 +1,20 @@
 /**
- * CodeBuddy 历史查询 — 通过 resumeSession.stream() 读取历史消息
+ * CodeBuddy 历史查询 — 通过 V1 query({ options: { resume } }) 读取历史消息
  *
- * resumeSession() → stream() without send() = 返回历史消息
- * 转换后统一为 SDKMessage 格式
+ * query.js 契约：当 prompt 省略且 options.resume 提供时，CLI 回放该 session
+ * 的历史消息而不触发新的 agent 响应（等价于旧 V2 的 resumeSession().stream()）。
+ * 转换后统一为 SDKMessage 格式。
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { SessionOptions } from '@tencent-ai/agent-sdk'
+import type { Options } from '@tencent-ai/agent-sdk'
+import { query as sdkQuery } from '@tencent-ai/agent-sdk'
 import { convertCodeBuddyMessage } from './converter'
 import { resolveCodeBuddyEnv } from './shared'
 
-/** resumeSession 所需的最小上下文 */
+/** resume 历史查询所需的最小上下文 */
 export interface CodeBuddyHistoryOptions {
-  /** CodeBuddy session ID（= daemon session ID） */
+  /** CodeBuddy session ID（= daemon session 的 runtime_session_id） */
   sessionId: string
   /** 工作目录 */
   workdir: string
@@ -27,12 +29,10 @@ export interface CodeBuddyHistoryOptions {
  * 否则切换 provider 后 resume 会失败或读到错误的模型配置。
  */
 export async function getCodeBuddyHistory(opts: CodeBuddyHistoryOptions): Promise<SDKMessage[]> {
-  const { unstable_v2_resumeSession } = await import('@tencent-ai/agent-sdk')
-
   const { apiKey, baseUrl, cleanModel } = resolveCodeBuddyEnv(opts.providerEnv)
   const isBuiltin = !apiKey && !baseUrl
 
-  const sessionOptions: SessionOptions = {
+  const options: Options = {
     cwd: opts.workdir,
     model: cleanModel || undefined,
     env: {},
@@ -52,15 +52,16 @@ export async function getCodeBuddyHistory(opts: CodeBuddyHistoryOptions): Promis
           },
         }),
     includePartialMessages: false,
+    // prompt 省略 + resume → CLI 回放历史，不触发新 agent 响应
+    resume: opts.sessionId,
   }
 
-  const session = unstable_v2_resumeSession(opts.sessionId, sessionOptions)
+  const q = sdkQuery({ options })
 
   const messages: SDKMessage[] = []
-
   try {
-    // resume session → stream() without send() = 历史消息回放
-    for await (const msg of session.stream()) {
+    // 迭代自动 connect + initialize；首个 result 处 SDK 终止迭代
+    for await (const msg of q) {
       const sdkMsg = convertCodeBuddyMessage(msg)
       if (sdkMsg) {
         messages.push(sdkMsg)
@@ -68,7 +69,7 @@ export async function getCodeBuddyHistory(opts: CodeBuddyHistoryOptions): Promis
     }
   } finally {
     try {
-      session.close()
+      await q.return()
     } catch {
       // best-effort
     }

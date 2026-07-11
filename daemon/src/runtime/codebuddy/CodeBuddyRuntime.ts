@@ -1,19 +1,20 @@
 /**
- * CodeBuddyRuntime — IRuntime 的 CodeBuddy V2 Session API 实现
+ * CodeBuddyRuntime — IRuntime 的 CodeBuddy V1 Query API 实现
  *
- * createSession() 内部构建 CodeBuddy SessionOptions，
- * 然后创建 CodeBuddyRuntimeSession（V2 Session send/stream 包装）。
+ * createSession() 内部构建 CodeBuddy V1 Options，然后创建
+ * CodeBuddyRuntimeSession（基于 TurnOrientedSession，每轮一个 V1 query）。
  *
  * 对标 ClaudeRuntime 的 buildAgentSdkOptions，但使用 CodeBuddy 的原生 API：
  * - Provider 配置通过 Options.env 传递（CodeBuddy 使用 OpenAI API 格式）
  * - systemPrompt 通过 { append } 追加到默认 prompt
  * - permissionMode → 'bypassPermissions'
+ * - stderr 通过 Options.stderr 原生转发（V1 原生支持，无需 V2 的私有字段 hack）
  *
  * Provider 配置解析见 shared.ts 的 resolveCodeBuddyEnv()：
  * CODEBUDDY_* > OPENAI_*，不 fallback ANTHROPIC_*（不同协议家族）。
  */
 
-import type { HookCallbackMatcher, SessionOptions } from '@tencent-ai/agent-sdk'
+import type { HookCallbackMatcher, Options } from '@tencent-ai/agent-sdk'
 import type { RuntimeCapabilities } from '../../resources/interface'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import { buildReplyReminderStopHooks } from '../../services/reply-reminder'
@@ -41,46 +42,13 @@ const CODEBUDDY_DISABLED_TOOLS = [
 ]
 
 /**
- * 运行时注入 CodeBuddy Session 的 stderr 回调，将 CLI 子进程 stderr
- * 实时转发到 daemon 日志（日志格式与 Claude Runtime 一致）。
- *
- * V2 SessionOptions 缺少 stderr 回调字段（V1 Options 有），但 SDK 内部
- * ProcessTransport 已支持 options.stderr 实时转发。此处通过运行时访问
- * private _transport 注入回调，弥补类型声明缺口。
- *
- * 时序保证：createSession()/resumeSession() 仅创建 transport 未启动进程，
- * 注入在进程 spawn 之前完成，不会丢失 stderr 数据。
- */
-function installCodeBuddyStderr(cbSession: unknown, sessionId: string): void {
-  try {
-    const transport = (cbSession as Record<string, unknown>)?._transport
-    if (transport && typeof transport === 'object' && 'options' in transport) {
-      ;((transport as Record<string, unknown>).options as Record<string, unknown>).stderr = (
-        data: string,
-      ): void => {
-        const text = data.endsWith('\n') ? data.slice(0, -1) : data
-        for (const line of text.split('\n')) {
-          if (line) console.error(`[sdk:stderr session=${sessionId}] ${line}`)
-        }
-      }
-    }
-  } catch {
-    // best-effort: stderr 注入失败不应影响 session 创建
-  }
-}
-
-/**
  * CodeBuddy 资源管控能力声明。
  *
- * CodeBuddy CLI 进程通过 ProcessTransport 内部 spawn，SDK 未暴露 spawn 钩子，
- * 但可通过私有字段 (cbSession as any)._transport.process.pid 获取 PID 后
- * attachPid 挂入 session cgroup。CLI 子进程自动继承，故支持 attach-pid 隔离 +
- * cgroup.kill 硬杀 + cgroup 指标读取。
+ * CodeBuddy CLI 进程由 V1 Query 内部 spawn，CLI 子进程自动继承 cgroup，
+ * 故支持 attach-pid 隔离 + cgroup.kill 硬杀 + cgroup 指标读取。
+ * 每轮 query 是新 CLI 进程，PID 在 launchTurn 内 attach 到 session cgroup。
  *
  * 实际是否生效由 ResourceGuard 探测决定（Noop 环境自动降级）。
- *
- * 注意：_transport / process 是 SDK 内部私有字段（@tencent-ai/agent-sdk），
- * SDK 升级时需验证字段名未变更。
  */
 const CODEBUDDY_CAPABILITIES: RuntimeCapabilities = {
   processIsolation: 'attach-pid',
@@ -104,7 +72,7 @@ export class CodeBuddyRuntime implements IRuntime {
       : undefined
 
     // 构建 extraArgs（自配模式注入 provider env，内置模式不需要）
-    const extraArgs: SessionOptions['extraArgs'] = isBuiltin
+    const extraArgs: Options['extraArgs'] = isBuiltin
       ? undefined
       : {
           settings: JSON.stringify({
@@ -115,17 +83,15 @@ export class CodeBuddyRuntime implements IRuntime {
           }),
         }
 
-    // 构建 SessionOptions（对标 buildAgentSdkOptions）
-    //
-    // stderr 实时转发通过 installCodeBuddyStderr() 运行时注入 SDK 内部
-    // ProcessTransport.options.stderr 实现（V2 SessionOptions 缺失此字段）。
-    const sessionOptions: SessionOptions = {
+    // 构建 V1 Options（对标 buildAgentSdkOptions）。
+    // 不含 sessionId/resume：由 CodeBuddyRuntimeSession 按轮填充
+    // （首轮 new/resume，后续轮统一 resume 同一 session）。
+    const baseOptions: Options = {
       model: cleanModel || undefined,
       cwd: opts.workdir,
       permissionMode: 'bypassPermissions',
       disallowedTools: CODEBUDDY_DISABLED_TOOLS,
       maxTurns: 500,
-      sessionId: opts.sessionId,
       systemPrompt,
       env: {
         PATH: prependBinDir(),
@@ -139,7 +105,7 @@ export class CodeBuddyRuntime implements IRuntime {
       // 内置模式：不传 extraArgs，使用 CodeBuddy 登录态的默认配置。
       extraArgs,
       // Daemon hooks（与 ClaudeRuntime 对齐）
-      // 服务文件返回 Claude SDK 的 HookCallbackMatcher[]，SessionOptions 期望
+      // 服务文件返回 Claude SDK 的 HookCallbackMatcher[]，Options 期望
       // CodeBuddy SDK 的类型。两者结构完全一致，仅 HookInput 联合成员有微小差异
       //（Claude SDK 多了 PostToolBatchHookInput 等），用 as unknown as 桥接。
       hooks: {
@@ -151,80 +117,36 @@ export class CodeBuddyRuntime implements IRuntime {
         ] as unknown as HookCallbackMatcher[],
       },
       includePartialMessages: false,
+      // V1 Options 原生支持 stderr 回调，将 CLI 子进程 stderr 实时转发到
+      // daemon 日志（日志格式与 Claude Runtime 一致）。
+      stderr: (data: string): void => {
+        const text = data.endsWith('\n') ? data.slice(0, -1) : data
+        for (const line of text.split('\n')) {
+          if (line) console.error(`[sdk:stderr session=${opts.sessionId}] ${line}`)
+        }
+      },
     }
 
-    // 延迟 import 避免 Claude 路径加载 CodeBuddy 依赖
-    const { unstable_v2_createSession, unstable_v2_resumeSession } = await import(
-      '@tencent-ai/agent-sdk'
-    )
-    // extSessionId 有值 = daemon 恢复已有 session，用 resumeSession 继续
-    // resumeSession 是同步构造（不连接），必须 await connect() 触发延迟初始化
-    // 来验证 sessionId 真实存在；失败则 fallback 新建，避免 stream 期才抛错打死 session
-    let cbSession: ReturnType<typeof unstable_v2_createSession> | undefined
-    let resumeConnected = false
-    if (opts.extSessionId) {
-      try {
-        cbSession = unstable_v2_resumeSession(opts.extSessionId, sessionOptions)
-        installCodeBuddyStderr(cbSession, opts.sessionId)
-        await cbSession.connect()
-        resumeConnected = true
-      } catch (err) {
-        // resume 失败（本地历史被清理/换机器/配置变更）→ 清理失败的 session + fallback 新建
-        try {
-          cbSession?.close()
-        } catch {
-          // best-effort
-        }
-        console.warn(
-          `[codebuddy] Failed to resume session ${opts.extSessionId}, falling back to new session:`,
-          err instanceof Error ? err.message : String(err),
-        )
-        cbSession = unstable_v2_createSession(sessionOptions)
-        installCodeBuddyStderr(cbSession, opts.sessionId)
-      }
-    } else {
-      cbSession = unstable_v2_createSession(sessionOptions)
-      installCodeBuddyStderr(cbSession, opts.sessionId)
-    }
-
-    // resume 成功 → 立即 attach PID 到 cgroup（fail-closed）。
-    // connect() 已启动 CLI 进程，如果 cgroup 写入失败，session 不应继续运行。
-    // 新的 createSession 未经 connect，_transport.process.pid 不存在，自动跳过。
-    if (resumeConnected && opts.resourceScope) {
-      // biome-ignore lint/suspicious/noExplicitAny: private SDK field _transport has no public API
-      const transport = (cbSession as any)._transport as { process?: { pid?: number } } | undefined
-      if (transport?.process?.pid !== undefined) {
-        try {
-          await opts.resourceScope.attachPid(transport.process.pid)
-        } catch (attachErr: unknown) {
-          console.error(
-            `[codebuddy] attachPid failed on resume for session ${opts.sessionId} (pid=${transport.process.pid}): ${String(attachErr)}, failing closed`,
-          )
-          try {
-            cbSession!.close()
-          } catch {
-            // best-effort
-          }
-          throw attachErr
-        }
-      } else {
-        // resume connect 成功但 PID 不可用 → fail-closed
-        console.error(
-          `[codebuddy] PID not available on resume for session ${opts.sessionId}, cgroup attach impossible, failing closed`,
-        )
-        try {
-          cbSession!.close()
-        } catch {
-          // best-effort
-        }
-        throw new Error('cgroup attach failed: CLI process PID not available on resume')
-      }
-    }
+    const codebuddySessionId = opts.extSessionId ?? opts.sessionId
+    const initialMode = opts.extSessionId ? 'resume' : 'new'
 
     return new CodeBuddyRuntimeSession({
       sessionId: opts.sessionId,
-      cbSession: cbSession!,
+      baseOptions,
+      codebuddySessionId,
+      initialMode,
       resourceScope: opts.resourceScope,
+      // fallback 到新 session 后，把真实生效的 CodeBuddy session id 持久化到
+      // DB 的 runtime_session_id（最佳努力；失败不影响本次 turn）。
+      persistSessionId: async (id: string) => {
+        try {
+          const { getDatabase } = await import('../../db/database')
+          const { updateRuntimeSessionId } = await import('../../db/sessions')
+          updateRuntimeSessionId(getDatabase(), opts.sessionId, id)
+        } catch (e) {
+          console.error(`[codebuddy] failed to persist fallback session id ${id}: ${String(e)}`)
+        }
+      },
     })
   }
 
@@ -233,8 +155,8 @@ export class CodeBuddyRuntime implements IRuntime {
    *
    * 查 DB 确认 runtime_session_id 存在（首次 createSession 后由 session-lifecycle 持久化）。
    *
-   * 注意：DB 有值 ≠ CodeBuddy 本地数据一定可恢复。createSession() 中 resumeSession
-   * 失败时会 fallback 到 createSession（保活，丢失历史），不会打死 session。
+   * 注意：DB 有值 ≠ CodeBuddy 本地数据一定可恢复。launchTurn 内 resume 失败时会
+   * fallback 到新建 session（保活，丢失历史），不会打死 session。
    */
   async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
     try {
