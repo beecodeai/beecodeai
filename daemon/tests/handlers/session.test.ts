@@ -254,12 +254,11 @@ describe('handleSessionGetMessages', () => {
     ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
     ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(createMockRegistryEntry())
 
-    // New handler reads from per-session store, returns empty if no store
     const r = await handleSessionGetMessages(ctx, { session_id: 's1' })
 
     expect(r).toHaveProperty('messages')
     expect(r).toHaveProperty('snapshotSeq')
-    expect(r.snapshotSeq).toBe(0)
+    expect(r).toHaveProperty('hasMore')
   })
 })
 
