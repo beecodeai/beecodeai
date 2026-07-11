@@ -89,7 +89,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
 
         this._status = 'turn-running'
         type PendingItem =
-          | { kind: 'sdk'; msg: SDKMessage }
+          | { kind: 'sdk'; msg: SDKMessage; raw?: unknown }
           | { kind: 'aggregated'; payload: { raw: unknown; normalized: [SDKMessage] } }
 
         const pendingMessages: PendingItem[] = []
@@ -171,28 +171,29 @@ export class GooseRuntimeSession implements IRuntimeSession {
 
         while (this._status === 'turn-running') {
           const ready = aggregator.takeReady()
-          if (ready.length > 0) {
-            const meta = aggregator.lastBatchMeta()
-            for (const rm of ready) {
-              // Text/thinking: aggregated_text raw with chunk metadata
-              if (rm.type === 'text' || rm.type === 'thinking') {
-                const msg = toSDKMessage(rm)
-                pendingMessages.push({
-                  kind: 'aggregated',
-                  payload: {
-                    raw: {
-                      type: 'aggregated_text',
-                      kind: rm.type,
-                      messageId: meta.messageId,
-                      chunkCount: meta.chunkCount,
-                      reason: 'non_delta_flush',
-                    },
-                    normalized: [msg],
+          // Raw non-delta events to use as raw facts
+          const nonDeltaRaws = aggregator.takeNonDeltaRaws()
+          let rawIdx = 0
+          for (const batch of ready) {
+            if (batch.message.type === 'text' || batch.message.type === 'thinking') {
+              const msg = toSDKMessage(batch.message)
+              pendingMessages.push({
+                kind: 'aggregated',
+                payload: {
+                  raw: {
+                    type: 'aggregated_text',
+                    kind: batch.message.type,
+                    messageId: batch.meta.messageId,
+                    chunkCount: batch.meta.chunkCount,
+                    reason: 'non_delta_flush',
                   },
-                })
-              } else {
-                pendingMessages.push({ kind: 'sdk', msg: toSDKMessage(rm) })
-              }
+                  normalized: [msg],
+                },
+              })
+            } else {
+              // Non-delta: use original GooseSessionUpdate as raw
+              const raw = rawIdx < nonDeltaRaws.length ? nonDeltaRaws[rawIdx++] : batch.message
+              pendingMessages.push({ kind: 'sdk', msg: toSDKMessage(batch.message), raw })
             }
           }
           // Yield raw-only for each delta_chunk
@@ -208,7 +209,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
             if (item.kind === 'aggregated') {
               yield item.payload
             } else {
-              yield { raw: item.msg, normalized: [item.msg] }
+              yield { raw: item.raw ?? item.msg, normalized: [item.msg] }
             }
           }
           if (turnCompleted) break

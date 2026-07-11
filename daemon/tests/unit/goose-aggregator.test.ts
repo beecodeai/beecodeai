@@ -1,7 +1,7 @@
 /**
  * Goose ChunkAggregator 单元测试 (v4.3)
  *
- * 验证 delta raw-only + aggregated_text RuntimeOutput 契约。
+ * 验证 BatchItem metadata binding + delta raw-only + aggregated_text。
  */
 import { describe, expect, it } from 'vitest'
 import { ChunkAggregator } from '../../src/runtime/goose/chunk-aggregator'
@@ -12,6 +12,14 @@ function deltaChunk(
   kind: 'agent_message_chunk' | 'agent_thought_chunk' = 'agent_message_chunk',
 ): GooseSessionUpdate {
   return { sessionUpdate: kind, content: { type: 'text', text } }
+}
+
+function deltaWithMeta(text: string, messageId: string): GooseSessionUpdate {
+  return {
+    sessionUpdate: 'agent_message_chunk',
+    content: { type: 'text', text },
+    _meta: { goose: { messageId } },
+  }
 }
 
 describe('ChunkAggregator (v4.3)', () => {
@@ -26,55 +34,41 @@ describe('ChunkAggregator (v4.3)', () => {
 
   it('flushAndDrain returns aggregated: null when no content', () => {
     const a = new ChunkAggregator()
-    const result = a.flushAndDrain()
-    expect(result.aggregated).toBeNull()
-    expect(result.extras).toEqual([])
+    expect(a.flushAndDrain().aggregated).toBeNull()
   })
 
-  it('flushAndDrain returns aggregated_text raw with chunkCount and messageId', () => {
+  it('flushAndDrain returns aggregated_text raw with chunkCount', () => {
     const a = new ChunkAggregator()
     a.put(deltaChunk('hello '))
     a.put(deltaChunk('world'))
-    const result = a.flushAndDrain()
-    expect(result.aggregated).not.toBeNull()
-    expect(result.aggregated!.raw).toMatchObject({
-      type: 'aggregated_text',
-      chunkCount: 2,
-    })
-    expect(result.aggregated!.raw).toHaveProperty('messageId')
-    expect(result.aggregated!.normalized).toHaveLength(1)
+    const r = a.flushAndDrain()
+    expect(r.aggregated).not.toBeNull()
+    expect(r.aggregated!.raw).toMatchObject({ type: 'aggregated_text', chunkCount: 2 })
+    expect(r.aggregated!.normalized).toHaveLength(1)
   })
 
-  it('lastBatchMeta returns chunkCount and messageId from takeReady batch', () => {
+  it('takeReady items carry per-item meta with messageId', () => {
     const a = new ChunkAggregator()
-    a.put(deltaChunk('hello'))
-    a.put(deltaChunk(' world'))
-    a.takeReady() // consume output but verify meta
-    const meta = a.lastBatchMeta()
-    expect(meta.chunkCount).toBeGreaterThanOrEqual(0)
-    expect(meta).toHaveProperty('messageId')
-  })
-
-  it('tool_call yields tool_use in takeReady and preserves delta raw', () => {
-    const a = new ChunkAggregator()
-    a.put(deltaChunk('some text'))
+    a.put(deltaWithMeta('hello', 'msg-001'))
+    a.put(deltaWithMeta(' world', 'msg-001'))
+    // Flush by non-chunk event
     a.put({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Bash' })
     const ready = a.takeReady()
-    expect(ready.filter((r) => r.type === 'tool_use')).toHaveLength(1)
-    expect(a.takeRawChunk()).toBeDefined()
-    expect(a.takeRawChunk()).toBeNull()
+    // text batch should have messageId from delta
+    const textBatches = ready.filter((b) => b.message.type === 'text')
+    expect(textBatches.length).toBe(1)
+    expect(textBatches[0].meta.messageId).toBe('msg-001')
+    expect(textBatches[0].meta.chunkCount).toBe(2)
   })
 
-  it('delta raw chunks are counted independently from non-delta output', () => {
+  it('tool_call captured as non-delta raw fact', () => {
     const a = new ChunkAggregator()
-    a.put(deltaChunk('a'))
-    a.put(deltaChunk('b'))
-    a.put({ sessionUpdate: 'tool_call', toolCallId: 't2', title: 'Write' })
-    // takeReady() drains output, raw chunks drained separately
-    a.takeReady()
-    const c = a.takeRawChunk()
-    expect(c).toBeDefined()
-    expect(a.takeRawChunk()).toBeDefined()
-    expect(a.takeRawChunk()).toBeNull()
+    const evt = { sessionUpdate: 'tool_call', toolCallId: 't42', title: 'Write', rawInput: {} }
+    a.put(evt)
+    const ready = a.takeReady()
+    expect(ready.filter((b) => b.message.type === 'tool_use')).toHaveLength(1)
+    const raws = a.takeNonDeltaRaws()
+    expect(raws).toHaveLength(1)
+    expect(raws[0]).toEqual(evt)
   })
 })
