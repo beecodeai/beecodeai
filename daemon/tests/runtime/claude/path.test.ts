@@ -8,7 +8,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { findClaudeCodePath } from '../../src/services/claude-path'
+import { findClaudeCodePath } from '../../../src/runtime/claude/path'
 
 vi.mock('node:child_process', () => ({
   execSync: vi.fn(),

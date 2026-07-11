@@ -10,12 +10,12 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
-import { mergeEnv } from '../env-utils'
-import type { RuntimeResourceScope } from '../resources/interface'
-import { findClaudeCodePath } from './claude-path'
-import { buildClaudeSpawn } from './claude-spawn'
-import { buildBeecodeaiContextEnv, prependBinDir } from './session-path'
-import { type AgentContext, buildSystemPrompt } from './system-prompt'
+import { mergeEnv } from '../../env-utils'
+import type { RuntimeResourceScope } from '../../resources/interface'
+import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-path'
+import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
+import { findClaudeCodePath } from './path'
+import { buildClaudeSpawn } from './spawn'
 
 /**
  * 默认禁用的工具列表 — Plan / Worktree / AskUserQuestion 等交互式工具。

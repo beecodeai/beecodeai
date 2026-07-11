@@ -12,7 +12,7 @@
 
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process'
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
-import type { RuntimeResourceScope } from '../resources/interface'
+import type { RuntimeResourceScope } from '../../resources/interface'
 
 /** attachPid 失败 fail-closed 时，SIGTERM 到 SIGKILL 的宽限窗口 (ms) */
 const GRACEFUL_KILL_MS = 2_000

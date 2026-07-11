@@ -11,8 +11,8 @@
 
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RuntimeResourceScope } from '../../src/resources/interface'
-import { buildClaudeSpawn } from '../../src/services/claude-spawn'
+import type { RuntimeResourceScope } from '../../../src/resources/interface'
+import { buildClaudeSpawn } from '../../../src/runtime/claude/spawn'
 
 // ─── fakes ──────────────────────────────────────────────────────────────
 

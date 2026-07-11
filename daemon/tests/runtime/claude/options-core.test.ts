@@ -1,0 +1,185 @@
+/**
+ * buildAgentSdkOptions 基础选项 + SDK 标志 + stderr 测试
+ */
+
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>()
+  return {
+    ...actual,
+    getSessionInfo: vi.fn(),
+  }
+})
+
+import { buildAgentSdkOptions, DEFAULT_DISABLED_TOOLS } from '../../../src/runtime/claude/options'
+
+describe('buildAgentSdkOptions basic options', () => {
+  it('sets cwd from workdir argument', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.cwd).toBe('/tmp/workdir')
+  })
+
+  it('forces permissionMode to bypassPermissions', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.permissionMode).toBe('bypassPermissions')
+  })
+
+  it('forces allowDangerouslySkipPermissions to true', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.allowDangerouslySkipPermissions).toBe(true)
+  })
+
+  it('disallows Plan/Worktree/AskUserQuestion tools by default', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.disallowedTools).toEqual(
+      expect.arrayContaining([
+        'EnterPlanMode',
+        'ExitPlanMode',
+        'EnterWorktree',
+        'ExitWorktree',
+        'AskUserQuestion',
+      ]),
+    )
+  })
+
+  it('exposes DEFAULT_DISABLED_TOOLS containing exactly the 5 tools', () => {
+    expect(DEFAULT_DISABLED_TOOLS).toEqual([
+      'EnterPlanMode',
+      'ExitPlanMode',
+      'EnterWorktree',
+      'ExitWorktree',
+      'AskUserQuestion',
+    ])
+  })
+
+  it('merges caller-provided disallowedTools with defaults, deduped', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+      disallowedTools: ['Bash', 'ExitPlanMode', 'WebSearch'],
+    })
+    expect(opts.disallowedTools).toEqual(
+      expect.arrayContaining([
+        'EnterPlanMode',
+        'ExitPlanMode',
+        'EnterWorktree',
+        'ExitWorktree',
+        'AskUserQuestion',
+        'Bash',
+        'WebSearch',
+      ]),
+    )
+    const planCount = opts.disallowedTools!.filter((t) => t === 'ExitPlanMode').length
+    expect(planCount).toBe(1)
+  })
+
+  it('rejects caller attempt to override permissionMode (safety)', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+      permissionMode: 'default',
+    })
+    expect(opts.permissionMode).toBe('bypassPermissions')
+  })
+
+  it('rejects caller attempt to disable allowDangerouslySkipPermissions (safety)', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+      allowDangerouslySkipPermissions: false,
+    })
+    expect(opts.allowDangerouslySkipPermissions).toBe(true)
+  })
+
+  it('preserves other caller-provided fields (model, maxTurns)', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
+      model: 'claude-sonnet-4-6',
+      maxTurns: 10,
+    })
+    expect(opts.model).toBe('claude-sonnet-4-6')
+    expect(opts.maxTurns).toBe(10)
+  })
+
+  it('handles undefined overrides gracefully', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.cwd).toBe('/tmp/workdir')
+    expect(opts.permissionMode).toBe('bypassPermissions')
+    expect(opts.allowDangerouslySkipPermissions).toBe(true)
+    expect(opts.disallowedTools).toHaveLength(5)
+  })
+})
+
+describe('buildAgentSdkOptions SDK flags', () => {
+  it('sets settingSources to load all config levels', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.settingSources).toEqual(['user', 'project', 'local'])
+  })
+
+  it('sets extraArgs with replay-user-messages flag', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.extraArgs).toEqual({ 'replay-user-messages': null })
+  })
+
+  it('disables includePartialMessages to reduce websocket traffic', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.includePartialMessages).toBe(false)
+  })
+
+  it('enables forwardSubagentText for subagent content', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.forwardSubagentText).toBe(true)
+  })
+
+  it('enables includeHookEvents for hook lifecycle visibility', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(opts.includeHookEvents).toBe(true)
+  })
+})
+
+describe('buildAgentSdkOptions stderr hook', () => {
+  it('attaches stderr callback to options', async () => {
+    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+    expect(typeof opts.stderr).toBe('function')
+  })
+
+  it('writes each stderr line to console.error with [sdk:stderr session=X] prefix', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, undefined, 'sid-1')
+      opts.stderr!('line 1\nline 2\n')
+      expect(errSpy).toHaveBeenCalledWith('[sdk:stderr session=sid-1] line 1')
+      expect(errSpy).toHaveBeenCalledWith('[sdk:stderr session=sid-1] line 2')
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
+  it('handles stderr chunk without trailing newline', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, undefined, 'sid-2')
+      opts.stderr!('single line')
+      expect(errSpy).toHaveBeenCalledWith('[sdk:stderr session=sid-2] single line')
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
+  it('uses "unknown" prefix when sessionId is not provided', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false)
+      opts.stderr!('test')
+      expect(errSpy).toHaveBeenCalledWith('[sdk:stderr session=unknown] test')
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
+  it('skips empty lines (no spam)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, undefined, 'sid-3')
+      opts.stderr!('real line\n\n\n')
+      expect(errSpy).toHaveBeenCalledTimes(1)
+      expect(errSpy).toHaveBeenCalledWith('[sdk:stderr session=sid-3] real line')
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+})

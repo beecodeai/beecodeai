@@ -10,7 +10,7 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { execFileAsync } from './exec-utils'
+import { execFileAsync } from '../../services/exec-utils'
 
 /**
  * 常见的 Claude Code 安装路径列表
