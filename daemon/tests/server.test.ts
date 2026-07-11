@@ -69,6 +69,11 @@ vi.mock('../src/handlers/broadcast', () => ({
   broadcastSessionUpdated: vi.fn(),
 }))
 
+// Mock task-event handler（用于断言"运行出错"评论写入任务时间线）
+vi.mock('../src/handlers/task-event', () => ({
+  handleTaskEvent: vi.fn(),
+}))
+
 // Mock session-service
 vi.mock('../src/services/session-lifecycle', () => ({
   ensureSessionOpen: vi.fn().mockResolvedValue(undefined),
@@ -84,10 +89,12 @@ vi.mock('../src/handlers/ws-stream', () => ({
   handleStreamWebSocket: vi.fn(),
 }))
 
-import { closeSession, listUnfinishedSessions } from '../src/db/sessions'
+import { closeSession, getSession, listUnfinishedSessions } from '../src/db/sessions'
 import { broadcastSessionUpdated } from '../src/handlers/broadcast'
+import { handleTaskEvent } from '../src/handlers/task-event'
 import { AgentServer } from '../src/server'
 import { ensureSessionOpen } from '../src/services/session-lifecycle'
+import { getRegistry, resetRegistry } from '../src/session/registry-instance'
 
 describe('AgentServer startup: restoreUnfinishedSessions', () => {
   beforeEach(() => {
@@ -246,6 +253,134 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     expect(restoredIds).toContain('s-other')
     expect(restoredIds).not.toContain('s-old')
 
+    await server.stop()
+  })
+})
+
+// ─── session 运行出错可见性（关联 beecodeai_169）─────
+// onSessionDead（consumer crash / for-await throw）与 onTurnError（turn 结果错误，
+// 如 Provider 400 / 模型不支持图片）都应把错误写进任务时间线，不再静默卡死。
+
+describe('AgentServer session error visibility', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetRegistry()
+    vi.mocked(getSession).mockReturnValue({
+      id: 's1',
+      task_id: 'task-1',
+      agent_id: 'agent-1',
+    } as never)
+    vi.mocked(handleTaskEvent).mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    resetRegistry()
+  })
+
+  function makeCrashingRuntime(crashAfterMs = 5) {
+    let throwError: Error | null = null
+    const rs = {
+      sessionId: 'rs1',
+      messages: async function* () {
+        while (!throwError) await new Promise((r) => setTimeout(r, crashAfterMs))
+        throw throwError
+      },
+      interrupt: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+    } as never
+    return {
+      rs,
+      trigger: () => {
+        throwError = new Error('SDK exploded')
+      },
+    }
+  }
+
+  it('onSessionDead writes a system comment on consumer crash (error visible, not silent)', async () => {
+    const server = new AgentServer({ port: 19700 })
+    const registry = getRegistry()
+    const { rs, trigger } = makeCrashingRuntime()
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    trigger()
+    await new Promise((r) => setTimeout(r, 30))
+
+    expect(handleTaskEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task_id: 'task-1',
+        author_type: 'system',
+        content: expect.stringContaining('SDK exploded'),
+      }),
+      expect.anything(),
+    )
+    consoleSpy.mockRestore()
+    await server.stop()
+  })
+
+  it('onTurnError writes a system comment when a turn ends with error (Provider 400 / image_url)', async () => {
+    const server = new AgentServer({ port: 19701 })
+    const registry = getRegistry()
+    const rs = {
+      sessionId: 'rs1',
+      messages: async function* () {
+        yield {
+          type: 'result',
+          subtype: 'error_during_execution',
+          is_error: true,
+          result: 'unknown variant image_url, expected text',
+          errors: ['unknown variant image_url, expected text'],
+        } as never
+        // 模拟 SDK 不 throw、继续等待下一条 input（CodeBuddy path B）
+        await new Promise(() => {})
+      },
+      interrupt: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+    } as never
+    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    await new Promise((r) => setTimeout(r, 30))
+
+    expect(handleTaskEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task_id: 'task-1',
+        author_type: 'system',
+        content: expect.stringContaining('image_url'),
+      }),
+      expect.anything(),
+    )
+    await server.stop()
+  })
+
+  it('does not write duplicate comment when onTurnError and onSessionDead share the same error', async () => {
+    const server = new AgentServer({ port: 19702 })
+    const registry = getRegistry()
+    // 先 yield result/error（触发 onTurnError，message='boom'），
+    // 随后同一条错误 throw（触发 onSessionDead），应只写一条评论。
+    const rs = {
+      sessionId: 'rs1',
+      messages: async function* () {
+        yield {
+          type: 'result',
+          subtype: 'error_during_execution',
+          is_error: true,
+          result: 'boom',
+          errors: ['boom'],
+        } as never
+        await new Promise((r) => setTimeout(r, 5))
+        throw new Error('boom')
+      },
+      interrupt: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+    } as never
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    await new Promise((r) => setTimeout(r, 40))
+
+    const boomCalls = vi.mocked(handleTaskEvent).mock.calls.filter((c) => {
+      const arg = c[0] as { author_type?: string; content?: string }
+      return arg.author_type === 'system' && (arg.content ?? '').includes('boom')
+    })
+    expect(boomCalls).toHaveLength(1)
+    consoleSpy.mockRestore()
     await server.stop()
   })
 })
