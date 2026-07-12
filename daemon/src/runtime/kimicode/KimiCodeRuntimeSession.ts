@@ -95,6 +95,8 @@ export interface KimiSessionInit {
   sessionId: string
   harness: KimiHarness
   session: KimiSession
+  /** 任务数据目录绝对路径，用于替换 ${BEECODEAI_TASK_DIR} 占位符 */
+  taskDir?: string
 }
 
 // ─── KimiCodeRuntimeSession ───────────────────────────────��──────────
@@ -103,6 +105,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
   private readonly harness: KimiHarness
   private readonly session: KimiSession
+  private readonly taskDir?: string
 
   // event pump 相关
   private eventQueue?: EventQueue<KimiEvent>
@@ -115,19 +118,34 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
     this.sessionId = init.sessionId
     this.harness = init.harness
     this.session = init.session
+    this.taskDir = init.taskDir
   }
 
   // ─── TurnOrientedSession 原语 ─────────────────────────────────
 
   protected async launchTurn(text: string): Promise<void> {
     this.ensurePumpStarted()
-    await this.session.prompt(text)
+    await this.session.prompt(this.resolveTaskDir(text))
   }
 
   protected async steer(text: string): Promise<boolean> {
     this.ensurePumpStarted()
-    await this.session.steer(text)
+    await this.session.steer(this.resolveTaskDir(text))
     return true
+  }
+
+  /**
+   * 替换 ${BEECODEAI_TASK_DIR} 占位符。
+   *
+   * KimiCode 是进程内 runtime，不继承 daemon 注入的 per-session 环境变量。
+   * 在 prompt/steer 前将占位符替换为实际绝对路径，确保 agent shell 能解析。
+   */
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: 占位符替换目标
+  private static readonly TASK_DIR_PLACEHOLDER = '${BEECODEAI_TASK_DIR}'
+
+  private resolveTaskDir(text: string): string {
+    if (!this.taskDir) return text
+    return text.replaceAll(KimiCodeRuntimeSession.TASK_DIR_PLACEHOLDER, this.taskDir)
   }
 
   protected async doInterrupt(): Promise<void> {
