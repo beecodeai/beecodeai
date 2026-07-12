@@ -102,6 +102,72 @@ describe('chat-state-machine V4: flat block model', () => {
     expect(sys.headline).toContain('claude')
   })
 
+  it('stream tool_use(Agent) → SubagentBlock → tool_result completes it', () => {
+    const messages = [
+      // stream_event content_block_start for tool_use(Agent)
+      {
+        type: 'stream_event',
+        _seq: 100,
+        event: {
+          type: 'content_block_start',
+          index: 0,
+          content_block: {
+            type: 'tool_use',
+            id: 'call_agent_1',
+            name: 'Agent',
+            input: { description: 'researcher', prompt: 'find bugs' },
+          },
+        },
+        parent_tool_use_id: null,
+      },
+      // stream_event content_block_start for text inside subagent
+      {
+        type: 'stream_event',
+        _seq: 101,
+        event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
+        parent_tool_use_id: 'call_agent_1',
+      },
+      // stream_event delta for subagent text
+      {
+        type: 'stream_event',
+        _seq: 102,
+        event: {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: 'found 3 bugs' },
+        },
+        parent_tool_use_id: 'call_agent_1',
+      },
+      // tool_result for Agent
+      {
+        type: 'user',
+        _seq: 200,
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'call_agent_1',
+              content: 'agentId: abc12345ef',
+              is_error: false,
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+    ] as unknown as SDKMessage[]
+
+    const data = buildStateFromEvents(messages)
+    const subagent = data.blocks.find((b) => b.type === 'subagent') as
+      | { status: string; blocks: { content: string }[]; agentId?: string }
+      | undefined
+    expect(subagent).toBeDefined()
+    expect(subagent!.status).toBe('completed')
+    expect(subagent!.agentId).toBe('abc12345ef')
+    expect(subagent!.blocks.length).toBeGreaterThan(0)
+    expect(subagent!.blocks[0].content).toBe('found 3 bugs')
+  })
+
   it('unknown message type → SystemBlock fallback', () => {
     const messages = [{ type: 'unknown_type', data: 'some data' }] as unknown as SDKMessage[]
 

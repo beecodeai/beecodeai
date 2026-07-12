@@ -32,13 +32,20 @@ function extractImageUrlsFromToolResult(rawContent: unknown): string[] {
 }
 
 function extractAgentId(content: unknown): string | undefined {
-  if (!Array.isArray(content)) return undefined
-  for (const block of content) {
-    if (typeof block === 'object' && block !== null && (block as RawBlock).type === 'text') {
-      const text = (block as RawBlock).text as string | undefined
-      if (text) {
-        const m = text.match(/agentId:\s*([a-f0-9]+)/)
-        if (m) return m[1]
+  // String content
+  if (typeof content === 'string') {
+    const m = content.match(/agentId:\s*([a-f0-9]+)/)
+    return m ? m[1] : undefined
+  }
+  // Array of blocks
+  if (Array.isArray(content)) {
+    for (const block of content) {
+      if (typeof block === 'object' && block !== null && (block as RawBlock).type === 'text') {
+        const text = (block as RawBlock).text as string | undefined
+        if (text) {
+          const m = text.match(/agentId:\s*([a-f0-9]+)/)
+          if (m) return m[1]
+        }
       }
     }
   }
@@ -153,6 +160,12 @@ export function handleUserMessage(
   }
 
   for (const block of content) {
-    if (block.type === 'tool_result') backfillToolResult(block, session)
+    if (block.type === 'tool_result') {
+      backfillToolResult(block, session)
+      // Also complete SubagentBlock if this tool_result matches one
+      const toolUseId = block.tool_use_id as string | undefined
+      if (toolUseId)
+        completeSubagentBlock(toolUseId, block.content, block.is_error === true, session)
+    }
   }
 }

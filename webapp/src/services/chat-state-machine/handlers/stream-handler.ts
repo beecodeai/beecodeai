@@ -99,6 +99,21 @@ export function handleStreamEvent(
     if (!block) return
     ctx.activeBlockMap.set(index, id)
     session.blocks.push(block)
+    // Agent tool_use → SubagentBlock
+    if (cb.type === 'tool_use' && (cb.name as string) === 'Agent') {
+      const toolUseId = cb.id as string
+      const input = cb.input as Record<string, unknown> | undefined
+      const sa: import('@/types/chat.js').SubagentBlock = {
+        type: 'subagent',
+        id: `subagent:${seq!}:${index}`,
+        toolUseId,
+        description: (input?.description as string) || '',
+        status: 'running',
+        blocks: [],
+      }
+      ctx.subagentMap.set(toolUseId, session.blocks.length)
+      session.blocks.push(sa)
+    }
     return
   }
 
