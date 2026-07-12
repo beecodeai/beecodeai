@@ -12,8 +12,8 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
 import { toSDKMessage } from '../types'
 import { type PiEvent, type PiModelInfo, piEventToRuntimeMessages } from './converter'
-import type { ReplyReminderState } from './hooks'
-import { checkReplyReminder } from './hooks'
+import type { ImageGuardExtension, ReplyReminderState } from './hooks'
+import { checkReplyReminder, cleanupImageGuardExtension, resetReplyReminderState } from './hooks'
 
 // ─── PiChildProcess 精简类型 ────────────────────────────────────────
 
@@ -51,13 +51,19 @@ export class PiRuntimeSession implements IRuntimeSession {
   private readonly taskId: string
   private readonly agentId: string
   private readonly reminderState: ReplyReminderState
+  private readonly imageGuard: ImageGuardExtension | undefined
 
   constructor(
     sessionId: string,
     child: PiChildProcess,
     pid: number,
     modelInfo?: PiModelInfo,
-    hookOpts?: { taskId?: string; agentId?: string; reminderState?: ReplyReminderState },
+    hookOpts?: {
+      taskId?: string
+      agentId?: string
+      reminderState?: ReplyReminderState
+      imageGuard?: ImageGuardExtension
+    },
   ) {
     this.sessionId = sessionId
     this.child = child
@@ -66,6 +72,7 @@ export class PiRuntimeSession implements IRuntimeSession {
     this.taskId = hookOpts?.taskId ?? ''
     this.agentId = hookOpts?.agentId ?? ''
     this.reminderState = hookOpts?.reminderState ?? { reminderSent: false }
+    this.imageGuard = hookOpts?.imageGuard
 
     this.unsubscribe = this.child.onEvent((event: unknown) => {
       this.handlePiEvent(event as PiEvent)
@@ -85,7 +92,8 @@ export class PiRuntimeSession implements IRuntimeSession {
 
     try {
       if (wasIdle) {
-        // 空闲 → 起新 turn：发 prompt 命令
+        // 空闲 → 起新 turn：重置 per-turn 状态，发 prompt 命令
+        resetReplyReminderState(this.reminderState)
         this._status = 'turn-running'
         await this.child.send({ type: 'prompt', message: input.text })
         return { disposition: 'started-turn' }
@@ -165,6 +173,8 @@ export class PiRuntimeSession implements IRuntimeSession {
 
     this._status = 'dead'
     this.closeQueue()
+    // 清理 extension 临时文件
+    if (this.imageGuard) cleanupImageGuardExtension(this.imageGuard)
     console.log(`[pi:session] closed sessionId=${this.sessionId}, pid=${this.pid}`)
   }
 
@@ -205,19 +215,23 @@ export class PiRuntimeSession implements IRuntimeSession {
 
   private checkAndInjectReminder(): void {
     if (!this.taskId || !this.agentId) return
+    if (this.reminderState.reminderSent) return
 
-    const reminder = checkReplyReminder(this.reminderState, this.taskId, this.agentId)
+    const reminder = checkReplyReminder(this.taskId, this.agentId)
     if (!reminder) return
 
-    // 通过 steer 注入提醒（和 Claude 的 Stop hook block + systemMessage 等效）
-    // fire-and-forget: 不阻塞事件处理
+    // agent_settled 时 status 已置 idle → 用 prompt 起新 turn（不用 steer）
+    // steer 语义是「注入活跃 turn」，idle 时可能被 Pi 忽略
     this.child
-      .send({ type: 'steer', message: reminder })
+      .send({ type: 'prompt', message: reminder })
       .then(() => {
+        // send 成功后再标记（R3: 失败不清零，下次 agent_settled 重试）
+        this.reminderState.reminderSent = true
         console.log(`[pi:session ${this.sessionId}] reply-reminder injected`)
       })
       .catch((err: Error) => {
         console.error(`[pi:session ${this.sessionId}] reply-reminder inject failed:`, err.message)
+        // reminderSent 不置 true → 下次 agent_settled 重试
       })
   }
 

@@ -15,7 +15,7 @@ import { parseModelWithContextWindow } from '../../services/model-utils'
 import { buildRuntimeEnv } from '../../services/runtime-env'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
-import { buildImageReadGuardExtensionArgs, createReplyReminderState } from './hooks'
+import { buildImageReadGuardExtension, createReplyReminderState } from './hooks'
 import { PiRuntimeSession } from './PiRuntimeSession'
 
 // ─── Pi CLI 路径 ────────────────────────────────────────────────────
@@ -293,11 +293,10 @@ export class PiRuntime implements IRuntime {
     }
 
     // image-read-guard: 纯文本模型（DeepSeek）需要阻止 read 图片
-    const imageGuardArgs = buildImageReadGuardExtensionArgs(modelInfo.modelId)
-    if (imageGuardArgs.length > 0) {
-      extraArgs.push(...imageGuardArgs)
-      // Extension 通过环境变量 BEECODEAI_PI_NO_VISION 判断是否激活
-      runtimeEnv.BEECODEAI_PI_NO_VISION = '1'
+    const imageGuard = buildImageReadGuardExtension(modelInfo.modelId)
+    if (imageGuard.args.length > 0) {
+      extraArgs.push(...imageGuard.args)
+      Object.assign(runtimeEnv, imageGuard.env)
     }
 
     // daemon 自己 spawn Pi CLI
@@ -347,6 +346,7 @@ export class PiRuntime implements IRuntime {
       taskId: opts.taskId,
       agentId: opts.agentId,
       reminderState,
+      imageGuard,
     })
   }
 
