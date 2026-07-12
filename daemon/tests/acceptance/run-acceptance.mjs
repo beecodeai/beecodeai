@@ -179,12 +179,16 @@ async function main() {
   let webappProc = null
 
   // 注册信号处理，确保任何退出都能清理
-  const cleanup = () => {
+  let cleaned = false
+  const cleanup = (exit = false) => {
+    if (cleaned) return
+    cleaned = true
     cleanupAll(daemonProc, webappProc)
+    if (exit) process.exit(0)
   }
-  process.on('SIGINT', cleanup)
-  process.on('SIGTERM', cleanup)
-  process.on('exit', cleanup)
+  process.on('SIGINT', () => cleanup(true))
+  process.on('SIGTERM', () => cleanup(true))
+  process.on('exit', () => cleanup(false))
 
   try {
     // 1. 创建空 DB（daemon 启动时会自动运行 migration）

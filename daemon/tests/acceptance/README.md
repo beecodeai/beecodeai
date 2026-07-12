@@ -50,7 +50,7 @@ tests/acceptance/
 | 项目 | 方案 |
 |------|------|
 | 端口 | OS 分配空闲端口，PORT=BEECODEAI_PORT |
-| DB | 每 run 独立，/tmp 下 |
+| DB | 每 run 独立，`data/acceptance/<run-id>/beecodeai.db` |
 | Proxy | NO_PROXY=127.0.0.1,localhost |
 | 进程 | 测试后 kill 整个进程组 |
 
