@@ -860,9 +860,10 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
 })
 
 describe('formatBatch with DataSourceContextMap', () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
+  const dsEnvFileTag = '<env-file>${BEECODEAI_TASK_DIR}/data-sources/prod-db.env</env-file>'
   const dsContexts = {
-    'prod-db':
-      '<data-source id="prod-db" name="生产数据库">\n<instructions>只读</instructions>\n<env-file>/tmp/tasks/t1/data-sources/prod-db.env</env-file>\n<env-vars>PGHOST, PGPASSWORD</env-vars>\n</data-source>',
+    'prod-db': `<data-source id="prod-db" name="生产数据库">\n<instructions>只读</instructions>\n${dsEnvFileTag}\n<env-vars>PGHOST, PGPASSWORD</env-vars>\n</data-source>`,
   }
 
   it('event 含 data-source mention 时追加节点', () => {
@@ -878,7 +879,7 @@ describe('formatBatch with DataSourceContextMap', () => {
     }
     const out = formatBatch([event], 'agent-a', dsContexts)
     expect(out).toContain('<data-source id="prod-db"')
-    expect(out).toContain('<env-file>/tmp/tasks/t1/data-sources/prod-db.env</env-file>')
+    expect(out).toContain(dsEnvFileTag)
     expect(out).toContain('<env-vars>PGHOST, PGPASSWORD</env-vars>')
   })
 

@@ -6,6 +6,7 @@
  * - 节点仅含 instructions / env-file 路径 / env-vars 变量名，绝不泄露 env_text 值
  * - 被删数据源（getDataSource 返回 undefined）自动跳过
  * - repoDataSourceIds 为空时不注入容器
+ * - env-file 使用 ${BEECODEAI_TASK_DIR} 稳定路径，不含绝对 task 路径
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSourceRow } from '../../src/db/data-sources'
@@ -24,6 +25,7 @@ vi.mock('../../src/db/data-sources.js', async (importOriginal) => {
 })
 
 import type { TaskEvent } from '../../src/schemas/task-events'
+import { formatDataSourceContext } from '../../src/services/event-data-source-context'
 import { buildFirstPrompt } from '../../src/services/event-first-prompt'
 
 describe('buildFirstPrompt repo 关联数据源注入', () => {
@@ -93,5 +95,37 @@ describe('buildFirstPrompt repo 关联数据源注入', () => {
     expect(prompt).toContain('<repo-data-sources>')
     expect(prompt).toContain('<data-source id="ds_event"')
     expect(prompt).not.toContain('val')
+  })
+})
+
+describe('formatDataSourceContext — env-file 路径契约', () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
+  const expectedEnvFileTag = '<env-file>${BEECODEAI_TASK_DIR}/data-sources/my-db.env</env-file>'
+
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
+  const expectedCpLine = 'cp ${BEECODEAI_TASK_DIR}/data-sources/my-db.env .env.local'
+
+  it('env-file 和 cp 示例均使用稳定路径，无绝对路径', () => {
+    const output = formatDataSourceContext({
+      id: 'my-db',
+      name: '测试库',
+      instructions: '只读',
+      env_text: 'DB_HOST=localhost\nDB_PASS=secret',
+      taskId: 'task-abc',
+    })
+
+    // <env-file> 标签用 ${BEECODEAI_TASK_DIR} 稳定路径
+    expect(output).toContain(expectedEnvFileTag)
+    // cp 示例也用 ${BEECODEAI_TASK_DIR} 稳定路径
+    expect(output).toContain(expectedCpLine)
+    // 不含绝对 task 路径
+    expect(output).not.toContain('/tasks/task-abc/')
+    // 不含密钥值
+    expect(output).not.toContain('secret')
+    // 包含变量名
+    expect(output).toContain('DB_HOST')
+    expect(output).toContain('DB_PASS')
+    // CDATA 中包含 BEECODEAI_TASK_DIR 说明
+    expect(output).toContain('BEECODEAI_TASK_DIR')
   })
 })

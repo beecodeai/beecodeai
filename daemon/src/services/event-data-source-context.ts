@@ -13,7 +13,6 @@ import { getDatabase } from '../db/database'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
 import { cdata, escapeAttr } from './event-formatter'
-import { taskDataSourceEnv } from './task-paths'
 
 export interface DataSourceContextInput {
   id: string
@@ -33,7 +32,7 @@ export type DataSourceContextMap = Record<string, string>
  * env_text 中的变量名通过 split('=') 提取 key 列表。
  */
 export function formatDataSourceContext(ds: DataSourceContextInput): string {
-  const envFile = taskDataSourceEnv(ds.taskId, ds.id)
+  const envFile = `\${BEECODEAI_TASK_DIR}/data-sources/${ds.id}.env`
   const envVars = ds.env_text
     .split('\n')
     .map((line) => line.trim())
@@ -48,7 +47,7 @@ export function formatDataSourceContext(ds: DataSourceContextInput): string {
     envVars ? `<env-vars>${escapeAttr(envVars)}</env-vars>` : `<env-vars>(空)</env-vars>`,
     cdata(
       [
-        `source/load_dotenv 此文件后即可使用变量。`,
+        `source 此文件后即可使用变量。BEECODEAI_TASK_DIR 为 daemon 自动注入的环境变量，指向当前任务数据目录。`,
         `禁止运行 env/printenv 命令。`,
         `禁止将密钥写入代码、文件、日志或评论。`,
         `如果要让框架（Next/Vite/Django）自动加载，执行:`,
