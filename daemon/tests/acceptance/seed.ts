@@ -27,7 +27,11 @@ interface ProviderDef {
 
 function getProviders(): ProviderDef[] {
   const deepseekKey = process.env.DEEPSEEK_API_KEY || 'placeholder-deepseek-key'
-  const mimoKey = process.env.MIMO_API_KEY || 'placeholder-mimo-key'
+  // Mimo 需要两个不同的 key：sk- 用于 Anthropic API，tp- 用于 OpenAI API
+  const mimoAnthropicKey =
+    process.env.MIMO_ANTHROPIC_API_KEY || process.env.MIMO_API_KEY || 'placeholder-mimo-key'
+  const mimoOpenaiKey =
+    process.env.MIMO_OPENAI_API_KEY || process.env.MIMO_API_KEY || 'placeholder-mimo-key'
 
   return [
     {
@@ -52,7 +56,7 @@ function getProviders(): ProviderDef[] {
     {
       id: 'acc-mimo-anthropic',
       env: {
-        ANTHROPIC_AUTH_TOKEN: mimoKey,
+        ANTHROPIC_AUTH_TOKEN: mimoAnthropicKey,
         ANTHROPIC_BASE_URL: 'https://api.xiaomimimo.com/anthropic',
         ANTHROPIC_MODEL: 'mimo-v2.5-pro',
         ANTHROPIC_DEFAULT_SONNET_MODEL: 'mimo-v2.5-pro',
@@ -63,7 +67,7 @@ function getProviders(): ProviderDef[] {
     {
       id: 'acc-mimo-openai',
       env: {
-        OPENAI_API_KEY: mimoKey,
+        OPENAI_API_KEY: mimoOpenaiKey,
         OPENAI_BASE_URL: 'https://token-plan-cn.xiaomimimo.com/v1',
         OPENAI_MODEL: 'mimo-v2.5-pro',
       },
