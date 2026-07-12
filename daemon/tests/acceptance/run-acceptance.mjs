@@ -236,7 +236,7 @@ async function main() {
           no_proxy: '127.0.0.1,localhost',
           BEECODEAI_RECURRING_SCHEDULER_ENABLED: '0',
         },
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe'],
         detached: true,
       },
     )
