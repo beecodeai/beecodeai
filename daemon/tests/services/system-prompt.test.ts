@@ -346,6 +346,25 @@ describe('buildSystemPrompt', () => {
     })
   })
 
+  // 反兜底/反兼容适配原则（治 Agent 用 fallback 掩盖错误）
+  describe('反兜底与错误暴露', () => {
+    it('明确禁止兼容适配/兜底/fallback 代码', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('源头修复')
+      expect(result).toContain('严禁兜底')
+      expect(result).toContain('fallback')
+      expect(result).toContain('兜底掩盖错误')
+    })
+
+    it('明确错误必须暴露，数据不能丢失', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('错误必须暴露')
+      expect(result).toContain('数据不能丢失')
+      expect(result).toContain('skip/silence/transform')
+      expect(result).toContain('暴露才能修复')
+    })
+  })
+
   describe('repo_type=test', () => {
     it('显示系统自检代码库信息', () => {
       const result = buildSystemPrompt({
