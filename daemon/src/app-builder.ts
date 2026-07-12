@@ -99,7 +99,7 @@ export function buildApp(deps: AppDeps): Hono {
         return c.json({ code: 'NotFound', message: 'File not found' }, 404)
       }
 
-      // 只读文件头部（最大 4KB）用于 MIME 检测，避免大文件全量读内存
+      // 只读文件头 4KB 采样，用于 Layer 3 文本检测（避免大文件全量读内存）
       const HEADER_SIZE = 4096
       const headerSize = Math.min(fileStat.size, HEADER_SIZE)
       let headerBuf: Buffer
@@ -128,7 +128,7 @@ export function buildApp(deps: AppDeps): Hono {
         headers['Content-Disposition'] = `attachment; filename="${filename}"`
       }
 
-      // 使用 stream 返回，避免大文件 OOM
+      // stream 返回，避免大文件 OOM
       const body = createReadStream(filePath)
       return new Response(body as unknown as BodyInit, { headers })
     } catch {
