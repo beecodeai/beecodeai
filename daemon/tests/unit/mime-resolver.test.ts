@@ -70,6 +70,23 @@ describe('isTextBuffer', () => {
     expect(isTextBuffer(buf.subarray(0, 513))).toBe(true)
     expect(isTextBuffer(buf)).toBe(true)
   })
+
+  it('非法单字节 → false（不误判为文本）', () => {
+    // 这些不是合法的 UTF-8 lead byte，剥离后不应误判
+    expect(isTextBuffer(Buffer.from([0xff]))).toBe(false)
+    expect(isTextBuffer(Buffer.from([0xfe]))).toBe(false)
+    expect(isTextBuffer(Buffer.from([0xc0]))).toBe(false) // overlong
+    expect(isTextBuffer(Buffer.from([0xc1]))).toBe(false) // overlong
+    expect(isTextBuffer(Buffer.from([0xf5]))).toBe(false) // beyond Unicode
+    expect(isTextBuffer(Buffer.from([0x80]))).toBe(false) // standalone continuation
+  })
+
+  it('ASCII + 非法尾字节 → false（只剥离合法不完整序列）', () => {
+    // 尾部非法字节不能当作"被截断的多字节序列"
+    expect(isTextBuffer(Buffer.from([0x61, 0x62, 0x63, 0x80]))).toBe(false)
+    expect(isTextBuffer(Buffer.from([0x61, 0xc0]))).toBe(false)
+    expect(isTextBuffer(Buffer.from([0x61, 0xfe]))).toBe(false)
+  })
 })
 
 describe('resolveContentType', () => {

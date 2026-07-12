@@ -22,14 +22,12 @@ export function isTextBuffer(buf: Buffer): boolean {
 
   if (tryDecodeUtf8(buf)) return true
 
-  // 末尾可能截断了多字节 UTF-8 字符，尝试剥离 1-3 个字节后重试
-  // 多字节 UTF-8 序列最长 4 字节（0xF0-0xF7 + 3 个 continuation）
+  // 末尾可能被采样截断了多字节 UTF-8 序列，尝试剥离后重试。
+  // 只剥离「合法不完整序列」，避免把任意坏字节误判为文本。
   for (let strip = 1; strip <= 3 && strip <= buf.length; strip++) {
-    const truncated = buf.subarray(0, buf.length - strip)
-    // 剥离后末尾字节不应是序列起始字节（否则仍是截断的）
-    const last = truncated[truncated.length - 1]
-    if (last >= 0xc0) continue
-    if (tryDecodeUtf8(truncated)) return true
+    const tail = buf.subarray(buf.length - strip)
+    if (!isIncompleteUtf8Tail(tail)) continue
+    if (tryDecodeUtf8(buf.subarray(0, buf.length - strip))) return true
   }
   return false
 }
@@ -37,12 +35,42 @@ export function isTextBuffer(buf: Buffer): boolean {
 /** 尝试以 fatal UTF-8 解码，成功返回 true */
 function tryDecodeUtf8(buf: Buffer): boolean {
   try {
-    // 每次用新实例，避免前次 fatal 失败污染内部状态
     new TextDecoder('utf-8', { fatal: true }).decode(buf)
     return true
   } catch {
     return false
   }
+}
+
+/**
+ * 判断尾部字节是否是合法的不完整 UTF-8 多字节序列（采样截断造成）。
+ * 不完整的意思是：lead byte 要求的 continuation 数量 > 实际存在的 continuation 数量。
+ * 非法 lead（0xC0/0xC1/0xF5+）、孤立 continuation（0x80-0xBF）均返回 false。
+ */
+function isIncompleteUtf8Tail(tail: Buffer): boolean {
+  const b0 = tail[0]
+  const len = tail.length
+
+  // 2-byte sequence lead: 0xC2-0xDF，需要 1 个 continuation（缺 1 个）
+  if (len === 1 && b0 >= 0xc2 && b0 <= 0xdf) return true
+
+  // 3-byte sequence lead: 0xE0-0xEF，需要 2 个 continuation
+  if (len >= 1 && len <= 2 && b0 >= 0xe0 && b0 <= 0xef) {
+    for (let i = 1; i < len; i++) {
+      if (tail[i] < 0x80 || tail[i] > 0xbf) return false
+    }
+    return true
+  }
+
+  // 4-byte sequence lead: 0xF0-0xF4，需要 3 个 continuation
+  if (len >= 1 && len <= 3 && b0 >= 0xf0 && b0 <= 0xf4) {
+    for (let i = 1; i < len; i++) {
+      if (tail[i] < 0x80 || tail[i] > 0xbf) return false
+    }
+    return true
+  }
+
+  return false
 }
 
 // application/* types that are text-based and should include charset=utf-8
