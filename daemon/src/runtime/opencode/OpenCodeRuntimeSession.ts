@@ -164,7 +164,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
           this.markTurnEnded()
         }
         if (result.sessionDead) {
-          this.markDead('Session ended')
+          this.markDead(result.errorMessage ?? 'Session ended')
           break
         }
       }

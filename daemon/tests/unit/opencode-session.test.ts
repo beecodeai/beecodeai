@@ -256,4 +256,8 @@ describe('OpenCodeRuntimeSession — SSE error handling', () => {
     const result = resultMsgs[0] as Record<string, unknown>
     expect(result.subtype).toBe('success')
   })
+
+  // TODO: Add V2 OpenCode sessionDead test when V2 implementation has test infrastructure
+  // The V2 implementation (OpenCodeRuntimeSession.ts) now passes real error messages to markDead()
+  // via result.errorMessage, but this test file uses the V1 bridge implementation.
 })
