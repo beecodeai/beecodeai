@@ -9,7 +9,8 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { open, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Context as HonoContext } from 'hono'
 import { Hono } from 'hono'
@@ -98,11 +99,27 @@ export function buildApp(deps: AppDeps): Hono {
         return c.json({ code: 'NotFound', message: 'File not found' }, 404)
       }
 
-      const content = await readFile(filePath)
-      const contentType = resolveContentType(filename, content)
+      // 只读文件头部（最大 4KB）用于 MIME 检测，避免大文件全量读内存
+      const HEADER_SIZE = 4096
+      const headerSize = Math.min(fileStat.size, HEADER_SIZE)
+      let headerBuf: Buffer
+      if (headerSize > 0) {
+        const fd = await open(filePath, 'r')
+        try {
+          headerBuf = Buffer.alloc(headerSize)
+          await fd.read(headerBuf, 0, headerSize, 0)
+        } finally {
+          await fd.close()
+        }
+      } else {
+        headerBuf = Buffer.alloc(0)
+      }
+
+      const contentType = resolveContentType(filename, headerBuf)
 
       const headers: Record<string, string> = {
         'Content-Type': contentType,
+        'Content-Length': String(fileStat.size),
         'Cache-Control': 'public, max-age=31536000',
       }
 
@@ -111,7 +128,9 @@ export function buildApp(deps: AppDeps): Hono {
         headers['Content-Disposition'] = `attachment; filename="${filename}"`
       }
 
-      return new Response(content, { headers })
+      // 使用 stream 返回，避免大文件 OOM
+      const body = createReadStream(filePath)
+      return new Response(body as unknown as BodyInit, { headers })
     } catch {
       return c.json({ code: 'NotFound', message: 'File not found' }, 404)
     }

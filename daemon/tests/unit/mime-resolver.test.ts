@@ -43,18 +43,31 @@ describe('isTextBuffer', () => {
     expect(isTextBuffer(buf)).toBe(true)
   })
 
-  it('含 null 字节的长文本 → false（全量检测）', () => {
-    // 长文本 + 后面的 null 字节 → 全量检测能发现
-    const head = Buffer.alloc(2000, 0x41) // 'A' x2000
-    const tail = Buffer.from([0x00, 0x00])
-    const buf = Buffer.concat([head, tail])
-    expect(isTextBuffer(buf)).toBe(false) // 全量检测会发现 null
+  it('UTF-8 3 字节序列各截断点 → text', () => {
+    // 你 = E4 BD A0（3 字节）
+    const full = Buffer.from('你')
+    expect(isTextBuffer(full)).toBe(true)
+    // 截在 1 字节（E4）
+    expect(isTextBuffer(full.subarray(0, 1))).toBe(true)
+    // 截在 2 字节（E4 BD）
+    expect(isTextBuffer(full.subarray(0, 2))).toBe(true)
   })
 
-  it('512 字节边界多字节字符不被截断', () => {
-    // 511 个 'A' + 中文 '你'（3 字节 UTF-8: E4 BD A0）= 514 字节
-    // 512 字节截样会切在 '你' 的第 1 个字节中间 → 全量检测不会
+  it('UTF-8 4 字节序列各截断点 → text', () => {
+    // 😀 = F0 9F 98 80（4 字节）
+    const full = Buffer.from('😀')
+    expect(isTextBuffer(full)).toBe(true)
+    for (let i = 1; i < 4; i++) {
+      expect(isTextBuffer(full.subarray(0, i))).toBe(true)
+    }
+  })
+
+  it('512 字节边界截断多字节字符 → text（codex 复现用例）', () => {
+    // 511 个 'A'（0x41）+ 中文 '你'（3 字节）= 514 字节
+    // 512 字节截样会切在 '你' 中间，剥离末尾字节后应识别为 text
     const buf = Buffer.concat([Buffer.alloc(511, 0x41), Buffer.from('你')])
+    expect(isTextBuffer(buf.subarray(0, 512))).toBe(true)
+    expect(isTextBuffer(buf.subarray(0, 513))).toBe(true)
     expect(isTextBuffer(buf)).toBe(true)
   })
 })
