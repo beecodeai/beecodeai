@@ -193,11 +193,13 @@ async function main() {
   try {
     // 1. 创建空 DB（daemon 启动时会自动运行 migration）
     console.log('📦 Creating empty DB...')
-    // 使用 /tmp 避免 daemon 的生产路径检查（~/.beecodeai* 前缀匹配）
-    const dataDir = `/tmp/${runId}`
+    // 使用独立的 data 目录，确保 task workdir 路径正确
+    const dataDir = join(PROJECT_ROOT, 'data', 'acceptance', runId)
     const dbPath = join(dataDir, 'beecodeai.db')
     mkdirSync(dataDir, { recursive: true })
     mkdirSync(runDir, { recursive: true })
+    // 确保 tasks 目录存在
+    mkdirSync(join(dataDir, 'tasks'), { recursive: true })
     execSync(`npx tsx ${join(__dirname, 'seed.ts')} ${dbPath}`, {
       cwd: PROJECT_ROOT,
       stdio: 'inherit',
@@ -223,6 +225,7 @@ async function main() {
         env: {
           ...process.env,
           BEECODEAI_ENV: 'dev',
+          BEECODEAI_DIR: dataDir,
           BEECODEAI_DB_PATH: dbPath,
           PORT: String(daemonPort),
           BEECODEAI_PORT: String(daemonPort),
