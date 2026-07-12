@@ -227,14 +227,26 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
 
   private async drainQuery(query: Query): Promise<void> {
     const inbox = this.inbox
+    // CodeBuddy CLI 在流式输出过程中会增量重发同一 assistant message
+    //（message.id 不变，content 逐步补全）。去重：同一 turn 内同 id 只保留最后一次。
+    let lastAssistantMsgId: string | null = null
     try {
       for await (const msg of query) {
-        const m = msg as { type: string; subtype?: string }
+        const m = msg as { type: string; subtype?: string; message?: { id?: string } }
 
         // system/init 仅首轮产出，后续轮（新 CLI 进程）dedup
         if (m.type === 'system' && m.subtype === 'init') {
           if (this.initYielded) continue
           this.initYielded = true
+        }
+
+        // assistant message 同 turn 去重：同 id 只推最后一条（content 最完整）
+        if (m.type === 'assistant') {
+          const msgId = m.message?.id
+          if (msgId) {
+            if (lastAssistantMsgId === msgId) continue
+            lastAssistantMsgId = msgId
+          }
         }
 
         const sdk = convertCodeBuddyMessage(msg)

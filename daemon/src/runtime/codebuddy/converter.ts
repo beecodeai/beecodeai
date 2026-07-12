@@ -66,7 +66,29 @@ function convertSystemMessage(msg: Raw): SDKMessage | null {
       subtype: 'compact_boundary',
     } as SDKMessage
   }
-  // subtype=status 等 → 跳过，记录日志
+  // task_notification → 归一化为标准 user.tool_result，前端 handleUserMessage → backfillToolResult 统一处理
+  if (msg.subtype === 'task_notification') {
+    return {
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: msg.tool_use_id,
+            content: (msg.summary as string) || (msg.status as string) || '',
+            is_error: msg.status === 'failed',
+          },
+        ],
+      },
+      parent_tool_use_id: null,
+    } as SDKMessage
+  }
+  // task_started / task_progress → tool 生命周期信息，ToolUseBlock 已展示，跳过
+  if (msg.subtype === 'task_started' || msg.subtype === 'task_progress') {
+    return null
+  }
+  // 其他未知 subtype → 跳过并记录日志
   if (msg.subtype != null) {
     console.warn(`[codebuddy-converter] Unknown system subtype: "${msg.subtype}", skipping`)
   }
