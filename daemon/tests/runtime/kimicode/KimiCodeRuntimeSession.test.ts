@@ -340,20 +340,27 @@ describe('KimiCodeRuntimeSession', () => {
     })
 
     const messages: Array<Record<string, unknown>> = []
+    let deathErr: unknown = null
     const consumer = (async () => {
-      for await (const output of session.messages()) {
-        const msg = output.normalized[0] // v4.3 unwrap {
-        if (msg) messages.push(msg as unknown as Record<string, unknown>)
+      try {
+        for await (const output of session.messages()) {
+          const msg = output.normalized[0] // v4.3 unwrap
+          if (msg) messages.push(msg as unknown as Record<string, unknown>)
+        }
+      } catch (err) {
+        deathErr = err
       }
     })()
 
-    // prompt 触发错误 → event pump markDead → messages() 自然结束
+    // prompt 触发错误 → event pump markDead → messages() 抛 deathError
     await session.prompt({ text: 'test' })
     await consumer
 
     // error 应该被产出（type='result', is_error=true）
     const errorMsgs = messages.filter((m) => m.type === 'result' && m.is_error === true)
     expect(errorMsgs.length).toBeGreaterThan(0)
+    // deathError 应该被抛出
+    expect(deathErr).toBeTruthy()
   })
 
   it('turn.step.interrupted with error → error result + dead', async () => {
@@ -374,14 +381,19 @@ describe('KimiCodeRuntimeSession', () => {
     })
 
     const messages: Array<Record<string, unknown>> = []
+    let deathErr: unknown = null
     const consumer = (async () => {
-      for await (const output of session.messages()) {
-        const msg = output.normalized[0] // v4.3 unwrap {
-        if (msg) messages.push(msg as unknown as Record<string, unknown>)
+      try {
+        for await (const output of session.messages()) {
+          const msg = output.normalized[0] // v4.3 unwrap
+          if (msg) messages.push(msg as unknown as Record<string, unknown>)
+        }
+      } catch (err) {
+        deathErr = err
       }
     })()
 
-    // prompt 触发 SDK 错误 → event pump markDead → messages() 自然结束
+    // prompt 触发 SDK 错误 → event pump markDead → messages() 抛 deathError
     await session.prompt({ text: 'test' })
     await consumer
 
@@ -392,6 +404,8 @@ describe('KimiCodeRuntimeSession', () => {
         is_error: true,
       }),
     )
+    // deathError 应该被抛出
+    expect(deathErr).toBeTruthy()
   })
 
   // ── turn.ended reason 分支 ──────────────────────────────────────────
@@ -457,15 +471,20 @@ describe('KimiCodeRuntimeSession', () => {
     })
 
     const messages: Array<Record<string, unknown>> = []
+    let deathErr: unknown = null
     const consumer = (async () => {
-      for await (const output of session.messages()) {
-        const msg = output.normalized[0] // v4.3 unwrap {
-        if (msg) messages.push(msg as unknown as Record<string, unknown>)
+      try {
+        for await (const output of session.messages()) {
+          const msg = output.normalized[0] // v4.3 unwrap
+          if (msg) messages.push(msg as unknown as Record<string, unknown>)
+        }
+      } catch (err) {
+        deathErr = err
       }
     })()
 
     await session.prompt({ text: 'test' })
-    await consumer // markDead → closeQueue → consumer 自然结束
+    await consumer // markDead → closeQueue → messages() 抛 deathError
 
     // 不应有 "Turn completed" success
     const successMsgs = messages.filter(
@@ -480,6 +499,8 @@ describe('KimiCodeRuntimeSession', () => {
         is_error: true,
       }),
     )
+    // deathError 应该被抛出
+    expect(deathErr).toBeTruthy()
   })
 
   it('turn.step.interrupted 后、turn.ended 前，prompt() 命中 steer（不误调 session.prompt()）', async () => {

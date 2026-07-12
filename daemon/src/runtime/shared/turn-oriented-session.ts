@@ -30,6 +30,11 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
   protected status: SessionStatus = 'idle'
   private _closing = false
 
+  /** doClose 的 once 守卫：保证恰好执行一次 */
+  private nativeClosePromise: Promise<void> | null = null
+  /** markDead 时设置的死亡原因；messages() drain 后若存在则 throw */
+  protected deathError: unknown | null = null
+
   // ── 子类必须实现的 4 个原语 ──────────────────────────────────
 
   protected abstract launchTurn(text: string): Promise<void>
@@ -52,8 +57,7 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
         if (ok) return { disposition: 'steered-turn' }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
-        this.status = 'dead'
-        this.closeQueue()
+        this.markDead(message)
         return { disposition: 'failed', reason: message }
       }
     }
@@ -64,8 +68,7 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
       return { disposition: 'started-turn' }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      this.status = 'dead'
-      this.closeQueue()
+      this.markDead(message)
       return { disposition: 'failed', reason: message }
     }
   }
@@ -99,10 +102,14 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
     }
   }
 
-  /** 标记 session 死亡 → 关闭输出流 */
-  protected markDead(): void {
+  /** 标记 session 死亡 → 关闭输出流 + 触发 doClose */
+  protected markDead(error?: unknown): void {
+    if (this.status === 'dead' && this.deathError !== null) return // 幂等
     this.status = 'dead'
+    this.deathError = error ?? new Error('Runtime session died')
     this.closeQueue()
+    // deferred 避免事件回调内重入 doClose（markDead 常在 turn/completed 回调内被调）
+    queueMicrotask(() => void this.closeNativeOnce())
   }
 
   // ─── messages() 实现（共享）───────────────────────────────────
@@ -114,12 +121,20 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
           yield this.outQueue.shift()!.output
           continue
         }
-        if (this.queueClosed) return
+        if (this.queueClosed) {
+          // drain 完成：若因 markDead 关闭，抛出 deathError 让上层感知
+          if (this.deathError !== null) throw this.deathError
+          return
+        }
 
         const result = await new Promise<IteratorResult<RuntimeOutput>>((r) => {
           this.pullWaiter = r
         })
-        if (result.done) return
+        if (result.done) {
+          // queue 被 close：同上检查 deathError
+          if (this.deathError !== null) throw this.deathError
+          return
+        }
         yield result.value
       }
     } finally {
@@ -135,19 +150,29 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
   }
 
   async close(): Promise<void> {
-    if (this._closing || this.status === 'dead') return
+    if (this._closing) return
     this._closing = true
-    this.status = 'closing'
-    try {
-      await this.doClose()
-    } catch {
-      // best-effort
-    }
+    if (this.status !== 'dead') this.status = 'closing'
+    await this.closeNativeOnce()
     this.status = 'dead'
     this.closeQueue()
   }
 
   // ─── 内部 ────────────────────────────────────────────────────
+
+  /** promise-once 保证 doClose 恰好执行一次，无论经由 markDead 还是 close */
+  private closeNativeOnce(): Promise<void> {
+    if (!this.nativeClosePromise) {
+      this.nativeClosePromise = (async () => {
+        try {
+          await this.doClose()
+        } catch {
+          // best-effort
+        }
+      })()
+    }
+    return this.nativeClosePromise
+  }
 
   private closeQueue(): void {
     this.queueClosed = true
