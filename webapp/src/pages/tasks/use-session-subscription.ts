@@ -145,8 +145,8 @@ export function useSessionSubscription({
         } else if (r.contentType === 'sdk_message') {
           events.push({ _seq: r.seq, ...(r.content as Record<string, unknown>) })
         } else {
-          // Unknown contentType → still push as display event
-          events.push({ _seq: r.seq, type: 'unknown', contentType: r.contentType, data: r.content })
+          // Unknown contentType → skip to avoid polluting UI with raw JSON
+          console.warn(`[SessionDetail] Skip unknown contentType: ${r.contentType}, seq=${r.seq}`)
         }
       }
 

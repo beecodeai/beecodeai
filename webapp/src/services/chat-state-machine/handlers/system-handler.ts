@@ -1,8 +1,19 @@
 /**
  * system 消息处理器 — V4 seq-based IDs
+ *
+ * 只创建面向用户可见的 SystemBlock：
+ * - notification / status → 系统通知
+ * - init → 会话初始化信息
+ *
+ * 跳过内部事件：
+ * - thinking_tokens → 高频事件（67k+/session），不面向用户
+ * - task_started → tool 启动已在 ToolUseBlock 展示
+ * - task_notification → tool 完成信息
  */
-
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
+
+/** 内部事件子类型，不创建 UI block */
+const INTERNAL_SUBTYPES = new Set(['thinking_tokens', 'task_started', 'task_notification'])
 
 export function handleSystemMessage(
   msg: Record<string, unknown>,
@@ -12,6 +23,11 @@ export function handleSystemMessage(
   const seq = msg._seq as number | undefined
   const subtype = msg.subtype as string | undefined
 
+  // 内部事件：不创建 UI block
+  if (subtype && INTERNAL_SUBTYPES.has(subtype)) {
+    return
+  }
+
   if (subtype === 'notification' || subtype === 'status') {
     const text =
       (msg.message as string) || (msg.status as string) || (msg.text as string) || subtype
@@ -20,7 +36,6 @@ export function handleSystemMessage(
       id: `sys:${seq!}`,
       variant: 'info',
       headline: text,
-      detail: JSON.stringify(msg, null, 2),
     })
     return
   }
@@ -33,7 +48,6 @@ export function handleSystemMessage(
       id: `sys:${seq!}`,
       variant: 'info',
       headline: `会话初始化 · ${model} · ${cwd}`,
-      detail: JSON.stringify(msg, null, 2),
     })
     return
   }
@@ -44,6 +58,5 @@ export function handleSystemMessage(
     id: `sys:${seq!}`,
     variant: 'info',
     headline,
-    detail: JSON.stringify(msg, null, 2),
   })
 }
