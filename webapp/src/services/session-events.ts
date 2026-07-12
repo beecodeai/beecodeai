@@ -1,15 +1,12 @@
 /**
- * Session Event 分发器 (v4.3 三类事件模型 — per-session SDK 消息流)
+ * Session Event 分发器 — V4
  *
- * Daemon 通过 WebSocket session-event 帧推送 SDK 消息（StreamEvent）。
- * 每条消息：
- *  1. 追加到 sessionStore.messages[sid]（用于详情页历史回放）
- *  2. 调用 applyEvent 更新 turns（用于详情页展示）
+ * Daemon 通过 WebSocket session-event 帧推送 StreamEvent。
  *
- * 注意：session 状态由后端 registry 管理，通过 session.updated global-event 同步到前端。
- * 前端不再从 SDK 消息推断状态，避免与后端状态不一致。
- *
- * 仪表盘模式下，全局注册一次 onEvent 回调，所有 session 的消息都走这里。
+ * 三类 StreamEvent:
+ *  - UserPrompt → 直接 append Turn (UserMessageBlock via createBlock)
+ *  - SDKMessage → appendMessage + applyEvent (状态机路由)
+ *  - SessionTerminated → appendMessage (for now, future: SystemBlock)
  */
 
 import type { StreamEvent } from '@/lib/schemas/index.js'
@@ -21,9 +18,10 @@ import { useSessionStore } from '@/services/session-store.js'
 // ---------------------------------------------------------------------------
 
 /**
- * 处理 daemon 推送的 session-event 帧（SDK 消息流）。
+ * 处理 daemon 推送的 session-event 帧。
  *
- * 导出用于测试。生产代码请使用 initSessionEvents / cleanupSessionEvents。
+ * UserPrompt 事件直接创建 UserMessageBlock；
+ * SDKMessage 事件走状态机 applyEvent 路由。
  */
 export function handleSessionEvent(event: StreamEvent | null | undefined): void {
   if (!event || typeof event !== 'object') return
@@ -32,20 +30,27 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
 
   const store = useSessionStore.getState()
 
-  // 去重：仅丢弃 seq <= 已收到水位 的事件。raw 行造成的 seq 空隙无害——
-  // 只向上移动水位，不要求连续。
+  // seq 去重
   const lastSeq = store.lastSeq[sid] ?? -1
   if (event.seq <= lastSeq) return
   store.setLastSeq(sid, event.seq)
 
-  // 1. 追加到 messages（详情页历史）
-  store.appendMessage(sid, event)
-
-  // 2. 调用 applyEvent 更新 turns
-  if (event.type === 'SDKMessage') {
-    const msg = event.data as SDKMessage
-    store.appendTurn(sid, msg)
+  // UserPrompt → direct block creation
+  if (event.type === 'UserPrompt') {
+    store.appendMessage(sid, event)
+    store.appendBlock(sid, event.data.text)
+    return
   }
+
+  // SDKMessage → state machine
+  if (event.type === 'SDKMessage') {
+    store.appendMessage(sid, event)
+    store.appendBlock(sid, event.data as SDKMessage)
+    return
+  }
+
+  // SessionTerminated → append to messages (UI will handle via session status)
+  store.appendMessage(sid, event)
 }
 
 // ---------------------------------------------------------------------------
@@ -54,10 +59,7 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
 
 let _unsub: (() => void) | null = null
 
-/**
- * 注册 SDK 消息流监听器（仪表盘模式：全局一次，所有 session 共用）。
- * 在 SDK client 初始化后、app-init 启动订阅之前调用。
- */
+/** 注册 SDK 消息流监听器 */
 export function initSessionEvents(client: {
   onEvent: (cb: (event: StreamEvent) => void) => () => void
 }): void {
@@ -68,7 +70,7 @@ export function initSessionEvents(client: {
   _unsub = client.onEvent(handleSessionEvent)
 }
 
-/** 清理 SDK 消息流监听器。 */
+/** 清理 SDK 消息流监听器 */
 export function cleanupSessionEvents(): void {
   if (_unsub) {
     _unsub()

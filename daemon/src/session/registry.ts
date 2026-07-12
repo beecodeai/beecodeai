@@ -316,10 +316,7 @@ export class SessionRegistry {
     if (!entry?.store) return
     try {
       const rawContent = JSON.stringify({ role: 'user', content: text })
-      const normContent = JSON.stringify({
-        type: 'user',
-        message: { role: 'user', content: text },
-      })
+      const normContent = JSON.stringify({ text })
       const result = entry.store.append(
         {
           runtimeType: entry.runtimeType,
@@ -332,26 +329,19 @@ export class SessionRegistry {
           {
             runtimeType: entry.runtimeType,
             kind: 'normalized',
-            contentType: 'sdk_message',
+            contentType: 'user_prompt',
             refSeq: null,
             content: normContent,
           },
         ],
       )
       const timestamp = Date.now()
-      const userSdkMessage = {
-        type: 'user' as const,
-        message: { role: 'user' as const, content: text },
-      }
       for (const seq of result.normalizedSeqs) {
         entry.buffer.broadcast({
           seq,
           sessionId,
           timestamp,
-          event: {
-            kind: 'sdk',
-            data: userSdkMessage as import('@anthropic-ai/claude-agent-sdk').SDKMessage,
-          },
+          event: { kind: 'user_prompt', data: { text } },
         })
       }
     } catch (err) {

@@ -61,50 +61,25 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         return
       }
 
-      // 确定 content_type
-      const rawContentType = determineRawContentType(output.raw)
-
-      // Runtime user echo: only write raw (daemon already wrote user_prompt normalized)
-      if (rawContentType === 'user_prompt' && output.normalized.length > 0) {
-        // Check if this is runtime echo by examining normalized content
-        const firstNormalized = output.normalized[0] as Record<string, unknown>
-        if (firstNormalized?.type === 'user') {
-          // Echo: write only raw row, skip normalized
-          store.append(
-            {
-              runtimeType,
-              kind: 'raw',
-              contentType: rawContentType,
-              refSeq: null,
-              content: serializeRawForStoreSafe(output.raw),
-            },
-            [],
-          )
-          return
-        }
-      }
-
       // 序列化 raw
       const rawContent = serializeRawForStoreSafe(output.raw)
 
       // 序列化 normalized entries
       const normalizedEntries = output.normalized.map((msg) => JSON.stringify(msg))
 
-      const normalizedContentType = 'sdk_message'
-
-      // 写入 store 事务
+      // 写入 store 事务（raw + normalized 直通，不做 echo 过滤——去重由前端负责）
       const result = store.append(
         {
           runtimeType,
           kind: 'raw',
-          contentType: rawContentType,
+          contentType: 'sdk_message',
           refSeq: null,
           content: rawContent,
         },
         normalizedEntries.map((content) => ({
           runtimeType,
           kind: 'normalized' as const,
-          contentType: normalizedContentType,
+          contentType: 'sdk_message',
           refSeq: null,
           content,
         })),
@@ -199,54 +174,4 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
       }
     },
   }
-}
-
-/** 根据 raw fact 类型判断 content_type */
-function determineRawContentType(raw: unknown): string {
-  if (raw === null || raw === undefined) return 'unknown'
-  if (typeof raw !== 'object') return 'unknown'
-
-  const r = raw as Record<string, unknown>
-
-  // 显式 aggregated_text 标识（Goose/KimiCode flush）
-  if (typeof r.type === 'string') {
-    if (r.type === 'aggregated_text') return 'aggregated_text'
-    if (r.type === 'user') return 'user_prompt'
-  }
-
-  // Goose/Kimi delta_chunk（sessionUpdate 字段）
-  if (typeof r.sessionUpdate === 'string') {
-    if (r.sessionUpdate === 'agent_message_chunk' || r.sessionUpdate === 'agent_thought_chunk')
-      return 'delta_chunk'
-    if (r.sessionUpdate === 'tool_call' || r.sessionUpdate === 'tool_call_update')
-      return 'durable_event'
-    if (r.sessionUpdate === 'user_message_chunk') return 'user_prompt'
-  }
-
-  // ThreadItem（Codex）: 按 type 枚举识别
-  if (typeof r.type === 'string') {
-    const codexTypes = new Set([
-      'userMessage',
-      'agentMessage',
-      'reasoning',
-      'commandExecution',
-      'fileChange',
-      'mcpToolCall',
-      'webSearch',
-      'plan',
-    ])
-    if (codexTypes.has(r.type as string)) {
-      if (r.type === 'userMessage') return 'user_prompt'
-      return 'thread_item'
-    }
-  }
-
-  // ThreadItem 无 type 字段但有标志字段（兼容旧格式）
-  if (r.changes || r.command) return 'thread_item'
-
-  // KimiCode delta event
-  if (typeof r.type === 'string' && (r.type === 'assistant.delta' || r.type === 'thinking.delta'))
-    return 'delta_chunk'
-
-  return 'sdk_message'
 }

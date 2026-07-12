@@ -1,59 +1,37 @@
 /**
- * BlockRenderer — 根据 block.type 分发到对应的 Block 组件
+ * BlockRenderer — V4 flat block 模型
+ *
+ * 根据 block.type 分发到对应组件。6 种类型：user_message / text / thinking / tool_use / subagent / system
  */
+
 import type {
-  AskUserQuestionBlock,
   ContentBlock,
-  ElicitationBlock,
-  EventBlock,
-  PermissionBlock,
-  PlanBlock,
   SubagentBlock,
+  SystemBlock,
   TextBlock,
   ThinkingBlock,
   ToolUseBlock,
+  UserMessageBlock,
 } from '@/types/chat'
-import { AskUserQuestionBlockView } from './ask-user-question-view'
-import { ElicitationBlockView } from './elicitation-block-view'
-import { EventBlockView } from './event-block-view'
-import { PermissionBlockView } from './permission-block-view'
-import { PlanBlockView } from './plan-block-view'
 import { SubagentBlockView } from './subagent-block-view'
+import { SystemBlockView } from './system-block-view'
 import { TextBlockView } from './text-block-view'
 import { ThinkingBlockView } from './thinking-block-view'
 import { ToolUseBlockView } from './tool-use-block-view'
+import { UserMessageBlockView } from './user-message-block-view'
 
-interface BlockRendererProps {
+export interface BlockRendererProps {
   block: ContentBlock
-  isStreaming?: boolean
   expanded: boolean
   onToggle: () => void
-  onApprove: () => void
-  onDeny: () => void
-  onApproveForQuestion: (answers: Record<string, string>) => void
-  onElicitation: (response: string) => void
 }
 
-export function BlockRenderer({
-  block,
-  isStreaming,
-  expanded,
-  onToggle,
-  onApprove,
-  onDeny,
-  onApproveForQuestion,
-  onElicitation,
-}: BlockRendererProps) {
+export function BlockRenderer({ block, expanded, onToggle }: BlockRendererProps) {
   switch (block.type) {
+    case 'user_message':
+      return <UserMessageBlockView block={block as UserMessageBlock} />
     case 'text':
-      return (
-        <TextBlockView
-          block={block as TextBlock}
-          isStreaming={isStreaming}
-          expanded={expanded}
-          onToggle={onToggle}
-        />
-      )
+      return <TextBlockView block={block as TextBlock} expanded={expanded} onToggle={onToggle} />
     case 'thinking':
       return (
         <ThinkingBlockView block={block as ThinkingBlock} expanded={expanded} onToggle={onToggle} />
@@ -62,42 +40,14 @@ export function BlockRenderer({
       return (
         <ToolUseBlockView block={block as ToolUseBlock} expanded={expanded} onToggle={onToggle} />
       )
-    case 'plan':
-      return (
-        <PlanBlockView
-          block={block as PlanBlock}
-          expanded={expanded}
-          onToggle={onToggle}
-          onApprove={onApprove}
-          onDeny={onDeny}
-        />
-      )
-    case 'permission':
-      return (
-        <PermissionBlockView
-          block={block as PermissionBlock}
-          expanded={expanded}
-          onToggle={onToggle}
-          onApprove={onApprove}
-          onDeny={onDeny}
-        />
-      )
-    case 'ask_user_question':
-      return (
-        <AskUserQuestionBlockView
-          block={block as AskUserQuestionBlock}
-          onApprove={onApproveForQuestion}
-          onDeny={onDeny}
-        />
-      )
     case 'subagent':
       return (
         <SubagentBlockView block={block as SubagentBlock} expanded={expanded} onToggle={onToggle} />
       )
-    case 'elicitation':
-      return <ElicitationBlockView block={block as ElicitationBlock} onRespond={onElicitation} />
-    case 'event':
-      return <EventBlockView block={block as EventBlock} />
+    case 'system':
+      return (
+        <SystemBlockView block={block as SystemBlock} expanded={expanded} onToggle={onToggle} />
+      )
     default:
       return null
   }

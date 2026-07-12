@@ -1,5 +1,7 @@
 /**
- * 消息列表预览生成 — 从 AgentChatData 提取首页展示用的预览文本
+ * 消息列表预览生成 — V4 flat block 模型
+ *
+ * 从 SessionData.blocks 提取首页展示用的预览文本。
  */
 
 import type { AgentChatData } from '@/services/chat-agent-data'
@@ -7,10 +9,9 @@ import type { ContentBlock } from '@/types/chat'
 import { parseErrorMarker } from '@/utils/error-marker'
 import { getToolSummary } from '@/utils/tool-summary'
 
-/** 判断文本是否为系统内部消息（XML 标签格式等），不适合作为预览展示 */
+/** 判断文本是否为系统内部消息 */
 export function isSystemInternalText(content: string): boolean {
   const trimmed = content.trim()
-  // XML 标签形式的系统消息，如 <command-name>/context</command-name>
   if (/^<[\w-]+>/.test(trimmed)) return true
   return false
 }
@@ -23,21 +24,13 @@ export function getLastBlockPreview(blocks: ContentBlock[]): string {
     if (block.type === 'text' && block.content) {
       const content = block.content.trim()
       if (!content) continue
-
-      // 跳过错误标记格式的文本，展示友好的错误提示
       const errorMarker = parseErrorMarker(content)
-      if (errorMarker.isError) {
-        return '发生错误'
-      }
-
-      // 跳过 XML 标签形式的系统内部消息
+      if (errorMarker.isError) return '发生错误'
       if (isSystemInternalText(content)) continue
-
       return content
     }
 
     if (block.type === 'tool_use') {
-      // 使用工具摘要替代简单的 [toolName]
       return getToolSummary(block.toolName, block.input)
     }
 
@@ -45,23 +38,9 @@ export function getLastBlockPreview(blocks: ContentBlock[]): string {
       return block.description || '[子代理]'
     }
 
-    if (block.type === 'permission') {
-      return block.displayName || block.description || '权限请求'
+    if (block.type === 'user_message') {
+      return block.content.length > 60 ? `${block.content.slice(0, 60)}...` : block.content
     }
-
-    if (block.type === 'plan') {
-      return block.plan.slice(0, 60).replace(/\n/g, ' ') || '执行计划'
-    }
-
-    if (block.type === 'ask_user_question') {
-      return 'Agent 提问'
-    }
-
-    if (block.type === 'elicitation') {
-      return '追问'
-    }
-
-    // thinking 和 event 被跳过
   }
   return ''
 }
@@ -71,19 +50,15 @@ export function derivePreview(data: AgentChatData | undefined) {
   if (!data)
     return { preview: '', lastModified: undefined as number | undefined, hasSession: false }
 
-  const turns = data.sessionData.turns
-  const firstPrompt = turns[0]?.userInput?.text ?? ''
-  const lastTurn = turns[turns.length - 1]
+  const blocks = data.sessionData.blocks
+  const hasSession = data.sessionData.sessionId !== '' || blocks.length > 0
 
-  // 优先用最后一条 assistant 消息的预览，fallback 到 firstPrompt
-  let preview = firstPrompt
-  if (lastTurn?.assistantResponse?.blocks?.length) {
-    const lastPreview = getLastBlockPreview(lastTurn.assistantResponse.blocks)
-    if (lastPreview) preview = lastPreview
-  }
+  // First user_message → preview text
+  const firstUser = blocks.find((b) => b.type === 'user_message' && b.source === 'daemon')
+  const preview = firstUser ? (firstUser as { content: string }).content : ''
 
-  const lastModified = lastTurn?.assistantResponse?.completedAt ?? lastTurn?.createdAt
-  const hasSession = data.sessionData.sessionId !== '' || turns.length > 0
+  // Last block for lastModified
+  const lastModified = undefined
 
   return { preview, lastModified, hasSession }
 }

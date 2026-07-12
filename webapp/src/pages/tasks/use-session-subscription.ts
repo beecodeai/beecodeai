@@ -120,18 +120,26 @@ export function useSessionSubscription({
         contentType: string
         content: unknown
       }>
-      // 按 seq 升序排列，解包后仅 contentType==='sdk_message' 进 chat
+      // 按 seq 升序排列
       allRows.sort((a, b) => a.seq - b.seq)
-      const sdkMessages = allRows
-        .filter((r) => r.contentType === 'sdk_message')
-        .map((r) => r.content)
-      useSessionStore.getState().setMessages(sid, sdkMessages)
-      useSessionStore.getState().buildTurns(sid)
+
+      // V4: 合并 user_prompt 和 sdk_message 两种行
+      const events: unknown[] = []
+      for (const r of allRows) {
+        if (r.contentType === 'user_prompt') {
+          events.push({ type: 'user_prompt', text: (r.content as { text: string }).text })
+        } else if (r.contentType === 'sdk_message') {
+          events.push(r.content)
+        }
+      }
+
+      useSessionStore.getState().setMessages(sid, events)
+      useSessionStore.getState().buildBlocks(sid)
       // 用首包 snapshotSeq 作为订阅锚点 / 去重水位（后续页 snapshot 不覆盖）。
       useSessionStore.getState().setLastSeq(sid, firstSnapshotSeq)
       const elapsed = Math.round(performance.now() - t0)
       console.log(
-        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${sdkMessages.length}/${totalRows} rows (${allRows.length} pages), snapshotSeq=${firstSnapshotSeq}`,
+        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${events.length}/${totalRows} rows, snapshotSeq=${firstSnapshotSeq}`,
       )
       return elapsed
     },

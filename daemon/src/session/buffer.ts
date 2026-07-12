@@ -22,7 +22,12 @@ interface TerminalEvent {
   error?: { code: string; message: string }
 }
 
-export type BufferEvent = SdkBufferEvent | TerminalEvent
+interface UserPromptEvent {
+  kind: 'user_prompt'
+  data: { text: string }
+}
+
+export type BufferEvent = SdkBufferEvent | TerminalEvent | UserPromptEvent
 
 // ─── SequencedEvent ────────────────────────────────────────────────────
 
