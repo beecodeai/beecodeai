@@ -94,21 +94,36 @@ export function useSessionSubscription({
       if (!client) throw new Error('客户端未连接')
       const t0 = performance.now()
       updateSessionState(sid, { messagesError: null })
-      const res = await client.session.getMessages({ sessionId: sid })
-      // 新协议 envelope：{ messages: StoredSessionMessage[], snapshotSeq }
-      const rows = res && Array.isArray(res.messages) ? res.messages : []
-      // 解包：只有 contentType==='sdk_message' 的 content 是真正的 SDKMessage；
-      // session_terminated 等控制行不进 chat state machine，仅参与 seq 锚点。
-      const sdkMessages = rows
+
+      // daemon 默认 limit=50，需自动翻页拉全量（不扩 UI 分页）。
+      const allRows: Array<{ seq: number; contentType: string; content: unknown }> = []
+      let firstSnapshotSeq = 0
+      let beforeSeq: number | undefined
+      let totalRows = 0
+
+      for (;;) {
+        const res = await client.session.getMessages({ sessionId: sid, beforeSeq })
+        const pageRows = res?.messages ?? []
+        totalRows += pageRows.length
+        if (firstSnapshotSeq === 0) firstSnapshotSeq = res?.snapshotSeq ?? 0
+        allRows.push(...pageRows)
+        if (!res?.hasMore || pageRows.length === 0) break
+        // 用已收集的最小 seq 翻更早页（store 按 seq 降序返回）
+        beforeSeq = pageRows[pageRows.length - 1].seq
+      }
+
+      // 按 seq 升序排列（store 返回降序）；解包后仅 contentType==='sdk_message' 进 chat
+      allRows.sort((a, b) => a.seq - b.seq)
+      const sdkMessages = allRows
         .filter((r) => r.contentType === 'sdk_message')
-        .map((r) => r.content as unknown)
+        .map((r) => r.content)
       useSessionStore.getState().setMessages(sid, sdkMessages)
       useSessionStore.getState().buildTurns(sid)
-      // 用快照 MAX(seq) 作为订阅锚点 / 去重水位（raw 行空隙不影响）。
-      useSessionStore.getState().setLastSeq(sid, res?.snapshotSeq ?? 0)
+      // 用首包 snapshotSeq 作为订阅锚点 / 去重水位（后续页 snapshot 不覆盖）。
+      useSessionStore.getState().setLastSeq(sid, firstSnapshotSeq)
       const elapsed = Math.round(performance.now() - t0)
       console.log(
-        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${sdkMessages.length}/${rows.length} messages, snapshotSeq=${res?.snapshotSeq ?? 0}`,
+        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${sdkMessages.length}/${totalRows} rows (${allRows.length} pages), snapshotSeq=${firstSnapshotSeq}`,
       )
       return elapsed
     },
