@@ -1,22 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import {
-  createInitialSessionData,
-  createInitialSMContext,
-  createOrphanTurn,
-  ensureAssistantResponse,
-  getCurrentTurn,
-  getOrCreateCurrentTurn,
-  nextId,
-} from '@/services/chat-state-machine/helpers.js'
+import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
+import { findBlockById, findToolUseBlock } from '@/services/chat-state-machine/helpers.js'
 
 describe('chat-state-machine/helpers', () => {
   describe('createInitialSessionData', () => {
-    it('returns empty SessionData with all fields', () => {
+    it('returns empty SessionData with blocks array', () => {
       const session = createInitialSessionData('')
-      expect(session.turns).toEqual([])
-      expect(session.statusText).toBeNull()
-      expect(session.suggestedPrompt).toBeNull()
-      expect(session.pendingPermissions.size).toBe(0)
+      expect(session.blocks).toEqual([])
+      expect(session.eventLog).toEqual([])
+      expect(session.isStreaming).toBe(false)
+      expect(session.loading).toBe(true)
     })
   })
 
@@ -25,7 +18,8 @@ describe('chat-state-machine/helpers', () => {
       const ctx = createInitialSMContext()
       expect(ctx.activeBlockMap.size).toBe(0)
       expect(ctx.toolUseIdMap.size).toBe(0)
-      expect(ctx.idCounter).toBe(0)
+      expect(ctx.streamedMessageIds.size).toBe(0)
+      expect(ctx.subagentMap.size).toBe(0)
     })
 
     it('returns independent instances', () => {
@@ -36,83 +30,38 @@ describe('chat-state-machine/helpers', () => {
     })
   })
 
-  describe('nextId', () => {
-    it('returns unique incrementing ids with prefix', () => {
-      const ctx = createInitialSMContext()
-      const id1 = nextId(ctx, 'blk')
-      const id2 = nextId(ctx, 'blk')
-      expect(id1).not.toBe(id2)
-      expect(id1).toMatch(/^blk-/)
-      expect(id2).toMatch(/^blk-/)
-      expect(ctx.idCounter).toBe(2)
+  describe('findToolUseBlock', () => {
+    it('finds matching tool_use by toolUseId', () => {
+      const blocks = [
+        { type: 'text' as const, id: '1', content: '' },
+        {
+          type: 'tool_use' as const,
+          id: '2',
+          toolUseId: 'call_123',
+          toolName: 'Bash',
+          input: '',
+          isRunning: true,
+        },
+      ]
+      expect(findToolUseBlock(blocks, 'call_123')).toBe(blocks[1])
+    })
+
+    it('returns undefined when not found', () => {
+      expect(findToolUseBlock([], 'call_123')).toBeUndefined()
     })
   })
 
-  describe('getCurrentTurn', () => {
-    it('returns undefined when no turns', () => {
-      expect(getCurrentTurn(createInitialSessionData(''))).toBeUndefined()
+  describe('findBlockById', () => {
+    it('finds block by id', () => {
+      const blocks = [
+        { type: 'text' as const, id: 'a', content: '' },
+        { type: 'text' as const, id: 'b', content: '' },
+      ]
+      expect(findBlockById(blocks, 'b')).toBe(blocks[1])
     })
 
-    it('returns the last turn', () => {
-      const session = createInitialSessionData('')
-      const ctx = createInitialSMContext()
-      const t1 = createOrphanTurn(session, ctx)
-      const t2 = createOrphanTurn(session, ctx)
-      void t1
-      expect(getCurrentTurn(session)).toBe(t2)
-    })
-  })
-
-  describe('createOrphanTurn', () => {
-    it('pushes a turn with no userInput and unique id', () => {
-      const session = createInitialSessionData('')
-      const ctx = createInitialSMContext()
-      const turn = createOrphanTurn(session, ctx)
-      expect(session.turns).toHaveLength(1)
-      expect(turn.userInput).toBeUndefined()
-      expect(turn.id).toMatch(/^turn-/)
-      expect(typeof turn.createdAt).toBe('number')
-    })
-  })
-
-  describe('ensureAssistantResponse', () => {
-    it('creates assistantResponse when absent', () => {
-      const session = createInitialSessionData('')
-      const ctx = createInitialSMContext()
-      const turn = createOrphanTurn(session, ctx)
-      const resp = ensureAssistantResponse(turn, session, ctx)
-      expect(resp.blocks).toEqual([])
-      expect(resp.status).toBe('streaming')
-      expect(turn.assistantResponse).toBe(resp)
-    })
-
-    it('returns existing assistantResponse without replacing', () => {
-      const session = createInitialSessionData('')
-      const ctx = createInitialSMContext()
-      const turn = createOrphanTurn(session, ctx)
-      const first = ensureAssistantResponse(turn, session, ctx)
-      first.blocks.push({ type: 'text', id: 'b1', content: 'hi' })
-      const second = ensureAssistantResponse(turn, session, ctx)
-      expect(second).toBe(first)
-      expect(second.blocks).toHaveLength(1)
-    })
-  })
-
-  describe('getOrCreateCurrentTurn', () => {
-    it('returns existing current turn', () => {
-      const session = createInitialSessionData('')
-      const ctx = createInitialSMContext()
-      const turn = createOrphanTurn(session, ctx)
-      expect(getOrCreateCurrentTurn(session, ctx)).toBe(turn)
-      expect(session.turns).toHaveLength(1)
-    })
-
-    it('creates an orphan turn when none exists', () => {
-      const session = createInitialSessionData('')
-      const ctx = createInitialSMContext()
-      const turn = getOrCreateCurrentTurn(session, ctx)
-      expect(session.turns).toHaveLength(1)
-      expect(turn.userInput).toBeUndefined()
+    it('returns undefined when not found', () => {
+      expect(findBlockById([], 'x')).toBeUndefined()
     })
   })
 })

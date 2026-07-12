@@ -75,11 +75,28 @@ export const StreamEventSessionTerminatedSchema = z.object({
   data: StreamEventSessionTerminatedDataSchema,
 })
 
+// ─── UserPrompt 事件 ─────────────────────────────────────────────────
+
+export type StreamEventUserPrompt = StreamEventBase & {
+  type: 'UserPrompt'
+  data: { text: string }
+}
+
+export const StreamEventUserPromptSchema = z.object({
+  ...StreamEventBaseFields,
+  type: z.literal('UserPrompt'),
+  data: z.object({ text: z.string() }),
+})
+
 // ─── Union ──────────────────────────────────────────────────────────
 
-export type StreamEvent = StreamEventSDKMessage | StreamEventSessionTerminated
+export type StreamEvent =
+  | StreamEventSDKMessage
+  | StreamEventSessionTerminated
+  | StreamEventUserPrompt
 
 export const StreamEventSchema = z.discriminatedUnion('type', [
   StreamEventSDKMessageSchema,
   StreamEventSessionTerminatedSchema,
+  StreamEventUserPromptSchema,
 ])

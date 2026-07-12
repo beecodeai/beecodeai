@@ -120,18 +120,43 @@ export function useSessionSubscription({
         contentType: string
         content: unknown
       }>
-      // 按 seq 升序排列，解包后仅 contentType==='sdk_message' 进 chat
+      // 按 seq 升序排列
       allRows.sort((a, b) => a.seq - b.seq)
-      const sdkMessages = allRows
-        .filter((r) => r.contentType === 'sdk_message')
-        .map((r) => r.content)
-      useSessionStore.getState().setMessages(sid, sdkMessages)
-      useSessionStore.getState().buildTurns(sid)
+
+      // V4: 所有 row 包装为带 seq 的 envelope
+      const events: unknown[] = []
+      for (const r of allRows) {
+        if (r.contentType === 'user_prompt') {
+          events.push({
+            _seq: r.seq,
+            type: 'user_prompt',
+            text: (r.content as { text: string }).text,
+          })
+        } else if (r.contentType === 'session_terminated') {
+          const c = r.content as { reason?: string; code?: string; message?: string }
+          const reason = c.reason === 'dead' ? 'dead' : 'closed'
+          const err = c.code ? { code: c.code, message: c.message ?? '' } : undefined
+          events.push({
+            _seq: r.seq,
+            type: 'SessionTerminated',
+            sessionId: '',
+            data: { reason, error: err },
+          })
+        } else if (r.contentType === 'sdk_message') {
+          events.push({ _seq: r.seq, ...(r.content as Record<string, unknown>) })
+        } else {
+          // Unknown contentType → still push as display event
+          events.push({ _seq: r.seq, type: 'unknown', contentType: r.contentType, data: r.content })
+        }
+      }
+
+      useSessionStore.getState().setMessages(sid, events)
+      useSessionStore.getState().buildBlocks(sid)
       // 用首包 snapshotSeq 作为订阅锚点 / 去重水位（后续页 snapshot 不覆盖）。
       useSessionStore.getState().setLastSeq(sid, firstSnapshotSeq)
       const elapsed = Math.round(performance.now() - t0)
       console.log(
-        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${sdkMessages.length}/${totalRows} rows (${allRows.length} pages), snapshotSeq=${firstSnapshotSeq}`,
+        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${events.length}/${totalRows} rows, snapshotSeq=${firstSnapshotSeq}`,
       )
       return elapsed
     },

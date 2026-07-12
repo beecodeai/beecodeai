@@ -36,6 +36,7 @@ function makeMockRegistry() {
       calls.failed.push(`${sid}:${reason}`)
     }),
     calls,
+    writeUserPrompt: vi.fn(),
     openSession: vi.fn(),
     setPromptDriver: vi.fn(),
   }

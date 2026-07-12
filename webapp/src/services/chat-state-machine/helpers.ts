@@ -1,57 +1,40 @@
 /**
- * 状态机公共工具函数
- *
- * 所有函数接受 SessionData + StateMachineContext（Zustand store 的 Immer draft）。
+ * 状态机公共工具函数 — V4 flat block 模型
  */
-import type {
-  AssistantResponse,
-  SessionData,
-  StateMachineContext,
-  Turn,
-} from '@/services/chat-agent-data.js'
 
-/** 生成同一次构建内唯一且稳定的 ID */
-export function nextId(ctx: StateMachineContext, prefix: string): string {
-  ctx.idCounter += 1
-  return `${prefix}-${ctx.idCounter}`
+/** 基于 seq 生成稳定的 block ID */
+export function blkId(seq: number, suffix?: string): string {
+  return suffix ? `blk:${seq}:${suffix}` : `blk:${seq}`
 }
 
-/** 获取当前 turn（最新的 turn） */
-export function getCurrentTurn(session: SessionData): Turn | undefined {
-  return session.turns[session.turns.length - 1]
-}
-
-/** 确保 turn 有 assistantResponse，如果没有则创建 */
-export function ensureAssistantResponse(
-  turn: Turn,
-  _session: SessionData,
-  ctx: StateMachineContext,
-): AssistantResponse {
-  if (!turn.assistantResponse) {
-    turn.assistantResponse = {
-      id: nextId(ctx, 'asst'),
-      blocks: [],
-      status: 'streaming',
-      startedAt: Date.now(),
-    }
+/** 在 blocks 数组中找到匹配 toolUseId 的 ToolUseBlock */
+export function findToolUseBlock(
+  blocks: Array<{ type: string; toolUseId?: string }>,
+  toolUseId: string,
+): { type: string; toolUseId?: string } | undefined {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]
+    if (b.type === 'tool_use' && b.toolUseId === toolUseId) return b
   }
-  return turn.assistantResponse
+  return undefined
 }
 
-/** 创建 orphan turn（无前序用户输入）并加入 session */
-export function createOrphanTurn(session: SessionData, ctx: StateMachineContext): Turn {
-  const turn: Turn = {
-    id: nextId(ctx, 'turn'),
-    createdAt: Date.now(),
+/** 在 blocks 数组中找到匹配 toolUseId 的 SubagentBlock，返回 index */
+export function findSubagentIndex(
+  blocks: Array<{ type: string; toolUseId?: string }>,
+  toolUseId: string,
+): number {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]
+    if (b.type === 'subagent' && b.toolUseId === toolUseId) return i
   }
-  session.turns.push(turn)
-  return turn
+  return -1
 }
 
-/** 获取当前 turn，如果不存在则创建 orphan turn */
-export function getOrCreateCurrentTurn(session: SessionData, ctx: StateMachineContext): Turn {
-  return getCurrentTurn(session) || createOrphanTurn(session, ctx)
+/** 在 blocks 数组中找到指定 blockId 的 block */
+export function findBlockById(
+  blocks: Array<{ type: string; id: string }>,
+  blockId: string,
+): { type: string; id: string } | undefined {
+  return blocks.find((b) => b.id === blockId)
 }
-
-// Re-export factory functions
-export { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'

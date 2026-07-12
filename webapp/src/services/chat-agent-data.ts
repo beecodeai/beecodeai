@@ -1,10 +1,9 @@
 /**
  * chat-agent-data.ts — Agent 核心数据模型（唯一的 source of truth）
  *
- * 数据按生命周期分为三层：
- * - SessionData: session-scoped，切换 session 时替换
- * - StateMachineContext: session-scoped，streaming 时暂存
- * - AgentCoreData: agent-scoped，跨 session 保留（selectedProvider, panels）
+ * SessionData: session-scoped flat block list（不再有 Turn 概念）。
+ * StateMachineContext: session-scoped，streaming 时暂存。
+ * AgentCoreData: agent-scoped，跨 session 保留（selectedProvider, panels）。
  *
  * Zustand store 持有 Record<agentId, AgentCoreData>。
  * 状态机通过 Immer draft 直接修改 SessionData + StateMachineContext。
@@ -31,53 +30,12 @@ interface PanelsState {
   sessionInfo: boolean
 }
 
-// ── 对话数据类型 ──
-
-/** 用户输入 */
-export interface UserInput {
-  id: string
-  text: string
-  timestamp: number
-  imageUrls?: string[]
-  /** 消息发送状态：pending=已发送等待服务端确认，confirmed=服务端已回放确认 */
-  sendStatus?: 'pending' | 'confirmed'
-}
-
-/** AI 回复 */
-export interface AssistantResponse {
-  id: string
-  blocks: ContentBlock[]
-  status: 'streaming' | 'complete' | 'error'
-  startedAt: number
-  completedAt?: number
-}
-
-/** 对话轮次 */
-export interface Turn {
-  id: string
-  userInput?: UserInput
-  assistantResponse?: AssistantResponse
-  createdAt: number
-}
-
-/** 待处理的权限/追问回调 */
-export interface PendingPermission {
-  callbackId: string
-  callbackType: string
-  /** 原始工具输入，approve 时作为 updatedInput 回传 */
-  input?: Record<string, unknown>
-}
-
 // ── Session 数据（session-scoped，切换 session 时替换） ──
 
 export interface SessionData {
   sessionId: string
-  turns: Turn[]
-  lastMessageUuid: string | null
-  contextUsage: { used: number; total: number } | null
-  statusText: string | null
-  suggestedPrompt: string | null
-  pendingPermissions: Map<string, PendingPermission>
+  /** 所有消息按时间序排列的 flat 列表（不再有 Turn 概念） */
+  blocks: ContentBlock[]
   eventLog: SDKMessage[]
   isStreaming: boolean
   loading: boolean
@@ -86,16 +44,16 @@ export interface SessionData {
 // ── 状态机上下文（session-scoped，streaming 时暂存） ──
 
 export interface StateMachineContext {
-  /** content_block index → blockId 映射（流式处理用） */
+  /** content_block index → blockId 映射（流式 delta 更新用） */
   activeBlockMap: Map<number, string>
   /** Anthropic tool_use_id → blockId 映射（tool_result 回填用） */
   toolUseIdMap: Map<string, string>
   /** 已经由 stream_event 累积过的 Anthropic message.id（去重用） */
   streamedMessageIds: Set<string>
-  /** subagent 消息缓冲区：tool_use_id → 收集到的 ContentBlock[] */
-  subagentBuffers: Map<string, ContentBlock[]>
-  /** 单调递增 ID 计数器 */
-  idCounter: number
+  /** parent_tool_use_id → blocks 数组 index 映射（子代理消息路由用） */
+  subagentMap: Map<string, number>
+  /** parent_tool_use_id:index → blockId（子代理 stream_event delta 用） */
+  subagentActiveBlockMap: Map<string, string>
 }
 
 // ── Agent 核心数据（agent-scoped + 组合 session 数据） ──
@@ -118,12 +76,7 @@ export interface AgentCoreData {
 export function createInitialSessionData(sessionId: string): SessionData {
   return {
     sessionId,
-    turns: [],
-    lastMessageUuid: null,
-    contextUsage: null,
-    statusText: null,
-    suggestedPrompt: null,
-    pendingPermissions: new Map(),
+    blocks: [],
     eventLog: [],
     isStreaming: false,
     loading: true,
@@ -135,8 +88,8 @@ export function createInitialSMContext(): StateMachineContext {
     activeBlockMap: new Map(),
     toolUseIdMap: new Map(),
     streamedMessageIds: new Set(),
-    subagentBuffers: new Map(),
-    idCounter: 0,
+    subagentMap: new Map(),
+    subagentActiveBlockMap: new Map(),
   }
 }
 

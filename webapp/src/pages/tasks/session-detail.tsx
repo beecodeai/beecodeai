@@ -40,7 +40,7 @@ export function SessionDetail() {
   const fetchTasks = useTaskStore((s) => s.fetchTasks)
   const sessionMap = useSessionStore((s) => s.sessions)
   const fetchSessions = useSessionStore((s) => s.fetchSessions)
-  const turnsMap = useSessionStore((s) => s.turns)
+  const blocksMap = useSessionStore((s) => s.blocks)
   const loading = useSessionStore((s) => s.loading)
   const agents = useAgentStore((s) => s.agents)
   const fetchAgents = useAgentStore((s) => s.fetchAgents)
@@ -50,7 +50,7 @@ export function SessionDetail() {
   const task = tasks[taskId ?? '']
   const allSessions = sessionMap[taskId ?? ''] ?? []
   const session = allSessions.find((s) => s.id === sessionId)
-  const turns = useMemo(() => turnsMap[sessionId ?? ''] ?? [], [turnsMap, sessionId])
+  const blocks = useMemo(() => blocksMap[sessionId ?? ''] ?? [], [blocksMap, sessionId])
   const isStreaming = session?.status === 'turn-running'
 
   // 订阅逻辑提取到 hook
@@ -155,9 +155,6 @@ export function SessionDetail() {
     (blockId: string) => toggleSetItem(setExpandedBlocks, blockId),
     [toggleSetItem],
   )
-  const noop = useCallback(() => {
-    /* placeholder */
-  }, [])
 
   // ─── 中断 / 关闭 / 废弃 Session ────────────────────────────────────
 
@@ -244,7 +241,7 @@ export function SessionDetail() {
 
       {/* 消息列表 */}
       <ChatMessageList
-        turns={turns}
+        blocks={blocks}
         expandedBlocks={expandedBlocks}
         isStreaming={isStreaming}
         loading={loading}
@@ -253,13 +250,7 @@ export function SessionDetail() {
         loadTiming={loadTiming}
         messagesError={messagesError}
         onRetryLoad={retryLoad}
-        suggestedPrompt={null}
         onToggleExpand={handleToggleExpand}
-        onApprove={noop}
-        onDeny={noop}
-        onApproveForQuestion={noop}
-        onElicitation={noop}
-        onUseSuggestedPrompt={noop}
       />
 
       {/* 底部操作栏 - 废弃后不显示，其他状态均显示 */}

@@ -38,6 +38,10 @@ export function bufferEventToStreamEvent(
     }) as StreamEvent
   }
 
+  if (event.kind === 'user_prompt') {
+    return StreamEventSchema.parse({ ...base, type: 'UserPrompt', data: event.data }) as StreamEvent
+  }
+
   return null
 }
 

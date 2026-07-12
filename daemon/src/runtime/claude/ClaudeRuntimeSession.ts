@@ -80,7 +80,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
     try {
       for await (const msg of this.query) {
-        const m = msg as { type: string }
+        const m = msg as { type: string; subtype?: string }
         if (m.type === 'result') {
           if (this._status === 'turn-running') {
             this._status = 'idle'
@@ -90,6 +90,18 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
           this._status = 'turn-running'
           this._lastTurnAt = Date.now()
         }
+
+        // thinking_tokens are SDK-internal token budget telemetry (~99% of
+        // message volume, emitted every 2-3s).  Keep raw for auditing but
+        // skip normalized — they are never user-visible content.
+        // This filter lives in the Runtime adapter so that sink-factory
+        // (the shared message pipeline) stays free of runtime-specific
+        // knowledge about individual message subtypes.
+        if (m.type === 'system' && m.subtype === 'thinking_tokens') {
+          yield { raw: msg, normalized: [] }
+          continue
+        }
+
         yield { raw: msg, normalized: [msg] }
       }
     } finally {

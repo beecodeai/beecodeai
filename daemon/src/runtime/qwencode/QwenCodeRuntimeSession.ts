@@ -60,6 +60,17 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
     for await (const msg of this.query) {
       const qmsg = msg
+
+      // thinking_tokens are SDK-internal token budget telemetry.
+      // Keep raw for auditing, skip normalized (not user-visible).
+      // Filter lives in the Runtime adapter so sink-factory stays
+      // free of runtime-specific knowledge.
+      const m = qmsg as { type?: string; subtype?: string }
+      if (m.type === 'system' && m.subtype === 'thinking_tokens') {
+        yield { raw: qmsg, normalized: [] }
+        continue
+      }
+
       yield { raw: qmsg, normalized: [qmsg as unknown as SDKMessage] }
     }
   }

@@ -37,6 +37,19 @@ export type StreamEventSessionTerminated = {
   seq: number
 }
 
+// ─── UserPrompt 事件 ─────────────────────────────────────────────────
+
+/** daemon 写入的 canonical user prompt（非 SDK 消息，独立类型） */
+export type StreamEventUserPrompt = {
+  type: 'UserPrompt'
+  data: { text: string }
+  sessionId: string
+  seq: number
+}
+
 // ─── Union ──────────────────────────────────────────────────────────
 
-export type StreamEvent = StreamEventSDKMessage | StreamEventSessionTerminated
+export type StreamEvent =
+  | StreamEventSDKMessage
+  | StreamEventSessionTerminated
+  | StreamEventUserPrompt

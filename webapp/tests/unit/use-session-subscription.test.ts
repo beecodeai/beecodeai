@@ -396,7 +396,7 @@ describe('useSessionSubscription', () => {
   })
 
   describe('新协议 envelope 解析（211）', () => {
-    it('控制行（session_terminated）不进 chat，但仍参与 snapshotSeq 水位', async () => {
+    it('session_terminated 行作为 SessionTerminated 事件进入 chat', async () => {
       mockGetMessages.mockResolvedValueOnce({
         messages: [
           {
@@ -443,10 +443,10 @@ describe('useSessionSubscription', () => {
         expect(result.current.loadPhase).toBe('done')
       })
 
-      // 只有 contentType === 'sdk_message' 的 content 被解包进 chat
+      // V4: user_prompt + session_terminated 也进 chat
       const stored = useSessionStore.getState().messages['s-ended']
-      expect(stored).toHaveLength(1)
-      expect((stored[0] as { uuid: string }).uuid).toBe('m1')
+      expect(stored).toHaveLength(2)
+      expect(stored[1].type).toBe('SessionTerminated')
 
       // snapshotSeq 取 MAX(seq)，控制行的 seq 也计入水位
       expect(useSessionStore.getState().lastSeq['s-ended']).toBe(2)
@@ -610,7 +610,7 @@ describe('useSessionSubscription', () => {
       finishWs()
     })
 
-    it('翻页中 session_terminated 行仍不进 chat，首包 snapshotSeq 不受终端行影响', async () => {
+    it('翻页中 session_terminated 行进 chat，首包 snapshotSeq 不受终端行影响', async () => {
       mockGetMessages
         .mockResolvedValueOnce({
           messages: [
@@ -658,10 +658,9 @@ describe('useSessionSubscription', () => {
         expect(result.current.loadPhase).toBe('done')
       })
 
-      // 只有 sdk_message 进 chat
+      // V4: sdk_message + session_terminated 都进 chat
       const stored = useSessionStore.getState().messages['s-ended']
-      expect(stored).toHaveLength(1)
-      expect((stored[0] as { uuid: string }).uuid).toBe('m-55')
+      expect(stored).toHaveLength(2)
       // 首包 snapshotSeq 不被 terminal 页的 seq 覆盖
       expect(useSessionStore.getState().lastSeq['s-ended']).toBe(55)
     })
