@@ -95,20 +95,15 @@ export class AgentServer {
   private resourceMonitor: ResourceMonitor | null = null
   private coordinator: CircuitBreakerCoordinator | null = null
   private stallDetector: StallDetector | null = null
-  /**
-   * 去重：记录已为某 session 写过评论的错误消息，防止同一条异常链同时触发
-   * onTurnError 与 onSessionDead 时重复写评论。键为 sessionId，值为最近一次
-   * 评论的错误文本；session 关闭/死亡后清理以限制内存。
-   */
-  private reportedSessionErrors = new Map<string, string>()
-
   constructor(config?: Partial<ServerConfig>) {
     this.config = { ...DEFAULT_CONFIG, ...config }
     const registryOpts: ConstructorParameters<typeof SessionRegistry>[0] = {}
     if (this.config.idleTimeoutMs !== undefined) {
       registryOpts.idleTimeoutMs = this.config.idleTimeoutMs
     }
-    // SDK 死亡时关闭 session（设置 ended_at + 广播）并写任务评论
+    // SDK 死亡时关闭 session（设置 ended_at + 广播）。
+    // 错误信息已写入 session message store（sink-factory terminal event），
+    // 不写任务评论——任务评论保留给人工讨论。
     registryOpts.onSessionDead = (sessionId, error) => {
       try {
         const db = getDatabase()
@@ -116,25 +111,19 @@ export class AgentServer {
         if (updated) {
           broadcastSessionUpdated(toSessionRowOut(this.registry, updated))
         }
-        console.log(`[server] session ${sessionId} closed in DB after SDK death`)
+        console.log(`[server] session ${sessionId} closed in DB after SDK death: ${error.message}`)
       } catch (e) {
         console.error(`[server] Failed to clean up dead session ${sessionId}:`, e)
       }
-      // 错误可见：consumer crash / for-await throw 也写评论，避免静默卡死
-      this.reportSessionErrorComment(sessionId, error.message)
-      this.reportedSessionErrors.delete(sessionId)
     }
-    // 运行中 turn 出错（如 Provider 400 / 模型不支持图片）：把错误写进任务评论，
-    // 让用户看到明确错误而非会话静默卡死。session 不在此关闭（历史可能已污染，交由用户/上层决策）。
-    // 与 onSessionDead 互斥：本回调在 "turn 正常结束但结果错误" 时触发，不抛异常。
+    // 运行中 turn 出错（如 Provider 400 / 模型不支持图片）。
+    // 错误信息已在 session message store 中（turn-error status），
+    // 不写任务评论——任务评论保留给人工讨论。
     registryOpts.onTurnError = (sessionId, error) => {
       console.error(`[server] session ${sessionId} turn error: ${error.message}`)
-      this.reportSessionErrorComment(sessionId, error.message)
     }
     // 显式关闭或 idle 超时关闭时设置 ended_at + 广播
     registryOpts.onSessionClosed = (sessionId) => {
-      // 清理去重记录，限制内存
-      this.reportedSessionErrors.delete(sessionId)
       try {
         const db = getDatabase()
         const updated = closeSession(db, sessionId)
@@ -550,46 +539,6 @@ export class AgentServer {
       return agent?.runtime_type || 'claude'
     } catch {
       return 'unknown'
-    }
-  }
-
-  /**
-   * 写"session 运行出错"评论到任务时间线（best-effort）。
-   *
-   * 用于两条路径：
-   *  - onTurnError：turn 正常结束但结果错误（如 Provider 400 / 模型不支持图片）
-   *  - onSessionDead：consumer 抛异常 / session 不可用（crash）
-   *
-   * 去重：同一 session 相同错误信息只写一次评论，防止 onTurnError 与 onSessionDead
-   * 同一条异常链都触发时重复写。session 关闭/死亡时由调用方清理 recordedSessionErrors。
-   */
-  private reportSessionErrorComment(sessionId: string, message: string): void {
-    if (this.reportedSessionErrors.get(sessionId) === message) return
-    this.reportedSessionErrors.set(sessionId, message)
-    try {
-      const db = getDatabase()
-      const session = getSession(db, sessionId)
-      const taskId = session?.task_id
-      const agentId = session?.agent_id
-      if (taskId) {
-        void handleTaskEvent(
-          {
-            id: 0,
-            task_id: taskId,
-            type: 'comment',
-            author_id: null,
-            author_type: 'system',
-            author_task_id: null,
-            created_at: Date.now(),
-            content: `❌ Agent session 运行出错 (Agent: ${agentId})：${message}`,
-          },
-          { skipReopen: true },
-        ).catch(() => {
-          /* best-effort */
-        })
-      }
-    } catch (e) {
-      console.error(`[server] Failed to report turn error for ${sessionId}:`, e)
     }
   }
 
