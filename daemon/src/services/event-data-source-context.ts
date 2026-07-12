@@ -51,11 +51,11 @@ export function formatDataSourceContext(ds: DataSourceContextInput): string {
     cdata(
       [
         `source 此文件后即可使用变量。BEECODEAI_TASK_DIR 为 daemon 自动注入的环境变量，指向当前任务数据目录。`,
-        `如果 BEECODEAI_TASK_DIR 未设置，使用绝对路径: ${envFileAbs}`,
         `禁止运行 env/printenv 命令。`,
         `禁止将密钥写入代码、文件、日志或评论。`,
         `如果要让框架（Next/Vite/Django）自动加载，执行:`,
-        `  cp ${envFileAbs} .env.local （先确认 .env.local 在 .gitignore 中）`,
+        `  cp ${envFileTag} .env.local （先确认 .env.local 在 .gitignore 中）`,
+        `如果 BEECODEAI_TASK_DIR 未设置（进程内 runtime），使用绝对路径: ${envFileAbs}`,
       ].join('\n'),
     ),
     `</data-source>`,
