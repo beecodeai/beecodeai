@@ -14,8 +14,16 @@ cp tests/acceptance/.env.acceptance.example tests/acceptance/.env.acceptance
 ### 2. 运行后端自动化测试
 
 ```bash
+# 测试所有 runtime
 npm run acceptance:test
+
+# 测试单个 runtime
+npm run acceptance:test -- --runtime=goose
+npm run acceptance:test -- --runtime=codex
+npm run acceptance:test -- --runtime=codebuddy
 ```
+
+可选 runtime：`codebuddy`, `codex`, `claude`, `opencode`, `goose`, `kimicode`, `mimocode`, `qwencode`
 
 输出 JSON 报告到 `tmp/acceptance/<run-id>/result.json`。
 

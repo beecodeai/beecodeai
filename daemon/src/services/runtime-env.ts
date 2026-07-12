@@ -34,14 +34,14 @@ export function buildRuntimeEnv(opts: {
     }
   }
 
-  // 2. 注入正确的身份信息
-  const ctxEnv = buildBeecodeaiContextEnv({ agentId: opts.agentId, taskId: opts.taskId })
-  Object.assign(env, ctxEnv)
-
-  // 3. 注入额外的环境变量
+  // 2. 注入额外的环境变量（如 provider 配置）
   if (opts.extra) {
     Object.assign(env, opts.extra)
   }
+
+  // 3. 最后注入正确的身份信息（确保不被 extra 覆盖）
+  const ctxEnv = buildBeecodeaiContextEnv({ agentId: opts.agentId, taskId: opts.taskId })
+  Object.assign(env, ctxEnv)
 
   // 4. 确保 PATH 包含 beecodeai 的 bin 目录
   env.PATH = prependBinDir(env.PATH)

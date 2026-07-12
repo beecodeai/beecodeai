@@ -327,8 +327,8 @@ async function main() {
         })
 
         // 间隔 10s（最后一个不等）
-        const idx = RUNTIME_AGENTS.findIndex((a) => a.agentId === agentId)
-        if (idx < RUNTIME_AGENTS.length - 1) {
+        const idx = runtimesToTest.findIndex((a) => a.agentId === agentId)
+        if (idx < runtimesToTest.length - 1) {
           await new Promise((r) => setTimeout(r, 10_000))
         }
       }
