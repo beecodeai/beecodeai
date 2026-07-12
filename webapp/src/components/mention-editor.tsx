@@ -23,7 +23,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
  * 数据源引用；handleCommentCreate 不调用 materializeDataSources，Agent
  * 上下文里不出现 <data-source> 节点，数据源完全不可见。
  */
-const CustomMention = Mention.extend({
+export const CustomMention = Mention.extend({
   addAttributes() {
     return {
       ...(this.parent?.() as Record<string, unknown>),

@@ -1,0 +1,66 @@
+/**
+ * CustomMention 回归测试 — 真实 TipTap Editor setContent/getJSON 往返
+ *
+ * 区别于 serialize-markdown.test.ts：本测试走真实的 TipTap/ProseMirror 链路
+ * （editor.commands.setContent → editor.getJSON），覆盖属性被 schema 丢弃的
+ * 真实 bug 场景。不加 CustomMention 时 data-source 会退化为 agent。
+ */
+import { Editor } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import { describe, expect, it } from 'vitest'
+import {
+  CustomMention,
+  parseMarkdownToNodes,
+  serializeToMarkdown,
+} from '@/components/mention-editor.js'
+
+/** 创建带 CustomMention 的 TipTap Editor 实例 */
+function createEditor(initialMarkdown: string): Editor {
+  const nodes = parseMarkdownToNodes(initialMarkdown)
+  const editor = new Editor({
+    extensions: [StarterKit, CustomMention],
+    content: {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: nodes }],
+    },
+  })
+  return editor
+}
+
+/** 走完整 setContent → getJSON → serialize 链路 */
+function editorRoundTrip(markdown: string): string {
+  const editor = createEditor(markdown)
+  // setContent 触发 ProseMirror Node 创建（关键：category 必须在此处存活）
+  const nodes = parseMarkdownToNodes(markdown)
+  editor.commands.setContent({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: nodes }],
+  })
+  // getJSON 序列化回 JSON（关键：category 必须在此处存活）
+  const result = serializeToMarkdown(editor.getJSON())
+  editor.destroy()
+  return result
+}
+
+describe('CustomMention — TipTap Editor 真实往返', () => {
+  it('data-source mention 经过 TipTap setContent/getJSON 后仍是 data-source', () => {
+    const result = editorRoundTrip('[@LLM API Key](mention://data-source/llm-apikey)')
+    expect(result).toBe('[@LLM API Key](mention://data-source/llm-apikey)')
+  })
+
+  it('agent mention 经过 TipTap setContent/getJSON 后仍是 agent', () => {
+    const result = editorRoundTrip('[@Claude](mention://agent/agent-1)')
+    expect(result).toBe('[@Claude](mention://agent/agent-1)')
+  })
+
+  it('混合列表内所有 mention category 保持不变', () => {
+    const input =
+      '[@Claude](mention://agent/agent-1) 负责代码，[@LLM API Key](mention://data-source/llm-apikey) 负责密钥'
+    expect(editorRoundTrip(input)).toBe(input)
+  })
+
+  it('data-source mention 作为段落中间元素往返不变', () => {
+    const input = '请使用 [@LLM API Key](mention://data-source/llm-apikey) 提供的密钥'
+    expect(editorRoundTrip(input)).toBe(input)
+  })
+})
