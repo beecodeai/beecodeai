@@ -52,8 +52,10 @@ export class CodexRuntime implements IRuntime {
     // app-server auth 通过环境变量 + CLI args 传递：
     //   CODEX_API_KEY → codex CLI API key（环境变量）
     //   --config openai_base_url → 自定义 provider 地址（CLI flag，codex 不读 OPENAI_BASE_URL env）
+    // 排除外层 agent 的身份环境变量，避免身份串扰
+    const { BEECODEAI_AGENT_ID: _, BEECODEAI_TASK_ID: __, ...envWithoutIdentity } = process.env
     const env: Record<string, string> = Object.fromEntries(
-      Object.entries(process.env).filter(
+      Object.entries(envWithoutIdentity).filter(
         (entry): entry is [string, string] => entry[1] !== undefined,
       ),
     )
