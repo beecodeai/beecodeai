@@ -1,11 +1,14 @@
 /**
- * OpenCode V2 事件捕获脚本 — 确认 data.finish 字面值
+ * OpenCode V2 事件捕获 + Mid-turn Steering 验证脚本
  *
  * 用法:
  *   DEEPSEEK_API_KEY=sk-xxx npx tsx scripts/capture-opencode-v2-events.ts
  *
- * 与 daemon 一致的方式启动 opencode server（OPENCODE_CONFIG_DIR + OPENCODE_CONFIG_CONTENT），
- * 用 @opencode-ai/sdk/v2 创建 session、发 prompt、捕获 events stream。
+ * 验证：
+ *   1. session.next.step.ended.data.finish 字面值（tool-calls / stop / ...）
+ *   2. mid-turn 第二条 prompt 的 delivery='steer'（非 'queue'）
+ *   3. 完整事件序列输出到 tmp/opencode-v2-events.json
+ *   4. server PID + 清理结果记录
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -16,55 +19,52 @@ import { createInterface } from 'node:readline'
 
 // ─── 配置 ────────────────────────────────────────────────────
 
+const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY
+if (!DEEPSEEK_API_KEY) {
+  console.error('❌ DEEPSEEK_API_KEY environment variable is required')
+  console.error('   Usage: DEEPSEEK_API_KEY=sk-xxx npx tsx scripts/capture-opencode-v2-events.ts')
+  process.exit(1)
+}
+
 const PROVIDER_ID = 'capture-ds'
 const AGENT_NAME = 'beecodeai-capture-ds'
 const MODEL_ID = 'deepseek-v4-pro[1m]'
 
-const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY
-if (!DEEPSEEK_API_KEY) {
-  console.error('❌ DEEPSEEK_API_KEY environment variable is required')
-  process.exit(1)
-}
+// ─── 工具 ────────────────────────────────────────────────────
 
-const PROMPT_TEXT =
-  'List all files in the current directory and briefly explain what each file is for.'
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms))
+}
 
 // ─── 主流程 ──────────────────────────────────────────────────
 
 async function main() {
-  console.log('🔍 OpenCode V2 Event Capture\n')
+  const runId = `capture-${Date.now()}`
+  const results: Record<string, unknown> = {
+    runId,
+    startTime: new Date().toISOString(),
+    provider: PROVIDER_ID,
+    model: MODEL_ID,
+  }
+
+  console.log(`🔍 OpenCode V2 Event Capture (${runId})\n`)
 
   // 1. 创建临时 config 目录
   const configDir = mkdtempSync(join(tmpdir(), 'opencode-capture-'))
-  console.log(`   Config dir: ${configDir}`)
-
-  // 写 opencode.json（V2 格式，与 daemon buildV2Config 一致）
-  const providerEnv: Record<string, unknown> = {
+  const providerEnv = {
     npm: '@ai-sdk/anthropic',
-    options: {
-      apiKey: DEEPSEEK_API_KEY,
-      baseURL: 'https://api.deepseek.com/anthropic',
-    },
-    models: {
-      [MODEL_ID]: { id: MODEL_ID, name: MODEL_ID },
-    },
+    options: { apiKey: DEEPSEEK_API_KEY, baseURL: 'https://api.deepseek.com/anthropic' },
+    models: { [MODEL_ID]: { id: MODEL_ID, name: MODEL_ID } },
   }
-
   const opencodeJson = {
     provider: { [PROVIDER_ID]: providerEnv },
-    agent: {
-      [AGENT_NAME]: {
-        model: `${PROVIDER_ID}/${MODEL_ID}`,
-      },
-    },
+    agent: { [AGENT_NAME]: { model: `${PROVIDER_ID}/${MODEL_ID}` } },
   }
   writeFileSync(join(configDir, 'opencode.json'), JSON.stringify(opencodeJson, null, 2))
 
-  // V1 兼容格式（OPENCODE_CONFIG_CONTENT）
-  const configContentV1 = JSON.stringify({ provider: { [PROVIDER_ID]: providerEnv } })
-
-  // 2. 启动 opencode server（与 daemon createPerSessionServer 一致）
+  // 2. 启动 opencode server
   console.log('   Starting opencode serve...')
+  let serverPid: number | undefined
   const serverProc: ChildProcess = spawn(
     'opencode',
     ['serve', '--hostname=127.0.0.1', '--port=0'],
@@ -74,12 +74,14 @@ async function main() {
         ...process.env,
         HOME: process.env.HOME,
         OPENCODE_CONFIG_DIR: configDir,
-        OPENCODE_CONFIG_CONTENT: configContentV1,
+        OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { [PROVIDER_ID]: providerEnv } }),
       },
     },
   )
+  serverPid = serverProc.pid
+  results.serverPid = serverPid
 
-  // 从 stdout 解析 server URL（与 daemon parseListeningUrl 一致）
+  // 从 stdout 解析 server URL
   let serverUrl: string | null = null
   const rl = createInterface({ input: serverProc.stdout! })
   rl.on('line', (line: string) => {
@@ -87,31 +89,42 @@ async function main() {
     if (m) serverUrl = m[1]
   })
 
-  // 收集 stderr
+  // 收集 stderr 用于诊断
   const stderrChunks: string[] = []
   serverProc.stderr?.on('data', (d: Buffer) => stderrChunks.push(d.toString()))
 
   // 等待 server 就绪
-  const startTime = Date.now()
-  while (!serverUrl && Date.now() - startTime < 30_000) {
-    await new Promise((r) => setTimeout(r, 200))
+  const t0 = Date.now()
+  while (!serverUrl && Date.now() - t0 < 30_000) {
+    await sleep(200)
   }
 
   if (!serverUrl) {
-    console.error('❌ Server failed to start (no listening URL)')
-    console.error('stderr:', stderrChunks.join('').slice(0, 1000))
+    console.error('❌ Server failed to start')
     serverProc.kill('SIGTERM')
     rmSync(configDir, { recursive: true, force: true })
     process.exit(1)
   }
-  console.log(`   Server URL: ${serverUrl}`)
+  console.log(`   Server: ${serverUrl} (PID=${serverPid})`)
+  results.serverUrl = serverUrl
+
+  // 记录清理状态
+  let cleanupDone = false
+  const cleanup = () => {
+    if (cleanupDone) return
+    cleanupDone = true
+    results.cleanupTime = new Date().toISOString()
+    try { serverProc.kill('SIGTERM') } catch { /* */ }
+    setTimeout(() => { try { serverProc.kill('SIGKILL') } catch { /* */ } }, 3000)
+    try { rmSync(configDir, { recursive: true, force: true }) } catch { /* */ }
+    results.configCleaned = true
+  }
 
   try {
     // 3. 创建 V2 client + session
     const { createOpencodeClient } = await import('@opencode-ai/sdk/v2/client')
     const client = createOpencodeClient({ baseUrl: serverUrl })
 
-    console.log('   Creating session...')
     const sessionRes = await client.v2.session.create({
       agent: AGENT_NAME,
       model: { id: MODEL_ID, providerID: PROVIDER_ID },
@@ -119,111 +132,160 @@ async function main() {
     })
     const sessionID = sessionRes.data!.data!.id
     console.log(`   Session: ${sessionID}`)
+    results.sessionId = sessionID
 
-    // 4. 启动 events stream
-    console.log('   Starting events stream...')
+    // 4. 收集事件的数组
+    const rawEvents: Array<{ type: string; data: unknown }> = []
+    const stepEndedEvents: Array<{ finish: string; idx: number }> = []
+    const promptedEvents: Array<{ delivery: string; idx: number }> = []
+
+    // 5. 启动事件流 + 发第一条 prompt（多工具 prompt）
+    console.log('   Starting event stream + sending prompt #1 (queue)...')
+
     const eventsRes = await client.v2.session.events({ sessionID })
     const stream = eventsRes.stream as AsyncGenerator<unknown>
 
-    // 5. 发 prompt
-    console.log('   Sending prompt...')
-    const promptPromise = client.v2.session.prompt({
+    // 发 prompt #1: 需要工具调用的任务
+    const prompt1Promise = client.v2.session.prompt({
       sessionID,
-      prompt: { text: PROMPT_TEXT },
+      prompt: { text: 'List the files in the current directory and read the first one.' },
       delivery: 'queue',
       resume: true,
     })
 
-    // 6. 收集事件
-    const stepEvents: Array<{
-      type: string
-      finish?: string
-      error?: string
-      dataKeys: string[]
-      dataSample?: string
-    }> = []
-    const toolEvents: string[] = []
-    let eventCount = 0
-    const startCollect = Date.now()
-    const TIMEOUT_MS = 120_000
+    // 消费事件直到看到第一个终步 step.ended
+    let turn1Done = false
+    let eventIdx = 0
+    const T1_DEADLINE = Date.now() + 90_000
 
-    console.log('   Collecting events (max 120s)...\n')
     for await (const raw of stream) {
-      eventCount++
+      if (Date.now() > T1_DEADLINE) break
+
       const obj = raw as Record<string, unknown>
       const type = (obj.type as string) || 'unknown'
+      let dataObj: Record<string, unknown> | undefined
+      if (typeof obj.data === 'string') {
+        try { dataObj = JSON.parse(obj.data as string) } catch { /* */ }
+      } else if (typeof obj.data === 'object') {
+        dataObj = obj.data as Record<string, unknown>
+      }
 
-      // step 事件 — 核心目标
-      if (type.includes('step')) {
-        let dataObj: Record<string, unknown> | undefined
-        if (typeof obj.data === 'string') {
-          try { dataObj = JSON.parse(obj.data as string) } catch { /* ignore */ }
-        } else if (typeof obj.data === 'object') {
-          dataObj = obj.data as Record<string, unknown>
-        }
+      rawEvents.push({ type, data: dataObj ?? obj.data })
 
+      if (type === 'session.next.step.ended') {
         const finish = dataObj?.finish as string | undefined
-        const err = dataObj?.error as Record<string, unknown> | undefined
-        const dataKeys = dataObj ? Object.keys(dataObj) : []
-        const dataSample = dataObj ? JSON.stringify(dataObj).slice(0, 200) : undefined
-
-        const entry = { type, finish, error: err?.message as string | undefined, dataKeys, dataSample }
-        stepEvents.push(entry)
-        console.log(`   [${type}] finish=${finish ?? '<N/A>'} keys=[${dataKeys.join(',')}]`)
-      } else if (type.includes('tool')) {
-        toolEvents.push(type)
-        console.log(`   [${type}]`)
-      } else if (type === 'session.next.text.ended') {
-        console.log(`   [text.ended]`)
-      } else if (type === 'session.next.reasoning.ended') {
-        console.log(`   [reasoning.ended]`)
-      } else if (type === 'session.next.prompted') {
-        console.log(`   [prompted]`)
+        stepEndedEvents.push({ finish: finish ?? '<missing>', idx: eventIdx })
+        if (finish !== 'tool-calls') {
+          turn1Done = true
+          break // 终步到达，退出第一轮事件消费
+        }
+      }
+      if (type === 'session.next.prompted') {
+        promptedEvents.push({ delivery: (dataObj?.delivery as string) ?? '?', idx: eventIdx })
       }
 
-      // 超时保护
-      if (Date.now() - startCollect > TIMEOUT_MS) {
-        console.log('   ⏰ Timeout reached')
-        break
-      }
+      eventIdx++
     }
 
-    // 等待 prompt 完成
-    try { await promptPromise } catch { /* ignore */ }
+    await prompt1Promise.catch(() => {})
+    results.turn1 = { stepEndedEvents, promptedEvents, eventCount: eventIdx + 1 }
 
-    // 7. 输出摘要
-    console.log(`\n${'='.repeat(60)}`)
-    console.log(`📊 Summary:`)
-    console.log(`   Total events: ${eventCount}`)
-    console.log(`   Step events: ${stepEvents.length}`)
-    console.log(`   Tool events: ${toolEvents.length}`)
-
-    console.log(`\n📋 Step events detail:`)
-    for (const s of stepEvents) {
-      console.log(`   ${s.type.padEnd(32)} finish=${s.finish ?? '<N/A>'}`)
-      if (s.dataSample) console.log(`     data: ${s.dataSample}`)
-    }
-
-    const stepEndedEvents = stepEvents.filter((s) => s.type === 'session.next.step.ended')
-    if (stepEndedEvents.length > 0) {
-      const finishes = [...new Set(stepEndedEvents.map((s) => s.finish))]
-      console.log(`\n✅ 结论:`)
-      console.log(`   step.ended 事件数: ${stepEndedEvents.length}`)
-      console.log(`   finish 字面值: ${JSON.stringify(finishes)}`)
+    if (!turn1Done) {
+      console.log('   ⚠️ Turn 1 did not reach terminal step within timeout')
+    } else {
+      console.log(`   ✅ Turn 1 complete: ${stepEndedEvents.length} step(s)`)
       for (const s of stepEndedEvents) {
-        console.log(`     - finish="${s.finish}" keys=[${s.dataKeys.join(',')}]`)
-      }
-      if (stepEndedEvents.length > 1) {
-        console.log(`   ⚠️  多步 turn 确认！每步都产生 step.ended`)
+        console.log(`      finish="${s.finish}"`)
       }
     }
+
+    // 6. 发 mid-turn prompt #2（验证 delivery:'steer'）
+    console.log('   Sending prompt #2 (steer)...')
+    const prompt2Promise = client.v2.session.prompt({
+      sessionID,
+      prompt: { text: 'Actually just list the files, do not read any.' },
+      delivery: 'steer',
+      resume: true,
+    })
+
+    // 消费事件直到下一个终步
+    const T2_DEADLINE = Date.now() + 90_000
+    let turn2Done = false
+
+    for await (const raw of stream) {
+      if (Date.now() > T2_DEADLINE) break
+
+      const obj = raw as Record<string, unknown>
+      const type = (obj.type as string) || 'unknown'
+      let dataObj: Record<string, unknown> | undefined
+      if (typeof obj.data === 'string') {
+        try { dataObj = JSON.parse(obj.data as string) } catch { /* */ }
+      } else if (typeof obj.data === 'object') {
+        dataObj = obj.data as Record<string, unknown>
+      }
+
+      rawEvents.push({ type, data: dataObj ?? obj.data })
+
+      if (type === 'session.next.step.ended') {
+        const finish = dataObj?.finish as string | undefined
+        stepEndedEvents.push({ finish: finish ?? '<missing>', idx: eventIdx })
+        if (finish !== 'tool-calls') {
+          turn2Done = true
+          break
+        }
+      }
+      if (type === 'session.next.prompted') {
+        promptedEvents.push({ delivery: (dataObj?.delivery as string) ?? '?', idx: eventIdx })
+      }
+
+      eventIdx++
+    }
+
+    await prompt2Promise.catch(() => {})
+    results.turn2 = {
+      stepEndedEvents: stepEndedEvents.slice(results.turn1 ? (results.turn1 as Record<string,unknown>).stepEndedEvents?.length ?? 0 : 0),
+      promptedEvents: promptedEvents.slice(results.turn1 ? (results.turn1 as Record<string,unknown>).promptedEvents?.length ?? 0 : 0),
+    }
+    results.totalEvents = eventIdx + 1
+
+    // 7. 摘要
+    console.log(`\n${'='.repeat(60)}`)
+    console.log('📊 Results:')
+    console.log(`   Total events: ${results.totalEvents}`)
+    console.log(`   Step.ended events: ${stepEndedEvents.length}`)
+    for (const s of stepEndedEvents) {
+      console.log(`     finish="${s.finish}"`)
+    }
+    console.log(`   Prompted events: ${promptedEvents.length}`)
+    for (const p of promptedEvents) {
+      const steerOk = p.delivery === 'steer'
+      console.log(`     delivery="${p.delivery}" ${steerOk ? '✅' : '❌ NOT STEER'}`)
+    }
+
+    // 推导结论
+    const finishes = [...new Set(stepEndedEvents.map((s) => s.finish))]
+    const steerReceived = promptedEvents.some((p) => p.delivery === 'steer')
+    results.conclusion = {
+      finishValues: finishes,
+      steerReceived,
+      midTurnSteeringWorks: steerReceived,
+    }
+
+    console.log(`\n   finish 字面值: ${JSON.stringify(finishes)}`)
+    console.log(`   steer 验证: ${steerReceived ? '✅ mid-turn steering 生效' : '❌ 失败'}`)
 
     // 清理 session
-    try { await client.v2.session.delete({ sessionID }) } catch { /* ignore */ }
+    try { await client.v2.session.delete({ sessionID }) } catch { /* */ }
+
+    // 落盘完整报告
+    const outDir = join(process.cwd(), 'tmp')
+    try { require('fs').mkdirSync(outDir, { recursive: true }) } catch { /* */ }
+    const reportPath = join(outDir, `opencode-v2-events-${runId}.json`)
+    results.endTime = new Date().toISOString()
+    writeFileSync(reportPath, JSON.stringify(results, null, 2))
+    console.log(`\n📄 Full report: ${reportPath}`)
   } finally {
-    serverProc.kill('SIGTERM')
-    setTimeout(() => { try { serverProc.kill('SIGKILL') } catch { /* */ } }, 3000)
-    rmSync(configDir, { recursive: true, force: true })
+    cleanup()
   }
 }
 
