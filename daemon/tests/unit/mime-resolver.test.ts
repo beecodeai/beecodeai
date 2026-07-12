@@ -87,6 +87,14 @@ describe('isTextBuffer', () => {
     expect(isTextBuffer(Buffer.from([0x61, 0xc0]))).toBe(false)
     expect(isTextBuffer(Buffer.from([0x61, 0xfe]))).toBe(false)
   })
+
+  it('overlong / surrogate / beyond → false', () => {
+    // 这些在 UTF-8 中永远非法，即使作为截断样本也不应通过
+    expect(isTextBuffer(Buffer.from([0x61, 0xe0, 0x80]))).toBe(false) // overlong 3-byte
+    expect(isTextBuffer(Buffer.from([0x61, 0xf0, 0x80]))).toBe(false) // overlong 4-byte
+    expect(isTextBuffer(Buffer.from([0x61, 0xf4, 0x90]))).toBe(false) // beyond Unicode
+    expect(isTextBuffer(Buffer.from([0x61, 0xed, 0xa0]))).toBe(false) // surrogate
+  })
 })
 
 describe('resolveContentType', () => {
