@@ -3,7 +3,7 @@
  *
  * Layer 1: Override map — 修正 mime-types 库的已知错误
  * Layer 2: mime-types 库 — IANA/Apache/Nginx 数据库（1200+ 扩展名）
- * Layer 3: 文本检测 — Buffer 前 512 字节的 UTF-8 有效性
+ * Layer 3: 文本检测 — 完整 Buffer 的 UTF-8 有效性 + null 字节检测
  */
 
 import { charset as mimeCharset, lookup as mimeLookup } from 'mime-types'
@@ -15,12 +15,11 @@ const MIME_OVERRIDES: Record<string, string> = {
   py: 'text/x-python',
 }
 
-/** 检测 buffer 是否为文本内容（前 512 字节无 null 且为有效 UTF-8） */
+/** 检测 buffer 是否为文本内容（无 null 字节且为有效 UTF-8）。文件已在内存中，直接全量解码避免截断 UTF-8 码点。 */
 export function isTextBuffer(buf: Buffer): boolean {
-  const sample = buf.subarray(0, Math.min(buf.length, 512))
-  if (sample.indexOf(0) !== -1) return false
+  if (buf.indexOf(0) !== -1) return false
   try {
-    new TextDecoder('utf-8', { fatal: true }).decode(sample)
+    new TextDecoder('utf-8', { fatal: true }).decode(buf)
     return true
   } catch {
     return false

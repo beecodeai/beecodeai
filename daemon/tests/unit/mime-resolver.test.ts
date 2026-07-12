@@ -43,16 +43,19 @@ describe('isTextBuffer', () => {
     expect(isTextBuffer(buf)).toBe(true)
   })
 
-  it('超长文本只检测前 512 字节', () => {
-    // 前 512 正常 + 后面含 null
-    const head = Buffer.alloc(512, 0x41) // 'A' x512
+  it('含 null 字节的长文本 → false（全量检测）', () => {
+    // 长文本 + 后面的 null 字节 → 全量检测能发现
+    const head = Buffer.alloc(2000, 0x41) // 'A' x2000
     const tail = Buffer.from([0x00, 0x00])
     const buf = Buffer.concat([head, tail])
-    expect(isTextBuffer(buf)).toBe(true) // null 在 512 字节之后，检测不到
+    expect(isTextBuffer(buf)).toBe(false) // 全量检测会发现 null
+  })
 
-    // null 在前 512 字节内
-    const buf2 = Buffer.concat([Buffer.from([0x00]), head.subarray(1)])
-    expect(isTextBuffer(buf2)).toBe(false)
+  it('512 字节边界多字节字符不被截断', () => {
+    // 511 个 'A' + 中文 '你'（3 字节 UTF-8: E4 BD A0）= 514 字节
+    // 512 字节截样会切在 '你' 的第 1 个字节中间 → 全量检测不会
+    const buf = Buffer.concat([Buffer.alloc(511, 0x41), Buffer.from('你')])
+    expect(isTextBuffer(buf)).toBe(true)
   })
 })
 
