@@ -35,10 +35,10 @@ function getProviders(): ProviderDef[] {
       env: {
         ANTHROPIC_AUTH_TOKEN: deepseekKey,
         ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
-        ANTHROPIC_MODEL: 'deepseek-v4-pro[1m]',
-        ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-v4-pro[1m]',
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-v4-flash[1m]',
-        ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-v4-pro[1m]',
+        ANTHROPIC_MODEL: 'deepseek-v4-pro',
+        ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-v4-pro',
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-v4-flash',
+        ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-v4-pro',
       },
     },
     {
@@ -46,7 +46,7 @@ function getProviders(): ProviderDef[] {
       env: {
         OPENAI_API_KEY: deepseekKey,
         OPENAI_BASE_URL: 'https://api.deepseek.com/v1',
-        OPENAI_MODEL: 'deepseek-v4-pro[1m]',
+        OPENAI_MODEL: 'deepseek-v4-pro',
       },
     },
     {
@@ -54,10 +54,10 @@ function getProviders(): ProviderDef[] {
       env: {
         ANTHROPIC_AUTH_TOKEN: mimoKey,
         ANTHROPIC_BASE_URL: 'https://api.xiaomimimo.com/anthropic',
-        ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
-        ANTHROPIC_DEFAULT_SONNET_MODEL: 'mimo-v2.5-pro[1m]',
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: 'mimo-v2.5[1m]',
-        ANTHROPIC_DEFAULT_OPUS_MODEL: 'mimo-v2.5-pro[1m]',
+        ANTHROPIC_MODEL: 'mimo-v2.5-pro',
+        ANTHROPIC_DEFAULT_SONNET_MODEL: 'mimo-v2.5-pro',
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: 'mimo-v2.5',
+        ANTHROPIC_DEFAULT_OPUS_MODEL: 'mimo-v2.5-pro',
       },
     },
     {
@@ -65,7 +65,7 @@ function getProviders(): ProviderDef[] {
       env: {
         OPENAI_API_KEY: mimoKey,
         OPENAI_BASE_URL: 'https://token-plan-cn.xiaomimimo.com/v1',
-        OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
+        OPENAI_MODEL: 'mimo-v2.5-pro',
       },
     },
   ]
@@ -94,7 +94,7 @@ function getAgents(): AgentDef[] {
       id: 'rt-codebuddy',
       displayName: 'CodeBuddy (acceptance)',
       runtimeType: 'codebuddy',
-      providerId: 'acc-deepseek-anthropic',
+      providerId: 'acc-deepseek-openai',
       description: 'Acceptance test agent for CodeBuddy runtime',
     },
     {
