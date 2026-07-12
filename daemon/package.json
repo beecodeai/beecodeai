@@ -55,6 +55,7 @@
     "hono": "^4.12.19",
     "lru-cache": "^11.5.1",
     "marked": "^18.0.5",
+    "mime-types": "^3.0.2",
     "rrule": "^2.8.1",
     "uuid": "^14.0.0",
     "which": "^2.0.2",
@@ -64,6 +65,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.4.16",
     "@types/better-sqlite3": "^7.6.13",
+    "@types/mime-types": "^3.0.1",
     "@types/node": "^22.15.0",
     "@types/rrule": "^2.1.7",
     "@types/uuid": "^10.0.0",

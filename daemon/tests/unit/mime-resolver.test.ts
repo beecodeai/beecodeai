@@ -1,0 +1,214 @@
+/**
+ * mime-resolver 单元测试
+ */
+import { describe, expect, it } from 'vitest'
+import { isTextBuffer, resolveContentType } from '../../src/utils/mime-resolver'
+
+describe('isTextBuffer', () => {
+  it('纯 ASCII 文本 → true', () => {
+    expect(isTextBuffer(Buffer.from('hello world'))).toBe(true)
+  })
+
+  it('UTF-8 中文 → true', () => {
+    expect(isTextBuffer(Buffer.from('你好世界'))).toBe(true)
+  })
+
+  it('空 buffer → true', () => {
+    expect(isTextBuffer(Buffer.alloc(0))).toBe(true)
+  })
+
+  it('单个字符 → true', () => {
+    expect(isTextBuffer(Buffer.from('a'))).toBe(true)
+  })
+
+  it('含 null 字节 → false（二进制）', () => {
+    const buf = Buffer.from([0x48, 0x65, 0x00, 0x6c, 0x6c, 0x6f])
+    expect(isTextBuffer(buf)).toBe(false)
+  })
+
+  it('无效 UTF-8 → false', () => {
+    // 0xFF 是无效的 UTF-8 前导字节
+    const buf = Buffer.from([0xff, 0xfe, 0x00, 0x00])
+    expect(isTextBuffer(buf)).toBe(false)
+  })
+
+  it('PNG 文件头 → false', () => {
+    const buf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    expect(isTextBuffer(buf)).toBe(false)
+  })
+
+  it('ZIP 文件头 → true（合法 UTF-8，文本检测无法区分）', () => {
+    // PK.. 是合法 UTF-8，但没有 null 字节 - 这就是为什么需要 Layer 2
+    const buf = Buffer.from([0x50, 0x4b, 0x03, 0x04])
+    expect(isTextBuffer(buf)).toBe(true)
+  })
+
+  it('超长文本只检测前 512 字节', () => {
+    // 前 512 正常 + 后面含 null
+    const head = Buffer.alloc(512, 0x41) // 'A' x512
+    const tail = Buffer.from([0x00, 0x00])
+    const buf = Buffer.concat([head, tail])
+    expect(isTextBuffer(buf)).toBe(true) // null 在 512 字节之后，检测不到
+
+    // null 在前 512 字节内
+    const buf2 = Buffer.concat([Buffer.from([0x00]), head.subarray(1)])
+    expect(isTextBuffer(buf2)).toBe(false)
+  })
+})
+
+describe('resolveContentType', () => {
+  // === Layer 1: Override 测试 ===
+  it('.ts → text/javascript（Layer 1 override）', () => {
+    const buf = Buffer.from('const x = 1')
+    expect(resolveContentType('file.ts', buf)).toBe('text/javascript; charset=utf-8')
+  })
+
+  it('.tsx → text/javascript（Layer 1 override）', () => {
+    const buf = Buffer.from('<div>hello</div>')
+    expect(resolveContentType('file.tsx', buf)).toBe('text/javascript; charset=utf-8')
+  })
+
+  it('.py → text/x-python（Layer 1 override）', () => {
+    const buf = Buffer.from('print("hello")')
+    expect(resolveContentType('file.py', buf)).toBe('text/x-python; charset=utf-8')
+  })
+
+  // === Layer 2: mime-types 库测试 ===
+  it('.txt → text/plain（mime-types 库）', () => {
+    const buf = Buffer.from('plain text')
+    expect(resolveContentType('file.txt', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('.md → text/markdown（mime-types 库）', () => {
+    const buf = Buffer.from('# hello')
+    expect(resolveContentType('file.md', buf)).toBe('text/markdown; charset=utf-8')
+  })
+
+  it('.json → application/json（mime-types 库）', () => {
+    const buf = Buffer.from('{"key": "value"}')
+    expect(resolveContentType('file.json', buf)).toBe('application/json; charset=utf-8')
+  })
+
+  it('.png → image/png（mime-types 库，无 charset）', () => {
+    const buf = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+    expect(resolveContentType('file.png', buf)).toBe('image/png')
+  })
+
+  it('.pdf → application/pdf（mime-types 库，无 charset）', () => {
+    const buf = Buffer.from('%PDF-1.4')
+    expect(resolveContentType('file.pdf', buf)).toBe('application/pdf')
+  })
+
+  it('.zip → application/zip（mime-types 库，无 charset）', () => {
+    const buf = Buffer.from([0x50, 0x4b, 0x03, 0x04])
+    expect(resolveContentType('file.zip', buf)).toBe('application/zip')
+  })
+
+  it('.woff → font/woff（mime-types 库，Layer 1 无覆盖）', () => {
+    const buf = Buffer.from([0x77, 0x4f, 0x46, 0x46]) // wOFF
+    expect(resolveContentType('file.woff', buf)).toBe('font/woff')
+  })
+
+  it('.docx → 正确的 office MIME（mime-types 库）', () => {
+    const buf = Buffer.from([0x50, 0x4b, 0x03, 0x04])
+    expect(resolveContentType('file.docx', buf)).toBe(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+  })
+
+  it('.toml → application/toml（mime-types 库，无 charset）', () => {
+    const buf = Buffer.from('[section]\nkey = "value"')
+    expect(resolveContentType('file.toml', buf)).toBe('application/toml')
+  })
+
+  it('.conf → text/plain（mime-types 库覆盖了常用配置扩展）', () => {
+    const buf = Buffer.from('option=value')
+    expect(resolveContentType('file.conf', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  // === Layer 3: 文本检测兜底 ===
+  it('.acceptance → text/plain（Layer 3 文本检测）', () => {
+    const buf = Buffer.from('VAR=value\n')
+    expect(resolveContentType('file.acceptance', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('.env → text/plain（Layer 3 文本检测）', () => {
+    const buf = Buffer.from('KEY=value\n')
+    expect(resolveContentType('file.env', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('.cfg → text/plain（Layer 3 文本检测）', () => {
+    const buf = Buffer.from('[config]')
+    expect(resolveContentType('file.cfg', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('.go → text/plain（Layer 3 文本检测）', () => {
+    const buf = Buffer.from('package main\nfunc main() {}')
+    expect(resolveContentType('file.go', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('.vue → text/plain（Layer 3 文本检测）', () => {
+    const buf = Buffer.from('<template>hello</template>')
+    expect(resolveContentType('file.vue', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('.svelte → text/plain（Layer 3 文本检测）', () => {
+    const buf = Buffer.from('<script>let x=1</script>')
+    expect(resolveContentType('file.svelte', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('.dockerfile → text/plain（Layer 3 文本检测）', () => {
+    const buf = Buffer.from('FROM node:24')
+    expect(resolveContentType('file.dockerfile', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('.makefile → text/plain（Layer 3 文本检测）', () => {
+    const buf = Buffer.from('all:\n\techo ok')
+    expect(resolveContentType('Makefile', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('unknown ext + binary content → application/octet-stream', () => {
+    const buf = Buffer.from([0x00, 0x01, 0x02, 0x03])
+    expect(resolveContentType('file.unknownbin', buf)).toBe('application/octet-stream')
+  })
+
+  // === 边界情况 ===
+  it('无扩展名 → text/plain（Layer 3 文本检测）', () => {
+    const buf = Buffer.from('some content')
+    expect(resolveContentType('Makefile', buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  it('UUID 格式文件名 .acceptance', () => {
+    const buf = Buffer.from('env content')
+    const filename = '019f549d-e3cb-73ce-94cc-47a452571300.acceptance'
+    expect(resolveContentType(filename, buf)).toBe('text/plain; charset=utf-8')
+  })
+
+  // === 回归测试：确认 mimeMap 原有类型不变 ===
+  it.each([
+    ['txt', 'text/plain; charset=utf-8'],
+    ['md', 'text/markdown; charset=utf-8'],
+    ['html', 'text/html; charset=utf-8'],
+    ['css', 'text/css; charset=utf-8'],
+    ['js', 'text/javascript; charset=utf-8'],
+    ['json', 'application/json; charset=utf-8'],
+    ['xml', 'application/xml; charset=utf-8'],
+    ['csv', 'text/csv; charset=utf-8'],
+    ['yaml', 'text/yaml; charset=utf-8'],
+    ['yml', 'text/yaml; charset=utf-8'],
+    ['log', 'text/plain; charset=utf-8'],
+    ['png', 'image/png'],
+    ['jpg', 'image/jpeg'],
+    ['jpeg', 'image/jpeg'],
+    ['gif', 'image/gif'],
+    ['webp', 'image/webp'],
+    ['svg', 'image/svg+xml'],
+    ['pdf', 'application/pdf'],
+    ['zip', 'application/zip'],
+    ['gz', 'application/gzip'],
+    ['tar', 'application/x-tar'],
+  ] as const)('.%s → %s（回归确认）', (ext, expected) => {
+    const buf = Buffer.from('content')
+    expect(resolveContentType(`file.${ext}`, buf)).toBe(expected)
+  })
+})

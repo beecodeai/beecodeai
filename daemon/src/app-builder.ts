@@ -24,6 +24,7 @@ import type { PsiHealth } from './resources/resource-monitor'
 import type { Router } from './router'
 import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
+import { resolveContentType } from './utils/mime-resolver'
 
 export interface AppDeps {
   registry: SessionRegistry
@@ -98,44 +99,19 @@ export function buildApp(deps: AppDeps): Hono {
       }
 
       const content = await readFile(filePath)
-      const ext = filename.split('.').pop()?.toLowerCase() ?? ''
-      const mimeMap: Record<string, string> = {
-        // 图片
-        png: 'image/png',
-        jpg: 'image/jpeg',
-        jpeg: 'image/jpeg',
-        gif: 'image/gif',
-        webp: 'image/webp',
-        svg: 'image/svg+xml',
-        // 文本（浏览器可直接显示）
-        txt: 'text/plain; charset=utf-8',
-        md: 'text/markdown; charset=utf-8',
-        html: 'text/html; charset=utf-8',
-        css: 'text/css; charset=utf-8',
-        js: 'text/javascript; charset=utf-8',
-        ts: 'text/javascript; charset=utf-8',
-        tsx: 'text/javascript; charset=utf-8',
-        json: 'application/json; charset=utf-8',
-        xml: 'application/xml; charset=utf-8',
-        csv: 'text/csv; charset=utf-8',
-        yaml: 'text/yaml; charset=utf-8',
-        yml: 'text/yaml; charset=utf-8',
-        py: 'text/x-python; charset=utf-8',
-        log: 'text/plain; charset=utf-8',
-        // 二进制
-        pdf: 'application/pdf',
-        zip: 'application/zip',
-        gz: 'application/gzip',
-        tar: 'application/x-tar',
-      }
-      const contentType = mimeMap[ext] ?? 'application/octet-stream'
+      const contentType = resolveContentType(filename, content)
 
-      return new Response(content, {
-        headers: {
-          'Content-Type': contentType,
-          'Cache-Control': 'public, max-age=31536000',
-        },
-      })
+      const headers: Record<string, string> = {
+        'Content-Type': contentType,
+        'Cache-Control': 'public, max-age=31536000',
+      }
+
+      // 未知二进制文件强制下载，避免浏览器尝试渲染导致空白
+      if (contentType === 'application/octet-stream') {
+        headers['Content-Disposition'] = `attachment; filename="${filename}"`
+      }
+
+      return new Response(content, { headers })
     } catch {
       return c.json({ code: 'NotFound', message: 'File not found' }, 404)
     }
