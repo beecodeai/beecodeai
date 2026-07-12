@@ -55,11 +55,9 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     // 启动持久 SSE pump（不 await，后台运行）
     this.sseAborter = new AbortController()
     this.startSSEPump().catch((err) => {
-      console.error(
-        `[opencode-v2] session ${this.sessionId} SSE pump fatal:`,
-        err instanceof Error ? err.message : String(err),
-      )
-      this.markDead()
+      const errMsg = err instanceof Error ? err.message : String(err)
+      console.error(`[opencode-v2] session ${this.sessionId} SSE pump fatal:`, errMsg)
+      this.markDead(errMsg)
     })
   }
 
@@ -166,7 +164,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
           this.markTurnEnded()
         }
         if (result.sessionDead) {
-          this.markDead()
+          this.markDead('Session ended')
           break
         }
       }
@@ -180,7 +178,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
         text: `SSE connection error: ${message}`,
       } as never)
       this.pushOutput({ raw: { error: message }, normalized: [errMsg as SDKMessage] })
-      this.markDead()
+      this.markDead(`SSE connection error: ${message}`)
     }
   }
 }

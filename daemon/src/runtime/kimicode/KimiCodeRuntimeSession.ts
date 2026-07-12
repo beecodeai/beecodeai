@@ -269,7 +269,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
                 raw: { turnEnded: 'failed', error: errMsg },
                 normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
               })
-              this.markDead()
+              this.markDead(errMsg)
               return
             }
 
@@ -335,7 +335,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
               raw: event,
               normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
             })
-            this.markDead()
+            this.markDead(errMsg)
             return
           }
 
@@ -347,7 +347,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
                 raw: event,
                 normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
               })
-              this.markDead()
+              this.markDead(errMsg)
               return
             }
             turnInterrupted = true

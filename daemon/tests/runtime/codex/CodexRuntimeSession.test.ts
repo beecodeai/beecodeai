@@ -344,8 +344,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     // Error result should be yielded
     expect(msgs.length).toBeGreaterThan(0)
 
-    // DeathError should be thrown
-    expect(deathErr).toBeTruthy()
+    // DeathError should be the real error message
+    expect(deathErr).toBe('402 quota exceeded')
 
     // client.close() should have been called (via doClose)
     expect(clientClose).toHaveBeenCalled()

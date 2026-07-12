@@ -48,6 +48,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
     const onDeadCalls: unknown[] = []
 
     // 模拟 runtime session：先 yield 一条 error result，然后 throw deathError
+    // deathError 应该与 onTurnEnd 的 errorMessage 一致（同一错误文案）
     async function* mockMessages(): AsyncGenerator<RuntimeOutput> {
       yield wrapOutput({
         type: 'result',
@@ -55,7 +56,7 @@ describe('LongLivedSession (sdk-adapter)', () => {
         is_error: true,
         result: 'Turn failed: 402',
       } as unknown as SDKMessage)
-      throw new Error('Runtime session died')
+      throw new Error('Turn failed: 402')
     }
 
     const runtimeSession = createMockRuntimeSession(mockMessages)
@@ -84,10 +85,10 @@ describe('LongLivedSession (sdk-adapter)', () => {
     expect(turnEndCalls[0].status).toBe('turn-error')
     expect(turnEndCalls[0].errorMessage).toBe('Turn failed: 402')
 
-    // onDead 被调用，参数是 Error
+    // onDead 被调用，参数是 Error，message 与 onTurnEnd.errorMessage 一致
     expect(onDeadCalls.length).toBe(1)
     expect(onDeadCalls[0]).toBeInstanceOf(Error)
-    expect((onDeadCalls[0] as Error).message).toBe('Runtime session died')
+    expect((onDeadCalls[0] as Error).message).toBe('Turn failed: 402')
 
     // 验证顺序：turnEnd 在 onDead 之前
     // （通过调用顺序隐式验证，因为 turnEnd 先 push）

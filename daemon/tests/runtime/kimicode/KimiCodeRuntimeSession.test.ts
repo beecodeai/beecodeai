@@ -359,8 +359,8 @@ describe('KimiCodeRuntimeSession', () => {
     // error 应该被产出（type='result', is_error=true）
     const errorMsgs = messages.filter((m) => m.type === 'result' && m.is_error === true)
     expect(errorMsgs.length).toBeGreaterThan(0)
-    // deathError 应该被抛出
-    expect(deathErr).toBeTruthy()
+    // deathError 应该是真实错误文案
+    expect(deathErr).toBe('SDK crash')
   })
 
   it('turn.step.interrupted with error → error result + dead', async () => {
@@ -404,8 +404,8 @@ describe('KimiCodeRuntimeSession', () => {
         is_error: true,
       }),
     )
-    // deathError 应该被抛出
-    expect(deathErr).toBeTruthy()
+    // deathError 应该是真实错误文案
+    expect(deathErr).toBe('402 membership benefits')
   })
 
   // ── turn.ended reason 分支 ──────────────────────────────────────────
@@ -499,8 +499,8 @@ describe('KimiCodeRuntimeSession', () => {
         is_error: true,
       }),
     )
-    // deathError 应该被抛出
-    expect(deathErr).toBeTruthy()
+    // deathError 应该是真实错误文案
+    expect(deathErr).toBe('boom')
   })
 
   it('turn.step.interrupted 后、turn.ended 前，prompt() 命中 steer（不误调 session.prompt()）', async () => {
@@ -620,8 +620,8 @@ describe('KimiCodeRuntimeSession', () => {
     await session.prompt({ text: 'test' })
     await consumer
 
-    // deathError should be thrown
-    expect(deathErr).toBeTruthy()
+    // deathError should be the real error message
+    expect(deathErr).toBe('402 quota exceeded')
 
     // session.close() and harness.close() should have been called (via doClose)
     expect(sessionClose).toHaveBeenCalled()
