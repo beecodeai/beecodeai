@@ -38,10 +38,21 @@ export function trimToUtf8Boundary(buffer: Buffer, limit: number): Buffer {
   return buffer.subarray(start)
 }
 
-export function toEnvObject(env: CreateTerminalRequest['env']): Record<string, string> {
-  if (!env || env.length === 0) return { ...process.env } as Record<string, string>
+// 需要排除的环境变量（避免外层 agent 身份串扰到 goose terminal 子进程）
+const EXCLUDED_ENV_KEYS = new Set(['BEECODEAI_AGENT_ID', 'BEECODEAI_TASK_ID'])
 
-  const merged: Record<string, string> = { ...process.env } as Record<string, string>
+export function toEnvObject(env: CreateTerminalRequest['env']): Record<string, string> {
+  // 排除外层 agent 的身份环境变量
+  const baseEnv: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && !EXCLUDED_ENV_KEYS.has(key)) {
+      baseEnv[key] = value
+    }
+  }
+
+  if (!env || env.length === 0) return baseEnv
+
+  const merged: Record<string, string> = { ...baseEnv }
   for (const entry of env) {
     merged[entry.name] = entry.value
   }
