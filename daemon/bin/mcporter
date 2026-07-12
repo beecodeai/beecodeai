@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
-# command guard wrapper — 拦截危险的 mcporter 命令（防 Agent 误操作）
-#
-# 调 `beecodeai internal guard mcporter` 做 argv 语义判断：
-#   放行 → stdout 返回真实二进制路径，exec 之
-#   拦截 → exit 126；guard 自身错误 → exit 127（`|| exit $?` 透传）
-#
-# 真实二进制查找由 guard 用 which 排除本目录（BIN_DIR）完成，避免递归。
+# mcporter guard wrapper
+# - mcporter call ... merge_pull → Node.js guard 检查 stage
+# - 其他命令 → 读缓存 exec 真实 mcporter（<1ms）
+# 缓存文件 bin/.real-mcporter 由 daemon 启动时写入
 set -euo pipefail
-REAL="$(beecodeai internal guard mcporter -- "$@")" || exit $?
-exec "$REAL" "$@"
+
+# 危险判定：扫描非 flag 参数，匹配 merge_pull 或 xxx.merge_pull
+NEED_GUARD=0
+for a; do
+  case "$a" in
+    -*) continue ;;
+    merge_pull|*.merge_pull) NEED_GUARD=1; break ;;
+  esac
+done
+
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard mcporter -- "$@")" || exit $?; exec "$REAL" "$@"; }
+
+CACHE="$(dirname "$0")/.real-mcporter"
+[ -r "$CACHE" ] || { echo "guard: $CACHE missing" >&2; exit 127; }
+exec "$(cat "$CACHE")" "$@"

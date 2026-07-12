@@ -13,7 +13,7 @@
  * isGuardWrapper 通过读候选文件前 8KB，查找 sentinel “beecodeai internal guard”，
  * 不依赖目录名、不误杀合法脚本（gh/glab 等可能本身是脚本）。
  */
-import { closeSync, openSync, readSync, realpathSync } from 'node:fs'
+import { closeSync, openSync, readSync, realpathSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname } from 'node:path'
 import which from 'which'
 import { BIN_DIR } from './exec-utils'
@@ -108,4 +108,29 @@ export function resolveRealGit(): string {
     cachedRealGit = resolveRealBin('git') ?? 'git'
   }
   return cachedRealGit
+}
+
+/** 供 bash wrapper 快速路径使用的工具列表 */
+const CACHED_TOOLS = ['git', 'gh', 'glab', 'mcporter'] as const
+
+/**
+ * 将 resolveRealBin 的结果写入 bin/.real-{tool} 缓存文件，供 bash wrapper 快速路径读取。
+ *
+ * wrapper 启动时直接 `cat bin/.real-git` 拿到真实路径并 exec，全程无 Node.js 开销。
+ * 写入失败不抛异常（非致命），wrapper 侧缓存缺失时 exit 127 报错。
+ *
+ * @param opts.binDir - 缓存文件写入目录，默认 BIN_DIR
+ * @param opts.pathEnv - 查找真实二进制用的 PATH，默认 process.env.PATH
+ */
+export function writeRealBinCache(opts: { binDir?: string; pathEnv?: string } = {}): void {
+  const dir = opts.binDir ?? BIN_DIR
+  for (const tool of CACHED_TOOLS) {
+    const real = resolveRealBin(tool, { binDir: dir, pathEnv: opts.pathEnv })
+    if (!real) continue
+    try {
+      writeFileSync(`${dir}/.real-${tool}`, `${real}\n`)
+    } catch {
+      // 非致命：wrapper 缓存缺失时 exit 127 显式报错
+    }
+  }
 }

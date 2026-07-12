@@ -105,3 +105,4 @@ coverage/
 .claude-worktrees/
 .firecrawl/
 .mimocode/
+bin/.real-*

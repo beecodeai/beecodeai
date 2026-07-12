@@ -60,6 +60,7 @@ import { getRuntimeManager } from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
+import { writeRealBinCache } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
@@ -279,6 +280,9 @@ export class AgentServer {
     // 启动 task 数据 TTL 清理器（默认启用；BEECODEAI_TASK_DATA_TTL_MS=0 时内部自动禁用）
     startTaskDataCleaner(getTaskDataCleanupIntervalMs())
 
+    // 写入 guard wrapper 快速路径缓存（bin/.real-{git,gh,glab,mcporter}）
+    this.writeGuardCache()
+
     // 启动资源监控（采样 + CPU 熔断）
     this.startResourceMonitor()
   }
@@ -364,6 +368,20 @@ export class AgentServer {
     if (this.keepaliveTimer) {
       clearInterval(this.keepaliveTimer)
       this.keepaliveTimer = null
+    }
+  }
+
+  /**
+   * 将 guard wrapper 所需的真实二进制路径写入 bin/.real-{tool} 缓存文件。
+   * bash wrapper 启动时直接 cat 读取并 exec，跳过 Node.js/tsx 冷启动（200ms → <1ms）。
+   */
+  private writeGuardCache(): void {
+    try {
+      writeRealBinCache()
+    } catch (err) {
+      console.error(
+        `[startup] guard cache write failed: ${err instanceof Error ? err.message : err}`,
+      )
     }
   }
 
