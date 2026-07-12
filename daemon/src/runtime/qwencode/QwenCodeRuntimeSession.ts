@@ -58,22 +58,18 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession: messages() ──────────────────────────────
 
   async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
-    let initYielded = false
     for await (const msg of this.query) {
       const qmsg = msg
 
       // Internal telemetry / lifecycle events: keep raw for auditing,
       // skip normalized — they are never user-visible content.
+      // Note: system/init is kept — it marks turn boundaries and carries
+      // model/tools/permission context.
       const m = qmsg as { type?: string; subtype?: string }
       if (m.type === 'system') {
         if (m.subtype === 'thinking_tokens') {
           yield { raw: qmsg, normalized: [] }
           continue
-        }
-        // init: only first occurrence is meaningful
-        if (m.subtype === 'init') {
-          if (initYielded) continue
-          initYielded = true
         }
         // task_started / task_notification: redundant with ToolUseBlock + user.tool_result
         if (m.subtype === 'task_started' || m.subtype === 'task_notification') {
