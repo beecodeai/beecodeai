@@ -43,6 +43,11 @@ export class KimiCodeRuntime implements IRuntime {
     // createKimiHarness"在同一同步段（JS 单线程保证并发安全）。
     const { createKimiHarness } = await import('@botiverse/kimi-code-sdk')
 
+    // 注入 beecodeai 上下文 env（agent 身份信息）
+    // KimiCode 使用进程内 SDK，需要通过 process.env 传递身份信息
+    if (opts.agentId) process.env.BEECODEAI_AGENT_ID = opts.agentId
+    if (opts.taskId) process.env.BEECODEAI_TASK_ID = opts.taskId
+
     // 桥接 daemon provider env → Kimi SDK env（同一同步段，无 await）
     if (env.ANTHROPIC_AUTH_TOKEN) {
       process.env.KIMI_MODEL_PROVIDER_TYPE = 'anthropic'
