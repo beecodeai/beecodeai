@@ -143,7 +143,7 @@ describe('parseMarkdownToNodes', () => {
     expect(nodes).toHaveLength(3)
     expect(nodes[1]).toEqual({
       type: 'mention',
-      attrs: { id: 'agent-1', label: 'Claude' },
+      attrs: { id: 'agent-1', label: 'Claude', category: 'agent' },
     })
   })
 
@@ -152,7 +152,7 @@ describe('parseMarkdownToNodes', () => {
     expect(nodes).toHaveLength(2)
     expect(nodes[0]).toEqual({
       type: 'mention',
-      attrs: { id: 'agent-1', label: 'Claude' },
+      attrs: { id: 'agent-1', label: 'Claude', category: 'agent' },
     })
   })
 
@@ -161,7 +161,7 @@ describe('parseMarkdownToNodes', () => {
     expect(nodes).toHaveLength(1)
     expect(nodes[0]).toEqual({
       type: 'mention',
-      attrs: { id: 'agent-1', label: 'Claude' },
+      attrs: { id: 'agent-1', label: 'Claude', category: 'agent' },
     })
   })
 })
@@ -191,5 +191,16 @@ describe('parse → serialize 往返', () => {
   it('@@@@ 多 @ 归一化', () => {
     const result = roundTrip('[@@@@Claude](mention://agent/agent-1)')
     expect(result).toBe('[@Claude](mention://agent/agent-1)')
+  })
+
+  it('data-source mention 往返不变', () => {
+    const result = roundTrip('[@LLM API Key](mention://data-source/llm-apikey)')
+    expect(result).toBe('[@LLM API Key](mention://data-source/llm-apikey)')
+  })
+
+  it('混合 agent 和 data-source mention 往返不变', () => {
+    const input =
+      '[@Claude](mention://agent/agent-1) 负责代码，[@LLM API Key](mention://data-source/llm-apikey) 负责密钥'
+    expect(roundTrip(input)).toBe(input)
   })
 })
