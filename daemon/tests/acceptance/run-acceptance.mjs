@@ -11,7 +11,7 @@
  *   --skip-webapp     不启动 webapp（仅 server 模式有效）
  */
 
-import { execSync, spawn } from 'node:child_process'
+import { execSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
@@ -21,6 +21,54 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const PROJECT_ROOT = join(__dirname, '../..')
 const REPO_ROOT = join(PROJECT_ROOT, '..')
 const WEBAPP_DIR = join(REPO_ROOT, 'webapp')
+
+// ─── tmux 工具 ──────────────────────────────────────────────
+
+/** 确保 tmux server 运行 */
+function ensureTmuxServer() {
+  try {
+    execSync('tmux start-server', { stdio: 'ignore' })
+  } catch {
+    // server 可能已运行
+  }
+}
+
+/** 创建后台 tmux session，返回 session 名称 */
+function startTmuxSession(name, command) {
+  ensureTmuxServer()
+  // kill 同名 session（如果存在）
+  try {
+    execSync(`tmux kill-session -t ${name}`, { stdio: 'ignore' })
+  } catch {
+    /* ignore */
+  }
+  execSync(`tmux new-session -d -s ${name} ${JSON.stringify(command)}`, {
+    stdio: 'pipe',
+    timeout: 5000,
+  })
+  return name
+}
+
+/** 终止 tmux session */
+function killTmuxSession(name) {
+  try {
+    execSync(`tmux kill-session -t ${name}`, { stdio: 'ignore', timeout: 3000 })
+  } catch {
+    /* session 可能已结束 */
+  }
+}
+
+/** 捕获 tmux session 的最后 N 行输出 */
+function captureTmuxPane(name, lines = 100) {
+  try {
+    return execSync(`tmux capture-pane -t ${name} -p -S -${lines}`, {
+      stdio: 'pipe',
+      timeout: 3000,
+    }).toString()
+  } catch {
+    return '(unable to capture pane)'
+  }
+}
 
 // ─── 配置 ──────────────────────────────────────────────────
 
@@ -142,25 +190,7 @@ function getTailscaleIp() {
   }
 }
 
-/** 清理进程组 */
-function killProcessGroup(proc) {
-  if (!proc || proc.killed) return
-  try {
-    process.kill(-proc.pid, 'SIGTERM')
-  } catch {
-    try {
-      proc.kill('SIGTERM')
-    } catch {
-      // already dead
-    }
-  }
-}
-
-/** 清理所有子进程 */
-function cleanupAll(daemonProc, webappProc) {
-  if (daemonProc) killProcessGroup(daemonProc)
-  if (webappProc) killProcessGroup(webappProc)
-}
+// （old cleanup functions removed — replaced by tmux kill-session）
 
 // ─── 主流程 ──────────────────────────────────────────────
 
@@ -176,16 +206,17 @@ async function main() {
   console.log(`   Mode: ${opts.mode}`)
   console.log(`   Timeout: ${opts.timeout}ms\n`)
 
-  // 提升进程句柄到外层，确保所有路径都能清理
-  let daemonProc = null
-  let webappProc = null
+  // 提升 tmux session 名称到外层，确保所有路径都能清理
+  let daemonSession = null
+  let webappSession = null
 
   // 注册信号处理，确保任何退出都能清理
   let cleaned = false
   const cleanup = (exit = false) => {
     if (cleaned) return
     cleaned = true
-    cleanupAll(daemonProc, webappProc)
+    if (daemonSession) killTmuxSession(daemonSession)
+    if (webappSession) killTmuxSession(webappSession)
     if (exit) process.exit(0)
   }
   process.on('SIGINT', () => cleanup(true))
@@ -216,39 +247,30 @@ async function main() {
     console.log(`   Daemon: ${daemonPort}`)
     if (webappPort) console.log(`   Webapp: ${webappPort}`)
 
-    // 3. 启动 daemon
-    console.log('\n🖥️  Starting daemon...')
+    // 3. 通过 tmux 启动 daemon（tmux 提供 PTY，避免 Node.js pipe 干扰子进程）
+    console.log('\n🖥️  Starting daemon via tmux...')
     const daemonLogPath = join(runDir, 'daemon.log')
-    daemonProc = spawn(
-      'npx',
-      ['tsx', 'src/cli/index.ts', 'daemon', 'run', '--port', String(daemonPort)],
-      {
-        cwd: PROJECT_ROOT,
-        env: {
-          ...process.env,
-          BEECODEAI_ENV: 'dev',
-          BEECODEAI_DIR: dataDir,
-          BEECODEAI_DB_PATH: dbPath,
-          PORT: String(daemonPort),
-          BEECODEAI_PORT: String(daemonPort),
-          HOST: '0.0.0.0',
-          NO_PROXY: '127.0.0.1,localhost',
-          no_proxy: '127.0.0.1,localhost',
-          BEECODEAI_RECURRING_SCHEDULER_ENABLED: '0',
-        },
-        stdio: ['pipe', 'pipe', 'pipe'],
-        detached: true,
-      },
-    )
 
-    // 写 daemon log
-    const daemonLogStream = (await import('node:fs')).createWriteStream(daemonLogPath)
-    daemonProc.stdout?.pipe(daemonLogStream)
-    daemonProc.stderr?.pipe(daemonLogStream)
+    const daemonEnvVars = [
+      `BEECODEAI_ENV=dev`,
+      `BEECODEAI_DIR=${dataDir}`,
+      `BEECODEAI_DB_PATH=${dbPath}`,
+      `PORT=${daemonPort}`,
+      `BEECODEAI_PORT=${daemonPort}`,
+      `HOST=0.0.0.0`,
+      `NO_PROXY=127.0.0.1,localhost`,
+      `no_proxy=127.0.0.1,localhost`,
+      `BEECODEAI_RECURRING_SCHEDULER_ENABLED=0`,
+    ].join(' ')
 
-    // 等待 daemon 就绪（daemon 启动时会自动运行 migration）
+    const daemonCmd = `${daemonEnvVars} npx tsx src/cli/index.ts daemon run --port ${daemonPort} 2>&1 | tee ${daemonLogPath}`
+    daemonSession = startTmuxSession(`acceptance-daemon-${runId}`, daemonCmd)
+
+    // 等待 daemon 就绪（daemon 启动时自动运行 migration）
     const ready = await waitForDaemon(daemonPort)
     if (!ready) {
+      console.error('   ❌ Daemon failed to start. Last log:')
+      console.error(captureTmuxPane(daemonSession, 30))
       throw new Error('Daemon failed to start')
     }
     console.log(`   ✅ Daemon ready on port ${daemonPort}`)
@@ -261,18 +283,11 @@ async function main() {
       env: { ...process.env },
     })
 
-    // 4. 启动 webapp（mode=server 时）
+    // 4. 启动 webapp（mode=server 时，也通过 tmux）
     if (opts.mode === 'server' && webappPort) {
-      console.log('\n🌐 Starting webapp...')
-      webappProc = spawn(
-        'npm',
-        ['run', 'dev', '--', '--host', '0.0.0.0', '--port', String(webappPort)],
-        {
-          cwd: WEBAPP_DIR,
-          stdio: 'inherit',
-          detached: true,
-        },
-      )
+      console.log('\n🌐 Starting webapp via tmux...')
+      const webappCmd = `cd ${WEBAPP_DIR} && npm run dev -- --host 0.0.0.0 --port ${webappPort} 2>&1`
+      webappSession = startTmuxSession(`acceptance-webapp-${runId}`, webappCmd)
       console.log(`   ✅ Webapp starting on port ${webappPort}`)
     }
 
