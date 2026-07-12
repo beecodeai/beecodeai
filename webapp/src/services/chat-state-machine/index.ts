@@ -1,8 +1,5 @@
 /**
- * Chat 状态机入口 — V4 flat block 模型
- *
- * applyEvent 只做路由，业务逻辑在各 handler 中。
- * 所有 handler 操作 SessionData.blocks + StateMachineContext。
+ * Chat 状态机入口 — V4 flat block 模型 + seq-based stable IDs
  */
 
 import type { SDKMessage } from '@/lib/schemas/messages.js'
@@ -16,7 +13,6 @@ import { handleToolProgress } from './handlers/tool-handler.js'
 import { handleUserMessage } from './handlers/user-handler.js'
 import { handleUserPrompt } from './handlers/user-prompt-handler.js'
 
-// Re-export factory functions
 export { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
 
 type EventHandler = (
@@ -25,7 +21,6 @@ type EventHandler = (
   ctx: StateMachineContext,
 ) => void
 
-/** SessionTerminated → SystemBlock */
 function handleSessionTerminated(
   msg: Record<string, unknown>,
   session: SessionData,
@@ -38,11 +33,28 @@ function handleSessionTerminated(
   const err = data?.error
   const headline =
     reason === 'dead' ? `会话终止 · ${err?.code ?? 'UNKNOWN'}: ${err?.message ?? ''}` : '会话已关闭'
+  const seq = msg._seq as number | undefined
   session.blocks.push({
     type: 'system',
-    id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: `sys:${seq ?? '?'}`,
     variant: reason === 'dead' ? 'error' : 'info',
     headline,
+    detail: JSON.stringify(msg, null, 2),
+  })
+}
+
+function handleUnknown(
+  msg: Record<string, unknown>,
+  session: SessionData,
+  _ctx: StateMachineContext,
+): void {
+  const msgType = (msg.type as string) || 'unknown'
+  const seq = msg._seq as number | undefined
+  session.blocks.push({
+    type: 'system',
+    id: `sys:${seq ?? '?'}`,
+    variant: 'info',
+    headline: `${msgType}${msg.subtype ? `/${msg.subtype}` : ''}`,
     detail: JSON.stringify(msg, null, 2),
   })
 }
@@ -58,34 +70,16 @@ const eventHandlers: Record<string, EventHandler> = {
   SessionTerminated: handleSessionTerminated,
 }
 
-/** 将未知消息转为 SystemBlock(info) 兜底展示 */
-function handleUnknown(
-  msg: Record<string, unknown>,
-  session: SessionData,
-  _ctx: StateMachineContext,
-): void {
-  const msgType = (msg.type as string) || 'unknown'
-  session.blocks.push({
-    type: 'system',
-    id: `sys-${Date.now()}`,
-    variant: 'info',
-    headline: `${msgType}${msg.subtype ? `/${msg.subtype}` : ''}`,
-    detail: JSON.stringify(msg, null, 2),
-  })
-}
-
-/** 应用单个 event 到 SessionData + StateMachineContext（只做路由） */
 export function applyEvent(
-  msg: SDKMessage | { type: string; text?: string },
+  msg: SDKMessage | Record<string, unknown>,
   session: SessionData,
   ctx: StateMachineContext,
 ): void {
   const type = (msg as { type: string }).type
   const handler = eventHandlers[type] ?? handleUnknown
-  handler(msg as unknown as Record<string, unknown>, session, ctx)
+  handler(msg as Record<string, unknown>, session, ctx)
 }
 
-/** 从 Event Log 构建状态（用于历史回放 / 测试） */
 export function buildStateFromEvents(messages: SDKMessage[]): SessionData {
   const session = createInitialSessionData('')
   const ctx = createInitialSMContext()

@@ -1,15 +1,10 @@
 /**
- * user 消息处理器 — V4 flat block 模型
- *
- * - Runtime echo (text) → UserMessageBlock(source='echo')
- * - tool_result → 回填 ToolUseBlock / SubagentBlock
- * - 子代理消息 (parent_tool_use_id) → 路由到 SubagentBlock
+ * user 消息处理器 — V4 seq-based IDs
  */
 
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
-import { nextId } from '@/services/chat-agent-data.js'
 import type { SubagentBlock, ToolUseBlock, UserMessageBlock } from '@/types/chat.js'
-import { findSubagentIndex, findToolUseBlock } from '../helpers.js'
+import { blkId, findSubagentIndex, findToolUseBlock } from '../helpers.js'
 
 type RawBlock = Record<string, unknown>
 
@@ -20,7 +15,6 @@ function extractText(content: RawBlock[]): string {
     .join('')
 }
 
-/** 从 tool_result content 中提取图片 data URL */
 function extractImageUrlsFromToolResult(rawContent: unknown): string[] {
   if (!Array.isArray(rawContent)) return []
   const urls: string[] = []
@@ -37,30 +31,26 @@ function extractImageUrlsFromToolResult(rawContent: unknown): string[] {
   return urls
 }
 
-/** 从 tool_result content 中提取 agentId */
 function extractAgentId(content: unknown): string | undefined {
   if (!Array.isArray(content)) return undefined
   for (const block of content) {
     if (typeof block === 'object' && block !== null && (block as RawBlock).type === 'text') {
       const text = (block as RawBlock).text as string | undefined
       if (text) {
-        const match = text.match(/agentId:\s*([a-f0-9]+)/)
-        if (match) return match[1]
+        const m = text.match(/agentId:\s*([a-f0-9]+)/)
+        if (m) return m[1]
       }
     }
   }
   return undefined
 }
 
-/** 回填 ToolUseBlock */
 function backfillToolResult(block: RawBlock, session: SessionData): void {
   const toolUseId = block.tool_use_id as string | undefined
   if (!toolUseId) return
-
   const rawContent = block.content
   const resultContent =
     typeof rawContent === 'string' ? rawContent : JSON.stringify(rawContent, null, 2)
-
   const target = findToolUseBlock(session.blocks, toolUseId) as ToolUseBlock | undefined
   if (target) {
     target.result = resultContent
@@ -71,7 +61,6 @@ function backfillToolResult(block: RawBlock, session: SessionData): void {
   }
 }
 
-/** 完成 SubagentBlock */
 function completeSubagentBlock(
   toolUseId: string,
   rawContent: unknown,
@@ -91,11 +80,11 @@ export function handleUserMessage(
   session: SessionData,
   ctx: StateMachineContext,
 ): void {
+  const seq = msg._seq as number | undefined
   const parentToolUseId = msg.parent_tool_use_id as string | undefined
 
   // ── Subagent routing ──
   if (parentToolUseId != null) {
-    // 路由子代理消息到 SubagentBlock
     const rawContent = (msg.message as RawBlock | undefined)?.content
     const content: RawBlock[] =
       typeof rawContent === 'string'
@@ -104,7 +93,6 @@ export function handleUserMessage(
           ? rawContent
           : []
 
-    // Check for tool_result within subagent context
     for (const block of content) {
       if (block.type === 'tool_result') {
         completeSubagentBlock(parentToolUseId, block.content, block.is_error === true, session)
@@ -112,7 +100,6 @@ export function handleUserMessage(
       }
     }
 
-    // Route text/thinking to subagent buffer via subagentMap
     const idx = ctx.subagentMap.get(parentToolUseId)
     if (idx === undefined) return
     const sb = session.blocks[idx] as SubagentBlock
@@ -120,7 +107,7 @@ export function handleUserMessage(
       if (block.type === 'text') {
         sb.blocks.push({
           type: 'text',
-          id: `st-${nextId(ctx, 'blk')}`,
+          id: `sub:${seq ?? '?'}`,
           content: (block.text as string) || '',
         })
       }
@@ -139,46 +126,33 @@ export function handleUserMessage(
   if (content.length === 0) return
 
   const text = extractText(content)
-
-  // ── Interrupt / Skill markers ──
   const INTERRUPT_MARKER_TEXT = '[Request interrupted by user]'
   const SKILL_MARKER_PREFIX = 'Base directory for this skill:'
 
   if (text) {
     if (text.trim() === INTERRUPT_MARKER_TEXT) {
-      // Interrupt marker → SystemBlock
       session.blocks.push({
         type: 'system',
-        id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `sys:${seq ?? '?'}`,
         variant: 'warning',
         headline: '用户中断',
       })
       return
     }
-
     if (text.trimStart().startsWith(SKILL_MARKER_PREFIX)) {
-      session.blocks.push({
-        type: 'text',
-        id: `txt-${nextId(ctx, 'blk')}`,
-        content: text,
-      })
+      session.blocks.push({ type: 'text', id: blkId(seq ?? 0), content: text })
       return
     }
-
-    // ── Runtime echo → UserMessageBlock(source='echo') ──
     const echoBlock: UserMessageBlock = {
       type: 'user_message',
-      id: `um-${nextId(ctx, 'blk')}`,
+      id: `user-echo:${seq ?? '?'}`,
       content: text,
       source: 'echo',
     }
     session.blocks.push(echoBlock)
   }
 
-  // ── Tool result backfill ──
   for (const block of content) {
-    if (block.type === 'tool_result') {
-      backfillToolResult(block, session)
-    }
+    if (block.type === 'tool_result') backfillToolResult(block, session)
   }
 }

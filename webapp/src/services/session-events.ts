@@ -42,10 +42,11 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
     return
   }
 
-  // SDKMessage → state machine
+  // SDKMessage → state machine (attach seq for stable block IDs)
   if (event.type === 'SDKMessage') {
     store.appendMessage(sid, event)
-    store.appendBlock(sid, event.data as SDKMessage)
+    const msgWithSeq = { _seq: event.seq, ...(event.data as Record<string, unknown>) }
+    store.appendBlock(sid, msgWithSeq as unknown as SDKMessage)
     return
   }
 

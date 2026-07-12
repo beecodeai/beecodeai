@@ -52,8 +52,6 @@ export interface StateMachineContext {
   streamedMessageIds: Set<string>
   /** parent_tool_use_id → blocks 数组 index 映射（子代理消息路由用） */
   subagentMap: Map<string, number>
-  /** 单调递增 ID 计数器 */
-  idCounter: number
 }
 
 // ── Agent 核心数据（agent-scoped + 组合 session 数据） ──
@@ -89,7 +87,6 @@ export function createInitialSMContext(): StateMachineContext {
     toolUseIdMap: new Map(),
     streamedMessageIds: new Set(),
     subagentMap: new Map(),
-    idCounter: 0,
   }
 }
 
@@ -108,12 +105,6 @@ export function createInitialAgentCoreData(): AgentCoreData {
       sessionInfo: false,
     },
   }
-}
-
-/** Next unique ID within a single event processing batch */
-export function nextId(ctx: StateMachineContext, prefix: string): string {
-  ctx.idCounter += 1
-  return `${prefix}-${ctx.idCounter}`
 }
 
 // 兼容性导出（过渡期）

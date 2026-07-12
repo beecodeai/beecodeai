@@ -1,25 +1,20 @@
 /**
- * user_prompt 消息处理器 — V4
- *
- * Daemon writeUserPrompt 产出的独立 StreamEvent。
- * 直接创建 UserMessageBlock(source='daemon') 追加到 blocks 列表。
+ * user_prompt 消息处理器 — V4 seq-based IDs
  */
 
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
-import type { UserMessageBlock } from '@/types/chat.js'
 
 export function handleUserPrompt(
-  msg: { type: 'user_prompt'; text: string },
+  msg: { type: 'user_prompt'; text: string; _seq?: number },
   session: SessionData,
   _ctx: StateMachineContext,
 ): void {
   if (!msg.text) return
-
-  const block: UserMessageBlock = {
+  const seq = msg._seq ?? 0
+  session.blocks.push({
     type: 'user_message',
-    id: `um-${Date.now()}`,
+    id: `user:${seq}`,
     content: msg.text,
     source: 'daemon',
-  }
-  session.blocks.push(block)
+  })
 }

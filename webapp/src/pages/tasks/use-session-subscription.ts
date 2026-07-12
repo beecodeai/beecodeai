@@ -123,23 +123,30 @@ export function useSessionSubscription({
       // 按 seq 升序排列
       allRows.sort((a, b) => a.seq - b.seq)
 
-      // V4: 合并所有 content_type 行
+      // V4: 所有 row 包装为带 seq 的 envelope
       const events: unknown[] = []
       for (const r of allRows) {
         if (r.contentType === 'user_prompt') {
-          events.push({ type: 'user_prompt', text: (r.content as { text: string }).text })
+          events.push({
+            _seq: r.seq,
+            type: 'user_prompt',
+            text: (r.content as { text: string }).text,
+          })
         } else if (r.contentType === 'session_terminated') {
-          // Session terminated → SystemBlock via synthetic event
           const c = r.content as { reason?: string; code?: string; message?: string }
           const reason = c.reason === 'dead' ? 'dead' : 'closed'
           const err = c.code ? { code: c.code, message: c.message ?? '' } : undefined
           events.push({
+            _seq: r.seq,
             type: 'SessionTerminated',
             sessionId: '',
             data: { reason, error: err },
           })
         } else if (r.contentType === 'sdk_message') {
-          events.push(r.content)
+          events.push({ _seq: r.seq, ...(r.content as Record<string, unknown>) })
+        } else {
+          // Unknown contentType → still push as display event
+          events.push({ _seq: r.seq, type: 'unknown', contentType: r.contentType, data: r.content })
         }
       }
 

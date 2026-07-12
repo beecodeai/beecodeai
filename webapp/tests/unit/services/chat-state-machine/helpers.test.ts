@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  createInitialSessionData,
-  createInitialSMContext,
-  nextId,
-} from '@/services/chat-agent-data.js'
+import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
 import { findBlockById, findToolUseBlock } from '@/services/chat-state-machine/helpers.js'
 
 describe('chat-state-machine/helpers', () => {
@@ -24,7 +20,6 @@ describe('chat-state-machine/helpers', () => {
       expect(ctx.toolUseIdMap.size).toBe(0)
       expect(ctx.streamedMessageIds.size).toBe(0)
       expect(ctx.subagentMap.size).toBe(0)
-      expect(ctx.idCounter).toBe(0)
     })
 
     it('returns independent instances', () => {
@@ -32,18 +27,6 @@ describe('chat-state-machine/helpers', () => {
       const b = createInitialSMContext()
       a.activeBlockMap.set(0, 'x')
       expect(b.activeBlockMap.size).toBe(0)
-    })
-  })
-
-  describe('nextId', () => {
-    it('returns unique incrementing ids with prefix', () => {
-      const ctx = createInitialSMContext()
-      const id1 = nextId(ctx, 'blk')
-      const id2 = nextId(ctx, 'blk')
-      expect(id1).not.toBe(id2)
-      expect(id1).toMatch(/^blk-/)
-      expect(id2).toMatch(/^blk-/)
-      expect(ctx.idCounter).toBe(2)
     })
   })
 

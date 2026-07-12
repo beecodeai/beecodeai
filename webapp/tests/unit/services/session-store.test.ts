@@ -31,7 +31,6 @@ describe('buildBlocks', () => {
     store.buildBlocks('sess-1')
     const state = useSessionStore.getState()
     expect(state.smContexts['sess-1']).toBeDefined()
-    expect(state.smContexts['sess-1'].idCounter).toBe(0)
     expect(state.blocks['sess-1']).toEqual([])
   })
 

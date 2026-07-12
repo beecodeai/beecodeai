@@ -1,13 +1,11 @@
 /**
  * 状态机公共工具函数 — V4 flat block 模型
- *
- * Turn 概念已删除。block 操作直接在 SessionData.blocks 上进行。
  */
 
-import { nextId } from '@/services/chat-agent-data.js'
-
-// Re-export for convenience
-export { nextId }
+/** 基于 seq 生成稳定的 block ID */
+export function blkId(seq: number, suffix?: string): string {
+  return suffix ? `blk:${seq}:${suffix}` : `blk:${seq}`
+}
 
 /** 在 blocks 数组中找到匹配 toolUseId 的 ToolUseBlock */
 export function findToolUseBlock(

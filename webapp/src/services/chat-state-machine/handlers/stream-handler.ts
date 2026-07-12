@@ -1,10 +1,5 @@
 /**
- * stream_event 处理器 — V4 flat block 模型
- *
- * message_start → 记录 messageId 去重
- * content_block_start → 创建 block，记录 index→blockId
- * content_block_delta → 累加 text/thinking/input_json_delta
- * content_block_stop → 清理映射
+ * stream_event 处理器 — V4 seq-based IDs
  */
 
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
@@ -18,31 +13,31 @@ export function handleStreamEvent(
   session: SessionData,
   ctx: StateMachineContext,
 ): void {
+  const seq = msg._seq as number | undefined
   const event = msg.event as RawEvent | undefined
   if (!event) return
 
-  // Subagent stream_event: route block to SubagentBlock.blocks
+  // Subagent stream_event → route to SubagentBlock.blocks
   if (msg.parent_tool_use_id != null) {
     const toolUseId = msg.parent_tool_use_id as string
     const idx = ctx.subagentMap.get(toolUseId)
     if (idx === undefined) return
     const sb = session.blocks[idx] as import('@/types/chat.js').SubagentBlock
     const eventType = event.type as string
-    if (eventType === 'message_start') return // skip for subagent
+    if (eventType === 'message_start') return
     if (eventType === 'content_block_start') {
       const cb = event.content_block as RawEvent | undefined
-      if (cb?.type === 'text') sb.blocks.push({ type: 'text', id: `st-${Date.now()}`, content: '' })
+      if (cb?.type === 'text') sb.blocks.push({ type: 'text', id: `sub:${seq}`, content: '' })
       else if (cb?.type === 'thinking')
-        sb.blocks.push({ type: 'thinking', id: `st-${Date.now()}`, content: '' })
+        sb.blocks.push({ type: 'thinking', id: `sub:${seq}`, content: '' })
     }
     return
   }
-  if (!event) return
+
   const eventType = event.type as string
 
   if (eventType === 'message_start') {
-    const message = event.message as RawEvent | undefined
-    const messageId = message?.id as string | undefined
+    const messageId = (event.message as RawEvent | undefined)?.id as string | undefined
     if (messageId) ctx.streamedMessageIds.add(messageId)
     return
   }
@@ -54,13 +49,13 @@ export function handleStreamEvent(
     const cb = event.content_block as RawEvent | undefined
     if (!cb) return
 
+    const id = `blk:${seq ?? '?'}:${index}`
     let block: ContentBlock | null = null
     if (cb.type === 'text') {
-      block = { type: 'text', id: `txt-${Date.now()}`, content: '' }
+      block = { type: 'text', id, content: '' }
     } else if (cb.type === 'thinking') {
-      block = { type: 'thinking', id: `thk-${Date.now()}`, content: '' }
+      block = { type: 'thinking', id, content: '' }
     } else if (cb.type === 'tool_use') {
-      const id = `tu-${Date.now()}`
       const toolUseId = cb.id as string | undefined
       if (toolUseId) ctx.toolUseIdMap.set(toolUseId, id)
       block = {
@@ -73,8 +68,7 @@ export function handleStreamEvent(
       }
     }
     if (!block) return
-
-    ctx.activeBlockMap.set(index, block.id)
+    ctx.activeBlockMap.set(index, id)
     session.blocks.push(block)
     return
   }
@@ -86,7 +80,6 @@ export function handleStreamEvent(
     if (!blockId) return
     const block = findBlockById(session.blocks, blockId)
     if (!block) return
-
     if (delta.type === 'text_delta' && block.type === 'text') {
       ;(block as unknown as { content: string }).content += (delta.text as string) || ''
     } else if (delta.type === 'thinking_delta' && block.type === 'thinking') {
@@ -106,7 +99,7 @@ export function handleStreamEvent(
         try {
           tu.input = JSON.stringify(JSON.parse(tu.input), null, 2)
         } catch {
-          // keep partial string
+          /* keep partial */
         }
       }
     }
