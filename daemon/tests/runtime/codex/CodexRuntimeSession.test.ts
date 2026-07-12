@@ -305,7 +305,53 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     expect(msgs.length).toBe(0)
   })
 
-  // ── 场景 7: pre-start buffer 过滤 other threadId ───────────────
+  // ── 场景 7: turn failed → client.close() 被调用 ─────────────────
+  it('turn failed: client.close() called, messages throws deathError', async () => {
+    const { listeners, turnStart, clientClose, mock } = makeMockClient()
+
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-failed-close',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+
+    await session.prompt({ text: 'task 1' })
+
+    // Fire failed turn event
+    fireEvent(listeners, 'turn/completed', {
+      threadId: 'thread-1',
+      turn: { id: 'turn-1', status: 'failed', error: { message: '402 quota exceeded' } },
+    })
+
+    // Wait for event handler to complete
+    await new Promise((r) => setTimeout(r, 50))
+
+    // Collect messages - should get error result then deathError
+    const msgs: unknown[] = []
+    let deathErr: unknown = null
+    try {
+      for await (const msg of session.messages()) {
+        msgs.push(msg)
+      }
+    } catch (err) {
+      deathErr = err
+    }
+
+    // Error result should be yielded
+    expect(msgs.length).toBeGreaterThan(0)
+
+    // DeathError should be the real error message
+    expect(deathErr).toBe('402 quota exceeded')
+
+    // client.close() should have been called (via doClose)
+    expect(clientClose).toHaveBeenCalled()
+  })
+
+  // ── 场景 8: pre-start buffer 过滤 other threadId ───────────────
   it('pre-start buffer: ignores events from other threadId', async () => {
     const { listeners, turnStart, mock } = makeMockClient()
 

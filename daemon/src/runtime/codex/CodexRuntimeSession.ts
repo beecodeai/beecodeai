@@ -321,7 +321,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       const msg = toSDKMessage({ type: 'result', status: 'error', text: errMsg })
       this.pushOutput({ raw: { turnStatus: 'failed', error: errMsg }, normalized: [msg] })
       this.#dead = true
-      this.markDead()
+      this.markDead(errMsg)
     }
 
     this.#finishTurn()
