@@ -42,6 +42,19 @@ vi.mock('../../../src/services/model-utils.js', () => ({
   parseModelWithContextWindow: vi.fn(),
 }))
 
+vi.mock('../../../src/services/session-path.js', () => ({
+  buildBeecodeaiContextEnv: vi.fn((opts: { agentId?: string; taskId?: string }) => {
+    const env: Record<string, string> = {}
+    if (opts.agentId) env.BEECODEAI_AGENT_ID = opts.agentId
+    if (opts.taskId) {
+      env.BEECODEAI_TASK_ID = opts.taskId
+      env.BEECODEAI_TASK_DIR = `/tmp/tasks/${opts.taskId}`
+    }
+    env.BEECODEAI_PORT = '9688'
+    return env
+  }),
+}))
+
 vi.mock('../../../src/services/system-prompt.js', () => ({
   buildSystemPrompt: vi.fn(
     (ctx: unknown) => `[BeeCodeAI Agent: ${(ctx as Record<string, unknown>).agent}]`,
@@ -189,11 +202,14 @@ describe('QwenCodeRuntime', () => {
 
       const callOptions = mockQueryFn.mock.calls[0][0].options
       expect(callOptions.cwd).toBe('/home/project')
-      expect(callOptions.env).toEqual({
+      expect(callOptions.env).toMatchObject({
         ANTHROPIC_AUTH_TOKEN: 'key-123',
         ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
         ANTHROPIC_BASE_URL: 'https://api.example.com',
         ANTHROPIC_API_KEY: 'key-123',
+        BEECODEAI_AGENT_ID: 'agent-1',
+        BEECODEAI_TASK_ID: 'task-1',
+        BEECODEAI_PORT: '9688',
       })
     })
 
@@ -214,11 +230,13 @@ describe('QwenCodeRuntime', () => {
       )
 
       const callOptions = mockQueryFn.mock.calls[0][0].options
-      expect(callOptions.env).toEqual({
+      expect(callOptions.env).toMatchObject({
         ANTHROPIC_AUTH_TOKEN: 'token-xyz',
         ANTHROPIC_API_KEY: 'existing-key',
         ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
         ANTHROPIC_BASE_URL: 'https://api.example.com',
+        BEECODEAI_AGENT_ID: 'agent-1',
+        BEECODEAI_TASK_ID: 'task-1',
       })
     })
 

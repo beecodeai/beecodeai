@@ -10,6 +10,7 @@
 import type { SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
 import { query } from '@qwen-code/sdk'
 import { resolveProviderModelInfo } from '../../services/model-utils'
+import { buildBeecodeaiContextEnv } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import {
   DEFAULT_RUNTIME_CAPABILITIES,
@@ -51,7 +52,13 @@ export class QwenCodeRuntime implements IRuntime {
     // 3.5. env key 兼容：Qwen CLI 的 AUTH_ENV_MAPPINGS 只认 ANTHROPIC_API_KEY，
     // 但 provider 可能只配置了 ANTHROPIC_AUTH_TOKEN（与 Claude/Codex 共用）。
     // 在传 env 前补齐缺失的 key，避免 CLI 因找不到 ANTHROPIC_API_KEY 启动失败。
-    const env = { ...options.providerEnv }
+    //
+    // 注入 beecodeai 上下文 env（agent/task 身份信息），
+    // 防止 CLI 继承 daemon 进程的外层身份变量导致身份串扰。
+    const env = {
+      ...options.providerEnv,
+      ...buildBeecodeaiContextEnv({ agentId: options.agentId, taskId: options.taskId }),
+    }
     if (authType === 'anthropic' && env.ANTHROPIC_AUTH_TOKEN && !env.ANTHROPIC_API_KEY) {
       env.ANTHROPIC_API_KEY = env.ANTHROPIC_AUTH_TOKEN
     }
