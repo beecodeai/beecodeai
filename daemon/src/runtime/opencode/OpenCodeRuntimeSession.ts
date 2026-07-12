@@ -156,11 +156,20 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
         const result = convertV2Event(parsed)
 
+        // 终端去重：只有当前仍是 turn-running 的第一个 terminal 才生效
+        // 防止多-stop / finish 缺失兜底等场景导致一 turn 多条 result + 重复 markTurnEnded
+        let shouldMarkTurnEnded = result.turnEnded
+        let messages = result.messages
+        if (result.turnEnded && this.status !== 'turn-running') {
+          shouldMarkTurnEnded = false
+          messages = result.messages.filter((m) => m.type !== 'result')
+        }
+
         // 产出消息（0..N normalized + raw）
-        this.pushOutput({ raw: parsed, normalized: result.messages })
+        this.pushOutput({ raw: parsed, normalized: messages })
 
         // 生命周期信号
-        if (result.turnEnded) {
+        if (shouldMarkTurnEnded) {
           this.markTurnEnded()
         }
         if (result.sessionDead) {

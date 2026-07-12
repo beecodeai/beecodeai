@@ -10,8 +10,9 @@
  * - session.next.tool.called     → tool_use
  * - session.next.tool.success    → tool_result
  * - session.next.tool.failed     → tool_result (is_error=true)
- * - session.next.step.ended      → result (success) + markTurnEnded
- * - session.next.step.failed     → result (error) + markDead
+ * - session.next.step.ended      → result (success) when terminal, turnEnded based on finish
+ * - session.next.step.failed     → result (error) + markTurnEnded（不 markDead，可恢复）
+ * - session.next.retried         → 诊断日志，不产用户消息
  *
  * 注意：不能从 @opencode-ai/sdk/v2 导入具体类型（可能导致包版本冲突），
  * 本文件对所有 event data 使用动态类型访问。
@@ -131,7 +132,12 @@ export function convertV2Event(parsed: V2ParsedEvent): ConvertV2Result {
     case 'session.next.model.switched':
     case 'session.next.compaction.started':
     case 'session.next.compaction.ended':
+      return empty
+
     case 'session.next.retried':
+      console.warn(
+        `[converter-v2] session.next.retried: attempt=${data?.attempt}, error=${JSON.stringify(data?.error)}`,
+      )
       return empty
 
     default:
@@ -233,15 +239,40 @@ function convertToolFailed(data?: Record<string, unknown>): ConvertV2Result {
   }
 }
 
-function convertStepEnded(_data?: Record<string, unknown>): ConvertV2Result {
+/**
+ * 终步 finish 值：这些值表示当前 step 是 turn 的最后一步（模型已完成，不再调工具）。
+ * 来源：Vercel AI SDK LanguageModelV3FinishReason（opencode 通过 @ai-sdk/anthropic 透传）。
+ */
+const TERMINAL_FINISH_VALUES = new Set(['stop', 'length', 'content-filter', 'error'])
+
+function convertStepEnded(data?: Record<string, unknown>): ConvertV2Result {
+  const finish = data?.finish as string | undefined
+
+  // 'tool-calls' → 中间步，turn 未结束
+  if (finish === 'tool-calls') {
+    return { messages: [], turnEnded: false, sessionDead: false }
+  }
+
+  // 已知终步值 → 正常结束
+  if (finish && TERMINAL_FINISH_VALUES.has(finish)) {
+    return {
+      messages: [{ type: 'result', status: 'success', text: 'Turn completed' }],
+      turnEnded: true,
+      sessionDead: false,
+    }
+  }
+
+  // 未识别/缺失 finish → 保守兜底：当终步处理 + 可观测诊断
+  if (finish) {
+    console.warn(
+      `[converter-v2] step.ended with unrecognized finish="${finish}", treating as terminal`,
+    )
+  } else {
+    console.warn('[converter-v2] step.ended with missing finish field, treating as terminal')
+  }
+
   return {
-    messages: [
-      {
-        type: 'result',
-        status: 'success',
-        text: 'Turn completed',
-      },
-    ],
+    messages: [{ type: 'result', status: 'success', text: 'Turn completed' }],
     turnEnded: true,
     sessionDead: false,
   }
@@ -261,6 +292,7 @@ function convertStepFailed(data?: Record<string, unknown>): ConvertV2Result {
     }
   }
 
+  // step.failed → 结束当前 turn，但 session 保持存活（可恢复，Boss 已定调）
   return {
     messages: [
       {
@@ -269,8 +301,8 @@ function convertStepFailed(data?: Record<string, unknown>): ConvertV2Result {
         text: errorMsg,
       },
     ],
-    turnEnded: false,
-    sessionDead: true,
+    turnEnded: true,
+    sessionDead: false,
     errorMessage: errorMsg,
   }
 }
