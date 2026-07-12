@@ -95,6 +95,8 @@ export interface KimiSessionInit {
   sessionId: string
   harness: KimiHarness
   session: KimiSession
+  /** beecodeai 系统提示词（仅对第一条用户消息注入） */
+  systemPrompt?: string
 }
 
 // ─── KimiCodeRuntimeSession ───────────────────────────────��──────────
@@ -103,6 +105,8 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
   private readonly harness: KimiHarness
   private readonly session: KimiSession
+  private readonly systemPrompt?: string
+  private systemPromptInjected = false
 
   // event pump 相关
   private eventQueue?: EventQueue<KimiEvent>
@@ -115,12 +119,18 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
     this.sessionId = init.sessionId
     this.harness = init.harness
     this.session = init.session
+    this.systemPrompt = init.systemPrompt
   }
 
   // ─── TurnOrientedSession 原语 ─────────────────────────────────
 
   protected async launchTurn(text: string): Promise<void> {
     this.ensurePumpStarted()
+    if (!this.systemPromptInjected && this.systemPrompt) {
+      this.systemPromptInjected = true
+      await this.session.prompt(`<system>\n${this.systemPrompt}\n</system>\n\n${text}`)
+      return
+    }
     await this.session.prompt(text)
   }
 

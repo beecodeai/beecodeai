@@ -68,6 +68,75 @@ describe('KimiCodeRuntimeSession', () => {
 
   // ── prompt() 语义 ─────────────────────────────────────────────────
 
+  // ── systemPrompt 注入 ────────────────────────────────────────────
+
+  it('有 systemPrompt 时首次 prompt() → 注入 <system>XML</system> 到用户消息', async () => {
+    const emitter = createEmitter()
+    const ks = createMockSession(emitter, {
+      prompt: vi.fn().mockImplementation(async () => {
+        emitter.emit({ type: 'turn.ended' })
+      }),
+    })
+    const session = new KimiCodeRuntimeSession({
+      sessionId: 's1',
+      harness: { close: vi.fn() },
+      session: ks,
+      systemPrompt: '测试系统提示词',
+    })
+
+    const result = await session.prompt({ text: '用户消息' })
+
+    expect(result).toEqual({ disposition: 'started-turn' })
+    expect(ks.prompt).toHaveBeenCalledWith('<system>\n测试系统提示词\n</system>\n\n用户消息')
+  })
+
+  it('第二次 prompt() → 不注入系统提示词（turn.ended 后重新起 turn）', async () => {
+    const emitter = createEmitter()
+    const ks = createMockSession(emitter, {
+      prompt: vi.fn().mockImplementation(async () => {
+        emitter.emit({ type: 'turn.ended' })
+      }),
+    })
+    const session = new KimiCodeRuntimeSession({
+      sessionId: 's1',
+      harness: { close: vi.fn() },
+      session: ks,
+      systemPrompt: '测试系统提示词',
+    })
+
+    // 第一次：注入
+    await session.prompt({ text: '第一条' })
+    // turn.ended 后 markTurnEnded → idle
+    // 等待事件泵处理 turn.ended → status 归 idle
+    await new Promise((r) => setTimeout(r, 50))
+
+    // 第二次：不应注入
+    await session.prompt({ text: '第二条' })
+
+    expect(ks.prompt).toHaveBeenCalledTimes(2)
+    expect(ks.prompt).toHaveBeenNthCalledWith(1, '<system>\n测试系统提示词\n</system>\n\n第一条')
+    expect(ks.prompt).toHaveBeenNthCalledWith(2, '第二条')
+  })
+
+  it('无 systemPrompt 时不注入', async () => {
+    const emitter = createEmitter()
+    const ks = createMockSession(emitter, {
+      prompt: vi.fn().mockImplementation(async () => {
+        emitter.emit({ type: 'turn.ended' })
+      }),
+    })
+    const session = new KimiCodeRuntimeSession({
+      sessionId: 's1',
+      harness: { close: vi.fn() },
+      session: ks,
+      // 不传 systemPrompt
+    })
+
+    await session.prompt({ text: '用户消息' })
+
+    expect(ks.prompt).toHaveBeenCalledWith('用户消息')
+  })
+
   it('idle 时 prompt() → 调 session.prompt()，返回 started-turn', async () => {
     const emitter = createEmitter()
     const ks = createMockSession(emitter)
