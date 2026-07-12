@@ -12,6 +12,8 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
 import { toSDKMessage } from '../types'
 import { type PiEvent, type PiModelInfo, piEventToRuntimeMessages } from './converter'
+import type { ReplyReminderState } from './hooks'
+import { checkReplyReminder } from './hooks'
 
 // ─── PiChildProcess 精简类型 ────────────────────────────────────────
 
@@ -46,12 +48,24 @@ export class PiRuntimeSession implements IRuntimeSession {
   private deathError: unknown | null = null
 
   private readonly modelInfo: PiModelInfo | undefined
+  private readonly taskId: string
+  private readonly agentId: string
+  private readonly reminderState: ReplyReminderState
 
-  constructor(sessionId: string, child: PiChildProcess, pid: number, modelInfo?: PiModelInfo) {
+  constructor(
+    sessionId: string,
+    child: PiChildProcess,
+    pid: number,
+    modelInfo?: PiModelInfo,
+    hookOpts?: { taskId?: string; agentId?: string; reminderState?: ReplyReminderState },
+  ) {
     this.sessionId = sessionId
     this.child = child
     this.pid = pid
     this.modelInfo = modelInfo
+    this.taskId = hookOpts?.taskId ?? ''
+    this.agentId = hookOpts?.agentId ?? ''
+    this.reminderState = hookOpts?.reminderState ?? { reminderSent: false }
 
     this.unsubscribe = this.child.onEvent((event: unknown) => {
       this.handlePiEvent(event as PiEvent)
@@ -172,6 +186,8 @@ export class PiRuntimeSession implements IRuntimeSession {
           if (this._status === 'turn-running') {
             this._status = 'idle'
           }
+          // reply-reminder: 检查是否有待回复评论
+          this.checkAndInjectReminder()
           break
       }
 
@@ -183,6 +199,26 @@ export class PiRuntimeSession implements IRuntimeSession {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[pi:session ${this.sessionId}] event handling error:`, message)
     }
+  }
+
+  // ─── 内部: reply-reminder ──────────────────────────────────────
+
+  private checkAndInjectReminder(): void {
+    if (!this.taskId || !this.agentId) return
+
+    const reminder = checkReplyReminder(this.reminderState, this.taskId, this.agentId)
+    if (!reminder) return
+
+    // 通过 steer 注入提醒（和 Claude 的 Stop hook block + systemMessage 等效）
+    // fire-and-forget: 不阻塞事件处理
+    this.child
+      .send({ type: 'steer', message: reminder })
+      .then(() => {
+        console.log(`[pi:session ${this.sessionId}] reply-reminder injected`)
+      })
+      .catch((err: Error) => {
+        console.error(`[pi:session ${this.sessionId}] reply-reminder inject failed:`, err.message)
+      })
   }
 
   // ─── 内部：输出队列 ─────────────────────────────────────────────

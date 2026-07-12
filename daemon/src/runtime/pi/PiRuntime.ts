@@ -15,6 +15,7 @@ import { parseModelWithContextWindow } from '../../services/model-utils'
 import { buildRuntimeEnv } from '../../services/runtime-env'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import { buildImageReadGuardExtensionArgs, createReplyReminderState } from './hooks'
 import { PiRuntimeSession } from './PiRuntimeSession'
 
 // ─── Pi CLI 路径 ────────────────────────────────────────────────────
@@ -291,6 +292,14 @@ export class PiRuntime implements IRuntime {
       extraArgs.push('--append-system-prompt', systemPrompt)
     }
 
+    // image-read-guard: 纯文本模型（DeepSeek）需要阻止 read 图片
+    const imageGuardArgs = buildImageReadGuardExtensionArgs(modelInfo.modelId)
+    if (imageGuardArgs.length > 0) {
+      extraArgs.push(...imageGuardArgs)
+      // Extension 通过环境变量 BEECODEAI_PI_NO_VISION 判断是否激活
+      runtimeEnv.BEECODEAI_PI_NO_VISION = '1'
+    }
+
     // daemon 自己 spawn Pi CLI
     const child = spawnPiCli({
       cliPath,
@@ -333,7 +342,12 @@ export class PiRuntime implements IRuntime {
     }
 
     const sessionModelInfo = { provider: modelInfo.provider, modelId: modelInfo.modelId }
-    return new PiRuntimeSession(opts.sessionId, child, child.pid, sessionModelInfo)
+    const reminderState = createReplyReminderState()
+    return new PiRuntimeSession(opts.sessionId, child, child.pid, sessionModelInfo, {
+      taskId: opts.taskId,
+      agentId: opts.agentId,
+      reminderState,
+    })
   }
 
   // ─── 模型解析 ────────────────────────────────────────────────────
