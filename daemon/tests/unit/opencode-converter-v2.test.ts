@@ -34,8 +34,9 @@ describe('convertV2Event — session.next.step.failed', () => {
       text: '429 Too Many Requests',
     })
 
-    // Should mark session as dead
-    expect(result.sessionDead).toBe(true)
+    // Should produce error result（不再 markDead，改为可恢复）
+    expect(result.sessionDead).toBe(false)
+    expect(result.turnEnded).toBe(true)
 
     // errorMessage should match the real error
     expect(result.errorMessage).toBe('429 Too Many Requests')
@@ -62,7 +63,8 @@ describe('convertV2Event — session.next.step.failed', () => {
       status: 'error',
       text: 'ConnectionError',
     })
-    expect(result.sessionDead).toBe(true)
+    expect(result.sessionDead).toBe(false)
+    expect(result.turnEnded).toBe(true)
     expect(result.errorMessage).toBe('ConnectionError')
   })
 
@@ -84,11 +86,12 @@ describe('convertV2Event — session.next.step.failed', () => {
       status: 'error',
       text: 'Step failed',
     })
-    expect(result.sessionDead).toBe(true)
+    expect(result.sessionDead).toBe(false)
+    expect(result.turnEnded).toBe(true)
     expect(result.errorMessage).toBe('Step failed')
   })
 
-  it('turnEnded should be false for step.failed', () => {
+  it('step.failed: turnEnded=true, sessionDead=false', () => {
     const raw = {
       type: 'session.next.step.failed',
       data: {
@@ -100,6 +103,7 @@ describe('convertV2Event — session.next.step.failed', () => {
     const parsed = parseV2SSEEvent(raw)
     expect(parsed).not.toBeNull()
     const result = convertV2Event(parsed!)
-    expect(result.turnEnded).toBe(false)
+    expect(result.turnEnded).toBe(true)
+    expect(result.sessionDead).toBe(false)
   })
 })

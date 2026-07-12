@@ -20,8 +20,11 @@ const PROVIDER_ID = 'capture-ds'
 const AGENT_NAME = 'beecodeai-capture-ds'
 const MODEL_ID = 'deepseek-v4-pro[1m]'
 
-const DEEPSEEK_API_KEY =
-  process.env.DEEPSEEK_API_KEY || 'sk-REDACTED'
+const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY
+if (!DEEPSEEK_API_KEY) {
+  console.error('❌ DEEPSEEK_API_KEY environment variable is required')
+  process.exit(1)
+}
 
 const PROMPT_TEXT =
   'List all files in the current directory and briefly explain what each file is for.'
