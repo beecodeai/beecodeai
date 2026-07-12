@@ -25,8 +25,39 @@ import { cleanupTaskEvents, initTaskEvents } from '@/services/task-events.js'
 
 let cachedHost: string | null = null
 
+/**
+ * 从 URL 参数读取 daemon 地址
+ * 优先级：URL ?daemon= > localStorage > null
+ */
+function getDaemonUrlFromParams(): string | null {
+  if (typeof window === 'undefined') return null
+  const params = new URLSearchParams(window.location.search)
+  const daemon = params.get('daemon')
+  if (!daemon) return null
+  // 校验格式：host:port
+  const match = daemon.match(/^([a-zA-Z0-9._-]+):(\d+)$/)
+  if (!match) return null
+  return daemon
+}
+
 export function getDaemonUrl(): string | null {
+  // 1. URL 参数优先
+  const paramUrl = getDaemonUrlFromParams()
+  if (paramUrl) {
+    // 写入 localStorage 并清理 URL 参数
+    setDaemonUrl(paramUrl)
+    try {
+      const url = new URL(window.location.href)
+      url.searchParams.delete('daemon')
+      window.history.replaceState({}, '', url.toString())
+    } catch {
+      // ignore
+    }
+    return paramUrl
+  }
+  // 2. 缓存
   if (cachedHost) return cachedHost
+  // 3. localStorage
   const host = localStorage.getItem(STORAGE_KEYS.DAEMON_URL)
   cachedHost = host
   return host

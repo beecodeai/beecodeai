@@ -1,0 +1,374 @@
+#!/usr/bin/env node
+/**
+ * Runtime Acceptance Test Runner
+ *
+ * 用法：
+ *   npm run acceptance:test      # 自动跑完所有 selfTest，输出报告，退出
+ *   npm run acceptance:server    # 启动 daemon + webapp，输出 TailScale 地址，保持运行
+ *
+ * 选项：
+ *   --timeout=120000  每个 runtime 的超时时间（ms）
+ *   --skip-webapp     不启动 webapp（仅 server 模式有效）
+ */
+
+import { execSync, spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const PROJECT_ROOT = join(__dirname, '../..')
+const REPO_ROOT = join(PROJECT_ROOT, '..')
+const WEBAPP_DIR = join(REPO_ROOT, 'webapp')
+
+// ─── 配置 ──────────────────────────────────────────────────
+
+const RUNTIME_AGENTS = [
+  { runtime: 'codebuddy', agentId: 'rt-codebuddy' },
+  { runtime: 'codex', agentId: 'rt-codex' },
+  { runtime: 'claude', agentId: 'rt-claude' },
+  { runtime: 'opencode', agentId: 'rt-opencode' },
+  { runtime: 'goose', agentId: 'rt-goose' },
+  { runtime: 'kimicode', agentId: 'rt-kimicode' },
+  { runtime: 'mimocode', agentId: 'rt-mimocode' },
+  { runtime: 'qwencode', agentId: 'rt-qwencode' },
+]
+
+// ─── 参数解析 ──────────────────────────────────────────────
+
+function parseArgs() {
+  const args = process.argv.slice(2)
+  let mode = 'test'
+  if (args.includes('--server') || args.includes('--mode=server')) {
+    mode = 'server'
+  }
+  const opts = {
+    mode,
+    timeout: 120_000,
+    skipWebapp: false,
+    runtime: null, // 指定单个 runtime 测试
+  }
+  for (const arg of args) {
+    if (arg.startsWith('--timeout=')) opts.timeout = parseInt(arg.split('=')[1], 10)
+    else if (arg === '--skip-webapp') opts.skipWebapp = true
+    else if (arg.startsWith('--runtime=')) opts.runtime = arg.split('=')[1]
+  }
+  return opts
+}
+
+// ─── 工具函数 ──────────────────────────────────────────────
+
+/** 获取空闲端口 */
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port
+      server.close(() => resolve(port))
+    })
+    server.on('error', reject)
+  })
+}
+
+/** 加载 .env.acceptance 文件 */
+function loadEnvFile() {
+  const envPath = join(__dirname, '.env.acceptance')
+  if (!existsSync(envPath)) {
+    console.warn('⚠️  .env.acceptance not found, using placeholder keys')
+    return
+  }
+  const content = readFileSync(envPath, 'utf-8')
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eqIdx = trimmed.indexOf('=')
+    if (eqIdx < 0) continue
+    const key = trimmed.slice(0, eqIdx).trim()
+    const value = trimmed.slice(eqIdx + 1).trim()
+    if (!process.env[key]) process.env[key] = value
+  }
+}
+
+/** 调用 selfTest */
+async function selfTest(port, agentId, timeoutMs) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs + 10_000)
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/agent/selfTest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agent_id: agentId }),
+      signal: controller.signal,
+    })
+    clearTimeout(timer)
+    if (!res.ok) {
+      const body = await res.text()
+      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 300)}`, duration_ms: 0 }
+    }
+    return res.json()
+  } catch (e) {
+    clearTimeout(timer)
+    if (e.name === 'AbortError') {
+      return { ok: false, error: `Client timeout (${timeoutMs}ms)`, duration_ms: timeoutMs }
+    }
+    return { ok: false, error: String(e.message || e), duration_ms: 0 }
+  }
+}
+
+/** 等待 daemon 就绪 */
+async function waitForDaemon(port, maxWaitMs = 30_000) {
+  const start = Date.now()
+  while (Date.now() - start < maxWaitMs) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/status`)
+      const data = await res.json()
+      if (data.status === 'ok') return true
+    } catch {
+      // daemon not ready yet
+    }
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  return false
+}
+
+/** 获取 TailScale IP */
+function getTailscaleIp() {
+  try {
+    const output = execSync('tailscale ip -4 2>/dev/null', { encoding: 'utf-8' }).trim()
+    return output || null
+  } catch {
+    return null
+  }
+}
+
+/** 清理进程组 */
+function killProcessGroup(proc) {
+  if (!proc || proc.killed) return
+  try {
+    process.kill(-proc.pid, 'SIGTERM')
+  } catch {
+    try {
+      proc.kill('SIGTERM')
+    } catch {
+      // already dead
+    }
+  }
+}
+
+/** 清理所有子进程 */
+function cleanupAll(daemonProc, webappProc) {
+  if (daemonProc) killProcessGroup(daemonProc)
+  if (webappProc) killProcessGroup(webappProc)
+}
+
+// ─── 主流程 ──────────────────────────────────────────────
+
+async function main() {
+  const opts = parseArgs()
+  const runId = `acceptance-${Date.now()}`
+  const runDir = join(PROJECT_ROOT, 'tmp', 'acceptance', runId)
+
+  // 加载环境变量
+  loadEnvFile()
+
+  console.log(`\n🚀 Acceptance Test Run: ${runId}`)
+  console.log(`   Mode: ${opts.mode}`)
+  console.log(`   Timeout: ${opts.timeout}ms\n`)
+
+  // 提升进程句柄到外层，确保所有路径都能清理
+  let daemonProc = null
+  let webappProc = null
+
+  // 注册信号处理，确保任何退出都能清理
+  let cleaned = false
+  const cleanup = (exit = false) => {
+    if (cleaned) return
+    cleaned = true
+    cleanupAll(daemonProc, webappProc)
+    if (exit) process.exit(0)
+  }
+  process.on('SIGINT', () => cleanup(true))
+  process.on('SIGTERM', () => cleanup(true))
+  process.on('exit', () => cleanup(false))
+
+  try {
+    // 1. 创建空 DB（daemon 启动时会自动运行 migration）
+    console.log('📦 Creating empty DB...')
+    // 使用独立的 data 目录，确保 task workdir 路径正确
+    const dataDir = join(PROJECT_ROOT, 'data', 'acceptance', runId)
+    const dbPath = join(dataDir, 'beecodeai.db')
+    mkdirSync(dataDir, { recursive: true })
+    mkdirSync(runDir, { recursive: true })
+    // 确保 tasks 目录存在
+    mkdirSync(join(dataDir, 'tasks'), { recursive: true })
+    execSync(`npx tsx ${join(__dirname, 'seed.ts')} ${dbPath}`, {
+      cwd: PROJECT_ROOT,
+      stdio: 'inherit',
+      env: { ...process.env },
+    })
+
+    // 2. 分配端口
+    const daemonPort = await getFreePort()
+    const webappPort = opts.mode === 'server' && !opts.skipWebapp ? await getFreePort() : null
+
+    console.log(`\n🔌 Ports:`)
+    console.log(`   Daemon: ${daemonPort}`)
+    if (webappPort) console.log(`   Webapp: ${webappPort}`)
+
+    // 3. 启动 daemon
+    console.log('\n🖥️  Starting daemon...')
+    const daemonLogPath = join(runDir, 'daemon.log')
+    daemonProc = spawn(
+      'npx',
+      ['tsx', 'src/cli/index.ts', 'daemon', 'run', '--port', String(daemonPort)],
+      {
+        cwd: PROJECT_ROOT,
+        env: {
+          ...process.env,
+          BEECODEAI_ENV: 'dev',
+          BEECODEAI_DIR: dataDir,
+          BEECODEAI_DB_PATH: dbPath,
+          PORT: String(daemonPort),
+          BEECODEAI_PORT: String(daemonPort),
+          HOST: '0.0.0.0',
+          NO_PROXY: '127.0.0.1,localhost',
+          no_proxy: '127.0.0.1,localhost',
+          BEECODEAI_RECURRING_SCHEDULER_ENABLED: '0',
+        },
+        stdio: ['pipe', 'pipe', 'pipe'],
+        detached: true,
+      },
+    )
+
+    // 写 daemon log
+    const daemonLogStream = (await import('node:fs')).createWriteStream(daemonLogPath)
+    daemonProc.stdout?.pipe(daemonLogStream)
+    daemonProc.stderr?.pipe(daemonLogStream)
+
+    // 等待 daemon 就绪（daemon 启动时会自动运行 migration）
+    const ready = await waitForDaemon(daemonPort)
+    if (!ready) {
+      throw new Error('Daemon failed to start')
+    }
+    console.log(`   ✅ Daemon ready on port ${daemonPort}`)
+
+    // 插入 seed 数据（migration 已完成，表已创建）
+    console.log('🌱 Inserting seed data...')
+    execSync(`npx tsx ${join(__dirname, 'seed.ts')} ${dbPath} --with-data`, {
+      cwd: PROJECT_ROOT,
+      stdio: 'inherit',
+      env: { ...process.env },
+    })
+
+    // 4. 启动 webapp（mode=server 时）
+    if (opts.mode === 'server' && webappPort) {
+      console.log('\n🌐 Starting webapp...')
+      webappProc = spawn(
+        'npm',
+        ['run', 'dev', '--', '--host', '0.0.0.0', '--port', String(webappPort)],
+        {
+          cwd: WEBAPP_DIR,
+          stdio: 'inherit',
+          detached: true,
+        },
+      )
+      console.log(`   ✅ Webapp starting on port ${webappPort}`)
+    }
+
+    // 5. 输出访问地址
+    const tailscaleIp = getTailscaleIp()
+    if (tailscaleIp) {
+      console.log(`\n📍 Access URLs:`)
+      console.log(`   Daemon: http://${tailscaleIp}:${daemonPort}`)
+      if (webappPort) {
+        console.log(
+          `   Webapp: http://${tailscaleIp}:${webappPort}/?daemon=${tailscaleIp}:${daemonPort}`,
+        )
+      }
+    }
+
+    // 6. 跑后端 selfTest（仅 mode=test 时）
+    if (opts.mode === 'test') {
+      console.log('\n🧪 Running runtime selfTests...\n')
+      const results = []
+
+      // 过滤要测试的 runtime
+      const runtimesToTest = opts.runtime
+        ? RUNTIME_AGENTS.filter(({ runtime }) => runtime === opts.runtime)
+        : RUNTIME_AGENTS
+
+      if (opts.runtime && runtimesToTest.length === 0) {
+        console.error(`❌ Unknown runtime: ${opts.runtime}`)
+        console.error(`   Available: ${RUNTIME_AGENTS.map((r) => r.runtime).join(', ')}`)
+        cleanup()
+        process.exit(1)
+      }
+
+      for (const { runtime, agentId } of runtimesToTest) {
+        console.log(`--- [${runtime}] testing ${agentId} ---`)
+        const start = Date.now()
+        const result = await selfTest(daemonPort, agentId, opts.timeout)
+        const duration = result.duration_ms || Date.now() - start
+
+        console.log(`   ok=${result.ok} duration=${(duration / 1000).toFixed(1)}s`)
+        if (result.error) console.log(`   error: ${result.error}`)
+        if (result.agent_comment) console.log(`   comment: ${result.agent_comment}`)
+
+        results.push({
+          runtime,
+          agent_id: agentId,
+          ok: result.ok,
+          error: result.error || '',
+          agent_comment: result.agent_comment || '',
+          duration_ms: duration,
+          task_id: result.task_id || '',
+          session_id: result.session_id || '',
+        })
+
+        // 间隔 10s（最后一个不等）
+        const idx = runtimesToTest.findIndex((a) => a.agentId === agentId)
+        if (idx < runtimesToTest.length - 1) {
+          await new Promise((r) => setTimeout(r, 10_000))
+        }
+      }
+
+      // 输出报告
+      console.log('\n📊 Results:\n')
+      console.log('| Runtime | Agent | Result | Duration | Error |')
+      console.log('|---------|-------|--------|----------|-------|')
+      for (const r of results) {
+        const status = r.ok ? '✅' : '❌'
+        const dur = `${(r.duration_ms / 1000).toFixed(1)}s`
+        console.log(
+          `| ${r.runtime.padEnd(10)} | ${r.agent_id.padEnd(15)} | ${status} | ${dur.padEnd(5)} | ${r.error.slice(0, 50)} |`,
+        )
+      }
+
+      const okCount = results.filter((r) => r.ok).length
+      console.log(`\nTotal: ${okCount}/${results.length} passed`)
+
+      // 写 JSON 报告
+      const reportPath = join(runDir, 'result.json')
+      writeFileSync(reportPath, JSON.stringify({ runId, results, timestamp: Date.now() }, null, 2))
+      console.log(`\n📄 Report: ${reportPath}`)
+      console.log(`📄 Daemon log: ${daemonLogPath}`)
+      console.log('\n✅ Done')
+    }
+
+    // 7. mode=server 时保持运行
+    if (opts.mode === 'server') {
+      console.log('\n⏳ Press Ctrl+C to stop...')
+      // 保持运行直到被信号中断
+      await new Promise(() => {})
+    }
+  } finally {
+    // 确保清理所有子进程
+    cleanup()
+  }
+}
+
+main().catch((err) => {
+  console.error('Fatal:', err)
+  process.exit(1)
+})

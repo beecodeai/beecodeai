@@ -83,8 +83,11 @@ export function getEnvSuffix(): string {
   return getEnvSuffixFor(getEnv())
 }
 
-/** 获取 beecodeai 数据目录路径：dev → 项目本地 data/，其他 → ~/.beecodeai{suffix} */
+/** 获取 beecodeai 数据目录路径：支持 BEECODEAI_DIR 环境变量覆盖 */
 export function getBeecodeaiDir(): string {
+  // 支持环境变量覆盖（用于验收测试等场景）
+  const envDir = process.env.BEECODEAI_DIR
+  if (envDir) return envDir
   if (isDevEnv()) return join(import.meta.dirname, '../../data')
   return join(homedir(), `.beecodeai${getEnvSuffix()}`)
 }
