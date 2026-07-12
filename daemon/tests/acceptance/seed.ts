@@ -226,7 +226,12 @@ function insertSeedData(dbPath: string): void {
 
 // ─── CLI ─────────────────────────────────────────────────────
 
-const dbPath = process.argv[2] || `/tmp/acceptance-${Date.now()}.db`
+const dbPath = process.argv[2]
+if (!dbPath) {
+  console.error('Error: db-path argument is required')
+  console.error('Usage: npx tsx tests/acceptance/seed.ts <db-path> [--with-data]')
+  process.exit(1)
+}
 createEmptyDb(dbPath)
 // 注意：seed 数据需要在 daemon 运行 migration 后才能插入
 // run-acceptance.mjs 会先启动 daemon（触发 migration），然后调用 insertSeedData

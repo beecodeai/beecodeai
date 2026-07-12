@@ -39,7 +39,10 @@ const RUNTIME_AGENTS = [
 
 function parseArgs() {
   const args = process.argv.slice(2)
-  const mode = args.includes('--server') ? 'server' : 'test'
+  let mode = 'test'
+  if (args.includes('--server') || args.includes('--mode=server')) {
+    mode = 'server'
+  }
   const opts = {
     mode,
     timeout: 120_000,
@@ -171,106 +174,115 @@ async function main() {
   console.log(`   Mode: ${opts.mode}`)
   console.log(`   Timeout: ${opts.timeout}ms\n`)
 
-  // 1. 创建空 DB（daemon 启动时会自动运行 migration）
-  console.log('📦 Creating empty DB...')
-  const dataDir = join(PROJECT_ROOT, 'data', 'acceptance', runId)
-  const dbPath = join(dataDir, 'beecodeai.db')
-  mkdirSync(dataDir, { recursive: true })
-  mkdirSync(runDir, { recursive: true })
-  execSync(`npx tsx ${join(__dirname, 'seed.ts')} ${dbPath}`, {
-    cwd: PROJECT_ROOT,
-    stdio: 'inherit',
-    env: { ...process.env },
-  })
-
-  // 2. 分配端口
-  const daemonPort = await getFreePort()
-  const webappPort = opts.mode === 'server' && !opts.skipWebapp ? await getFreePort() : null
-
-  console.log(`\n🔌 Ports:`)
-  console.log(`   Daemon: ${daemonPort}`)
-  if (webappPort) console.log(`   Webapp: ${webappPort}`)
-
-  // 3. 启动 daemon
-  console.log('\n🖥️  Starting daemon...')
-  const daemonLogPath = join(runDir, 'daemon.log')
-  const daemonProc = spawn(
-    'npx',
-    ['tsx', 'src/cli/index.ts', 'daemon', 'run', '--port', String(daemonPort)],
-    {
-      cwd: PROJECT_ROOT,
-      env: {
-        ...process.env,
-        BEECODEAI_ENV: 'dev',
-        BEECODEAI_DB_PATH: dbPath,
-        PORT: String(daemonPort),
-        BEECODEAI_PORT: String(daemonPort),
-        HOST: '0.0.0.0',
-        NO_PROXY: '127.0.0.1,localhost',
-        no_proxy: '127.0.0.1,localhost',
-        BEECODEAI_RECURRING_SCHEDULER_ENABLED: '0',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
-    },
-  )
-
-  // 写 daemon log
-  const daemonLogStream = (await import('node:fs')).createWriteStream(daemonLogPath)
-  daemonProc.stdout?.pipe(daemonLogStream)
-  daemonProc.stderr?.pipe(daemonLogStream)
-
-  // 等待 daemon 就绪（daemon 启动时会自动运行 migration）
-  const ready = await waitForDaemon(daemonPort)
-  if (!ready) {
-    console.error('❌ Daemon failed to start')
-    cleanupAll(daemonProc, null)
-    process.exit(1)
-  }
-  console.log(`   ✅ Daemon ready on port ${daemonPort}`)
-
-  // 插入 seed 数据（migration 已完成，表已创建）
-  console.log('🌱 Inserting seed data...')
-  execSync(`npx tsx ${join(__dirname, 'seed.ts')} ${dbPath} --with-data`, {
-    cwd: PROJECT_ROOT,
-    stdio: 'inherit',
-    env: { ...process.env },
-  })
-
-  // 4. 启动 webapp（mode=server 时）
+  // 提升进程句柄到外层，确保所有路径都能清理
+  let daemonProc = null
   let webappProc = null
-  if (opts.mode === 'server' && webappPort) {
-    console.log('\n🌐 Starting webapp...')
-    webappProc = spawn(
-      'npm',
-      ['run', 'dev', '--', '--host', '0.0.0.0', '--port', String(webappPort)],
+
+  // 注册信号处理，确保任何退出都能清理
+  const cleanup = () => {
+    cleanupAll(daemonProc, webappProc)
+  }
+  process.on('SIGINT', cleanup)
+  process.on('SIGTERM', cleanup)
+  process.on('exit', cleanup)
+
+  try {
+    // 1. 创建空 DB（daemon 启动时会自动运行 migration）
+    console.log('📦 Creating empty DB...')
+    const dataDir = join(PROJECT_ROOT, 'data', 'acceptance', runId)
+    const dbPath = join(dataDir, 'beecodeai.db')
+    mkdirSync(dataDir, { recursive: true })
+    mkdirSync(runDir, { recursive: true })
+    execSync(`npx tsx ${join(__dirname, 'seed.ts')} ${dbPath}`, {
+      cwd: PROJECT_ROOT,
+      stdio: 'inherit',
+      env: { ...process.env },
+    })
+
+    // 2. 分配端口
+    const daemonPort = await getFreePort()
+    const webappPort = opts.mode === 'server' && !opts.skipWebapp ? await getFreePort() : null
+
+    console.log(`\n🔌 Ports:`)
+    console.log(`   Daemon: ${daemonPort}`)
+    if (webappPort) console.log(`   Webapp: ${webappPort}`)
+
+    // 3. 启动 daemon
+    console.log('\n🖥️  Starting daemon...')
+    const daemonLogPath = join(runDir, 'daemon.log')
+    daemonProc = spawn(
+      'npx',
+      ['tsx', 'src/cli/index.ts', 'daemon', 'run', '--port', String(daemonPort)],
       {
-        cwd: WEBAPP_DIR,
-        stdio: 'inherit',
+        cwd: PROJECT_ROOT,
+        env: {
+          ...process.env,
+          BEECODEAI_ENV: 'dev',
+          BEECODEAI_DB_PATH: dbPath,
+          PORT: String(daemonPort),
+          BEECODEAI_PORT: String(daemonPort),
+          HOST: '0.0.0.0',
+          NO_PROXY: '127.0.0.1,localhost',
+          no_proxy: '127.0.0.1,localhost',
+          BEECODEAI_RECURRING_SCHEDULER_ENABLED: '0',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
       },
     )
-    console.log(`   ✅ Webapp starting on port ${webappPort}`)
-  }
 
-  // 5. 输出访问地址
-  const tailscaleIp = getTailscaleIp()
-  if (tailscaleIp) {
-    console.log(`\n📍 Access URLs:`)
-    console.log(`   Daemon: http://${tailscaleIp}:${daemonPort}`)
-    if (webappPort) {
-      console.log(
-        `   Webapp: http://${tailscaleIp}:${webappPort}/?daemon=${tailscaleIp}:${daemonPort}`,
-      )
+    // 写 daemon log
+    const daemonLogStream = (await import('node:fs')).createWriteStream(daemonLogPath)
+    daemonProc.stdout?.pipe(daemonLogStream)
+    daemonProc.stderr?.pipe(daemonLogStream)
+
+    // 等待 daemon 就绪（daemon 启动时会自动运行 migration）
+    const ready = await waitForDaemon(daemonPort)
+    if (!ready) {
+      throw new Error('Daemon failed to start')
     }
-  }
+    console.log(`   ✅ Daemon ready on port ${daemonPort}`)
 
-  // 6. 跑后端 selfTest（仅 mode=test 时）
-  if (opts.mode === 'test') {
-    console.log('\n🧪 Running runtime selfTests...\n')
-    const results = []
+    // 插入 seed 数据（migration 已完成，表已创建）
+    console.log('🌱 Inserting seed data...')
+    execSync(`npx tsx ${join(__dirname, 'seed.ts')} ${dbPath} --with-data`, {
+      cwd: PROJECT_ROOT,
+      stdio: 'inherit',
+      env: { ...process.env },
+    })
 
-    try {
+    // 4. 启动 webapp（mode=server 时）
+    if (opts.mode === 'server' && webappPort) {
+      console.log('\n🌐 Starting webapp...')
+      webappProc = spawn(
+        'npm',
+        ['run', 'dev', '--', '--host', '0.0.0.0', '--port', String(webappPort)],
+        {
+          cwd: WEBAPP_DIR,
+          stdio: 'inherit',
+          detached: true,
+        },
+      )
+      console.log(`   ✅ Webapp starting on port ${webappPort}`)
+    }
+
+    // 5. 输出访问地址
+    const tailscaleIp = getTailscaleIp()
+    if (tailscaleIp) {
+      console.log(`\n📍 Access URLs:`)
+      console.log(`   Daemon: http://${tailscaleIp}:${daemonPort}`)
+      if (webappPort) {
+        console.log(
+          `   Webapp: http://${tailscaleIp}:${webappPort}/?daemon=${tailscaleIp}:${daemonPort}`,
+        )
+      }
+    }
+
+    // 6. 跑后端 selfTest（仅 mode=test 时）
+    if (opts.mode === 'test') {
+      console.log('\n🧪 Running runtime selfTests...\n')
+      const results = []
+
       for (const { runtime, agentId } of RUNTIME_AGENTS) {
         console.log(`--- [${runtime}] testing ${agentId} ---`)
         const start = Date.now()
@@ -319,32 +331,22 @@ async function main() {
       writeFileSync(reportPath, JSON.stringify({ runId, results, timestamp: Date.now() }, null, 2))
       console.log(`\n📄 Report: ${reportPath}`)
       console.log(`📄 Daemon log: ${daemonLogPath}`)
-    } finally {
-      // 清理 daemon
-      cleanupAll(daemonProc, null)
       console.log('\n✅ Done')
     }
-  }
 
-  // 7. mode=server 时保持运行
-  if (opts.mode === 'server') {
-    console.log('\n⏳ Press Ctrl+C to stop...')
-    process.on('SIGINT', () => {
-      console.log('\n🛑 Stopping...')
-      cleanupAll(daemonProc, webappProc)
-      process.exit(0)
-    })
-    process.on('SIGTERM', () => {
-      cleanupAll(daemonProc, webappProc)
-      process.exit(0)
-    })
-    // 保持运行
-    await new Promise(() => {})
+    // 7. mode=server 时保持运行
+    if (opts.mode === 'server') {
+      console.log('\n⏳ Press Ctrl+C to stop...')
+      // 保持运行直到被信号中断
+      await new Promise(() => {})
+    }
+  } finally {
+    // 确保清理所有子进程
+    cleanup()
   }
 }
 
 main().catch((err) => {
   console.error('Fatal:', err)
-  // 确保清理所有子进程
   process.exit(1)
 })
