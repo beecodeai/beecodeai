@@ -3,11 +3,19 @@
  *
  * 被测：src/services/real-bin.ts 的 resolveRealBin(tool, { binDir, pathEnv })
  */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { resolveRealBin } from '../../src/services/real-bin'
+import { resolveRealBin, writeRealBinCache } from '../../src/services/real-bin'
 
 let root: string
 let binDir: string
@@ -113,5 +121,69 @@ describe('resolveRealBin', () => {
     // 不创建任何可执行文件，所有目录里都没有该工具
     const pathEnv = [binDir].join(delimiter)
     expect(resolveRealBin('git', { binDir, pathEnv })).toBeNull()
+  })
+})
+
+describe('writeRealBinCache', () => {
+  it('将真实二进制路径写入 .real-{tool} 缓存文件', () => {
+    const cacheDir = join(root, 'cache-bin')
+    mkdirSync(cacheDir)
+    // binDir 放 wrapper，realDir 放真实二进制
+    putGuardWrapper(binDir, 'git')
+    putGuardWrapper(binDir, 'gh')
+    const realGit = putExecutable(realDir, 'git')
+    const realGh = putExecutable(realDir, 'gh')
+    const pathEnv = [binDir, realDir].join(delimiter)
+
+    writeRealBinCache({ binDir: cacheDir, pathEnv })
+
+    // 验证缓存文件内容
+    expect(existsSync(`${cacheDir}/.real-git`)).toBe(true)
+    expect(readFileSync(`${cacheDir}/.real-git`, 'utf8').trim()).toBe(realGit)
+    expect(existsSync(`${cacheDir}/.real-gh`)).toBe(true)
+    expect(readFileSync(`${cacheDir}/.real-gh`, 'utf8').trim()).toBe(realGh)
+  })
+
+  it('工具不存在时不写缓存文件', () => {
+    const cacheDir = join(root, 'cache-bin2')
+    mkdirSync(cacheDir)
+    const pathEnv = [binDir, realDir].join(delimiter)
+    // 任何工具都不存在于 pathEnv 中
+
+    writeRealBinCache({ binDir: cacheDir, pathEnv })
+
+    // 四个工具的缓存都不应存在
+    expect(existsSync(`${cacheDir}/.real-git`)).toBe(false)
+    expect(existsSync(`${cacheDir}/.real-gh`)).toBe(false)
+    expect(existsSync(`${cacheDir}/.real-glab`)).toBe(false)
+    expect(existsSync(`${cacheDir}/.real-mcporter`)).toBe(false)
+  })
+
+  it('不把 guard wrapper 路径写入缓存', () => {
+    const cacheDir = join(root, 'cache-bin3')
+    mkdirSync(cacheDir)
+    // 所有目录都只有 wrapper，没有真实二进制
+    putGuardWrapper(binDir, 'git')
+    putGuardWrapper(otherBinDir, 'git')
+    const pathEnv = [binDir, otherBinDir].join(delimiter)
+
+    writeRealBinCache({ binDir: cacheDir, pathEnv })
+
+    // resolveRealBin 返回 null（全是 wrapper），不应写缓存
+    expect(existsSync(`${cacheDir}/.real-git`)).toBe(false)
+  })
+
+  it('多 wrapper 共存时写入真实路径而非任何 wrapper', () => {
+    const cacheDir = join(root, 'cache-bin4')
+    mkdirSync(cacheDir)
+    putGuardWrapper(binDir, 'gh')
+    putGuardWrapper(otherBinDir, 'gh') // 另一个 daemon 实例的 wrapper
+    const realGh = putExecutable(realDir, 'gh')
+    const pathEnv = [binDir, otherBinDir, realDir].join(delimiter)
+
+    writeRealBinCache({ binDir: cacheDir, pathEnv })
+
+    expect(existsSync(`${cacheDir}/.real-gh`)).toBe(true)
+    expect(readFileSync(`${cacheDir}/.real-gh`, 'utf8').trim()).toBe(realGh)
   })
 })

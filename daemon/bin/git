@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
-# command guard wrapper — 拦截危险的 git 命令（防 Agent 误操作）
-#
-# 调 `beecodeai internal guard git` 做 argv 语义判断：
-#   放行 → stdout 返回真实二进制路径，exec 之
-#   拦截 → exit 126；guard 自身错误 → exit 127（`|| exit $?` 透传）
-#
-# 真实二进制查找由 guard 用 which 排除本目录（BIN_DIR）完成，避免递归。
+# git guard wrapper
+# - push 命令 → Node.js 安全检查（force push / 主干直推拦截）
+# - 其他命令 → 读缓存 exec 真实 git（<1ms）
+# 缓存文件 bin/.real-git 由 daemon 启动时写入
 set -euo pipefail
-REAL="$(beecodeai internal guard git -- "$@")" || exit $?
-exec "$REAL" "$@"
+
+# 危险判定：扫描非 flag 参数，精确匹配 "push"
+NEED_GUARD=0
+for a; do
+  case "$a" in
+    -*) continue ;;
+    push) NEED_GUARD=1; break ;;
+  esac
+done
+
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard git -- "$@")" || exit $?; exec "$REAL" "$@"; }
+
+CACHE="$(dirname "$0")/.real-git"
+[ -r "$CACHE" ] || { echo "guard: $CACHE missing" >&2; exit 127; }
+exec "$(cat "$CACHE")" "$@"
