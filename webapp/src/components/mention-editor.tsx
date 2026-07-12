@@ -13,6 +13,31 @@ import { type Editor, EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 
+/**
+ * 扩展 Mention 注册 `category` 属性。
+ *
+ * 默认 Mention 只声明 id + label，category 在 ProseMirror 的 JSON ↔ Node
+ * 转换中会被丢弃。serializeToMarkdown 依赖它区分 mention://agent vs
+ * mention://data-source，丢失后 fallback 为 'agent'，导致数据源引用变成
+ * agent 引用——表现在后端：extractMentionedDataSourceIds 永远找不到任何
+ * 数据源引用；handleCommentCreate 不调用 materializeDataSources，Agent
+ * 上下文里不出现 <data-source> 节点，数据源完全不可见。
+ */
+export const CustomMention = Mention.extend({
+  addAttributes() {
+    return {
+      ...(this.parent?.() as Record<string, unknown>),
+      category: {
+        default: 'agent',
+        parseHTML: (el: HTMLElement) => el.getAttribute('data-category'),
+        renderHTML: (attrs: Record<string, unknown>) => ({
+          'data-category': attrs.category,
+        }),
+      },
+    }
+  },
+})
+
 // --- Types ---
 
 export interface MentionEditorProps {
@@ -189,7 +214,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
     const editor = useEditor({
       extensions: [
         StarterKit,
-        Mention.configure({
+        CustomMention.configure({
           HTMLAttributes: {
             class: 'mention-chip',
           },

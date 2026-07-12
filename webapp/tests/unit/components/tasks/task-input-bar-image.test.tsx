@@ -56,8 +56,12 @@ vi.mock('@/components/mention-editor.js', () => {
 
 // ── Mock SDK client ──
 const mockUpload = vi.fn()
+const mockDataSourceList = vi.fn().mockResolvedValue([])
 vi.mock('@/services/agent-client.js', () => ({
-  getClient: () => ({ upload: { upload: mockUpload } }),
+  getClient: () => ({
+    upload: { upload: mockUpload },
+    dataSource: { list: mockDataSourceList },
+  }),
 }))
 vi.mock('@/services/stage-store.js', () => ({
   useStageStore: () => ({ stages: [], fetchStages: vi.fn() }),
