@@ -15,6 +15,7 @@
 
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { buildSystemPrompt } from '../../services/system-prompt'
+import { taskRoot } from '../../services/task-paths'
 import {
   DEFAULT_RUNTIME_CAPABILITIES,
   type IRuntime,
@@ -88,13 +89,26 @@ export class KimiCodeRuntime implements IRuntime {
     // 显式传 model 会导致 SDK 按 model alias 查找 config.models（找不到则报错
     // "Model xxx is not configured in config.toml"）。
 
+    // SAFETY: 通过 harness 内部 rpc.core.getKaos() 获取 SDK Kaos 实例，
+    // 使用 withEnv 注入 per-session BEECODEAI_TASK_DIR，不污染 process.env。
+    // KimiHarness.rpc 在 SDK 类型声明中标记为 private，JS 运行时是普通字段。
+    // getKaos 返回 SDK 内部缓存的 LocalKaos 实例（惰性创建、全局复用）。
+    const rawRpc = (harness as unknown as Record<string, unknown>).rpc as {
+      core: { getKaos(): Promise<{ withEnv(env: Record<string, string>): unknown }> }
+    }
+    const baseKaos = await rawRpc.core.getKaos()
+    // biome-ignore lint/suspicious/noExplicitAny: Kaos 类型未从 SDK 导出，any 是唯一可行的中间类型
+    const sessionKaos: any = opts.taskId
+      ? baseKaos.withEnv({ BEECODEAI_TASK_DIR: taskRoot(opts.taskId) })
+      : baseKaos
+
     // resume 分支：daemon 重启后 session 已在磁盘存在，必须走 resumeSession
     // 恢复（SDK 字段名是 `id`，非 `sessionId`）。若 resume 失败（如 session 文件
     // 损坏），fallback 到 createSession 保活（丢历史），与 CodeBuddyRuntime 一致。
     let session: unknown
     if (opts.isResume) {
       try {
-        session = await harness.resumeSession({ id: opts.sessionId })
+        session = await harness.resumeSession({ id: opts.sessionId, kaos: sessionKaos })
       } catch (err) {
         console.warn(
           `KimiCodeRuntime: resumeSession failed (sessionId=${opts.sessionId}), ` +
@@ -105,6 +119,7 @@ export class KimiCodeRuntime implements IRuntime {
           id: opts.sessionId, // daemon sessionId = Kimi session id（canResume 对齐）
           workDir: opts.workdir,
           permission: 'yolo',
+          kaos: sessionKaos,
         })
       }
     } else {
@@ -112,6 +127,7 @@ export class KimiCodeRuntime implements IRuntime {
         id: opts.sessionId, // daemon sessionId = Kimi session id（canResume 对齐）
         workDir: opts.workdir,
         permission: 'yolo',
+        kaos: sessionKaos,
       })
     }
 
