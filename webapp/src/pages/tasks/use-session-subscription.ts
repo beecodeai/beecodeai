@@ -96,7 +96,7 @@ export function useSessionSubscription({
       updateSessionState(sid, { messagesError: null })
 
       // daemon 默认 limit=50，需自动翻页拉全量（不扩 UI 分页）。
-      const allRows: Array<{ seq: number; contentType: string; content: unknown }> = []
+      const seen = new Map<number, unknown>()
       let firstSnapshotSeq = 0
       let beforeSeq: number | undefined
       let totalRows = 0
@@ -106,13 +106,21 @@ export function useSessionSubscription({
         const pageRows = res?.messages ?? []
         totalRows += pageRows.length
         if (firstSnapshotSeq === 0) firstSnapshotSeq = res?.snapshotSeq ?? 0
-        allRows.push(...pageRows)
+        // 按 seq 去重（翻页锚点正确时无需，兜底异常重叠页不污染 UI）
+        for (const r of pageRows) {
+          if (!seen.has(r.seq)) seen.set(r.seq, r)
+        }
         if (!res?.hasMore || pageRows.length === 0) break
-        // 用已收集的最小 seq 翻更早页（store 按 seq 降序返回）
-        beforeSeq = pageRows[pageRows.length - 1].seq
+        // store 返回 **seq 升序**，取本页最小 seq 作为下一页 beforeSeq 锚点
+        beforeSeq = pageRows[0].seq
       }
 
-      // 按 seq 升序排列（store 返回降序）；解包后仅 contentType==='sdk_message' 进 chat
+      const allRows = [...seen.values()] as Array<{
+        seq: number
+        contentType: string
+        content: unknown
+      }>
+      // 按 seq 升序排列，解包后仅 contentType==='sdk_message' 进 chat
       allRows.sort((a, b) => a.seq - b.seq)
       const sdkMessages = allRows
         .filter((r) => r.contentType === 'sdk_message')

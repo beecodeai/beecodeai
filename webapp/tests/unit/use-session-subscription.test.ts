@@ -481,17 +481,18 @@ describe('useSessionSubscription', () => {
     })
 
     it('自动翻页拉全量：多页 history 汇总后用首包 snapshotSeq 作为锚点', async () => {
-      // 模拟两页 history：最新页（seq 51-55, hasMore=true），旧页（seq 46-50）
+      // 模拟两页 ascending history：最新页 seq 51-55 (asc)，旧页 seq 46-50 (asc)
+      // daemon 真实返回是 seq 升序
       mockGetMessages
         .mockResolvedValueOnce({
           messages: Array.from({ length: 5 }, (_, i) => ({
             sessionId: 's-active',
             runtimeType: 'claude',
-            seq: 55 - i,
+            seq: 51 + i,
             kind: 'normalized' as const,
             contentType: 'sdk_message' as const,
             refSeq: null,
-            content: { uuid: `m-${55 - i}` },
+            content: { uuid: `m-${51 + i}` },
             createdAt: Date.now(),
           })),
           snapshotSeq: 55,
@@ -501,11 +502,11 @@ describe('useSessionSubscription', () => {
           messages: Array.from({ length: 5 }, (_, i) => ({
             sessionId: 's-active',
             runtimeType: 'claude',
-            seq: 50 - i,
+            seq: 46 + i,
             kind: 'normalized' as const,
             contentType: 'sdk_message' as const,
             refSeq: null,
-            content: { uuid: `m-${50 - i}` },
+            content: { uuid: `m-${46 + i}` },
             createdAt: Date.now(),
           })),
           snapshotSeq: 50,
@@ -532,11 +533,16 @@ describe('useSessionSubscription', () => {
         expect(result.current.loadPhase).toBe('ws-subscribe')
       })
 
-      // 两页共 10 条消息都已解包
+      // 首请求不传 beforeSeq
+      expect(mockGetMessages).toHaveBeenNthCalledWith(1, { sessionId: 's-active' })
+      // 第二请求传首包最小 seq（51）作为 beforeSeq
+      expect(mockGetMessages).toHaveBeenNthCalledWith(2, { sessionId: 's-active', beforeSeq: 51 })
+
+      // 两页共 10 条消息都已解包，无重复
       const stored = useSessionStore.getState().messages['s-active']
       expect(stored).toHaveLength(10)
-      // 首包有最新页的 seq，末条是 seq 46（按 seq 升序后第一条最小）
       expect((stored[0] as { uuid: string }).uuid).toBe('m-46')
+      expect((stored[9] as { uuid: string }).uuid).toBe('m-55')
 
       // 锚点用首包 snapshotSeq=55，不被最后一页覆盖
       expect(useSessionStore.getState().lastSeq['s-active']).toBe(55)
@@ -547,26 +553,26 @@ describe('useSessionSubscription', () => {
     })
 
     it('自动翻页拉全量：3 页 history 全拉取', async () => {
-      // 模拟 3 页：seq 91-100, seq 81-90, seq 71-80
+      // 模拟 3 页 ascending：seq 91-100, seq 81-90, seq 71-80
       const makePage = (start: number, hasMore: boolean) => ({
         messages: Array.from({ length: 10 }, (_, i) => ({
           sessionId: 's-active',
           runtimeType: 'claude',
-          seq: start - i,
+          seq: start + i,
           kind: 'normalized' as const,
           contentType: 'sdk_message' as const,
           refSeq: null,
-          content: { uuid: `m-${start - i}` },
+          content: { uuid: `m-${start + i}` },
           createdAt: Date.now(),
         })),
-        snapshotSeq: start,
+        snapshotSeq: start + 9,
         hasMore,
       })
 
       mockGetMessages
-        .mockResolvedValueOnce(makePage(100, true))
-        .mockResolvedValueOnce(makePage(90, true))
-        .mockResolvedValueOnce(makePage(80, false))
+        .mockResolvedValueOnce(makePage(91, true))
+        .mockResolvedValueOnce(makePage(81, true))
+        .mockResolvedValueOnce(makePage(71, false))
 
       let finishWs!: () => void
       const deferred = new Promise<void>((r) => {
@@ -587,6 +593,11 @@ describe('useSessionSubscription', () => {
       await vi.waitFor(() => {
         expect(result.current.loadPhase).toBe('ws-subscribe')
       })
+
+      // 验证 beforeSeq 链：首请求无 beforeSeq，其后传每页最小 seq
+      expect(mockGetMessages).toHaveBeenNthCalledWith(1, { sessionId: 's-active' })
+      expect(mockGetMessages).toHaveBeenNthCalledWith(2, { sessionId: 's-active', beforeSeq: 91 })
+      expect(mockGetMessages).toHaveBeenNthCalledWith(3, { sessionId: 's-active', beforeSeq: 81 })
 
       const stored = useSessionStore.getState().messages['s-active']
       expect(stored).toHaveLength(30)
