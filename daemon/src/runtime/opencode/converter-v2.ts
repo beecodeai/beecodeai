@@ -243,7 +243,7 @@ function convertToolFailed(data?: Record<string, unknown>): ConvertV2Result {
  * 终步 finish 值：这些值表示当前 step 是 turn 的最后一步（模型已完成，不再调工具）。
  * 来源：Vercel AI SDK LanguageModelV3FinishReason（opencode 通过 @ai-sdk/anthropic 透传）。
  */
-const TERMINAL_FINISH_VALUES = new Set(['stop', 'length', 'content-filter', 'error'])
+const TERMINAL_FINISH_VALUES = new Set(['stop', 'length', 'content-filter'])
 
 function convertStepEnded(data?: Record<string, unknown>): ConvertV2Result {
   const finish = data?.finish as string | undefined
@@ -251,6 +251,20 @@ function convertStepEnded(data?: Record<string, unknown>): ConvertV2Result {
   // 'tool-calls' → 中间步，turn 未结束
   if (finish === 'tool-calls') {
     return { messages: [], turnEnded: false, sessionDead: false }
+  }
+
+  // 'error' → 终步，但语义是错误完成（模型/Provider 以 error finish 结束）
+  if (finish === 'error') {
+    const errorMsg = (data?.error as Record<string, unknown> | undefined)?.message as
+      | string
+      | undefined
+    return {
+      messages: [
+        { type: 'result', status: 'error', text: errorMsg || 'Model finished with error' },
+      ],
+      turnEnded: true,
+      sessionDead: false,
+    }
   }
 
   // 已知终步值 → 正常结束

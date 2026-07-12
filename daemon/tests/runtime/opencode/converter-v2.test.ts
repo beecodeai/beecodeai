@@ -142,10 +142,13 @@ describe('convertV2Event — step.ended finish 判定', () => {
     expect(result.messages[0].type).toBe('result')
   })
 
-  it("finish='error' → 终步", () => {
+  it("finish='error' → 终步，status=error", () => {
     const result = convertV2Event(stepEndedEvent('error'))
     expect(result.turnEnded).toBe(true)
+    expect(result.sessionDead).toBe(false)
     expect(result.messages[0].type).toBe('result')
+    expect(result.messages[0].status).toBe('error')
+    expect(result.messages[0].text).toBeTruthy()
   })
 })
 
