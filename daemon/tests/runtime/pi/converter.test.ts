@@ -7,15 +7,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   type PiEvent,
+  type PiModelInfo,
   piEventToRuntimeMessages,
-  setCurrentModelInfo,
 } from '../../../src/runtime/pi/converter'
 
 describe('piEventToRuntimeMessages', () => {
   describe('agent_start → init', () => {
+    const modelInfo: PiModelInfo = { provider: 'deepseek', modelId: 'deepseek-v4-pro' }
+
     it('映射为 init 消息（带 model）', () => {
-      setCurrentModelInfo('deepseek', 'deepseek-v4-pro')
-      const result = piEventToRuntimeMessages({ type: 'agent_start' })
+      const result = piEventToRuntimeMessages({ type: 'agent_start' }, modelInfo)
       expect(result).toHaveLength(1)
       expect(result[0]).toEqual({
         type: 'init',
@@ -25,7 +26,6 @@ describe('piEventToRuntimeMessages', () => {
     })
 
     it('无 model info 时 model 为空字符串', () => {
-      setCurrentModelInfo('', '')
       const result = piEventToRuntimeMessages({ type: 'agent_start' })
       expect(result[0]!.model).toBe('')
     })

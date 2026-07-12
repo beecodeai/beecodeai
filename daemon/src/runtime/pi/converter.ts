@@ -102,24 +102,26 @@ export type PiEvent =
 
 // ─── 转换逻辑 ──────────────────────────────────────────────────────
 
-/** 当前 session 的模型信息（在创建 session 时设置，用于 init 消息） */
-let currentModelInfo: { provider: string; modelId: string } = { provider: '', modelId: '' }
-
-/** 设置当前模型信息（在 PiRuntime.createSession 时调用） */
-export function setCurrentModelInfo(provider: string, modelId: string): void {
-  currentModelInfo = { provider, modelId }
+/** 模型信息（由 PiRuntimeSession 传入，避免全局可变状态导致并发串扰） */
+export interface PiModelInfo {
+  provider: string
+  modelId: string
 }
 
 /**
  * 将单个 Pi 事件转换为 0..N 条 RuntimeMessage。
+ *
+ * @param event Pi AgentSessionEvent
+ * @param modelInfo 可选，用于 init 消息的 model 字段
  */
-export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
+export function piEventToRuntimeMessages(
+  event: PiEvent,
+  modelInfo?: PiModelInfo,
+): RuntimeMessage[] {
   switch (event.type) {
     case 'agent_start': {
       // agent_start 携带 session 启动信息
-      const model = currentModelInfo.modelId
-        ? `${currentModelInfo.provider}/${currentModelInfo.modelId}`
-        : ''
+      const model = modelInfo?.modelId ? `${modelInfo.provider}/${modelInfo.modelId}` : ''
       return [{ type: 'init', session_id: '', model }]
     }
 

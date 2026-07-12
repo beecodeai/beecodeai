@@ -15,7 +15,6 @@ import { parseModelWithContextWindow } from '../../services/model-utils'
 import { buildRuntimeEnv } from '../../services/runtime-env'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
-import { setCurrentModelInfo } from './converter'
 import { PiRuntimeSession } from './PiRuntimeSession'
 
 // ─── Pi CLI 路径 ────────────────────────────────────────────────────
@@ -274,9 +273,6 @@ export class PiRuntime implements IRuntime {
     const modelInfo = this.resolveModel(opts.providerEnv)
     const cliPath = getPiCliPath()
 
-    // 设置 converter 的 model info（用于 agent_start → init 消息）
-    setCurrentModelInfo(modelInfo.provider, modelInfo.modelId)
-
     // 使用统一的 runtime env 构建（buildRuntimeEnv 做4件事）：
     // 1. 排除外层身份 env（防串扰）
     // 2. 注入 provider extra env
@@ -322,7 +318,7 @@ export class PiRuntime implements IRuntime {
     // 资源管控：spawn 后立即 attachPid（fail-closed）
     if (opts.resourceScope) {
       try {
-        opts.resourceScope.attachPid(child.pid)
+        await opts.resourceScope.attachPid(child.pid)
         console.log(`[pi:runtime] attached pid=${child.pid} to session cgroup`)
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
@@ -336,7 +332,8 @@ export class PiRuntime implements IRuntime {
       }
     }
 
-    return new PiRuntimeSession(opts.sessionId, child, child.pid)
+    const sessionModelInfo = { provider: modelInfo.provider, modelId: modelInfo.modelId }
+    return new PiRuntimeSession(opts.sessionId, child, child.pid, sessionModelInfo)
   }
 
   // ─── 模型解析 ────────────────────────────────────────────────────

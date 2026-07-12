@@ -11,7 +11,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
 import { toSDKMessage } from '../types'
-import { type PiEvent, piEventToRuntimeMessages } from './converter'
+import { type PiEvent, type PiModelInfo, piEventToRuntimeMessages } from './converter'
 
 // ─── PiChildProcess 精简类型 ────────────────────────────────────────
 
@@ -45,10 +45,13 @@ export class PiRuntimeSession implements IRuntimeSession {
   private unsubscribe: (() => void) | null = null
   private deathError: unknown | null = null
 
-  constructor(sessionId: string, child: PiChildProcess, pid: number) {
+  private readonly modelInfo: PiModelInfo | undefined
+
+  constructor(sessionId: string, child: PiChildProcess, pid: number, modelInfo?: PiModelInfo) {
     this.sessionId = sessionId
     this.child = child
     this.pid = pid
+    this.modelInfo = modelInfo
 
     this.unsubscribe = this.child.onEvent((event: unknown) => {
       this.handlePiEvent(event as PiEvent)
@@ -155,7 +158,7 @@ export class PiRuntimeSession implements IRuntimeSession {
 
   private handlePiEvent(event: PiEvent): void {
     try {
-      const messages = piEventToRuntimeMessages(event)
+      const messages = piEventToRuntimeMessages(event, this.modelInfo)
 
       // 跟踪状态
       switch (event.type) {
