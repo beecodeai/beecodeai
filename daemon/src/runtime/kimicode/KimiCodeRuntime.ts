@@ -14,6 +14,7 @@
  */
 
 import { parseModelWithContextWindow } from '../../services/model-utils'
+import { buildBeecodeaiContextEnv } from '../../services/session-path'
 import {
   DEFAULT_RUNTIME_CAPABILITIES,
   type IRuntime,
@@ -44,6 +45,12 @@ export class KimiCodeRuntime implements IRuntime {
     const { createKimiHarness } = await import('@botiverse/kimi-code-sdk')
 
     // 桥接 daemon provider env → Kimi SDK env（同一同步段，无 await）
+    // KimiCode 是进程内 runtime，shell 子进程继承 process.env，需要注入 task context
+    const ctxEnv = buildBeecodeaiContextEnv({ agentId: opts.agentId, taskId: opts.taskId })
+    for (const [key, value] of Object.entries(ctxEnv)) {
+      process.env[key] = value
+    }
+
     if (env.ANTHROPIC_AUTH_TOKEN) {
       process.env.KIMI_MODEL_PROVIDER_TYPE = 'anthropic'
       process.env.KIMI_MODEL_API_KEY = env.ANTHROPIC_AUTH_TOKEN
