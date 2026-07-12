@@ -31,11 +31,26 @@ const mockResumeSession = vi.fn().mockResolvedValue(makeKimiSession())
 const mockListSessions = vi.fn().mockResolvedValue([])
 const mockHarnessClose = vi.fn()
 
+const mockBaseKaos = {
+  withEnv: vi.fn().mockImplementation((_env: Record<string, string>) => ({
+    ...mockBaseKaos,
+    withEnv: vi.fn().mockImplementation((_nextEnv: Record<string, string>) => ({
+      ...mockBaseKaos,
+    })),
+  })),
+}
+const mockGetKaos = vi.fn().mockResolvedValue(mockBaseKaos)
+
 const mockCreateKimiHarness = vi.fn().mockReturnValue({
   createSession: mockCreateSession,
   resumeSession: mockResumeSession,
   listSessions: mockListSessions,
   close: mockHarnessClose,
+  rpc: {
+    core: {
+      getKaos: mockGetKaos,
+    },
+  },
 })
 
 vi.mock('@botiverse/kimi-code-sdk', () => ({
@@ -286,8 +301,8 @@ describe('KimiCodeRuntime.createSession', () => {
 
     await runtime.createSession({ ...baseOpts, providerEnv, isResume: true })
 
-    // resumeSession 用 { id } 传参（SDK 字段名是 id，不是 sessionId）
-    expect(mockResumeSession).toHaveBeenCalledWith({ id: 'test-session' })
+    // resumeSession 用 { id } 传参（SDK 字段名是 id，不是 sessionId），同时携带 kaos
+    expect(mockResumeSession).toHaveBeenCalledWith(expect.objectContaining({ id: 'test-session' }))
     expect(mockResumeSession).toHaveBeenCalledTimes(1)
     // 不应新建 session
     expect(mockCreateSession).not.toHaveBeenCalled()
