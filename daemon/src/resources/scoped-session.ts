@@ -59,25 +59,17 @@ export class ScopedRuntimeSession implements IRuntimeSession {
   }
 
   async close(): Promise<void> {
-    const graceMs = getSessionCloseGraceMs()
-    let timer: ReturnType<typeof setTimeout> | undefined
-
-    const timeoutPromise = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, graceMs)
-      if (timer && typeof timer.unref === 'function') {
-        timer.unref()
-      }
+    // 先发关闭信号（不等待返回——各 runtime close 实现差异大，
+    // 有些同步返回（Claude inbox.close()），有些异步等待，
+    // 统一靠下面的 graceMs 保证进程有足够时间自然退出）
+    this.inner.close().catch(() => {
+      /* intentionally swallow — best-effort close signal */
     })
 
-    // Catch rejected inner.close() to prevent unhandledRejection
-    // when Promise.race discards the losing promise
-    const innerClose = this.inner.close().catch(() => {
-      /* intentionally swallow — promise discarded by race */
-    })
+    // 等 graceMs 让进程自然退出（默认 3s），避免 cleanup 中的
+    // scope.kill() 在进程还没退出时就发 SIGKILL 导致误报 error
+    await new Promise<void>((resolve) => setTimeout(resolve, getSessionCloseGraceMs()))
 
-    await Promise.race([innerClose, timeoutPromise])
-
-    if (timer) clearTimeout(timer)
     await this.cleanup()
   }
 
