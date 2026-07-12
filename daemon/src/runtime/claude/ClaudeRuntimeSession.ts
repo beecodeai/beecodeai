@@ -78,6 +78,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession: messages() ─────────────────────────────────
 
   async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
+    let initYielded = false
     try {
       for await (const msg of this.query) {
         const m = msg as { type: string; subtype?: string }
@@ -91,15 +92,24 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
           this._lastTurnAt = Date.now()
         }
 
-        // thinking_tokens are SDK-internal token budget telemetry (~99% of
-        // message volume, emitted every 2-3s).  Keep raw for auditing but
+        // Internal telemetry / lifecycle events: keep raw for auditing,
         // skip normalized — they are never user-visible content.
-        // This filter lives in the Runtime adapter so that sink-factory
-        // (the shared message pipeline) stays free of runtime-specific
-        // knowledge about individual message subtypes.
-        if (m.type === 'system' && m.subtype === 'thinking_tokens') {
-          yield { raw: msg, normalized: [] }
-          continue
+        // Filters live here so sink-factory stays runtime-agnostic.
+        if (m.type === 'system') {
+          if (m.subtype === 'thinking_tokens') {
+            yield { raw: msg, normalized: [] }
+            continue
+          }
+          // init: only first occurrence is meaningful, subsequent turns repeat it
+          if (m.subtype === 'init') {
+            if (initYielded) continue
+            initYielded = true
+          }
+          // task_started / task_notification: redundant with ToolUseBlock + user.tool_result
+          if (m.subtype === 'task_started' || m.subtype === 'task_notification') {
+            yield { raw: msg, normalized: [] }
+            continue
+          }
         }
 
         yield { raw: msg, normalized: [msg] }

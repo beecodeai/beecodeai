@@ -58,17 +58,28 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession: messages() ──────────────────────────────
 
   async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
+    let initYielded = false
     for await (const msg of this.query) {
       const qmsg = msg
 
-      // thinking_tokens are SDK-internal token budget telemetry.
-      // Keep raw for auditing, skip normalized (not user-visible).
-      // Filter lives in the Runtime adapter so sink-factory stays
-      // free of runtime-specific knowledge.
+      // Internal telemetry / lifecycle events: keep raw for auditing,
+      // skip normalized — they are never user-visible content.
       const m = qmsg as { type?: string; subtype?: string }
-      if (m.type === 'system' && m.subtype === 'thinking_tokens') {
-        yield { raw: qmsg, normalized: [] }
-        continue
+      if (m.type === 'system') {
+        if (m.subtype === 'thinking_tokens') {
+          yield { raw: qmsg, normalized: [] }
+          continue
+        }
+        // init: only first occurrence is meaningful
+        if (m.subtype === 'init') {
+          if (initYielded) continue
+          initYielded = true
+        }
+        // task_started / task_notification: redundant with ToolUseBlock + user.tool_result
+        if (m.subtype === 'task_started' || m.subtype === 'task_notification') {
+          yield { raw: qmsg, normalized: [] }
+          continue
+        }
       }
 
       yield { raw: qmsg, normalized: [qmsg as unknown as SDKMessage] }
