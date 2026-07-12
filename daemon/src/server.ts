@@ -59,6 +59,7 @@ import { GooseRuntime } from './runtime/goose/GooseRuntime'
 import { getRuntimeManager } from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
+import { PiRuntime } from './runtime/pi/PiRuntime'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
 import { writeRealBinCache } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
@@ -199,6 +200,12 @@ export class AgentServer {
       console.log('[server] Registered KimiCodeRuntime to RuntimeManager')
     } catch (e) {
       console.warn('[server] Failed to register KimiCodeRuntime:', e)
+    }
+    try {
+      getRuntimeManager().register(new PiRuntime())
+      console.log('[server] Registered PiRuntime to RuntimeManager')
+    } catch (e) {
+      console.warn('[server] Failed to register PiRuntime:', e)
     }
 
     const app = buildApp({

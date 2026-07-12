@@ -1,0 +1,220 @@
+/**
+ * PiRuntimeSession — IRuntimeSession 的 Pi RPC 子进程实现
+ *
+ * 通过 PiChildProcess（daemon 自己 spawn）与 Pi CLI 子进程通信（JSONL on stdin/stdout）。
+ * 使用事件队列模式：child.onEvent() → converter → RuntimeOutput → pushQueue
+ * messages() 从队列拉取。
+ *
+ * 状态机：idle → turn-running → idle（turn 结束）或 closing → dead
+ */
+
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
+import { toSDKMessage } from '../types'
+import { type PiEvent, piEventToRuntimeMessages } from './converter'
+
+// ─── PiChildProcess 精简类型 ────────────────────────────────────────
+
+interface PiChildProcess {
+  pid: number
+  readyPromise: Promise<void>
+  send(command: Record<string, unknown>, timeoutMs?: number): Promise<unknown>
+  sendFireAndForget(command: Record<string, unknown>): void
+  onEvent(listener: (event: unknown) => void): () => void
+  onExit(listener: (code: number | null, signal: string | null) => void): void
+  stop(): Promise<void>
+}
+
+// ─── 队列条目 ──────────────────────────────────────────────────────
+
+interface QueueEntry {
+  output: RuntimeOutput
+}
+
+// ─── PiRuntimeSession ──────────────────────────────────────────────
+
+export class PiRuntimeSession implements IRuntimeSession {
+  readonly sessionId: string
+  readonly pid: number
+  private readonly child: PiChildProcess
+  private outQueue: QueueEntry[] = []
+  private pullWaiter: ((r: IteratorResult<RuntimeOutput>) => void) | null = null
+  private queueClosed = false
+  private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
+  private _closing = false
+  private unsubscribe: (() => void) | null = null
+  private deathError: unknown | null = null
+
+  constructor(sessionId: string, child: PiChildProcess, pid: number) {
+    this.sessionId = sessionId
+    this.child = child
+    this.pid = pid
+
+    this.unsubscribe = this.child.onEvent((event: unknown) => {
+      this.handlePiEvent(event as PiEvent)
+    })
+  }
+
+  // ─── IRuntimeSession: prompt() ──────────────────────────────────
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    if (this._closing || this._status === 'dead') {
+      const reason: 'session-closing' | 'session-dead' =
+        this._status === 'dead' ? 'session-dead' : 'session-closing'
+      return { disposition: 'dropped', reason }
+    }
+
+    const wasIdle = this._status === 'idle'
+
+    try {
+      if (wasIdle) {
+        // 空闲 → 起新 turn：发 prompt 命令
+        this._status = 'turn-running'
+        await this.child.send({ type: 'prompt', message: input.text })
+        return { disposition: 'started-turn' }
+      }
+      // turn-running → steer（Pi 的 prompt 和 steer 是不同的命令）
+      await this.child.send({ type: 'steer', message: input.text })
+      return { disposition: 'steered-turn' }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      this.markDead(message)
+      return { disposition: 'failed', reason: message }
+    }
+  }
+
+  // ─── IRuntimeSession: messages() ────────────────────────────────
+
+  async *messages(): AsyncGenerator<RuntimeOutput> {
+    try {
+      while (true) {
+        if (this.outQueue.length > 0) {
+          yield this.outQueue.shift()!.output
+          continue
+        }
+        if (this.queueClosed) {
+          if (this.deathError !== null) throw this.deathError
+          return
+        }
+
+        const result = await new Promise<IteratorResult<RuntimeOutput>>((r) => {
+          this.pullWaiter = r
+        })
+        if (result.done) {
+          if (this.deathError !== null) throw this.deathError
+          return
+        }
+        yield result.value
+      }
+    } finally {
+      // cleanup: 消费者 break 或 throw 后清理资源
+      this.unsubscribe?.()
+      this.unsubscribe = null
+      this.outQueue.length = 0
+      this.closeQueue()
+      try {
+        await this.child.stop()
+      } catch {
+        /* best-effort */
+      }
+    }
+  }
+
+  // ─── IRuntimeSession: interrupt() ───────────────────────────────
+
+  async interrupt(): Promise<void> {
+    try {
+      // abort 可能不回 response（Pi 只发 agent_end 事件），用 fire-and-forget
+      this.child.sendFireAndForget({ type: 'abort' })
+    } catch {
+      // best-effort
+    }
+  }
+
+  // ─── IRuntimeSession: close() ────────────────────────────────────
+
+  async close(): Promise<void> {
+    if (this._closing) return
+    this._closing = true
+    if (this._status !== 'dead') this._status = 'closing'
+
+    try {
+      this.unsubscribe?.()
+      this.unsubscribe = null
+      await this.child.stop()
+    } catch {
+      // best-effort
+    }
+
+    this._status = 'dead'
+    this.closeQueue()
+    console.log(`[pi:session] closed sessionId=${this.sessionId}, pid=${this.pid}`)
+  }
+
+  // ─── 内部：事件处理 ─────────────────────────────────────────────
+
+  private handlePiEvent(event: PiEvent): void {
+    try {
+      const messages = piEventToRuntimeMessages(event)
+
+      // 跟踪状态
+      switch (event.type) {
+        case 'turn_end':
+          if (this._status === 'turn-running') {
+            this._status = 'idle'
+          }
+          break
+        case 'agent_settled':
+          // agent_settled = 无事可做 → session 结束
+          if (this._status === 'turn-running') {
+            this._status = 'idle'
+          }
+          break
+      }
+
+      if (messages.length === 0) return
+
+      const normalized: SDKMessage[] = messages.map((m) => toSDKMessage(m))
+      this.pushOutput({ raw: event, normalized })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.error(`[pi:session ${this.sessionId}] event handling error:`, message)
+    }
+  }
+
+  // ─── 内部：输出队列 ─────────────────────────────────────────────
+
+  private pushOutput(output: RuntimeOutput): void {
+    if (this.queueClosed) return
+    if (this.pullWaiter) {
+      const w = this.pullWaiter
+      this.pullWaiter = null
+      w({ value: output, done: false })
+    } else {
+      this.outQueue.push({ output })
+    }
+  }
+
+  private closeQueue(): void {
+    this.queueClosed = true
+    this.pullWaiter?.({ value: undefined as never, done: true })
+    this.pullWaiter = null
+  }
+
+  private markDead(error?: unknown): void {
+    if (this._status === 'dead') return
+    this._status = 'dead'
+    this.deathError = error ?? new Error('Pi runtime session died')
+    this.closeQueue()
+    queueMicrotask(() => {
+      this.unsubscribe?.()
+      this.unsubscribe = null
+      try {
+        this.child.stop()
+      } catch {
+        /* best-effort */
+      }
+      console.error(`[pi:session ${this.sessionId}] marked dead: ${this.deathError}`)
+    })
+  }
+}
