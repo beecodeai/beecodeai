@@ -164,13 +164,13 @@ export class SdkClient {
    *
    * 只发送 subscribe RPC，不创建 Generator。
    * 事件通过全局 onEvent 回调分发（session-events.ts）。
-   * daemon 用 lastUUID 定位增量起点：buffer hit → O(1)，miss → 查持久化存储。
+   * 新协议：传 `lastSeq` 增量起点（默认 0），daemon 从 store replay `seq > lastSeq` 的 normalized 行。
    */
   async subscribeSession(
     sessionId: string,
-    options?: { lastUUID?: string },
+    options?: { lastSeq?: number },
   ): Promise<import('./ws-transport.js').SubscribeResult> {
-    return this.#ws.subscribe(sessionId, options?.lastUUID)
+    return this.#ws.subscribe(sessionId, options?.lastSeq)
   }
 
   /**

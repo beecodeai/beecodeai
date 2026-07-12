@@ -94,13 +94,44 @@ export function useSessionSubscription({
       if (!client) throw new Error('客户端未连接')
       const t0 = performance.now()
       updateSessionState(sid, { messagesError: null })
-      const res = await client.session.getMessages({ sessionId: sid })
-      const msgs = res && Array.isArray(res.messages) ? res.messages : []
-      useSessionStore.getState().setMessages(sid, msgs as unknown[])
+
+      // daemon 默认 limit=50，需自动翻页拉全量（不扩 UI 分页）。
+      const seen = new Map<number, unknown>()
+      let firstSnapshotSeq = 0
+      let beforeSeq: number | undefined
+      let totalRows = 0
+
+      for (;;) {
+        const res = await client.session.getMessages({ sessionId: sid, beforeSeq })
+        const pageRows = res?.messages ?? []
+        totalRows += pageRows.length
+        if (firstSnapshotSeq === 0) firstSnapshotSeq = res?.snapshotSeq ?? 0
+        // 按 seq 去重（翻页锚点正确时无需，兜底异常重叠页不污染 UI）
+        for (const r of pageRows) {
+          if (!seen.has(r.seq)) seen.set(r.seq, r)
+        }
+        if (!res?.hasMore || pageRows.length === 0) break
+        // store 返回 **seq 升序**，取本页最小 seq 作为下一页 beforeSeq 锚点
+        beforeSeq = pageRows[0].seq
+      }
+
+      const allRows = [...seen.values()] as Array<{
+        seq: number
+        contentType: string
+        content: unknown
+      }>
+      // 按 seq 升序排列，解包后仅 contentType==='sdk_message' 进 chat
+      allRows.sort((a, b) => a.seq - b.seq)
+      const sdkMessages = allRows
+        .filter((r) => r.contentType === 'sdk_message')
+        .map((r) => r.content)
+      useSessionStore.getState().setMessages(sid, sdkMessages)
       useSessionStore.getState().buildTurns(sid)
+      // 用首包 snapshotSeq 作为订阅锚点 / 去重水位（后续页 snapshot 不覆盖）。
+      useSessionStore.getState().setLastSeq(sid, firstSnapshotSeq)
       const elapsed = Math.round(performance.now() - t0)
       console.log(
-        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${msgs.length} messages`,
+        `[SessionDetail] HTTP getMessages completed in ${elapsed}ms, ${sdkMessages.length}/${totalRows} rows (${allRows.length} pages), snapshotSeq=${firstSnapshotSeq}`,
       )
       return elapsed
     },
@@ -187,9 +218,9 @@ export function useSessionSubscription({
       updateSessionState(sid, { loadTiming: { ...timing } })
       updateSessionState(sid, { loadPhase: 'ws-subscribe' })
       const wsT0 = performance.now()
-      const { lastUUID } = getIncrementalAnchor(sid)
+      const { lastSeq } = getIncrementalAnchor(sid)
       try {
-        await client.subscribeSession(sid, { lastUUID })
+        await client.subscribeSession(sid, { lastSeq })
         timing.wsDurationMs = Math.round(performance.now() - wsT0)
         console.log(
           `[SessionDetail] WS subscribe completed in ${timing.wsDurationMs}ms, sid=${sid}`,

@@ -80,7 +80,11 @@ describe('chat-state-machine ⇄ daemon: history replay', () => {
     const waitStart = Date.now()
     while (Date.now() - waitStart < 20_000) {
       const r = await client.session.getMessages({ sessionId: realSessionId })
-      const hasAssistantText = (r.messages as SDKMessage[]).some((m) => {
+      // 新协议 envelope：row.content 才是真正的 SDKMessage
+      const sdkMessages = r.messages
+        .filter((row) => row.contentType === 'sdk_message')
+        .map((row) => row.content as SDKMessage)
+      const hasAssistantText = sdkMessages.some((m) => {
         if ((m as { type?: string }).type !== 'assistant') return false
         const content = (m as { message?: { content?: unknown } }).message?.content
         return Array.isArray(content) && content.some((b: { type?: string }) => b.type === 'text')

@@ -6,9 +6,35 @@
 
 import type { AgentState } from '@/utils/agent-state'
 import type { GitStatusResult } from '../../schemas/agents-rest.js'
-import type { SessionMessage } from '../../schemas/index.js'
 import type { SessionRow } from '../../schemas/sessions.js'
 import type { HttpClient } from '../http-transport.js'
+
+// ─── Session store 业务模型（对齐 daemon 新协议）─────────────────────────
+//
+// 注意：与 webapp 既有的 `SessionMessage`（SDKMessage 形态）不同，这里的是
+// daemon per-session store 的「业务模型」行——`content` 才是真正的 SDKMessage。
+// 一份 store 行自包含，便于在不依赖 uuid 的情况下按 `seq` 唯一定位增量。
+
+/** daemon session store 的 normalized/raw 行业务模型。 */
+export interface StoredSessionMessage {
+  sessionId: string
+  runtimeType: string
+  seq: number
+  kind: 'raw' | 'normalized'
+  contentType: string
+  refSeq: number | null
+  /** contentType==='sdk_message' 时为 SDKMessage；其他 content_type 为对应结构。 */
+  content: unknown
+  createdAt: number
+}
+
+/** session/getMessages 返回值信封（新协议）。 */
+export interface SessionMessagesEnvelope {
+  messages: StoredSessionMessage[]
+  /** 同快照 MAX(seq)（含 raw 行），供 WS 订阅衔接。 */
+  snapshotSeq: number
+  hasMore?: boolean
+}
 
 // ─── Context Usage ────────────────────────────────────────────────
 
@@ -63,15 +89,13 @@ export class SessionModule {
 
   getMessages(params: {
     sessionId: string
+    beforeSeq?: number
     limit?: number
-    offset?: number
-    includeSystemMessages?: boolean
-  }): Promise<{ messages: SessionMessage[] }> {
+  }): Promise<SessionMessagesEnvelope> {
     return this.#http.post('session/getMessages', {
       session_id: params.sessionId,
+      beforeSeq: params.beforeSeq,
       limit: params.limit,
-      offset: params.offset,
-      includeSystemMessages: params.includeSystemMessages,
     })
   }
 

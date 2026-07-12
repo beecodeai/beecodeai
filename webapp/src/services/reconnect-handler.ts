@@ -10,9 +10,10 @@
  *  3. 拉取 task.list + session.list 快照，发现断联期间新建的资源
  *  4. 对新发现的资源自动订阅（global-event 可能在断联期间丢失）
  *
- * lastEventId / lastUUID 都由 daemon 兜底重放，所以：
+ * lastEventId（task）/ lastSeq（session）增量起点由 webapp 本地记录的水位提供，
+ * daemon 据此从 store 兜底重放，所以：
  *  - task: 用 registry 里的 lastEventId 精确增量重放
- *  - session: 传 lastUUID（daemon buffer hit 或 persist 查找定位增量）
+ *  - session: 用 sessionStore 本地记录的 lastSeq 续订（daemon replay `seq > lastSeq`）
  */
 
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
@@ -100,14 +101,14 @@ async function resubscribeAll(): Promise<void> {
       }),
     )
 
-    // 2. 重新订阅所有已注册 session（带增量锚点，uuid 优先）
+    // 2. 重新订阅所有已注册 session（带增量锚点，使用本地记录的 lastSeq 续订）
     const sessionIds = subscriptionRegistry.getSessionSubscriptions()
     await Promise.all(
       sessionIds.map(async (sid) => {
         try {
-          const { lastUUID } = getIncrementalAnchor(sid)
-          await client.subscribeSession(sid, { lastUUID })
-          console.debug(`[Reconnect] re-subscribed session ${sid} (lastUUID=${lastUUID ?? '-'})`)
+          const { lastSeq } = getIncrementalAnchor(sid)
+          await client.subscribeSession(sid, { lastSeq })
+          console.debug(`[Reconnect] re-subscribed session ${sid} (lastSeq=${lastSeq})`)
         } catch (err) {
           console.warn(`[Reconnect] subscribe session ${sid} failed`, err)
         }
