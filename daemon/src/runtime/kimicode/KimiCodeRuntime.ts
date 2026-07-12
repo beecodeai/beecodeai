@@ -14,6 +14,7 @@
  */
 
 import { parseModelWithContextWindow } from '../../services/model-utils'
+import { buildSystemPrompt } from '../../services/system-prompt'
 import {
   DEFAULT_RUNTIME_CAPABILITIES,
   type IRuntime,
@@ -118,6 +119,7 @@ export class KimiCodeRuntime implements IRuntime {
       sessionId: opts.sessionId,
       harness: harness as unknown as KimiHarness,
       session: session as unknown as KimiSession,
+      systemPrompt: opts.agentContext ? buildSystemPrompt(opts.agentContext) : undefined,
     })
   }
 
