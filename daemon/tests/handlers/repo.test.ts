@@ -48,6 +48,7 @@ function makeRepo(overrides: Partial<RepoRow> = {}): RepoRow {
     subdirectory: null,
     local_path: null,
     allow_init_script: false,
+    data_source_ids: [],
     created_at: 0,
     updated_at: 0,
     ...overrides,
@@ -312,5 +313,27 @@ describe('handleRepoDelete', () => {
     vi.mocked(deleteRepo).mockReturnValue(true)
     const r = await handleRepoDelete(makeCtx(), { id: 'r1' })
     expect(r).toEqual({ deleted: true })
+  })
+})
+
+describe('handleRepoCreate/Update with data_source_ids', () => {
+  it('create 透传 data_source_ids 到 createRepo', async () => {
+    vi.mocked(createRepo).mockReturnValue(makeRepo({ id: 'r1', data_source_ids: ['ds1'] }))
+    await handleRepoCreate(makeCtx(), { id: 'r1', data_source_ids: ['ds1'] })
+    expect(vi.mocked(createRepo)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ data_source_ids: ['ds1'] }),
+    )
+  })
+
+  it('update 透传 data_source_ids 到 updateRepo', async () => {
+    vi.mocked(getRepo).mockReturnValue(makeRepo({ id: 'r1' }))
+    vi.mocked(updateRepo).mockReturnValue(makeRepo({ id: 'r1', data_source_ids: ['ds2'] }))
+    await handleRepoUpdate(makeCtx(), { id: 'r1', data_source_ids: ['ds2'] })
+    expect(vi.mocked(updateRepo)).toHaveBeenCalledWith(
+      expect.anything(),
+      'r1',
+      expect.objectContaining({ data_source_ids: ['ds2'] }),
+    )
   })
 })

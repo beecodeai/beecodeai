@@ -7,6 +7,9 @@
  *
  * 注入点：formatBatch / buildFirstPrompt（在 event-formatter.ts 中编排）。
  */
+
+import { getDataSource } from '../db/data-sources'
+import { getDatabase } from '../db/database'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
 import { cdata, escapeAttr } from './event-formatter'
@@ -75,4 +78,35 @@ export function buildDataSourceNodes(
     .filter((id) => dsContexts[id])
     .map((id) => dsContexts[id])
     .join('\n')
+}
+
+/**
+ * 构建 repo 关联数据源的 XML 上下文区块（与评论里临时 @ 的 data-source 节点格式一致）。
+ *
+ * 放在首个提示词的 `## 当前任务` header 之后，包裹在 `<repo-data-sources>` 容器内，
+ * 让 Agent 清楚这些是「代码库默认可用、无需在任务中 @」的数据源。
+ *
+ * - 仅包含仍存在的 data source（被删的 id 通过 getDataSource 判空后跳过，无需级联删除）。
+ * - 节点内容仍只暴露 instructions / env-file 路径 / env-vars 变量名，不含 env_text 值。
+ * - 无有效数据源时返回空串。
+ */
+export function buildRepoDataSourceSection(ids: string[], taskId: string): string {
+  if (!ids.length) return ''
+  const db = getDatabase()
+  const nodes = ids
+    .map((id) => {
+      const ds = getDataSource(db, id)
+      if (!ds) return null
+      return formatDataSourceContext({
+        id: ds.id,
+        name: ds.name,
+        instructions: ds.instructions,
+        env_text: ds.env_text,
+        taskId,
+      })
+    })
+    .filter((n): n is string => n !== null)
+    .join('\n')
+  if (!nodes) return ''
+  return `<repo-data-sources>\n${nodes}\n</repo-data-sources>`
 }

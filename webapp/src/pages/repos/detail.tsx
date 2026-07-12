@@ -14,6 +14,8 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { useRepoStore } from '@/services/repo-store'
+import { RepoDataSourceField } from './repo-data-source-field'
+import { sameArray, useRepoDataSources } from './use-repo-data-sources'
 
 export function RepoDetail() {
   const { id } = useParams<{ id: string }>()
@@ -31,6 +33,9 @@ export function RepoDetail() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
 
+  // 关联数据源（加载列表 / 多选 / 移除逻辑在 hook 内复用）
+  const dsPicker = useRepoDataSources(repo?.dataSourceIds ?? [])
+
   useEffect(() => {
     fetchRepos()
   }, [fetchRepos])
@@ -43,8 +48,9 @@ export function RepoDetail() {
       setSubdirectory(repo.subdirectory ?? '')
       setLocalPath(repo.localPath ?? '')
       setAllowInitScript(repo.allowInitScript ?? false)
+      dsPicker.setDataSourceIds(repo.dataSourceIds ?? [])
     }
-  }, [repo])
+  }, [repo, dsPicker.setDataSourceIds])
 
   if (!repo) {
     return (
@@ -77,13 +83,14 @@ export function RepoDetail() {
     updateRepo(
       id!,
       isLocalPath
-        ? { ...base, localPath: localPath || null }
+        ? { ...base, localPath: localPath || null, dataSourceIds: dsPicker.dataSourceIds }
         : {
             ...base,
             gitUrl: gitUrl || undefined,
             branch: branch || undefined,
             subdirectory: subdirectory || null,
             allowInitScript,
+            dataSourceIds: dsPicker.dataSourceIds,
           },
     )
       .then(() => {
@@ -117,12 +124,15 @@ export function RepoDetail() {
   }
 
   const hasChanges = isLocalPath
-    ? localPath !== (repo.localPath ?? '') || description !== (repo.description ?? '')
+    ? localPath !== (repo.localPath ?? '') ||
+      description !== (repo.description ?? '') ||
+      !sameArray(dsPicker.dataSourceIds, repo.dataSourceIds ?? [])
     : description !== (repo.description ?? '') ||
       gitUrl !== (repo.gitUrl ?? '') ||
       branch !== repo.branch ||
       subdirectory !== (repo.subdirectory ?? '') ||
-      allowInitScript !== (repo.allowInitScript ?? false)
+      allowInitScript !== (repo.allowInitScript ?? false) ||
+      !sameArray(dsPicker.dataSourceIds, repo.dataSourceIds ?? [])
 
   return (
     <PageLayout>
@@ -233,6 +243,8 @@ export function RepoDetail() {
               </FormField>
             </>
           )}
+
+          <RepoDataSourceField picker={dsPicker} />
         </div>
 
         {isLocalPath ? (

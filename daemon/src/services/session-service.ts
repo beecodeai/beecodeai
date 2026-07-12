@@ -18,9 +18,9 @@ import { getRepo } from '../db/repos'
 import { createSession, listSessions, updateSessionWorkdir } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import { broadcastSessionCreated } from '../handlers/broadcast'
-import { handleTaskEvent, listTaskEvents } from '../handlers/task-event'
+import { handleTaskEvent } from '../handlers/task-event'
 import type { SessionRegistry } from '../session/registry'
-import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
+import { collectTaskDataSourceIds } from './data-source-collection'
 import { materializeDataSources } from './data-source-materializer'
 import { ensureSessionOpen } from './session-lifecycle'
 import { toSessionRowOut } from './session-status'
@@ -198,32 +198,10 @@ export async function ensureAgentSessionsStarted(
       }
     }
 
-    // ─── 物化任务全历史中引用的 data source ───
-    const task = getTask(db, taskId)
-    if (task) {
-      // 扫描任务描述 + 所有历史评论中的 data-source mention
-      const allDsIds = new Set<string>()
-      if (task.description) {
-        for (const id of extractMentionedDataSourceIds(task.description)) {
-          allDsIds.add(id)
-        }
-      }
-      try {
-        const events = listTaskEvents(taskId)
-        for (const event of events) {
-          const content = (event as { content?: string }).content
-          if (content) {
-            for (const id of extractMentionedDataSourceIds(content)) {
-              allDsIds.add(id)
-            }
-          }
-        }
-      } catch (e) {
-        console.error(`[session-service] Failed to scan task events for data-source mentions:`, e)
-      }
-      if (allDsIds.size > 0) {
-        materializeDataSources(db, taskId, [...allDsIds])
-      }
+    // 物化任务全历史中引用的 data source + repo 关联数据源
+    const allDsIds = collectTaskDataSourceIds(db, taskId)
+    if (allDsIds.length > 0) {
+      materializeDataSources(db, taskId, allDsIds)
     }
 
     // 异步执行 prepare + 启动 Agent（不阻塞 RPC）

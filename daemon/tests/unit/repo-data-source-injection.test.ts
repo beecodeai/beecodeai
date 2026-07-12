@@ -1,0 +1,97 @@
+/**
+ * 首个提示词 repo 关联数据源注入测试
+ *
+ * 验证：
+ * - repo 关联数据源以 `<repo-data-sources>` 容器 + `<data-source>` 节点形式注入首个提示词
+ * - 节点仅含 instructions / env-file 路径 / env-vars 变量名，绝不泄露 env_text 值
+ * - 被删数据源（getDataSource 返回 undefined）自动跳过
+ * - repoDataSourceIds 为空时不注入容器
+ */
+import { describe, expect, it, vi } from 'vitest'
+import type { DataSourceRow } from '../../src/db/data-sources'
+
+const { getDataSource } = vi.hoisted(() => ({ getDataSource: vi.fn() }))
+
+const fakeDb = {}
+
+vi.mock('../../src/db/database.js', () => ({
+  getDatabase: () => fakeDb,
+}))
+
+vi.mock('../../src/db/data-sources.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/data-sources.js')>()
+  return { ...actual, getDataSource }
+})
+
+import type { TaskEvent } from '../../src/schemas/task-events'
+import { buildFirstPrompt } from '../../src/services/event-first-prompt'
+
+describe('buildFirstPrompt repo 关联数据源注入', () => {
+  it('注入 <repo-data-sources> 容器 + <data-source> 节点，且不含 env_text 值', () => {
+    getDataSource.mockImplementation((_db: unknown, id: string): DataSourceRow | undefined => {
+      if (id === 'ds1') {
+        return {
+          id: 'ds1',
+          name: '本地环境变量',
+          description: '',
+          instructions: '用 source .env 加载',
+          env_text: 'SECRET_KEY=topsecret123\nAPI_TOKEN=abcdef',
+          created_at: 0,
+          updated_at: 0,
+        }
+      }
+      return undefined
+    })
+
+    const prompt = buildFirstPrompt([] as TaskEvent[], 'agent1', {
+      task: { id: 'task1', title: '任务', description: '描述' },
+      repoDataSourceIds: ['ds1', 'deleted-ds'],
+    })
+
+    // 容器与节点存在
+    expect(prompt).toContain('<repo-data-sources>')
+    expect(prompt).toContain('<data-source id="ds1"')
+    // 变量名出现（env-vars 列表）
+    expect(prompt).toContain('SECRET_KEY')
+    expect(prompt).toContain('API_TOKEN')
+    // 关键：密钥值绝不出现在 prompt
+    expect(prompt).not.toContain('topsecret123')
+    expect(prompt).not.toContain('abcdef')
+    // 被删数据源被过滤
+    expect(prompt).not.toContain('<data-source id="deleted-ds"')
+  })
+
+  it('repoDataSourceIds 为空时不注入容器', () => {
+    const prompt = buildFirstPrompt([] as TaskEvent[], 'agent1', {
+      task: { id: 'task1', title: '任务' },
+      repoDataSourceIds: [],
+    })
+    expect(prompt).not.toContain('<repo-data-sources>')
+  })
+
+  it('与任务描述/事件内的临时 @ 数据源格式一致（同用 <data-source> 节点）', () => {
+    getDataSource.mockImplementation((_db: unknown, id: string): DataSourceRow | undefined => {
+      if (id === 'ds_event') {
+        return {
+          id: 'ds_event',
+          name: '事件引用',
+          description: '',
+          instructions: 'i',
+          env_text: 'EVT=val',
+          created_at: 0,
+          updated_at: 0,
+        }
+      }
+      return undefined
+    })
+
+    const prompt = buildFirstPrompt([] as TaskEvent[], 'agent1', {
+      task: { id: 'task1', title: '任务' },
+      repoDataSourceIds: ['ds_event'],
+    })
+    // repo 级与事件级节点格式统一（都含 <data-source），靠容器区分
+    expect(prompt).toContain('<repo-data-sources>')
+    expect(prompt).toContain('<data-source id="ds_event"')
+    expect(prompt).not.toContain('val')
+  })
+})
