@@ -46,12 +46,33 @@ function makeSession(id: string, status: SessionConfig['status'] = 'idle'): Sess
   }
 }
 
+/**
+ * 把裸 SDKMessage 包装成新协议 envelope（StoredSessionMessage 行）。
+ * content 字段才是真正的 SDKMessage，contentType 固定为 'sdk_message'。
+ */
+function envelope(rows: Array<{ seq: number; msg: Record<string, unknown> }>, snapshotSeq = 0) {
+  return {
+    messages: rows.map((r) => ({
+      sessionId: 's-ended',
+      runtimeType: 'claude',
+      seq: r.seq,
+      kind: 'normalized',
+      contentType: 'sdk_message',
+      refSeq: null,
+      content: r.msg,
+      createdAt: Date.now(),
+    })),
+    snapshotSeq,
+  }
+}
+
 function resetStore() {
   useSessionStore.setState({
     sessions: {},
     messages: {},
     turns: {},
     smContexts: {},
+    lastSeq: {},
     loading: false,
     error: null,
   })
@@ -128,16 +149,23 @@ describe('useSessionSubscription', () => {
 
     describe('终态 session（ended/failed）', () => {
       it('终态 session 通过 HTTP 加载历史消息，不建 WS 订阅', async () => {
-        const msgs = [
-          {
-            uuid: 'm1',
-            type: 'user',
-            session_id: 's-ended',
-            message: {},
-            parent_tool_use_id: null,
-          },
-        ]
-        mockGetMessages.mockResolvedValueOnce({ messages: msgs })
+        mockGetMessages.mockResolvedValueOnce(
+          envelope(
+            [
+              {
+                seq: 1,
+                msg: {
+                  uuid: 'm1',
+                  type: 'user',
+                  session_id: 's-ended',
+                  message: { role: 'user', content: 'hi' },
+                  parent_tool_use_id: null,
+                },
+              },
+            ],
+            1,
+          ),
+        )
 
         const sessionEnded = makeSession('s-ended', 'ended')
 
@@ -158,6 +186,14 @@ describe('useSessionSubscription', () => {
         expect(mockSubscribeSession).not.toHaveBeenCalled()
         // HTTP 加载应被调用
         expect(mockGetMessages).toHaveBeenCalledWith({ sessionId: 's-ended' })
+
+        // 新协议：content 字段被解包成真实 SDKMessage 存入 store
+        const stored = useSessionStore.getState().messages['s-ended']
+        expect(stored).toHaveLength(1)
+        expect((stored[0] as { uuid: string }).uuid).toBe('m1')
+
+        // 新协议：snapshotSeq 作为去重水位
+        expect(useSessionStore.getState().lastSeq['s-ended']).toBe(1)
       })
 
       it('终态 session 已有缓存消息时跳过 HTTP 加载', async () => {
@@ -250,18 +286,21 @@ describe('useSessionSubscription', () => {
 
       it('retryLoad 在终态可重试 HTTP 加载', async () => {
         mockGetMessages.mockRejectedValueOnce(new Error('首次失败'))
-        mockGetMessages.mockResolvedValueOnce({
-          messages: [
+        mockGetMessages.mockResolvedValueOnce(
+          envelope([
             {
-              uuid: 'm1',
-              type: 'user',
-              session_id: 's-ended',
-              message: {},
-              parent_tool_use_id: null,
+              seq: 1,
+              msg: {
+                uuid: 'm1',
+                type: 'user',
+                session_id: 's-ended',
+                message: { role: 'user', content: 'hi' },
+                parent_tool_use_id: null,
+              },
             },
-          ],
-        })
-        mockGetMessages.mockResolvedValue({ messages: [] })
+          ]),
+        )
+        mockGetMessages.mockResolvedValue(envelope([]))
 
         const sessionEnded = makeSession('s-ended', 'ended')
 
@@ -353,6 +392,312 @@ describe('useSessionSubscription', () => {
       //         靠共享态下 L121 在切到 B 时清除。per-session 方案删了 L121，
       //         不加 L161 的 updateState(sid, { messagesError: null }) 会导致残留
       expect(result.current.messagesError).toBeNull()
+    })
+  })
+
+  describe('新协议 envelope 解析（211）', () => {
+    it('控制行（session_terminated）不进 chat，但仍参与 snapshotSeq 水位', async () => {
+      mockGetMessages.mockResolvedValueOnce({
+        messages: [
+          {
+            sessionId: 's-ended',
+            runtimeType: 'claude',
+            seq: 1,
+            kind: 'normalized',
+            contentType: 'sdk_message',
+            refSeq: null,
+            content: {
+              uuid: 'm1',
+              type: 'user',
+              session_id: 's-ended',
+              message: { role: 'user', content: 'hi' },
+              parent_tool_use_id: null,
+            },
+            createdAt: Date.now(),
+          },
+          {
+            sessionId: 's-ended',
+            runtimeType: 'claude',
+            seq: 2,
+            kind: 'normalized',
+            contentType: 'session_terminated',
+            refSeq: null,
+            content: { reason: 'completed' },
+            createdAt: Date.now(),
+          },
+        ],
+        snapshotSeq: 2,
+      })
+
+      const sessionEnded = makeSession('s-ended', 'ended')
+
+      const { result } = renderHook(() =>
+        useSessionSubscription({
+          sessionId: 's-ended',
+          session: sessionEnded,
+          taskId: 't1',
+        }),
+      )
+
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('done')
+      })
+
+      // 只有 contentType === 'sdk_message' 的 content 被解包进 chat
+      const stored = useSessionStore.getState().messages['s-ended']
+      expect(stored).toHaveLength(1)
+      expect((stored[0] as { uuid: string }).uuid).toBe('m1')
+
+      // snapshotSeq 取 MAX(seq)，控制行的 seq 也计入水位
+      expect(useSessionStore.getState().lastSeq['s-ended']).toBe(2)
+    })
+
+    it('非终态：HTTP 加载后 WS 订阅使用 snapshotSeq 作为 lastSeq 增量起点', async () => {
+      mockGetMessages.mockResolvedValueOnce(envelope([{ seq: 7, msg: { uuid: 'm7' } }], 7))
+      let finishWs!: () => void
+      const deferred = new Promise<void>((r) => {
+        finishWs = r
+      })
+      mockSubscribeSession.mockReturnValueOnce(deferred)
+
+      const sessionActive = makeSession('s-active', 'idle')
+
+      const { result } = renderHook(() =>
+        useSessionSubscription({
+          sessionId: 's-active',
+          session: sessionActive,
+          taskId: 't1',
+        }),
+      )
+
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('ws-subscribe')
+      })
+
+      // WS 订阅应带 lastSeq 增量起点（来自 snapshotSeq）
+      expect(mockSubscribeSession).toHaveBeenCalledWith('s-active', { lastSeq: 7 })
+
+      finishWs()
+    })
+
+    it('自动翻页拉全量：多页 history 汇总后用首包 snapshotSeq 作为锚点', async () => {
+      // 模拟两页 ascending history：最新页 seq 51-55 (asc)，旧页 seq 46-50 (asc)
+      // daemon 真实返回是 seq 升序
+      mockGetMessages
+        .mockResolvedValueOnce({
+          messages: Array.from({ length: 5 }, (_, i) => ({
+            sessionId: 's-active',
+            runtimeType: 'claude',
+            seq: 51 + i,
+            kind: 'normalized' as const,
+            contentType: 'sdk_message' as const,
+            refSeq: null,
+            content: { uuid: `m-${51 + i}` },
+            createdAt: Date.now(),
+          })),
+          snapshotSeq: 55,
+          hasMore: true,
+        })
+        .mockResolvedValueOnce({
+          messages: Array.from({ length: 5 }, (_, i) => ({
+            sessionId: 's-active',
+            runtimeType: 'claude',
+            seq: 46 + i,
+            kind: 'normalized' as const,
+            contentType: 'sdk_message' as const,
+            refSeq: null,
+            content: { uuid: `m-${46 + i}` },
+            createdAt: Date.now(),
+          })),
+          snapshotSeq: 50,
+          hasMore: false,
+        })
+
+      let finishWs!: () => void
+      const deferred = new Promise<void>((r) => {
+        finishWs = r
+      })
+      mockSubscribeSession.mockReturnValueOnce(deferred)
+
+      const sessionActive = makeSession('s-active', 'idle')
+
+      const { result } = renderHook(() =>
+        useSessionSubscription({
+          sessionId: 's-active',
+          session: sessionActive,
+          taskId: 't1',
+        }),
+      )
+
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('ws-subscribe')
+      })
+
+      // 首请求不传 beforeSeq
+      expect(mockGetMessages).toHaveBeenNthCalledWith(1, { sessionId: 's-active' })
+      // 第二请求传首包最小 seq（51）作为 beforeSeq
+      expect(mockGetMessages).toHaveBeenNthCalledWith(2, { sessionId: 's-active', beforeSeq: 51 })
+
+      // 两页共 10 条消息都已解包，无重复
+      const stored = useSessionStore.getState().messages['s-active']
+      expect(stored).toHaveLength(10)
+      expect((stored[0] as { uuid: string }).uuid).toBe('m-46')
+      expect((stored[9] as { uuid: string }).uuid).toBe('m-55')
+
+      // 锚点用首包 snapshotSeq=55，不被最后一页覆盖
+      expect(useSessionStore.getState().lastSeq['s-active']).toBe(55)
+      // WS 订阅用首包 snapshotSeq
+      expect(mockSubscribeSession).toHaveBeenCalledWith('s-active', { lastSeq: 55 })
+
+      finishWs()
+    })
+
+    it('自动翻页拉全量：3 页 history 全拉取', async () => {
+      // 模拟 3 页 ascending：seq 91-100, seq 81-90, seq 71-80
+      const makePage = (start: number, hasMore: boolean) => ({
+        messages: Array.from({ length: 10 }, (_, i) => ({
+          sessionId: 's-active',
+          runtimeType: 'claude',
+          seq: start + i,
+          kind: 'normalized' as const,
+          contentType: 'sdk_message' as const,
+          refSeq: null,
+          content: { uuid: `m-${start + i}` },
+          createdAt: Date.now(),
+        })),
+        snapshotSeq: start + 9,
+        hasMore,
+      })
+
+      mockGetMessages
+        .mockResolvedValueOnce(makePage(91, true))
+        .mockResolvedValueOnce(makePage(81, true))
+        .mockResolvedValueOnce(makePage(71, false))
+
+      let finishWs!: () => void
+      const deferred = new Promise<void>((r) => {
+        finishWs = r
+      })
+      mockSubscribeSession.mockReturnValueOnce(deferred)
+
+      const sessionActive = makeSession('s-active', 'idle')
+
+      const { result } = renderHook(() =>
+        useSessionSubscription({
+          sessionId: 's-active',
+          session: sessionActive,
+          taskId: 't1',
+        }),
+      )
+
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('ws-subscribe')
+      })
+
+      // 验证 beforeSeq 链：首请求无 beforeSeq，其后传每页最小 seq
+      expect(mockGetMessages).toHaveBeenNthCalledWith(1, { sessionId: 's-active' })
+      expect(mockGetMessages).toHaveBeenNthCalledWith(2, { sessionId: 's-active', beforeSeq: 91 })
+      expect(mockGetMessages).toHaveBeenNthCalledWith(3, { sessionId: 's-active', beforeSeq: 81 })
+
+      const stored = useSessionStore.getState().messages['s-active']
+      expect(stored).toHaveLength(30)
+      expect((stored[0] as { uuid: string }).uuid).toBe('m-71')
+      expect((stored[29] as { uuid: string }).uuid).toBe('m-100')
+      // 首包 snapshotSeq=100
+      expect(useSessionStore.getState().lastSeq['s-active']).toBe(100)
+      expect(mockSubscribeSession).toHaveBeenCalledWith('s-active', { lastSeq: 100 })
+
+      finishWs()
+    })
+
+    it('翻页中 session_terminated 行仍不进 chat，首包 snapshotSeq 不受终端行影响', async () => {
+      mockGetMessages
+        .mockResolvedValueOnce({
+          messages: [
+            {
+              sessionId: 's-ended',
+              runtimeType: 'claude',
+              seq: 55,
+              kind: 'normalized' as const,
+              contentType: 'sdk_message' as const,
+              refSeq: null,
+              content: { uuid: 'm-55' },
+              createdAt: Date.now(),
+            },
+          ],
+          snapshotSeq: 55,
+          hasMore: true,
+        })
+        .mockResolvedValueOnce({
+          messages: [
+            {
+              sessionId: 's-ended',
+              runtimeType: 'claude',
+              seq: 50,
+              kind: 'normalized' as const,
+              contentType: 'session_terminated' as const,
+              refSeq: null,
+              content: { reason: 'completed' },
+              createdAt: Date.now(),
+            },
+          ],
+          snapshotSeq: 50,
+          hasMore: false,
+        })
+
+      const sessionEnded = makeSession('s-ended', 'ended')
+      const { result } = renderHook(() =>
+        useSessionSubscription({
+          sessionId: 's-ended',
+          session: sessionEnded,
+          taskId: 't1',
+        }),
+      )
+
+      await vi.waitFor(() => {
+        expect(result.current.loadPhase).toBe('done')
+      })
+
+      // 只有 sdk_message 进 chat
+      const stored = useSessionStore.getState().messages['s-ended']
+      expect(stored).toHaveLength(1)
+      expect((stored[0] as { uuid: string }).uuid).toBe('m-55')
+      // 首包 snapshotSeq 不被 terminal 页的 seq 覆盖
+      expect(useSessionStore.getState().lastSeq['s-ended']).toBe(55)
+    })
+
+    it('hasMore=false 时不发额外请求（单页 = 初始请求一次）', async () => {
+      mockGetMessages.mockResolvedValueOnce(
+        envelope(
+          [
+            { seq: 3, msg: { uuid: 'm3' } },
+            { seq: 4, msg: { uuid: 'm4' } },
+          ],
+          4,
+        ),
+      )
+
+      let finishWs!: () => void
+      const deferred = new Promise<void>((r) => {
+        finishWs = r
+      })
+      mockSubscribeSession.mockReturnValueOnce(deferred)
+
+      const sessionActive = makeSession('s-active', 'idle')
+      renderHook(() =>
+        useSessionSubscription({
+          sessionId: 's-active',
+          session: sessionActive,
+          taskId: 't1',
+        }),
+      )
+
+      await vi.waitFor(() => {
+        // 仅一次 HTTP 请求
+        expect(mockGetMessages).toHaveBeenCalledTimes(1)
+      })
+
+      finishWs()
     })
   })
 })

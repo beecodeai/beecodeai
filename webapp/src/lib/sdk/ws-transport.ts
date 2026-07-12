@@ -254,9 +254,15 @@ export class WsTransport {
 
   // ─── RPC 调用 ──────────────────────────────────────────────────────
 
-  subscribe(sessionId: string, lastUUID?: string, opts?: WsCallOptions): Promise<SubscribeResult> {
+  /**
+   * 订阅 session 的 SDK 消息流（WS subscribe RPC）。
+   *
+   * 新协议（session store）：传 `lastSeq` 增量起点（默认 0），daemon 从 store replay
+   * `seq > lastSeq` 的 normalized 行。旧协议用 `lastUUID` 已由 webapp 侧移除。
+   */
+  subscribe(sessionId: string, lastSeq?: number, opts?: WsCallOptions): Promise<SubscribeResult> {
     const payload: Record<string, unknown> = { sessionId }
-    if (lastUUID !== undefined) payload.lastUUID = lastUUID
+    if (lastSeq !== undefined) payload.lastSeq = lastSeq
     return this.rpc.wsCall<SubscribeResult>('subscribe', payload, opts)
   }
 

@@ -48,6 +48,8 @@ interface SessionState {
   sessions: Record<string, SessionConfig[]>
   /** 每个 session 的 SDK 消息流（按到达顺序追加，不截断） */
   messages: SessionMessages
+  /** 每个 session 的订阅增量锚点 / 去重水位：已收到的最大 message seq（新协议 lastSeq）。 */
+  lastSeq: Record<string, number>
   /** 每个 session 的对话轮次（由 session-events.ts 通过 applyEvent 派生） */
   turns: SessionTurns
   /** 每个 session 的状态机上下文（用于增量更新 turns） */
@@ -68,6 +70,8 @@ interface SessionActions {
   updateSessionFromApi: (session: SessionRowResponse) => void
   /** 设置 session 的完整消息流（启动 / 历史加载） */
   setMessages: (sessionId: string, messages: unknown[]) => void
+  /** 设置 session 的订阅增量锚点 / 去重水位（已收到的最大 message seq）。 */
+  setLastSeq: (sessionId: string, seq: number) => void
   /** 追加单条消息（实时 session-event） */
   appendMessage: (sessionId: string, message: unknown) => void
   /** 从 messages 计算 turns（启动阶段调用） */
@@ -100,6 +104,7 @@ export type SessionStore = SessionState & SessionActions
 export const useSessionStore = create<SessionStore>()((set, get) => ({
   sessions: {},
   messages: {},
+  lastSeq: {},
   turns: {},
   smContexts: {},
   loading: false,
@@ -224,6 +229,16 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
           state.messages[sessionId] = []
         }
         state.messages[sessionId].push(message)
+      }),
+    )
+  },
+
+  setLastSeq: (sessionId, seq) => {
+    set(
+      produce((state: SessionState) => {
+        const prev = state.lastSeq[sessionId]
+        // 只向上移动水位；seq 空隙（raw 行）不回退、不要求连续。
+        state.lastSeq[sessionId] = prev === undefined ? seq : Math.max(prev, seq)
       }),
     )
   },

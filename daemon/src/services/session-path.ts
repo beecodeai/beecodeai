@@ -9,6 +9,7 @@
  * 不走本助手。
  */
 import { BIN_DIR } from './exec-utils'
+import { taskRoot } from './task-paths'
 
 /**
  * 把 BIN_DIR 前置到 PATH。
@@ -42,6 +43,9 @@ export function buildBeecodeaiContextEnv(opts: {
   const env: Record<string, string> = {}
   if (port) env.BEECODEAI_PORT = port
   if (opts.agentId) env.BEECODEAI_AGENT_ID = opts.agentId
-  if (opts.taskId) env.BEECODEAI_TASK_ID = opts.taskId
+  if (opts.taskId) {
+    env.BEECODEAI_TASK_ID = opts.taskId
+    env.BEECODEAI_TASK_DIR = taskRoot(opts.taskId)
+  }
   return env
 }

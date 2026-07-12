@@ -52,10 +52,18 @@ describe('OpenCode/Mimo server env 继承（buildOpencodeSpawnEnv）', () => {
 })
 
 describe('buildBeecodeaiContextEnv', () => {
-  it('注入 agentId 和 taskId', () => {
+  it('注入 agentId、taskId 和 taskDir', () => {
     const env = buildBeecodeaiContextEnv({ agentId: 'agent-x', taskId: 'task-1' })
     expect(env.BEECODEAI_AGENT_ID).toBe('agent-x')
     expect(env.BEECODEAI_TASK_ID).toBe('task-1')
+    expect(env.BEECODEAI_TASK_DIR).toContain('task-1')
+  })
+
+  it('无 taskId 时不注入 BEECODEAI_TASK_ID 和 BEECODEAI_TASK_DIR', () => {
+    const env = buildBeecodeaiContextEnv({ agentId: 'agent-x' })
+    expect(env.BEECODEAI_AGENT_ID).toBe('agent-x')
+    expect(env.BEECODEAI_TASK_ID).toBeUndefined()
+    expect(env.BEECODEAI_TASK_DIR).toBeUndefined()
   })
 
   it('注入 BEECODEAI_PORT from process.env.PORT', () => {

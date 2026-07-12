@@ -14,6 +14,7 @@
 
 import type { StreamEvent } from '../../src/lib/schemas/index.js'
 import { createClient } from '../../src/lib/sdk/client.js'
+import type { SessionMessagesEnvelope } from '../../src/lib/sdk/modules/session.js'
 import {
   buildTestOptions,
   contentTypes,
@@ -27,6 +28,18 @@ import {
 const DAEMON_URL = process.env.BEECODEAI_DAEMON_URL ?? 'http://localhost:9628'
 const TEST_AGENT_ID = 'sdktest'
 const TEST_PROVIDER_ID = 'ds'
+
+/**
+ * 新协议（211）：getMessages 返回 envelope `{ messages: StoredSessionMessage[], snapshotSeq }`，
+ * 每条 row.content 才是真正的 SDKMessage。解包出 sdk_message 类型的 content 供断言。
+ */
+function unpackSdkMessages(
+  envelope: SessionMessagesEnvelope,
+): Array<{ uuid: string; message: Record<string, unknown> }> {
+  return envelope.messages
+    .filter((r) => r.contentType === 'sdk_message')
+    .map((r) => r.content as { uuid: string; message: Record<string, unknown> })
+}
 
 // ─── 测试用例 ──────────────────────────────────────────────────────
 
@@ -152,8 +165,9 @@ async function test03_multiTurnSession(
 
   // Check persisted messages（至少 2 条：第一轮 user+assistant，第二轮 user+assistant）
   const msgs = await client.session.getMessages({ sessionId: transcriptId })
-  log('TC-SDK-03', `Persisted messages: ${msgs.messages.length}`)
-  if (msgs.messages.length < 2) throw new Error('Expected at least 2 persisted messages')
+  const sdkMessages = unpackSdkMessages(msgs)
+  log('TC-SDK-03', `Persisted messages: ${sdkMessages.length}`)
+  if (sdkMessages.length < 2) throw new Error('Expected at least 2 persisted messages')
 
   // v4.1: listActive 无 streamId 字段；仅验证 sessionId 存在
   const active = await client.listActive()
@@ -266,9 +280,10 @@ async function test11_sessionManagement(
   log('TC-SDK-11', `Session info: sessionId=${info.sessionId}`)
 
   const msgs = await client.session.getMessages({ sessionId: transcriptId })
-  log('TC-SDK-11', `Messages: ${msgs.messages.length}`)
-  if (msgs.messages.length < 2) throw new Error('Expected at least 2 persisted messages')
-  for (const m of msgs.messages as Array<{ uuid: string; message: Record<string, unknown> }>) {
+  const sdkMessages = unpackSdkMessages(msgs)
+  log('TC-SDK-11', `Messages: ${sdkMessages.length}`)
+  if (sdkMessages.length < 2) throw new Error('Expected at least 2 persisted messages')
+  for (const m of sdkMessages) {
     const role = m.message?.role
     const types = contentTypes(m.message?.content)
     log('TC-SDK-11', `  uuid=${m.uuid} role=${role} contentTypes=[${types}]`)
@@ -299,7 +314,7 @@ async function test12_persistenceGranularity(
   const transcriptId = await resolveTranscriptId(client, workDir, marker)
   if (!transcriptId) throw new Error(`Cannot resolve transcript id for marker ${marker}`)
   const msgs = await client.session.getMessages({ sessionId: transcriptId })
-  const messages = msgs.messages as Array<{ uuid: string; message: Record<string, unknown> }>
+  const messages = unpackSdkMessages(msgs)
   log('TC-SDK-12', `Persisted messages: ${messages.length}`)
 
   let assistantCount = 0

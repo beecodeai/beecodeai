@@ -30,13 +30,21 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
   const sid = event.sessionId
   if (!sid) return
 
+  const store = useSessionStore.getState()
+
+  // 去重：仅丢弃 seq <= 已收到水位 的事件。raw 行造成的 seq 空隙无害——
+  // 只向上移动水位，不要求连续。
+  const lastSeq = store.lastSeq[sid] ?? -1
+  if (event.seq <= lastSeq) return
+  store.setLastSeq(sid, event.seq)
+
   // 1. 追加到 messages（详情页历史）
-  useSessionStore.getState().appendMessage(sid, event)
+  store.appendMessage(sid, event)
 
   // 2. 调用 applyEvent 更新 turns
   if (event.type === 'SDKMessage') {
     const msg = event.data as SDKMessage
-    useSessionStore.getState().appendTurn(sid, msg)
+    store.appendTurn(sid, msg)
   }
 }
 

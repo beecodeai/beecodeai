@@ -191,14 +191,14 @@ describe('WsTransport — subscribe RPC (v4.2)', () => {
     expect(frame.requestId as string).toMatch(/^c-/)
   })
 
-  it('subscribe 带 lastUUID 时正确拼接进帧', async () => {
+  it('subscribe 带 lastSeq 时正确拼接进帧', async () => {
     const { t, ws } = await connected()
-    void t.subscribe('sess-1', 'uuid-x')
+    void t.subscribe('sess-1', 42)
     const frame = sentJson(ws)[0]
     expect(frame).toMatchObject({
       type: 'subscribe',
       sessionId: 'sess-1',
-      lastUUID: 'uuid-x',
+      lastSeq: 42,
     })
     expect(frame).toHaveProperty('requestId')
   })
