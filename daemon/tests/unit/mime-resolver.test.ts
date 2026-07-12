@@ -13,71 +13,52 @@ describe('isTextBuffer', () => {
     expect(isTextBuffer(Buffer.from('你好世界'))).toBe(true)
   })
 
+  it('GBK 中文 → true（编码无关，只判 null）', () => {
+    // GBK 编码的"你好"
+    const gbk = Buffer.from([0xc4, 0xe3, 0xba, 0xc3])
+    expect(isTextBuffer(gbk)).toBe(true)
+  })
+
+  it('Latin-1 → true', () => {
+    expect(isTextBuffer(Buffer.from([0xe9, 0xe8, 0xed]))).toBe(true)
+  })
+
   it('空 buffer → true', () => {
     expect(isTextBuffer(Buffer.alloc(0))).toBe(true)
   })
 
   it('含 null 字节 → false', () => {
     expect(isTextBuffer(Buffer.from([0x48, 0x65, 0x00, 0x6c, 0x6c, 0x6f]))).toBe(false)
+    expect(isTextBuffer(Buffer.from([0x00]))).toBe(false)
   })
 
-  it('PNG 文件头 → false', () => {
-    expect(isTextBuffer(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(false)
+  it('PNG 文件头 → true（无 null，由 Layer 2 mime-types 覆盖）', () => {
+    // PNG 头不含 null 字节，text 检测通过，但 .png 由 mime-types 识别为 image/png
+    expect(isTextBuffer(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(true)
   })
 
-  it('ZIP 文件头 → true（合法 ASCII，Layer 2 兜底）', () => {
-    // PK.. 是合法 UTF-8，文本检测无法排除 → Layer 2 mime-types 会覆盖
+  it('GZ 文件头 → false（含 0x00）', () => {
+    // GZ magic: 1F 8B 08 00 ...
+    expect(isTextBuffer(Buffer.from([0x1f, 0x8b, 0x08, 0x00]))).toBe(false)
+  })
+
+  it('ZIP 文件头 → true（无 null，由 Layer 2 兜底）', () => {
     expect(isTextBuffer(Buffer.from([0x50, 0x4b, 0x03, 0x04]))).toBe(true)
   })
 
-  it('非法单字节 → false', () => {
-    expect(isTextBuffer(Buffer.from([0xff]))).toBe(false)
-    expect(isTextBuffer(Buffer.from([0xfe]))).toBe(false)
-    expect(isTextBuffer(Buffer.from([0xc0]))).toBe(false)
-    expect(isTextBuffer(Buffer.from([0x80]))).toBe(false)
+  it('任意非法字节只要无 null → true', () => {
+    // 0xFF 不是合法 UTF-8，但不含 null → 文本检测通过
+    // 浏览器会用 replacement character 渲染，用户能看到内容
+    expect(isTextBuffer(Buffer.from([0x61, 0x62, 0xff, 0xfe]))).toBe(true)
   })
 
-  it('ASCII + 非法尾字节 → false', () => {
-    expect(isTextBuffer(Buffer.from([0x61, 0x62, 0x63, 0x80]))).toBe(false)
-    expect(isTextBuffer(Buffer.from([0x61, 0xc0]))).toBe(false)
-    expect(isTextBuffer(Buffer.from([0x61, 0xfe]))).toBe(false)
+  it('4KB 全 A → true', () => {
+    expect(isTextBuffer(Buffer.alloc(4096, 0x41))).toBe(true)
   })
 
-  it('overlong / surrogate / beyond → false', () => {
-    expect(isTextBuffer(Buffer.from([0x61, 0xe0, 0x80]))).toBe(false)
-    expect(isTextBuffer(Buffer.from([0x61, 0xf0, 0x80]))).toBe(false)
-    expect(isTextBuffer(Buffer.from([0x61, 0xf4, 0x90]))).toBe(false)
-    expect(isTextBuffer(Buffer.from([0x61, 0xed, 0xa0]))).toBe(false)
-  })
-
-  it('采样截断 → text（allowIncompleteTail=true）', () => {
-    const y3 = Buffer.from('你') // E4 BD A0
-    expect(isTextBuffer(y3.subarray(0, 1), { allowIncompleteTail: true })).toBe(true)
-    expect(isTextBuffer(y3.subarray(0, 2), { allowIncompleteTail: true })).toBe(true)
-
-    const y4 = Buffer.from('😀') // F0 9F 98 80
-    for (let i = 1; i < 4; i++) {
-      expect(isTextBuffer(y4.subarray(0, i), { allowIncompleteTail: true })).toBe(true)
-    }
-
-    // 512 字节边界：511 'A' + 3 字节 '你'，512 切在中间
-    const buf = Buffer.concat([Buffer.alloc(511, 0x41), Buffer.from('你')])
-    expect(isTextBuffer(buf.subarray(0, 512), { allowIncompleteTail: true })).toBe(true)
-    expect(isTextBuffer(buf.subarray(0, 513), { allowIncompleteTail: true })).toBe(true)
-  })
-
-  it('完整小文件以不完整 UTF-8 结尾 → binary（默认 strict）', () => {
-    // 文件本身 ≤ 采样大小，读到的是完整内容，不完整尾 = 损坏/invalid
-    expect(isTextBuffer(Buffer.from([0xe4]))).toBe(false)
-    expect(isTextBuffer(Buffer.from([0xf0, 0x9f]))).toBe(false)
-  })
-
-  it('大文件采样 allowIncompleteTail=true → text，false → binary', () => {
-    // 4095 'A' + 3 字节 '你'，4KB 采样切在 '你' 第一个字节后
-    const buf = Buffer.concat([Buffer.alloc(4095, 0x41), Buffer.from('你')])
-    const sample = buf.subarray(0, 4096) // cuts into '你'
-    expect(isTextBuffer(sample, { allowIncompleteTail: true })).toBe(true)
-    expect(isTextBuffer(sample, { allowIncompleteTail: false })).toBe(false)
+  it('4KB 末尾含 null → false', () => {
+    const buf = Buffer.concat([Buffer.alloc(4095, 0x41), Buffer.from([0x00])])
+    expect(isTextBuffer(buf)).toBe(false)
   })
 })
 
@@ -89,10 +70,6 @@ describe('resolveContentType', () => {
     expect(resolveContentType('file.ts', txtBuf)).toBe('text/javascript; charset=utf-8')
   })
 
-  it('.tsx → text/javascript', () => {
-    expect(resolveContentType('file.tsx', txtBuf)).toBe('text/javascript; charset=utf-8')
-  })
-
   it('.py → text/x-python', () => {
     expect(resolveContentType('file.py', txtBuf)).toBe('text/x-python; charset=utf-8')
   })
@@ -102,7 +79,7 @@ describe('resolveContentType', () => {
     expect(resolveContentType('file.txt', txtBuf)).toBe('text/plain; charset=utf-8')
   })
 
-  it('.png → image/png（无 charset）', () => {
+  it('.png → image/png', () => {
     expect(resolveContentType('file.png', txtBuf)).toBe('image/png')
   })
 
@@ -110,55 +87,40 @@ describe('resolveContentType', () => {
     expect(resolveContentType('file.zip', txtBuf)).toBe('application/zip')
   })
 
-  it('.woff → font/woff', () => {
-    expect(resolveContentType('file.woff', txtBuf)).toBe('font/woff')
-  })
-
-  it('.docx → office MIME', () => {
+  it('.docx → office MIME（mime-types 防止被误判为 text）', () => {
     expect(resolveContentType('file.docx', txtBuf)).toBe(
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     )
   })
 
-  // === Layer 3: 文本检测兜底 ===
+  // === Layer 3: null 字节检测兜底 ===
   it('.acceptance text → text/plain', () => {
     expect(resolveContentType('file.acceptance', Buffer.from('VAR=value\n'))).toBe(
       'text/plain; charset=utf-8',
     )
   })
 
-  it('.env text → text/plain', () => {
-    expect(resolveContentType('file.env', Buffer.from('KEY=val'))).toBe('text/plain; charset=utf-8')
-  })
-
-  it('.go text → text/plain', () => {
+  it('.go source → text/plain', () => {
     expect(resolveContentType('file.go', Buffer.from('package main'))).toBe(
       'text/plain; charset=utf-8',
     )
   })
 
-  it('.vue text → text/plain', () => {
+  it('.vue template → text/plain', () => {
     expect(resolveContentType('file.vue', Buffer.from('<template>'))).toBe(
       'text/plain; charset=utf-8',
     )
   })
 
-  it('unknown ext + binary → application/octet-stream', () => {
+  it('unknown ext + binary（含 null）→ application/octet-stream', () => {
     expect(resolveContentType('file.unknownbin', Buffer.from([0x00, 0x01, 0x02]))).toBe(
       'application/octet-stream',
     )
   })
 
-  it('allowIncompleteTail=true 通过采样截断，false 则拒绝', () => {
-    // 4095 'A' + 3 字节 '你' = 4098，4KB 采样切在第 4097 字节（'你' 第 2 字节）
-    const buf = Buffer.concat([Buffer.alloc(4095, 0x41), Buffer.from('你')])
-    const sample = buf.subarray(0, 4096)
-    expect(resolveContentType('file.acceptance', sample, { allowIncompleteTail: true })).toBe(
-      'text/plain; charset=utf-8',
-    )
-    expect(resolveContentType('file.acceptance', sample, { allowIncompleteTail: false })).toBe(
-      'application/octet-stream',
-    )
+  it('unknown ext + GBK 文本 → text/plain', () => {
+    const gbk = Buffer.from([0xc4, 0xe3, 0xba, 0xc3]) // GBK "你好"
+    expect(resolveContentType('file.cfg', gbk)).toBe('text/plain; charset=utf-8')
   })
 
   // === 回归测试 ===

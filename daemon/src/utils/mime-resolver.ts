@@ -1,12 +1,12 @@
 /**
  * MIME 类型解析 — 三层 fallback 策略
  *
- * Layer 1: Override map — 修正 mime-types 库的已知错误
+ * Layer 1: Override map — 修正 mime-types 库的已知错误（ts/tsx/py）
  * Layer 2: mime-types 库 — IANA/Apache/Nginx 数据库（1200+ 扩展名）
- * Layer 3: 文本检测 — 采样 UTF-8 有效性检测，兜底未知扩展名
+ * Layer 3: null 字节检测 — 文本文件不含 null，二进制基本都有
  *
- * 未知扩展名文本文件返回 text/plain 可内联打开；二进制返回
- * application/octet-stream + Content-Disposition: attachment 强制下载。
+ * 未知扩展名无 null 字节 → text/plain 可内联打开（浏览器按自身编码兼容渲染）；
+ * 有 null 字节 → application/octet-stream + Content-Disposition: attachment 强制下载。
  */
 
 import { charset as mimeCharset, lookup as mimeLookup } from 'mime-types'
@@ -19,22 +19,12 @@ const MIME_OVERRIDES: Record<string, string> = {
 }
 
 /**
- * 检测 buffer 是否为文本内容（无 null 字节且为有效 UTF-8）。
- *
- * allowIncompleteTail 为 true 时，用 TextDecoder stream 模式接受末尾被采样截断的
- * 不完整 UTF-8 序列（同时拒绝 overlong/surrogate/非法字节）。
- * 为 false 时，完整文件末尾出现不完整序列视为非法。
+ * 检测 buffer 是否为文本内容。
+ * 只用 null 字节判断——所有文本编码（UTF-8/GBK/Latin-1/Shift-JIS等）
+ * 都不含 null 字节，而二进制格式基本都含 null。
  */
-export function isTextBuffer(buf: Buffer, opts?: { allowIncompleteTail?: boolean }): boolean {
-  if (buf.indexOf(0) !== -1) return false
-  if (buf.length === 0) return true
-  const stream = opts?.allowIncompleteTail ?? false
-  try {
-    new TextDecoder('utf-8', { fatal: true }).decode(buf, { stream })
-    return true
-  } catch {
-    return false
-  }
+export function isTextBuffer(buf: Buffer): boolean {
+  return buf.indexOf(0) === -1
 }
 
 /** application/* types that are text-based and should include charset=utf-8 */
@@ -55,11 +45,7 @@ function addCharset(mime: string): string {
 }
 
 /** 三层 fallback 解析附件 Content-Type */
-export function resolveContentType(
-  filename: string,
-  buffer: Buffer,
-  opts?: { allowIncompleteTail?: boolean },
-): string {
+export function resolveContentType(filename: string, buffer: Buffer): string {
   const ext = filename.split('.').pop()?.toLowerCase() ?? ''
 
   // Layer 1: Override map
@@ -70,9 +56,9 @@ export function resolveContentType(
     mime = mimeLookup(ext) || null
   }
 
-  // Layer 3: 文本检测兜底
+  // Layer 3: null 字节检测兜底
   if (!mime) {
-    mime = isTextBuffer(buffer, opts) ? 'text/plain' : 'application/octet-stream'
+    mime = isTextBuffer(buffer) ? 'text/plain' : 'application/octet-stream'
   }
 
   return addCharset(mime)
