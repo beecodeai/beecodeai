@@ -63,9 +63,6 @@ const EXPECTED_DISABLED_TOOLS = [
   'EnterWorktree',
   'LeaveWorktree',
   'AskUserQuestion',
-  'CronCreate',
-  'CronDelete',
-  'CronList',
 ]
 
 describe('CodeBuddyRuntime V1 Options', () => {
@@ -113,8 +110,8 @@ describe('CodeBuddyRuntime V1 Options', () => {
       },
     })
     const tools = options.disallowedTools ?? []
-    expect(tools).toHaveLength(8)
-    expect(new Set(tools).size).toBe(8)
+    expect(tools).toHaveLength(5)
+    expect(new Set(tools).size).toBe(5)
   })
 
   it('maxTurns 上限为 500（兜底）', async () => {
