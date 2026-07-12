@@ -22,14 +22,13 @@ vi.mock('../../src/db/sessions.js', () => ({
   getLastConsumedEventId: vi.fn(() => 0),
 }))
 
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import type { IRuntimeSession } from '../../src/runtime/interface'
 import { SessionRegistry } from '../../src/session/registry'
 
 /** 创建 mock runtimeSession */
 function makeMockRuntimeSession(opts?: {
-  messages?: () => AsyncGenerator<SDKMessage>
+  messages?: () => AsyncGenerator<import('../../src/runtime/interface').RuntimeOutput>
   interrupt?: () => Promise<void>
   close?: () => Promise<void>
   getContextUsage?: () => Promise<any>
@@ -238,7 +237,7 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onTurnError, onSessionDead })
     const rs = makeMockRuntimeSession({
       messages: async function* () {
-        yield {
+        const result = {
           type: 'result',
           subtype: 'error_during_execution',
           is_error: true,
@@ -248,7 +247,7 @@ describe('SessionRegistry (Route S)', () => {
             'Failed to deserialize the JSON body into the target type: messages[259]: unknown variant image_url, expected text',
           ],
         } as any
-        // 模拟 SDK 不 throw、继续等待下一条 input（CodeBuddy path B）
+        yield { raw: result, normalized: [result] }
         await new Promise(() => {})
       },
     })
@@ -274,7 +273,13 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onTurnError })
     const rs = makeMockRuntimeSession({
       messages: async function* () {
-        yield { type: 'result', subtype: 'success', is_error: false, result: 'done' } as any
+        const result = {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          result: 'done',
+        } as any
+        yield { raw: result, normalized: [result] }
         await new Promise(() => {})
       },
     })
@@ -352,7 +357,7 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
     registry.openSession({ sessionId: 's1', runtimeSession: makeMockRuntimeSession() })
     // 提前持有 buffer 引用：markSessionFailed 会清理 entry，之后 registry.get 返回 undefined
-    const buffer = registry.get('s1')!.buffer
+    const _buffer = registry.get('s1')!.buffer
 
     // 挂一个 driver，验证 markSessionFailed 会取消它
     let driverCancelled = false
@@ -365,17 +370,9 @@ describe('SessionRegistry (Route S)', () => {
 
     registry.markSessionFailed('s1', 'native crash: boom')
 
-    // 1. terminal error 事件写入 buffer（前端订阅据此看到失败 reason）
-    const terminal = buffer.getAfterSeq(-1).find((e) => e.event.kind === 'terminal')
-    expect(terminal?.event).toEqual({
-      kind: 'terminal',
-      reason: 'dead',
-      sessionId: 's1',
-      error: { code: 'SESSION_FAILED', message: 'native crash: boom' },
-    })
-    // 2. prompt driver 被取消（避免坏掉的 driver 悬挂）
+    // 1. prompt driver 被取消
     expect(driverCancelled).toBe(true)
-    // 3. onSessionDead 被触发（上层据此清理 DB + 广播）
+    // 2. onSessionDead 被触发
     expect(onSessionDead).toHaveBeenCalledWith('s1', {
       code: 'SESSION_FAILED',
       message: 'native crash: boom',

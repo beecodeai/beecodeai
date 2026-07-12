@@ -5,10 +5,10 @@
  *  - 全局通知（无序列号）：通过 global-event 帧广播给所有 WS 连接
  *    GlobalStreamEvent = task.created | session.created | session.updated
  *  - Task Events（task_events.id）：通过 task-event 帧 per-task 订阅推送
- *  - Session Messages（UUID）：通过 session-event 帧 per-session 订阅推送（已有）
+ *  - Session Messages（seq）：通过 session-event 帧 per-session 订阅推送（v4.3 store-based）
  *
  * 入站帧 (RPC 化):
- *  - subscribe {type, requestId, sessionId, lastUUID?}
+ *  - subscribe {type, requestId, sessionId, lastSeq?}
  *    → subscribe-response {type, requestId, ok:true, result:{status}}
  *      或 {type, requestId, ok:false, error:{code, message}}
  *  - unsubscribe {type, requestId, sessionId}
@@ -29,7 +29,6 @@
 
 import type { IncomingMessage } from 'node:http'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { WebSocket } from 'ws'
 import { getDatabase } from '../db/database'
 import { getSession } from '../db/sessions'
@@ -40,7 +39,6 @@ import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
 import type { TaskRowOut } from '../schemas/wire-outbound/tasks'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import type { SessionEntryStatus, SessionRegistry } from '../session/registry'
-import { injectSubagentMessages } from '../session/subagent-injector'
 import { sequencedEventToStreamEvent } from '../stream-event-serializer'
 import { getFirstTaskEventId, listTaskEvents } from './task-event'
 
@@ -190,7 +188,7 @@ export function handleStreamWebSocket(
         registry,
         msg.requestId,
         msg.sessionId,
-        msg.lastUUID,
+        msg.lastSeq,
         subscriptions,
       ).catch((err) => {
         console.error('[stream-ws] subscribe handler error:', err)
@@ -227,11 +225,12 @@ async function handleSubscribe(
   registry: SessionRegistry,
   requestId: string,
   sessionId: string,
-  lastUUID: string | undefined,
+  lastSeq: number | undefined,
   subscriptions: Map<string, Subscription>,
 ): Promise<void> {
-  const entry = registry.get(sessionId)
-  if (!entry) {
+  const db = getDatabase()
+  const session = getSession(db, sessionId)
+  if (!session) {
     ws.send(
       JSON.stringify({
         type: 'subscribe-response',
@@ -242,63 +241,129 @@ async function handleSubscribe(
     )
     return
   }
-  const buffer = entry.buffer
 
-  // 用 UUID 定位：buffer hit → 同步快路径；miss → async 查持久化存储
-  let effectiveLastSeq = -1
-  if (lastUUID) {
-    const seq = buffer.findSeqByUUID(lastUUID)
-    if (seq !== -1) {
-      effectiveLastSeq = seq // 快路径：buffer 命中，O(1)
-    } else {
-      effectiveLastSeq = await resolveFromPersist(buffer, sessionId, lastUUID)
+  const effectiveLastSeq = lastSeq ?? 0
+  const entry = registry.get(sessionId)
+
+  console.log(
+    `[stream-ws] subscribe: requestId=${requestId} sessionId=${sessionId} lastSeq=${lastSeq ?? '-'} hasEntry=${!!entry}`,
+  )
+
+  // ── subscribe-first：先挂 listener，再读 store replay，再 flush ──
+
+  // Stage 1: 如果有 live entry，先挂 listener 进 queue
+  const bufferedLiveEvents: SequencedEvent[] = []
+  let liveListener: ((event: SequencedEvent) => void) | null = null
+  const buffer = entry?.buffer
+
+  if (buffer && !buffer.completed) {
+    liveListener = (event: SequencedEvent) => {
+      bufferedLiveEvents.push(event)
+    }
+    buffer.addListener(liveListener)
+  }
+
+  // Stage 2: 读 store replay。无 live entry 时从 disk 打开 store
+  const replayMessages: SequencedEvent[] = []
+  let store = entry?.store
+
+  // 无 live entry 但 DB session 存在：从 disk 打开 store 读取
+  if (!store && session.task_id) {
+    try {
+      const { join } = await import('node:path')
+      const { taskSessionsDir } = await import('../services/task-paths')
+      const { getOrCreateStore } = await import('../session/message-store/sqlite-store')
+      const storePath = join(taskSessionsDir(session.task_id), `${sessionId}.sqlite`)
+      store = getOrCreateStore(sessionId, storePath)
+    } catch (err) {
+      console.warn(`[stream-ws] failed to open store for replay ${sessionId}:`, err)
     }
   }
 
-  console.log(
-    `[stream-ws] subscribe: requestId=${requestId} sessionId=${sessionId} lastUUID=${lastUUID ?? '-'} effectiveLastSeq=${effectiveLastSeq}`,
-  )
+  if (store) {
+    try {
+      const msgs = store.listNormalizedAfter(effectiveLastSeq)
+      const timestamp = Date.now()
+      for (const msg of msgs) {
+        if (msg.contentType === 'session_terminated') {
+          let reason: 'dead' | 'closed' = 'closed'
+          let error: { code: string; message: string } | undefined
+          try {
+            const parsed = msg.content as Record<string, unknown>
+            if (parsed?.reason === 'dead') reason = 'dead'
+            if (parsed?.code || parsed?.message) {
+              error = {
+                code: (parsed.code as string) || 'UNKNOWN',
+                message: (parsed.message as string) || '',
+              }
+            }
+          } catch {
+            // fallback to closed
+          }
+          replayMessages.push({
+            seq: msg.seq,
+            sessionId,
+            timestamp,
+            event: { kind: 'terminal', reason, sessionId, error },
+          })
+        } else {
+          replayMessages.push({
+            seq: msg.seq,
+            sessionId,
+            timestamp,
+            event: { kind: 'sdk', data: msg.content as SDKMessage },
+          })
+        }
+      }
+    } catch (err) {
+      console.error(`[stream-ws] store replay failed for ${sessionId}:`, err)
+    }
+  }
 
   // 发送 subscribe-response.ok
+  const status: string = buffer ? subscribedStatusFor(entry!.status) : store ? 'ended' : 'idle'
   ws.send(
     JSON.stringify({
       type: 'subscribe-response',
       requestId,
       ok: true,
-      result: { status: subscribedStatusFor(entry.status) },
+      result: { status },
     }),
   )
 
-  const initialRead = buffer.getAfterSeq(effectiveLastSeq)
+  // Stage 3: flush replay + live queue，seq 去重
+  const sentSeqs = new Set<number>()
 
-  // 如果 buffer 已完成，重放后不挂 listener
-  if (buffer.completed) {
-    for (const event of initialRead) {
+  for (const event of replayMessages) {
+    sentSeqs.add(event.seq)
+    sendStreamEvent(ws, event)
+  }
+
+  for (const event of bufferedLiveEvents) {
+    if (!sentSeqs.has(event.seq)) {
+      sentSeqs.add(event.seq)
       sendStreamEvent(ws, event)
     }
+  }
+
+  // Stage 4: remove queue listener, switch to direct broadcast
+  if (liveListener && buffer) {
+    buffer.removeListener(liveListener)
+  }
+
+  // No live entry or buffer completed → replay only
+  if (!buffer || buffer.completed) {
     return
   }
 
-  // 先注册实时推送监听器，避免重放与监听之间漏事件
-  let replayedSeqs = new Set<number>()
-  const listener = (event: SequencedEvent) => {
-    if (ws.readyState === WebSocket.OPEN && !replayedSeqs.has(event.seq)) {
+  // Switch to direct listener for live events
+  const directListener = (event: SequencedEvent) => {
+    if (ws.readyState === WebSocket.OPEN) {
       sendStreamEvent(ws, event)
     }
   }
-  buffer.addListener(listener)
-  subscriptions.set(sessionId, { buffer, listener })
-
-  // 分批重放
-  const BATCH_SIZE = 1000
-  for (let i = 0; i < initialRead.length; i += BATCH_SIZE) {
-    const batch = initialRead.slice(i, i + BATCH_SIZE)
-    for (const event of batch) {
-      replayedSeqs.add(event.seq)
-      sendStreamEvent(ws, event)
-    }
-  }
-  replayedSeqs = new Set()
+  buffer.addListener(directListener)
+  subscriptions.set(sessionId, { buffer, listener: directListener })
 }
 
 function handleUnsubscribe(
@@ -333,55 +398,6 @@ function subscribedStatusFor(
   status: SessionEntryStatus,
 ): 'preparing' | 'opening' | 'idle' | 'turn-running' | 'turn-error' | 'closing' {
   return status
-}
-
-/**
- * buffer miss 时从持久化存储定位 UUID 并回填 buffer。
- *
- * 第一性原理：客户端传入的 lastUUID 一定在后端。
- * 用和 HTTP getMessages 完全相同的数据源（主 transcript + subagent transcript），
- * 一定能找到 UUID。
- */
-async function resolveFromPersist(
-  buffer: SessionStreamBuffer,
-  sessionId: string,
-  lastUUID: string,
-): Promise<number> {
-  try {
-    const db = getDatabase()
-    const session = getSession(db, sessionId)
-    const workdir = session?.workdir
-
-    const rawMessages = await getSessionMessages(sessionId, { dir: workdir })
-    const messages = await injectSubagentMessages(sessionId, rawMessages)
-
-    let foundIdx = -1
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if ((messages[i] as Record<string, unknown>).uuid === lastUUID) {
-        foundIdx = i
-        break
-      }
-    }
-
-    if (foundIdx >= 0) {
-      // 回填 foundIdx 及之后的消息（含 lastUUID 本身，否则 findSeqByUUID 永远 miss）
-      for (let i = foundIdx; i < messages.length; i++) {
-        const msg = messages[i] as Record<string, unknown>
-        const msgUuid = msg.uuid as string | undefined
-        if (!msgUuid || buffer.findSeqByUUID(msgUuid) === -1) {
-          buffer.append({ kind: 'sdk', data: msg as SDKMessage })
-        }
-      }
-      const seq = buffer.findSeqByUUID(lastUUID)
-      if (seq !== -1) return seq
-    }
-  } catch (err) {
-    console.error(
-      `[stream-ws] resolveFromPersist failed for ${sessionId}:`,
-      err instanceof Error ? err.message : String(err),
-    )
-  }
-  return -1
 }
 
 // ─── per-task 订阅 ──────────────────────────────────────────────────

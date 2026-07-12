@@ -1,69 +1,60 @@
 /**
- * 单元测试 — SessionStreamBuffer (v4.2)
+ * 单元测试 — SessionStreamBuffer (v4.3)
  *
- * v4.2 session-scoped buffer：
- *  - seq 按 sessionId 单调递增（跨 turn 累计）
- *  - 不截断历史事件，firstAvailableSeq 恒为 0
- *
- * 必测场景：
- *  - append seq 单调
- *  - getAfterSeq 增量过滤
- *  - UUID 索引查找
+ * v4.3: buffer 退化为 live broadcast relay。
+ * seq 由 store 分配，buffer 只负责广播。
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { describe, expect, it, vi } from 'vitest'
-import type { BufferEvent } from '../../src/session/buffer'
+import type { BufferEvent, SequencedEvent } from '../../src/session/buffer'
 import { SessionStreamBuffer, SessionStreamBufferManager } from '../../src/session/buffer'
 
-function sdkAssist(uuid = 'aaaaaaaa-0000-0000-0000-000000000000'): BufferEvent {
+function sdkAssist(): BufferEvent {
   return {
     kind: 'sdk',
     data: {
       type: 'assistant',
-      uuid,
       message: { content: [{ type: 'text', text: 'hi' }] },
     } as unknown as SDKMessage,
   }
 }
 
-function terminal(): BufferEvent {
-  return { kind: 'terminal', reason: 'closed', sessionId: 'sess' }
+function terminal(reason: 'dead' | 'closed' = 'closed'): BufferEvent {
+  return { kind: 'terminal', reason, sessionId: 'sess' }
+}
+
+function sequenced(seq: number, event: BufferEvent): SequencedEvent {
+  return { seq, sessionId: 'sess', timestamp: Date.now(), event }
 }
 
 // ─── SessionStreamBuffer ──────────────────────────────────────────────
 
-describe('SessionStreamBuffer.append', () => {
-  it('assigns monotonic seq starting from 0', () => {
-    const b = new SessionStreamBuffer('sess')
-    expect(b.append(sdkAssist())).toBe(0)
-    expect(b.append(sdkAssist())).toBe(1)
-    expect(b.append(sdkAssist())).toBe(2)
-  })
-
-  it('stamps sessionId on each sequenced event', () => {
-    const b = new SessionStreamBuffer('sess-1')
-    b.append(sdkAssist())
-    const events = b.getAfterSeq(-1)
-    expect(events[0]!.sessionId).toBe('sess-1')
-  })
-
+describe('SessionStreamBuffer.broadcast', () => {
   it('notifies listeners synchronously', () => {
     const b = new SessionStreamBuffer('sess')
     const seen: number[] = []
     b.addListener((e) => seen.push(e.seq))
-    b.append(sdkAssist())
-    b.append(sdkAssist())
-    expect(seen).toEqual([0, 1])
+    b.broadcast(sequenced(1, sdkAssist()))
+    b.broadcast(sequenced(2, sdkAssist()))
+    expect(seen).toEqual([1, 2])
+  })
+
+  it('updates appendCount and lastAppendAt', () => {
+    const b = new SessionStreamBuffer('sess')
+    expect(b.appendCount).toBe(0)
+    b.broadcast(sequenced(1, sdkAssist()))
+    expect(b.appendCount).toBe(1)
+    expect(b.lastAppendAt).toBeGreaterThan(0)
   })
 
   it('removeListener stops further notifications', () => {
     const b = new SessionStreamBuffer('sess')
     const fn = vi.fn()
     b.addListener(fn)
-    b.append(sdkAssist())
+    b.broadcast(sequenced(1, sdkAssist()))
     b.removeListener(fn)
-    b.append(sdkAssist())
+    b.broadcast(sequenced(2, sdkAssist()))
     expect(fn).toHaveBeenCalledTimes(1)
   })
 
@@ -74,59 +65,23 @@ describe('SessionStreamBuffer.append', () => {
       throw new Error('listener bug')
     })
     b.addListener(ok)
-    b.append(sdkAssist())
+    b.broadcast(sequenced(1, sdkAssist()))
     expect(ok).toHaveBeenCalledTimes(1)
   })
 
-  it('accepts terminal events (reason dead/closed)', () => {
+  it('accepts terminal events', () => {
     const b = new SessionStreamBuffer('sess')
-    const seq = b.append({ kind: 'terminal', reason: 'closed', sessionId: 'sess' })
-    expect(seq).toBe(0)
-    const seq2 = b.append({
-      kind: 'terminal',
-      reason: 'dead',
-      sessionId: 'sess',
-      error: { code: 'InternalError', message: 'boom' },
-    })
-    expect(seq2).toBe(1)
-  })
-})
-
-describe('SessionStreamBuffer.getAfterSeq', () => {
-  it('returns all events when lastSeq=-1', () => {
-    const b = new SessionStreamBuffer('sess')
-    b.append(sdkAssist())
-    b.append(sdkAssist())
-    expect(b.getAfterSeq(-1).length).toBe(2)
-  })
-
-  it('returns only events with seq > lastSeq', () => {
-    const b = new SessionStreamBuffer('sess')
-    b.append(sdkAssist())
-    b.append(sdkAssist())
-    b.append(sdkAssist())
-    expect(b.getAfterSeq(0).map((e) => e.seq)).toEqual([1, 2])
-  })
-
-  it('returns empty when lastSeq >= largest seq', () => {
-    const b = new SessionStreamBuffer('sess')
-    b.append(sdkAssist())
-    expect(b.getAfterSeq(10)).toEqual([])
-  })
-})
-
-describe('SessionStreamBuffer.findSeqByUUID', () => {
-  it('returns seq for SDK message with matching uuid', () => {
-    const b = new SessionStreamBuffer('sess')
-    b.append(sdkAssist('uuid-a'))
-    b.append(sdkAssist('uuid-b'))
-    expect(b.findSeqByUUID('uuid-b')).toBe(1)
-  })
-
-  it('returns -1 when uuid not found', () => {
-    const b = new SessionStreamBuffer('sess')
-    b.append(sdkAssist('only-this'))
-    expect(b.findSeqByUUID('missing')).toBe(-1)
+    b.broadcast(sequenced(1, terminal('closed')))
+    expect(b.appendCount).toBe(1)
+    b.broadcast(
+      sequenced(2, {
+        kind: 'terminal',
+        reason: 'dead',
+        sessionId: 'sess',
+        error: { code: 'InternalError', message: 'boom' },
+      }),
+    )
+    expect(b.appendCount).toBe(2)
   })
 })
 
@@ -141,7 +96,7 @@ describe('SessionStreamBuffer.markCompleted', () => {
   it('accepts events after markCompleted (best-effort)', () => {
     const b = new SessionStreamBuffer('sess')
     b.markCompleted()
-    expect(() => b.append(terminal())).not.toThrow()
+    expect(() => b.broadcast(sequenced(1, terminal()))).not.toThrow()
   })
 })
 

@@ -171,9 +171,10 @@ export function startPromptDriver(
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
 
+        // Write user prompt + broadcast before any runtime output
+        registry.writeUserPrompt(sessionId, batch.text)
         const result = await session.prompt({ text: batch.text })
 
-        // accepted → commit 水位 + mark turn running
         if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
           batch.commit()
           registry.markTurnRunning(sessionId)

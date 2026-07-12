@@ -7,7 +7,7 @@
  * v4.2 行为：
  *  - receiveEvents 是 session-scoped：多个 turn 共享一个 consume loop，仅在
  *    SessionTerminated 帧（dead 或 closed）或本地 close() 后终止。
- *  - subscribe 用 lastUUID 定位增量（daemon buffer hit 或 persist 查找保证命中）。
+ *  - subscribe 用 lastSeq 定位增量（daemon store replay 或 buffer hit）。
  *  - 重连 subscribe 失败（如 SessionNotFound）→ 合成 SessionTerminated{dead}
  *    入队，consumer loop 自然终止。
  */
@@ -159,7 +159,7 @@ export class SdkQuery {
   private async doSubscribe(): Promise<void> {
     const wasFirst = !this.firstSubscribeDone
     try {
-      await this.wireClient.subscribe(this.sessionId)
+      await this.wireClient.subscribe(this.sessionId, wasFirst ? undefined : this.lastReceivedSeq)
       this.firstSubscribeDone = true
     } catch (err) {
       if (wasFirst) {

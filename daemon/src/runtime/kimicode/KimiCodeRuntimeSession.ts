@@ -13,10 +13,11 @@
  * delta 按 turn 内单桶累积，turn.ended 时 flush 全量文本/思考。
  */
 
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeContextUsageResult } from '../interface'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
-import { convertEvent, getDeltaText, type KimiEvent } from './converter'
+import { convertEvent, getDeltaText, getDeltaTurnId, type KimiEvent } from './converter'
 
 // ─── 动态类型（避免 zod v4 污染 daemon）────────────────────────────
 export interface KimiSession {
@@ -232,20 +233,29 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
   private async runEventPump(queue: EventQueue<KimiEvent>): Promise<void> {
     const buf: TurnBuffer = { text: '', thinking: '' }
     let turnInterrupted = false
+    let deltaTextCount = 0
+    let deltaThinkingCount = 0
+    let currentTurnId = 0
 
     try {
       for await (const event of queue) {
         const type = typeof event.type === 'string' ? event.type : ''
 
         switch (type) {
-          // ── delta：累积 ──
+          // ── delta：累积 + raw-only output ──
           case 'assistant.delta': {
             buf.text += getDeltaText(event)
+            currentTurnId = getDeltaTurnId(event) || currentTurnId
+            deltaTextCount++
+            this.pushOutput({ raw: event, normalized: [] })
             break
           }
 
           case 'thinking.delta': {
             buf.thinking += getDeltaText(event)
+            currentTurnId = getDeltaTurnId(event) || currentTurnId
+            deltaThinkingCount++
+            this.pushOutput({ raw: event, normalized: [] })
             break
           }
 
@@ -254,31 +264,42 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             const reason = getTurnEndedReason(event)
 
             if (reason === 'failed' || reason === 'filtered') {
-              // SDK 异常：产出 error（不产出 success）
               const errMsg = getTurnEndedError(event) || `Turn ${reason}`
-              this.pushOutput(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
+              this.pushOutput({
+                raw: { turnEnded: 'failed', error: errMsg },
+                normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
+              })
               this.markDead()
               return
             }
 
-            // flush buffer（所有正常结束共享）
+            // 构建 aggregated raw + 所有 normalized 批量产出
+            const aggregatedRaw = {
+              type: 'aggregated_text',
+              text: buf.text,
+              thinking: buf.thinking,
+              turnReason: reason ?? 'completed',
+              turnId: currentTurnId,
+              chunkCount: {
+                text: deltaTextCount,
+                thinking: deltaThinkingCount,
+              },
+            }
+            const normalized: SDKMessage[] = []
             if (buf.thinking) {
-              this.pushOutput(toSDKMessage({ type: 'thinking', content: buf.thinking }))
+              normalized.push(toSDKMessage({ type: 'thinking', content: buf.thinking }))
             }
             if (buf.text) {
-              this.pushOutput(toSDKMessage({ type: 'text', content: buf.text }))
+              normalized.push(toSDKMessage({ type: 'text', content: buf.text }))
             }
 
             if (reason === 'cancelled') {
-              // 用户取消：如果之前已经 push 了 interrupted（通过 turn.step.interrupted），
-              // 这里不再重复 push success，直接 markTurnEnded。
-              // 如果没收到过 interrupted，补一个 aborted terminal。
               if (!turnInterrupted) {
-                this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+                normalized.push(toSDKMessage({ type: 'interrupted' }))
               }
+              this.pushOutput({ raw: aggregatedRaw, normalized })
               this.markTurnEnded()
             } else {
-              // completed 或无 reason：success
               let usage: unknown
               try {
                 const u = await this.session.getUsage()
@@ -286,7 +307,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
               } catch {
                 // getUsage 失败不影响主流程
               }
-              this.pushOutput(
+              normalized.push(
                 toSDKMessage({
                   type: 'result',
                   status: 'success',
@@ -294,56 +315,54 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
                   usage,
                 }),
               )
+              this.pushOutput({ raw: aggregatedRaw, normalized })
               this.markTurnEnded()
             }
 
             buf.text = ''
             buf.thinking = ''
             turnInterrupted = false
+            deltaTextCount = 0
+            deltaThinkingCount = 0
+            currentTurnId = 0
             break
           }
 
           // ── 错误：产出 error result + mark dead + 退出 ──
           case 'error': {
             const errMsg = getErrorMessage(event) || 'Kimi Code error'
-            this.pushOutput(
-              toSDKMessage({
-                type: 'result',
-                status: 'error',
-                text: errMsg,
-              }),
-            )
+            this.pushOutput({
+              raw: event,
+              normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
+            })
             this.markDead()
             return
           }
 
           // ── 中断 ──
           case 'turn.step.interrupted': {
-            // 有 error message → SDK 错误（非用户主动中断）
             const errMsg = getErrorMessage(event)
             if (errMsg) {
-              this.pushOutput(
-                toSDKMessage({
-                  type: 'result',
-                  status: 'error',
-                  text: errMsg,
-                }),
-              )
+              this.pushOutput({
+                raw: event,
+                normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
+              })
               this.markDead()
               return
             }
-            // 纯用户中断 → 记录标志 + push interrupted，
-            // 但不 markTurnEnded / reset buffer —— 等最终 turn.ended 收口
             turnInterrupted = true
-            this.pushOutput(toSDKMessage({ type: 'interrupted' }))
+            this.pushOutput({
+              raw: event,
+              normalized: [toSDKMessage({ type: 'interrupted' })],
+            })
             break
           }
 
           // ── 其他事件走 converter ──
           default: {
             const rms = convertEvent(event)
-            for (const rm of rms) {
-              this.pushOutput(toSDKMessage(rm))
+            if (rms.length > 0) {
+              this.pushOutput({ raw: event, normalized: rms.map(toSDKMessage) })
             }
             break
           }

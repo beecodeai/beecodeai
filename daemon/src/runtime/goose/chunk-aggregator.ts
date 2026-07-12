@@ -1,45 +1,51 @@
 /**
- * Chunk 聚合器 — 将 Goose 逐 token 的 session/update 事件合并为完整消息
+ * Chunk 聚合器 — Goose delta → RuntimeOutput (v4.3)
  *
- * Goose ACP 的 agent_message_chunk / agent_thought_chunk 以逐 token 增量推送。
- * Goose 已通过 _meta.goose.messageId 标记同一条消息的多个 chunk（PR #8788）。
- *
- * 聚合策略：
- * - 优先按 _meta.goose.messageId 聚合同一条消息（增量 concat）
- * - messageId 缺失时按连续同类型 chunk 聚合
- * - 非 text/thinking 事件（tool_call / plan 等）前自动 flush 缓冲到 output
- * - takeReady(): 只取已完成的 output，不 flush 当前缓冲（防 20ms 轮询打碎）
- * - flushAndDrain(): turn 结束 / history load 完成时 flush 缓冲 + 返回全部
- *
- * GooseRuntimeSession 和 history.ts 共用此模块。
+ * 每位 output 都带 meta（chunkCount/messageId），解决 messageId 在 flush 后丢失的问题。
  */
-
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeMessage } from '../types'
+import { toSDKMessage } from '../types'
 import type { GooseSessionUpdate } from './converter'
 import { convertSessionUpdate } from './converter'
 
-export class ChunkAggregator {
-  /** 当前缓冲的 messageId（_meta.goose.messageId），null 表示无 messageId */
-  private _currentMessageId: string | null = null
-  /** 当前缓冲的类型：'text' | 'thinking' | null（无缓冲） */
-  private _currentKind: 'text' | 'thinking' | null = null
-  /** 缓冲增量累积的文本 */
-  private _buffer = ''
-  /** 已完成的 RuntimeMessage（由边界事件或 flush 产生） */
-  private _output: RuntimeMessage[] = []
+export interface OutputMeta {
+  chunkCount: number
+  messageId: string | null
+}
 
-  /**
-   * 喂入一个原始的 session/update 事件。
-   * text/thinking chunk 按 messageId + kind 累积；
-   * 非 chunk 事件先 flush 缓冲到 output 再产出事件本身。
-   */
+export interface BatchItem {
+  message: RuntimeMessage
+  meta: OutputMeta
+  raw?: GooseSessionUpdate
+  /** true for text/thinking (delta-aggregated), false for non-delta events */
+  isDelta: boolean
+}
+
+/** Single ordered flush output — preserves arrival order */
+export interface FlushOutput {
+  msg: SDKMessage
+  raw: unknown
+}
+
+/** No more aggregated+extras dual channel — single ordered array */
+export type FlushResult = { outputs: FlushOutput[] }
+
+export class ChunkAggregator {
+  private _currentMessageId: string | null = null
+  private _currentKind: 'text' | 'thinking' | null = null
+  private _buffer = ''
+  private _output: BatchItem[] = []
+  private _rawChunks: GooseSessionUpdate[] = []
+  private _chunkCount = 0
+
   put(update: GooseSessionUpdate): void {
     const sessionUpdate = update.sessionUpdate as string | undefined
 
     if (sessionUpdate === 'agent_message_chunk' || sessionUpdate === 'agent_thought_chunk') {
       const content = update.content as Record<string, unknown> | undefined
       if (content?.type !== 'text' || typeof content.text !== 'string') {
-        this._flushBufferToOutput()
+        this._flushBuffer()
         return
       }
 
@@ -47,28 +53,26 @@ export class ChunkAggregator {
         sessionUpdate === 'agent_thought_chunk' ? 'thinking' : 'text'
       const messageId = extractMessageId(update)
 
-      // same messageId + same kind → concat
+      this._rawChunks.push(update)
+      this._chunkCount++
+
       if (messageId && this._currentMessageId === messageId && this._currentKind === kind) {
         this._buffer += content.text
         return
       }
-
-      // same kind, no messageId → fallback concat
       if (!messageId && this._currentKind === kind) {
         this._buffer += content.text
         return
       }
 
-      // boundary: flush old, start new
-      this._flushBufferToOutput()
+      this._flushBuffer()
       this._currentMessageId = messageId ?? null
       this._currentKind = kind
       this._buffer = content.text
       return
     }
 
-    // non-chunk event: flush buffer to output, then emit event
-    this._flushBufferToOutput()
+    this._flushBuffer()
     this._currentMessageId = null
     this._currentKind = null
 
@@ -78,47 +82,76 @@ export class ChunkAggregator {
       sessionUpdate === 'plan' ||
       sessionUpdate === 'user_message_chunk'
     ) {
-      this._output.push(...convertSessionUpdate(update))
+      const rms = convertSessionUpdate(update)
+      for (const rm of rms) {
+        this._output.push({
+          message: rm,
+          meta: { chunkCount: this._chunkCount, messageId: null },
+          raw: update,
+          isDelta: false,
+        })
+      }
     }
   }
 
-  /**
-   * 取出已完成的消息（非 chunk 事件产生的 output），不 flush 当前缓冲。
-   * 用于 20ms 轮询中安全 drain 而不打断按 messageId 的聚合。
-   */
-  takeReady(): RuntimeMessage[] {
+  /** Return ready output items with per-item metadata */
+  takeReady(): BatchItem[] {
     const result = this._output
     this._output = []
     return result
   }
 
-  /**
-   * flush 当前缓冲到 output，然后返回全部消息。
-   * 用于 turn 结束 / history load 完成时。
-   */
-  flushAndDrain(): RuntimeMessage[] {
-    this._flushBufferToOutput()
+  /** Return one raw delta chunk at a time */
+  takeRawChunk(): GooseSessionUpdate | null {
+    return this._rawChunks.shift() ?? null
+  }
+
+  flushAndDrain(): FlushResult {
+    this._flushBuffer()
     this._currentMessageId = null
     this._currentKind = null
-    const result = this._output
+    this._chunkCount = 0
+
+    const batches = this._output
     this._output = []
-    return result
+
+    const outputs: FlushOutput[] = batches.map((b) => {
+      const msg = toSDKMessage(b.message)
+      if (b.isDelta) {
+        return {
+          msg,
+          raw: {
+            type: 'aggregated_text' as const,
+            messageId: b.meta.messageId,
+            kind: b.message.type === 'thinking' ? 'thinking' : 'text',
+            chunkCount: b.meta.chunkCount,
+            reason: 'flush',
+          },
+        }
+      }
+      return { msg, raw: b.raw ?? b.message }
+    })
+
+    return { outputs }
   }
 
-  // ─── private ──────────────────────────────────────────────────────────
-
-  private _flushBufferToOutput(): void {
-    if (this._buffer) {
-      this._output.push({
+  private _flushBuffer(): void {
+    if (!this._buffer) return
+    const meta: OutputMeta = { chunkCount: this._chunkCount, messageId: this._currentMessageId }
+    this._output.push({
+      message: {
         type: this._currentKind === 'thinking' ? 'thinking' : 'text',
         content: this._buffer,
-      })
-      this._buffer = ''
-    }
+      },
+      meta,
+      isDelta: true,
+    })
+    this._buffer = ''
+    // Reset per-batch chunk counter
+    this._chunkCount = 0
   }
 }
 
-/** 从 update._meta.goose.messageId（顶层）提取 message ID */
 function extractMessageId(update: GooseSessionUpdate): string | undefined {
   const meta = update._meta as Record<string, unknown> | undefined
   if (!meta?.goose || typeof meta.goose !== 'object') return undefined

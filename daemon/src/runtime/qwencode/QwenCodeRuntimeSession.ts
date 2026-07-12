@@ -57,9 +57,10 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
 
   // ─── IRuntimeSession: messages() ──────────────────────────────
 
-  async *messages(): AsyncGenerator<SDKMessage> {
+  async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
     for await (const msg of this.query) {
-      yield msg as unknown as SDKMessage
+      const qmsg = msg
+      yield { raw: qmsg, normalized: [qmsg as unknown as SDKMessage] }
     }
   }
 

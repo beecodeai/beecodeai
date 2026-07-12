@@ -2,7 +2,7 @@
  * 单元测试 — WsTransport (v4.2 RPC 化)
  *
  * v4.2 新行为：
- *  - subscribe(sessionId, lastSeq?, lastUUID?) → Promise<{firstAvailableSeq, status}>
+ *  - subscribe(sessionId, lastSeq?, lastSeq?) → Promise<{firstAvailableSeq, status}>
  *  - unsubscribe(sessionId) → Promise<void>
  *  - 内部 wsCall<T>(type, payload, timeoutMs?) → Promise<T>
  *    生成 requestId、维护 inflight Map、超时拒绝、根据 *-response 帧匹配 resolve/reject
@@ -130,13 +130,13 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
     const { transport, connectAndOpen } = makeTransport()
     const ws = await connectAndOpen()
 
-    const p = transport.subscribe('s-1', 'uuid-x')
+    const p = transport.subscribe('s-1', 42)
 
     expect(ws.sent.length).toBe(1)
     const frame = ws.lastSent()!
     expect(frame.type).toBe('subscribe')
     expect(frame.sessionId).toBe('s-1')
-    expect(frame.lastUUID).toBe('uuid-x')
+    expect(frame.lastSeq).toBe(42)
     expect(typeof frame.requestId).toBe('string')
     expect((frame.requestId as string).length).toBeGreaterThan(0)
 
@@ -150,13 +150,13 @@ describe('WsTransport.subscribe (v4.2 RPC)', () => {
     await expect(p).resolves.toEqual({ status: 'idle' })
   })
 
-  it('omits lastUUID from frame when not provided', async () => {
+  it('omits lastSeq from frame when not provided', async () => {
     const { transport, connectAndOpen } = makeTransport()
     const ws = await connectAndOpen()
 
     const p = transport.subscribe('s-1')
     const frame = ws.lastSent()!
-    expect(frame.lastUUID).toBeUndefined()
+    expect(frame.lastSeq).toBeUndefined()
 
     ws.fireMessage({
       type: 'subscribe-response',

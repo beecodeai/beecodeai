@@ -4,7 +4,6 @@ import type { SessionRegistry } from '../../src/session/registry'
 
 // Mock SDK session functions
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
-  getSessionMessages: vi.fn(),
   listSubagents: vi.fn(),
   getSubagentMessages: vi.fn(),
 }))
@@ -36,23 +35,12 @@ vi.mock('../../src/callback-factory', () => ({
   staticResolver: vi.fn(() => () => null),
 }))
 
-// Mock subagent injector
-vi.mock('../../src/session/subagent-injector', () => ({
-  injectSubagentMessages: vi.fn((_, messages) => messages),
-}))
-
-// Mock session-lifecycle ensureSessionOpen (用于 getMessages 容错重启)
-vi.mock('../../src/services/session-lifecycle', () => ({
-  ensureSessionOpen: vi.fn().mockResolvedValue(undefined),
-}))
-
 // Mock session-status helpers
 vi.mock('../../src/services/session-status', () => ({
   deriveSessionStatus: vi.fn(),
   toSessionRowOut: vi.fn(),
 }))
 
-import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import {
   abandonSession,
   closeSession,
@@ -61,7 +49,6 @@ import {
   updateEndedReason,
 } from '../../src/db/sessions'
 import { broadcastSessionUpdated } from '../../src/handlers/broadcast'
-import { ensureSessionOpen } from '../../src/services/session-lifecycle'
 import { deriveSessionStatus, toSessionRowOut } from '../../src/services/session-status'
 
 // Import handlers after mocks are set up
@@ -250,7 +237,6 @@ describe('handleSessionGetMessages', () => {
     await expect(handleSessionGetMessages(ctx, {})).rejects.toMatchObject({
       code: 'InvalidParams',
     })
-    expect(getSessionMessages).not.toHaveBeenCalled()
   })
 
   it('should throw SessionNotFound when session not found', async () => {
@@ -262,120 +248,17 @@ describe('handleSessionGetMessages', () => {
     })
   })
 
-  it('should return messages envelope', async () => {
-    const ctx = createMockContext()
-    const fakeSession = createFakeSession()
-    const fakeMessages = [{ role: 'user', content: 'hi' }]
-    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
-    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(createMockRegistryEntry())
-    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue(fakeMessages)
-
-    const r = await handleSessionGetMessages(ctx, { session_id: 's1' })
-
-    expect(getSessionMessages).toHaveBeenCalledWith('s1', {
-      dir: '/tmp/workdir',
-      limit: undefined,
-      offset: undefined,
-      includeSystemMessages: undefined,
-    })
-    expect(r).toHaveProperty('messages')
-  })
-
-  it('should pass all optional parameters', async () => {
+  it('should return empty envelope for session with no store', async () => {
     const ctx = createMockContext()
     const fakeSession = createFakeSession()
     ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
     ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(createMockRegistryEntry())
-    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue([])
-
-    await handleSessionGetMessages(ctx, {
-      session_id: 's1',
-      limit: 20,
-      offset: 5,
-      includeSystemMessages: true,
-    })
-
-    expect(getSessionMessages).toHaveBeenCalledWith('s1', {
-      dir: '/tmp/workdir',
-      limit: 20,
-      offset: 5,
-      includeSystemMessages: true,
-    })
-  })
-})
-
-// ─── handleSessionGetMessages stale session recovery ──────────────
-
-describe('handleSessionGetMessages: stale session recovery', () => {
-  it('should call ensureSessionOpen when ended_at=null but registry has no entry', async () => {
-    const ctx = createMockContext()
-    // session is "active" in DB (ended_at=null)
-    const fakeSession = createFakeSession({ ended_at: null })
-    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
-    // registry.get returns undefined (session dead or daemon restarted)
-    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(undefined)
-    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue([])
-    vi.mocked(ensureSessionOpen).mockClear()
-
-    await handleSessionGetMessages(ctx, { session_id: 's1' })
-
-    expect(ensureSessionOpen).toHaveBeenCalledTimes(1)
-  })
-
-  it('should NOT call ensureSessionOpen when ended_at is set', async () => {
-    const ctx = createMockContext()
-    const fakeSession = createFakeSession({ ended_at: Date.now() })
-    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
-    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue([])
-    vi.mocked(ensureSessionOpen).mockClear()
-
-    await handleSessionGetMessages(ctx, { session_id: 's1' })
-
-    expect(ensureSessionOpen).not.toHaveBeenCalled()
-  })
-
-  it('should NOT call ensureSessionOpen when registry already has entry', async () => {
-    const ctx = createMockContext()
-    const fakeSession = createFakeSession({ ended_at: null })
-    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
-    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue({ sessionId: 's1' })
-    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue([])
-    vi.mocked(ensureSessionOpen).mockClear()
-
-    await handleSessionGetMessages(ctx, { session_id: 's1' })
-
-    expect(ensureSessionOpen).not.toHaveBeenCalled()
-  })
-
-  it('should still return messages even if ensureSessionOpen throws', async () => {
-    const ctx = createMockContext()
-    const fakeSession = createFakeSession({ ended_at: null })
-    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
-    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(undefined)
-    vi.mocked(ensureSessionOpen).mockRejectedValueOnce(new Error('spawn failed'))
-    const fakeMessages = [{ role: 'user', content: 'hi' }]
-    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue(fakeMessages)
 
     const r = await handleSessionGetMessages(ctx, { session_id: 's1' })
 
     expect(r).toHaveProperty('messages')
-    expect(r.messages).toEqual(fakeMessages)
-  })
-
-  it('should call registry.close when ensureSessionOpen throws (兜底清理)', async () => {
-    // Bug #8: ensureSessionOpen 失败后 registry entry 可能残留，此处兜底清理
-    const ctx = createMockContext()
-    const fakeSession = createFakeSession({ ended_at: null })
-    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
-    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(undefined)
-    vi.mocked(ctx.registry.close).mockResolvedValue(undefined)
-    vi.mocked(ensureSessionOpen).mockRejectedValueOnce(new Error('spawn failed'))
-    ;(getSessionMessages as ReturnType<typeof vi.fn>).mockResolvedValue([])
-
-    await handleSessionGetMessages(ctx, { session_id: 's1' })
-
-    // 兜底清理：ensureSessionOpen 抛错后，catch 块应调用 ctx.registry.close
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+    expect(r).toHaveProperty('snapshotSeq')
+    expect(r).toHaveProperty('hasMore')
   })
 })
 

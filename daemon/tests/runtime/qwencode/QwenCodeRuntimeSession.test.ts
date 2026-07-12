@@ -63,7 +63,8 @@ describe('QwenCodeRuntimeSession', () => {
       })
 
       const results = []
-      for await (const msg of session.messages()) {
+      for await (const output of session.messages()) {
+        const msg = output.normalized[0] // v4.3 unwrap {
         results.push(msg)
       }
 
@@ -81,7 +82,8 @@ describe('QwenCodeRuntimeSession', () => {
       })
 
       const results = []
-      for await (const msg of session.messages()) {
+      for await (const output of session.messages()) {
+        const msg = output.normalized[0] // v4.3 unwrap {
         results.push(msg)
       }
 

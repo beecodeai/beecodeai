@@ -10,24 +10,18 @@
  * 状态机：idle ⇄ turn-running → idle，close → closing，consumer 抛错 → dead。
  */
 
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type {
   IRuntimeSession,
   PromptResult,
   RuntimeContextUsageResult,
   RuntimeInput,
+  RuntimeOutput,
 } from '../runtime/interface'
 
 export type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
 
 /**
  * 从 result/error 消息中提取可读错误文本。
- *
- * result 消息的错误文本可能位于：
- *  - errors[0]（CodeBuddy 400 / ExecutionError 会写入，含原始 provider 错误）
- *  - result（toSDKMessage 的 text 字段）
- * 优先取 errors[0]，缺失时回退 result，保证日志/任务评论能保留原始 Provider 错误
- * （如 HTTP 400 "unknown variant image_url, expected text"）。
  */
 function extractErrorMessage(msg: { result?: unknown; errors?: unknown }): string | undefined {
   const errors = (msg as { errors?: unknown }).errors
@@ -42,8 +36,8 @@ function extractErrorMessage(msg: { result?: unknown; errors?: unknown }): strin
 }
 
 export interface SessionEvents {
-  /** 单条 SDK 消息到达（不区分 turn 边界，由调用方根据消息类型判别） */
-  onMessage: (msg: SDKMessage) => void
+  /** RuntimeOutput 到达（含 raw + 0..N normalized） */
+  onOutput: (output: RuntimeOutput) => void
   /** turn 结束（收到 SDKResultMessage 后） */
   onTurnEnd: (info: { status: 'completed' | 'turn-error'; errorMessage?: string }) => void
   /** SDK 子进程异常退出 / for-await 抛出，session 不可用 */
@@ -89,32 +83,35 @@ export class LongLivedSession implements IRuntimeSession {
     this.consumerDone = this.runConsumer()
   }
 
-  /** IRuntimeSession.messages() — 消息输出流（拉模型） */
-  async *messages(): AsyncGenerator<SDKMessage> {
+  /** IRuntimeSession.messages() — RuntimeOutput 输出流（拉模型） */
+  async *messages(): AsyncGenerator<RuntimeOutput> {
     try {
-      for await (const msg of this.runtimeSession.messages()) {
-        this.events.onMessage?.(msg)
+      for await (const output of this.runtimeSession.messages()) {
+        this.events.onOutput?.(output)
 
-        const m = msg as unknown as {
-          type: string
-          subtype?: string
-          is_error?: boolean
-        }
-        if (m.type === 'result') {
-          const isError = m.is_error === true || m.subtype !== 'success'
-          const status = isError ? 'turn-error' : 'completed'
-          if (this._status === 'turn-running') {
-            this._status = 'idle'
+        // 检测 turn 结束：检查 normalized 中的 result 类型
+        for (const msg of output.normalized) {
+          const m = msg as unknown as {
+            type: string
+            subtype?: string
+            is_error?: boolean
           }
-          this._lastTurnAt = undefined
-          this.events.onTurnEnd?.({
-            status,
-            errorMessage: isError
-              ? extractErrorMessage(m as { result?: unknown; errors?: unknown })
-              : undefined,
-          })
+          if (m.type === 'result') {
+            const isError = m.is_error === true || m.subtype !== 'success'
+            const status = isError ? 'turn-error' : 'completed'
+            if (this._status === 'turn-running') {
+              this._status = 'idle'
+            }
+            this._lastTurnAt = undefined
+            this.events.onTurnEnd?.({
+              status,
+              errorMessage: isError
+                ? extractErrorMessage(m as { result?: unknown; errors?: unknown })
+                : undefined,
+            })
+          }
         }
-        yield msg
+        yield output
       }
     } catch (err) {
       this._status = 'dead'

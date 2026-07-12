@@ -149,7 +149,7 @@ export class SdkClientImpl {
   async getSessionMessages(
     sessionId: string,
     options?: WireSessionMessagesOptions,
-  ): Promise<SessionMessage[]> {
+  ): Promise<{ messages: unknown[]; snapshotSeq: number; hasMore?: boolean }> {
     return this.wireClient.getSessionMessages(sessionId, options)
   }
 

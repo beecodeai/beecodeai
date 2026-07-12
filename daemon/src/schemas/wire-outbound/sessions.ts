@@ -33,9 +33,14 @@ export const SessionRowSchema = z.object({
 })
 export type SessionRowOut = z.infer<typeof SessionRowSchema>
 
-// session/getMessages 返回值信封
+// session/getMessages 返回值信封（v4.3: seq-based 分页）
 export const SessionMessagesEnvelopeSchema = z.object({
+  /** 按 seq 降序排列的 normalized 消息 */
   messages: z.array(z.unknown()),
+  /** 同快照的 MAX(seq)（含 raw 行），供 WS subscribe lastSeq 衔接 */
+  snapshotSeq: z.number(),
+  /** 是否有更早的消息 */
+  hasMore: z.boolean().optional(),
 })
 export type SessionMessagesEnvelopeOut = z.infer<typeof SessionMessagesEnvelopeSchema>
 

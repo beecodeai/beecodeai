@@ -1,0 +1,441 @@
+/**
+ * message-store/sqlite-store 单元测试
+ */
+
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { serializeRawForStoreSafe } from '../../src/session/message-store/schema'
+import {
+  closeStore,
+  getOrCreateStore,
+  SessionSqliteStore,
+} from '../../src/session/message-store/sqlite-store'
+
+function tempDir(): string {
+  return mkdtempSync(join(tmpdir(), 'message-store-test-'))
+}
+
+describe('SessionSqliteStore', () => {
+  let dbPath: string
+  let store: SessionSqliteStore
+
+  beforeEach(() => {
+    const dir = tempDir()
+    dbPath = join(dir, 'test-store.sqlite')
+    store = new SessionSqliteStore('test-session', dbPath)
+  })
+
+  afterEach(() => {
+    try {
+      store.close()
+    } catch {
+      // ignore
+    }
+    try {
+      rmSync(dbPath, { recursive: true, force: true })
+    } catch {
+      // ignore
+    }
+  })
+
+  it('creates table and indexes on construction', () => {
+    // 验证 maxSeq = 0（空 store）
+    expect(store.maxSeq()).toBe(0)
+  })
+
+  it('appends raw + normalized and returns correct seqs', () => {
+    const result = store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: JSON.stringify({ type: 'assistant', text: 'hello' }),
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null, // will be set by store
+          content: JSON.stringify({ type: 'assistant', text: 'hello' }),
+        },
+      ],
+    )
+
+    expect(result.rawSeq).toBe(1)
+    expect(result.normalizedSeqs).toEqual([2])
+    expect(store.maxSeq()).toBe(2)
+  })
+
+  it('ref_seq of normalized points to raw seq', () => {
+    store.append(
+      {
+        runtimeType: 'codex',
+        kind: 'raw',
+        contentType: 'thread_item',
+        refSeq: null,
+        content: JSON.stringify({ type: 'agentMessage', text: 'hi' }),
+      },
+      [
+        {
+          runtimeType: 'codex',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: JSON.stringify({ type: 'assistant', text: 'hi' }),
+        },
+      ],
+    )
+
+    const messages = store.listNormalizedAfter(0)
+    expect(messages).toHaveLength(1)
+    expect(messages[0].refSeq).toBe(1) // points to raw
+    expect(messages[0].kind).toBe('normalized')
+    expect(messages[0].runtimeType).toBe('codex')
+  })
+
+  it('listNormalizedAfter respects afterSeq', () => {
+    // append 2 raw + 2 normalized pairs
+    store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: '{}',
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: '{"seq":1}',
+        },
+      ],
+    )
+    store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: '{}',
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: '{"seq":2}',
+        },
+      ],
+    )
+
+    // afterSeq=1 should skip first normalized (seq 2), return second (seq 4)
+    const after1 = store.listNormalizedAfter(1)
+    expect(after1).toHaveLength(2)
+
+    // afterSeq=3 should skip both
+    const after3 = store.listNormalizedAfter(3)
+    expect(after3).toHaveLength(1)
+  })
+
+  it('listNormalizedPage paginates correctly', () => {
+    // append 5 raw + 5 normalized
+    for (let i = 0; i < 5; i++) {
+      store.append(
+        {
+          runtimeType: 'claude',
+          kind: 'raw',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: '{}',
+        },
+        [
+          {
+            runtimeType: 'claude',
+            kind: 'normalized',
+            contentType: 'sdk_message',
+            refSeq: null,
+            content: JSON.stringify({ idx: i }),
+          },
+        ],
+      )
+    }
+
+    const maxSeq = store.maxSeq()
+    expect(maxSeq).toBe(10) // 5 raw + 5 normalized
+
+    // 第一页：beforeSeq = maxSeq + 1, limit = 2
+    const page1 = store.listNormalizedPage({ beforeSeq: maxSeq + 1, limit: 2 })
+    expect(page1.messages).toHaveLength(2)
+    expect(page1.hasMore).toBe(true)
+    // messages should be in ascending order
+    expect((page1.messages[0].content as { idx: number }).idx).toBe(3)
+    expect((page1.messages[1].content as { idx: number }).idx).toBe(4)
+
+    // 第二页
+    const mids = page1.messages[0].seq
+    const page2 = store.listNormalizedPage({ beforeSeq: mids, limit: 2 })
+    expect(page2.messages).toHaveLength(2)
+    expect(page2.hasMore).toBe(true)
+    expect((page2.messages[0].content as { idx: number }).idx).toBe(1)
+    expect((page2.messages[1].content as { idx: number }).idx).toBe(2)
+
+    // 第三页（最后）
+    const first = page2.messages[0].seq
+    const page3 = store.listNormalizedPage({ beforeSeq: first, limit: 2 })
+    expect(page3.messages).toHaveLength(1) // only idx 0
+    expect(page3.hasMore).toBe(false)
+    expect((page3.messages[0].content as { idx: number }).idx).toBe(0)
+  })
+
+  it('maxSeq includes raw rows', () => {
+    // append raw only (dropped event, no normalized)
+    store.append(
+      { runtimeType: 'claude', kind: 'raw', contentType: 'unknown', refSeq: null, content: '{}' },
+      [],
+    )
+
+    expect(store.maxSeq()).toBe(1)
+    // no normalized messages
+    expect(store.listNormalizedAfter(0)).toHaveLength(0)
+  })
+
+  it('snapshotSeq matches maxSeq for client sync', () => {
+    store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: '{}',
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: '{"msg":1}',
+        },
+      ],
+    )
+
+    // snapshotSeq after first append
+    expect(store.maxSeq()).toBe(2)
+
+    // sequence order is preserved
+    const messages = store.listNormalizedAfter(0)
+    expect(messages[0].seq).toBe(2)
+  })
+
+  it('empty store returns empty list and maxSeq=0', () => {
+    expect(store.maxSeq()).toBe(0)
+    expect(store.listNormalizedAfter(0)).toHaveLength(0)
+    expect(store.listNormalizedPage({ beforeSeq: 999, limit: 10 }).messages).toHaveLength(0)
+  })
+
+  it('handles 1→N cardinality (codex fileChange)', () => {
+    const result = store.append(
+      {
+        runtimeType: 'codex',
+        kind: 'raw',
+        contentType: 'thread_item',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'fileChange',
+          changes: [{ path: 'a.ts' }, { path: 'b.ts' }],
+        }),
+      },
+      [
+        {
+          runtimeType: 'codex',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: JSON.stringify({ path: 'a.ts' }),
+        },
+        {
+          runtimeType: 'codex',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: JSON.stringify({ path: 'b.ts' }),
+        },
+      ],
+    )
+
+    expect(result.rawSeq).toBe(1)
+    expect(result.normalizedSeqs).toHaveLength(2)
+    expect(result.normalizedSeqs).toEqual([2, 3])
+
+    // both normalized point to same raw
+    const messages = store.listNormalizedAfter(0)
+    expect(messages[0].refSeq).toBe(1)
+    expect(messages[1].refSeq).toBe(1)
+  })
+
+  it('handles Goose N→1 cardinality (delta raw-only + aggregated_text + normalized)', () => {
+    // N delta_chunk raw-only → 1 aggregated_text raw + 1 normalized
+    store.append(
+      {
+        runtimeType: 'goose',
+        kind: 'raw',
+        contentType: 'delta_chunk',
+        refSeq: null,
+        content: '{"text":"hello"}',
+      },
+      [],
+    )
+    store.append(
+      {
+        runtimeType: 'goose',
+        kind: 'raw',
+        contentType: 'delta_chunk',
+        refSeq: null,
+        content: '{"text":" world"}',
+      },
+      [],
+    )
+    const result = store.append(
+      {
+        runtimeType: 'goose',
+        kind: 'raw',
+        contentType: 'aggregated_text',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'aggregated_text',
+          kind: 'text',
+          chunkCount: 2,
+          reason: 'turn_completed',
+        }),
+      },
+      [
+        {
+          runtimeType: 'goose',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: '{"text":"hello world"}',
+        },
+      ],
+    )
+    expect(store.maxSeq()).toBe(4)
+    const msgs = store.listNormalizedAfter(0)
+    expect(msgs).toHaveLength(1)
+    expect(msgs[0].refSeq).toBe(result.rawSeq)
+    expect(msgs[0].contentType).toBe('sdk_message')
+  })
+
+  it('user_prompt written with raw+normalized content_type', () => {
+    const result = store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'user_prompt',
+        refSeq: null,
+        content: JSON.stringify({ role: 'user', content: 'hello' }),
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: JSON.stringify({ role: 'user', content: 'hello' }),
+        },
+      ],
+    )
+    expect(store.maxSeq()).toBe(2)
+    const msgs = store.listNormalizedAfter(0)
+    expect(msgs[0].refSeq).toBe(result.rawSeq)
+    expect(msgs[0].contentType).toBe('sdk_message')
+  })
+
+  it('close + reopen preserves data via getOrCreateStore', () => {
+    store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: '{}',
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: '{"msg":1}',
+        },
+      ],
+    )
+    store.close()
+    closeStore('test-session')
+    const reopened = getOrCreateStore('test-session', dbPath)
+    try {
+      expect(reopened.maxSeq()).toBe(2)
+      expect(reopened.listNormalizedAfter(0)).toHaveLength(1)
+    } finally {
+      reopened.close()
+    }
+  })
+})
+
+describe('serializeRawForStoreSafe', () => {
+  it('serializes Error objects with name/message/stack', () => {
+    const err = new Error('test error')
+    const json = serializeRawForStoreSafe(err)
+    const parsed = JSON.parse(json)
+    expect(parsed.__error__).toBe(true)
+    expect(parsed.name).toBe('Error')
+    expect(parsed.message).toBe('test error')
+    expect(typeof parsed.stack).toBe('string')
+  })
+
+  it('serializes BigInt', () => {
+    const json = serializeRawForStoreSafe({ value: BigInt(12345) })
+    expect(json).toContain('__bigint__:12345')
+  })
+
+  it('serializes Buffer as base64', () => {
+    const buf = Buffer.from('hello')
+    const json = serializeRawForStoreSafe(buf)
+    expect(json).toContain('__base64__:aGVsbG8=')
+  })
+
+  it('serializes Uint8Array as base64', () => {
+    const arr = new Uint8Array([1, 2, 3])
+    const json = serializeRawForStoreSafe(arr)
+    expect(json).toContain('__base64__:AQID')
+  })
+
+  it('handles circular references', () => {
+    const obj: Record<string, unknown> = { name: 'root' }
+    obj.self = obj
+    const json = serializeRawForStoreSafe(obj)
+    expect(json).toContain('__circular__')
+    // should not throw
+    const parsed = JSON.parse(json)
+    expect(parsed.name).toBe('root')
+  })
+
+  it('handles JSON.stringify failure gracefully', () => {
+    // Create an object with a toJSON that throws
+    const bad = {
+      toJSON() {
+        throw new Error('cannot serialize')
+      },
+    }
+    const json = serializeRawForStoreSafe(bad)
+    const parsed = JSON.parse(json)
+    expect(parsed.__serialization_error__).toBe(true)
+  })
+})

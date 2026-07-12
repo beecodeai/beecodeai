@@ -56,7 +56,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
     return { disposition: 'started-turn' }
   }
 
-  async *messages(): AsyncGenerator<SDKMessage> {
+  async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
     let shutdownResolve: (() => void) | null = null
     const shutdownPromise = new Promise<void>((resolve) => {
       shutdownResolve = resolve
@@ -88,7 +88,9 @@ export class GooseRuntimeSession implements IRuntimeSession {
         if (!text) continue
 
         this._status = 'turn-running'
-        const pendingMessages: SDKMessage[] = []
+        type PendingItem = { msg: SDKMessage; raw?: unknown }
+
+        const pendingMessages: PendingItem[] = []
         let turnCompleted = false
         let usage: unknown
         const aggregator = new ChunkAggregator()
@@ -107,43 +109,76 @@ export class GooseRuntimeSession implements IRuntimeSession {
         this.conn
           .prompt({ sessionId: this.extSessionId, prompt: [{ type: 'text', text }] })
           .then((result) => {
-            for (const rm of aggregator.flushAndDrain()) {
-              pendingMessages.push(toSDKMessage(rm))
+            const flushed = aggregator.flushAndDrain()
+            for (const out of flushed.outputs) {
+              pendingMessages.push({ msg: out.msg, raw: out.raw })
             }
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled') {
-              pendingMessages.push(toSDKMessage({ type: 'interrupted' }))
+              pendingMessages.push({ msg: toSDKMessage({ type: 'interrupted' }) })
             } else if (stopReason === 'end_turn' || stopReason === 'max_turn_requests') {
-              pendingMessages.push(
-                toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed', usage }),
-              )
+              pendingMessages.push({
+                msg: toSDKMessage({
+                  type: 'result',
+                  status: 'success',
+                  text: 'Turn completed',
+                  usage,
+                }),
+              })
             } else {
-              pendingMessages.push(
-                toSDKMessage({
+              pendingMessages.push({
+                msg: toSDKMessage({
                   type: 'result',
                   status: 'error',
                   text: stopReason ?? 'unknown stop reason',
                   usage,
                 }),
-              )
+              })
             }
             turnCompleted = true
           })
           .catch((err) => {
-            for (const rm of aggregator.flushAndDrain()) {
-              pendingMessages.push(toSDKMessage(rm))
+            const flushed = aggregator.flushAndDrain()
+            for (const out of flushed.outputs) {
+              pendingMessages.push({ msg: out.msg, raw: out.raw })
             }
             const msg = err instanceof Error ? err.message : String(err)
-            pendingMessages.push(toSDKMessage({ type: 'result', status: 'error', text: msg }))
+            pendingMessages.push({
+              msg: toSDKMessage({ type: 'result', status: 'error', text: msg }),
+            })
             turnCompleted = true
           })
 
         while (this._status === 'turn-running') {
-          for (const rm of aggregator.takeReady()) {
-            pendingMessages.push(toSDKMessage(rm))
+          for (const batch of aggregator.takeReady()) {
+            if (batch.isDelta) {
+              const msg = toSDKMessage(batch.message)
+              pendingMessages.push({
+                raw: {
+                  type: 'aggregated_text',
+                  kind: batch.message.type,
+                  messageId: batch.meta.messageId,
+                  chunkCount: batch.meta.chunkCount,
+                  reason: 'non_delta_flush',
+                },
+                msg,
+              })
+            } else {
+              // Non-delta: use original Goose update as raw (carried in batch.raw)
+              pendingMessages.push({ msg: toSDKMessage(batch.message), raw: batch.raw })
+            }
+          }
+          // Yield raw-only for each delta_chunk
+          for (
+            let chunk = aggregator.takeRawChunk();
+            chunk !== null;
+            chunk = aggregator.takeRawChunk()
+          ) {
+            yield { raw: chunk, normalized: [] }
           }
           while (pendingMessages.length > 0) {
-            yield pendingMessages.shift()!
+            const item = pendingMessages.shift()!
+            yield { raw: item.raw ?? item.msg, normalized: [item.msg] }
           }
           if (turnCompleted) break
           if (this._interrupted) {
@@ -151,18 +186,20 @@ export class GooseRuntimeSession implements IRuntimeSession {
           }
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
-        for (const rm of aggregator.flushAndDrain()) {
-          pendingMessages.push(toSDKMessage(rm))
+        for (const out of aggregator.flushAndDrain().outputs) {
+          yield { raw: out.raw, normalized: [out.msg] }
         }
         while (pendingMessages.length > 0) {
-          yield pendingMessages.shift()!
+          const item = pendingMessages.shift()!
+          yield { raw: item.raw ?? item.msg, normalized: [item.msg] }
         }
         if (this._status === 'turn-running') {
           this._status = 'idle'
         }
       }
       if (this._status === 'dead') {
-        yield toSDKMessage({ type: 'terminated', reason: 'process_died' })
+        const terminatedMsg = toSDKMessage({ type: 'terminated', reason: 'process_died' })
+        yield { raw: terminatedMsg, normalized: [terminatedMsg] }
       }
     } finally {
       this.proc.off('exit', onProcError)

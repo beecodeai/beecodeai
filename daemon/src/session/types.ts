@@ -23,10 +23,14 @@ export interface SessionEntry {
   sessionId: string
   agentId: string
   taskId: string
+  /** Runtime 类型（用于 store 写入等场景，冗余 agents.runtime_type） */
+  runtimeType: string
   session: LongLivedSession
   /** per-session 事件队列（存 QueuedTaskEvent = TaskEvent + source 标记） */
   turnQueue: TurnQueue<QueuedTaskEvent>
   buffer: SessionStreamBuffer
+  /** per-session message store（Part 2: 消息事实源，可选的——无 store 时降级纯内存广播） */
+  store?: import('./message-store/interface').IMessageStore
   status: SessionEntryStatus
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */
   openingPromise?: Promise<void>

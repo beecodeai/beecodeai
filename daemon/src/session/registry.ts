@@ -5,12 +5,15 @@
  * 类型定义见 types.ts，sink/工厂见 sink-factory.ts，idle 定时器见 idle-timer.ts。
  */
 
+import { join } from 'node:path'
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { TaskEvent } from '../schemas/task-events'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
+import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
+import { closeStore, getOrCreateStore } from './message-store/sqlite-store'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
@@ -76,6 +79,7 @@ export class SessionRegistry {
       sessionId,
       agentId: '',
       taskId: '',
+      runtimeType: '',
       session: null as never,
       turnQueue: null as never,
       buffer,
@@ -128,6 +132,7 @@ export class SessionRegistry {
     ) {
       existing.agentId = args.agentId ?? ''
       existing.taskId = args.taskId ?? ''
+      existing.runtimeType = args.runtimeType ?? ''
       return this.startSession(existing, args)
     } else if (existing) {
       if (existing.status === 'closing') {
@@ -143,6 +148,7 @@ export class SessionRegistry {
       sessionId: args.sessionId,
       agentId: args.agentId ?? '',
       taskId: args.taskId ?? '',
+      runtimeType: args.runtimeType ?? '',
       session: null as never,
       turnQueue: null as never,
       buffer,
@@ -167,6 +173,13 @@ export class SessionRegistry {
       )
     }
     const turnQueue = entry.turnQueue
+
+    // 创建 per-session message store
+    if (entry.taskId && !entry.store) {
+      const storePath = join(taskSessionsDir(entry.taskId), `${entry.sessionId}.sqlite`)
+      entry.store = getOrCreateStore(entry.sessionId, storePath)
+    }
+
     const refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry } = {
       entry,
     }
@@ -220,8 +233,48 @@ export class SessionRegistry {
     this.idleTimers.cancel(sessionId)
     this.cancelPromptDriver(sessionId) // ← 先取消 driver，再关闭 turnQueue
 
-    // 先在 buffer 写入 SessionTerminated{closed}，让订阅者识别"主动关闭"
-    entry.buffer.append({ kind: 'terminal', reason: 'closed', sessionId })
+    // 写入 store + 广播 SessionTerminated{closed}
+    const timestamp = Date.now()
+    if (entry.store) {
+      try {
+        const terminalContent = JSON.stringify({ reason: 'closed' })
+        const result = entry.store.append(
+          {
+            runtimeType: entry.runtimeType,
+            kind: 'raw',
+            contentType: 'terminal',
+            refSeq: null,
+            content: terminalContent,
+            createdAt: timestamp,
+          },
+          [
+            {
+              runtimeType: entry.runtimeType,
+              kind: 'normalized',
+              contentType: 'session_terminated',
+              refSeq: null,
+              content: terminalContent,
+              createdAt: timestamp,
+            },
+          ],
+        )
+        for (const seq of result.normalizedSeqs) {
+          entry.buffer.broadcast({
+            seq,
+            sessionId,
+            timestamp,
+            event: { kind: 'terminal', reason: 'closed', sessionId },
+          })
+        }
+      } catch (err) {
+        console.error(
+          `[session-registry] store write failed on close ${sessionId}, not broadcasting:`,
+          err,
+        )
+      }
+    } else {
+      console.error(`[session-registry] no store for session ${sessionId} on close`)
+    }
     entry.buffer.markCompleted()
 
     // 关闭 TurnQueue → consumeEvents 的 drainAll 返回 [] → SDK for-await 自然结束
@@ -236,6 +289,12 @@ export class SessionRegistry {
         // ignore
       }
     }
+
+    // 关闭 store（closeStore removes from cache, file preserved on disk）
+    if (entry.store) {
+      closeStore(entry.sessionId)
+    }
+
     this.entries.delete(sessionId)
     this.buffers.remove(sessionId)
 
@@ -249,6 +308,55 @@ export class SessionRegistry {
     if (!entry) return
     entry.lastActiveAt = this.now()
     this.scheduleIdleCheck(sessionId)
+  }
+
+  /** 将用户输入写入 store + 广播（入 turn 队列前同步完成） */
+  writeUserPrompt(sessionId: string, text: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry?.store) return
+    try {
+      const rawContent = JSON.stringify({ role: 'user', content: text })
+      const normContent = JSON.stringify({
+        type: 'user',
+        message: { role: 'user', content: text },
+      })
+      const result = entry.store.append(
+        {
+          runtimeType: entry.runtimeType,
+          kind: 'raw',
+          contentType: 'user_prompt',
+          refSeq: null,
+          content: rawContent,
+        },
+        [
+          {
+            runtimeType: entry.runtimeType,
+            kind: 'normalized',
+            contentType: 'sdk_message',
+            refSeq: null,
+            content: normContent,
+          },
+        ],
+      )
+      const timestamp = Date.now()
+      const userSdkMessage = {
+        type: 'user' as const,
+        message: { role: 'user' as const, content: text },
+      }
+      for (const seq of result.normalizedSeqs) {
+        entry.buffer.broadcast({
+          seq,
+          sessionId,
+          timestamp,
+          event: {
+            kind: 'sdk',
+            data: userSdkMessage as import('@anthropic-ai/claude-agent-sdk').SDKMessage,
+          },
+        })
+      }
+    } catch (err) {
+      console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
+    }
   }
 
   /** 标记 turn 开始 — 更新 entry 状态并广播（Route S 路径用）。 */
@@ -298,13 +406,57 @@ export class SessionRegistry {
     this.idleTimers.cancel(sessionId)
     this.cancelPromptDriver(sessionId)
 
-    // Write terminal to buffer so subscribers see the failure
-    entry.buffer.append({
-      kind: 'terminal',
-      reason: 'dead',
-      sessionId,
-      error: { code: 'SESSION_FAILED', message: reason },
-    })
+    // Write terminal to store + buffer so subscribers see the failure
+    const timestamp = Date.now()
+    if (entry.store) {
+      try {
+        const terminalContent = JSON.stringify({
+          reason: 'dead',
+          code: 'SESSION_FAILED',
+          message: reason,
+        })
+        const result = entry.store.append(
+          {
+            runtimeType: entry.runtimeType,
+            kind: 'raw',
+            contentType: 'terminal',
+            refSeq: null,
+            content: terminalContent,
+            createdAt: timestamp,
+          },
+          [
+            {
+              runtimeType: entry.runtimeType,
+              kind: 'normalized',
+              contentType: 'session_terminated',
+              refSeq: null,
+              content: terminalContent,
+              createdAt: timestamp,
+            },
+          ],
+        )
+        for (const seq of result.normalizedSeqs) {
+          entry.buffer.broadcast({
+            seq,
+            sessionId,
+            timestamp,
+            event: {
+              kind: 'terminal',
+              reason: 'dead',
+              sessionId,
+              error: { code: 'SESSION_FAILED', message: reason },
+            },
+          })
+        }
+      } catch (err) {
+        console.error(
+          `[session-registry] store write failed on markSessionFailed ${sessionId}:`,
+          err,
+        )
+      }
+    } else {
+      console.error(`[session-registry] no store for session ${sessionId} on markSessionFailed`)
+    }
     entry.buffer.markCompleted()
 
     this.onStatusChange?.(sessionId, 'closing')

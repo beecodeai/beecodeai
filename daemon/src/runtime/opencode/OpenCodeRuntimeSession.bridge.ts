@@ -15,6 +15,10 @@ import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
 
+function wo(msg: SDKMessage): import('../interface').RuntimeOutput {
+  return { raw: msg, normalized: [msg] }
+}
+
 export interface LegacySessionInit {
   sessionId: string
   opencodeSessionId: string
@@ -69,7 +73,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     return { disposition: 'started-turn' }
   }
 
-  async *messages(): AsyncGenerator<SDKMessage> {
+  async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
     try {
       for await (const userMsg of this.#inputQueue) {
         const text = extractTextContent(userMsg)
@@ -120,7 +124,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                   const rms = convertPart(part)
                   for (const rm of rms) {
                     if (rm.type === 'text' || rm.type === 'thinking') pendingParts.delete(partId)
-                    yield toSDKMessage(rm)
+                    yield wo(toSDKMessage(rm))
                   }
                 }
                 break
@@ -143,7 +147,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                   messageError || (props?.error as { message?: string })?.message || 'Session error'
                 console.error(`[opencode-runtime] session ${this.sessionId} error: ${errMsg}`)
                 if (!hasResult) {
-                  yield toSDKMessage({ type: 'result', status: 'error', text: errMsg })
+                  yield wo(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
                   hasResult = true
                 }
                 this._status = 'dead'
@@ -151,13 +155,15 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
               }
               case 'session.idle': {
                 for (const [, p] of pendingParts)
-                  yield toSDKMessage({ type: p.type, content: p.content })
+                  yield wo(toSDKMessage({ type: p.type, content: p.content }))
                 pendingParts.clear()
                 if (!hasResult) {
-                  yield toSDKMessage(
-                    messageError && !hasReceivedParts
-                      ? { type: 'result', status: 'error', text: `模型调用失败: ${messageError}` }
-                      : { type: 'result', status: 'success', text: 'Turn completed' },
+                  yield wo(
+                    toSDKMessage(
+                      messageError && !hasReceivedParts
+                        ? { type: 'result', status: 'error', text: `模型调用失败: ${messageError}` }
+                        : { type: 'result', status: 'success', text: 'Turn completed' },
+                    ),
                   )
                   hasResult = true
                 }
@@ -171,23 +177,25 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         } catch (err) {
           if (!hasResult) {
             if (this._interrupted) {
-              yield toSDKMessage({ type: 'interrupted' })
+              yield wo(toSDKMessage({ type: 'interrupted' }))
               this._currentStream = null
               this._interrupted = false
               if (this._status === 'turn-running') this._status = 'idle'
               continue
             }
-            yield toSDKMessage({
-              type: 'result',
-              status: 'error',
-              text: err instanceof Error ? err.message : String(err),
-            })
+            yield wo(
+              toSDKMessage({
+                type: 'result',
+                status: 'error',
+                text: err instanceof Error ? err.message : String(err),
+              }),
+            )
             this._status = 'dead'
             return
           }
         }
         this._currentStream = null
-        if (!hasResult && this._interrupted) yield toSDKMessage({ type: 'interrupted' })
+        if (!hasResult && this._interrupted) yield wo(toSDKMessage({ type: 'interrupted' }))
         this._interrupted = false
         if (this._status === 'turn-running') this._status = 'idle'
       }
