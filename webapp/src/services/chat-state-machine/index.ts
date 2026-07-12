@@ -36,7 +36,7 @@ function handleSessionTerminated(
   const seq = msg._seq as number | undefined
   session.blocks.push({
     type: 'system',
-    id: `sys:${seq ?? '?'}`,
+    id: `sys:${seq!}`,
     variant: reason === 'dead' ? 'error' : 'info',
     headline,
     detail: JSON.stringify(msg, null, 2),
@@ -52,7 +52,7 @@ function handleUnknown(
   const seq = msg._seq as number | undefined
   session.blocks.push({
     type: 'system',
-    id: `sys:${seq ?? '?'}`,
+    id: `sys:${seq!}`,
     variant: 'info',
     headline: `${msgType}${msg.subtype ? `/${msg.subtype}` : ''}`,
     detail: JSON.stringify(msg, null, 2),

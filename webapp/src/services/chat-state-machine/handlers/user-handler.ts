@@ -107,7 +107,7 @@ export function handleUserMessage(
       if (block.type === 'text') {
         sb.blocks.push({
           type: 'text',
-          id: `sub:${seq ?? '?'}`,
+          id: `sub:${seq!}`,
           content: (block.text as string) || '',
         })
       }
@@ -133,19 +133,19 @@ export function handleUserMessage(
     if (text.trim() === INTERRUPT_MARKER_TEXT) {
       session.blocks.push({
         type: 'system',
-        id: `sys:${seq ?? '?'}`,
+        id: `sys:${seq!}`,
         variant: 'warning',
         headline: '用户中断',
       })
       return
     }
     if (text.trimStart().startsWith(SKILL_MARKER_PREFIX)) {
-      session.blocks.push({ type: 'text', id: blkId(seq ?? 0), content: text })
+      session.blocks.push({ type: 'text', id: blkId(seq!), content: text })
       return
     }
     const echoBlock: UserMessageBlock = {
       type: 'user_message',
-      id: `user-echo:${seq ?? '?'}`,
+      id: `user-echo:${seq!}`,
       content: text,
       source: 'echo',
     }

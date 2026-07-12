@@ -78,14 +78,14 @@ describe('appendBlock', () => {
   })
 })
 
-describe('appendSystemBlock', () => {
-  it('直接追加 SystemBlock', () => {
+describe('appendBlock with seq', () => {
+  it('seq-based ID generates user: prefix', () => {
     const store = useSessionStore.getState()
-    store.appendSystemBlock('sess-1', 'test headline', 'info', 'detail')
+    store.appendBlock('sess-1', { _seq: 42, type: 'user_prompt', text: 'hello' } as any)
     const state = useSessionStore.getState()
     expect(state.blocks['sess-1'].length).toBe(1)
-    const b = state.blocks['sess-1'][0] as { type: string; headline: string }
-    expect(b.type).toBe('system')
-    expect(b.headline).toBe('test headline')
+    const b = state.blocks['sess-1'][0] as { type: string; id: string }
+    expect(b.type).toBe('user_message')
+    expect(b.id).toBe('user:42')
   })
 })

@@ -22,7 +22,6 @@ const sessionStoreMock = {
   }),
   appendMessage: vi.fn(),
   appendBlock: vi.fn(),
-  appendSystemBlock: vi.fn(),
 }
 
 vi.mock('@/services/session-store.js', () => ({

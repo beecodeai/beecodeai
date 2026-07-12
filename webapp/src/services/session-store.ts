@@ -12,7 +12,7 @@ import { getClient } from '@/services/agent-client.js'
 import type { StateMachineContext } from '@/services/chat-agent-data.js'
 import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
 import { applyEvent } from '@/services/chat-state-machine/index.js'
-import type { ContentBlock, SystemBlock } from '@/types/chat.js'
+import type { ContentBlock } from '@/types/chat.js'
 import { fromApi, type SessionConfig, type SessionRowResponse } from './session-store-types.js'
 
 export type { SessionConfig, SessionRowResponse } from './session-store-types.js'
@@ -51,15 +51,8 @@ interface SessionActions {
   setMessages: (sessionId: string, messages: unknown[]) => void
   setLastSeq: (sessionId: string, seq: number) => void
   appendMessage: (sessionId: string, message: unknown) => void
-  /** 增量追加 block（实时事件：SDKMessage 或 user_prompt text） */
-  appendBlock: (sessionId: string, event: SDKMessage | string) => void
-  /** 直接追加 SystemBlock（用于 SessionTerminated 等非 SDKMessage 事件） */
-  appendSystemBlock: (
-    sessionId: string,
-    headline: string,
-    variant: SystemBlock['variant'],
-    detail?: string,
-  ) => void
+  /** 增量追加 block（event 必须带 _seq） */
+  appendBlock: (sessionId: string, event: SDKMessage) => void
   /** HTTP 历史加载后重建 blocks */
   buildBlocks: (sessionId: string) => void
   getBlocks: (sessionId: string) => ContentBlock[]
@@ -209,33 +202,12 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
     const currentBlocks = get().blocks[sessionId] ?? []
     const sessionData = createInitialSessionData(sessionId)
     sessionData.blocks = [...currentBlocks]
-
-    if (typeof event === 'string') {
-      // UserPrompt text → create UserMessageBlock directly
-      applyEvent({ type: 'user_prompt', text: event }, sessionData, smContext)
-    } else {
-      sessionData.eventLog.push(event as SDKMessage)
-      applyEvent(event as SDKMessage, sessionData, smContext)
-    }
+    sessionData.eventLog.push(event as SDKMessage)
+    applyEvent(event as SDKMessage, sessionData, smContext)
 
     set((state) => ({
       blocks: { ...state.blocks, [sessionId]: sessionData.blocks },
     }))
-  },
-
-  appendSystemBlock: (sessionId, headline, variant, detail) => {
-    set(
-      produce((state: SessionState) => {
-        if (!state.blocks[sessionId]) state.blocks[sessionId] = []
-        state.blocks[sessionId].push({
-          type: 'system',
-          id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          variant,
-          headline,
-          detail,
-        } as SystemBlock)
-      }),
-    )
   },
 
   buildBlocks: (sessionId) => {

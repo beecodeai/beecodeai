@@ -10,10 +10,9 @@ export function handleUserPrompt(
   _ctx: StateMachineContext,
 ): void {
   if (!msg.text) return
-  const seq = msg._seq ?? 0
   session.blocks.push({
     type: 'user_message',
-    id: `user:${seq}`,
+    id: `user:${msg._seq!}`,
     content: msg.text,
     source: 'daemon',
   })

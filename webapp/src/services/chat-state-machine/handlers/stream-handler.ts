@@ -23,13 +23,42 @@ export function handleStreamEvent(
     const idx = ctx.subagentMap.get(toolUseId)
     if (idx === undefined) return
     const sb = session.blocks[idx] as import('@/types/chat.js').SubagentBlock
+    const index = event.index as number
     const eventType = event.type as string
+    const mapKey = `${toolUseId}:${index}`
+
     if (eventType === 'message_start') return
+
     if (eventType === 'content_block_start') {
       const cb = event.content_block as RawEvent | undefined
-      if (cb?.type === 'text') sb.blocks.push({ type: 'text', id: `sub:${seq}`, content: '' })
-      else if (cb?.type === 'thinking')
-        sb.blocks.push({ type: 'thinking', id: `sub:${seq}`, content: '' })
+      const id = `sub:${seq}`
+      if (cb?.type === 'text') {
+        sb.blocks.push({ type: 'text', id, content: '' })
+        ctx.subagentActiveBlockMap.set(mapKey, id)
+      } else if (cb?.type === 'thinking') {
+        sb.blocks.push({ type: 'thinking', id, content: '' })
+        ctx.subagentActiveBlockMap.set(mapKey, id)
+      }
+      return
+    }
+
+    if (eventType === 'content_block_delta') {
+      const delta = event.delta as RawEvent | undefined
+      if (!delta) return
+      const blockId = ctx.subagentActiveBlockMap.get(mapKey)
+      if (!blockId) return
+      const block = sb.blocks.find((b) => b.id === blockId)
+      if (!block) return
+      if (delta.type === 'text_delta' && block.type === 'text') {
+        ;(block as unknown as { content: string }).content += (delta.text as string) || ''
+      } else if (delta.type === 'thinking_delta' && block.type === 'thinking') {
+        ;(block as unknown as { content: string }).content += (delta.thinking as string) || ''
+      }
+      return
+    }
+
+    if (eventType === 'content_block_stop') {
+      ctx.subagentActiveBlockMap.delete(mapKey)
     }
     return
   }
@@ -49,7 +78,7 @@ export function handleStreamEvent(
     const cb = event.content_block as RawEvent | undefined
     if (!cb) return
 
-    const id = `blk:${seq ?? '?'}:${index}`
+    const id = `blk:${seq!}:${index}`
     let block: ContentBlock | null = null
     if (cb.type === 'text') {
       block = { type: 'text', id, content: '' }

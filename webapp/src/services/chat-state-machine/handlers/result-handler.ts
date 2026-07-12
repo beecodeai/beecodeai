@@ -17,7 +17,7 @@ export function handleResultMessage(
   if (isError) {
     session.blocks.push({
       type: 'system',
-      id: `sys:${seq ?? '?'}`,
+      id: `sys:${seq!}`,
       variant: 'error',
       headline: resultText || 'API 调用失败',
       detail: JSON.stringify(msg, null, 2),
@@ -29,7 +29,7 @@ export function handleResultMessage(
   if (interrupted) {
     session.blocks.push({
       type: 'system',
-      id: `sys:${seq ?? '?'}`,
+      id: `sys:${seq!}`,
       variant: 'warning',
       headline: '已中断',
     })
@@ -46,7 +46,7 @@ export function handleResultMessage(
 
   session.blocks.push({
     type: 'system',
-    id: `sys:${seq ?? '?'}`,
+    id: `sys:${seq!}`,
     variant: 'info',
     headline,
     detail: JSON.stringify(msg, null, 2),

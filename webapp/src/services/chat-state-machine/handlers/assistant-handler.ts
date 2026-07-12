@@ -53,17 +53,17 @@ export function handleAssistantMessage(
     if (r.type === 'text') {
       session.blocks.push({
         type: 'text',
-        id: blkId(seq ?? 0, String(i)),
+        id: blkId(seq!, String(i)),
         content: (r.text as string) || '',
       })
     } else if (r.type === 'thinking') {
       session.blocks.push({
         type: 'thinking',
-        id: blkId(seq ?? 0, String(i)),
+        id: blkId(seq!, String(i)),
         content: (r.thinking as string) || '',
       })
     } else if (r.type === 'tool_use') {
-      const id = blkId(seq ?? 0, String(i))
+      const id = blkId(seq!, String(i))
       const toolUseId = r.id as string | undefined
       if (toolUseId) ctx.toolUseIdMap.set(toolUseId, id)
       session.blocks.push({

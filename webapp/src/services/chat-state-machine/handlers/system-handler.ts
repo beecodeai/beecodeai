@@ -17,7 +17,7 @@ export function handleSystemMessage(
       (msg.message as string) || (msg.status as string) || (msg.text as string) || subtype
     session.blocks.push({
       type: 'system',
-      id: `sys:${seq ?? '?'}`,
+      id: `sys:${seq!}`,
       variant: 'info',
       headline: text,
       detail: JSON.stringify(msg, null, 2),
@@ -30,7 +30,7 @@ export function handleSystemMessage(
     const cwd = (msg.cwd as string) || ''
     session.blocks.push({
       type: 'system',
-      id: `sys:${seq ?? '?'}`,
+      id: `sys:${seq!}`,
       variant: 'info',
       headline: `会话初始化 · ${model} · ${cwd}`,
       detail: JSON.stringify(msg, null, 2),
@@ -41,7 +41,7 @@ export function handleSystemMessage(
   const headline = subtype ? `${msg.type}/${subtype}` : (msg.type as string)
   session.blocks.push({
     type: 'system',
-    id: `sys:${seq ?? '?'}`,
+    id: `sys:${seq!}`,
     variant: 'info',
     headline,
     detail: JSON.stringify(msg, null, 2),

@@ -52,6 +52,8 @@ export interface StateMachineContext {
   streamedMessageIds: Set<string>
   /** parent_tool_use_id → blocks 数组 index 映射（子代理消息路由用） */
   subagentMap: Map<string, number>
+  /** parent_tool_use_id:index → blockId（子代理 stream_event delta 用） */
+  subagentActiveBlockMap: Map<string, string>
 }
 
 // ── Agent 核心数据（agent-scoped + 组合 session 数据） ──
@@ -87,6 +89,7 @@ export function createInitialSMContext(): StateMachineContext {
     toolUseIdMap: new Map(),
     streamedMessageIds: new Set(),
     subagentMap: new Map(),
+    subagentActiveBlockMap: new Map(),
   }
 }
 
