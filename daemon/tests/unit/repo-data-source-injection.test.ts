@@ -102,7 +102,7 @@ describe('formatDataSourceContext — env-file 路径契约', () => {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
   const expectedEnvFileTag = '<env-file>${BEECODEAI_TASK_DIR}/data-sources/my-db.env</env-file>'
 
-  it('env-file 使用 BEECODEAI_TASK_DIR 稳定路径，不含绝对 task 路径', () => {
+  it('env-file 标签用稳定路径，CDATA 含绝对路径兜底（KimiCode 兼容）', () => {
     const output = formatDataSourceContext({
       id: 'my-db',
       name: '测试库',
@@ -111,10 +111,10 @@ describe('formatDataSourceContext — env-file 路径契约', () => {
       taskId: 'task-abc',
     })
 
-    // 包含稳定路径格式
+    // <env-file> 标签用 ${BEECODEAI_TASK_DIR} 稳定路径
     expect(output).toContain(expectedEnvFileTag)
-    // 不含绝对 task 路径（beecodeaiDir/tasks/taskId 格式）
-    expect(output).not.toContain('/tasks/task-abc/')
+    // CDATA 包含绝对路径作为兜底（KimiCode 等进程内 runtime 无法解析环境变量）
+    expect(output).toContain('/data-sources/my-db.env')
     // 不含密钥值
     expect(output).not.toContain('secret')
     // 包含变量名
