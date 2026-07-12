@@ -23,12 +23,11 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
-import { getBeecodeaiDir, getEnv, getEnvSuffix, isDevEnv } from '../env-config'
+import { getBeecodeaiDir, getEnv, getEnvSuffix, isDevEnv, isProductionPath } from '../env-config'
 import * as schema from './schema'
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../../drizzle')
@@ -38,11 +37,6 @@ export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
 let db: DrizzleDb | null = null
 let lastHealthCheck = 0
 const HEALTH_CHECK_INTERVAL = 30_000 // 30 秒
-
-/** 检查路径是否为生产数据路径（~/.beecodeai*） */
-function isProductionPath(p: string): boolean {
-  return p.startsWith(join(homedir(), '.beecodeai'))
-}
 
 /**
  * 解析数据库路径（Secure by Default）
