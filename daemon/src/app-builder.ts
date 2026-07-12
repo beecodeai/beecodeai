@@ -115,7 +115,10 @@ export function buildApp(deps: AppDeps): Hono {
         headerBuf = Buffer.alloc(0)
       }
 
-      const contentType = resolveContentType(filename, headerBuf)
+      // 只有大文件采样才允许末尾不完整 UTF-8（采样截断），完整小文件不允许
+      const contentType = resolveContentType(filename, headerBuf, {
+        allowIncompleteTail: fileStat.size > headerSize,
+      })
 
       const headers: Record<string, string> = {
         'Content-Type': contentType,

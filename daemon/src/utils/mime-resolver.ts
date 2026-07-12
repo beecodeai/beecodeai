@@ -19,15 +19,18 @@ const MIME_OVERRIDES: Record<string, string> = {
 }
 
 /**
- * 检测 buffer 是否为文本内容。
- * 用 TextDecoder stream 模式接受采样截断尾部的不完整 UTF-8 序列，
- * 同时原生拒绝 overlong/surrogate/孤立 continuation/非法字节。
+ * 检测 buffer 是否为文本内容（无 null 字节且为有效 UTF-8）。
+ *
+ * allowIncompleteTail 为 true 时，用 TextDecoder stream 模式接受末尾被采样截断的
+ * 不完整 UTF-8 序列（同时拒绝 overlong/surrogate/非法字节）。
+ * 为 false 时，完整文件末尾出现不完整序列视为非法。
  */
-export function isTextBuffer(buf: Buffer): boolean {
+export function isTextBuffer(buf: Buffer, opts?: { allowIncompleteTail?: boolean }): boolean {
   if (buf.indexOf(0) !== -1) return false
   if (buf.length === 0) return true
+  const stream = opts?.allowIncompleteTail ?? false
   try {
-    new TextDecoder('utf-8', { fatal: true }).decode(buf, { stream: true })
+    new TextDecoder('utf-8', { fatal: true }).decode(buf, { stream })
     return true
   } catch {
     return false
@@ -52,7 +55,11 @@ function addCharset(mime: string): string {
 }
 
 /** 三层 fallback 解析附件 Content-Type */
-export function resolveContentType(filename: string, buffer: Buffer): string {
+export function resolveContentType(
+  filename: string,
+  buffer: Buffer,
+  opts?: { allowIncompleteTail?: boolean },
+): string {
   const ext = filename.split('.').pop()?.toLowerCase() ?? ''
 
   // Layer 1: Override map
@@ -65,7 +72,7 @@ export function resolveContentType(filename: string, buffer: Buffer): string {
 
   // Layer 3: 文本检测兜底
   if (!mime) {
-    mime = isTextBuffer(buffer) ? 'text/plain' : 'application/octet-stream'
+    mime = isTextBuffer(buffer, opts) ? 'text/plain' : 'application/octet-stream'
   }
 
   return addCharset(mime)
