@@ -1,5 +1,5 @@
 /**
- * resolveRealBin 单测 — 用 which 查真实二进制，排除 wrapper 所在 BIN_DIR，避免递归
+ * resolveRealBin 单测 — 排除所有 beecodeai guard wrapper，避免递归
  *
  * 被测：src/services/real-bin.ts 的 resolveRealBin(tool, { binDir, pathEnv })
  */
@@ -12,7 +12,9 @@ import { resolveRealBin } from '../../src/services/real-bin'
 let root: string
 let binDir: string
 let realDir: string
+let otherBinDir: string
 
+/** 创建普通可执行脚本（不含 guard sentinel，模拟真实二进制或合法脚本） */
 function putExecutable(dir: string, name: string): string {
   const p = join(dir, name)
   writeFileSync(p, '#!/usr/bin/env bash\nexit 0\n')
@@ -20,11 +22,24 @@ function putExecutable(dir: string, name: string): string {
   return p
 }
 
+/** 创建 guard wrapper 脚本（含 sentinel，模拟另一个 daemon 实例的 wrapper） */
+function putGuardWrapper(dir: string, name: string): string {
+  const p = join(dir, name)
+  writeFileSync(
+    p,
+    `#!/usr/bin/env bash\n# beecodeai command guard wrapper\nREAL="$(beecodeai internal guard ${name} -- "$@")" || exit $?\nexec "$REAL" "$@"\n`,
+  )
+  chmodSync(p, 0o755)
+  return p
+}
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'realbin-'))
-  binDir = join(root, 'bin') // 模拟 daemon/bin（wrapper 所在）
-  realDir = join(root, 'usr-bin') // 模拟真实二进制目录
+  binDir = join(root, 'bin') // 当前 daemon/bin（当前 BIN_DIR）
+  otherBinDir = join(root, 'other-bin') // 另一个 daemon 实例的 bin/
+  realDir = join(root, 'usr-bin') // 真实二进制目录
   mkdirSync(binDir)
+  mkdirSync(otherBinDir)
   mkdirSync(realDir)
 })
 
@@ -34,16 +49,15 @@ afterEach(() => {
 
 describe('resolveRealBin', () => {
   it('排除 BIN_DIR，返回真实二进制路径（即使 BIN_DIR 在 PATH 更靠前）', () => {
-    putExecutable(binDir, 'git') // wrapper
-    const realGit = putExecutable(realDir, 'git') // 真实 git
+    putExecutable(binDir, 'git')
+    const realGit = putExecutable(realDir, 'git')
     const pathEnv = [binDir, realDir].join(delimiter)
 
     const resolved = resolveRealBin('git', { binDir, pathEnv })
     expect(resolved).toBe(realGit)
-    expect(resolved).not.toBe(join(binDir, 'git'))
   })
 
-  it('工具只存在于 BIN_DIR（会递归）→ 返回 null，不返回 wrapper', () => {
+  it('工具只存在于 BIN_DIR（是 wrapper 会递归）→ 返回 null', () => {
     putExecutable(binDir, 'git')
     const pathEnv = [binDir, realDir].join(delimiter)
     expect(resolveRealBin('git', { binDir, pathEnv })).toBeNull()
@@ -55,12 +69,49 @@ describe('resolveRealBin', () => {
   })
 
   it('BIN_DIR 排除基于 realpath，不依赖字符串相等', () => {
-    // pathEnv 用带 /. 的等价路径引用 binDir，realpath 后仍应被排除
     putExecutable(binDir, 'gh')
     const realGh = putExecutable(realDir, 'gh')
-    const binDirAlias = join(binDir, '.') // 等价路径
+    const binDirAlias = join(binDir, '.')
     const pathEnv = [binDirAlias, realDir].join(delimiter)
 
     expect(resolveRealBin('gh', { binDir, pathEnv })).toBe(realGh)
+  })
+
+  // === 新增：多 wrapper 共存场景 ===
+
+  it('多 wrapper 共存时跳过所有 guard wrapper，返回真实二进制', () => {
+    putGuardWrapper(binDir, 'git') // 当前 BIN_DIR wrapper（含 sentinel）
+    putGuardWrapper(otherBinDir, 'git') // 另一个 daemon 实例的 wrapper（含 sentinel）
+    const realGit = putExecutable(realDir, 'git') // 真实 git（不含 sentinel）
+
+    const pathEnv = [binDir, otherBinDir, realDir].join(delimiter)
+    const resolved = resolveRealBin('git', { binDir, pathEnv })
+    expect(resolved).toBe(realGit)
+  })
+
+  it('合法脚本（不含 guard sentinel）不被误杀', () => {
+    putGuardWrapper(binDir, 'gh') // guard wrapper（含 sentinel）
+    const legitScript = putExecutable(otherBinDir, 'gh') // 合法脚本（不含 sentinel）
+
+    // gh 不在 BIN_DIR 排除范围内（BIN_DIR 里是 git 的 wrapper，gh 在 otherBinDir）
+    const pathEnv = [binDir, otherBinDir].join(delimiter)
+    // gh 在 binDir 中如果是 guard wrapper → 跳过；otherBinDir 中是合法脚本 → 返回
+    const resolved = resolveRealBin('gh', { binDir, pathEnv })
+    expect(resolved).toBe(legitScript)
+  })
+
+  it('所有候选都是 guard wrapper → 返回 null', () => {
+    putGuardWrapper(binDir, 'git')
+    putGuardWrapper(otherBinDir, 'git')
+    // 没有真实 git
+
+    const pathEnv = [binDir, otherBinDir].join(delimiter)
+    expect(resolveRealBin('git', { binDir, pathEnv })).toBeNull()
+  })
+
+  it('所有目录被排除 → 返回 null，不调用 which（防止退化为查 CWD）', () => {
+    // 不创建任何可执行文件，所有目录里都没有该工具
+    const pathEnv = [binDir].join(delimiter)
+    expect(resolveRealBin('git', { binDir, pathEnv })).toBeNull()
   })
 })
