@@ -1,0 +1,334 @@
+#!/usr/bin/env node
+/**
+ * Runtime Acceptance Test Runner
+ *
+ * 用法：
+ *   node tests/acceptance/run-acceptance.mjs [options]
+ *
+ * 选项：
+ *   --mode=test       自动跑完所有 selfTest，输出报告，退出（默认）
+ *   --mode=server     启动 daemon + webapp，输出 TailScale 地址，保持运行
+ *   --timeout=120000  每个 runtime 的超时时间（ms）
+ *   --skip-webapp     不启动 webapp（仅 mode=server 时有效）
+ */
+
+import { execSync, spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const PROJECT_ROOT = join(__dirname, '../..')
+
+// ─── 配置 ──────────────────────────────────────────────────
+
+const RUNTIME_AGENTS = [
+  { runtime: 'codebuddy', agentId: 'rt-codebuddy' },
+  { runtime: 'codex', agentId: 'rt-codex' },
+  { runtime: 'claude', agentId: 'rt-claude' },
+  { runtime: 'opencode', agentId: 'rt-opencode' },
+  { runtime: 'goose', agentId: 'rt-goose' },
+  { runtime: 'kimicode', agentId: 'rt-kimicode' },
+  { runtime: 'mimocode', agentId: 'rt-mimocode' },
+  { runtime: 'qwencode', agentId: 'rt-qwencode' },
+]
+
+// ─── 参数解析 ──────────────────────────────────────────────
+
+function parseArgs() {
+  const args = process.argv.slice(2)
+  const opts = {
+    mode: 'test',
+    timeout: 120_000,
+    skipWebapp: false,
+  }
+  for (const arg of args) {
+    if (arg.startsWith('--mode=')) opts.mode = arg.split('=')[1]
+    else if (arg.startsWith('--timeout=')) opts.timeout = parseInt(arg.split('=')[1], 10)
+    else if (arg === '--skip-webapp') opts.skipWebapp = true
+  }
+  return opts
+}
+
+// ─── 工具函数 ──────────────────────────────────────────────
+
+/** 获取空闲端口 */
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port
+      server.close(() => resolve(port))
+    })
+    server.on('error', reject)
+  })
+}
+
+/** 加载 .env.acceptance 文件 */
+function loadEnvFile() {
+  const envPath = join(__dirname, '.env.acceptance')
+  if (!existsSync(envPath)) {
+    console.warn('⚠️  .env.acceptance not found, using placeholder keys')
+    return
+  }
+  const content = readFileSync(envPath, 'utf-8')
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eqIdx = trimmed.indexOf('=')
+    if (eqIdx < 0) continue
+    const key = trimmed.slice(0, eqIdx).trim()
+    const value = trimmed.slice(eqIdx + 1).trim()
+    if (!process.env[key]) process.env[key] = value
+  }
+}
+
+/** 调用 selfTest */
+async function selfTest(port, agentId, timeoutMs) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs + 10_000)
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/agent/selfTest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agent_id: agentId }),
+      signal: controller.signal,
+    })
+    clearTimeout(timer)
+    if (!res.ok) {
+      const body = await res.text()
+      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 300)}`, duration_ms: 0 }
+    }
+    return res.json()
+  } catch (e) {
+    clearTimeout(timer)
+    if (e.name === 'AbortError') {
+      return { ok: false, error: `Client timeout (${timeoutMs}ms)`, duration_ms: timeoutMs }
+    }
+    return { ok: false, error: String(e.message || e), duration_ms: 0 }
+  }
+}
+
+/** 等待 daemon 就绪 */
+async function waitForDaemon(port, maxWaitMs = 30_000) {
+  const start = Date.now()
+  while (Date.now() - start < maxWaitMs) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/status`)
+      const data = await res.json()
+      if (data.status === 'ok') return true
+    } catch {
+      // daemon not ready yet
+    }
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  return false
+}
+
+/** 获取 TailScale IP */
+function getTailscaleIp() {
+  try {
+    const output = execSync('tailscale ip -4 2>/dev/null', { encoding: 'utf-8' }).trim()
+    return output || null
+  } catch {
+    return null
+  }
+}
+
+/** 清理进程组 */
+function killProcessGroup(proc) {
+  if (!proc || proc.killed) return
+  try {
+    process.kill(-proc.pid, 'SIGTERM')
+  } catch {
+    try {
+      proc.kill('SIGTERM')
+    } catch {
+      // already dead
+    }
+  }
+}
+
+// ─── 主流程 ──────────────────────────────────────────────
+
+async function main() {
+  const opts = parseArgs()
+  const runId = `acceptance-${Date.now()}`
+  const runDir = join(PROJECT_ROOT, 'tmp', 'acceptance', runId)
+
+  // 加载环境变量
+  loadEnvFile()
+
+  console.log(`\n🚀 Acceptance Test Run: ${runId}`)
+  console.log(`   Mode: ${opts.mode}`)
+  console.log(`   Timeout: ${opts.timeout}ms\n`)
+
+  // 1. 生成 seed DB（使用 data/ 目录）
+  console.log('📦 Generating seed DB...')
+  const dataDir = join(PROJECT_ROOT, 'data', 'acceptance', runId)
+  const dbPath = join(dataDir, 'beecodeai.db')
+  mkdirSync(dataDir, { recursive: true })
+  mkdirSync(runDir, { recursive: true })
+  execSync(`npx tsx ${join(__dirname, 'seed.ts')} ${dbPath}`, {
+    cwd: PROJECT_ROOT,
+    stdio: 'inherit',
+    env: { ...process.env },
+  })
+
+  // 2. 分配端口
+  const daemonPort = await getFreePort()
+  const webappPort = opts.mode === 'server' && !opts.skipWebapp ? await getFreePort() : null
+
+  console.log(`\n🔌 Ports:`)
+  console.log(`   Daemon: ${daemonPort}`)
+  if (webappPort) console.log(`   Webapp: ${webappPort}`)
+
+  // 3. 启动 daemon
+  console.log('\n🖥️  Starting daemon...')
+  const daemonLogPath = join(runDir, 'daemon.log')
+  const daemonProc = spawn(
+    'npx',
+    ['tsx', 'src/cli/index.ts', 'daemon', 'run', '--port', String(daemonPort)],
+    {
+      cwd: PROJECT_ROOT,
+      env: {
+        ...process.env,
+        BEECODEAI_ENV: 'dev',
+        BEECODEAI_DB_PATH: dbPath,
+        PORT: String(daemonPort),
+        BEECODEAI_PORT: String(daemonPort),
+        HOST: '0.0.0.0',
+        NO_PROXY: '127.0.0.1,localhost',
+        no_proxy: '127.0.0.1,localhost',
+        BEECODEAI_RECURRING_SCHEDULER_ENABLED: '0',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+    },
+  )
+
+  // 写 daemon log
+  const daemonLogStream = (await import('node:fs')).createWriteStream(daemonLogPath)
+  daemonProc.stdout?.pipe(daemonLogStream)
+  daemonProc.stderr?.pipe(daemonLogStream)
+
+  // 等待 daemon 就绪
+  const ready = await waitForDaemon(daemonPort)
+  if (!ready) {
+    console.error('❌ Daemon failed to start')
+    killProcessGroup(daemonProc)
+    process.exit(1)
+  }
+  console.log(`   ✅ Daemon ready on port ${daemonPort}`)
+
+  // 4. 启动 webapp（mode=server 时）
+  let webappProc = null
+  if (opts.mode === 'server' && webappPort) {
+    console.log('\n🌐 Starting webapp...')
+    const tailscaleIp = getTailscaleIp() || '0.0.0.0'
+    webappProc = spawn(
+      'npm',
+      ['run', 'dev', '--', '--host', '0.0.0.0', '--port', String(webappPort)],
+      {
+        cwd: join(PROJECT_ROOT, 'webapp'),
+        env: {
+          ...process.env,
+          VITE_DAEMON_URL: `${tailscaleIp}:${daemonPort}`,
+        },
+        stdio: 'inherit',
+        detached: true,
+      },
+    )
+    console.log(`   ✅ Webapp starting on port ${webappPort}`)
+  }
+
+  // 5. 输出访问地址
+  const tailscaleIp = getTailscaleIp()
+  if (tailscaleIp) {
+    console.log(`\n📍 Access URLs:`)
+    console.log(`   Daemon: http://${tailscaleIp}:${daemonPort}`)
+    if (webappPort) {
+      console.log(
+        `   Webapp: http://${tailscaleIp}:${webappPort}/?daemon=${tailscaleIp}:${daemonPort}`,
+      )
+    }
+  }
+
+  // 6. 跑后端 selfTest
+  if (opts.mode === 'test' || opts.mode === 'server') {
+    console.log('\n🧪 Running runtime selfTests...\n')
+    const results = []
+
+    for (const { runtime, agentId } of RUNTIME_AGENTS) {
+      console.log(`--- [${runtime}] testing ${agentId} ---`)
+      const start = Date.now()
+      const result = await selfTest(daemonPort, agentId, opts.timeout)
+      const duration = result.duration_ms || Date.now() - start
+
+      console.log(`   ok=${result.ok} duration=${(duration / 1000).toFixed(1)}s`)
+      if (result.error) console.log(`   error: ${result.error}`)
+      if (result.agent_comment) console.log(`   comment: ${result.agent_comment}`)
+
+      results.push({
+        runtime,
+        agent_id: agentId,
+        ok: result.ok,
+        error: result.error || '',
+        agent_comment: result.agent_comment || '',
+        duration_ms: duration,
+        task_id: result.task_id || '',
+        session_id: result.session_id || '',
+      })
+
+      // 间隔 10s（最后一个不等）
+      const idx = RUNTIME_AGENTS.findIndex((a) => a.agentId === agentId)
+      if (idx < RUNTIME_AGENTS.length - 1) {
+        await new Promise((r) => setTimeout(r, 10_000))
+      }
+    }
+
+    // 输出报告
+    console.log('\n📊 Results:\n')
+    console.log('| Runtime | Agent | Result | Duration | Error |')
+    console.log('|---------|-------|--------|----------|-------|')
+    for (const r of results) {
+      const status = r.ok ? '✅' : '❌'
+      const dur = `${(r.duration_ms / 1000).toFixed(1)}s`
+      console.log(
+        `| ${r.runtime.padEnd(10)} | ${r.agent_id.padEnd(15)} | ${status} | ${dur.padEnd(5)} | ${r.error.slice(0, 50)} |`,
+      )
+    }
+
+    const okCount = results.filter((r) => r.ok).length
+    console.log(`\nTotal: ${okCount}/${results.length} passed`)
+
+    // 写 JSON 报告
+    const reportPath = join(runDir, 'result.json')
+    writeFileSync(reportPath, JSON.stringify({ runId, results, timestamp: Date.now() }, null, 2))
+    console.log(`\n📄 Report: ${reportPath}`)
+    console.log(`📄 Daemon log: ${daemonLogPath}`)
+  }
+
+  // 7. mode=server 时保持运行
+  if (opts.mode === 'server') {
+    console.log('\n⏳ Press Ctrl+C to stop...')
+    process.on('SIGINT', () => {
+      console.log('\n🛑 Stopping...')
+      killProcessGroup(daemonProc)
+      if (webappProc) killProcessGroup(webappProc)
+      process.exit(0)
+    })
+    // 保持运行
+    await new Promise(() => {})
+  } else {
+    // mode=test: 清理退出
+    killProcessGroup(daemonProc)
+    console.log('\n✅ Done')
+  }
+}
+
+main().catch((err) => {
+  console.error('Fatal:', err)
+  process.exit(1)
+})

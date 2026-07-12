@@ -22,6 +22,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
+    "acceptance:test": "node tests/acceptance/run-acceptance.mjs --mode=test",
+    "acceptance:server": "node tests/acceptance/run-acceptance.mjs --mode=server",
     "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg"
   },
   "keywords": [

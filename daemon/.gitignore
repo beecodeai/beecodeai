@@ -87,6 +87,11 @@ Temporary Items
 # Database files
 *.db
 *.db-journal
+
+# Acceptance test
+tests/acceptance/.env.acceptance
+tmp/acceptance/
+data/acceptance/
 *.db-wal
 *.db-shm
 
