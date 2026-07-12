@@ -11,7 +11,7 @@
 
 import type { RuntimeCapabilities } from '../../resources/interface'
 import { parseModelWithContextWindow } from '../../services/model-utils'
-import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-path'
+import { buildRuntimeEnv } from '../../services/runtime-env'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import type { GooseConfig } from './client-connection'
@@ -32,12 +32,13 @@ export class GooseRuntime implements IRuntime {
     // 1. 从 providerEnv 提取配置
     const config = mapProviderEnv(options.providerEnv)
 
-    // 注入 beecodeai 上下文 env（与 CodexRuntime 对齐）
-    Object.assign(
-      config.env,
-      buildBeecodeaiContextEnv({ agentId: options.agentId, taskId: options.taskId }),
-    )
-    config.env.PATH = prependBinDir(config.env.PATH ?? process.env.PATH)
+    // 使用统一的 env 构建，排除外层身份变量，注入正确身份
+    const runtimeEnv = buildRuntimeEnv({
+      agentId: options.agentId,
+      taskId: options.taskId,
+      extra: config.env,
+    })
+    config.env = runtimeEnv
 
     // 2. 创建 ACP 连接（透传 resourceScope：主进程 + terminal 子进程接入 cgroup）
     const { conn, proc, terminalManager, onUpdate } = await createGooseConnection(

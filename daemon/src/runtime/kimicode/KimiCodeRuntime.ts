@@ -45,6 +45,9 @@ export class KimiCodeRuntime implements IRuntime {
 
     // 注入 beecodeai 上下文 env（agent 身份信息）
     // KimiCode 使用进程内 SDK，需要通过 process.env 传递身份信息
+    // 排除外层身份变量，注入正确身份
+    delete process.env.BEECODEAI_AGENT_ID
+    delete process.env.BEECODEAI_TASK_ID
     if (opts.agentId) process.env.BEECODEAI_AGENT_ID = opts.agentId
     if (opts.taskId) process.env.BEECODEAI_TASK_ID = opts.taskId
 

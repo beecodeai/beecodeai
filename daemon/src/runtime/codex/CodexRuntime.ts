@@ -15,7 +15,7 @@ import { Writable } from 'node:stream'
 import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeCapabilities } from '../../resources/interface'
 import { parseModelWithContextWindow } from '../../services/model-utils'
-import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-path'
+import { buildRuntimeEnv } from '../../services/runtime-env'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
@@ -52,18 +52,12 @@ export class CodexRuntime implements IRuntime {
     // app-server auth 通过环境变量 + CLI args 传递：
     //   CODEX_API_KEY → codex CLI API key（环境变量）
     //   --config openai_base_url → 自定义 provider 地址（CLI flag，codex 不读 OPENAI_BASE_URL env）
-    // 排除外层 agent 的身份环境变量，避免身份串扰
-    const { BEECODEAI_AGENT_ID: _, BEECODEAI_TASK_ID: __, ...envWithoutIdentity } = process.env
-    const env: Record<string, string> = Object.fromEntries(
-      Object.entries(envWithoutIdentity).filter(
-        (entry): entry is [string, string] => entry[1] !== undefined,
-      ),
-    )
-    env.CODEX_API_KEY = apiKey
-    // 注入 beecodeai 上下文 env
-    Object.assign(env, buildBeecodeaiContextEnv({ agentId: opts.agentId, taskId: opts.taskId }))
-    // 确保 PATH 包含 beecodeai 的 bin 目录（与 Claude agent-options.ts 对齐）
-    env.PATH = prependBinDir(env.PATH)
+    // 使用统一的 env 构建，排除外层身份变量，注入正确身份
+    const env = buildRuntimeEnv({
+      agentId: opts.agentId,
+      taskId: opts.taskId,
+      extra: { CODEX_API_KEY: apiKey },
+    })
 
     // 构建 app-server 启动参数。
     //

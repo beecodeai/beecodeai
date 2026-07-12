@@ -47,10 +47,12 @@ function parseArgs() {
     mode,
     timeout: 120_000,
     skipWebapp: false,
+    runtime: null, // 指定单个 runtime 测试
   }
   for (const arg of args) {
     if (arg.startsWith('--timeout=')) opts.timeout = parseInt(arg.split('=')[1], 10)
     else if (arg === '--skip-webapp') opts.skipWebapp = true
+    else if (arg.startsWith('--runtime=')) opts.runtime = arg.split('=')[1]
   }
   return opts
 }
@@ -291,7 +293,19 @@ async function main() {
       console.log('\n🧪 Running runtime selfTests...\n')
       const results = []
 
-      for (const { runtime, agentId } of RUNTIME_AGENTS) {
+      // 过滤要测试的 runtime
+      const runtimesToTest = opts.runtime
+        ? RUNTIME_AGENTS.filter(({ runtime }) => runtime === opts.runtime)
+        : RUNTIME_AGENTS
+
+      if (opts.runtime && runtimesToTest.length === 0) {
+        console.error(`❌ Unknown runtime: ${opts.runtime}`)
+        console.error(`   Available: ${RUNTIME_AGENTS.map((r) => r.runtime).join(', ')}`)
+        cleanup()
+        process.exit(1)
+      }
+
+      for (const { runtime, agentId } of runtimesToTest) {
         console.log(`--- [${runtime}] testing ${agentId} ---`)
         const start = Date.now()
         const result = await selfTest(daemonPort, agentId, opts.timeout)
