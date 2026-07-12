@@ -40,20 +40,6 @@ describe('isTextBuffer', () => {
   it('ZIP 文件头（无 null）→ true（由 Layer 2 兜底）', () => {
     expect(isTextBuffer(Buffer.from([0x50, 0x4b, 0x03, 0x04]))).toBe(true)
   })
-
-  // UTF-16 BOM
-  it('UTF-16LE BOM (FF FE) → true', () => {
-    const bom = Buffer.from([0xff, 0xfe])
-    expect(isTextBuffer(bom)).toBe(true)
-    // "hello" in UTF-16LE: 68 00 65 00 6c 00 6c 00 6f 00
-    const buf = Buffer.from([0xff, 0xfe, 0x68, 0x00, 0x65, 0x00, 0x6c, 0x00])
-    expect(isTextBuffer(buf)).toBe(true)
-  })
-
-  it('UTF-16BE BOM (FE FF) → true', () => {
-    const bom = Buffer.from([0xfe, 0xff])
-    expect(isTextBuffer(bom)).toBe(true)
-  })
 })
 
 describe('resolveContentType', () => {
@@ -100,11 +86,6 @@ describe('resolveContentType', () => {
     expect(resolveContentType('file.unknown', Buffer.from([0x00, 0x01, 0x02]))).toBe(
       'application/octet-stream',
     )
-  })
-
-  it('unknown ext + UTF-16LE BOM 文本 → text/plain', () => {
-    const buf = Buffer.from([0xff, 0xfe, 0x68, 0x00, 0x65, 0x00, 0x6c, 0x00])
-    expect(resolveContentType('file.config', buf)).toBe('text/plain')
   })
 
   // === 回归测试 ===

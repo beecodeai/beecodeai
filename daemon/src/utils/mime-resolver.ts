@@ -20,16 +20,9 @@ const MIME_OVERRIDES: Record<string, string> = {
 
 /**
  * 检测 buffer 是否为文本内容。
- * - UTF-16 BOM（字节序标记）→ 文本
- * - 无 null 字节 → 文本（适用 UTF-8/GBK/Latin-1/Shift-JIS 等所有不含 null 的编码）
+ * 无 null 字节 → 文本（UTF-8/GBK/Latin-1/Shift-JIS 等所有文本编码都不含 null）
  */
 export function isTextBuffer(buf: Buffer): boolean {
-  if (buf.length >= 2) {
-    // UTF-16LE BOM: FF FE
-    if (buf[0] === 0xff && buf[1] === 0xfe) return true
-    // UTF-16BE BOM: FE FF
-    if (buf[0] === 0xfe && buf[1] === 0xff) return true
-  }
   return buf.indexOf(0) === -1
 }
 
