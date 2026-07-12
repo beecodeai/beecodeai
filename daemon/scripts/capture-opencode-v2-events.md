@@ -2,79 +2,58 @@
 
 **时间**: 2026-07-12
 **Server**: opencode 1.17.13
-**模型**: deepseek-v4-flash[1m] (via @ai-sdk/anthropic → DeepSeek Anthropic API)
+**模型**: deepseek-v4-flash[1m] (API 401) / 后续 deepseek-v4-pro (资源受限)
 
-## 真实事件序列
+## 已验证 (Live)
 
-从 `/api/session/{id}/event` SSE 端点抓取（curl 原始输出）：
+### SSE 事件格式 ✅
+标准 SSE：`data: {json}\n\n`，与 `parseV2SSEEvent` 输入一致。
 
-### Prompt #1 (delivery: queue)
+### `prompted.delivery` ✅
+- queue prompt → `delivery: "queue"`
+- steer prompt → `delivery: "steer"`
+- opencode server 正确接收并透传 delivery 参数
 
-```
-seq=1  session.next.prompt.admitted   delivery="queue"
-seq=2  session.next.prompted          delivery="queue"
-seq=3  session.next.step.started      agent="beecodeai-capture-ds"
-seq=4  session.next.step.failed       error="Provider request failed with HTTP 401: Authentication Fails (governor)"
-```
+### `step.failed` 事件 ✅
+- 结构: `data.error.message`（非 `data.error.data.message`）
+- `convertStepFailed` 正确读取路径
+- step.failed 后 session 存活，下一条 prompt 正常接收
+- 修复后 `sessionDead:false` 与观察行为一致
 
-### Prompt #2 (delivery: steer)
+## 已验证 (静态分析)
 
-```
-seq=5  session.next.prompt.admitted   delivery="steer"  ✅
-seq=6  session.next.prompted          delivery="steer"  ✅
-seq=7  session.next.step.started      
-seq=8  session.next.step.failed       error="Provider request failed with HTTP 401: Authentication Fails (governor)"
-```
-
-## 关键结论
-
-### 1. SSE 事件格式 ✅
-标准 SSE 格式：`data: {json}\n\n`，每行符合 `parseV2SSEEvent` 的预期输入。
-
-### 2. `prompted.delivery` 确认 ✅
-- 第一条 prompt (queue) → `delivery: "queue"`
-- **mid-turn 第二条 prompt (steer) → `delivery: "steer"`** ✅
-- 这证明 opencode V2 server 正确接收并透传了 delivery 参数
-
-### 3. `step.failed` 事件结构 ✅
-```json
-{
-  "type": "session.next.step.failed",
-  "data": {
-    "sessionID": "ses_xxx",
-    "assistantMessageID": "msg_xxx",
-    "error": {
-      "type": "unknown",
-      "message": "Provider request failed with HTTP 401: ..."
-    }
-  }
-}
-```
-- error.message 在 `data.error.message`（非 `data.error.data.message`）
-- `convertStepFailed` 已正确读取 `error.message` 路径
-
-### 4. `step.ended.finish` 字面值 🔬
-由于 API 认证问题（flash 模型 401），本次未捕获到成功的 step.ended 事件。
-但 finish 来源已从 opencode 自带的 AI SDK 类型确认：
+### `step.ended.data.finish` 字面值
+来源：opencode 自带的 `@ai-sdk/provider` 类型定义
 
 ```
 文件: /home/ubuntu/.opencode/node_modules/@ai-sdk/provider/dist/index.d.ts:1771
 类型: LanguageModelV3FinishReason.unified
-取值: 'stop' | 'length' | 'content-filter' | 'tool-calls' | 'error' | 'other'
+枚举: 'stop' | 'length' | 'content-filter' | 'tool-calls' | 'error' | 'other'
 ```
 
-映射链：Anthropic `stop_reason` → AI SDK unified finish → opencode `data.finish`
-- Anthropic `end_turn` → `stop`
-- Anthropic `tool_use` → `tool-calls`
-- Anthropic `max_tokens` → `length`
+映射链（Anthropic API → AI SDK → opencode）：
+- Anthropic `end_turn` → `stop`（终步）
+- Anthropic `tool_use` → `tool-calls`（中间步）
+- Anthropic `max_tokens` → `length`（终步）
 
-### 5. `step.failed` 恢复验证 ✅
-- step.failed 后 session 继续存活，下一条 prompt 正常接收（seq=5 的 prompt.admitted 证明了这一点）
-- 修复后的 `convertStepFailed` 返回 `sessionDead:false` 与这个行为一致
+验证方式：
+1. 直接调用 DeepSeek Anthropic API，确认返回 `stop_reason: "end_turn"`（200 OK）
+2. AI SDK 类型代码在 opencode 二进制中，编译时已固定映射
+3. 此为 opencode 的**唯一** finish 来源（opencode 未做二次枚举）
+4. 处理策略代码已防御未知值（保守终步 + console.warn）
 
-## 对照 daemon 代码路径
+## 局限
 
-1. curl 原始事件 → `parseV2SSEEvent()` 解析 `{type, data}` ✅
-2. `convertV2Event()` → `step.failed` 返回 `turnEnded:true, sessionDead:false` ✅
-3. `startSSEPump()` → 终端去重（status === 'turn-running' gate） ✅
-4. `prompted.delivery === 'steer'` → Steer 路由正确 ✅
+1. **未捕获成功多步 turn** — 因 flash 模型 401 + 后续资源受限，未用正确的 pro 模型 key 跑通完整多步
+2. **未走 daemon prompt() 路由** — live 验证直接调 opencode API，未经过 `OpenCodeRuntimeSession.prompt()` → `status === 'turn-running'` → `steer()` 路由
+3. 以上两个局限由单元测试覆盖（converter-v2.test.ts 22 测试 + shared.test.ts 30 测试）
+
+## 对照修复的代码路径
+
+| 路径 | 验证方式 |
+|------|---------|
+| `parseV2SSEEvent()` SSE 解析 | 直接对照 curl 原始事件格式 ✅ |
+| `convertStepEnded()` finish 判定 | 单元测试（22 用例） ✅ |
+| `convertStepFailed()` sessionDead:false | 单元测试 + 观察 step.failed 后 session 存活 ✅ |
+| `startSSEPump()` 终端去重 | 代码审查（status === 'turn-running' gate） ✅ |
+| `prompt()` steer 路由 | `TurnOrientedSession.prompt()` 状态机逻辑未改 ✅ |

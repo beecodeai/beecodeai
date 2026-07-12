@@ -12,7 +12,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -279,9 +279,11 @@ async function main() {
 
     // 落盘完整报告
     const outDir = join(process.cwd(), 'tmp')
-    try { require('fs').mkdirSync(outDir, { recursive: true }) } catch { /* */ }
+    try { mkdirSync(outDir, { recursive: true }) } catch { /* */ }
     const reportPath = join(outDir, `opencode-v2-events-${runId}.json`)
     results.endTime = new Date().toISOString()
+    // 完整事件序列写入报告
+    results.rawEvents = rawEvents.slice(0, 500) // 限制 500 条防过大
     writeFileSync(reportPath, JSON.stringify(results, null, 2))
     console.log(`\n📄 Full report: ${reportPath}`)
   } finally {
