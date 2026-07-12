@@ -584,6 +584,50 @@ describe('KimiCodeRuntimeSession', () => {
     expect(sessionClose).toHaveBeenCalledTimes(callCount)
   })
 
+  it('failed turn: session.close() and harness.close() called via doClose', async () => {
+    const sessionClose = vi.fn().mockResolvedValue(undefined)
+    const harnessClose = vi.fn().mockResolvedValue(undefined)
+    const emitter = createEmitter()
+    const ks = createMockSession(emitter, {
+      close: sessionClose,
+      prompt: vi.fn().mockImplementation(async () => {
+        emitter.emit({
+          type: 'turn.ended',
+          reason: 'failed',
+          error: { message: '402 quota exceeded' },
+        })
+      }),
+    })
+    const session = new KimiCodeRuntimeSession({
+      sessionId: 's1',
+      harness: { close: harnessClose },
+      session: ks,
+    })
+
+    const messages: Array<Record<string, unknown>> = []
+    let deathErr: unknown = null
+    const consumer = (async () => {
+      try {
+        for await (const output of session.messages()) {
+          const msg = output.normalized[0] // v4.3 unwrap
+          if (msg) messages.push(msg as unknown as Record<string, unknown>)
+        }
+      } catch (err) {
+        deathErr = err
+      }
+    })()
+
+    await session.prompt({ text: 'test' })
+    await consumer
+
+    // deathError should be thrown
+    expect(deathErr).toBeTruthy()
+
+    // session.close() and harness.close() should have been called (via doClose)
+    expect(sessionClose).toHaveBeenCalled()
+    expect(harnessClose).toHaveBeenCalled()
+  })
+
   // ── getContextUsage ────────────────────────────────────────────────
 
   describe('getContextUsage', () => {

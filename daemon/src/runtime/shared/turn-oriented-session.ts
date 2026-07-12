@@ -150,7 +150,11 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
   }
 
   async close(): Promise<void> {
-    if (this._closing) return
+    if (this._closing) {
+      // 并发 close：等待 cleanup 完成
+      if (this.nativeClosePromise) await this.nativeClosePromise
+      return
+    }
     this._closing = true
     if (this.status !== 'dead') this.status = 'closing'
     await this.closeNativeOnce()

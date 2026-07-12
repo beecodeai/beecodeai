@@ -148,6 +148,26 @@ describe('TurnOrientedSession death paths → doClose exactly-once', () => {
     expect(session.doCloseCalls).toBe(1)
   })
 
+  it('concurrent close() → second close waits for cleanup to complete', async () => {
+    const session = new TestableSession()
+    let doCloseResolved = false
+    session.doCloseImpl = async () => {
+      await new Promise((r) => setTimeout(r, 50))
+      doCloseResolved = true
+    }
+
+    // 启动两个并发 close
+    const close1 = session.close()
+    const close2 = session.close()
+
+    // 第二个 close 应该等待 cleanup 完成
+    await close2
+    expect(doCloseResolved).toBe(true)
+
+    await close1
+    expect(session.doCloseCalls).toBe(1)
+  })
+
   // ── 场景 7: markDead(error) 后 messages() 先 drain 再抛 deathError ──
   it('markDead(error) → messages() drains pushed messages then throws deathError', async () => {
     const session = new TestableSession()
