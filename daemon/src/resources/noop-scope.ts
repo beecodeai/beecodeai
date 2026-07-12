@@ -81,7 +81,7 @@ export class NoopResourceScope implements RuntimeResourceScope {
     }
   }
 
-  async close(): Promise<void> {
+  async close(_signal?: AbortSignal): Promise<void> {
     // no-op
   }
 }

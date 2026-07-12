@@ -274,3 +274,8 @@ export function getStallDetectorGraceMs(): number {
 export function getSessionCloseGraceMs(): number {
   return readInt('BEECODEAI_SESSION_CLOSE_GRACE_MS', 3000, 100)
 }
+
+/** Per-session pids 硬上限，默认 1024；可通过 BEECODEAI_CGROUP_PIDS_MAX 覆盖 */
+export function getCgroupPidsMax(): number {
+  return readInt('BEECODEAI_CGROUP_PIDS_MAX', 1024, 64)
+}

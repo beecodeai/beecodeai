@@ -180,21 +180,74 @@ describe('CgroupResourceScope', () => {
   })
 
   describe('close', () => {
-    it('removes the cgroup directory when empty', async () => {
-      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
-      await scope.close()
+    it('writes cgroup.kill via kill() on entry', async () => {
+      // populated=1 → close 进入轮询循环 → abort 在 100ms 后退出
+      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 1\nfrozen 0\n')
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(), 100)
 
-      const { stat } = await import('node:fs/promises')
-      await expect(stat(tmpCgroup)).rejects.toThrow()
+      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
+      await scope.close(controller.signal)
+
+      // kill() 应在入口处已调用
+      const { readFile } = await import('node:fs/promises')
+      const killContent = await readFile(join(tmpCgroup, 'cgroup.kill'), 'utf-8')
+      expect(killContent.trim()).toBe('1')
     })
 
-    it('waits for processes to exit before removing directory', async () => {
-      // 模拟：目录不为空时轮询等待
+    it('polls cgroup.events at 1s intervals before warning', async () => {
+      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 1\nfrozen 0\n')
+
+      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
+      const controller = new AbortController()
+      // abort 在 2.5s 后——应已执行 2-3 轮轮询
+      setTimeout(() => controller.abort(), 2500)
+
+      const t0 = Date.now()
+      await scope.close(controller.signal)
+      const elapsed = Date.now() - t0
+      // 应该在 ~2.5s 后 abort
+      expect(elapsed).toBeGreaterThanOrEqual(2400)
+      expect(elapsed).toBeLessThan(3500)
+    })
+
+    it('exits immediately on AbortSignal', async () => {
+      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 1\nfrozen 0\n')
+
+      const controller = new AbortController()
+      controller.abort()
+
+      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
+      const t0 = Date.now()
+      await scope.close(controller.signal)
+      const elapsed = Date.now() - t0
+      expect(elapsed).toBeLessThan(500)
+    })
+
+    it('treats missing cgroup directory as populated=0', async () => {
+      await rm(tmpCgroup, { recursive: true, force: true })
+
       const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
       await scope.close()
-      // 目录应已删除
-      const { stat } = await import('node:fs/promises')
-      await expect(stat(tmpCgroup)).rejects.toThrow()
+      // 目录不存在 → kill 抛错被 catch → readPopulated 返回 '0' → rmdir ENOENT → 视为成功
+    })
+
+    it('returns populated=1 when cgroup.events missing but directory exists', async () => {
+      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(), 100)
+      await scope.close(controller.signal)
+      // close 因 abort 退出而非 populated=0
+    })
+
+    it('throws when rmdir fails with non-ENOENT error', async () => {
+      // populated=0 但目录非空（有子目录+控制文件）→ rmdir ENOTEMPTY → 应抛错
+      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 0\nfrozen 0\n')
+      const { mkdir } = await import('node:fs/promises')
+      await mkdir(join(tmpCgroup, 'subdir'))
+
+      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
+      await expect(scope.close()).rejects.toThrow()
     })
   })
 

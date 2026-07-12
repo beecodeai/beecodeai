@@ -12,6 +12,7 @@
 import { mkdir, readdir, readFile, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  getCgroupPidsMax,
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
@@ -28,8 +29,10 @@ import { enableSubtreeControl, safeSessionId } from './utils'
 /** 系统 cgroup v2 挂载点 */
 const CGROUP_ROOT = '/sys/fs/cgroup'
 
-/** per-session pids 硬上限（固定护栏，非百分比） */
-const PIDS_MAX = '512'
+/** per-session pids 硬上限（由 env 控制，默认 1024） */
+function getPidsMax(): string {
+  return String(getCgroupPidsMax())
+}
 
 /** 用 process.env 控制是否显式禁用资源管控（测试/开发用） */
 const EXPLICIT_DISABLE = process.env.BEECODEAI_DISABLE_RESOURCE_GUARD === '1'
@@ -350,7 +353,7 @@ export class ResourceGuard {
       ['cpu.max', cpuMax],
       ['memory.high', memoryHigh],
       ['memory.max', memoryMax],
-      ['pids.max', PIDS_MAX],
+      ['pids.max', getPidsMax()],
       ['memory.oom.group', '1'],
     ]
 
