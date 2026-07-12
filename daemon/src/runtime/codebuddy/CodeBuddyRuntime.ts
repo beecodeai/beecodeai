@@ -28,7 +28,7 @@ import { resolveCodeBuddyEnv } from './shared'
  * CodeBuddy session 禁用的交互式工具列表。
  *
  * daemon 启动的 Agent 是无人值守的，无法处理 Plan 审批、Worktree 隔离、
- * 用户问询、定时任务等需要人介入的交互，所以统一禁用。
+ * 用户问询等需要人介入的交互，所以统一禁用。
  */
 const CODEBUDDY_DISABLED_TOOLS = [
   'EnterPlanMode',
@@ -36,9 +36,6 @@ const CODEBUDDY_DISABLED_TOOLS = [
   'EnterWorktree',
   'LeaveWorktree',
   'AskUserQuestion',
-  'CronCreate',
-  'CronDelete',
-  'CronList',
 ]
 
 /**
