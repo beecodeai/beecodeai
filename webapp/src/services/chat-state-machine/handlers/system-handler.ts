@@ -35,10 +35,14 @@ export function handleSystemMessage(
   if (subtype === 'notification' || subtype === 'status') {
     const text =
       (msg.message as string) || (msg.status as string) || (msg.text as string) || subtype
+    // stop-hook-error / immediate 级别通知 → warning
+    const key = msg.key as string | undefined
+    const priority = msg.priority as string | undefined
+    const isWarning = priority === 'immediate' || (key != null && /error/i.test(key))
     session.blocks.push({
       type: 'system',
       id: `sys:${seq!}`,
-      variant: 'info',
+      variant: isWarning ? 'warning' : 'info',
       headline: text,
     })
     return
