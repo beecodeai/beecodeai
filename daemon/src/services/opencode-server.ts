@@ -74,9 +74,11 @@ export function buildOpencodeSpawnEnv(
   baseEnv: NodeJS.ProcessEnv,
   configEnvVar: string,
   config: unknown,
+  contextEnv?: Record<string, string>,
 ): Record<string, string> {
   return {
     ...(baseEnv as Record<string, string>),
+    ...contextEnv,
     [configEnvVar]: JSON.stringify(config),
   }
 }
@@ -100,6 +102,8 @@ export interface CreatePerSessionServerOptions {
   /** V2 config 目录路径（opencode.json 所在目录）。
    *  如果提供，设置 OPENCODE_CONFIG_DIR env，V2 runtime 从此目录读 provider/agent 配置。 */
   v2ConfigDir?: string
+  /** 额外注入到 server 进程的环境变量（如 BEECODEAI_TASK_DIR 等 task context env）。 */
+  contextEnv?: Record<string, string>
 }
 
 export async function createPerSessionServer(
@@ -119,6 +123,7 @@ export async function createPerSessionServer(
 
     const envVars: Record<string, string> = {
       ...(process.env as Record<string, string>),
+      ...options.contextEnv,
       OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
     }
     if (options.v2ConfigDir) {
@@ -281,7 +286,7 @@ export async function createPerSessionServer(
   // ─── mimo / 其他：自定义 spawn ───────────────────────────────────
   const cfg = getCommandConfig(serveCommand)
 
-  const env = buildOpencodeSpawnEnv(process.env, cfg.configEnvVar, config)
+  const env = buildOpencodeSpawnEnv(process.env, cfg.configEnvVar, config, options.contextEnv)
 
   const args = ['serve', '--port=0', '--hostname=127.0.0.1']
 

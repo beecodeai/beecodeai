@@ -17,6 +17,7 @@ import {
   createV2ConfigDir,
   getV2AgentName,
 } from '../../services/opencode-server'
+import { buildBeecodeaiContextEnv } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
@@ -51,6 +52,11 @@ export async function createOpencodeCompatibleSession(
     v2ConfigDir = createV2ConfigDir(options.sessionId, [providerConfig], systemPrompt)
   }
 
+  const contextEnv = buildBeecodeaiContextEnv({
+    agentId: options.agentId,
+    taskId: options.taskId,
+  })
+
   const serverOptions = {
     ...(options.resourceScope
       ? {
@@ -60,6 +66,7 @@ export async function createOpencodeCompatibleSession(
         }
       : {}),
     v2ConfigDir,
+    contextEnv,
   }
 
   let server: { url: string; pid?: number; close(): void }

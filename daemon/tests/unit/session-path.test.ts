@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { BIN_DIR } from '../../src/services/exec-utils'
 import { buildOpencodeSpawnEnv } from '../../src/services/opencode-server'
 import { buildBeecodeaiContextEnv, prependBinDir } from '../../src/services/session-path'
+import { taskRoot } from '../../src/services/task-paths'
 
 describe('prependBinDir', () => {
   it('把 BIN_DIR 前置到给定 PATH', () => {
@@ -49,6 +50,15 @@ describe('OpenCode/Mimo server env 继承（buildOpencodeSpawnEnv）', () => {
     expect(env.MIMO_CFG).toBe('{"a":1}')
     expect(env.PATH).toBe('/usr/bin')
   })
+
+  it('contextEnv 注入 task 级环境变量', () => {
+    const base = { PATH: '/usr/bin' } as NodeJS.ProcessEnv
+    const contextEnv = { BEECODEAI_TASK_DIR: '/data/tasks/t1', BEECODEAI_TASK_ID: 't1' }
+    const env = buildOpencodeSpawnEnv(base, 'MIMO_CFG', { a: 1 }, contextEnv)
+    expect(env.BEECODEAI_TASK_DIR).toBe('/data/tasks/t1')
+    expect(env.BEECODEAI_TASK_ID).toBe('t1')
+    expect(env.MIMO_CFG).toBe('{"a":1}')
+  })
 })
 
 describe('buildBeecodeaiContextEnv', () => {
@@ -56,7 +66,7 @@ describe('buildBeecodeaiContextEnv', () => {
     const env = buildBeecodeaiContextEnv({ agentId: 'agent-x', taskId: 'task-1' })
     expect(env.BEECODEAI_AGENT_ID).toBe('agent-x')
     expect(env.BEECODEAI_TASK_ID).toBe('task-1')
-    expect(env.BEECODEAI_TASK_DIR).toContain('task-1')
+    expect(env.BEECODEAI_TASK_DIR).toBe(taskRoot('task-1'))
   })
 
   it('无 taskId 时不注入 BEECODEAI_TASK_ID 和 BEECODEAI_TASK_DIR', () => {
