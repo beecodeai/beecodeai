@@ -3,10 +3,10 @@
  *
  * Layer 1: Override map — 修正 mime-types 库的已知错误（ts/tsx/py）
  * Layer 2: mime-types 库 — IANA/Apache/Nginx 数据库（1200+ 扩展名）
- * Layer 3: null 字节检测 — 文本文件不含 null，二进制基本都有
+ * Layer 3: 宽松文本检测 — null 字节 + BOM 检测，兜底未知扩展名
  *
- * 未知扩展名无 null 字节 → text/plain 可内联打开（浏览器按自身编码兼容渲染）；
- * 有 null 字节 → application/octet-stream + Content-Disposition: attachment 强制下载。
+ * Layer 3 返回 text/plain 不带 charset，由浏览器/客户端自行决定编码；
+ * 已知类型（Layer 1/2）保留 charset 语义。
  */
 
 import { charset as mimeCharset, lookup as mimeLookup } from 'mime-types'
@@ -20,10 +20,16 @@ const MIME_OVERRIDES: Record<string, string> = {
 
 /**
  * 检测 buffer 是否为文本内容。
- * 只用 null 字节判断——所有文本编码（UTF-8/GBK/Latin-1/Shift-JIS等）
- * 都不含 null 字节，而二进制格式基本都含 null。
+ * - UTF-16 BOM（字节序标记）→ 文本
+ * - 无 null 字节 → 文本（适用 UTF-8/GBK/Latin-1/Shift-JIS 等所有不含 null 的编码）
  */
 export function isTextBuffer(buf: Buffer): boolean {
+  if (buf.length >= 2) {
+    // UTF-16LE BOM: FF FE
+    if (buf[0] === 0xff && buf[1] === 0xfe) return true
+    // UTF-16BE BOM: FE FF
+    if (buf[0] === 0xfe && buf[1] === 0xff) return true
+  }
   return buf.indexOf(0) === -1
 }
 
@@ -34,7 +40,7 @@ const TEXT_APPLICATION_MIMES = new Set([
   'application/typescript',
 ])
 
-/** 为文本类型 MIME 添加 charset */
+/** 为已知文本类型 MIME 添加 charset */
 function addCharset(mime: string): string {
   const charset = mimeCharset(mime)
   if (charset) return `${mime}; charset=${charset.toLowerCase()}`
@@ -56,10 +62,10 @@ export function resolveContentType(filename: string, buffer: Buffer): string {
     mime = mimeLookup(ext) || null
   }
 
-  // Layer 3: null 字节检测兜底
-  if (!mime) {
-    mime = isTextBuffer(buffer) ? 'text/plain' : 'application/octet-stream'
-  }
+  // Layer 1/2 命中 → 加 charset
+  if (mime) return addCharset(mime)
 
-  return addCharset(mime)
+  // Layer 3: 宽松文本检测兜底
+  // text/plain 不带 charset=utf-8，让浏览器按编码兼容/嗅探渲染
+  return isTextBuffer(buffer) ? 'text/plain' : 'application/octet-stream'
 }
