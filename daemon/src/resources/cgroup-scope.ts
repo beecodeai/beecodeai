@@ -5,7 +5,7 @@
  * - attachPid: echo <pid> > cgroup.procs
  * - kill: echo 1 > cgroup.kill
  * - stats: 读 cpu.stat / memory.current / io.stat / pids.current
- * - close: 轮询 cgroup.procs → rmdir
+ * - close: kill + 轮询 cgroup.events populated → rmdir（无硬超时，确保杀干净）
  */
 
 import { readFile, rmdir, stat, writeFile } from 'node:fs/promises'
@@ -20,11 +20,6 @@ import {
   parsePidsCurrent,
   parsePressure,
 } from './utils'
-
-/** close 时轮询 cgroup.procs 为空的超时 (ms) */
-const CLOSE_POLL_TIMEOUT_MS = 5_000
-/** close 轮询间隔 (ms) */
-const CLOSE_POLL_INTERVAL_MS = 100
 
 export class CgroupResourceScope implements RuntimeResourceScope {
   readonly sessionId: string
@@ -115,24 +110,75 @@ export class CgroupResourceScope implements RuntimeResourceScope {
     }
   }
 
-  async close(): Promise<void> {
-    const procsPath = join(this.cgroupPath, 'cgroup.procs')
-    const deadline = Date.now() + CLOSE_POLL_TIMEOUT_MS
+  async close(signal?: AbortSignal): Promise<void> {
+    const t0 = Date.now()
+    let warned = false
 
-    // 轮询等待 cgroup.procs 为空
-    while (Date.now() < deadline) {
-      try {
-        const content = await readFile(procsPath, 'utf-8')
-        if (content.trim() === '') break
-      } catch {
-        // 文件不存在 = 进程已清空
-        break
-      }
-      await sleep(CLOSE_POLL_INTERVAL_MS)
+    // Step 1: kill（idempotent —— 冻结 cgroup + 发 SIGKILL）
+    try {
+      await this.kill()
+    } catch {
+      // cgroup 目录可能已不存在（被外部删除），继续后面的 populated 检查
     }
 
-    // 删除 cgroup 目录（cgroup 是空内核目录，用 rmdir 而非 recursive rm）
-    await rmdir(this.cgroupPath)
+    // Step 2: 轮询 cgroup.events 的 populated 字段直到清空
+    while (true) {
+      // shutdown 信号 → 不等了，直接退出
+      if (signal?.aborted) {
+        console.info(
+          `[cgroup-scope] close aborted: session=${this.sessionId}, elapsed=${Date.now() - t0}ms`,
+        )
+        return
+      }
+
+      const populated = await this.readPopulated()
+      if (populated === '0') {
+        try {
+          await rmdir(this.cgroupPath)
+        } catch {
+          // rmdir may fail in non-cgroupfs env (test) or if externally removed; best-effort
+        }
+        console.info(
+          `[cgroup-scope] close done: session=${this.sessionId}, elapsed=${Date.now() - t0}ms`,
+        )
+        return
+      }
+
+      // 超过 30s 打一次 WARN
+      if (!warned && Date.now() - t0 > 30_000) {
+        console.warn(
+          `[cgroup-scope] close slow: session=${this.sessionId}, populated=${populated}, elapsed=30s, still waiting...`,
+        )
+        warned = true
+      }
+
+      // warn 前 1s 间隔，warn 后 10s 间隔
+      await sleep(warned ? 10_000 : 1_000)
+    }
+  }
+
+  /** 读取 cgroup.events 的 populated 字段：'1'=有进程，'0'=已清空。保守解析——不匹配时返回 '1' */
+  private async readPopulated(): Promise<string> {
+    try {
+      const content = await readFile(join(this.cgroupPath, 'cgroup.events'), 'utf-8')
+      const match = content.match(/^populated\s+(\d+)$/m)
+      return match?.[1] ?? '1' // 格式异常 → 保守，继续等
+    } catch (e) {
+      // 区分文件不存在 vs 读取失败：文件不存在 → cgroup 已被删 → 视为已清空
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        // 再确认目录是否还在
+        try {
+          await stat(this.cgroupPath)
+          // 目录还在但 cgroup.events 不存在 → 奇怪，保守处理继续等
+          return '1'
+        } catch {
+          // 目录也不在了 → 已清空
+          return '0'
+        }
+      }
+      // 其他读取错误（EAGAIN 等）→ 保守，等下一轮
+      return '1'
+    }
   }
 
   /** 读取 cgroup 文件，文件不存在或读取失败时返回空字符串 */

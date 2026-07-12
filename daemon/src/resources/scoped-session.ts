@@ -90,8 +90,8 @@ export class ScopedRuntimeSession implements IRuntimeSession {
     }
     try {
       await this.scope.close()
-    } catch {
-      /* best-effort — allow retry on next cleanup call */
+    } catch (err) {
+      console.error(`[scoped-session] scope.close failed for session=${this.sessionId}: ${err}`)
       return
     }
     this.cleanedUp = true

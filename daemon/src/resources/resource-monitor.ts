@@ -17,6 +17,7 @@
 import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import {
+  getCgroupPidsMax,
   getCircuitBreakerGraceMs,
   getCpuHighFreqAppendRate,
   getCpuOutputStallMs,
@@ -347,7 +348,7 @@ export class ResourceMonitor {
       memorySustainedWindowMs: config.memorySustainedWindowMs ?? 30_000,
       ioPressureThreshold: config.ioPressureThreshold ?? 60,
       ioSustainedWindowMs: config.ioSustainedWindowMs ?? 30_000,
-      pidsMax: config.pidsMax ?? 512,
+      pidsMax: config.pidsMax ?? getCgroupPidsMax(),
       pidsThresholdRatio: config.pidsThresholdRatio ?? 0.9,
       slowRoundLogMs: config.slowRoundLogMs ?? 3000,
       getDaemonPressure: config.getDaemonPressure,
