@@ -14,7 +14,6 @@
  */
 
 import { parseModelWithContextWindow } from '../../services/model-utils'
-import { taskRoot } from '../../services/task-paths'
 import {
   DEFAULT_RUNTIME_CAPABILITIES,
   type IRuntime,
@@ -111,7 +110,6 @@ export class KimiCodeRuntime implements IRuntime {
       sessionId: opts.sessionId,
       harness: harness as unknown as KimiHarness,
       session: session as unknown as KimiSession,
-      taskDir: opts.taskId ? taskRoot(opts.taskId) : undefined,
     })
   }
 
