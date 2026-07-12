@@ -1,16 +1,16 @@
 import type { TaskEvent } from '../schemas/task-events'
 
 /**
- * TurnQueue 元素：事件 + 投递来源标记。
+ * TurnQueue 元素类型 — 支持两种投递来源。
  *
- * source 区分两条投递路径：
- * - 'history'：DB 历史回放（attachTurnQueue 从 listTaskEvents 加载）→ 不过滤自己的事件
- * - 'live'：实时 push（pushEventToActiveSessions → registry.enqueue）→ 需防回声死循环
+ * - task-event：DB 真实事件
+ *   - 'history'：DB 历史回放（attachTurnQueue 从 listTaskEvents 加载）→ 不过滤自己的事件
+ *   - 'live'：实时 push（pushEventToActiveSessions → registry.enqueue）→ 需防回声死循环
+ * - synthetic-prompt：系统合成提醒（如 reply-reminder），不参与 DB 水位推进
  */
-export interface QueuedTaskEvent {
-  event: TaskEvent
-  source: 'live' | 'history'
-}
+export type QueuedTaskEvent =
+  | { kind: 'task-event'; event: TaskEvent; source: 'live' | 'history' }
+  | { kind: 'synthetic-prompt'; text: string; source: 'reply-reminder' }
 
 /**
  * TurnQueue — 事件驱动队列（泛型版）

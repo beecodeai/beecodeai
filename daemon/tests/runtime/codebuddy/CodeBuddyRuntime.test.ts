@@ -121,7 +121,7 @@ describe('CodeBuddyRuntime V1 Options', () => {
 })
 
 describe('CodeBuddyRuntime V1 hooks injection', () => {
-  it('createSession 注入 PreToolUse + Stop hooks', async () => {
+  it('createSession 注入 PreToolUse hooks', async () => {
     const options = await captureOptions({
       providerEnv: { CODEBUDDY_MODEL: 'mimo-v2.5-pro[1m]' },
     })
@@ -131,9 +131,8 @@ describe('CodeBuddyRuntime V1 hooks injection', () => {
     expect(preToolUse).toBeDefined()
     expect(preToolUse).toHaveLength(1)
     expect(preToolUse[0].matcher).toBe('Read')
-    const stop = hooks.Stop
-    expect(stop).toBeDefined()
-    expect(stop).toHaveLength(1)
+    // Stop hook 已迁移到泛化层（sink-factory），不再由 Runtime 注入
+    expect(hooks.Stop).toBeUndefined()
   })
 
   it('createSession PreToolUse hooks 为空当模型支持视觉', async () => {

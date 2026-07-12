@@ -17,7 +17,6 @@
 import type { HookCallbackMatcher, Options } from '@tencent-ai/agent-sdk'
 import type { RuntimeCapabilities } from '../../resources/interface'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
-import { buildReplyReminderStopHooks } from '../../services/reply-reminder'
 import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-path'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
@@ -108,9 +107,6 @@ export class CodeBuddyRuntime implements IRuntime {
       hooks: {
         PreToolUse: [
           ...buildImageReadGuardHooks(opts.providerEnv),
-        ] as unknown as HookCallbackMatcher[],
-        Stop: [
-          ...buildReplyReminderStopHooks(opts.taskId, opts.agentId),
         ] as unknown as HookCallbackMatcher[],
       },
       includePartialMessages: false,

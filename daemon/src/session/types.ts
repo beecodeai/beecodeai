@@ -38,6 +38,8 @@ export interface SessionEntry {
   lastTurnAt?: number
   /** 任何活跃事件（RPC、touch）的最近时间戳，用于 idle TTL */
   lastActiveAt: number
+  /** reply-reminder 安全阀：已推送过提醒 → 下次 turn 完成时跳过检查（等价 stop_hook_active） */
+  replyReminderSent?: boolean
 }
 
 export interface SessionRegistryOptions {
