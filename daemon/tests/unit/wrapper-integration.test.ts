@@ -9,7 +9,7 @@
  * 注：push 路径会冷启动 tsx，单条较慢，故放宽超时。
  */
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,6 +70,15 @@ beforeAll(() => {
 afterAll(() => {
   rmSync(fakeRealDir, { recursive: true, force: true })
   rmSync(otherWrapperDir, { recursive: true, force: true })
+  // 清理测试写入的 .real-* 缓存文件（否则会残留指向已删临时目录的路径）
+  for (const t of ['git', 'gh', 'glab', 'mcporter']) {
+    const f = join(BIN_DIR, `.real-${t}`)
+    try {
+      rmSync(f)
+    } catch {
+      /* 可能已被测试删除 */
+    }
+  }
 })
 
 describe('wrapper 集成', () => {
@@ -98,18 +107,34 @@ describe('wrapper 集成', () => {
     expect(r.stdout).not.toContain('FAKE_GIT_CALLED')
   })
 
-  it('resolveRealBin 排除 BIN_DIR：exec 的是 fakeReal 而非 wrapper（无递归）', () => {
+  it('非 merge gh 命令走快速路径 exec 到 fakeReal', () => {
     const r = runWrapped('gh', ['pr', 'view'])
     expect(r.status).toBe(0)
     expect(r.stdout).toContain('FAKE_GH_CALLED pr view')
   })
 
-  it('多 wrapper PATH 不递归：跳过其他 daemon 的 guard wrapper，exec 真实二进制', () => {
+  it('多 wrapper PATH 场景：快速路径通过缓存 exec 真实二进制，不受其他 wrapper 影响', () => {
     // PATH = [BIN_DIR, otherWrapperDir, fakeRealDir, ...]
-    // resolveRealBin 会先命中 otherWrapperDir/git（guard wrapper）→ 跳过 → 返回 fakeRealDir/git
-    // 若未跳过，会 exec 回 guard wrapper → 无限递归 → timeout
-    const r = runWrapped('git', ['status'], 10_000) // 10s 超时（正常 ~2s，递归会超时）
+    // 快速路径读 bin/.real-git（指向 fakeRealDir/git），不查 PATH 不调 resolveRealBin
+    // 即使 PATH 中有其他 daemon 的 wrapper，也不会导致递归
+    const r = runWrapped('git', ['status'], 10_000) // 10s 超时兜底
     expect(r.status).toBe(0)
     expect(r.stdout).toContain('FAKE_GIT_CALLED status')
+  })
+
+  it('缓存缺失 → exit 127，stderr 报 missing', () => {
+    // 临时删除缓存文件，验证 wrapper 不静默吞错
+    const cacheFile = join(BIN_DIR, '.real-git')
+    const existed = existsSync(cacheFile)
+    if (existed) rmSync(cacheFile)
+
+    try {
+      const r = runWrapped('git', ['status'])
+      expect(r.status).toBe(127)
+      expect(r.stderr).toContain('missing')
+    } finally {
+      // 恢复缓存（供后续用例使用）
+      if (existed) putCacheFile('git', join(fakeRealDir, 'git'))
+    }
   })
 })

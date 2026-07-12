@@ -262,6 +262,11 @@ export class AgentServer {
       )
     }
 
+    // 写入 guard wrapper 快速路径缓存（bin/.real-{git,gh,glab,mcporter}）
+    // 必须在 restoreUnfinishedSessions 之前执行：恢复 session 会 spawn agent 子进程，
+    // agent 的 git 调用命中 wrapper → 需要缓存文件，写太晚会因缓存缺失而 exit 127。
+    this.writeGuardCache()
+
     // 启动恢复：daemon 重启后，DB 中 ended_at IS NULL 的 session 内存已清空
     // 按 (agent_id, task_id) 分组，每组只恢复最新的 session
     await this.restoreUnfinishedSessions()
@@ -279,9 +284,6 @@ export class AgentServer {
 
     // 启动 task 数据 TTL 清理器（默认启用；BEECODEAI_TASK_DATA_TTL_MS=0 时内部自动禁用）
     startTaskDataCleaner(getTaskDataCleanupIntervalMs())
-
-    // 写入 guard wrapper 快速路径缓存（bin/.real-{git,gh,glab,mcporter}）
-    this.writeGuardCache()
 
     // 启动资源监控（采样 + CPU 熔断）
     this.startResourceMonitor()
