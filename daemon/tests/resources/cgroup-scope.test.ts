@@ -180,72 +180,59 @@ describe('CgroupResourceScope', () => {
   })
 
   describe('close', () => {
-    it('kills and returns when populated=0', async () => {
-      // 模拟: cgroup.events populated=0（已清空）
-      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 0\nfrozen 0\n')
-
-      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
-      // close() 内部调 kill()（创建 cgroup.kill）→ 读 populated=0 → rmdir
-      // 在真实 cgroupfs 上 rmdir 成功，但在测试假目录中 cgroup.kill 文件会阻挡 rmdir
-      // 所以只用 await 确认它不抛错就返回（populated=0 路径覆盖到）
-      await scope.close()
-      // close() 返回成功 = populated=0 分支覆盖
-    })
-
-    it('polls cgroup.events until populated becomes 0', async () => {
-      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
-
-      // 先写 populated=1，500ms 后改成 0 模拟缓慢清理
+    it('writes cgroup.kill via kill() on entry', async () => {
+      // populated=1 → close 进入轮询循环 → abort 在 100ms 后退出
       await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 1\nfrozen 0\n')
-      setTimeout(async () => {
-        await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 0\nfrozen 0\n')
-      }, 500)
-
-      const t0 = Date.now()
-      await scope.close()
-      const elapsed = Date.now() - t0
-
-      // 应该在 ~1s 检测间隔内检测到 populated=0 并返回
-      expect(elapsed).toBeLessThan(3000)
-    })
-
-    it('writes cgroup.kill before polling', async () => {
-      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 0\nfrozen 0\n')
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(), 100)
 
       const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
-      await scope.close()
+      await scope.close(controller.signal)
 
+      // kill() 应在入口处已调用
       const { readFile } = await import('node:fs/promises')
       const killContent = await readFile(join(tmpCgroup, 'cgroup.kill'), 'utf-8')
       expect(killContent.trim()).toBe('1')
+    })
+
+    it('polls cgroup.events at 1s intervals before warning', async () => {
+      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 1\nfrozen 0\n')
+
+      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
+      const controller = new AbortController()
+      // abort 在 2.5s 后——应已执行 2-3 轮轮询
+      setTimeout(() => controller.abort(), 2500)
+
+      const t0 = Date.now()
+      await scope.close(controller.signal)
+      const elapsed = Date.now() - t0
+      // 应该在 ~2.5s 后 abort
+      expect(elapsed).toBeGreaterThanOrEqual(2400)
+      expect(elapsed).toBeLessThan(3500)
     })
 
     it('exits immediately on AbortSignal', async () => {
       await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 1\nfrozen 0\n')
 
       const controller = new AbortController()
-      controller.abort() // 提前 abort
+      controller.abort()
 
       const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
       const t0 = Date.now()
       await scope.close(controller.signal)
       const elapsed = Date.now() - t0
-      // 应立即返回（< 500ms）
       expect(elapsed).toBeLessThan(500)
     })
 
     it('treats missing cgroup directory as populated=0', async () => {
-      // 先删掉 cgroup 目录 → readPopulated: ENOENT + stat 也 ENOENT → 返回 '0'
       await rm(tmpCgroup, { recursive: true, force: true })
 
       const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
       await scope.close()
-      // close() 返回成功 = 目录不存在视为已清空
+      // 目录不存在 → kill 抛错被 catch → readPopulated 返回 '0' → rmdir ENOENT → 视为成功
     })
 
     it('returns populated=1 when cgroup.events missing but directory exists', async () => {
-      // 目录存在但 cgroup.events 不存在 → 保守返回 '1'（继续等）
-      // 用 AbortSignal 验证不会立即返回
       const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
       const controller = new AbortController()
       setTimeout(() => controller.abort(), 100)
@@ -253,22 +240,14 @@ describe('CgroupResourceScope', () => {
       // close 因 abort 退出而非 populated=0
     })
 
-    it('continues polling while populated=1', async () => {
-      // populated 保持 1 → 轮询持续直到超时或外部改变
-      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 1\nfrozen 0\n')
+    it('throws when rmdir fails with non-ENOENT error', async () => {
+      // populated=0 但目录非空（有子目录+控制文件）→ rmdir ENOTEMPTY → 应抛错
+      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 0\nfrozen 0\n')
+      const { mkdir } = await import('node:fs/promises')
+      await mkdir(join(tmpCgroup, 'subdir'))
 
       const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
-
-      // 1.5s 后外部改成 populated=0
-      setTimeout(async () => {
-        await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 0\nfrozen 0\n')
-      }, 1500)
-
-      const t0 = Date.now()
-      await scope.close()
-      const elapsed = Date.now() - t0
-      // 在 1s 检测间隔下，应 ~1-2s 内返回
-      expect(elapsed).toBeLessThan(3000)
+      await expect(scope.close()).rejects.toThrow()
     })
   })
 

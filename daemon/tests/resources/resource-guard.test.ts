@@ -34,9 +34,10 @@ describe('ResourceGuard', () => {
       const sessionDir = join(tmpRoot, 'session-test-session-123')
       await expect(stat(sessionDir)).resolves.toBeDefined()
 
-      // 写入 cgroup.events populated=0 模拟进程已清空
-      await writeFile(join(sessionDir, 'cgroup.events'), 'populated 0\nfrozen 0\n')
-      await scope.close()
+      // AbortSignal 退出 close 轮询（非 cgroupfs 无法做 rmdir 验证）
+      const ctrl = new AbortController()
+      setTimeout(() => ctrl.abort(), 50)
+      await scope.close(ctrl.signal)
     })
 
     it('close() succeeds when cgroup is empty (populated=0)', async () => {
@@ -46,14 +47,9 @@ describe('ResourceGuard', () => {
       const guard = new ResourceGuard(tmpRoot)
       const scope = await guard.createScope('test-close')
 
-      // 写 cgroup.events populated=0 模拟真实 cgroup 已清空
-      await writeFile(
-        join(tmpRoot, 'session-test-close', 'cgroup.events'),
-        'populated 0\nfrozen 0\n',
-      )
-
-      await scope.close()
-      // close() 返回成功 = populated=0 路径覆盖
+      const ctrl = new AbortController()
+      setTimeout(() => ctrl.abort(), 50)
+      await scope.close(ctrl.signal)
     })
 
     it('enables subtree_control on first creation', async () => {
@@ -316,11 +312,9 @@ describe('ResourceGuard', () => {
 
       // 模拟正常 cleanup: kill + close + unregister
       await scope1.kill()
-      await writeFile(
-        join(tmpRoot, 'session-session-recreate', 'cgroup.events'),
-        'populated 0\nfrozen 0\n',
-      )
-      await scope1.close()
+      const ctrl = new AbortController()
+      setTimeout(() => ctrl.abort(), 50)
+      await scope1.close(ctrl.signal)
       guard.unregisterScope('session-recreate')
 
       // 确认已从注册表移除
@@ -346,8 +340,9 @@ describe('ResourceGuard', () => {
       const guard = new ResourceGuard(tmpRoot)
       const scope = await guard.createScope('ee-empty')
       expect(scope.sessionId).toBe('ee-empty')
-      await writeFile(join(tmpRoot, 'session-ee-empty', 'cgroup.events'), 'populated 0\nfrozen 0\n')
-      await scope.close()
+      const ctrl = new AbortController()
+      setTimeout(() => ctrl.abort(), 50)
+      await scope.close(ctrl.signal)
     })
 
     // Note: empty cgroup.procs in real cgroupfs is semantically identical

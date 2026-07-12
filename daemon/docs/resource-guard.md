@@ -48,6 +48,7 @@ per-session 限额以 daemon 总限额为基数计算。
 | `BEECODEAI_SESSION_CPU_QUOTA_PERCENT` | session CPU 配额（占 daemon CPU 配额百分比） | 50% | 11.2 × 50% = 5.6 核 |
 | `BEECODEAI_SESSION_MEMORY_HIGH_PERCENT` | session 内存软限制（占 daemon 内存软限制百分比） | 30% | |
 | `BEECODEAI_SESSION_MEMORY_MAX_PERCENT` | session 内存硬上限（占 daemon 内存硬上限百分比） | 30% | |
+| `BEECODEAI_CGROUP_PIDS_MAX` | per-session 进程数硬上限 | 1024 | 最小 64；同时影响 cgroup pids.max 和 monitor 熔断基准 |
 
 ### 熔断监控参数
 

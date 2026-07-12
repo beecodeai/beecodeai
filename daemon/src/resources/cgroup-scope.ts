@@ -135,8 +135,17 @@ export class CgroupResourceScope implements RuntimeResourceScope {
       if (populated === '0') {
         try {
           await rmdir(this.cgroupPath)
-        } catch {
-          // rmdir may fail in non-cgroupfs env (test) or if externally removed; best-effort
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code
+          if (code === 'ENOENT') {
+            // 目录已被外部删除 → 视为已清理
+          } else {
+            // ENOTEMPTY/EBUSY/EACCES 等 → 真实失败，抛出让上层 cleanup 保持 cleanedUp=false 可重试
+            console.error(
+              `[cgroup-scope] close rmdir failed: session=${this.sessionId}, code=${code}`,
+            )
+            throw e
+          }
         }
         console.info(
           `[cgroup-scope] close done: session=${this.sessionId}, elapsed=${Date.now() - t0}ms`,
