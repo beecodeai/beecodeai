@@ -145,8 +145,14 @@ export function useSessionSubscription({
         } else if (r.contentType === 'sdk_message') {
           events.push({ _seq: r.seq, ...(r.content as Record<string, unknown>) })
         } else {
-          // Unknown contentType → skip to avoid polluting UI with raw JSON
-          console.warn(`[SessionDetail] Skip unknown contentType: ${r.contentType}, seq=${r.seq}`)
+          // Unknown contentType → 保留展示（用 system/unknown_content），避免消息丢失
+          events.push({
+            _seq: r.seq,
+            type: 'system',
+            subtype: 'unknown_content',
+            contentType: r.contentType,
+            content: JSON.stringify(r.content, null, 2),
+          })
         }
       }
 

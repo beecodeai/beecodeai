@@ -19,6 +19,30 @@ export function findToolUseBlock(
   return undefined
 }
 
+/** 回填 tool_use block 的执行结果（user.tool_result / system.task_notification 共用） */
+export function resolveToolResult(
+  blocks: Array<{
+    type: string
+    toolUseId?: string
+    result?: string
+    isError?: boolean
+    isRunning?: boolean
+  }>,
+  toolUseId: string,
+  result: string,
+  isError: boolean,
+): void {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]
+    if (b.type === 'tool_use' && b.toolUseId === toolUseId) {
+      b.result = result
+      b.isError = isError
+      b.isRunning = false
+      return
+    }
+  }
+}
+
 /** 在 blocks 数组中找到匹配 toolUseId 的 SubagentBlock，返回 index */
 export function findSubagentIndex(
   blocks: Array<{ type: string; toolUseId?: string }>,
