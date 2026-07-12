@@ -193,7 +193,8 @@ async function main() {
   try {
     // 1. 创建空 DB（daemon 启动时会自动运行 migration）
     console.log('📦 Creating empty DB...')
-    const dataDir = join(PROJECT_ROOT, 'data', 'acceptance', runId)
+    // 使用 /tmp 避免 daemon 的生产路径检查（~/.beecodeai* 前缀匹配）
+    const dataDir = `/tmp/${runId}`
     const dbPath = join(dataDir, 'beecodeai.db')
     mkdirSync(dataDir, { recursive: true })
     mkdirSync(runDir, { recursive: true })
