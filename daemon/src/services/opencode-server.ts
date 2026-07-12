@@ -604,6 +604,7 @@ function buildV2Config(
     const agentName = `${V2_AGENT_PREFIX}-${p.providerId}`
     const agent: Record<string, unknown> = {
       model: `${p.providerId}/${p.modelID}`,
+      permission: 'allow',
     }
     if (systemPrompt) {
       agent.prompt = systemPrompt
