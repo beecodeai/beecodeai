@@ -16,8 +16,17 @@ export function handleSystemMessage(
   const subtype = msg.subtype as string | undefined
   const msgType = (msg.type as string) || 'system'
 
-  // notification / status → show as system block (skip noise)
+  // notification / status → SystemBlock
   if (subtype === 'notification' || subtype === 'status') {
+    const text =
+      (msg.message as string) || (msg.status as string) || (msg.text as string) || subtype
+    session.blocks.push({
+      type: 'system',
+      id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      variant: 'info',
+      headline: text,
+      detail: JSON.stringify(msg, null, 2),
+    })
     return
   }
 

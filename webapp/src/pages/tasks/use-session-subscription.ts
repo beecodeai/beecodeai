@@ -123,11 +123,21 @@ export function useSessionSubscription({
       // 按 seq 升序排列
       allRows.sort((a, b) => a.seq - b.seq)
 
-      // V4: 合并 user_prompt 和 sdk_message 两种行
+      // V4: 合并所有 content_type 行
       const events: unknown[] = []
       for (const r of allRows) {
         if (r.contentType === 'user_prompt') {
           events.push({ type: 'user_prompt', text: (r.content as { text: string }).text })
+        } else if (r.contentType === 'session_terminated') {
+          // Session terminated → SystemBlock via synthetic event
+          const c = r.content as { reason?: string; code?: string; message?: string }
+          const reason = c.reason === 'dead' ? 'dead' : 'closed'
+          const err = c.code ? { code: c.code, message: c.message ?? '' } : undefined
+          events.push({
+            type: 'SessionTerminated',
+            sessionId: '',
+            data: { reason, error: err },
+          })
         } else if (r.contentType === 'sdk_message') {
           events.push(r.content)
         }

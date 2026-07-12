@@ -145,7 +145,16 @@ export function handleUserMessage(
   const SKILL_MARKER_PREFIX = 'Base directory for this skill:'
 
   if (text) {
-    if (text.trim() === INTERRUPT_MARKER_TEXT) return
+    if (text.trim() === INTERRUPT_MARKER_TEXT) {
+      // Interrupt marker → SystemBlock
+      session.blocks.push({
+        type: 'system',
+        id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        variant: 'warning',
+        headline: '用户中断',
+      })
+      return
+    }
 
     if (text.trimStart().startsWith(SKILL_MARKER_PREFIX)) {
       session.blocks.push({

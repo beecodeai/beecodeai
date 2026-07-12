@@ -25,6 +25,28 @@ type EventHandler = (
   ctx: StateMachineContext,
 ) => void
 
+/** SessionTerminated → SystemBlock */
+function handleSessionTerminated(
+  msg: Record<string, unknown>,
+  session: SessionData,
+  _ctx: StateMachineContext,
+): void {
+  const data = msg.data as
+    | { reason?: string; error?: { code: string; message: string } }
+    | undefined
+  const reason = data?.reason ?? 'closed'
+  const err = data?.error
+  const headline =
+    reason === 'dead' ? `会话终止 · ${err?.code ?? 'UNKNOWN'}: ${err?.message ?? ''}` : '会话已关闭'
+  session.blocks.push({
+    type: 'system',
+    id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    variant: reason === 'dead' ? 'error' : 'info',
+    headline,
+    detail: JSON.stringify(msg, null, 2),
+  })
+}
+
 const eventHandlers: Record<string, EventHandler> = {
   user_prompt: handleUserPrompt as EventHandler,
   user: handleUserMessage,
@@ -33,6 +55,7 @@ const eventHandlers: Record<string, EventHandler> = {
   stream_event: handleStreamEvent,
   system: handleSystemMessage,
   tool_progress: handleToolProgress,
+  SessionTerminated: handleSessionTerminated,
 }
 
 /** 将未知消息转为 SystemBlock(info) 兜底展示 */

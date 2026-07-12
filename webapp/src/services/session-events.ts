@@ -49,8 +49,23 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
     return
   }
 
-  // SessionTerminated → append to messages (UI will handle via session status)
-  store.appendMessage(sid, event)
+  // SessionTerminated → SystemBlock (never dropped)
+  if (event.type === 'SessionTerminated') {
+    store.appendMessage(sid, event)
+    const reason = event.data.reason
+    const err = event.data.error
+    const headline =
+      reason === 'dead'
+        ? `会话终止 · ${err?.code ?? 'UNKNOWN'}: ${err?.message ?? ''}`
+        : '会话已关闭'
+    store.appendSystemBlock(
+      sid,
+      headline,
+      reason === 'dead' ? 'error' : 'info',
+      JSON.stringify(event.data, null, 2),
+    )
+    return
+  }
 }
 
 // ---------------------------------------------------------------------------

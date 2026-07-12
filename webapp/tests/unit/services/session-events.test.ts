@@ -1,9 +1,9 @@
 /**
  * session-events 单元测试
  *
- * 验证 SDK 消息（StreamEvent）→ sessionStore.appendMessage + appendTurn：
- * - SDKMessage (assistant text) → appendMessage + appendTurn
- * - SDKMessage (user) → appendMessage + appendTurn
+ * 验证 SDK 消息（StreamEvent）→ sessionStore.appendMessage + appendBlock：
+ * - SDKMessage (assistant text) → appendMessage + appendBlock
+ * - SDKMessage (user) → appendMessage + appendBlock
  * - 缺少 sessionId → 不做任何 store 更新
  *
  * 注意：session 状态由后端 registry 管理，通过 session.updated global-event 同步到前端。
@@ -21,7 +21,8 @@ const sessionStoreMock = {
     sessionStoreMock.lastSeq[sid] = prev === undefined ? seq : Math.max(prev, seq)
   }),
   appendMessage: vi.fn(),
-  appendTurn: vi.fn(),
+  appendBlock: vi.fn(),
+  appendSystemBlock: vi.fn(),
 }
 
 vi.mock('@/services/session-store.js', () => ({
@@ -36,11 +37,11 @@ beforeEach(() => {
   sessionStoreMock.lastSeq = {}
   sessionStoreMock.setLastSeq.mockClear()
   sessionStoreMock.appendMessage.mockClear()
-  sessionStoreMock.appendTurn.mockClear()
+  sessionStoreMock.appendBlock.mockClear()
 })
 
 describe('handleSessionEvent', () => {
-  it('SDKMessage(assistant text) → appendMessage + appendTurn', async () => {
+  it('SDKMessage(assistant text) → appendMessage + appendBlock', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent({
       type: 'SDKMessage',
@@ -56,10 +57,10 @@ describe('handleSessionEvent', () => {
     })
     expect(sessionStoreMock.appendMessage).toHaveBeenCalledTimes(1)
     expect(sessionStoreMock.appendMessage).toHaveBeenCalledWith('sess-1', expect.any(Object))
-    expect(sessionStoreMock.appendTurn).toHaveBeenCalledWith('sess-1', expect.any(Object))
+    expect(sessionStoreMock.appendBlock).toHaveBeenCalledWith('sess-1', expect.any(Object))
   })
 
-  it('SDKMessage(user) → appendMessage + appendTurn', async () => {
+  it('SDKMessage(user) → appendMessage + appendBlock', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent({
       type: 'SDKMessage',
@@ -74,7 +75,7 @@ describe('handleSessionEvent', () => {
       },
     })
     expect(sessionStoreMock.appendMessage).toHaveBeenCalledTimes(1)
-    expect(sessionStoreMock.appendTurn).toHaveBeenCalledWith('sess-1', expect.any(Object))
+    expect(sessionStoreMock.appendBlock).toHaveBeenCalledWith('sess-1', expect.any(Object))
   })
 
   it('缺少 sessionId → 不做任何更新', async () => {

@@ -18,9 +18,25 @@ export function handleStreamEvent(
   session: SessionData,
   ctx: StateMachineContext,
 ): void {
-  if (msg.parent_tool_use_id != null) return
-
   const event = msg.event as RawEvent | undefined
+  if (!event) return
+
+  // Subagent stream_event: route block to SubagentBlock.blocks
+  if (msg.parent_tool_use_id != null) {
+    const toolUseId = msg.parent_tool_use_id as string
+    const idx = ctx.subagentMap.get(toolUseId)
+    if (idx === undefined) return
+    const sb = session.blocks[idx] as import('@/types/chat.js').SubagentBlock
+    const eventType = event.type as string
+    if (eventType === 'message_start') return // skip for subagent
+    if (eventType === 'content_block_start') {
+      const cb = event.content_block as RawEvent | undefined
+      if (cb?.type === 'text') sb.blocks.push({ type: 'text', id: `st-${Date.now()}`, content: '' })
+      else if (cb?.type === 'thinking')
+        sb.blocks.push({ type: 'thinking', id: `st-${Date.now()}`, content: '' })
+    }
+    return
+  }
   if (!event) return
   const eventType = event.type as string
 
