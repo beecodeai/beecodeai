@@ -122,6 +122,23 @@ export function closeSession(db: DrizzleDb, id: string): SessionRow | undefined 
   return row ? toSessionRow(row) : undefined
 }
 
+/**
+ * 幂等关闭 session：仅在 ended_at IS NULL 时才设置。
+ *
+ * 用于 closeTaskSessions 的兜底逻辑：registry.close() 对不在 registry 中的 session 是 no-op，
+ * 此时 DB 仍需设置 ended_at。条件 UPDATE 确保不会覆盖 onSessionClosed 回调已设置的 ended_at，
+ * 也不会产生重复广播（WHERE 滤掉已关闭的行，returning() 返回 undefined）。
+ */
+export function closeSessionIfNull(db: DrizzleDb, id: string): SessionRow | undefined {
+  const row = db
+    .update(sessions)
+    .set({ endedAt: Date.now() })
+    .where(and(eq(sessions.id, id), isNull(sessions.endedAt)))
+    .returning()
+    .get() as SessionDbRow | undefined
+  return row ? toSessionRow(row) : undefined
+}
+
 /** 废弃 session：设 ended_at（如未设）+ ended_reason='abandoned'，禁止后续 reopen */
 export function abandonSession(db: DrizzleDb, id: string): SessionRow | undefined {
   const row = db

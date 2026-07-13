@@ -61,6 +61,7 @@ vi.mock('../../src/db/sessions.js', async (importOriginal) => {
     listSessions: vi.fn(() => []),
     listUnfinishedSessions: vi.fn(() => []),
     closeSession: vi.fn(),
+    closeSessionIfNull: vi.fn(),
     createSession: vi.fn((_, data) => ({
       id: data.id,
       task_id: data.task_id,
@@ -144,7 +145,12 @@ vi.mock('../../src/services/recurring-rule.js', () => ({
 
 import { getAgent } from '../../src/db/agents'
 import { getRepo } from '../../src/db/repos'
-import { closeSession, listSessions, listUnfinishedSessions } from '../../src/db/sessions'
+import {
+  closeSession,
+  closeSessionIfNull,
+  listSessions,
+  listUnfinishedSessions,
+} from '../../src/db/sessions'
 import { getStage } from '../../src/db/stages'
 import { createTask, getTask, listTasks, updateTask } from '../../src/db/tasks'
 import {
@@ -839,7 +845,7 @@ describe('handleTaskClose', () => {
     )
   })
 
-  it('closes active sessions when closing task and broadcasts session.updated', async () => {
+  it('closes active sessions when closing task (DB update delegated to onSessionClosed callback)', async () => {
     const task = makeTask({ id: 'repo1_1' })
     const closedTask = makeTask({
       id: 'repo1_1',
@@ -848,7 +854,35 @@ describe('handleTaskClose', () => {
     })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
     vi.mocked(listUnfinishedSessions).mockReturnValue([makeSession()])
-    vi.mocked(closeSession).mockReturnValue(makeSession({ ended_at: 12345 }))
+    // closeSessionIfNull 返回 undefined 表示 onSessionClosed 已处理（ended_at 不再为 NULL）
+    vi.mocked(closeSessionIfNull).mockReturnValue(undefined)
+    const ctx = makeCtx()
+    await handleTaskClose(ctx, {
+      id: 'repo1_1',
+      author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
+      author_type: 'agent',
+    })
+    // 并行调用 registry.close 关闭 session
+    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+    // 兜底：closeSessionIfNull 被调用，但 onSessionClosed 已设置 ended_at，返回 undefined
+    expect(closeSessionIfNull).toHaveBeenCalledWith(expect.anything(), 's1')
+    expect(broadcastSessionUpdated).not.toHaveBeenCalled()
+  })
+
+  it('closes DB ended_at for sessions not in registry via closeSessionIfNull fallback', async () => {
+    const task = makeTask({ id: 'repo1_1' })
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+    })
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
+    vi.mocked(listUnfinishedSessions).mockReturnValue([makeSession()])
+    // registry.close() 对不在 registry 中的 session 是 no-op
+    // closeSessionIfNull 发现 ended_at IS NULL，设置并返回更新后的行
+    const closedSession = makeSession({ ended_at: 12345 })
+    vi.mocked(closeSessionIfNull).mockReturnValue(closedSession)
     const ctx = makeCtx()
     await handleTaskClose(ctx, {
       id: 'repo1_1',
@@ -857,7 +891,8 @@ describe('handleTaskClose', () => {
       author_type: 'agent',
     })
     expect(ctx.registry.close).toHaveBeenCalledWith('s1')
-    expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
+    expect(closeSessionIfNull).toHaveBeenCalledWith(expect.anything(), 's1')
+    // 兜底广播：session 不在 registry 中，由 closeTaskSessions 直接广播
     expect(broadcastSessionUpdated).toHaveBeenCalledWith(
       expect.objectContaining({ id: 's1', status: 'ended', ended_at: 12345 }),
     )
