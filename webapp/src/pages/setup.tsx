@@ -4,7 +4,13 @@ import { toast } from 'sonner'
 import { Button, Input } from '@/components/ui'
 import { APP_ENV } from '@/constants/env'
 import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height'
-import { initClient, setDaemonUrl } from '@/services/agent-client'
+import { getDaemonUrl, initClient, setDaemonUrl } from '@/services/agent-client'
+
+function parseDaemonUrl(url: string): { ip: string; port: string } | null {
+  const parts = url.split(':')
+  if (parts.length === 2 && parts[0] && parts[1]) return { ip: parts[0], port: parts[1] }
+  return null
+}
 
 interface SetupScreenProps {
   onComplete: () => void
@@ -13,8 +19,8 @@ interface SetupScreenProps {
 export function SetupScreen({ onComplete }: SetupScreenProps) {
   useVisualViewportHeight()
 
-  const [ip, setIp] = useState('localhost')
-  const [port, setPort] = useState('9628')
+  const [ip, setIp] = useState(() => parseDaemonUrl(getDaemonUrl() ?? '')?.ip ?? 'localhost')
+  const [port, setPort] = useState(() => parseDaemonUrl(getDaemonUrl() ?? '')?.port ?? '9628')
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
   const [visible, setVisible] = useState(false)
