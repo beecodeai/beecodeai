@@ -3,14 +3,22 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { mockCreateSession, mockCanResume } = vi.hoisted(() => ({
+const { mockCreateSession, mockCanResume, mockExecAsync } = vi.hoisted(() => ({
   mockCreateSession: vi.fn(),
   mockCanResume: vi.fn(),
+  mockExecAsync: vi.fn(),
 }))
 
 vi.mock('../../../src/runtime/opencode/shared', () => ({
   createOpencodeCompatibleSession: mockCreateSession,
   canResumeOpencodeSession: mockCanResume,
+}))
+
+vi.mock('node:child_process', () => ({
+  exec: vi.fn(),
+}))
+vi.mock('node:util', () => ({
+  promisify: () => mockExecAsync,
 }))
 
 import type { RuntimeSessionOptions } from '../../../src/runtime/interface'
@@ -75,5 +83,32 @@ describe('MimoRuntime', () => {
     const result = await rt.createSession(opts)
     expect(result).toBe(mockSession)
     expect(mockCreateSession).toHaveBeenCalledWith('mimo', opts)
+  })
+
+  describe('getVersion', () => {
+    it('返回 mimo --version 的输出', async () => {
+      const rt = new MimoRuntime()
+      mockExecAsync.mockResolvedValue({ stdout: '0.1.5\n', stderr: '' })
+
+      const version = await rt.getVersion()
+      expect(version).toBe('0.1.5')
+      expect(mockExecAsync).toHaveBeenCalledWith('mimo --version')
+    })
+
+    it('mimo 未安装时返回 undefined', async () => {
+      const rt = new MimoRuntime()
+      mockExecAsync.mockRejectedValue(new Error('command not found'))
+
+      const version = await rt.getVersion()
+      expect(version).toBeUndefined()
+    })
+
+    it('stdout 为空时返回 undefined', async () => {
+      const rt = new MimoRuntime()
+      mockExecAsync.mockResolvedValue({ stdout: '\n', stderr: '' })
+
+      const version = await rt.getVersion()
+      expect(version).toBeUndefined()
+    })
   })
 })
