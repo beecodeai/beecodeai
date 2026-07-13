@@ -207,15 +207,17 @@ export function convertThreadItem(item: AppServerThreadItem): RuntimeMessage[] {
       return [{ type: 'user_text', content: extractUserText(item.content) }]
 
     case 'agentMessage':
+      // codex emits empty agentMessage before tool calls — skip to avoid empty UI cards
+      if (!item.text?.trim()) return []
       return [{ type: 'text', content: item.text }]
 
-    case 'reasoning':
-      return [
-        {
-          type: 'thinking',
-          content: item.content.join('\n') || item.summary.join('\n'),
-        },
-      ]
+    case 'reasoning': {
+      const reasoningText = item.content.join('\n') || item.summary.join('\n')
+      // codex emits reasoning items with empty content/summary arrays for
+      // deepseek-v4-pro — skip to avoid empty text blocks in the UI
+      if (!reasoningText.trim()) return []
+      return [{ type: 'thinking', content: reasoningText }]
+    }
 
     case 'commandExecution':
       return convertCommandExecution(item)

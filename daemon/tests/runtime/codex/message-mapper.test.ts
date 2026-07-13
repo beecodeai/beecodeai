@@ -365,11 +365,53 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
     expect((msgs[0] as { content: string }).content).toBe('')
   })
 
-  it('handles reasoning with empty content and summary', () => {
+  // ── empty reasoning / agentMessage → skip (regression #183) ───
+
+  it('skips reasoning with empty content and summary', () => {
     const item = makeReasoning('r3', [], [])
+    const msgs = convertThreadItem(item)
+    expect(msgs).toEqual([])
+  })
+
+  it('skips reasoning with whitespace-only content', () => {
+    const item = makeReasoning('r4', ['  \n '], [])
+    const msgs = convertThreadItem(item)
+    expect(msgs).toEqual([])
+  })
+
+  it('skips agentMessage with empty text', () => {
+    const item = makeAgentMsg('a2', '')
+    const msgs = convertThreadItem(item)
+    expect(msgs).toEqual([])
+  })
+
+  it('skips agentMessage with whitespace-only text', () => {
+    const item = makeAgentMsg('a3', '  \n ')
+    const msgs = convertThreadItem(item)
+    expect(msgs).toEqual([])
+  })
+
+  it('keeps non-empty reasoning (content)', () => {
+    const item = makeReasoning('r5', ['Let me think...'], [])
     const msgs = convertThreadItem(item)
     expect(msgs).toHaveLength(1)
     expect(msgs[0]!.type).toBe('thinking')
-    expect((msgs[0] as { content: string }).content).toBe('')
+    expect((msgs[0] as { content: string }).content).toBe('Let me think...')
+  })
+
+  it('keeps non-empty reasoning (summary fallback)', () => {
+    const item = makeReasoning('r6', [], ['Summary text'])
+    const msgs = convertThreadItem(item)
+    expect(msgs).toHaveLength(1)
+    expect(msgs[0]!.type).toBe('thinking')
+    expect((msgs[0] as { content: string }).content).toBe('Summary text')
+  })
+
+  it('keeps non-empty agentMessage', () => {
+    const item = makeAgentMsg('a4', 'I will help')
+    const msgs = convertThreadItem(item)
+    expect(msgs).toHaveLength(1)
+    expect(msgs[0]!.type).toBe('text')
+    expect((msgs[0] as { content: string }).content).toBe('I will help')
   })
 })
