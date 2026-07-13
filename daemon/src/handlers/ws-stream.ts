@@ -40,7 +40,7 @@ import type { TaskRowOut } from '../schemas/wire-outbound/tasks'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import type { SessionEntryStatus, SessionRegistry } from '../session/registry'
 import { sequencedEventToStreamEvent } from '../stream-event-serializer'
-import { getFirstTaskEventId, listTaskEvents } from './task-event-query'
+import { getFirstTaskEventId, listTaskEvents } from './task-event'
 
 // ─── 全局通知事件类型（v4.3） ────────────────────────────────────────
 

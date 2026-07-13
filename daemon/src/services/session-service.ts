@@ -82,21 +82,8 @@ export async function ensureAgentSessionsStarted(
   opts?: { onPrepareErrors?: PrepareErrorReporter },
 ): Promise<void> {
   for (const agentId of agentIds) {
-    const { prepareErrors } = await ensureAgentSessionStarted(
-      registry,
-      db,
-      taskId,
-      agentId,
-      ensureSessionOpen,
-    )
-
-    // 写 system comment（如果有错误 + 回调，失败不阻塞）
-    if (prepareErrors.length > 0 && opts?.onPrepareErrors) {
-      try {
-        await opts.onPrepareErrors(taskId, prepareErrors)
-      } catch (e) {
-        console.error(`[session-service] Failed to write system comment:`, e)
-      }
-    }
+    await ensureAgentSessionStarted(registry, db, taskId, agentId, ensureSessionOpen, {
+      onPrepareErrors: opts?.onPrepareErrors,
+    })
   }
 }

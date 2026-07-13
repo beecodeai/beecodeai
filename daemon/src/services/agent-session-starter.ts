@@ -29,8 +29,10 @@ import {
 
 export interface AgentSessionResult {
   sessionId: string
-  prepareErrors: string[]
 }
+
+/** prepare 错误上报回调：由调用方注入，在后台 prepare 完成后异步调用 */
+export type PrepareErrorReporter = (taskId: string, errors: string[]) => Promise<void>
 
 /** ensureSessionOpen 的函数签名，由调用方注入以避免本模块对 session-lifecycle 的静态依赖 */
 export type EnsureOpenFn = (registry: SessionRegistry, sessionId: string) => Promise<void>
@@ -127,6 +129,7 @@ export async function ensureAgentSessionStarted(
   taskId: string,
   agentId: string,
   ensureOpen: EnsureOpenFn,
+  opts?: { onPrepareErrors?: PrepareErrorReporter },
 ): Promise<AgentSessionResult> {
   // 1. 检查已有活跃 session（幂等保护）
   const activeSessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
@@ -141,7 +144,7 @@ export async function ensureAgentSessionStarted(
         // 恢复失败不阻塞，session 仍存在
       }
     }
-    return { sessionId: session.id, prepareErrors: [] }
+    return { sessionId: session.id }
   }
 
   // 2. 尝试 reopen 非 abandoned 的已关闭 session（保留上下文）
@@ -153,10 +156,10 @@ export async function ensureAgentSessionStarted(
     // reopen 后检查是否成功变为活跃
     const sessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
     if (sessions.length > 0) {
-      return { sessionId: sessions[0].id, prepareErrors: [] }
+      return { sessionId: sessions[0].id }
     }
     // reopen 失败（可能正在 opening 中），使用原始 session ID
-    return { sessionId: closedSessions[0].id, prepareErrors: [] }
+    return { sessionId: closedSessions[0].id }
   }
 
   // 3. 全部 abandoned 或无历史 session → 创建新 session
@@ -191,7 +194,7 @@ export async function ensureAgentSessionStarted(
     materializeDataSources(db, taskId, allDsIds)
   }
 
-  // 异步 prepare + 启动 Agent（不阻塞返回）
+  // 异步 prepare + 启动 Agent（后台执行，不阻塞调用方）
   const repoData: RepoRow =
     repo ??
     ({
@@ -208,58 +211,64 @@ export async function ensureAgentSessionStarted(
       updated_at: 0,
     } as RepoRow)
 
-  const prepareErrors: string[] = []
+  const onErrors = opts?.onPrepareErrors
 
-  if (repo?.repo_type === 'local_path' && repo.local_path) {
-    const { workdir: expandedPath, error } = prepareLocalPath(repo.local_path)
-    if (error) {
-      prepareErrors.push(error)
+  void (async () => {
+    const errors: string[] = []
+
+    if (repo?.repo_type === 'local_path' && repo.local_path) {
+      const { error } = prepareLocalPath(repo.local_path)
+      if (error) errors.push(error)
+      const more = await prepareAndStartAgent(
+        registry,
+        session.id,
+        repoData.local_path!,
+        repoData.local_path!,
+        repoData,
+        agentId,
+        taskId,
+        ensureOpen,
+      )
+      errors.push(...more)
+    } else if (repo?.repo_type === 'local_path') {
+      console.error(
+        `[agent-session-starter] Repo ${repo.id} is local_path but local_path is null, falling back to cloneRoot`,
+      )
+      const cloneRoot = prepareWorkdir(agentId, taskId)
+      const more = await prepareAndStartAgent(
+        registry,
+        session.id,
+        cloneRoot,
+        cloneRoot,
+        repoData,
+        agentId,
+        taskId,
+        ensureOpen,
+      )
+      errors.push(...more)
+    } else {
+      const cloneRoot = prepareWorkdir(agentId, taskId)
+      const subdirectory = repo?.subdirectory ?? null
+      const agentCwd = resolveSubdir(cloneRoot, subdirectory)
+      const more = await prepareAndStartAgent(
+        registry,
+        session.id,
+        cloneRoot,
+        agentCwd,
+        repoData,
+        agentId,
+        taskId,
+        ensureOpen,
+      )
+      errors.push(...more)
     }
-    const moreErrors = await prepareAndStartAgent(
-      registry,
-      session.id,
-      expandedPath,
-      expandedPath,
-      repoData,
-      agentId,
-      taskId,
-      ensureOpen,
-    )
-    prepareErrors.push(...moreErrors)
-  } else if (repo?.repo_type === 'local_path') {
-    // local_path 类型但没有 local_path 值（数据异常），使用 cloneRoot fallback
-    console.error(
-      `[agent-session-starter] Repo ${repo.id} is local_path but local_path is null, falling back to cloneRoot`,
-    )
-    const cloneRoot = prepareWorkdir(agentId, taskId)
-    const moreErrors = await prepareAndStartAgent(
-      registry,
-      session.id,
-      cloneRoot,
-      cloneRoot,
-      repoData,
-      agentId,
-      taskId,
-      ensureOpen,
-    )
-    prepareErrors.push(...moreErrors)
-  } else {
-    // git（默认）
-    const cloneRoot = prepareWorkdir(agentId, taskId)
-    const subdirectory = repo?.subdirectory ?? null
-    const agentCwd = resolveSubdir(cloneRoot, subdirectory)
-    const moreErrors = await prepareAndStartAgent(
-      registry,
-      session.id,
-      cloneRoot,
-      agentCwd,
-      repoData,
-      agentId,
-      taskId,
-      ensureOpen,
-    )
-    prepareErrors.push(...moreErrors)
-  }
 
-  return { sessionId: session.id, prepareErrors }
+    if (errors.length > 0 && onErrors) {
+      onErrors(taskId, errors).catch((e) => {
+        console.error(`[agent-session-starter] Failed to report prepare errors:`, e)
+      })
+    }
+  })()
+
+  return { sessionId: session.id }
 }
