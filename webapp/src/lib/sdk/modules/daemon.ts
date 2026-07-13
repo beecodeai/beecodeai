@@ -25,7 +25,7 @@ export interface DaemonInfo {
 }
 
 // ── daemon/resource ─────────────────────────────────────────────────
-// cgroup 资源管控快照：全局隔离状态 + daemon 级压力/额度 + 各活跃会话资源。
+// cgroup 资源管控快照：全局隔离状态 + daemon 级压力/配额 + 各活跃会话资源。
 // 派生速率（CPU 核数、IO 速率）由后端 ResourceMonitor 滚动采样算好，前端只展示。
 
 /** daemon 级压力分档（后端把 PSI full avg10 映射为三档） */
@@ -93,7 +93,7 @@ export interface DaemonResource {
       memory: PsiLevel
       io: PsiLevel
     }
-    /** daemon 级资源额度（换算后的绝对值） */
+    /** daemon 级资源配额（换算后的绝对值） */
     limits: {
       cpu_cores: number
       memory_high_bytes: number
