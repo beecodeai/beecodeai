@@ -44,6 +44,7 @@ export function handleSystemMessage(
       id: `sys:${seq!}`,
       variant: isWarning ? 'warning' : 'info',
       headline: text,
+      detail: JSON.stringify(msg, null, 2),
     })
     return
   }
@@ -56,6 +57,7 @@ export function handleSystemMessage(
       id: `sys:${seq!}`,
       variant: 'info',
       headline: `会话初始化 · ${model} · ${cwd}`,
+      detail: JSON.stringify(msg, null, 2),
     })
     return
   }
@@ -66,5 +68,6 @@ export function handleSystemMessage(
     id: `sys:${seq!}`,
     variant: 'info',
     headline,
+    detail: JSON.stringify(msg, null, 2),
   })
 }

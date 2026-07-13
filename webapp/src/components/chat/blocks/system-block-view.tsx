@@ -1,7 +1,7 @@
 /**
  * SystemBlockView — V4
  *
- * 兜底系统消息，使用 CollapsibleCard 保持与其他 block 一致的交互体验。
+ * 系统消息卡片，统一使用 CollapsibleCard，与其他 block 保持一致的交互体验。
  *
  * info:    默认折叠，Info 图标
  * warning: 默认展开，AlertTriangle 图标
@@ -30,7 +30,6 @@ export function SystemBlockView({
 }) {
   const config = VARIANT_CONFIG[block.variant] || VARIANT_CONFIG.info
   const Icon = config.icon
-  const hasDetail = !!block.detail
 
   // error / warning 默认展开
   const autoExpand = block.variant === 'error' || block.variant === 'warning'
@@ -41,16 +40,6 @@ export function SystemBlockView({
       onToggle()
     }
   }, [autoExpand, expanded, onToggle])
-
-  // 无 detail → 不可折叠的纯信息卡片，不显示 chevron
-  if (!hasDetail) {
-    return (
-      <div className="rounded-xl bg-white px-3 py-2 text-xs flex items-center gap-2">
-        <Icon size={14} className={`${config.iconColor} shrink-0`} />
-        <span className="truncate text-foreground">{block.headline}</span>
-      </div>
-    )
-  }
 
   return (
     <CollapsibleCard
