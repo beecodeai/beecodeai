@@ -3,8 +3,7 @@
  */
 
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildOpencodeProviderFromEnv } from '../../src/services/opencode-server'
@@ -293,12 +292,27 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       await expect(promise).rejects.toThrow('exited with code 1')
     })
   })
+
+  describe('MiMo V1 config 中 tools.question=false 验证', () => {
+    it('buildConfig 输出包含 tools.question=false（检查 spawn env）', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn() // suppress data listeners
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('mimo', makeProviders())
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)
+      expect(configContent.tools).toEqual({ question: false })
+    })
+  })
 })
 
 // ─── createV2ConfigDir: V2 config 中 question 工具禁用验证 ──────────────
 
 const { v2ConfigBeecodeaiDir } = vi.hoisted(() => ({
-  v2ConfigBeecodeaiDir: '/tmp/beecodeai-test-v2-config-' + Date.now(),
+  v2ConfigBeecodeaiDir: `${process.cwd()}/tmp/beecodeai-test-v2-config`,
 }))
 
 vi.mock('../../src/env-config', () => ({
@@ -359,7 +373,7 @@ describe('createV2ConfigDir', () => {
     ]
 
     const prompt = 'test system prompt content'
-    const configDir = createV2ConfigDir(sessionId + '-2', providers, prompt)
+    const configDir = createV2ConfigDir(`${sessionId}-2`, providers, prompt)
     const configPath = join(configDir, 'opencode.json')
     const config = JSON.parse(readFileSync(configPath, 'utf-8'))
 
@@ -380,7 +394,7 @@ describe('createV2ConfigDir', () => {
       },
     ]
 
-    const configDir = createV2ConfigDir(sessionId + '-3', providers, undefined)
+    const configDir = createV2ConfigDir(`${sessionId}-3`, providers, undefined)
     const configPath = join(configDir, 'opencode.json')
     const config = JSON.parse(readFileSync(configPath, 'utf-8'))
 
