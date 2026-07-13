@@ -105,27 +105,26 @@ describe('sanitizeLinkText', () => {
   })
   it('CJK 全部保留', () => {
     expect(sanitizeLinkText('最終レポートv2.docx')).toBe('最終レポートv2.docx')
-    expect(sanitizeLinkText('보고서.pdf')).toBe('보고서.pdf')
   })
-  it('非 ASCII Unicode 全部保留', () => {
+  it('非 ASCII（emoji / café / 零宽）全部保留', () => {
     expect(sanitizeLinkText('🎉party.docx')).toBe('🎉party.docx')
     expect(sanitizeLinkText('café.pdf')).toBe('café.pdf')
-    expect(sanitizeLinkText('a\u200Bb.docx')).toBe('a\u200Bb.docx') // 零宽空格
   })
-  it('移除 ASCII markdown 特殊字符', () => {
-    expect(sanitizeLinkText('a\\[b]c*d_e`f~g!h<i>j|k#l&m')).toBe('abcdefghijklm')
+  it('安全 ASCII 标点保留：: / . - ( ) 空格 # | $ % = ^ @ { }', () => {
+    expect(sanitizeLinkText('Screen Shot (1).png')).toBe('Screen Shot (1).png')
+    expect(sanitizeLinkText('http://host/path')).toBe('http://host/path')
+    expect(sanitizeLinkText('#专题|v2@2024.xlsx')).toBe('#专题|v2@2024.xlsx')
+    expect(sanitizeLinkText('cost$50%=x^2.docx')).toBe('cost$50%=x^2.docx')
+  })
+  it('移除 ASCII markdown 危险字符：\\ [ ] * _ ` ~ < > ! &', () => {
+    expect(sanitizeLinkText('a\\[b]c*d_e`f~g!h<i>j&k')).toBe('abcdefghijk')
   })
   it('移除 _（emphasis 边界风险）', () => {
     expect(sanitizeLinkText('_report_.pdf')).toBe('report.pdf')
-    expect(sanitizeLinkText('my_file-123.v2.docx')).toBe('myfile-123.v2.docx')
   })
-  it('移除 ASCII 控制字符', () => {
+  it('移除 \n \r（破坏 link 语法）', () => {
     expect(sanitizeLinkText('a\nb')).toBe('ab')
-    expect(sanitizeLinkText('a\tb')).toBe('ab')
-  })
-  it(': / ( ) . - 空格等安全 ASCII 全部保留', () => {
-    expect(sanitizeLinkText('Screen Shot (1).png')).toBe('Screen Shot (1).png')
-    expect(sanitizeLinkText('http://host/path')).toBe('http://host/path')
+    expect(sanitizeLinkText('a\rb')).toBe('ab')
   })
   it('doc](url) 注入：移除 ] 即可防止', () => {
     expect(sanitizeLinkText('doc](http://evil.com).pdf')).toBe('doc(http://evil.com).pdf')

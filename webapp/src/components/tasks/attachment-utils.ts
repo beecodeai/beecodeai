@@ -81,8 +81,8 @@ export function truncateName(name: string, maxLen = 6): string {
  * 仅移除 ASCII 中可能破坏 markdown 语法的字符。
  */
 export function sanitizeLinkText(name: string): string {
-  // Blacklist: dangerous ASCII chars + control chars (\p{Cc})
-  return name.replace(/[\\[\]*_`~<>!|#&\p{Cc}]/gu, '')
+  // 非 ASCII 全保留，仅移除 ASCII markdown 危险字符 + 换行符（破坏 link 语法）
+  return name.replace(/[\n\r]/g, '').replace(/[\\[\]*_`~<>!&]/g, '')
 }
 
 /**
