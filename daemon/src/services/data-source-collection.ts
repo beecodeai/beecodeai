@@ -11,7 +11,7 @@
 import type { DrizzleDb } from '../db/database'
 import { getRepo } from '../db/repos'
 import { getTask } from '../db/tasks'
-import { listTaskEvents } from '../handlers/task-event'
+import { listTaskEvents } from '../handlers/task-event-query'
 import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
 
 export function collectTaskDataSourceIds(db: DrizzleDb, taskId: string): string[] {

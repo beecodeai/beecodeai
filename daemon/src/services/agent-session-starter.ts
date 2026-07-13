@@ -127,7 +127,17 @@ export async function ensureAgentSessionStarted(
   // 1. 检查已有活跃 session（幂等保护）
   const activeSessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
   if (activeSessions.length > 0) {
-    return { sessionId: activeSessions[0].id, prepareErrors: [] }
+    const session = activeSessions[0]
+    // DB 显示活跃但 registry 中可能无 entry（daemon 重启等）→ 触发恢复
+    const entry = registry.get(session.id)
+    if (!entry) {
+      try {
+        await ensureSessionOpen(registry, session.id)
+      } catch {
+        // 恢复失败不阻塞，session 仍存在
+      }
+    }
+    return { sessionId: session.id, prepareErrors: [] }
   }
 
   // 2. 尝试 reopen 非 abandoned 的已关闭 session（保留上下文）
@@ -201,7 +211,7 @@ export async function ensureAgentSessionStarted(
     if (error) {
       prepareErrors.push(error)
     }
-    prepareAndStartAgent(
+    const moreErrors = await prepareAndStartAgent(
       registry,
       session.id,
       expandedPath,
@@ -209,16 +219,15 @@ export async function ensureAgentSessionStarted(
       repoData,
       agentId,
       taskId,
-    ).catch((err) => {
-      console.error(`[agent-session-starter] Failed to start agent ${agentId}:`, err)
-    })
+    )
+    prepareErrors.push(...moreErrors)
   } else if (repo?.repo_type === 'local_path') {
     // local_path 类型但没有 local_path 值（数据异常），使用 cloneRoot fallback
     console.error(
       `[agent-session-starter] Repo ${repo.id} is local_path but local_path is null, falling back to cloneRoot`,
     )
     const cloneRoot = prepareWorkdir(agentId, taskId)
-    prepareAndStartAgent(
+    const moreErrors = await prepareAndStartAgent(
       registry,
       session.id,
       cloneRoot,
@@ -226,15 +235,14 @@ export async function ensureAgentSessionStarted(
       repoData,
       agentId,
       taskId,
-    ).catch((err) => {
-      console.error(`[agent-session-starter] Failed to start agent ${agentId}:`, err)
-    })
+    )
+    prepareErrors.push(...moreErrors)
   } else {
     // git（默认）
     const cloneRoot = prepareWorkdir(agentId, taskId)
     const subdirectory = repo?.subdirectory ?? null
     const agentCwd = resolveSubdir(cloneRoot, subdirectory)
-    prepareAndStartAgent(
+    const moreErrors = await prepareAndStartAgent(
       registry,
       session.id,
       cloneRoot,
@@ -242,9 +250,8 @@ export async function ensureAgentSessionStarted(
       repoData,
       agentId,
       taskId,
-    ).catch((err) => {
-      console.error(`[agent-session-starter] Failed to start agent ${agentId}:`, err)
-    })
+    )
+    prepareErrors.push(...moreErrors)
   }
 
   return { sessionId: session.id, prepareErrors }

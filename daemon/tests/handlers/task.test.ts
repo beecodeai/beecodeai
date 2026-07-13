@@ -1144,6 +1144,45 @@ describe('handleTaskUpdateAgents', () => {
     expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
   })
 
+  it('add paused agent with only abandoned sessions → creates new session', async () => {
+    const task = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a1'],
+      paused_agent_ids: ['a2'],
+    })
+    vi.mocked(getTask).mockReturnValue(task)
+    // listSessions 返回 abandoned session → 无法 reopen → fallback 新建
+    const abandonedSession = makeSession({
+      id: 's-a2-abandoned',
+      agent_id: 'a2',
+      task_id: 'repo1_1',
+    })
+    abandonedSession.ended_at = 1000
+    abandonedSession.ended_reason = 'abandoned'
+    vi.mocked(listSessions).mockReturnValue([abandonedSession])
+    mockEnsureSessionOpen.mockClear()
+    mockEnsureAgentSessionsStarted.mockClear()
+
+    await handleTaskUpdateAgents(makeCtx(), {
+      id: 'repo1_1',
+      add: ['a2'],
+      author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
+      author_type: 'agent',
+    })
+
+    // 不应调用 reopen
+    expect(mockEnsureSessionOpen).not.toHaveBeenCalled()
+    // 应调用 ensureAgentSessionsStarted 创建新 session
+    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'repo1_1',
+      ['a2'],
+      { onPrepareErrors: expect.any(Function) },
+    )
+  })
+
   it('mutual exclusion: agents_updated.add cleans up paused_agent_ids', async () => {
     // If stage/recurring incorrectly uses agents_updated to add a paused agent,
     // the projection layer should still maintain mutual exclusion
