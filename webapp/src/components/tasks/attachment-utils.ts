@@ -1,5 +1,5 @@
 /**
- * Attachment Upload — 附件上传工具函数
+ * Attachment Utils — 附件工具函数
  *
  * 提供：
  * - 文件类型图标映射

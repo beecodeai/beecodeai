@@ -1,5 +1,5 @@
 /**
- * attachment-upload 工具函数单元测试
+ * attachment-utils 工具函数单元测试
  *
  * 测试：getFileIcon, truncateName, escapeLinkText, getAttachmentMarkdown
  */
@@ -10,7 +10,7 @@ import {
   getFileIcon,
   truncateName,
   type UploadedAttachment,
-} from '@/components/tasks/attachment-upload.js'
+} from '@/components/tasks/attachment-utils.js'
 
 const IMG: UploadedAttachment = {
   path: '20260713/uuid.png',

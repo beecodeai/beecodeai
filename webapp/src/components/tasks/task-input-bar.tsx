@@ -27,7 +27,7 @@ import {
   getAttachmentMarkdown,
   getFileIcon,
   truncateName,
-} from '@/components/tasks/attachment-upload.js'
+} from '@/components/tasks/attachment-utils.js'
 import { StageSelectorSheet } from '@/components/tasks/stage-selector-sheet.js'
 import { Button } from '@/components/ui'
 import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
