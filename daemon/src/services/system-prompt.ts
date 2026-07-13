@@ -269,14 +269,14 @@ discussing → developing → reviewing → prmerge → done
 | Stage | 含义 | 谁能推进 |
 |-------|------|---------|
 | \`discussing\` | 讨论阶段（默认）| — |
-| \`developing\` | 实施阶段 | **只有 Boss** |
+| \`developing\` | 实施阶段 | Agent |
 | \`reviewing\` | 代码审查 | Agent |
 | \`prmerge\` | 等待合并 | **只有 Boss** |
 | \`done\` | 完成 | Agent |
 
 ### Stage 权限
 
-- \`discussing\` → \`developing\`：**Boss 专属**。讨论充分后由 Boss 切换
+- \`discussing\` → \`developing\`：Agent 讨论充分后自主推进
 - \`developing\` → \`reviewing\`：Agent 创建 PR 后自主推进
 - \`reviewing\` → \`prmerge\`：**Boss 专属**。Review 通过后由 Boss 切换
 - \`prmerge\` → \`done\`：Agent 合并 PR 后自主推进
