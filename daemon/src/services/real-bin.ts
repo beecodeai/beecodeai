@@ -157,17 +157,19 @@ function dedupePath(dirs: string[]): string[] {
  * @param tool - 工具名（git/gh/glab/mcporter…）
  * @param opts.binDir - 额外要排除的 wrapper 目录，默认 BIN_DIR
  * @param opts.pathEnv - 搜索用 PATH，默认 process.env.PATH
+ * @param opts.wrappersDir - 要排除的渲染产物目录，默认 WRAPPERS_DIR
  * @returns 真实二进制绝对路径；找不到返回 null
  */
 export function resolveRealBin(
   tool: string,
-  opts: { binDir?: string; pathEnv?: string } = {},
+  opts: { binDir?: string; pathEnv?: string; wrappersDir?: string } = {},
 ): string | null {
   const binReal = safeRealpath(opts.binDir ?? BIN_DIR)
+  const wrappersReal = safeRealpath(opts.wrappersDir ?? WRAPPERS_DIR)
   const pathEnv = opts.pathEnv ?? process.env.PATH ?? ''
   const allDirs = pathEnv.split(delimiter).filter((d) => d.length > 0)
 
-  const excluded = new Set<string>([binReal, safeRealpath(WRAPPERS_DIR)])
+  const excluded = new Set<string>([binReal, wrappersReal])
   const dirs = dedupePath(allDirs)
 
   while (true) {

@@ -117,16 +117,18 @@ describe('resolveRealBin', () => {
     expect(resolveRealBin('git', { binDir, pathEnv })).toBeNull()
   })
 
-  it('排除 WRAPPERS_DIR：PATH 含渲染产物时仍返回真实二进制', () => {
-    // 模拟渲染产物目录含 guard wrapper（含 sentinel）
-    const wrappersDir = join(root, 'wrappers')
-    mkdirSync(wrappersDir)
-    putGuardWrapper(wrappersDir, 'git')
+  it('排除 WRAPPERS_DIR：PATH 含渲染产物时通过常量排除（非 sentinel）', () => {
+    // 模拟 WRAPPERS_DIR 中含不含 sentinel 的普通 git 脚本
+    const tempWrappersDir = join(root, 'wrappers')
+    mkdirSync(tempWrappersDir)
+    putExecutable(tempWrappersDir, 'git') // 不含 sentinel
     const realGit = putExecutable(realDir, 'git')
-    // PATH: WRAPPERS_DIR → BIN_DIR → realDir
-    const pathEnv = [wrappersDir, binDir, realDir].join(delimiter)
+    // PATH: tempWrappersDir → binDir → realDir
+    const pathEnv = [tempWrappersDir, binDir, realDir].join(delimiter)
 
-    const resolved = resolveRealBin('git', { binDir, pathEnv })
+    // 注入 wrappersDir 让 resolveRealBin 排除 tempWrappersDir
+    const resolved = resolveRealBin('git', { binDir, pathEnv, wrappersDir: tempWrappersDir })
+    // 即使 fakeGit 不含 sentinel，也应被常量排除跳过 → 返回 realGit
     expect(resolved).toBe(realGit)
   })
 })
