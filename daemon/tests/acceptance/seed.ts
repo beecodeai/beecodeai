@@ -72,6 +72,13 @@ function getProviders(): ProviderDef[] {
         OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
       },
     },
+    {
+      id: 'acc-deepseek-pi',
+      env: {
+        DEEPSEEK_API_KEY: deepseekKey,
+        DEEPSEEK_MODEL: 'deepseek-v4-pro[1m]',
+      },
+    },
   ]
 }
 
@@ -142,6 +149,13 @@ function getAgents(): AgentDef[] {
       runtimeType: 'qwencode',
       providerId: 'acc-deepseek-anthropic',
       description: 'Acceptance test agent for QwenCode runtime',
+    },
+    {
+      id: 'rt-pi',
+      displayName: 'Pi (acceptance)',
+      runtimeType: 'pi',
+      providerId: 'acc-deepseek-pi',
+      description: 'Acceptance test agent for Pi runtime',
     },
   ]
 }
