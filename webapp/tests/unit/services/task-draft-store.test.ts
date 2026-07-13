@@ -14,6 +14,12 @@ const img2: TaskDraftAttachment = {
   previewData: 'data:image/jpeg;base64,bbb',
   type: 'image',
 }
+const file1: TaskDraftAttachment = {
+  path: 'task1/report.pdf',
+  name: 'report.pdf',
+  previewData: '',
+  type: 'file',
+}
 
 describe('task-draft-store', () => {
   const taskId = 'test-task'
@@ -95,5 +101,23 @@ describe('task-draft-store', () => {
     expect(a.attachments[0].path).toBe('task1/aaa.png')
     expect(b.text).toBe('text-b')
     expect(b.attachments[0].path).toBe('task1/bbb.jpg')
+  })
+
+  it('支持 file 类型附件（previewData 为空，type 为 file）', () => {
+    useTaskDraftStore.getState().setDraft(taskId, 'task with file', [file1])
+    const s = useTaskDraftStore.getState().getDraft(taskId)
+    expect(s.attachments).toHaveLength(1)
+    expect(s.attachments[0].type).toBe('file')
+    expect(s.attachments[0].previewData).toBe('')
+    expect(s.attachments[0].name).toBe('report.pdf')
+    expect(s.attachments[0].path).toBe('task1/report.pdf')
+  })
+
+  it('混合 image 和 file 类型附件', () => {
+    useTaskDraftStore.getState().setDraft(taskId, 'mixed', [img1, file1])
+    const s = useTaskDraftStore.getState().getDraft(taskId)
+    expect(s.attachments).toHaveLength(2)
+    expect(s.attachments[0].type).toBe('image')
+    expect(s.attachments[1].type).toBe('file')
   })
 })

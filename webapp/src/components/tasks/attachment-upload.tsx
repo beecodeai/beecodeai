@@ -1,44 +1,23 @@
 /**
- * AttachmentUpload — 附件上传组件（图片 + 文件）
+ * Attachment Upload — 附件上传工具函数
  *
- * 功能：
- * - 图片按钮：选择图片上传，显示缩略图预览
- * - 文件按钮：选择任意文件上传，显示文件名+类型图标预览
- * - 支持多种文件类型图标映射
- * - 返回附件引用路径
+ * 提供：
+ * - 文件类型图标映射
+ * - 文件名截断
+ * - 附件 Markdown 生成（图片/文件分流，文件名转义防注入）
  */
 
-import {
-  Archive,
-  Code,
-  File,
-  FileText,
-  Film,
-  ImagePlus,
-  Music,
-  Paperclip,
-  Presentation,
-  Table,
-  X,
-} from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
-import { getClient } from '@/services/agent-client.js'
+import { Archive, Code, File, FileText, Film, Music, Presentation, Table } from 'lucide-react'
 
 export interface UploadedAttachment {
   /** 附件引用路径，格式: {yyyymmdd}/{uuidv7}.{ext} */
   path: string
   /** 原始文件名 */
   name: string
-  /** 预览 URL（图片为 blob URL，文件为空） */
+  /** 预览 URL（图片为 blob URL/base64，文件为空） */
   previewUrl: string
   /** 附件类型 */
   type: 'image' | 'file'
-}
-
-interface AttachmentUploadProps {
-  attachments: UploadedAttachment[]
-  onAttachmentsChange: (attachments: UploadedAttachment[]) => void
-  disabled?: boolean
 }
 
 /** 根据文件扩展名返回对应的 lucide 图标组件 */
@@ -94,177 +73,28 @@ export function truncateName(name: string, maxLen = 6): string {
   return name
 }
 
-export function AttachmentUpload({
-  attachments,
-  onAttachmentsChange,
-  disabled,
-}: AttachmentUploadProps) {
-  const imageInputRef = useRef<HTMLInputElement>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const [uploading, setUploading] = useState(false)
-
-  const handleUpload = useCallback(
-    async (files: FileList | null) => {
-      if (!files || files.length === 0) return
-
-      const client = getClient()
-      if (!client) {
-        console.error('[AttachmentUpload] No SDK client')
-        return
-      }
-
-      setUploading(true)
-      const newAttachments: UploadedAttachment[] = []
-      const existingPaths = new Set(attachments.map((a) => a.path))
-
-      for (const file of Array.from(files)) {
-        try {
-          const result = await client.upload.upload(file)
-          // 去重
-          if (existingPaths.has(result.path)) continue
-          existingPaths.add(result.path)
-
-          const isImage = file.type.startsWith('image/')
-          newAttachments.push({
-            path: result.path,
-            name: file.name,
-            previewUrl: isImage ? URL.createObjectURL(file) : '',
-            type: isImage ? 'image' : 'file',
-          })
-        } catch (err) {
-          console.error('[AttachmentUpload] Upload failed:', err)
-        }
-      }
-
-      if (newAttachments.length > 0) {
-        onAttachmentsChange([...attachments, ...newAttachments])
-      }
-      setUploading(false)
-    },
-    [attachments, onAttachmentsChange],
-  )
-
-  const handleRemove = useCallback(
-    (index: number) => {
-      const newList = [...attachments]
-      const removed = newList.splice(index, 1)[0]
-      if (removed.previewUrl) {
-        URL.revokeObjectURL(removed.previewUrl)
-      }
-      onAttachmentsChange(newList)
-    },
-    [attachments, onAttachmentsChange],
-  )
-
-  return (
-    <div className="flex flex-wrap gap-2">
-      {/* 附件预览 */}
-      {attachments.map((att, index) =>
-        att.type === 'image' ? (
-          <div key={att.path} className="relative group">
-            <img
-              src={att.previewUrl}
-              alt={att.name}
-              className="w-16 h-16 object-cover rounded border border-slate-200"
-            />
-            <button
-              type="button"
-              onClick={() => handleRemove(index)}
-              className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-              disabled={disabled}
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
-        ) : (
-          <div key={att.path} className="relative group">
-            <div className="w-16 h-16 rounded-xl border border-[#F0F0F0] bg-[#F8F8F8] flex flex-col items-center justify-center gap-0.5 overflow-hidden">
-              {(() => {
-                const Icon = getFileIcon(att.name)
-                return <Icon size={22} className="text-[#999]" />
-              })()}
-              <span className="text-[10px] text-[#666] leading-tight px-1 text-center truncate w-full">
-                {truncateName(att.name)}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleRemove(index)}
-              className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-              disabled={disabled}
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
-        ),
-      )}
-
-      {/* 图片上传按钮 */}
-      <button
-        type="button"
-        onClick={() => imageInputRef.current?.click()}
-        disabled={disabled || uploading}
-        className="w-16 h-16 border-2 border-dashed border-slate-300 rounded flex flex-col items-center justify-center text-slate-400 hover:border-slate-400 hover:text-slate-500 transition-colors disabled:opacity-50"
-        title="上传图片"
-      >
-        <ImagePlus className="w-5 h-5" />
-        <span className="text-[10px] mt-0.5">{uploading ? '...' : '图片'}</span>
-      </button>
-
-      {/* 文件上传按钮 */}
-      <button
-        type="button"
-        onClick={() => fileInputRef.current?.click()}
-        disabled={disabled || uploading}
-        className="w-16 h-16 border-2 border-dashed border-slate-300 rounded flex flex-col items-center justify-center text-slate-400 hover:border-slate-400 hover:text-slate-500 transition-colors disabled:opacity-50"
-        title="上传文件"
-      >
-        <Paperclip className="w-5 h-5" />
-        <span className="text-[10px] mt-0.5">{uploading ? '...' : '文件'}</span>
-      </button>
-
-      {/* 隐藏的图片选择器 */}
-      <input
-        ref={imageInputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        onChange={(e) => {
-          handleUpload(e.target.files)
-          if (imageInputRef.current) imageInputRef.current.value = ''
-        }}
-        className="hidden"
-        disabled={disabled || uploading}
-      />
-
-      {/* 隐藏的文件选择器 */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        onChange={(e) => {
-          handleUpload(e.target.files)
-          if (fileInputRef.current) fileInputRef.current.value = ''
-        }}
-        className="hidden"
-        disabled={disabled || uploading}
-      />
-    </div>
-  )
+/**
+ * 转义 Markdown 链接文本中的特殊字符
+ * 防止文件名中的 ]、[、\ 破坏 markdown 语法或注入恶意链接
+ */
+export function escapeLinkText(name: string): string {
+  return name.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]')
 }
 
 /**
  * 生成附件引用 Markdown
  * 图片：![name](attachment://path)
  * 文件：[name](attachment://path)
+ * 文件名中的特殊字符会转义，防止 markdown 注入和链接破坏
  */
 export function getAttachmentMarkdown(attachments: UploadedAttachment[]): string {
   if (attachments.length === 0) return ''
   return attachments
-    .map((att) =>
-      att.type === 'image'
-        ? `![${att.name}](attachment://${att.path})`
-        : `[${att.name}](attachment://${att.path})`,
-    )
+    .map((att) => {
+      const escapedName = escapeLinkText(att.name)
+      return att.type === 'image'
+        ? `![${escapedName}](attachment://${att.path})`
+        : `[${escapedName}](attachment://${att.path})`
+    })
     .join('\n')
 }

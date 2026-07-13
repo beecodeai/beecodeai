@@ -114,46 +114,39 @@ export function TaskInputBar({
   }, [])
 
   /** 上传文件列表，返回新增的 TaskDraftAttachment[] */
-  const uploadFiles = useCallback(
-    async (files: File[]): Promise<TaskDraftAttachment[]> => {
-      const client = getClient()
-      if (!client) {
-        console.error('[TaskInputBar] No SDK client')
-        return []
+  const uploadFiles = useCallback(async (files: File[]): Promise<TaskDraftAttachment[]> => {
+    const client = getClient()
+    if (!client) {
+      console.error('[TaskInputBar] No SDK client')
+      return []
+    }
+
+    const newAttachments: TaskDraftAttachment[] = []
+    for (const file of files) {
+      try {
+        const result = await client.upload.upload(file)
+
+        const isImage = file.type.startsWith('image/')
+        const previewData = isImage
+          ? await new Promise<string>((resolve) => {
+              const reader = new FileReader()
+              reader.onload = () => resolve(reader.result as string)
+              reader.readAsDataURL(file)
+            })
+          : ''
+
+        newAttachments.push({
+          path: result.path,
+          name: file.name,
+          previewData,
+          type: isImage ? 'image' : 'file',
+        })
+      } catch (err) {
+        console.error('[TaskInputBar] Upload failed:', err)
       }
-
-      const newAttachments: TaskDraftAttachment[] = []
-      const existingPaths = new Set(attachments.map((a) => a.path))
-      for (const file of files) {
-        try {
-          const result = await client.upload.upload(file)
-          // 去重
-          if (existingPaths.has(result.path)) continue
-          existingPaths.add(result.path)
-
-          const isImage = file.type.startsWith('image/')
-          const previewData = isImage
-            ? await new Promise<string>((resolve) => {
-                const reader = new FileReader()
-                reader.onload = () => resolve(reader.result as string)
-                reader.readAsDataURL(file)
-              })
-            : ''
-
-          newAttachments.push({
-            path: result.path,
-            name: file.name,
-            previewData,
-            type: isImage ? 'image' : 'file',
-          })
-        } catch (err) {
-          console.error('[TaskInputBar] Upload failed:', err)
-        }
-      }
-      return newAttachments
-    },
-    [attachments],
-  )
+    }
+    return newAttachments
+  }, [])
 
   const handleImageChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
