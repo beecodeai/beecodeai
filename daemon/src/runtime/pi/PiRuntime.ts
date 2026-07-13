@@ -60,6 +60,16 @@ export class PiRuntime implements IRuntime {
   readonly name = 'Pi'
   readonly capabilities = PI_CAPABILITIES
 
+  async getVersion(): Promise<string | undefined> {
+    try {
+      const pkgPath = join(dirname(dirname(getPiCliPath())), 'package.json')
+      const pkg = await import(pkgPath, { with: { type: 'json' } })
+      return pkg.default.version as string
+    } catch {
+      return undefined
+    }
+  }
+
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     const modelInfo = this.resolveModel(opts.providerEnv)
     const cliPath = getPiCliPath()
