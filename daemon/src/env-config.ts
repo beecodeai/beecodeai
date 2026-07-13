@@ -279,3 +279,8 @@ export function getSessionCloseGraceMs(): number {
 export function getCgroupPidsMax(): number {
   return readInt('BEECODEAI_CGROUP_PIDS_MAX', 1024, 64)
 }
+
+/** heavy workload 资源配额占 daemon 配额的百分比；默认 80 */
+export function getHeavyQuotaOfDaemonPercent(): number {
+  return readInt('BEECODEAI_HEAVY_QUOTA_PERCENT', 80, 1)
+}
