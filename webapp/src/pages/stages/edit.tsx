@@ -13,7 +13,7 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
-import { Button, FormField } from '@/components/ui'
+import { Button, FormField, Switch } from '@/components/ui'
 import { useAgentStore } from '@/services/agent-store'
 import { useStageStore } from '@/services/stage-store'
 
@@ -37,6 +37,7 @@ export function StageEdit() {
   const { agents, fetchAgents } = useAgentStore()
 
   const [autoComment, setAutoComment] = useState('')
+  const [bossOnly, setBossOnly] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -55,6 +56,7 @@ export function StageEdit() {
   useEffect(() => {
     if (stage) {
       setAutoComment(stage.autoComment ?? '')
+      setBossOnly(stage.bossOnly)
     }
   }, [stage])
 
@@ -99,6 +101,7 @@ export function StageEdit() {
       await updateStage(id, {
         autoComment: autoComment || undefined,
         mentionedAgentIds: mentionedAgentIds.length > 0 ? mentionedAgentIds : undefined,
+        bossOnly,
       })
       toast.success('阶段已更新')
       navigate(-1)
@@ -135,6 +138,13 @@ export function StageEdit() {
           <FormField label="ID">
             <div className="py-2.5 text-[17px] text-foreground">{id}</div>
             <p className="text-xs text-muted-foreground">阶段 ID 不可修改</p>
+          </FormField>
+
+          <FormField label="仅限 Boss">
+            <div className="flex items-center justify-between py-1">
+              <span className="text-sm text-muted-foreground">开启后只有 Boss 能推进到此阶段</span>
+              <Switch checked={bossOnly} onCheckedChange={setBossOnly} />
+            </div>
           </FormField>
 
           <FormField label="自动评论">

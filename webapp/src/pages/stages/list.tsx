@@ -9,7 +9,7 @@ import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button } from '@/components/ui'
+import { Badge, Button } from '@/components/ui'
 import { useStageStore } from '@/services/stage-store'
 
 export function StageList() {
@@ -84,8 +84,15 @@ export function StageList() {
                   className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
                 >
                   <div className="flex-1 min-w-0">
-                    <div className="text-[17px] font-medium text-foreground truncate">
-                      {stage.id}
+                    <div className="flex items-center gap-2">
+                      <span className="text-[17px] font-medium text-foreground truncate">
+                        {stage.id}
+                      </span>
+                      {stage.bossOnly && (
+                        <Badge variant="secondary" className="shrink-0 text-[10px] px-1.5 py-0">
+                          BOSS
+                        </Badge>
+                      )}
                     </div>
                     {stage.autoComment && (
                       <div className="text-xs text-muted-foreground mt-0.5 truncate">
