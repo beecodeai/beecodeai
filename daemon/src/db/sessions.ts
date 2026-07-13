@@ -5,7 +5,7 @@
  * 用 ended_at IS NULL/NOT NULL 区分活跃与已结束。
  * 运行时状态由 Registry 管理（唯一状态源）。
  */
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import type { DrizzleDb } from './database'
 import { sessions } from './schema'
 
@@ -113,24 +113,27 @@ export function createSession(db: DrizzleDb, data: CreateSessionData): SessionRo
 }
 
 export function closeSession(db: DrizzleDb, id: string): SessionRow | undefined {
-  const existing = getSession(db, id)
-  if (!existing) return undefined
-
-  db.update(sessions).set({ endedAt: Date.now() }).where(eq(sessions.id, id)).run()
-  return getSession(db, id)
+  const row = db
+    .update(sessions)
+    .set({ endedAt: Date.now() })
+    .where(eq(sessions.id, id))
+    .returning()
+    .get() as SessionDbRow | undefined
+  return row ? toSessionRow(row) : undefined
 }
 
 /** 废弃 session：设 ended_at（如未设）+ ended_reason='abandoned'，禁止后续 reopen */
 export function abandonSession(db: DrizzleDb, id: string): SessionRow | undefined {
-  const existing = getSession(db, id)
-  if (!existing) return undefined
-
-  const updates: Partial<typeof sessions.$inferInsert> = { endedReason: 'abandoned' }
-  if (existing.ended_at === null) {
-    updates.endedAt = Date.now()
-  }
-  db.update(sessions).set(updates).where(eq(sessions.id, id)).run()
-  return getSession(db, id)
+  const row = db
+    .update(sessions)
+    .set({
+      endedReason: 'abandoned',
+      endedAt: sql`COALESCE(${sessions.endedAt}, ${Date.now()})`,
+    })
+    .where(eq(sessions.id, id))
+    .returning()
+    .get() as SessionDbRow | undefined
+  return row ? toSessionRow(row) : undefined
 }
 
 /** 更新 session 的 ended_reason */
@@ -140,19 +143,25 @@ export function updateEndedReason(db: DrizzleDb, id: string, reason: string): vo
 
 /** 重新打开已关闭的 session（清除 ended_at + ended_reason） */
 export function openSession(db: DrizzleDb, id: string): SessionRow | undefined {
-  const existing = getSession(db, id)
-  if (!existing) return undefined
-
-  db.update(sessions).set({ endedAt: null, endedReason: null }).where(eq(sessions.id, id)).run()
-  return getSession(db, id)
+  const row = db
+    .update(sessions)
+    .set({ endedAt: null, endedReason: null })
+    .where(eq(sessions.id, id))
+    .returning()
+    .get() as SessionDbRow | undefined
+  return row ? toSessionRow(row) : undefined
 }
 
-/** 查询所有未结束的 session（ended_at IS NULL） */
-export function listUnfinishedSessions(db: DrizzleDb): SessionRow[] {
+/** 查询未结束的 session（ended_at IS NULL），可选按 task_id 过滤 */
+export function listUnfinishedSessions(db: DrizzleDb, taskId?: string): SessionRow[] {
+  const conditions = [isNull(sessions.endedAt)]
+  if (taskId) {
+    conditions.push(eq(sessions.taskId, taskId))
+  }
   const rows = db
     .select()
     .from(sessions)
-    .where(isNull(sessions.endedAt))
+    .where(and(...conditions))
     .orderBy(desc(sessions.createdAt))
     .all() as SessionDbRow[]
   return rows.map(toSessionRow)

@@ -18,7 +18,7 @@ export async function closeTaskSessions(
   db: DrizzleDb,
   taskId: string,
 ): Promise<void> {
-  const unfinishedSessions = listUnfinishedSessions(db).filter((s) => s.task_id === taskId)
+  const unfinishedSessions = listUnfinishedSessions(db, taskId)
   for (const session of unfinishedSessions) {
     try {
       await ctx.registry.close(session.id)

@@ -30,7 +30,16 @@ export { getFirstTaskEventId, listCommentEvents, listTaskEvents } from './task-e
 export function handleTaskEventSync(
   event: TaskEvent,
   db: DrizzleDb = getDatabase(),
-  opts?: { skipReopen?: boolean },
+  opts?: {
+    skipReopen?: boolean
+    /** 调用者已有的 tasks 表行（camelCase），传入后跳过投影前的 SELECT */
+    existingTask?: {
+      id: string
+      agentIds: string
+      pausedAgentIds?: string | null
+      relatedIds?: string | null
+    }
+  },
 ): TaskEvent {
   // 安全网：agent 事件必须有 author_task_id（内部路径兜底）
   // human/system 事件不需要，null/undefined 都合法
@@ -73,7 +82,8 @@ export function handleTaskEventSync(
   const eventWithId: TaskEvent = { ...event, id: inserted.id }
 
   // 2. 实时投影到 tasks 表
-  const task = db.select().from(tasks).where(eq(tasks.id, eventWithId.task_id)).get()
+  const task =
+    opts?.existingTask ?? db.select().from(tasks).where(eq(tasks.id, eventWithId.task_id)).get()
 
   if (task) {
     const updated = applyEventToTask(eventWithId, task)

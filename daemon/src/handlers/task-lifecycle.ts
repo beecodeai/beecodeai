@@ -45,7 +45,7 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   const eventsToBroadcast: TaskEvent[] = [closeEvent]
   const shouldChain = task.is_recurring && !isPermanent
 
-  const newTask = db.transaction((tx) => {
+  const result = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb // drizzle tx 类型缺少 $client，实际可用
     const closeEventWithId = handleTaskEventSync(closeEvent, txa)
     // 用返回的事件（含自增 id）替换原事件用于后续广播
@@ -60,24 +60,26 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
       })
     }
 
-    return shouldChain
+    const chainedTask = shouldChain
       ? createNextRecurringInstance(txa, task, closeEvent, eventsToBroadcast)
       : undefined
+    const updatedTask = getTask(txa, params.id)!
+
+    return { chainedTask, updatedTask }
   })
 
   // 3. 事务提交后统一广播
   for (const event of eventsToBroadcast) {
     broadcastTaskEvent(event)
   }
-  if (newTask) {
-    broadcastTaskCreated(TaskRowSchema.parse(newTask))
+  if (result.chainedTask) {
+    broadcastTaskCreated(TaskRowSchema.parse(result.chainedTask))
   }
 
   // 注：task 数据（workdirs/data-sources/sessions）不在 close 时清理，
   // 由 TTL 清理器（task-data-cleaner）按 closed_at + TTL 统一删除整个 tasks/{taskId}。
 
-  const updatedTask = getTask(db, params.id)
-  return TaskRowSchema.parse(updatedTask)
+  return TaskRowSchema.parse(result.updatedTask)
 }
 
 /** 构造 task_closed 事件 */
