@@ -287,8 +287,7 @@ async function main() {
     if (opts.mode === 'server' && webappPort) {
       console.log('\n🌐 Starting webapp via tmux...')
       const webappCmd = `cd ${WEBAPP_DIR} && npm run dev -- --host 0.0.0.0 --port ${webappPort} 2>&1`
-      webappSession = startTmuxSession(`acceptance-webapp-${runId}`, webappCmd)
-      // webappSession 仅用于日志；清理由 killTmuxServer 统一处理
+      startTmuxSession(`acceptance-webapp-${runId}`, webappCmd)
       console.log(`   ✅ Webapp starting on port ${webappPort}`)
     }
 
@@ -376,6 +375,14 @@ async function main() {
     if (opts.mode === 'server') {
       console.log('\n⏳ Press Ctrl+C to stop...')
       // 保持运行直到被信号中断
+      // 使用 setInterval 避免事件循环意外退出
+      const keepAlive = setInterval(() => {}, 60_000)
+      process.on('SIGINT', () => {
+        clearInterval(keepAlive)
+      })
+      process.on('SIGTERM', () => {
+        clearInterval(keepAlive)
+      })
       await new Promise(() => {})
     }
   } finally {
