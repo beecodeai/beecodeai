@@ -2,7 +2,7 @@
  * HTTP + WebSocket 服务器 — Hono 实现（v4.1 协议）
  *
  * - GET  /api/status                — 健康检查 + SDK 版本（唯一 GET 端点特例）
- * - POST /api/{module}/{action}     — 所有 RPC 入口；module ∈ daemon|agent|project|query|session|subagent
+ * - POST /api/{module}/{action}     — 所有 RPC 入口；module ∈ daemon|agent|project|query|session
  * - GET  /ws/stream                 — WebSocket 流式推送端点（按 sessionId 订阅）
  * - CORS 全开（局域网环境）
  * - WebSocket 心跳检测（60s 间隔）

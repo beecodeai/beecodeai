@@ -70,7 +70,6 @@ import {
   handleStageList,
   handleStageUpdate,
 } from './handlers/stage'
-import { handleGetSubagentMessages, handleListSubagents } from './handlers/subagent'
 import {
   handleTaskClose,
   handleTaskCopy,
@@ -149,10 +148,6 @@ export function createRouter(): Router {
 
   // runtime
   router.register(Methods.runtime.listModels, handleRuntimeListModels)
-
-  // subagent
-  router.register(Methods.subagent.list, handleListSubagents)
-  router.register(Methods.subagent.getMessages, handleGetSubagentMessages)
 
   // collection CRUD
   router.register(Methods.collection.list, handleCollectionList)

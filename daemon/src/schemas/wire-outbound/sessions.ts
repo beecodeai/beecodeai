@@ -50,12 +50,6 @@ export const SessionInterruptResponseSchema = z.object({
 })
 export type SessionInterruptResponseOut = z.infer<typeof SessionInterruptResponseSchema>
 
-// subagent/getMessages 返回值信封
-export const SubagentMessagesEnvelopeSchema = z.object({
-  messages: z.array(z.unknown()),
-})
-export type SubagentMessagesEnvelopeOut = z.infer<typeof SubagentMessagesEnvelopeSchema>
-
 // session/gitStatus 返回值
 export const GitInfoSchema = z.object({
   branch: z.string(),

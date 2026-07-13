@@ -11,6 +11,7 @@
  * beecodeai task update-stage --id <id> --stage <stage-id>
  * beecodeai task link --id <id> --related-id <related>
  * beecodeai task events --id <id> [--after-id <id>]
+ * beecodeai task trigger --id <id>
  *
  * 所有写命令通过 requireAgentId/requireTaskId 注入 author_id + author_type='agent'
  * （优先 BEECODEAI_AGENT_ID/BEECODEAI_TASK_ID 环境变量，未设置时从 CWD workdir 路径推断）。
@@ -292,6 +293,20 @@ export function registerTaskCommands(program: Command): void {
             console.log('---')
             formatDetail(event, EVENT_DETAIL_FIELDS)
           }
+        })
+      }),
+    )
+
+  // task trigger
+  task
+    .command('trigger')
+    .description('手动触发重复任务（创建下一个实例）')
+    .requiredOption('--id <id>', '任务 ID')
+    .action(
+      withErrorHandling(async (opts: { id: string }) => {
+        const result = await apiCall('task/trigger', { id: opts.id, ...author() })
+        output(result, (data) => {
+          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
         })
       }),
     )

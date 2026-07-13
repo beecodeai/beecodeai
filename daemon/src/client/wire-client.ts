@@ -13,15 +13,12 @@ import type {
   Options,
   SDKSessionInfo,
   SDKUserMessage,
-  SessionMessage,
   StreamEvent,
   WireForkSessionOptions,
   WireListSessionsOptions,
-  WireListSubagentsOptions,
   WireSessionInfoOptions,
   WireSessionMessagesOptions,
   WireSessionMutationOptions,
-  WireSubagentMessagesOptions,
 } from '../schemas/index'
 import type { HttpClient } from './http-transport'
 import type { SubscribeResult, WsTransport } from './ws-transport'
@@ -147,23 +144,6 @@ export class HttpWireClient {
     options?: WireSessionMutationOptions,
   ): Promise<void> {
     await this.http.post('session/tag', { sessionId, tag, ...options })
-  }
-
-  async listSubagents(sessionId: string, options?: WireListSubagentsOptions): Promise<string[]> {
-    return this.http.post<string[]>('subagent/list', { sessionId, ...options })
-  }
-
-  async getSubagentMessages(
-    sessionId: string,
-    agentId: string,
-    options?: WireSubagentMessagesOptions,
-  ): Promise<SessionMessage[]> {
-    const result = await this.http.post<{ messages: SessionMessage[] }>('subagent/getMessages', {
-      sessionId,
-      agentId,
-      ...options,
-    })
-    return result.messages
   }
 
   // ─── Session 控制 ────────────────────────────────────────────────────
