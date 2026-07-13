@@ -8,7 +8,7 @@
  * - 重复任务配置（创建/编辑模式均可编辑）
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageFooter } from '@/components/page-footer'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import {
@@ -94,6 +94,12 @@ export function TaskForm({
   )
   const [closingPermanent, setClosingPermanent] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
+  const isUploadingRef = useRef(false)
+
+  const handleUploadingChange = useCallback((v: boolean) => {
+    isUploadingRef.current = v
+    setIsUploading(v)
+  }, [])
 
   // 只有一个 repo 时自动选中
   useEffect(() => {
@@ -119,7 +125,7 @@ export function TaskForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!canSubmit || isUploading) return
+    if (!canSubmit || isUploadingRef.current) return
 
     // Build description with attachment markdown
     const attachmentMd = getAttachmentMarkdown(
@@ -199,7 +205,7 @@ export function TaskForm({
               onAttachmentsChange={setAttachments}
               disabled={submitting}
               allowedCategories={['data-source']}
-              onUploadingChange={setIsUploading}
+              onUploadingChange={handleUploadingChange}
             />
           </div>
 

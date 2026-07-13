@@ -67,6 +67,13 @@ export function TaskInputBar({
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
   const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
+  const isUploadingRef = useRef(false)
+
+  // Sync uploading state to ref for defensive checks (avoids React re-render race)
+  const handleUploadingChange = useCallback((v: boolean) => {
+    isUploadingRef.current = v
+    setIsUploading(v)
+  }, [])
 
   // 选中的 Stage（用于本次评论，不立即生效）
   const [selectedStage, setSelectedStage] = useState<string | null>(null)
@@ -106,7 +113,7 @@ export function TaskInputBar({
   const handleSend = useCallback(() => {
     const text = input.trim()
     if (!text && attachments.length === 0) return
-    if (sending) return
+    if (sending || isUploadingRef.current) return
 
     const attachmentMd = getAttachmentMarkdown(
       attachments.map((att) => ({
@@ -261,7 +268,7 @@ export function TaskInputBar({
             disabled={sending}
             allowedCategories={['agent', 'data-source']}
             onTriggerMention={() => setMentionPickerOpen(true)}
-            onUploadingChange={setIsUploading}
+            onUploadingChange={handleUploadingChange}
           >
             <Button
               variant={input.trim() || hasAttachments ? 'primary' : 'secondary'}

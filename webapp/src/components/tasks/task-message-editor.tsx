@@ -75,8 +75,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     attachmentsRef.current = attachments
 
     const [uploading, setUploading] = useState(false)
-    const uploadingRef = useRef(uploading)
-    uploadingRef.current = uploading
 
     // Wrap setUploading to also notify parent
     const setUploadingState = useCallback(
