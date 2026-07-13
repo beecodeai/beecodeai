@@ -32,6 +32,7 @@ export function handleResultMessage(
       id: `sys:${seq!}`,
       variant: 'warning',
       headline: '已中断',
+      detail: JSON.stringify(msg, null, 2),
     })
     return
   }
