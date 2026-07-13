@@ -9,11 +9,9 @@ import { getDatabase } from '../db/database'
 import { listUnfinishedSessions } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import {
-  getCgroupPidsMax,
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
-  getHeavyQuotaOfDaemonPercent,
   getSessionMemoryMaxOfDaemonPercent,
 } from '../env-config'
 import { readHeavyWorkloadStats } from '../resources/heavy-stats'
@@ -123,11 +121,7 @@ export const handleDaemonResource: RpcHandler<
   const heavyWorkloads: HeavyWorkloadOut[] = []
   if (isolation === 'cgroup') {
     try {
-      const heavyRoot = resourceGuard.heavyRootPath
-      const heavyMemMaxPercent = (daemonMemMax * getHeavyQuotaOfDaemonPercent()) / 100
-      const heavyMemMaxBytes = Math.floor(sysInfo.memTotalBytes * (heavyMemMaxPercent / 100))
-      const heavyPidsMax = getCgroupPidsMax()
-      const stats = await readHeavyWorkloadStats(heavyRoot, heavyMemMaxBytes, heavyPidsMax)
+      const stats = await readHeavyWorkloadStats(resourceGuard.heavyRootPath)
       for (const w of stats) {
         heavyWorkloads.push({
           name: w.name,
@@ -150,8 +144,10 @@ export const handleDaemonResource: RpcHandler<
           },
         })
       }
-    } catch {
-      // heavy root 不可用 → 忽略
+    } catch (e) {
+      console.warn(
+        `[daemon-resource] readHeavyWorkloadStats failed: ${(e as Error).message ?? String(e)}`,
+      )
     }
   }
 

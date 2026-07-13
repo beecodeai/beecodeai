@@ -59,11 +59,12 @@ export function HeavyResourceRow({ workload }: { workload: DaemonResourceHeavy }
         <p className="mt-2 text-xs text-muted-foreground">进程已退出（残留目录）</p>
       ) : (
         <div className="mt-2 space-y-1.5">
-          <MetricBar
-            label="CPU"
-            pct={Math.min(1, workload.cpu.cores / 4)} // 4 核作为视觉参考上限
-            valueText={`${formatCores(workload.cpu.cores)} 核`}
-          />
+          <div className="flex items-center gap-2">
+            <span className="w-8 shrink-0 text-xs text-muted-foreground">CPU</span>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {formatCores(workload.cpu.cores)} 核
+            </span>
+          </div>
           <MetricBar
             label="内存"
             pct={memPct}

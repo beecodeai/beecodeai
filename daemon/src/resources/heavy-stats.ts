@@ -7,7 +7,7 @@
  * 采样窗口：T1 read（all workload 并行）→ sleep 200ms → T2 read（并行）→ 算 delta。
  */
 
-import { readdir } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CgroupResourceScope } from './cgroup-scope'
 import { computeCpuPercent, computeThrottleRatio, type SamplePoint } from './resource-monitor'
@@ -39,18 +39,15 @@ export interface HeavyWorkloadStats {
  * 读取所有 heavy workload 的资源统计。
  *
  * cgroup 隔离生效时，heavy root 已初始化（由 ResourceGuard.ensureHeavyRoot 保证）。
- * memory.max / pids.max 由调用方传入公式计算值（子 cgroup 不显式写限额时继承自父节点，
- * 直接读 <name>/memory.max 会返回 "max"）。
+ * **memory.max / pids.max 直接从 heavy/ 根目录文件读取**，与
+ * `ensureHeavyRoot` 内写入值天然一致，避免公式重复导致的漂移。
+ *
+ * 子 workload cgroup 不显式写限额，直接读 <name>/memory.max 会返回 "max"，
+ * 所以读父节点 `heavy/memory.max` 和 `heavy/pids.max`。
  *
  * @param heavyRoot — heavy cgroup 根路径（如 /sys/fs/cgroup/.../heavy）
- * @param memoryMaxBytes — heavy root 配置的内存硬上限（公式计算值）
- * @param pidsMax — heavy root 配置的进程数上限
  */
-export async function readHeavyWorkloadStats(
-  heavyRoot: string,
-  memoryMaxBytes?: number,
-  pidsMax?: number,
-): Promise<HeavyWorkloadStats[]> {
+export async function readHeavyWorkloadStats(heavyRoot: string): Promise<HeavyWorkloadStats[]> {
   let entries: string[]
   try {
     entries = await readdir(heavyRoot)
@@ -60,7 +57,13 @@ export async function readHeavyWorkloadStats(
 
   if (entries.length === 0) return []
 
-  const scopes = entries
+  // 过滤：只取子目录（heavy root 下还有 memory.max/pids.max 等文件）
+  const dirEntries = await filterDirectories(heavyRoot, entries)
+  if (dirEntries.length === 0) return []
+
+  const [heavyMemMax, heavyPidsMax] = await readHeavyLimits(heavyRoot)
+
+  const scopes = dirEntries
     .sort()
     .map((name) => ({ name, scope: new CgroupResourceScope(join(heavyRoot, name), name) }))
 
@@ -75,7 +78,7 @@ export async function readHeavyWorkloadStats(
     scopes.map(async ({ name, scope }) => {
       const t1 = t1Data.get(name)
       if (!t1) {
-        return stoppedWorkload(name, memoryMaxBytes ?? 0, pidsMax ?? 0)
+        return stoppedWorkload(name, heavyMemMax, heavyPidsMax)
       }
 
       try {
@@ -101,22 +104,59 @@ export async function readHeavyWorkloadStats(
           name,
           alive: stats.pidsCurrent > 0,
           pids_current: stats.pidsCurrent,
-          pids_max: pidsMax ?? 0,
+          pids_max: heavyPidsMax,
           cpu: { cores: cpuCores, throttle_ratio: throttleRatio },
           memory: {
             current_bytes: stats.memoryCurrent,
             peak_bytes: stats.memoryPeak,
-            max_bytes: memoryMaxBytes ?? 0,
+            max_bytes: heavyMemMax,
             oom_killed: stats.memoryEvents.oomKill > 0,
           },
           io: { read_bps: ioReadBps, write_bps: ioWriteBps },
         }
       } catch {
-        return stoppedWorkload(name, memoryMaxBytes ?? 0, pidsMax ?? 0)
+        return stoppedWorkload(name, heavyMemMax, heavyPidsMax)
       }
     }),
   )
 
+  return results
+}
+
+/** 从 heavy root 读取 memory.max 和 pids.max */
+async function readHeavyLimits(heavyRoot: string): Promise<[number, number]> {
+  let memMax = 0
+  let pidsMax = 0
+  try {
+    const raw = await readFile(join(heavyRoot, 'memory.max'), 'utf-8')
+    const parsed = parseInt(raw.trim(), 10)
+    if (!Number.isNaN(parsed) && parsed > 0) memMax = parsed
+  } catch {
+    /* best-effort */
+  }
+  try {
+    const raw = await readFile(join(heavyRoot, 'pids.max'), 'utf-8')
+    const parsed = parseInt(raw.trim(), 10)
+    if (!Number.isNaN(parsed) && parsed > 0) pidsMax = parsed
+  } catch {
+    /* best-effort */
+  }
+  return [memMax, pidsMax]
+}
+
+/** 从目录条目中筛选出子目录（排除普通文件如 memory.max/pids.max） */
+async function filterDirectories(heavyRoot: string, entries: string[]): Promise<string[]> {
+  const results: string[] = []
+  await Promise.all(
+    entries.map(async (name) => {
+      try {
+        const s = await stat(join(heavyRoot, name))
+        if (s.isDirectory()) results.push(name)
+      } catch {
+        /* skip inaccessible */
+      }
+    }),
+  )
   return results
 }
 
