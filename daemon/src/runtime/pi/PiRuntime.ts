@@ -64,7 +64,7 @@ function spawnPiCli(options: {
     ...options.args,
   ]
 
-  const proc = spawn('node', [options.cliPath, ...cliArgs], {
+  const proc = spawn(process.execPath, [options.cliPath, ...cliArgs], {
     cwd: options.cwd,
     env: { ...process.env, ...options.env },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -78,38 +78,28 @@ function spawnPiCli(options: {
   }
 
   // ── 就绪检测 ──
-  // 监听 stdout 首个 JSON 行作为就绪信号，createSession 在返回前 await
+  // Pi RPC 在收到 stdin 命令前不会输出。对标 RpcClient.start()：短暂等待 + exitCode 检查。
+  // 进程活着但无输出 = 正常等待 stdin → 视为就绪。
   let isReady = false
-  let readyReject: ((err: Error) => void) | null = null
   const readyPromise: Promise<void> = new Promise<void>((resolve, reject) => {
-    readyReject = reject
-    const check = (): void => {
-      if (isReady) {
-        resolve()
-        return
-      }
+    const INIT_WAIT_MS = 500
+    const readyTimeout = setTimeout(() => {
       if (proc.exitCode != null) {
         reject(new Error(`Pi CLI exited before ready: exitCode=${proc.exitCode}`))
         return
       }
-      setTimeout(check, 50)
-    }
-    check()
-  })
+      isReady = true
+      resolve()
+    }, INIT_WAIT_MS)
 
-  // 15 秒超时（对齐 Goose initialize 逻辑）
-  const readyTimeout = setTimeout(() => {
-    if (!isReady && readyReject) {
-      proc.kill('SIGTERM')
-      readyReject(new Error('Pi CLI ready timeout after 15s'))
+    // 收到 stdout JSON 行 → 立即就绪
+    const markReady = () => {
+      if (isReady) return
+      isReady = true
+      clearTimeout(readyTimeout)
+      resolve()
     }
-  }, 15000)
-
-  // 监听进程退出
-  proc.on('exit', (code, signal) => {
-    if (!isReady && readyReject) {
-      readyReject(new Error(`Pi CLI exited before ready: code=${code}, signal=${signal}`))
-    }
+    ;(proc as unknown as Record<string, unknown>)._piMarkReady = markReady
   })
 
   // ── 事件监听器 ──
@@ -132,10 +122,12 @@ function spawnPiCli(options: {
       try {
         const obj = JSON.parse(line)
 
-        // 首个 JSON 行 = 就绪信号
+        // 首个 JSON 行 = 早于 15s 就绪
         if (!isReady) {
-          isReady = true
-          clearTimeout(readyTimeout)
+          const markReady = (proc as unknown as Record<string, unknown>)._piMarkReady as
+            | (() => void)
+            | undefined
+          markReady?.()
         }
 
         // Response to a pending request?
