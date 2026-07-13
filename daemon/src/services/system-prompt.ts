@@ -172,9 +172,7 @@ ${repoSection}
 
 ### Session 管理
 
-- \`beecodeai session list|get|messages|interrupt|close|abandon\` — Session 管理（低频场景，具体参数用 \`--help\` 查看）
-- 监工场景：查看同 task 下 session 状态，必要时干预异常 session。
-- 排查问题：获取工作目录和消息存储位置，按需排查。
+- \`beecodeai session list|get|messages|interrupt|close|abandon\` — Session 管理
 
 ### 其他工具
 
