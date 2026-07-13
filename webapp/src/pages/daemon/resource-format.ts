@@ -116,12 +116,12 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   return { level: 'ok', text: `运行正常 · 隔离生效 · ${r.active_session_count} 个会话` }
 }
 
-/** 会话排序：熔断中置顶，其余按 CPU 占用降序（CPU 是卡顿主因） */
+/** 会话排序：熔断中置顶，其余按内存占用降序 */
 export function sortSessions(sessions: DaemonResourceSession[]): DaemonResourceSession[] {
   return [...sessions].sort((a, b) => {
     const ai = a.breaker.state === 'interrupted' ? 1 : 0
     const bi = b.breaker.state === 'interrupted' ? 1 : 0
     if (ai !== bi) return bi - ai
-    return b.cpu.cores - a.cpu.cores
+    return b.memory.current_bytes - a.memory.current_bytes
   })
 }

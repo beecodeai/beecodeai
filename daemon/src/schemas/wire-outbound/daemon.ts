@@ -11,6 +11,7 @@ export const RuntimeInfoSchema = z.object({
   name: z.string(),
   supportsBuiltinModels: z.boolean(),
   registered: z.boolean(),
+  version: z.string().optional(),
 })
 export type RuntimeInfoOut = z.infer<typeof RuntimeInfoSchema>
 

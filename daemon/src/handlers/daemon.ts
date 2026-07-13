@@ -25,7 +25,7 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
     uptime: Math.floor(process.uptime()),
     pid: process.pid,
     nodeVersion: process.version,
-    runtimeInfos: getRuntimeManager().listRuntimeInfos(),
+    runtimeInfos: await getRuntimeManager().listRuntimeInfos(),
     totalAgents: agents.length,
     totalProviders: providers.length,
   })
