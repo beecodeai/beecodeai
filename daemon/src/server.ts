@@ -61,7 +61,7 @@ import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
 import { PiRuntime } from './runtime/pi/PiRuntime'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
-import { writeRealBinCache } from './services/real-bin'
+import { renderGuardWrappers, WRAPPERS_DIR } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
@@ -265,10 +265,10 @@ export class AgentServer {
       console.error(`[startup] heavy root init failed: ${err instanceof Error ? err.message : err}`)
     }
 
-    // 写入 guard wrapper 快速路径缓存（bin/.real-{git,gh,glab,mcporter}）
+    // 渲染 guard wrapper 到 CACHE_DIR/wrappers/，并将该目录前置到 PATH。
     // 必须在 restoreUnfinishedSessions 之前执行：恢复 session 会 spawn agent 子进程，
-    // agent 的 git 调用命中 wrapper → 需要缓存文件，写太晚会因缓存缺失而 exit 127。
-    this.writeGuardCache()
+    // agent 的 git/gh/glab/mcporter 调用需命中渲染后的 wrapper。
+    this.renderWrappers()
 
     // 启动恢复：daemon 重启后，DB 中 ended_at IS NULL 的 session 内存已清空
     // 按 (agent_id, task_id) 分组，每组只恢复最新的 session
@@ -377,15 +377,18 @@ export class AgentServer {
   }
 
   /**
-   * 将 guard wrapper 所需的真实二进制路径写入 bin/.real-{tool} 缓存文件。
-   * bash wrapper 启动时直接 cat 读取并 exec，跳过 Node.js/tsx 冷启动（200ms → <1ms）。
+   * 渲染 guard wrapper 到 CACHE_DIR/wrappers/ 并前置到 PATH。
+   *
+   * 渲染后的 wrapper 内 bake 了真实二进制路径，agent 子进程通过 PATH 命中渲染产物，
+   * 无需 .real-* 缓存文件。产物在 daemon 数据目录下，不受 git clean 影响。
    */
-  private writeGuardCache(): void {
+  private renderWrappers(): void {
     try {
-      writeRealBinCache()
+      renderGuardWrappers()
+      process.env.PATH = `${WRAPPERS_DIR}:${process.env.PATH}`
     } catch (err) {
       console.error(
-        `[startup] guard cache write failed: ${err instanceof Error ? err.message : err}`,
+        `[startup] guard wrapper render failed: ${err instanceof Error ? err.message : err}`,
       )
     }
   }

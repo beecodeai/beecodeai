@@ -2,7 +2,7 @@
  * resolveRealBin — 用 which 查真实二进制路径，排除所有 beecodeai guard wrapper
  *
  * daemon/bin 里放了 git/gh/glab/mcporter 的 guard wrapper；wrapper 需要拿到
- * “真实”二进制来 exec，daemon 自身调 git 也复用同一解析，避免命中 wrapper 递归。
+ * "真实"二进制来 exec，daemon 自身调 git 也复用同一解析，避免命中 wrapper 递归。
  *
  * 原实现只排除当前 BIN_DIR。当 PATH 中存在多个 daemon 实例的 bin/ 目录时，
  * which 可能返回另一个实例的 guard wrapper，导致递归 loop。
@@ -10,15 +10,109 @@
  * 现改为：which.sync 逐次查找 → 命中即检查是否为 guard wrapper →
  * 是则排除该目录继续搜 → 直到找到真实二进制或合法脚本。
  *
- * isGuardWrapper 通过读候选文件前 8KB，查找 sentinel “beecodeai internal guard”，
+ * isGuardWrapper 通过读候选文件前 8KB，查找 sentinel "beecodeai internal guard"，
  * 不依赖目录名、不误杀合法脚本（gh/glab 等可能本身是脚本）。
  */
-import { closeSync, openSync, readSync, realpathSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname } from 'node:path'
+
+import {
+  chmodSync,
+  closeSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs'
+import { delimiter, dirname, join } from 'node:path'
 import which from 'which'
-import { BIN_DIR } from './exec-utils'
+import { BIN_DIR, CACHE_DIR } from './exec-utils'
 
 const SENTINEL = Buffer.from('beecodeai internal guard')
+
+// ── guard wrapper 渲染产物目录 ──
+
+export const WRAPPERS_DIR = join(CACHE_DIR, 'wrappers')
+
+// ── guard wrapper 模板 ──
+// 每个工具一个独立模板常量，方便修改危险命令 pattern。
+// {{REAL_X}} 占位符在渲染时替换为真实二进制路径。
+
+const GIT_WRAPPER = `#!/usr/bin/env bash
+# git guard wrapper — rendered by daemon
+set -euo pipefail
+
+NEED_GUARD=0
+for a; do
+  case "$a" in
+    -*) continue ;;
+    push) NEED_GUARD=1; break ;;
+  esac
+done
+
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard git -- "$@")" || exit $?; exec "$REAL" "$@"; }
+
+exec "{{REAL_GIT}}" "$@"
+`
+
+const GH_WRAPPER = `#!/usr/bin/env bash
+# gh guard wrapper — rendered by daemon
+set -euo pipefail
+
+NEED_GUARD=0
+for a; do
+  case "$a" in
+    -*) continue ;;
+    m|me|mer|merg|merge) NEED_GUARD=1; break ;;
+  esac
+done
+
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard gh -- "$@")" || exit $?; exec "$REAL" "$@"; }
+
+exec "{{REAL_GH}}" "$@"
+`
+
+const GLAB_WRAPPER = `#!/usr/bin/env bash
+# glab guard wrapper — rendered by daemon
+set -euo pipefail
+
+NEED_GUARD=0
+for a; do
+  case "$a" in
+    -*) continue ;;
+    m|me|mer|merg|merge) NEED_GUARD=1; break ;;
+  esac
+done
+
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard glab -- "$@")" || exit $?; exec "$REAL" "$@"; }
+
+exec "{{REAL_GLAB}}" "$@"
+`
+
+const MCPORTER_WRAPPER = `#!/usr/bin/env bash
+# mcporter guard wrapper — rendered by daemon
+set -euo pipefail
+
+NEED_GUARD=0
+for a; do
+  case "$a" in
+    -*) continue ;;
+    merge_pull|*.merge_pull) NEED_GUARD=1; break ;;
+  esac
+done
+
+[ "$NEED_GUARD" = 1 ] && { REAL="$(beecodeai internal guard mcporter -- "$@")" || exit $?; exec "$REAL" "$@"; }
+
+exec "{{REAL_MCPORTER}}" "$@"
+`
+
+const WRAPPERS = [
+  { tool: 'git', template: GIT_WRAPPER, placeholder: '{{REAL_GIT}}' },
+  { tool: 'gh', template: GH_WRAPPER, placeholder: '{{REAL_GH}}' },
+  { tool: 'glab', template: GLAB_WRAPPER, placeholder: '{{REAL_GLAB}}' },
+  { tool: 'mcporter', template: MCPORTER_WRAPPER, placeholder: '{{REAL_MCPORTER}}' },
+]
+
+// ── 路径工具 ──
 
 /** realpath 失败（路径不存在等）时退回原值，保证过滤不因坏路径抛错 */
 function safeRealpath(p: string): string {
@@ -54,6 +148,8 @@ function dedupePath(dirs: string[]): string[] {
     return true
   })
 }
+
+// ── 解析真实二进制 ──
 
 /**
  * 查找工具的真实可执行路径（排除所有 beecodeai guard wrapper）。
@@ -110,27 +206,25 @@ export function resolveRealGit(): string {
   return cachedRealGit
 }
 
-/** 供 bash wrapper 快速路径使用的工具列表 */
-const CACHED_TOOLS = ['git', 'gh', 'glab', 'mcporter'] as const
+// ── 渲染 guard wrapper ──
 
 /**
- * 将 resolveRealBin 的结果写入 bin/.real-{tool} 缓存文件，供 bash wrapper 快速路径读取。
+ * 渲染 guard wrapper 到 CACHE_DIR/wrappers/。
  *
- * wrapper 启动时直接 `cat bin/.real-git` 拿到真实路径并 exec，全程无 Node.js 开销。
- * 写入失败不抛异常（非致命），wrapper 侧缓存缺失时 exit 127 报错。
+ * 从内联模板读取 → 替换 {{REAL_X}} 占位符为真实二进制路径 → 写入可执行文件。
+ * daemon 启动时调用一次；产物目录在 daemon 数据目录下，不受 git clean 影响。
  *
- * @param opts.binDir - 缓存文件写入目录，默认 BIN_DIR
  * @param opts.pathEnv - 查找真实二进制用的 PATH，默认 process.env.PATH
  */
-export function writeRealBinCache(opts: { binDir?: string; pathEnv?: string } = {}): void {
-  const dir = opts.binDir ?? BIN_DIR
-  for (const tool of CACHED_TOOLS) {
-    const real = resolveRealBin(tool, { binDir: dir, pathEnv: opts.pathEnv })
+export function renderGuardWrappers(opts?: { pathEnv?: string; wrappersDir?: string }): void {
+  const dir = opts?.wrappersDir ?? WRAPPERS_DIR
+  mkdirSync(dir, { recursive: true })
+  for (const { tool, template, placeholder } of WRAPPERS) {
+    const real = resolveRealBin(tool, { binDir: BIN_DIR, pathEnv: opts?.pathEnv })
     if (!real) continue
-    try {
-      writeFileSync(`${dir}/.real-${tool}`, `${real}\n`)
-    } catch {
-      // 非致命：wrapper 缓存缺失时 exit 127 显式报错
-    }
+    const rendered = template.replace(placeholder, real)
+    const outPath = join(dir, tool)
+    writeFileSync(outPath, rendered)
+    chmodSync(outPath, 0o755)
   }
 }
