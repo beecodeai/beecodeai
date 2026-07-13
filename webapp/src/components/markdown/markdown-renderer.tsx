@@ -121,6 +121,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
       // attachment:// 转为 HTTP URL 后打开
       const resolvedHref = resolveAttachmentSrc(href) ?? href
+      const isAttachment = href.startsWith('attachment://')
 
       return (
         <a
@@ -133,7 +134,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
             }
 
             e.preventDefault()
-            openLink(resolvedHref)
+            openLink(resolvedHref, isAttachment)
           }}
           className="text-primary underline hover:opacity-80 cursor-pointer"
         >

@@ -202,8 +202,8 @@ describe('MarkdownRenderer', () => {
       const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
       link.dispatchEvent(clickEvent)
 
-      // openLink 应该被调用
-      expect(mockOpenLink).toHaveBeenCalledWith('https://example.com')
+      // openLink 应该被调用（普通链接 → isFileAttachment=false）
+      expect(mockOpenLink).toHaveBeenCalledWith('https://example.com', false)
     })
 
     it('不处理 javascript: 协议链接', () => {
@@ -224,7 +224,7 @@ describe('MarkdownRenderer', () => {
       const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
       link.dispatchEvent(clickEvent)
 
-      expect(mockOpenLink).toHaveBeenCalledWith('mailto:test@example.com')
+      expect(mockOpenLink).toHaveBeenCalledWith('mailto:test@example.com', false)
     })
   })
 
