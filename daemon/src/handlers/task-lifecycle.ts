@@ -19,6 +19,7 @@ import {
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { ensureAgentSessionsStarted } from '../services/session-service'
+import { writeSystemComment } from '../services/system-comment'
 import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEvent, handleTaskEventSync } from './task-event'
@@ -124,7 +125,9 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
   await handleTaskEvent(event)
 
   // 重新启动已分配的 Agent session
-  await ensureAgentSessionsStarted(ctx.registry, db, params.id, task.agent_ids)
+  await ensureAgentSessionsStarted(ctx.registry, db, params.id, task.agent_ids, {
+    onPrepareErrors: writeSystemComment,
+  })
 
   const updatedTask = getTask(db, params.id)
   return TaskRowSchema.parse(updatedTask)
@@ -229,7 +232,9 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
 
   // 2. 启动自动分配的 agent session
   if (agentsToAdd.length > 0) {
-    await ensureAgentSessionsStarted(ctx.registry, db, params.id, agentsToAdd)
+    await ensureAgentSessionsStarted(ctx.registry, db, params.id, agentsToAdd, {
+      onPrepareErrors: writeSystemComment,
+    })
   }
 
   const updatedTask = getTask(db, params.id)

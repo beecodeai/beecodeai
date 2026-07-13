@@ -17,7 +17,7 @@ import {
   updateRuntimeSessionId,
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
-import { listTaskEvents } from '../handlers/task-event'
+import { listTaskEvents } from '../handlers/task-event-query'
 import type { CodeBuddyRuntimeSession } from '../runtime/codebuddy/CodeBuddyRuntimeSession'
 import type { CodexRuntimeSession } from '../runtime/codex/CodexRuntimeSession'
 import type { GooseRuntimeSession } from '../runtime/goose/GooseRuntimeSession'

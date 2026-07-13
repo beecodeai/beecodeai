@@ -10,6 +10,7 @@ import type { DrizzleDb } from '../db/database'
 import { listSessions } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
+import { ensureAgentSessionStarted } from '../services/agent-session-starter'
 import { ensureSessionOpen } from '../services/session-lifecycle'
 import { getRegistry } from '../session/registry-instance'
 
@@ -70,7 +71,11 @@ export function pushEventToActiveSessions(
 
 /**
  * 检查 task 的已分配 agent 是否有活跃 session，如果没有，reopen 最近一个已关闭的 session。
+ * 对于 abandoned 的 session，创建新 session 而非 reopen（abandoned 禁止 reopen）。
  * 由 comment 和 stage_changed 事件触发（评论类事件），让 Agent 能够响应新评论/阶段变更。
+ *
+ * 注意：仅处理 abandoned-only 情况（有 abandoned session 但无可 reopen 的 closed session）。
+ * 无历史 session（agent 从未有过 session）不在此处理，避免与 stage add_agents 重复启动。
  */
 function reopenClosedSessionsForTask(
   db: DrizzleDb,
@@ -82,24 +87,37 @@ function reopenClosedSessionsForTask(
   // task 已关闭时不 reopen
   if (task.status === 'closed') return
 
+  const agentsToRestart: string[] = []
+
   for (const agentId of task.agent_ids) {
     // 检查该 agent 是否已有活跃 session（ended_at IS NULL）
     const agentSessions = listSessions(db, { taskId, agentId })
     const hasActive = agentSessions.some((s) => s.ended_at === null)
     if (hasActive) continue
 
-    // 没有活跃 session → reopen 最近一个已关闭的 session（排除已废弃的）
+    // 没有活跃 session → 检查是否有可 reopen 的 session
     const closedSession = agentSessions.find(
       (s) => s.ended_at !== null && s.ended_reason !== 'abandoned',
     )
-    if (!closedSession) continue
+    if (closedSession) {
+      // 有非 abandoned 的已关闭 session → reopen（保留上下文）
+      void ensureSessionOpen(registry, closedSession.id).catch((e) => {
+        console.error(
+          `[task-event] Failed to reopen session ${closedSession.id} for agent ${agentId}:`,
+          e,
+        )
+      })
+    } else if (agentSessions.some((s) => s.ended_reason === 'abandoned')) {
+      // 所有 session 都是 abandoned → 需要创建新 session（abandoned 禁止 reopen）
+      agentsToRestart.push(agentId)
+    }
+    // 无历史 session（agentSessions 为空）→ 不处理，避免与 stage add_agents 重复启动
+  }
 
-    // 后台异步 reopen（不阻塞事件处理）
-    void ensureSessionOpen(registry, closedSession.id).catch((e) => {
-      console.error(
-        `[task-event] Failed to reopen session ${closedSession.id} for agent ${agentId}:`,
-        e,
-      )
+  // 批量重建 abandoned agent 的 session（fire-and-forget，不写 system comment）
+  for (const agentId of agentsToRestart) {
+    void ensureAgentSessionStarted(registry, db, taskId, agentId).catch((e) => {
+      console.error(`[task-event] Failed to create new session for abandoned agent ${agentId}:`, e)
     })
   }
 }

@@ -15,10 +15,18 @@ import type { IRuntimeSession } from '../../src/runtime/interface'
 
 // ─── mocks ────────────────────────────────────────────────────────────
 
-const { mockListSessions, mockEnsureSessionOpen, mockMarkSessionFailed } = vi.hoisted(() => ({
+const {
+  mockListSessions,
+  mockEnsureSessionOpen,
+  mockMarkSessionFailed,
+  mockEnsureAgentSessionStarted,
+} = vi.hoisted(() => ({
   mockListSessions: vi.fn(),
   mockEnsureSessionOpen: vi.fn(),
   mockMarkSessionFailed: vi.fn(),
+  mockEnsureAgentSessionStarted: vi
+    .fn()
+    .mockResolvedValue({ sessionId: 'new-s1', prepareErrors: [] }),
 }))
 
 vi.mock('../../src/db/sessions', () => ({ listSessions: mockListSessions }))
@@ -27,7 +35,11 @@ vi.mock('../../src/services/session-lifecycle', () => ({
   ensureSessionOpen: mockEnsureSessionOpen,
   markSessionFailed: mockMarkSessionFailed,
 }))
-// getTask 返回 undefined → 让 reopenClosedSessionsForTask 提前 return，隔离测试
+vi.mock('../../src/services/agent-session-starter', () => ({
+  ensureAgentSessionStarted: mockEnsureAgentSessionStarted,
+  prepareAndStartAgent: vi.fn().mockResolvedValue([]),
+}))
+// getTask 返回 undefined → 让 reopenClosedSessionsForTask 提前 return，隔离测试（可按需 override）
 vi.mock('../../src/db/tasks', () => ({ getTask: vi.fn(() => undefined) }))
 
 // 用 vi.hoisted 持有真实 registry 实例（避免 mock 工厂引用 let 的 used-before-declaration）
@@ -166,5 +178,97 @@ describe('pushEventToActiveSessions（投递/触发分离）', () => {
     expect(mockEnsureSessionOpen).toHaveBeenCalled()
     // 关键断言：外层 .catch 不应再调 markSessionFailed
     expect(mockMarkSessionFailed).not.toHaveBeenCalled()
+  })
+})
+
+describe('reopenClosedSessionsForTask（abandoned 恢复）', () => {
+  beforeEach(() => {
+    mockListSessions.mockReset()
+    mockEnsureSessionOpen.mockReset()
+    mockEnsureSessionOpen.mockResolvedValue(undefined)
+    mockEnsureAgentSessionStarted.mockReset()
+    mockEnsureAgentSessionStarted.mockResolvedValue({ sessionId: 'new-s1', prepareErrors: [] })
+    holder.current = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as never
+  })
+
+  it('all-abandoned sessions → creates fresh session via ensureAgentSessionStarted', async () => {
+    const { getTask } = await import('../../src/db/tasks')
+    vi.mocked(getTask).mockReturnValue({
+      id: TASK_ID,
+      repo_id: 'repo1',
+      agent_ids: ['agent-a'],
+      status: 'open',
+    } as never)
+
+    // listSessions 返回全部 abandoned 的 session（无可 reopen 的）
+    mockListSessions.mockReturnValue([
+      { id: 's1', task_id: TASK_ID, agent_id: 'agent-a', ended_at: 1, ended_reason: 'abandoned' },
+    ])
+
+    const reg = registry()
+    pushEventToActiveSessions({} as never, makeEvent())
+
+    // 等待 microtask
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(mockEnsureAgentSessionStarted).toHaveBeenCalledWith(
+      reg,
+      expect.anything(),
+      TASK_ID,
+      'agent-a',
+    )
+  })
+
+  it('non-abandoned closed session → reopen, not create new', async () => {
+    const { getTask } = await import('../../src/db/tasks')
+    vi.mocked(getTask).mockReturnValue({
+      id: TASK_ID,
+      repo_id: 'repo1',
+      agent_ids: ['agent-a'],
+      status: 'open',
+    } as never)
+
+    // listSessions 返回 closed（非 abandoned）的 session
+    mockListSessions.mockReturnValue([
+      { id: 's1', task_id: TASK_ID, agent_id: 'agent-a', ended_at: 1, ended_reason: 'closed' },
+    ])
+
+    pushEventToActiveSessions({} as never, makeEvent())
+
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(mockEnsureSessionOpen).toHaveBeenCalledWith(expect.anything(), 's1')
+    expect(mockEnsureAgentSessionStarted).not.toHaveBeenCalled()
+  })
+
+  it('active session exists → no recovery action', async () => {
+    const { getTask } = await import('../../src/db/tasks')
+    vi.mocked(getTask).mockReturnValue({
+      id: TASK_ID,
+      repo_id: 'repo1',
+      agent_ids: ['agent-a'],
+      status: 'open',
+    } as never)
+
+    // listSessions 返回活跃 session（ended_at === null）
+    mockListSessions.mockReturnValue([
+      { id: 's1', task_id: TASK_ID, agent_id: 'agent-a', ended_at: null },
+    ])
+
+    // 注册 session 到 registry 使其真正"活跃"
+    const reg = registry()
+    reg.registerPlaceholder('s1')
+    reg.attachTurnQueue('s1', [])
+    reg.openSession({
+      sessionId: 's1',
+      runtimeSession: makeFakeRuntimeSession(),
+    })
+
+    pushEventToActiveSessions({} as never, makeEvent())
+
+    await new Promise((r) => setTimeout(r, 10))
+
+    // session 已在 registry 中且 active → reopenClosedSessionsForTask 应跳过
+    expect(mockEnsureAgentSessionStarted).not.toHaveBeenCalled()
   })
 })

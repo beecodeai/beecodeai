@@ -1009,6 +1009,7 @@ describe('handleTaskUpdateAgents', () => {
       expect.anything(),
       'repo1_1',
       ['a1'],
+      { onPrepareErrors: expect.any(Function) },
     )
   })
 
@@ -1090,6 +1091,7 @@ describe('handleTaskUpdateAgents', () => {
       expect.anything(),
       'repo1_1',
       ['a2'],
+      { onPrepareErrors: expect.any(Function) },
     )
     expect(ctx.registry.close).toHaveBeenCalledWith('s1')
     expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
@@ -1537,6 +1539,7 @@ describe('handleTaskUpdateStage', () => {
       expect.anything(),
       'repo1_1',
       ['deploy-agent', 'monitor-agent'],
+      { onPrepareErrors: expect.any(Function) },
     )
   })
 
@@ -1680,6 +1683,7 @@ describe('handleTaskUpdateStage', () => {
       expect.anything(),
       'repo1_1',
       ['deploy-agent'],
+      { onPrepareErrors: expect.any(Function) },
     )
 
     warnSpy.mockRestore()
