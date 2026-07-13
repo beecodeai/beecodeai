@@ -4,8 +4,7 @@
  * 覆盖: thread_item, durable_event, delta_chunk, aggregated_text, sdk_message, error
  */
 
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SessionStreamBufferManager } from '../../src/session/buffer'
@@ -13,8 +12,11 @@ import { closeStore, SessionSqliteStore } from '../../src/session/message-store/
 import { createBufferSink } from '../../src/session/sink-factory'
 import type { SessionEntry } from '../../src/session/types'
 
+const TMP_ROOT = join(import.meta.dirname, '../../tmp')
+
 function tempDir(): string {
-  return mkdtempSync(join(tmpdir(), 'sink-ct-test-'))
+  mkdirSync(TMP_ROOT, { recursive: true })
+  return mkdtempSync(join(TMP_ROOT, 'sink-ct-test-'))
 }
 
 function makeEntry(store: SessionSqliteStore): SessionEntry {
@@ -35,11 +37,12 @@ function makeEntry(store: SessionSqliteStore): SessionEntry {
 describe('createBufferSink onRuntimeOutput → store contentType', () => {
   let store: SessionSqliteStore
   let dbPath: string
+  let tempDirPath: string
   let entry: SessionEntry
 
   beforeEach(() => {
-    const dir = tempDir()
-    dbPath = join(dir, 'sink-ct.sqlite')
+    tempDirPath = tempDir()
+    dbPath = join(tempDirPath, 'sink-ct.sqlite')
     store = new SessionSqliteStore('test-sink-ct', dbPath)
     entry = makeEntry(store)
   })
@@ -56,7 +59,7 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       // ignore
     }
     try {
-      rmSync(dbPath, { recursive: true, force: true })
+      rmSync(tempDirPath, { recursive: true, force: true })
     } catch {
       // ignore
     }
