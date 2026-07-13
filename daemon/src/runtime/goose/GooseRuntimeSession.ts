@@ -9,6 +9,7 @@
 import type { ChildProcess } from 'node:child_process'
 import type { ClientSideConnection } from '@agentclientprotocol/sdk'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { RawContentType } from '../../session/message-store/types'
 import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
 import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
@@ -88,7 +89,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
         if (!text) continue
 
         this._status = 'turn-running'
-        type PendingItem = { msg: SDKMessage; raw?: unknown }
+        type PendingItem = { msg: SDKMessage; raw?: unknown; rawContentType?: string }
 
         const pendingMessages: PendingItem[] = []
         let turnCompleted = false
@@ -111,11 +112,18 @@ export class GooseRuntimeSession implements IRuntimeSession {
           .then((result) => {
             const flushed = aggregator.flushAndDrain()
             for (const out of flushed.outputs) {
-              pendingMessages.push({ msg: out.msg, raw: out.raw })
+              pendingMessages.push({
+                msg: out.msg,
+                raw: out.raw,
+                rawContentType: 'aggregated_text',
+              })
             }
             const stopReason = (result as Record<string, unknown>).stopReason as string | undefined
             if (stopReason === 'cancelled') {
-              pendingMessages.push({ msg: toSDKMessage({ type: 'interrupted' }) })
+              pendingMessages.push({
+                msg: toSDKMessage({ type: 'interrupted' }),
+                rawContentType: 'sdk_message',
+              })
             } else if (stopReason === 'end_turn' || stopReason === 'max_turn_requests') {
               pendingMessages.push({
                 msg: toSDKMessage({
@@ -124,6 +132,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
                   text: 'Turn completed',
                   usage,
                 }),
+                rawContentType: 'sdk_message',
               })
             } else {
               pendingMessages.push({
@@ -133,6 +142,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
                   text: stopReason ?? 'unknown stop reason',
                   usage,
                 }),
+                rawContentType: 'error',
               })
             }
             turnCompleted = true
@@ -140,11 +150,16 @@ export class GooseRuntimeSession implements IRuntimeSession {
           .catch((err) => {
             const flushed = aggregator.flushAndDrain()
             for (const out of flushed.outputs) {
-              pendingMessages.push({ msg: out.msg, raw: out.raw })
+              pendingMessages.push({
+                msg: out.msg,
+                raw: out.raw,
+                rawContentType: 'aggregated_text',
+              })
             }
             const msg = err instanceof Error ? err.message : String(err)
             pendingMessages.push({
               msg: toSDKMessage({ type: 'result', status: 'error', text: msg }),
+              rawContentType: 'error',
             })
             turnCompleted = true
           })
@@ -162,10 +177,15 @@ export class GooseRuntimeSession implements IRuntimeSession {
                   reason: 'non_delta_flush',
                 },
                 msg,
+                rawContentType: 'aggregated_text',
               })
             } else {
-              // Non-delta: use original Goose update as raw (carried in batch.raw)
-              pendingMessages.push({ msg: toSDKMessage(batch.message), raw: batch.raw })
+              // Non-delta: use original Goose ACP update as raw (carried in batch.raw)
+              pendingMessages.push({
+                msg: toSDKMessage(batch.message),
+                raw: batch.raw,
+                rawContentType: 'durable_event',
+              })
             }
           }
           // Yield raw-only for each delta_chunk
@@ -181,7 +201,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
             yield {
               raw: item.raw ?? item.msg,
               normalized: [item.msg],
-              rawContentType: 'sdk_message',
+              rawContentType: (item.rawContentType ?? 'sdk_message') as RawContentType,
             }
           }
           if (turnCompleted) break
@@ -195,7 +215,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
         }
         while (pendingMessages.length > 0) {
           const item = pendingMessages.shift()!
-          yield { raw: item.raw ?? item.msg, normalized: [item.msg], rawContentType: 'sdk_message' }
+          yield {
+            raw: item.raw ?? item.msg,
+            normalized: [item.msg],
+            rawContentType: (item.rawContentType ?? 'sdk_message') as RawContentType,
+          }
         }
         if (this._status === 'turn-running') {
           this._status = 'idle'

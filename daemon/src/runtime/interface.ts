@@ -21,6 +21,7 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeCapabilities } from '../resources/interface'
+import type { RawContentType } from '../session/message-store/types'
 
 /** 默认 Runtime 能力声明（P2 接入 ResourceScope 后更新为 'attach-pid'） */
 export const DEFAULT_RUNTIME_CAPABILITIES: RuntimeCapabilities = {
@@ -101,7 +102,7 @@ export type RuntimeContextUsageResult =
 export interface RuntimeOutput {
   raw: unknown
   normalized: SDKMessage[]
-  rawContentType: string
+  rawContentType: RawContentType
 }
 
 // ─── Prompt 输入/输出类型 ───────────────────────────────────────
