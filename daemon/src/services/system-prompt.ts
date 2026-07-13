@@ -172,10 +172,9 @@ ${repoSection}
 
 ### Session 管理
 
-- \`beecodeai session list|get|messages|interrupt|close|abandon\` — Session 管理（list/get/messages 支持 --json）
-
-**监工场景**：用 \`session list\` 看同 task 下所有 session 状态，发现停滞/异常时用 \`interrupt\`/\`close\`/\`abandon\` 干预。
-**排查问题**：\`session get\` 拿到 \`store_path\`，用 sqlite3 直接读原始 SDK 消息排查。
+- \`beecodeai session list|get|messages|interrupt|close|abandon\` — Session 管理（低频场景，具体参数用 \`--help\` 查看）
+- 监工场景：查看同 task 下 session 状态，必要时干预异常 session。
+- 排查问题：获取工作目录和消息存储位置，按需排查。
 
 ### 其他工具
 
