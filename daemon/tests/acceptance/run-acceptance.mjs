@@ -81,6 +81,7 @@ const RUNTIME_AGENTS = [
   { runtime: 'kimicode', agentId: 'rt-kimicode' },
   { runtime: 'mimocode', agentId: 'rt-mimocode' },
   { runtime: 'qwencode', agentId: 'rt-qwencode' },
+  { runtime: 'pi', agentId: 'rt-pi' },
 ]
 
 // ─── 参数解析 ──────────────────────────────────────────────

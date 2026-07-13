@@ -22,6 +22,7 @@ export const RUNTIME_TYPES = [
   'mimocode',
   'qwencode',
   'kimicode',
+  'pi',
 ] as const
 export type RuntimeType = (typeof RUNTIME_TYPES)[number]
 

@@ -143,6 +143,13 @@ function getAgents(): AgentDef[] {
       providerId: 'acc-deepseek-anthropic',
       description: 'Acceptance test agent for QwenCode runtime',
     },
+    {
+      id: 'rt-pi',
+      displayName: 'Pi (acceptance)',
+      runtimeType: 'pi',
+      providerId: 'acc-deepseek-openai',
+      description: 'Acceptance test agent for Pi runtime',
+    },
   ]
 }
 
