@@ -3,18 +3,18 @@
  *
  * 整体：白色圆角卡片 + 投影，视觉上是一个整体
  * Row 1: 快捷操作药丸（分配 Agent / 关闭任务）+ 内联 Stage 选择器
- * Row 2: 图片预览区（有图片才显示，紧凑内嵌）
+ * Row 2: 附件预览区（图片缩略图 + 文件类型图标，紧凑内嵌）
  * Row 3: TipTap 编辑器（支持 @mention 内联 chip）
- * Row 4: 操作栏（📎 + @ 左侧 / 发送 右侧）
+ * Row 4: 操作栏（图片/文件/数据源 左侧 / 发送 右侧）
  */
 
 import {
   AtSign,
   Database,
   Flag,
-  Image,
   ImagePlus,
   Loader2,
+  Paperclip,
   Play,
   Send,
   X,
@@ -23,7 +23,11 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
-import { getAttachmentMarkdown } from '@/components/tasks/image-upload.js'
+import {
+  getAttachmentMarkdown,
+  getFileIcon,
+  truncateName,
+} from '@/components/tasks/attachment-upload.js'
 import { StageSelectorSheet } from '@/components/tasks/stage-selector-sheet.js'
 import { Button } from '@/components/ui'
 import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
@@ -31,7 +35,7 @@ import { cn } from '@/lib/utils.js'
 import { getClient } from '@/services/agent-client.js'
 import type { AgentConfig } from '@/services/agent-store.js'
 import type { StageConfig } from '@/services/stage-store.js'
-import { type TaskDraftImage, useTaskDraftStore } from '@/services/task-draft-store.js'
+import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
 
 interface TaskInputBarProps {
   taskId: string
@@ -67,6 +71,7 @@ export function TaskInputBar({
   stages = [],
   currentStage = null,
 }: TaskInputBarProps) {
+  const imageInputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<MentionEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
@@ -83,81 +88,116 @@ export function TaskInputBar({
 
   // 草稿 store
   const draftSelector = useCallback(
-    (s: { drafts: Record<string, { text: string; images: TaskDraftImage[] }> }) => s.drafts[taskId],
+    (s: { drafts: Record<string, { text: string; attachments: TaskDraftAttachment[] }> }) =>
+      s.drafts[taskId],
     [taskId],
   )
   const draftData = useTaskDraftStore(draftSelector)
   const input = draftData?.text ?? ''
-  const images = draftData?.images ?? []
+  const attachments = draftData?.attachments ?? []
   const setDraft = useTaskDraftStore((s) => s.setDraft)
   const clearDraft = useTaskDraftStore((s) => s.clearDraft)
 
   const handleInputChange = useCallback(
     (value: string) => {
-      setDraft(taskId, value, images)
+      setDraft(taskId, value, attachments)
     },
-    [taskId, images, setDraft],
+    [taskId, attachments, setDraft],
   )
 
   const handlePickImage = useCallback(() => {
+    imageInputRef.current?.click()
+  }, [])
+
+  const handlePickFile = useCallback(() => {
     fileInputRef.current?.click()
   }, [])
 
-  /** 上传文件列表，返回新增的 TaskDraftImage[] */
-  const uploadFiles = useCallback(async (files: File[]): Promise<TaskDraftImage[]> => {
-    const client = getClient()
-    if (!client) {
-      console.error('[TaskInputBar] No SDK client')
-      return []
-    }
-
-    const newImages: TaskDraftImage[] = []
-    for (const file of files) {
-      try {
-        const result = await client.upload.upload(file)
-        const previewData = await new Promise<string>((resolve) => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(reader.result as string)
-          reader.readAsDataURL(file)
-        })
-        newImages.push({
-          path: result.path,
-          name: file.name,
-          previewData,
-        })
-      } catch (err) {
-        console.error('[TaskInputBar] Upload failed:', err)
+  /** 上传文件列表，返回新增的 TaskDraftAttachment[] */
+  const uploadFiles = useCallback(
+    async (files: File[]): Promise<TaskDraftAttachment[]> => {
+      const client = getClient()
+      if (!client) {
+        console.error('[TaskInputBar] No SDK client')
+        return []
       }
-    }
-    return newImages
-  }, [])
+
+      const newAttachments: TaskDraftAttachment[] = []
+      const existingPaths = new Set(attachments.map((a) => a.path))
+      for (const file of files) {
+        try {
+          const result = await client.upload.upload(file)
+          // 去重
+          if (existingPaths.has(result.path)) continue
+          existingPaths.add(result.path)
+
+          const isImage = file.type.startsWith('image/')
+          const previewData = isImage
+            ? await new Promise<string>((resolve) => {
+                const reader = new FileReader()
+                reader.onload = () => resolve(reader.result as string)
+                reader.readAsDataURL(file)
+              })
+            : ''
+
+          newAttachments.push({
+            path: result.path,
+            name: file.name,
+            previewData,
+            type: isImage ? 'image' : 'file',
+          })
+        } catch (err) {
+          console.error('[TaskInputBar] Upload failed:', err)
+        }
+      }
+      return newAttachments
+    },
+    [attachments],
+  )
+
+  const handleImageChange = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = e.target.files
+      if (!files || files.length === 0) return
+
+      const newAttachments = await uploadFiles(Array.from(files))
+      if (newAttachments.length > 0) {
+        setDraft(taskId, input, [...attachments, ...newAttachments])
+      }
+
+      if (imageInputRef.current) {
+        imageInputRef.current.value = ''
+      }
+    },
+    [taskId, input, attachments, setDraft, uploadFiles],
+  )
 
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const files = e.target.files
       if (!files || files.length === 0) return
 
-      const newImages = await uploadFiles(Array.from(files))
-      if (newImages.length > 0) {
-        setDraft(taskId, input, [...images, ...newImages])
+      const newAttachments = await uploadFiles(Array.from(files))
+      if (newAttachments.length > 0) {
+        setDraft(taskId, input, [...attachments, ...newAttachments])
       }
 
       if (fileInputRef.current) {
         fileInputRef.current.value = ''
       }
     },
-    [taskId, input, images, setDraft, uploadFiles],
+    [taskId, input, attachments, setDraft, uploadFiles],
   )
 
-  const handleRemoveImage = useCallback(
+  const handleRemoveAttachment = useCallback(
     (path: string) => {
       setDraft(
         taskId,
         input,
-        images.filter((img) => img.path !== path),
+        attachments.filter((att) => att.path !== path),
       )
     },
-    [taskId, input, images, setDraft],
+    [taskId, input, attachments, setDraft],
   )
 
   // ── 粘贴图片 ──
@@ -181,12 +221,12 @@ export function TaskInputBar({
 
       // 有图片：阻止默认行为（避免粘贴到编辑器），上传图片
       e.preventDefault()
-      const newImages = await uploadFiles(imageFiles)
-      if (newImages.length > 0) {
-        setDraft(taskId, input, [...images, ...newImages])
+      const newAttachments = await uploadFiles(imageFiles)
+      if (newAttachments.length > 0) {
+        setDraft(taskId, input, [...attachments, ...newAttachments])
       }
     },
-    [taskId, input, images, setDraft, uploadFiles, sending],
+    [taskId, input, attachments, setDraft, uploadFiles, sending],
   )
 
   // ── 拖拽上传 ──
@@ -229,28 +269,27 @@ export function TaskInputBar({
       const files = e.dataTransfer?.files
       if (!files || files.length === 0) return
 
-      // 只处理图片文件
-      const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'))
-      if (imageFiles.length === 0) return
-
-      const newImages = await uploadFiles(imageFiles)
-      if (newImages.length > 0) {
-        setDraft(taskId, input, [...images, ...newImages])
+      // 处理所有拖放的文件
+      const dropFiles = Array.from(files)
+      const newAttachments = await uploadFiles(dropFiles)
+      if (newAttachments.length > 0) {
+        setDraft(taskId, input, [...attachments, ...newAttachments])
       }
     },
-    [taskId, input, images, setDraft, uploadFiles, sending],
+    [taskId, input, attachments, setDraft, uploadFiles, sending],
   )
 
   const handleSend = useCallback(() => {
     const text = input.trim()
-    if (!text && images.length === 0) return
+    if (!text && attachments.length === 0) return
     if (sending) return
 
     const attachmentMd = getAttachmentMarkdown(
-      images.map((img) => ({
-        path: img.path,
-        name: img.name,
-        previewUrl: img.previewData,
+      attachments.map((att) => ({
+        path: att.path,
+        name: att.name,
+        previewUrl: att.previewData,
+        type: att.type,
       })),
     )
     const content = [text, attachmentMd].filter(Boolean).join('\n\n')
@@ -258,7 +297,7 @@ export function TaskInputBar({
     onSend(content, selectedStage ?? undefined)
     clearDraft(taskId)
     setSelectedStage(null)
-  }, [taskId, input, images, sending, selectedStage, onSend, clearDraft])
+  }, [taskId, input, attachments, sending, selectedStage, onSend, clearDraft])
 
   const handleMentionPick = useCallback((item: PickerItem) => {
     editorRef.current?.insertMention(item.id)
@@ -283,9 +322,9 @@ export function TaskInputBar({
   const handleDataSourcePick = useCallback(
     (item: PickerItem) => {
       const text = `[@${item.label}](mention://data-source/${item.id})`
-      setDraft(taskId, input ? `${input} ${text}` : text, images)
+      setDraft(taskId, input ? `${input} ${text}` : text, attachments)
     },
-    [taskId, input, images, setDraft],
+    [taskId, input, attachments, setDraft],
   )
 
   const dataSourcePickerItems: PickerItem[] = dataSources.map((ds) => ({
@@ -301,7 +340,7 @@ export function TaskInputBar({
         // 选择新 stage：填充 autoComment
         const stage = stages.find((s) => s.id === stageId)
         if (stage?.autoComment) {
-          setDraft(taskId, stage.autoComment, images)
+          setDraft(taskId, stage.autoComment, attachments)
         }
       } else if (stageId === null) {
         // 清除 stage：同时清空编辑器中的 autoComment
@@ -311,7 +350,7 @@ export function TaskInputBar({
         }
       }
     },
-    [stages, taskId, images, setDraft, clearDraft, selectedStage, input],
+    [stages, taskId, attachments, setDraft, clearDraft, selectedStage, input],
   )
 
   const agentPickerItems: PickerItem[] = agents.map((agent) => ({
@@ -329,15 +368,22 @@ export function TaskInputBar({
   // Placeholder: 优先用选中 stage 的 autoComment，否则用默认文本
   const placeholder = selectedStageConfig?.autoComment ?? '输入指令...'
 
-  const hasImages = images.length > 0
+  const hasAttachments = attachments.length > 0
 
   return (
     <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>
-      {/* Hidden file input */}
+      {/* Hidden file inputs */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={handleImageChange}
+      />
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
         multiple
         className="hidden"
         onChange={handleFileChange}
@@ -358,8 +404,7 @@ export function TaskInputBar({
         {/* 拖拽视觉反馈：蓝色边框 + 半透明遮罩 */}
         {isDragging && (
           <div className="absolute inset-0 z-50 rounded-t-2xl border-2 border-primary border-dashed bg-primary/10 flex items-center justify-center gap-2 pointer-events-none">
-            <Image size={24} className="text-primary" />
-            <span className="text-[15px] font-medium text-primary">释放以添加图片</span>
+            <span className="text-[15px] font-medium text-primary">释放以添加图片或文件</span>
           </div>
         )}
         {/* Row 1: Quick action pills + 内联 Stage 选择器 */}
@@ -436,26 +481,47 @@ export function TaskInputBar({
         {/* Separator */}
         <div className="mx-4 h-px bg-[#F0F0F0]" />
 
-        {/* Row 2: Image preview strip (compact, inline) */}
-        {hasImages && (
+        {/* Row 2: Attachment preview strip (images + files, compact, inline) */}
+        {hasAttachments && (
           <>
             <div className="flex items-center gap-2 px-4 pt-3 pb-1 overflow-x-auto">
-              {images.map((img) => (
-                <div key={img.path} className="relative shrink-0 group">
-                  <img
-                    src={img.previewData}
-                    alt={img.name}
-                    className="w-16 h-16 object-cover rounded-xl border border-[#F0F0F0]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveImage(img.path)}
-                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm"
-                  >
-                    <X size={10} />
-                  </button>
-                </div>
-              ))}
+              {attachments.map((att) =>
+                att.type === 'image' ? (
+                  <div key={att.path} className="relative shrink-0 group">
+                    <img
+                      src={att.previewData}
+                      alt={att.name}
+                      className="w-16 h-16 object-cover rounded-xl border border-[#F0F0F0]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAttachment(att.path)}
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ) : (
+                  <div key={att.path} className="relative shrink-0 group">
+                    <div className="w-16 h-16 rounded-xl border border-[#F0F0F0] bg-[#F8F8F8] flex flex-col items-center justify-center gap-0.5 overflow-hidden">
+                      {(() => {
+                        const Icon = getFileIcon(att.name)
+                        return <Icon size={22} className="text-[#999]" />
+                      })()}
+                      <span className="text-[10px] text-[#666] leading-tight px-1 text-center truncate w-full">
+                        {truncateName(att.name)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAttachment(att.path)}
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ),
+              )}
             </div>
             <div className="mx-4 mt-1 h-px bg-[#F0F0F0]" />
           </>
@@ -487,6 +553,15 @@ export function TaskInputBar({
             </button>
             <button
               type="button"
+              onClick={handlePickFile}
+              disabled={sending}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
+              title="添加文件"
+            >
+              <Paperclip size={20} />
+            </button>
+            <button
+              type="button"
               onClick={() => setDataSourcePickerOpen(true)}
               disabled={sending}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
@@ -496,11 +571,11 @@ export function TaskInputBar({
             </button>
           </div>
           <Button
-            variant={input.trim() || hasImages ? 'primary' : 'secondary'}
+            variant={input.trim() || hasAttachments ? 'primary' : 'secondary'}
             size="icon"
             className="shrink-0 rounded-full h-10 w-10"
             onClick={handleSend}
-            disabled={(!input.trim() && !hasImages) || sending}
+            disabled={(!input.trim() && !hasAttachments) || sending}
             title="发送"
           >
             {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}

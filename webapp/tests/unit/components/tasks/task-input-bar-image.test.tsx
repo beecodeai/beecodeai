@@ -128,8 +128,8 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     expect(mockUpload).toHaveBeenCalledTimes(1)
     await waitFor(() => {
       const d = useTaskDraftStore.getState().drafts.t1
-      expect(d?.images).toHaveLength(1)
-      expect(d?.images[0]?.path).toBe('20260702/u.png')
+      expect(d?.attachments).toHaveLength(1)
+      expect(d?.attachments[0]?.path).toBe('20260702/u.png')
     })
   })
 
@@ -212,12 +212,12 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
 
     expect(mockUpload).toHaveBeenCalledTimes(1)
     await waitFor(() => {
-      expect(useTaskDraftStore.getState().drafts.t1?.images).toHaveLength(1)
+      expect(useTaskDraftStore.getState().drafts.t1?.attachments).toHaveLength(1)
     })
     expect(card.querySelector('.text-primary')).toBeNull()
   })
 
-  it('drop 非图片文件 → 不触发 upload', async () => {
+  it('drop 非图片文件 → 也触发 upload', async () => {
     render(<TaskInputBar {...PROPS} />)
     const pdf = fn('doc.pdf', 'application/pdf')
     const card = document.querySelector(CARD)!
@@ -225,7 +225,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     await act(async () => {
       drag(card, 'drop', dt([pdf]))
     })
-    expect(mockUpload).not.toHaveBeenCalled()
+    expect(mockUpload).toHaveBeenCalledTimes(1)
   })
 
   it('sending=true → drop 跳过', async () => {
