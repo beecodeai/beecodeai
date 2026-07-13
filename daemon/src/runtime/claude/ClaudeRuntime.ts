@@ -30,6 +30,19 @@ export class ClaudeRuntime implements IRuntime {
   readonly name = 'Claude Code'
   readonly capabilities = CLAUDE_CAPABILITIES
 
+  async getVersion(): Promise<string | undefined> {
+    try {
+      const { exec } = await import('node:child_process')
+      const { promisify } = await import('node:util')
+      const execAsync = promisify(exec)
+      const { stdout } = await execAsync('claude --version')
+      const match = stdout.match(/(\d+\.\d+\.\d+)/)
+      return match?.[1]
+    } catch {
+      return undefined
+    }
+  }
+
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // Claude SDK 深度配置由 buildAgentSdkOptions 构建（Claude 专有）
     const options = await buildAgentSdkOptions(
