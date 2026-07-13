@@ -160,10 +160,12 @@ vi.mock('../../src/session/registry-instance.js', () => ({
 }))
 
 // task events
+vi.mock('../../src/handlers/task-event-query.js', () => ({
+  listTaskEvents: vi.fn(() => []),
+}))
 vi.mock('../../src/handlers/task-event.js', () => ({
   handleTaskEvent: vi.fn(),
   handleTaskEventSync: vi.fn(),
-  listTaskEvents: vi.fn(() => []),
 }))
 
 // broadcast
