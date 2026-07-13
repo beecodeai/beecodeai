@@ -8,10 +8,18 @@
  * converter-v2 的 turnEnded 判定。
  */
 
-import { describe, expect, it } from 'vitest'
-import type { RuntimeInput, RuntimeOutput } from '../../../src/runtime/interface'
+import { describe, expect, it, vi } from 'vitest'
+import type {
+  IRuntimeSession,
+  PromptResult,
+  RuntimeInput,
+  RuntimeOutput,
+} from '../../../src/runtime/interface'
 import { convertV2Event } from '../../../src/runtime/opencode/converter-v2'
 import { TurnOrientedSession } from '../../../src/runtime/shared/turn-oriented-session'
+import type { RuntimeMessage } from '../../../src/runtime/types'
+import { toSDKMessage } from '../../../src/runtime/types'
+import { LongLivedSession } from '../../../src/session/sdk-adapter'
 
 // ─── 测试用 session 子类 ─────────────────────────────────────
 
@@ -63,7 +71,8 @@ class TestSession extends TurnOrientedSession {
       this.markTurnEnded()
     }
     if (result.messages.length > 0) {
-      this.pushOutput({ raw: event, normalized: result.messages })
+      const sdkMessages = result.messages.map((m) => toSDKMessage(m))
+      this.pushOutput({ raw: event, normalized: sdkMessages })
     }
     return result
   }
@@ -83,9 +92,10 @@ class TestSession extends TurnOrientedSession {
       this.markTurnEnded()
     }
     if (result.messages.length > 0) {
+      const sdkMessages = result.messages.map((m) => toSDKMessage(m))
       this.pushOutput({
         raw: { type: 'session.next.step.failed', data },
-        normalized: result.messages,
+        normalized: sdkMessages,
       })
     }
     return result
@@ -222,5 +232,81 @@ describe('Turn 生命周期 + Steer 路由', () => {
     await s.close()
     const result = await s.prompt({ text: 'too late', isResume: false } as RuntimeInput)
     expect(result.disposition).toBe('dropped')
+  })
+})
+
+// ─── LongLivedSession result 消息契约（OpenCode V2 回归）──────────
+//
+// 验证 OpenCode V2 converter 产出的 RuntimeMessage 经 toSDKMessage 转换后，
+// LongLivedSession 能正确识别 subtype/is_error 并触发正确的 onTurnEnd 状态。
+
+function makeMockSession(outputs: RuntimeOutput[]): IRuntimeSession {
+  return {
+    sessionId: 'mock-sid',
+    async *messages() {
+      for (const o of outputs) yield o
+    },
+    async prompt(_input: RuntimeInput): Promise<PromptResult> {
+      return { disposition: 'started-turn' }
+    },
+    async interrupt() {},
+    async close() {},
+  }
+}
+
+describe('LongLivedSession result 消息契约', () => {
+  it('toSDKMessage 转换后 → onTurnEnd(completed)', async () => {
+    const onTurnEnd = vi.fn()
+    const rm: RuntimeMessage = { type: 'result', status: 'success', text: 'Turn completed' }
+    const sdkMsg = toSDKMessage(rm)
+
+    const mock = makeMockSession([{ raw: {}, normalized: [sdkMsg] }])
+    const lls = new LongLivedSession({
+      sessionId: 'test',
+      runtimeSession: mock,
+      events: { onTurnEnd: (info) => onTurnEnd(info) },
+    })
+
+    lls.start()
+    await vi.waitFor(() => expect(onTurnEnd).toHaveBeenCalled(), { timeout: 1000 })
+
+    expect(onTurnEnd).toHaveBeenCalledWith({ status: 'completed' })
+  })
+
+  it('RuntimeMessage.result(status:success) → subtype:success + is_error:false', () => {
+    const rm: RuntimeMessage = { type: 'result', status: 'success', text: 'Turn completed' }
+    const sdk = toSDKMessage(rm) as { type: string; subtype?: string; is_error?: boolean }
+    expect(sdk.type).toBe('result')
+    expect(sdk.subtype).toBe('success')
+    expect(sdk.is_error).toBe(false)
+  })
+
+  it('RuntimeMessage.result(status:error) → subtype:error_during_execution + is_error:true', () => {
+    const rm: RuntimeMessage = { type: 'result', status: 'error', text: 'API failed' }
+    const sdk = toSDKMessage(rm) as { type: string; subtype?: string; is_error?: boolean }
+    expect(sdk.type).toBe('result')
+    expect(sdk.subtype).toBe('error_during_execution')
+    expect(sdk.is_error).toBe(true)
+  })
+
+  it('未转换的 RuntimeMessage（旧实现）→ onTurnEnd(turn-error)', async () => {
+    const onTurnEnd = vi.fn()
+    // 模拟旧 OpenCode V2 行为：直接把 RuntimeMessage 当 SDKMessage 塞进 normalized
+    const brokenOutput: RuntimeOutput = {
+      raw: {},
+      normalized: [{ type: 'result', status: 'success', text: 'Turn completed' } as never],
+    }
+
+    const mock = makeMockSession([brokenOutput])
+    const lls = new LongLivedSession({
+      sessionId: 'test',
+      runtimeSession: mock,
+      events: { onTurnEnd: (info) => onTurnEnd(info) },
+    })
+
+    lls.start()
+    await vi.waitFor(() => expect(onTurnEnd).toHaveBeenCalled(), { timeout: 1000 })
+
+    expect(onTurnEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'turn-error' }))
   })
 })
