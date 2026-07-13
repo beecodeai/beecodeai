@@ -1,0 +1,49 @@
+/**
+ * runtime 子命令组 — Runtime 管理
+ *
+ * beecodeai runtime list-models --runtime-type <type>
+ */
+
+import type { Command } from 'commander'
+import { formatTable } from '../formatter'
+import { apiCall, output, withErrorHandling } from '../shared'
+
+const MODEL_LIST_COLUMNS = [
+  { header: 'VALUE', key: 'value', format: (v: unknown) => (v ? String(v) : '(默认)') },
+  { header: 'NAME', key: 'displayName' },
+  { header: 'DESCRIPTION', key: 'description', format: (v: unknown) => String(v ?? '') },
+]
+
+export function registerRuntimeCommands(program: Command): void {
+  const rt = program.command('runtime').description('Runtime 管理')
+
+  // runtime list-models
+  rt.command('list-models')
+    .description('列出 Runtime 内置模型')
+    .requiredOption(
+      '--runtime-type <type>',
+      'Runtime 类型（claude | codebuddy | kimicode | opencode）',
+    )
+    .action(
+      withErrorHandling(async (opts: { runtimeType: string }) => {
+        const result = await apiCall('runtime/listModels', { runtime_type: opts.runtimeType })
+        output(result, (data) => {
+          const d = data as Record<string, unknown>
+          if (!d.supported) {
+            console.log(`Runtime "${opts.runtimeType}" 不支持内置模型`)
+            return
+          }
+          if (!d.loggedIn) {
+            console.log(`Runtime "${opts.runtimeType}" 未登录，请先登录后使用内置模型`)
+            return
+          }
+          const models = d.models as Record<string, unknown>[]
+          if (models.length === 0) {
+            console.log(d.emptyMessage || '(无模型)')
+            return
+          }
+          formatTable(models, MODEL_LIST_COLUMNS)
+        })
+      }),
+    )
+}

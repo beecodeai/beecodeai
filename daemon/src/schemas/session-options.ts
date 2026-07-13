@@ -62,22 +62,6 @@ export const WireForkSessionOptionsSchema = z.object({
 
 export type WireForkSessionOptions = z.infer<typeof WireForkSessionOptionsSchema>
 
-// WireSubagentMessagesOptions
-export const WireSubagentMessagesOptionsSchema = z.object({
-  dir: z.string().optional(),
-  limit: z.number().optional(),
-  offset: z.number().optional(),
-})
-
-export type WireSubagentMessagesOptions = z.infer<typeof WireSubagentMessagesOptionsSchema>
-
-// WireListSubagentsOptions (新增，对齐 SDK ListSubagentsOptions)
-export const WireListSubagentsOptionsSchema = z.object({
-  dir: z.string().optional(),
-})
-
-export type WireListSubagentsOptions = z.infer<typeof WireListSubagentsOptionsSchema>
-
 // ─── ConnectionStatus ────────────────────────────────────────────────
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting'

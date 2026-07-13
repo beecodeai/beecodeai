@@ -61,10 +61,6 @@ export const Methods = {
     getContextUsage: 'session/getContextUsage',
     gitStatus: 'session/gitStatus',
   },
-  subagent: {
-    list: 'subagent/list',
-    getMessages: 'subagent/getMessages',
-  },
   collection: {
     list: 'collection/list',
     get: 'collection/get',
@@ -100,7 +96,6 @@ export type MethodPath =
   | (typeof Methods.task)[keyof typeof Methods.task]
   | (typeof Methods.comment)[keyof typeof Methods.comment]
   | (typeof Methods.session)[keyof typeof Methods.session]
-  | (typeof Methods.subagent)[keyof typeof Methods.subagent]
   | (typeof Methods.collection)[keyof typeof Methods.collection]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
   | (typeof Methods.stage)[keyof typeof Methods.stage]

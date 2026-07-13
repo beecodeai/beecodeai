@@ -2,12 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HandlerCtx } from '../../src/rpc'
 import type { SessionRegistry } from '../../src/session/registry'
 
-// Mock SDK session functions
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
-  listSubagents: vi.fn(),
-  getSubagentMessages: vi.fn(),
-}))
-
 // Mock database
 const mockDb = {}
 vi.mock('../../src/db/database', () => ({

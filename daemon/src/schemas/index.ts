@@ -179,21 +179,17 @@ export type {
   ConnectionStatus,
   WireForkSessionOptions,
   WireListSessionsOptions,
-  WireListSubagentsOptions,
   WireSessionInfoOptions,
   WireSessionMessagesOptions,
   WireSessionMutationOptions,
-  WireSubagentMessagesOptions,
 } from './session-options'
 export {
   ActiveSessionInfoSchema,
   WireForkSessionOptionsSchema,
   WireListSessionsOptionsSchema,
-  WireListSubagentsOptionsSchema,
   WireSessionInfoOptionsSchema,
   WireSessionMessagesOptionsSchema,
   WireSessionMutationOptionsSchema,
-  WireSubagentMessagesOptionsSchema,
 } from './session-options'
 
 // ─── Projects ──────────────────────────────────────────────────────────

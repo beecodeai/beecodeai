@@ -15,17 +15,14 @@ import type {
   ProjectResponse,
   SDKSessionInfo,
   SDKUserMessage,
-  SessionMessage,
   StatusResponse,
   UpdateAgentParams,
   UpdateProjectParams,
   WireForkSessionOptions,
   WireListSessionsOptions,
-  WireListSubagentsOptions,
   WireSessionInfoOptions,
   WireSessionMessagesOptions,
   WireSessionMutationOptions,
-  WireSubagentMessagesOptions,
 } from '../schemas/index'
 import { HttpClient, HttpTransportError } from './http-transport'
 import type { Logger } from './logger'
@@ -178,18 +175,6 @@ export class SdkClientImpl {
     options?: WireSessionMutationOptions,
   ): Promise<void> {
     return this.wireClient.tagSession(sessionId, tag, options)
-  }
-
-  async listSubagents(sessionId: string, options?: WireListSubagentsOptions): Promise<string[]> {
-    return this.wireClient.listSubagents(sessionId, options)
-  }
-
-  async getSubagentMessages(
-    sessionId: string,
-    agentId: string,
-    options?: WireSubagentMessagesOptions,
-  ): Promise<SessionMessage[]> {
-    return this.wireClient.getSubagentMessages(sessionId, agentId, options)
   }
 
   // ─── Status ─────────────────────────────────────────────────────────

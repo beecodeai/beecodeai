@@ -13,11 +13,15 @@
 
 import { Command } from 'commander'
 import { registerAgentCommands } from './commands/agent'
+import { registerCollectionCommands } from './commands/collection'
 import { registerCommentCommands } from './commands/comment'
 import { registerConfigCommands } from './commands/config'
 import { registerDaemonCommands } from './commands/daemon'
+import { registerDataSourceCommands } from './commands/data-source'
 import { registerInternalCommands } from './commands/internal'
+import { registerModelProviderCommands } from './commands/model-provider'
 import { registerRepoCommands } from './commands/repo'
+import { registerRuntimeCommands } from './commands/runtime'
 import { registerStageCommands } from './commands/stage'
 import { registerTaskCommands } from './commands/task'
 import { registerUploadCommands } from './commands/upload'
@@ -39,6 +43,10 @@ registerAgentCommands(program)
 registerStageCommands(program)
 registerUploadCommands(program)
 registerConfigCommands(program)
+registerDataSourceCommands(program)
+registerModelProviderCommands(program)
+registerCollectionCommands(program)
+registerRuntimeCommands(program)
 registerInternalCommands(program)
 
 // 默认行为：无参数时启动 daemon
