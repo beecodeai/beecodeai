@@ -111,35 +111,22 @@ export async function claimAndOccupyWorkloadDir(heavyRoot: string, name: string)
   const cgroupPath = join(heavyRoot, name)
   const pid = String(process.pid)
 
-  // Step 1: 非递归 mkdir 作为原子 claim
+  // 非递归 mkdir：成功者独占，EEXIST 一律拒绝（fail-closed）。
+  // 不做 stale 清理——在两个系统调用之间（mkdir→write PID）存在不可消除的竞态窗口：
+  // 第二个调用者可能看到空目录并 rmdir 后重建，导致重复启动。
+  // stale 目录由用户显式 `heavy stop <name>` 清理。
   try {
     await mkdir(cgroupPath)
-    // Step 2: 立即写入 PID（与 mkdir 同 async tick，消除并发窗口）
     await writeFile(join(cgroupPath, 'cgroup.procs'), pid)
     return cgroupPath
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-  }
-
-  // EEXIST → 检查是否有活进程
-  if (await hasLiveProcesses(cgroupPath)) {
-    throw new Error(`heavy workload "${name}" 已在运行中，先 stop 再重试`)
-  }
-
-  // 无活进程 → 尝试清理 stale 目录
-  try {
-    await rmdir(cgroupPath)
-  } catch {
-    throw new Error(`heavy workload "${name}" 目录残留且无法清理，请手动检查`)
-  }
-
-  // 清理后重试：mkdir + occupy
-  try {
-    await mkdir(cgroupPath)
-    await writeFile(join(cgroupPath, 'cgroup.procs'), pid)
-    return cgroupPath
-  } catch {
-    throw new Error(`heavy workload "${name}" 创建失败（并发冲突）`)
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+      if (await hasLiveProcesses(cgroupPath)) {
+        throw new Error(`heavy workload "${name}" 已在运行中，先 stop 再重试`)
+      }
+      throw new Error(`heavy workload "${name}" 目录已存在但无活进程，请先 heavy stop ${name} 清理`)
+    }
+    throw e
   }
 }
 

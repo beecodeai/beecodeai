@@ -98,13 +98,11 @@ describe('claimAndOccupyWorkloadDir — 原子 claim + PID occupy', () => {
     await expect(claimAndOccupyWorkloadDir(heavyRoot, 'test-vm')).rejects.toThrow('已在运行中')
   })
 
-  it('stale 目录（无活进程）→ 自动清理并重试', async () => {
+  it('stale 目录（无活进程）→ 拒绝并要求显式 stop', async () => {
     await mkdir(join(heavyRoot, 'test-vm'))
-    const path = await claimAndOccupyWorkloadDir(heavyRoot, 'test-vm')
-    expect(path).toBe(join(heavyRoot, 'test-vm'))
-    // PID 已写入
-    const procs = await readFile(join(path, 'cgroup.procs'), 'utf-8')
-    expect(procs.trim()).toBe(String(process.pid))
+    // 不写 cgroup.procs → 无活进程
+    // fail-closed：stale 目录不自动清理，需用户显式 heavy stop
+    await expect(claimAndOccupyWorkloadDir(heavyRoot, 'test-vm')).rejects.toThrow('请先 heavy stop')
   })
 
   it('并发：恰好一个 claimant 成功', async () => {
