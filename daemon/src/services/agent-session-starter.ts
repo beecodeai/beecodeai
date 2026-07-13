@@ -14,7 +14,6 @@ import type { RepoRow } from '../db/repos'
 import { getRepo } from '../db/repos'
 import { createSession, listSessions, updateSessionWorkdir } from '../db/sessions'
 import { getTask } from '../db/tasks'
-import { broadcastSessionCreated } from '../handlers/broadcast'
 import type { SessionRegistry } from '../session/registry'
 import { collectTaskDataSourceIds } from './data-source-collection'
 import { materializeDataSources } from './data-source-materializer'
@@ -36,6 +35,10 @@ export type PrepareErrorReporter = (taskId: string, errors: string[]) => Promise
 
 /** ensureSessionOpen 的函数签名，由调用方注入以避免本模块对 session-lifecycle 的静态依赖 */
 export type EnsureOpenFn = (registry: SessionRegistry, sessionId: string) => Promise<void>
+
+/** broadcastSessionCreated 的函数签名，由调用方注入以避免本模块对 handlers/broadcast 的静态依赖 */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type BroadcastCreatedFn = (sessionRow: any) => void
 
 /**
  * Prepare workdir + 调度启动 Agent（不写 system comment）。
@@ -129,6 +132,7 @@ export async function ensureAgentSessionStarted(
   taskId: string,
   agentId: string,
   ensureOpen: EnsureOpenFn,
+  broadcastCreated: BroadcastCreatedFn,
   opts?: { onPrepareErrors?: PrepareErrorReporter },
 ): Promise<AgentSessionResult> {
   // 1. 检查已有活跃 session（幂等保护）
@@ -186,7 +190,7 @@ export async function ensureAgentSessionStarted(
 
   // 注册占位 entry + 广播
   registry.registerPlaceholder(session.id)
-  broadcastSessionCreated(toSessionRowOut(registry, session))
+  broadcastCreated(toSessionRowOut(registry, session))
 
   // 物化 data sources
   const allDsIds = collectTaskDataSourceIds(db, taskId)

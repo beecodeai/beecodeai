@@ -217,6 +217,7 @@ describe('reopenClosedSessionsForTask（abandoned 恢复）', () => {
       TASK_ID,
       'agent-a',
       expect.any(Function),
+      expect.any(Function),
     )
   })
 

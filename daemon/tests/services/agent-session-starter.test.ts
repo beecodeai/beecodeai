@@ -81,10 +81,12 @@ function makeSessionRow(overrides: Record<string, unknown> = {}) {
 
 describe('ensureAgentSessionStarted', () => {
   let ensureOpen: ReturnType<typeof vi.fn>
+  let broadcastCreated: ReturnType<typeof vi.fn>
   let reg: SessionRegistry
 
   beforeEach(() => {
     ensureOpen = vi.fn().mockResolvedValue(undefined)
+    broadcastCreated = vi.fn()
     reg = makeRegistry()
     mockListSessions.mockReset()
     mockGetTask.mockReset()
@@ -124,7 +126,14 @@ describe('ensureAgentSessionStarted', () => {
 
     mockListSessions.mockReturnValue([makeSessionRow({ id: 's-active' })])
 
-    const result = await ensureAgentSessionStarted(reg, {} as never, TASK_ID, AGENT_ID, ensureOpen)
+    const result = await ensureAgentSessionStarted(
+      reg,
+      {} as never,
+      TASK_ID,
+      AGENT_ID,
+      ensureOpen,
+      broadcastCreated,
+    )
 
     expect(result.sessionId).toBe('s-active')
     expect(ensureOpen).not.toHaveBeenCalled()
@@ -133,7 +142,14 @@ describe('ensureAgentSessionStarted', () => {
   it('DB active session without registry entry → calls ensureOpen to recover', async () => {
     mockListSessions.mockReturnValue([makeSessionRow({ id: 's-active' })])
 
-    const result = await ensureAgentSessionStarted(reg, {} as never, TASK_ID, AGENT_ID, ensureOpen)
+    const result = await ensureAgentSessionStarted(
+      reg,
+      {} as never,
+      TASK_ID,
+      AGENT_ID,
+      ensureOpen,
+      broadcastCreated,
+    )
 
     expect(result.sessionId).toBe('s-active')
     expect(ensureOpen).toHaveBeenCalledWith(reg, 's-active')
@@ -144,7 +160,14 @@ describe('ensureAgentSessionStarted', () => {
       makeSessionRow({ id: 's-closed', ended_at: 1000, ended_reason: 'closed' }),
     ])
 
-    const result = await ensureAgentSessionStarted(reg, {} as never, TASK_ID, AGENT_ID, ensureOpen)
+    const result = await ensureAgentSessionStarted(
+      reg,
+      {} as never,
+      TASK_ID,
+      AGENT_ID,
+      ensureOpen,
+      broadcastCreated,
+    )
 
     expect(ensureOpen).toHaveBeenCalledWith(reg, 's-closed')
     expect(result.sessionId).toBe('s-closed')
@@ -155,7 +178,14 @@ describe('ensureAgentSessionStarted', () => {
       makeSessionRow({ id: 's-abandoned', ended_at: 1000, ended_reason: 'abandoned' }),
     ])
 
-    const result = await ensureAgentSessionStarted(reg, {} as never, TASK_ID, AGENT_ID, ensureOpen)
+    const result = await ensureAgentSessionStarted(
+      reg,
+      {} as never,
+      TASK_ID,
+      AGENT_ID,
+      ensureOpen,
+      broadcastCreated,
+    )
 
     // 新建了 session
     expect(mockCreateSession).toHaveBeenCalled()
@@ -163,14 +193,25 @@ describe('ensureAgentSessionStarted', () => {
   })
 
   it('no session history → creates new session', async () => {
-    const result = await ensureAgentSessionStarted(reg, {} as never, TASK_ID, AGENT_ID, ensureOpen)
+    const result = await ensureAgentSessionStarted(
+      reg,
+      {} as never,
+      TASK_ID,
+      AGENT_ID,
+      ensureOpen,
+      broadcastCreated,
+    )
 
     expect(mockCreateSession).toHaveBeenCalled()
-    expect(mockBroadcastSessionCreated).toHaveBeenCalled()
+    expect(broadcastCreated).toHaveBeenCalled()
     expect(result.sessionId).toBe('new-s1')
   })
 
-  it('onPrepareErrors callback is registered for background prepare', async () => {
+  it('onPrepareErrors callback is invoked with prepare errors (background)', async () => {
+    // Mock prepareWorkdirForAgent 返回错误，验证 onPrepareErrors 被异步调用
+    const { prepareWorkdirForAgent } = await import('../../src/services/workdir')
+    vi.mocked(prepareWorkdirForAgent).mockResolvedValue(['clone failed: disk full'])
+
     const onPrepareErrors = vi.fn().mockResolvedValue(undefined)
 
     const result = await ensureAgentSessionStarted(
@@ -179,13 +220,17 @@ describe('ensureAgentSessionStarted', () => {
       TASK_ID,
       AGENT_ID,
       ensureOpen,
-      {
-        onPrepareErrors,
-      },
+      broadcastCreated,
+      { onPrepareErrors },
     )
 
     expect(result.sessionId).toBe('new-s1')
-    // onPrepareErrors 被记录在闭包中，后台 prepare 完成后异步调用
-    // 此处验证非阻塞返回即可
+    // prepare 在后台 async IIFE 中执行，等待 microtask 完成
+    await new Promise((r) => setTimeout(r, 20))
+
+    expect(onPrepareErrors).toHaveBeenCalledWith(
+      TASK_ID,
+      expect.arrayContaining(['clone failed: disk full']),
+    )
   })
 })

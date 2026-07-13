@@ -9,6 +9,7 @@
 import type { DrizzleDb } from '../db/database'
 import { listSessions } from '../db/sessions'
 import { getTask } from '../db/tasks'
+import { broadcastSessionCreated } from '../handlers/broadcast'
 import type { TaskEvent } from '../schemas/task-events'
 import { ensureAgentSessionStarted } from '../services/agent-session-starter'
 import { ensureSessionOpen } from '../services/session-lifecycle'
@@ -116,7 +117,14 @@ function reopenClosedSessionsForTask(
 
   // 批量重建 abandoned agent 的 session（fire-and-forget，不写 system comment）
   for (const agentId of agentsToRestart) {
-    void ensureAgentSessionStarted(registry, db, taskId, agentId, ensureSessionOpen).catch((e) => {
+    void ensureAgentSessionStarted(
+      registry,
+      db,
+      taskId,
+      agentId,
+      ensureSessionOpen,
+      broadcastSessionCreated,
+    ).catch((e) => {
       console.error(`[task-event] Failed to create new session for abandoned agent ${agentId}:`, e)
     })
   }

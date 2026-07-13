@@ -11,6 +11,7 @@
 
 import type { DrizzleDb } from '../db/database'
 import type { RepoRow } from '../db/repos'
+import { broadcastSessionCreated } from '../handlers/broadcast'
 import type { SessionRegistry } from '../session/registry'
 import { ensureAgentSessionStarted, prepareAndStartAgent } from './agent-session-starter'
 import { ensureSessionOpen } from './session-lifecycle'
@@ -82,8 +83,14 @@ export async function ensureAgentSessionsStarted(
   opts?: { onPrepareErrors?: PrepareErrorReporter },
 ): Promise<void> {
   for (const agentId of agentIds) {
-    await ensureAgentSessionStarted(registry, db, taskId, agentId, ensureSessionOpen, {
-      onPrepareErrors: opts?.onPrepareErrors,
-    })
+    await ensureAgentSessionStarted(
+      registry,
+      db,
+      taskId,
+      agentId,
+      ensureSessionOpen,
+      broadcastSessionCreated,
+      { onPrepareErrors: opts?.onPrepareErrors },
+    )
   }
 }
