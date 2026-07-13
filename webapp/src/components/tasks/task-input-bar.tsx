@@ -66,6 +66,7 @@ export function TaskInputBar({
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
   const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
+  const [isUploading, setIsUploading] = useState(false)
 
   // 选中的 Stage（用于本次评论，不立即生效）
   const [selectedStage, setSelectedStage] = useState<string | null>(null)
@@ -259,13 +260,15 @@ export function TaskInputBar({
             onAttachmentsChange={handleAttachmentsChange}
             disabled={sending}
             allowedCategories={['agent', 'data-source']}
+            onTriggerMention={() => setMentionPickerOpen(true)}
+            onUploadingChange={setIsUploading}
           >
             <Button
               variant={input.trim() || hasAttachments ? 'primary' : 'secondary'}
               size="icon"
               className="shrink-0 rounded-full h-10 w-10"
               onClick={handleSend}
-              disabled={(!input.trim() && !hasAttachments) || sending}
+              disabled={(!input.trim() && !hasAttachments) || sending || isUploading}
               title="发送"
             >
               {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}

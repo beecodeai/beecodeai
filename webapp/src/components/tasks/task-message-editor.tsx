@@ -14,6 +14,7 @@
 
 import { Database, ImagePlus, Loader2, Paperclip, X } from 'lucide-react'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
@@ -43,6 +44,10 @@ export interface TaskMessageEditorProps {
   allowedCategories?: ('agent' | 'data-source')[]
   /** Rendered on the right side of the action bar (e.g., Send button) */
   children?: React.ReactNode
+  /** Called when user types @ in the editor (for Agent picker trigger) */
+  onTriggerMention?: () => void
+  /** Called when uploading state changes (for parent to disable send/submit) */
+  onUploadingChange?: (uploading: boolean) => void
 }
 
 export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEditorProps>(
@@ -56,6 +61,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       disabled = false,
       allowedCategories,
       children,
+      onTriggerMention,
+      onUploadingChange,
     },
     ref,
   ) {
@@ -68,6 +75,17 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     attachmentsRef.current = attachments
 
     const [uploading, setUploading] = useState(false)
+    const uploadingRef = useRef(uploading)
+    uploadingRef.current = uploading
+
+    // Wrap setUploading to also notify parent
+    const setUploadingState = useCallback(
+      (v: boolean) => {
+        setUploading(v)
+        onUploadingChange?.(v)
+      },
+      [onUploadingChange],
+    )
     const [dataSourcePickerOpen, setDataSourcePickerOpen] = useState(false)
     const [dataSources, setDataSources] = useState<DataSourceResponse[]>([])
 
@@ -92,11 +110,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const uploadFiles = useCallback(async (files: File[]): Promise<TaskDraftAttachment[]> => {
       const client = getClient()
       if (!client) {
-        console.error('[TaskMessageEditor] No SDK client')
+        toast.error('上传服务未就绪，请稍后重试')
         return []
       }
 
       const newAttachments: TaskDraftAttachment[] = []
+      const failedNames: string[] = []
       for (const file of files) {
         try {
           const result = await client.upload.upload(file)
@@ -118,8 +137,18 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           })
         } catch (err) {
           console.error('[TaskMessageEditor] Upload failed:', err)
+          failedNames.push(file.name)
         }
       }
+
+      if (failedNames.length > 0) {
+        toast.error(
+          failedNames.length === 1
+            ? `${failedNames[0]} 上传失败`
+            : `${failedNames.length} 个文件上传失败`,
+        )
+      }
+
       return newAttachments
     }, [])
 
@@ -136,20 +165,20 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         const files = e.target.files
         if (!files || files.length === 0) return
 
-        setUploading(true)
+        setUploadingState(true)
         try {
           const newAttachments = await uploadFiles(Array.from(files))
           if (newAttachments.length > 0) {
             onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
           }
         } finally {
-          setUploading(false)
+          setUploadingState(false)
           if (imageInputRef.current) {
             imageInputRef.current.value = ''
           }
         }
       },
-      [uploadFiles, onAttachmentsChange],
+      [uploadFiles, onAttachmentsChange, setUploadingState],
     )
 
     const handleFileChange = useCallback(
@@ -157,20 +186,20 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         const files = e.target.files
         if (!files || files.length === 0) return
 
-        setUploading(true)
+        setUploadingState(true)
         try {
           const newAttachments = await uploadFiles(Array.from(files))
           if (newAttachments.length > 0) {
             onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
           }
         } finally {
-          setUploading(false)
+          setUploadingState(false)
           if (fileInputRef.current) {
             fileInputRef.current.value = ''
           }
         }
       },
-      [uploadFiles, onAttachmentsChange],
+      [uploadFiles, onAttachmentsChange, setUploadingState],
     )
 
     const handleRemoveAttachment = useCallback(
@@ -200,17 +229,17 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         if (imageFiles.length === 0) return
 
         e.preventDefault()
-        setUploading(true)
+        setUploadingState(true)
         try {
           const newAttachments = await uploadFiles(imageFiles)
           if (newAttachments.length > 0) {
             onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
           }
         } finally {
-          setUploading(false)
+          setUploadingState(false)
         }
       },
-      [disabled, uploading, uploadFiles, onAttachmentsChange],
+      [disabled, uploading, uploadFiles, onAttachmentsChange, setUploadingState],
     )
 
     // ── Drag & Drop ──
@@ -254,17 +283,17 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         const files = e.dataTransfer?.files
         if (!files || files.length === 0) return
 
-        setUploading(true)
+        setUploadingState(true)
         try {
           const newAttachments = await uploadFiles(Array.from(files))
           if (newAttachments.length > 0) {
             onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
           }
         } finally {
-          setUploading(false)
+          setUploadingState(false)
         }
       },
-      [disabled, uploading, uploadFiles, onAttachmentsChange],
+      [disabled, uploading, uploadFiles, onAttachmentsChange, setUploadingState],
     )
 
     // ── Data Source Picker ──
@@ -376,6 +405,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             ref={editorRef}
             content={text}
             onChange={onTextChange}
+            onTriggerMention={onTriggerMention}
             placeholder={placeholder}
             disabled={actionDisabled}
             allowedCategories={allowedCategories}

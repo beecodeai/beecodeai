@@ -93,6 +93,7 @@ export function TaskForm({
     initialData ? initStateFromData(initialData) : DEFAULT_RECURRING_STATE,
   )
   const [closingPermanent, setClosingPermanent] = useState(false)
+  const [isUploading, setIsUploading] = useState(false)
 
   // 只有一个 repo 时自动选中
   useEffect(() => {
@@ -118,7 +119,7 @@ export function TaskForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!canSubmit) return
+    if (!canSubmit || isUploading) return
 
     // Build description with attachment markdown
     const attachmentMd = getAttachmentMarkdown(
@@ -198,6 +199,7 @@ export function TaskForm({
               onAttachmentsChange={setAttachments}
               disabled={submitting}
               allowedCategories={['data-source']}
+              onUploadingChange={setIsUploading}
             />
           </div>
 
@@ -235,7 +237,7 @@ export function TaskForm({
           variant="primary"
           size="lg"
           className="w-full active:scale-[0.98] transition-transform"
-          disabled={!canSubmit || submitting}
+          disabled={!canSubmit || submitting || isUploading}
         >
           {submitting ? '提交中...' : isEdit ? '保存' : '创建任务'}
         </Button>
