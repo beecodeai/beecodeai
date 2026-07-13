@@ -152,7 +152,7 @@ function getAgents(): AgentDef[] {
       id: 'rt-pi',
       displayName: 'Pi (acceptance)',
       runtimeType: 'pi',
-      providerId: 'acc-deepseek-openai',
+      providerId: 'acc-openai',
       description: 'Acceptance test agent for Pi runtime',
     },
   ]
