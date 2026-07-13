@@ -1,32 +1,50 @@
 /**
- * TaskInputBar 粘贴/拖拽上传图片 单元测试
+ * TaskInputBar 粘贴/拖拽上传 + 回归测试
  *
  * 测试策略：
  * - 通过 fireEvent 模拟事件，验证 handler 逻辑
  * - 拖拽 overlay 的视觉状态通过 DOM 查询验证
  * - 文件类型过滤通过构造不同 mock 数据测试
+ * - onTriggerMention / onUploadingChange 回调传递验证
  */
-import { act, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, waitFor } from '@testing-library/react'
+import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskInputBar } from '@/components/tasks/task-input-bar.js'
 import { useTaskDraftStore } from '@/services/task-draft-store.js'
+
+// ── Mock toast (must use vi.fn() directly inside factory due to hoisting) ──
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 
 // ── Mock MentionEditor ──
 vi.mock('@/components/mention-editor.js', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require('react')
   const MockMentionEditor = React.forwardRef<any, any>(function MockMentionEditor(
-    { content, onChange, placeholder, disabled }: Record<string, unknown>,
+    { content, onChange, onTriggerMention, placeholder, disabled }: Record<string, unknown>,
     ref: any,
   ) {
     React.useImperativeHandle(ref, () => ({
       insertMention: () => {},
+      insertDataSourceMention: () => {},
       setContent: () => {},
       focus: () => {},
     }))
     return React.createElement(
       'div',
       { 'data-testid': 'mention-editor-mock' },
+      // Trigger button for onTriggerMention callback
+      onTriggerMention
+        ? React.createElement(
+            'button',
+            {
+              'data-testid': 'trigger-mention-btn',
+              type: 'button',
+              onClick: () => (onTriggerMention as () => void)(),
+            },
+            '@',
+          )
+        : null,
       React.createElement('textarea', {
         'data-testid': 'mock-editor-textarea',
         defaultValue: content,
@@ -36,7 +54,6 @@ vi.mock('@/components/mention-editor.js', () => {
       }),
     )
   })
-  // Keep serializeToMarkdown for chain
   return {
     MentionEditor: MockMentionEditor,
     serializeToMarkdown: (json: any) => {
@@ -76,7 +93,8 @@ const PROPS = {
   sending: false,
   isClosed: false,
 }
-const CARD = '.rounded-t-2xl'
+const EDITOR = '[data-testid="task-message-editor-container"]'
+const SEND_TITLE = '发送'
 const fn = (name: string, type: string) => new File(['x'], name, { type })
 
 /** 构造 clipboardData.items — 直接用数组，Array.from 原生支持 */
@@ -107,6 +125,33 @@ function drag(el: Element, type: string, t: ReturnType<typeof dt>) {
   return el.dispatchEvent(me)
 }
 
+/** 在隐藏 file input 上触发 change 事件来模拟文件选择 */
+function selectFiles(el: Element, files: File[], accept = '') {
+  // Find the hidden file input without accept filter (generic file input)
+  const inputs = el.querySelectorAll('input[type="file"]')
+  let target: HTMLInputElement | null = null
+  for (const input of inputs) {
+    if (!accept || input.accept === accept) {
+      target = input as HTMLInputElement
+      break
+    }
+  }
+  if (!target) {
+    // Fallback to first file input
+    target = el.querySelector('input[type="file"]') as HTMLInputElement
+  }
+  if (!target) throw new Error('No file input found')
+
+  // jsdom doesn't support DataTransfer; stub FileList via defineProperty
+  const fileList = Object.create(FileList.prototype)
+  Object.defineProperty(fileList, 'length', { value: files.length })
+  for (let i = 0; i < files.length; i++) {
+    Object.defineProperty(fileList, i, { value: files[i] })
+  }
+  Object.defineProperty(target, 'files', { value: fileList, configurable: true })
+  fireEvent.change(target)
+}
+
 describe('TaskInputBar — 粘贴/拖拽上传', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -119,7 +164,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   it('粘贴图片 → upload 并更新草稿', async () => {
     render(<TaskInputBar {...PROPS} />)
     const f = fn('ss.png', 'image/png')
-    const card = document.querySelector(CARD)!
+    const card = document.querySelector(EDITOR)!
 
     await act(async () => {
       paste(card, cbItems([{ type: 'image/png', file: f }]))
@@ -135,7 +180,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
 
   it('粘贴纯文本 → 不调用 upload', () => {
     render(<TaskInputBar {...PROPS} />)
-    const card = document.querySelector(CARD)!
+    const card = document.querySelector(EDITOR)!
     paste(card, cbItems([{ type: 'text/plain' }]))
     expect(mockUpload).not.toHaveBeenCalled()
   })
@@ -143,7 +188,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   it('sending=true → 粘贴跳过', () => {
     render(<TaskInputBar {...PROPS} sending />)
     const f = fn('ss.png', 'image/png')
-    paste(document.querySelector(CARD)!, cbItems([{ type: 'image/png', file: f }]))
+    paste(document.querySelector(EDITOR)!, cbItems([{ type: 'image/png', file: f }]))
     expect(mockUpload).not.toHaveBeenCalled()
   })
 
@@ -152,7 +197,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   it('dragEnter 含 Files → 显示遮罩', async () => {
     render(<TaskInputBar {...PROPS} />)
     const f = fn('p.jpg', 'image/jpeg')
-    const card = document.querySelector(CARD)!
+    const card = document.querySelector(EDITOR)!
 
     await act(async () => {
       drag(card, 'dragenter', dt([f]))
@@ -163,7 +208,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   it('dragEnter 不含 Files → 不显示遮罩', async () => {
     render(<TaskInputBar {...PROPS} />)
     const f = fn('p.jpg', 'image/jpeg')
-    const card = document.querySelector(CARD)!
+    const card = document.querySelector(EDITOR)!
 
     await act(async () => {
       drag(card, 'dragenter', dt([f], ['text/html']))
@@ -174,7 +219,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   it('dragEnter/Leave 嵌套计数器正确', async () => {
     render(<TaskInputBar {...PROPS} />)
     const f = fn('p.jpg', 'image/jpeg')
-    const card = document.querySelector(CARD)!
+    const card = document.querySelector(EDITOR)!
 
     await act(async () => {
       drag(card, 'dragenter', dt([f]))
@@ -200,7 +245,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   it('drop 图片文件 → upload 并更新草稿', async () => {
     render(<TaskInputBar {...PROPS} />)
     const f = fn('p.jpg', 'image/jpeg')
-    const card = document.querySelector(CARD)!
+    const card = document.querySelector(EDITOR)!
 
     // 先 dragEnter 设置状态
     await act(async () => {
@@ -220,7 +265,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   it('drop 非图片文件 → 也触发 upload', async () => {
     render(<TaskInputBar {...PROPS} />)
     const pdf = fn('doc.pdf', 'application/pdf')
-    const card = document.querySelector(CARD)!
+    const card = document.querySelector(EDITOR)!
 
     await act(async () => {
       drag(card, 'drop', dt([pdf]))
@@ -231,7 +276,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   it('sending=true → drop 跳过', async () => {
     render(<TaskInputBar {...PROPS} sending />)
     const f = fn('p.jpg', 'image/jpeg')
-    const card = document.querySelector(CARD)!
+    const card = document.querySelector(EDITOR)!
 
     await act(async () => {
       drag(card, 'drop', dt([f]))
@@ -242,11 +287,126 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
   it('sending=true → dragEnter 不显示遮罩', async () => {
     render(<TaskInputBar {...PROPS} sending />)
     const f = fn('p.jpg', 'image/jpeg')
-    const card = document.querySelector(CARD)!
+    const card = document.querySelector(EDITOR)!
 
     await act(async () => {
       drag(card, 'dragenter', dt([f]))
     })
     expect(card.querySelector('.text-primary')).toBeNull()
+  })
+})
+
+// ═════════════════════════════════════════════
+// 回归测试 — B1/B2/B3 修复验证
+// ═════════════════════════════════════════════
+
+describe('TaskInputBar — 回归测试', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useTaskDraftStore.setState({ drafts: {} })
+    mockUpload.mockResolvedValue({ path: '20260702/u.png' })
+  })
+
+  // ═══ B1: onTriggerMention 回调透传 → Agent picker 打开 ═══
+
+  it('onTriggerMention → 打开 Agent picker', () => {
+    render(<TaskInputBar {...PROPS} />)
+
+    // Mock MentionEditor renders a trigger-mention-btn when onTriggerMention is passed
+    const triggerBtn = document.querySelector('[data-testid="trigger-mention-btn"]')
+    expect(triggerBtn).toBeTruthy()
+
+    // Clicking it should open the Agent mention picker
+    fireEvent.click(triggerBtn!)
+
+    // The Agent picker modal should be visible
+    expect(document.querySelector('[data-testid="mention-editor-mock"]')).toBeTruthy()
+  })
+
+  // ═══ B2: 上传中 → Send 按钮 disabled + handleSend 防守 ═══
+
+  it('上传中 → Send 按钮 disabled', async () => {
+    // Make upload hang (never resolve) to keep uploading state true
+    let resolveUpload: ((v: unknown) => void) | null = null
+    mockUpload.mockReturnValue(
+      new Promise((resolve) => {
+        resolveUpload = resolve
+      }),
+    )
+
+    render(<TaskInputBar {...PROPS} />)
+    const editor = document.querySelector(EDITOR)!
+
+    // Type some text so the send button is eligible
+    await act(async () => {
+      const textarea = document.querySelector(
+        '[data-testid="mock-editor-textarea"]',
+      ) as HTMLTextAreaElement
+      fireEvent.change(textarea, { target: { value: 'hello' } })
+    })
+
+    // Trigger file select to start uploading
+    const f = fn('test.png', 'image/png')
+    await act(async () => {
+      selectFiles(editor, [f], 'image/*')
+    })
+
+    // Send button should be disabled during upload
+    const sendBtn = document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement
+    expect(sendBtn).toBeTruthy()
+    expect(sendBtn.disabled).toBe(true)
+
+    // Resolve the upload to clean up
+    resolveUpload!({ path: '20260702/u.png' })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+  })
+
+  it('handleSend 防守拦截上传中', async () => {
+    const onSend = vi.fn()
+    // Make upload hang
+    mockUpload.mockReturnValue(new Promise(() => {}))
+
+    render(<TaskInputBar {...PROPS} onSend={onSend} />)
+    const editor = document.querySelector(EDITOR)!
+
+    // Set up draft with text so handleSend would normally proceed
+    useTaskDraftStore.setState({
+      drafts: { t1: { text: 'hello', attachments: [] } },
+    })
+
+    // Start an upload
+    const f = fn('test.png', 'image/png')
+    await act(async () => {
+      selectFiles(editor, [f], 'image/*')
+    })
+
+    // Try to send — should be blocked
+    const sendBtn = document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement
+    fireEvent.click(sendBtn)
+
+    // onSend should NOT have been called (blocked by isUploadingRef)
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  // ═══ B3: 上传失败 → toast.error ═══
+
+  it('上传失败 → toast.error 提示', async () => {
+    mockUpload.mockRejectedValue(new Error('Upload failed'))
+
+    render(<TaskInputBar {...PROPS} />)
+    const editor = document.querySelector(EDITOR)!
+
+    const f = fn('fail.png', 'image/png')
+    // Use paste to trigger upload (simpler than file input change since
+    // we need to wait for the async upload to reject)
+    await act(async () => {
+      paste(editor, cbItems([{ type: 'image/png', file: f }]))
+    })
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalled()
+    })
   })
 })

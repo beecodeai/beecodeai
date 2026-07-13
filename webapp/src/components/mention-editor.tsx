@@ -53,13 +53,19 @@ export interface MentionEditorProps {
   disabled?: boolean
   /** Additional CSS class for the editor */
   className?: string
+  /**
+   * Restrict which mention categories can be rendered as mention chips.
+   * Categories not in the list are preserved as plain markdown text.
+   * When undefined, all categories are allowed (backward-compatible).
+   */
+  allowedCategories?: ('agent' | 'data-source')[]
 }
 
 export interface MentionEditorRef {
   /** Insert an agent mention chip at the current cursor position */
   insertMention: (agentId: string) => void
   /** Insert a data source mention chip at the current cursor position */
-  insertDataSourceMention: (dataSourceId: string) => void
+  insertDataSourceMention: (dataSourceId: string, label?: string) => void
   /** Set content programmatically */
   setContent: (content: string) => void
   /** Focus the editor */
@@ -109,7 +115,10 @@ export function serializeToMarkdown(json: TipTapJSON): string {
 }
 
 /** Parse markdown with mention syntax to TipTap JSON */
-export function parseMarkdownToNodes(text: string): TipTapNode[] {
+export function parseMarkdownToNodes(
+  text: string,
+  allowedCategories?: ('agent' | 'data-source')[],
+): TipTapNode[] {
   const nodes: TipTapNode[] = []
   const mentionRegex = /\[(@[^\]]+)\]\(mention:\/\/(agent|data-source)\/([^)]+)\)/g
   let lastIndex = 0
@@ -124,17 +133,23 @@ export function parseMarkdownToNodes(text: string): TipTapNode[] {
       }
     }
 
-    // Add mention node
-    // Strip leading @ from label — @ is markdown syntax, not part of the label.
-    // Use replace(/^@+/, '') to also normalize historical corrupted content (e.g. @@agent)
-    // that may have been written by the very bug this fixes.
-    const label = match[1].replace(/^@+/, '') // e.g. "Claude" (handles @Claude / @@Claude)
     const category = match[2] // 'agent' or 'data-source'
-    const id = match[3] // e.g. "agent-1"
-    nodes.push({
-      type: 'mention',
-      attrs: { id, label, category },
-    })
+
+    if (allowedCategories && !allowedCategories.includes(category as 'agent' | 'data-source')) {
+      // Not an allowed category — preserve as plain markdown text
+      nodes.push({ type: 'text', text: match[0] })
+    } else {
+      // Allowed — create mention node
+      // Strip leading @ from label — @ is markdown syntax, not part of the label.
+      // Use replace(/^@+/, '') to also normalize historical corrupted content (e.g. @@agent)
+      // that may have been written by the very bug this fixes.
+      const label = match[1].replace(/^@+/, '') // e.g. "Claude" (handles @Claude / @@Claude)
+      const id = match[3] // e.g. "agent-1"
+      nodes.push({
+        type: 'mention',
+        attrs: { id, label, category },
+      })
+    }
 
     lastIndex = match.index + match[0].length
     match = mentionRegex.exec(text)
@@ -153,7 +168,12 @@ export function parseMarkdownToNodes(text: string): TipTapNode[] {
 
 // --- Component Helper ---
 
-function insertMentionNode(editor: Editor | null, id: string, category: 'agent' | 'data-source') {
+function insertMentionNode(
+  editor: Editor | null,
+  id: string,
+  category: 'agent' | 'data-source',
+  label?: string,
+) {
   if (!editor) return
   // Delete the @ character that triggered the mention (if present)
   const { from } = editor.state.selection
@@ -184,7 +204,7 @@ function insertMentionNode(editor: Editor | null, id: string, category: 'agent' 
         type: 'mention',
         attrs: {
           id,
-          label: id,
+          label: label || id,
           category,
         },
       },
@@ -204,6 +224,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       placeholder = '输入指令...',
       disabled = false,
       className,
+      allowedCategories,
     },
     ref,
   ) => {
@@ -245,7 +266,12 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         }),
       ],
       content: content
-        ? { type: 'doc', content: [{ type: 'paragraph', content: parseMarkdownToNodes(content) }] }
+        ? {
+            type: 'doc',
+            content: [
+              { type: 'paragraph', content: parseMarkdownToNodes(content, allowedCategories) },
+            ],
+          }
         : '<p></p>',
       editorProps: {
         attributes: {
@@ -275,19 +301,31 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       onBlur: () => setIsFocused(false),
     })
 
+    // Sync editable state when disabled prop changes
+    useEffect(() => {
+      if (editor) {
+        editor.setEditable(!disabled)
+      }
+    }, [editor, disabled])
+
     // Expose editor methods
     useImperativeHandle(ref, () => ({
       insertMention: (agentId: string) => {
-        insertMentionNode(editor, agentId, 'agent')
+        insertMentionNode(editor, agentId, 'agent', agentId)
       },
-      insertDataSourceMention: (dataSourceId: string) => {
-        insertMentionNode(editor, dataSourceId, 'data-source')
+      insertDataSourceMention: (dataSourceId: string, label?: string) => {
+        insertMentionNode(editor, dataSourceId, 'data-source', label || dataSourceId)
       },
       setContent: (newContent: string) => {
         if (editor) {
           const json = {
             type: 'doc',
-            content: [{ type: 'paragraph', content: parseMarkdownToNodes(newContent) }],
+            content: [
+              {
+                type: 'paragraph',
+                content: parseMarkdownToNodes(newContent, allowedCategories),
+              },
+            ],
           }
           editor.commands.setContent(json)
         }
@@ -302,12 +340,17 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         if (currentMarkdown !== content) {
           const json = {
             type: 'doc',
-            content: [{ type: 'paragraph', content: parseMarkdownToNodes(content) }],
+            content: [
+              {
+                type: 'paragraph',
+                content: parseMarkdownToNodes(content, allowedCategories),
+              },
+            ],
           }
           editor.commands.setContent(json)
         }
       }
-    }, [content, editor])
+    }, [content, editor, allowedCategories])
 
     return (
       <div

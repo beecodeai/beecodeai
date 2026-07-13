@@ -4,13 +4,13 @@
  * 功能：
  * - 选择项目（按钮组，单选）
  * - 输入标题
+ * - 描述区（MentionEditor + 附件上传 + 数据源引用，复用 TaskMessageEditor）
  * - 重复任务配置（创建/编辑模式均可编辑）
  */
 
-import { Database } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageFooter } from '@/components/page-footer'
-import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
+import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import {
   DEFAULT_RECURRING_STATE,
   type RecurringFormState,
@@ -18,14 +18,14 @@ import {
   validateRecurringState,
 } from '@/components/tasks/recurring-settings.js'
 import { RepoButtonGroup } from '@/components/tasks/repo-button-group.js'
+import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import { TitleField } from '@/components/tasks/title-field.js'
-import { Button, Textarea } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
 import { draftToRrule, rruleToDraft } from '@/lib/rrule-draft'
-import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
-import { getClient } from '@/services/agent-client.js'
 import type { AgentConfig } from '@/services/agent-store'
 import type { RepoConfig } from '@/services/repo-store.js'
+import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
 interface TaskFormProps {
   /** 初始数据（编辑模式） */
@@ -87,13 +87,19 @@ export function TaskForm({
 }: TaskFormProps) {
   const [title, setTitle] = useState(initialData?.title ?? '')
   const [description, setDescription] = useState(initialData?.description ?? '')
+  const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
   const [repoId, setRepoId] = useState(initialData?.repoId ?? '')
   const [recurringState, setRecurringState] = useState<RecurringFormState>(
     initialData ? initStateFromData(initialData) : DEFAULT_RECURRING_STATE,
   )
   const [closingPermanent, setClosingPermanent] = useState(false)
-  const [dataSourcePickerOpen, setDataSourcePickerOpen] = useState(false)
-  const [dataSources, setDataSources] = useState<DataSourceResponse[]>([])
+  const [isUploading, setIsUploading] = useState(false)
+  const isUploadingRef = useRef(false)
+
+  const handleUploadingChange = useCallback((v: boolean) => {
+    isUploadingRef.current = v
+    setIsUploading(v)
+  }, [])
 
   // 只有一个 repo 时自动选中
   useEffect(() => {
@@ -101,18 +107,6 @@ export function TaskForm({
       setRepoId(availableRepos[0].id)
     }
   }, [availableRepos, repoId, isEdit])
-
-  // Fetch data sources for picker
-  useEffect(() => {
-    const client = getClient()
-    if (!client) return
-    client.dataSource
-      .list()
-      .then(setDataSources)
-      .catch(() => {
-        // Ignore errors
-      })
-  }, [])
 
   const recurringError = validateRecurringState(recurringState)
   const canSubmit = title.trim() && repoId && !recurringError
@@ -129,24 +123,25 @@ export function TaskForm({
     }
   }
 
-  const handleDataSourcePick = (item: PickerItem) => {
-    const mention = `[@${item.label}](mention://data-source/${item.id})`
-    setDescription((prev) => (prev ? `${prev} ${mention}` : mention))
-  }
-
-  const dataSourcePickerItems: PickerItem[] = dataSources.map((ds) => ({
-    id: ds.id,
-    label: ds.name,
-    subtitle: ds.description || undefined,
-  }))
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!canSubmit) return
+    if (!canSubmit || isUploadingRef.current) return
+
+    // Build description with attachment markdown
+    const attachmentMd = getAttachmentMarkdown(
+      attachments.map((att) => ({
+        path: att.path,
+        name: att.name,
+        previewUrl: att.previewData,
+        type: att.type,
+      })),
+    )
+    const fullDescription =
+      [description.trim(), attachmentMd].filter(Boolean).join('\n\n') || undefined
 
     const base = {
       title: title.trim(),
-      description: description.trim() || undefined,
+      description: fullDescription,
       repoId,
     }
 
@@ -202,22 +197,16 @@ export function TaskForm({
           {/* 描述（可选） */}
           <div className="px-4 py-3.5">
             <div className="text-[13px] text-muted-foreground mb-1">描述（可选）</div>
-            <Textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
+            <TaskMessageEditor
+              text={description}
+              onTextChange={setDescription}
               placeholder="详细描述你的任务..."
-              autoHeight
-              rows={2}
-              className="min-h-[60px] max-h-40 resize-none text-[15px] leading-[22px] w-full border-0 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent placeholder:text-muted-foreground px-0 py-0"
+              attachments={attachments}
+              onAttachmentsChange={setAttachments}
+              disabled={submitting}
+              allowedCategories={['data-source']}
+              onUploadingChange={handleUploadingChange}
             />
-            <button
-              type="button"
-              onClick={() => setDataSourcePickerOpen(true)}
-              className="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 rounded-full text-[13px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all"
-            >
-              <Database size={13} />
-              引用数据源
-            </button>
           </div>
 
           <div className="h-px bg-border mx-4" />
@@ -254,21 +243,11 @@ export function TaskForm({
           variant="primary"
           size="lg"
           className="w-full active:scale-[0.98] transition-transform"
-          disabled={!canSubmit || submitting}
+          disabled={!canSubmit || submitting || isUploading}
         >
           {submitting ? '提交中...' : isEdit ? '保存' : '创建任务'}
         </Button>
       </PageFooter>
-
-      {/* Data Source Picker */}
-      <PickerModal
-        visible={dataSourcePickerOpen}
-        title="引用数据源"
-        items={dataSourcePickerItems}
-        onSelect={handleDataSourcePick}
-        onClose={() => setDataSourcePickerOpen(false)}
-        emptyText="暂无数据源"
-      />
     </form>
   )
 }

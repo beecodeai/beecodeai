@@ -1,0 +1,460 @@
+/**
+ * TaskMessageEditor — 共享输入编辑器/附件组件
+ *
+ * 从 task-input-bar 提取，被任务详情页和创建/编辑表单页复用。
+ *
+ * 功能：
+ * - MentionEditor (TipTap) 带 @mention 品类过滤
+ * - 图片/文件上传按钮 + 隐藏 input
+ * - 附件预览区（图片缩略图 + 文件类型图标，可删除）
+ * - 拖放上传 / 粘贴图片上传
+ * - 数据源 Picker（自包含）
+ * - children slot 用于右侧操作按钮（如 Send）
+ */
+
+import { Database, ImagePlus, Loader2, Paperclip, X } from 'lucide-react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
+import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
+import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
+import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
+import { getClient } from '@/services/agent-client.js'
+import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
+
+export interface TaskMessageEditorRef {
+  /** Insert an agent mention chip at the current cursor position */
+  insertMention: (agentId: string) => void
+}
+
+export interface TaskMessageEditorProps {
+  /** Editor text content */
+  text: string
+  /** Called when editor content changes */
+  onTextChange: (text: string) => void
+  /** Editor placeholder */
+  placeholder?: string
+  /** Current attachments */
+  attachments: TaskDraftAttachment[]
+  /** Called when attachments change (functional-safe: always use ref internally) */
+  onAttachmentsChange: (attachments: TaskDraftAttachment[]) => void
+  /** Disable editor and buttons */
+  disabled?: boolean
+  /** Restrict mention categories. undefined = allow all. */
+  allowedCategories?: ('agent' | 'data-source')[]
+  /** Rendered on the right side of the action bar (e.g., Send button) */
+  children?: React.ReactNode
+  /** Called when user types @ in the editor (for Agent picker trigger) */
+  onTriggerMention?: () => void
+  /** Called when uploading state changes (for parent to disable send/submit) */
+  onUploadingChange?: (uploading: boolean) => void
+}
+
+export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEditorProps>(
+  function TaskMessageEditor(
+    {
+      text,
+      onTextChange,
+      placeholder = '输入指令...',
+      attachments,
+      onAttachmentsChange,
+      disabled = false,
+      allowedCategories,
+      children,
+      onTriggerMention,
+      onUploadingChange,
+    },
+    ref,
+  ) {
+    const imageInputRef = useRef<HTMLInputElement>(null)
+    const fileInputRef = useRef<HTMLInputElement>(null)
+    const editorRef = useRef<MentionEditorRef>(null)
+    const attachmentsRef = useRef(attachments)
+
+    // Keep ref in sync
+    attachmentsRef.current = attachments
+
+    const [uploading, setUploading] = useState(false)
+
+    // Wrap setUploading to also notify parent
+    const setUploadingState = useCallback(
+      (v: boolean) => {
+        setUploading(v)
+        onUploadingChange?.(v)
+      },
+      [onUploadingChange],
+    )
+    const [dataSourcePickerOpen, setDataSourcePickerOpen] = useState(false)
+    const [dataSources, setDataSources] = useState<DataSourceResponse[]>([])
+
+    // ── Drag state ──
+    const [isDragging, setIsDragging] = useState(false)
+    const dragCounterRef = useRef(0)
+
+    // Fetch data sources
+    useEffect(() => {
+      const client = getClient()
+      if (!client) return
+      client.dataSource
+        .list()
+        .then(setDataSources)
+        .catch(() => {
+          // Ignore errors
+        })
+    }, [])
+
+    // ── Upload ──
+
+    const uploadFiles = useCallback(async (files: File[]): Promise<TaskDraftAttachment[]> => {
+      const client = getClient()
+      if (!client) {
+        toast.error('上传服务未就绪，请稍后重试')
+        return []
+      }
+
+      const newAttachments: TaskDraftAttachment[] = []
+      const failedNames: string[] = []
+      for (const file of files) {
+        try {
+          const result = await client.upload.upload(file)
+
+          const isImage = file.type.startsWith('image/')
+          const previewData = isImage
+            ? await new Promise<string>((resolve) => {
+                const reader = new FileReader()
+                reader.onload = () => resolve(reader.result as string)
+                reader.readAsDataURL(file)
+              })
+            : ''
+
+          newAttachments.push({
+            path: result.path,
+            name: file.name,
+            previewData,
+            type: isImage ? 'image' : 'file',
+          })
+        } catch (err) {
+          console.error('[TaskMessageEditor] Upload failed:', err)
+          failedNames.push(file.name)
+        }
+      }
+
+      if (failedNames.length > 0) {
+        toast.error(
+          failedNames.length === 1
+            ? `${failedNames[0]} 上传失败`
+            : `${failedNames.length} 个文件上传失败`,
+        )
+      }
+
+      return newAttachments
+    }, [])
+
+    const handlePickImage = useCallback(() => {
+      imageInputRef.current?.click()
+    }, [])
+
+    const handlePickFile = useCallback(() => {
+      fileInputRef.current?.click()
+    }, [])
+
+    const handleImageChange = useCallback(
+      async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = e.target.files
+        if (!files || files.length === 0) return
+
+        setUploadingState(true)
+        try {
+          const newAttachments = await uploadFiles(Array.from(files))
+          if (newAttachments.length > 0) {
+            onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
+          }
+        } finally {
+          setUploadingState(false)
+          if (imageInputRef.current) {
+            imageInputRef.current.value = ''
+          }
+        }
+      },
+      [uploadFiles, onAttachmentsChange, setUploadingState],
+    )
+
+    const handleFileChange = useCallback(
+      async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = e.target.files
+        if (!files || files.length === 0) return
+
+        setUploadingState(true)
+        try {
+          const newAttachments = await uploadFiles(Array.from(files))
+          if (newAttachments.length > 0) {
+            onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
+          }
+        } finally {
+          setUploadingState(false)
+          if (fileInputRef.current) {
+            fileInputRef.current.value = ''
+          }
+        }
+      },
+      [uploadFiles, onAttachmentsChange, setUploadingState],
+    )
+
+    const handleRemoveAttachment = useCallback(
+      (path: string) => {
+        onAttachmentsChange(attachmentsRef.current.filter((att) => att.path !== path))
+      },
+      [onAttachmentsChange],
+    )
+
+    // ── Paste ──
+
+    const handlePaste = useCallback(
+      async (e: React.ClipboardEvent) => {
+        if (disabled || uploading) return
+
+        const items = e.clipboardData?.items
+        if (!items) return
+
+        const imageFiles: File[] = []
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile()
+            if (file) imageFiles.push(file)
+          }
+        }
+
+        if (imageFiles.length === 0) return
+
+        e.preventDefault()
+        setUploadingState(true)
+        try {
+          const newAttachments = await uploadFiles(imageFiles)
+          if (newAttachments.length > 0) {
+            onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
+          }
+        } finally {
+          setUploadingState(false)
+        }
+      },
+      [disabled, uploading, uploadFiles, onAttachmentsChange, setUploadingState],
+    )
+
+    // ── Drag & Drop ──
+
+    const handleDragOver = useCallback((e: React.DragEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+    }, [])
+
+    const handleDragEnter = useCallback(
+      (e: React.DragEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+        dragCounterRef.current++
+        if (!disabled && e.dataTransfer?.types.includes('Files')) {
+          setIsDragging(true)
+        }
+      },
+      [disabled],
+    )
+
+    const handleDragLeave = useCallback((e: React.DragEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      dragCounterRef.current--
+      if (dragCounterRef.current <= 0) {
+        dragCounterRef.current = 0
+        setIsDragging(false)
+      }
+    }, [])
+
+    const handleDrop = useCallback(
+      async (e: React.DragEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setIsDragging(false)
+        dragCounterRef.current = 0
+
+        if (disabled || uploading) return
+
+        const files = e.dataTransfer?.files
+        if (!files || files.length === 0) return
+
+        setUploadingState(true)
+        try {
+          const newAttachments = await uploadFiles(Array.from(files))
+          if (newAttachments.length > 0) {
+            onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
+          }
+        } finally {
+          setUploadingState(false)
+        }
+      },
+      [disabled, uploading, uploadFiles, onAttachmentsChange, setUploadingState],
+    )
+
+    // ── Data Source Picker ──
+
+    const dataSourcePickerItems: PickerItem[] = dataSources.map((ds) => ({
+      id: ds.id,
+      label: ds.name,
+      subtitle: ds.description || undefined,
+    }))
+
+    const handleDataSourcePick = useCallback((item: PickerItem) => {
+      editorRef.current?.insertDataSourceMention(item.id, item.label)
+    }, [])
+
+    // Expose insertMention for parent (task-input-bar Agent picker)
+    useImperativeHandle(ref, () => ({
+      insertMention: (agentId: string) => {
+        editorRef.current?.insertMention(agentId)
+      },
+    }))
+
+    // ── Rendering ──
+
+    const hasAttachments = attachments.length > 0
+    const actionDisabled = disabled || uploading
+
+    return (
+      <div
+        className="relative"
+        data-testid="task-message-editor-container"
+        onPaste={handlePaste}
+        onDragOver={handleDragOver}
+        onDragEnter={handleDragEnter}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {/* Drag overlay */}
+        {isDragging && (
+          <div className="absolute inset-0 z-50 rounded-xl border-2 border-primary border-dashed bg-primary/10 flex items-center justify-center gap-2 pointer-events-none">
+            <span className="text-[15px] font-medium text-primary">释放以添加图片或文件</span>
+          </div>
+        )}
+
+        {/* Hidden file inputs */}
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={handleImageChange}
+        />
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={handleFileChange}
+        />
+
+        {/* Attachment preview strip */}
+        {hasAttachments && (
+          <div className="flex items-center gap-2 px-1 pt-2 pb-1 overflow-x-auto">
+            {attachments.map((att) =>
+              att.type === 'image' ? (
+                <div key={att.path} className="relative shrink-0 group">
+                  <img
+                    src={att.previewData}
+                    alt={att.name}
+                    className="w-16 h-16 object-cover rounded-xl border border-[#F0F0F0]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAttachment(att.path)}
+                    disabled={actionDisabled}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm disabled:opacity-50"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ) : (
+                <div key={att.path} className="relative shrink-0 group">
+                  <div className="w-16 h-16 rounded-xl border border-[#F0F0F0] bg-[#F8F8F8] flex flex-col items-center justify-center gap-0.5 overflow-hidden">
+                    {(() => {
+                      const Icon = getFileIcon(att.name)
+                      return <Icon size={22} className="text-[#999]" />
+                    })()}
+                    <span className="text-[10px] text-[#666] leading-tight px-1 text-center truncate w-full">
+                      {truncateName(att.name)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAttachment(att.path)}
+                    disabled={actionDisabled}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm disabled:opacity-50"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ),
+            )}
+          </div>
+        )}
+
+        {/* Editor */}
+        <div className="pt-1 pb-1">
+          <MentionEditor
+            ref={editorRef}
+            content={text}
+            onChange={onTextChange}
+            onTriggerMention={onTriggerMention}
+            placeholder={placeholder}
+            disabled={actionDisabled}
+            allowedCategories={allowedCategories}
+          />
+        </div>
+
+        {/* Action bar */}
+        <div className="flex items-center justify-between pt-1 pb-1">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handlePickImage}
+              disabled={actionDisabled}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
+              title={uploading ? '上传中...' : '添加图片'}
+            >
+              {uploading ? <Loader2 size={20} className="animate-spin" /> : <ImagePlus size={20} />}
+            </button>
+            <button
+              type="button"
+              onClick={handlePickFile}
+              disabled={actionDisabled}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
+              title={uploading ? '上传中...' : '添加文件'}
+            >
+              {uploading ? <Loader2 size={20} className="animate-spin" /> : <Paperclip size={20} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDataSourcePickerOpen(true)}
+              disabled={actionDisabled}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
+              title="引用数据源"
+            >
+              <Database size={20} />
+            </button>
+          </div>
+          {children}
+        </div>
+
+        {/* Data Source Picker */}
+        <PickerModal
+          visible={dataSourcePickerOpen}
+          title="引用数据源"
+          items={dataSourcePickerItems}
+          onSelect={handleDataSourcePick}
+          onClose={() => setDataSourcePickerOpen(false)}
+          emptyText="暂无数据源"
+        />
+      </div>
+    )
+  },
+)
+TaskMessageEditor.displayName = 'TaskMessageEditor'
