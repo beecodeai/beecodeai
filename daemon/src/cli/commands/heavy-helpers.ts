@@ -89,20 +89,33 @@ export async function ensureHeavyRootReady(heavyRoot: string): Promise<void> {
   if (!subCtrl.trim()) {
     throw new Error(`heavy/ cgroup 未完整初始化（缺少 subtree_control），请重启 daemon`)
   }
+
+  // 验证配额控制文件存在（ResourceGuard 已写入 80% 限额）
+  for (const file of ['cpu.max', 'memory.high', 'memory.max', 'pids.max']) {
+    try {
+      await readFile(join(heavyRoot, file), 'utf-8')
+    } catch {
+      throw new Error(`heavy/ cgroup 缺少 ${file}，请重启 daemon`)
+    }
+  }
 }
 
 /**
- * 原子 claim workload 目录。
+ * 原子 claim + occupy workload 目录。
+ * mkdir 后立即写入当前 PID，杜绝 mkdir→写 PID 之间的并发窗口。
  * 返回 cgroupPath；已存在且有活进程则抛错。
  */
-export async function claimWorkloadDir(heavyRoot: string, name: string): Promise<string> {
+export async function claimAndOccupyWorkloadDir(heavyRoot: string, name: string): Promise<string> {
   await ensureHeavyRootReady(heavyRoot)
 
   const cgroupPath = join(heavyRoot, name)
+  const pid = String(process.pid)
 
-  // 非递归 mkdir 作为原子 claim
+  // Step 1: 非递归 mkdir 作为原子 claim
   try {
     await mkdir(cgroupPath)
+    // Step 2: 立即写入 PID（与 mkdir 同 async tick，消除并发窗口）
+    await writeFile(join(cgroupPath, 'cgroup.procs'), pid)
     return cgroupPath
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
@@ -120,9 +133,10 @@ export async function claimWorkloadDir(heavyRoot: string, name: string): Promise
     throw new Error(`heavy workload "${name}" 目录残留且无法清理，请手动检查`)
   }
 
-  // 清理后重试 claim
+  // 清理后重试：mkdir + occupy
   try {
     await mkdir(cgroupPath)
+    await writeFile(join(cgroupPath, 'cgroup.procs'), pid)
     return cgroupPath
   } catch {
     throw new Error(`heavy workload "${name}" 创建失败（并发冲突）`)
@@ -139,7 +153,6 @@ export async function runInWorkload(
   cmdArgs: string[],
 ): Promise<number> {
   const pid = String(process.pid)
-  await writeFile(join(cgroupPath, 'cgroup.procs'), pid)
 
   const [cmd, ...args] = cmdArgs
   const { spawn } = await import('node:child_process')

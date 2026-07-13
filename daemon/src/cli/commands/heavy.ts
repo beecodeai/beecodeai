@@ -8,7 +8,7 @@
 
 import type { Command } from 'commander'
 import {
-  claimWorkloadDir,
+  claimAndOccupyWorkloadDir,
   getCurrentCgroupPath,
   getHeavyRoot,
   listWorkloads,
@@ -52,7 +52,7 @@ export function registerHeavyCommands(program: Command): void {
         const heavyRoot = getHeavyRoot(delegatedRoot)
         const originalCgroupPath = getCurrentCgroupPath()
 
-        const cgroupPath = await claimWorkloadDir(heavyRoot, name)
+        const cgroupPath = await claimAndOccupyWorkloadDir(heavyRoot, name)
         process.exit(await runInWorkload(cgroupPath, originalCgroupPath, cmdArgs))
       } catch (err) {
         console.error(`heavy start failed: ${err instanceof Error ? err.message : err}`)

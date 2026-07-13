@@ -13,6 +13,22 @@ daemon 通过 Linux cgroup v2 对每个 Agent Session 进行资源隔离（CPU/�
 | **熔断维度** | CPU（持续满载+限流）、内存（daemon PSI 超阈值）、IO（daemon PSI 超阈值）、pids（接近上限） |
 | **API 可观测** | `daemon/resource` 查看全局 + per-session 资源状态 |
 | **前端管理** | 手机端「系统」页查看/手动关闭 session |
+| **heavy workload** | `beecodeai heavy <name> -- <cmd>` 在独立 cgroup 中执行重负载命令，跳过 session 限额 |
+
+### Heavy Workload
+
+`heavy` 是 daemon 内的独立 cgroup（与 session-* 同级），用于执行 VM、Docker、大编译等超过 session 限额的重负载命令。
+
+```bash
+beecodeai heavy <name> -- <cmd>       # 启动（同名已存在则拒绝）
+beecodeai heavy ls                    # 列出所有
+beecodeai heavy stop <name>           # 停止
+```
+
+- **配额**：占 daemon 配额的 `BEECODEAI_HEAVY_QUOTA_PERCENT`%（默认 80%）
+  - 例如 daemon CPU=70% physical, MemoryMax=60% physical → heavy CPU=56% physical, MemoryMax=48% physical
+- **生命周期**：跨 session 存活；**daemon restart 会清理 heavy 进程**（`KillMode=control-group`）
+- **去重**：同名 workload 拒绝重复创建
 
 ### 运行环境要求
 
@@ -49,6 +65,7 @@ per-session 限额以 daemon 总限额为基数计算。
 | `BEECODEAI_SESSION_MEMORY_HIGH_PERCENT` | session 内存软限制（占 daemon 内存软限制百分比） | 30% | |
 | `BEECODEAI_SESSION_MEMORY_MAX_PERCENT` | session 内存硬上限（占 daemon 内存硬上限百分比） | 30% | |
 | `BEECODEAI_CGROUP_PIDS_MAX` | per-session 进程数硬上限 | 1024 | 最小 64；同时影响 cgroup pids.max 和 monitor 熔断基准 |
+| `BEECODEAI_HEAVY_QUOTA_PERCENT` | heavy workload 占 daemon 配额百分比 | 80% | heavy cpu.max = daemon CPU% × 80%；memory = daemon memory% × 80% |
 
 ### 熔断监控参数
 
