@@ -4,14 +4,14 @@
  * 从 task-lifecycle.ts 和 task-recurring.ts 提取，消除重复代码。
  */
 import type { DrizzleDb } from '../db/database'
-import { closeSession, listUnfinishedSessions } from '../db/sessions'
+import { listUnfinishedSessions } from '../db/sessions'
 import type { HandlerCtx } from '../rpc'
-import { toSessionRowOut } from '../services/session-status'
-import { broadcastSessionUpdated } from './broadcast'
 
 /**
- * 关闭 task 关联的所有未结束 session。
- * 涉及 registry 异步操作，放事务外执行。
+ * 关闭 task 关联的所有未结束 session（并行执行）。
+ *
+ * DB 更新 + WS 广播由 registry.close() → onSessionClosed 回调（server.ts）统一处理，
+ * 此处不再重复调用 closeSession / broadcastSessionUpdated。
  */
 export async function closeTaskSessions(
   ctx: HandlerCtx,
@@ -19,15 +19,11 @@ export async function closeTaskSessions(
   taskId: string,
 ): Promise<void> {
   const unfinishedSessions = listUnfinishedSessions(db, taskId)
-  for (const session of unfinishedSessions) {
-    try {
-      await ctx.registry.close(session.id)
-    } catch {
-      // session 可能已关闭，忽略
-    }
-    const updated = closeSession(db, session.id)
-    if (updated) {
-      broadcastSessionUpdated(toSessionRowOut(ctx.registry, updated))
-    }
-  }
+  await Promise.all(
+    unfinishedSessions.map((session) =>
+      ctx.registry.close(session.id).catch(() => {
+        // session 可能已关闭，忽略
+      }),
+    ),
+  )
 }

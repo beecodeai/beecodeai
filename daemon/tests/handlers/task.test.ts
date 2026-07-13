@@ -148,7 +148,6 @@ import { closeSession, listSessions, listUnfinishedSessions } from '../../src/db
 import { getStage } from '../../src/db/stages'
 import { createTask, getTask, listTasks, updateTask } from '../../src/db/tasks'
 import {
-  broadcastSessionUpdated,
   broadcastTaskCreated,
   broadcastTaskEvent,
   broadcastTaskUpdated,
@@ -839,7 +838,7 @@ describe('handleTaskClose', () => {
     )
   })
 
-  it('closes active sessions when closing task and broadcasts session.updated', async () => {
+  it('closes active sessions when closing task (DB update delegated to onSessionClosed callback)', async () => {
     const task = makeTask({ id: 'repo1_1' })
     const closedTask = makeTask({
       id: 'repo1_1',
@@ -848,7 +847,6 @@ describe('handleTaskClose', () => {
     })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(closedTask)
     vi.mocked(listUnfinishedSessions).mockReturnValue([makeSession()])
-    vi.mocked(closeSession).mockReturnValue(makeSession({ ended_at: 12345 }))
     const ctx = makeCtx()
     await handleTaskClose(ctx, {
       id: 'repo1_1',
@@ -856,11 +854,10 @@ describe('handleTaskClose', () => {
       author_task_id: 'test-task-1',
       author_type: 'agent',
     })
+    // closeTaskSessions 调用 registry.close，并行关闭所有未结束 session
     expect(ctx.registry.close).toHaveBeenCalledWith('s1')
-    expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
-    expect(broadcastSessionUpdated).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 's1', status: 'ended', ended_at: 12345 }),
-    )
+    // closeSession 和 broadcastSessionUpdated 由 server.ts 的 onSessionClosed 回调统一处理，
+    // 不再在 closeTaskSessions 中重复调用
   })
 })
 
