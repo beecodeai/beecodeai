@@ -17,6 +17,7 @@ const {
   mockGetLastConsumedEventId,
   mockHandleTaskEvent,
   mockGetAgent,
+  mockBroadcastSessionUpdated,
 } = vi.hoisted(() => ({
   mockCloseSession: vi.fn(),
   mockGetSession: vi.fn(),
@@ -24,6 +25,7 @@ const {
   mockGetLastConsumedEventId: vi.fn(() => 0),
   mockHandleTaskEvent: vi.fn().mockResolvedValue(undefined),
   mockGetAgent: vi.fn(),
+  mockBroadcastSessionUpdated: vi.fn(),
 }))
 
 vi.mock('../../src/db/sessions', () => ({
@@ -31,6 +33,7 @@ vi.mock('../../src/db/sessions', () => ({
   getSession: mockGetSession,
   updateConsumedEventId: mockUpdateConsumedEventId,
   getLastConsumedEventId: mockGetLastConsumedEventId,
+  updateEndedReason: vi.fn(),
   listSessions: vi.fn(() => []),
 }))
 
@@ -46,6 +49,10 @@ vi.mock('../../src/db/agents', () => ({
 
 vi.mock('../../src/handlers/task-event', () => ({
   handleTaskEvent: mockHandleTaskEvent,
+}))
+
+vi.mock('../../src/handlers/broadcast', () => ({
+  broadcastSessionUpdated: mockBroadcastSessionUpdated,
 }))
 
 // 用 vi.hoisted 持有真实 registry 实例
@@ -69,6 +76,7 @@ function registry(): SessionRegistry {
 describe('markSessionFailed', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockBroadcastSessionUpdated.mockImplementation(() => {})
     mockCloseSession.mockReturnValue(undefined)
     mockGetSession.mockReturnValue({
       id: 's1',
@@ -155,6 +163,47 @@ describe('markSessionFailed', () => {
     const callArg = mockHandleTaskEvent.mock.calls[0][0]
     expect(callArg.content).toContain('Agent: a1')
     expect(callArg.content).toContain('Provider: unknown')
+  })
+
+  it('registry 未初始化时 fallback 广播仍包含 store_path（SessionRowOut 字段扩展回归）', () => {
+    // 让 closeSession 返回有效值以进入广播路径
+    mockCloseSession.mockReturnValue({
+      id: 's1',
+      task_id: 't1',
+      agent_id: 'a1',
+      workdir: '/tmp/w',
+      runtime_type: 'opencode',
+      runtime_session_id: null,
+      last_consumed_event_id: 0,
+      created_at: 1000,
+      ended_at: null,
+      ended_reason: null,
+    })
+    // fresh 读取（closeSession 后重新查询）需要包含 ended_reason
+    mockGetSession.mockReturnValue({
+      id: 's1',
+      task_id: 't1',
+      agent_id: 'a1',
+      workdir: '/tmp/w',
+      runtime_type: 'opencode',
+      runtime_session_id: null,
+      last_consumed_event_id: 0,
+      created_at: 1000,
+      ended_at: Date.now(),
+      ended_reason: 'failed',
+    })
+    // 模拟 registry 未初始化 → toSessionRowOut 抛错 → 进入 fallback
+    registryHolder.current = null as never
+
+    markSessionFailed('s1', 'registry missing')
+
+    // 应通过 fallback 路径调用广播（不抛错）
+    expect(mockBroadcastSessionUpdated).toHaveBeenCalledTimes(1)
+    const arg = mockBroadcastSessionUpdated.mock.calls[0][0]
+    expect(arg).toHaveProperty('store_path')
+    expect(arg.store_path).toContain('t1')
+    expect(arg.store_path).toContain('s1.sqlite')
+    expect(arg.status).toBe('failed')
   })
 })
 

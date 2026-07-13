@@ -22,6 +22,7 @@ import { registerInternalCommands } from './commands/internal'
 import { registerModelProviderCommands } from './commands/model-provider'
 import { registerRepoCommands } from './commands/repo'
 import { registerRuntimeCommands } from './commands/runtime'
+import { registerSessionCommands } from './commands/session'
 import { registerStageCommands } from './commands/stage'
 import { registerTaskCommands } from './commands/task'
 import { registerUploadCommands } from './commands/upload'
@@ -41,6 +42,7 @@ registerTaskCommands(program)
 registerCommentCommands(program)
 registerAgentCommands(program)
 registerStageCommands(program)
+registerSessionCommands(program)
 registerUploadCommands(program)
 registerConfigCommands(program)
 registerDataSourceCommands(program)

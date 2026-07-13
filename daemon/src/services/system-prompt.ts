@@ -170,6 +170,10 @@ ${repoSection}
 - \`beecodeai comment create --task-id <task-id> --stage <stage> --content "内容"\` — 发评论同时切换 Stage
 - \`beecodeai comment list --task-id <task-id> --json\` — 查看评论
 
+### Session 管理
+
+- \`beecodeai session list|get|messages|interrupt|close|abandon\` — Session 管理
+
 ### 其他工具
 
 - \`beecodeai stage list|get|create|update\` — Stage 管理

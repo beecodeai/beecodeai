@@ -7,6 +7,7 @@
  */
 
 import { EventEmitter } from 'node:events'
+import { join } from 'node:path'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { closeSession, getSession, updateEndedReason } from '../db/sessions'
@@ -15,6 +16,7 @@ import { handleTaskEvent } from '../handlers/task-event'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import { getRegistry } from '../session/registry-instance'
 import { toSessionRowOut } from './session-status'
+import { taskSessionsDir } from './task-paths'
 
 /** session 启动失败时的进程内事件，供自检等内部订阅者使用 */
 export const sessionFailedEmitter = new EventEmitter()
@@ -42,8 +44,14 @@ export function markSessionFailed(sessionId: string, errorMessage: string): void
       try {
         broadcastSessionUpdated(toSessionRowOut(getRegistry(), fresh))
       } catch {
-        // registry 未初始化，用简单格式广播
-        broadcastSessionUpdated(SessionRowSchema.parse({ ...fresh, status: 'failed' }))
+        // registry 未初始化，用简单格式广播（补齐 store_path，保持与 toSessionRowOut 一致）
+        broadcastSessionUpdated(
+          SessionRowSchema.parse({
+            ...fresh,
+            store_path: join(taskSessionsDir(fresh.task_id), `${fresh.id}.sqlite`),
+            status: 'failed',
+          }),
+        )
       }
     }
 
