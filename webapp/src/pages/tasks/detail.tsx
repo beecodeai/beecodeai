@@ -58,6 +58,8 @@ export function TaskDetail() {
     handleMentionClick,
     handleTrigger,
     triggering,
+    closing,
+    reopening,
   } = useTaskDetailActions(id)
 
   // 初始加载
@@ -209,6 +211,8 @@ export function TaskDetail() {
           isRecurring={task?.isRecurring ?? false}
           hasSessions={hasSessions}
           triggering={triggering}
+          closing={closing}
+          reopening={reopening}
           agents={agents}
           stages={stages}
           currentStage={task?.stage ?? null}

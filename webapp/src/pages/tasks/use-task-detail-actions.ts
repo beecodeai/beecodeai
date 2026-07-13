@@ -39,6 +39,8 @@ export function useTaskDetailActions(taskId: string | undefined) {
   } = useTaskStore()
   const { fetchSessions } = useSessionStore()
   const [triggering, setTriggering] = useState(false)
+  const [closing, setClosing] = useState(false)
+  const [reopening, setReopening] = useState(false)
 
   const handleSend = useCallback(
     async (content: string, stage?: string) => {
@@ -73,22 +75,28 @@ export function useTaskDetailActions(taskId: string | undefined) {
   )
 
   const handleClose = useCallback(async () => {
-    if (!taskId) return
+    if (!taskId || closing) return
+    setClosing(true)
     try {
       await closeTask(taskId)
     } catch (e) {
       console.error('[TaskDetail] closeTask failed:', e)
+    } finally {
+      setClosing(false)
     }
-  }, [taskId, closeTask])
+  }, [taskId, closing, closeTask])
 
   const handleReopen = useCallback(async () => {
-    if (!taskId) return
+    if (!taskId || reopening) return
+    setReopening(true)
     try {
       await reopenTask(taskId)
     } catch (e) {
       console.error('[TaskDetail] reopenTask failed:', e)
+    } finally {
+      setReopening(false)
     }
-  }, [taskId, reopenTask])
+  }, [taskId, reopening, reopenTask])
 
   const handleStageChange = useCallback(
     async (stageId: string | null) => {
@@ -203,5 +211,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
     handleMentionClick,
     handleTrigger,
     triggering,
+    closing,
+    reopening,
   }
 }

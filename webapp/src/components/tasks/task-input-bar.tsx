@@ -45,6 +45,10 @@ interface TaskInputBarProps {
   hasSessions?: boolean
   /** 触发中（API 调用中） */
   triggering?: boolean
+  /** 关闭中（API 调用中） */
+  closing?: boolean
+  /** 重新打开中（API 调用中） */
+  reopening?: boolean
   agents?: AgentConfig[]
   /** 可选阶段列表（来自 useStageStore） */
   stages?: StageConfig[]
@@ -63,6 +67,8 @@ export function TaskInputBar({
   isRecurring = false,
   hasSessions = false,
   triggering = false,
+  closing = false,
+  reopening = false,
   agents = [],
   stages = [],
   currentStage = null,
@@ -412,7 +418,8 @@ export function TaskInputBar({
             <button
               type="button"
               onClick={onReopenTask}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all"
+              disabled={reopening}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
             >
               重新打开
             </button>
@@ -423,9 +430,10 @@ export function TaskInputBar({
                 <button
                   type="button"
                   onClick={onCloseTask}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#DC3545] hover:bg-[#FDE8E8] active:scale-95 transition-all"
+                  disabled={closing}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#DC3545] hover:bg-[#FDE8E8] active:scale-95 transition-all disabled:opacity-50"
                 >
-                  <XCircle size={13} />
+                  {closing ? <Loader2 size={13} className="animate-spin" /> : <XCircle size={13} />}
                   关闭任务
                 </button>
               )}
