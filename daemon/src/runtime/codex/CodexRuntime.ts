@@ -32,6 +32,19 @@ export class CodexRuntime implements IRuntime {
     resourceStats: true,
   }
 
+  async getVersion(): Promise<string | undefined> {
+    try {
+      const { exec } = await import('node:child_process')
+      const { promisify } = await import('node:util')
+      const execAsync = promisify(exec)
+      const { stdout } = await execAsync('codex --version')
+      const match = stdout.match(/(\d+\.\d+\.\d+)/)
+      return match?.[1]
+    } catch {
+      return undefined
+    }
+  }
+
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // trim 首尾空格（运行时读取层防御，修复已存脏数据如 baseURL 尾空格导致请求 URL 非法）
     const apiKey = (opts.providerEnv.OPENAI_API_KEY ?? '').trim()
