@@ -76,7 +76,7 @@ const PROPS = {
   sending: false,
   isClosed: false,
 }
-const CARD = '.rounded-t-2xl'
+const CARD = '[data-testid="task-message-editor-container"]'
 const fn = (name: string, type: string) => new File(['x'], name, { type })
 
 /** 构造 clipboardData.items — 直接用数组，Array.from 原生支持 */
