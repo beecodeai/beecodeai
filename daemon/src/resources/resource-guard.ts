@@ -380,10 +380,26 @@ export class ResourceGuard {
    * 启用 subtree_control 后不能直接放进程，子 cgroup 继承控制器和配额。
    * 配额 = daemon 配额的 HEAVY_QUOTA_PERCENT%（默认 80%）。
    *
-   * 必须在 _isReady 之后调用（依赖 daemon root 的 subtree_control 已启用）。
+   * 自包含：首次调用时自行触发环境探测和 subtree_control 初始化，
+   * 不依赖 createScope() 先运行。
    */
   async ensureHeavyRoot(): Promise<void> {
+    // 自包含环境探测（处理冷启动：AgentServer.start 在首次 createScope 前调用）
+    if (this._fallbackReason === null) {
+      await this.detectEnvironment()
+    }
     if (this._fallbackReason !== 'cgroup-ready') return
+
+    // 确保 daemon root 的 subtree_control 已启用
+    if (!this._isReady) {
+      try {
+        await this.ensureSubtreeControl()
+        this._isReady = true
+      } catch {
+        this._fallbackReason = 'controllers-unavailable'
+        return
+      }
+    }
 
     const heavyPath = join(this.delegatedRoot, 'heavy')
 

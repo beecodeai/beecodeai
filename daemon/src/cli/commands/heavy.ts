@@ -24,13 +24,28 @@ const POPULATED_TIMEOUT_MS = 30_000
  * cgroup 行格式: 0::/system.slice/beecodeai-daemon-v4.service/session-xxx
  * 返回: /sys/fs/cgroup/system.slice/beecodeai-daemon-v4.service
  */
-function resolveHeavyRoot(): string {
+function resolveDelegatedRoot(): string {
   const cgroupLine = readFileSync('/proc/self/cgroup', 'utf-8').trim()
   const match = cgroupLine.match(/^0::(.+)\/session-[^/]+$/)
   if (!match) {
     throw new Error(`无法解析 cgroup 路径: ${cgroupLine}`)
   }
-  return join('/sys/fs/cgroup', match[1], 'heavy')
+  return join('/sys/fs/cgroup', match[1])
+}
+
+function getHeavyRoot(delegatedRoot: string): string {
+  return join(delegatedRoot, 'heavy')
+}
+
+/**
+ * 从 /proc/self/cgroup 提取当前 session cgroup 路径。
+ * 用于子进程退出后将 wrapper 迁回 session cgroup 再清理。
+ */
+function getCurrentCgroupPath(): string {
+  const line = readFileSync('/proc/self/cgroup', 'utf-8').trim()
+  const match = line.match(/^0::(.+)$/)
+  if (!match) throw new Error(`无法解析 cgroup 路径: ${line}`)
+  return join('/sys/fs/cgroup', match[1])
 }
 
 /**
@@ -50,6 +65,16 @@ async function waitPopulatedZero(cgroupPath: string, timeoutMs: number): Promise
     await new Promise((r) => setTimeout(r, 1000))
   }
   return false
+}
+
+/** 检查 cgroup 目录是否仍有活进程 */
+async function hasLiveProcesses(cgroupPath: string): Promise<boolean> {
+  try {
+    const procs = await readFile(join(cgroupPath, 'cgroup.procs'), 'utf-8')
+    return procs.trim().length > 0
+  } catch {
+    return false
+  }
 }
 
 export function registerHeavyCommands(program: Command): void {
@@ -83,35 +108,46 @@ export function registerHeavyCommands(program: Command): void {
           process.exit(1)
         }
 
-        const heavyRoot = resolveHeavyRoot()
+        const delegatedRoot = resolveDelegatedRoot()
+        const heavyRoot = getHeavyRoot(delegatedRoot)
         const cgroupPath = join(heavyRoot, name)
 
-        // 检查是否已存在且有活进程
-        try {
-          const procs = await readFile(join(cgroupPath, 'cgroup.procs'), 'utf-8')
-          if (procs.trim().length > 0) {
-            console.error(`heavy workload "${name}" 已在运行中，先 stop 再重试`)
-            process.exit(1)
-          }
-          // populated=0 但目录还在 → 清理残留
-          await rmdir(cgroupPath).catch(() => {
-            /* best-effort cleanup, ignore ENOENT/ENOTEMPTY */
-          })
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-            throw e
-          }
-        }
+        // 保存当前 session cgroup 路径（子进程退出后迁回此处再清理）
+        const originalCgroupPath = getCurrentCgroupPath()
 
-        // 创建 cgroup 目录
+        // 确保 heavy/ 父目录存在
         try {
-          await mkdir(cgroupPath, { recursive: true })
+          await mkdir(heavyRoot)
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-          const procs = await readFile(join(cgroupPath, 'cgroup.procs'), 'utf-8')
-          if (procs.trim().length > 0) {
-            console.error(`heavy workload "${name}" 已在运行中`)
-            process.exit(1)
+        }
+
+        // 原子 claim：非递归 mkdir，只有第一个调用者成功
+        try {
+          await mkdir(cgroupPath)
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+            // 目录已存在 → 检查是否有活进程
+            if (await hasLiveProcesses(cgroupPath)) {
+              console.error(`heavy workload "${name}" 已在运行中，先 stop 再重试`)
+              process.exit(1)
+            }
+            // 无活进程 → 尝试清理 stale 目录
+            try {
+              await rmdir(cgroupPath)
+            } catch {
+              console.error(`heavy workload "${name}" 目录残留且无法清理，请手动检查`)
+              process.exit(1)
+            }
+            // 清理后重试 claim
+            try {
+              await mkdir(cgroupPath)
+            } catch {
+              console.error(`heavy workload "${name}" 创建失败（并发冲突）`)
+              process.exit(1)
+            }
+          } else {
+            throw e
           }
         }
 
@@ -119,7 +155,7 @@ export function registerHeavyCommands(program: Command): void {
         const pid = String(process.pid)
         await writeFile(join(cgroupPath, 'cgroup.procs'), pid)
 
-        // exec 替换为命令
+        // spawn 命令
         const [cmd, ...args] = cmdArgs
         const child = spawn(cmd, args, {
           stdio: 'inherit',
@@ -131,12 +167,22 @@ export function registerHeavyCommands(program: Command): void {
           process.exit(1)
         })
 
-        child.on('exit', (code, signal) => {
-          waitPopulatedZero(cgroupPath, 5000).then(() => {
-            rmdir(cgroupPath).catch(() => {
-              /* best-effort cleanup after process exit */
+        child.on('exit', async (code, signal) => {
+          // 迁回原 session cgroup，释放 heavy/<name> 的 populated 计数
+          try {
+            await writeFile(join(originalCgroupPath, 'cgroup.procs'), pid)
+          } catch {
+            // best-effort
+          }
+
+          // 等待 populated=0（此时子进程+ wrapper 都已退出 heavy/<name>）
+          const cleared = await waitPopulatedZero(cgroupPath, POPULATED_TIMEOUT_MS)
+          if (cleared) {
+            await rmdir(cgroupPath).catch(() => {
+              /* best-effort */
             })
-          })
+          }
+
           if (signal) {
             console.error(`[heavy] "${name}" terminated by ${signal}`)
             process.exit(128 + 15)
@@ -155,7 +201,8 @@ export function registerHeavyCommands(program: Command): void {
     .description('列出所有 heavy workload')
     .action(async () => {
       try {
-        const heavyRoot = resolveHeavyRoot()
+        const delegatedRoot = resolveDelegatedRoot()
+        const heavyRoot = getHeavyRoot(delegatedRoot)
 
         let entries: string[]
         try {
@@ -170,10 +217,20 @@ export function registerHeavyCommands(program: Command): void {
         for (const name of entries.sort()) {
           const cgroupPath = join(heavyRoot, name)
           try {
-            const procsRaw = await readFile(join(cgroupPath, 'cgroup.procs'), 'utf-8')
-            const isAlive = procsRaw.trim().length > 0
-            const pid = procsRaw.trim().split('\n')[0] || '-'
-            const memRaw = await readFile(join(cgroupPath, 'memory.current'), 'utf-8')
+            const isAlive = await hasLiveProcesses(cgroupPath)
+            const pid = (() => {
+              try {
+                return (
+                  readFileSync(join(cgroupPath, 'cgroup.procs'), 'utf-8').trim().split('\n')[0] ||
+                  '-'
+                )
+              } catch {
+                return '-'
+              }
+            })()
+            const memRaw = await readFile(join(cgroupPath, 'memory.current'), 'utf-8').catch(
+              () => '0',
+            )
             const memBytes = parseInt(memRaw.trim(), 10) || 0
             const memStr =
               memBytes > 1024 * 1024 * 1024
@@ -209,7 +266,14 @@ export function registerHeavyCommands(program: Command): void {
     .description('停止 heavy workload')
     .action(async (name: string) => {
       try {
-        const heavyRoot = resolveHeavyRoot()
+        // 先校验 name 格式，防止目录穿越
+        if (!NAME_RE.test(name)) {
+          console.error('名称格式无效：需 1-63 字符，[a-z][a-z0-9_-]*')
+          process.exit(1)
+        }
+
+        const delegatedRoot = resolveDelegatedRoot()
+        const heavyRoot = getHeavyRoot(delegatedRoot)
         const cgroupPath = join(heavyRoot, name)
 
         // 检查是否存在
