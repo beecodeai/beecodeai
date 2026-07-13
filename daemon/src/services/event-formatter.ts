@@ -125,6 +125,17 @@ function buildMentionTargetsNode(content: string, selfAgentId: string): string {
 }
 
 /**
+ * 跨任务评论标识。当 author_task_id 与事件所在 task_id 不同时，
+ * 返回 `from-task="xxx"` 属性，让 Agent 知道该评论来自哪个任务。
+ */
+function formatAuthorTaskAttr(event: TaskEvent): string {
+  if (event.author_task_id && event.author_task_id !== event.task_id) {
+    return `from-task="${escapeAttr(event.author_task_id)}"`
+  }
+  return ''
+}
+
+/**
  * 格式化单个 TaskEvent 为 XML 提示词文本。
  *
  * @param event 业务事件
@@ -171,15 +182,18 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content)
       const mentionTargetsNode = buildMentionTargetsNode(content, selfAgentId)
+      const authorTaskAttr = formatAuthorTaskAttr(event)
+      // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
+      const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
       if (event.author_type === 'human') {
-        return `<boss-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</boss-comment>${pathsNode}${mentionTargetsNode}`
+        return `<boss-comment author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</boss-comment>${pathsNode}${mentionTargetsNode}`
       }
       if (event.author_type === 'system') {
-        return `<system-notification author="${author}" time="${escapeAttr(time)}">${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
+        return `<system-notification author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
       }
       // author_type === 'agent'：live 自己评论已被 shouldFilterSelfEcho 过滤，
       // history 回放的自己评论作为上下文保留（正常渲染为 agent-comment）
-      return `<agent-comment author="${author}" time="${escapeAttr(time)}">${cdata(content)}</agent-comment>${pathsNode}${mentionTargetsNode}`
+      return `<agent-comment author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</agent-comment>${pathsNode}${mentionTargetsNode}`
     }
 
     case 'tasks_linked':
@@ -189,11 +203,13 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
       // null 表示未设置阶段，格式化时显示为"(无)"
       const oldStage = event.old_stage ?? '(无)'
       const newStage = event.new_stage ?? '(无)'
+      const authorTaskAttr = formatAuthorTaskAttr(event)
       const attrs = [
         `author="${author}"`,
         `old="${escapeAttr(oldStage)}"`,
         `new="${escapeAttr(newStage)}"`,
         `time="${escapeAttr(time)}"`,
+        ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
       if (event.add_agents && event.add_agents.length > 0) {
         attrs.push(`added="${formatAgentIds(event.add_agents, selfAgentId)}"`)

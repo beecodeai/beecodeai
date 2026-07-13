@@ -959,3 +959,63 @@ describe('formatBatch with DataSourceContextMap', () => {
     expect(out).not.toContain('<data-source')
   })
 })
+
+describe('from-task 跨任务评论来源标识', () => {
+  const baseCommentEvent = {
+    id: 1,
+    task_id: 'task-b',
+    type: 'comment' as const,
+    author_id: 'agent-a',
+    author_type: 'agent' as const,
+    author_task_id: null as string | null,
+    created_at: 0,
+    content: 'hello',
+  }
+
+  it('跨任务评论渲染 from-task 属性', () => {
+    const event = { ...baseCommentEvent, author_task_id: 'task-a' }
+    // author_task_id ('task-a') != task_id ('task-b') → 应显示 from-task
+    const out = formatTaskEvent(event, 'agent-z')
+    expect(out).toContain('from-task="task-a"')
+  })
+
+  it('同任务评论不渲染 from-task 属性', () => {
+    const event = { ...baseCommentEvent, author_task_id: 'task-b' }
+    // author_task_id == task_id → 不显示
+    const out = formatTaskEvent(event, 'agent-z')
+    expect(out).not.toContain('from-task')
+  })
+
+  it('author_task_id 为 null 时不渲染 from-task', () => {
+    const event = { ...baseCommentEvent, author_task_id: null }
+    const out = formatTaskEvent(event, 'agent-z')
+    expect(out).not.toContain('from-task')
+  })
+
+  it('跨任务 boss 评论也渲染 from-task', () => {
+    const event = {
+      ...baseCommentEvent,
+      author_task_id: 'parent-task',
+      author_type: 'human' as const,
+      author_id: null,
+    }
+    const out = formatTaskEvent(event, 'agent-z')
+    expect(out).toContain('from-task="parent-task"')
+  })
+
+  it('跨任务 stage_changed 渲染 from-task', () => {
+    const event = {
+      id: 1,
+      task_id: 'task-b',
+      type: 'stage_changed' as const,
+      author_id: 'agent-a',
+      author_type: 'agent' as const,
+      author_task_id: 'task-a',
+      created_at: 0,
+      old_stage: 'discussing',
+      new_stage: 'developing',
+    }
+    const out = formatTaskEvent(event, 'agent-z')
+    expect(out).toContain('from-task="task-a"')
+  })
+})

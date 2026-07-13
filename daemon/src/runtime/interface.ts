@@ -192,4 +192,6 @@ export interface AgentContext {
     subdirectory: string | null
     local_path: string | null
   }
+  /** 当前任务 ID，用于锚定 Agent 分身所在的任务 */
+  taskId: string
 }
