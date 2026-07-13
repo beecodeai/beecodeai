@@ -235,23 +235,34 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       for await (const msg of query) {
         const m = msg as { type: string; subtype?: string; message?: { id?: string } }
 
-        // system/init 仅首轮产出，后续轮（新 CLI 进程）dedup
+        // system/init 仅首轮产出 normalized，后续轮 raw-only
         if (m.type === 'system' && m.subtype === 'init') {
-          if (this.initYielded) continue
+          if (this.initYielded) {
+            this.pushOutput({ raw: msg, normalized: [], rawContentType: 'durable_event' })
+            continue
+          }
           this.initYielded = true
         }
 
-        // assistant message 同 turn 去重：同 id 只推最后一条（content 最完整）
+        // assistant message 同 turn 去重：中间版本 raw-only，最后完整版 raw+normalized
         if (m.type === 'assistant') {
           const msgId = m.message?.id
           if (msgId) {
-            if (lastAssistantMsgId === msgId) continue
+            if (lastAssistantMsgId === msgId) {
+              this.pushOutput({ raw: msg, normalized: [], rawContentType: 'delta_chunk' })
+              continue
+            }
             lastAssistantMsgId = msgId
           }
         }
 
         const sdk = convertCodeBuddyMessage(msg)
-        if (sdk) this.pushOutput({ raw: msg, normalized: [sdk], rawContentType: 'sdk_message' })
+        if (sdk) {
+          this.pushOutput({ raw: msg, normalized: [sdk], rawContentType: 'sdk_message' })
+        } else {
+          // converter 返回 null（task_started/progress/未知消息类型）→ raw-only 保留
+          this.pushOutput({ raw: msg, normalized: [], rawContentType: 'durable_event' })
+        }
 
         if (m.type === 'result') {
           if (this._interrupted) {
