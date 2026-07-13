@@ -85,6 +85,7 @@ export function DaemonPage() {
 
   const handleRefresh = useCallback(() => {
     setNow(Date.now())
+    useDaemonStore.getState().fetchDaemonInfo()
     void fetchResource().catch((e) => setError(e instanceof Error ? e.message : '刷新失败'))
   }, [fetchResource])
 
