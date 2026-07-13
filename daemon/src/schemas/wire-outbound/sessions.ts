@@ -26,6 +26,8 @@ export const SessionRowSchema = z.object({
   task_id: z.string(),
   agent_id: z.string(),
   workdir: z.string(),
+  /** per-session SQLite store 文件路径（供 Agent 直接读 raw message 排查问题） */
+  store_path: z.string(),
   status: z.enum(DERIVED_STATUS_VALUES),
   created_at: z.number(),
   ended_at: z.number().nullable(),

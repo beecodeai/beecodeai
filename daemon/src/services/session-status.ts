@@ -4,10 +4,12 @@
  * 从 registry（内存状态）+ DB session 记录计算统一的派生 status。
  * 所有返回 session 信息的 API 和 WS 推送都使用此函数。
  */
+import { join } from 'node:path'
 import type { SessionRow } from '../db/sessions'
 import type { DerivedStatus } from '../schemas/wire-outbound/sessions'
 import { type SessionRowOut, SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import type { SessionRegistry } from '../session/registry'
+import { taskSessionsDir } from './task-paths'
 
 /**
  * 从 registry + DB 派生统一的 session status。
@@ -46,6 +48,7 @@ export function toSessionRowOut(registry: SessionRegistry, dbSession: SessionRow
     task_id: dbSession.task_id,
     agent_id: dbSession.agent_id,
     workdir: dbSession.workdir,
+    store_path: join(taskSessionsDir(dbSession.task_id), `${dbSession.id}.sqlite`),
     status: deriveSessionStatus(registry, dbSession),
     created_at: dbSession.created_at,
     ended_at: dbSession.ended_at,
