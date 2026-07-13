@@ -74,11 +74,15 @@ export function truncateName(name: string, maxLen = 6): string {
 }
 
 /**
- * 清理 Markdown 链接文本中的特殊字符
- * 移除会破坏 markdown 语法或引发注入的字符（slug 风格）
+ * 清理 Markdown 链接文本（白名单方式）
+ *
+ * 仅保留已知安全的字符，移除其余所有字符（含潜在 markdown 特殊字符、
+ * 零宽字符、控制字符等），防止注入和链接破坏。
+ *
+ * 保留：汉字、字母、数字、空格、.、-、(、)
  */
 export function sanitizeLinkText(name: string): string {
-  return name.replace(/[\\[\]*_`~<>!]/g, '')
+  return name.replace(/[^\p{Script=Han}a-zA-Z0-9 .\-()]/gu, '')
 }
 
 /**

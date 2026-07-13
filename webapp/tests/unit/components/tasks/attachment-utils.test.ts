@@ -50,7 +50,7 @@ function extractLinkText(md: string): string | null {
   return null
 }
 
-/** round-trip 测试：原始文件名 → 清除特殊字符 → getAttachmentMarkdown → remark 解析 → 验证还原 */
+/** round-trip 测试：原始文件名 → 白名单清理 → getAttachmentMarkdown → remark 解析 → 断言等于清理后文本 */
 function verifyRoundTrip(originalName: string, type: 'image' | 'file' = 'file') {
   const safeName = sanitizeLinkText(originalName)
   const markdown = getAttachmentMarkdown([
@@ -103,39 +103,25 @@ describe('sanitizeLinkText', () => {
   it('普通文件名不变', () => {
     expect(sanitizeLinkText('report.pdf')).toBe('report.pdf')
   })
-  it('移除反斜杠', () => {
-    expect(sanitizeLinkText('a\\b.docx')).toBe('ab.docx')
-  })
-  it('移除 [', () => {
-    expect(sanitizeLinkText('a[b.docx')).toBe('ab.docx')
-  })
-  it('移除 ]', () => {
-    expect(sanitizeLinkText('a]b.docx')).toBe('ab.docx')
-  })
-  it('移除 *', () => {
-    expect(sanitizeLinkText('a*b.docx')).toBe('ab.docx')
-  })
-  it('移除 _', () => {
-    expect(sanitizeLinkText('a_b.docx')).toBe('ab.docx')
-    expect(sanitizeLinkText('normal_name-123.v2.docx')).toBe('normalname-123.v2.docx')
-  })
-  it('移除反引号', () => {
-    expect(sanitizeLinkText('a`code`.docx')).toBe('acode.docx')
-  })
-  it('移除 ~', () => {
-    expect(sanitizeLinkText('a~b.docx')).toBe('ab.docx')
-  })
-  it('移除 < >', () => {
-    expect(sanitizeLinkText('a<b>.docx')).toBe('ab.docx')
-  })
-  it('移除 !', () => {
-    expect(sanitizeLinkText('!important.docx')).toBe('important.docx')
-  })
-  it('移除混合特殊字符', () => {
-    expect(sanitizeLinkText('a*[b]c`d_e!f')).toBe('abcdef')
-  })
   it('中文和数字保留', () => {
     expect(sanitizeLinkText('最终版v2.docx')).toBe('最终版v2.docx')
+  })
+  it('空格、点、横线、括号保留', () => {
+    expect(sanitizeLinkText('Screen Shot 2024-01 (1).png')).toBe('Screen Shot 2024-01 (1).png')
+  })
+  it('移除 markdown 特殊字符', () => {
+    expect(sanitizeLinkText('a\\[b]c*d_e`f~g!h<i>j|k#l&m')).toBe('abcdefghijklm')
+  })
+  it('移除 _（emphasis 边界风险）', () => {
+    expect(sanitizeLinkText('_report_.pdf')).toBe('report.pdf')
+    expect(sanitizeLinkText('my_file-123.v2.docx')).toBe('myfile-123.v2.docx')
+  })
+  it('移除零宽字符和控制字符', () => {
+    expect(sanitizeLinkText('a\u200Bb')).toBe('ab') // zero-width space
+    expect(sanitizeLinkText('a\nb')).toBe('ab') // newline
+  })
+  it('doc](url) 注入：] 和 : 和 / 均移除', () => {
+    expect(sanitizeLinkText('doc](http://evil.com).pdf')).toBe('doc(httpevil.com).pdf')
   })
 })
 
@@ -155,31 +141,30 @@ describe('getAttachmentMarkdown', () => {
     expect(lines[0]).toContain('![')
     expect(lines[1]).not.toContain('![')
   })
-  it('文件名含特殊字符时移除，url 保持 attachment://', () => {
+  it('文件名含特殊字符时清理，url 保持 attachment://', () => {
     const result = getAttachmentMarkdown([{ ...FILE, name: 'a]b*.pdf' }])
     expect(result).toContain('(attachment://20260713/uuid.pdf)')
     expect(result).toContain('[ab.pdf]')
   })
-  it('文件名含 ](恶意 URL) 时移除 ]，不注入', () => {
+  it('文件名含 ](恶意 URL) 时清理，url 不受影响', () => {
     const result = getAttachmentMarkdown([{ ...FILE, name: 'doc](http://evil.com).pdf' }])
-    // url 始终是 attachment://（不受文件名影响）
     expect(result).toContain('(attachment://20260713/uuid.pdf)')
-    // ] 被移除，文件名不会形成 ]( 注入
-    expect(result).toContain('[doc(http://evil.com).pdf]')
+    expect(result).toContain('[doc(httpevil.com).pdf]')
   })
 })
 
 describe('round-trip：remark-parse 解析验证', () => {
-  it('普通文件名还原', () => verifyRoundTrip('report.pdf'))
-  it('含 ] 移除后正常', () => verifyRoundTrip('a]b.docx'))
-  it('含 * 移除后正常', () => verifyRoundTrip('a*b*c.docx'))
-  it('含反引号移除后正常', () => verifyRoundTrip('a`code`.docx'))
-  it('含 _ 移除后正常', () => verifyRoundTrip('a_b.docx'))
-  it('含 ~ 移除后正常', () => verifyRoundTrip('a~b.docx'))
-  it('含 < 移除后正常', () => verifyRoundTrip('a<b.docx'))
-  it('含 ! 移除后正常', () => verifyRoundTrip('!important.docx'))
-  it('含 \\ 移除后正常', () => verifyRoundTrip('path\\to.docx'))
-  it('混合特殊字符移除后正常', () => verifyRoundTrip('a*b`c[d]e_f~g!h<i.docx'))
-  it('中文保留', () => verifyRoundTrip('最终版*v2.docx'))
+  it('普通文件名', () => verifyRoundTrip('report.pdf'))
+  it('中文', () => verifyRoundTrip('最终版v2.docx'))
+  it('空格括号横线', () => verifyRoundTrip('Screen Shot (1).png'))
+  it('移除 ]', () => verifyRoundTrip('a]b.docx'))
+  it('移除 *', () => verifyRoundTrip('a*b*c.docx'))
+  it('移除反引号', () => verifyRoundTrip('a`code`.docx'))
+  it('移除 _ 预防 emphasis', () => verifyRoundTrip('_report_.pdf'))
+  it('移除 _ 边界（夹中文）', () => verifyRoundTrip('_a_b_c_.docx'))
+  it('移除 !', () => verifyRoundTrip('!important.docx'))
+  it('移除 \\', () => verifyRoundTrip('path\\to.docx'))
+  it('移除注入字符 : /', () => verifyRoundTrip('doc](http://evil.com).pdf'))
+  it('混合特殊字符', () => verifyRoundTrip('a*b`c[d]e_f~g!h<i.docx'))
   it('图片类型', () => verifyRoundTrip('a*b!c.png', 'image'))
 })
