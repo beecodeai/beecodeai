@@ -153,7 +153,7 @@ describe('triggerRecurringTask — 空闲场景（真触发）', () => {
 
   it('异步启动 agent（ensureAgentSessionsStarted）', async () => {
     vi.mocked(getTask).mockReturnValue(makeTask({ agent_ids: [] }))
-    await triggerRecurringTask(makeCtx(), 'repo1_1', null, 'system')
+    await triggerRecurringTask(makeCtx(), 'repo1_1', null, 'system', null)
     // 等待异步任务
     await new Promise((r) => setImmediate(r))
     expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -161,6 +161,7 @@ describe('triggerRecurringTask — 空闲场景（真触发）', () => {
       expect.anything(),
       'repo1_1',
       ['agent-1'],
+      expect.anything(),
     )
   })
 

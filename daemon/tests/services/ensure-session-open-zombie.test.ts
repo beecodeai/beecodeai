@@ -117,11 +117,13 @@ vi.mock('../../src/session/registry-instance', () => ({
   getRegistry: () => registryHolder.current,
 }))
 
-// task events（listTaskEvents）
+// task events
+vi.mock('../../src/handlers/task-event-query', () => ({
+  listTaskEvents: vi.fn(() => []),
+}))
 vi.mock('../../src/handlers/task-event', () => ({
   handleTaskEvent: vi.fn(),
   handleTaskEventSync: vi.fn(),
-  listTaskEvents: vi.fn(() => []),
 }))
 
 // broadcast
