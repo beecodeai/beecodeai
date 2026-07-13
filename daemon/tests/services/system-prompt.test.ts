@@ -6,7 +6,7 @@
  *  - Repo 信息注入（id、git_url、branch、description）
  *  - description 为空时的格式处理
  *
- * 注意：Task 信息已移至首次提示词，此处不测试。
+ * 注意：Task 信息已通过 taskId 参数注入系统提示词。
  */
 
 import { describe, expect, it } from 'vitest'
@@ -25,6 +25,7 @@ describe('buildSystemPrompt', () => {
       branch: 'main',
       description: 'My test repository',
     },
+    taskId: 'test-task-1',
   }
 
   describe('核心约束', () => {
@@ -378,6 +379,7 @@ describe('buildSystemPrompt', () => {
           subdirectory: null,
           local_path: null,
         },
+        taskId: 'sys-test',
       })
       expect(result).toContain('系统自检')
       expect(result).toContain('跳过 clone/init')

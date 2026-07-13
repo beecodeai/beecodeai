@@ -264,6 +264,7 @@ async function doOpen(
         subdirectory: repo.subdirectory,
         local_path: repo.local_path,
       },
+      taskId: task.id,
     }
   }
 
