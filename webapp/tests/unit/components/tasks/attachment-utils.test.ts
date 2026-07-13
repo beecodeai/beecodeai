@@ -106,28 +106,33 @@ describe('sanitizeLinkText', () => {
   it('CJK 全部保留', () => {
     expect(sanitizeLinkText('最終レポートv2.docx')).toBe('最終レポートv2.docx')
   })
-  it('非 ASCII（emoji / café / 零宽）全部保留', () => {
+  it('emoji 和其他非 ASCII 保留', () => {
     expect(sanitizeLinkText('🎉party.docx')).toBe('🎉party.docx')
     expect(sanitizeLinkText('café.pdf')).toBe('café.pdf')
   })
-  it('安全 ASCII 标点保留：: / . - ( ) 空格 # | $ % = ^ @ { }', () => {
-    expect(sanitizeLinkText('Screen Shot (1).png')).toBe('Screen Shot (1).png')
-    expect(sanitizeLinkText('http://host/path')).toBe('http://host/path')
-    expect(sanitizeLinkText('#专题|v2@2024.xlsx')).toBe('#专题|v2@2024.xlsx')
-    expect(sanitizeLinkText('cost$50%=x^2.docx')).toBe('cost$50%=x^2.docx')
+  it('Unicode 标点保留', () => {
+    expect(sanitizeLinkText('【报告】——v2.docx')).toBe('【报告】——v2.docx')
   })
-  it('移除 ASCII markdown 危险字符：\\ [ ] * _ ` ~ < > ! &', () => {
+  it('保留 ASCII 字母数字 . - ( ) 空格', () => {
+    expect(sanitizeLinkText('Screen Shot (v1.0).png')).toBe('Screen Shot (v1.0).png')
+  })
+  it('移除 ASCII 无意义/危险符号：# $ % @ ^ = | : /', () => {
+    expect(sanitizeLinkText('#专题|v2@2024.xlsx')).toBe('专题v22024.xlsx')
+    expect(sanitizeLinkText('cost$50%=x^2.docx')).toBe('cost50x2.docx')
+    expect(sanitizeLinkText('http://host/path')).toBe('httphostpath')
+  })
+  it('移除 markdown 特殊字符：\\ [ ] * _ ` ~ < > ! &', () => {
     expect(sanitizeLinkText('a\\[b]c*d_e`f~g!h<i>j&k')).toBe('abcdefghijk')
   })
-  it('移除 _（emphasis 边界风险）', () => {
+  it('移除 _ （emphasis 边界）', () => {
     expect(sanitizeLinkText('_report_.pdf')).toBe('report.pdf')
   })
-  it('移除 \n \r（破坏 link 语法）', () => {
+  it('移除控制字符 \\n \\r', () => {
     expect(sanitizeLinkText('a\nb')).toBe('ab')
     expect(sanitizeLinkText('a\rb')).toBe('ab')
   })
-  it('doc](url) 注入：移除 ] 即可防止', () => {
-    expect(sanitizeLinkText('doc](http://evil.com).pdf')).toBe('doc(http://evil.com).pdf')
+  it('doc](url) 注入失效', () => {
+    expect(sanitizeLinkText('doc](http://evil.com).pdf')).toBe('doc(httpevil.com).pdf')
   })
 })
 
@@ -155,7 +160,7 @@ describe('getAttachmentMarkdown', () => {
   it('文件名含 ](恶意 URL) 时清理，url 不受影响', () => {
     const result = getAttachmentMarkdown([{ ...FILE, name: 'doc](http://evil.com).pdf' }])
     expect(result).toContain('(attachment://20260713/uuid.pdf)')
-    expect(result).toContain('[doc(http://evil.com).pdf]')
+    expect(result).toContain('[doc(httpevil.com).pdf]')
   })
 })
 
