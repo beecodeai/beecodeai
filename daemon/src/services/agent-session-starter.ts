@@ -36,9 +36,10 @@ export type PrepareErrorReporter = (taskId: string, errors: string[]) => Promise
 /** ensureSessionOpen 的函数签名，由调用方注入以避免本模块对 session-lifecycle 的静态依赖 */
 export type EnsureOpenFn = (registry: SessionRegistry, sessionId: string) => Promise<void>
 
+import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
+
 /** broadcastSessionCreated 的函数签名，由调用方注入以避免本模块对 handlers/broadcast 的静态依赖 */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type BroadcastCreatedFn = (sessionRow: any) => void
+export type BroadcastCreatedFn = (sessionRow: SessionRowOut) => void
 
 /**
  * Prepare workdir + 调度启动 Agent（不写 system comment）。
