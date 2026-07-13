@@ -170,18 +170,6 @@ ${repoSection}
 - \`beecodeai comment create --task-id <task-id> --stage <stage> --content "内容"\` — 发评论同时切换 Stage
 - \`beecodeai comment list --task-id <task-id> --json\` — 查看评论
 
-### Session 管理
-
-- \`beecodeai session list [--task-id <id>] [--agent-id <id>] [--status <status>] --json\` — 列出 Session（不传 --task-id 从 CWD 推断当前 task）
-- \`beecodeai session get --id <id> --json\` — 获取 Session 详情（含 workdir 和 per-session SQLite store_path）
-- \`beecodeai session messages --id <id> [--before-seq <n>] [--limit <n>] --json\` — 查看 Session 消息（normalized）
-- \`beecodeai session interrupt --id <id>\` — 中断 Session 当前 turn
-- \`beecodeai session close --id <id>\` — 关闭 Session
-- \`beecodeai session abandon --id <id>\` — 废弃 Session（永久关闭，不可 reopen）
-
-**监工场景**：用 \`session list\` 看同 task 下所有 session 状态，发现停滞/异常时用 \`interrupt\`/\`close\`/\`abandon\` 干预。
-**排查问题**：\`session get\` 拿到 \`store_path\`（per-session SQLite 文件），用 \`sqlite3 <store_path> "SELECT * FROM messages WHERE kind='raw' ORDER BY seq DESC LIMIT 20"\` 直接读原始 SDK 消息排查。
-
 ### 其他工具
 
 - \`beecodeai stage list|get|create|update\` — Stage 管理
