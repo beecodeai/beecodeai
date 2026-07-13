@@ -143,19 +143,19 @@ export function getTaskDataCleanupIntervalMs(): number {
 
 // ─── 资源限额参数 ────────────────────────────────────────────────
 
-/** daemon 整体 CPU 配额（占总核数百分比）；默认 70% */
+/** daemon 整体 CPU 配额（占总核数百分比）；默认 80% */
 export function getDaemonCpuQuotaPercent(): number {
-  return readInt('BEECODEAI_DAEMON_CPU_QUOTA_PERCENT', 70, 1)
+  return readInt('BEECODEAI_DAEMON_CPU_QUOTA_PERCENT', 80, 1)
 }
 
-/** daemon 整体内存软线（占物理内存百分比）；默认 50% */
+/** daemon 整体内存软线（占物理内存百分比）；默认 70% */
 export function getDaemonMemoryHighPercent(): number {
-  return readInt('BEECODEAI_DAEMON_MEMORY_HIGH_PERCENT', 50, 1)
+  return readInt('BEECODEAI_DAEMON_MEMORY_HIGH_PERCENT', 70, 1)
 }
 
-/** daemon 整体内存硬上限（占物理内存百分比）；默认 60% */
+/** daemon 整体内存硬上限（占物理内存百分比）；默认 80% */
 export function getDaemonMemoryMaxPercent(): number {
-  return readInt('BEECODEAI_DAEMON_MEMORY_MAX_PERCENT', 60, 1)
+  return readInt('BEECODEAI_DAEMON_MEMORY_MAX_PERCENT', 80, 1)
 }
 
 /** per-session CPU 配额（占 daemon CPU 配额百分比）；默认 50% */

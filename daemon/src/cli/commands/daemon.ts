@@ -72,7 +72,7 @@ export function generateServiceFile(port: number): string {
   const cpuQuotaPercent = computeDaemonCpuQuotaPercent(getDaemonCpuQuotaPercent(), cpus().length)
   const memHighPercent = getDaemonMemoryHighPercent()
   const memMaxPercent = getDaemonMemoryMaxPercent()
-  const ioWeight = process.env.BEECODEAI_DAEMON_IO_WEIGHT ?? '50'
+  const ioWeight = process.env.BEECODEAI_DAEMON_IO_WEIGHT ?? '80'
 
   const resourceLines = [
     `CPUQuota=${cpuQuotaPercent}%`,
@@ -112,7 +112,7 @@ TimeoutStopSec=30
 Restart=always
 RestartSec=5
 LimitNOFILE=65536
-TasksMax=2048
+TasksMax=100000
 OOMPolicy=continue
 StandardOutput=journal
 StandardError=journal

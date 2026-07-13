@@ -54,23 +54,23 @@ describe('generateServiceFile', () => {
   it('配置资源限制防止异常子进程拖垮系统', () => {
     const content = generateServiceFile(9688)
     // 内存限额：百分比化，运行时按本机物理内存换算
-    // MemoryHigh=50%（软线），MemoryMax=60%（硬上限）
+    // MemoryHigh=70%（软线），MemoryMax=80%（硬上限）
     expect(content).toMatch(/^\s*MemoryHigh=\d+%$/m)
     expect(content).toMatch(/^\s*MemoryMax=\d+%$/m)
     // CPU 配额：百分比化，运行时按本机核数换算
     expect(content).toMatch(/^\s*CPUQuota=\d+%$/m)
     // 进程/线程数上限：防 fork 炸弹与进程泄漏
-    expect(content).toMatch(/^TasksMax=2048$/m)
+    expect(content).toMatch(/^TasksMax=100000$/m)
     // OOM 时只杀越界子进程，daemon 继续运行（而非重启整个服务）
     expect(content).toMatch(/^OOMPolicy=continue$/m)
   })
 
   describe('CPUQuota 按全系统核数换算（systemd 的 CPUQuota=N% 相对单核）', () => {
     it('computeDaemonCpuQuotaPercent = 配置百分比 × 核数', () => {
-      // systemd CPUQuota=100% = 1 核；要「全系统 70%」需写 70×nproc%
-      expect(computeDaemonCpuQuotaPercent(70, 16)).toBe(1120)
-      expect(computeDaemonCpuQuotaPercent(70, 8)).toBe(560)
-      expect(computeDaemonCpuQuotaPercent(70, 1)).toBe(70)
+      // systemd CPUQuota=100% = 1 核；要「全系统 80%」需写 80×nproc%
+      expect(computeDaemonCpuQuotaPercent(80, 16)).toBe(1280)
+      expect(computeDaemonCpuQuotaPercent(80, 8)).toBe(640)
+      expect(computeDaemonCpuQuotaPercent(80, 1)).toBe(80)
       expect(computeDaemonCpuQuotaPercent(50, 4)).toBe(200)
     })
 
