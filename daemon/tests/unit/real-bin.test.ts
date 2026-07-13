@@ -116,6 +116,19 @@ describe('resolveRealBin', () => {
     const pathEnv = [binDir].join(delimiter)
     expect(resolveRealBin('git', { binDir, pathEnv })).toBeNull()
   })
+
+  it('排除 WRAPPERS_DIR：PATH 含渲染产物时仍返回真实二进制', () => {
+    // 模拟渲染产物目录含 guard wrapper（含 sentinel）
+    const wrappersDir = join(root, 'wrappers')
+    mkdirSync(wrappersDir)
+    putGuardWrapper(wrappersDir, 'git')
+    const realGit = putExecutable(realDir, 'git')
+    // PATH: WRAPPERS_DIR → BIN_DIR → realDir
+    const pathEnv = [wrappersDir, binDir, realDir].join(delimiter)
+
+    const resolved = resolveRealBin('git', { binDir, pathEnv })
+    expect(resolved).toBe(realGit)
+  })
 })
 
 describe('renderGuardWrappers', () => {

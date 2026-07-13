@@ -243,15 +243,4 @@ export function renderGuardWrappers(opts?: { pathEnv?: string; wrappersDir?: str
     writeFileSync(tmp, rendered, { mode: 0o755 })
     renameSync(tmp, outPath)
   }
-
-  // 验证：确认已渲染的 wrapper 存在且可执行
-  for (const { tool } of WRAPPERS) {
-    const p = join(dir, tool)
-    try {
-      const fd = openSync(p, 'r')
-      closeSync(fd)
-    } catch {
-      // 该工具未渲染（resolve 失败），预期内
-    }
-  }
 }

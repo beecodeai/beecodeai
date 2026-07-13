@@ -58,15 +58,6 @@ export async function ensureSessionOpen(
   registry: SessionRegistry,
   sessionId: string,
 ): Promise<void> {
-  // 每次 session 打开前确保 guard wrapper 存在，覆盖新建/reopen/daemon 恢复所有路径
-  try {
-    renderGuardWrappers()
-  } catch (err) {
-    console.error(
-      `[session-lifecycle] renderGuardWrappers failed: ${err instanceof Error ? err.message : err}`,
-    )
-  }
-
   // ═══ 第一层：Registry 幂等 ═══
   const existing = registry.get(sessionId)
   if (existing) {
@@ -106,6 +97,15 @@ export async function ensureSessionOpen(
   // ═══ 防御：废弃的 session 禁止 reopen ═══
   if (session.ended_reason === 'abandoned') {
     throw new Error(`Session ${sessionId} has been abandoned and cannot be reopened`)
+  }
+
+  // 幂等检查已过，即将 spawn runtime → 确保 guard wrapper 存在
+  try {
+    renderGuardWrappers()
+  } catch (err) {
+    console.error(
+      `[session-lifecycle] renderGuardWrappers failed: ${err instanceof Error ? err.message : err}`,
+    )
   }
 
   // ═══ 第三层：Reopen（session 已关闭）═══
