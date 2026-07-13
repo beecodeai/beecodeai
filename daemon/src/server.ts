@@ -379,8 +379,8 @@ export class AgentServer {
   /**
    * 渲染 guard wrapper 到 CACHE_DIR/wrappers/ 并前置到 PATH。
    *
-   * 渲染后的 wrapper 内 bake 了真实二进制路径，agent 子进程通过 PATH 命中渲染产物，
-   * 无需 .real-* 缓存文件。产物在 daemon 数据目录下，不受 git clean 影响。
+   * 渲染后的 wrapper 内 bake 了真实二进制路径，agent 子进程通过 PATH 命中渲染产物。
+   * 渲染失败时打错误日志，不阻塞 daemon 启动——git 命令会由 BIN_DIR stub 兜底报错。
    */
   private renderWrappers(): void {
     try {

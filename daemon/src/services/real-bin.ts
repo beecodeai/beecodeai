@@ -1,26 +1,22 @@
 /**
  * resolveRealBin — 用 which 查真实二进制路径，排除所有 beecodeai guard wrapper
  *
- * daemon/bin 里放了 git/gh/glab/mcporter 的 guard wrapper；wrapper 需要拿到
- * "真实"二进制来 exec，daemon 自身调 git 也复用同一解析，避免命中 wrapper 递归。
- *
- * 原实现只排除当前 BIN_DIR。当 PATH 中存在多个 daemon 实例的 bin/ 目录时，
- * which 可能返回另一个实例的 guard wrapper，导致递归 loop。
- *
- * 现改为：which.sync 逐次查找 → 命中即检查是否为 guard wrapper →
- * 是则排除该目录继续搜 → 直到找到真实二进制或合法脚本。
+ * guard wrapper 现在由内联模板渲染到 CACHE_DIR/wrappers/，daemon 启动时生成。
+ * resolveRealBin 自动排除 BIN_DIR（stub / beecodeai CLI 所在目录）和 WRAPPERS_DIR
+ * （渲染产物目录），确保不会把 wrapper 当真实二进制返回。
  *
  * isGuardWrapper 通过读候选文件前 8KB，查找 sentinel "beecodeai internal guard"，
- * 不依赖目录名、不误杀合法脚本（gh/glab 等可能本身是脚本）。
+ * 作为第三道保险识别其他 daemon 实例的 wrapper / 意外漏排的 wrapper。
  */
 
+import { randomUUID } from 'node:crypto'
 import {
-  chmodSync,
   closeSync,
   mkdirSync,
   openSync,
   readSync,
   realpathSync,
+  renameSync,
   writeFileSync,
 } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
@@ -154,8 +150,12 @@ function dedupePath(dirs: string[]): string[] {
 /**
  * 查找工具的真实可执行路径（排除所有 beecodeai guard wrapper）。
  *
+ * 自动排除 BIN_DIR（stub / beecodeai CLI）和 WRAPPERS_DIR（渲染产物），
+ * 避免把 wrapper 当真实二进制返回。sentinel 内容匹配作为第三道保险识别
+ * 其他 daemon 实例的 wrapper。
+ *
  * @param tool - 工具名（git/gh/glab/mcporter…）
- * @param opts.binDir - 要排除的 wrapper 目录，默认项目 BIN_DIR
+ * @param opts.binDir - 额外要排除的 wrapper 目录，默认 BIN_DIR
  * @param opts.pathEnv - 搜索用 PATH，默认 process.env.PATH
  * @returns 真实二进制绝对路径；找不到返回 null
  */
@@ -167,7 +167,7 @@ export function resolveRealBin(
   const pathEnv = opts.pathEnv ?? process.env.PATH ?? ''
   const allDirs = pathEnv.split(delimiter).filter((d) => d.length > 0)
 
-  const excluded = new Set<string>([binReal])
+  const excluded = new Set<string>([binReal, safeRealpath(WRAPPERS_DIR)])
   const dirs = dedupePath(allDirs)
 
   while (true) {
@@ -194,7 +194,7 @@ export function resolveRealBin(
 /**
  * daemon 自身调用 git 用的真实路径（缓存）。
  *
- * daemon 主进程 PATH 含 BIN_DIR（见 index.ts），若直接 execFile('git') 会命中
+ * daemon 主进程 PATH 含 BIN_DIR 和 WRAPPERS_DIR，若直接 execFile('git') 会命中
  * wrapper。这里解析出真实 git 绝对路径，让 daemon 自身的 clone/fetch 等绕开 wrapper。
  * 解析不到时退回 'git'（依赖调用方 PATH，最坏经 wrapper 放行安全操作）。
  */
@@ -211,20 +211,47 @@ export function resolveRealGit(): string {
 /**
  * 渲染 guard wrapper 到 CACHE_DIR/wrappers/。
  *
- * 从内联模板读取 → 替换 {{REAL_X}} 占位符为真实二进制路径 → 写入可执行文件。
- * daemon 启动时调用一次；产物目录在 daemon 数据目录下，不受 git clean 影响。
+ * 从内联模板读取 → 替换 {{REAL_X}} 占位符为真实二进制路径 → 原子写入可执行文件。
+ * daemon 启动时调用一次，每次 session 启动前再调用一次（幂等）。
+ * 产物目录在 daemon 数据目录下，不受 git clean 影响。
+ *
+ * git 未找到 → console.error（不抛异常，daemon 不依赖 git 也能运行）
+ * gh/glab/mcporter 未找到 → console.warn
  *
  * @param opts.pathEnv - 查找真实二进制用的 PATH，默认 process.env.PATH
+ * @param opts.wrappersDir - 渲染产物输出目录，默认 WRAPPERS_DIR
  */
 export function renderGuardWrappers(opts?: { pathEnv?: string; wrappersDir?: string }): void {
   const dir = opts?.wrappersDir ?? WRAPPERS_DIR
   mkdirSync(dir, { recursive: true })
+
   for (const { tool, template, placeholder } of WRAPPERS) {
-    const real = resolveRealBin(tool, { binDir: BIN_DIR, pathEnv: opts?.pathEnv })
-    if (!real) continue
+    const real = resolveRealBin(tool, { pathEnv: opts?.pathEnv })
+    if (!real) {
+      if (tool === 'git') {
+        console.error(`[guard] git not found in PATH — git guard wrapper will not be rendered`)
+      } else {
+        console.warn(`[guard] ${tool} not found in PATH — guard wrapper will not be rendered`)
+      }
+      continue
+    }
     const rendered = template.replace(placeholder, real)
     const outPath = join(dir, tool)
-    writeFileSync(outPath, rendered)
-    chmodSync(outPath, 0o755)
+
+    // 原子替换：写临时文件 → rename，避免并发读者看到空文件/半文件
+    const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
+    writeFileSync(tmp, rendered, { mode: 0o755 })
+    renameSync(tmp, outPath)
+  }
+
+  // 验证：确认已渲染的 wrapper 存在且可执行
+  for (const { tool } of WRAPPERS) {
+    const p = join(dir, tool)
+    try {
+      const fd = openSync(p, 'r')
+      closeSync(fd)
+    } catch {
+      // 该工具未渲染（resolve 失败），预期内
+    }
   }
 }

@@ -40,6 +40,7 @@ export {
 } from './runtime-session-factory'
 export { markSessionFailed } from './session-failure'
 
+import { renderGuardWrappers } from './real-bin'
 import {
   computeSdkResume,
   createRuntimeSession,
@@ -57,6 +58,15 @@ export async function ensureSessionOpen(
   registry: SessionRegistry,
   sessionId: string,
 ): Promise<void> {
+  // 每次 session 打开前确保 guard wrapper 存在，覆盖新建/reopen/daemon 恢复所有路径
+  try {
+    renderGuardWrappers()
+  } catch (err) {
+    console.error(
+      `[session-lifecycle] renderGuardWrappers failed: ${err instanceof Error ? err.message : err}`,
+    )
+  }
+
   // ═══ 第一层：Registry 幂等 ═══
   const existing = registry.get(sessionId)
   if (existing) {
