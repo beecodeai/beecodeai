@@ -15,11 +15,13 @@ export interface CreateStageParams {
   id: string
   auto_comment?: string
   mentioned_agent_ids?: string[]
+  boss_only?: boolean
 }
 
 export interface UpdateStageParams {
   auto_comment?: string
   mentioned_agent_ids?: string[]
+  boss_only?: boolean
 }
 
 export interface DeleteStageParams {

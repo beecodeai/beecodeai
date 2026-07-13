@@ -33,12 +33,14 @@ interface StageActions {
     id: string
     autoComment?: string
     mentionedAgentIds?: string[]
+    bossOnly?: boolean
   }) => Promise<StageConfig>
   updateStage: (
     id: string,
     updates: {
       autoComment?: string
       mentionedAgentIds?: string[]
+      bossOnly?: boolean
     },
   ) => Promise<void>
   removeStage: (id: string) => Promise<void>
@@ -95,6 +97,7 @@ export const useStageStore = create<StageStore>()((set, get) => ({
       id: data.id,
       auto_comment: data.autoComment,
       mentioned_agent_ids: data.mentionedAgentIds,
+      boss_only: data.bossOnly,
     })
     const config = fromApi(stage)
     set((state) => ({ stages: [...state.stages, config] }))
@@ -108,6 +111,7 @@ export const useStageStore = create<StageStore>()((set, get) => ({
       id,
       auto_comment: updates.autoComment,
       mentioned_agent_ids: updates.mentionedAgentIds,
+      boss_only: updates.bossOnly,
     })
     const config = fromApi(result)
     set((state) => ({

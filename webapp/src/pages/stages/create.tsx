@@ -13,7 +13,7 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
-import { Button, FormField, Input } from '@/components/ui'
+import { Button, FormField, Input, Switch } from '@/components/ui'
 import { useAgentStore } from '@/services/agent-store'
 import { useStageStore } from '@/services/stage-store'
 import { validateSlug } from '@/utils/validation'
@@ -38,6 +38,7 @@ export function StageCreate() {
 
   const [slug, setSlug] = useState('')
   const [autoComment, setAutoComment] = useState('')
+  const [bossOnly, setBossOnly] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
@@ -68,6 +69,7 @@ export function StageCreate() {
         id: slug,
         autoComment: autoComment || undefined,
         mentionedAgentIds: mentionedAgentIds.length > 0 ? mentionedAgentIds : undefined,
+        bossOnly: bossOnly || undefined,
       })
       toast.success('阶段已创建')
       navigate(-1)
@@ -107,6 +109,13 @@ export function StageCreate() {
               error={slugError || (slugDuplicate && !slugError ? '该阶段 ID 已存在' : undefined)}
             />
             <p className="text-xs text-muted-foreground mt-1">英文，同时作为阶段显示名称</p>
+          </FormField>
+
+          <FormField label="仅限 Boss">
+            <div className="flex items-center justify-between py-1">
+              <span className="text-sm text-muted-foreground">开启后只有 Boss 能推进到此阶段</span>
+              <Switch checked={bossOnly} onCheckedChange={setBossOnly} />
+            </div>
           </FormField>
 
           <FormField label="自动评论">
