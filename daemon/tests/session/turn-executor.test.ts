@@ -29,8 +29,12 @@ describe('makeSinkEvents', () => {
     const { sink, onRuntimeOutput } = makeSink()
     const ev = makeSinkEvents(sink)
     const msg = asssistantMsg()
-    ev.onOutput?.({ raw: msg, normalized: [msg] })
-    expect(onRuntimeOutput).toHaveBeenCalledWith({ raw: msg, normalized: [msg] })
+    ev.onOutput?.({ raw: msg, normalized: [msg], rawContentType: 'sdk_message' })
+    expect(onRuntimeOutput).toHaveBeenCalledWith({
+      raw: msg,
+      normalized: [msg],
+      rawContentType: 'sdk_message',
+    })
   })
 
   it('routes onTurnEnd(completed) → onTerminal(completed)', () => {

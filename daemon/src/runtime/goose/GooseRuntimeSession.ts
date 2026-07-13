@@ -89,7 +89,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
         if (!text) continue
 
         this._status = 'turn-running'
-        type PendingItem = { msg: SDKMessage; raw?: unknown; rawContentType?: string }
+        type PendingItem = { msg: SDKMessage; raw?: unknown; rawContentType?: RawContentType }
 
         const pendingMessages: PendingItem[] = []
         let turnCompleted = false
@@ -201,7 +201,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
             yield {
               raw: item.raw ?? item.msg,
               normalized: [item.msg],
-              rawContentType: (item.rawContentType ?? 'sdk_message') as RawContentType,
+              rawContentType: item.rawContentType ?? 'sdk_message',
             }
           }
           if (turnCompleted) break
@@ -218,7 +218,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
           yield {
             raw: item.raw ?? item.msg,
             normalized: [item.msg],
-            rawContentType: (item.rawContentType ?? 'sdk_message') as RawContentType,
+            rawContentType: item.rawContentType ?? 'sdk_message',
           }
         }
         if (this._status === 'turn-running') {
