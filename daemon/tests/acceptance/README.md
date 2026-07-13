@@ -7,7 +7,7 @@
 ### 1. 配置 API 密钥
 
 ```bash
-cp tests/acceptance/.env.acceptance.example tests/acceptance/.env.acceptance
+cp .env.acceptance.example .env.acceptance
 # 编辑 .env.acceptance，填入真实的 API 密钥
 ```
 
@@ -41,14 +41,16 @@ npm run acceptance:server
 tests/acceptance/
 ├── seed.ts                    # 生成 seed DB
 ├── run-acceptance.mjs         # 主入口脚本
-├── .env.acceptance.example    # provider 密钥模板
-├── .env.acceptance            # 实际密钥（gitignore）
 └── README.md
+
+daemon/
+├── .env.acceptance            # 实际密钥（gitignore）
+└── .env.acceptance.example    # API 密钥模板
 ```
 
 ## Seed DB 内容
 
-- **Providers**: 4 个（deepseek anthropic/openai、mimo anthropic/openai）
+- **Providers**: 3 个（acc-anthropic、acc-openai、acc-response）
 - **Agents**: 8 个（每种 runtime 一个）
 - **Repo**: 1 个 test 类型
 - **Stages**: 默认 5 个

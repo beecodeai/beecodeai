@@ -18,13 +18,14 @@
  *   npx tsx scripts/verify-claude-result.ts badmodel
  */
 import { query } from '@anthropic-ai/claude-agent-sdk'
+import { loadAcceptanceEnv } from './shared/env'
 
 const scenario = process.argv[2] ?? 'normal'
 
 function buildOptions() {
-  const env: Record<string, string | undefined> = { ...process.env }
-  // 合法基线模型：可用 VERIFY_CLAUDE_MODEL 覆盖以适配不同 BASE_URL 代理
-  let model = process.env.VERIFY_CLAUDE_MODEL ?? 'deepseek-v4-pro'
+  const { anthropic } = loadAcceptanceEnv()
+  const env: Record<string, string | undefined> = { ...anthropic.env }
+  let model = anthropic.env.ANTHROPIC_MODEL || 'deepseek-v4-pro'
   if (scenario === 'badkey') {
     env.ANTHROPIC_AUTH_TOKEN = 'sk-invalid-token-for-testing'
   } else if (scenario === 'badmodel') {

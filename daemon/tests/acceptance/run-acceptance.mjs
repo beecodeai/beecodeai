@@ -119,9 +119,9 @@ function getFreePort() {
   })
 }
 
-/** 加载 .env.acceptance 文件 */
+/** 加载 .env.acceptance 文件（daemon 项目根目录） */
 function loadEnvFile() {
-  const envPath = join(__dirname, '.env.acceptance')
+  const envPath = join(PROJECT_ROOT, '.env.acceptance')
   if (!existsSync(envPath)) {
     console.warn('⚠️  .env.acceptance not found, using placeholder keys')
     return

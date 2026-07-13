@@ -21,8 +21,12 @@
  */
 
 import { query } from '@anthropic-ai/claude-agent-sdk'
+import { loadAcceptanceEnv } from './shared/env'
 
-interface TimelineEntry { time: number; event: string }
+interface TimelineEntry {
+  time: number
+  event: string
+}
 
 async function main() {
   const timeline: TimelineEntry[] = []
@@ -30,15 +34,18 @@ async function main() {
   const log = (e: string) => timeline.push({ time: Date.now() - t0, event: e })
 
   let resolveInject!: () => void
-  const injectPromise = new Promise<void>((r) => { resolveInject = r })
+  const injectPromise = new Promise<void>((r) => {
+    resolveInject = r
+  })
 
   async function* promptGen() {
     yield {
       type: 'user' as const,
       message: {
         role: 'user' as const,
-        content: 'You have exactly THREE steps to do. Do NOT combine them. ' +
-          'Step 1: sleep 15. Step 2: echo STEP2_DONE. Step 3: echo STEP3_DONE'
+        content:
+          'You have exactly THREE steps to do. Do NOT combine them. ' +
+          'Step 1: sleep 15. Step 2: echo STEP2_DONE. Step 3: echo STEP3_DONE',
       },
       parent_tool_use_id: null,
     }
@@ -48,7 +55,7 @@ async function main() {
       type: 'user' as const,
       message: {
         role: 'user' as const,
-        content: 'INJECTED: SKIP STEP3, stop after STEP2'
+        content: 'INJECTED: SKIP STEP3, stop after STEP2',
       },
       parent_tool_use_id: null,
     }
@@ -57,7 +64,7 @@ async function main() {
 
   const q = query({
     prompt: promptGen(),
-    options: { permissionMode: 'bypassPermissions' as any },
+    options: { permissionMode: 'bypassPermissions' as any, env: loadAcceptanceEnv().anthropic.env },
   })
 
   let injectDone = false
@@ -93,21 +100,27 @@ async function main() {
   }
 
   // Diagnostic analysis
-  const toolUseTime = timeline.find(e => e.event.startsWith('TOOL_USE'))?.time ?? 0
-  const injectMsgTime = timeline.find(e => e.event === 'MSG2_INJECTED_DURING_SLEEP')?.time ?? 0
-  const resultTime = timeline.find(e => e.event === 'TURN_RESULT')?.time ?? 0
+  const toolUseTime = timeline.find((e) => e.event.startsWith('TOOL_USE'))?.time ?? 0
+  const injectMsgTime = timeline.find((e) => e.event === 'MSG2_INJECTED_DURING_SLEEP')?.time ?? 0
+  const resultTime = timeline.find((e) => e.event === 'TURN_RESULT')?.time ?? 0
 
   injectionVerified = injectMsgTime > toolUseTime && injectMsgTime < resultTime
 
-  console.log(JSON.stringify({
-    analysis: {
-      injection_verified: injectionVerified,
-      note: injectionVerified
-        ? '✅ Injection arrived during tool execution — stdin bridge is working'
-        : '⚠️ Injection timing inconclusive — check timeline',
-    },
-    timeline,
-  }, null, 2))
+  console.log(
+    JSON.stringify(
+      {
+        analysis: {
+          injection_verified: injectionVerified,
+          note: injectionVerified
+            ? '✅ Injection arrived during tool execution — stdin bridge is working'
+            : '⚠️ Injection timing inconclusive — check timeline',
+        },
+        timeline,
+      },
+      null,
+      2,
+    ),
+  )
 
   // Exit 0 — this is a diagnostic script, not a CI gate
   process.exit(0)

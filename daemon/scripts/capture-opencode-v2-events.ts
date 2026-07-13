@@ -2,7 +2,8 @@
  * OpenCode V2 事件捕获 + Mid-turn Steering 验证脚本
  *
  * 用法:
- *   DEEPSEEK_API_KEY=sk-xxx npx tsx scripts/capture-opencode-v2-events.ts
+ *   设置 ACCEPTANCE_ANTHROPIC_* 环境变量（.env.acceptance），然后：
+ *   npx tsx scripts/capture-opencode-v2-events.ts
  *
  * 验证：
  *   1. session.next.step.ended.data.finish 字面值（tool-calls / stop / ...）
@@ -11,24 +12,29 @@
  *   4. server PID + 清理结果记录
  */
 
-import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { type ChildProcess, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { loadAcceptanceEnv } from './shared/env'
 
 // ─── 配置 ────────────────────────────────────────────────────
 
-const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY
-if (!DEEPSEEK_API_KEY) {
-  console.error('❌ DEEPSEEK_API_KEY environment variable is required')
-  console.error('   Usage: DEEPSEEK_API_KEY=sk-xxx npx tsx scripts/capture-opencode-v2-events.ts')
+const { anthropic } = loadAcceptanceEnv()
+const API_KEY = anthropic.env.ANTHROPIC_AUTH_TOKEN
+const BASE_URL = anthropic.env.ANTHROPIC_BASE_URL
+const MODEL_ID = anthropic.env.ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+
+if (!API_KEY) {
+  console.error('❌ ACCEPTANCE_ANTHROPIC_API_KEY environment variable is required')
+  console.error('   Usage: Set ACCEPTANCE_ANTHROPIC_API_KEY in .env.acceptance, then:')
+  console.error('   npx tsx scripts/capture-opencode-v2-events.ts')
   process.exit(1)
 }
 
 const PROVIDER_ID = 'capture-ds'
 const AGENT_NAME = 'beecodeai-capture-ds'
-const MODEL_ID = 'deepseek-v4-pro[1m]'
 
 // ─── 工具 ────────────────────────────────────────────────────
 
@@ -53,7 +59,7 @@ async function main() {
   const configDir = mkdtempSync(join(tmpdir(), 'opencode-capture-'))
   const providerEnv = {
     npm: '@ai-sdk/anthropic',
-    options: { apiKey: DEEPSEEK_API_KEY, baseURL: 'https://api.deepseek.com/anthropic' },
+    options: { apiKey: API_KEY, baseURL: BASE_URL },
     models: { [MODEL_ID]: { id: MODEL_ID, name: MODEL_ID } },
   }
   const opencodeJson = {
@@ -114,9 +120,23 @@ async function main() {
     if (cleanupDone) return
     cleanupDone = true
     results.cleanupTime = new Date().toISOString()
-    try { serverProc.kill('SIGTERM') } catch { /* */ }
-    setTimeout(() => { try { serverProc.kill('SIGKILL') } catch { /* */ } }, 3000)
-    try { rmSync(configDir, { recursive: true, force: true }) } catch { /* */ }
+    try {
+      serverProc.kill('SIGTERM')
+    } catch {
+      /* */
+    }
+    setTimeout(() => {
+      try {
+        serverProc.kill('SIGKILL')
+      } catch {
+        /* */
+      }
+    }, 3000)
+    try {
+      rmSync(configDir, { recursive: true, force: true })
+    } catch {
+      /* */
+    }
     results.configCleaned = true
   }
 
@@ -165,7 +185,11 @@ async function main() {
       const type = (obj.type as string) || 'unknown'
       let dataObj: Record<string, unknown> | undefined
       if (typeof obj.data === 'string') {
-        try { dataObj = JSON.parse(obj.data as string) } catch { /* */ }
+        try {
+          dataObj = JSON.parse(obj.data as string)
+        } catch {
+          /* */
+        }
       } else if (typeof obj.data === 'object') {
         dataObj = obj.data as Record<string, unknown>
       }
@@ -219,7 +243,11 @@ async function main() {
       const type = (obj.type as string) || 'unknown'
       let dataObj: Record<string, unknown> | undefined
       if (typeof obj.data === 'string') {
-        try { dataObj = JSON.parse(obj.data as string) } catch { /* */ }
+        try {
+          dataObj = JSON.parse(obj.data as string)
+        } catch {
+          /* */
+        }
       } else if (typeof obj.data === 'object') {
         dataObj = obj.data as Record<string, unknown>
       }
@@ -243,8 +271,16 @@ async function main() {
 
     await prompt2Promise.catch(() => {})
     results.turn2 = {
-      stepEndedEvents: stepEndedEvents.slice(results.turn1 ? (results.turn1 as Record<string,unknown>).stepEndedEvents?.length ?? 0 : 0),
-      promptedEvents: promptedEvents.slice(results.turn1 ? (results.turn1 as Record<string,unknown>).promptedEvents?.length ?? 0 : 0),
+      stepEndedEvents: stepEndedEvents.slice(
+        results.turn1
+          ? ((results.turn1 as Record<string, unknown>).stepEndedEvents?.length ?? 0)
+          : 0,
+      ),
+      promptedEvents: promptedEvents.slice(
+        results.turn1
+          ? ((results.turn1 as Record<string, unknown>).promptedEvents?.length ?? 0)
+          : 0,
+      ),
     }
     results.totalEvents = eventIdx + 1
 
@@ -275,11 +311,19 @@ async function main() {
     console.log(`   steer 验证: ${steerReceived ? '✅ mid-turn steering 生效' : '❌ 失败'}`)
 
     // 清理 session
-    try { await client.v2.session.delete({ sessionID }) } catch { /* */ }
+    try {
+      await client.v2.session.delete({ sessionID })
+    } catch {
+      /* */
+    }
 
     // 落盘完整报告
     const outDir = join(process.cwd(), 'tmp')
-    try { mkdirSync(outDir, { recursive: true }) } catch { /* */ }
+    try {
+      mkdirSync(outDir, { recursive: true })
+    } catch {
+      /* */
+    }
     const reportPath = join(outDir, `opencode-v2-events-${runId}.json`)
     results.endTime = new Date().toISOString()
     // 完整事件序列写入报告
