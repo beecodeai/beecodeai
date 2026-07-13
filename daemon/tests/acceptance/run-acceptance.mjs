@@ -23,45 +23,46 @@ const REPO_ROOT = join(PROJECT_ROOT, '..')
 const WEBAPP_DIR = join(REPO_ROOT, 'webapp')
 
 // ─── tmux 工具 ──────────────────────────────────────────────
+//
+// 使用独立 tmux socket（-L <name>）隔离于系统默认 socket，避免：
+//   1. 与已有 tmux session 冲突
+//   2. 嵌套 session 因父 session 退出而被连带清理
+//   3. kill-session 误杀无关 session
 
-/** 确保 tmux server 运行 */
-function ensureTmuxServer() {
-  try {
-    execSync('tmux start-server', { stdio: 'ignore' })
-  } catch {
-    // server 可能已运行
-  }
+let TMUX_SOCKET = null // 在 main() 中设置为 `acc-${runId}`
+
+function tmux(args) {
+  return `tmux -L ${TMUX_SOCKET} ${args}`
 }
 
 /** 创建后台 tmux session，返回 session 名称 */
 function startTmuxSession(name, command) {
-  ensureTmuxServer()
   // kill 同名 session（如果存在）
   try {
-    execSync(`tmux kill-session -t ${name}`, { stdio: 'ignore' })
+    execSync(tmux(`kill-session -t ${name}`), { stdio: 'ignore' })
   } catch {
     /* ignore */
   }
-  execSync(`tmux new-session -d -s ${name} ${JSON.stringify(command)}`, {
+  execSync(tmux(`new-session -d -s ${name} ${JSON.stringify(command)}`), {
     stdio: 'pipe',
     timeout: 5000,
   })
   return name
 }
 
-/** 终止 tmux session */
-function killTmuxSession(name) {
+/** 终止整个 acceptance tmux server（清理所有 session） */
+function killTmuxServer() {
   try {
-    execSync(`tmux kill-session -t ${name}`, { stdio: 'ignore', timeout: 3000 })
+    execSync(tmux('kill-server'), { stdio: 'ignore', timeout: 3000 })
   } catch {
-    /* session 可能已结束 */
+    /* server 可能已结束 */
   }
 }
 
 /** 捕获 tmux session 的最后 N 行输出 */
 function captureTmuxPane(name, lines = 100) {
   try {
-    return execSync(`tmux capture-pane -t ${name} -p -S -${lines}`, {
+    return execSync(tmux(`capture-pane -t ${name} -p -S -${lines}`), {
       stdio: 'pipe',
       timeout: 3000,
     }).toString()
@@ -200,6 +201,9 @@ async function main() {
   const runId = `acceptance-${Date.now()}`
   const runDir = join(PROJECT_ROOT, 'tmp', 'acceptance', runId)
 
+  // 设置独立 tmux socket，隔离于系统默认 socket
+  TMUX_SOCKET = `acc-${runId}`
+
   // 加载环境变量
   loadEnvFile()
 
@@ -207,17 +211,12 @@ async function main() {
   console.log(`   Mode: ${opts.mode}`)
   console.log(`   Timeout: ${opts.timeout}ms\n`)
 
-  // 提升 tmux session 名称到外层，确保所有路径都能清理
-  let daemonSession = null
-  let webappSession = null
-
   // 注册信号处理，确保任何退出都能清理
   let cleaned = false
   const cleanup = (exit = false) => {
     if (cleaned) return
     cleaned = true
-    if (daemonSession) killTmuxSession(daemonSession)
-    if (webappSession) killTmuxSession(webappSession)
+    killTmuxServer()
     if (exit) process.exit(0)
   }
   process.on('SIGINT', () => cleanup(true))
@@ -265,7 +264,7 @@ async function main() {
     ].join(' ')
 
     const daemonCmd = `${daemonEnvVars} npx tsx src/cli/index.ts daemon run --port ${daemonPort} 2>&1 | tee ${daemonLogPath}`
-    daemonSession = startTmuxSession(`acceptance-daemon-${runId}`, daemonCmd)
+    const daemonSession = startTmuxSession(`acceptance-daemon-${runId}`, daemonCmd)
 
     // 等待 daemon 就绪（daemon 启动时自动运行 migration）
     const ready = await waitForDaemon(daemonPort)
@@ -289,6 +288,7 @@ async function main() {
       console.log('\n🌐 Starting webapp via tmux...')
       const webappCmd = `cd ${WEBAPP_DIR} && npm run dev -- --host 0.0.0.0 --port ${webappPort} 2>&1`
       webappSession = startTmuxSession(`acceptance-webapp-${runId}`, webappCmd)
+      // webappSession 仅用于日志；清理由 killTmuxServer 统一处理
       console.log(`   ✅ Webapp starting on port ${webappPort}`)
     }
 
