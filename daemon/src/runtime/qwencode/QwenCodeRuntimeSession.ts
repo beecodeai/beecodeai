@@ -109,15 +109,23 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
 
   /** 获取当前上下文窗口用量 */
   async getContextUsage(): Promise<RuntimeContextUsageResult> {
-    const usage = await this.query.getContextUsage()
-    if (!usage) {
+    try {
+      const usage = await this.query.getContextUsage()
+      if (!usage) {
+        return {
+          status: 'unavailable',
+          reason: 'no_data',
+          message: 'Qwen Code SDK getContextUsage() 返回空数据。',
+        }
+      }
+      return mapQwenUsage(usage)
+    } catch {
       return {
         status: 'unavailable',
         reason: 'no_data',
-        message: 'Qwen Code SDK getContextUsage() 返回空数据。',
+        message: 'Qwen Code SDK getContextUsage() 调用失败。',
       }
     }
-    return mapQwenUsage(usage)
   }
 }
 

@@ -139,19 +139,27 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   }
 
   async getContextUsage(): Promise<RuntimeContextUsageResult> {
-    const usage = await this.query.getContextUsage()
-    return {
-      status: 'available',
-      level: 'full',
-      usage: {
-        totalTokens: usage.totalTokens,
-        maxTokens: usage.maxTokens,
-        percentage: usage.percentage,
-        rawMaxTokens: usage.rawMaxTokens,
-        categories: usage.categories,
-        gridRows: usage.gridRows,
-        model: usage.model,
-      },
+    try {
+      const usage = await this.query.getContextUsage()
+      return {
+        status: 'available',
+        level: 'full',
+        usage: {
+          totalTokens: usage.totalTokens,
+          maxTokens: usage.maxTokens,
+          percentage: usage.percentage,
+          rawMaxTokens: usage.rawMaxTokens,
+          categories: usage.categories,
+          gridRows: usage.gridRows,
+          model: usage.model,
+        },
+      }
+    } catch {
+      return {
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Claude Code SDK getContextUsage() 调用失败。',
+      }
     }
   }
 }

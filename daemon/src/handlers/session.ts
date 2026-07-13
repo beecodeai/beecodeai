@@ -243,15 +243,31 @@ export const handleSessionGetContextUsage: RpcHandler = async (ctx, rawParams) =
   const session = getSession(db, params.session_id)
   const runtimeType = session?.runtime_type ?? 'unknown'
 
-  const result = await entry.session.getContextUsage()
-  if (result.status === 'unavailable') {
-    console.info('[session/getContextUsage] unavailable', {
+  try {
+    const result = await entry.session.getContextUsage()
+    if (result.status === 'unavailable') {
+      console.info('[session/getContextUsage] unavailable', {
+        session_id: params.session_id,
+        runtime: runtimeType,
+        reason: result.reason,
+      })
+    }
+    return { ...result, runtime: runtimeType }
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err)
+    console.error('[session/getContextUsage] error', {
       session_id: params.session_id,
       runtime: runtimeType,
-      reason: result.reason,
+      error: errMsg,
     })
+    return {
+      status: 'unavailable',
+      reason: 'no_data',
+      message: '获取上下文窗口用量失败。',
+      detail: errMsg,
+      runtime: runtimeType,
+    }
   }
-  return { ...result, runtime: runtimeType }
 }
 
 // ============================================================================

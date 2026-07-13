@@ -515,7 +515,7 @@ describe('handleSessionGetContextUsage', () => {
     expect(r).toEqual({ ...mockUsage, runtime: 'kimicode' })
   })
 
-  it('should propagate real errors from getContextUsage', async () => {
+  it('should return unavailable on error from getContextUsage', async () => {
     const ctx = createMockContext()
     const realError = new Error('SDK call failed')
     const entry = createMockRegistryEntry({
@@ -524,8 +524,14 @@ describe('handleSessionGetContextUsage', () => {
     ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(entry)
     ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue({ runtime_type: 'claude' })
 
-    await expect(handleSessionGetContextUsage(ctx, { session_id: 's1' })).rejects.toThrow(
-      'SDK call failed',
-    )
+    const r = await handleSessionGetContextUsage(ctx, { session_id: 's1' })
+
+    expect(r).toEqual({
+      status: 'unavailable',
+      reason: 'no_data',
+      message: '获取上下文窗口用量失败。',
+      detail: 'SDK call failed',
+      runtime: 'claude',
+    })
   })
 })
