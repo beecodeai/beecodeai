@@ -166,7 +166,9 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
         }
 
         // 产出消息（0..N normalized + raw）
-        this.pushOutput({ raw: parsed, normalized: messages })
+        // 转换 RuntimeMessage → SDKMessage，使 sdk-adapter 能正确识别 subtype/is_error
+        const sdkMessages = messages.map((m) => toSDKMessage(m))
+        this.pushOutput({ raw: parsed, normalized: sdkMessages })
 
         // 生命周期信号
         if (shouldMarkTurnEnded) {
