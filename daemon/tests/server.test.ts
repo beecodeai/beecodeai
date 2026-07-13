@@ -92,6 +92,7 @@ vi.mock('../src/handlers/ws-stream', () => ({
 import { closeSession, getSession, listUnfinishedSessions } from '../src/db/sessions'
 import { broadcastSessionUpdated } from '../src/handlers/broadcast'
 import { handleTaskEvent } from '../src/handlers/task-event'
+import { resetRuntimeManager } from '../src/runtime/manager'
 import { AgentServer } from '../src/server'
 import { ensureSessionOpen } from '../src/services/session-lifecycle'
 import { getRegistry, resetRegistry } from '../src/session/registry-instance'
@@ -268,6 +269,7 @@ describe('AgentServer session error visibility', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetRegistry()
+    resetRuntimeManager()
     vi.mocked(getSession).mockReturnValue({
       id: 's1',
       task_id: 'task-1',
@@ -278,6 +280,7 @@ describe('AgentServer session error visibility', () => {
 
   afterEach(() => {
     resetRegistry()
+    resetRuntimeManager()
   })
 
   function makeCrashingRuntime(crashAfterMs = 5) {
@@ -299,7 +302,7 @@ describe('AgentServer session error visibility', () => {
     }
   }
 
-  it('onSessionDead writes a system comment on consumer crash (error visible, not silent)', async () => {
+  it('onSessionDead closes session in DB and broadcasts on consumer crash', async () => {
     const server = new AgentServer({ port: 19700 })
     const registry = getRegistry()
     const { rs, trigger } = makeCrashingRuntime()
@@ -308,19 +311,15 @@ describe('AgentServer session error visibility', () => {
     trigger()
     await new Promise((r) => setTimeout(r, 30))
 
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        task_id: 'task-1',
-        author_type: 'system',
-        content: expect.stringContaining('SDK exploded'),
-      }),
-      expect.anything(),
-    )
+    // onSessionDead 关闭 DB session + 广播（不写任务评论）
+    expect(closeSession).toHaveBeenCalled()
+    expect(broadcastSessionUpdated).toHaveBeenCalled()
+    expect(handleTaskEvent).not.toHaveBeenCalled()
     consoleSpy.mockRestore()
     await server.stop()
   })
 
-  it('onTurnError writes a system comment when a turn ends with error (Provider 400 / image_url)', async () => {
+  it('onTurnError logs error but does not write task comment (reserved for manual discussion)', async () => {
     const server = new AgentServer({ port: 19701 })
     const registry = getRegistry()
     const rs = {
@@ -339,25 +338,22 @@ describe('AgentServer session error visibility', () => {
       interrupt: vi.fn(async () => {}),
       close: vi.fn(async () => {}),
     } as never
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     registry.openSession({ sessionId: 's1', runtimeSession: rs })
     await new Promise((r) => setTimeout(r, 30))
 
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        task_id: 'task-1',
-        author_type: 'system',
-        content: expect.stringContaining('image_url'),
-      }),
-      expect.anything(),
-    )
+    // onTurnError 只记录日志，不写任务评论
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('turn error'))
+    expect(handleTaskEvent).not.toHaveBeenCalled()
+    consoleSpy.mockRestore()
     await server.stop()
   })
 
-  it('does not write duplicate comment when onTurnError and onSessionDead share the same error', async () => {
+  it('onSessionDead after onTurnError: only DB close, no task comments at all', async () => {
     const server = new AgentServer({ port: 19702 })
     const registry = getRegistry()
     // 先 yield result/error（触发 onTurnError，message='boom'），
-    // 随后同一条错误 throw（触发 onSessionDead），应只写一条评论。
+    // 随后同一条错误 throw（触发 onSessionDead）
     const rs = {
       sessionId: 'rs1',
       messages: async function* () {
@@ -378,11 +374,9 @@ describe('AgentServer session error visibility', () => {
     registry.openSession({ sessionId: 's1', runtimeSession: rs })
     await new Promise((r) => setTimeout(r, 40))
 
-    const boomCalls = vi.mocked(handleTaskEvent).mock.calls.filter((c) => {
-      const arg = c[0] as { author_type?: string; content?: string }
-      return arg.author_type === 'system' && (arg.content ?? '').includes('boom')
-    })
-    expect(boomCalls).toHaveLength(1)
+    // 不写任务评论，只关 DB session
+    expect(handleTaskEvent).not.toHaveBeenCalled()
+    expect(closeSession).toHaveBeenCalled()
     consoleSpy.mockRestore()
     await server.stop()
   })

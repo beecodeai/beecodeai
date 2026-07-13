@@ -4,11 +4,18 @@
  * 使用 file:// origin 模拟远程仓库，测试完整的克隆流程。
  */
 
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+/** 使用真实 git（绕过 PATH 中的 git wrapper） */
+const REAL_GIT = '/usr/bin/git'
+function gitExec(cwd: string, ...args: string[]): void {
+  execFileSync(REAL_GIT, args, { cwd, stdio: 'pipe' })
+}
+
 import { cloneRepoOptimized } from '../../src/services/clone-strategy'
 import { ensureRepoCached, withRepoLock } from '../../src/services/git-cache'
 
@@ -28,19 +35,19 @@ describe('clone 集成测试', () => {
 
     // 创建一个本地 git 仓库作为 origin
     mkdirSync(originRepo, { recursive: true })
-    execSync('git init --bare', { cwd: originRepo })
+    gitExec(originRepo, 'init', '--bare')
 
     // 创建一个工作目录，提交一些文件，然后推送到 origin
     mkdirSync(workDir, { recursive: true })
-    execSync('git init', { cwd: workDir })
-    execSync('git branch -M main', { cwd: workDir })
-    execSync('git config user.email "test@test.com"', { cwd: workDir })
-    execSync('git config user.name "Test"', { cwd: workDir })
+    gitExec(workDir, 'init')
+    gitExec(workDir, 'branch', '-M', 'main')
+    gitExec(workDir, 'config', 'user.email', 'test@test.com')
+    gitExec(workDir, 'config', 'user.name', 'Test')
     writeFileSync(join(workDir, 'app.txt'), 'v1')
-    execSync('git add .', { cwd: workDir })
-    execSync('git commit -m "initial"', { cwd: workDir })
-    execSync(`git remote add origin ${originRepo}`, { cwd: workDir })
-    execSync('git push origin main', { cwd: workDir })
+    gitExec(workDir, 'add', '.')
+    gitExec(workDir, 'commit', '-m', 'initial')
+    gitExec(workDir, 'remote', 'add', 'origin', originRepo)
+    gitExec(workDir, 'push', 'origin', 'main')
   })
 
   afterEach(() => {
@@ -105,9 +112,9 @@ describe('clone 集成测试', () => {
       // 向 origin 推送新 commit
       const workDir = join(tempBase, 'work')
       writeFileSync(join(workDir, 'app.txt'), 'v2')
-      execSync('git add .', { cwd: workDir })
-      execSync('git commit -m "update"', { cwd: workDir })
-      execSync('git push origin main', { cwd: workDir })
+      gitExec(workDir, 'add', '.')
+      gitExec(workDir, 'commit', '-m', 'update')
+      gitExec(workDir, 'push', 'origin', 'main')
 
       // 第二次克隆（应该 fetch 到 v2）
       await cloneRepoOptimized(workdir2, repoId, originRepo, 'main')
