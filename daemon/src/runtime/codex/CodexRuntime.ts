@@ -44,6 +44,7 @@ export class CodexRuntime implements IRuntime {
       return undefined
     }
   }
+
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // trim 首尾空格（运行时读取层防御，修复已存脏数据如 baseURL 尾空格导致请求 URL 非法）
     const apiKey = (opts.providerEnv.OPENAI_API_KEY ?? '').trim()
