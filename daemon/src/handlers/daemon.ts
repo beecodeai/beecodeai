@@ -20,18 +20,12 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
   const agents = listAgents(db)
   const providers = listModelProviders(db)
 
-  const opencodeAgentCount = agents.filter((a) => a.runtime_type === 'opencode').length
-  const mimoAgentCount = agents.filter((a) => a.runtime_type === 'mimocode').length
-
   return DaemonInfoSchema.parse({
     version: pkg.version,
     uptime: Math.floor(process.uptime()),
     pid: process.pid,
     nodeVersion: process.version,
-    registeredRuntimes: getRuntimeManager().listRegistered(),
-    supportedRuntimes: [...getRuntimeManager().listSupported()],
-    opencodeAgentCount,
-    mimoAgentCount,
+    runtimeInfos: getRuntimeManager().listRuntimeInfos(),
     totalAgents: agents.length,
     totalProviders: providers.length,
   })

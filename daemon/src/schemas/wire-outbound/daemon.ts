@@ -6,15 +6,20 @@
 
 import { z } from 'zod'
 
+export const RuntimeInfoSchema = z.object({
+  type: z.string(),
+  name: z.string(),
+  supportsBuiltinModels: z.boolean(),
+  registered: z.boolean(),
+})
+export type RuntimeInfoOut = z.infer<typeof RuntimeInfoSchema>
+
 export const DaemonInfoSchema = z.object({
   version: z.string(),
   uptime: z.number().int().nonnegative(),
   pid: z.number().int().positive(),
   nodeVersion: z.string(),
-  registeredRuntimes: z.array(z.string()),
-  supportedRuntimes: z.array(z.string()),
-  opencodeAgentCount: z.number().int().nonnegative(),
-  mimoAgentCount: z.number().int().nonnegative().optional(),
+  runtimeInfos: z.array(RuntimeInfoSchema),
   totalAgents: z.number().int().nonnegative(),
   totalProviders: z.number().int().nonnegative(),
 })

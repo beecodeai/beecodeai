@@ -150,12 +150,14 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 // 辅助函数
 // ---------------------------------------------------------------------------
 
-/** 支持内置模型的 Runtime 类型集合（与 daemon BUILTIN_MODEL_RUNTIME_TYPES 对应） */
-const BUILTIN_MODEL_RUNTIME_TYPES = new Set(['codebuddy'])
-
 /** 根据 providers 列表判断 Agent 状态文本 */
-export function getAgentStatus(agent: AgentConfig, providers: ProviderConfig[] | null): string {
-  const isBuiltinRuntime = BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtimeType)
+export function getAgentStatus(
+  agent: AgentConfig,
+  providers: ProviderConfig[] | null,
+  runtimeInfos?: Array<{ type: string; supportsBuiltinModels: boolean }>,
+): string {
+  const isBuiltinRuntime =
+    runtimeInfos?.find((r) => r.type === agent.runtimeType)?.supportsBuiltinModels ?? false
   // 内置模型路径：provider_id 为空 + runtime 支持内置模型
   if (!agent.providerId && isBuiltinRuntime) {
     return agent.builtinModel ? `内置模型 · ${agent.builtinModel}` : '内置模型 · 默认'

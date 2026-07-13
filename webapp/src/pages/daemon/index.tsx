@@ -27,8 +27,9 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
-import type { DaemonInfo, DaemonResource } from '@/lib/sdk/modules/daemon'
+import type { DaemonResource } from '@/lib/sdk/modules/daemon'
 import { getClient } from '@/services/agent-client'
+import { useDaemonStore } from '@/services/daemon-store'
 import { HealthBanner, InfoRow, PsiPill } from './overview'
 import {
   deriveHealth,
@@ -42,7 +43,7 @@ import { SessionResourceRow } from './session-resource-row'
 
 export function DaemonPage() {
   const navigate = useNavigate()
-  const [info, setInfo] = useState<DaemonInfo | null>(null)
+  const daemonInfo = useDaemonStore((s) => s.daemonInfo)
   const [resource, setResource] = useState<DaemonResource | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -50,12 +51,6 @@ export function DaemonPage() {
   const [closingSessions, setClosingSessions] = useState<Set<string>>(new Set())
   const [fetchedAt, setFetchedAt] = useState(0)
   const [now, setNow] = useState(() => Date.now())
-
-  const fetchInfo = useCallback(async () => {
-    const client = getClient()
-    if (!client) return
-    setInfo(await client.daemon.info())
-  }, [])
 
   const fetchResource = useCallback(async () => {
     setError(null)
@@ -68,12 +63,12 @@ export function DaemonPage() {
     setFetchedAt(Date.now())
   }, [])
 
-  // 初次加载：拉 info + resource，不做网络轮询
+  // 初次加载：拉 resource，不做网络轮询（daemonInfo 由启动时 daemonStore 加载）
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
-        await Promise.all([fetchInfo(), fetchResource()])
+        await fetchResource()
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : '获取资源失败')
       } finally {
@@ -86,7 +81,7 @@ export function DaemonPage() {
       cancelled = true
       clearInterval(ticker)
     }
-  }, [fetchInfo, fetchResource])
+  }, [fetchResource])
 
   const handleRefresh = useCallback(() => {
     setNow(Date.now())
@@ -138,7 +133,7 @@ export function DaemonPage() {
               size="sm"
               onClick={() => {
                 setLoading(true)
-                void Promise.all([fetchInfo(), fetchResource()]).finally(() => setLoading(false))
+                void fetchResource().finally(() => setLoading(false))
               }}
             >
               重试
@@ -214,6 +209,7 @@ export function DaemonPage() {
                     closing={closingSessions.has(s.session_id)}
                     onClose={() => handleCloseSession(s.session_id)}
                     onClick={() => navigate(`/home/tasks/${s.task_id}`)}
+                    runtimeInfos={daemonInfo?.runtimeInfos}
                   />
                 ))}
               </div>
@@ -222,7 +218,7 @@ export function DaemonPage() {
             <div className="h-2 bg-muted" />
 
             {/* ── Daemon 信息（折叠） ── */}
-            {info && (
+            {daemonInfo && (
               <>
                 <button
                   type="button"
@@ -238,14 +234,19 @@ export function DaemonPage() {
                 </button>
                 {showInfo && (
                   <div className="divide-y divide-border">
-                    <InfoRow icon={Server} label="版本" value={info.version} />
-                    <InfoRow icon={Cpu} label="运行时长" value={formatUptime(info.uptime)} />
-                    <InfoRow icon={Terminal} label="PID" value={String(info.pid)} />
-                    <InfoRow icon={Terminal} label="Node.js" value={info.nodeVersion} />
+                    <InfoRow icon={Server} label="版本" value={daemonInfo.version} />
+                    <InfoRow icon={Cpu} label="运行时长" value={formatUptime(daemonInfo.uptime)} />
+                    <InfoRow icon={Terminal} label="PID" value={String(daemonInfo.pid)} />
+                    <InfoRow icon={Terminal} label="Node.js" value={daemonInfo.nodeVersion} />
                     <InfoRow
                       icon={Layers}
                       label="Runtime"
-                      value={info.registeredRuntimes.join(', ') || '(无)'}
+                      value={
+                        daemonInfo.runtimeInfos
+                          .filter((r) => r.registered)
+                          .map((r) => r.name)
+                          .join(', ') || '(无)'
+                      }
                     />
                   </div>
                 )}

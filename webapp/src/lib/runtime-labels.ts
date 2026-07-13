@@ -1,22 +1,14 @@
 /**
- * Runtime Type → 显示名称映射表
+ * Runtime Type → 显示名称工具函数
  *
- * daemon RUNTIME_TYPES 的前端镜像，所有 Agent/会话页面统一引用此映射。
- * 未知 runtime fallback 为 runtime_type 原值。
+ * runtime 元数据由 daemon/info API 下发（useDaemonStore）。
+ * 本模块仅提供纯函数，不维护硬编码映射表。
  */
 
-export const RUNTIME_LABEL_MAP: Record<string, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  opencode: 'OpenCode',
-  codebuddy: 'CodeBuddy',
-  goose: 'Goose',
-  mimocode: 'MiMo Code',
-  qwencode: 'Qwen Code',
-  kimicode: 'Kimi Code',
-}
+import type { RuntimeInfo } from '@/lib/sdk/modules/daemon'
 
-/** 获取 runtime 显示名称，未知类型返回原值 */
-export function getRuntimeLabel(runtimeType: string): string {
-  return RUNTIME_LABEL_MAP[runtimeType] || runtimeType
+/** 获取 runtime 显示名称，未提供 runtimeInfos 或未知类型返回原值 */
+export function getRuntimeLabel(runtimeType: string, runtimeInfos?: RuntimeInfo[]): string {
+  if (!runtimeInfos) return runtimeType
+  return runtimeInfos.find((r) => r.type === runtimeType)?.name ?? runtimeType
 }

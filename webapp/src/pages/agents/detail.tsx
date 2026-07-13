@@ -29,16 +29,22 @@ import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import type { SelfTestResult } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
+import { useDaemonStore } from '@/services/daemon-store'
 import { useProviderStore } from '@/services/provider-store'
-
-/** 支持内置模型的 Runtime 类型（与 daemon BUILTIN_MODEL_RUNTIME_TYPES 对应） */
-const BUILTIN_MODEL_RUNTIME_TYPES = new Set(['codebuddy'])
 
 export function AgentDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { agents, updateAgent, removeAgent, fetchAgents } = useAgentStore()
   const { providers, fetchProviders } = useProviderStore()
+  const runtimeInfos = useDaemonStore((s) => s.daemonInfo?.runtimeInfos)
+
+  const isBuiltinRuntime = useCallback(
+    (rt: string): boolean => {
+      return runtimeInfos?.find((r) => r.type === rt)?.supportsBuiltinModels ?? false
+    },
+    [runtimeInfos],
+  )
 
   const agent = agents.find((a) => a.id === id)
 
@@ -56,7 +62,7 @@ export function AgentDetail() {
       ? 'provider'
       : agent?.builtinModel
         ? 'builtin'
-        : BUILTIN_MODEL_RUNTIME_TYPES.has(agent?.runtimeType ?? '')
+        : isBuiltinRuntime(agent?.runtimeType ?? '')
           ? 'builtin'
           : 'provider',
     providerId: agent?.providerId ?? '',
@@ -107,7 +113,7 @@ export function AgentDetail() {
         ? 'provider'
         : agent.builtinModel
           ? 'builtin'
-          : BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtimeType)
+          : isBuiltinRuntime(agent.runtimeType)
             ? 'builtin'
             : 'provider',
       providerId: agent.providerId ?? '',
@@ -115,7 +121,7 @@ export function AgentDetail() {
     })
 
     fetchBuiltinModels(agent.runtimeType)
-  }, [agent, fetchBuiltinModels])
+  }, [agent, fetchBuiltinModels, isBuiltinRuntime])
 
   if (!agent) {
     return (
@@ -205,7 +211,7 @@ export function AgentDetail() {
     order !== (agent.order != null ? String(agent.order) : '')
 
   const canSelfTest =
-    !!agent.providerId || (!agent.providerId && BUILTIN_MODEL_RUNTIME_TYPES.has(agent.runtimeType))
+    !!agent.providerId || (!agent.providerId && isBuiltinRuntime(agent.runtimeType))
 
   return (
     <PageLayout>
@@ -221,7 +227,7 @@ export function AgentDetail() {
           <FormField label="Runtime">
             <Input
               type="text"
-              value={getRuntimeLabel(agent.runtimeType)}
+              value={getRuntimeLabel(agent.runtimeType, runtimeInfos)}
               readOnly
               className="bg-muted/30"
             />
