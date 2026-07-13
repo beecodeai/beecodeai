@@ -116,6 +116,21 @@ describe('resolveRealBin', () => {
     const pathEnv = [binDir].join(delimiter)
     expect(resolveRealBin('git', { binDir, pathEnv })).toBeNull()
   })
+
+  it('排除 WRAPPERS_DIR：PATH 含渲染产物时通过常量排除（非 sentinel）', () => {
+    // 模拟 WRAPPERS_DIR 中含不含 sentinel 的普通 git 脚本
+    const tempWrappersDir = join(root, 'wrappers')
+    mkdirSync(tempWrappersDir)
+    putExecutable(tempWrappersDir, 'git') // 不含 sentinel
+    const realGit = putExecutable(realDir, 'git')
+    // PATH: tempWrappersDir → binDir → realDir
+    const pathEnv = [tempWrappersDir, binDir, realDir].join(delimiter)
+
+    // 注入 wrappersDir 让 resolveRealBin 排除 tempWrappersDir
+    const resolved = resolveRealBin('git', { binDir, pathEnv, wrappersDir: tempWrappersDir })
+    // 即使 fakeGit 不含 sentinel，也应被常量排除跳过 → 返回 realGit
+    expect(resolved).toBe(realGit)
+  })
 })
 
 describe('renderGuardWrappers', () => {

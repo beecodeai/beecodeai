@@ -9,7 +9,15 @@
  * 注：push 路径会冷启动 tsx，单条较慢，故放宽超时。
  */
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -109,5 +117,28 @@ describe('wrapper 集成', () => {
     const r = runWrapped('git', ['status'], 10_000)
     expect(r.status).toBe(0)
     expect(r.stdout).toContain('FAKE_GIT_CALLED status')
+  })
+
+  it('WRAPPERS_DIR wrapper 缺失时 PATH 降级到 BIN_DIR stub → exit 127（fail-closed）', () => {
+    // 删除 git 渲染产物，验证 stub 兜底
+    const gitWrapper = join(wrappersDir, 'git')
+    const saved = existsSync(gitWrapper) ? readFileSync(gitWrapper, 'utf8') : null
+    if (saved) rmSync(gitWrapper)
+
+    try {
+      // 通过 PATH 查找 git（非直接路径），验证 stub 兜底
+      const r = spawnSync('git', ['status'], {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: testPath },
+        timeout: 10_000,
+      })
+      expect(r.status).toBe(127)
+      expect(r.stderr).toContain('not available')
+    } finally {
+      if (saved) {
+        mkdirSync(wrappersDir, { recursive: true })
+        writeFileSync(gitWrapper, saved, { mode: 0o755 })
+      }
+    }
   })
 })

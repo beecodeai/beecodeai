@@ -40,6 +40,7 @@ export {
 } from './runtime-session-factory'
 export { markSessionFailed } from './session-failure'
 
+import { renderGuardWrappers } from './real-bin'
 import {
   computeSdkResume,
   createRuntimeSession,
@@ -96,6 +97,15 @@ export async function ensureSessionOpen(
   // ═══ 防御：废弃的 session 禁止 reopen ═══
   if (session.ended_reason === 'abandoned') {
     throw new Error(`Session ${sessionId} has been abandoned and cannot be reopened`)
+  }
+
+  // 幂等检查已过，即将 spawn runtime → 确保 guard wrapper 存在
+  try {
+    renderGuardWrappers()
+  } catch (err) {
+    console.error(
+      `[session-lifecycle] renderGuardWrappers failed: ${err instanceof Error ? err.message : err}`,
+    )
   }
 
   // ═══ 第三层：Reopen（session 已关闭）═══

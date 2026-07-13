@@ -1,9 +1,11 @@
 /**
  * session-path — 会话 PATH 前置 BIN_DIR 的单一真相源
  *
- * daemon/bin（BIN_DIR）放置 beecodeai CLI 与 command-guard wrapper。所有 runtime
- * 启动 session 时把 BIN_DIR 前置到子进程 PATH，让 agent shell 既能调 beecodeai，
- * 又让 git/gh/glab/mcporter 命中 guard wrapper。
+ * daemon/bin（BIN_DIR）放置 beecodeai CLI 与 guard wrapper 报错 stub。
+ * guard wrapper 渲染产物在 CACHE_DIR/wrappers/，由 daemon 启动时渲染。
+ * 所有 runtime 启动 session 时把 BIN_DIR 前置到子进程 PATH，让 agent shell 能调
+ * beecodeai；git/gh/glab/mcporter 经 WRAPPERS_DIR 命中 guard wrapper（由
+ * server.ts 注入 process.env.PATH）。
  *
  * OpenCode/Mimo 无独立 session env，经 daemon 全局 process.env.PATH 继承（见 index.ts），
  * 不走本助手。
