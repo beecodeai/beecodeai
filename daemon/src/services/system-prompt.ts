@@ -161,6 +161,7 @@ ${repoSection}
 - \`beecodeai task close --id <task-id>\` — 关闭任务
 - \`beecodeai task reopen --id <task-id>\` — 重新打开任务
 - \`beecodeai task link --id <task-id> --related-id <related>\` — 关联任务
+- \`beecodeai task trigger --id <task-id>\` — 手动触发重复任务（创建下一个实例）
 - \`beecodeai task events --id <task-id> [--after-id <id>]\` — 查看事件历史
 
 ### 评论
@@ -171,8 +172,13 @@ ${repoSection}
 
 ### 其他工具
 
-- \`beecodeai stage list --json\` — 查看所有 Stage 列表
+- \`beecodeai stage list|get|create|update\` — Stage 管理
 - \`beecodeai upload --file <path> --json\` — 上传文件
+- \`beecodeai agent list|get|create|update|self-test\` — Agent 管理
+- \`beecodeai data-source list|get|create|update\` — Data Source 管理
+- \`beecodeai model-provider list|get|create|update\` — 模型供应商管理
+- \`beecodeai collection list|get|create|update\` — 清单管理
+- \`beecodeai runtime list-models --runtime-type <type>\` — Runtime 内置模型
 
 ### CLI 长文本传参
 
