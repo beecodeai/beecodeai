@@ -7,6 +7,7 @@
  * 不做：resume、hooks、history、QWEN_HOME（本版最小化接入）。
  */
 
+import { createRequire } from 'node:module'
 import type { SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
 import { query } from '@qwen-code/sdk'
 import { resolveProviderModelInfo } from '../../services/model-utils'
@@ -25,6 +26,21 @@ export class QwenCodeRuntime implements IRuntime {
   readonly id = 'qwencode'
   readonly name = 'Qwen Code'
   readonly capabilities = DEFAULT_RUNTIME_CAPABILITIES
+
+  async getVersion(): Promise<string | undefined> {
+    try {
+      const sdkRequire = createRequire(import.meta.url)
+      const pkgPath = sdkRequire.resolve('@qwen-code/sdk/package.json')
+      const cliPath = `${pkgPath.replace(/\/package\.json$/, '')}/dist/cli/cli.js`
+      const { exec } = await import('node:child_process')
+      const { promisify } = await import('node:util')
+      const execAsync = promisify(exec)
+      const { stdout } = await execAsync(`${process.execPath} "${cliPath}" --version`)
+      return stdout.trim() || undefined
+    } catch {
+      return undefined
+    }
+  }
 
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // 1. 复用共享函数解析 provider（与 OpenCode/Codex 一致）
