@@ -28,6 +28,18 @@ export class GooseRuntime implements IRuntime {
     resourceStats: true,
   }
 
+  async getVersion(): Promise<string | undefined> {
+    try {
+      const { exec } = await import('node:child_process')
+      const { promisify } = await import('node:util')
+      const execAsync = promisify(exec)
+      const { stdout } = await execAsync('goose --version')
+      return stdout.trim()
+    } catch {
+      return undefined
+    }
+  }
+
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
     // 1. 从 providerEnv 提取配置
     const config = mapProviderEnv(options.providerEnv)
