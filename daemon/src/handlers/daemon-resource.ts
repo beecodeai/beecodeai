@@ -9,16 +9,19 @@ import { getDatabase } from '../db/database'
 import { listUnfinishedSessions } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import {
+  getCgroupPidsMax,
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
+  getHeavyQuotaOfDaemonPercent,
   getSessionMemoryMaxOfDaemonPercent,
 } from '../env-config'
+import { readHeavyWorkloadStats } from '../resources/heavy-stats'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { getResourceMonitor } from '../resources/resource-monitor-singleton'
 import { computeCpuMax, getSystemInfo } from '../resources/system-info'
 import type { RpcHandler } from '../rpc'
-import type { DaemonResourceOut } from '../schemas/wire-outbound/daemon-resource'
+import type { DaemonResourceOut, HeavyWorkloadOut } from '../schemas/wire-outbound/daemon-resource'
 import { DaemonResourceSchema } from '../schemas/wire-outbound/daemon-resource'
 
 /** PSI 健康态映射：ResourceMonitor 内部状态 → wire 三档 */
@@ -116,6 +119,42 @@ export const handleDaemonResource: RpcHandler<
     }
   })
 
+  // 读取 heavy workload 状态（cgroup 隔离生效时）
+  const heavyWorkloads: HeavyWorkloadOut[] = []
+  if (isolation === 'cgroup') {
+    try {
+      const heavyRoot = resourceGuard.heavyRootPath
+      const heavyMemMaxPercent = (daemonMemMax * getHeavyQuotaOfDaemonPercent()) / 100
+      const heavyMemMaxBytes = Math.floor(sysInfo.memTotalBytes * (heavyMemMaxPercent / 100))
+      const heavyPidsMax = getCgroupPidsMax()
+      const stats = await readHeavyWorkloadStats(heavyRoot, heavyMemMaxBytes, heavyPidsMax)
+      for (const w of stats) {
+        heavyWorkloads.push({
+          name: w.name,
+          alive: w.alive,
+          pids_current: w.pids_current,
+          pids_max: w.pids_max,
+          memory: {
+            current_bytes: w.memory.current_bytes,
+            peak_bytes: w.memory.peak_bytes,
+            max_bytes: w.memory.max_bytes,
+            oom_killed: w.memory.oom_killed,
+          },
+          cpu: {
+            cores: w.cpu.cores,
+            throttle_ratio: w.cpu.throttle_ratio,
+          },
+          io: {
+            read_bps: w.io.read_bps,
+            write_bps: w.io.write_bps,
+          },
+        })
+      }
+    } catch {
+      // heavy root 不可用 → 忽略
+    }
+  }
+
   return DaemonResourceSchema.parse({
     isolation,
     fallback_reason: fallbackReason,
@@ -132,5 +171,6 @@ export const handleDaemonResource: RpcHandler<
     },
     active_session_count: snapshots.activeSessionCount,
     sessions,
+    heavy_workloads: heavyWorkloads,
   })
 }
