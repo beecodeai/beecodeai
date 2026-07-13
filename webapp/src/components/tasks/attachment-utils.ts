@@ -74,27 +74,27 @@ export function truncateName(name: string, maxLen = 6): string {
 }
 
 /**
- * 转义 Markdown 链接文本中的特殊字符
- * 防止文件名中的 ]、[、\ 破坏 markdown 语法或注入恶意链接
+ * 清理 Markdown 链接文本中的特殊字符
+ * 移除会破坏 markdown 语法或引发注入的字符（slug 风格）
  */
-export function escapeLinkText(name: string): string {
-  return name.replace(/[\\[\]*_`~<>!]/g, '\\$&')
+export function sanitizeLinkText(name: string): string {
+  return name.replace(/[\\[\]*_`~<>!]/g, '')
 }
 
 /**
  * 生成附件引用 Markdown
  * 图片：![name](attachment://path)
  * 文件：[name](attachment://path)
- * 文件名中的特殊字符会转义，防止 markdown 注入和链接破坏
+ * 文件名中的特殊字符会被移除，防止 markdown 注入和链接破坏
  */
 export function getAttachmentMarkdown(attachments: UploadedAttachment[]): string {
   if (attachments.length === 0) return ''
   return attachments
     .map((att) => {
-      const escapedName = escapeLinkText(att.name)
+      const safeName = sanitizeLinkText(att.name)
       return att.type === 'image'
-        ? `![${escapedName}](attachment://${att.path})`
-        : `[${escapedName}](attachment://${att.path})`
+        ? `![${safeName}](attachment://${att.path})`
+        : `[${safeName}](attachment://${att.path})`
     })
     .join('\n')
 }
