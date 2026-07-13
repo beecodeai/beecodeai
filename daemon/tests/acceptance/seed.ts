@@ -10,8 +10,9 @@
  *   3. 本脚本只插入 seed 数据（providers、agents、repo、stages）
  *
  * 环境变量（从 .env.acceptance 读取）：
- *   DEEPSEEK_API_KEY — Deepseek API 密钥
- *   MIMO_API_KEY — Mimo API 密钥
+ *   ACCEPTANCE_ANTHROPIC_API_KEY          — Anthropic Messages API 密钥（API Key 必填，其余有默认值）
+ *   ACCEPTANCE_OPENAI_API_KEY              — OpenAI Compatible API 密钥
+ *   ACCEPTANCE_OPENAI_RESPONSE_API_KEY     — OpenAI Response API 密钥（Codex）
  */
 
 import { existsSync, mkdirSync } from 'node:fs'
@@ -26,50 +27,54 @@ interface ProviderDef {
 }
 
 function getProviders(): ProviderDef[] {
-  const deepseekKey = process.env.DEEPSEEK_API_KEY || 'placeholder-deepseek-key'
-  // Mimo 需要两个不同的 key：sk- 用于 Anthropic API，tp- 用于 OpenAI API
-  const mimoAnthropicKey =
-    process.env.MIMO_ANTHROPIC_API_KEY || process.env.MIMO_API_KEY || 'placeholder-mimo-key'
-  const mimoOpenaiKey =
-    process.env.MIMO_OPENAI_API_KEY || process.env.MIMO_API_KEY || 'placeholder-mimo-key'
+  // ─── 3 套 API，每套 3 个配置项 ─────────────────────────────
+  // API Key 从 env 读取（必填），Base URL 和 Model 有默认值
+  // 切 provider 只需改 .env.acceptance 中的 KEY，代码不改
+
+  // Anthropic Messages API (Claude, Goose, KimiCode, QwenCode)
+  const anthropicKey = process.env.ACCEPTANCE_ANTHROPIC_API_KEY || 'placeholder-anthropic-key'
+  const anthropicBaseUrl =
+    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
+  const anthropicModel = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+
+  // OpenAI Compatible API (CodeBuddy, OpenCode, MiMoCode)
+  const openaiKey = process.env.ACCEPTANCE_OPENAI_API_KEY || 'placeholder-openai-key'
+  const openaiBaseUrl = process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
+  const openaiModel = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
+
+  // OpenAI Response API (Codex)
+  // 默认指向 Mimo，因为 DeepSeek 不支持 Responses API
+  const responseKey = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY || 'placeholder-response-key'
+  const responseBaseUrl =
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL || 'https://token-plan-cn.xiaomimimo.com/v1'
+  const responseModel = process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
 
   return [
     {
-      id: 'acc-deepseek-anthropic',
+      id: 'acc-anthropic',
       env: {
-        ANTHROPIC_AUTH_TOKEN: deepseekKey,
-        ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
-        ANTHROPIC_MODEL: 'deepseek-v4-pro[1m]',
-        ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-v4-pro[1m]',
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-v4-flash[1m]',
-        ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-v4-pro[1m]',
+        ANTHROPIC_AUTH_TOKEN: anthropicKey,
+        ANTHROPIC_BASE_URL: anthropicBaseUrl,
+        ANTHROPIC_MODEL: anthropicModel,
+        ANTHROPIC_DEFAULT_SONNET_MODEL: anthropicModel,
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: anthropicModel.replace('pro', 'flash'),
+        ANTHROPIC_DEFAULT_OPUS_MODEL: anthropicModel,
       },
     },
     {
-      id: 'acc-deepseek-openai',
+      id: 'acc-openai',
       env: {
-        OPENAI_API_KEY: deepseekKey,
-        OPENAI_BASE_URL: 'https://api.deepseek.com/v1',
-        OPENAI_MODEL: 'deepseek-v4-pro[1m]',
+        OPENAI_API_KEY: openaiKey,
+        OPENAI_BASE_URL: openaiBaseUrl,
+        OPENAI_MODEL: openaiModel,
       },
     },
     {
-      id: 'acc-mimo-anthropic',
+      id: 'acc-response',
       env: {
-        ANTHROPIC_AUTH_TOKEN: mimoAnthropicKey,
-        ANTHROPIC_BASE_URL: 'https://api.xiaomimimo.com/anthropic',
-        ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
-        ANTHROPIC_DEFAULT_SONNET_MODEL: 'mimo-v2.5-pro[1m]',
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: 'mimo-v2.5[1m]',
-        ANTHROPIC_DEFAULT_OPUS_MODEL: 'mimo-v2.5-pro[1m]',
-      },
-    },
-    {
-      id: 'acc-mimo-openai',
-      env: {
-        OPENAI_API_KEY: mimoOpenaiKey,
-        OPENAI_BASE_URL: 'https://token-plan-cn.xiaomimimo.com/v1',
-        OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
+        OPENAI_API_KEY: responseKey,
+        OPENAI_BASE_URL: responseBaseUrl,
+        OPENAI_MODEL: responseModel,
       },
     },
   ]
@@ -91,56 +96,56 @@ function getAgents(): AgentDef[] {
       id: 'rt-claude',
       displayName: 'Claude (acceptance)',
       runtimeType: 'claude',
-      providerId: 'acc-deepseek-anthropic',
+      providerId: 'acc-anthropic',
       description: 'Acceptance test agent for Claude runtime',
     },
     {
       id: 'rt-codebuddy',
       displayName: 'CodeBuddy (acceptance)',
       runtimeType: 'codebuddy',
-      providerId: 'acc-deepseek-openai',
+      providerId: 'acc-openai',
       description: 'Acceptance test agent for CodeBuddy runtime',
     },
     {
       id: 'rt-codex',
       displayName: 'Codex (acceptance)',
       runtimeType: 'codex',
-      providerId: 'acc-mimo-openai',
+      providerId: 'acc-response',
       description: 'Acceptance test agent for Codex runtime',
     },
     {
       id: 'rt-opencode',
       displayName: 'OpenCode (acceptance)',
       runtimeType: 'opencode',
-      providerId: 'acc-deepseek-openai',
+      providerId: 'acc-openai',
       description: 'Acceptance test agent for OpenCode runtime',
     },
     {
       id: 'rt-goose',
       displayName: 'Goose (acceptance)',
       runtimeType: 'goose',
-      providerId: 'acc-deepseek-anthropic',
+      providerId: 'acc-anthropic',
       description: 'Acceptance test agent for Goose runtime',
     },
     {
       id: 'rt-kimicode',
       displayName: 'KimiCode (acceptance)',
       runtimeType: 'kimicode',
-      providerId: 'acc-deepseek-anthropic',
+      providerId: 'acc-anthropic',
       description: 'Acceptance test agent for KimiCode runtime',
     },
     {
       id: 'rt-mimocode',
       displayName: 'MiMoCode (acceptance)',
       runtimeType: 'mimocode',
-      providerId: 'acc-deepseek-openai',
+      providerId: 'acc-openai',
       description: 'Acceptance test agent for MiMoCode runtime',
     },
     {
       id: 'rt-qwencode',
       displayName: 'QwenCode (acceptance)',
       runtimeType: 'qwencode',
-      providerId: 'acc-deepseek-anthropic',
+      providerId: 'acc-anthropic',
       description: 'Acceptance test agent for QwenCode runtime',
     },
   ]
