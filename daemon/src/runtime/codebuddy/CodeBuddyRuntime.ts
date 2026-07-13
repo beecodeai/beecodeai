@@ -91,7 +91,10 @@ export class CodeBuddyRuntime implements IRuntime {
       systemPrompt,
       env: {
         PATH: prependBinDir(),
-        ...buildBeecodeaiContextEnv({ agentId: opts.agentId, taskId: opts.taskId }),
+        ...buildBeecodeaiContextEnv({
+          agentId: opts.agentId,
+          taskId: opts.taskId,
+        }),
       },
       settingSources: ['user', 'project', 'local'],
       // 自配模式：通过 extraArgs --settings 注入 provider env，以最高优先级覆盖
@@ -160,6 +163,18 @@ export class CodeBuddyRuntime implements IRuntime {
       return !!extSessionId
     } catch {
       return false
+    }
+  }
+
+  async getVersion(): Promise<string | undefined> {
+    try {
+      const { exec } = await import('node:child_process')
+      const { promisify } = await import('node:util')
+      const execAsync = promisify(exec)
+      const { stdout } = await execAsync('codebuddy --version')
+      return stdout.trim()
+    } catch {
+      return undefined
     }
   }
 }
