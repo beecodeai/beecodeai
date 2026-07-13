@@ -187,6 +187,7 @@ describe('handleCommentCreate', () => {
         expect.anything(),
         'repo1_1',
         ['agent-a'],
+        { onPrepareErrors: expect.any(Function) },
       )
     })
 
@@ -238,6 +239,38 @@ describe('handleCommentCreate', () => {
         expect.anything(),
         'repo1_1',
         ['agent2'],
+        { onPrepareErrors: expect.any(Function) },
+      )
+    })
+
+    it('Boss @ paused agent with abandoned-only sessions → creates new session', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        agent_ids: ['other-agent'],
+        paused_agent_ids: ['agent-a'],
+      } as any)
+
+      const ctx = makeCtx()
+      await handleCommentCreate(ctx, {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '[@agent-a](mention://agent/agent-a) wake up',
+      })
+
+      // Should create agents_updated with agent-a in added (wake from paused)
+      expect(handleTaskEvent).toHaveBeenCalledTimes(2)
+      const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
+      expect(agentsEvent.type).toBe('agents_updated')
+      expect((agentsEvent as any).added).toEqual(['agent-a'])
+
+      // listSessions returns [] → closedSessions is empty → fallback to ensureAgentSessionsStarted
+      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
+        ctx.registry,
+        expect.anything(),
+        'repo1_1',
+        ['agent-a'],
+        { onPrepareErrors: expect.any(Function) },
       )
     })
 
@@ -319,6 +352,7 @@ describe('handleCommentCreate', () => {
         expect.anything(),
         'repo1_1',
         ['agent-a'],
+        { onPrepareErrors: expect.any(Function) },
       )
     })
 
@@ -406,6 +440,7 @@ describe('handleCommentCreate', () => {
         expect.anything(),
         'repo1_1',
         ['agent-real'],
+        { onPrepareErrors: expect.any(Function) },
       )
     })
   })

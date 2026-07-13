@@ -17,7 +17,7 @@ import {
   updateRuntimeSessionId,
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
-import { listTaskEvents } from '../handlers/task-event'
+import { listTaskEvents } from '../handlers/task-event-query'
 import type { CodeBuddyRuntimeSession } from '../runtime/codebuddy/CodeBuddyRuntimeSession'
 import type { CodexRuntimeSession } from '../runtime/codex/CodexRuntimeSession'
 import type { GooseRuntimeSession } from '../runtime/goose/GooseRuntimeSession'
@@ -131,6 +131,8 @@ export async function ensureSessionOpen(
       await promise
     } catch (error) {
       // 失败：标记 failed（entry 可能已被 close 删除，markSessionFailed 会处理）
+      // 失败：标记 failed（entry 可能已被 close 删除，markSessionFailed 会处理）
+      // 动态 import 避免静态循环依赖
       markSessionFailed(sessionId, String(error))
       throw error
     } finally {
@@ -158,6 +160,7 @@ export async function ensureSessionOpen(
       await entry2.openingPromise
     } catch (error) {
       // 失败：标记 failed（与 reopen 路径对齐，防止 entry 残留导致卡死）
+      // 动态 import 避免静态循环依赖
       markSessionFailed(sessionId, String(error))
       throw error
     } finally {

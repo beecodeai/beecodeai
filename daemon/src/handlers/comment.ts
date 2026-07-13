@@ -30,6 +30,7 @@ import { CommentRowSchema } from '../schemas/wire-outbound/comments'
 import { materializeDataSources } from '../services/data-source-materializer'
 import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
+import { writeSystemComment } from '../services/system-comment'
 import { filterExistingAgents } from '../utils/agent-validators'
 import {
   extractMentionedAgentIds,
@@ -120,7 +121,9 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
 
     // 启动自动分配的 agent session
     if (agentsToAdd.length > 0) {
-      await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd)
+      await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd, {
+        onPrepareErrors: writeSystemComment,
+      })
     }
   } else {
     // 普通 comment 事件
@@ -181,7 +184,9 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       await handleTaskEvent(agentsEvent)
 
       if (agentsToAdd.length > 0) {
-        await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd)
+        await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd, {
+          onPrepareErrors: writeSystemComment,
+        })
       }
 
       // Boss 唤醒待命 agent：reopen 最近已关闭的 session（保留上下文）
@@ -199,6 +204,11 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
               e,
             )
           }
+        } else {
+          // 所有 session 都是 abandoned 或没有历史 → 创建新 session
+          await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, [agentId], {
+            onPrepareErrors: writeSystemComment,
+          })
         }
       }
     }

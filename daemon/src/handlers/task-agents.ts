@@ -12,6 +12,7 @@ import { TaskUpdateAgentsParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
+import { writeSystemComment } from '../services/system-comment'
 import { handleTaskEvent } from './task-event'
 
 export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
@@ -64,6 +65,11 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
         } catch (e) {
           console.error(`[task] Failed to reopen session ${latest.id} for agent ${agentId}:`, e)
         }
+      } else {
+        // 所有 session 都是 abandoned 或没有历史 → 创建新 session
+        await ensureAgentSessionsStarted(ctx.registry, db, params.id, [agentId], {
+          onPrepareErrors: writeSystemComment,
+        })
       }
     }
   }
@@ -114,7 +120,9 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   // 启动新增的 agent session
   const trulyNew = add.filter((id) => !currentAgents.includes(id) && !pausedAgents.includes(id))
   if (trulyNew.length > 0) {
-    await ensureAgentSessionsStarted(ctx.registry, db, params.id, trulyNew)
+    await ensureAgentSessionsStarted(ctx.registry, db, params.id, trulyNew, {
+      onPrepareErrors: writeSystemComment,
+    })
   }
 
   // 返回更新后的 Task

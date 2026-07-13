@@ -28,6 +28,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import type { SessionRegistry } from '../session/registry'
 import { advanceAndCalcNext } from './recurring-rule'
 import { ensureAgentSessionsStarted } from './session-service'
+import { writeSystemComment } from './system-comment'
 
 /**
  * 检查 task 是否有正在运行的 session（busy 状态）。
@@ -94,7 +95,9 @@ export async function triggerRecurringTask(
 
   // 异步启动 agent（事务外，不阻塞 RPC；幂等场景跳过）
   if (shouldStartAgents) {
-    void ensureAgentSessionsStarted(ctx.registry, db, taskId, recurringAgentIds).catch((e) => {
+    void ensureAgentSessionsStarted(ctx.registry, db, taskId, recurringAgentIds, {
+      onPrepareErrors: writeSystemComment,
+    }).catch((e) => {
       console.error(`[recurring-task] Failed to start agents for ${taskId}:`, e)
     })
   }
