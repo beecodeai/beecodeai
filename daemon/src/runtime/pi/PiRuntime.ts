@@ -62,9 +62,11 @@ export class PiRuntime implements IRuntime {
 
   async getVersion(): Promise<string | undefined> {
     try {
-      const pkgPath = join(dirname(dirname(getPiCliPath())), 'package.json')
-      const pkg = await import(pkgPath, { with: { type: 'json' } })
-      return pkg.default.version as string
+      const { exec } = await import('node:child_process')
+      const { promisify } = await import('node:util')
+      const execAsync = promisify(exec)
+      const { stdout } = await execAsync('pi --version')
+      return stdout.trim() || undefined
     } catch {
       return undefined
     }
