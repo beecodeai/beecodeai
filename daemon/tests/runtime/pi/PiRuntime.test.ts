@@ -1,15 +1,28 @@
 /**
- * PiRuntime 单元测试
+ * PiRuntime 单元测试 — 使用 Pi 官方 RpcClient
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // ─── hoisted mocks ─────────────────────────────────────────────────
 
-let mockSpawnPid = 12345
-const { mockSpawn } = vi.hoisted(() => ({ mockSpawn: vi.fn() }))
+let rpcOpts: Record<string, unknown> | undefined
+const rpcMock = {
+  start: vi.fn().mockResolvedValue(undefined),
+  stop: vi.fn().mockResolvedValue(undefined),
+  onEvent: vi.fn(() => () => {}),
+  prompt: vi.fn().mockResolvedValue(undefined),
+  steer: vi.fn().mockResolvedValue(undefined),
+  abort: vi.fn().mockResolvedValue(undefined),
+  process: { pid: 12345 as number | null },
+}
 
-vi.mock('node:child_process', () => ({ spawn: (...args: unknown[]) => mockSpawn(...args) }))
+vi.mock('@earendil-works/pi-coding-agent', () => ({
+  RpcClient: vi.fn(function (this: Record<string, unknown>, opts: Record<string, unknown>) {
+    rpcOpts = opts
+    Object.assign(this, rpcMock)
+  }),
+}))
 
 vi.mock('../../../src/services/model-utils.js', () => ({
   parseModelWithContextWindow: vi.fn((raw: string) => ({
@@ -20,12 +33,12 @@ vi.mock('../../../src/services/model-utils.js', () => ({
 
 vi.mock('../../../src/services/runtime-env.js', () => ({
   buildRuntimeEnv: vi.fn(
-    (opts: { agentId?: string; taskId?: string; extra?: Record<string, string> }) => ({
+    (o: { agentId?: string; taskId?: string; extra?: Record<string, string> }) => ({
       HOME: '/home/test',
       PATH: '/daemon/bin:/usr/bin',
-      ...opts.extra,
-      BEECODEAI_AGENT_ID: opts.agentId ?? '',
-      BEECODEAI_TASK_ID: opts.taskId ?? '',
+      ...o.extra,
+      BEECODEAI_AGENT_ID: o.agentId ?? '',
+      BEECODEAI_TASK_ID: o.taskId ?? '',
     }),
   ),
 }))
@@ -39,106 +52,81 @@ vi.mock('../../../src/services/system-prompt.js', () => ({
 import type { RuntimeSessionOptions } from '../../../src/runtime/interface'
 import { PiRuntime } from '../../../src/runtime/pi/PiRuntime'
 
-// ─── mock helpers ──────────────────────────────────────────────────
-
-function makeMockChildProcess(pid?: number | null) {
-  const effectivePid = pid === null ? undefined : (pid ?? mockSpawnPid)
-  const listeners: Record<string, Array<(...args: unknown[]) => void>> = {}
-  const stdoutListeners: Record<string, Array<(...args: unknown[]) => void>> = {}
-
-  const on = vi.fn((event: string, handler: (...args: unknown[]) => void) => {
-    if (!listeners[event]) listeners[event] = []
-    listeners[event]!.push(handler)
-  })
-
-  const mockChild = {
-    pid: effectivePid,
-    stdout: {
-      on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
-        if (!stdoutListeners[event]) stdoutListeners[event] = []
-        stdoutListeners[event]!.push(handler)
-      }),
-    },
-    stderr: { on: vi.fn() },
-    stdin: { write: vi.fn(), on: vi.fn() },
-    on,
-    kill: vi.fn(),
-    exitCode: null as number | null,
-    // 模拟 Pi CLI 启动成功：发射就绪 JSON 行到 stdout
-    _simulateReady() {
-      const handlers = stdoutListeners.data ?? []
-      for (const h of handlers) {
-        h(Buffer.from('{"type":"response","id":"init","success":true}\n'))
-      }
-    },
-  }
-
-  return mockChild
-}
-
 function makeOptions(overrides?: Partial<RuntimeSessionOptions>): RuntimeSessionOptions {
   return {
     sessionId: 'ses-001',
     workdir: '/tmp/work',
     agentId: 'agent-1',
     taskId: 'task-1',
-    providerEnv: { DEEPSEEK_API_KEY: 'sk-test-key', DEEPSEEK_MODEL: 'deepseek-v4-pro[1m]' },
+    providerEnv: { OPENAI_API_KEY: 'sk-test', OPENAI_MODEL: 'deepseek-v4-pro[1m]' },
     isResume: false,
     ...overrides,
   }
 }
 
-// 辅助函数：创建 mock + spawn + 触发就绪信号
-async function createSessionWithMock(opts: RuntimeSessionOptions) {
-  const childProc = makeMockChildProcess()
-  mockSpawn.mockReturnValue(childProc)
-  // spawn 后立即在 microtask 中模拟就绪（此时 spawnPiCli 已注册 stdout.on('data',...)）
-  queueMicrotask(() => childProc._simulateReady())
-  return new PiRuntime().createSession(opts)
-}
-
-// ─── tests ────────────────────────────────────────────────────────
-
 describe('PiRuntime', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockSpawnPid = 12345
+    rpcOpts = undefined
+    rpcMock.start = vi.fn().mockResolvedValue(undefined)
+    rpcMock.stop = vi.fn().mockResolvedValue(undefined)
+    rpcMock.onEvent = vi.fn(() => () => {})
+    rpcMock.prompt = vi.fn().mockResolvedValue(undefined)
+    rpcMock.abort = vi.fn().mockResolvedValue(undefined)
+    rpcMock.process = { pid: 12345 }
   })
 
-  it('id 和 name', () => {
-    const runtime = new PiRuntime()
-    expect(runtime.id).toBe('pi')
-    expect(runtime.name).toBe('Pi')
-  })
-
-  it('capabilities', () => {
-    const runtime = new PiRuntime()
-    expect(runtime.capabilities).toEqual({
+  it('id + name + capabilities', () => {
+    const r = new PiRuntime()
+    expect(r.id).toBe('pi')
+    expect(r.name).toBe('Pi')
+    expect(r.capabilities).toEqual({
       processIsolation: 'attach-pid',
       hardKill: true,
       resourceStats: true,
     })
   })
 
-  describe('createSession: spawn 参数', () => {
-    it('DeepSeek provider → CLI args 正确', async () => {
-      await createSessionWithMock(makeOptions())
-
-      const cliArgs = mockSpawn.mock.calls[0]![1] as string[]
-      expect(cliArgs).toContain('--mode')
-      expect(cliArgs).toContain('rpc')
-      const provIdx = cliArgs.indexOf('--provider')
-      expect(cliArgs[provIdx + 1]).toBe('deepseek')
-      const modelIdx = cliArgs.indexOf('--model')
-      expect(cliArgs[modelIdx + 1]).toBe('deepseek-v4-pro')
-      expect(cliArgs).toContain('--no-session')
+  describe('createSession', () => {
+    it('DeepSeek → provider=deepseek, model=deepseek-v4-pro', async () => {
+      await new PiRuntime().createSession(makeOptions())
+      expect(rpcOpts!.provider).toBe('deepseek')
+      expect(rpcOpts!.model).toBe('deepseek-v4-pro')
+      expect(rpcOpts!.args).toContain('--no-session')
     })
 
-    it('有 agentContext 时注入 --append-system-prompt', async () => {
-      await createSessionWithMock(
+    it('OPENAI_API_KEY + deepseek model → deepseek provider', async () => {
+      await new PiRuntime().createSession(
+        makeOptions({ providerEnv: { OPENAI_API_KEY: 'sk', OPENAI_MODEL: 'deepseek-v4-pro' } }),
+      )
+      expect(rpcOpts!.provider).toBe('deepseek')
+      expect((rpcOpts!.env as Record<string, string>).DEEPSEEK_API_KEY).toBe('sk')
+    })
+
+    it('ANTHROPIC_AUTH_TOKEN + deepseek model → deepseek provider', async () => {
+      await new PiRuntime().createSession(
+        makeOptions({
+          providerEnv: { ANTHROPIC_AUTH_TOKEN: 'ak', ANTHROPIC_MODEL: 'deepseek-v4-pro' },
+        }),
+      )
+      expect(rpcOpts!.provider).toBe('deepseek')
+      expect((rpcOpts!.env as Record<string, string>).DEEPSEEK_API_KEY).toBe('ak')
+    })
+
+    it('ANTHROPIC_AUTH_TOKEN + claude model → anthropic provider', async () => {
+      await new PiRuntime().createSession(
+        makeOptions({
+          providerEnv: { ANTHROPIC_AUTH_TOKEN: 'ak', ANTHROPIC_MODEL: 'claude-opus-4-8' },
+        }),
+      )
+      expect(rpcOpts!.provider).toBe('anthropic')
+    })
+
+    it('agentContext → --append-system-prompt', async () => {
+      await new PiRuntime().createSession(
         makeOptions({
           agentContext: {
-            agent: { id: 'agent-1', display_name: 'Test', description: 'test' },
+            agent: { id: 'a1', display_name: 'T', description: 't' },
             repo: {
               id: 'r1',
               repo_type: 'github',
@@ -151,100 +139,44 @@ describe('PiRuntime', () => {
           },
         }),
       )
-
-      const cliArgs = mockSpawn.mock.calls[0]![1] as string[]
-      const idx = cliArgs.indexOf('--append-system-prompt')
-      expect(idx).not.toBe(-1)
-      expect(cliArgs[idx + 1]).toContain('[System:')
+      expect((rpcOpts!.args as string[]).includes('--append-system-prompt')).toBe(true)
     })
 
-    it('buildRuntimeEnv 注入 BEECODEAI_AGENT_ID/TASK_ID', async () => {
-      await createSessionWithMock(makeOptions())
-      const spawnOpts = mockSpawn.mock.calls[0]![2] as { env: Record<string, string> }
-      expect(spawnOpts.env.BEECODEAI_AGENT_ID).toBe('agent-1')
-      expect(spawnOpts.env.BEECODEAI_TASK_ID).toBe('task-1')
-    })
-
-    it('buildRuntimeEnv 注入了 bin PATH', async () => {
-      await createSessionWithMock(makeOptions())
-      const spawnOpts = mockSpawn.mock.calls[0]![2] as { env: Record<string, string> }
-      expect(spawnOpts.env.PATH).toContain('/daemon/bin')
-    })
-
-    it('Anthropic provider', async () => {
-      await createSessionWithMock(
-        makeOptions({
-          providerEnv: { ANTHROPIC_AUTH_TOKEN: 'ant-key', ANTHROPIC_MODEL: 'claude-opus-4-8' },
-        }),
-      )
-      const cliArgs = mockSpawn.mock.calls[0]![1] as string[]
-      expect(cliArgs[cliArgs.indexOf('--provider') + 1]).toBe('anthropic')
-      expect(cliArgs[cliArgs.indexOf('--model') + 1]).toBe('claude-opus-4-8')
-    })
-
-    it('OpenAI provider', async () => {
-      await createSessionWithMock(
-        makeOptions({ providerEnv: { OPENAI_API_KEY: 'sk', OPENAI_MODEL: 'gpt-5.1' } }),
-      )
-      const cliArgs = mockSpawn.mock.calls[0]![1] as string[]
-      expect(cliArgs[cliArgs.indexOf('--provider') + 1]).toBe('openai')
+    it('buildRuntimeEnv identity + bin PATH', async () => {
+      await new PiRuntime().createSession(makeOptions())
+      const env = rpcOpts!.env as Record<string, string>
+      expect(env.BEECODEAI_AGENT_ID).toBe('agent-1')
+      expect(env.PATH).toContain('/daemon/bin')
     })
 
     it('无 provider → throw', async () => {
-      await expect(createSessionWithMock(makeOptions({ providerEnv: {} }))).rejects.toThrow(
+      await expect(new PiRuntime().createSession(makeOptions({ providerEnv: {} }))).rejects.toThrow(
         'No supported provider',
       )
     })
 
-    it('pid 为 undefined → fail-fast throw', async () => {
-      const childProc = makeMockChildProcess(null)
-      mockSpawn.mockReturnValue(childProc)
-      await expect(new PiRuntime().createSession(makeOptions())).rejects.toThrow(
-        'spawn returned without pid',
-      )
-    })
-  })
-
-  describe('createSession: 就绪检测', () => {
-    it('Pi CLI 退出前未就绪 → throw', async () => {
-      const childProc = makeMockChildProcess()
-      mockSpawn.mockReturnValue(childProc)
-      // 不发就绪信号，直接标记进程退出
-      queueMicrotask(() => {
-        childProc.exitCode = 1
-        const exitHandlers = childProc.on.mock.calls
-          .filter((c: unknown[]) => c[0] === 'exit')
-          .map((c: unknown[]) => c[1] as (...args: unknown[]) => void)
-        for (const h of exitHandlers) h(1, null)
-      })
-
-      await expect(new PiRuntime().createSession(makeOptions())).rejects.toThrow(
-        'Pi CLI failed to start',
-      )
-    })
-  })
-
-  describe('createSession: resourceScope', () => {
-    it('有 resourceScope → attachPid', async () => {
-      const childProc = makeMockChildProcess()
-      mockSpawn.mockReturnValue(childProc)
-      queueMicrotask(() => childProc._simulateReady())
+    it('resourceScope → attachPid', async () => {
       const attachPid = vi.fn()
       await new PiRuntime().createSession(makeOptions({ resourceScope: { attachPid } as never }))
       expect(attachPid).toHaveBeenCalledWith(12345)
     })
 
-    it('attachPid 失败 → throw + stop（fail-closed）', async () => {
-      const childProc = makeMockChildProcess()
-      mockSpawn.mockReturnValue(childProc)
-      queueMicrotask(() => childProc._simulateReady())
-      const attachPid = vi.fn().mockImplementation(() => {
-        throw new Error('cgroup fail')
-      })
+    it('attachPid 失败 → stop + throw', async () => {
+      const attachPid = vi.fn().mockRejectedValue(new Error('cgroup fail'))
       await expect(
         new PiRuntime().createSession(makeOptions({ resourceScope: { attachPid } as never })),
       ).rejects.toThrow('attachPid failed for pid=12345')
-      expect(childProc.kill).toHaveBeenCalledWith('SIGTERM')
+      expect(rpcMock.stop).toHaveBeenCalled()
+    })
+
+    it('RpcClient.start 失败 → throw', async () => {
+      rpcMock.start.mockRejectedValueOnce(new Error('CLI not found'))
+      await expect(new PiRuntime().createSession(makeOptions())).rejects.toThrow('CLI not found')
+    })
+
+    it('pid null → throw', async () => {
+      rpcMock.process = null as unknown as { pid: number | null }
+      await expect(new PiRuntime().createSession(makeOptions())).rejects.toThrow('no pid')
     })
   })
 })

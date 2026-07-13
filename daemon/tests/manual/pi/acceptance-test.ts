@@ -6,8 +6,10 @@
 import { PiRuntime } from '../../../src/runtime/pi/PiRuntime.js'
 
 async function main(): Promise<void> {
-  if (!process.env.DEEPSEEK_API_KEY) {
-    console.error('DEEPSEEK_API_KEY not set')
+  // 使用标准 daemon provider 格式（OPENAI_API_KEY，与其他 runtime 统一）
+  const apiKey = process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY
+  if (!apiKey) {
+    console.error('Set DEEPSEEK_API_KEY or OPENAI_API_KEY')
     process.exit(1)
   }
 
@@ -25,8 +27,8 @@ async function main(): Promise<void> {
     agentId: 'test-agent',
     taskId: 'test-task',
     providerEnv: {
-      DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
-      DEEPSEEK_MODEL: 'deepseek-v4-pro',
+      OPENAI_API_KEY: apiKey,
+      OPENAI_MODEL: 'deepseek-v4-pro[1m]',
     },
     isResume: false,
   })
@@ -78,8 +80,8 @@ async function main(): Promise<void> {
     agentId: 'test-agent',
     taskId: 'test-task',
     providerEnv: {
-      DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
-      DEEPSEEK_MODEL: 'deepseek-v4-pro',
+      OPENAI_API_KEY: apiKey,
+      OPENAI_MODEL: 'deepseek-v4-pro[1m]',
     },
     isResume: false,
   })

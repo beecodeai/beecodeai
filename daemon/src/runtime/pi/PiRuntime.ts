@@ -1,13 +1,12 @@
 /**
  * PiRuntime — IRuntime 的 Pi RPC 子进程实现
  *
- * 直接 spawn Pi CLI（node dist/cli.js --mode rpc），JSONL over stdin/stdout。
- * daemon 完全控制 spawn + attach 时机，对标 Goose client-connection.ts。
+ * 使用 Pi 官方 RpcClient spawn pi CLI（node dist/cli.js --mode rpc），JSONL over stdin/stdout。
+ * RpcClient 是 Pi 官方 SDK（@earendil-works/pi-coding-agent），不自己造轮子。
  *
  * Pi CLI: node_modules/@earendil-works/pi-coding-agent/dist/cli.js --mode rpc
  */
 
-import { type ChildProcess, spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { RuntimeCapabilities } from '../../resources/interface'
@@ -26,217 +25,16 @@ function getPiCliPath(): string {
   return join(daemonRoot, 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'cli.js')
 }
 
-// ─── JSONL Client ────────────────────────────────────────────────────
+// ─── RpcClient 类型（动态 import，CJS 兼容） ─────────────────────────
 
-interface JsonlPendingRequest {
-  resolve: (data: unknown) => void
-  reject: (err: Error) => void
-}
-
-interface PiChildProcess {
-  proc: ChildProcess
-  pid: number
-  /** 就绪 Promise（spawn 后首个 JSON 行 = 就绪） */
-  readyPromise: Promise<void>
-  send(command: Record<string, unknown>, timeoutMs?: number): Promise<unknown>
-  /** 发送命令但不等待响应（fire-and-forget） */
-  sendFireAndForget(command: Record<string, unknown>): void
-  onEvent(listener: (event: unknown) => void): () => void
-  onExit(listener: (code: number | null, signal: string | null) => void): void
+interface PiRpcClient {
+  process: { pid: number } | null
+  start(): Promise<void>
   stop(): Promise<void>
-}
-
-function spawnPiCli(options: {
-  cliPath: string
-  cwd: string
-  provider: string
-  model: string
-  env: Record<string, string>
-  args: string[]
-}): PiChildProcess {
-  const cliArgs = [
-    '--mode',
-    'rpc',
-    '--provider',
-    options.provider,
-    '--model',
-    options.model,
-    ...options.args,
-  ]
-
-  const proc = spawn(process.execPath, [options.cliPath, ...cliArgs], {
-    cwd: options.cwd,
-    env: { ...process.env, ...options.env },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  })
-
-  const pid = proc.pid
-  if (pid == null) {
-    // fail-fast: pid 必须在 spawn 后立即可用
-    proc.kill('SIGKILL')
-    throw new Error('PiRuntime: spawn returned without pid')
-  }
-
-  // ── 就绪检测 ──
-  // Pi RPC 在收到 stdin 命令前不会输出。对标 RpcClient.start()：短暂等待 + exitCode 检查。
-  // 进程活着但无输出 = 正常等待 stdin → 视为就绪。
-  let isReady = false
-  const readyPromise: Promise<void> = new Promise<void>((resolve, reject) => {
-    const INIT_WAIT_MS = 500
-    const readyTimeout = setTimeout(() => {
-      if (proc.exitCode != null) {
-        reject(new Error(`Pi CLI exited before ready: exitCode=${proc.exitCode}`))
-        return
-      }
-      isReady = true
-      resolve()
-    }, INIT_WAIT_MS)
-
-    // 收到 stdout JSON 行 → 立即就绪
-    const markReady = () => {
-      if (isReady) return
-      isReady = true
-      clearTimeout(readyTimeout)
-      resolve()
-    }
-    ;(proc as unknown as Record<string, unknown>)._piMarkReady = markReady
-  })
-
-  // ── 事件监听器 ──
-  const eventListeners: Array<(event: unknown) => void> = []
-  const exitListeners: Array<(code: number | null, signal: string | null) => void> = []
-
-  // ── 请求管理 ──
-  const pendingRequests = new Map<string, JsonlPendingRequest>()
-  let requestId = 0
-
-  // ── stdout JSONL reader ──
-  let buf = ''
-  proc.stdout!.on('data', (data: Buffer) => {
-    buf += data.toString()
-    const lines = buf.split('\n')
-    buf = lines.pop() ?? ''
-
-    for (const line of lines) {
-      if (!line.trim()) continue
-      try {
-        const obj = JSON.parse(line)
-
-        // 首个 JSON 行 = 早于 15s 就绪
-        if (!isReady) {
-          const markReady = (proc as unknown as Record<string, unknown>)._piMarkReady as
-            | (() => void)
-            | undefined
-          markReady?.()
-        }
-
-        // Response to a pending request?
-        if (obj.type === 'response' && obj.id && pendingRequests.has(obj.id)) {
-          const pending = pendingRequests.get(obj.id)!
-          pendingRequests.delete(obj.id)
-          if (obj.success === false) {
-            pending.reject(new Error(obj.error ?? 'RPC command failed'))
-          } else {
-            pending.resolve(obj)
-          }
-          continue
-        }
-        // Otherwise: event
-        for (const listener of eventListeners) {
-          try {
-            listener(obj)
-          } catch {
-            /* don't break others */
-          }
-        }
-      } catch {
-        // skip non-JSON lines
-      }
-    }
-  })
-
-  // ── stderr passthrough ──
-  proc.stderr!.on('data', (data: Buffer) => {
-    process.stderr.write(data)
-  })
-
-  proc.on('exit', (code, signal) => {
-    const err = new Error(`Pi CLI exited: code=${code}, signal=${signal}`)
-    for (const [, pending] of pendingRequests) pending.reject(err)
-    pendingRequests.clear()
-    for (const l of exitListeners) l(code, signal)
-  })
-
-  proc.on('error', (err) => {
-    for (const [, pending] of pendingRequests) pending.reject(err)
-    pendingRequests.clear()
-  })
-
-  // ── public API ──
-  const send = (command: Record<string, unknown>, timeoutMs = 30000): Promise<unknown> => {
-    return new Promise((resolve, reject) => {
-      const id = `req_${++requestId}`
-      const fullCommand = { ...command, id }
-      const line = `${JSON.stringify(fullCommand)}\n`
-
-      const timeout = setTimeout(() => {
-        pendingRequests.delete(id)
-        reject(new Error(`Timeout waiting for ${command.type} response`))
-      }, timeoutMs)
-
-      pendingRequests.set(id, {
-        resolve: (data) => {
-          clearTimeout(timeout)
-          resolve(data)
-        },
-        reject: (err) => {
-          clearTimeout(timeout)
-          reject(err)
-        },
-      })
-
-      proc.stdin!.write(line)
-    })
-  }
-
-  const sendFireAndForget = (command: Record<string, unknown>): void => {
-    // 不等待响应的命令（如 abort —— Pi 可能只发事件不回响应）
-    const id = `ff_${++requestId}`
-    const fullCommand = { ...command, id }
-    proc.stdin!.write(`${JSON.stringify(fullCommand)}\n`)
-  }
-
-  const onEvent = (listener: (event: unknown) => void): (() => void) => {
-    eventListeners.push(listener)
-    return () => {
-      const idx = eventListeners.indexOf(listener)
-      if (idx !== -1) eventListeners.splice(idx, 1)
-    }
-  }
-
-  const onExit = (listener: (code: number | null, signal: string | null) => void): void => {
-    exitListeners.push(listener)
-  }
-
-  const stop = async (): Promise<void> => {
-    eventListeners.length = 0
-    exitListeners.length = 0
-    for (const [, pending] of pendingRequests) pending.reject(new Error('Process stopped'))
-    pendingRequests.clear()
-    proc.kill('SIGTERM')
-    await new Promise<void>((resolve) => {
-      const timeout = setTimeout(() => {
-        proc.kill('SIGKILL')
-        resolve()
-      }, 1000)
-      proc.on('exit', () => {
-        clearTimeout(timeout)
-        resolve()
-      })
-    })
-  }
-
-  return { proc, pid, send, sendFireAndForget, onEvent, onExit, stop, readyPromise }
+  onEvent(listener: (event: unknown) => void): () => void
+  prompt(message: string): Promise<void>
+  steer(message: string): Promise<void>
+  abort(): Promise<void>
 }
 
 // ─── 能力声明 ────────────────────────────────────────────────────────
@@ -266,75 +64,75 @@ export class PiRuntime implements IRuntime {
     const modelInfo = this.resolveModel(opts.providerEnv)
     const cliPath = getPiCliPath()
 
-    // 使用统一的 runtime env 构建（buildRuntimeEnv 做4件事）：
-    // 1. 排除外层身份 env（防串扰）
-    // 2. 注入 provider extra env
-    // 3. 注入 BEECODEAI_AGENT_ID/TASK_ID
-    // 4. PATH = prependBinDir() 注入 daemon/bin（git/gh/glab wrapper → git-command-guard）
+    // buildRuntimeEnv: 身份隔离 + provider extra + BEECODEAI_* + prependBinDir
     const runtimeEnv = buildRuntimeEnv({
       agentId: opts.agentId,
       taskId: opts.taskId,
       extra: modelInfo.extraEnv,
     })
 
-    // 构建系统提示词
+    // CLI args
     const extraArgs: string[] = ['--no-session']
     if (opts.agentContext) {
-      const systemPrompt = buildSystemPrompt(opts.agentContext)
-      extraArgs.push('--append-system-prompt', systemPrompt)
+      extraArgs.push('--append-system-prompt', buildSystemPrompt(opts.agentContext))
     }
 
-    // image-read-guard: 纯文本模型（DeepSeek）需要阻止 read 图片
+    // image-read-guard extension
     const imageGuard = buildImageReadGuardExtension(modelInfo.modelId)
     if (imageGuard.args.length > 0) {
       extraArgs.push(...imageGuard.args)
       Object.assign(runtimeEnv, imageGuard.env)
     }
 
-    // daemon 自己 spawn Pi CLI
-    const child = spawnPiCli({
+    // 使用 Pi 官方 RpcClient（不自己造轮子）
+    const { RpcClient } = await import('@earendil-works/pi-coding-agent')
+    const rpcClient = new RpcClient({
       cliPath,
       cwd: opts.workdir,
       provider: modelInfo.provider,
       model: modelInfo.modelId,
       env: runtimeEnv,
       args: extraArgs,
-    })
+    }) as unknown as PiRpcClient
 
-    // 等待就绪（首个 JSON 行 = Pi CLI RPC 已启动）
-    try {
-      await child.readyPromise
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      throw new Error(`PiRuntime: Pi CLI failed to start: ${msg}`)
+    await rpcClient.start()
+
+    const pid = rpcClient.process?.pid
+    if (pid == null) {
+      try {
+        await rpcClient.stop()
+      } catch {
+        /* best-effort */
+      }
+      throw new Error('PiRuntime: RpcClient started but no pid')
     }
 
     console.log(
       `[pi:runtime] spawned Pi CLI: sessionId=${opts.sessionId}, ` +
         `model=${modelInfo.provider}/${modelInfo.modelId}, ` +
-        `pid=${child.pid}, workdir=${opts.workdir}`,
+        `pid=${pid}, workdir=${opts.workdir}`,
     )
 
-    // 资源管控：spawn 后立即 attachPid（fail-closed）
+    // attachPid（fail-closed）
     if (opts.resourceScope) {
       try {
-        await opts.resourceScope.attachPid(child.pid)
-        console.log(`[pi:runtime] attached pid=${child.pid} to session cgroup`)
+        await opts.resourceScope.attachPid(pid)
+        console.log(`[pi:runtime] attached pid=${pid} to session cgroup`)
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
-        console.error(`[pi:runtime] attachPid failed for pid=${child.pid}: ${msg}`)
+        console.error(`[pi:runtime] attachPid failed for pid=${pid}: ${msg}`)
         try {
-          await child.stop()
+          await rpcClient.stop()
         } catch {
           /* best-effort */
         }
-        throw new Error(`PiRuntime: attachPid failed for pid=${child.pid}: ${msg}`)
+        throw new Error(`PiRuntime: attachPid failed for pid=${pid}: ${msg}`)
       }
     }
 
     const sessionModelInfo = { provider: modelInfo.provider, modelId: modelInfo.modelId }
     const reminderState = createReplyReminderState()
-    return new PiRuntimeSession(opts.sessionId, child, child.pid, sessionModelInfo, {
+    return new PiRuntimeSession(opts.sessionId, rpcClient, pid, sessionModelInfo, {
       taskId: opts.taskId,
       agentId: opts.agentId,
       reminderState,
@@ -342,57 +140,43 @@ export class PiRuntime implements IRuntime {
     })
   }
 
-  // ─── 模型解析 ────────────────────────────────────────────────────
-
   private resolveModel(env: Record<string, string>): ResolvedPiModel {
-    // DeepSeek 路径
-    const deepseekKey = env.DEEPSEEK_API_KEY
-    if (deepseekKey) {
-      const modelRaw = env.DEEPSEEK_MODEL
-      if (!modelRaw) {
-        throw new Error('DEEPSEEK_API_KEY is set but DEEPSEEK_MODEL is missing')
-      }
-      const parsed = parseModelWithContextWindow(modelRaw)
-      const modelId = parsed?.clean ?? modelRaw
-      const extraEnv: Record<string, string> = { DEEPSEEK_API_KEY: deepseekKey }
-      if (env.DEEPSEEK_BASE_URL) extraEnv.DEEPSEEK_BASE_URL = env.DEEPSEEK_BASE_URL
-      return { provider: 'deepseek', modelId, extraEnv }
-    }
+    const isDeepseekModel = (id: string) => id.toLowerCase().includes('deepseek')
 
-    // Anthropic 路径
-    const anthropicKey = env.ANTHROPIC_AUTH_TOKEN
-    if (anthropicKey) {
+    // ANTHROPIC_AUTH_TOKEN — deepseek 模型 → Pi deepseek provider
+    if (env.ANTHROPIC_AUTH_TOKEN) {
       const modelRaw = env.ANTHROPIC_MODEL
-      if (!modelRaw) {
-        throw new Error('ANTHROPIC_AUTH_TOKEN is set but ANTHROPIC_MODEL is missing')
-      }
+      if (!modelRaw) throw new Error('ANTHROPIC_AUTH_TOKEN is set but ANTHROPIC_MODEL is missing')
       const parsed = parseModelWithContextWindow(modelRaw)
       const modelId = parsed?.clean ?? modelRaw
-      const extraEnv: Record<string, string> = {
-        ANTHROPIC_API_KEY: anthropicKey,
-        ANTHROPIC_AUTH_TOKEN: anthropicKey,
+      if (isDeepseekModel(modelId)) {
+        const extraEnv: Record<string, string> = { DEEPSEEK_API_KEY: env.ANTHROPIC_AUTH_TOKEN }
+        if (env.ANTHROPIC_BASE_URL) extraEnv.DEEPSEEK_BASE_URL = env.ANTHROPIC_BASE_URL
+        return { provider: 'deepseek', modelId, extraEnv }
       }
+      const extraEnv: Record<string, string> = { ANTHROPIC_API_KEY: env.ANTHROPIC_AUTH_TOKEN }
       if (env.ANTHROPIC_BASE_URL) extraEnv.ANTHROPIC_BASE_URL = env.ANTHROPIC_BASE_URL
       return { provider: 'anthropic', modelId, extraEnv }
     }
 
-    // OpenAI 路径
-    const openaiKey = env.OPENAI_API_KEY
-    if (openaiKey) {
+    // OPENAI_API_KEY — deepseek 模型 → Pi deepseek provider
+    if (env.OPENAI_API_KEY) {
       const modelRaw = env.OPENAI_MODEL
-      if (!modelRaw) {
-        throw new Error('OPENAI_API_KEY is set but OPENAI_MODEL is missing')
-      }
+      if (!modelRaw) throw new Error('OPENAI_API_KEY is set but OPENAI_MODEL is missing')
       const parsed = parseModelWithContextWindow(modelRaw)
       const modelId = parsed?.clean ?? modelRaw
-      const extraEnv: Record<string, string> = { OPENAI_API_KEY: openaiKey }
+      if (isDeepseekModel(modelId)) {
+        const extraEnv: Record<string, string> = { DEEPSEEK_API_KEY: env.OPENAI_API_KEY }
+        if (env.OPENAI_BASE_URL) extraEnv.DEEPSEEK_BASE_URL = env.OPENAI_BASE_URL
+        return { provider: 'deepseek', modelId, extraEnv }
+      }
+      const extraEnv: Record<string, string> = { OPENAI_API_KEY: env.OPENAI_API_KEY }
       if (env.OPENAI_BASE_URL) extraEnv.OPENAI_BASE_URL = env.OPENAI_BASE_URL
       return { provider: 'openai', modelId, extraEnv }
     }
 
     throw new Error(
-      'No supported provider API key found in providerEnv. ' +
-        'Set one of: DEEPSEEK_API_KEY, ANTHROPIC_AUTH_TOKEN, or OPENAI_API_KEY',
+      'No supported provider API key found. Set ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY',
     )
   }
 }

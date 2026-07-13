@@ -72,13 +72,6 @@ function getProviders(): ProviderDef[] {
         OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
       },
     },
-    {
-      id: 'acc-deepseek-pi',
-      env: {
-        DEEPSEEK_API_KEY: deepseekKey,
-        DEEPSEEK_MODEL: 'deepseek-v4-pro[1m]',
-      },
-    },
   ]
 }
 
@@ -154,7 +147,7 @@ function getAgents(): AgentDef[] {
       id: 'rt-pi',
       displayName: 'Pi (acceptance)',
       runtimeType: 'pi',
-      providerId: 'acc-deepseek-pi',
+      providerId: 'acc-deepseek-openai',
       description: 'Acceptance test agent for Pi runtime',
     },
   ]
