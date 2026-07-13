@@ -95,10 +95,13 @@ export type RuntimeContextUsageResult =
  * Runtime adapter 产出的 envelope。
  * raw: 单条原始事实（上游 ThreadItem/Part/delta/Error 等）
  * normalized: 0..N 条对外 SDKMessage（dropped/delta-only 时空数组）
+ * rawContentType: raw 的类型标签，与 message-store/types.ts 的 RawContentType 对齐。
+ *   每个 Runtime 必须提供，sink 直接使用不做 fallback。
  */
 export interface RuntimeOutput {
   raw: unknown
   normalized: SDKMessage[]
+  rawContentType: string
 }
 
 // ─── Prompt 输入/输出类型 ───────────────────────────────────────

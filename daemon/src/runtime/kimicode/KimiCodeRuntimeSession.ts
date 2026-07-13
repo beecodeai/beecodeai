@@ -257,7 +257,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             buf.text += getDeltaText(event)
             currentTurnId = getDeltaTurnId(event) || currentTurnId
             deltaTextCount++
-            this.pushOutput({ raw: event, normalized: [] })
+            this.pushOutput({ raw: event, normalized: [], rawContentType: 'delta_chunk' })
             break
           }
 
@@ -265,7 +265,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             buf.thinking += getDeltaText(event)
             currentTurnId = getDeltaTurnId(event) || currentTurnId
             deltaThinkingCount++
-            this.pushOutput({ raw: event, normalized: [] })
+            this.pushOutput({ raw: event, normalized: [], rawContentType: 'delta_chunk' })
             break
           }
 
@@ -278,6 +278,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
               this.pushOutput({
                 raw: { turnEnded: 'failed', error: errMsg },
                 normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
+                rawContentType: 'error',
               })
               this.markDead(errMsg)
               return
@@ -307,7 +308,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
               if (!turnInterrupted) {
                 normalized.push(toSDKMessage({ type: 'interrupted' }))
               }
-              this.pushOutput({ raw: aggregatedRaw, normalized })
+              this.pushOutput({ raw: aggregatedRaw, normalized, rawContentType: 'aggregated_text' })
               this.markTurnEnded()
             } else {
               let usage: unknown
@@ -325,7 +326,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
                   usage,
                 }),
               )
-              this.pushOutput({ raw: aggregatedRaw, normalized })
+              this.pushOutput({ raw: aggregatedRaw, normalized, rawContentType: 'aggregated_text' })
               this.markTurnEnded()
             }
 
@@ -344,6 +345,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             this.pushOutput({
               raw: event,
               normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
+              rawContentType: 'error',
             })
             this.markDead(errMsg)
             return
@@ -356,6 +358,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
               this.pushOutput({
                 raw: event,
                 normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
+                rawContentType: 'error',
               })
               this.markDead(errMsg)
               return
@@ -364,6 +367,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
             this.pushOutput({
               raw: event,
               normalized: [toSDKMessage({ type: 'interrupted' })],
+              rawContentType: 'durable_event',
             })
             break
           }
@@ -372,7 +376,11 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
           default: {
             const rms = convertEvent(event)
             if (rms.length > 0) {
-              this.pushOutput({ raw: event, normalized: rms.map(toSDKMessage) })
+              this.pushOutput({
+                raw: event,
+                normalized: rms.map(toSDKMessage),
+                rawContentType: 'durable_event',
+              })
             }
             break
           }

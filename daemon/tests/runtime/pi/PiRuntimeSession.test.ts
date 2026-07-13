@@ -93,14 +93,18 @@ describe('PiRuntimeSession', () => {
       expect(msgs.some((m) => m.type === 'system')).toBe(true)
     })
 
-    it('agent_end 无消息', async () => {
+    it('agent_end 无 normalized 但有 raw', async () => {
       const { client, emit } = makeMockRpcClient()
       const s = new PiRuntimeSession('s1', client as never, 12345)
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({ type: 'agent_end' })
       setTimeout(() => s.close(), 20)
-      expect((await p).length).toBe(0)
+      const msgs = await p
+      // agent_end 不产 normalized，但 raw 必须记录（排查/审计）
+      expect(msgs.length).toBe(1)
+      expect(msgs[0].normalized).toEqual([])
+      expect(msgs[0].rawContentType).toBe('durable_event')
     })
 
     it('text_delta → assistant', async () => {

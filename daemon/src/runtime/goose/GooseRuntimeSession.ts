@@ -174,11 +174,15 @@ export class GooseRuntimeSession implements IRuntimeSession {
             chunk !== null;
             chunk = aggregator.takeRawChunk()
           ) {
-            yield { raw: chunk, normalized: [] }
+            yield { raw: chunk, normalized: [], rawContentType: 'delta_chunk' }
           }
           while (pendingMessages.length > 0) {
             const item = pendingMessages.shift()!
-            yield { raw: item.raw ?? item.msg, normalized: [item.msg] }
+            yield {
+              raw: item.raw ?? item.msg,
+              normalized: [item.msg],
+              rawContentType: 'sdk_message',
+            }
           }
           if (turnCompleted) break
           if (this._interrupted) {
@@ -187,11 +191,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
         for (const out of aggregator.flushAndDrain().outputs) {
-          yield { raw: out.raw, normalized: [out.msg] }
+          yield { raw: out.raw, normalized: [out.msg], rawContentType: 'aggregated_text' }
         }
         while (pendingMessages.length > 0) {
           const item = pendingMessages.shift()!
-          yield { raw: item.raw ?? item.msg, normalized: [item.msg] }
+          yield { raw: item.raw ?? item.msg, normalized: [item.msg], rawContentType: 'sdk_message' }
         }
         if (this._status === 'turn-running') {
           this._status = 'idle'
@@ -199,7 +203,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
       }
       if (this._status === 'dead') {
         const terminatedMsg = toSDKMessage({ type: 'terminated', reason: 'process_died' })
-        yield { raw: terminatedMsg, normalized: [terminatedMsg] }
+        yield { raw: terminatedMsg, normalized: [terminatedMsg], rawContentType: 'error' }
       }
     } finally {
       this.proc.off('exit', onProcError)

@@ -73,7 +73,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         {
           runtimeType,
           kind: 'raw',
-          contentType: 'sdk_message',
+          contentType: output.rawContentType,
           refSeq: null,
           content: rawContent,
         },

@@ -173,10 +173,14 @@ export class PiRuntimeSession implements IRuntimeSession {
           break
       }
 
-      if (messages.length === 0) return
+      if (messages.length === 0) {
+        // 即使不产 normalized，raw 也必须忠实记录，用于排查和审计
+        this.pushOutput({ raw: event, normalized: [], rawContentType: 'durable_event' })
+        return
+      }
 
       const normalized: SDKMessage[] = messages.map((m) => toSDKMessage(m))
-      this.pushOutput({ raw: event, normalized })
+      this.pushOutput({ raw: event, normalized, rawContentType: 'durable_event' })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[pi:session ${this.sessionId}] event error:`, message)

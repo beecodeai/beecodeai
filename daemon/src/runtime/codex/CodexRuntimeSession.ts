@@ -125,7 +125,11 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
         const rms = convertThreadItem(item)
         if (rms.length > 0) {
-          this.pushOutput({ raw: item, normalized: rms.map(toSDKMessage) })
+          this.pushOutput({
+            raw: item,
+            normalized: rms.map(toSDKMessage),
+            rawContentType: 'thread_item',
+          })
         }
       }),
     )
@@ -217,7 +221,11 @@ export class CodexRuntimeSession extends TurnOrientedSession {
           if (!item) break
           const rms = convertThreadItem(item)
           if (rms.length > 0) {
-            this.pushOutput({ raw: item, normalized: rms.map(toSDKMessage) })
+            this.pushOutput({
+              raw: item,
+              normalized: rms.map(toSDKMessage),
+              rawContentType: 'thread_item',
+            })
           }
           break
         }
@@ -309,17 +317,29 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   #handleTurnCompleted(turn: { status?: string; error?: { message?: string } | null }): void {
     if (turn.status === 'completed') {
       const msg = toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed' })
-      this.pushOutput({ raw: { turnStatus: 'completed' }, normalized: [msg] })
+      this.pushOutput({
+        raw: { turnStatus: 'completed' },
+        normalized: [msg],
+        rawContentType: 'thread_item',
+      })
       this.markTurnEnded()
     } else if (turn.status === 'interrupted') {
       const msg = toSDKMessage({ type: 'interrupted' })
-      this.pushOutput({ raw: { turnStatus: 'interrupted' }, normalized: [msg] })
+      this.pushOutput({
+        raw: { turnStatus: 'interrupted' },
+        normalized: [msg],
+        rawContentType: 'thread_item',
+      })
       this.markTurnEnded()
     } else {
       const errMsg = turn.error?.message ?? 'Turn failed'
       console.error(`[codex-runtime] session ${this.sessionId} turn failed:`, errMsg.slice(0, 500))
       const msg = toSDKMessage({ type: 'result', status: 'error', text: errMsg })
-      this.pushOutput({ raw: { turnStatus: 'failed', error: errMsg }, normalized: [msg] })
+      this.pushOutput({
+        raw: { turnStatus: 'failed', error: errMsg },
+        normalized: [msg],
+        rawContentType: 'error',
+      })
       this.#dead = true
       this.markDead(errMsg)
     }

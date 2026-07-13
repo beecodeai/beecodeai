@@ -16,7 +16,7 @@ import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
 
 function wo(msg: SDKMessage): import('../interface').RuntimeOutput {
-  return { raw: msg, normalized: [msg] }
+  return { raw: msg, normalized: [msg], rawContentType: 'durable_event' }
 }
 
 export interface LegacySessionInit {
