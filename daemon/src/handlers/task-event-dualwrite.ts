@@ -116,7 +116,7 @@ function reopenClosedSessionsForTask(
 
   // 批量重建 abandoned agent 的 session（fire-and-forget，不写 system comment）
   for (const agentId of agentsToRestart) {
-    void ensureAgentSessionStarted(registry, db, taskId, agentId).catch((e) => {
+    void ensureAgentSessionStarted(registry, db, taskId, agentId, ensureSessionOpen).catch((e) => {
       console.error(`[task-event] Failed to create new session for abandoned agent ${agentId}:`, e)
     })
   }

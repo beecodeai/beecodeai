@@ -12,6 +12,7 @@ import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { closeSession, getSession, updateEndedReason } from '../db/sessions'
 import { broadcastSessionUpdated } from '../handlers/broadcast'
+import { handleTaskEvent } from '../handlers/task-event'
 import { SessionRowSchema } from '../schemas/wire-outbound/sessions'
 import { getRegistry } from '../session/registry-instance'
 import { toSessionRowOut } from './session-status'
@@ -61,26 +62,21 @@ export function markSessionFailed(sessionId: string, errorMessage: string): void
         const agent = session ? getAgent(db, session.agent_id) : undefined
         const providerId = agent?.provider_id || 'unknown'
 
-        // 动态 import 避免 session-failure → task-event 静态循环依赖
-        import('../handlers/task-event.js')
-          .then(({ handleTaskEvent }) =>
-            handleTaskEvent(
-              {
-                id: 0,
-                task_id: taskId,
-                type: 'comment',
-                author_id: null,
-                author_type: 'system',
-                author_task_id: null,
-                created_at: Date.now(),
-                content: `❌ Agent session 启动失败 (Agent: ${session.agent_id}, Provider: ${providerId})：${errorMessage}`,
-              },
-              { skipReopen: true },
-            ),
-          )
-          .catch(() => {
-            // best-effort, 不阻塞 session 清理
-          })
+        void handleTaskEvent(
+          {
+            id: 0,
+            task_id: taskId,
+            type: 'comment',
+            author_id: null,
+            author_type: 'system',
+            author_task_id: null,
+            created_at: Date.now(),
+            content: `❌ Agent session 启动失败 (Agent: ${session.agent_id}, Provider: ${providerId})：${errorMessage}`,
+          },
+          { skipReopen: true },
+        ).catch(() => {
+          // best-effort, 不阻塞 session 清理
+        })
       } catch {
         // best-effort
       }

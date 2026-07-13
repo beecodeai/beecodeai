@@ -13,6 +13,7 @@ import type { DrizzleDb } from '../db/database'
 import type { RepoRow } from '../db/repos'
 import type { SessionRegistry } from '../session/registry'
 import { ensureAgentSessionStarted, prepareAndStartAgent } from './agent-session-starter'
+import { ensureSessionOpen } from './session-lifecycle'
 
 /** prepare 阶段错误上报回调：高层模块负责写 system comment，低层不感知 */
 type PrepareErrorReporter = (taskId: string, errors: string[]) => Promise<void>
@@ -54,6 +55,7 @@ export async function startAgentAsync(
     repo,
     agentId,
     taskId,
+    ensureSessionOpen,
   )
 
   // 写 system comment（如果有错误 + 回调，失败不阻塞）
@@ -80,7 +82,13 @@ export async function ensureAgentSessionsStarted(
   opts?: { onPrepareErrors?: PrepareErrorReporter },
 ): Promise<void> {
   for (const agentId of agentIds) {
-    const { prepareErrors } = await ensureAgentSessionStarted(registry, db, taskId, agentId)
+    const { prepareErrors } = await ensureAgentSessionStarted(
+      registry,
+      db,
+      taskId,
+      agentId,
+      ensureSessionOpen,
+    )
 
     // 写 system comment（如果有错误 + 回调，失败不阻塞）
     if (prepareErrors.length > 0 && opts?.onPrepareErrors) {

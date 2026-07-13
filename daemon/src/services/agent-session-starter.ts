@@ -18,7 +18,6 @@ import { broadcastSessionCreated } from '../handlers/broadcast'
 import type { SessionRegistry } from '../session/registry'
 import { collectTaskDataSourceIds } from './data-source-collection'
 import { materializeDataSources } from './data-source-materializer'
-import { ensureSessionOpen } from './session-lifecycle'
 import { toSessionRowOut } from './session-status'
 import {
   ensureAgentCwd,
@@ -32,6 +31,9 @@ export interface AgentSessionResult {
   sessionId: string
   prepareErrors: string[]
 }
+
+/** ensureSessionOpen 的函数签名，由调用方注入以避免本模块对 session-lifecycle 的静态依赖 */
+export type EnsureOpenFn = (registry: SessionRegistry, sessionId: string) => Promise<void>
 
 /**
  * Prepare workdir + 调度启动 Agent（不写 system comment）。
@@ -55,6 +57,7 @@ export async function prepareAndStartAgent(
   repo: RepoRow,
   agentId: string,
   taskId: string,
+  ensureOpen: EnsureOpenFn,
 ): Promise<string[]> {
   const db = getDatabase()
   const errors: string[] = []
@@ -97,7 +100,7 @@ export async function prepareAndStartAgent(
   }
 
   // 启动 Agent（背景异步，不阻塞返回）
-  void ensureSessionOpen(registry, sessionId).catch((error) => {
+  void ensureOpen(registry, sessionId).catch((error) => {
     const errorMsg = error instanceof Error ? error.message : String(error)
     console.error(`[agent-session-starter] Failed to start agent ${agentId}:`, errorMsg)
   })
@@ -123,6 +126,7 @@ export async function ensureAgentSessionStarted(
   db: DrizzleDb,
   taskId: string,
   agentId: string,
+  ensureOpen: EnsureOpenFn,
 ): Promise<AgentSessionResult> {
   // 1. 检查已有活跃 session（幂等保护）
   const activeSessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
@@ -132,7 +136,7 @@ export async function ensureAgentSessionStarted(
     const entry = registry.get(session.id)
     if (!entry) {
       try {
-        await ensureSessionOpen(registry, session.id)
+        await ensureOpen(registry, session.id)
       } catch {
         // 恢复失败不阻塞，session 仍存在
       }
@@ -145,7 +149,7 @@ export async function ensureAgentSessionStarted(
     (s) => s.ended_at !== null && s.ended_reason !== 'abandoned',
   )
   if (closedSessions.length > 0) {
-    await ensureSessionOpen(registry, closedSessions[0].id)
+    await ensureOpen(registry, closedSessions[0].id)
     // reopen 后检查是否成功变为活跃
     const sessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
     if (sessions.length > 0) {
@@ -219,6 +223,7 @@ export async function ensureAgentSessionStarted(
       repoData,
       agentId,
       taskId,
+      ensureOpen,
     )
     prepareErrors.push(...moreErrors)
   } else if (repo?.repo_type === 'local_path') {
@@ -235,6 +240,7 @@ export async function ensureAgentSessionStarted(
       repoData,
       agentId,
       taskId,
+      ensureOpen,
     )
     prepareErrors.push(...moreErrors)
   } else {
@@ -250,6 +256,7 @@ export async function ensureAgentSessionStarted(
       repoData,
       agentId,
       taskId,
+      ensureOpen,
     )
     prepareErrors.push(...moreErrors)
   }
