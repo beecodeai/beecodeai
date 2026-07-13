@@ -421,7 +421,7 @@ export function TaskInputBar({
               disabled={reopening}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
             >
-              {reopening ? '重新打开中…' : '重新打开'}
+              重新打开
             </button>
           ) : (
             <>
@@ -434,7 +434,7 @@ export function TaskInputBar({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#DC3545] hover:bg-[#FDE8E8] active:scale-95 transition-all disabled:opacity-50"
                 >
                   {closing ? <Loader2 size={13} className="animate-spin" /> : <XCircle size={13} />}
-                  {closing ? '关闭中…' : '关闭任务'}
+                  关闭任务
                 </button>
               )}
             </>
