@@ -175,6 +175,7 @@ export const sessions = sqliteTable(
   (table) => [
     index('idx_sessions_task_id').on(table.taskId),
     index('idx_sessions_agent_id').on(table.agentId),
+    index('idx_sessions_ended_at').on(table.endedAt),
   ],
 )
 

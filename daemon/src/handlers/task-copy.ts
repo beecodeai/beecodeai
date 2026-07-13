@@ -44,7 +44,7 @@ export const handleTaskCopy: RpcHandler = async (_ctx, rawParams) => {
   }
 
   // 活跃 session 检查
-  const unfinishedSessions = listUnfinishedSessions(db).filter((s) => s.task_id === params.id)
+  const unfinishedSessions = listUnfinishedSessions(db, params.id)
   if (unfinishedSessions.length > 0) {
     throw new RpcError('TaskHasActiveSessions', '任务有活跃会话，请先关闭 Agent 后再复制')
   }
