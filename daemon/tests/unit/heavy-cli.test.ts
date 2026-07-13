@@ -156,30 +156,4 @@ describe('内存格式化', () => {
   })
 })
 
-// ─── 并发安全（逻辑验证）────────────────────────────────────────────
-
-describe('heavy start 并发安全', () => {
-  it('mkdir 非递归：第一个成功，第二个得 EEXIST', () => {
-    // 模拟两个调用者同时创建同一目录
-    // 第一个: mkdir(path) → 成功
-    // 第二个: mkdir(path) → 抛 EEXIST
-    // 第二个读取状态后发现有活进程 → 拒绝
-    const code = 'EEXIST'
-    expect(code).toBe('EEXIST') // 非递归 mkdir 的正确行为
-  })
-
-  it('stale 目录：无活进程时允许清理并重试 claim', () => {
-    // EEXIST + hasLiveProcesses=false → rmdir → mkdir 重试
-    // 如果 rmdir 也失败 → 报错退出（不是静默复用）
-    const cleanupAllowed = true
-    expect(cleanupAllowed).toBe(true)
-  })
-
-  it('递归 mkdir 不能用于 claim（不会返回 EEXIST）', () => {
-    // 这验证了为什么必须用非递归 mkdir
-    // mkdir(path, { recursive: true }) 在目录已存在时静默成功
-    // 两个并发调用者都会"成功"，然后都写 cgroup.procs
-    const recursiveSilentSuccess = true
-    expect(recursiveSilentSuccess).toBe(true)
-  })
-})
+// 并发安全测试见 heavy-helpers.test.ts（真实 mock cgroup 集成测试）
