@@ -33,6 +33,18 @@ export class MimoRuntime implements IRuntime {
     return canResumeOpencodeSession(daemonSessionId)
   }
 
+  async getVersion(): Promise<string | undefined> {
+    try {
+      const { exec } = await import('node:child_process')
+      const { promisify } = await import('node:util')
+      const execAsync = promisify(exec)
+      const { stdout } = await execAsync('mimo --version')
+      return stdout.trim() || undefined
+    } catch {
+      return undefined
+    }
+  }
+
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
     return createOpencodeCompatibleSession('mimo', options)
   }
