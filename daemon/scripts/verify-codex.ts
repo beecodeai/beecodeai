@@ -5,15 +5,16 @@
  * 对齐 Claude SDK（result-error / subtype=error_during_execution）。
  *
  * 依赖：codex CLI、真实 LLM API（消耗少量 token）。
- * 数据源：provider env 从 daemon DB 只读读取（key 不硬编码）。
+ * 数据源：ACCEPTANCE_OPENAI_RESPONSE_* 环境变量（.env.acceptance）。
  * 无敏感信息：badkey 场景用假 key 'sk-invalid-...'，不涉及真实凭据。
  *
  * 用法：
  *   npx tsx scripts/verify-codex.ts [normal|badkey|badmodel]   # 默认 normal
  *
  * 环境变量：
- *   BEECODEAI_DB_PATH          — 覆盖 DB 路径（默认跟随 BEECODEAI_ENV，未设则 dev→data/）
- *   BEECODEAI_VERIFY_PROVIDER  — 覆盖 provider id（默认 mimopro-openai）
+ *   ACCEPTANCE_OPENAI_RESPONSE_API_KEY   — 必填
+ *   ACCEPTANCE_OPENAI_RESPONSE_BASE_URL  — 可选，默认 token-plan-cn.xiaomimimo.com/v1
+ *   ACCEPTANCE_OPENAI_RESPONSE_MODEL     — 可选，默认 mimo-v2.5-pro[1m]
  *
  * 预期（对齐 Claude SDK）：
  *   normal   → result-success
@@ -23,23 +24,9 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import Database from 'better-sqlite3'
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { CodexRuntime } from '../src/runtime/codex/CodexRuntime'
-
-const { getBeecodeaiDir, getEnvSuffix } = await import('../src/env-config.js')
-const DB_PATH = process.env.BEECODEAI_DB_PATH ?? join(getBeecodeaiDir(), `beecodeai${getEnvSuffix()}.db`)
-const PROVIDER = process.env.BEECODEAI_VERIFY_PROVIDER ?? 'mimopro-openai'
-
-function loadProviderEnv(id: string): Record<string, string> {
-  const db = new Database(DB_PATH, { readonly: true })
-  try {
-    const row = db.prepare('SELECT env FROM model_providers WHERE id = ?').get(id) as { env: string }
-    return JSON.parse(row.env) as Record<string, string>
-  } finally {
-    db.close()
-  }
-}
+import { loadAcceptanceEnv } from './shared/env'
 
 async function* makeInput(text: string): AsyncIterable<SDKUserMessage> {
   yield {
@@ -50,8 +37,8 @@ async function* makeInput(text: string): AsyncIterable<SDKUserMessage> {
 }
 
 const scenario = process.argv[2] ?? 'normal'
-const env = loadProviderEnv(PROVIDER)
-env.OPENAI_BASE_URL = (env.OPENAI_BASE_URL ?? '').trim() // DB 真实配置，trim 尾空格
+const { response } = loadAcceptanceEnv()
+const env: Record<string, string> = { ...response.env }
 if (scenario === 'badkey') env.OPENAI_API_KEY = 'sk-invalid-codex-key-xxx'
 if (scenario === 'badmodel') env.OPENAI_MODEL = 'nonexistent-mimo-model-xyz[1m]'
 
@@ -76,7 +63,13 @@ let sawOk = false
 try {
   for await (const msg of session.messages()) {
     n++
-    const m = msg as { type: string; subtype?: string; is_error?: boolean; result?: string; status?: string }
+    const m = msg as {
+      type: string
+      subtype?: string
+      is_error?: boolean
+      result?: string
+      status?: string
+    }
     if (m.type === 'result') {
       if (m.is_error === true || m.subtype !== 'success') sawErr = true
       else sawOk = true

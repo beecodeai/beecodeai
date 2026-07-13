@@ -22,9 +22,11 @@
 
 ```bash
 npm ci
-npm run dev          # 开发模式（自动重启）
+npm run dev          # 开发模式（自动重启）—— 仅用于代码开发调试
 npm run build && npm start  # 生产模式
 ```
+
+> ⚠️ `npm run dev` 用于本地代码开发。**验收测试请用 `npm run acceptance:server`**（隔离环境 + seed 数据 + Tailscale URL），见下方开发命令表。
 
 daemon 监听 `0.0.0.0:9628`（dev 模式默认端口，见 `src/env-config.ts` 的 `DEV_PORT`）。可通过 `HOST` 环境变量调整绑定地址。
 
@@ -33,16 +35,20 @@ daemon 监听 `0.0.0.0:9628`（dev 模式默认端口，见 `src/env-config.ts` 
 
 | 操作 | 命令 |
 |------|------|
-| 启动（dev） | `npm run dev` |
+| 启动（dev）⚠️ | `npm run dev` |
 | 构建 | `npm run build` |
 | 类型检查 | `npm run typecheck` |
 | Lint + Format | `npm run lint` |
 | 自动修复 | `npm run lint:fix` |
 | 单元测试 | `npm test` |
 | 测试监听 | `npm run test:watch` |
+| 验收测试（自动化） | `npm run acceptance:test` |
+| 验收环境（手工） | `npm run acceptance:server` |
 | 数据库迁移 | `npm run db:generate` && `npm run db:migrate` |
 
-完整命令见 `package.json` scripts。
+> ⚠️ `npm run dev` 仅用于本地代码开发调试。**验收测试/手工验证请用 `npm run acceptance:server`**，它会启动隔离的验收环境（独立 DB + seed 数据 + Tailscale URL），不会污染开发数据库。
+
+完整命令见 `package.json` scripts。验收测试详细说明见 [tests/acceptance/README.md](tests/acceptance/README.md)。
 
 
 ## 项目结构
@@ -240,9 +246,24 @@ daemon 通过 Linux cgroup v2 对每个 Agent Session 进行 CPU/内存/IO/进�
 
 - [api-contract-task-driven.md](docs/api-contract-task-driven.md) — Repo/Task/Comment 接口定义
 
+### 架构设计
+
+- [multi-runtime-architecture.md](docs/multi-runtime-architecture.md) — 多 Runtime 支持架构设计
+- [resource-guard.md](docs/resource-guard.md) — 资源管控（cgroup v2）配置与调优
+
+### 测试验收
+
+- [tests/acceptance/README.md](tests/acceptance/README.md) — Runtime 验收测试（自动化 + 手工验收环境）
+- [tests/manual/README.md](tests/manual/README.md) — OpenCode SDK 手动验证脚本
+- `scripts/verify-*.ts` — Runtime / cgroup 集成验证脚本，详见各脚本头部注释
+
 ### 参考文档
 
 - [claude-agent-sdk-docs.md](docs/claude-agent-sdk-docs.md) — Claude Agent SDK 文档索引
+
+### 历史文档
+
+- [multi-runtime-plan.md](docs/multi-runtime-plan.md) — ⚠️ 已废弃，不再更新
 
 ## License
 
