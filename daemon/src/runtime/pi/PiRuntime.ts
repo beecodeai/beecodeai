@@ -60,6 +60,18 @@ export class PiRuntime implements IRuntime {
   readonly name = 'Pi'
   readonly capabilities = PI_CAPABILITIES
 
+  async getVersion(): Promise<string | undefined> {
+    try {
+      const { exec } = await import('node:child_process')
+      const { promisify } = await import('node:util')
+      const execAsync = promisify(exec)
+      const { stdout } = await execAsync('pi --version')
+      return stdout.trim() || undefined
+    } catch {
+      return undefined
+    }
+  }
+
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
     const modelInfo = this.resolveModel(opts.providerEnv)
     const cliPath = getPiCliPath()
