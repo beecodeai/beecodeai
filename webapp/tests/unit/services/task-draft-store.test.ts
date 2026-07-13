@@ -1,16 +1,24 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { TaskDraftImage } from '@/services/task-draft-store.js'
+import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 import { useTaskDraftStore } from '@/services/task-draft-store.js'
 
-const img1: TaskDraftImage = {
+const img1: TaskDraftAttachment = {
   path: 'task1/aaa.png',
   name: 'a.png',
   previewData: 'data:image/png;base64,aaa',
+  type: 'image',
 }
-const img2: TaskDraftImage = {
+const img2: TaskDraftAttachment = {
   path: 'task1/bbb.jpg',
   name: 'b.jpg',
   previewData: 'data:image/jpeg;base64,bbb',
+  type: 'image',
+}
+const file1: TaskDraftAttachment = {
+  path: 'task1/report.pdf',
+  name: 'report.pdf',
+  previewData: '',
+  type: 'file',
 }
 
 describe('task-draft-store', () => {
@@ -23,16 +31,16 @@ describe('task-draft-store', () => {
   it('初始状态为空', () => {
     const s = useTaskDraftStore.getState().getDraft(taskId)
     expect(s.text).toBe('')
-    expect(s.images).toEqual([])
+    expect(s.attachments).toEqual([])
   })
 
-  it('setDraft 写入文本和图片', () => {
+  it('setDraft 写入文本和附件', () => {
     useTaskDraftStore.getState().setDraft(taskId, 'hello', [img1, img2])
     const s = useTaskDraftStore.getState().getDraft(taskId)
     expect(s.text).toBe('hello')
-    expect(s.images).toHaveLength(2)
-    expect(s.images[0].name).toBe('a.png')
-    expect(s.images[0].path).toBe('task1/aaa.png')
+    expect(s.attachments).toHaveLength(2)
+    expect(s.attachments[0].name).toBe('a.png')
+    expect(s.attachments[0].path).toBe('task1/aaa.png')
   })
 
   it('setDraft 覆盖写入', () => {
@@ -40,8 +48,8 @@ describe('task-draft-store', () => {
     useTaskDraftStore.getState().setDraft(taskId, 'second', [img2])
     const s = useTaskDraftStore.getState().getDraft(taskId)
     expect(s.text).toBe('second')
-    expect(s.images).toHaveLength(1)
-    expect(s.images[0].path).toBe('task1/bbb.jpg')
+    expect(s.attachments).toHaveLength(1)
+    expect(s.attachments[0].path).toBe('task1/bbb.jpg')
   })
 
   it('clearDraft 删除 key 而非重置空值', () => {
@@ -62,26 +70,26 @@ describe('task-draft-store', () => {
     useTaskDraftStore.getState().clearDraft(taskId)
     const s = useTaskDraftStore.getState().getDraft(taskId)
     expect(s.text).toBe('')
-    expect(s.images).toEqual([])
+    expect(s.attachments).toEqual([])
   })
 
-  it('只更新文本不丢图片', () => {
+  it('只更新文本不丢附件', () => {
     useTaskDraftStore.getState().setDraft(taskId, '', [img1])
-    const currentImages = useTaskDraftStore.getState().getDraft(taskId).images
-    useTaskDraftStore.getState().setDraft(taskId, 'typed', currentImages)
+    const currentAttachments = useTaskDraftStore.getState().getDraft(taskId).attachments
+    useTaskDraftStore.getState().setDraft(taskId, 'typed', currentAttachments)
     const s = useTaskDraftStore.getState().getDraft(taskId)
     expect(s.text).toBe('typed')
-    expect(s.images).toHaveLength(1)
-    expect(s.images[0].path).toBe('task1/aaa.png')
+    expect(s.attachments).toHaveLength(1)
+    expect(s.attachments[0].path).toBe('task1/aaa.png')
   })
 
-  it('只更新图片不丢文本', () => {
+  it('只更新附件不丢文本', () => {
     useTaskDraftStore.getState().setDraft(taskId, 'hello', [])
     const currentText = useTaskDraftStore.getState().getDraft(taskId).text
     useTaskDraftStore.getState().setDraft(taskId, currentText, [img1, img2])
     const s = useTaskDraftStore.getState().getDraft(taskId)
     expect(s.text).toBe('hello')
-    expect(s.images).toHaveLength(2)
+    expect(s.attachments).toHaveLength(2)
   })
 
   it('不同 taskId 互不影响', () => {
@@ -90,8 +98,26 @@ describe('task-draft-store', () => {
     const a = useTaskDraftStore.getState().getDraft('task-a')
     const b = useTaskDraftStore.getState().getDraft('task-b')
     expect(a.text).toBe('text-a')
-    expect(a.images[0].path).toBe('task1/aaa.png')
+    expect(a.attachments[0].path).toBe('task1/aaa.png')
     expect(b.text).toBe('text-b')
-    expect(b.images[0].path).toBe('task1/bbb.jpg')
+    expect(b.attachments[0].path).toBe('task1/bbb.jpg')
+  })
+
+  it('支持 file 类型附件（previewData 为空，type 为 file）', () => {
+    useTaskDraftStore.getState().setDraft(taskId, 'task with file', [file1])
+    const s = useTaskDraftStore.getState().getDraft(taskId)
+    expect(s.attachments).toHaveLength(1)
+    expect(s.attachments[0].type).toBe('file')
+    expect(s.attachments[0].previewData).toBe('')
+    expect(s.attachments[0].name).toBe('report.pdf')
+    expect(s.attachments[0].path).toBe('task1/report.pdf')
+  })
+
+  it('混合 image 和 file 类型附件', () => {
+    useTaskDraftStore.getState().setDraft(taskId, 'mixed', [img1, file1])
+    const s = useTaskDraftStore.getState().getDraft(taskId)
+    expect(s.attachments).toHaveLength(2)
+    expect(s.attachments[0].type).toBe('image')
+    expect(s.attachments[1].type).toBe('file')
   })
 })
