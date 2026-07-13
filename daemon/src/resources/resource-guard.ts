@@ -5,7 +5,7 @@
  * 不可用时降级为 NoopResourceScope，开发环境不崩。
  *
  * 资源限额采用百分比配置，运行时按本机 /proc/meminfo + nproc 换算为绝对值。
- * - daemon 级：CPUQuota=70%, MemoryHigh=50%, MemoryMax=60%
+ * - daemon 级：CPUQuota=80%, MemoryHigh=70%, MemoryMax=80%
  * - per-session 级：CPU=daemon×50%, Memory=daemon×30%
  */
 

@@ -26,7 +26,7 @@ beecodeai heavy stop <name>           # 停止
 ```
 
 - **配额**：占 daemon 配额的 `BEECODEAI_HEAVY_QUOTA_PERCENT`%（默认 80%）
-  - 例如 daemon CPU=70% physical, MemoryMax=60% physical → heavy CPU=56% physical, MemoryMax=48% physical
+  - 例如 daemon CPU=80% physical, MemoryMax=80% physical → heavy CPU=64% physical, MemoryMax=64% physical
 - **生命周期**：跨 session 存活；**daemon restart 会清理 heavy 进程**（`KillMode=control-group`）
 - **去重**：同名 workload 拒绝重复创建
 
@@ -51,9 +51,9 @@ beecodeai heavy stop <name>           # 停止
 
 | 环境变量 | 含义 | 默认值 | 说明 |
 |----------|------|--------|------|
-| `BEECODEAI_DAEMON_CPU_QUOTA_PERCENT` | daemon 总 CPU 配额（占物理核数百分比） | 70% | 例如 16 核 × 70% = 11.2 核 |
-| `BEECODEAI_DAEMON_MEMORY_HIGH_PERCENT` | daemon 内存软限制（占物理内存百分比） | 50% | 超过后开始回收 page cache |
-| `BEECODEAI_DAEMON_MEMORY_MAX_PERCENT` | daemon 内存硬上限（占物理内存百分比） | 60% | 超过触发 OOM |
+| `BEECODEAI_DAEMON_CPU_QUOTA_PERCENT` | daemon 总 CPU 配额（占物理核数百分比） | 80% | 例如 16 核 × 80% = 12.8 核 |
+| `BEECODEAI_DAEMON_MEMORY_HIGH_PERCENT` | daemon 内存软限制（占物理内存百分比） | 70% | 超过后开始回收 page cache |
+| `BEECODEAI_DAEMON_MEMORY_MAX_PERCENT` | daemon 内存硬上限（占物理内存百分比） | 80% | 超过触发 OOM |
 
 ### per-session 资源限额
 
@@ -61,7 +61,7 @@ per-session 限额以 daemon 总限额为基数计算。
 
 | 环境变量 | 含义 | 默认值 | 说明 |
 |----------|------|--------|------|
-| `BEECODEAI_SESSION_CPU_QUOTA_PERCENT` | session CPU 配额（占 daemon CPU 配额百分比） | 50% | 11.2 × 50% = 5.6 核 |
+| `BEECODEAI_SESSION_CPU_QUOTA_PERCENT` | session CPU 配额（占 daemon CPU 配额百分比） | 50% | 12.8 × 50% = 6.4 核 |
 | `BEECODEAI_SESSION_MEMORY_HIGH_PERCENT` | session 内存软限制（占 daemon 内存软限制百分比） | 30% | |
 | `BEECODEAI_SESSION_MEMORY_MAX_PERCENT` | session 内存硬上限（占 daemon 内存硬上限百分比） | 30% | |
 | `BEECODEAI_CGROUP_PIDS_MAX` | per-session 进程数硬上限 | 1024 | 最小 64；同时影响 cgroup pids.max 和 monitor 熔断基准 |
