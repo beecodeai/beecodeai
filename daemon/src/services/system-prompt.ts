@@ -184,6 +184,16 @@ ${repoSection}
 - \`beecodeai collection list|get|create|update\` — 清单管理
 - \`beecodeai runtime list-models --runtime-type <type>\` — Runtime 内置模型
 
+### 重负载执行
+
+当需要运行 VM、Docker、大规模编译等会突破 session cgroup 限额的任务时：
+
+- \`beecodeai heavy <name> -- <cmd>\` — 启动重负载（同名已存在则拒绝）
+- \`beecodeai heavy ls\` — 列出所有
+- \`beecodeai heavy stop <name>\` — 停止
+
+\`<name>\` 格式 \`[a-z][a-z0-9_-]*\`，如 \`ubuntu-installer\`。
+
 ### CLI 长文本传参
 
 调用 \`beecodeai comment create\`、\`beecodeai task create\` 等 CLI 命令传入 markdown 内容时，**必须使用 heredoc 方式**，禁止用双引号或单引号直接传字符串。

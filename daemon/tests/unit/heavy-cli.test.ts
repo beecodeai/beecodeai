@@ -65,41 +65,41 @@ describe('heavy 配额计算', () => {
   })
 
   it('CPU 配额 = daemon_cpu% × heavy%/100', () => {
-    const daemonCpuPercent = getDaemonCpuQuotaPercent() // 70
+    const daemonCpuPercent = getDaemonCpuQuotaPercent() // 80
     const heavyPercent = getHeavyQuotaOfDaemonPercent() // 80
-    const effectiveCpuPercent = (daemonCpuPercent * heavyPercent) / 100 // 56
+    const effectiveCpuPercent = (daemonCpuPercent * heavyPercent) / 100 // 64
 
     const cpuMax = computeCpuMax(effectiveCpuPercent, 16) // 16 cores
-    // quota = 16 * 0.56 * 100000 = 896000
-    expect(cpuMax).toBe('896000 100000')
+    // quota = 16 * 0.64 * 100000 = 1024000
+    expect(cpuMax).toBe('1024000 100000')
   })
 
   it('CPU 配额在单核系统上至少为 1', () => {
-    const cpuMax = computeCpuMax(56, 1)
-    // quota = max(1, floor(1 * 0.56 * 100000)) = 56000
-    expect(cpuMax).toBe('56000 100000')
+    const cpuMax = computeCpuMax(64, 1)
+    // quota = max(1, floor(1 * 0.64 * 100000)) = 64000
+    expect(cpuMax).toBe('64000 100000')
   })
 
   it('MemoryMax = physical × daemon_mem_max% × heavy%/100', () => {
-    const daemonMemMaxPercent = getDaemonMemoryMaxPercent() // 60
+    const daemonMemMaxPercent = getDaemonMemoryMaxPercent() // 80
     const heavyPercent = getHeavyQuotaOfDaemonPercent() // 80
-    const effectiveMemMaxPercent = (daemonMemMaxPercent * heavyPercent) / 100 // 48
+    const effectiveMemMaxPercent = (daemonMemMaxPercent * heavyPercent) / 100 // 64
 
     const memTotal = 64 * 1024 * 1024 * 1024 // 64GB
     const memoryMax = computeMemoryBytes(effectiveMemMaxPercent, memTotal)
-    // 64GB * 0.48 = 30786325504 bytes
-    expect(Number(memoryMax)).toBe(Math.floor(memTotal * 0.48))
+    // 64GB * 0.64 = 43980465111 bytes
+    expect(Number(memoryMax)).toBe(Math.floor(memTotal * 0.64))
   })
 
   it('MemoryHigh = physical × daemon_mem_high% × heavy%/100', () => {
-    const daemonMemHighPercent = getDaemonMemoryHighPercent() // 50
+    const daemonMemHighPercent = getDaemonMemoryHighPercent() // 70
     const heavyPercent = getHeavyQuotaOfDaemonPercent() // 80
-    const effectiveMemHighPercent = (daemonMemHighPercent * heavyPercent) / 100 // 40
+    const effectiveMemHighPercent = (daemonMemHighPercent * heavyPercent) / 100 // 56
 
     const memTotal = 64 * 1024 * 1024 * 1024 // 64GB
     const memoryHigh = computeMemoryBytes(effectiveMemHighPercent, memTotal)
-    // 64GB * 0.40 = 25642632704 bytes
-    expect(Number(memoryHigh)).toBe(Math.floor(memTotal * 0.4))
+    // 64GB * 0.56 = 38482906972 bytes
+    expect(Number(memoryHigh)).toBe(Math.floor(memTotal * 0.56))
   })
 })
 
