@@ -7,6 +7,8 @@
  *
  * 旧实现（缺少 toSDKMessage 转换）此测试必然失败，因为 normalized
  * 中的 result 消息缺 subtype/is_error 字段，LongLivedSession 会误报 turn-error。
+ *
+ * 2025-07-13: 新增 SSE parse 失败存储 + abort 在途事件不丢的回归测试。
  */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -178,5 +180,145 @@ describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', ()
     await vi.waitFor(() => expect(onTurnEnd).toHaveBeenCalled(), { timeout: 1000 })
 
     expect(onTurnEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'turn-error' }))
+  })
+})
+
+// ─── SSE parse 失败存储回归测试 ─────────────────────────────────
+
+describe('SSE parse 失败 → 存储为 error 包装', () => {
+  it('JSON 解析失败的 SSE data → pushOutput error 包装，不静默丢弃', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'parse-fail-sid',
+      opencodeSessionId: 'ses_parse_fail',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+
+    const onOutput = vi.fn()
+    const lls = new LongLivedSession({
+      sessionId: 'parse-fail-sid',
+      runtimeSession: session,
+      events: { onOutput: (o) => onOutput(o), onTurnEnd: vi.fn() },
+    })
+    lls.start()
+
+    // 等待 SSE pump 就绪
+    await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
+      timeout: 1000,
+    })
+
+    // 注入 JSON 解析失败的 SSE 事件
+    const malformedRaw = { type: 'session.next.unknown', data: 'not valid json{' }
+    stream.push(malformedRaw)
+
+    // 等待 onOutput 收到 error 包装
+    await vi.waitFor(() => expect(onOutput).toHaveBeenCalled(), { timeout: 1000 })
+
+    const output = onOutput.mock.calls[0]?.[0] as RuntimeOutput | undefined
+    expect(output).toBeDefined()
+    expect(output!.rawContentType).toBe('error')
+    expect(output!.raw).toEqual({ error: 'sse_parse_failed', raw: malformedRaw })
+    expect(output!.normalized).toEqual([])
+
+    await session.close()
+  })
+
+  it('非 object 类型的 raw → pushOutput error 包装', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'parse-fail-prim-sid',
+      opencodeSessionId: 'ses_parse_prim',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+
+    const onOutput = vi.fn()
+    const lls = new LongLivedSession({
+      sessionId: 'parse-fail-prim-sid',
+      runtimeSession: session,
+      events: { onOutput: (o) => onOutput(o), onTurnEnd: vi.fn() },
+    })
+    lls.start()
+
+    await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
+      timeout: 1000,
+    })
+
+    // 注入非 object 的 raw（如 string）
+    stream.push('just a string')
+
+    await vi.waitFor(() => expect(onOutput).toHaveBeenCalled(), { timeout: 1000 })
+
+    const output = onOutput.mock.calls[0]?.[0] as RuntimeOutput | undefined
+    expect(output).toBeDefined()
+    expect(output!.rawContentType).toBe('error')
+    expect(output!.raw).toEqual({ error: 'sse_parse_failed', raw: 'just a string' })
+    expect(output!.normalized).toEqual([])
+
+    await session.close()
+  })
+})
+
+// ─── abort 在途事件不丢回归测试 ─────────────────────────────────
+
+describe('SSE pump abort → 在途事件不丢', () => {
+  it('abort 后 SSE stream 中已缓冲的事件仍被处理后才退出', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'abort-inflight-sid',
+      opencodeSessionId: 'ses_abort',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+
+    const onOutput = vi.fn()
+    const lls = new LongLivedSession({
+      sessionId: 'abort-inflight-sid',
+      runtimeSession: session,
+      events: { onOutput: (o) => onOutput(o), onTurnEnd: vi.fn() },
+    })
+    lls.start()
+
+    await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
+      timeout: 1000,
+    })
+
+    // 先 push 一个事件确保 pump 正常处理
+    stream.push({
+      type: 'session.next.text.ended',
+      data: { text: 'before-abort' },
+    })
+
+    await vi.waitFor(() => expect(onOutput).toHaveBeenCalled(), { timeout: 1000 })
+    onOutput.mockClear()
+
+    // 直接触发 abort（模拟服务端断连前 SSE client 内部已缓冲了事件）
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ;(session as any).sseAborter.abort()
+
+    // push 已缓冲的事件 — pump 应处理完后再检查 abort → break
+    stream.push({
+      type: 'session.next.text.ended',
+      data: { text: 'buffered-after-abort' },
+    })
+
+    // 等待事件被 pump 处理
+    await vi.waitFor(() => expect(onOutput).toHaveBeenCalled(), { timeout: 1000 })
+
+    const output = onOutput.mock.calls[0]?.[0] as RuntimeOutput | undefined
+    expect(output?.rawContentType).toBe('durable_event')
+    expect((output?.raw as Record<string, unknown>)?.data).toMatchObject({
+      text: 'buffered-after-abort',
+    })
+
+    // 清理：sseAborter 已被访问并 abort，doClose 中 sseAborter?.abort() 无副作用
+    await session.close()
   })
 })

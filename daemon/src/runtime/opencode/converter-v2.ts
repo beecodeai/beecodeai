@@ -141,6 +141,10 @@ export function convertV2Event(parsed: V2ParsedEvent): ConvertV2Result {
       return empty
 
     default:
+      console.warn(
+        `[converter-v2] unknown event type: "${parsed.type}"`,
+        parsed.data ? JSON.stringify(parsed.data).slice(0, 500) : '',
+      )
       return empty
   }
 }

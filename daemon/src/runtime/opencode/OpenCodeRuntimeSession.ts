@@ -149,10 +149,20 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       this.sseStream = sseRes.stream as AsyncGenerator<unknown>
 
       for await (const raw of this.sseStream) {
-        if (signal?.aborted) break
-
         const parsed = parseV2SSEEvent(raw)
-        if (!parsed) continue
+        if (!parsed) {
+          console.warn(
+            `[opencode-v2] session ${this.sessionId} SSE parse failed, raw type=${typeof raw}, content:`,
+            typeof raw === 'object' ? JSON.stringify(raw).slice(0, 500) : String(raw).slice(0, 500),
+          )
+          this.pushOutput({
+            raw: { error: 'sse_parse_failed', raw },
+            normalized: [],
+            rawContentType: 'error',
+          })
+          if (signal?.aborted) break
+          continue
+        }
 
         const result = convertV2Event(parsed)
 
@@ -178,6 +188,9 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
           this.markDead(result.errorMessage ?? 'Session ended')
           break
         }
+
+        // 处理完当前事件后检查 abort，确保刚 yield 的事件不丢失
+        if (signal?.aborted) break
       }
     } catch (err) {
       if (signal?.aborted) return
