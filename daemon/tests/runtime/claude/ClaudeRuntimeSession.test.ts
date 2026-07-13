@@ -178,4 +178,18 @@ describe('ClaudeRuntimeSession', () => {
       },
     })
   })
+
+  it('getContextUsage() SDK reject 时返回 unavailable', async () => {
+    const session = makeSession()
+    mockGetContextUsage.mockRejectedValue(new Error('CLI connection lost'))
+
+    const result = await session.getContextUsage()
+
+    expect(mockGetContextUsage).toHaveBeenCalledOnce()
+    expect(result).toEqual({
+      status: 'unavailable',
+      reason: 'no_data',
+      message: 'Claude Code SDK getContextUsage() 调用失败。',
+    })
+  })
 })
