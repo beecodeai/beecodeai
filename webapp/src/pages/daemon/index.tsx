@@ -1,7 +1,7 @@
 /**
  * 系统页
  *
- * 展示 daemon cgroup 资源管控：整体健康 + daemon 级压力/额度 +
+ * 展示 daemon cgroup 资源管控：整体健康 + daemon 级压力/配额 +
  * 各活跃会话的 CPU/内存/IO/进程 + 隔离/熔断状态 + 一键关闭释放。
  *
  * 数据为按需快照（打开拉一次 + 手动刷新，不做网络轮询）；
@@ -168,7 +168,7 @@ export function DaemonPage() {
               </div>
               <InfoRow
                 icon={Cpu}
-                label="Daemon 额度"
+                label="配额"
                 value={`CPU ${formatCores(resource.guard.limits.cpu_cores)} 核 · 内存 ${formatBytes(resource.guard.limits.memory_high_bytes)}/${formatBytes(resource.guard.limits.memory_max_bytes)}`}
               />
               <InfoRow
