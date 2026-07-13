@@ -24,6 +24,8 @@ export interface RuntimeInfo {
   supportsBuiltinModels: boolean
   /** 当前 daemon 实例是否已成功注册该 runtime */
   registered: boolean
+  /** Runtime SDK/CLI 版本号，未获取到时为 undefined */
+  version?: string
 }
 
 /** Runtime 静态元数据（与实例无关，registered 由 RuntimeManager 运行时计算） */
@@ -111,13 +113,27 @@ export class RuntimeManager {
     return RUNTIME_TYPES
   }
 
-  /** 列出所有 runtime 元数据（含是否已注册） */
-  listRuntimeInfos(): RuntimeInfo[] {
+  /** 列出所有 runtime 元数据（含是否已注册和版本号） */
+  async listRuntimeInfos(): Promise<RuntimeInfo[]> {
     const registered = new Set(this.listRegistered())
+    // 并行获取所有已注册 runtime 的版本号
+    const versions = new Map(
+      await Promise.all(
+        [...this.runtimes.entries()].map(async ([type, rt]) => {
+          if (!rt.getVersion) return [type, undefined] as const
+          try {
+            return [type, await rt.getVersion()] as const
+          } catch {
+            return [type, undefined] as const
+          }
+        }),
+      ),
+    )
     return Object.entries(RUNTIME_METADATA).map(([type, info]) => ({
       type,
       ...info,
       registered: registered.has(type),
+      version: versions.get(type),
     }))
   }
 }

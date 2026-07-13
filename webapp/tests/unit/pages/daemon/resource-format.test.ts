@@ -102,18 +102,18 @@ describe('deriveHealth', () => {
 })
 
 describe('sortSessions', () => {
-  it('被压制的会话置顶，其余按 CPU 降序', () => {
+  it('被压制的会话置顶，其余按内存降序', () => {
     const low = makeSession({
       session_id: 'low',
-      cpu: { cores: 1, quota_cores: 5.6, throttle_ratio: 0 },
+      memory: { current_bytes: 100, peak_bytes: 100, max_bytes: 1000, oom_killed: false },
     })
     const high = makeSession({
       session_id: 'high',
-      cpu: { cores: 4, quota_cores: 5.6, throttle_ratio: 0 },
+      memory: { current_bytes: 500, peak_bytes: 500, max_bytes: 1000, oom_killed: false },
     })
     const broken = makeSession({
       session_id: 'broken',
-      cpu: { cores: 0.1, quota_cores: 5.6, throttle_ratio: 0 },
+      memory: { current_bytes: 10, peak_bytes: 10, max_bytes: 1000, oom_killed: false },
       breaker: { state: 'interrupted', dimension: 'memory', since: 1 },
     })
     const sorted = sortSessions([low, high, broken])

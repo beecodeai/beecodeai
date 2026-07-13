@@ -11,6 +11,7 @@ export interface RuntimeInfo {
   name: string
   supportsBuiltinModels: boolean
   registered: boolean
+  version?: string
 }
 
 export interface DaemonInfo {

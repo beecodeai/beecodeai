@@ -47,7 +47,7 @@ export function DaemonPage() {
   const [resource, setResource] = useState<DaemonResource | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [showInfo, setShowInfo] = useState(false)
+  const [showInfo, setShowInfo] = useState(true)
   const [closingSessions, setClosingSessions] = useState<Set<string>>(new Set())
   const [fetchedAt, setFetchedAt] = useState(0)
   const [now, setNow] = useState(() => Date.now())
@@ -194,7 +194,7 @@ export function DaemonPage() {
             {/* ── 会话资源列表 ── */}
             <div className="border-b border-border px-4 py-3">
               <h2 className="text-sm font-semibold text-foreground">
-                会话 · {sessions.length} 个 · 按 CPU 降序
+                会话 · {sessions.length} 个 · 按内存降序
               </h2>
             </div>
             {sessions.length === 0 ? (
@@ -239,16 +239,19 @@ export function DaemonPage() {
                     <InfoRow icon={Cpu} label="运行时长" value={formatUptime(daemonInfo.uptime)} />
                     <InfoRow icon={Terminal} label="PID" value={String(daemonInfo.pid)} />
                     <InfoRow icon={Terminal} label="Node.js" value={daemonInfo.nodeVersion} />
-                    <InfoRow
-                      icon={Layers}
-                      label="Runtime"
-                      value={
-                        daemonInfo.runtimeInfos
-                          .filter((r) => r.registered)
-                          .map((r) => r.name)
-                          .join(', ') || '(无)'
-                      }
-                    />
+                    {daemonInfo.runtimeInfos
+                      .filter((r) => r.registered)
+                      .map((r) => (
+                        <InfoRow
+                          key={r.type}
+                          icon={Layers}
+                          label={r.name}
+                          value={r.version ? `v${r.version}` : '(版本未知)'}
+                        />
+                      ))}
+                    {daemonInfo.runtimeInfos.filter((r) => r.registered).length === 0 && (
+                      <InfoRow icon={Layers} label="Runtime" value="(无)" />
+                    )}
                   </div>
                 )}
               </>

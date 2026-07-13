@@ -36,6 +36,11 @@ export interface IRuntime {
   readonly name: string
   /** 资源管控能力声明（必填，避免 silent unsupported） */
   readonly capabilities: RuntimeCapabilities
+  /**
+   * 获取 Runtime SDK/CLI 版本号（通过 CLI 命令或 SDK API 获取）。
+   * 未实现时返回 undefined。
+   */
+  getVersion?(): Promise<string | undefined>
 
   /**
    * 创建并启动 session。
