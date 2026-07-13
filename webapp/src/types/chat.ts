@@ -52,6 +52,14 @@ export interface ToolUseBlock {
 /** Sub-agent 运行状态 */
 export type SubagentStatus = 'running' | 'completed' | 'failed'
 
+/** 子代理最近一条 task_progress 的可见摘要。 */
+export interface SubagentProgress {
+  description: string
+  toolName?: string
+  toolUses: number
+  durationMs: number
+}
+
 /** SubagentBlock 内部的 block 类型（不含 user_message，不递归 subagent） */
 export type SubBlock = TextBlock | ThinkingBlock | ToolUseBlock | SystemBlock
 
@@ -62,6 +70,8 @@ export interface SubagentBlock {
   toolUseId: string
   description: string
   status: SubagentStatus
+  /** task_progress 持续覆盖更新，避免把每次进度变成一张系统卡。 */
+  progress?: SubagentProgress
   /** 子代理内部消息 */
   blocks: SubBlock[]
   /** 从 tool_result 提取的 agentId */

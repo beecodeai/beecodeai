@@ -15,6 +15,10 @@ interface SubagentBlockViewProps {
   onToggle: () => void
 }
 
+function formatElapsed(durationMs: number): string {
+  return `${Math.floor(durationMs / 1000)} 秒`
+}
+
 export function SubagentBlockView({ block, expanded, onToggle }: SubagentBlockViewProps) {
   const statusConfig =
     block.status === 'running'
@@ -42,6 +46,15 @@ export function SubagentBlockView({ block, expanded, onToggle }: SubagentBlockVi
       className={cn('border', statusConfig.bg, statusConfig.border)}
       headerClassName="hover:bg-black/5"
     >
+      {block.progress && (
+        <div className="mb-2 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground">
+          <div className="break-words text-foreground">{block.progress.description}</div>
+          <div className="mt-0.5">
+            {block.progress.toolName ? `${block.progress.toolName} · ` : ''}
+            {block.progress.toolUses} 次工具调用 · {formatElapsed(block.progress.durationMs)}
+          </div>
+        </div>
+      )}
       {block.blocks.length > 0 && (
         <div className="space-y-1.5">
           {block.blocks.map((subBlock) => (

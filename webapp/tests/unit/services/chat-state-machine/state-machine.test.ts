@@ -168,6 +168,75 @@ describe('chat-state-machine V4: flat block model', () => {
     expect(subagent!.blocks[0].content).toBe('found 3 bugs')
   })
 
+  it('task_progress updates the associated subagent without adding a system card', () => {
+    const messages = [
+      {
+        type: 'assistant',
+        _seq: 10,
+        message: {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'call_agent_1',
+              name: 'Agent',
+              input: { description: 'researcher', prompt: 'find bugs' },
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'system',
+        subtype: 'task_progress',
+        _seq: 11,
+        task_id: 'task_1',
+        tool_use_id: 'call_agent_1',
+        description: 'Reading src/services/system-prompt.ts',
+        subagent_type: 'Explore',
+        usage: { total_tokens: 33681, tool_uses: 7, duration_ms: 14336 },
+        last_tool_name: 'Read',
+      },
+    ] as unknown as SDKMessage[]
+
+    const data = buildStateFromEvents(messages)
+
+    expect(data.blocks).toHaveLength(2)
+    expect(data.blocks[1]).toMatchObject({
+      type: 'subagent',
+      toolUseId: 'call_agent_1',
+      progress: {
+        description: 'Reading src/services/system-prompt.ts',
+        toolName: 'Read',
+        toolUses: 7,
+        durationMs: 14336,
+      },
+    })
+  })
+
+  it('task_progress without a matching subagent remains visible as a system card', () => {
+    const messages = [
+      {
+        type: 'system',
+        subtype: 'task_progress',
+        _seq: 12,
+        task_id: 'task_1',
+        tool_use_id: 'missing_agent',
+        description: 'Reading src/services/system-prompt.ts',
+        usage: { total_tokens: 33681, tool_uses: 7, duration_ms: 14336 },
+        last_tool_name: 'Read',
+      },
+    ] as unknown as SDKMessage[]
+
+    const data = buildStateFromEvents(messages)
+
+    expect(data.blocks).toHaveLength(1)
+    expect(data.blocks[0]).toMatchObject({
+      type: 'system',
+      headline: '子代理进度 · Reading src/services/system-prompt.ts',
+    })
+  })
+
   it('unknown message type → SystemBlock fallback', () => {
     const messages = [{ type: 'unknown_type', data: 'some data' }] as unknown as SDKMessage[]
 
