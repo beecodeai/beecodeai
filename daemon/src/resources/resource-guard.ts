@@ -16,6 +16,7 @@ import {
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
+  getHeavyQuotaOfDaemonPercent,
   getSessionCpuQuotaOfDaemonPercent,
   getSessionMemoryHighOfDaemonPercent,
   getSessionMemoryMaxOfDaemonPercent,
@@ -370,5 +371,81 @@ export class ResourceGuard {
         `[ResourceGuard] ${failures}/${limits.length} default limits failed for session cgroup ${cgroupPath}`,
       )
     }
+  }
+
+  /**
+   * 确保 heavy workload cgroup 存在并写入配额。
+   *
+   * heavy/ 是所有 heavy workload 的内部节点（domain cgroup），与 session-* 同级。
+   * 启用 subtree_control 后不能直接放进程，子 cgroup 继承控制器和配额。
+   * 配额 = daemon 配额的 HEAVY_QUOTA_PERCENT%（默认 80%）。
+   *
+   * 必须在 _isReady 之后调用（依赖 daemon root 的 subtree_control 已启用）。
+   */
+  async ensureHeavyRoot(): Promise<void> {
+    if (this._fallbackReason !== 'cgroup-ready') return
+
+    const heavyPath = join(this.delegatedRoot, 'heavy')
+
+    // 创建目录（幂等）
+    try {
+      await mkdir(heavyPath)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+    }
+
+    // 启用 subtree_control，让子 cgroup 能继承控制器（必须在地写入限额前）
+    const available = await readFile(join(heavyPath, 'cgroup.controllers'), 'utf-8')
+    const enable = enableSubtreeControl(available)
+    if (enable) {
+      try {
+        await writeFile(join(heavyPath, 'cgroup.subtree_control'), enable)
+      } catch {
+        console.warn(`[ResourceGuard] heavy subtree_control write failed`)
+      }
+    }
+
+    const sysInfo = await getSystemInfo()
+    const daemonCpuPercent = getDaemonCpuQuotaPercent()
+    const daemonMemHighPercent = getDaemonMemoryHighPercent()
+    const daemonMemMaxPercent = getDaemonMemoryMaxPercent()
+    const heavyPercent = getHeavyQuotaOfDaemonPercent()
+
+    const effectiveCpuPercent = (daemonCpuPercent * heavyPercent) / 100
+    const cpuMax = computeCpuMax(effectiveCpuPercent, sysInfo.cpuCores)
+
+    const effectiveMemHighPercent = (daemonMemHighPercent * heavyPercent) / 100
+    const effectiveMemMaxPercent = (daemonMemMaxPercent * heavyPercent) / 100
+    const memoryHigh = computeMemoryBytes(effectiveMemHighPercent, sysInfo.memTotalBytes)
+    const memoryMax = computeMemoryBytes(effectiveMemMaxPercent, sysInfo.memTotalBytes)
+
+    const limits: Array<[string, string]> = [
+      ['cpu.max', cpuMax],
+      ['memory.high', memoryHigh],
+      ['memory.max', memoryMax],
+      ['pids.max', getPidsMax()],
+      ['memory.oom.group', '1'],
+    ]
+
+    let failures = 0
+    for (const [file, value] of limits) {
+      try {
+        await writeFile(join(heavyPath, file), value)
+      } catch {
+        failures++
+      }
+    }
+    if (failures > 0) {
+      console.warn(
+        `[ResourceGuard] ${failures}/${limits.length} heavy limits failed for ${heavyPath}`,
+      )
+    } else {
+      console.log(`[ResourceGuard] heavy root ready: cpu=${cpuMax} memory=${memoryMax}`)
+    }
+  }
+
+  /** heavy cgroup 根路径（供 CLI heavy 命令使用） */
+  get heavyRootPath(): string {
+    return join(this.delegatedRoot, 'heavy')
   }
 }

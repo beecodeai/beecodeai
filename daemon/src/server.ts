@@ -258,6 +258,13 @@ export class AgentServer {
       )
     }
 
+    // 确保 heavy workload cgroup 存在并写入配额
+    try {
+      await getResourceGuard().ensureHeavyRoot()
+    } catch (err) {
+      console.error(`[startup] heavy root init failed: ${err instanceof Error ? err.message : err}`)
+    }
+
     // 写入 guard wrapper 快速路径缓存（bin/.real-{git,gh,glab,mcporter}）
     // 必须在 restoreUnfinishedSessions 之前执行：恢复 session 会 spawn agent 子进程，
     // agent 的 git 调用命中 wrapper → 需要缓存文件，写太晚会因缓存缺失而 exit 127。

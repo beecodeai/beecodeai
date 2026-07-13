@@ -18,6 +18,7 @@ import { registerCommentCommands } from './commands/comment'
 import { registerConfigCommands } from './commands/config'
 import { registerDaemonCommands } from './commands/daemon'
 import { registerDataSourceCommands } from './commands/data-source'
+import { registerHeavyCommands } from './commands/heavy'
 import { registerInternalCommands } from './commands/internal'
 import { registerModelProviderCommands } from './commands/model-provider'
 import { registerRepoCommands } from './commands/repo'
@@ -46,6 +47,7 @@ registerSessionCommands(program)
 registerUploadCommands(program)
 registerConfigCommands(program)
 registerDataSourceCommands(program)
+registerHeavyCommands(program)
 registerModelProviderCommands(program)
 registerCollectionCommands(program)
 registerRuntimeCommands(program)
