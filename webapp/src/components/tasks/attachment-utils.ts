@@ -74,15 +74,15 @@ export function truncateName(name: string, maxLen = 6): string {
 }
 
 /**
- * 清理 Markdown 链接文本（白名单方式）
+ * 清理 Markdown 链接文本
  *
- * 仅保留已知安全的字符，移除其余所有字符（含潜在 markdown 特殊字符、
- * 零宽字符、控制字符等），防止注入和链接破坏。
- *
- * 保留：汉字、字母、数字、空格、.、-、(、)
+ * Markdown 是 ASCII 格式——只有 ASCII 字符可能影响解析。
+ * 非 ASCII（CJK / emoji / 全部 Unicode）天然安全，全部保留。
+ * 仅移除 ASCII 中可能破坏 markdown 语法的字符。
  */
 export function sanitizeLinkText(name: string): string {
-  return name.replace(/[^\p{Script=Han}a-zA-Z0-9 .\-()]/gu, '')
+  // Blacklist: dangerous ASCII chars + control chars (\p{Cc})
+  return name.replace(/[\\[\]*_`~<>!|#&\p{Cc}]/gu, '')
 }
 
 /**

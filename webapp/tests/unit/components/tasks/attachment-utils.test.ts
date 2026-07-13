@@ -103,25 +103,32 @@ describe('sanitizeLinkText', () => {
   it('普通文件名不变', () => {
     expect(sanitizeLinkText('report.pdf')).toBe('report.pdf')
   })
-  it('中文和数字保留', () => {
-    expect(sanitizeLinkText('最终版v2.docx')).toBe('最终版v2.docx')
+  it('CJK 全部保留', () => {
+    expect(sanitizeLinkText('最終レポートv2.docx')).toBe('最終レポートv2.docx')
+    expect(sanitizeLinkText('보고서.pdf')).toBe('보고서.pdf')
   })
-  it('空格、点、横线、括号保留', () => {
-    expect(sanitizeLinkText('Screen Shot 2024-01 (1).png')).toBe('Screen Shot 2024-01 (1).png')
+  it('非 ASCII Unicode 全部保留', () => {
+    expect(sanitizeLinkText('🎉party.docx')).toBe('🎉party.docx')
+    expect(sanitizeLinkText('café.pdf')).toBe('café.pdf')
+    expect(sanitizeLinkText('a\u200Bb.docx')).toBe('a\u200Bb.docx') // 零宽空格
   })
-  it('移除 markdown 特殊字符', () => {
+  it('移除 ASCII markdown 特殊字符', () => {
     expect(sanitizeLinkText('a\\[b]c*d_e`f~g!h<i>j|k#l&m')).toBe('abcdefghijklm')
   })
   it('移除 _（emphasis 边界风险）', () => {
     expect(sanitizeLinkText('_report_.pdf')).toBe('report.pdf')
     expect(sanitizeLinkText('my_file-123.v2.docx')).toBe('myfile-123.v2.docx')
   })
-  it('移除零宽字符和控制字符', () => {
-    expect(sanitizeLinkText('a\u200Bb')).toBe('ab') // zero-width space
-    expect(sanitizeLinkText('a\nb')).toBe('ab') // newline
+  it('移除 ASCII 控制字符', () => {
+    expect(sanitizeLinkText('a\nb')).toBe('ab')
+    expect(sanitizeLinkText('a\tb')).toBe('ab')
   })
-  it('doc](url) 注入：] 和 : 和 / 均移除', () => {
-    expect(sanitizeLinkText('doc](http://evil.com).pdf')).toBe('doc(httpevil.com).pdf')
+  it(': / ( ) . - 空格等安全 ASCII 全部保留', () => {
+    expect(sanitizeLinkText('Screen Shot (1).png')).toBe('Screen Shot (1).png')
+    expect(sanitizeLinkText('http://host/path')).toBe('http://host/path')
+  })
+  it('doc](url) 注入：移除 ] 即可防止', () => {
+    expect(sanitizeLinkText('doc](http://evil.com).pdf')).toBe('doc(http://evil.com).pdf')
   })
 })
 
@@ -149,7 +156,7 @@ describe('getAttachmentMarkdown', () => {
   it('文件名含 ](恶意 URL) 时清理，url 不受影响', () => {
     const result = getAttachmentMarkdown([{ ...FILE, name: 'doc](http://evil.com).pdf' }])
     expect(result).toContain('(attachment://20260713/uuid.pdf)')
-    expect(result).toContain('[doc(httpevil.com).pdf]')
+    expect(result).toContain('[doc(http://evil.com).pdf]')
   })
 })
 
