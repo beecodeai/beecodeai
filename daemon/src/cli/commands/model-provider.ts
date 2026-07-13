@@ -13,14 +13,6 @@ import { apiCall, output, withErrorHandling } from '../shared'
 
 const PROVIDER_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
-  {
-    header: 'MODELS',
-    key: 'models',
-    format: (v: unknown) => {
-      if (!Array.isArray(v) || v.length === 0) return '-'
-      return String(v.length)
-    },
-  },
   { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
 ]
 

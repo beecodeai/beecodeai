@@ -142,8 +142,19 @@ export function registerAgentCommands(program: Command): void {
         const result = await apiCall('agent/selfTest', { agent_id: opts.agentId })
         output(result, (data) => {
           const d = data as Record<string, unknown>
+          if (d.ok) {
+            console.log(`✅ 自检通过 (${d.duration_ms}ms)`)
+            if (d.agent_comment) {
+              console.log(`回复: ${d.agent_comment}`)
+            }
+          } else {
+            console.log(`❌ 自检失败: ${d.error || '未知错误'}`)
+          }
           if (d.session_id) {
-            console.log(`Session ID: ${d.session_id}`)
+            console.log(`Session: ${d.session_id}`)
+          }
+          if (d.task_id) {
+            console.log(`Task: ${d.task_id}`)
           }
         })
       }),
