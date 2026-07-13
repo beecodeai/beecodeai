@@ -381,6 +381,14 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
                 normalized: rms.map(toSDKMessage),
                 rawContentType: 'durable_event',
               })
+            } else {
+              // 未知事件类型：保留 raw 防止静默丢失（防御性）
+              console.warn(`[kimicode] unknown event type: ${type}`, event)
+              this.pushOutput({
+                raw: event,
+                normalized: [],
+                rawContentType: 'durable_event',
+              })
             }
             break
           }
