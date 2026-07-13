@@ -16,9 +16,10 @@ let root: string
 let remote: string
 let repo: string
 
-/** 在 repo 里跑 git */
+/** 在 repo 里跑 git（使用真实 git，绕过 PATH 中的 git wrapper） */
+const REAL_GIT = '/usr/bin/git'
 function git(dir: string, ...args: string[]): string {
-  return execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+  return execFileSync(REAL_GIT, args, { cwd: dir, encoding: 'utf8' }).trim()
 }
 
 beforeEach(() => {

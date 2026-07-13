@@ -6,8 +6,15 @@
  *  - ensureSessionOpen provider resolution（session 生命周期）
  */
 
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+
+/** 使用真实 git（绕过 PATH 中的 git wrapper） */
+const REAL_GIT = '/usr/bin/git'
+function gitExec(cwd: string, ...args: string[]): void {
+  execFileSync(REAL_GIT, args, { cwd, stdio: 'pipe' })
+}
+
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -160,23 +167,23 @@ describe('prepareWorkdirForAgent', () => {
     // 1. 创建 file:// origin，commit 含 .beecodeai/init.sh（内容：touch .beecodeai/init-ran）
     const originRepo = path.join(tempBase, 'origin.git')
     mkdirSync(originRepo, { recursive: true })
-    execSync('git init --bare', { cwd: originRepo })
+    gitExec(originRepo, 'init', '--bare')
 
     const workDir = path.join(tempBase, 'work')
     mkdirSync(workDir, { recursive: true })
-    execSync('git init', { cwd: workDir })
-    execSync('git config user.email "test@test.com"', { cwd: workDir })
-    execSync('git config user.name "Test"', { cwd: workDir })
+    gitExec(workDir, 'init')
+    gitExec(workDir, 'config', 'user.email', 'test@test.com')
+    gitExec(workDir, 'config', 'user.name', 'Test')
     mkdirSync(path.join(workDir, '.beecodeai'), { recursive: true })
     writeFileSync(
       path.join(workDir, '.beecodeai', 'init.sh'),
       '#!/bin/bash\ntouch .beecodeai/init-ran',
     )
     chmodSync(path.join(workDir, '.beecodeai', 'init.sh'), 0o755)
-    execSync('git add .', { cwd: workDir })
-    execSync('git commit -m "initial"', { cwd: workDir })
-    execSync(`git remote add origin ${originRepo}`, { cwd: workDir })
-    execSync('git push origin HEAD:main', { cwd: workDir })
+    gitExec(workDir, 'add', '.')
+    gitExec(workDir, 'commit', '-m', 'initial')
+    gitExec(workDir, 'remote', 'add', 'origin', originRepo)
+    gitExec(workDir, 'push', 'origin', 'HEAD:main')
 
     const repoId = `test-prepare-${testCounter}`
 
@@ -188,7 +195,7 @@ describe('prepareWorkdirForAgent', () => {
     // 3. 改 cache 的 origin 到无效 URL（file:///nonexistent）→ 下次 fetch 必失败
     const { getBeecodeaiDir } = await import('../../src/env-config.js')
     const cachePath = path.join(getBeecodeaiDir(), '.cache', repoId)
-    execSync('git remote set-url origin file:///nonexistent', { cwd: cachePath })
+    gitExec(cachePath, 'remote', 'set-url', 'origin', 'file:///nonexistent')
 
     // 4. 第二次 prepareWorkdirForAgent → cloneRepo 返回 warning + workdir2 有 .git + init.sh
     const workdir2 = path.join(tempBase, 'workdir2')
