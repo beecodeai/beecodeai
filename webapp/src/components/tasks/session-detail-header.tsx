@@ -54,12 +54,12 @@ export function SessionDetailHeader({
             onClick={onClick}
           >
             {/* 第一行：Agent 状态徽章 + Git 分支 + 上下文环形指示器 */}
-            <div className="flex items-center justify-center gap-2">
+            <div className="flex items-center justify-center gap-2 min-w-0">
               <AgentStateBadge state={sessionStatus} name={agentId} size="md" />
               {gitInfo?.branch && (
                 <span
                   className={cn(
-                    'text-[13px] font-medium',
+                    'text-[13px] font-medium truncate min-w-0',
                     gitInfo.isClean ? 'text-green-600' : 'text-yellow-600',
                   )}
                 >
