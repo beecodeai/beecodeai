@@ -15,11 +15,11 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Input } from '@/components/ui'
-import { RUNTIME_LABEL_MAP } from '@/lib/runtime-labels'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
+import { useDaemonStore } from '@/services/daemon-store'
 import { useProviderStore } from '@/services/provider-store'
 import { validateSlug } from '@/utils/validation'
 
@@ -82,12 +82,15 @@ export function AgentCreate() {
   const slugError = slug ? validateSlug(slug, 'ID') : null
   const slugDuplicate = agents.some((a) => a.id === slug)
 
-  const runtimeLabelMap = RUNTIME_LABEL_MAP
+  const runtimeInfos = useDaemonStore((s) => s.daemonInfo?.runtimeInfos)
 
-  const runtimeItems: PickerItem[] = Object.entries(RUNTIME_LABEL_MAP).map(([id, label]) => ({
-    id,
-    label,
-  }))
+  const runtimeLabelMap: Record<string, string> = {}
+  const runtimeItems: PickerItem[] = (runtimeInfos ?? [])
+    .filter((r) => r.registered)
+    .map((r) => {
+      runtimeLabelMap[r.type] = r.name
+      return { id: r.type, label: r.name }
+    })
 
   async function handleSave() {
     const slugErr = validateSlug(slug, 'ID')

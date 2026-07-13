@@ -12,22 +12,48 @@
 
 import type { IRuntime } from './interface'
 
-/** 当前已实现的 runtime 类型列表（daemon + webapp 各自维护） */
-export const RUNTIME_TYPES = [
-  'claude',
-  'codex',
-  'opencode',
-  'codebuddy',
-  'goose',
-  'mimocode',
-  'qwencode',
-  'kimicode',
-  'pi',
-] as const
+// ─── Runtime 元数据（单一真相源）───────────────────────────────────────────
+//
+// 所有 runtime 的 type / 显示名称 / 内置模型支持 / 默认值 统一在此定义。
+// RUNTIME_TYPES / BUILTIN_MODEL_RUNTIME_TYPES / API 的 runtimeInfos 全部从此派生。
+// 新增 Runtime 只需在此加一条记录。
+
+export interface RuntimeInfo {
+  type: string
+  name: string
+  supportsBuiltinModels: boolean
+  /** 当前 daemon 实例是否已成功注册该 runtime */
+  registered: boolean
+}
+
+/** Runtime 静态元数据（与实例无关，registered 由 RuntimeManager 运行时计算） */
+interface RuntimeMeta {
+  name: string
+  supportsBuiltinModels: boolean
+}
+
+const RUNTIME_METADATA: Record<string, RuntimeMeta> = {
+  claude: { name: 'Claude Code', supportsBuiltinModels: false },
+  codex: { name: 'Codex', supportsBuiltinModels: false },
+  opencode: { name: 'OpenCode', supportsBuiltinModels: false },
+  codebuddy: { name: 'CodeBuddy', supportsBuiltinModels: true },
+  goose: { name: 'Goose', supportsBuiltinModels: false },
+  mimocode: { name: 'MiMo Code', supportsBuiltinModels: false },
+  qwencode: { name: 'Qwen Code', supportsBuiltinModels: false },
+  kimicode: { name: 'Kimi Code', supportsBuiltinModels: false },
+  pi: { name: 'Pi', supportsBuiltinModels: false },
+}
+
+/** 当前已实现的 runtime 类型列表（从 RUNTIME_METADATA 派生） */
+export const RUNTIME_TYPES = Object.keys(RUNTIME_METADATA) as string[]
 export type RuntimeType = (typeof RUNTIME_TYPES)[number]
 
-/** 支持内置模型（无需外部 Provider）的 runtime type 集合 */
-export const BUILTIN_MODEL_RUNTIME_TYPES: ReadonlySet<string> = new Set(['codebuddy'])
+/** 支持内置模型（无需外部 Provider）的 runtime type 集合（从 RUNTIME_METADATA 派生） */
+export const BUILTIN_MODEL_RUNTIME_TYPES: ReadonlySet<string> = new Set(
+  Object.entries(RUNTIME_METADATA)
+    .filter(([, m]) => m.supportsBuiltinModels)
+    .map(([t]) => t),
+)
 
 /** 默认 runtime type */
 export const DEFAULT_RUNTIME_TYPE: RuntimeType = 'claude'
@@ -83,6 +109,16 @@ export class RuntimeManager {
   /** 列出所有受支持的 runtime type（含已实现但按需创建的） */
   listSupported(): readonly string[] {
     return RUNTIME_TYPES
+  }
+
+  /** 列出所有 runtime 元数据（含是否已注册） */
+  listRuntimeInfos(): RuntimeInfo[] {
+    const registered = new Set(this.listRegistered())
+    return Object.entries(RUNTIME_METADATA).map(([type, info]) => ({
+      type,
+      ...info,
+      registered: registered.has(type),
+    }))
   }
 }
 

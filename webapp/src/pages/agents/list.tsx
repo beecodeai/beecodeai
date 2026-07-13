@@ -13,12 +13,14 @@ import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { getAgentStatus, useAgentStore } from '@/services/agent-store'
+import { useDaemonStore } from '@/services/daemon-store'
 import { useProviderStore } from '@/services/provider-store'
 
 export function AgentsList() {
   const navigate = useNavigate()
   const { agents, loading, error, fetchAgents } = useAgentStore()
   const { providers, fetchProviders } = useProviderStore()
+  const runtimeInfos = useDaemonStore((s) => s.daemonInfo?.runtimeInfos)
 
   useEffect(() => {
     fetchAgents()
@@ -75,7 +77,7 @@ export function AgentsList() {
         ) : (
           <div className="divide-y divide-border animate-page-enter">
             {agents.map((agent) => {
-              const status = getAgentStatus(agent, providers)
+              const status = getAgentStatus(agent, providers, runtimeInfos)
               return (
                 <div
                   role="button"
@@ -102,7 +104,7 @@ export function AgentsList() {
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                      {getRuntimeLabel(agent.runtimeType)} ·{' '}
+                      {getRuntimeLabel(agent.runtimeType, runtimeInfos)} ·{' '}
                       {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
                       {formatDate(agent.updatedAt)}
                     </div>

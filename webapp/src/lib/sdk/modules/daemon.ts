@@ -6,13 +6,21 @@
 
 import type { HttpClient } from '../http-transport.js'
 
+export interface RuntimeInfo {
+  type: string
+  name: string
+  supportsBuiltinModels: boolean
+  registered: boolean
+}
+
 export interface DaemonInfo {
   version: string
   uptime: number
   pid: number
   nodeVersion: string
-  registeredRuntimes: string[]
-  supportedRuntimes: readonly string[]
+  runtimeInfos: RuntimeInfo[]
+  totalAgents: number
+  totalProviders: number
 }
 
 // ── daemon/resource ─────────────────────────────────────────────────
