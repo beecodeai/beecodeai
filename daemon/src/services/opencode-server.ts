@@ -552,7 +552,10 @@ function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknow
       },
     }
   }
-  return { provider }
+  // 禁用交互式工具：daemon 无人值守场景下，question 会让模型绕过
+  // beecodeai comment create 与 Boss 通信，Boss 看不到原生工具的输出。
+  // V1 path (MiMoCode) 用此 config，V2 path 的 tool 禁用在 buildV2Config 中。
+  return { provider, tools: { question: false } }
 }
 
 /** 从 stdout 解析 server 就绪 URL */
