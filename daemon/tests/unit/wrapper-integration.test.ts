@@ -1,24 +1,26 @@
 /**
- * wrapper 集成测试 — daemon/bin/{git,gh} wrapper 端到端行为
+ * wrapper 集成测试 — 渲染后 guard wrapper 端到端行为
  *
- * 用临时 fake 真实二进制 + 缓存文件测试 wrapper 的快速路径和 guard 路径：
- * - 非危险命令 → 读缓存 exec 真实二进制（<1ms，不走 Node.js）
+ * 用临时 fake 真实二进制 + 渲染后 wrapper 测试：
+ * - 非危险命令 → 直接 exec bake 的真实二进制（无缓存文件）
  * - 危险命令 → beecodeai internal guard → resolveRealBin → exec
  * - 拦截 → exit 126，stderr 有原因
  *
  * 注：push 路径会冷启动 tsx，单条较慢，故放宽超时。
  */
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { renderGuardWrappers } from '../../src/services/real-bin'
 
 const BIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin')
 
 let fakeRealDir: string
 let otherWrapperDir: string
+let wrappersDir: string
 let testPath: string
 
 /** fake 真实二进制：打印可识别标记 + 参数，exit 0 */
@@ -38,14 +40,9 @@ function putGuardWrapper(dir: string, name: string): void {
   chmodSync(p, 0o755)
 }
 
-/** 写入 wrapper 快速路径缓存文件 */
-function putCacheFile(tool: string, realPath: string): void {
-  writeFileSync(join(BIN_DIR, `.real-${tool}`), `${realPath}\n`)
-}
-
-/** 运行 wrapper（PATH = BIN_DIR : otherWrapperDir : fakeReal : 系统），返回结果 */
+/** 运行渲染后的 wrapper（PATH = wrappersDir : BIN_DIR : otherWrapperDir : fakeReal : 系统），返回结果 */
 function runWrapped(tool: string, args: string[], timeout = 30_000) {
-  return spawnSync(join(BIN_DIR, tool), args, {
+  return spawnSync(join(wrappersDir, tool), args, {
     encoding: 'utf8',
     env: { ...process.env, PATH: testPath },
     timeout,
@@ -55,30 +52,23 @@ function runWrapped(tool: string, args: string[], timeout = 30_000) {
 beforeAll(() => {
   fakeRealDir = mkdtempSync(join(tmpdir(), 'wrap-real-'))
   otherWrapperDir = mkdtempSync(join(tmpdir(), 'wrap-other-'))
+  wrappersDir = mkdtempSync(join(tmpdir(), 'wrap-gen-'))
+
   putFakeReal('git')
   putFakeReal('gh')
   putGuardWrapper(otherWrapperDir, 'git') // 另一个 daemon 实例的 git wrapper
-  // 写入缓存文件供 wrapper 快速路径使用
-  putCacheFile('git', join(fakeRealDir, 'git'))
-  putCacheFile('gh', join(fakeRealDir, 'gh'))
-  putCacheFile('glab', join(fakeRealDir, 'gh')) // glab → fake gh (测试用)
-  putCacheFile('mcporter', join(fakeRealDir, 'gh')) // mcporter → fake gh
-  // BIN_DIR(当前wrapper) → otherWrapperDir(另一个wrapper，含sentinel) → fakeRealDir(真实) → 系统
-  testPath = [BIN_DIR, otherWrapperDir, fakeRealDir, process.env.PATH ?? ''].join(delimiter)
+
+  // 渲染 guard wrapper 到临时目录（bake 真实路径）
+  testPath = [wrappersDir, BIN_DIR, otherWrapperDir, fakeRealDir, process.env.PATH ?? ''].join(
+    delimiter,
+  )
+  renderGuardWrappers({ wrappersDir, pathEnv: testPath })
 })
 
 afterAll(() => {
   rmSync(fakeRealDir, { recursive: true, force: true })
   rmSync(otherWrapperDir, { recursive: true, force: true })
-  // 清理测试写入的 .real-* 缓存文件（否则会残留指向已删临时目录的路径）
-  for (const t of ['git', 'gh', 'glab', 'mcporter']) {
-    const f = join(BIN_DIR, `.real-${t}`)
-    try {
-      rmSync(f)
-    } catch {
-      /* 可能已被测试删除 */
-    }
-  }
+  rmSync(wrappersDir, { recursive: true, force: true })
 })
 
 describe('wrapper 集成', () => {
@@ -113,28 +103,11 @@ describe('wrapper 集成', () => {
     expect(r.stdout).toContain('FAKE_GH_CALLED pr view')
   })
 
-  it('多 wrapper PATH 场景：快速路径通过缓存 exec 真实二进制，不受其他 wrapper 影响', () => {
-    // PATH = [BIN_DIR, otherWrapperDir, fakeRealDir, ...]
-    // 快速路径读 bin/.real-git（指向 fakeRealDir/git），不查 PATH 不调 resolveRealBin
-    // 即使 PATH 中有其他 daemon 的 wrapper，也不会导致递归
-    const r = runWrapped('git', ['status'], 10_000) // 10s 超时兜底
+  it('多 wrapper PATH 场景：渲染后 wrapper 直接 exec baked 路径，不受其他 wrapper 影响', () => {
+    // PATH = [wrappersDir, BIN_DIR, otherWrapperDir, fakeRealDir, ...]
+    // 渲染后 wrapper 内 bake 了 fakeRealDir/git，直接 exec，不查 PATH 不调 resolveRealBin
+    const r = runWrapped('git', ['status'], 10_000)
     expect(r.status).toBe(0)
     expect(r.stdout).toContain('FAKE_GIT_CALLED status')
-  })
-
-  it('缓存缺失 → exit 127，stderr 报 missing', () => {
-    // 临时删除缓存文件，验证 wrapper 不静默吞错
-    const cacheFile = join(BIN_DIR, '.real-git')
-    const existed = existsSync(cacheFile)
-    if (existed) rmSync(cacheFile)
-
-    try {
-      const r = runWrapped('git', ['status'])
-      expect(r.status).toBe(127)
-      expect(r.stderr).toContain('missing')
-    } finally {
-      // 恢复缓存（供后续用例使用）
-      if (existed) putCacheFile('git', join(fakeRealDir, 'git'))
-    }
   })
 })
