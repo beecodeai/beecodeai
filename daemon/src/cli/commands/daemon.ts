@@ -36,9 +36,9 @@ const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
  * `CPUQuota=200%` = 2 核。因此「全系统 CPU 的 X%」必须写成 `X × 核数 %`，
  * 直接写 `X%` 会把整个服务限死在不足 1 核（X<100 时）。
  *
- * @param cpuQuotaPercent — 期望占「全系统总核数」的百分比（如 70）
+ * @param cpuQuotaPercent — 期望占「全系统总核数」的百分比（如 80）
  * @param cpuCores — 本机 CPU 核数
- * @returns systemd CPUQuota 的百分比数值（如 70×16 → 1120）
+ * @returns systemd CPUQuota 的百分比数值（如 80×16 → 1280）
  */
 export function computeDaemonCpuQuotaPercent(cpuQuotaPercent: number, cpuCores: number): number {
   return cpuQuotaPercent * cpuCores
