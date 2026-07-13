@@ -4,14 +4,16 @@
  * 包装 Pi 官方 RpcClient，使用事件队列模式：
  * rpcClient.onEvent() → converter → RuntimeOutput → pushQueue
  * messages() 从队列拉取。
+ *
+ * reply-reminder 不做 Pi 独有实现——其他非 Claude runtime 也没有。
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
 import { toSDKMessage } from '../types'
 import { type PiEvent, type PiModelInfo, piEventToRuntimeMessages } from './converter'
-import type { ImageGuardExtension, ReplyReminderState } from './hooks'
-import { checkReplyReminder, cleanupImageGuardExtension, resetReplyReminderState } from './hooks'
+import type { ImageGuardExtension } from './hooks'
+import { cleanupImageGuardExtension } from './hooks'
 
 // ─── RpcClient 精简类型 ──────────────────────────────────────────────
 
@@ -37,9 +39,6 @@ export class PiRuntimeSession implements IRuntimeSession {
   readonly pid: number
   private readonly rpcClient: PiRpcClient
   private readonly modelInfo: PiModelInfo | undefined
-  private readonly taskId: string
-  private readonly agentId: string
-  private readonly reminderState: ReplyReminderState
   private readonly imageGuard: ImageGuardExtension | undefined
   private outQueue: QueueEntry[] = []
   private pullWaiter: ((r: IteratorResult<RuntimeOutput>) => void) | null = null
@@ -54,21 +53,13 @@ export class PiRuntimeSession implements IRuntimeSession {
     rpcClient: PiRpcClient,
     pid: number,
     modelInfo?: PiModelInfo,
-    hookOpts?: {
-      taskId?: string
-      agentId?: string
-      reminderState?: ReplyReminderState
-      imageGuard?: ImageGuardExtension
-    },
+    imageGuard?: ImageGuardExtension,
   ) {
     this.sessionId = sessionId
     this.rpcClient = rpcClient
     this.pid = pid
     this.modelInfo = modelInfo
-    this.taskId = hookOpts?.taskId ?? ''
-    this.agentId = hookOpts?.agentId ?? ''
-    this.reminderState = hookOpts?.reminderState ?? { reminderSent: false }
-    this.imageGuard = hookOpts?.imageGuard
+    this.imageGuard = imageGuard
 
     this.unsubscribe = this.rpcClient.onEvent((event: unknown) => {
       this.handlePiEvent(event as PiEvent)
@@ -88,7 +79,6 @@ export class PiRuntimeSession implements IRuntimeSession {
 
     try {
       if (wasIdle) {
-        resetReplyReminderState(this.reminderState)
         this._status = 'turn-running'
         await this.rpcClient.prompt(input.text)
         return { disposition: 'started-turn' }
@@ -140,7 +130,6 @@ export class PiRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession: interrupt() ───────────────────────────────
 
   async interrupt(): Promise<void> {
-    // abort 可能只回事件不返 response，用 Promise.race 加短超时避免永久阻塞
     try {
       await Promise.race([this.rpcClient.abort(), new Promise((r) => setTimeout(r, 3000))])
     } catch {
@@ -169,26 +158,6 @@ export class PiRuntimeSession implements IRuntimeSession {
     console.log(`[pi:session] closed sessionId=${this.sessionId}, pid=${this.pid}`)
   }
 
-  // ─── 内部: reply-reminder ──────────────────────────────────────
-
-  private checkAndInjectReminder(): void {
-    if (!this.taskId || !this.agentId) return
-    if (this.reminderState.reminderSent) return
-
-    const reminder = checkReplyReminder(this.taskId, this.agentId)
-    if (!reminder) return
-
-    this.rpcClient
-      .prompt(reminder)
-      .then(() => {
-        this.reminderState.reminderSent = true
-        console.log(`[pi:session ${this.sessionId}] reply-reminder injected`)
-      })
-      .catch((err: Error) => {
-        console.error(`[pi:session ${this.sessionId}] reply-reminder inject failed:`, err.message)
-      })
-  }
-
   // ─── 内部：事件处理 ─────────────────────────────────────────────
 
   private handlePiEvent(event: PiEvent): void {
@@ -201,7 +170,6 @@ export class PiRuntimeSession implements IRuntimeSession {
           break
         case 'agent_settled':
           if (this._status === 'turn-running') this._status = 'idle'
-          this.checkAndInjectReminder()
           break
       }
 

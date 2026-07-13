@@ -1,19 +1,17 @@
 /**
  * PiRuntime Hooks 支持
  *
- * 1. image-read-guard: 通过 Pi `--extension` 机制生成临时 TS 扩展文件
- * 2. reply-reminder: daemon 端实现，agent_settled 时检查待回复评论
+ * image-read-guard: 通过 Pi `--extension` 机制生成临时 TS 扩展文件，
+ * 阻止纯文本模型（DeepSeek）读取图片。
+ *
+ * reply-reminder 不做 Pi 独有实现——其他 6 个非 Claude runtime 也没有。
+ * 若需要应做全局机制（session-lifecycle 层统一），作为后续任务。
  */
 
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { and, asc, eq, gt, sql } from 'drizzle-orm'
-import { getDatabase } from '../../db/database'
-import { taskEvents } from '../../db/schema'
-import { getTask } from '../../db/tasks'
-import { extractMentionedAgentIds } from '../../utils/markdown-mentions'
 
 // ─── image-read-guard: Pi Extension 文件生成 ──────────────────────
 
@@ -109,98 +107,5 @@ export function cleanupImageGuardExtension(guard: ImageGuardExtension): void {
       }
       return
     }
-  }
-}
-
-// ─── reply-reminder: daemon 端实现 ───────────────────────────────
-
-/**
- * reply-reminder 状态。
- *
- * Per-turn 模型（对比 per-session）：
- * - 新 prompt → 重置 reminderSent → 新 turn 可再提醒
- * - 提醒注入后 → reminderSent=true → 当次 agent_settled 循环不重复
- * - 对标 Claude 原版 stop_hook_active 的语义
- */
-export interface ReplyReminderState {
-  reminderSent: boolean
-}
-
-export function createReplyReminderState(): ReplyReminderState {
-  return { reminderSent: false }
-}
-
-/** 在收到新 prompt 时调用，重置提醒状态（允许新 turn 再次检查） */
-export function resetReplyReminderState(state: ReplyReminderState): void {
-  state.reminderSent = false
-}
-
-/**
- * 检查是否应该发送 reply-reminder。
- *
- * 返回提醒文本（调用方负责通过 prompt 注入），或 null。
- * 不计入 reminderSent——调用方在 send 成功后设置。
- */
-export function checkReplyReminder(taskId: string, agentId: string): string | null {
-  try {
-    const db = getDatabase()
-    const task = getTask(db, taskId)
-    if (!task) return null
-
-    // 找该 agent 最后一次回复的事件 id
-    const lastReplyRow = db
-      .select({ maxId: sql<number>`COALESCE(MAX(${taskEvents.id}), 0)` })
-      .from(taskEvents)
-      .where(
-        and(
-          eq(taskEvents.taskId, taskId),
-          eq(taskEvents.authorId, agentId),
-          sql`${taskEvents.content} IS NOT NULL`,
-          sql`${taskEvents.content} != ''`,
-        ),
-      )
-      .get() as { maxId: number } | undefined
-    const lastReplyId = lastReplyRow?.maxId ?? 0
-
-    // 找比 lastReplyId 更新的他人评论
-    const rows = db
-      .select({ id: taskEvents.id, content: taskEvents.content })
-      .from(taskEvents)
-      .where(
-        and(
-          eq(taskEvents.taskId, taskId),
-          sql`${taskEvents.content} IS NOT NULL`,
-          sql`${taskEvents.content} != ''`,
-          sql`(${taskEvents.authorId} IS NULL OR ${taskEvents.authorId} != ${agentId})`,
-          gt(taskEvents.id, lastReplyId),
-        ),
-      )
-      .orderBy(asc(taskEvents.id))
-      .all() as Array<{ id: number; content: string | null }>
-
-    const unreplied = rows.filter(
-      (r): r is { id: number; content: string } =>
-        typeof r.content === 'string' && r.content.length > 0,
-    )
-    if (unreplied.length === 0) return null
-
-    const isSoleAgent = task.agent_ids.length === 1
-    let strong = 0
-    let soft = 0
-    for (const c of unreplied) {
-      if (isSoleAgent || extractMentionedAgentIds(c.content).includes(agentId)) {
-        strong++
-      } else {
-        soft++
-      }
-    }
-
-    const total = strong + soft
-    if (strong > 0) {
-      return `⚠️ 你有 ${total} 条评论未回复。终端输出的文字别人看不到，请用 beecodeai comment create 回复。`
-    }
-    return `ℹ️ 有 ${total} 条未 @ 你的评论，请检查是否需要回复。确认无需回复则直接再次收工即可。`
-  } catch {
-    return null
   }
 }

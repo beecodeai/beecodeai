@@ -14,7 +14,7 @@ import { parseModelWithContextWindow } from '../../services/model-utils'
 import { buildRuntimeEnv } from '../../services/runtime-env'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
-import { buildImageReadGuardExtension, createReplyReminderState } from './hooks'
+import { buildImageReadGuardExtension } from './hooks'
 import { PiRuntimeSession } from './PiRuntimeSession'
 
 // ─── Pi CLI 路径 ────────────────────────────────────────────────────
@@ -131,13 +131,7 @@ export class PiRuntime implements IRuntime {
     }
 
     const sessionModelInfo = { provider: modelInfo.provider, modelId: modelInfo.modelId }
-    const reminderState = createReplyReminderState()
-    return new PiRuntimeSession(opts.sessionId, rpcClient, pid, sessionModelInfo, {
-      taskId: opts.taskId,
-      agentId: opts.agentId,
-      reminderState,
-      imageGuard,
-    })
+    return new PiRuntimeSession(opts.sessionId, rpcClient, pid, sessionModelInfo, imageGuard)
   }
 
   private resolveModel(env: Record<string, string>): ResolvedPiModel {
