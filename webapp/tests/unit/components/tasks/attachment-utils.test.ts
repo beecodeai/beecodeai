@@ -3,6 +3,9 @@
  *
  * 测试：getFileIcon, truncateName, escapeLinkText, getAttachmentMarkdown
  */
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import { gfmFromMarkdown } from 'mdast-util-gfm'
+import { gfm } from 'micromark-extension-gfm'
 import { describe, expect, it } from 'vitest'
 import {
   escapeLinkText,
@@ -23,6 +26,37 @@ const FILE: UploadedAttachment = {
   name: 'report.pdf',
   previewUrl: '',
   type: 'file',
+}
+
+/** 解析 markdown 字符串，提取第一个 link/image 节点的文本 */
+function extractLinkText(md: string): string | null {
+  const tree = fromMarkdown(md, {
+    extensions: [gfm()],
+    mdastExtensions: [gfmFromMarkdown()],
+  })
+  for (const node of tree.children) {
+    if (node.type === 'paragraph') {
+      for (const child of (node as { children: unknown[] }).children) {
+        const c = child as { type: string; alt?: string; children?: { value: string }[] }
+        if (c.type === 'link') {
+          return (c.children ?? []).map((t) => t.value).join('')
+        }
+        if (c.type === 'image') {
+          return c.alt ?? null
+        }
+      }
+    }
+  }
+  return null
+}
+
+/** round-trip 测试：原始文件名 → getAttachmentMarkdown → remark 解析 → 验证还原 */
+function roundTripRoundTrip(originalName: string, type: 'image' | 'file' = 'file') {
+  const markdown = getAttachmentMarkdown([
+    { path: 'test/uuid.bin', name: originalName, previewUrl: '', type },
+  ])
+  const parsed = extractLinkText(markdown)
+  expect(parsed).toBe(originalName)
 }
 
 describe('getFileIcon', () => {
@@ -51,7 +85,6 @@ describe('getFileIcon', () => {
     const pdfIcon = getFileIcon('doc.pdf')
     const zipIcon = getFileIcon('archive.zip')
     const mp4Icon = getFileIcon('video.mp4')
-    // 不同类型返回不同组件引用
     expect(pdfIcon).not.toBe(zipIcon)
     expect(zipIcon).not.toBe(mp4Icon)
     expect(pdfIcon).not.toBe(mp4Icon)
@@ -89,17 +122,34 @@ describe('escapeLinkText', () => {
   it('转义 [', () => {
     expect(escapeLinkText('a[b.docx')).toBe('a\\[b.docx')
   })
+  it('转义 * 防止 emphasis', () => {
+    expect(escapeLinkText('a*b.docx')).toBe('a\\*b.docx')
+  })
+  it('转义 _ 防止 emphasis', () => {
+    expect(escapeLinkText('a_b.docx')).toBe('a\\_b.docx')
+  })
+  it('转义反引号防止行内代码', () => {
+    expect(escapeLinkText('a`code`.docx')).toBe('a\\`code\\`.docx')
+  })
+  it('转义 ~ 防止删除线', () => {
+    expect(escapeLinkText('a~b.docx')).toBe('a\\~b.docx')
+  })
+  it('转义 < 防止 HTML', () => {
+    expect(escapeLinkText('a<b.docx')).toBe('a\\<b.docx')
+  })
+  it('转义 ! 防止图片', () => {
+    expect(escapeLinkText('!screenshot.png')).toBe('\\!screenshot.png')
+  })
   it('转义多个特殊字符', () => {
-    expect(escapeLinkText('a[b]c\\d')).toBe('a\\[b\\]c\\\\d')
+    expect(escapeLinkText('a*[b]c`d')).toBe('a\\*\\[b\\]c\\`d')
   })
   it('文件名含 ]( 时转义 ] 防止形成链接语法', () => {
-    // ] 被转义为 \]，markdown 解析器把 \] 当作 escaped bracket，不再闭合链接
     const escaped = escapeLinkText('test](evil)')
     expect(escaped).toBe('test\\](evil)')
   })
-  it('仅转义  [ ]，不转义其他字符', () => {
+  it('普通字符不转义（_ 除外）', () => {
     const input = 'normal_name-123.v2.docx'
-    expect(escapeLinkText(input)).toBe(input)
+    expect(escapeLinkText(input)).toBe('normal\\_name-123.v2.docx')
   })
 })
 
@@ -142,5 +192,47 @@ describe('getAttachmentMarkdown', () => {
     const result = getAttachmentMarkdown([{ ...FILE, name: 'report[v2].pdf' }])
     expect(result).toContain('[report\\[v2\\].pdf]')
     expect(result).toContain('(attachment://')
+  })
+})
+
+describe('round-trip：remark-parse 解析验证转义完整性', () => {
+  it('普通文件名还原', () => {
+    roundTripRoundTrip('report.pdf')
+  })
+  it('含方括号', () => {
+    roundTripRoundTrip('a]b.docx')
+    roundTripRoundTrip('a[b.docx')
+    roundTripRoundTrip('数据[v2].xlsx')
+  })
+  it('含 * emphasis', () => {
+    roundTripRoundTrip('a*b.docx')
+    roundTripRoundTrip('a*b*c.docx')
+    roundTripRoundTrip('最终版*v2.docx')
+  })
+  it('含 _ emphasis', () => {
+    roundTripRoundTrip('a_b.docx')
+    roundTripRoundTrip('my_report_v2.pdf')
+  })
+  it('含反引号', () => {
+    roundTripRoundTrip('a`code`.docx')
+    roundTripRoundTrip('截图`1`.png')
+  })
+  it('含 ~ 删除线', () => {
+    roundTripRoundTrip('a~b.docx')
+  })
+  it('含 < HTML', () => {
+    roundTripRoundTrip('a<b.docx')
+  })
+  it('含 ! 图片', () => {
+    roundTripRoundTrip('!important.docx')
+  })
+  it('含反斜杠', () => {
+    roundTripRoundTrip('path\\to.docx')
+  })
+  it('混合特殊字符', () => {
+    roundTripRoundTrip('a*b`c[d]e_f~g!h<i.docx')
+  })
+  it('图片类型 round-trip', () => {
+    roundTripRoundTrip('a*b!c.png', 'image')
   })
 })

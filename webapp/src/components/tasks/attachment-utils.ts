@@ -78,7 +78,7 @@ export function truncateName(name: string, maxLen = 6): string {
  * 防止文件名中的 ]、[、\ 破坏 markdown 语法或注入恶意链接
  */
 export function escapeLinkText(name: string): string {
-  return name.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]')
+  return name.replace(/[\\[\]*_`~<>!]/g, '\\$&')
 }
 
 /**
