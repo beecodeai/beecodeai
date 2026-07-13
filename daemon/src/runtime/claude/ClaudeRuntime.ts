@@ -8,7 +8,6 @@
 import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeCapabilities } from '../../resources/interface'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
-import { buildReplyReminderStopHooks } from '../../services/reply-reminder'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { ClaudeRuntimeSession } from './ClaudeRuntimeSession'
 import { buildAgentSdkOptions } from './options'
@@ -43,7 +42,6 @@ export class ClaudeRuntime implements IRuntime {
       opts.taskId,
       {
         PreToolUse: [...buildImageReadGuardHooks(opts.providerEnv)],
-        Stop: [...buildReplyReminderStopHooks(opts.taskId, opts.agentId)],
       },
       opts.resourceScope,
     )

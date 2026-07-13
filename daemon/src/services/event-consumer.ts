@@ -50,7 +50,10 @@ export interface EventBatch {
  * - history（DB 历史回放）→ 永不过滤（agent 需要看到自己的历史上下文）
  * - live（实时 push）→ 走三层规则防回声
  */
-function shouldFilterSelfEcho(q: QueuedTaskEvent, agentId: string): boolean {
+function shouldFilterSelfEcho(
+  q: { event: TaskEvent; source: 'live' | 'history' },
+  agentId: string,
+): boolean {
   if (q.source === 'history') return false
   if (q.event.author_type !== 'agent' || q.event.author_id !== agentId) return false
   if (!q.event.author_task_id) return false
@@ -111,54 +114,91 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
     const batch = await turnQueue.drainAll()
     if (batch.length === 0) return
 
-    // 过滤 + 去重
-    const filtered: TaskEvent[] = []
+    // 保存批量处理前的水位，供 commit 判断是否推进
+    const previousLastConsumed = lastConsumed
+
+    // 分离合成 prompt 和真实事件
+    const syntheticTexts: string[] = []
+    const realItems: Array<{ kind: 'task-event'; event: TaskEvent; source: 'live' | 'history' }> =
+      []
     for (const item of batch) {
+      if (item.kind === 'synthetic-prompt') {
+        syntheticTexts.push(item.text)
+      } else {
+        realItems.push(item)
+      }
+    }
+
+    // 过滤 + 去重（仅真实事件）
+    const filtered: TaskEvent[] = []
+    for (const item of realItems) {
       if (shouldFilterSelfEcho(item, agentId)) continue
       if (item.event.id <= lastConsumed) continue
       lastConsumed = item.event.id
       filtered.push(item.event)
     }
 
-    // maxEventId 覆盖 batch 所有事件（含被过滤的，避免 resume 重复拉取）
-    const maxEventId = Math.max(lastConsumed, batch[batch.length - 1].event.id)
+    // maxEventId 覆盖 batch 中所有真实事件（含被过滤的，避免 resume 重复拉取）
+    // synthetic prompt 不参与水位计算（id 为 0 不影响 Math.max）
+    const maxEventId =
+      realItems.length > 0
+        ? Math.max(lastConsumed, realItems[realItems.length - 1].event.id)
+        : lastConsumed
 
-    if (filtered.length === 0) {
+    // 合成 prompt 文本拼到 prompt 末尾
+    const syntheticSuffix = syntheticTexts.length > 0 ? `\n\n${syntheticTexts.join('\n\n')}` : ''
+
+    if (filtered.length === 0 && syntheticTexts.length === 0) {
       // 全部被过滤 → 推进水位但不 yield
-      try {
-        updateConsumedEventId(getDatabase(), sessionId, maxEventId)
-      } catch (e) {
-        console.error(
-          `[event-consumer] Failed to update consumed event id for session ${sessionId}:`,
-          e,
-        )
+      if (maxEventId > previousLastConsumed) {
+        try {
+          updateConsumedEventId(getDatabase(), sessionId, maxEventId)
+        } catch (e) {
+          console.error(
+            `[event-consumer] Failed to update consumed event id for session ${sessionId}:`,
+            e,
+          )
+        }
       }
       continue
     }
 
     // 生成提示词
     let prompt: string
-    const taskId = firstPromptContext.task.id
-    const dsContexts = buildDataSourceContextMap(filtered, taskId)
-    if (!hasDeliveredFirst) {
-      hasDeliveredFirst = true
-      prompt = buildFirstPrompt(filtered, agentId, firstPromptContext, dsContexts)
+    if (filtered.length > 0) {
+      const taskId = firstPromptContext.task.id
+      const dsContexts = buildDataSourceContextMap(filtered, taskId)
+      if (!hasDeliveredFirst) {
+        hasDeliveredFirst = true
+        prompt = buildFirstPrompt(filtered, agentId, firstPromptContext, dsContexts)
+      } else {
+        prompt = formatBatch(filtered, agentId, dsContexts)
+      }
     } else {
-      prompt = formatBatch(filtered, agentId, dsContexts)
+      // 仅有合成 prompt，无真实事件
+      prompt = ''
     }
 
-    // 延迟 commit：调用方在 prompt() accepted 后调用（幂等，只写一次）
+    // 拼接合成 prompt
+    if (syntheticSuffix) {
+      prompt = prompt ? prompt + syntheticSuffix : syntheticSuffix.slice(2) // 去掉开头的 \n\n
+    }
+
+    // 延迟 commit：只在 batch 含真实事件且水位推进时才写 DB
+    // synthetic-only batch 的 maxEventId === previousLastConsumed → 跳过
     let committed = false
     const commit = (): void => {
       if (committed) return
       committed = true
-      try {
-        updateConsumedEventId(getDatabase(), sessionId, maxEventId)
-      } catch (e) {
-        console.error(
-          `[event-consumer] Failed to commit consumed event id for session ${sessionId}:`,
-          e,
-        )
+      if (maxEventId > previousLastConsumed) {
+        try {
+          updateConsumedEventId(getDatabase(), sessionId, maxEventId)
+        } catch (e) {
+          console.error(
+            `[event-consumer] Failed to commit consumed event id for session ${sessionId}:`,
+            e,
+          )
+        }
       }
     }
 

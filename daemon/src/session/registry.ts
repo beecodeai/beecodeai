@@ -112,7 +112,7 @@ export class SessionRegistry {
     }
     const turnQueue = new TurnQueue<QueuedTaskEvent>()
     for (const event of initialEvents) {
-      turnQueue.push({ event, source: 'history' })
+      turnQueue.push({ kind: 'task-event', event, source: 'history' })
     }
     entry.turnQueue = turnQueue
     return turnQueue
@@ -207,7 +207,7 @@ export class SessionRegistry {
   enqueue(sessionId: string, event: TaskEvent): void {
     const entry = this.entries.get(sessionId)
     if (!entry?.turnQueue || entry.turnQueue.isClosed()) return
-    entry.turnQueue.push({ event, source: 'live' })
+    entry.turnQueue.push({ kind: 'task-event', event, source: 'live' })
     this.touch(sessionId)
   }
 

@@ -6,6 +6,7 @@
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import { checkReplyReminder } from '../services/reply-reminder'
 import type { IMessageStore } from './message-store/interface'
 import { serializeRawForStoreSafe } from './message-store/schema'
 import { LongLivedSession } from './sdk-adapter'
@@ -171,6 +172,31 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
       } else {
         entry.status = 'idle'
         cleanup.onStatusChange?.(entry.sessionId, entry.status)
+
+        // ── Reply Reminder 检查（Runtime 无关，所有 Runtime 统一走这里）──
+        // 安全阀：上一轮已推送过提醒 → 本轮跳过检查并复位（等价 stop_hook_active）
+        if (entry.replyReminderSent) {
+          entry.replyReminderSent = false
+        } else if (
+          entry.taskId &&
+          entry.agentId &&
+          entry.turnQueue &&
+          !entry.turnQueue.isClosed()
+        ) {
+          const reminder = checkReplyReminder(entry.taskId, entry.agentId)
+          if (reminder) {
+            entry.replyReminderSent = true
+            try {
+              entry.turnQueue.push({
+                kind: 'synthetic-prompt',
+                text: reminder,
+                source: 'reply-reminder',
+              })
+            } catch {
+              // turnQueue 已关闭 → 静默跳过
+            }
+          }
+        }
       }
     },
   }
