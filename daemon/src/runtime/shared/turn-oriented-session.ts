@@ -12,6 +12,7 @@
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { RawContentType } from '../../session/message-store/types'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
 
 type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
@@ -91,8 +92,12 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
    * 便捷方法：将单条 SDKMessage 包装为 RuntimeOutput 后推送。
    * raw 使用 SDKMessage 自身（Claude 风格）。子类覆盖此方法前应逐步迁移到 pushOutput(RuntimeOutput)。
    */
-  protected pushSdkMessage(msg: SDKMessage, raw?: unknown): void {
-    this.pushOutput({ raw: raw ?? msg, normalized: [msg] })
+  protected pushSdkMessage(
+    msg: SDKMessage,
+    raw?: unknown,
+    rawContentType: RawContentType = 'sdk_message',
+  ): void {
+    this.pushOutput({ raw: raw ?? msg, normalized: [msg], rawContentType })
   }
 
   /** 标记当前 turn 已结束 → 状态归 idle */

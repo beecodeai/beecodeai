@@ -167,6 +167,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
             text: `streamInput failed: ${String(streamErr)}`,
           }),
         ],
+        rawContentType: 'error',
       })
       this.markDead(`streamInput failed: ${String(streamErr)}`)
       void this.closeQuery(query)
@@ -250,13 +251,14 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         }
 
         const sdk = convertCodeBuddyMessage(msg)
-        if (sdk) this.pushOutput({ raw: msg, normalized: [sdk] })
+        if (sdk) this.pushOutput({ raw: msg, normalized: [sdk], rawContentType: 'sdk_message' })
 
         if (m.type === 'result') {
           if (this._interrupted) {
             this.pushOutput({
               raw: { type: 'interrupted' },
               normalized: [toSDKMessage({ type: 'interrupted' })],
+              rawContentType: 'sdk_message',
             })
             this._interrupted = false
           }
@@ -270,6 +272,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         this.pushOutput({
           raw: { type: 'interrupted' },
           normalized: [toSDKMessage({ type: 'interrupted' })],
+          rawContentType: 'sdk_message',
         })
         this._interrupted = false
         this.markTurnEnded()
@@ -278,6 +281,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         this.pushOutput({
           raw: { status: 'error', text: errMsg },
           normalized: [toSDKMessage({ type: 'result', status: 'error', text: errMsg })],
+          rawContentType: 'error',
         })
         this.markDead(errMsg)
         // 迭代抛错 → SDK 的 finally 本应 cleanup，但保险起见显式关闭 CLI，

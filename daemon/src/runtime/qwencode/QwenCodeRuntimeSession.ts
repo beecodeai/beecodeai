@@ -68,17 +68,21 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
       const m = qmsg as { type?: string; subtype?: string }
       if (m.type === 'system') {
         if (m.subtype === 'thinking_tokens') {
-          yield { raw: qmsg, normalized: [] }
+          yield { raw: qmsg, normalized: [], rawContentType: 'sdk_message' }
           continue
         }
         // task_started / task_notification: redundant with ToolUseBlock + user.tool_result
         if (m.subtype === 'task_started' || m.subtype === 'task_notification') {
-          yield { raw: qmsg, normalized: [] }
+          yield { raw: qmsg, normalized: [], rawContentType: 'sdk_message' }
           continue
         }
       }
 
-      yield { raw: qmsg, normalized: [qmsg as unknown as SDKMessage] }
+      yield {
+        raw: qmsg,
+        normalized: [qmsg as unknown as SDKMessage],
+        rawContentType: 'sdk_message',
+      }
     }
   }
 

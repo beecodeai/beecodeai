@@ -1,0 +1,154 @@
+/**
+ * sink-factory.ts 端到端测试 — 验证 RuntimeOutput.rawContentType 忠实写入 store
+ *
+ * 覆盖: thread_item, durable_event, delta_chunk, aggregated_text, sdk_message, error
+ */
+
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { SessionStreamBufferManager } from '../../src/session/buffer'
+import { closeStore, SessionSqliteStore } from '../../src/session/message-store/sqlite-store'
+import { createBufferSink } from '../../src/session/sink-factory'
+import type { SessionEntry } from '../../src/session/types'
+
+const TMP_ROOT = join(import.meta.dirname, '../../tmp')
+
+function tempDir(): string {
+  mkdirSync(TMP_ROOT, { recursive: true })
+  return mkdtempSync(join(TMP_ROOT, 'sink-ct-test-'))
+}
+
+function makeEntry(store: SessionSqliteStore): SessionEntry {
+  return {
+    sessionId: 'test-sink-ct',
+    agentId: 'a1',
+    taskId: 't1',
+    runtimeType: 'test',
+    session: null as never,
+    turnQueue: null as never,
+    buffer: new SessionStreamBufferManager().create('test-sink-ct'),
+    status: 'idle',
+    lastActiveAt: Date.now(),
+    store,
+  }
+}
+
+describe('createBufferSink onRuntimeOutput → store contentType', () => {
+  let store: SessionSqliteStore
+  let dbPath: string
+  let tempDirPath: string
+  let entry: SessionEntry
+
+  beforeEach(() => {
+    tempDirPath = tempDir()
+    dbPath = join(tempDirPath, 'sink-ct.sqlite')
+    store = new SessionSqliteStore('test-sink-ct', dbPath)
+    entry = makeEntry(store)
+  })
+
+  afterEach(() => {
+    try {
+      store.close()
+    } catch {
+      // ignore
+    }
+    try {
+      closeStore('test-sink-ct')
+    } catch {
+      // ignore
+    }
+    try {
+      rmSync(tempDirPath, { recursive: true, force: true })
+    } catch {
+      // ignore
+    }
+  })
+
+  function feedAndVerify(
+    rawContentType: string,
+    rawData: unknown,
+    normalized: unknown[],
+    description: string,
+  ) {
+    it(description, () => {
+      const sink = createBufferSink(entry, {
+        entries: new Map(),
+        buffers: { remove: () => {} },
+        clearIdleTimer: () => {},
+        store,
+      })
+
+      sink.onRuntimeOutput({
+        raw: rawData,
+        normalized: normalized as never[],
+        rawContentType: rawContentType as never,
+      })
+
+      // 验证写入确实发生了
+      expect(store.maxSeq()).toBeGreaterThanOrEqual(1)
+
+      // 直接通过 better-sqlite3 验证 content_type 字段
+      const db = (
+        store as unknown as {
+          db: { prepare: (sql: string) => { all: () => Array<Record<string, unknown>> } }
+        }
+      ).db
+      if (db?.prepare) {
+        const rows = db.prepare('SELECT content_type, kind FROM messages ORDER BY seq').all()
+        // 应该有 raw 行和 normalized 行
+        const rawRow = rows.find((r: Record<string, unknown>) => r.kind === 'raw')
+        const normRows = rows.filter((r: Record<string, unknown>) => r.kind === 'normalized')
+
+        expect(rawRow).toBeDefined()
+        expect(rawRow!.content_type).toBe(rawContentType)
+
+        for (const nr of normRows) {
+          expect(nr.content_type).toBe('sdk_message')
+        }
+      }
+    })
+  }
+
+  feedAndVerify(
+    'thread_item',
+    { type: 'agentMessage', id: '1', text: 'hello' },
+    [{ type: 'assistant', text: 'hello' }],
+    'thread_item (Codex) → raw=thread_item, normalized=sdk_message',
+  )
+
+  feedAndVerify(
+    'durable_event',
+    { type: 'session.next.step.started', data: {} },
+    [],
+    'durable_event (OpenCode/Pi raw-only) → raw=durable_event, no normalized',
+  )
+
+  feedAndVerify(
+    'delta_chunk',
+    { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'h' } },
+    [],
+    'delta_chunk (Goose/Kimi raw-only) → raw=delta_chunk, no normalized',
+  )
+
+  feedAndVerify(
+    'aggregated_text',
+    { type: 'aggregated_text', kind: 'text', chunkCount: 5 },
+    [{ type: 'assistant', text: 'aggregated content' }],
+    'aggregated_text (Goose/Kimi flush) → raw=aggregated_text, normalized=sdk_message',
+  )
+
+  feedAndVerify(
+    'sdk_message',
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] } },
+    [{ type: 'assistant', text: 'hi' }],
+    'sdk_message (Claude/QwenCode/CodeBuddy) → raw=sdk_message, normalized=sdk_message',
+  )
+
+  feedAndVerify(
+    'error',
+    { message: 'API error', code: 'InternalError' },
+    [{ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'API error' }],
+    'error → raw=error, normalized=sdk_message',
+  )
+})

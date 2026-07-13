@@ -333,6 +333,24 @@ describe('SessionSqliteStore', () => {
     expect(msgs[0].contentType).toBe('sdk_message')
   })
 
+  it('accepts durable_event contentType for OpenCode/Pi raw events', () => {
+    const result = store.append(
+      {
+        runtimeType: 'opencode',
+        kind: 'raw',
+        contentType: 'durable_event',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'session.next.step.started',
+          data: { timestamp: Date.now() },
+        }),
+      },
+      [],
+    )
+    expect(result.rawSeq).toBe(1)
+    expect(result.normalizedSeqs).toHaveLength(0)
+  })
+
   it('user_prompt written with raw+normalized content_type', () => {
     const result = store.append(
       {

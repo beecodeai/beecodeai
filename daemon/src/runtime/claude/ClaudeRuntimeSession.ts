@@ -98,17 +98,17 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
         // model/tools/permission context that is valuable to the user.
         if (m.type === 'system') {
           if (m.subtype === 'thinking_tokens') {
-            yield { raw: msg, normalized: [] }
+            yield { raw: msg, normalized: [], rawContentType: 'sdk_message' }
             continue
           }
           // task_started / task_notification: redundant with ToolUseBlock + user.tool_result
           if (m.subtype === 'task_started' || m.subtype === 'task_notification') {
-            yield { raw: msg, normalized: [] }
+            yield { raw: msg, normalized: [], rawContentType: 'sdk_message' }
             continue
           }
         }
 
-        yield { raw: msg, normalized: [msg] }
+        yield { raw: msg, normalized: [msg], rawContentType: 'sdk_message' }
       }
     } finally {
       // stream 结束
