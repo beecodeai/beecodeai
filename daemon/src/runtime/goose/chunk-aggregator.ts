@@ -46,6 +46,11 @@ export class ChunkAggregator {
       const content = update.content as Record<string, unknown> | undefined
       if (content?.type !== 'text' || typeof content.text !== 'string') {
         this._flushBuffer()
+        // Non-text delta chunks (image, tool_use fragments, etc.) go to raw-only
+        // Reset aggregation state — non-text chunk interrupts the text sequence
+        this._currentMessageId = null
+        this._currentKind = null
+        this._rawChunks.push(update)
         return
       }
 
@@ -91,6 +96,10 @@ export class ChunkAggregator {
           isDelta: false,
         })
       }
+    } else {
+      // Unknown sessionUpdate types (usage_update, status_change, etc.)
+      // → raw-only, preserved in _rawChunks for auditability
+      this._rawChunks.push(update)
     }
   }
 

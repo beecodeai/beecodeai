@@ -87,4 +87,92 @@ describe('ChunkAggregator (v4.3)', () => {
     expect(a.takeRawChunk()).toBeDefined()
     expect(a.takeRawChunk()).toBeNull()
   })
+
+  it('non-text delta chunk preserved in raw-only via takeRawChunk', () => {
+    const a = new ChunkAggregator()
+    const imgChunk: GooseSessionUpdate = {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'image', source: { data: '...', media_type: 'image/png' } },
+    }
+    a.put(imgChunk)
+    // Non-text chunk not in _output (no takeReady)
+    expect(a.takeReady()).toEqual([])
+    // But available via takeRawChunk
+    expect(a.takeRawChunk()).toBe(imgChunk)
+    expect(a.takeRawChunk()).toBeNull()
+  })
+
+  it('non-text chunk flushes prior buffer then goes raw-only', () => {
+    const a = new ChunkAggregator()
+    a.put(deltaChunk('before '))
+    const nonTextChunk: GooseSessionUpdate = {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'tool_use', id: 'tu1', name: 'bash', input: {} },
+    }
+    a.put(nonTextChunk)
+    // Prior text is flushed as aggregated_text
+    const r = a.flushAndDrain()
+    expect(r.outputs).toHaveLength(1)
+    expect(r.outputs[0].raw).toMatchObject({ type: 'aggregated_text', chunkCount: 1 })
+    // Both text chunk and non-text chunk available as raw (in order)
+    const raw1 = a.takeRawChunk()
+    expect(raw1).toBeDefined()
+    // First raw: the text delta chunk
+    const raw2 = a.takeRawChunk()
+    expect(raw2).toBeDefined()
+    expect((raw2 as Record<string, unknown>).content).toMatchObject({ type: 'tool_use' })
+    expect(a.takeRawChunk()).toBeNull()
+  })
+
+  it('non-text chunk interrupts aggregation: next text starts new buffer', () => {
+    const a = new ChunkAggregator()
+    a.put(deltaWithMeta('hello', 'msg-001'))
+    // Non-text chunk interrupts
+    a.put({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'image', source: {} },
+    })
+    // Next text chunk should start fresh (not appended to previous)
+    a.put(deltaWithMeta('world', 'msg-002'))
+    const r = a.flushAndDrain()
+    // Expect 2 text outputs (not merged), each with chunkCount=1
+    const textOutputs = r.outputs.filter(
+      (o) =>
+        typeof o.raw === 'object' &&
+        o.raw !== null &&
+        (o.raw as Record<string, unknown>).type === 'aggregated_text',
+    )
+    expect(textOutputs).toHaveLength(2)
+    expect(textOutputs[0].raw).toMatchObject({ chunkCount: 1 })
+    expect(textOutputs[1].raw).toMatchObject({ chunkCount: 1 })
+    // Non-text chunk available as raw
+    expect(a.takeRawChunk()).toBeDefined()
+  })
+
+  it('unknown sessionUpdate type preserved as raw-only', () => {
+    const a = new ChunkAggregator()
+    const usageUpdate: GooseSessionUpdate = {
+      sessionUpdate: 'usage_update',
+      used: 150,
+      size: 200,
+    }
+    a.put(usageUpdate)
+    // No conversion to _output for unknown type
+    expect(a.takeReady()).toEqual([])
+    // But preserved in _rawChunks
+    expect(a.takeRawChunk()).toBe(usageUpdate)
+    expect(a.takeRawChunk()).toBeNull()
+  })
+
+  it('unknown sessionUpdate flushes prior buffer then goes raw-only', () => {
+    const a = new ChunkAggregator()
+    a.put(deltaChunk('hello '))
+    a.put({ sessionUpdate: 'status_change', status: 'thinking' } as GooseSessionUpdate)
+    // Prior text is flushed
+    const r = a.flushAndDrain()
+    expect(r.outputs).toHaveLength(1)
+    expect(r.outputs[0].raw).toMatchObject({ type: 'aggregated_text', chunkCount: 1 })
+    // Unknown update available as raw
+    expect(a.takeRawChunk()).toBeDefined()
+  })
 })
