@@ -111,7 +111,8 @@ function buildDataSourceContextMap(events: TaskEvent[], taskId: string): DataSou
  * - git（无 git_url）：无法 clone，返回 error
  * - repo 不存在：跳过
  */
-function buildReferencedRepoContextMap(
+// exported for testing
+export function buildReferencedRepoContextMap(
   events: TaskEvent[],
   taskId: string,
 ): ReferencedRepoContextMap {

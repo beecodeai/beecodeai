@@ -24,17 +24,18 @@ export type ReferencedRepoContextMap = Record<string, string>
  * 失败/不存在的 repo 不生成节点（由调用方在 build 时跳过）。
  */
 export function formatReferencedRepoContext(result: ReferencedRepoResult): string {
-  const { repoId, path, repo } = result
+  const { repoId, path, error, repo } = result
   const desc = repo?.description ? `\n  <description>${cdata(repo.description)}</description>` : ''
   const gitUrl = repo?.git_url ? `\n  <git-url>${escapeAttr(repo.git_url)}</git-url>` : ''
   const branch = repo?.branch ? `\n  <branch>${escapeAttr(repo.branch)}</branch>` : ''
   const pathStr = path ? `\n  <path>${escapeAttr(path)}</path>` : ''
 
   if (!path) {
-    // 克隆失败或无路径 → 只输出警告信息
+    // 克隆失败或无路径 → 输出具体错误信息（如有）或泛化提示
+    const errMsg = error || '代码库引用失败，无法读取。请联系 Boss 检查 repo 配置。'
     return [
       `<referenced-repo id="${escapeAttr(repoId)}">`,
-      `  <error>代码库引用失败，无法读取。请联系 Boss 检查 repo 配置。</error>`,
+      `  <error>${cdata(errMsg)}</error>`,
       `</referenced-repo>`,
     ].join('\n')
   }
