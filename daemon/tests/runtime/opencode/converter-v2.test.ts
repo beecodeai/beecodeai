@@ -250,6 +250,16 @@ describe('convertV2Event — 完整多步序列', () => {
 // ─── convertV2Event — 其他事件不变 ───────────────────────────
 
 describe('convertV2Event — 其他事件不变', () => {
+  let warnSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    warnSpy.mockRestore()
+  })
+
   it('text.ended → 产 text 消息，不改变生命周期', () => {
     const result = convertV2Event({
       type: 'session.next.text.ended',
@@ -281,17 +291,22 @@ describe('convertV2Event — 其他事件不变', () => {
     expect(result.messages[0].type).toBe('tool_result')
   })
 
-  it('未知事件类型 → 返回 empty', () => {
+  it('未知事件类型 → 返回 empty + console.warn', () => {
     const result = convertV2Event({ type: 'some.unknown.event' })
     expect(result.messages).toHaveLength(0)
     expect(result.turnEnded).toBe(false)
     expect(result.sessionDead).toBe(false)
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[converter-v2] unknown event type: "some.unknown.event"'),
+      expect.any(String),
+    )
   })
 
-  it('无 type → 返回 empty', () => {
+  it('无 type → 返回 empty（无 warn）', () => {
     const result = convertV2Event({})
     expect(result.messages).toHaveLength(0)
     expect(result.turnEnded).toBe(false)
     expect(result.sessionDead).toBe(false)
+    expect(warnSpy).not.toHaveBeenCalled()
   })
 })
