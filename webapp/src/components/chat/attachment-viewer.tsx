@@ -16,6 +16,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
+import { getDaemonUrl } from '@/services/agent-client.js'
 import { getPreviewType, type PreviewType } from '@/utils/file-type'
 import { openLink } from '@/utils/open-link'
 import { isCapacitor } from '@/utils/platform'
@@ -107,6 +108,15 @@ function LoadingSpinner() {
   )
 }
 
+/** 将 attachment:// src 转为 HTTP URL */
+function resolveAttachmentSrc(raw: string | undefined): string | undefined {
+  if (!raw?.startsWith('attachment://')) return raw
+  const daemonHost = getDaemonUrl()
+  if (!daemonHost) return raw
+  const path = raw.slice('attachment://'.length)
+  return `http://${daemonHost}/uploads/${path}`
+}
+
 /** 格式化文件大小 */
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
@@ -164,6 +174,39 @@ function MarkdownBody({ content }: { content: string }) {
     ol(props: React.HTMLAttributes<HTMLOListElement>) {
       return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
     },
+    img(props: React.ImgHTMLAttributes<HTMLImageElement>) {
+      const src = resolveAttachmentSrc(props.src) ?? props.src
+      if (!src) return null
+      return (
+        <img
+          src={src}
+          alt={props.alt}
+          className="max-w-full h-auto rounded"
+          style={{ maxHeight: '200px' }}
+        />
+      )
+    },
+    a(props: React.HTMLAttributes<HTMLAnchorElement> & { href?: string }) {
+      const href = props.href
+      if (!href) return <a {...props}>{props.children}</a>
+      const resolvedHref = resolveAttachmentSrc(href) ?? href
+      return (
+        <a
+          href={resolvedHref}
+          onClick={(e) => {
+            if (resolvedHref.toLowerCase().startsWith('javascript:')) {
+              e.preventDefault()
+              return
+            }
+            e.preventDefault()
+            openLink(resolvedHref)
+          }}
+          className="text-primary underline hover:opacity-80 cursor-pointer"
+        >
+          {props.children}
+        </a>
+      )
+    },
   }
 
   return (
@@ -200,6 +243,16 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
     const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     let cancelled = false
 
+    // 同步清理 pushState history 条目后降级到 WebView
+    function fallbackToWebView() {
+      if (hasPushedState.current) {
+        hasPushedState.current = false
+        window.history.back()
+      }
+      onClose()
+      openLink(url)
+    }
+
     async function loadContent() {
       try {
         const response = await fetch(url, { signal: controller.signal })
@@ -210,8 +263,7 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
         const contentLength = parseInt(response.headers.get('Content-Length') || '0', 10)
         if (contentLength > MAX_PREVIEW_SIZE) {
           controller.abort()
-          onClose()
-          openLink(url)
+          fallbackToWebView()
           return
         }
 
@@ -223,8 +275,7 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
           if (cancelled) return
           const actualSize = new Blob([text]).size
           if (actualSize > MAX_PREVIEW_SIZE) {
-            onClose()
-            openLink(url)
+            fallbackToWebView()
             return
           }
           setFileSize(actualSize)
@@ -245,8 +296,7 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
           totalBytes += value.length
           if (totalBytes > MAX_PREVIEW_SIZE) {
             reader.cancel()
-            onClose()
-            openLink(url)
+            fallbackToWebView()
             return
           }
           chunks.push(decoder.decode(value, { stream: true }))
@@ -264,8 +314,7 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
         if (cancelled) return
         clearTimeout(timeoutId)
         // 加载失败 → 降级到 WebView
-        onClose()
-        openLink(url)
+        fallbackToWebView()
       }
     }
 

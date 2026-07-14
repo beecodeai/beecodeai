@@ -12,19 +12,35 @@ export const PRELOAD_LANGS = [
   'python',
   'javascript',
   'typescript',
+  'tsx',
   'json',
   'html',
   'css',
+  'scss',
+  'less',
   'sql',
   'markdown',
   'yaml',
   'toml',
+  'xml',
   'rust',
   'go',
   'java',
+  'kotlin',
+  'swift',
+  'ruby',
+  'php',
   'c',
   'cpp',
+  'lua',
+  'vue',
+  'svelte',
+  'astro',
+  'ini',
   'diff',
+  'docker',
+  'make',
+  'clojure',
 ]
 
 export type Highlighter = Awaited<ReturnType<typeof import('shiki')['createHighlighter']>>
@@ -41,14 +57,45 @@ export function getHighlighter(): Promise<Highlighter> {
 }
 
 const LANG_ALIASES: Record<string, string> = {
+  // shell
   sh: 'bash',
   shell: 'bash',
   zsh: 'bash',
+  fish: 'bash',
+  // python
   py: 'python',
+  // javascript
   js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  jsx: 'javascript',
+  // typescript
   ts: 'typescript',
+  // markup
   yml: 'yaml',
   md: 'markdown',
+  htm: 'html',
+  // rust
+  rs: 'rust',
+  // kotlin
+  kt: 'kotlin',
+  kts: 'kotlin',
+  // ruby
+  rb: 'ruby',
+  // clojure
+  clj: 'clojure',
+  // c/cpp
+  h: 'c',
+  hpp: 'cpp',
+  // ini family
+  cfg: 'ini',
+  conf: 'ini',
+  env: 'ini',
+  // diff
+  patch: 'diff',
+  // docker/make
+  dockerfile: 'docker',
+  makefile: 'make',
 }
 
 export function resolveLang(lang: string): string {
