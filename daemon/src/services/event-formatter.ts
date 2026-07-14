@@ -229,18 +229,25 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
 }
 
 import { buildDataSourceNodes, type DataSourceContextMap } from './event-data-source-context'
+import {
+  buildReferencedRepoNodes,
+  type ReferencedRepoContextMap,
+} from './event-referenced-repo-context'
 
 /** 合并一批事件为一个字符串（事件之间用空行分隔） */
 export function formatBatch(
   events: TaskEvent[],
   selfAgentId: string,
   dsContexts?: DataSourceContextMap,
+  repoContexts?: ReferencedRepoContextMap,
 ): string {
   return events
     .map((e) => {
       const formatted = formatTaskEvent(e, selfAgentId)
-      const nodes = buildDataSourceNodes(e, dsContexts)
-      return nodes ? `${formatted}\n${nodes}` : formatted
+      const dsNodes = buildDataSourceNodes(e, dsContexts)
+      const repoNodes = buildReferencedRepoNodes(e, repoContexts)
+      const extra = [dsNodes, repoNodes].filter(Boolean).join('\n')
+      return extra ? `${formatted}\n${extra}` : formatted
     })
     .join('\n\n')
 }

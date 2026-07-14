@@ -12,6 +12,7 @@ import type { TaskRow } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
 import { buildRepoDataSourceSection, type DataSourceContextMap } from './event-data-source-context'
 import { formatBatch } from './event-formatter'
+import type { ReferencedRepoContextMap } from './event-referenced-repo-context'
 
 export interface FirstPromptContext {
   task: Pick<TaskRow, 'id' | 'title'> &
@@ -89,6 +90,7 @@ export function buildFirstPrompt(
   selfAgentId: string,
   ctx: FirstPromptContext,
   dsContexts?: DataSourceContextMap,
+  repoContexts?: ReferencedRepoContextMap,
 ): string {
   const { task } = ctx
   const stageHint = resolveStageHint(task)
@@ -109,7 +111,7 @@ export function buildFirstPrompt(
   // repo 关联数据源：与评论临时 @ 的 data-source 节点格式一致，包裹在 <repo-data-sources> 容器内
   const repoDsSection = buildRepoDataSourceSection(ctx.repoDataSourceIds ?? [], task.id)
 
-  const eventsText = formatBatch(events, selfAgentId, dsContexts)
+  const eventsText = formatBatch(events, selfAgentId, dsContexts, repoContexts)
   if (eventsText) {
     return repoDsSection
       ? `${header}\n\n${repoDsSection}\n\n---\n\n${eventsText}`

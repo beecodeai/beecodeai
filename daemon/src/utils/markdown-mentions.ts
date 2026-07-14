@@ -5,6 +5,7 @@
  * - Agent:       `[@agent_id](mention://agent/agent_id)`
  * - Task:        `[#task_id](mention://task/task_id)`
  * - DataSource:  `[@名称](mention://data-source/id)`
+ * - Repo:        `[@repo_id](mention://repo/repo_id)`
  *
  * 使用 marked lexer 解析 markdown AST，用官方 walkTokens 遍历提取 link tokens。
  * 官方 walkTokens 覆盖所有容器结构（段落、列表、引用块、表格单元格等），
@@ -24,6 +25,7 @@ export interface ExtractedMentions {
   agent_ids: string[]
   task_ids: string[]
   data_source_ids: string[]
+  repo_ids: string[]
 }
 
 /**
@@ -40,12 +42,13 @@ export const EXCLUDED_MENTION_AGENT_IDS: ReadonlySet<string> = new Set(['boss'])
  * @returns 提取到的 agent_ids 和 task_ids（已去重）
  */
 export function extractMentions(content: string): ExtractedMentions {
-  if (!content) return { agent_ids: [], task_ids: [], data_source_ids: [] }
+  if (!content) return { agent_ids: [], task_ids: [], data_source_ids: [], repo_ids: [] }
 
   const tokens = lexer(content)
   const agentIds = new Set<string>()
   const taskIds = new Set<string>()
   const dataSourceIds = new Set<string>()
+  const repoIds = new Set<string>()
 
   walkTokens(tokens, (token) => {
     if (token.type === 'link' && token.href) {
@@ -54,6 +57,7 @@ export function extractMentions(content: string): ExtractedMentions {
         if (parsed.kind === 'agent') agentIds.add(parsed.id)
         if (parsed.kind === 'task') taskIds.add(parsed.id)
         if (parsed.kind === 'data-source') dataSourceIds.add(parsed.id)
+        if (parsed.kind === 'repo') repoIds.add(parsed.id)
       }
     }
   })
@@ -62,6 +66,7 @@ export function extractMentions(content: string): ExtractedMentions {
     agent_ids: [...agentIds],
     task_ids: [...taskIds],
     data_source_ids: [...dataSourceIds],
+    repo_ids: [...repoIds],
   }
 }
 
@@ -89,13 +94,20 @@ export function extractMentionedDataSourceIds(content: string): string[] {
 }
 
 /**
+ * 仅提取 repo IDs（便捷方法）
+ */
+export function extractMentionedRepoIds(content: string): string[] {
+  return extractMentions(content).repo_ids
+}
+
+/**
  * 解析 mention:// 协议 URL
  *
- * 格式：mention://agent/{id} 或 mention://task/{id} 或 mention://data-source/{id}
+ * 格式：mention://agent/{id} 或 mention://task/{id} 或 mention://data-source/{id} 或 mention://repo/{id}
  */
 function parseMentionUrl(
   href: string,
-): { kind: 'agent' | 'task' | 'data-source'; id: string } | null {
+): { kind: 'agent' | 'task' | 'data-source' | 'repo'; id: string } | null {
   if (!href.startsWith('mention://')) return null
 
   const rest = href.slice('mention://'.length)
@@ -110,5 +122,6 @@ function parseMentionUrl(
   if (kind === 'agent') return { kind: 'agent', id }
   if (kind === 'task') return { kind: 'task', id }
   if (kind === 'data-source') return { kind: 'data-source', id }
+  if (kind === 'repo') return { kind: 'repo', id }
   return null
 }

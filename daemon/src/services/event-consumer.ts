@@ -20,15 +20,22 @@
  *  - 自回声/重复事件的 event.id 推进到 maxEventId（通过 commit 一次性写入）
  */
 
+import { existsSync } from 'node:fs'
 import { getDataSource } from '../db/data-sources'
 import { getDatabase } from '../db/database'
+import { getRepo } from '../db/repos'
 import { getLastConsumedEventId, updateConsumedEventId } from '../db/sessions'
 import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
-import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
+import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { type DataSourceContextMap, formatDataSourceContext } from './event-data-source-context'
 import { buildFirstPrompt, type FirstPromptContext } from './event-first-prompt'
 import { formatBatch } from './event-formatter'
+import {
+  formatReferencedRepoContext,
+  type ReferencedRepoContextMap,
+} from './event-referenced-repo-context'
+import { taskReferencedRepoDir } from './task-paths'
 
 /** consumeEvents 产出的一批事件 */
 export interface EventBatch {
@@ -87,6 +94,42 @@ function buildDataSourceContextMap(events: TaskEvent[], taskId: string): DataSou
         taskId,
       })
     }
+  }
+  return map
+}
+
+/**
+ * 从一批事件中提取所有 repo mention，构建 ReferencedRepoContextMap。
+ * 每个 repo 的节点只生成一次（去重）。
+ *
+ * 仅生成已成功克隆到任务目录的 repo 的上下文（目录存在才有内容可读）。
+ * repo 不存在、自引用、克隆失败已在 handleCommentCreate 阶段处理，这里只管查目录。
+ */
+function buildReferencedRepoContextMap(
+  events: TaskEvent[],
+  taskId: string,
+): ReferencedRepoContextMap {
+  const db = getDatabase()
+  const repoIds = new Set<string>()
+  for (const event of events) {
+    const content = (event as { content?: string }).content
+    if (content) {
+      for (const id of extractMentionedRepoIds(content)) {
+        repoIds.add(id)
+      }
+    }
+  }
+  const map: ReferencedRepoContextMap = {}
+  for (const id of repoIds) {
+    const repo = getRepo(db, id)
+    if (!repo) continue
+    const targetDir = taskReferencedRepoDir(taskId, id)
+    map[id] = formatReferencedRepoContext({
+      repoId: id,
+      path: existsSync(targetDir) ? targetDir : null,
+      error: existsSync(targetDir) ? null : '代码库尚未克隆完成',
+      repo,
+    })
   }
   return map
 }
@@ -168,11 +211,12 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
     if (filtered.length > 0) {
       const taskId = firstPromptContext.task.id
       const dsContexts = buildDataSourceContextMap(filtered, taskId)
+      const repoContexts = buildReferencedRepoContextMap(filtered, taskId)
       if (!hasDeliveredFirst) {
         hasDeliveredFirst = true
-        prompt = buildFirstPrompt(filtered, agentId, firstPromptContext, dsContexts)
+        prompt = buildFirstPrompt(filtered, agentId, firstPromptContext, dsContexts, repoContexts)
       } else {
-        prompt = formatBatch(filtered, agentId, dsContexts)
+        prompt = formatBatch(filtered, agentId, dsContexts, repoContexts)
       }
     } else {
       // 仅有合成 prompt，无真实事件

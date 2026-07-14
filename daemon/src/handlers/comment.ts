@@ -28,6 +28,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/wire-inbound/comment'
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
 import { materializeDataSources } from '../services/data-source-materializer'
+import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
 import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { writeSystemComment } from '../services/system-comment'
@@ -35,6 +36,7 @@ import { filterExistingAgents } from '../utils/agent-validators'
 import {
   extractMentionedAgentIds,
   extractMentionedDataSourceIds,
+  extractMentionedRepoIds,
   extractMentionedTaskIds,
 } from '../utils/markdown-mentions'
 import { handleTaskEvent, listCommentEvents } from './task-event'
@@ -82,6 +84,18 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   // ─── 物化 data source（必须在事件推送前完成，避免 Agent 读取时文件未就绪）───
   if (mentionedDataSourceIds.length > 0) {
     materializeDataSources(db, params.task_id, mentionedDataSourceIds)
+  }
+
+  // ─── 克隆引用代码库（同步完成，确保 Agent 读取事件时代码库已就绪）───
+  // 有 cache 时 CoW 克隆接近瞬时，冷启动时首次全量 clone 可能较慢但必须等它完成。
+  const mentionedRepoIds = extractMentionedRepoIds(params.content)
+  if (mentionedRepoIds.length > 0) {
+    try {
+      await ensureReferencedRepos(db, params.task_id, mentionedRepoIds, task.repo_id)
+    } catch (err) {
+      console.error(`[comment] Failed to clone referenced repos for task ${params.task_id}:`, err)
+      // 克隆失败不阻塞评论创建，event-consumer 格式化时会检查目录是否存在
+    }
   }
 
   // ─── 创建主事件 ───
