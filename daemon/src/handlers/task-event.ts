@@ -16,7 +16,7 @@ import { taskEvents, tasks } from '../db/schema'
 import type { TaskEvent } from '../schemas/task-events'
 import { broadcastTaskEvent } from './broadcast'
 import { pushEventToActiveSessions } from './task-event-dualwrite'
-import { applyEventToTask } from './task-event-projection'
+import { applyEventToTask, type TaskProjectionState } from './task-event-projection'
 
 export { getFirstTaskEventId, listCommentEvents, listTaskEvents } from './task-event-query'
 
@@ -33,14 +33,7 @@ export function handleTaskEventSync(
   opts?: {
     skipReopen?: boolean
     /** 调用者已有的 tasks 表行（camelCase），传入后跳过投影前的 SELECT */
-    existingTask?: {
-      id: string
-      agentIds: string
-      pausedAgentIds?: string | null
-      relatedIds?: string | null
-      dataSourceIds?: string | null
-      referencedRepoIds?: string | null
-    }
+    existingTask?: TaskProjectionState
   },
 ): TaskEvent {
   // 安全网：agent 事件必须有 author_task_id（内部路径兜底）

@@ -75,6 +75,9 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
       dtstart: params.dtstart,
       recurring_agent_ids: params.recurring_agent_ids,
       next_run_at: computeInitialNextRunAt(params.recurrence_rule ?? null, params.dtstart),
+      // 从 description 解析资源 mention 并直接投影到新任务字段
+      data_source_ids: params.description ? extractMentionedDataSourceIds(params.description) : [],
+      referenced_repo_ids: params.description ? extractMentionedRepoIds(params.description) : [],
     })
 
     // 创建 task_created 事件（description 不写入事件——描述是任务状态，从 TaskConfig 读）

@@ -295,6 +295,8 @@ async function doOpen(
       recurrence_rule: task.recurrence_rule,
     },
     repoDataSourceIds: repo?.data_source_ids ?? [],
+    taskDataSourceIds: task.data_source_ids,
+    taskReferencedRepoIds: task.referenced_repo_ids,
     isResume,
   }
 

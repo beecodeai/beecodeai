@@ -19,6 +19,10 @@ export interface FirstPromptContext {
     Partial<Pick<TaskRow, 'stage' | 'is_recurring' | 'recurrence_rule' | 'description'>>
   /** repo 关联的数据源 ID 列表（无需在任务中 @ 即默认可用） */
   repoDataSourceIds?: string[]
+  /** 任务级 data source ID 列表（从 markdown mention 投影到 tasks.data_source_ids） */
+  taskDataSourceIds?: string[]
+  /** 任务级 referenced repo ID 列表（从 markdown mention 投影到 tasks.referenced_repo_ids） */
+  taskReferencedRepoIds?: string[]
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
 }
@@ -110,12 +114,19 @@ export function buildFirstPrompt(
 
   // repo 关联数据源：与评论临时 @ 的 data-source 节点格式一致，包裹在 <repo-data-sources> 容器内
   const repoDsSection = buildRepoDataSourceSection(ctx.repoDataSourceIds ?? [], task.id)
+  // 任务级 data source（从 markdown mention 投影），与 repo 级格式一致但包裹在 <task-data-sources> 内
+  const taskDsSection = buildRepoDataSourceSection(ctx.taskDataSourceIds ?? [], task.id).replace(
+    'repo-data-sources',
+    'task-data-sources',
+  )
+
+  const extraSections = [repoDsSection, taskDsSection].filter(Boolean).join('\n')
 
   const eventsText = formatBatch(events, selfAgentId, dsContexts, repoContexts)
   if (eventsText) {
-    return repoDsSection
-      ? `${header}\n\n${repoDsSection}\n\n---\n\n${eventsText}`
+    return extraSections
+      ? `${header}\n\n${extraSections}\n\n---\n\n${eventsText}`
       : `${header}\n\n---\n\n${eventsText}`
   }
-  return repoDsSection ? `${header}\n\n${repoDsSection}` : header
+  return extraSections ? `${header}\n\n${extraSections}` : header
 }

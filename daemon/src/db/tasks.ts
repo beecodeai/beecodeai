@@ -137,6 +137,8 @@ interface CreateTaskData {
   dtstart?: number | null
   recurring_agent_ids?: string[]
   next_run_at?: number | null
+  data_source_ids?: string[]
+  referenced_repo_ids?: string[]
 }
 
 /**
@@ -184,8 +186,8 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
         nextRunAt: data.next_run_at ?? null,
         stage: null,
         pausedAgentIds: '[]',
-        dataSourceIds: '[]',
-        referencedRepoIds: '[]',
+        dataSourceIds: JSON.stringify(data.data_source_ids ?? []),
+        referencedRepoIds: JSON.stringify(data.referenced_repo_ids ?? []),
       })
       .run()
 
