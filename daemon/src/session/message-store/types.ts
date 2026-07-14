@@ -8,7 +8,7 @@
 // ─── ContentType ─────────────────────────────────────────────────────
 
 /** normalized 类 content_type */
-export type NormalizedContentType = 'sdk_message' | 'session_terminated'
+export type NormalizedContentType = 'sdk_message' | 'session_terminated' | 'user_prompt'
 
 /** raw 类 content_type */
 export type RawContentType =
@@ -27,7 +27,7 @@ export type RawContentType =
 export type ContentType = NormalizedContentType | RawContentType
 
 export const CONTENT_TYPE = {
-  NORMALIZED: ['sdk_message', 'session_terminated'] as const,
+  NORMALIZED: ['sdk_message', 'session_terminated', 'user_prompt'] as const,
   RAW: [
     'sdk_message',
     'thread_item',
