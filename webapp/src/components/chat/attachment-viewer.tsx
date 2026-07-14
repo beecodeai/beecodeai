@@ -211,7 +211,16 @@ function MarkdownBody({ content }: { content: string }) {
 
   return (
     <div className="markdown-body text-[16px] leading-[24px] min-w-0 p-4">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkBreaks]}
+        components={components}
+        urlTransform={(url) => {
+          if (url.startsWith('mention://')) return url
+          if (url.startsWith('attachment://')) return url
+          if (/^(https?|mailto|tel):/.test(url)) return url
+          return url
+        }}
+      >
         {content}
       </ReactMarkdown>
     </div>
