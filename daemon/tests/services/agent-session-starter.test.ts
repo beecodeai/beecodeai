@@ -12,6 +12,8 @@ const {
   mockBroadcastSessionCreated,
   mockCollectTaskDataSourceIds,
   mockMaterializeDataSources,
+  mockCollectTaskRepoIds,
+  mockEnsureReferencedRepos,
 } = vi.hoisted(() => ({
   mockListSessions: vi.fn(() => []),
   mockGetTask: vi.fn(),
@@ -21,6 +23,8 @@ const {
   mockBroadcastSessionCreated: vi.fn(),
   mockCollectTaskDataSourceIds: vi.fn(() => []),
   mockMaterializeDataSources: vi.fn(),
+  mockCollectTaskRepoIds: vi.fn(() => []),
+  mockEnsureReferencedRepos: vi.fn().mockResolvedValue([]),
 }))
 
 vi.mock('../../src/db/sessions', () => ({
@@ -42,6 +46,12 @@ vi.mock('../../src/services/data-source-collection', () => ({
 }))
 vi.mock('../../src/services/data-source-materializer', () => ({
   materializeDataSources: mockMaterializeDataSources,
+}))
+vi.mock('../../src/services/repo-collection', () => ({
+  collectTaskRepoIds: mockCollectTaskRepoIds,
+}))
+vi.mock('../../src/services/referenced-repo-cloner', () => ({
+  ensureReferencedRepos: mockEnsureReferencedRepos,
 }))
 vi.mock('../../src/services/workdir', () => ({
   prepareWorkdir: vi.fn(() => '/tmp/test-workdir'),
@@ -96,6 +106,11 @@ describe('ensureAgentSessionStarted', () => {
     mockBroadcastSessionCreated.mockReset()
     mockCollectTaskDataSourceIds.mockReset()
     mockMaterializeDataSources.mockReset()
+    mockCollectTaskRepoIds.mockReset()
+    mockEnsureReferencedRepos.mockReset()
+
+    mockCollectTaskRepoIds.mockReturnValue([])
+    mockEnsureReferencedRepos.mockResolvedValue([])
 
     mockListSessions.mockReturnValue([])
     mockGetTask.mockReturnValue({
@@ -232,5 +247,71 @@ describe('ensureAgentSessionStarted', () => {
       TASK_ID,
       expect.arrayContaining(['clone failed: disk full']),
     )
+  })
+
+  it('referenced repos are cloned before ensureOpen in async prepare', async () => {
+    // 模拟任务描述里有 repo mention
+    mockCollectTaskRepoIds.mockReturnValue(['repo-a', 'repo-b'])
+
+    // 用受控 Promise 控制 clone 完成时机
+    let resolveClone!: () => void
+    const cloneDone = new Promise<void>((resolve) => {
+      resolveClone = resolve
+    })
+    mockEnsureReferencedRepos.mockImplementation(
+      () => cloneDone as Promise<unknown> as Promise<never[]>,
+    )
+
+    const result = await ensureAgentSessionStarted(
+      reg,
+      {} as never,
+      TASK_ID,
+      AGENT_ID,
+      ensureOpen,
+      broadcastCreated,
+    )
+
+    expect(result.sessionId).toBe('new-s1')
+
+    // 等待 async IIFE 启动
+    await new Promise((r) => setTimeout(r, 5))
+
+    // clone 已发起但未完成 → ensureOpen 不应被调用
+    expect(mockEnsureReferencedRepos).toHaveBeenCalledWith(
+      expect.anything(),
+      TASK_ID,
+      ['repo-a', 'repo-b'],
+      'repo1',
+    )
+    expect(ensureOpen).not.toHaveBeenCalled()
+
+    // resolve clone
+    resolveClone()
+    await new Promise((r) => setTimeout(r, 5))
+
+    // clone 完成后 ensureOpen 应被调用
+    expect(ensureOpen).toHaveBeenCalled()
+  })
+
+  it('referenced repos clone failure does not block ensureOpen', async () => {
+    mockCollectTaskRepoIds.mockReturnValue(['repo-x'])
+    mockEnsureReferencedRepos.mockRejectedValue(new Error('clone failed: network error'))
+
+    const result = await ensureAgentSessionStarted(
+      reg,
+      {} as never,
+      TASK_ID,
+      AGENT_ID,
+      ensureOpen,
+      broadcastCreated,
+    )
+
+    expect(result.sessionId).toBe('new-s1')
+
+    // 等待 async IIFE 执行完成
+    await new Promise((r) => setTimeout(r, 30))
+
+    // clone 失败不阻塞 agent 启动
+    expect(ensureOpen).toHaveBeenCalled()
   })
 })
