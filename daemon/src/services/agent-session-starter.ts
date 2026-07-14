@@ -17,6 +17,8 @@ import { getTask } from '../db/tasks'
 import type { SessionRegistry } from '../session/registry'
 import { collectTaskDataSourceIds } from './data-source-collection'
 import { materializeDataSources } from './data-source-materializer'
+import { ensureReferencedRepos } from './referenced-repo-cloner'
+import { collectTaskRepoIds } from './repo-collection'
 import { toSessionRowOut } from './session-status'
 import {
   ensureAgentCwd,
@@ -220,6 +222,20 @@ export async function ensureAgentSessionStarted(
 
   void (async () => {
     const errors: string[] = []
+
+    // 克隆引用代码库（agent 启动前完成，确保首批 prompt 中路径已就绪）
+    const allRepoIds = collectTaskRepoIds(db, taskId)
+    if (allRepoIds.length > 0) {
+      try {
+        await ensureReferencedRepos(db, taskId, allRepoIds, task?.repo_id ?? '')
+      } catch (err) {
+        console.error(
+          `[agent-session-starter] Failed to clone referenced repos for task ${taskId}:`,
+          err,
+        )
+        errors.push(`引用代码库克隆失败: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
 
     if (repo?.repo_type === 'local_path' && repo.local_path) {
       const { error } = prepareLocalPath(repo.local_path)
