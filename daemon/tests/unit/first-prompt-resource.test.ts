@@ -27,7 +27,10 @@ const {
 vi.mock('../../src/db/database.js', () => ({ getDatabase: mockGetDatabase }))
 vi.mock('../../src/db/data-sources.js', () => ({ getDataSource: mockGetDataSource }))
 vi.mock('../../src/db/repos.js', () => ({ getRepo: mockGetRepo }))
-vi.mock('../../src/db/tasks.js', () => ({ getTask: mockGetTask }))
+vi.mock('../../src/db/tasks.js', () => ({
+  getTask: mockGetTask,
+  createTask: vi.fn(),
+}))
 vi.mock('node:fs', () => ({ existsSync: mockExistsSync }))
 vi.mock('../../src/services/workdir.js', () => ({ expandTilde: mockExpandTilde }))
 vi.mock('../../src/services/task-paths.js', () => ({
@@ -37,6 +40,7 @@ vi.mock('../../src/services/task-paths.js', () => ({
 }))
 
 import { buildDataSourceSection } from '../../src/services/event-data-source-context'
+import { buildFirstPrompt } from '../../src/services/event-first-prompt'
 import { buildReferencedRepoSectionFromIds } from '../../src/services/event-referenced-repo-context'
 
 function makeDataSourceRow(overrides: Record<string, unknown> = {}) {
@@ -197,5 +201,77 @@ describe('buildReferencedRepoSectionFromIds', () => {
     const result = buildReferencedRepoSectionFromIds(['self-repo', 'repo-a'], 'task-1')
     expect(result).toContain('repo-a')
     expect(result).not.toContain('self-repo')
+  })
+})
+
+describe('buildFirstPrompt — task resource 注入', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('taskDataSourceIds 非空 → 首提示含 <task-data-sources> 节点', () => {
+    mockGetTask.mockReturnValue({ repo_id: 'task-repo' })
+    mockGetDataSource.mockReturnValue(makeDataSourceRow())
+
+    const result = buildFirstPrompt([], 'agent-1', {
+      task: { id: 'task-1', title: 'Test' },
+      taskDataSourceIds: ['ds1'],
+    })
+
+    expect(result).toContain('<task-data-sources>')
+    expect(result).toContain('</task-data-sources>')
+    expect(result).toContain('id="ds1"')
+  })
+
+  it('taskReferencedRepoIds 非空 → 首提示含 <referenced-repo> 节点', () => {
+    mockGetTask.mockReturnValue({ repo_id: 'task-repo' })
+    mockGetRepo.mockReturnValue(makeRepoRow({ id: 'repo-a' }))
+    mockExistsSync.mockReturnValue(true)
+
+    const result = buildFirstPrompt([], 'agent-1', {
+      task: { id: 'task-1', title: 'Test' },
+      taskReferencedRepoIds: ['repo-a'],
+    })
+
+    expect(result).toContain('<referenced-repo')
+    expect(result).toContain('id="repo-a"')
+  })
+
+  it('taskDataSourceIds 和 taskReferencedRepoIds 同时传入 → 两者都出现在首提示', () => {
+    mockGetTask.mockReturnValue({ repo_id: 'task-repo' })
+    mockGetDataSource.mockReturnValue(makeDataSourceRow())
+    mockGetRepo.mockReturnValue(makeRepoRow({ id: 'repo-a' }))
+    mockExistsSync.mockReturnValue(true)
+
+    const result = buildFirstPrompt([], 'agent-1', {
+      task: { id: 'task-1', title: 'Test' },
+      taskDataSourceIds: ['ds1'],
+      taskReferencedRepoIds: ['repo-a'],
+    })
+
+    expect(result).toContain('<task-data-sources>')
+    expect(result).toContain('<referenced-repo')
+  })
+
+  it('taskDataSourceIds 空 → 首提示不含 <task-data-sources>', () => {
+    mockGetTask.mockReturnValue({ repo_id: 'task-repo' })
+
+    const result = buildFirstPrompt([], 'agent-1', {
+      task: { id: 'task-1', title: 'Test' },
+      taskDataSourceIds: [],
+    })
+
+    expect(result).not.toContain('<task-data-sources>')
+  })
+
+  it('taskReferencedRepoIds 空 → 首提示不含 <referenced-repo>', () => {
+    mockGetTask.mockReturnValue({ repo_id: 'task-repo' })
+
+    const result = buildFirstPrompt([], 'agent-1', {
+      task: { id: 'task-1', title: 'Test' },
+      taskReferencedRepoIds: [],
+    })
+
+    expect(result).not.toContain('<referenced-repo')
   })
 })
