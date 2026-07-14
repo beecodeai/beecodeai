@@ -7,7 +7,6 @@
 import { Check, Copy, Pause, Pencil, Play, UserMinus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { useClipboard } from '@/hooks/use-clipboard'
@@ -121,17 +120,6 @@ export function TaskDetailSheet({
           <div>
             <p className="text-[16px] text-slate-900 leading-snug font-medium">{task.title}</p>
           </div>
-
-          {/* 任务描述（截断展示，最大高度 120px） */}
-          {task.description && (
-            <div className="max-h-[120px] overflow-hidden text-[14px]">
-              <MarkdownRenderer
-                content={task.description}
-                className="text-[14px] leading-relaxed"
-                enableImagePreview={false}
-              />
-            </div>
-          )}
 
           {/* 任务 ID + 复制 */}
           <div className="flex items-center gap-2">
