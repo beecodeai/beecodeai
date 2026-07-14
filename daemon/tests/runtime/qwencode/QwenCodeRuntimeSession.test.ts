@@ -195,7 +195,7 @@ describe('QwenCodeRuntimeSession', () => {
       })
     })
 
-    it('getContextUsage 抛错时继续抛出', async () => {
+    it('getContextUsage 调用失败时返回 unavailable', async () => {
       const { query, getContextUsage } = makeMockQuery()
       const realError = new Error('CLI connection lost')
       getContextUsage.mockRejectedValue(realError)
@@ -204,7 +204,13 @@ describe('QwenCodeRuntimeSession', () => {
         query: query as never,
       })
 
-      await expect(session.getContextUsage()).rejects.toThrow('CLI connection lost')
+      const result = await session.getContextUsage()
+
+      expect(result).toEqual({
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Qwen Code SDK getContextUsage() 调用失败。',
+      })
     })
   })
 })

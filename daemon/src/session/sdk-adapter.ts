@@ -168,12 +168,20 @@ export class LongLivedSession implements IRuntimeSession {
 
   /** 上下文窗口用量：Runtime 支持则透传，不支持则返回 unavailable */
   async getContextUsage(): Promise<RuntimeContextUsageResult> {
-    return (
-      this.runtimeSession.getContextUsage?.() ?? {
+    try {
+      return (
+        (await this.runtimeSession.getContextUsage?.()) ?? {
+          status: 'unavailable',
+          reason: 'sdk_not_supported',
+          message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+        }
+      )
+    } catch {
+      return {
         status: 'unavailable',
-        reason: 'sdk_not_supported',
-        message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+        reason: 'no_data',
+        message: '获取上下文窗口用量失败。',
       }
-    )
+    }
   }
 }

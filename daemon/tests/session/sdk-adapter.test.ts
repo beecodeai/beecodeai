@@ -161,4 +161,71 @@ describe('LongLivedSession (sdk-adapter)', () => {
     expect(turnEndCalls[0].status).toBe('completed')
     expect(turnEndCalls[0].errorMessage).toBeUndefined()
   })
+
+  // ── 场景 4: getContextUsage 兜底 ──
+  it('getContextUsage() Runtime 方法 reject 时返回 unavailable', async () => {
+    const mockGetContextUsage = vi.fn().mockRejectedValue(new Error('SDK crash'))
+    const runtimeSession: IRuntimeSession = {
+      ...createMockRuntimeSession(async function* () {}),
+      getContextUsage: mockGetContextUsage,
+    }
+
+    const session = new LongLivedSession({
+      sessionId: 'test-context-usage',
+      runtimeSession,
+    })
+
+    const result = await session.getContextUsage()
+
+    expect(mockGetContextUsage).toHaveBeenCalled()
+    expect(result).toEqual({
+      status: 'unavailable',
+      reason: 'no_data',
+      message: '获取上下文窗口用量失败。',
+    })
+  })
+
+  it('getContextUsage() Runtime 未实现时返回 sdk_not_supported', async () => {
+    const runtimeSession = createMockRuntimeSession(async function* () {})
+
+    const session = new LongLivedSession({
+      sessionId: 'test-no-impl',
+      runtimeSession,
+    })
+
+    const result = await session.getContextUsage()
+
+    expect(result).toEqual({
+      status: 'unavailable',
+      reason: 'sdk_not_supported',
+      message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+    })
+  })
+
+  it('getContextUsage() Runtime 正常返回时透传', async () => {
+    const mockResult = {
+      status: 'available' as const,
+      level: 'full' as const,
+      usage: {
+        totalTokens: 100,
+        maxTokens: 200000,
+        percentage: 0.05,
+        model: 'claude-sonnet',
+      },
+    }
+    const mockGetContextUsage = vi.fn().mockResolvedValue(mockResult)
+    const runtimeSession: IRuntimeSession = {
+      ...createMockRuntimeSession(async function* () {}),
+      getContextUsage: mockGetContextUsage,
+    }
+
+    const session = new LongLivedSession({
+      sessionId: 'test-passthrough',
+      runtimeSession,
+    })
+
+    const result = await session.getContextUsage()
+
+    expect(result).toEqual(mockResult)
+  })
 })
