@@ -18,7 +18,7 @@
 
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client.js'
-import { subscribeAndLoadEvents } from '@/services/app-init.js'
+import { subscribeAndLoadEvents, unsubscribeAndCleanupTask } from '@/services/app-init.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
@@ -164,6 +164,17 @@ async function refreshSnapshotsAndDiscoverNew(): Promise<void> {
   for (let i = 0; i < newOpenIds.length; i += SUBSCRIBE_BATCH_SIZE) {
     const batch = newOpenIds.slice(i, i + SUBSCRIBE_BATCH_SIZE)
     await Promise.all(batch.map((id) => subscribeAndLoadEvents(id)))
+  }
+
+  // 清理：退订断联期间由 open 变 closed 的已订阅 task
+  // （resubscribeAll 用的是 store 旧数据过滤，断联期间 close 的 task 会被漏掉重新订阅；
+  //  此时 store 已刷新，清理仍为 closed 的 registry 条目）
+  const closedSubscribed = subscriptionRegistry
+    .getTaskSubscriptions()
+    .filter(({ taskId }) => afterFetchTasks[taskId]?.status === 'closed')
+  for (let i = 0; i < closedSubscribed.length; i += SUBSCRIBE_BATCH_SIZE) {
+    const batch = closedSubscribed.slice(i, i + SUBSCRIBE_BATCH_SIZE)
+    await Promise.all(batch.map(({ taskId }) => unsubscribeAndCleanupTask(taskId)))
   }
 
   // 发现新 session：只记录到 registry 不自动订阅（页面级按需订阅）
