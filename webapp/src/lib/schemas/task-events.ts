@@ -21,6 +21,7 @@ export interface TaskCreatedEvent {
   type: 'task_created'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
   // 操作数
   title: string
@@ -48,6 +49,7 @@ export interface StageChangedEvent {
   type: 'stage_changed'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
   // 操作数
   old_stage: string | null
@@ -82,6 +84,7 @@ export interface CommentEvent {
   type: 'comment'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
   created_at: number
   // 操作数
   content: string

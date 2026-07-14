@@ -18,6 +18,8 @@ interface SystemEventCardProps {
   getAgentName: (agentId: string) => string
   /** 从 stage ID 获取显示名称（由父组件注入，避免组件内 getState） */
   getStageName?: (id: string) => string
+  /** 当前查看的任务 ID，传递给 CommentCard 用于跨任务标签 */
+  currentTaskId?: string
 }
 
 /**
@@ -68,6 +70,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   event,
   getAgentName,
   getStageName: getStageNameProp,
+  currentTaskId,
 }: SystemEventCardProps) {
   // 订阅 stages 变化，构建 stage 名称解析器
   const stages = useStageStore((s) => s.stages)
@@ -94,6 +97,7 @@ export const SystemEventCard = memo(function SystemEventCard({
         type: 'comment',
         author_id: event.author_id,
         author_type: event.author_type,
+        author_task_id: (event as { author_task_id?: string | null }).author_task_id,
         created_at: event.created_at,
         content,
       }
@@ -109,7 +113,7 @@ export const SystemEventCard = memo(function SystemEventCard({
       </div>
       {contentAsComment && (
         <div className="w-full mt-1">
-          <CommentCard comment={contentAsComment} />
+          <CommentCard comment={contentAsComment} currentTaskId={currentTaskId} />
         </div>
       )}
     </div>

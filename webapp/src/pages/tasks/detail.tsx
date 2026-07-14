@@ -188,13 +188,14 @@ export function TaskDetail() {
                     onRetry={handleRetry}
                     expanded={expandedComments.has(event.id)}
                     onToggleExpand={() => handleToggleCommentExpand(event.id)}
+                    currentTaskId={id}
                   />
                 </div>
               )
             }
             return (
               <div className="px-3 py-2">
-                <SystemEventCard event={event} getAgentName={getAgentName} />
+                <SystemEventCard event={event} getAgentName={getAgentName} currentTaskId={id} />
               </div>
             )
           }}
