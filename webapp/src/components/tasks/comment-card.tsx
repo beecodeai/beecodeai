@@ -16,6 +16,7 @@
 
 import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, Loader2 } from 'lucide-react'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { CommentEvent } from '@/lib/schemas/task-events.js'
@@ -34,6 +35,8 @@ interface CommentCardProps {
   expanded?: boolean
   /** 切换展开/折叠 */
   onToggleExpand?: () => void
+  /** 当前查看的任务 ID，用于判断是否显示跨任务标签 */
+  currentTaskId?: string
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -43,11 +46,17 @@ export const CommentCard = memo(function CommentCard({
   onRetry,
   expanded = true,
   onToggleExpand,
+  currentTaskId,
 }: CommentCardProps) {
+  const navigate = useNavigate()
   const isHuman = comment.author_type === 'human'
   const authorName = isHuman ? 'Boss' : (agentDisplayName ?? comment.author_id ?? 'Agent')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
+
+  // 跨任务标签：仅 agent 评论且 author_task_id 不同于当前任务时才显示
+  const showCrossTaskTag =
+    !isHuman && comment.author_task_id && currentTaskId && comment.author_task_id !== currentTaskId
 
   // 测量内容实际高度，判断是否需要折叠
   // 使用 scrollHeight 而非 contentRect.height，避免 max-height 导致的循环：
@@ -92,6 +101,18 @@ export const CommentCard = memo(function CommentCard({
       {/* 发送者名称 + 时间 + 状态图标 */}
       <div className={cn('flex items-center gap-2 mb-1', isHuman && 'flex-row-reverse')}>
         <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
+        {showCrossTaskTag && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              navigate(`/tasks/${comment.author_task_id}`)
+            }}
+            className="text-[12px] text-blue-500 hover:text-blue-600 active:text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors"
+          >
+            via #{comment.author_task_id}
+          </button>
+        )}
         <span className="text-[12px] text-slate-400">{formatDateTime(comment.created_at)}</span>
         {/* 发送状态图标（仅 human 评论，放在时间左边） */}
         {isHuman && isPending && (
