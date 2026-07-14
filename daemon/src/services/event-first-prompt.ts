@@ -10,9 +10,16 @@
  */
 import type { TaskRow } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
-import { buildRepoDataSourceSection, type DataSourceContextMap } from './event-data-source-context'
+import {
+  buildDataSourceSection,
+  buildRepoDataSourceSection,
+  type DataSourceContextMap,
+} from './event-data-source-context'
 import { formatBatch } from './event-formatter'
-import type { ReferencedRepoContextMap } from './event-referenced-repo-context'
+import {
+  buildReferencedRepoSectionFromIds,
+  type ReferencedRepoContextMap,
+} from './event-referenced-repo-context'
 
 export interface FirstPromptContext {
   task: Pick<TaskRow, 'id' | 'title'> &
@@ -114,13 +121,22 @@ export function buildFirstPrompt(
 
   // repo 关联数据源：与评论临时 @ 的 data-source 节点格式一致，包裹在 <repo-data-sources> 容器内
   const repoDsSection = buildRepoDataSourceSection(ctx.repoDataSourceIds ?? [], task.id)
-  // 任务级 data source（从 markdown mention 投影），与 repo 级格式一致但包裹在 <task-data-sources> 内
-  const taskDsSection = buildRepoDataSourceSection(ctx.taskDataSourceIds ?? [], task.id).replace(
-    'repo-data-sources',
+  // 任务级 data source（从 markdown mention 投影），包裹在 <task-data-sources> 内
+  const taskDsSection = buildDataSourceSection(
+    ctx.taskDataSourceIds ?? [],
+    task.id,
     'task-data-sources',
   )
 
-  const extraSections = [repoDsSection, taskDsSection].filter(Boolean).join('\n')
+  // 任务级 referenced repo（从 markdown mention 投影），用于首提示告知 Agent 可用代码库路径
+  const taskRefReposSection = buildReferencedRepoSectionFromIds(
+    ctx.taskReferencedRepoIds ?? [],
+    task.id,
+  )
+
+  const extraSections = [repoDsSection, taskDsSection, taskRefReposSection]
+    .filter(Boolean)
+    .join('\n')
 
   const eventsText = formatBatch(events, selfAgentId, dsContexts, repoContexts)
   if (eventsText) {
