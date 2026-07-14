@@ -17,6 +17,7 @@ export const SESSION_RESOURCE_COLUMNS = [
   { header: 'SESSION ID', key: 'session_id' },
   { header: 'AGENT', key: 'agent' },
   { header: 'TASK', key: 'task' },
+  { header: '隔离', key: 'isolation' },
   { header: 'CPU', key: 'cpu' },
   { header: '内存', key: 'memory' },
   { header: 'IO(R/W)', key: 'io' },
@@ -54,8 +55,9 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
       session_id: truncate(s.session_id, 16),
       agent: s.agent_display_name ?? s.agent_id,
       task: truncate(s.task_title ?? s.task_id, 16),
-      cpu: `${s.cpu.cores.toFixed(1)}/${s.cpu.quota_cores.toFixed(0)}核`,
-      memory: `${formatMemBytes(s.memory.current_bytes)}/${formatMemBytes(s.memory.peak_bytes)}${s.memory.oom_killed ? ' OOM' : ''}`,
+      isolation: s.isolation,
+      cpu: `${s.cpu.cores.toFixed(1)}/${s.cpu.quota_cores.toFixed(1)}核`,
+      memory: `${formatMemBytes(s.memory.current_bytes)}/${formatMemBytes(s.memory.max_bytes)}${s.memory.oom_killed ? ' OOM' : ''}`,
       io: `${formatBps(s.io.read_bps)}/${formatBps(s.io.write_bps)}`,
       pids: `${s.pids.current}/${s.pids.max}`,
       breaker:
@@ -72,7 +74,7 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
     const rows = data.heavy_workloads.map((w) => ({
       name: w.name,
       alive: w.alive ? '是' : '否',
-      memory: `${formatMemBytes(w.memory.current_bytes)}/${formatMemBytes(w.memory.peak_bytes)}`,
+      memory: `${formatMemBytes(w.memory.current_bytes)}/${formatMemBytes(w.memory.max_bytes)}`,
       cpu: `${w.cpu.cores.toFixed(1)}核`,
       io: `${formatBps(w.io.read_bps)}/${formatBps(w.io.write_bps)}`,
       pids: `${w.pids_current}/${w.pids_max}`,
