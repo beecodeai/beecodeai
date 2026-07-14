@@ -76,7 +76,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
       next_run_at: computeInitialNextRunAt(params.recurrence_rule ?? null, params.dtstart),
     })
 
-    // 创建 task_created 事件（description 嵌入 content 字段，双写保留创建时描述快照）
+    // 创建 task_created 事件（description 不写入事件——描述是任务状态，从 TaskConfig 读）
     const event: TaskEvent = {
       id: 0, // handleTaskEventSync 会返回含自增 ID 的新事件对象
       task_id: row.id,
@@ -87,7 +87,6 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
       created_at: createdAt,
       title: params.title,
       repo_id: params.repo_id,
-      ...(params.description ? { content: params.description } : {}),
     }
 
     eventsToBroadcast.push(handleTaskEventSync(event, txa))

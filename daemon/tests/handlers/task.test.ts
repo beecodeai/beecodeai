@@ -359,7 +359,7 @@ describe('handleTaskCreate', () => {
     )
   })
 
-  it('with description: creates task_created event with content and saves to DB', async () => {
+  it('with description: saves description to DB but not to task_created event', async () => {
     vi.mocked(getRepo).mockReturnValue({ id: 'repo1' } as any)
     vi.mocked(createTask).mockReturnValue(
       makeTask({ id: 'repo1_1', title: 'New task', description: '详细描述内容' }),
@@ -372,14 +372,16 @@ describe('handleTaskCreate', () => {
       author_type: 'human',
     })
     expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
+    // task_created 事件不含 content（描述是任务状态从 DB 读）
     expect(handleTaskEventSync).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'task_created',
         title: 'New task',
-        content: '详细描述内容',
       }),
       expect.anything(),
     )
+    const callArg = (handleTaskEventSync as any).mock.calls[0][0]
+    expect(callArg).not.toHaveProperty('content')
     // 验证 createTask 传入 description
     expect(createTask).toHaveBeenCalledWith(
       expect.anything(),
@@ -2199,7 +2201,7 @@ describe('closeAndChainRecurringTask — 模板 description 继承', () => {
     vi.mocked(broadcastTaskCreated).mockClear()
   })
 
-  it('链式创建使用模板 description，不收集用户评论', async () => {
+  it('链式创建继承 description 到新任务 DB 但不写入 task_created 事件', async () => {
     const dtstart = Date.now()
     const task = makeTask({
       id: 'repo1_1',
@@ -2227,17 +2229,23 @@ describe('closeAndChainRecurringTask — 模板 description 继承', () => {
 
     // 4 次：task_closed + task_created + 2×tasks_linked（无 comment）
     expect(handleTaskEventSync).toHaveBeenCalledTimes(4)
-    // task_created 事件包含模板 description
+    // task_created 事件不含 content（描述是任务状态从 DB 读）
     expect(handleTaskEventSync).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
         type: 'task_created',
         task_id: 'repo1_2',
-        content: '模板描述内容',
         author_id: null,
         author_type: 'system',
       }),
       expect.anything(),
+    )
+    const createdEvent = vi.mocked(handleTaskEventSync).mock.calls[1][0]
+    expect(createdEvent).not.toHaveProperty('content')
+    // createTask 仍然传了 description
+    expect(createTask).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ description: '模板描述内容' }),
     )
     const callTypes = vi.mocked(handleTaskEventSync).mock.calls.map((c) => c[0].type)
     expect(callTypes).not.toContain('comment')

@@ -55,7 +55,7 @@ export function listCommentEvents(
   content: string
   created_at: number
 }> {
-  // 包含 comment + 带 content 的 stage_changed + task_created（任务描述即为第一条评论）
+  // 包含 comment + 带 content 的 stage_changed（任务描述从 TaskConfig.description 读，不走事件）
   const events = db
     .select()
     .from(taskEvents)
@@ -65,7 +65,6 @@ export function listCommentEvents(
         or(
           eq(taskEvents.type, 'comment'),
           and(eq(taskEvents.type, 'stage_changed'), isNotNull(taskEvents.content)),
-          and(eq(taskEvents.type, 'task_created'), isNotNull(taskEvents.content)),
         ),
       ),
     )
@@ -149,7 +148,6 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
       type: 'task_created',
       title: row.newTitle ?? '',
       repo_id: taskRepoId,
-      ...(row.content ? { content: row.content } : {}),
     }
   }
 

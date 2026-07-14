@@ -141,7 +141,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     expect(updated?.repo_id).toBe('myrepo')
   })
 
-  it('task_created 事件持久化 content 字段（description 嵌入）', async () => {
+  it('task_created 事件不持久化 content（描述是任务状态，从 DB 读）', async () => {
     const db = dbModule.getDatabase()
 
     const task = taskDbModule.createTask(db, {
@@ -158,14 +158,13 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
       created_at: Date.now(),
       title: '新任务',
       repo_id: 'myrepo',
-      content: '这是任务描述',
     })
 
     const events = taskEventModule.listTaskEvents(task.id)
     expect(events).toHaveLength(1)
     const created = events[0]
     expect(created.type).toBe('task_created')
-    expect((created as { content?: string }).content).toBe('这是任务描述')
+    expect((created as { content?: string }).content).toBeUndefined()
   })
 
   it('stage_changed 事件持久化 content 字段（auto_comment 嵌入）', async () => {
@@ -338,10 +337,10 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
     return { db, task }
   }
 
-  it('只返回 comment + stage_changed(有 content) + task_created(有 content)', async () => {
+  it('只返回 comment + stage_changed(有 content)，不含 task_created', async () => {
     const { db, task } = setupTask()
 
-    // 写入 5 种事件
+    // 写入事件（task_created 不含 content——描述是任务状态从 DB 读）
     const now = Date.now()
     const events = [
       {
@@ -353,7 +352,6 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
         created_at: now,
         title: 'Test',
         repo_id: 'test-repo',
-        content: '任务描述',
       },
       {
         id: 0,
@@ -392,11 +390,10 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
     }
 
     const comments = taskEventModule.listCommentEvents(db, task.id)
-    // 返回 3 条：task_created(有 content) + comment + stage_changed(有 content)
-    expect(comments).toHaveLength(3)
-    expect(comments[0].content).toBe('任务描述')
-    expect(comments[1].content).toBe('普通评论')
-    expect(comments[2].content).toBe('开始开发')
+    // 返回 2 条：comment + stage_changed(有 content)；task_created 不再纳入
+    expect(comments).toHaveLength(2)
+    expect(comments[0].content).toBe('普通评论')
+    expect(comments[1].content).toBe('开始开发')
   })
 
   it('stage_changed 无 content 不返回', async () => {
