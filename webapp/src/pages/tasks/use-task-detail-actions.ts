@@ -180,6 +180,8 @@ export function useTaskDetailActions(taskId: string | undefined) {
         navigate(`/home/tasks/${mention.id}`)
       } else if (mention.type === 'data-source') {
         navigate(`/data-sources/${mention.id}/edit`)
+      } else if (mention.type === 'repo') {
+        navigate(`/repos/${mention.id}`)
       }
     },
     [taskId, navigate],

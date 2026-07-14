@@ -12,6 +12,8 @@ export interface PickerItem {
   id: string
   label: string
   subtitle?: string
+  /** 置灰不可选（单选/多选均跳过） */
+  disabled?: boolean
 }
 
 interface PickerModalProps {
@@ -74,6 +76,7 @@ export function PickerModal({
   }, [items, selectedId, mode])
 
   const handleItemClick = (item: PickerItem) => {
+    if (item.disabled) return
     if (mode === 'multi') {
       onToggle?.(item)
     } else {
@@ -128,16 +131,23 @@ export function PickerModal({
             sortedItems.map((item) => {
               const isSelected =
                 mode === 'single' ? item.id === selectedId : selectedIds.includes(item.id)
+              const isDisabled = item.disabled ?? false
               return (
                 <button
                   type="button"
                   key={item.id}
                   onClick={() => handleItemClick(item)}
+                  disabled={isDisabled}
                   className={cn(
-                    'w-full text-left px-4 transition-colors active:scale-[0.99]',
-                    mode === 'single' && item.id === selectedId
-                      ? 'bg-accent/50'
-                      : 'active:bg-muted',
+                    'w-full text-left px-4 transition-colors',
+                    isDisabled
+                      ? 'opacity-40 cursor-not-allowed'
+                      : cn(
+                          'active:scale-[0.99]',
+                          mode === 'single' && item.id === selectedId
+                            ? 'bg-accent/50'
+                            : 'active:bg-muted',
+                        ),
                   )}
                 >
                   <div className="flex items-center gap-3 min-h-[56px] py-3 border-b border-border">
@@ -151,14 +161,19 @@ export function PickerModal({
                       <div className="w-5 h-5 rounded-md border-2 border-muted-foreground shrink-0" />
                     )}
                     <div className="flex-1 min-w-0">
-                      <div className="text-[17px] text-foreground">{item.label}</div>
+                      <div className={cn('text-[17px] text-foreground')}>{item.label}</div>
                       {item.subtitle && (
                         <div className="text-[13px] text-muted-foreground mt-0.5 leading-[18px]">
                           {item.subtitle}
                         </div>
                       )}
                     </div>
-                    {mode === 'single' && isSelected && (
+                    {isDisabled && (
+                      <span className="text-[12px] text-muted-foreground shrink-0 ml-2">
+                        当前代码库
+                      </span>
+                    )}
+                    {mode === 'single' && isSelected && !isDisabled && (
                       <span className="text-[13px] text-primary font-medium shrink-0 ml-2">
                         已选
                       </span>

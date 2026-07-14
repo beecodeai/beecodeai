@@ -230,6 +230,7 @@ export function TaskDetail() {
           agents={agents}
           stages={stages}
           currentStage={task?.stage ?? null}
+          repoId={task?.repoId}
         />
 
         <TaskDetailSheet

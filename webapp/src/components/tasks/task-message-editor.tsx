@@ -12,12 +12,13 @@
  * - children slot 用于右侧操作按钮（如 Send）
  */
 
-import { Database, ImagePlus, Loader2, Paperclip, X } from 'lucide-react'
+import { Code, Database, ImagePlus, Loader2, Paperclip, X } from 'lucide-react'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
+import type { RepoResponse } from '@/lib/schemas/repos-rest.js'
 import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
 import { getClient } from '@/services/agent-client.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
@@ -41,7 +42,9 @@ export interface TaskMessageEditorProps {
   /** Disable editor and buttons */
   disabled?: boolean
   /** Restrict mention categories. undefined = allow all. */
-  allowedCategories?: ('agent' | 'data-source')[]
+  allowedCategories?: ('agent' | 'data-source' | 'repo')[]
+  /** Current task's repo ID — used to gray out in picker */
+  repoId?: string
   /** Rendered on the right side of the action bar (e.g., Send button) */
   children?: React.ReactNode
   /** Called when user types @ in the editor (for Agent picker trigger) */
@@ -60,6 +63,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onAttachmentsChange,
       disabled = false,
       allowedCategories,
+      repoId,
       children,
       onTriggerMention,
       onUploadingChange,
@@ -98,6 +102,24 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       client.dataSource
         .list()
         .then(setDataSources)
+        .catch(() => {
+          // Ignore errors
+        })
+    }, [])
+
+    // ── Repo Picker ──
+
+    const [repoPickerOpen, setRepoPickerOpen] = useState(false)
+    const [repos, setRepos] = useState<RepoResponse[]>([])
+
+    // Fetch repos (unconditional like data source; allowedCategories only
+    // controls whether mentions are rendered as chips vs plain text)
+    useEffect(() => {
+      const client = getClient()
+      if (!client) return
+      client.repo
+        .list()
+        .then(setRepos)
         .catch(() => {
           // Ignore errors
         })
@@ -306,6 +328,19 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       editorRef.current?.insertDataSourceMention(item.id, item.label)
     }, [])
 
+    // ── Repo Picker ──
+
+    const repoPickerItems: PickerItem[] = repos.map((r) => ({
+      id: r.id,
+      label: r.id,
+      subtitle: r.description || undefined,
+      disabled: repoId ? r.id === repoId : false,
+    }))
+
+    const handleRepoPick = useCallback((item: PickerItem) => {
+      editorRef.current?.insertRepoMention(item.id)
+    }, [])
+
     // Expose insertMention for parent (task-input-bar Agent picker)
     useImperativeHandle(ref, () => ({
       insertMention: (agentId: string) => {
@@ -440,6 +475,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             >
               <Database size={20} />
             </button>
+            <button
+              type="button"
+              onClick={() => setRepoPickerOpen(true)}
+              disabled={actionDisabled}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
+              title="引用代码库"
+            >
+              <Code size={20} />
+            </button>
           </div>
           {children}
         </div>
@@ -452,6 +496,16 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           onSelect={handleDataSourcePick}
           onClose={() => setDataSourcePickerOpen(false)}
           emptyText="暂无数据源"
+        />
+
+        {/* Repo Picker */}
+        <PickerModal
+          visible={repoPickerOpen}
+          title="引用代码库"
+          items={repoPickerItems}
+          onSelect={handleRepoPick}
+          onClose={() => setRepoPickerOpen(false)}
+          emptyText="暂无代码库"
         />
       </div>
     )

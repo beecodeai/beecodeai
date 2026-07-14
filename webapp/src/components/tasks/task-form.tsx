@@ -204,7 +204,7 @@ export function TaskForm({
               attachments={attachments}
               onAttachmentsChange={setAttachments}
               disabled={submitting}
-              allowedCategories={['data-source']}
+              allowedCategories={['data-source', 'repo']}
               onUploadingChange={handleUploadingChange}
             />
           </div>

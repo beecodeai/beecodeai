@@ -44,6 +44,8 @@ interface TaskInputBarProps {
   stages?: StageConfig[]
   /** 任务当前阶段 */
   currentStage?: string | null
+  /** 任务所属代码库 ID（用于置灰当前代码库） */
+  repoId?: string
 }
 
 export function TaskInputBar({
@@ -62,6 +64,7 @@ export function TaskInputBar({
   agents = [],
   stages = [],
   currentStage = null,
+  repoId,
 }: TaskInputBarProps) {
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
@@ -266,7 +269,8 @@ export function TaskInputBar({
             attachments={attachments}
             onAttachmentsChange={handleAttachmentsChange}
             disabled={sending}
-            allowedCategories={['agent', 'data-source']}
+            allowedCategories={['agent', 'data-source', 'repo']}
+            repoId={repoId}
             onTriggerMention={() => setMentionPickerOpen(true)}
             onUploadingChange={handleUploadingChange}
           >
