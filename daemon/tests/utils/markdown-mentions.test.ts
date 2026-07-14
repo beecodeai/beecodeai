@@ -6,6 +6,7 @@ import {
   EXCLUDED_MENTION_AGENT_IDS,
   extractMentionedAgentIds,
   extractMentionedDataSourceIds,
+  extractMentionedRepoIds,
   extractMentionedTaskIds,
   extractMentions,
 } from '../../src/utils/markdown-mentions'
@@ -33,12 +34,22 @@ describe('extractMentions', () => {
   })
 
   it('handles empty content', () => {
-    expect(extractMentions('')).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
+    expect(extractMentions('')).toEqual({
+      agent_ids: [],
+      task_ids: [],
+      data_source_ids: [],
+      repo_ids: [],
+    })
   })
 
   it('handles content with no mentions', () => {
     const content = 'Hello world, no mentions here'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
+    expect(extractMentions(content)).toEqual({
+      agent_ids: [],
+      task_ids: [],
+      data_source_ids: [],
+      repo_ids: [],
+    })
   })
 
   it('ignores non-mention links', () => {
@@ -50,12 +61,22 @@ describe('extractMentions', () => {
 
   it('ignores mention links with unknown kind', () => {
     const content = '[x](mention://unknown/id)'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
+    expect(extractMentions(content)).toEqual({
+      agent_ids: [],
+      task_ids: [],
+      data_source_ids: [],
+      repo_ids: [],
+    })
   })
 
   it('ignores malformed mention URLs', () => {
     const content = '[x](mention://) [y](mention://agent/) [z](mention://task/)'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
+    expect(extractMentions(content)).toEqual({
+      agent_ids: [],
+      task_ids: [],
+      data_source_ids: [],
+      repo_ids: [],
+    })
   })
 
   it('extracts mentions nested in other elements', () => {
@@ -106,12 +127,22 @@ describe('extractMentions', () => {
 
   it('does not extract mentions inside fenced code blocks', () => {
     const content = '```\n[@agent-a](mention://agent/agent-a)\n```'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
+    expect(extractMentions(content)).toEqual({
+      agent_ids: [],
+      task_ids: [],
+      data_source_ids: [],
+      repo_ids: [],
+    })
   })
 
   it('does not extract mentions inside inline code', () => {
     const content = '`[@agent-a](mention://agent/agent-a)`'
-    expect(extractMentions(content)).toEqual({ agent_ids: [], task_ids: [], data_source_ids: [] })
+    expect(extractMentions(content)).toEqual({
+      agent_ids: [],
+      task_ids: [],
+      data_source_ids: [],
+      repo_ids: [],
+    })
   })
 })
 
@@ -149,6 +180,34 @@ describe('extractMentionedDataSourceIds', () => {
   it('returns empty array when no data-source mentioned', () => {
     const content = '[@agent](mention://agent/agent) [#task](mention://task/task)'
     expect(extractMentionedDataSourceIds(content)).toEqual([])
+  })
+})
+
+describe('extractMentionedRepoIds', () => {
+  it('returns repo ids from mentions', () => {
+    const content =
+      '参考 [@beecodeai](mention://repo/beecodeai) 和 [@other-repo](mention://repo/other-repo) 的代码'
+    expect(extractMentionedRepoIds(content)).toEqual(['beecodeai', 'other-repo'])
+  })
+
+  it('returns empty array when no repo mentioned', () => {
+    const content = '[@agent](mention://agent/agent) [#task](mention://task/task)'
+    expect(extractMentionedRepoIds(content)).toEqual([])
+  })
+
+  it('deduplicates repo ids', () => {
+    const content = '[@repo](mention://repo/repo) and [@repo](mention://repo/repo) again'
+    expect(extractMentionedRepoIds(content)).toEqual(['repo'])
+  })
+
+  it('extracts mentions from full extractMentions result', () => {
+    const content =
+      '[@agent](mention://agent/agent) [@repo](mention://repo/repo) [#task](mention://task/task) [@ds](mention://data-source/ds)'
+    const result = extractMentions(content)
+    expect(result.agent_ids).toEqual(['agent'])
+    expect(result.repo_ids).toEqual(['repo'])
+    expect(result.task_ids).toEqual(['task'])
+    expect(result.data_source_ids).toEqual(['ds'])
   })
 })
 

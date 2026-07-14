@@ -24,6 +24,8 @@ const WORKDIRS_DIR = 'workdirs'
 const SESSIONS_DIR = 'sessions'
 /** datasource 目录名（复合词用连字符） */
 const DATA_SOURCES_DIR = 'data-sources'
+/** 引用代码库目录名 */
+const REFERENCED_REPOS_DIR = 'referenced-repos'
 
 /**
  * 校验 id 安全：非空、不含路径分隔符、不是 . 或 .. 段。
@@ -79,6 +81,19 @@ export function taskDataSourceEnv(taskId: string, dataSourceId: string): string 
   assertSafeId(taskId, 'taskId')
   assertSafeId(dataSourceId, 'dataSourceId')
   return join(taskDataSourcesDir(taskId), `${dataSourceId}.env`)
+}
+
+/** 引用代码库目录：{beecodeaiDir}/tasks/{taskId}/referenced-repos */
+export function taskReferencedReposDir(taskId: string): string {
+  assertSafeId(taskId, 'taskId')
+  return join(tasksRoot(), taskId, REFERENCED_REPOS_DIR)
+}
+
+/** 单个引用代码库目录：{beecodeaiDir}/tasks/{taskId}/referenced-repos/{repoId} */
+export function taskReferencedRepoDir(taskId: string, repoId: string): string {
+  assertSafeId(taskId, 'taskId')
+  assertSafeId(repoId, 'repoId')
+  return join(taskReferencedReposDir(taskId), repoId)
 }
 
 /**

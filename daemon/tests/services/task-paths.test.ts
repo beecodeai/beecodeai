@@ -46,6 +46,16 @@ describe('task-paths 正向构造', () => {
     const { paths, dir } = await load()
     expect(paths.taskDataSourceEnv('t1', 'ds1')).toBe(`${dir}/tasks/t1/data-sources/ds1.env`)
   })
+
+  it('taskReferencedReposDir 返回 tasks/{taskId}/referenced-repos', async () => {
+    const { paths, dir } = await load()
+    expect(paths.taskReferencedReposDir('t1')).toBe(`${dir}/tasks/t1/referenced-repos`)
+  })
+
+  it('taskReferencedRepoDir 返回 tasks/{taskId}/referenced-repos/{repoId}', async () => {
+    const { paths, dir } = await load()
+    expect(paths.taskReferencedRepoDir('t1', 'r1')).toBe(`${dir}/tasks/t1/referenced-repos/r1`)
+  })
 })
 
 describe('task-paths 安全闸门（非法 id 抛错）', () => {
@@ -71,6 +81,21 @@ describe('task-paths 安全闸门（非法 id 抛错）', () => {
     for (const id of bad) {
       expect(() => paths.taskDataSourceEnv(id, 'ds1')).toThrow()
       expect(() => paths.taskDataSourceEnv('t1', id)).toThrow()
+    }
+  })
+
+  it('taskReferencedReposDir 拒绝非法 taskId', async () => {
+    const { paths } = await load()
+    for (const id of bad) {
+      expect(() => paths.taskReferencedReposDir(id)).toThrow()
+    }
+  })
+
+  it('taskReferencedRepoDir 拒绝非法 id', async () => {
+    const { paths } = await load()
+    for (const id of bad) {
+      expect(() => paths.taskReferencedRepoDir(id, 'r1')).toThrow()
+      expect(() => paths.taskReferencedRepoDir('t1', id)).toThrow()
     }
   })
 

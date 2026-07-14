@@ -1005,3 +1005,55 @@ describe('from-task 跨任务评论来源标识', () => {
     expect(out).toContain('from-task="task-a"')
   })
 })
+
+describe('formatBatch with ReferencedRepoContextMap', () => {
+  const repoContexts = {
+    'other-repo':
+      '<referenced-repo id="other-repo">\n  <path>/path</path>\n  <instructions>只读</instructions>\n</referenced-repo>',
+  }
+
+  it('event 含 repo mention 时追加节点', () => {
+    const event = {
+      id: 1,
+      task_id: 't1',
+      type: 'comment' as const,
+      author_id: 'agent-a',
+      author_type: 'agent' as const,
+      author_task_id: null,
+      created_at: 0,
+      content: '参考 [@other-repo](mention://repo/other-repo) 的代码',
+    }
+    const out = formatBatch([event], 'agent-a', undefined, repoContexts)
+    expect(out).toContain('<referenced-repo id="other-repo"')
+  })
+
+  it('无 mention 不追加节点', () => {
+    const event = {
+      id: 1,
+      task_id: 't1',
+      type: 'comment' as const,
+      author_id: 'agent-a',
+      author_type: 'agent' as const,
+      author_task_id: null,
+      created_at: 0,
+      content: 'hello world',
+    }
+    const out = formatBatch([event], 'agent-a', undefined, repoContexts)
+    expect(out).not.toContain('<referenced-repo')
+  })
+
+  it('repoContexts 未提供时不影响正常格式化', () => {
+    const event = {
+      id: 1,
+      task_id: 't1',
+      type: 'comment' as const,
+      author_id: 'agent-a',
+      author_type: 'agent' as const,
+      author_task_id: null,
+      created_at: 0,
+      content: '[@other-repo](mention://repo/other-repo)',
+    }
+    const out = formatBatch([event], 'agent-a')
+    expect(out).not.toContain('<referenced-repo')
+  })
+})
