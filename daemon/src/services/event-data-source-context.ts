@@ -80,16 +80,23 @@ export function buildDataSourceNodes(
 }
 
 /**
- * 构建 repo 关联数据源的 XML 上下文区块（与评论里临时 @ 的 data-source 节点格式一致）。
+ * 构建 data source 列表的 XML 上下文区块（与评论里临时 @ 的 data-source 节点格式一致）。
  *
- * 放在首个提示词的 `## 当前任务` header 之后，包裹在 `<repo-data-sources>` 容器内，
- * 让 Agent 清楚这些是「代码库默认可用、无需在任务中 @」的数据源。
+ * 放在首个提示词的 `## 当前任务` header 之后，包裹在指定的 XML 容器内。
  *
  * - 仅包含仍存在的 data source（被删的 id 通过 getDataSource 判空后跳过，无需级联删除）。
  * - 节点内容仍只暴露 instructions / env-file 路径 / env-vars 变量名，不含 env_text 值。
  * - 无有效数据源时返回空串。
+ *
+ * @param ids — data source ID 列表
+ * @param taskId — 所属任务 ID
+ * @param containerTag — XML 容器标签名（如 'repo-data-sources' / 'task-data-sources'）
  */
-export function buildRepoDataSourceSection(ids: string[], taskId: string): string {
+export function buildDataSourceSection(
+  ids: string[],
+  taskId: string,
+  containerTag: string,
+): string {
   if (!ids.length) return ''
   const db = getDatabase()
   const nodes = ids
@@ -107,5 +114,19 @@ export function buildRepoDataSourceSection(ids: string[], taskId: string): strin
     .filter((n): n is string => n !== null)
     .join('\n')
   if (!nodes) return ''
-  return `<repo-data-sources>\n${nodes}\n</repo-data-sources>`
+  return `<${containerTag}>\n${nodes}\n</${containerTag}>`
+}
+
+/**
+ * 构建 repo 关联数据源的 XML 上下文区块（与评论里临时 @ 的 data-source 节点格式一致）。
+ *
+ * 放在首个提示词的 `## 当前任务` header 之后，包裹在 `<repo-data-sources>` 容器内，
+ * 让 Agent 清楚这些是「代码库默认可用、无需在任务中 @」的数据源。
+ *
+ * - 仅包含仍存在的 data source（被删的 id 通过 getDataSource 判空后跳过，无需级联删除）。
+ * - 节点内容仍只暴露 instructions / env-file 路径 / env-vars 变量名，不含 env_text 值。
+ * - 无有效数据源时返回空串。
+ */
+export function buildRepoDataSourceSection(ids: string[], taskId: string): string {
+  return buildDataSourceSection(ids, taskId, 'repo-data-sources')
 }

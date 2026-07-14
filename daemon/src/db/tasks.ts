@@ -5,6 +5,7 @@
  * agentIds 存储为 JSON 数组字符串，读取时解析。
  */
 import { and, desc, eq, isNotNull, lte, sql } from 'drizzle-orm'
+import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import type { DrizzleDb } from './database'
 import { tasks } from './schema'
 import { parseJsonArray } from './utils'
@@ -31,6 +32,10 @@ export interface TaskRow {
   stage: string | null
   /** 暂停的 agent ID 列表。与 agent_ids 互斥 */
   paused_agent_ids: string[]
+  /** 任务引用的 data source ID 列表（从 markdown mention 解析投影，去重） */
+  data_source_ids: string[]
+  /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
+  referenced_repo_ids: string[]
 }
 
 /** drizzle 查询结果行类型 */
@@ -54,6 +59,8 @@ type TaskDbRow = {
   nextRunAt: number | null
   stage: string | null
   pausedAgentIds: string
+  dataSourceIds: string
+  referencedRepoIds: string
 }
 
 /** 将 drizzle 查询结果映射为 TaskRow（snake_case + 解析 JSON） */
@@ -78,6 +85,8 @@ function toTaskRow(row: TaskDbRow): TaskRow {
     next_run_at: row.nextRunAt ?? null,
     stage: row.stage ?? null,
     paused_agent_ids: parseJsonArray(row.pausedAgentIds),
+    data_source_ids: parseJsonArray(row.dataSourceIds),
+    referenced_repo_ids: parseJsonArray(row.referencedRepoIds),
   }
 }
 
@@ -129,6 +138,8 @@ interface CreateTaskData {
   dtstart?: number | null
   recurring_agent_ids?: string[]
   next_run_at?: number | null
+  data_source_ids?: string[]
+  referenced_repo_ids?: string[]
 }
 
 /**
@@ -140,6 +151,13 @@ interface CreateTaskData {
  */
 export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
   const now = Date.now()
+
+  // 从 description 解析资源 mention 作为默认投影。
+  // 显式传值覆盖默认（用于复制语义等需要精确控制的场景），
+  // 未传值时自动解析确保 task-copy / task-recurring 等路径不丢失投影。
+  const desc = data.description
+  const dataSourceIds = data.data_source_ids ?? (desc ? extractMentionedDataSourceIds(desc) : [])
+  const referencedRepoIds = data.referenced_repo_ids ?? (desc ? extractMentionedRepoIds(desc) : [])
 
   return db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb
@@ -176,6 +194,8 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
         nextRunAt: data.next_run_at ?? null,
         stage: null,
         pausedAgentIds: '[]',
+        dataSourceIds: JSON.stringify(dataSourceIds),
+        referencedRepoIds: JSON.stringify(referencedRepoIds),
       })
       .run()
 
@@ -191,6 +211,8 @@ interface UpdateTaskData {
   dtstart?: number | null
   recurringAgentIds?: string[]
   nextRunAt?: number | null
+  dataSourceIds?: string[]
+  referencedRepoIds?: string[]
 }
 
 export function updateTask(db: DrizzleDb, id: string, data: UpdateTaskData): TaskRow | undefined {
@@ -208,6 +230,9 @@ export function updateTask(db: DrizzleDb, id: string, data: UpdateTaskData): Tas
   if (data.recurringAgentIds !== undefined)
     sets.recurringAgentIds = JSON.stringify(data.recurringAgentIds)
   if (data.nextRunAt !== undefined) sets.nextRunAt = data.nextRunAt
+  if (data.dataSourceIds !== undefined) sets.dataSourceIds = JSON.stringify(data.dataSourceIds)
+  if (data.referencedRepoIds !== undefined)
+    sets.referencedRepoIds = JSON.stringify(data.referencedRepoIds)
 
   db.update(tasks).set(sets).where(eq(tasks.id, id)).run()
   return getTask(db, id)

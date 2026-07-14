@@ -9,10 +9,16 @@
  * 模式与 event-data-source-context.ts 完全对齐。
  */
 
+import { existsSync } from 'node:fs'
+import { getDatabase } from '../db/database'
+import { getRepo } from '../db/repos'
+import { getTask } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { cdata, escapeAttr } from './event-formatter'
 import type { ReferencedRepoResult } from './referenced-repo-cloner'
+import { taskReferencedRepoDir } from './task-paths'
+import { expandTilde } from './workdir'
 
 /** 预计算的引用代码库上下文，供 formatBatch 注入 */
 export type ReferencedRepoContextMap = Record<string, string>
@@ -68,4 +74,70 @@ export function buildReferencedRepoNodes(
     .filter((id) => repoContexts[id])
     .map((id) => repoContexts[id])
     .join('\n')
+}
+
+/**
+ * 从 repo ID 列表直接构建 referenced-repo 上下文节点（不依赖事件扫描）。
+ *
+ * 用于首提示中注入任务级 referenced_repo_ids 投影字段，
+ * 与 event-consumer 的 buildReferencedRepoContextMap 逻辑一致但以 ID 列表为输入。
+ *
+ * - 自引用（与任务所属 repo 相同）跳过
+ * - local_path：直接用本地路径
+ * - git（有 git_url）：查 clone 目录是否存在
+ * - git（无 git_url）：返回 error
+ * - repo 不存在：跳过
+ *
+ * @returns XML 节点字符串；无有效节点时返回空串
+ */
+export function buildReferencedRepoSectionFromIds(repoIds: string[], taskId: string): string {
+  if (!repoIds.length) return ''
+
+  const db = getDatabase()
+  const task = getTask(db, taskId)
+  const taskRepoId = task?.repo_id ?? ''
+
+  const nodes = repoIds
+    .filter((id) => id !== taskRepoId) // 自引用跳过
+    .map((id) => {
+      const repo = getRepo(db, id)
+      if (!repo) return null
+
+      let result: ReferencedRepoResult
+
+      if (repo.repo_type === 'local_path' && repo.local_path) {
+        const expanded = expandTilde(repo.local_path)
+        result = {
+          repoId: id,
+          path: existsSync(expanded) ? expanded : null,
+          error: existsSync(expanded) ? null : `引用代码库 "${id}" 的本地路径不存在: ${expanded}`,
+          repo,
+        }
+      } else if (repo.repo_type === 'git') {
+        if (!repo.git_url) {
+          result = {
+            repoId: id,
+            path: null,
+            error: `引用代码库 "${id}" 未配置 git_url，无法克隆`,
+            repo,
+          }
+        } else {
+          const targetDir = taskReferencedRepoDir(taskId, id)
+          result = {
+            repoId: id,
+            path: existsSync(targetDir) ? targetDir : null,
+            error: existsSync(targetDir) ? null : '代码库尚未克隆完成',
+            repo,
+          }
+        }
+      } else {
+        return null
+      }
+
+      return formatReferencedRepoContext(result)
+    })
+    .filter((n): n is string => n !== null)
+    .join('\n')
+
+  return nodes
 }

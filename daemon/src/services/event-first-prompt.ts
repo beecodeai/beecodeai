@@ -10,15 +10,26 @@
  */
 import type { TaskRow } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
-import { buildRepoDataSourceSection, type DataSourceContextMap } from './event-data-source-context'
+import {
+  buildDataSourceSection,
+  buildRepoDataSourceSection,
+  type DataSourceContextMap,
+} from './event-data-source-context'
 import { formatBatch } from './event-formatter'
-import type { ReferencedRepoContextMap } from './event-referenced-repo-context'
+import {
+  buildReferencedRepoSectionFromIds,
+  type ReferencedRepoContextMap,
+} from './event-referenced-repo-context'
 
 export interface FirstPromptContext {
   task: Pick<TaskRow, 'id' | 'title'> &
     Partial<Pick<TaskRow, 'stage' | 'is_recurring' | 'recurrence_rule' | 'description'>>
   /** repo 关联的数据源 ID 列表（无需在任务中 @ 即默认可用） */
   repoDataSourceIds?: string[]
+  /** 任务级 data source ID 列表（从 markdown mention 投影到 tasks.data_source_ids） */
+  taskDataSourceIds?: string[]
+  /** 任务级 referenced repo ID 列表（从 markdown mention 投影到 tasks.referenced_repo_ids） */
+  taskReferencedRepoIds?: string[]
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
 }
@@ -110,12 +121,28 @@ export function buildFirstPrompt(
 
   // repo 关联数据源：与评论临时 @ 的 data-source 节点格式一致，包裹在 <repo-data-sources> 容器内
   const repoDsSection = buildRepoDataSourceSection(ctx.repoDataSourceIds ?? [], task.id)
+  // 任务级 data source（从 markdown mention 投影），包裹在 <task-data-sources> 内
+  const taskDsSection = buildDataSourceSection(
+    ctx.taskDataSourceIds ?? [],
+    task.id,
+    'task-data-sources',
+  )
+
+  // 任务级 referenced repo（从 markdown mention 投影），用于首提示告知 Agent 可用代码库路径
+  const taskRefReposSection = buildReferencedRepoSectionFromIds(
+    ctx.taskReferencedRepoIds ?? [],
+    task.id,
+  )
+
+  const extraSections = [repoDsSection, taskDsSection, taskRefReposSection]
+    .filter(Boolean)
+    .join('\n')
 
   const eventsText = formatBatch(events, selfAgentId, dsContexts, repoContexts)
   if (eventsText) {
-    return repoDsSection
-      ? `${header}\n\n${repoDsSection}\n\n---\n\n${eventsText}`
+    return extraSections
+      ? `${header}\n\n${extraSections}\n\n---\n\n${eventsText}`
       : `${header}\n\n---\n\n${eventsText}`
   }
-  return repoDsSection ? `${header}\n\n${repoDsSection}` : header
+  return extraSections ? `${header}\n\n${extraSections}` : header
 }

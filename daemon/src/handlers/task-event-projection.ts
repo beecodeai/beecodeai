@@ -4,18 +4,51 @@
  * 纯函数，不依赖数据库或外部模块，仅依赖 TaskEvent 类型。
  */
 import type { TaskEvent } from '../schemas/task-events'
+import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
+
+/**
+ * 从事件 content 中提取 data-source 和 repo mention，去重合并到现有投影字段。
+ *
+ * 所有携带评论正文的事件（comment / stage_changed）共用此逻辑，
+ * 避免 comment create --stage ... 路径漏掉资源投影。
+ */
+function mergeResourceMentions(
+  content: string | undefined,
+  task: { dataSourceIds?: string | null; referencedRepoIds?: string | null },
+): Record<string, unknown> {
+  if (!content) return {}
+
+  const currentDsIds = JSON.parse(task.dataSourceIds ?? '[]') as string[]
+  const currentRepoIds = JSON.parse(task.referencedRepoIds ?? '[]') as string[]
+  const newDsIds = extractMentionedDataSourceIds(content)
+  const newRepoIds = extractMentionedRepoIds(content)
+
+  const patch: Record<string, unknown> = {}
+  if (newDsIds.length > 0) {
+    patch.dataSourceIds = JSON.stringify([...new Set([...currentDsIds, ...newDsIds])])
+  }
+  if (newRepoIds.length > 0) {
+    patch.referencedRepoIds = JSON.stringify([...new Set([...currentRepoIds, ...newRepoIds])])
+  }
+  return patch
+}
+
+/** 事件投影使用的 task 状态快照类型 */
+export type TaskProjectionState = {
+  id: string
+  agentIds: string
+  pausedAgentIds?: string | null
+  relatedIds?: string | null
+  dataSourceIds?: string | null
+  referencedRepoIds?: string | null
+}
 
 /**
  * 应用事件到 Task（投影逻辑）
  */
 export function applyEventToTask(
   event: TaskEvent,
-  task: {
-    id: string
-    agentIds: string
-    pausedAgentIds?: string | null
-    relatedIds?: string | null
-  },
+  task: TaskProjectionState,
 ): Record<string, unknown> {
   const base = {
     updatedAt: event.created_at,
@@ -103,9 +136,10 @@ export function applyEventToTask(
         closedAt: null,
       }
 
-    case 'comment':
-      // Comment 不修改 Task 状态，只更新 lastEventId
-      return base
+    case 'comment': {
+      // 从评论 content 中提取 data-source 和 repo mention，去重合并投影到 tasks 表
+      return { ...base, ...mergeResourceMentions((event as { content?: string }).content, task) }
+    }
 
     case 'tasks_linked': {
       const relatedIds = JSON.parse(task.relatedIds ?? '[]') as string[]
@@ -132,6 +166,8 @@ export function applyEventToTask(
         // add 时同步从 paused 清理，保证互斥
         result.pausedAgentIds = JSON.stringify(pausedIds.filter((id) => !addSet.has(id)))
       }
+      // stage_changed 可能带评论正文（comment create --stage ...），复用同一投影逻辑
+      Object.assign(result, mergeResourceMentions(event.content, task))
       return result
     }
 
