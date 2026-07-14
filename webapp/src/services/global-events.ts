@@ -13,7 +13,7 @@
 
 import type { GlobalStreamEvent, SessionRow, TaskResponse } from '@/lib/schemas/index.js'
 import { getClient } from '@/services/agent-client.js'
-import { subscribeAndLoadEvents } from '@/services/app-init.js'
+import { subscribeAndLoadEvents, unsubscribeAndCleanupTask } from '@/services/app-init.js'
 import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store.js'
 import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
@@ -62,22 +62,27 @@ function handleTaskCreated(task: TaskResponse | undefined): void {
   void subscribeAndLoadEvents(task.id)
 }
 
-/** task.updated 全局通知：用快照覆盖本地 TaskConfig，检测 reopen 自动订阅 */
+/** task.updated 全局通知：快照覆盖 + 检测 reopen/close 自动管理订阅 */
 function handleTaskUpdated(task: TaskResponse | undefined): void {
   if (!task?.id) {
     console.warn('[GlobalEvents] task.updated missing task')
     return
   }
 
-  // 检测状态变化：closed → open（reopen）
+  // 先读旧 status（必须在 addTaskFromApi 覆盖前）
   const oldTask = useTaskStore.getState().tasks[task.id]
   const wasClosed = oldTask?.status === 'closed'
 
   useTaskStore.getState().addTaskFromApi(task)
 
-  // 如果 task 从 closed 变为 open → 自动订阅（跨设备 reopen 感知）
+  // closed → open（reopen）：自动订阅
   if (wasClosed && task.status === 'open') {
     void subscribeAndLoadEvents(task.id)
+  }
+
+  // open → closed（close）：退订释放资源
+  if (!wasClosed && task.status === 'closed' && subscriptionRegistry.hasTask(task.id)) {
+    void unsubscribeAndCleanupTask(task.id)
   }
 }
 

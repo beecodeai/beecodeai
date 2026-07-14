@@ -30,12 +30,14 @@ const taskStoreMock = {
 const subscriptionRegistryMock = {
   hasTask: vi.fn(() => false),
   registerTask: vi.fn(),
+  unregisterTask: vi.fn(),
   unregisterSession: vi.fn(),
 }
 
 // mock getClient 返回模拟 client
 const clientMock = {
   subscribeTask: vi.fn().mockResolvedValue({ firstAvailableEventId: 0 }),
+  unsubscribeTask: vi.fn().mockResolvedValue(undefined),
   task: {
     getEvents: vi.fn().mockResolvedValue([]),
   },
@@ -90,9 +92,12 @@ beforeEach(() => {
   subscriptionRegistryMock.hasTask.mockClear()
   subscriptionRegistryMock.hasTask.mockReturnValue(false)
   subscriptionRegistryMock.registerTask.mockClear()
+  subscriptionRegistryMock.unregisterTask.mockClear()
   subscriptionRegistryMock.unregisterSession.mockClear()
   clientMock.subscribeTask.mockClear()
   clientMock.subscribeTask.mockResolvedValue({ firstAvailableEventId: 0 })
+  clientMock.unsubscribeTask.mockClear()
+  clientMock.unsubscribeTask.mockResolvedValue(undefined)
   clientMock.task.getEvents.mockClear()
   clientMock.task.getEvents.mockResolvedValue([])
   clientMock.session.getMessages.mockClear()
@@ -228,6 +233,34 @@ describe('handleGlobalEvent', () => {
     // 已在 registry → 不重复订阅
     expect(clientMock.subscribeTask).not.toHaveBeenCalled()
     expect(clientMock.task.getEvents).not.toHaveBeenCalled()
+  })
+
+  it('task.updated open→closed 触发退订', async () => {
+    const { handleGlobalEvent } = await import('@/services/global-events.js')
+    // store 中任务当前是 open
+    taskStoreMock.tasks['task-to-close'] = { status: 'open' }
+    subscriptionRegistryMock.hasTask.mockReturnValue(true)
+    const task = {
+      id: 'task-to-close',
+      num: 1,
+      repo_id: 'repo-1',
+      title: 'closing',
+      description: '',
+      status: 'closed' as const,
+      agent_ids: [],
+      last_event_id: null,
+      parent_id: null,
+      related_ids: [],
+      created_at: 1,
+      updated_at: 100,
+      closed_at: 100,
+    }
+    handleGlobalEvent({ type: 'task.updated', task })
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(taskStoreMock.addTaskFromApi).toHaveBeenCalledWith(task)
+    expect(clientMock.unsubscribeTask).toHaveBeenCalledWith('task-to-close')
+    expect(subscriptionRegistryMock.unregisterTask).toHaveBeenCalledWith('task-to-close')
   })
 
   it('task.updated 缺 task 字段时跳过但不抛错', async () => {

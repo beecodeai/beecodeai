@@ -60,6 +60,22 @@ export async function subscribeAndLoadEvents(taskId: string): Promise<number | n
   }
 }
 
+/**
+ * 取消订阅单个 task + 从 registry 移除。
+ *
+ * 供 handleTaskUpdated（open→closed 检测）/ closeTask action 等路径复用。
+ */
+export async function unsubscribeAndCleanupTask(taskId: string): Promise<void> {
+  const client = getClient()
+  if (!client) return
+  try {
+    await client.unsubscribeTask(taskId)
+    subscriptionRegistry.unregisterTask(taskId)
+  } catch (err) {
+    console.warn(`unsubscribeAndCleanupTask: ${taskId} failed`, err)
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 初始化
 // ---------------------------------------------------------------------------
