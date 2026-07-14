@@ -12,6 +12,9 @@ vi.mock('../../src/db/sessions.js', () => ({
   updateConsumedEventId: vi.fn(),
   getLastConsumedEventId: vi.fn(() => 0),
 }))
+vi.mock('../../src/db/tasks.js', () => ({
+  getTask: vi.fn(() => ({ id: 'repo1_1', repo_id: 'repo1', title: 'T' })),
+}))
 
 import { getLastConsumedEventId, updateConsumedEventId } from '../../src/db/sessions'
 import type { TaskEvent } from '../../src/schemas/task-events'

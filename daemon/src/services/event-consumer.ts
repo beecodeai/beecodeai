@@ -25,6 +25,7 @@ import { getDataSource } from '../db/data-sources'
 import { getDatabase } from '../db/database'
 import { getRepo } from '../db/repos'
 import { getLastConsumedEventId, updateConsumedEventId } from '../db/sessions'
+import { getTask } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
@@ -36,6 +37,7 @@ import {
   type ReferencedRepoContextMap,
 } from './event-referenced-repo-context'
 import { taskReferencedRepoDir } from './task-paths'
+import { expandTilde } from './workdir'
 
 /** consumeEvents 产出的一批事件 */
 export interface EventBatch {
@@ -102,14 +104,19 @@ function buildDataSourceContextMap(events: TaskEvent[], taskId: string): DataSou
  * 从一批事件中提取所有 repo mention，构建 ReferencedRepoContextMap。
  * 每个 repo 的节点只生成一次（去重）。
  *
- * 仅生成已成功克隆到任务目录的 repo 的上下文（目录存在才有内容可读）。
- * repo 不存在、自引用、克隆失败已在 handleCommentCreate 阶段处理，这里只管查目录。
+ * 按 repo 类型正确解析路径，不与 handleCommentCreate 的克隆逻辑重复判断：
+ * - local_path：直接用 repo.local_path（展开 ~），不查 clone 目录
+ * - 自引用（与任务所属 repo 相同）：跳过（Agent 就在那个 repo 里工作）
+ * - git（有 git_url）：查 clone 目录是否存在
+ * - git（无 git_url）：无法 clone，返回 error
+ * - repo 不存在：跳过
  */
 function buildReferencedRepoContextMap(
   events: TaskEvent[],
   taskId: string,
 ): ReferencedRepoContextMap {
   const db = getDatabase()
+
   const repoIds = new Set<string>()
   for (const event of events) {
     const content = (event as { content?: string }).content
@@ -119,17 +126,48 @@ function buildReferencedRepoContextMap(
       }
     }
   }
+  if (repoIds.size === 0) return {}
+
+  const task = getTask(db, taskId)
+  const taskRepoId = task?.repo_id ?? ''
+
   const map: ReferencedRepoContextMap = {}
   for (const id of repoIds) {
+    // 自引用跳过（Agent 已在当前 repo 工作）
+    if (id === taskRepoId) continue
+
     const repo = getRepo(db, id)
     if (!repo) continue
-    const targetDir = taskReferencedRepoDir(taskId, id)
-    map[id] = formatReferencedRepoContext({
-      repoId: id,
-      path: existsSync(targetDir) ? targetDir : null,
-      error: existsSync(targetDir) ? null : '代码库尚未克隆完成',
-      repo,
-    })
+
+    if (repo.repo_type === 'local_path' && repo.local_path) {
+      // local_path：直接用本地路径
+      const expanded = expandTilde(repo.local_path)
+      map[id] = formatReferencedRepoContext({
+        repoId: id,
+        path: existsSync(expanded) ? expanded : null,
+        error: existsSync(expanded) ? null : `引用代码库 "${id}" 的本地路径不存在: ${expanded}`,
+        repo,
+      })
+    } else if (repo.repo_type === 'git') {
+      if (!repo.git_url) {
+        // git 类型但无 git_url：无法使用
+        map[id] = formatReferencedRepoContext({
+          repoId: id,
+          path: null,
+          error: `引用代码库 "${id}" 未配置 git_url，无法克隆`,
+          repo,
+        })
+      } else {
+        // 正常 git 类型：查 clone 目录
+        const targetDir = taskReferencedRepoDir(taskId, id)
+        map[id] = formatReferencedRepoContext({
+          repoId: id,
+          path: existsSync(targetDir) ? targetDir : null,
+          error: existsSync(targetDir) ? null : '代码库尚未克隆完成',
+          repo,
+        })
+      }
+    }
   }
   return map
 }
