@@ -109,13 +109,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     // ── Repo Picker ──
 
-    const showRepoPicker = !allowedCategories || allowedCategories.includes('repo')
     const [repoPickerOpen, setRepoPickerOpen] = useState(false)
     const [repos, setRepos] = useState<RepoResponse[]>([])
 
-    // Fetch repos only when repo category is allowed
+    // Fetch repos (unconditional like data source; allowedCategories only
+    // controls whether mentions are rendered as chips vs plain text)
     useEffect(() => {
-      if (!showRepoPicker) return
       const client = getClient()
       if (!client) return
       client.repo
@@ -124,7 +123,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         .catch(() => {
           // Ignore errors
         })
-    }, [showRepoPicker])
+    }, [])
 
     // ── Upload ──
 
@@ -476,17 +475,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             >
               <Database size={20} />
             </button>
-            {showRepoPicker && (
-              <button
-                type="button"
-                onClick={() => setRepoPickerOpen(true)}
-                disabled={actionDisabled}
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-                title="引用代码库"
-              >
-                <Code size={20} />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setRepoPickerOpen(true)}
+              disabled={actionDisabled}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
+              title="引用代码库"
+            >
+              <Code size={20} />
+            </button>
           </div>
           {children}
         </div>
@@ -501,17 +498,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           emptyText="暂无数据源"
         />
 
-        {/* Repo Picker — only when repo category is allowed */}
-        {showRepoPicker && (
-          <PickerModal
-            visible={repoPickerOpen}
-            title="引用代码库"
-            items={repoPickerItems}
-            onSelect={handleRepoPick}
-            onClose={() => setRepoPickerOpen(false)}
-            emptyText="暂无代码库"
-          />
-        )}
+        {/* Repo Picker */}
+        <PickerModal
+          visible={repoPickerOpen}
+          title="引用代码库"
+          items={repoPickerItems}
+          onSelect={handleRepoPick}
+          onClose={() => setRepoPickerOpen(false)}
+          emptyText="暂无代码库"
+        />
       </div>
     )
   },
