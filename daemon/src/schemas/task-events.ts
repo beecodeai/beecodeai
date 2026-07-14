@@ -28,8 +28,6 @@ export interface TaskCreatedEvent {
   // repo_id 不持久化（不可变字段），listTaskEvents 时从 tasks 表查回填
   title: string
   repo_id: string
-  /** 已废弃：描述不再双写到事件，改为从 TaskConfig.description 读取。保留字段仅为兼容历史数据。 */
-  content?: string
 }
 
 export interface AgentsUpdatedEvent {
