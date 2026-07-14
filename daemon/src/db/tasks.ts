@@ -5,6 +5,7 @@
  * agentIds 存储为 JSON 数组字符串，读取时解析。
  */
 import { and, desc, eq, isNotNull, lte, sql } from 'drizzle-orm'
+import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import type { DrizzleDb } from './database'
 import { tasks } from './schema'
 import { parseJsonArray } from './utils'
@@ -151,6 +152,13 @@ interface CreateTaskData {
 export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
   const now = Date.now()
 
+  // 从 description 解析资源 mention 作为默认投影。
+  // 显式传值覆盖默认（用于复制语义等需要精确控制的场景），
+  // 未传值时自动解析确保 task-copy / task-recurring 等路径不丢失投影。
+  const desc = data.description
+  const dataSourceIds = data.data_source_ids ?? (desc ? extractMentionedDataSourceIds(desc) : [])
+  const referencedRepoIds = data.referenced_repo_ids ?? (desc ? extractMentionedRepoIds(desc) : [])
+
   return db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb
 
@@ -186,8 +194,8 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
         nextRunAt: data.next_run_at ?? null,
         stage: null,
         pausedAgentIds: '[]',
-        dataSourceIds: JSON.stringify(data.data_source_ids ?? []),
-        referencedRepoIds: JSON.stringify(data.referenced_repo_ids ?? []),
+        dataSourceIds: JSON.stringify(dataSourceIds),
+        referencedRepoIds: JSON.stringify(referencedRepoIds),
       })
       .run()
 
