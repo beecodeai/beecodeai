@@ -845,6 +845,9 @@ describe('handleTaskClose', () => {
       expect.objectContaining({ type: 'task_closed' }),
       expect.anything(),
     )
+    expect(broadcastTaskUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'repo1_1', status: 'closed' }),
+    )
   })
 
   it('closes active sessions when closing task (DB update delegated to onSessionClosed callback)', async () => {
@@ -936,6 +939,9 @@ describe('handleTaskReopen', () => {
     })) as TaskRow
     expect(r.status).toBe('open')
     expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'task_reopened' }))
+    expect(broadcastTaskUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'repo1_1', status: 'open' }),
+    )
   })
 })
 

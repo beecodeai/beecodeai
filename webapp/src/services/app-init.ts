@@ -68,6 +68,8 @@ export async function subscribeAndLoadEvents(taskId: string): Promise<number | n
 export async function unsubscribeAndCleanupTask(taskId: string): Promise<void> {
   const client = getClient()
   if (!client) return
+  // 幂等：已退订跳过
+  if (!subscriptionRegistry.hasTask(taskId)) return
   try {
     await client.unsubscribeTask(taskId)
     subscriptionRegistry.unregisterTask(taskId)
