@@ -202,6 +202,7 @@ ${repoSection}
 - \`beecodeai model-provider list|get|create|update\` — 模型供应商管理
 - \`beecodeai collection list|get|create|update\` — 清单管理
 - \`beecodeai runtime list-models --runtime-type <type>\` — Runtime 内置模型
+- \`beecodeai daemon status|resource [--json]\` — 查看 daemon 状态/资源
 
 ### 重负载执行
 
