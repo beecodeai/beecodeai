@@ -7,6 +7,7 @@
 import { Check, Copy, Pause, Pencil, Play, UserMinus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { useClipboard } from '@/hooks/use-clipboard'
@@ -55,14 +56,10 @@ export function TaskDetailSheet({
 
   const hasAnyAgent = task.agentIds.length > 0 || task.pausedAgentIds.length > 0
 
-  // 统计：评论数（含 stage_changed/task_created 的 content）、事件数
+  // 统计：评论数（含 stage_changed 的 auto_comment）、事件数
   const commentCount = eventLogs.filter((e) => {
     if (e.type === 'comment') return true
-    if (
-      (e.type === 'stage_changed' || e.type === 'task_created') &&
-      (e as { content?: string }).content
-    )
-      return true
+    if (e.type === 'stage_changed' && (e as { content?: string }).content) return true
     return false
   }).length
   const eventCount = eventLogs.length
@@ -124,6 +121,17 @@ export function TaskDetailSheet({
           <div>
             <p className="text-[16px] text-slate-900 leading-snug font-medium">{task.title}</p>
           </div>
+
+          {/* 任务描述（截断展示，最大高度 120px） */}
+          {task.description && (
+            <div className="max-h-[120px] overflow-hidden text-[14px]">
+              <MarkdownRenderer
+                content={task.description}
+                className="text-[14px] leading-relaxed"
+                enableImagePreview={false}
+              />
+            </div>
+          )}
 
           {/* 任务 ID + 复制 */}
           <div className="flex items-center gap-2">

@@ -66,21 +66,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('title="a &lt; b &gt; c &amp; d"')
     })
 
-    it('有 content 时输出带 CDATA 的标签', () => {
-      const event = makeEvent({
-        type: 'task_created',
-        author_id: 'boss',
-        title: '新任务',
-        repo_id: 'repo1',
-        content: '这是任务描述',
-      })
-      const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toBe(
-        `<task-created author="boss" title="新任务" repo="repo1" time="${BASE_TIME_STR}"><![CDATA[这是任务描述]]></task-created>`,
-      )
-    })
-
-    it('无 content 时输出自闭合标签', () => {
+    it('始终输出自闭合标签（描述是任务状态，不通过事件传递）', () => {
       const event = makeEvent({
         type: 'task_created',
         author_id: 'boss',

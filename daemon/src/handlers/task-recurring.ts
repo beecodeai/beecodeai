@@ -61,7 +61,7 @@ export function createNextRecurringInstance(
     next_run_at: task.next_run_at,
   })
 
-  // 2. task_created 事件（系统自动创建，author 为 system；模板 description 写入 content）
+  // 2. task_created 事件（description 不写入事件——是任务状态从 TaskConfig 读）
   const createdEvent: TaskEvent = {
     id: 0,
     task_id: newTask.id,
@@ -72,7 +72,6 @@ export function createNextRecurringInstance(
     created_at: createdAt + 1,
     title: newTask.title,
     repo_id: newTask.repo_id,
-    ...(task.description ? { content: task.description } : {}),
   }
   eventsToBroadcast.push(handleTaskEventSync(createdEvent, tx))
 

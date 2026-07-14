@@ -26,8 +26,6 @@ export interface TaskCreatedEvent {
   // 操作数
   title: string
   repo_id: string
-  /** 任务描述（合并自 description → comment 事件） */
-  content?: string
 }
 
 export interface AgentsUpdatedEvent {

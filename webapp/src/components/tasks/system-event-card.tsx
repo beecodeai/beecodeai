@@ -4,7 +4,8 @@
  * 渲染非 comment 的 Task 事件（stage_changed, agents_updated 等）。
  * 紧凑、居中、灰色样式，区别于 CommentCard 的卡片式布局。
  *
- * 对于有 content 的事件（task_created、stage_changed），使用 CommentCard 展示内容。
+ * 对于有 content 的事件（stage_changed），使用 CommentCard 展示内容。
+ * 注意：task_created 事件不在详情页展示（描述从 TaskConfig.description 直接渲染）。
  */
 
 import { memo, useMemo } from 'react'
@@ -59,8 +60,6 @@ function formatEventText(
       return '重新打开了任务'
     case 'tasks_linked':
       return `关联了 Task #${event.related_task_id}`
-    case 'task_created':
-      return `创建了任务: ${event.title}`
     default:
       return ''
   }
@@ -83,11 +82,9 @@ export const SystemEventCard = memo(function SystemEventCard({
   const text = formatEventText(event, getAgentName, getStageName)
   if (!text) return null
 
-  // stage_changed / task_created 的 content（auto_comment / 任务描述）使用 CommentCard 展示
+  // stage_changed 的 content（auto_comment）使用 CommentCard 展示
   const content =
-    event.type === 'stage_changed' || event.type === 'task_created'
-      ? (event as { content?: string }).content
-      : undefined
+    event.type === 'stage_changed' ? (event as { content?: string }).content : undefined
 
   // 构造 CommentEvent 对象用于 CommentCard 展示
   const contentAsComment: CommentEvent | null = content

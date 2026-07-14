@@ -148,16 +148,7 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
 
   switch (event.type) {
     case 'task_created': {
-      const attrs = [
-        `author="${author}"`,
-        `title="${escapeAttr(event.title)}"`,
-        `repo="${escapeAttr(event.repo_id)}"`,
-        `time="${escapeAttr(time)}"`,
-      ]
-      if (event.content) {
-        return `<task-created ${attrs.join(' ')}>${cdata(event.content)}</task-created>${buildAttachmentPathsNode(event.content)}`
-      }
-      return `<task-created ${attrs.join(' ')} />`
+      return `<task-created author="${author}" title="${escapeAttr(event.title)}" repo="${escapeAttr(event.repo_id)}" time="${escapeAttr(time)}" />`
     }
 
     case 'agents_updated': {

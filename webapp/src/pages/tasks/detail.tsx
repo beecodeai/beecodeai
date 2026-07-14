@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import type { VirtuosoHandle } from 'react-virtuoso'
 import { Virtuoso } from 'react-virtuoso'
+import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
 import { CommentCard } from '@/components/tasks/comment-card'
@@ -80,7 +81,7 @@ export function TaskDetail() {
   // 事件数据
   const allEvents = useMemo(() => eventLogs[id ?? ''] ?? [], [eventLogs, id])
   const displayEvents = useMemo(
-    () => allEvents.filter((e) => e.type !== 'task_created' || (e as { content?: string }).content),
+    () => allEvents.filter((e) => e.type !== 'task_created'),
     [allEvents],
   )
   const heightEstimates = useMemo(() => estimateEventHeights(displayEvents), [displayEvents])
@@ -164,6 +165,18 @@ export function TaskDetail() {
       <PageLayout className="bg-muted/30">
         <TaskDetailHeader task={task} onClick={() => setDetailSheetOpen(true)} />
         <AgentButtonRow taskId={id ?? ''} onAgentClick={handleAgentClick} />
+
+        {/* 任务描述（仅非空时展示） */}
+        {task.description && (
+          <div className="px-4 py-3 border-b border-slate-100 bg-white">
+            <MarkdownRenderer
+              content={task.description}
+              className="text-[15px] leading-relaxed"
+              enableImagePreview
+              onMentionClick={handleMentionClick}
+            />
+          </div>
+        )}
 
         <Virtuoso
           ref={virtuosoRef}
