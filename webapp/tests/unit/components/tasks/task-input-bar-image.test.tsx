@@ -27,6 +27,7 @@ vi.mock('@/components/mention-editor.js', () => {
     React.useImperativeHandle(ref, () => ({
       insertMention: () => {},
       insertDataSourceMention: () => {},
+      insertRepoMention: () => {},
       setContent: () => {},
       focus: () => {},
     }))
@@ -74,10 +75,12 @@ vi.mock('@/components/mention-editor.js', () => {
 // ── Mock SDK client ──
 const mockUpload = vi.fn()
 const mockDataSourceList = vi.fn().mockResolvedValue([])
+const mockRepoList = vi.fn().mockResolvedValue([])
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
     upload: { upload: mockUpload },
     dataSource: { list: mockDataSourceList },
+    repo: { list: mockRepoList },
   }),
 }))
 vi.mock('@/services/stage-store.js', () => ({

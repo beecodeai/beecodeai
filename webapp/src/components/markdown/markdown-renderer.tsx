@@ -23,7 +23,7 @@ import { InlineCode } from './inline-code'
 import { MermaidBlock } from './mermaid-block'
 
 export interface MentionInfo {
-  type: 'agent' | 'task' | 'data-source'
+  type: 'agent' | 'task' | 'data-source' | 'repo'
   id: string
 }
 
@@ -94,9 +94,9 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       if (!href) return <a {...props}>{props.children}</a>
 
       // mention:// 协议拦截
-      const mentionMatch = href.match(/^mention:\/\/(agent|task|data-source)\/(.+)$/)
+      const mentionMatch = href.match(/^mention:\/\/(agent|task|data-source|repo)\/(.+)$/)
       if (mentionMatch) {
-        const mentionType = mentionMatch[1] as 'agent' | 'task' | 'data-source'
+        const mentionType = mentionMatch[1] as 'agent' | 'task' | 'data-source' | 'repo'
         const mentionId = decodeURIComponent(mentionMatch[2])
         return (
           <span
