@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { mkdir, readFile, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { formatMemBytes } from '../formatter'
 
 /** name 格式：1-63 字符，[a-z][a-z0-9_-]* */
 export const NAME_RE = /^[a-z][a-z0-9_-]{0,62}$/
@@ -273,11 +274,4 @@ export async function listWorkloads(heavyRoot: string): Promise<string[]> {
   }
 
   return lines
-}
-
-/** 格式化内存字节为人类可读字符串 */
-export function formatMemBytes(bytes: number): string {
-  if (bytes > 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(1)}G`
-  if (bytes > 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(0)}M`
-  return `${(bytes / 1024).toFixed(0)}K`
 }
