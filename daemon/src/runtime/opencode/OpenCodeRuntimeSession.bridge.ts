@@ -15,8 +15,8 @@ import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { convertPart } from './converter'
 
-function wo(msg: SDKMessage): import('../interface').RuntimeOutput {
-  return { raw: msg, normalized: [msg], rawContentType: 'sdk_message' }
+function wo(raw: unknown, msg: SDKMessage): import('../interface').RuntimeOutput {
+  return { raw, normalized: [msg], rawContentType: 'durable_event' }
 }
 
 export interface LegacySessionInit {
@@ -102,10 +102,17 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         try {
           for await (const event of stream) {
             const e = event as { type?: string; properties?: Record<string, unknown> }
-            if (!e.type) continue
+            if (!e.type) {
+              // events without type: raw-only, don't skip
+              yield { raw: e, normalized: [], rawContentType: 'durable_event' }
+              continue
+            }
             const props = e.properties as Record<string, unknown> | undefined
             const propSessionId = props?.sessionID as string | undefined
-            if (propSessionId && propSessionId !== this.opencodeSessionId) continue
+            if (propSessionId && propSessionId !== this.opencodeSessionId) {
+              yield { raw: e, normalized: [], rawContentType: 'durable_event' }
+              continue
+            }
 
             switch (e.type) {
               case 'message.part.updated': {
@@ -122,9 +129,13 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                     if (t) pendingParts.set(partId, { type: 'thinking', content: t })
                   }
                   const rms = convertPart(part)
+                  if (rms.length === 0) {
+                    // unhandled part type: raw-only
+                    yield { raw: e, normalized: [], rawContentType: 'durable_event' }
+                  }
                   for (const rm of rms) {
                     if (rm.type === 'text' || rm.type === 'thinking') pendingParts.delete(partId)
-                    yield wo(toSDKMessage(rm))
+                    yield wo(e, toSDKMessage(rm))
                   }
                 }
                 break
@@ -140,6 +151,8 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                   const url = metadata?.url as string | undefined
                   messageError = url ? `${errMsg} (${url})` : errMsg
                 }
+                // store raw event for auditing
+                yield { raw: e, normalized: [], rawContentType: 'durable_event' }
                 break
               }
               case 'session.error': {
@@ -147,7 +160,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                   messageError || (props?.error as { message?: string })?.message || 'Session error'
                 console.error(`[opencode-runtime] session ${this.sessionId} error: ${errMsg}`)
                 if (!hasResult) {
-                  yield wo(toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
+                  yield wo(e, toSDKMessage({ type: 'result', status: 'error', text: errMsg }))
                   hasResult = true
                 }
                 this._status = 'dead'
@@ -155,10 +168,11 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
               }
               case 'session.idle': {
                 for (const [, p] of pendingParts)
-                  yield wo(toSDKMessage({ type: p.type, content: p.content }))
+                  yield wo(e, toSDKMessage({ type: p.type, content: p.content }))
                 pendingParts.clear()
                 if (!hasResult) {
                   yield wo(
+                    e,
                     toSDKMessage(
                       messageError && !hasReceivedParts
                         ? { type: 'result', status: 'error', text: `模型调用失败: ${messageError}` }
@@ -170,6 +184,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 break
               }
               case 'session.status':
+                yield { raw: e, normalized: [], rawContentType: 'durable_event' }
                 break
             }
             if (hasResult) break
@@ -177,25 +192,42 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         } catch (err) {
           if (!hasResult) {
             if (this._interrupted) {
-              yield wo(toSDKMessage({ type: 'interrupted' }))
+              yield {
+                raw: { type: 'interrupted' },
+                normalized: [toSDKMessage({ type: 'interrupted' })],
+                rawContentType: 'durable_event',
+              }
               this._currentStream = null
               this._interrupted = false
               if (this._status === 'turn-running') this._status = 'idle'
               continue
             }
-            yield wo(
-              toSDKMessage({
-                type: 'result',
-                status: 'error',
-                text: err instanceof Error ? err.message : String(err),
-              }),
-            )
+            yield {
+              raw: {
+                type: 'result_error',
+                error: err instanceof Error ? err.message : String(err),
+              },
+              normalized: [
+                toSDKMessage({
+                  type: 'result',
+                  status: 'error',
+                  text: err instanceof Error ? err.message : String(err),
+                }),
+              ],
+              rawContentType: 'durable_event',
+            }
             this._status = 'dead'
             return
           }
         }
         this._currentStream = null
-        if (!hasResult && this._interrupted) yield wo(toSDKMessage({ type: 'interrupted' }))
+        if (!hasResult && this._interrupted) {
+          yield {
+            raw: { type: 'interrupted' },
+            normalized: [toSDKMessage({ type: 'interrupted' })],
+            rawContentType: 'durable_event',
+          }
+        }
         this._interrupted = false
         if (this._status === 'turn-running') this._status = 'idle'
       }
