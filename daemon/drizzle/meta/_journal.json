@@ -218,6 +218,13 @@
       "when": 1783919725388,
       "tag": "0030_abnormal_steel_serpent",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1784033746752,
+      "tag": "0031_ancient_stick",
+      "breakpoints": true
     }
   ]
 }

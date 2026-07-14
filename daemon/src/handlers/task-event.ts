@@ -38,6 +38,8 @@ export function handleTaskEventSync(
       agentIds: string
       pausedAgentIds?: string | null
       relatedIds?: string | null
+      dataSourceIds?: string | null
+      referencedRepoIds?: string | null
     }
   },
 ): TaskEvent {

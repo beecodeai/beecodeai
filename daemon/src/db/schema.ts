@@ -81,6 +81,10 @@ export const tasks = sqliteTable(
     stage: text('stage'),
     /** JSON 数组字符串，暂停的 agent ID 列表。与 agent_ids 互斥，不在 agent_ids 中 */
     pausedAgentIds: text('paused_agent_ids').notNull().default('[]'),
+    /** JSON 数组字符串，任务引用的 data source ID 列表（从 markdown mention 解析投影，去重）。不做级联删除。 */
+    dataSourceIds: text('data_source_ids').notNull().default('[]'),
+    /** JSON 数组字符串，任务引用的 repo ID 列表（从 markdown mention 解析投影，去重）。不做级联删除。 */
+    referencedRepoIds: text('referenced_repo_ids').notNull().default('[]'),
   },
   (table) => [
     index('idx_tasks_repo_id').on(table.repoId),

@@ -18,6 +18,7 @@ import {
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { calculateNextRunAt } from '../services/recurring-rule'
+import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
 import { handleTaskEventSync, listTaskEvents } from './task-event'
 import { computeInitialNextRunAt } from './task-recurring'
@@ -124,7 +125,18 @@ export const handleTaskUpdate: RpcHandler = async (_ctx, rawParams) => {
   const directUpdates: Parameters<typeof updateTask>[2] = {}
 
   if (params.title !== undefined) directUpdates.title = params.title
-  if (params.description !== undefined) directUpdates.description = params.description
+  if (params.description !== undefined) {
+    directUpdates.description = params.description
+    // 增量合并：从新 description 中提取 mention 并与已有字段合并（去重）
+    const newDsIds = extractMentionedDataSourceIds(params.description)
+    const newRepoIds = extractMentionedRepoIds(params.description)
+    if (newDsIds.length > 0) {
+      directUpdates.dataSourceIds = [...new Set([...task.data_source_ids, ...newDsIds])]
+    }
+    if (newRepoIds.length > 0) {
+      directUpdates.referencedRepoIds = [...new Set([...task.referenced_repo_ids, ...newRepoIds])]
+    }
+  }
 
   if (Object.keys(directUpdates).length > 0) {
     updateTask(db, params.id, directUpdates)

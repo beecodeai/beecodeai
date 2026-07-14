@@ -31,6 +31,10 @@ export interface TaskRow {
   stage: string | null
   /** 暂停的 agent ID 列表。与 agent_ids 互斥 */
   paused_agent_ids: string[]
+  /** 任务引用的 data source ID 列表（从 markdown mention 解析投影，去重） */
+  data_source_ids: string[]
+  /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
+  referenced_repo_ids: string[]
 }
 
 /** drizzle 查询结果行类型 */
@@ -54,6 +58,8 @@ type TaskDbRow = {
   nextRunAt: number | null
   stage: string | null
   pausedAgentIds: string
+  dataSourceIds: string
+  referencedRepoIds: string
 }
 
 /** 将 drizzle 查询结果映射为 TaskRow（snake_case + 解析 JSON） */
@@ -78,6 +84,8 @@ function toTaskRow(row: TaskDbRow): TaskRow {
     next_run_at: row.nextRunAt ?? null,
     stage: row.stage ?? null,
     paused_agent_ids: parseJsonArray(row.pausedAgentIds),
+    data_source_ids: parseJsonArray(row.dataSourceIds),
+    referenced_repo_ids: parseJsonArray(row.referencedRepoIds),
   }
 }
 
@@ -176,6 +184,8 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
         nextRunAt: data.next_run_at ?? null,
         stage: null,
         pausedAgentIds: '[]',
+        dataSourceIds: '[]',
+        referencedRepoIds: '[]',
       })
       .run()
 
@@ -191,6 +201,8 @@ interface UpdateTaskData {
   dtstart?: number | null
   recurringAgentIds?: string[]
   nextRunAt?: number | null
+  dataSourceIds?: string[]
+  referencedRepoIds?: string[]
 }
 
 export function updateTask(db: DrizzleDb, id: string, data: UpdateTaskData): TaskRow | undefined {
@@ -208,6 +220,9 @@ export function updateTask(db: DrizzleDb, id: string, data: UpdateTaskData): Tas
   if (data.recurringAgentIds !== undefined)
     sets.recurringAgentIds = JSON.stringify(data.recurringAgentIds)
   if (data.nextRunAt !== undefined) sets.nextRunAt = data.nextRunAt
+  if (data.dataSourceIds !== undefined) sets.dataSourceIds = JSON.stringify(data.dataSourceIds)
+  if (data.referencedRepoIds !== undefined)
+    sets.referencedRepoIds = JSON.stringify(data.referencedRepoIds)
 
   db.update(tasks).set(sets).where(eq(tasks.id, id)).run()
   return getTask(db, id)

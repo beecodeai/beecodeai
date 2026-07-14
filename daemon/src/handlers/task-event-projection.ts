@@ -4,6 +4,7 @@
  * 纯函数，不依赖数据库或外部模块，仅依赖 TaskEvent 类型。
  */
 import type { TaskEvent } from '../schemas/task-events'
+import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 
 /**
  * 应用事件到 Task（投影逻辑）
@@ -15,6 +16,8 @@ export function applyEventToTask(
     agentIds: string
     pausedAgentIds?: string | null
     relatedIds?: string | null
+    dataSourceIds?: string | null
+    referencedRepoIds?: string | null
   },
 ): Record<string, unknown> {
   const base = {
@@ -103,9 +106,27 @@ export function applyEventToTask(
         closedAt: null,
       }
 
-    case 'comment':
-      // Comment 不修改 Task 状态，只更新 lastEventId
-      return base
+    case 'comment': {
+      // 从评论 content 中提取 data-source 和 repo mention，去重合并投影到 tasks 表
+      const content = (event as { content?: string }).content
+      if (!content) return base
+
+      const currentDsIds = JSON.parse(task.dataSourceIds ?? '[]') as string[]
+      const currentRepoIds = JSON.parse(task.referencedRepoIds ?? '[]') as string[]
+      const newDsIds = extractMentionedDataSourceIds(content)
+      const newRepoIds = extractMentionedRepoIds(content)
+
+      const result: Record<string, unknown> = { ...base }
+      if (newDsIds.length > 0) {
+        const mergedDsIds = [...new Set([...currentDsIds, ...newDsIds])]
+        result.dataSourceIds = JSON.stringify(mergedDsIds)
+      }
+      if (newRepoIds.length > 0) {
+        const mergedRepoIds = [...new Set([...currentRepoIds, ...newRepoIds])]
+        result.referencedRepoIds = JSON.stringify(mergedRepoIds)
+      }
+      return result
+    }
 
     case 'tasks_linked': {
       const relatedIds = JSON.parse(task.relatedIds ?? '[]') as string[]
