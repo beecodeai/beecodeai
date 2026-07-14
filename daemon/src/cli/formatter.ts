@@ -108,3 +108,26 @@ export function truncate(str: string, maxLen: number): string {
   if (str.length <= maxLen) return str
   return `${str.slice(0, maxLen - 3)}...`
 }
+
+/**
+ * 格式化字节数为人类可读字符串（1024 进制）。
+ *
+ * 用于内存展示，返回如 "256K" / "1.5G" 的紧凑格式。
+ */
+export function formatMemBytes(bytes: number): string {
+  if (bytes > 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(1)}G`
+  if (bytes > 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(0)}M`
+  return `${(bytes / 1024).toFixed(0)}K`
+}
+
+/**
+ * 格式化字节/秒速率为人类可读字符串。
+ *
+ * 用于 IO 速率展示，返回如 "1.2 KB/s" / "5.0 MB/s" 的格式。
+ */
+export function formatBps(bps: number): string {
+  if (bps >= 1024 * 1024 * 1024) return `${(bps / 1024 / 1024 / 1024).toFixed(1)} GB/s`
+  if (bps >= 1024 * 1024) return `${(bps / 1024 / 1024).toFixed(1)} MB/s`
+  if (bps >= 1024) return `${(bps / 1024).toFixed(1)} KB/s`
+  return `${bps.toFixed(0)} B/s`
+}

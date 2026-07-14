@@ -25,6 +25,7 @@ import {
   getEnvSuffixFor,
 } from '../../env-config'
 import { output, resolveDaemonPort } from '../shared'
+import { registerDaemonResourceCommand } from './daemon-resource'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}.service`
@@ -312,4 +313,6 @@ export function registerDaemonCommands(program: Command): void {
         // Ctrl+C 时 journalctl 会退出非零，忽略
       }
     })
+
+  registerDaemonResourceCommand(daemon)
 }
