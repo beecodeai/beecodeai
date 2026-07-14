@@ -82,6 +82,28 @@ export interface DaemonResourceSession {
   }
 }
 
+/** Heavy workload 资源状态 */
+export interface DaemonResourceHeavy {
+  name: string
+  alive: boolean
+  pids_current: number
+  pids_max: number
+  memory: {
+    current_bytes: number
+    peak_bytes: number
+    max_bytes: number
+    oom_killed: boolean
+  }
+  cpu: {
+    cores: number
+    throttle_ratio: number
+  }
+  io: {
+    read_bps: number
+    write_bps: number
+  }
+}
+
 export interface DaemonResource {
   /** 全局隔离是否生效 */
   isolation: IsolationStatus
@@ -102,6 +124,8 @@ export interface DaemonResource {
   }
   active_session_count: number
   sessions: DaemonResourceSession[]
+  /** Heavy workload 资源状态 */
+  heavy_workloads: DaemonResourceHeavy[]
 }
 
 export class DaemonModule {

@@ -30,6 +30,7 @@ import { Button } from '@/components/ui'
 import type { DaemonResource } from '@/lib/sdk/modules/daemon'
 import { getClient } from '@/services/agent-client'
 import { useDaemonStore } from '@/services/daemon-store'
+import { HeavyResourceRow } from './heavy-resource-row'
 import { HealthBanner, InfoRow, PsiPill } from './overview'
 import {
   deriveHealth,
@@ -217,6 +218,29 @@ export function DaemonPage() {
             )}
 
             <div className="h-2 bg-muted" />
+
+            {/* ── Heavy 任务资源列表 ── */}
+            {resource.isolation === 'cgroup' && (
+              <>
+                <div className="border-b border-border px-4 py-3">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Heavy 任务 · {resource.heavy_workloads.length} 个
+                  </h2>
+                </div>
+                {resource.heavy_workloads.length === 0 ? (
+                  <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                    当前没有 Heavy 任务
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {resource.heavy_workloads.map((w) => (
+                      <HeavyResourceRow key={w.name} workload={w} />
+                    ))}
+                  </div>
+                )}
+                <div className="h-2 bg-muted" />
+              </>
+            )}
 
             {/* ── Daemon 信息（折叠） ── */}
             {daemonInfo && (

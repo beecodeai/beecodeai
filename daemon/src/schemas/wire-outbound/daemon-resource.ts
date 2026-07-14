@@ -42,6 +42,27 @@ const SessionResourceSchema = z.object({
   }),
 })
 
+const HeavyWorkloadSchema = z.object({
+  name: z.string(),
+  alive: z.boolean(),
+  pids_current: z.number(),
+  pids_max: z.number(),
+  memory: z.object({
+    current_bytes: z.number(),
+    peak_bytes: z.number(),
+    max_bytes: z.number(),
+    oom_killed: z.boolean(),
+  }),
+  cpu: z.object({
+    cores: z.number(),
+    throttle_ratio: z.number(),
+  }),
+  io: z.object({
+    read_bps: z.number(),
+    write_bps: z.number(),
+  }),
+})
+
 export const DaemonResourceSchema = z.object({
   isolation: z.enum(['cgroup', 'noop']),
   fallback_reason: z.string().nullable(),
@@ -58,6 +79,8 @@ export const DaemonResourceSchema = z.object({
   }),
   active_session_count: z.number(),
   sessions: z.array(SessionResourceSchema),
+  heavy_workloads: z.array(HeavyWorkloadSchema),
 })
 
 export type DaemonResourceOut = z.infer<typeof DaemonResourceSchema>
+export type HeavyWorkloadOut = z.infer<typeof HeavyWorkloadSchema>
