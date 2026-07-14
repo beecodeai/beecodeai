@@ -58,7 +58,6 @@ const harness = sdk.createKimiHarness({})
 console.log('Creating session...')
 const session = await harness.createSession({
   workDir: process.cwd(),
-  model: process.env.KIMI_MODEL_NAME,
   permission: 'yolo',
 })
 

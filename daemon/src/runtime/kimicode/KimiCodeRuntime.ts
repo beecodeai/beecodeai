@@ -84,10 +84,12 @@ export class KimiCodeRuntime implements IRuntime {
       throw new Error(`KimiCode harness creation failed: ${(e as Error).message}`)
     }
 
-    // 不传 model：KIMI_MODEL_* 环境变量已通过 applyEnvModelConfig 注入
+    // 不显式传 model：KIMI_MODEL_* 环境变量已通过 applyEnvModelConfig 注入
     // config.models.__kimi_env_model__（内含 KIMI_MODEL_NAME 作为 API 侧模型名）。
-    // 显式传 model 会导致 SDK 按 model alias 查找 config.models（找不到则报错
-    // "Model xxx is not configured in config.toml"）。
+    // env 注入方式与 SDK applyEnvModelConfig 耦合更紧，但避免了 model alias
+    // 查找依赖 config.toml 的风险（早期 SDK 版本传 model 会报
+    // "Model xxx is not configured in config.toml"；SDK 0.22.1 起不再报错，
+    // 但 env 注入仍是更简洁的路径）。
 
     // SAFETY: 通过 harness 内部 rpc.core.getKaos() 获取 SDK Kaos 实例，
     // 使用 withEnv 注入 per-session BEECODEAI_TASK_DIR，不污染 process.env。
