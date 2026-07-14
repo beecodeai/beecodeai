@@ -20,12 +20,24 @@ import { TaskDetailSheet } from '@/components/tasks/task-detail-sheet'
 import { TaskInputBar } from '@/components/tasks/task-input-bar'
 import { Button } from '@/components/ui'
 import { PerformanceProfiler } from '@/lib/performance-profiler'
+import type { TaskEvent } from '@/lib/schemas/task-events'
 import { useAgentStore } from '@/services/agent-store'
 import { useSessionStore } from '@/services/session-store'
 import { useStageStore } from '@/services/stage-store'
 import { useTaskStore } from '@/services/task-store'
 import { estimateEventHeights } from '@/utils/comment-height-estimate'
+import { formatDateTime } from '@/utils/time-format'
 import { useTaskDetailActions } from './use-task-detail-actions'
+
+/** 合成展示项：任务描述气泡（不在事件流中，仅 UI 层构造） */
+interface TaskDescriptionItem {
+  type: 'task_description'
+  id: string
+  description: string
+  createdAt: number
+}
+
+type DisplayItem = TaskEvent | TaskDescriptionItem
 
 export function TaskDetail() {
   const { id } = useParams<{ id: string }>()
@@ -80,14 +92,32 @@ export function TaskDetail() {
 
   // 事件数据
   const allEvents = useMemo(() => eventLogs[id ?? ''] ?? [], [eventLogs, id])
-  const displayEvents = useMemo(
-    () => allEvents.filter((e) => e.type !== 'task_created'),
-    [allEvents],
-  )
-  const heightEstimates = useMemo(() => estimateEventHeights(displayEvents), [displayEvents])
+  const displayItems = useMemo<DisplayItem[]>(() => {
+    const events = allEvents.filter((e) => e.type !== 'task_created')
+    if (task?.description) {
+      const descItem: TaskDescriptionItem = {
+        type: 'task_description',
+        id: `${task.id}__description`,
+        description: task.description,
+        createdAt: task.createdAt,
+      }
+      return [descItem, ...events]
+    }
+    return events
+  }, [allEvents, task?.description, task?.id, task?.createdAt])
+  const heightEstimates = useMemo(() => {
+    return displayItems.map((item) => {
+      if (item.type === 'task_description') {
+        return estimateEventHeights([
+          { type: 'comment', content: item.description, author_type: 'human' },
+        ])[0]
+      }
+      return estimateEventHeights([item])[0]
+    })
+  }, [displayItems])
 
   // 数据首次加载完成后滚到底部
-  const hasData = displayEvents.length > 0
+  const hasData = displayItems.length > 0
   useEffect(() => {
     if (hasData && virtuosoRef.current) {
       virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end' })
@@ -108,7 +138,7 @@ export function TaskDetail() {
   )
 
   useEffect(() => {
-    const len = displayEvents.length
+    const len = displayItems.length
     if (scrollAfterLocalSendRef.current && len > prevDisplayLenRef.current && virtuosoRef.current) {
       const handle = virtuosoRef.current
       scrollAfterLocalSendRef.current = false
@@ -120,7 +150,7 @@ export function TaskDetail() {
       })
     }
     prevDisplayLenRef.current = len
-  }, [displayEvents.length])
+  }, [displayItems.length])
 
   // 每次渲染后清空发送标记：标记只在「置 true → 用户发送乐观事件插入 → 滚动 effect 消费」的瞬间为真，
   // 之后必须失效，避免发送瞬间秒切任务等极端竞态下误把其他任务滚到底。
@@ -166,41 +196,51 @@ export function TaskDetail() {
         <TaskDetailHeader task={task} onClick={() => setDetailSheetOpen(true)} />
         <AgentButtonRow taskId={id ?? ''} onAgentClick={handleAgentClick} />
 
-        {/* 任务描述（仅非空时展示） */}
-        {task.description && (
-          <div className="px-4 py-3 border-b border-slate-100 bg-white">
-            <MarkdownRenderer
-              content={task.description}
-              className="text-[15px] leading-relaxed"
-              enableImagePreview
-              onMentionClick={handleMentionClick}
-            />
-          </div>
-        )}
-
         <Virtuoso
           ref={virtuosoRef}
           className="flex-1 bg-muted/30"
-          data={displayEvents}
+          data={displayItems}
           heightEstimates={heightEstimates}
           defaultItemHeight={120}
           increaseViewportBy={{ top: 800, bottom: 800 }}
           minOverscanItemCount={4}
           skipAnimationFrameInResizeObserver
-          computeItemKey={(_index, event) =>
-            event.type === 'comment' ? (event.optimisticKey ?? event.id) : event.id
-          }
-          itemContent={(_index, event) => {
-            if (event.type === 'comment') {
+          computeItemKey={(_index, item) => {
+            if (item.type === 'task_description') return item.id
+            if (item.type === 'comment') return item.optimisticKey ?? item.id
+            return item.id
+          }}
+          itemContent={(_index, item) => {
+            if (item.type === 'task_description') {
+              return (
+                <div className="px-3 py-2 flex flex-col items-end">
+                  <div className="flex items-center gap-2 mb-1 flex-row-reverse">
+                    <span className="text-[16px] font-medium text-slate-600">Boss</span>
+                    <span className="text-[12px] text-slate-400">
+                      {formatDateTime(item.createdAt)}
+                    </span>
+                  </div>
+                  <div className="w-full rounded-2xl bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5 break-words">
+                    <MarkdownRenderer
+                      content={item.description}
+                      className="text-[16px] leading-relaxed"
+                      enableImagePreview
+                      onMentionClick={handleMentionClick}
+                    />
+                  </div>
+                </div>
+              )
+            }
+            if (item.type === 'comment') {
               return (
                 <div className="px-3 py-2 comment-card-container">
                   <CommentCard
-                    comment={event}
-                    agentDisplayName={event.author_id ?? undefined}
+                    comment={item}
+                    agentDisplayName={item.author_id ?? undefined}
                     onMentionClick={handleMentionClick}
                     onRetry={handleRetry}
-                    expanded={expandedComments.has(event.id)}
-                    onToggleExpand={() => handleToggleCommentExpand(event.id)}
+                    expanded={expandedComments.has(item.id)}
+                    onToggleExpand={() => handleToggleCommentExpand(item.id)}
                     currentTaskId={id}
                   />
                 </div>
@@ -208,7 +248,7 @@ export function TaskDetail() {
             }
             return (
               <div className="px-3 py-2">
-                <SystemEventCard event={event} getAgentName={getAgentName} currentTaskId={id} />
+                <SystemEventCard event={item} getAgentName={getAgentName} currentTaskId={id} />
               </div>
             )
           }}
