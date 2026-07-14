@@ -3,6 +3,8 @@
  */
 
 import { EventEmitter } from 'node:events'
+import { readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildOpencodeProviderFromEnv } from '../../src/services/opencode-server'
 
@@ -289,5 +291,114 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
 
       await expect(promise).rejects.toThrow('exited with code 1')
     })
+  })
+
+  describe('MiMo V1 config 中 tools.question=false 验证', () => {
+    it('buildConfig 输出包含 tools.question=false（检查 spawn env）', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn() // suppress data listeners
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('mimo', makeProviders())
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)
+      expect(configContent.tools).toEqual({ question: false })
+    })
+  })
+})
+
+// ─── createV2ConfigDir: V2 config 中 question 工具禁用验证 ──────────────
+
+const { v2ConfigBeecodeaiDir } = vi.hoisted(() => ({
+  v2ConfigBeecodeaiDir: `${process.cwd()}/tmp/beecodeai-test-v2-config`,
+}))
+
+vi.mock('../../src/env-config', () => ({
+  getBeecodeaiDir: () => v2ConfigBeecodeaiDir,
+}))
+
+describe('createV2ConfigDir', () => {
+  const sessionId = 'test-session-v2'
+
+  beforeEach(async () => {
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(join(v2ConfigBeecodeaiDir, 'opencode-v2-configs'), { recursive: true })
+  })
+
+  afterEach(() => {
+    try {
+      rmSync(v2ConfigBeecodeaiDir, { recursive: true, force: true })
+    } catch {
+      // best-effort
+    }
+  })
+
+  it('生成的 opencode.json 中 agent 配置包含 permission.question=deny', async () => {
+    const { createV2ConfigDir } = await import('../../src/services/opencode-server')
+
+    const providers = [
+      {
+        providerId: 'test-provider',
+        apiKey: 'sk-test',
+        baseURL: 'https://api.test.com',
+        modelID: 'test-model',
+        format: 'anthropic' as const,
+      },
+    ]
+
+    const configDir = createV2ConfigDir(sessionId, providers, 'test system prompt')
+    const configPath = join(configDir, 'opencode.json')
+    const config = JSON.parse(readFileSync(configPath, 'utf-8'))
+
+    // V2 agent 配置中包含 permission.question='deny'
+    const agentKey = Object.keys(config.agent)[0]
+    const agentConfig = config.agent[agentKey]
+    expect(agentConfig.permission).toEqual({ question: 'deny' })
+    expect(agentConfig.tools).toEqual({ question: false })
+  })
+
+  it('生成的 opencode.json 中 agent 配置包含 system prompt', async () => {
+    const { createV2ConfigDir } = await import('../../src/services/opencode-server')
+
+    const providers = [
+      {
+        providerId: 'test-provider',
+        apiKey: 'sk-test',
+        baseURL: 'https://api.test.com',
+        modelID: 'test-model',
+        format: 'anthropic' as const,
+      },
+    ]
+
+    const prompt = 'test system prompt content'
+    const configDir = createV2ConfigDir(`${sessionId}-2`, providers, prompt)
+    const configPath = join(configDir, 'opencode.json')
+    const config = JSON.parse(readFileSync(configPath, 'utf-8'))
+
+    const agentKey = Object.keys(config.agent)[0]
+    expect(config.agent[agentKey].prompt).toBe(prompt)
+  })
+
+  it('无 systemPrompt 时 agent 不包含 prompt 字段', async () => {
+    const { createV2ConfigDir } = await import('../../src/services/opencode-server')
+
+    const providers = [
+      {
+        providerId: 'test-provider',
+        apiKey: 'sk-test',
+        baseURL: 'https://api.test.com',
+        modelID: 'test-model',
+        format: 'anthropic' as const,
+      },
+    ]
+
+    const configDir = createV2ConfigDir(`${sessionId}-3`, providers, undefined)
+    const configPath = join(configDir, 'opencode.json')
+    const config = JSON.parse(readFileSync(configPath, 'utf-8'))
+
+    const agentKey = Object.keys(config.agent)[0]
+    expect(config.agent[agentKey].prompt).toBeUndefined()
   })
 })

@@ -93,6 +93,10 @@ export class QwenCodeRuntime implements IRuntime {
         includePartialMessages: false,
         sessionId: options.sessionId,
         stderr,
+        // 禁用交互式工具：daemon 无人值守场景下，ask_user_question 和
+        // exit_plan_mode 会让模型绕过 beecodeai comment create 与 Boss 通信，
+        // 导致 Boss 看不到 Agent 的回复。
+        excludeTools: ['ask_user_question', 'exit_plan_mode'],
       },
     })
 

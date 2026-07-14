@@ -366,6 +366,34 @@ describe('buildSystemPrompt', () => {
     })
   })
 
+  // 原生工具禁令（防 Agent 用 question/ask 等交互式工具绕过 beecodeai comment create）
+  describe('原生工具禁令', () => {
+    it('禁止 question/ask_user_question/request_user_input/AskUserQuestion 交互式工具', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('question')
+      expect(result).toContain('ask_user_question')
+      expect(result).toContain('request_user_input')
+      expect(result).toContain('AskUserQuestion')
+      expect(result).toContain('向用户提问/等待回复')
+    })
+
+    it('禁止 plan_enter/plan_exit/exit_plan_mode/update_plan 等 Plan 工具', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('plan_enter')
+      expect(result).toContain('plan_exit')
+      expect(result).toContain('exit_plan_mode')
+      expect(result).toContain('update_plan')
+      expect(result).toContain('Plan 模式进入/退出')
+    })
+
+    it('明确唯一合法通信方式是 beecodeai comment create', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('唯一合法的通信方式')
+      expect(result).toContain('这条通道')
+      expect(result).toContain('没有例外')
+    })
+  })
+
   describe('repo_type=test', () => {
     it('显示系统自检代码库信息', () => {
       const result = buildSystemPrompt({

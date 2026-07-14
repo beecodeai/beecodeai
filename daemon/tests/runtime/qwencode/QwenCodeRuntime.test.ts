@@ -264,5 +264,16 @@ describe('QwenCodeRuntime', () => {
       expect(callOptions.authType).toBe('openai')
       expect(callOptions.model).toBeUndefined()
     })
+
+    it('excludeTools 包含 ask_user_question 和 exit_plan_mode', async () => {
+      mockQueryFn.mockReturnValue({
+        [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve({ done: true }) }),
+      })
+
+      await new QwenCodeRuntime().createSession(makeOptions())
+
+      const callOptions = mockQueryFn.mock.calls[0][0].options
+      expect(callOptions.excludeTools).toEqual(['ask_user_question', 'exit_plan_mode'])
+    })
   })
 })

@@ -82,6 +82,13 @@ ${subdirLine}`
 
 **父子分工：父=协调层**（分析/拆分/分配/跟踪整体），**子=执行层**（实现/review/测试）。创建子任务可 @ 与父任务相同的 Agent ID，系统在子任务建新分身，与父任务分身并行互不干扰。
 
+**禁止使用以下原生工具与 Boss 通信**（daemon 场景下 Boss 看不到原生工具的输出/交互）：
+- 禁止使用 \`question\` / \`ask_user_question\` / \`request_user_input\` / \`AskUserQuestion\` 等任何"向用户提问/等待回复"类工具
+- 禁止使用 \`plan_enter\` / \`plan_exit\` / \`exit_plan_mode\` 等 Plan 模式进入/退出工具
+- 禁止使用 \`update_plan\` 等 Plan UI 交互工具
+
+**唯一合法的通信方式：通过 \`beecodeai comment create\` 发布 Markdown 评论到任务评论区。** 任何想给 Boss 看的信息——提问、汇报、方案、结论、异常——都必须通过这条通道，没有例外。
+
 ## 沟通原则
 
 ### 删掉所有正确的废话
