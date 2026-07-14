@@ -13,6 +13,7 @@
 
 import type { GlobalStreamEvent, SessionRow, TaskResponse } from '@/lib/schemas/index.js'
 import { getClient } from '@/services/agent-client.js'
+import { subscribeAndLoadEvents } from '@/services/app-init.js'
 import { isTerminalSessionStatus, useSessionStore } from '@/services/session-store.js'
 import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
@@ -57,32 +58,27 @@ function handleTaskCreated(task: TaskResponse | undefined): void {
   // 1. 加入 taskStore
   useTaskStore.getState().addTaskFromApi(task)
 
-  // 2. 异步：立即拉 events + subscribe-task（lastEventId=0 拉全量）
-  void (async () => {
-    const client = getClient()
-    if (!client) {
-      console.warn('[GlobalEvents] no client, skip subscribe-task', task.id)
-      return
-    }
-    try {
-      const events = await client.task.getEvents({ task_id: task.id })
-      useTaskStore.getState().setEventLogs(task.id, events)
-      const lastEventId = events.length > 0 ? Math.max(...events.map((e) => e.id)) : 0
-      await client.subscribeTask(task.id, { lastEventId })
-      subscriptionRegistry.registerTask(task.id, lastEventId)
-    } catch (err) {
-      console.warn(`[GlobalEvents] task.created subscribe failed for ${task.id}`, err)
-    }
-  })()
+  // 2. 异步：拉 events + subscribe-task
+  void subscribeAndLoadEvents(task.id)
 }
 
-/** task.updated 全局通知：用快照覆盖本地 TaskConfig，不写入 eventLogs */
+/** task.updated 全局通知：用快照覆盖本地 TaskConfig，检测 reopen 自动订阅 */
 function handleTaskUpdated(task: TaskResponse | undefined): void {
   if (!task?.id) {
     console.warn('[GlobalEvents] task.updated missing task')
     return
   }
+
+  // 检测状态变化：closed → open（reopen）
+  const oldTask = useTaskStore.getState().tasks[task.id]
+  const wasClosed = oldTask?.status === 'closed'
+
   useTaskStore.getState().addTaskFromApi(task)
+
+  // 如果 task 从 closed 变为 open → 自动订阅（跨设备 reopen 感知）
+  if (wasClosed && task.status === 'open') {
+    void subscribeAndLoadEvents(task.id)
+  }
 }
 
 function handleSessionCreated(session: SessionRow | undefined): void {

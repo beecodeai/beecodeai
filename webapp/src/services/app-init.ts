@@ -3,7 +3,7 @@
  *
  * 启动时拉全量历史 + 订阅 task 增量更新：
  *  1. 全局资源：agents / repos / tasks / sessions
- *  2. 对每个 task: 拉全量 events + subscribe-task
+ *  2. 对每个 open task: 分批拉 events + subscribe-task
  *
  * 实时事件通过全局监听器分发：
  *  - global-event → global-events.ts (3 种全局通知)
@@ -27,12 +27,49 @@ import { useStageStore } from '@/services/stage-store.js'
 import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
 
+// ---------------------------------------------------------------------------
+// 共享 helper
+// ---------------------------------------------------------------------------
+
+/** 并发批次大小：每批最多 8 个 task（8 HTTP + 8 WS RPC） */
+const SUBSCRIBE_BATCH_SIZE = 8
+
+/**
+ * 订阅单个 task：拉 HTTP events + WS subscribe-task + 注册到 registry。
+ *
+ * 供 initAppData / reconnect-handler / global-events（task.created + reopen）
+ * / task-store（reopenTask）等路径复用。
+ *
+ * @returns lastEventId 订阅水位，失败时返回 null
+ */
+export async function subscribeAndLoadEvents(taskId: string): Promise<number | null> {
+  const client = getClient()
+  if (!client) return null
+  // 防重复：已注册跳过
+  if (subscriptionRegistry.hasTask(taskId)) return null
+  try {
+    const events = await client.task.getEvents({ task_id: taskId })
+    useTaskStore.getState().setEventLogs(taskId, events)
+    const lastEventId = events.length > 0 ? Math.max(...events.map((e) => e.id)) : 0
+    await client.subscribeTask(taskId, { lastEventId })
+    subscriptionRegistry.registerTask(taskId, lastEventId)
+    return lastEventId
+  } catch (err) {
+    console.warn(`subscribeAndLoadEvents: task ${taskId} failed`, err)
+    return null
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 初始化
+// ---------------------------------------------------------------------------
+
 /**
  * 仪表盘模式启动数据加载 + 订阅。
  *
  * 步骤：
  *  1. fetchAgents / fetchRepos / fetchTasks / fetchAllSessions
- *  2. 对每个 task：拉 events + subscribe-task
+ *  2. 只对 open task 分批拉 events + subscribe-task（closed task 跳过）
  *
  * 注意：session 订阅改为页面级生命周期管理（进入详情页订阅、离开取消），
  * 不再在启动时全量订阅。详见 session-detail.tsx。
@@ -59,21 +96,15 @@ export async function initAppData(): Promise<void> {
     useDaemonStore.getState().fetchDaemonInfo(),
   ])
 
-  // 2. 对每个 task 拉 events + subscribe-task（按 task 并行）
-  const taskIds = Object.keys(useTaskStore.getState().tasks)
-  await Promise.all(
-    taskIds.map(async (id) => {
-      try {
-        const events = await client.task.getEvents({ task_id: id })
-        useTaskStore.getState().setEventLogs(id, events)
-        const lastEventId = events.length > 0 ? Math.max(...events.map((e) => e.id)) : 0
-        await client.subscribeTask(id, { lastEventId })
-        subscriptionRegistry.registerTask(id, lastEventId)
-      } catch (err) {
-        console.warn(`initAppData: subscribe task ${id} failed`, err)
-      }
-    }),
-  )
+  // 2. 只对 open task 分批拉 events + subscribe-task
+  const allTasks = useTaskStore.getState().tasks
+  const allIds = Object.keys(allTasks)
+  const openIds = allIds.filter((id) => allTasks[id].status !== 'closed')
+
+  for (let i = 0; i < openIds.length; i += SUBSCRIBE_BATCH_SIZE) {
+    const batch = openIds.slice(i, i + SUBSCRIBE_BATCH_SIZE)
+    await Promise.all(batch.map((id) => subscribeAndLoadEvents(id)))
+  }
 
   // 3. Session 消息改为按需加载（进入详情页时），不再启动时全量订阅
 }

@@ -22,8 +22,15 @@ const sessionStoreMock = {
 }
 
 const taskStoreMock = {
+  tasks: {} as Record<string, unknown>,
   addTaskFromApi: vi.fn(),
   setEventLogs: vi.fn(),
+}
+
+const subscriptionRegistryMock = {
+  hasTask: vi.fn(() => false),
+  registerTask: vi.fn(),
+  unregisterSession: vi.fn(),
 }
 
 // mock getClient 返回模拟 client
@@ -65,6 +72,10 @@ vi.mock('@/services/agent-client.js', () => ({
   getClient: () => clientMock,
 }))
 
+vi.mock('@/services/subscription-registry.js', () => ({
+  subscriptionRegistry: subscriptionRegistryMock,
+}))
+
 // ─── Tests ───────────────────────────────────────────────────────────────
 
 beforeEach(() => {
@@ -73,8 +84,13 @@ beforeEach(() => {
   sessionStoreMock.setMessages.mockClear()
   sessionStoreMock.getAllActiveSessions.mockClear()
   sessionStoreMock.getAllActiveSessions.mockReturnValue([])
+  taskStoreMock.tasks = {}
   taskStoreMock.addTaskFromApi.mockClear()
   taskStoreMock.setEventLogs.mockClear()
+  subscriptionRegistryMock.hasTask.mockClear()
+  subscriptionRegistryMock.hasTask.mockReturnValue(false)
+  subscriptionRegistryMock.registerTask.mockClear()
+  subscriptionRegistryMock.unregisterSession.mockClear()
   clientMock.subscribeTask.mockClear()
   clientMock.subscribeTask.mockResolvedValue({ firstAvailableEventId: 0 })
   clientMock.task.getEvents.mockClear()
@@ -124,7 +140,7 @@ describe('handleGlobalEvent', () => {
 
   // ─── task.updated ───────────────────────────────────────────────────
 
-  it('task.updated → addTaskFromApi 快照覆盖，不触发 subscribe/getEvents', async () => {
+  it('task.updated → addTaskFromApi 快照覆盖，非 closed→open 不触发 subscribe', async () => {
     const { handleGlobalEvent } = await import('@/services/global-events.js')
     const task = {
       id: 'task-2',
@@ -141,15 +157,77 @@ describe('handleGlobalEvent', () => {
       updated_at: 100,
       closed_at: null,
     }
+    // task 不在 store 中 → wasClosed=false，不触发 subscribe
     handleGlobalEvent({ type: 'task.updated', task })
     await new Promise((r) => setTimeout(r, 0))
 
     expect(taskStoreMock.addTaskFromApi).toHaveBeenCalledTimes(1)
     expect(taskStoreMock.addTaskFromApi).toHaveBeenCalledWith(task)
-    // task.updated 不触发 subscribe-task / getEvents / setEventLogs
+    // 非 reopen → 不触发 subscribe-task / getEvents / setEventLogs
     expect(clientMock.subscribeTask).not.toHaveBeenCalled()
     expect(clientMock.task.getEvents).not.toHaveBeenCalled()
     expect(taskStoreMock.setEventLogs).not.toHaveBeenCalled()
+  })
+
+  it('task.updated closed→open 触发自动订阅（reopen）', async () => {
+    const { handleGlobalEvent } = await import('@/services/global-events.js')
+    // 先在 store 中写入 closed 状态
+    taskStoreMock.tasks['task-reopened'] = { status: 'closed' }
+    const task = {
+      id: 'task-reopened',
+      num: 1,
+      repo_id: 'repo-1',
+      title: 'reopened',
+      description: '',
+      status: 'open' as const,
+      agent_ids: [],
+      last_event_id: null,
+      parent_id: null,
+      related_ids: [],
+      created_at: 1,
+      updated_at: 100,
+      closed_at: null,
+    }
+    handleGlobalEvent({ type: 'task.updated', task })
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(taskStoreMock.addTaskFromApi).toHaveBeenCalledWith(task)
+    // reopen 触发自动订阅
+    expect(clientMock.subscribeTask).toHaveBeenCalledWith('task-reopened', {
+      lastEventId: 0,
+    })
+    expect(clientMock.task.getEvents).toHaveBeenCalledWith({
+      task_id: 'task-reopened',
+    })
+    expect(taskStoreMock.setEventLogs).toHaveBeenCalled()
+  })
+
+  it('task.updated closed→open 已订阅时跳过（防重复）', async () => {
+    const { handleGlobalEvent } = await import('@/services/global-events.js')
+    subscriptionRegistryMock.hasTask.mockReturnValue(true)
+    taskStoreMock.tasks['task-already-sub'] = { status: 'closed' }
+    const task = {
+      id: 'task-already-sub',
+      num: 1,
+      repo_id: 'repo-1',
+      title: 'reopened but already subscribed',
+      description: '',
+      status: 'open' as const,
+      agent_ids: [],
+      last_event_id: null,
+      parent_id: null,
+      related_ids: [],
+      created_at: 1,
+      updated_at: 100,
+      closed_at: null,
+    }
+    handleGlobalEvent({ type: 'task.updated', task })
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(taskStoreMock.addTaskFromApi).toHaveBeenCalledWith(task)
+    // 已在 registry → 不重复订阅
+    expect(clientMock.subscribeTask).not.toHaveBeenCalled()
+    expect(clientMock.task.getEvents).not.toHaveBeenCalled()
   })
 
   it('task.updated 缺 task 字段时跳过但不抛错', async () => {
