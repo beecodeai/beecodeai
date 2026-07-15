@@ -3,7 +3,7 @@
  *
  * 验证 MarkdownBody 渲染的嵌套附件链接包含 ?name= 参数。
  */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AttachmentViewer, MarkdownBody } from '@/components/chat/attachment-viewer'
 
@@ -76,7 +76,7 @@ describe('MarkdownBody', () => {
 })
 
 describe('AttachmentViewer menu buttons', () => {
-  it('⋯ 按钮正常渲染，组件不崩溃', async () => {
+  it('⋯ 按钮点击后 Popover 菜单项可见（无 Portal，在 Dialog DOM 内）', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -92,14 +92,22 @@ describe('AttachmentViewer menu buttons', () => {
       />,
     )
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.queryByText('加载中...')).not.toBeInTheDocument()
     })
 
-    // 顶部栏各按钮可访问
+    // ⋯ 按钮可访问
+    const moreButton = screen.getByLabelText('更多操作')
+    expect(moreButton).toBeInTheDocument()
     expect(screen.getByLabelText('返回')).toBeInTheDocument()
-    expect(screen.getByLabelText('更多操作')).toBeInTheDocument()
-    // 纯文本文件不显示原始文本/渲染切换
-    expect(screen.queryByText('原始文本')).not.toBeInTheDocument()
+
+    // 点击 ⋯ 打开 Popover
+    fireEvent.click(moreButton)
+
+    // 菜单项应出现在 DOM 中（无 Portal 时在 Dialog.Content 子树内）
+    await waitFor(() => {
+      expect(screen.getByText('用浏览器打开')).toBeInTheDocument()
+    })
+    expect(screen.getByText('下载文件')).toBeInTheDocument()
   })
 })
