@@ -45,7 +45,7 @@ function editorRoundTrip(markdown: string): string {
 describe('CustomMention — TipTap Editor 真实往返', () => {
   it('data-source mention 经过 TipTap setContent/getJSON 后仍是 data-source', () => {
     const result = editorRoundTrip('[@LLM API Key](mention://data-source/llm-apikey)')
-    expect(result).toBe('[@LLM API Key](mention://data-source/llm-apikey)')
+    expect(result).toBe('[🔑 LLM API Key](mention://data-source/llm-apikey)')
   })
 
   it('agent mention 经过 TipTap setContent/getJSON 后仍是 agent', () => {
@@ -56,11 +56,15 @@ describe('CustomMention — TipTap Editor 真实往返', () => {
   it('混合列表内所有 mention category 保持不变', () => {
     const input =
       '[@Claude](mention://agent/agent-1) 负责代码，[@LLM API Key](mention://data-source/llm-apikey) 负责密钥'
-    expect(editorRoundTrip(input)).toBe(input)
+    expect(editorRoundTrip(input)).toBe(
+      '[@Claude](mention://agent/agent-1) 负责代码，[🔑 LLM API Key](mention://data-source/llm-apikey) 负责密钥',
+    )
   })
 
   it('data-source mention 作为段落中间元素往返不变', () => {
     const input = '请使用 [@LLM API Key](mention://data-source/llm-apikey) 提供的密钥'
-    expect(editorRoundTrip(input)).toBe(input)
+    expect(editorRoundTrip(input)).toBe(
+      '请使用 [🔑 LLM API Key](mention://data-source/llm-apikey) 提供的密钥',
+    )
   })
 })

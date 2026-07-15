@@ -12,7 +12,7 @@
  * - children slot 用于右侧操作按钮（如 Send）
  */
 
-import { Code, Database, ImagePlus, Loader2, Paperclip, X } from 'lucide-react'
+import { ImagePlus, KeyRound, Library, Loader2, Paperclip, X } from 'lucide-react'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
@@ -473,7 +473,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
               title="引用数据源"
             >
-              <Database size={20} />
+              <KeyRound size={20} />
             </button>
             <button
               type="button"
@@ -482,7 +482,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
               title="引用代码库"
             >
-              <Code size={20} />
+              <Library size={20} />
             </button>
           </div>
           {children}
