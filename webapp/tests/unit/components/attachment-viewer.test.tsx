@@ -6,7 +6,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AttachmentViewer, MarkdownBody } from '@/components/chat/attachment-viewer'
-import { openLink } from '@/utils/open-link'
+import { openLink, openLinkInBrowser } from '@/utils/open-link'
 
 // Mock getDaemonUrl
 vi.mock('@/services/agent-client', () => ({
@@ -16,6 +16,7 @@ vi.mock('@/services/agent-client', () => ({
 // Mock openLink — the component imports this module, so vi.mock intercepts it
 vi.mock('@/utils/open-link', () => ({
   openLink: vi.fn(),
+  openLinkInBrowser: vi.fn(),
 }))
 
 // Mock shiki
@@ -25,6 +26,7 @@ vi.mock('@/lib/shiki', () => ({
 }))
 
 const mockOpenLink = openLink as unknown as ReturnType<typeof vi.fn>
+const mockOpenLinkInBrowser = openLinkInBrowser as unknown as ReturnType<typeof vi.fn>
 
 describe('MarkdownBody', () => {
   it('嵌套文件链接 href 包含 ?name= 参数', () => {
@@ -103,10 +105,10 @@ describe('AttachmentViewer menu buttons', () => {
     })
   }
 
-  it('用浏览器打开 → openLink(url)', async () => {
+  it('用浏览器打开 → openLinkInBrowser(url)', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('用浏览器打开'))
-    expect(mockOpenLink).toHaveBeenCalledWith(testUrl)
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(testUrl)
   })
 
   it('下载文件 → openLink(url + &download=1)', async () => {
