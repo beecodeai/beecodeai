@@ -931,6 +931,10 @@ describe('applyEventToTask — PBT', () => {
           author_task_id: null,
           created_at: 1000,
         }
+        // 直接获取 daemon 投影 patch，验证 status/closedAt（applyAndMerge 只合并 agents）
+        const daemonPatch = applyEventToTask(daemonEvent, toDbRow(daemonState))
+        if (daemonPatch.status !== 'open') return false
+        if (daemonPatch.closedAt !== null) return false
         const daemonResult = applyAndMerge(daemonEvent, daemonState)
 
         // === webapp 侧 ===
