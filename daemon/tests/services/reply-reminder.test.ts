@@ -98,6 +98,9 @@ describe('checkReplyReminder', () => {
     const result = callCheck(task.id, 'agent-a')
     expect(result).not.toBeNull()
     expect(result).toContain('beecodeai comment create')
+    // 引用式设计：指向系统提示词「事事有回应」
+    expect(result).toContain('事事有回应')
+    expect(result).toContain('实质回应')
   })
 
   // ========================================================================
@@ -122,6 +125,10 @@ describe('checkReplyReminder', () => {
     const result = callCheck(task.id, 'agent-a')
     expect(result).not.toBeNull()
     expect(result).toContain('未 @ 你')
+    // SOFT 自洽：不出现旧出口"再次收工"
+    expect(result).not.toContain('再次收工')
+    // 引用式设计
+    expect(result).toContain('事事有回应')
   })
 
   // ========================================================================
@@ -216,8 +223,11 @@ describe('checkReplyReminder', () => {
     expect(result).not.toBeNull()
     // 软提醒不含强制回复文案
     expect(result).toContain('未 @ 你')
+    // 不出现旧出口
+    expect(result).not.toContain('再次收工')
     // 但仍提示可以用 beecodeai comment create
     expect(result).toContain('beecodeai comment create')
+    expect(result).toContain('事事有回应')
   })
 })
 
@@ -465,5 +475,99 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
     // DB watermark 不变
     const afterWatermark = sessionsModule.getLastConsumedEventId(db, sessionId)
     expect(afterWatermark).toBe(initialWatermark)
+  })
+
+  // ========================================================================
+  // isSoleAgent 实时获取集成测试
+  // 锁住：consumeEvents 在 while 循环内实时 getTask，非 generator 入口缓存
+  // ========================================================================
+  it('agent 数 1→2 后 isSoleAgent 实时更新：mention-targets 从 (你) 变"未 @ 任何人"', async () => {
+    const task = createTask('repo-1', '实时测试', ['agent-a'])
+    const sessionId = 'test-session-realtime'
+    const db = dbModule.getDatabase()
+
+    sessionsModule.createSession(db, {
+      id: sessionId,
+      task_id: task.id,
+      agent_id: 'agent-a',
+      workdir: '/tmp',
+      runtime_type: 'claude',
+    })
+
+    const turnQueue = new turnQueueModule.TurnQueue()
+
+    // 第一批：单 Agent + Boss 未 @ 任何人
+    // consumeEvents 内 getTask 返回 agent_ids=['agent-a'] → isSoleAgent=true
+    turnQueue.push({
+      kind: 'task-event',
+      event: {
+        id: 1,
+        task_id: task.id,
+        type: 'comment',
+        author_id: null,
+        author_type: 'human',
+        author_task_id: null,
+        created_at: Date.now(),
+        content: '第一条评论',
+      },
+      source: 'live',
+    })
+
+    const gen = eventConsumerModule.consumeEvents({
+      sessionId,
+      agentId: 'agent-a',
+      turnQueue,
+      firstPromptContext: {
+        task: {
+          id: task.id,
+          title: task.title,
+          stage: null,
+          is_recurring: false,
+          recurrence_rule: null,
+        },
+        repoDataSourceIds: [],
+        isResume: false,
+      },
+    })
+
+    const first = await gen.next()
+    expect(first.done).toBe(false)
+    expect(first.value.text).toContain('<mention-targets>agent-a(你)</mention-targets>')
+    expect(first.value.text).not.toContain('未 @ 任何人')
+    first.value.commit()
+
+    // 中途 agent_ids 加第二个 agent（变多 Agent）
+    const sqlite = db.$client as unknown as import('better-sqlite3').default
+    sqlite
+      .prepare('UPDATE tasks SET agent_ids = ? WHERE id = ?')
+      .run(JSON.stringify(['agent-a', 'agent-b']), task.id)
+
+    // 第二批：现在多 Agent + 新 Boss 未 @ 任何人
+    // consumeEvents 内 getTask 返回 agent_ids=['agent-a','agent-b'] → isSoleAgent=false
+    turnQueue.push({
+      kind: 'task-event',
+      event: {
+        id: 2,
+        task_id: task.id,
+        type: 'comment',
+        author_id: null,
+        author_type: 'human',
+        author_task_id: null,
+        created_at: Date.now(),
+        content: '第二条评论',
+      },
+      source: 'live',
+    })
+    turnQueue.close()
+
+    const second = await gen.next()
+    expect(second.done).toBe(false)
+    expect(second.value.text).toContain('<mention-targets>未 @ 任何人</mention-targets>')
+    expect(second.value.text).not.toContain('agent-a(你)')
+    second.value.commit()
+
+    // 第三轮：队列已空，generator 结束
+    const third = await gen.next()
+    expect(third.done).toBe(true)
   })
 })

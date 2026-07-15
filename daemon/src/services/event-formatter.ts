@@ -107,18 +107,27 @@ function buildAttachmentPathsNode(content: string): string {
  * 派生信息走 sibling 节点，元数据走属性）。沿用 formatAgentIds 的 `(你)` 后缀
  * 标记当前 agent——agent 扫一眼列表就知道"@ 的是不是我"。
  *
- * 三态：
+ * 四态：
  *  - @ 了当前 agent：列表含 `(你)` → 必须回复/行动
  *  - @ 了别人没 @ 当前：列表无 `(你)` → 不抢对方分工，涉及自己可澄清
- *  - 没 @ 任何 agent：`未 @ 任何人` → 按分工/上下文/SOFT 提醒判断
+ *  - 没 @ 任何 agent + 单 Agent 任务：渲染为 `{selfAgentId}(你)` → 隐式 @ 唯一 agent，
+ *    与 reply-reminder STRONG 分类一致，消除信号矛盾
+ *  - 没 @ 任何 agent + 多 Agent 任务：`未 @ 任何人` → 按分工/上下文/SOFT 提醒判断
  *
- * 设计：只给事实（@ 了谁），不替 agent 做行为决策。不输出"未@你"这种主动标注
- * （避免弱模型读成"不用管"而偷懒）。判断规则在系统提示词，配合 reply-reminder
- * 的 SOFT 提醒兜底。
+ * 设计：只给事实（@ 了谁），但"单 Agent 时 Boss 没 @ 任何人是因为没必要"这个
+ * 关系事实也需要正确传递——否则 Agent 看到"未 @ 任何人" + 提示词说"按上下文判断"
+ * 会得出"可以不回复"的错误结论，与 reply-reminder 的 STRONG 提醒矛盾。
  */
-function buildMentionTargetsNode(content: string, selfAgentId: string): string {
+function buildMentionTargetsNode(
+  content: string,
+  selfAgentId: string,
+  isSoleAgent = false,
+): string {
   const ids = extractMentionedAgentIds(content)
   if (ids.length === 0) {
+    if (isSoleAgent) {
+      return `\n<mention-targets>${escapeAttr(selfAgentId)}(你)</mention-targets>`
+    }
     return '\n<mention-targets>未 @ 任何人</mention-targets>'
   }
   return `\n<mention-targets>${formatAgentIds(ids, selfAgentId)}</mention-targets>`
@@ -142,7 +151,11 @@ function formatAuthorTaskAttr(event: TaskEvent): string {
  * @param selfAgentId 当前 session 的 agentId；author 属性与 agent id 数组中
  *                    等于此值时追加 "(你)" 后缀以强化自身识别
  */
-export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
+export function formatTaskEvent(
+  event: TaskEvent,
+  selfAgentId: string,
+  isSoleAgent = false,
+): string {
   const time = formatTime(event.created_at)
   const author = formatAuthor(event, selfAgentId)
 
@@ -172,7 +185,7 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
     case 'comment': {
       const content = event.content || ''
       const pathsNode = buildAttachmentPathsNode(content)
-      const mentionTargetsNode = buildMentionTargetsNode(content, selfAgentId)
+      const mentionTargetsNode = buildMentionTargetsNode(content, selfAgentId, isSoleAgent)
       const authorTaskAttr = formatAuthorTaskAttr(event)
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
@@ -206,7 +219,7 @@ export function formatTaskEvent(event: TaskEvent, selfAgentId: string): string {
         attrs.push(`added="${formatAgentIds(event.add_agents, selfAgentId)}"`)
       }
       if (event.content) {
-        return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId)}`
+        return `<stage-changed ${attrs.join(' ')}>${cdata(event.content)}</stage-changed>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
       }
       return `<stage-changed ${attrs.join(' ')} />`
     }
@@ -231,10 +244,11 @@ export function formatBatch(
   selfAgentId: string,
   dsContexts?: DataSourceContextMap,
   repoContexts?: ReferencedRepoContextMap,
+  isSoleAgent = false,
 ): string {
   return events
     .map((e) => {
-      const formatted = formatTaskEvent(e, selfAgentId)
+      const formatted = formatTaskEvent(e, selfAgentId, isSoleAgent)
       const dsNodes = buildDataSourceNodes(e, dsContexts)
       const repoNodes = buildReferencedRepoNodes(e, repoContexts)
       const extra = [dsNodes, repoNodes].filter(Boolean).join('\n')

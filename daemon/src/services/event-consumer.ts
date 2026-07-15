@@ -196,6 +196,10 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
     const batch = await turnQueue.drainAll()
     if (batch.length === 0) return
 
+    // 实时获取，与 reply-reminder.ts checkReplyReminder 同源同时刻
+    const task = getTask(getDatabase(), firstPromptContext.task.id)
+    const isSoleAgent = task?.agent_ids?.length === 1
+
     // 保存批量处理前的水位，供 commit 判断是否推进
     const previousLastConsumed = lastConsumed
 
@@ -253,9 +257,16 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
       const repoContexts = buildReferencedRepoContextMap(filtered, taskId)
       if (!hasDeliveredFirst) {
         hasDeliveredFirst = true
-        prompt = buildFirstPrompt(filtered, agentId, firstPromptContext, dsContexts, repoContexts)
+        prompt = buildFirstPrompt(
+          filtered,
+          agentId,
+          firstPromptContext,
+          dsContexts,
+          repoContexts,
+          isSoleAgent,
+        )
       } else {
-        prompt = formatBatch(filtered, agentId, dsContexts, repoContexts)
+        prompt = formatBatch(filtered, agentId, dsContexts, repoContexts, isSoleAgent)
       }
     } else {
       // 仅有合成 prompt，无真实事件
