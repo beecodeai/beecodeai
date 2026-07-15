@@ -116,8 +116,8 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
 }
 
-/** Markdown 渲染组件的简化版（不含 mention/attachment 拦截） */
-function MarkdownBody({ content }: { content: string }) {
+/** Markdown 渲染组件的简化版（不含 mention/attachment 拦截）。导出用于测试。 */
+export function MarkdownBody({ content }: { content: string }) {
   const components = {
     code(props: React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }) {
       const { children, className, ...rest } = props
