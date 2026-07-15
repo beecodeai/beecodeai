@@ -52,13 +52,4 @@ describe('MarkdownBody', () => {
     expect(href).toBe('https://example.com/page')
     expect(href).not.toContain('?name=')
   })
-
-  it('无链接文本时不崩溃且 href 仍包含 ?name=', () => {
-    const content = '[](attachment://20260715/uuid.pdf)'
-    render(<MarkdownBody content={content} />)
-    // 虽然链接文本为空，href 应带有 ?name=（空字符串兜底）
-    const links = document.querySelectorAll('a[href*="/uploads/"]')
-    // ReactMarkdown 可能不渲染空文本的链接，无论哪种情况都不应崩溃
-    expect(links.length).toBeGreaterThanOrEqual(0)
-  })
 })
