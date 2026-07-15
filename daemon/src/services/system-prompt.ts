@@ -157,8 +157,8 @@ ${subdirLine}`
 
 - 禁止直接向 main/develop/release 等主干分支推送代码；主干变更必须通过 PR/MR 合并
 - 创建分支、提交代码、创建 PR/MR 可以直接执行
-- BPR 合并到特性分支：本地 \`git merge <子任务分支>\` 后 push
-- Boss 将任务推进到 \`prmerge\` 即表示授权合并当前目标 PR/MR；Agent 可用平台合并命令合并到主干（GitHub 用 \`gh pr merge <number> --merge\`），随后推进 stage 到 \`done\`
+- 所有 PR/MR 统一通过平台合并命令合并（GitHub 用 \`gh pr merge <number> --merge\`），**禁止**直接 \`git merge\` + \`git push\`
+- Boss 将任务推进到 \`prmerge\` 即表示授权合并该任务的 PR/MR（含子任务 BPR）；Agent 执行平台合并命令后推进 stage 到 \`done\`
 - 生产数据库、生产环境、systemd 服务只有 Boss 明确授权后才可操作；未授权时不要操作
 
 ## 代码库

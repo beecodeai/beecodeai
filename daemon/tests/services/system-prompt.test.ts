@@ -49,15 +49,18 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('PR/MR 合并')
     })
 
-    it('BPR 用本地 git merge 合并到特性分支', () => {
+    it('所有 PR/MR 统一通过平台合并命令，禁止 git merge + push', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('BPR 合并到特性分支')
+      expect(result).toContain('平台合并命令合并')
+      expect(result).toContain('禁止')
       expect(result).toContain('git merge')
+      expect(result).toContain('git push')
     })
 
-    it('prmerge 阶段即 Boss 授权合并当前 PR/MR', () => {
+    it('prmerge 阶段即 Boss 授权合并 PR/MR（含子任务 BPR）', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('授权合并当前目标 PR/MR')
+      expect(result).toContain('授权合并该任务的 PR/MR')
+      expect(result).toContain('子任务 BPR')
       expect(result).toContain('gh pr merge')
     })
 
