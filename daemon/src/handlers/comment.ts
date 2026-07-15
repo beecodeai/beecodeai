@@ -50,7 +50,9 @@ export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
     throw new RpcError('TaskNotFound', '任务 不存在')
   }
 
-  return listCommentEvents(db, params.task_id).map((c) => CommentRowSchema.parse(c))
+  return listCommentEvents(db, params.task_id, params.after_id).map((c) =>
+    CommentRowSchema.parse(c),
+  )
 }
 
 export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {

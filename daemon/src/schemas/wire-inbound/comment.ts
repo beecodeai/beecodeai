@@ -9,6 +9,7 @@ import { z } from 'zod'
 
 export const CommentListParamsSchema = z.object({
   task_id: z.string().min(1, '缺少 Task ID'),
+  after_id: z.number().int().positive().optional(),
 })
 export type CommentListParams = z.infer<typeof CommentListParamsSchema>
 
