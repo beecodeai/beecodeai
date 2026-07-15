@@ -473,4 +473,89 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
     expect(comments[1].content).toBe('B')
     expect(comments[2].content).toBe('C')
   })
+
+  it('afterId 过滤：只返回 afterId 之后的评论（保留 comment + 带 content 的 stage_changed 过滤）', async () => {
+    const { db, task } = setupTask()
+
+    const base = Date.now()
+    // 插入 comment A → stage_changed(with content) B → comment C
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: base,
+      content: 'A',
+    })
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'stage_changed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: base + 1000,
+      old_stage: null,
+      new_stage: 'developing',
+      content: 'B-stage',
+    })
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: base + 2000,
+      content: 'C',
+    })
+    // 插入一条 stage_changed 无 content（不应在增量结果中出现）
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'stage_changed',
+      author_id: 'agent-a',
+      author_type: 'agent',
+      author_task_id: 'test-task-1',
+      created_at: base + 3000,
+      old_stage: 'developing',
+      new_stage: 'reviewing',
+    })
+    // 插入跨 task 的干扰事件
+    const otherTask = taskDbModule.createTask(db, { repo_id: 'test-repo', title: 'Other' })
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: otherTask.id,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: base,
+      content: 'other-task-comment',
+    })
+
+    // 全量查：应该返回 3 条（A comment, B stage_changed with content, C comment）
+    const allComments = taskEventModule.listCommentEvents(db, task.id)
+    expect(allComments).toHaveLength(3)
+    const idA = allComments[0].id
+
+    // afterId 过滤：after A → 只返回 B 和 C
+    const afterA = taskEventModule.listCommentEvents(db, task.id, idA)
+    expect(afterA).toHaveLength(2)
+    expect(afterA[0].content).toBe('B-stage')
+    expect(afterA[1].content).toBe('C')
+
+    // afterId 过滤：after B → 只返回 C
+    const idB = allComments[1].id
+    const afterB = taskEventModule.listCommentEvents(db, task.id, idB)
+    expect(afterB).toHaveLength(1)
+    expect(afterB[0].content).toBe('C')
+
+    // afterId 过滤：after C → 空数组
+    const idC = allComments[2].id
+    const afterC = taskEventModule.listCommentEvents(db, task.id, idC)
+    expect(afterC).toHaveLength(0)
+
+    // afterId=0 → 返回全部（与不传 afterId 等价）
+    const after0 = taskEventModule.listCommentEvents(db, task.id, 0)
+    expect(after0).toHaveLength(3)
+  })
 })

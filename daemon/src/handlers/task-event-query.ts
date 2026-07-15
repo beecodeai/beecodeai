@@ -46,6 +46,7 @@ export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
 export function listCommentEvents(
   db: DrizzleDb,
   taskId: string,
+  afterId?: number,
 ): Array<{
   id: number
   repo_id: string
@@ -56,18 +57,20 @@ export function listCommentEvents(
   created_at: number
 }> {
   // 包含 comment + 带 content 的 stage_changed（任务描述从 TaskConfig.description 读，不走事件）
+  const conditions = [
+    eq(taskEvents.taskId, taskId),
+    or(
+      eq(taskEvents.type, 'comment'),
+      and(eq(taskEvents.type, 'stage_changed'), isNotNull(taskEvents.content)),
+    ),
+  ]
+  if (afterId != null) {
+    conditions.push(gt(taskEvents.id, afterId))
+  }
   const events = db
     .select()
     .from(taskEvents)
-    .where(
-      and(
-        eq(taskEvents.taskId, taskId),
-        or(
-          eq(taskEvents.type, 'comment'),
-          and(eq(taskEvents.type, 'stage_changed'), isNotNull(taskEvents.content)),
-        ),
-      ),
-    )
+    .where(and(...conditions))
     .orderBy(asc(taskEvents.id))
     .all()
 

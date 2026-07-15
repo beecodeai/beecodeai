@@ -45,9 +45,14 @@ export function registerCommentCommands(program: Command): void {
     .command('list')
     .description('列出评论')
     .requiredOption('--task-id <id>', 'Task ID')
+    .option('--after-id <id>', '只显示此 ID 之后的评论')
     .action(
-      withErrorHandling(async (opts: { taskId: string }) => {
-        const result = await apiCall('comment/list', { task_id: opts.taskId })
+      withErrorHandling(async (opts: { taskId: string; afterId?: string }) => {
+        const params: Record<string, unknown> = { task_id: opts.taskId }
+        if (opts.afterId) {
+          params.after_id = parseInt(opts.afterId, 10)
+        }
+        const result = await apiCall('comment/list', params)
         output(result, (data) => {
           formatTable(data as Record<string, unknown>[], COMMENT_LIST_COLUMNS)
         })
