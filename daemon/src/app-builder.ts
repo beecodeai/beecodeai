@@ -27,6 +27,53 @@ import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
 import { resolveContentType } from './utils/mime-resolver'
 
+/**
+ * 安全过滤下载/展示文件名。
+ *
+ * 规则：
+ * - 移除路径分隔符 / \
+ * - 移除 ASCII 控制字符（0x00-0x1f、0x7f）
+ * - 移除 Unicode 格式控制字符（\p{Cf}，如 U+202E RLO），防视觉欺骗攻击
+ * - 移除首尾空格和点号（防隐藏文件）
+ * - 以 Unicode code point 限制 ≤ 64 字符，超出保留扩展名截断基名
+ * - 过滤后为空返回空串（调用方回退 UUID 名）
+ */
+export function sanitizeDownloadName(raw: string | undefined): string {
+  if (!raw) return ''
+  let name = raw.replace(/[/\\]/g, '')
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: 正则用于去除控制字符
+  name = name.replace(/[\x00-\x1f\x7f]/g, '')
+  name = name.replace(/\p{Cf}/gu, '')
+  name = name.replace(/^[\s.]+|[\s.]+$/g, '')
+  if (!name) return ''
+  const chars = [...name]
+  if (chars.length <= 64) return chars.join('')
+  const dotIdx = name.lastIndexOf('.')
+  if (dotIdx > 0) {
+    const ext = name.slice(dotIdx)
+    const extLen = [...ext].length
+    const maxBase = 64 - extLen
+    if (maxBase > 0) {
+      return [...name.slice(0, dotIdx)].slice(0, maxBase).join('') + ext
+    }
+    return chars.slice(0, 64).join('')
+  }
+  return chars.slice(0, 64).join('')
+}
+
+/**
+ * RFC 5987 兼容编码 — 统一使用 filename*=UTF-8''... 格式。
+ *
+ * encodeURIComponent 不编码 ' ( ) *，但 RFC 5987 ext-value 的 attr-char 不包含这些字符，
+ * 需要额外 percent-encode。
+ */
+export function rfc5987Encode(name: string): string {
+  return encodeURIComponent(name).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
+}
+
 export interface AppDeps {
   registry: SessionRegistry
   router: Router
@@ -81,7 +128,7 @@ export function buildApp(deps: AppDeps): Hono {
   // POST /api/upload — 文件上传
   app.post('/api/upload', handleUpload)
 
-  // GET /uploads/:date/:filename — 静态文件服务
+  // GET /uploads/:date/:filename — 静态文件服务（预览/下载）
   app.get('/uploads/:date/:filename', async (c) => {
     const date = c.req.param('date')
     const filename = c.req.param('filename')
@@ -123,9 +170,18 @@ export function buildApp(deps: AppDeps): Hono {
         'Cache-Control': 'public, max-age=31536000',
       }
 
-      // 未知二进制文件强制下载，避免浏览器尝试渲染导致空白
-      if (contentType === 'application/octet-stream') {
-        headers['Content-Disposition'] = `attachment; filename="${filename}"`
+      // 下载/展示文件名：优先取 ?name= 参数，安全过滤后通过 Content-Disposition 返回
+      const rawName = c.req.query('name')
+      const displayName = sanitizeDownloadName(rawName)
+      const forceDownload = c.req.query('download') === '1'
+
+      if (displayName) {
+        const encoded = rfc5987Encode(displayName)
+        const dispositionType = forceDownload ? 'attachment' : 'inline'
+        headers['Content-Disposition'] = `${dispositionType}; filename*=UTF-8''${encoded}`
+      } else if (contentType === 'application/octet-stream') {
+        const encoded = rfc5987Encode(filename)
+        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encoded}`
       }
 
       // stream 返回，避免大文件 OOM
