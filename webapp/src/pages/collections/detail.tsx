@@ -137,7 +137,6 @@ export function CollectionDetail() {
               {repos.map((repo) => (
                 <div
                   key={repo.id}
-                  role="presentation"
                   className={`flex items-center gap-3 px-4 py-3 transition-colors ${
                     isDefault ? 'opacity-50' : 'cursor-pointer active:bg-muted/50'
                   }`}
@@ -145,8 +144,10 @@ export function CollectionDetail() {
                 >
                   <Checkbox
                     checked={selectedRepoIds.includes(repo.id)}
-                    onCheckedChange={() => toggleRepo(repo.id)}
                     disabled={isDefault}
+                    aria-hidden
+                    tabIndex={-1}
+                    className="pointer-events-none"
                   />
                   <div className="flex-1 min-w-0">
                     <div className="text-[17px] text-foreground truncate">{repo.id}</div>
