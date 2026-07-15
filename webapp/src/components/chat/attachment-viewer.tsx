@@ -33,8 +33,10 @@ const FETCH_TIMEOUT_MS = 5_000
 interface AttachmentViewerProps {
   /** 文件完整 HTTP URL（已解析 attachment:// → http://） */
   url: string
-  /** 原始文件名（含扩展名，用于显示和类型判断） */
+  /** 展示用文件名（来自链接文本，可能不含正确扩展名） */
   filename: string
+  /** 类型判断用文件名（来自存储 UUID 名，扩展名正确）。未传时回退到 filename */
+  typeFilename?: string
   /** 关闭覆盖层回调 */
   onClose: () => void
 }
@@ -228,14 +230,14 @@ export function MarkdownBody({ content }: { content: string }) {
   )
 }
 
-export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerProps) {
+export function AttachmentViewer({ url, filename, typeFilename, onClose }: AttachmentViewerProps) {
   const [loading, setLoading] = useState(true)
   const [content, setContent] = useState<string | null>(null)
   const [fileSize, setFileSize] = useState(0)
   const [viewRaw, setViewRaw] = useState(false)
   const hasPushedState = useRef(false)
 
-  const previewType: PreviewType = getPreviewType(filename)
+  const previewType: PreviewType = getPreviewType(typeFilename ?? filename)
 
   // 关闭覆盖层并清理 history
   const handleClose = useCallback(() => {
@@ -397,7 +399,7 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
     }
 
     // 代码语法高亮
-    const lang = guessLangFromPath(filename)
+    const lang = guessLangFromPath(typeFilename ?? filename)
     return <HighlightedCode code={content} lang={lang} />
   }
 

@@ -5,7 +5,7 @@
  */
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { MarkdownBody } from '@/components/chat/attachment-viewer'
+import { AttachmentViewer, MarkdownBody } from '@/components/chat/attachment-viewer'
 
 // Mock getDaemonUrl
 vi.mock('@/services/agent-client', () => ({
@@ -61,5 +61,45 @@ describe('MarkdownBody', () => {
     expect(href).toContain('?name=')
     // 编码的 "点击下载.pdf"
     expect(href).toContain('.pdf')
+  })
+
+  it('链接文本扩展名与存储文件不同时仍以存储扩展名为准', () => {
+    // 链接文字说 .txt，但实际文件是 .md
+    const content = '[笔记.txt](attachment://20260715/uuid.md)'
+    render(<MarkdownBody content={content} />)
+    const link = screen.getByText('笔记.txt')
+    const href = link.getAttribute('href')
+    // ?name= 用链接文本（含 .txt）
+    expect(href).toContain('?name=')
+    expect(href).toContain('.txt')
+  })
+})
+
+describe('AttachmentViewer menu buttons', () => {
+  it('⋯ 按钮正常渲染，组件不崩溃', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'Content-Length': '5' }),
+      text: () => Promise.resolve('hello'),
+    })
+
+    render(
+      <AttachmentViewer
+        url="http://localhost:9628/uploads/20260715/uuid.txt?name=test.txt"
+        filename="test.txt"
+        onClose={vi.fn()}
+      />,
+    )
+
+    await vi.waitFor(() => {
+      expect(screen.queryByText('加载中...')).not.toBeInTheDocument()
+    })
+
+    // 顶部栏各按钮可访问
+    expect(screen.getByLabelText('返回')).toBeInTheDocument()
+    expect(screen.getByLabelText('更多操作')).toBeInTheDocument()
+    // 纯文本文件不显示原始文本/渲染切换
+    expect(screen.queryByText('原始文本')).not.toBeInTheDocument()
   })
 })

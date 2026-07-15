@@ -17,6 +17,7 @@ import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import {
   buildAttachmentUrl,
+  extractStoredFilename,
   isAttachmentUrl,
   resolveAttachmentSrc,
   withExtensionFallback,
@@ -61,9 +62,11 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const handleClosePreview = useCallback(() => setPreviewImage(null), [])
 
-  const [attachmentView, setAttachmentView] = useState<{ url: string; filename: string } | null>(
-    null,
-  )
+  const [attachmentView, setAttachmentView] = useState<{
+    url: string
+    filename: string
+    typeFilename?: string
+  } | null>(null)
   const handleCloseAttachmentView = useCallback(() => setAttachmentView(null), [])
 
   const displayContent = isStreaming ? repairMarkdown(content) : content
@@ -125,17 +128,23 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       // attachment:// — 提取链接文本作为文件名，构造带 ?name= 的 URL
       if (isAttachmentUrl(href)) {
         const linkText = typeof props.children === 'string' ? props.children : ''
-        // 链接文本无扩展名时，从存储 UUID 名中提取扩展名兜底
-        const name = withExtensionFallback(linkText, href)
-        const url = buildAttachmentUrl(href, name)
+        // 展示/下载名：链接文本无扩展名时从存储名兜底
+        const displayName = withExtensionFallback(linkText, href)
+        // 类型判断：始终用存储 UUID 的文件名（扩展名可靠）
+        const storedName = extractStoredFilename(href)
+        const url = buildAttachmentUrl(href, displayName)
 
-        if (isTextPreviewable(name)) {
+        if (isTextPreviewable(storedName)) {
           return (
             <a
               href={url}
               onClick={(e) => {
                 e.preventDefault()
-                setAttachmentView({ url, filename: name })
+                setAttachmentView({
+                  url,
+                  filename: displayName,
+                  typeFilename: storedName,
+                })
               }}
               className="text-primary underline hover:opacity-80 cursor-pointer"
             >
@@ -279,6 +288,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         <AttachmentViewer
           url={attachmentView.url}
           filename={attachmentView.filename}
+          typeFilename={attachmentView.typeFilename}
           onClose={handleCloseAttachmentView}
         />
       )}
