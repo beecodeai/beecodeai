@@ -143,6 +143,15 @@ describe('handleCommentList', () => {
     // 不传 after_id 时，第三个参数应为 undefined
     expect(listCommentEvents).toHaveBeenCalledWith(expect.anything(), 'repo1_1', undefined)
   })
+
+  it('accepts after_id: 0 (initial polling value)', async () => {
+    vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1' } as any)
+    vi.mocked(listCommentEvents).mockReturnValue([makeComment()])
+
+    await handleCommentList(makeCtx(), { task_id: 'repo1_1', after_id: 0 })
+
+    expect(listCommentEvents).toHaveBeenCalledWith(expect.anything(), 'repo1_1', 0)
+  })
 })
 
 describe('handleCommentCreate', () => {
