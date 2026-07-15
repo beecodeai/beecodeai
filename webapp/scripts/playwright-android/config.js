@@ -39,18 +39,20 @@ function loadEnvFile() {
 
 loadEnvFile()
 
-export interface QaConfig {
-  deviceSerial: string
-  deviceSerial2: string
-  lanIp: string
-  daemonPort: string
-  appPkgDev: string
-  appPkgProd: string
-  apkDevDebug: string
-  apkProdDebug: string
-}
+/**
+ * @typedef {Object} QaConfig
+ * @property {string} deviceSerial
+ * @property {string} deviceSerial2
+ * @property {string} lanIp
+ * @property {string} daemonPort
+ * @property {string} appPkgDev
+ * @property {string} appPkgProd
+ * @property {string} apkDevDebug
+ * @property {string} apkProdDebug
+ */
 
-export function loadConfig(): QaConfig {
+/** @returns {QaConfig} */
+export function loadConfig() {
   return {
     deviceSerial: process.env.QA_DEVICE_SERIAL_1 || '',
     deviceSerial2: process.env.QA_DEVICE_SERIAL_2 || '',

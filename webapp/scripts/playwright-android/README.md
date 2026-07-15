@@ -21,32 +21,14 @@ cp <数据源提供的 env 文件路径> scripts/playwright-android/.env
 ### 2. 运行测试
 
 ```bash
-# 基础连接测试 — 查找并连接 WebView
-node scripts/playwright-android/test-playwright-android.js
-
-# 连接 daemon 测试 — 自动填写 IP 和端口
-node scripts/playwright-android/test-playwright-connect.js
-
 # 完整验收测试 — 8 步 QA 检查
 node scripts/playwright-android/test-qa-acceptance.js
 ```
 
-## 脚本说明
-
-| 脚本 | 用途 |
-|------|------|
-| `test-playwright-android.js` | 基础连接测试，查找并连接 WebView |
-| `test-playwright-connect.js` | 连接 daemon 测试，修改连接地址和端口 |
-| `test-playwright-lan.js` | 局域网连接测试 |
-| `test-playwright-reload.js` | 页面重新加载测试 |
-| `test-playwright-console.js` | 控制台错误检查 |
-| `test-playwright-detailed.js` | 详细错误分析 |
-| `test-playwright-webview.js` | CDP 连接测试（备用方案） |
-| `test-qa-acceptance.js` | 完整验收测试（8 步） |
-
 ## 环境变量
 
 脚本通过 `config.js` 加载配置。支持的变量见数据源 `beecodeai-dev-devices`。
+参考 `.env.example` 了解所需变量。
 
 ## 核心 API
 

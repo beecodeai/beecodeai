@@ -1,8 +1,9 @@
 /**
  * 统一的链接打开工具
  *
- * - 默认使用 openInWebView() 在 APP 内 WebView 打开，工具栏隐藏
- * - openLinkInBrowser() 使用系统浏览器（Chrome Custom Tabs），作为"用浏览器打开"备用
+ * - openLink()：在 APP 内 WebView 打开链接（无工具栏，PDF.js 渲染 PDF）
+ * - openAttachment()：按文件类型路由——PDF 走 WebView，Office/zip 走系统浏览器
+ * - openLinkInBrowser()：使用系统浏览器（Chrome Custom Tabs），作为"用浏览器打开"备用
  * - Web 环境：降级使用 window.open()
  */
 
@@ -40,8 +41,38 @@ async function getSystemBrowserOptions(): Promise<SystemBrowserOptions> {
   return _cachedSystemOptions
 }
 
+/** 需要用系统浏览器（Chrome Custom Tabs）打开的文件扩展名 */
+const SYSTEM_BROWSER_EXTENSIONS = [
+  '.pdf', // PDF.js 在老设备 WebView（如华为 com.huawei.webview）渲染空白，统一走 Custom Tabs
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.ppt',
+  '.pptx',
+  '.zip',
+  '.rar',
+  '.7z',
+  '.tar',
+  '.gz',
+  '.apk',
+  '.dmg',
+  '.exe',
+  '.msi',
+]
+
+/** 根据 URL 扩展名判断是否需要用系统浏览器打开 */
+function needsSystemBrowser(url: string): boolean {
+  try {
+    const pathname = new URL(url).pathname.toLowerCase()
+    return SYSTEM_BROWSER_EXTENSIONS.some((ext) => pathname.endsWith(ext))
+  } catch {
+    return false
+  }
+}
+
 /**
- * 在 APP 内 WebView 打开链接（无工具栏）
+ * 在 APP 内 WebView 打开链接（无工具栏，PDF.js 渲染 PDF）
  * Web 环境降级为 window.open()
  */
 export async function openLink(url: string): Promise<void> {
@@ -56,6 +87,37 @@ export async function openLink(url: string): Promise<void> {
       })
     } catch (err) {
       console.error('[openLink] Error:', err)
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+}
+
+/**
+ * 打开附件链接——按文件类型自动路由：
+ * - PDF/Office/压缩包 → openInSystemBrowser（Custom Tabs，保证所有设备可渲染）
+ * - 其他 → openInWebView
+ */
+export async function openAttachment(url: string): Promise<void> {
+  if (!url) return
+
+  if (isCapacitor()) {
+    try {
+      const { InAppBrowser } = await import('@capacitor/inappbrowser')
+      if (needsSystemBrowser(url)) {
+        await InAppBrowser.openInSystemBrowser({
+          url,
+          options: await getSystemBrowserOptions(),
+        })
+      } else {
+        await InAppBrowser.openInWebView({
+          url,
+          options: await getWebViewOptions(),
+        })
+      }
+    } catch (err) {
+      console.error('[openAttachment] Error:', err)
       window.open(url, '_blank', 'noopener,noreferrer')
     }
   } else {

@@ -2,6 +2,7 @@
 测试套件 - 按功能模块组织的测试用例
 """
 
+import os
 import time
 from typing import Optional
 
@@ -69,23 +70,25 @@ class SetupPageSuite(BaseTest):
 
         # 测试 2: IP 输入
         try:
-            page.set_ip("192.0.2.10")
+            test_ip = os.environ.get('QA_LAN_IP', '192.0.2.10')
+            page.set_ip(test_ip)
             ip = page.get_ip()
-            if "192.0.2.10" in ip:
+            if test_ip in ip:
                 self.add_result("IP 输入", "PASS", f"IP: {ip}")
             else:
-                self.add_result("IP 输入", "FAIL", f"期望: 192.0.2.10, 实际: {ip}")
+                self.add_result("IP 输入", "FAIL", f"期望: {test_ip}, 实际: {ip}")
         except Exception as e:
             self.add_result("IP 输入", "FAIL", str(e))
 
         # 测试 3: 端口输入
         try:
-            page.set_port("9527")
+            test_port = os.environ.get('QA_DAEMON_PORT', '9527')
+            page.set_port(test_port)
             port = page.get_port()
-            if "9527" in port:
+            if test_port in port:
                 self.add_result("端口输入", "PASS", f"端口: {port}")
             else:
-                self.add_result("端口输入", "FAIL", f"期望: 9527, 实际: {port}")
+                self.add_result("端口输入", "FAIL", f"期望: {test_port}, 实际: {port}")
         except Exception as e:
             self.add_result("端口输入", "FAIL", str(e))
 
@@ -95,7 +98,7 @@ class SetupPageSuite(BaseTest):
             ip = page.get_ip()
             if "测试中文" in ip:
                 self.add_result("中文输入", "PASS", "中文输入成功")
-                page.set_ip("192.0.2.10")  # 恢复
+                page.set_ip(test_ip)  # 恢复
             else:
                 self.add_result("中文输入", "FAIL", f"中文输入失败: {ip}")
         except Exception as e:
@@ -108,11 +111,11 @@ class SetupPageSuite(BaseTest):
 class ConnectionSuite(BaseTest):
     """连接 daemon 测试套件"""
 
-    def __init__(self, device_serial: str, daemon_host: str = "localhost", daemon_port: int = 9587):
+    def __init__(self, device_serial: str, daemon_host: str = "localhost", daemon_port: int | None = None):
         super().__init__(device_serial)
         self.suite = TestSuite("连接 daemon", "验证连接 daemon 功能")
         self.daemon_host = daemon_host
-        self.daemon_port = daemon_port
+        self.daemon_port = daemon_port or int(os.environ.get('QA_DAEMON_PORT', '9587'))
 
     def run(self) -> TestSuite:
         self.suite.start_time = time.time()
