@@ -1,12 +1,13 @@
 /**
  * QA 测试配置加载器
  *
- * 从 .env 文件（由 beecodeai data-source 物化）读取环境变量。
+ * 从 scripts/playwright-android/.env 读取环境变量。
+ * 使用前将数据源提供的 env 文件复制为 .env：
+ *   cp <数据源 env 文件路径> scripts/playwright-android/.env
  *
  * 使用方式：
- *   import { loadConfig } from '../config.js'
+ *   import { loadConfig } from './config.js'
  *   const config = loadConfig()
- *   config.deviceSerial   // QA_DEVICE_SERIAL_1
  */
 
 import { readFileSync } from 'node:fs'
@@ -14,35 +15,26 @@ import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
+const envPath = resolve(__dirname, '.env')
 
-/** 尝试从多个位置加载 .env 文件 */
 function loadEnvFile() {
-  const candidates = [
-    resolve(__dirname, '.env'),
-    resolve(__dirname, '..', '.env'),
-    resolve(process.cwd(), '.env'),
-  ]
-  for (const path of candidates) {
-    try {
-      const content = readFileSync(path, 'utf-8')
-      for (const line of content.split('\n')) {
-        const trimmed = line.trim()
-        if (!trimmed || trimmed.startsWith('#')) continue
-        const eqIdx = trimmed.indexOf('=')
-        if (eqIdx === -1) continue
-        const key = trimmed.slice(0, eqIdx).trim()
-        const value = trimmed.slice(eqIdx + 1).trim()
-        if (!process.env[key]) {
-          process.env[key] = value
-        }
+  try {
+    const content = readFileSync(envPath, 'utf-8')
+    for (const line of content.split('\n')) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('#')) continue
+      const eqIdx = trimmed.indexOf('=')
+      if (eqIdx === -1) continue
+      const key = trimmed.slice(0, eqIdx).trim()
+      const value = trimmed.slice(eqIdx + 1).trim()
+      if (!process.env[key]) {
+        process.env[key] = value
       }
-      console.log(`  Loaded .env from ${path}`)
-      return
-    } catch {
-      // file not found, try next
     }
+    console.log(`  Loaded env from ${envPath}`)
+  } catch {
+    console.warn('  No .env file found. Using existing env vars or defaults.')
   }
-  console.warn('  No .env file found. Using existing env vars or defaults.')
 }
 
 loadEnvFile()
