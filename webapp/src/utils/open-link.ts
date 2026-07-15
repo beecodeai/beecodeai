@@ -43,7 +43,6 @@ async function getSystemBrowserOptions(): Promise<SystemBrowserOptions> {
 
 /** 需要用系统浏览器（Chrome Custom Tabs）打开的文件扩展名 */
 const SYSTEM_BROWSER_EXTENSIONS = [
-  '.pdf', // PDF.js 在老设备 WebView（如华为 com.huawei.webview）渲染空白，统一走 Custom Tabs
   '.doc',
   '.docx',
   '.xls',
@@ -96,7 +95,7 @@ export async function openLink(url: string): Promise<void> {
 
 /**
  * 打开附件链接——按文件类型自动路由：
- * - PDF/Office/压缩包 → openInSystemBrowser（Custom Tabs，保证所有设备可渲染）
+ * - PDF/网页/图片 → openInWebView（内置 PDF.js，工具栏干净）
  * - 其他 → openInWebView
  */
 export async function openAttachment(url: string): Promise<void> {
