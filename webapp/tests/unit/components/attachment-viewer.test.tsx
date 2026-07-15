@@ -6,16 +6,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AttachmentViewer, MarkdownBody } from '@/components/chat/attachment-viewer'
-import { openLink } from '@/utils/open-link'
+import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 
 // Mock getDaemonUrl
 vi.mock('@/services/agent-client', () => ({
   getDaemonUrl: () => 'localhost:9628',
 }))
 
-// Mock openLink — the component imports this module, so vi.mock intercepts it
+// Mock open-link
 vi.mock('@/utils/open-link', () => ({
-  openLink: vi.fn(),
+  openAttachment: vi.fn(),
+  openLinkInBrowser: vi.fn(),
 }))
 
 // Mock shiki
@@ -24,7 +25,8 @@ vi.mock('@/lib/shiki', () => ({
   guessLangFromPath: () => 'text',
 }))
 
-const mockOpenLink = openLink as unknown as ReturnType<typeof vi.fn>
+const mockOpenAttachment = openAttachment as unknown as ReturnType<typeof vi.fn>
+const mockOpenLinkInBrowser = openLinkInBrowser as unknown as ReturnType<typeof vi.fn>
 
 describe('MarkdownBody', () => {
   it('嵌套文件链接 href 包含 ?name= 参数', () => {
@@ -82,7 +84,8 @@ describe('AttachmentViewer menu buttons', () => {
   const testUrl = 'http://localhost:9628/uploads/20260715/uuid.txt?name=test.txt'
 
   beforeEach(() => {
-    mockOpenLink.mockClear()
+    mockOpenAttachment.mockClear()
+    mockOpenLinkInBrowser.mockClear()
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -103,15 +106,15 @@ describe('AttachmentViewer menu buttons', () => {
     })
   }
 
-  it('用浏览器打开 → openLink(url)', async () => {
+  it('用浏览器打开 → openLinkInBrowser(url)', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('用浏览器打开'))
-    expect(mockOpenLink).toHaveBeenCalledWith(testUrl)
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(testUrl)
   })
 
-  it('下载文件 → openLink(url + &download=1)', async () => {
+  it('下载文件 → openLinkInBrowser(url + &download=1)', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('下载文件'))
-    expect(mockOpenLink).toHaveBeenCalledWith(`${testUrl}&download=1`)
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(`${testUrl}&download=1`)
   })
 })

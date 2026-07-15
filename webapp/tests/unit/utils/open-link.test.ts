@@ -33,8 +33,8 @@ describe('openLink', () => {
   })
 
   describe('Capacitor 环境', () => {
-    it('调用 InAppBrowser.openInSystemBrowser 打开链接', async () => {
-      const openInSystemBrowserMock = vi.fn().mockResolvedValue(undefined)
+    it('调用 InAppBrowser.openInWebView 打开链接', async () => {
+      const openInWebViewMock = vi.fn().mockResolvedValue(undefined)
 
       vi.stubGlobal('Capacitor', {
         isNativePlatform: () => true,
@@ -42,17 +42,27 @@ describe('openLink', () => {
 
       vi.doMock('@capacitor/inappbrowser', () => ({
         InAppBrowser: {
-          openInSystemBrowser: openInSystemBrowserMock,
+          openInWebView: openInWebViewMock,
         },
-        DefaultSystemBrowserOptions: { android: {}, iOS: {} },
+        DefaultWebViewOptions: {
+          showToolbar: true,
+          showURL: true,
+          showNavigationButtons: true,
+          android: {},
+          iOS: {},
+        },
       }))
 
       const { openLink } = await import('@/utils/open-link')
       await openLink('https://example.com')
 
-      expect(openInSystemBrowserMock).toHaveBeenCalledWith({
+      expect(openInWebViewMock).toHaveBeenCalledWith({
         url: 'https://example.com',
-        options: { android: {}, iOS: {} },
+        options: expect.objectContaining({
+          showToolbar: false,
+          showURL: false,
+          showNavigationButtons: false,
+        }),
       })
     })
 
@@ -63,9 +73,15 @@ describe('openLink', () => {
 
       vi.doMock('@capacitor/inappbrowser', () => ({
         InAppBrowser: {
-          openInSystemBrowser: vi.fn().mockResolvedValue(undefined),
+          openInWebView: vi.fn().mockResolvedValue(undefined),
         },
-        DefaultSystemBrowserOptions: { android: {}, iOS: {} },
+        DefaultWebViewOptions: {
+          showToolbar: true,
+          showURL: true,
+          showNavigationButtons: true,
+          android: {},
+          iOS: {},
+        },
       }))
 
       const { openLink } = await import('@/utils/open-link')
@@ -82,9 +98,15 @@ describe('openLink', () => {
 
       vi.doMock('@capacitor/inappbrowser', () => ({
         InAppBrowser: {
-          openInSystemBrowser: vi.fn().mockRejectedValue(new Error('plugin error')),
+          openInWebView: vi.fn().mockRejectedValue(new Error('plugin error')),
         },
-        DefaultSystemBrowserOptions: { android: {}, iOS: {} },
+        DefaultWebViewOptions: {
+          showToolbar: true,
+          showURL: true,
+          showNavigationButtons: true,
+          android: {},
+          iOS: {},
+        },
       }))
 
       const { openLink } = await import('@/utils/open-link')

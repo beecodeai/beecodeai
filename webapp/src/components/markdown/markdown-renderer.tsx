@@ -23,7 +23,7 @@ import {
   withExtensionFallback,
 } from '@/utils/attachment-url'
 import { isTextPreviewable } from '@/utils/file-type'
-import { openLink } from '@/utils/open-link'
+import { openAttachment, openLink } from '@/utils/open-link'
 import { AttachmentViewer } from '../chat/attachment-viewer'
 import { ImagePreviewModal } from '../chat/image-preview-modal'
 import { CodeBlock } from './code-block'
@@ -158,7 +158,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
             href={url}
             onClick={(e) => {
               e.preventDefault()
-              openLink(url)
+              openAttachment(url)
             }}
             className="text-primary underline hover:opacity-80 cursor-pointer"
           >

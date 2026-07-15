@@ -22,15 +22,18 @@ vi.mock('@/services/agent-client.js', () => ({
   getDaemonUrl: () => 'localhost:9628',
 }))
 
-// Mock openLink
+// Mock openLink / openAttachment
 const mockOpenLink = vi.fn()
+const mockOpenAttachment = vi.fn()
 vi.mock('@/utils/open-link', () => ({
   openLink: (...args: unknown[]) => mockOpenLink(...args),
+  openAttachment: (...args: unknown[]) => mockOpenAttachment(...args),
 }))
 
 describe('MarkdownRenderer', () => {
   beforeEach(() => {
     mockOpenLink.mockClear()
+    mockOpenAttachment.mockClear()
   })
 
   describe('基本渲染', () => {
@@ -178,16 +181,16 @@ describe('MarkdownRenderer', () => {
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('笔记.txt')
       fireEvent.click(link)
-      expect(mockOpenLink).not.toHaveBeenCalled()
+      expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('存储 .pdf 不可预览，点击调用 openLink', () => {
+    it('存储 .pdf 不可预览，点击调用 openAttachment', () => {
       const content = '[报告.pdf](attachment://uploads/uuid.pdf)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('报告.pdf')
       fireEvent.click(link)
-      expect(mockOpenLink).toHaveBeenCalled()
-      const calledUrl = mockOpenLink.mock.calls[0][0]
+      expect(mockOpenAttachment).toHaveBeenCalled()
+      const calledUrl = mockOpenAttachment.mock.calls[0][0]
       expect(calledUrl).toContain('?name=')
     })
   })

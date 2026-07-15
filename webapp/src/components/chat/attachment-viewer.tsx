@@ -19,7 +19,7 @@ import remarkGfm from 'remark-gfm'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { buildAttachmentUrl, withExtensionFallback } from '@/utils/attachment-url'
 import { getPreviewType, type PreviewType } from '@/utils/file-type'
-import { openLink } from '@/utils/open-link'
+import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 import { isCapacitor } from '@/utils/platform'
 import { CodeBlock } from '../markdown/code-block'
 import { InlineCode } from '../markdown/inline-code'
@@ -202,7 +202,7 @@ export function MarkdownBody({ content }: { content: string }) {
               return
             }
             e.preventDefault()
-            openLink(resolvedHref)
+            openAttachment(resolvedHref)
           }}
           className="text-primary underline hover:opacity-80 cursor-pointer"
         >
@@ -262,7 +262,7 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
         window.history.back()
       }
       onClose()
-      openLink(url)
+      openAttachment(url)
     }
 
     async function loadContent() {
@@ -471,7 +471,7 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
                   type="button"
                   onClick={() => {
                     handleClose()
-                    openLink(url)
+                    openLinkInBrowser(url)
                   }}
                   className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
                 >
@@ -484,7 +484,7 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
                   type="button"
                   onClick={() => {
                     const sep = url.includes('?') ? '&' : '?'
-                    openLink(`${url}${sep}download=1`)
+                    openLinkInBrowser(`${url}${sep}download=1`)
                   }}
                   className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
                 >
