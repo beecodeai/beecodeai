@@ -904,4 +904,93 @@ describe('applyEventToTask — PBT', () => {
       { numRuns: 1000 },
     )
   })
+
+  // 属性 18: task_reopened 清除所有 active 和 paused agents（daemon ↔ webapp 交叉验证）
+  it('task_reopened 清除所有 agents（daemon ↔ webapp 一致）', () => {
+    fc.assert(
+      fc.property(agentIdsArb, agentIdsArb, (initialActive, initialPaused) => {
+        // 前置条件：初始状态合法
+        if (new Set(initialActive).size !== initialActive.length) return true
+        if (new Set(initialPaused).size !== initialPaused.length) return true
+        const activeInit = new Set(initialActive)
+        for (const id of initialPaused) {
+          if (activeInit.has(id)) return true
+        }
+
+        // === daemon 侧 ===
+        const daemonState: TaskState = {
+          active: [...initialActive],
+          paused: [...initialPaused],
+        }
+        const daemonEvent: TaskEvent = {
+          id: 1,
+          task_id: 'task-1',
+          type: 'task_reopened',
+          author_id: 'test',
+          author_type: 'system',
+          author_task_id: null,
+          created_at: 1000,
+        }
+        const daemonResult = applyAndMerge(daemonEvent, daemonState)
+
+        // === webapp 侧 ===
+        const webappTask: TaskConfig = {
+          id: 'task-1',
+          num: 1,
+          repoId: '',
+          title: '',
+          status: 'closed',
+          agentIds: [...initialActive],
+          pausedAgentIds: [...initialPaused],
+          stage: null,
+          lastEventId: null,
+          parentId: null,
+          relatedIds: [],
+          createdAt: 0,
+          updatedAt: 0,
+          closedAt: 999,
+          isRecurring: false,
+          recurrenceRule: null,
+          dtstart: null,
+          nextRunAt: null,
+          lastTriggeredAt: null,
+          recurringAgentIds: [],
+        }
+        const webappEvent = {
+          id: 1,
+          task_id: 'task-1',
+          type: 'task_reopened' as const,
+          author_id: 'test',
+          author_type: 'system' as const,
+          author_task_id: null,
+          created_at: 1000,
+        }
+        const webappResult = webappApplyEvent(webappEvent, webappTask)
+
+        // 验证 daemon 侧清除 agents
+        if (daemonResult.active.length !== 0) return false
+        if (daemonResult.paused.length !== 0) return false
+
+        // 验证 webapp 侧清除 agents
+        if (webappResult.agentIds.length !== 0) return false
+        if ((webappResult.pausedAgentIds ?? []).length !== 0) return false
+
+        // 验证 daemon ↔ webapp 一致
+        const daemonActive = new Set(daemonResult.active)
+        const webappActive = new Set(webappResult.agentIds)
+        if (daemonActive.size !== webappActive.size) return false
+
+        const daemonPaused = new Set(daemonResult.paused)
+        const webappPaused = new Set(webappResult.pausedAgentIds ?? [])
+        if (daemonPaused.size !== webappPaused.size) return false
+
+        // 验证 status 和 closedAt
+        if (webappResult.status !== 'open') return false
+        if (webappResult.closedAt !== null) return false
+
+        return true
+      }),
+      { numRuns: 1000 },
+    )
+  })
 })
