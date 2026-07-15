@@ -12,11 +12,11 @@
 
 ### 1. 配置环境
 
-将数据源 `beecodeai-dev-devices` 物化的 `.env` 文件复制到脚本目录：
+脚本自动从以下位置加载 `.env` 配置（优先级从高到低）：
+1. `${BEECODEAI_TASK_DIR}/data-sources/beecodeai-dev-devices.env`（daemon 环境，数据源物化）
+2. `scripts/playwright-android/.env`（手动复制）
 
-```bash
-cp .env.qa-devices scripts/playwright-android/.env
-```
+在 daemon 环境中，数据源分配后会自动物化，无需手动操作。
 
 ### 2. 运行测试
 
