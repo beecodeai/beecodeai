@@ -16,7 +16,9 @@ import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import { getDaemonUrl } from '@/services/agent-client.js'
+import { isTextPreviewable } from '@/utils/file-type'
 import { openLink } from '@/utils/open-link'
+import { AttachmentViewer } from '../chat/attachment-viewer'
 import { ImagePreviewModal } from '../chat/image-preview-modal'
 import { CodeBlock } from './code-block'
 import { InlineCode } from './inline-code'
@@ -45,6 +47,13 @@ function resolveAttachmentSrc(raw: string | undefined): string | undefined {
   return `http://${daemonUrl}/uploads/${path}`
 }
 
+/** 从 attachment://path 中提取文件名 */
+function extractFilename(href: string): string {
+  const path = href.slice('attachment://'.length)
+  const parts = path.split('/')
+  return parts[parts.length - 1] ?? 'file'
+}
+
 /** 修复流式传输中未闭合的代码块 */
 function repairMarkdown(md: string): string {
   const fenceCount = (md.match(/^```/gm) || []).length
@@ -62,6 +71,11 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 }: MarkdownRendererProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const handleClosePreview = useCallback(() => setPreviewImage(null), [])
+
+  const [attachmentView, setAttachmentView] = useState<{ url: string; filename: string } | null>(
+    null,
+  )
+  const handleCloseAttachmentView = useCallback(() => setAttachmentView(null), [])
 
   const displayContent = isStreaming ? repairMarkdown(content) : content
 
@@ -123,6 +137,37 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       const resolvedHref = resolveAttachmentSrc(href) ?? href
       const isAttachment = href.startsWith('attachment://')
 
+      if (isAttachment) {
+        const filename = extractFilename(href)
+        if (isTextPreviewable(filename)) {
+          return (
+            <a
+              href={resolvedHref}
+              onClick={(e) => {
+                e.preventDefault()
+                setAttachmentView({ url: resolvedHref, filename })
+              }}
+              className="text-primary underline hover:opacity-80 cursor-pointer"
+            >
+              {props.children}
+            </a>
+          )
+        }
+        // 非文本文件 → WebView 打开
+        return (
+          <a
+            href={resolvedHref}
+            onClick={(e) => {
+              e.preventDefault()
+              openLink(resolvedHref)
+            }}
+            className="text-primary underline hover:opacity-80 cursor-pointer"
+          >
+            {props.children}
+          </a>
+        )
+      }
+
       return (
         <a
           href={resolvedHref}
@@ -134,7 +179,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
             }
 
             e.preventDefault()
-            openLink(resolvedHref, isAttachment)
+            openLink(resolvedHref)
           }}
           className="text-primary underline hover:opacity-80 cursor-pointer"
         >
@@ -226,6 +271,15 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
       {/* 全屏图片预览（支持缩放/平移/捏合） */}
       {enableImagePreview && <ImagePreviewModal url={previewImage} onClose={handleClosePreview} />}
+
+      {/* 全屏附件预览（文本/代码/Markdown） */}
+      {attachmentView && (
+        <AttachmentViewer
+          url={attachmentView.url}
+          filename={attachmentView.filename}
+          onClose={handleCloseAttachmentView}
+        />
+      )}
     </>
   )
 })

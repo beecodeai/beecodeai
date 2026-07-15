@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 describe('openLink', () => {
   beforeEach(() => {
     vi.resetModules()
-    // 确保 Capacitor 全局变量不存在（非 Capacitor 环境）
     delete (window as Record<string, unknown>).Capacitor
   })
 
@@ -34,8 +33,8 @@ describe('openLink', () => {
   })
 
   describe('Capacitor 环境', () => {
-    it('调用 InAppBrowser.openInWebView 打开链接', async () => {
-      const openInWebViewMock = vi.fn().mockResolvedValue(undefined)
+    it('调用 InAppBrowser.openInSystemBrowser 打开链接', async () => {
+      const openInSystemBrowserMock = vi.fn().mockResolvedValue(undefined)
 
       vi.stubGlobal('Capacitor', {
         isNativePlatform: () => true,
@@ -43,21 +42,17 @@ describe('openLink', () => {
 
       vi.doMock('@capacitor/inappbrowser', () => ({
         InAppBrowser: {
-          openInWebView: openInWebViewMock,
+          openInSystemBrowser: openInSystemBrowserMock,
         },
-        DefaultWebViewOptions: {},
+        DefaultSystemBrowserOptions: { android: {}, iOS: {} },
       }))
 
       const { openLink } = await import('@/utils/open-link')
       await openLink('https://example.com')
 
-      expect(openInWebViewMock).toHaveBeenCalledWith({
+      expect(openInSystemBrowserMock).toHaveBeenCalledWith({
         url: 'https://example.com',
-        options: {
-          closeButtonText: '✕',
-          clearCache: false,
-          clearSessionCache: false,
-        },
+        options: { android: {}, iOS: {} },
       })
     })
 
@@ -68,9 +63,9 @@ describe('openLink', () => {
 
       vi.doMock('@capacitor/inappbrowser', () => ({
         InAppBrowser: {
-          openInWebView: vi.fn().mockResolvedValue(undefined),
+          openInSystemBrowser: vi.fn().mockResolvedValue(undefined),
         },
-        DefaultWebViewOptions: {},
+        DefaultSystemBrowserOptions: { android: {}, iOS: {} },
       }))
 
       const { openLink } = await import('@/utils/open-link')
@@ -78,20 +73,24 @@ describe('openLink', () => {
 
       expect(result).toBeInstanceOf(Promise)
     })
-  })
 
-  describe('attachment:// 协议', () => {
-    it('不处理 attachment:// 链接（应由 Markdown 渲染器预处理）', async () => {
+    it('InAppBrowser 失败时降级到 window.open', async () => {
+      vi.stubGlobal('Capacitor', {
+        isNativePlatform: () => true,
+      })
       const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
 
-      const { openLink } = await import('@/utils/open-link')
-      openLink('attachment://20260617/image.png')
+      vi.doMock('@capacitor/inappbrowser', () => ({
+        InAppBrowser: {
+          openInSystemBrowser: vi.fn().mockRejectedValue(new Error('plugin error')),
+        },
+        DefaultSystemBrowserOptions: { android: {}, iOS: {} },
+      }))
 
-      expect(openSpy).toHaveBeenCalledWith(
-        'attachment://20260617/image.png',
-        '_blank',
-        'noopener,noreferrer',
-      )
+      const { openLink } = await import('@/utils/open-link')
+      await openLink('https://example.com')
+
+      expect(openSpy).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer')
     })
   })
 })
