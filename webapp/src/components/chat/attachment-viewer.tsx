@@ -10,13 +10,14 @@
  */
 
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { X } from 'lucide-react'
+import * as PopoverPrimitive from '@radix-ui/react-popover'
+import { ArrowLeft, Download, ExternalLink, MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
-import { getDaemonUrl } from '@/services/agent-client.js'
+import { resolveAttachmentSrc } from '@/utils/attachment-url'
 import { getPreviewType, type PreviewType } from '@/utils/file-type'
 import { openLink } from '@/utils/open-link'
 import { isCapacitor } from '@/utils/platform'
@@ -106,15 +107,6 @@ function LoadingSpinner() {
       <span className="text-sm">加载中...</span>
     </div>
   )
-}
-
-/** 将 attachment:// src 转为 HTTP URL */
-function resolveAttachmentSrc(raw: string | undefined): string | undefined {
-  if (!raw?.startsWith('attachment://')) return raw
-  const daemonHost = getDaemonUrl()
-  if (!daemonHost) return raw
-  const path = raw.slice('attachment://'.length)
-  return `http://${daemonHost}/uploads/${path}`
 }
 
 /** 格式化文件大小 */
@@ -416,17 +408,18 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
             className="flex items-center gap-2 px-3 py-2 border-b border-border bg-background shrink-0"
             style={{ paddingTop: 'calc(12px + var(--safe-area-top))' }}
           >
-            {/* ← 返回 */}
+            {/* ← 返回 — pill 风格 */}
             <button
               type="button"
               onClick={handleClose}
-              className="flex items-center gap-1 text-primary text-sm font-medium hover:opacity-80 transition-opacity min-h-[--touch-target-min] min-w-[--touch-target-min] shrink-0"
+              className="rounded-full w-9 h-9 flex items-center justify-center bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all shrink-0"
+              aria-label="返回"
             >
-              <X size={18} />
+              <ArrowLeft size={18} className="text-slate-700" />
             </button>
 
             {/* 文件名 + 大小 */}
-            <span className="flex-1 text-sm font-medium truncate text-center">
+            <span className="flex-1 text-sm font-medium truncate text-center min-w-0">
               {filename}
               {fileSize > 0 && (
                 <span className="text-muted-foreground font-normal ml-1.5">
@@ -440,23 +433,57 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
               <button
                 type="button"
                 onClick={() => setViewRaw((v) => !v)}
-                className="text-primary text-sm font-medium hover:opacity-80 transition-opacity min-h-[--touch-target-min] shrink-0"
+                className="text-sm font-medium text-slate-600 hover:text-slate-900 active:scale-95 transition-all shrink-0 min-h-[--touch-target-min] px-1"
               >
                 {viewRaw ? '渲染' : '原始文本'}
               </button>
             )}
 
-            {/* [↗] 浏览器打开 */}
-            <button
-              type="button"
-              onClick={() => {
-                handleClose()
-                openLink(url)
-              }}
-              className="text-primary text-sm font-medium hover:opacity-80 transition-opacity min-h-[--touch-target-min] shrink-0"
-            >
-              ↗
-            </button>
+            {/* ⋯ 下拉菜单 — Popover */}
+            <PopoverPrimitive.Root>
+              <PopoverPrimitive.Trigger asChild>
+                <button
+                  type="button"
+                  className="rounded-full w-9 h-9 flex items-center justify-center bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all shrink-0"
+                  aria-label="更多操作"
+                >
+                  <MoreHorizontal size={18} className="text-slate-700" />
+                </button>
+              </PopoverPrimitive.Trigger>
+              <PopoverPrimitive.Portal>
+                <PopoverPrimitive.Content
+                  align="end"
+                  sideOffset={8}
+                  className="z-[60] w-44 rounded-lg bg-white shadow-lg ring-1 ring-black/5 p-1.5 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+                >
+                  {/* 用浏览器打开 */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClose()
+                      openLink(url)
+                    }}
+                    className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
+                  >
+                    <ExternalLink size={16} className="text-slate-400 shrink-0" />
+                    <span>用浏览器打开</span>
+                  </button>
+
+                  {/* 下载文件 */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sep = url.includes('?') ? '&' : '?'
+                      openLink(`${url}${sep}download=1`)
+                    }}
+                    className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
+                  >
+                    <Download size={16} className="text-slate-400 shrink-0" />
+                    <span>下载文件</span>
+                  </button>
+                </PopoverPrimitive.Content>
+              </PopoverPrimitive.Portal>
+            </PopoverPrimitive.Root>
           </div>
 
           {/* 内容渲染区 */}

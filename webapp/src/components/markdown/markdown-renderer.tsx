@@ -15,7 +15,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
-import { getDaemonUrl } from '@/services/agent-client.js'
+import { buildAttachmentUrl, isAttachmentUrl, resolveAttachmentSrc } from '@/utils/attachment-url'
 import { isTextPreviewable } from '@/utils/file-type'
 import { openLink } from '@/utils/open-link'
 import { AttachmentViewer } from '../chat/attachment-viewer'
@@ -36,22 +36,6 @@ interface MarkdownRendererProps {
   enableMermaid?: boolean
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
-}
-
-/** 将 attachment:// src/href 转为 HTTP URL（供 img/a 组件使用） */
-function resolveAttachmentSrc(raw: string | undefined): string | undefined {
-  if (!raw?.startsWith('attachment://')) return raw
-  const daemonUrl = getDaemonUrl()
-  if (!daemonUrl) return raw
-  const path = raw.slice('attachment://'.length)
-  return `http://${daemonUrl}/uploads/${path}`
-}
-
-/** 从 attachment://path 中提取文件名 */
-function extractFilename(href: string): string {
-  const path = href.slice('attachment://'.length)
-  const parts = path.split('/')
-  return parts[parts.length - 1] ?? 'file'
 }
 
 /** 修复流式传输中未闭合的代码块 */
@@ -133,19 +117,19 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         )
       }
 
-      // attachment:// 转为 HTTP URL 后打开
-      const resolvedHref = resolveAttachmentSrc(href) ?? href
-      const isAttachment = href.startsWith('attachment://')
+      // attachment:// — 提取链接文本作为文件名，构造带 ?name= 的 URL
+      if (isAttachmentUrl(href)) {
+        const displayName = typeof props.children === 'string' ? props.children : ''
+        const filename = displayName || 'file'
+        const url = buildAttachmentUrl(href, displayName)
 
-      if (isAttachment) {
-        const filename = extractFilename(href)
         if (isTextPreviewable(filename)) {
           return (
             <a
-              href={resolvedHref}
+              href={url}
               onClick={(e) => {
                 e.preventDefault()
-                setAttachmentView({ url: resolvedHref, filename })
+                setAttachmentView({ url, filename })
               }}
               className="text-primary underline hover:opacity-80 cursor-pointer"
             >
@@ -153,13 +137,13 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
             </a>
           )
         }
-        // 非文本文件 → WebView 打开
+        // 非文本文件 → WebView 打开（带 ?name= 保证下载文件名正确）
         return (
           <a
-            href={resolvedHref}
+            href={url}
             onClick={(e) => {
               e.preventDefault()
-              openLink(resolvedHref)
+              openLink(url)
             }}
             className="text-primary underline hover:opacity-80 cursor-pointer"
           >
@@ -168,6 +152,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         )
       }
 
+      // 非 attachment 的普通链接
+      const resolvedHref = resolveAttachmentSrc(href) ?? href
       return (
         <a
           href={resolvedHref}
@@ -220,31 +206,41 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
     },
     img: enableImagePreview
-      ? (props: React.ImgHTMLAttributes<HTMLImageElement>) => (
-          <button
-            type="button"
-            className="p-0 border-0 bg-transparent"
-            onClick={() => {
-              const src = resolveAttachmentSrc(props.src) ?? props.src
-              if (src) setPreviewImage(src)
-            }}
-          >
+      ? (props: React.ImgHTMLAttributes<HTMLImageElement>) => {
+          const imgSrc = isAttachmentUrl(props.src)
+            ? buildAttachmentUrl(props.src, props.alt || '')
+            : props.src
+          const previewSrc = resolveAttachmentSrc(props.src) ?? props.src
+          return (
+            <button
+              type="button"
+              className="p-0 border-0 bg-transparent"
+              onClick={() => {
+                if (previewSrc) setPreviewImage(previewSrc)
+              }}
+            >
+              <img
+                src={imgSrc}
+                alt={props.alt}
+                className="max-w-full h-auto rounded cursor-pointer hover:opacity-80 transition-opacity"
+                style={{ maxHeight: '200px' }}
+              />
+            </button>
+          )
+        }
+      : (props: React.ImgHTMLAttributes<HTMLImageElement>) => {
+          const imgSrc = isAttachmentUrl(props.src)
+            ? buildAttachmentUrl(props.src, props.alt || '')
+            : props.src
+          return (
             <img
-              src={resolveAttachmentSrc(props.src)}
+              src={imgSrc}
               alt={props.alt}
-              className="max-w-full h-auto rounded cursor-pointer hover:opacity-80 transition-opacity"
+              className="max-w-full h-auto rounded"
               style={{ maxHeight: '200px' }}
             />
-          </button>
-        )
-      : (props: React.ImgHTMLAttributes<HTMLImageElement>) => (
-          <img
-            src={resolveAttachmentSrc(props.src)}
-            alt={props.alt}
-            className="max-w-full h-auto rounded"
-            style={{ maxHeight: '200px' }}
-          />
-        ),
+          )
+        },
   }
 
   return (
