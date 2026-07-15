@@ -8,6 +8,7 @@ import {
   getAttachmentPath,
   isAttachmentUrl,
   resolveAttachmentSrc,
+  withExtensionFallback,
 } from '@/utils/attachment-url'
 
 // Mock getDaemonUrl
@@ -89,5 +90,24 @@ describe('resolveAttachmentSrc', () => {
 
   it('undefined 返回 undefined', () => {
     expect(resolveAttachmentSrc(undefined)).toBeUndefined()
+  })
+})
+
+describe('withExtensionFallback', () => {
+  it('已有扩展名不变', () => {
+    expect(withExtensionFallback('report.pdf', 'attachment://20260715/uuid.pdf')).toBe('report.pdf')
+  })
+
+  it('无扩展名时从存储名追加', () => {
+    expect(withExtensionFallback('点击下载', 'attachment://20260715/uuid.pdf')).toBe('点击下载.pdf')
+  })
+
+  it('空文本回退到存储名', () => {
+    const result = withExtensionFallback('', 'attachment://20260715/uuid.txt')
+    expect(result).toBe('uuid.txt')
+  })
+
+  it('多段扩展名保留最后一段', () => {
+    expect(withExtensionFallback('存档', 'attachment://20260715/uuid.tar.gz')).toBe('存档.gz')
   })
 })

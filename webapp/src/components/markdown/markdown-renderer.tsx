@@ -15,7 +15,12 @@ import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
-import { buildAttachmentUrl, isAttachmentUrl, resolveAttachmentSrc } from '@/utils/attachment-url'
+import {
+  buildAttachmentUrl,
+  isAttachmentUrl,
+  resolveAttachmentSrc,
+  withExtensionFallback,
+} from '@/utils/attachment-url'
 import { isTextPreviewable } from '@/utils/file-type'
 import { openLink } from '@/utils/open-link'
 import { AttachmentViewer } from '../chat/attachment-viewer'
@@ -119,17 +124,18 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
       // attachment:// — 提取链接文本作为文件名，构造带 ?name= 的 URL
       if (isAttachmentUrl(href)) {
-        const displayName = typeof props.children === 'string' ? props.children : ''
-        const filename = displayName || 'file'
-        const url = buildAttachmentUrl(href, displayName)
+        const linkText = typeof props.children === 'string' ? props.children : ''
+        // 链接文本无扩展名时，从存储 UUID 名中提取扩展名兜底
+        const name = withExtensionFallback(linkText, href)
+        const url = buildAttachmentUrl(href, name)
 
-        if (isTextPreviewable(filename)) {
+        if (isTextPreviewable(name)) {
           return (
             <a
               href={url}
               onClick={(e) => {
                 e.preventDefault()
-                setAttachmentView({ url, filename })
+                setAttachmentView({ url, filename: name })
               }}
               className="text-primary underline hover:opacity-80 cursor-pointer"
             >

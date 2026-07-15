@@ -52,4 +52,14 @@ describe('MarkdownBody', () => {
     expect(href).toBe('https://example.com/page')
     expect(href).not.toContain('?name=')
   })
+
+  it('链接文本无扩展名时自动追加存储文件的扩展名', () => {
+    const content = '[点击下载](attachment://20260715/uuid.pdf)'
+    render(<MarkdownBody content={content} />)
+    const link = screen.getByText('点击下载')
+    const href = link.getAttribute('href')
+    expect(href).toContain('?name=')
+    // 编码的 "点击下载.pdf"
+    expect(href).toContain('.pdf')
+  })
 })
