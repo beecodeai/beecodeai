@@ -13,8 +13,8 @@ bash scripts/setup-uiautomator2.sh
 ## 运行
 
 ```bash
-# 加载环境变量（数据源分配后自动物化在任务数据目录）
-source ${BEECODEAI_TASK_DIR}/data-sources/beecodeai-dev-devices.env
+# 加载环境变量（source 数据源提供的 env 文件）
+source <数据源提供的 env 文件路径>
 
 # 运行所有测试
 python -m scripts.qa-tests.runner --device $QA_DEVICE_SERIAL_1

@@ -17,17 +17,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 /** 尝试从多个位置加载 .env 文件 */
 function loadEnvFile() {
-  const taskDir = process.env.BEECODEAI_TASK_DIR
   const candidates = [
-    // beecodeai data-source 物化的 env 文件（daemon 环境）
-    taskDir ? resolve(taskDir, 'data-sources', 'beecodeai-dev-devices.env') : null,
-    // 脚本同目录 .env
     resolve(__dirname, '.env'),
-    // 上级目录 .env
     resolve(__dirname, '..', '.env'),
-    // 当前工作目录 .env
     resolve(process.cwd(), '.env'),
-  ].filter(Boolean) as string[]
+  ]
   for (const path of candidates) {
     try {
       const content = readFileSync(path, 'utf-8')
