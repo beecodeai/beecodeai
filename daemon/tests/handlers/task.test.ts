@@ -924,11 +924,15 @@ describe('handleTaskReopen', () => {
       id: 'repo1_1',
       status: 'closed',
       closed_at: Date.now(),
+      agent_ids: ['a1', 'a2'],
+      paused_agent_ids: ['a3'],
     })
     const reopenedTask = makeTask({
       id: 'repo1_1',
       status: 'open',
       closed_at: null,
+      agent_ids: [],
+      paused_agent_ids: [],
     })
     vi.mocked(getTask).mockReturnValueOnce(closedTask).mockReturnValueOnce(reopenedTask)
     const r = (await handleTaskReopen(makeCtx(), {
@@ -939,9 +943,65 @@ describe('handleTaskReopen', () => {
     })) as TaskRow
     expect(r.status).toBe('open')
     expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'task_reopened' }))
+    // 不应调用 ensureAgentSessionsStarted
+    expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
     expect(broadcastTaskUpdated).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'repo1_1', status: 'open' }),
     )
+  })
+
+  it('reopen 清除所有 agents（active + paused）', async () => {
+    const closedTask = makeTask({
+      id: 'repo1_1',
+      status: 'closed',
+      closed_at: Date.now(),
+      agent_ids: ['a1', 'a2'],
+      paused_agent_ids: ['a3'],
+    })
+    const reopenedTask = makeTask({
+      id: 'repo1_1',
+      status: 'open',
+      closed_at: null,
+      agent_ids: [],
+      paused_agent_ids: [],
+    })
+    vi.mocked(getTask).mockReturnValueOnce(closedTask).mockReturnValueOnce(reopenedTask)
+
+    const r = (await handleTaskReopen(makeCtx(), {
+      id: 'repo1_1',
+      author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
+      author_type: 'agent',
+    })) as TaskRow
+
+    expect(r.agent_ids).toEqual([])
+    expect(r.paused_agent_ids).toEqual([])
+    // 只有一个 task_reopened 事件，没有额外的 agents_updated
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+    expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'task_reopened' }))
+  })
+
+  it('已 open 的任务 reopen 不做任何操作', async () => {
+    const openTask = makeTask({
+      id: 'repo1_1',
+      status: 'open',
+      agent_ids: ['a1'],
+      paused_agent_ids: [],
+    })
+    vi.mocked(getTask).mockReturnValueOnce(openTask)
+
+    const r = (await handleTaskReopen(makeCtx(), {
+      id: 'repo1_1',
+      author_id: 'claude-dev',
+      author_task_id: 'test-task-1',
+      author_type: 'agent',
+    })) as TaskRow
+
+    // 直接返回当前快照，不写事件
+    expect(r.status).toBe('open')
+    expect(r.agent_ids).toEqual(['a1'])
+    expect(handleTaskEvent).not.toHaveBeenCalled()
+    expect(broadcastTaskUpdated).not.toHaveBeenCalled()
   })
 })
 
@@ -1370,8 +1430,8 @@ describe('task handlers 透传 author', () => {
   })
 
   it('handleTaskReopen 透传 author', async () => {
-    vi.mocked(getTask).mockReturnValue(makeTask({ status: 'closed', closed_at: Date.now() }))
-    vi.mocked(getTask).mockReturnValue(makeTask({ status: 'open' }))
+    vi.mocked(getTask).mockReturnValueOnce(makeTask({ status: 'closed', closed_at: Date.now() }))
+    vi.mocked(getTask).mockReturnValueOnce(makeTask({ status: 'open' }))
     await handleTaskReopen(makeCtx(), {
       id: 'repo1_1',
       author_id: 'claude-dev',

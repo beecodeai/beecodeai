@@ -134,6 +134,8 @@ export function applyEventToTask(
         ...base,
         status: 'open',
         closedAt: null,
+        agentIds: '[]',
+        pausedAgentIds: '[]',
       }
 
     case 'comment': {

@@ -174,6 +174,8 @@ function handleTaskReopened(event: TaskEvent, task: TaskConfig): TaskConfig {
     ...task,
     status: 'open',
     closedAt: null,
+    agentIds: [],
+    pausedAgentIds: [],
     updatedAt: event.created_at,
     lastEventId: event.id,
   }

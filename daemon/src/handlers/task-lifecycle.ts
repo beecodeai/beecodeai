@@ -115,7 +115,15 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('TaskNotFound', '任务 不存在')
   }
 
-  // 创建 task_reopened 事件
+  // 已 open 的任务无需 reopen，直接返回（防止网络重试误清 agents）
+  if (task.status === 'open') {
+    return TaskRowSchema.parse(task)
+  }
+
+  // 防御性关闭残留的活跃 session
+  await closeTaskSessions(ctx, db, params.id)
+
+  // 创建 task_reopened 事件（投影层同时清除 agent_ids + paused_agent_ids）
   const event: TaskEvent = {
     id: 0,
     task_id: params.id,
@@ -126,11 +134,6 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
     created_at: Date.now(),
   }
   await handleTaskEvent(event)
-
-  // 重新启动已分配的 Agent session
-  await ensureAgentSessionsStarted(ctx.registry, db, params.id, task.agent_ids, {
-    onPrepareErrors: writeSystemComment,
-  })
 
   const updatedTask = getTask(db, params.id)
   // 广播 task.updated 全局通知，让客户端感知 reopen 并自动重新订阅
