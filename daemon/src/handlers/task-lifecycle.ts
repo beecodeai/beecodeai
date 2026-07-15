@@ -21,7 +21,7 @@ import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { writeSystemComment } from '../services/system-comment'
 import { filterExistingAgents } from '../utils/agent-validators'
-import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
+import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
 import { handleTaskEvent, handleTaskEventSync } from './task-event'
 import { createNextRecurringInstance } from './task-recurring'
 import { closeTaskSessions } from './task-shared'
@@ -77,6 +77,9 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
     broadcastTaskCreated(TaskRowSchema.parse(result.chainedTask))
   }
 
+  // 4. 广播 task.updated 全局通知（客户端感知 status 变化，用于 reopen 自动订阅）
+  broadcastTaskUpdated(TaskRowSchema.parse(result.updatedTask))
+
   // 注：task 数据（workdirs/data-sources/sessions）不在 close 时清理，
   // 由 TTL 清理器（task-data-cleaner）按 closed_at + TTL 统一删除整个 tasks/{taskId}。
 
@@ -130,6 +133,8 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
   })
 
   const updatedTask = getTask(db, params.id)
+  // 广播 task.updated 全局通知，让客户端感知 reopen 并自动重新订阅
+  broadcastTaskUpdated(TaskRowSchema.parse(updatedTask))
   return TaskRowSchema.parse(updatedTask)
 }
 

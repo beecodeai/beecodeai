@@ -188,6 +188,11 @@ export class SdkClient {
   ): Promise<{ firstAvailableEventId: number }> {
     return this.#ws.subscribeTask(taskId, options?.lastEventId)
   }
+
+  /** 取消订阅 task 的事件流（v4.3 per-task 推送）。 */
+  async unsubscribeTask(taskId: string): Promise<void> {
+    return this.#ws.unsubscribeTask(taskId)
+  }
 }
 
 export function createClient(config: SdkClientConfig): SdkClient {

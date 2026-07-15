@@ -18,10 +18,13 @@
 
 import type { ConnectionStatus } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client.js'
+import { subscribeAndLoadEvents, unsubscribeAndCleanupTask } from '@/services/app-init.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
 import { getIncrementalAnchor } from '@/utils/session-anchor.js'
+
+const SUBSCRIBE_BATCH_SIZE = 8
 
 let _lastStatus: ConnectionStatus = 'disconnected'
 let _hasConnectedOnce = false
@@ -88,18 +91,24 @@ async function resubscribeAll(): Promise<void> {
 
     console.log('[Reconnect] resubscribing all task/session subscriptions')
 
-    // 1. 重新订阅所有已注册 task（精确增量重放）
-    const taskSubs = subscriptionRegistry.getTaskSubscriptions()
-    await Promise.all(
-      taskSubs.map(async ({ taskId, lastEventId }) => {
-        try {
-          await client.subscribeTask(taskId, { lastEventId })
-          console.debug(`[Reconnect] re-subscribed task ${taskId} (lastEventId=${lastEventId})`)
-        } catch (err) {
-          console.warn(`[Reconnect] subscribe task ${taskId} failed`, err)
-        }
-      }),
-    )
+    // 1. 重新订阅已注册的 open task（closed task 跳过，不需要实时推送）
+    const allTasks = useTaskStore.getState().tasks
+    const taskSubs = subscriptionRegistry
+      .getTaskSubscriptions()
+      .filter(({ taskId }) => allTasks[taskId]?.status !== 'closed')
+    for (let i = 0; i < taskSubs.length; i += SUBSCRIBE_BATCH_SIZE) {
+      const batch = taskSubs.slice(i, i + SUBSCRIBE_BATCH_SIZE)
+      await Promise.all(
+        batch.map(async ({ taskId, lastEventId }) => {
+          try {
+            await client.subscribeTask(taskId, { lastEventId })
+            console.debug(`[Reconnect] re-subscribed task ${taskId} (lastEventId=${lastEventId})`)
+          } catch (err) {
+            console.warn(`[Reconnect] subscribe task ${taskId} failed`, err)
+          }
+        }),
+      )
+    }
 
     // 2. 重新订阅所有已注册 session（带增量锚点，使用本地记录的 lastSeq 续订）
     const sessionIds = subscriptionRegistry.getSessionSubscriptions()
@@ -147,22 +156,26 @@ async function refreshSnapshotsAndDiscoverNew(): Promise<void> {
       }),
   ])
 
-  // 发现新 task：未在 registry 中的需要拉 events + subscribe
-  const allTaskIds = Object.keys(useTaskStore.getState().tasks)
+  // 发现新 task：未在 registry 中的 open task 需要拉 events + subscribe
+  const afterFetchTasks = useTaskStore.getState().tasks
+  const allTaskIds = Object.keys(afterFetchTasks)
   const newTaskIds = allTaskIds.filter((id) => !subscriptionRegistry.hasTask(id))
-  await Promise.all(
-    newTaskIds.map(async (id) => {
-      try {
-        const events = await client.task.getEvents({ task_id: id })
-        useTaskStore.getState().setEventLogs(id, events)
-        const lastEventId = events.length > 0 ? Math.max(...events.map((e) => e.id)) : 0
-        await client.subscribeTask(id, { lastEventId })
-        subscriptionRegistry.registerTask(id, lastEventId)
-      } catch (err) {
-        console.warn(`[Reconnect] subscribe new task ${id} failed`, err)
-      }
-    }),
-  )
+  const newOpenIds = newTaskIds.filter((id) => afterFetchTasks[id]?.status !== 'closed')
+  for (let i = 0; i < newOpenIds.length; i += SUBSCRIBE_BATCH_SIZE) {
+    const batch = newOpenIds.slice(i, i + SUBSCRIBE_BATCH_SIZE)
+    await Promise.all(batch.map((id) => subscribeAndLoadEvents(id)))
+  }
+
+  // 清理：退订断联期间由 open 变 closed 的已订阅 task
+  // （resubscribeAll 用的是 store 旧数据过滤，断联期间 close 的 task 会被漏掉重新订阅；
+  //  此时 store 已刷新，清理仍为 closed 的 registry 条目）
+  const closedSubscribed = subscriptionRegistry
+    .getTaskSubscriptions()
+    .filter(({ taskId }) => afterFetchTasks[taskId]?.status === 'closed')
+  for (let i = 0; i < closedSubscribed.length; i += SUBSCRIBE_BATCH_SIZE) {
+    const batch = closedSubscribed.slice(i, i + SUBSCRIBE_BATCH_SIZE)
+    await Promise.all(batch.map(({ taskId }) => unsubscribeAndCleanupTask(taskId)))
+  }
 
   // 发现新 session：只记录到 registry 不自动订阅（页面级按需订阅）
   // 当前已订阅的 session（registry 中）已在上述步骤中重新订阅

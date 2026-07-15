@@ -14,6 +14,7 @@ import { create } from 'zustand'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { CreateTaskParams } from '@/lib/schemas/tasks-rest.js'
 import { getClient } from '@/services/agent-client.js'
+import { subscribeAndLoadEvents, unsubscribeAndCleanupTask } from '@/services/app-init.js'
 import { loadLastRead } from '@/services/task-last-read.js'
 import { applyEvent } from '@/services/task-state-machine.js'
 import { createOptimisticActions } from '@/services/task-store-optimistic.js'
@@ -231,6 +232,9 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     })
     const config = fromApi(res)
     set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
+
+    // close 后退订（同设备兜底；跨设备由 task.updated 全局通知覆盖）
+    void unsubscribeAndCleanupTask(id)
   },
 
   reopenTask: async (id) => {
@@ -243,6 +247,9 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     })
     const config = fromApi(res)
     set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
+
+    // reopen 后自动订阅（同设备 reopen 兜底；跨设备由 task.updated 全局通知覆盖）
+    void subscribeAndLoadEvents(id)
   },
 
   updateAgents: async (id, add, pause, remove) => {

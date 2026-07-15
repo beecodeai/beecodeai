@@ -42,6 +42,7 @@ const sessionStoreMock = {
 
 const clientMock = {
   subscribeTask: vi.fn().mockResolvedValue({ firstAvailableEventId: 0 }),
+  unsubscribeTask: vi.fn().mockResolvedValue(undefined),
   subscribeSession: vi.fn().mockResolvedValue({ firstAvailableSeq: 0, status: 'idle' }),
   task: {
     getEvents: vi.fn().mockResolvedValue([]),
@@ -106,6 +107,7 @@ beforeEach(async () => {
   taskStoreMock.tasks = {}
   sessionStoreMock.getAllActiveSessions.mockReturnValue([])
   clientMock.subscribeTask.mockResolvedValue({ firstAvailableEventId: 0 })
+  clientMock.unsubscribeTask.mockResolvedValue(undefined)
   clientMock.task.getEvents.mockResolvedValue([])
   clientMock.session.getMessages.mockResolvedValue({ messages: [] })
   // subscribeSession 返回一个最小的 async generator-like 对象
@@ -197,6 +199,35 @@ describe('ReconnectHandler', () => {
       lastEventId: 5,
     })
     expect(subscriptionRegistryMock.registerTask).toHaveBeenCalledWith('task-new', 5)
+  })
+
+  it('重连时退订断联期间由 open 变 closed 的已注册 task', async () => {
+    const { initReconnectHandler } = await import('@/services/reconnect-handler.js')
+    // 模拟：task 在 registry 中（断开前 open + 已订阅），但 fetchTasks 返回 closed
+    subscriptionRegistryMock.getTaskSubscriptions.mockReturnValue([
+      { taskId: 'task-closed-during-disconnect', lastEventId: 100 },
+    ])
+    // fetchTasks 快照中该 task 是 closed
+    taskStoreMock.tasks = {
+      'task-closed-during-disconnect': { status: 'closed' },
+    }
+    // hasTask 对 registry 中的 task 返回 true
+    subscriptionRegistryMock.hasTask.mockImplementation(
+      (id: string) => id === 'task-closed-during-disconnect',
+    )
+
+    initReconnectHandler(clientWithStatus)
+    emitStatus('connected')
+    await flush()
+    emitStatus('disconnected')
+    emitStatus('connected')
+    await flush()
+
+    // 退订被调用
+    expect(clientMock.unsubscribeTask).toHaveBeenCalledWith('task-closed-during-disconnect')
+    expect(subscriptionRegistryMock.unregisterTask).toHaveBeenCalledWith(
+      'task-closed-during-disconnect',
+    )
   })
 
   it('重连时不自动订阅 registry 外的 session（页面级按需管理）', async () => {
