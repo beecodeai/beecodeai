@@ -17,7 +17,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
-import { resolveAttachmentSrc } from '@/utils/attachment-url'
+import { buildAttachmentUrl } from '@/utils/attachment-url'
 import { getPreviewType, type PreviewType } from '@/utils/file-type'
 import { openLink } from '@/utils/open-link'
 import { isCapacitor } from '@/utils/platform'
@@ -167,7 +167,10 @@ function MarkdownBody({ content }: { content: string }) {
       return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
     },
     img(props: React.ImgHTMLAttributes<HTMLImageElement>) {
-      const src = resolveAttachmentSrc(props.src) ?? props.src
+      const displayName = props.alt || ''
+      const src = props.src?.startsWith('attachment://')
+        ? buildAttachmentUrl(props.src, displayName)
+        : props.src
       if (!src) return null
       return (
         <img
@@ -181,7 +184,10 @@ function MarkdownBody({ content }: { content: string }) {
     a(props: React.HTMLAttributes<HTMLAnchorElement> & { href?: string }) {
       const href = props.href
       if (!href) return <a {...props}>{props.children}</a>
-      const resolvedHref = resolveAttachmentSrc(href) ?? href
+      const displayName = typeof props.children === 'string' ? props.children : ''
+      const resolvedHref = href?.startsWith('attachment://')
+        ? buildAttachmentUrl(href, displayName)
+        : href
       return (
         <a
           href={resolvedHref}
