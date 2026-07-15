@@ -1,27 +1,30 @@
 /**
- * session-path — 会话 PATH 前置 BIN_DIR 的单一真相源
+ * session-path — 会话 PATH 前置 WRAPPERS_DIR 与 BIN_DIR 的单一真相源
  *
  * daemon/bin（BIN_DIR）放置 beecodeai CLI 与 guard wrapper 报错 stub。
  * guard wrapper 渲染产物在 CACHE_DIR/wrappers/，由 daemon 启动时渲染。
- * 所有 runtime 启动 session 时把 BIN_DIR 前置到子进程 PATH，让 agent shell 能调
- * beecodeai；git/gh/glab/mcporter 经 WRAPPERS_DIR 命中 guard wrapper（由
- * server.ts 注入 process.env.PATH）。
+ * 所有 runtime 启动 session 时把 WRAPPERS_DIR 和 BIN_DIR 前置到子进程 PATH：
+ * - WRAPPERS_DIR 必须排在 BIN_DIR 前面，确保渲染后的 guard wrapper 优先命中，
+ *   BIN_DIR 中的 fallback stub 仅为最后兜底。
+ * - beecodeai CLI 在 BIN_DIR 中，经 BIN_DIR 命中。
  *
  * OpenCode/Mimo 无独立 session env，经 daemon 全局 process.env.PATH 继承（见 index.ts），
  * 不走本助手。
  */
 import { BIN_DIR } from './exec-utils'
+import { WRAPPERS_DIR } from './real-bin'
 import { taskRoot } from './task-paths'
 
 /**
- * 把 BIN_DIR 前置到 PATH。
+ * 把 WRAPPERS_DIR 和 BIN_DIR 前置到 PATH，WRAPPERS_DIR 优先。
  *
  * @param basePath - 基础 PATH，缺省用 process.env.PATH
- * @returns `${BIN_DIR}:${basePath}`；basePath 为空时仅返回 BIN_DIR（不产生尾随冒号）
+ * @returns `${WRAPPERS_DIR}:${BIN_DIR}:${basePath}`；basePath 为空时不产生尾随冒号
  */
 export function prependBinDir(basePath?: string): string {
   const base = basePath ?? process.env.PATH ?? ''
-  return base ? `${BIN_DIR}:${base}` : BIN_DIR
+  const prefix = `${WRAPPERS_DIR}:${BIN_DIR}`
+  return base ? `${prefix}:${base}` : prefix
 }
 
 /**
