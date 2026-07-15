@@ -491,6 +491,31 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('<mention-targets>未 @ 任何人</mention-targets>')
     })
 
+    it('单 Agent 任务 + 没 @ 任何人 → 渲染为 selfAgentId(你)', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '开始分析这个任务',
+      })
+      const out = formatTaskEvent(event, 'agent-a', true)
+      expect(out).toContain('<mention-targets>agent-a(你)</mention-targets>')
+      expect(out).not.toContain('未 @ 任何人')
+    })
+
+    it('单 Agent + 显式 @ 了别的真实 agent → 按原逻辑显示被 @ 者，不覆盖', () => {
+      const event = makeEvent({
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        content: '[@agent-b](mention://agent/agent-b) 你来加入这个任务',
+      })
+      const out = formatTaskEvent(event, 'agent-a', true)
+      expect(out).toContain('<mention-targets>agent-b</mention-targets>')
+      expect(out).not.toContain('agent-a(你)')
+      expect(out).not.toContain('未 @ 任何人')
+    })
+
     it('@ boss 不计入（boss 被排除）', () => {
       const event = makeEvent({
         type: 'comment',

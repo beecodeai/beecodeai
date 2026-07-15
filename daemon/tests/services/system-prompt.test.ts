@@ -342,6 +342,24 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('必须回复/行动')
     })
 
+    it('「事事有回应」节：基于研究总纲 + 5 行回应表 + 主动反馈句', () => {
+      const result = buildSystemPrompt(baseContext)
+      // 基于研究总纲
+      expect(result).toContain('所有回应都基于研究')
+      expect(result).toContain('不凭印象快速作答')
+      // 回应表列
+      expect(result).toContain('新指令/任务')
+      expect(result).toContain('催结果')
+      expect(result).toContain('review 意见')
+      expect(result).toContain('@ 你协作')
+      expect(result).toContain('派活后没进展')
+      // 主动反馈句
+      expect(result).toContain('做完事要主动反馈')
+      expect(result).toContain('不是闷头干')
+      // 旧规则已替换
+      expect(result).not.toContain('回复即行动')
+    })
+
     it('@ 语义与代码一致：Agent @ 未分配 agent 会自动分配', () => {
       const result = buildSystemPrompt(baseContext)
       // 删除与 comment.ts 不符的旧表述

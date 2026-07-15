@@ -98,6 +98,9 @@ describe('checkReplyReminder', () => {
     const result = callCheck(task.id, 'agent-a')
     expect(result).not.toBeNull()
     expect(result).toContain('beecodeai comment create')
+    // 引用式设计：指向系统提示词「事事有回应」
+    expect(result).toContain('事事有回应')
+    expect(result).toContain('实质回应')
   })
 
   // ========================================================================
@@ -122,6 +125,10 @@ describe('checkReplyReminder', () => {
     const result = callCheck(task.id, 'agent-a')
     expect(result).not.toBeNull()
     expect(result).toContain('未 @ 你')
+    // SOFT 自洽：不出现旧出口"再次收工"
+    expect(result).not.toContain('再次收工')
+    // 引用式设计
+    expect(result).toContain('事事有回应')
   })
 
   // ========================================================================
@@ -216,8 +223,11 @@ describe('checkReplyReminder', () => {
     expect(result).not.toBeNull()
     // 软提醒不含强制回复文案
     expect(result).toContain('未 @ 你')
+    // 不出现旧出口
+    expect(result).not.toContain('再次收工')
     // 但仍提示可以用 beecodeai comment create
     expect(result).toContain('beecodeai comment create')
+    expect(result).toContain('事事有回应')
   })
 })
 

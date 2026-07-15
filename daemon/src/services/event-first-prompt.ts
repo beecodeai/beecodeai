@@ -102,6 +102,7 @@ export function buildFirstPrompt(
   ctx: FirstPromptContext,
   dsContexts?: DataSourceContextMap,
   repoContexts?: ReferencedRepoContextMap,
+  isSoleAgent = false,
 ): string {
   const { task } = ctx
   const stageHint = resolveStageHint(task)
@@ -138,7 +139,7 @@ export function buildFirstPrompt(
     .filter(Boolean)
     .join('\n')
 
-  const eventsText = formatBatch(events, selfAgentId, dsContexts, repoContexts)
+  const eventsText = formatBatch(events, selfAgentId, dsContexts, repoContexts, isSoleAgent)
   if (eventsText) {
     return extraSections
       ? `${header}\n\n${extraSections}\n\n---\n\n${eventsText}`
