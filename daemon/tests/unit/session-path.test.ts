@@ -1,35 +1,40 @@
 /**
- * session-path 单测 — 各 runtime 会话 PATH 前置 BIN_DIR 的单一真相源
+ * session-path 单测 — 各 runtime 会话 PATH 前置 WRAPPERS_DIR/BIN_DIR 的单一真相源
  *
  * 被测：src/services/session-path.ts 的 prependBinDir、buildBeecodeaiContextEnv
  *
- * 覆盖点：claude/codex/goose/codebuddy 通过本助手前置 BIN_DIR；
+ * 覆盖点：claude/codebuddy 通过本助手前置 WRAPPERS_DIR 和 BIN_DIR；
+ * WRAPPERS_DIR 排在 BIN_DIR 前面，确保渲染后的 guard wrapper 优先命中；
  * OpenCode/Mimo 继承 daemon 全局 process.env.PATH（daemon 启动时已含 BIN_DIR）。
  */
 import { describe, expect, it } from 'vitest'
 import { BIN_DIR } from '../../src/services/exec-utils'
 import { buildOpencodeSpawnEnv } from '../../src/services/opencode-server'
+import { WRAPPERS_DIR } from '../../src/services/real-bin'
 import { buildBeecodeaiContextEnv, prependBinDir } from '../../src/services/session-path'
 import { taskRoot } from '../../src/services/task-paths'
 
 describe('prependBinDir', () => {
-  it('把 BIN_DIR 前置到给定 PATH', () => {
-    expect(prependBinDir('/usr/bin:/bin')).toBe(`${BIN_DIR}:/usr/bin:/bin`)
+  it('把 WRAPPERS_DIR 和 BIN_DIR 前置到给定 PATH', () => {
+    expect(prependBinDir('/usr/bin:/bin')).toBe(`${WRAPPERS_DIR}:${BIN_DIR}:/usr/bin:/bin`)
   })
 
-  it('结果以 BIN_DIR: 开头（wrapper 优先命中）', () => {
-    expect(prependBinDir('/usr/bin').startsWith(`${BIN_DIR}:`)).toBe(true)
+  it('WRAPPERS_DIR 排在 BIN_DIR 前面（渲染后 wrapper 优先命中）', () => {
+    const result = prependBinDir('/usr/bin')
+    const wrappersIdx = result.indexOf(`${WRAPPERS_DIR}:`)
+    const binIdx = result.indexOf(`${BIN_DIR}:`)
+    expect(wrappersIdx).toBeLessThan(binIdx)
   })
 
-  it('空 base → 仅 BIN_DIR，无尾随冒号', () => {
-    expect(prependBinDir('')).toBe(BIN_DIR)
+  it('空 base → 仅 WRAPPERS_DIR:BIN_DIR，无尾随冒号', () => {
+    expect(prependBinDir('')).toBe(`${WRAPPERS_DIR}:${BIN_DIR}`)
   })
 
   it('未传 base → 回退 process.env.PATH', () => {
     const saved = process.env.PATH
     process.env.PATH = '/opt/x'
     try {
-      expect(prependBinDir()).toBe(`${BIN_DIR}:/opt/x`)
+      expect(prependBinDir()).toBe(`${WRAPPERS_DIR}:${BIN_DIR}:/opt/x`)
     } finally {
       process.env.PATH = saved
     }

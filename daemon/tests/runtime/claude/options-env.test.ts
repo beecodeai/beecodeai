@@ -9,19 +9,23 @@ import { buildAgentSdkOptions } from '../../../src/runtime/claude/options'
 // ─── env.PATH 注入 ────────────────────────────────────
 
 describe('buildAgentSdkOptions env.PATH injection', () => {
-  it('injects project bin/ at front of PATH so agent subprocesses can find beecodeai', async () => {
+  it('injects WRAPPERS_DIR and project bin/ at front of PATH', async () => {
     const opts = await buildAgentSdkOptions('/tmp/workdir', false)
     expect(opts.env).toBeDefined()
     expect(opts.env!.PATH).toBeTruthy()
-    const firstSegment = opts.env!.PATH.split(':')[0]
-    expect(firstSegment.endsWith('/bin')).toBe(true)
+    const segments = opts.env!.PATH.split(':')
+    // WRAPPERS_DIR first (rendered guard wrappers), BIN_DIR second (beecodeai CLI + fallback stubs)
+    expect(segments[0]).toBeTruthy()
+    expect(segments[1].endsWith('/bin')).toBe(true)
   })
 
   it('preserves original PATH segments (agent still needs system commands)', async () => {
     const opts = await buildAgentSdkOptions('/tmp/workdir', false)
     const originalPath = process.env.PATH ?? ''
     if (originalPath) {
-      const optsPathTail = opts.env!.PATH.slice(opts.env!.PATH.indexOf(':') + 1)
+      // The injected prefix is "WRAPPERS_DIR:BIN_DIR:" (two segments + colon)
+      const prefixEnd = opts.env!.PATH.indexOf(':', opts.env!.PATH.indexOf(':') + 1) + 1
+      const optsPathTail = opts.env!.PATH.slice(prefixEnd)
       expect(optsPathTail).toBe(originalPath)
     }
   })
@@ -74,8 +78,9 @@ describe('buildAgentSdkOptions provider env routing', () => {
       env: { ANTHROPIC_MODEL: 'glm-5' },
     })
     expect(opts.env!.PATH).toBeTruthy()
-    const firstSegment = opts.env!.PATH.split(':')[0]
-    expect(firstSegment.endsWith('/bin')).toBe(true)
+    const segments = opts.env!.PATH.split(':')
+    // WRAPPERS_DIR first, BIN_DIR second
+    expect(segments[1].endsWith('/bin')).toBe(true)
   })
 
   it('injects BEECODEAI_AGENT_ID into options.env (not settings.env)', async () => {
