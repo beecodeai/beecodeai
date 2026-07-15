@@ -13,10 +13,11 @@ vi.mock('../../src/db/sessions.js', () => ({
   getLastConsumedEventId: vi.fn(() => 0),
 }))
 vi.mock('../../src/db/tasks.js', () => ({
-  getTask: vi.fn(() => ({ id: 'repo1_1', repo_id: 'repo1', title: 'T' })),
+  getTask: vi.fn(() => ({ id: 'repo1_1', repo_id: 'repo1', title: 'T', agent_ids: [] })),
 }))
 
 import { getLastConsumedEventId, updateConsumedEventId } from '../../src/db/sessions'
+import { getTask } from '../../src/db/tasks'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents, type EventBatch } from '../../src/services/event-consumer'
 import type { FirstPromptContext } from '../../src/services/event-first-prompt'
@@ -450,6 +451,69 @@ describe('consumeEvents', () => {
 
     expect(batches[0].text).toContain('new')
     expect(batches[0].text).not.toContain('dup')
+    batches[0].commit()
+  })
+
+  // ========================================================================
+  // isSoleAgent 实时获取（单Agent → 多Agent）
+  // 锁住"isSoleAgent 在 while 循环内实时 getTask"而非"generator 入口缓存"
+  // ========================================================================
+  it('单 Agent 任务：isSoleAgent=true → mention-targets 含 (你)', async () => {
+    ;(getTask as ReturnType<typeof vi.fn>).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      title: 'T',
+      agent_ids: ['agent-a'],
+    })
+    // 重置 getLastConsumedEventId 到 0（避免其他测试的 mock 泄漏导致事件被过滤）
+    ;(getLastConsumedEventId as ReturnType<typeof vi.fn>).mockReturnValue(0)
+
+    const q = new TurnQueue<QueuedTaskEvent>()
+    q.push(L(makeEvent({ type: 'comment', id: 100, content: '分析一下', author_id: 'boss' })))
+    q.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 's-sole',
+        agentId: 'agent-a',
+        turnQueue: q,
+        firstPromptContext: makeCtx(),
+      }),
+      1,
+    )
+
+    expect(batches).toHaveLength(1)
+    expect(batches[0].text).toContain('<mention-targets>agent-a(你)</mention-targets>')
+    expect(batches[0].text).not.toContain('未 @ 任何人')
+    batches[0].commit()
+  })
+
+  it('多 Agent 任务：isSoleAgent=false → mention-targets 含"未 @ 任何人"', async () => {
+    ;(getTask as ReturnType<typeof vi.fn>).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      title: 'T',
+      agent_ids: ['agent-a', 'agent-b'],
+    })
+    ;(getLastConsumedEventId as ReturnType<typeof vi.fn>).mockReturnValue(0)
+
+    const q = new TurnQueue<QueuedTaskEvent>()
+    q.push(L(makeEvent({ type: 'comment', id: 200, content: '分析一下', author_id: 'boss' })))
+    q.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 's-multi',
+        agentId: 'agent-a',
+        turnQueue: q,
+        firstPromptContext: makeCtx(),
+      }),
+      1,
+    )
+
+    expect(batches).toHaveLength(1)
+    expect(batches[0].text).toContain('<mention-targets>未 @ 任何人</mention-targets>')
+    expect(batches[0].text).not.toContain('agent-a(你)')
     batches[0].commit()
   })
 })
