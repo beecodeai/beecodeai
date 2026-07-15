@@ -121,6 +121,28 @@ describe('handleCommentList', () => {
     expect(r).toHaveLength(1)
     expect((r as any[])[0].id).toBe(1)
   })
+
+  it('passes after_id to listCommentEvents when provided', async () => {
+    vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1' } as any)
+    vi.mocked(listCommentEvents).mockReturnValue([makeComment({ id: 5 })])
+
+    const r = await handleCommentList(makeCtx(), { task_id: 'repo1_1', after_id: 3 })
+
+    // 验证 after_id 被正确传递给 listCommentEvents
+    expect(listCommentEvents).toHaveBeenCalledWith(expect.anything(), 'repo1_1', 3)
+    expect(r).toHaveLength(1)
+    expect((r as any[])[0].id).toBe(5)
+  })
+
+  it('does not pass after_id when not provided (backward compatible)', async () => {
+    vi.mocked(getTask).mockReturnValue({ id: 'repo1_1', repo_id: 'repo1' } as any)
+    vi.mocked(listCommentEvents).mockReturnValue([makeComment()])
+
+    await handleCommentList(makeCtx(), { task_id: 'repo1_1' })
+
+    // 不传 after_id 时，第三个参数应为 undefined
+    expect(listCommentEvents).toHaveBeenCalledWith(expect.anything(), 'repo1_1', undefined)
+  })
 })
 
 describe('handleCommentCreate', () => {
