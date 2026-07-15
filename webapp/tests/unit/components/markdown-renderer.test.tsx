@@ -13,7 +13,7 @@
  * 9) 链接点击处理（openLink）
  */
 
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 
@@ -170,6 +170,25 @@ describe('MarkdownRenderer', () => {
       expect(img).toHaveAttribute('src', expect.stringContaining('/uploads/a.png'))
       const link = screen.getByText('报告')
       expect(link).toHaveAttribute('href', expect.stringContaining('/uploads/b.md'))
+    })
+
+    it('存储 .md 则按文本预览，不调用 openLink（忽略链接文字扩展名）', () => {
+      // 链接文字 ".txt"，但存储文件是 .md → 应走 APP 内预览
+      const content = '[笔记.txt](attachment://uploads/uuid.md)'
+      render(<MarkdownRenderer content={content} />)
+      const link = screen.getByText('笔记.txt')
+      fireEvent.click(link)
+      expect(mockOpenLink).not.toHaveBeenCalled()
+    })
+
+    it('存储 .pdf 不可预览，点击调用 openLink', () => {
+      const content = '[报告.pdf](attachment://uploads/uuid.pdf)'
+      render(<MarkdownRenderer content={content} />)
+      const link = screen.getByText('报告.pdf')
+      fireEvent.click(link)
+      expect(mockOpenLink).toHaveBeenCalled()
+      const calledUrl = mockOpenLink.mock.calls[0][0]
+      expect(calledUrl).toContain('?name=')
     })
   })
 

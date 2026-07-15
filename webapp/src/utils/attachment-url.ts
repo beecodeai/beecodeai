@@ -66,3 +66,18 @@ export function resolveAttachmentSrc(raw: string | undefined): string | undefine
   const path = getAttachmentPath(raw)
   return `http://${daemonUrl}/uploads/${path}`
 }
+
+/**
+ * 链接文本无扩展名时，从存储 UUID 文件名中提取扩展名追加。
+ *
+ * 例如：链接文本 "点击下载" + attachment://20260715/uuid.pdf → "点击下载.pdf"
+ * 链接文本已有扩展名（如 "报告.pdf"）则原样返回。
+ */
+export function withExtensionFallback(linkText: string, attachmentSrc: string): string {
+  if (!linkText) return extractStoredFilename(attachmentSrc)
+  if (/\.\w+$/.test(linkText)) return linkText
+  const stored = extractStoredFilename(attachmentSrc)
+  const ext = stored.split('.').pop()
+  if (!ext || ext === stored) return linkText
+  return `${linkText}.${ext}`
+}

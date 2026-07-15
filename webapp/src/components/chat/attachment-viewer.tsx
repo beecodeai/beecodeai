@@ -17,7 +17,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
-import { buildAttachmentUrl } from '@/utils/attachment-url'
+import { buildAttachmentUrl, withExtensionFallback } from '@/utils/attachment-url'
 import { getPreviewType, type PreviewType } from '@/utils/file-type'
 import { openLink } from '@/utils/open-link'
 import { isCapacitor } from '@/utils/platform'
@@ -33,8 +33,10 @@ const FETCH_TIMEOUT_MS = 5_000
 interface AttachmentViewerProps {
   /** 文件完整 HTTP URL（已解析 attachment:// → http://） */
   url: string
-  /** 原始文件名（含扩展名，用于显示和类型判断） */
+  /** 展示用文件名（来自链接文本，可能不含正确扩展名） */
   filename: string
+  /** 类型判断用文件名（来自存储 UUID 名，扩展名正确）。未传时回退到 filename */
+  typeFilename?: string
   /** 关闭覆盖层回调 */
   onClose: () => void
 }
@@ -184,7 +186,10 @@ export function MarkdownBody({ content }: { content: string }) {
     a(props: React.HTMLAttributes<HTMLAnchorElement> & { href?: string }) {
       const href = props.href
       if (!href) return <a {...props}>{props.children}</a>
-      const displayName = typeof props.children === 'string' ? props.children : ''
+      const linkText = typeof props.children === 'string' ? props.children : ''
+      const displayName = href?.startsWith('attachment://')
+        ? withExtensionFallback(linkText, href)
+        : linkText
       const resolvedHref = href?.startsWith('attachment://')
         ? buildAttachmentUrl(href, displayName)
         : href
@@ -225,14 +230,14 @@ export function MarkdownBody({ content }: { content: string }) {
   )
 }
 
-export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerProps) {
+export function AttachmentViewer({ url, filename, typeFilename, onClose }: AttachmentViewerProps) {
   const [loading, setLoading] = useState(true)
   const [content, setContent] = useState<string | null>(null)
   const [fileSize, setFileSize] = useState(0)
   const [viewRaw, setViewRaw] = useState(false)
   const hasPushedState = useRef(false)
 
-  const previewType: PreviewType = getPreviewType(filename)
+  const previewType: PreviewType = getPreviewType(typeFilename ?? filename)
 
   // 关闭覆盖层并清理 history
   const handleClose = useCallback(() => {
@@ -394,7 +399,7 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
     }
 
     // 代码语法高亮
-    const lang = guessLangFromPath(filename)
+    const lang = guessLangFromPath(typeFilename ?? filename)
     return <HighlightedCode code={content} lang={lang} />
   }
 
@@ -456,39 +461,37 @@ export function AttachmentViewer({ url, filename, onClose }: AttachmentViewerPro
                   <MoreHorizontal size={18} className="text-slate-700" />
                 </button>
               </PopoverPrimitive.Trigger>
-              <PopoverPrimitive.Portal>
-                <PopoverPrimitive.Content
-                  align="end"
-                  sideOffset={8}
-                  className="z-[60] w-44 rounded-lg bg-white shadow-lg ring-1 ring-black/5 p-1.5 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+              <PopoverPrimitive.Content
+                align="end"
+                sideOffset={8}
+                className="z-[60] w-44 rounded-lg bg-white shadow-lg ring-1 ring-black/5 p-1.5 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+              >
+                {/* 用浏览器打开 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleClose()
+                    openLink(url)
+                  }}
+                  className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
                 >
-                  {/* 用浏览器打开 */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleClose()
-                      openLink(url)
-                    }}
-                    className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
-                  >
-                    <ExternalLink size={16} className="text-slate-400 shrink-0" />
-                    <span>用浏览器打开</span>
-                  </button>
+                  <ExternalLink size={16} className="text-slate-400 shrink-0" />
+                  <span>用浏览器打开</span>
+                </button>
 
-                  {/* 下载文件 */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const sep = url.includes('?') ? '&' : '?'
-                      openLink(`${url}${sep}download=1`)
-                    }}
-                    className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
-                  >
-                    <Download size={16} className="text-slate-400 shrink-0" />
-                    <span>下载文件</span>
-                  </button>
-                </PopoverPrimitive.Content>
-              </PopoverPrimitive.Portal>
+                {/* 下载文件 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sep = url.includes('?') ? '&' : '?'
+                    openLink(`${url}${sep}download=1`)
+                  }}
+                  className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
+                >
+                  <Download size={16} className="text-slate-400 shrink-0" />
+                  <span>下载文件</span>
+                </button>
+              </PopoverPrimitive.Content>
             </PopoverPrimitive.Root>
           </div>
 

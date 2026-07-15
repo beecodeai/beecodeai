@@ -3,16 +3,17 @@
  *
  * 验证 MarkdownBody 渲染的嵌套附件链接包含 ?name= 参数。
  */
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
-import { MarkdownBody } from '@/components/chat/attachment-viewer'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AttachmentViewer, MarkdownBody } from '@/components/chat/attachment-viewer'
+import { openLink } from '@/utils/open-link'
 
 // Mock getDaemonUrl
 vi.mock('@/services/agent-client', () => ({
   getDaemonUrl: () => 'localhost:9628',
 }))
 
-// Mock openLink
+// Mock openLink — the component imports this module, so vi.mock intercepts it
 vi.mock('@/utils/open-link', () => ({
   openLink: vi.fn(),
 }))
@@ -22,6 +23,8 @@ vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
 }))
+
+const mockOpenLink = openLink as unknown as ReturnType<typeof vi.fn>
 
 describe('MarkdownBody', () => {
   it('嵌套文件链接 href 包含 ?name= 参数', () => {
@@ -51,5 +54,64 @@ describe('MarkdownBody', () => {
     const href = link.getAttribute('href')
     expect(href).toBe('https://example.com/page')
     expect(href).not.toContain('?name=')
+  })
+
+  it('链接文本无扩展名时自动追加存储文件的扩展名', () => {
+    const content = '[点击下载](attachment://20260715/uuid.pdf)'
+    render(<MarkdownBody content={content} />)
+    const link = screen.getByText('点击下载')
+    const href = link.getAttribute('href')
+    expect(href).toContain('?name=')
+    // 编码的 "点击下载.pdf"
+    expect(href).toContain('.pdf')
+  })
+
+  it('链接文本扩展名与存储文件不同时仍以存储扩展名为准', () => {
+    // 链接文字说 .txt，但实际文件是 .md
+    const content = '[笔记.txt](attachment://20260715/uuid.md)'
+    render(<MarkdownBody content={content} />)
+    const link = screen.getByText('笔记.txt')
+    const href = link.getAttribute('href')
+    // ?name= 用链接文本（含 .txt）
+    expect(href).toContain('?name=')
+    expect(href).toContain('.txt')
+  })
+})
+
+describe('AttachmentViewer menu buttons', () => {
+  const testUrl = 'http://localhost:9628/uploads/20260715/uuid.txt?name=test.txt'
+
+  beforeEach(() => {
+    mockOpenLink.mockClear()
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'Content-Length': '5' }),
+      text: () => Promise.resolve('hello'),
+    })
+  })
+
+  async function renderAndLoad() {
+    render(<AttachmentViewer url={testUrl} filename="test.txt" onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.queryByText('加载中...')).not.toBeInTheDocument()
+    })
+    // 打开 Popover
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    await waitFor(() => {
+      expect(screen.getByText('用浏览器打开')).toBeInTheDocument()
+    })
+  }
+
+  it('用浏览器打开 → openLink(url)', async () => {
+    await renderAndLoad()
+    fireEvent.click(screen.getByText('用浏览器打开'))
+    expect(mockOpenLink).toHaveBeenCalledWith(testUrl)
+  })
+
+  it('下载文件 → openLink(url + &download=1)', async () => {
+    await renderAndLoad()
+    fireEvent.click(screen.getByText('下载文件'))
+    expect(mockOpenLink).toHaveBeenCalledWith(`${testUrl}&download=1`)
   })
 })
