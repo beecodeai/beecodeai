@@ -4,15 +4,16 @@
  * 验证 MarkdownBody 渲染的嵌套附件链接包含 ?name= 参数。
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AttachmentViewer, MarkdownBody } from '@/components/chat/attachment-viewer'
+import { openLink } from '@/utils/open-link'
 
 // Mock getDaemonUrl
 vi.mock('@/services/agent-client', () => ({
   getDaemonUrl: () => 'localhost:9628',
 }))
 
-// Mock openLink
+// Mock openLink — the component imports this module, so vi.mock intercepts it
 vi.mock('@/utils/open-link', () => ({
   openLink: vi.fn(),
 }))
@@ -22,6 +23,8 @@ vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
 }))
+
+const mockOpenLink = openLink as unknown as ReturnType<typeof vi.fn>
 
 describe('MarkdownBody', () => {
   it('嵌套文件链接 href 包含 ?name= 参数', () => {
@@ -76,38 +79,39 @@ describe('MarkdownBody', () => {
 })
 
 describe('AttachmentViewer menu buttons', () => {
-  it('⋯ 按钮点击后 Popover 菜单项可见（无 Portal，在 Dialog DOM 内）', async () => {
+  const testUrl = 'http://localhost:9628/uploads/20260715/uuid.txt?name=test.txt'
+
+  beforeEach(() => {
+    mockOpenLink.mockClear()
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       headers: new Headers({ 'Content-Length': '5' }),
       text: () => Promise.resolve('hello'),
     })
+  })
 
-    render(
-      <AttachmentViewer
-        url="http://localhost:9628/uploads/20260715/uuid.txt?name=test.txt"
-        filename="test.txt"
-        onClose={vi.fn()}
-      />,
-    )
-
+  async function renderAndLoad() {
+    render(<AttachmentViewer url={testUrl} filename="test.txt" onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.queryByText('加载中...')).not.toBeInTheDocument()
     })
-
-    // ⋯ 按钮可访问
-    const moreButton = screen.getByLabelText('更多操作')
-    expect(moreButton).toBeInTheDocument()
-    expect(screen.getByLabelText('返回')).toBeInTheDocument()
-
-    // 点击 ⋯ 打开 Popover
-    fireEvent.click(moreButton)
-
-    // 菜单项应出现在 DOM 中（无 Portal 时在 Dialog.Content 子树内）
+    // 打开 Popover
+    fireEvent.click(screen.getByLabelText('更多操作'))
     await waitFor(() => {
       expect(screen.getByText('用浏览器打开')).toBeInTheDocument()
     })
-    expect(screen.getByText('下载文件')).toBeInTheDocument()
+  }
+
+  it('用浏览器打开 → openLink(url)', async () => {
+    await renderAndLoad()
+    fireEvent.click(screen.getByText('用浏览器打开'))
+    expect(mockOpenLink).toHaveBeenCalledWith(testUrl)
+  })
+
+  it('下载文件 → openLink(url + &download=1)', async () => {
+    await renderAndLoad()
+    fireEvent.click(screen.getByText('下载文件'))
+    expect(mockOpenLink).toHaveBeenCalledWith(`${testUrl}&download=1`)
   })
 })
