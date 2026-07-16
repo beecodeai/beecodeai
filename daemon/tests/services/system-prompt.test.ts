@@ -329,17 +329,26 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('<mention-targets>')
     })
 
-    it('"未 @ 任何人"不等于与你无关（防偷懒暗示）', () => {
+    it('"未 @ 任何人" → 引导回到内容判断而非偷懒终点', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('未 @ 任何人')
-      expect(result).toContain('不等于与你无关')
+      expect(result).toContain('回到')
+      expect(result).toContain('先看内容')
+      // 旧表述已替换
+      expect(result).not.toContain('不等于与你无关')
+      expect(result).not.toContain('按分工、上下文和 SOFT 提醒判断')
     })
 
-    it('回复规则基于 mention-targets 判断，不再无条件"每条必须回复"', () => {
+    it('回复规则：先看内容再结合 mention-targets，不再以 mention-targets 为唯一主锚', () => {
       const result = buildSystemPrompt(baseContext)
-      // 消除"必须回复 vs 不抢话"硬冲突
-      expect(result).not.toContain('每条评论都必须回复')
+      // 新框架：内容驱动
+      expect(result).toContain('先看内容是否涉及你的工作')
+      expect(result).toContain('再结合 mention-targets')
+      // 旧框架已替换
+      expect(result).not.toContain('看事件后的')
+      // @ 你 / @ 别人 分支保留
       expect(result).toContain('必须回复/行动')
+      expect(result).toContain('不要抢对方明确分工')
     })
 
     it('「事事有回应」节：基于研究总纲 + 5 行回应表 + 主动反馈句', () => {

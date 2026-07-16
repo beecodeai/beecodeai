@@ -225,6 +225,8 @@ describe('checkReplyReminder', () => {
     expect(result).toContain('未 @ 你')
     // 不出现旧出口
     expect(result).not.toContain('再次收工')
+    // 对齐"先看内容"框架
+    expect(result).toContain('先看内容')
     // 但仍提示可以用 beecodeai comment create
     expect(result).toContain('beecodeai comment create')
     expect(result).toContain('事事有回应')
