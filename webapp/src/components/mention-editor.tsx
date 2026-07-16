@@ -97,7 +97,14 @@ export function serializeToMarkdown(json: TipTapJSON): string {
       if (node.type === 'mention') {
         const category = node.attrs?.category || 'agent'
         const url = `mention://${category}/${node.attrs?.id}`
-        parts.push(`[@${node.attrs?.label}](${url})`)
+        const label = node.attrs?.label || node.attrs?.id || ''
+        if (category === 'agent') {
+          parts.push(`[@${label}](${url})`)
+        } else if (category === 'data-source') {
+          parts.push(`[🔑 ${label}](${url})`)
+        } else if (category === 'repo') {
+          parts.push(`[📚 ${label}](${url})`)
+        }
       } else if (node.type === 'hardBreak') {
         parts.push('\n')
       } else if (node.type === 'text') {
@@ -122,7 +129,7 @@ export function parseMarkdownToNodes(
   allowedCategories?: ('agent' | 'data-source' | 'repo')[],
 ): TipTapNode[] {
   const nodes: TipTapNode[] = []
-  const mentionRegex = /\[(@[^\]]+)\]\(mention:\/\/(agent|data-source|repo)\/([^)]+)\)/g
+  const mentionRegex = /\[([^\]]+)\]\(mention:\/\/(agent|data-source|repo)\/([^)]+)\)/g
   let lastIndex = 0
   let match: RegExpExecArray | null = mentionRegex.exec(text)
 
@@ -145,10 +152,9 @@ export function parseMarkdownToNodes(
       nodes.push({ type: 'text', text: match[0] })
     } else {
       // Allowed — create mention node
-      // Strip leading @ from label — @ is markdown syntax, not part of the label.
-      // Use replace(/^@+/, '') to also normalize historical corrupted content (e.g. @@agent)
-      // that may have been written by the very bug this fixes.
-      const label = match[1].replace(/^@+/, '') // e.g. "Claude" (handles @Claude / @@Claude)
+      // Strip leading prefix (@ / 🔑 / 📚) — not part of the label.
+      // Also normalizes historical corrupted content (e.g. @@agent).
+      const label = match[1].replace(/^(?:@+|🔑\s*|📚\s*)/, '')
       const id = match[3] // e.g. "agent-1"
       nodes.push({
         type: 'mention',

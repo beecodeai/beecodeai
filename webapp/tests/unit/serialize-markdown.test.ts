@@ -193,14 +193,16 @@ describe('parse → serialize 往返', () => {
     expect(result).toBe('[@Claude](mention://agent/agent-1)')
   })
 
-  it('data-source mention 往返不变', () => {
+  it('data-source mention 往返使用 🔑 前缀', () => {
     const result = roundTrip('[@LLM API Key](mention://data-source/llm-apikey)')
-    expect(result).toBe('[@LLM API Key](mention://data-source/llm-apikey)')
+    expect(result).toBe('[🔑 LLM API Key](mention://data-source/llm-apikey)')
   })
 
-  it('混合 agent 和 data-source mention 往返不变', () => {
+  it('混合 agent 和 data-source mention 往返使用新前缀', () => {
     const input =
       '[@Claude](mention://agent/agent-1) 负责代码，[@LLM API Key](mention://data-source/llm-apikey) 负责密钥'
-    expect(roundTrip(input)).toBe(input)
+    expect(roundTrip(input)).toBe(
+      '[@Claude](mention://agent/agent-1) 负责代码，[🔑 LLM API Key](mention://data-source/llm-apikey) 负责密钥',
+    )
   })
 })
