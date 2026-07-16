@@ -5,7 +5,7 @@
  * ID 只读 + env key-value 编辑器（预设 key + 已有 env + 自定义） + 删除确认 Dialog。
  */
 
-import { Loader2, Trash2 } from 'lucide-react'
+import { Copy, Loader2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -115,7 +115,16 @@ export function ProviderEdit() {
 
   return (
     <PageLayout>
-      <PageHeader title={`编辑 ${id}`} backButton />
+      <PageHeader
+        title={`编辑 ${id}`}
+        backButton
+        rightAction={
+          <Button variant="ghost" size="sm" onClick={() => navigate(`/models/create?from=${id}`)}>
+            <Copy size={16} className="mr-1" />
+            创建副本
+          </Button>
+        }
+      />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">
