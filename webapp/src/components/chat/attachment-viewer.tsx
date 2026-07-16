@@ -3,7 +3,7 @@
  *
  * 文本/代码/Markdown 文件在 APP 内全屏预览，支持：
  * - 语法高亮（代码）/ Markdown 渲染 / 纯文本
- * - 原始文本 / 渲染视图切换
+ * - 阅读 / 原文视图切换
  * - Android 返回键关闭（pushState/popstate）
  * - 大文件/加载失败自动降级到 InAppBrowser WebView
  * - 加载中 spinner + 超时自动降级
@@ -439,17 +439,6 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
               )}
             </span>
 
-            {/* [原始文本] / [渲染] 切换 — 仅 md 和代码文件显示 */}
-            {(previewType === 'md' || previewType === 'code') && !loading && (
-              <button
-                type="button"
-                onClick={() => setViewRaw((v) => !v)}
-                className="text-sm font-medium text-slate-600 hover:text-slate-900 active:scale-95 transition-all shrink-0 min-h-[--touch-target-min] px-1"
-              >
-                {viewRaw ? '渲染' : '原始文本'}
-              </button>
-            )}
-
             {/* ⋯ 下拉菜单 — Popover */}
             <PopoverPrimitive.Root>
               <PopoverPrimitive.Trigger asChild>
@@ -494,6 +483,34 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
               </PopoverPrimitive.Content>
             </PopoverPrimitive.Root>
           </div>
+
+          {/* [阅读] / [原文] 切换栏 — 仅 md 和代码文件显示 */}
+          {(previewType === 'md' || previewType === 'code') && !loading && (
+            <div className="flex border-b border-border bg-background shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewRaw(false)}
+                className={`flex-1 py-2.5 text-sm font-medium transition-all ${
+                  !viewRaw
+                    ? 'text-slate-900 bg-amber-50 border-b-2 border-amber-500'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                阅读
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewRaw(true)}
+                className={`flex-1 py-2.5 text-sm font-medium transition-all ${
+                  viewRaw
+                    ? 'text-slate-900 bg-amber-50 border-b-2 border-amber-500'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                原文
+              </button>
+            </div>
+          )}
 
           {/* 内容渲染区 */}
           {renderBody()}
