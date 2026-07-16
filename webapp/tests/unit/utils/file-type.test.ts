@@ -22,7 +22,8 @@ describe('isTextPreviewable', () => {
     it('.ts 返回 true', () => expect(isTextPreviewable('types.ts')).toBe(true))
     it('.tsx 返回 true', () => expect(isTextPreviewable('Component.tsx')).toBe(true))
     it('.json 返回 true', () => expect(isTextPreviewable('data.json')).toBe(true))
-    it('.html 返回 true', () => expect(isTextPreviewable('index.html')).toBe(true))
+    it('.html 返回 false（应走 WebView 渲染网页）', () =>
+      expect(isTextPreviewable('index.html')).toBe(false))
     it('.css 返回 true', () => expect(isTextPreviewable('style.css')).toBe(true))
     it('.yaml 返回 true', () => expect(isTextPreviewable('config.yaml')).toBe(true))
     it('.sql 返回 true', () => expect(isTextPreviewable('schema.sql')).toBe(true))
@@ -104,8 +105,8 @@ describe('getPreviewType', () => {
     expect(getPreviewType('data.json')).toBe('code')
   })
 
-  it('.html 返回 code', () => {
-    expect(getPreviewType('index.html')).toBe('code')
+  it('.html 返回 text（应走 WebView 渲染网页）', () => {
+    expect(getPreviewType('index.html')).toBe('text')
   })
 
   it('.txt 返回 text', () => {
