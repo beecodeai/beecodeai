@@ -32,35 +32,49 @@ export function ProviderCreate() {
   const [order, setOrder] = useState<string>('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [copyLoaded, setCopyLoaded] = useState(!isCopyMode)
+  const [copyLoading, setCopyLoading] = useState(isCopyMode)
   const [copyError, setCopyError] = useState('')
 
   const slugError = slug ? validateSlug(slug, 'Provider ID') : null
   const slugDuplicate = providers.some((p) => p.id === slug)
 
-  // copy 模式：加载来源 provider 并预填配置
+  // copy 模式：串行加载来源 provider 并预填配置
+  // 请求完成 → 基于该次请求结果解析来源 → 一次性预填或显示错误
   useEffect(() => {
-    if (!isCopyMode) return
-    fetchProviders()
-  }, [isCopyMode, fetchProviders])
+    if (!isCopyMode || prefilledRef.current) return
+    prefilledRef.current = true
 
-  useEffect(() => {
-    if (!isCopyMode || copyLoaded || prefilledRef.current) return
-    if (providers.length === 0) return
+    async function loadSource() {
+      try {
+        // 清除 store 中可能残留的旧错误
+        useProviderStore.getState().clearError()
+        await fetchProviders()
+      } catch {
+        // fetchProviders 内部已捕获错误并写入 store.error
+      }
 
-    const source = providers.find((p) => p.id === fromId)
-    if (!source) {
-      setCopyError('来源模型不存在')
-      setCopyLoaded(true)
-      prefilledRef.current = true
-      return
+      const { providers: latest, error: storeErr } = useProviderStore.getState()
+
+      if (storeErr) {
+        setCopyError(storeErr)
+        setCopyLoading(false)
+        return
+      }
+
+      const source = latest.find((p) => p.id === fromId)
+      if (!source) {
+        setCopyError('来源模型不存在')
+        setCopyLoading(false)
+        return
+      }
+
+      setEnv(source.env)
+      if (source.order != null) setOrder(String(source.order))
+      setCopyLoading(false)
     }
 
-    setEnv(source.env)
-    if (source.order != null) setOrder(String(source.order))
-    prefilledRef.current = true
-    setCopyLoaded(true)
-  }, [isCopyMode, copyLoaded, fromId, providers])
+    loadSource()
+  }, [isCopyMode, fromId, fetchProviders])
 
   async function handleSave() {
     const slugErr = validateSlug(slug, 'Provider ID')
@@ -98,10 +112,15 @@ export function ProviderCreate() {
   }
 
   const canSave =
-    slug && !validateSlug(slug, 'Provider ID') && !slugDuplicate && !saving && !copyError
+    slug &&
+    !validateSlug(slug, 'Provider ID') &&
+    !slugDuplicate &&
+    !saving &&
+    !copyLoading &&
+    !copyError
 
   // copy 模式加载中
-  if (isCopyMode && !copyLoaded && !copyError) {
+  if (isCopyMode && copyLoading && !copyError) {
     return (
       <PageLayout>
         <PageHeader title="创建模型" backButton />
