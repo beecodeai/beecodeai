@@ -108,6 +108,48 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
           }
         }
 
+        // 空 thinking block 过滤：raw 完整保留，normalized 移除空 thinking
+        // deepseek-v4-pro 等模型可能在 thinking 模式下产出 thinking: "" 的 block，
+        // 这类 block 没有用户可见价值，但保留在 raw 中作为审计事实
+        if (m.type === 'assistant') {
+          const msg2 = msg as {
+            message?: {
+              content?: Array<{ type: string; thinking?: string; [key: string]: unknown }>
+            }
+          }
+          if (Array.isArray(msg2.message?.content)) {
+            const blocks = msg2.message.content
+            const hasEmptyThinking = blocks.some(
+              (b) => b.type === 'thinking' && (b.thinking ?? '').trim() === '',
+            )
+            if (hasEmptyThinking) {
+              const filtered = blocks.filter(
+                (b) => !(b.type === 'thinking' && (b.thinking ?? '').trim() === ''),
+              )
+              // 过滤后无 content → 不产出 normalized，避免空 assistant 消息广播
+              if (filtered.length === 0) {
+                yield {
+                  raw: msg,
+                  normalized: [],
+                  rawContentType: 'sdk_message',
+                }
+                continue
+              }
+              // 有剩余 content（如 text/tool_use）→ 产出清理后的 normalized
+              const cleaned = {
+                ...msg,
+                message: { ...msg2.message, content: filtered },
+              }
+              yield {
+                raw: msg,
+                normalized: [cleaned],
+                rawContentType: 'sdk_message',
+              }
+              continue
+            }
+          }
+        }
+
         yield { raw: msg, normalized: [msg], rawContentType: 'sdk_message' }
       }
     } finally {

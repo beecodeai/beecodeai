@@ -50,6 +50,26 @@ function makeAssistantMsg(text: string): SDKMessage {
   } as SDKMessage
 }
 
+function makeThinkingMsg(thinking: string): SDKMessage {
+  return {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [{ type: 'thinking', thinking, signature: 'sig-test' }],
+    },
+  } as SDKMessage
+}
+
+function makeMixedMsg(blocks: Array<{ type: string; [key: string]: unknown }>): SDKMessage {
+  return {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: blocks,
+    },
+  } as SDKMessage
+}
+
 function makeResultMsg(subtype: 'success' | 'error' = 'success'): SDKMessage {
   return {
     type: 'result',
@@ -191,5 +211,143 @@ describe('ClaudeRuntimeSession', () => {
       reason: 'no_data',
       message: 'Claude Code SDK getContextUsage() 调用失败。',
     })
+  })
+
+  // ── 空 thinking 过滤 ──────────────────────────────────────────────
+
+  it('纯空 thinking → raw 保留、normalized 为空数组', async () => {
+    mockMessages = [makeThinkingMsg('')]
+    const session = makeSession()
+
+    const gen = session.messages()
+    const { value } = await gen.next()
+
+    expect(value).toBeDefined()
+    // raw 完整保留（含空 thinking）
+    expect(value!.raw).toEqual(makeThinkingMsg(''))
+    // normalized 不产出
+    expect(value!.normalized).toEqual([])
+    expect(value!.rawContentType).toBe('sdk_message')
+  })
+
+  it('非空 thinking → raw 和 normalized 都保留', async () => {
+    mockMessages = [makeThinkingMsg('我需要分析这段代码...')]
+    const session = makeSession()
+
+    const gen = session.messages()
+    const { value } = await gen.next()
+
+    expect(value).toBeDefined()
+    expect(value!.raw).toEqual(makeThinkingMsg('我需要分析这段代码...'))
+    expect(value!.normalized).toHaveLength(1)
+    expect(value!.normalized[0]).toEqual(makeThinkingMsg('我需要分析这段代码...'))
+    expect(value!.rawContentType).toBe('sdk_message')
+  })
+
+  it('混合块（空 thinking + text）→ raw 保留、normalized 只含 text', async () => {
+    const emptyThinking = { type: 'thinking', thinking: '', signature: 'sig-test' }
+    const textBlock = { type: 'text', text: '这是正常回复' }
+
+    mockMessages = [makeMixedMsg([emptyThinking, textBlock])]
+    const session = makeSession()
+
+    const gen = session.messages()
+    const { value } = await gen.next()
+
+    expect(value).toBeDefined()
+    // raw 完整保留
+    expect(value!.raw).toEqual(makeMixedMsg([emptyThinking, textBlock]))
+    // normalized 只含 text block，空 thinking 被过滤
+    expect(value!.normalized).toHaveLength(1)
+    const normMsg = value!.normalized[0] as {
+      type: string
+      message: { content: Array<{ type: string }> }
+    }
+    expect(normMsg.type).toBe('assistant')
+    expect(normMsg.message.content).toHaveLength(1)
+    expect(normMsg.message.content[0]).toEqual(textBlock)
+    expect(value!.rawContentType).toBe('sdk_message')
+  })
+
+  it('混合块（非空 thinking + text）→ raw 和 normalized 都完整保留', async () => {
+    const thinkingBlock = {
+      type: 'thinking',
+      thinking: '我需要分析需求...',
+      signature: 'sig-test',
+    }
+    const textBlock = { type: 'text', text: '分析结果如下...' }
+
+    mockMessages = [makeMixedMsg([thinkingBlock, textBlock])]
+    const session = makeSession()
+
+    const gen = session.messages()
+    const { value } = await gen.next()
+
+    expect(value).toBeDefined()
+    expect(value!.raw).toEqual(makeMixedMsg([thinkingBlock, textBlock]))
+    expect(value!.normalized).toHaveLength(1)
+    const normMsg = value!.normalized[0] as {
+      type: string
+      message: { content: Array<{ type: string }> }
+    }
+    expect(normMsg.message.content).toHaveLength(2)
+    expect(normMsg.message.content[0]).toEqual(thinkingBlock)
+    expect(normMsg.message.content[1]).toEqual(textBlock)
+    expect(value!.rawContentType).toBe('sdk_message')
+  })
+
+  it('空 thinking + tool_use → raw 保留、normalized 过滤空 thinking 保留 tool_use', async () => {
+    const emptyThinking = { type: 'thinking', thinking: '  ', signature: 'sig-test' }
+    const toolUse = { type: 'tool_use', id: 'toolu_001', name: 'Bash', input: {} }
+
+    mockMessages = [makeMixedMsg([emptyThinking, toolUse])]
+    const session = makeSession()
+
+    const gen = session.messages()
+    const { value } = await gen.next()
+
+    expect(value).toBeDefined()
+    expect(value!.raw).toEqual(makeMixedMsg([emptyThinking, toolUse]))
+    expect(value!.normalized).toHaveLength(1)
+    const normMsg = value!.normalized[0] as {
+      type: string
+      message: { content: Array<{ type: string }> }
+    }
+    expect(normMsg.message.content).toHaveLength(1)
+    expect(normMsg.message.content[0]).toEqual(toolUse)
+  })
+
+  it('普通 text 消息不做任何过滤', async () => {
+    mockMessages = [makeAssistantMsg('普通的文本回复')]
+    const session = makeSession()
+
+    const gen = session.messages()
+    const { value } = await gen.next()
+
+    expect(value).toBeDefined()
+    expect(value!.raw).toEqual(makeAssistantMsg('普通的文本回复'))
+    expect(value!.normalized).toEqual([makeAssistantMsg('普通的文本回复')])
+    expect(value!.rawContentType).toBe('sdk_message')
+  })
+
+  it('raw 引用不被修改——过滤返回的 normalized 是新对象', async () => {
+    const emptyThinking = { type: 'thinking', thinking: '', signature: 'sig-test' }
+    const textBlock = { type: 'text', text: '实际回复' }
+    const rawMsg = makeMixedMsg([emptyThinking, textBlock])
+
+    mockMessages = [rawMsg]
+    const session = makeSession()
+
+    const gen = session.messages()
+    const { value } = await gen.next()
+
+    expect(value).toBeDefined()
+    // raw 是同一引用
+    expect(value!.raw).toBe(rawMsg)
+    // raw 的 content 未被修改
+    const rawContent = (rawMsg as { message: { content: Array<unknown> } }).message.content
+    expect(rawContent).toHaveLength(2)
+    expect(rawContent[0]).toEqual(emptyThinking)
+    expect(rawContent[1]).toEqual(textBlock)
   })
 })
