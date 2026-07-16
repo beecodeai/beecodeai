@@ -31,8 +31,6 @@ const CODE_EXTS = new Set([
   'yml',
   'toml',
   'xml',
-  'html',
-  'htm',
   'sql',
   'sh',
   'bash',
