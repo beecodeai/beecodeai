@@ -21,20 +21,24 @@ function createChild() {
   const stdin = new EventEmitter() as EventEmitter & {
     end: ReturnType<typeof vi.fn>
   }
+  const control = new EventEmitter() as EventEmitter & { readable: boolean }
   stdout.readable = true
   stderr.readable = true
+  control.readable = true
   const child = new EventEmitter() as EventEmitter & {
     pid: number
     stdin: EventEmitter & { end: ReturnType<typeof vi.fn> }
     stdout: EventEmitter & { readable: boolean }
     stderr: EventEmitter & { readable: boolean }
+    stdio: [undefined, EventEmitter, EventEmitter, EventEmitter]
     kill: ReturnType<typeof vi.fn>
   }
   child.pid = 10000 + allChildren.length
   child.stdin = stdin
   child.stdout = stdout
   child.stderr = stderr
-  child.stdin.end = vi.fn()
+  child.stdio = [undefined, stdout, stderr, control]
+  child.stdin.end = vi.fn(() => control.emit('data', '{"type":"spawned"}\n'))
   child.kill = vi.fn()
   return child
 }
@@ -116,7 +120,7 @@ describe('TerminalManager', () => {
       expect(r.terminalId.length).toBeGreaterThan(0)
     })
 
-    it('bootstrap 通过 exec "$@" 保留结构化 argv，不被 shell 解析', async () => {
+    it('gate runner 保留结构化 argv，不被 shell 解析', async () => {
       const m = new TerminalManager()
       await m.createTerminal({
         sessionId: 's1',
@@ -125,10 +129,11 @@ describe('TerminalManager', () => {
       })
       expect(spawnCalls.length).toBe(1)
       const c = spawnCalls[0]
-      expect(c.command).toBe('/bin/sh')
+      expect(c.command).toBe(process.execPath)
       expect(c.args).toEqual([
-        '-c',
-        'IFS= read -r _; exec "$@"',
+        '--input-type=module',
+        '--eval',
+        expect.stringContaining("process.stdin.once('end'"),
         '--',
         '/bin/echo',
         'comment',
@@ -141,7 +146,7 @@ describe('TerminalManager', () => {
       expect(c.options.detached).toBe(true)
     })
 
-    it('args 为空时 bootstrap 转交给 /bin/sh -c（shell 模式）', async () => {
+    it('args 为空时 gate runner 转交给 /bin/sh -c（shell 模式）', async () => {
       const m = new TerminalManager()
       // 模拟 Goose 行为：完整 shell 命令塞在 command，args 为空
       await m.createTerminal({
@@ -150,24 +155,17 @@ describe('TerminalManager', () => {
       })
       expect(spawnCalls.length).toBe(1)
       const c = spawnCalls[0]
-      expect(c.command).toBe('/bin/sh')
+      expect(c.command).toBe(process.execPath)
       expect(c.args).toEqual([
-        '-c',
-        'IFS= read -r _; exec "$@"',
+        '--input-type=module',
+        '--eval',
+        expect.stringContaining("process.stdin.once('end'"),
         '--',
         '/bin/sh',
         '-c',
         'beecodeai comment create --task-id X --content "hello world"',
       ])
       expect(c.options.detached).toBe(true)
-    })
-
-    it('args 非空的不存在命令在释放闸门前 reject', async () => {
-      const m = new TerminalManager()
-      await expect(
-        m.createTerminal({ sessionId: 's1', command: 'nope', args: ['--flag'] }),
-      ).rejects.toMatchObject({ code: 'ENOENT' })
-      expect(spawnCalls).toHaveLength(0)
     })
 
     it('指定 cwd', async () => {
@@ -394,12 +392,13 @@ describe('TerminalManager', () => {
       expect(lastChild().kill).toHaveBeenCalled()
     })
 
-    it('结构化 argv 预解析失败时不调用 attach', async () => {
+    it('gate runner 启动失败时不调用 attach', async () => {
+      spawnFailAt = [{ code: 'ENOENT' }]
       const scope = createMockScope()
       const m = new TerminalManager(scope)
       await expect(
-        m.createTerminal({ sessionId: 's1', command: 'nope', args: ['--flag'] }),
-      ).rejects.toMatchObject({ code: 'ENOENT' })
+        m.createTerminal({ sessionId: 's1', command: '/bin/echo', args: ['--flag'] }),
+      ).rejects.toThrow('ENOENT')
       expect(scope.attachPid).not.toHaveBeenCalled()
     })
 

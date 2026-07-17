@@ -8,8 +8,6 @@
  */
 
 import type { ChildProcess } from 'node:child_process'
-import { accessSync, constants, statSync } from 'node:fs'
-import { delimiter, isAbsolute, join, resolve } from 'node:path'
 
 import type { CreateTerminalRequest } from '@agentclientprotocol/sdk'
 
@@ -67,44 +65,6 @@ export function toEnvObject(env: CreateTerminalRequest['env']): Record<string, s
  * bootstrap shell 无法将 exec 的 ENOENT 回传为 createTerminal 错误；先解析可保留
  * Node spawn 的“不可执行命令在创建 terminal 时失败”契约，且不会执行用户命令。
  */
-export function resolveExecutable(
-  command: string,
-  cwd: string,
-  pathEnv: string | undefined,
-): string {
-  if (command.includes('/')) {
-    const candidate = isAbsolute(command) ? command : resolve(cwd, command)
-    if (!statSync(candidate).isFile()) throw createAccessError(command)
-    accessSync(candidate, constants.X_OK)
-    return candidate
-  }
-
-  let permissionError: NodeJS.ErrnoException | undefined
-  for (const entry of (pathEnv ?? process.env.PATH ?? '').split(delimiter)) {
-    const candidate = join(entry || cwd, command)
-    try {
-      if (!statSync(candidate).isFile()) {
-        permissionError ??= createAccessError(command)
-        continue
-      }
-      accessSync(candidate, constants.X_OK)
-      return candidate
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
-        permissionError ??= err as NodeJS.ErrnoException
-      }
-    }
-  }
-
-  if (permissionError) throw permissionError
-  throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })
-}
-
-function createAccessError(command: string): NodeJS.ErrnoException {
-  return Object.assign(new Error(`spawn ${command} EACCES`), { code: 'EACCES' })
-}
-
 /** 等待 spawn 成功或 reject spawn error。参考 acpx。 */
 export function waitForSpawn(proc: ChildProcess): Promise<void> {
   return new Promise((resolve, reject) => {

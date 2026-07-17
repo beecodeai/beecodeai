@@ -72,4 +72,21 @@ describe('TerminalManager executable resolution', () => {
       code: 'EACCES',
     })
   })
+
+  it('结构化 argv 的无效 shebang 在创建 terminal 时 reject ENOENT', async () => {
+    const directory = join(process.cwd(), 'tmp', `terminal-manager-${randomUUID()}`)
+    const command = join(directory, 'invalid-shebang')
+    await mkdir(directory, { recursive: true })
+    await writeFile(command, '#!/not/a/real/interpreter\n')
+    await chmod(command, 0o755)
+
+    try {
+      const manager = new TerminalManager()
+      await expect(
+        manager.createTerminal({ sessionId: 's1', command, args: ['--flag'] }),
+      ).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
 })
