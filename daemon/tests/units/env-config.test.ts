@@ -12,6 +12,7 @@ import {
   getIdleTimeoutMs,
   getRecurringSchedulerIntervalMs,
   isRecurringSchedulerEnabled,
+  isTaskBtrfsSubvolumesEnabled,
 } from '../../src/env-config'
 
 const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
@@ -32,6 +33,7 @@ afterEach(() => {
   delete process.env.BEECODEAI_IDLE_TIMEOUT_MS
   delete process.env.BEECODEAI_RECURRING_SCHEDULER_ENABLED
   delete process.env.BEECODEAI_RECURRING_SCHEDULER_INTERVAL_MS
+  delete process.env.BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED
 })
 
 describe('getIdleTimeoutMs', () => {
@@ -120,6 +122,23 @@ describe('getRecurringSchedulerIntervalMs', () => {
   it('小于 1 回退默认', () => {
     withEnv('BEECODEAI_RECURRING_SCHEDULER_INTERVAL_MS', '0', () => {
       expect(getRecurringSchedulerIntervalMs()).toBe(30_000)
+    })
+  })
+})
+
+describe('isTaskBtrfsSubvolumesEnabled', () => {
+  it('defaults to disabled and only accepts 1 or true', () => {
+    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', undefined, () => {
+      expect(isTaskBtrfsSubvolumesEnabled()).toBe(false)
+    })
+    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', '1', () => {
+      expect(isTaskBtrfsSubvolumesEnabled()).toBe(true)
+    })
+    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', 'true', () => {
+      expect(isTaskBtrfsSubvolumesEnabled()).toBe(true)
+    })
+    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', 'yes', () => {
+      expect(isTaskBtrfsSubvolumesEnabled()).toBe(false)
     })
   })
 })

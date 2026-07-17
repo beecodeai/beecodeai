@@ -209,6 +209,7 @@ daemon 启动时检测到旧版数据库（有 `agents` 表）会自动把当前
 |---|---|---|
 | `BEECODEAI_TASK_DATA_TTL_MS` | 30 天 | closed task 数据保留时长；`0` = 禁用清理 |
 | `BEECODEAI_TASK_DATA_CLEANUP_INTERVAL_MS` | 1 小时 | 清理器扫描间隔 |
+| `BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED` | `false` | `true`/`1` 时将新 Task 根建为 Btrfs 子卷，并以 `sudo -n btrfs` 快速 TTL 删除；需 `/home` 为 Btrfs 且 daemon 用户可无交互 sudo |
 
 
 ## 资源管控

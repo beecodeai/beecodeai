@@ -14,6 +14,7 @@ import { existsSync } from 'node:fs'
 import type { DrizzleDb } from '../db/database'
 import { getRepo, type RepoRow } from '../db/repos'
 import { taskReferencedRepoDir } from './task-paths'
+import { ensureTaskSubvolume } from './task-subvolume'
 import { cloneRepo } from './workdir'
 
 /**
@@ -92,6 +93,7 @@ export async function ensureReferencedRepo(
     }
   }
 
+  await ensureTaskSubvolume(taskId)
   const targetDir = taskReferencedRepoDir(taskId, repoId)
 
   // 如果已存在，跳过 clone（后续可扩展为 fetch 更新）
