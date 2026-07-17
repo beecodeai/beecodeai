@@ -8,11 +8,10 @@
  */
 
 import type { ChildProcess } from 'node:child_process'
-import { accessSync, constants } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
+import { accessSync, constants, statSync } from 'node:fs'
+import { delimiter, isAbsolute, join, resolve } from 'node:path'
 
 import type { CreateTerminalRequest } from '@agentclientprotocol/sdk'
-import which from 'which'
 
 // ─── 常量 ────────────────────────────────────────────────────────────────
 
@@ -75,10 +74,35 @@ export function resolveExecutable(
 ): string {
   if (command.includes('/')) {
     const candidate = isAbsolute(command) ? command : resolve(cwd, command)
+    if (!statSync(candidate).isFile()) throw createAccessError(command)
     accessSync(candidate, constants.X_OK)
     return candidate
   }
-  return which.sync(command, { path: pathEnv, nothrow: false })
+
+  let permissionError: NodeJS.ErrnoException | undefined
+  for (const entry of (pathEnv ?? process.env.PATH ?? '').split(delimiter)) {
+    const candidate = join(entry || cwd, command)
+    try {
+      if (!statSync(candidate).isFile()) {
+        permissionError ??= createAccessError(command)
+        continue
+      }
+      accessSync(candidate, constants.X_OK)
+      return candidate
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+        permissionError ??= err as NodeJS.ErrnoException
+      }
+    }
+  }
+
+  if (permissionError) throw permissionError
+  throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })
+}
+
+function createAccessError(command: string): NodeJS.ErrnoException {
+  return Object.assign(new Error(`spawn ${command} EACCES`), { code: 'EACCES' })
 }
 
 /** 等待 spawn 成功或 reject spawn error。参考 acpx。 */

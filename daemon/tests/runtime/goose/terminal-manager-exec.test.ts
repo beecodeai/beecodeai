@@ -40,4 +40,36 @@ describe('TerminalManager executable resolution', () => {
       await rm(directory, { recursive: true, force: true })
     }
   })
+
+  it('PATH 中的非可执行裸命令在创建 terminal 时 reject EACCES', async () => {
+    const directory = join(process.cwd(), 'tmp', `terminal-manager-${randomUUID()}`)
+    const command = 'not-executable'
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(directory, command), '#!/bin/sh\nexit 0\n', { mode: 0o644 })
+    await chmod(join(directory, command), 0o644)
+
+    try {
+      const manager = new TerminalManager()
+      await expect(
+        manager.createTerminal({
+          sessionId: 's1',
+          command,
+          args: ['--flag'],
+          env: [{ name: 'PATH', value: directory }],
+        }),
+      ).rejects.toMatchObject({ code: 'EACCES' })
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('结构化 argv 的目录路径在创建 terminal 时 reject EACCES', async () => {
+    const manager = new TerminalManager()
+
+    await expect(
+      manager.createTerminal({ sessionId: 's1', command: '/', args: ['--flag'] }),
+    ).rejects.toMatchObject({
+      code: 'EACCES',
+    })
+  })
 })
