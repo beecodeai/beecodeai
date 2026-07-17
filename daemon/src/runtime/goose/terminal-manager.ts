@@ -1,10 +1,10 @@
 /**
  * TerminalManager — ACP terminal 生命周期管理
  *
- * spawn 策略（args 路由）：
+ * spawn 策略：
+ * - bootstrap shell 先等待 cgroup attach 闸门，再 exec 用户命令
  * - args 为空 → 完整 shell 命令 → /bin/sh -c
- * - args 非空 → 结构化 argv → 直接 spawn
- * - 直接 spawn 失败不 fallback（避免参数注入）
+ * - args 非空 → 通过 exec "$@" 保留结构化 argv，不经 shell 解析
  *
  * 输出缓冲: Buffer + UTF-8 安全截断 + 64KB 上限
  * 进程终止: process group SIGTERM → 1.5s grace → SIGKILL
@@ -35,6 +35,9 @@ import {
   trimToUtf8Boundary,
   waitForSpawn,
 } from './terminal-helpers'
+
+/** bootstrap 从 stdin 收到闸门信号后才 exec 用户命令，消除 spawn 与 cgroup attach 的竞态。 */
+const CGROUP_GATE_SCRIPT = 'IFS= read -r _; exec "$@"'
 
 // ─── 类型 ────────────────────────────────────────────────────────────────
 
@@ -129,23 +132,20 @@ export class TerminalManager {
       })
     }
 
-    // args 路由：空 → /bin/sh -c；非空 → 直接 spawn（不 fallback）
+    // 所有 terminal 先由 bootstrap 阻塞。attach 完成前，用户命令及其后代不会启动。
     const args = params.args ?? []
     const usesShell = args.length === 0
 
-    const child = usesShell
-      ? spawn('/bin/sh', ['-c', params.command], {
-          cwd,
-          env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          detached: true,
-        })
-      : spawn(params.command, args, {
-          cwd,
-          env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          detached: true,
-        })
+    const commandArgs = usesShell ? ['/bin/sh', '-c', params.command] : [params.command, ...args]
+    const child = spawn('/bin/sh', ['-c', CGROUP_GATE_SCRIPT, '--', ...commandArgs], {
+      cwd,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      detached: true,
+    })
+
+    // 安装监听器必须早于任何 await，避免快速失败时遗漏 output / exit。
+    setupProcess(child, usesShell)
 
     await waitForSpawn(child)
 
@@ -167,9 +167,9 @@ export class TerminalManager {
       }
     }
 
-    setupProcess(child, usesShell)
-
     this.terminals.set(terminalId, terminal)
+    // stdin 是 bootstrap 的一次性闸门；exec 后用户命令继承已关闭的 stdin（与原行为一致）。
+    child.stdin.end('\n')
     return { terminalId }
   }
 

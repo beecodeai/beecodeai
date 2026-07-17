@@ -18,17 +18,23 @@ const allChildren: Array<ReturnType<typeof createChild>> = []
 function createChild() {
   const stdout = new EventEmitter() as EventEmitter & { readable: boolean }
   const stderr = new EventEmitter() as EventEmitter & { readable: boolean }
+  const stdin = new EventEmitter() as EventEmitter & {
+    end: ReturnType<typeof vi.fn>
+  }
   stdout.readable = true
   stderr.readable = true
   const child = new EventEmitter() as EventEmitter & {
     pid: number
+    stdin: EventEmitter & { end: ReturnType<typeof vi.fn> }
     stdout: EventEmitter & { readable: boolean }
     stderr: EventEmitter & { readable: boolean }
     kill: ReturnType<typeof vi.fn>
   }
   child.pid = 10000 + allChildren.length
+  child.stdin = stdin
   child.stdout = stdout
   child.stderr = stderr
+  child.stdin.end = vi.fn()
   child.kill = vi.fn()
   return child
 }
@@ -110,7 +116,7 @@ describe('TerminalManager', () => {
       expect(r.terminalId.length).toBeGreaterThan(0)
     })
 
-    it('直接 spawn 保留 argv，不被 shell 破坏', async () => {
+    it('bootstrap 通过 exec "$@" 保留结构化 argv，不被 shell 解析', async () => {
       const m = new TerminalManager()
       await m.createTerminal({
         sessionId: 's1',
@@ -119,12 +125,23 @@ describe('TerminalManager', () => {
       })
       expect(spawnCalls.length).toBe(1)
       const c = spawnCalls[0]
-      expect(c.command).toBe('beecodeai')
-      expect(c.args).toEqual(['comment', 'create', '--task-id', 'X', '--content', 'hello world'])
+      expect(c.command).toBe('/bin/sh')
+      expect(c.args).toEqual([
+        '-c',
+        'IFS= read -r _; exec "$@"',
+        '--',
+        'beecodeai',
+        'comment',
+        'create',
+        '--task-id',
+        'X',
+        '--content',
+        'hello world',
+      ])
       expect(c.options.detached).toBe(true)
     })
 
-    it('args 为空时走 /bin/sh -c 路由（shell 模式），使用 detached', async () => {
+    it('args 为空时 bootstrap 转交给 /bin/sh -c（shell 模式）', async () => {
       const m = new TerminalManager()
       // 模拟 Goose 行为：完整 shell 命令塞在 command，args 为空
       await m.createTerminal({
@@ -134,7 +151,14 @@ describe('TerminalManager', () => {
       expect(spawnCalls.length).toBe(1)
       const c = spawnCalls[0]
       expect(c.command).toBe('/bin/sh')
-      expect(c.args).toEqual(['-c', 'beecodeai comment create --task-id X --content "hello world"'])
+      expect(c.args).toEqual([
+        '-c',
+        'IFS= read -r _; exec "$@"',
+        '--',
+        '/bin/sh',
+        '-c',
+        'beecodeai comment create --task-id X --content "hello world"',
+      ])
       expect(c.options.detached).toBe(true)
     })
 
@@ -324,6 +348,27 @@ describe('TerminalManager', () => {
   })
 
   describe('resourceScope 接入', () => {
+    it('attach 完成后才释放 bootstrap 闸门', async () => {
+      let completeAttach: (() => void) | undefined
+      const scope = createMockScope({
+        attachPid: vi.fn(
+          () =>
+            new Promise<void>((resolve) => {
+              completeAttach = resolve
+            }),
+        ),
+      })
+      const m = new TerminalManager(scope)
+      const creating = m.createTerminal({ sessionId: 's1', command: 'echo hello' })
+
+      await vi.waitFor(() => expect(scope.attachPid).toHaveBeenCalledOnce())
+      expect(lastChild().stdin.end).not.toHaveBeenCalled()
+
+      completeAttach?.()
+      await creating
+      expect(lastChild().stdin.end).toHaveBeenCalledWith('\n')
+    })
+
     it('createTerminal 后把子进程 attach 到 scope（shell 路径）', async () => {
       const scope = createMockScope()
       const m = new TerminalManager(scope)
