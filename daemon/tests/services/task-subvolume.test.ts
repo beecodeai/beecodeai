@@ -89,6 +89,28 @@ describe('task subvolume storage', () => {
     ])
   })
 
+  it('surfaces ownership handoff failure after creating a subvolume', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce({ stdout: 'Create subvolume done\n', stderr: '' })
+      .mockRejectedValueOnce(new Error('chown denied'))
+      .mockResolvedValueOnce({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
+    const service = createTaskSubvolumeService({
+      enabled: true,
+      tasksRoot: '/data/tasks',
+      run,
+      mkdir: vi.fn().mockResolvedValue(undefined),
+      lstat: vi
+        .fn()
+        .mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
+        .mockResolvedValueOnce({ isDirectory: () => true, isSymbolicLink: () => false }),
+      owner: { uid: 1000, gid: 1000 },
+    })
+
+    await expect(service.ensure('task_1')).rejects.toThrow('chown denied')
+  })
+
   it('returns disabled without executing sudo or inspecting the filesystem', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn()

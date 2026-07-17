@@ -133,14 +133,15 @@ export function createTaskSubvolumeService(
     const path = target(taskId)
     try {
       await run(['-n', '/usr/bin/btrfs', 'subvolume', 'create', path])
-      // sudo 创建的子卷默认归 root；交回 daemon 用户，否则后续普通 workdir 无法写入。
-      await run(['-n', '/usr/bin/chown', '--', `${owner.uid}:${owner.gid}`, path])
     } catch (error) {
       // 并发首次创建时，另一个调用可能已完成；重新识别后才接受。
       const afterRace = await inspect(taskId)
       if (afterRace.kind === 'subvolume') return afterRace
       throw error
     }
+
+    // sudo 创建的子卷默认归 root；交回 daemon 用户，否则后续普通 workdir 无法写入。
+    await run(['-n', '/usr/bin/chown', '--', `${owner.uid}:${owner.gid}`, path])
 
     const created = await inspect(taskId)
     if (created.kind !== 'subvolume') {
