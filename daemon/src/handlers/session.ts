@@ -12,6 +12,7 @@
  * 6. session/abandon — 废弃 session（永久关闭，不可 reopen）
  */
 
+import { existsSync } from 'node:fs'
 import { parseInbound } from '../api-helpers'
 import { getDatabase } from '../db/database'
 import {
@@ -98,6 +99,9 @@ export const handleSessionGetMessages: RpcHandler = async (_ctx, rawParams) => {
     const { join } = await import('node:path')
     const { taskSessionsDir } = await import('../services/task-paths')
     const storePath = join(taskSessionsDir(session.task_id), `${params.session_id}.sqlite`)
+    if (!existsSync(storePath)) {
+      return SessionMessagesEnvelopeSchema.parse({ messages: [], snapshotSeq: 0, hasMore: false })
+    }
     const { getOrCreateStore } = await import('../session/message-store/sqlite-store')
 
     const store = getOrCreateStore(params.session_id, storePath)

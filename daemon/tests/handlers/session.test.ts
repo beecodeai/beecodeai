@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HandlerCtx } from '../../src/rpc'
 import type { SessionRegistry } from '../../src/session/registry'
@@ -242,17 +244,23 @@ describe('handleSessionGetMessages', () => {
     })
   })
 
-  it('should return empty envelope for session with no store', async () => {
+  it('returns an empty envelope without creating a task directory for a missing store', async () => {
     const ctx = createMockContext()
-    const fakeSession = createFakeSession()
+    const uniqueId = `read-only-${Date.now()}`
+    const fakeSession = createFakeSession({ id: uniqueId, task_id: `read-only-task-${Date.now()}` })
     ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
     ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(createMockRegistryEntry())
 
-    const r = await handleSessionGetMessages(ctx, { session_id: 's1' })
+    const { taskSessionsDir } = await import('../../src/services/task-paths.js')
+    const storePath = join(taskSessionsDir(fakeSession.task_id), `${uniqueId}.sqlite`)
+    expect(existsSync(storePath)).toBe(false)
+
+    const r = await handleSessionGetMessages(ctx, { session_id: uniqueId })
 
     expect(r).toHaveProperty('messages')
     expect(r).toHaveProperty('snapshotSeq')
     expect(r).toHaveProperty('hasMore')
+    expect(existsSync(storePath)).toBe(false)
   })
 })
 

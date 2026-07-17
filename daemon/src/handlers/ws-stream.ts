@@ -271,10 +271,13 @@ async function handleSubscribe(
   if (!store && session.task_id) {
     try {
       const { join } = await import('node:path')
+      const { existsSync } = await import('node:fs')
       const { taskSessionsDir } = await import('../services/task-paths')
       const { getOrCreateStore } = await import('../session/message-store/sqlite-store')
       const storePath = join(taskSessionsDir(session.task_id), `${sessionId}.sqlite`)
-      store = getOrCreateStore(sessionId, storePath)
+      if (existsSync(storePath)) {
+        store = getOrCreateStore(sessionId, storePath)
+      }
     } catch (err) {
       console.warn(`[stream-ws] failed to open store for replay ${sessionId}:`, err)
     }
