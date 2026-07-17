@@ -30,6 +30,7 @@ import type { RuntimeResourceScope } from '../../resources/interface'
 import {
   DEFAULT_OUTPUT_BYTE_LIMIT,
   KILL_GRACE_MS,
+  resolveExecutable,
   sleep,
   toEnvObject,
   trimToUtf8Boundary,
@@ -136,7 +137,9 @@ export class TerminalManager {
     const args = params.args ?? []
     const usesShell = args.length === 0
 
-    const commandArgs = usesShell ? ['/bin/sh', '-c', params.command] : [params.command, ...args]
+    const commandArgs = usesShell
+      ? ['/bin/sh', '-c', params.command]
+      : [resolveExecutable(params.command, cwd, env.PATH), ...args]
     const child = spawn('/bin/sh', ['-c', CGROUP_GATE_SCRIPT, '--', ...commandArgs], {
       cwd,
       env,

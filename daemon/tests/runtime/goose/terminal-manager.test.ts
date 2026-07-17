@@ -120,7 +120,7 @@ describe('TerminalManager', () => {
       const m = new TerminalManager()
       await m.createTerminal({
         sessionId: 's1',
-        command: 'beecodeai',
+        command: '/bin/echo',
         args: ['comment', 'create', '--task-id', 'X', '--content', 'hello world'],
       })
       expect(spawnCalls.length).toBe(1)
@@ -130,7 +130,7 @@ describe('TerminalManager', () => {
         '-c',
         'IFS= read -r _; exec "$@"',
         '--',
-        'beecodeai',
+        '/bin/echo',
         'comment',
         'create',
         '--task-id',
@@ -162,13 +162,12 @@ describe('TerminalManager', () => {
       expect(c.options.detached).toBe(true)
     })
 
-    it('args 非空时直接 spawn 失败（如 EACCES）直接 reject，不 fallback', async () => {
-      spawnFailAt = [{ code: 'EACCES' }]
+    it('args 非空的不存在命令在释放闸门前 reject', async () => {
       const m = new TerminalManager()
       await expect(
         m.createTerminal({ sessionId: 's1', command: 'nope', args: ['--flag'] }),
-      ).rejects.toThrow('EACCES')
-      expect(spawnCalls.length).toBe(1) // 不 fallback
+      ).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(spawnCalls).toHaveLength(0)
     })
 
     it('指定 cwd', async () => {
@@ -395,13 +394,12 @@ describe('TerminalManager', () => {
       expect(lastChild().kill).toHaveBeenCalled()
     })
 
-    it('spawn 失败时不调用 attach（先 waitForSpawn 成功才 attach）', async () => {
-      spawnFailAt = [{ code: 'ENOENT' }]
+    it('结构化 argv 预解析失败时不调用 attach', async () => {
       const scope = createMockScope()
       const m = new TerminalManager(scope)
       await expect(
         m.createTerminal({ sessionId: 's1', command: 'nope', args: ['--flag'] }),
-      ).rejects.toThrow('ENOENT')
+      ).rejects.toMatchObject({ code: 'ENOENT' })
       expect(scope.attachPid).not.toHaveBeenCalled()
     })
 

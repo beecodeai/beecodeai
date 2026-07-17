@@ -8,8 +8,11 @@
  */
 
 import type { ChildProcess } from 'node:child_process'
+import { accessSync, constants } from 'node:fs'
+import { isAbsolute, resolve } from 'node:path'
 
 import type { CreateTerminalRequest } from '@agentclientprotocol/sdk'
+import which from 'which'
 
 // ─── 常量 ────────────────────────────────────────────────────────────────
 
@@ -57,6 +60,25 @@ export function toEnvObject(env: CreateTerminalRequest['env']): Record<string, s
     merged[entry.name] = entry.value
   }
   return merged
+}
+
+/**
+ * 在启动闸门释放前解析结构化 argv 的可执行文件。
+ *
+ * bootstrap shell 无法将 exec 的 ENOENT 回传为 createTerminal 错误；先解析可保留
+ * Node spawn 的“不可执行命令在创建 terminal 时失败”契约，且不会执行用户命令。
+ */
+export function resolveExecutable(
+  command: string,
+  cwd: string,
+  pathEnv: string | undefined,
+): string {
+  if (command.includes('/')) {
+    const candidate = isAbsolute(command) ? command : resolve(cwd, command)
+    accessSync(candidate, constants.X_OK)
+    return candidate
+  }
+  return which.sync(command, { path: pathEnv, nothrow: false })
 }
 
 /** 等待 spawn 成功或 reject spawn error。参考 acpx。 */
