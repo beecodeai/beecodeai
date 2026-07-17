@@ -56,3 +56,52 @@ await page.evaluate(() => document.body.innerText)
 - Playwright `_android` API 是实验性功能
 - 如果失败，可回退到 uiautomator2（见 `../qa-tests/`）
 - 小米设备需要先通过 uiautomator2 解锁屏幕
+
+## 常见问题与技巧
+
+### 截图超时
+
+部分设备（如华为 CLT-AL01）上 `page.screenshot()` 会超时（font loading 卡住），
+但 DOM 操作正常。用 adb 截图兜底：
+
+```javascript
+import { execSync } from 'node:child_process'
+function shot(name) {
+  execSync(`adb -s ${DEVICE} exec-out screencap -p > ${SHOTS}/${name}`)
+}
+```
+
+注意：Chromium 浏览器截图不代表真机效果，真机验证需用 adb screencap。
+
+### 虚拟列表渲染（Virtuoso）
+
+`Virtuoso` 等虚拟列表在 `scrollY=0` 时顶部元素不一定已渲染，
+需多次显式滚动触发：
+
+```javascript
+await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+await page.waitForTimeout(2000)
+await page.evaluate(() => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0 })
+await page.waitForTimeout(3000)
+```
+
+### 附件链接搜索
+
+`MarkdownRenderer` 会将 `attachment://...` 转换为完整 HTTP URL。
+搜索附件链接时按**链接文本**而非 `href` 前缀：
+
+```javascript
+const link = page.locator('a:has-text("example")').first()
+```
+
+### 设备管理
+
+使用 `adb-device` 工具管理设备生命周期，避免设备占用冲突：
+
+```bash
+# 获取设备
+DEVICE=$(adb-device acquire --timeout 30m --task "test" --json | jq -r .device)
+
+# 释放设备
+adb-device release $DEVICE
+```
