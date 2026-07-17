@@ -1,10 +1,10 @@
 /**
  * TerminalManager — ACP terminal 生命周期管理
  *
- * spawn 策略（args 路由）：
+ * spawn 策略：
+ * - Node gate runner 先等待 cgroup attach 闸门，再 spawn 用户命令
  * - args 为空 → 完整 shell 命令 → /bin/sh -c
- * - args 非空 → 结构化 argv → 直接 spawn
- * - 直接 spawn 失败不 fallback（避免参数注入）
+ * - args 非空 → 结构化 argv 直接传给 Node spawn，不经 shell 解析
  *
  * 输出缓冲: Buffer + UTF-8 安全截断 + 64KB 上限
  * 进程终止: process group SIGTERM → 1.5s grace → SIGKILL
@@ -14,6 +14,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import type { Readable } from 'node:stream'
 import type {
   CreateTerminalRequest,
   CreateTerminalResponse,
@@ -35,6 +36,32 @@ import {
   trimToUtf8Boundary,
   waitForSpawn,
 } from './terminal-helpers'
+
+/**
+ * Node gate runner：等待 stdin EOF 后才 spawn 用户命令，并在 fd 3 回传真实 spawn 结果。
+ * 使用 Node spawn 而非 shell exec，保留 shebang / loader 等所有 execve 错误语义。
+ */
+const GATE_RUNNER_SCRIPT = `
+import { spawn } from 'node:child_process'
+import { writeSync } from 'node:fs'
+
+const [command, ...args] = process.argv.slice(1)
+const report = (message) => writeSync(3, JSON.stringify(message) + '\\n')
+
+process.stdin.once('end', () => {
+  const child = spawn(command, args, { stdio: 'inherit' })
+  child.once('spawn', () => report({ type: 'spawned' }))
+  child.once('error', (err) => {
+    report({ type: 'error', code: err.code, message: err.message })
+    process.exitCode = 1
+  })
+  child.once('exit', (code, signal) => {
+    if (signal) process.kill(process.pid, signal)
+    else process.exitCode = code ?? 1
+  })
+})
+process.stdin.resume()
+`
 
 // ─── 类型 ────────────────────────────────────────────────────────────────
 
@@ -129,23 +156,24 @@ export class TerminalManager {
       })
     }
 
-    // args 路由：空 → /bin/sh -c；非空 → 直接 spawn（不 fallback）
+    // 所有 terminal 先由 Node gate runner 阻塞。attach 完成前，用户命令及其后代不会启动。
     const args = params.args ?? []
     const usesShell = args.length === 0
 
-    const child = usesShell
-      ? spawn('/bin/sh', ['-c', params.command], {
-          cwd,
-          env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          detached: true,
-        })
-      : spawn(params.command, args, {
-          cwd,
-          env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          detached: true,
-        })
+    const commandArgs = usesShell ? ['/bin/sh', '-c', params.command] : [params.command, ...args]
+    const child = spawn(
+      process.execPath,
+      ['--input-type=module', '--eval', GATE_RUNNER_SCRIPT, '--', ...commandArgs],
+      {
+        cwd,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+        detached: true,
+      },
+    )
+
+    // 安装监听器必须早于任何 await，避免快速失败时遗漏 output / exit。
+    setupProcess(child, usesShell)
 
     await waitForSpawn(child)
 
@@ -167,8 +195,10 @@ export class TerminalManager {
       }
     }
 
-    setupProcess(child, usesShell)
-
+    const gateResult = waitForGateResult(child.stdio[3] as Readable | null | undefined)
+    // stdin 是 gate runner 的一次性闸门；用户命令继承 EOF，与原 stdin=ignore 行为一致。
+    child.stdin.end('\n')
+    await gateResult
     this.terminals.set(terminalId, terminal)
     return { terminalId }
   }
@@ -261,4 +291,54 @@ export class TerminalManager {
       }
     }
   }
+}
+
+function waitForGateResult(stream: Readable | null | undefined): Promise<void> {
+  if (!stream) return Promise.reject(new Error('Terminal gate control stream is unavailable'))
+
+  return new Promise((resolve, reject) => {
+    let buffer = ''
+    const cleanup = (): void => {
+      stream.off('data', onData)
+      stream.off('end', onEnd)
+      stream.off('error', onError)
+    }
+    const fail = (error: Error): void => {
+      cleanup()
+      reject(error)
+    }
+    const onData = (chunk: Buffer | string): void => {
+      buffer += chunk.toString()
+      const newline = buffer.indexOf('\n')
+      if (newline < 0) return
+      const line = buffer.slice(0, newline)
+      try {
+        const result = JSON.parse(line) as { type?: string; code?: string; message?: string }
+        if (result.type === 'spawned') {
+          cleanup()
+          resolve()
+          return
+        }
+        if (result.type === 'error') {
+          const error = Object.assign(
+            new Error(result.message ?? 'Terminal command failed to spawn'),
+            {
+              code: result.code,
+            },
+          )
+          fail(error)
+          return
+        }
+        fail(new Error('Terminal gate returned an invalid result'))
+      } catch (err) {
+        fail(err instanceof Error ? err : new Error(String(err)))
+      }
+    }
+    const onEnd = (): void => fail(new Error('Terminal gate closed before spawning command'))
+    const onError = (err: Error): void => fail(err)
+
+    stream.on('data', onData)
+    stream.once('end', onEnd)
+    stream.once('error', onError)
+  })
 }
