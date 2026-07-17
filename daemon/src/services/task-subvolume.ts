@@ -174,6 +174,12 @@ export function createTaskSubvolumeService(
   async function deleteTask(taskId: string): Promise<TaskStorageDeleteResult> {
     const startedAt = Date.now()
     const current = await inspect(taskId)
+    if (current.kind === 'missing') {
+      // delete 已移除目录但进程在 targeted sync 前重启时，ID 已不可再取得。
+      // 无 ID sync 会等待当前文件系统全部挂起的子卷删除，完成恢复验证。
+      await run(['-n', '/usr/bin/btrfs', 'subvolume', 'sync', options.tasksRoot])
+      return { kind: 'missing', synced: true, elapsedMs: Date.now() - startedAt }
+    }
     if (current.kind !== 'subvolume') return { ...current, elapsedMs: Date.now() - startedAt }
 
     const path = target(taskId)

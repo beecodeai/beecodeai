@@ -89,6 +89,23 @@ describe('task subvolume storage', () => {
     ])
   })
 
+  it('synchronizes outstanding deletion work when a task root is already missing', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const run = vi.fn().mockResolvedValue({ stdout: '', stderr: '' })
+    const service = createTaskSubvolumeService({
+      enabled: true,
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn().mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' })),
+    })
+
+    await expect(service.delete('task_1')).resolves.toMatchObject({
+      kind: 'missing',
+      synced: true,
+    })
+    expect(run).toHaveBeenCalledWith(['-n', '/usr/bin/btrfs', 'subvolume', 'sync', '/data/tasks'])
+  })
+
   it('surfaces ownership handoff failure after creating a subvolume', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi

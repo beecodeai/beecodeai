@@ -197,4 +197,30 @@ describe('enabled Btrfs cleanup', () => {
     expect(deleteTaskStorage).toHaveBeenCalledWith('repo_1')
     expect(rm).toHaveBeenCalledWith(taskRoot('repo_1'), { recursive: true, force: true })
   })
+
+  it('records recovery sync when an earlier deletion already removed the task root', async () => {
+    const rm = vi.fn().mockResolvedValue(undefined)
+    const deleteTaskStorage = vi.fn().mockResolvedValue({
+      kind: 'missing',
+      synced: true,
+      elapsedMs: 10,
+    })
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.doMock('node:fs/promises', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('node:fs/promises')>()),
+      rm,
+    }))
+    vi.doMock('../../src/services/task-subvolume.js', () => ({ deleteTaskStorage }))
+
+    const { deleteTaskData } = await import('../../src/services/task-data-cleaner.js')
+    await deleteTaskData('repo_1')
+
+    expect(rm).not.toHaveBeenCalled()
+    expect(JSON.parse(log.mock.calls[0][0] as string)).toMatchObject({
+      operation: 'recovery-sync',
+      storage: 'missing',
+      synced: true,
+    })
+    log.mockRestore()
+  })
 })

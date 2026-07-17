@@ -59,7 +59,12 @@ export async function deleteTaskData(taskId: string): Promise<void> {
   console.log(
     JSON.stringify({
       component: 'task-subvolume',
-      operation: result.kind === 'legacy' ? 'legacy-delete' : 'delete',
+      operation:
+        result.kind === 'legacy'
+          ? 'legacy-delete'
+          : result.kind === 'missing'
+            ? 'recovery-sync'
+            : 'delete',
       taskId,
       storage: result.kind,
       subvolumeId: result.kind === 'subvolume' ? result.subvolumeId : undefined,
