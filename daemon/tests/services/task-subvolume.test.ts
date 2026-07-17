@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 describe('task subvolume storage', () => {
   it('creates a missing task root with fixed sudo btrfs argv', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const mkdir = vi.fn().mockResolvedValue(undefined)
     const run = vi
       .fn()
       .mockResolvedValueOnce({ stdout: 'Create subvolume done\n', stderr: '' })
-      .mockResolvedValueOnce({ stdout: 'Subvolume ID:\t4321\n', stderr: '' })
+      .mockResolvedValueOnce({ stdout: '', stderr: '' })
+      .mockResolvedValueOnce({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
     const lstat = vi
       .fn()
       .mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }))
@@ -16,16 +18,26 @@ describe('task subvolume storage', () => {
       tasksRoot: '/data/tasks',
       run,
       lstat,
+      mkdir,
+      owner: { uid: 1000, gid: 1000 },
     })
 
     const result = await service.ensure('task_1')
 
     expect(result).toEqual({ kind: 'subvolume', subvolumeId: 4321 })
+    expect(mkdir).toHaveBeenCalledWith('/data/tasks', { recursive: true })
     expect(run).toHaveBeenCalledWith([
       '-n',
       '/usr/bin/btrfs',
       'subvolume',
       'create',
+      '/data/tasks/task_1',
+    ])
+    expect(run).toHaveBeenNthCalledWith(2, [
+      '-n',
+      '/usr/bin/chown',
+      '--',
+      '1000:1000',
       '/data/tasks/task_1',
     ])
     expect(run).toHaveBeenLastCalledWith([
@@ -89,6 +101,47 @@ describe('task subvolume storage', () => {
     })
 
     await expect(service.ensure('task_1')).resolves.toEqual({ kind: 'disabled' })
+    expect(run).not.toHaveBeenCalled()
+    expect(lstat).not.toHaveBeenCalled()
+  })
+
+  it('accepts task ids allowed by task-paths, including a repository id with dots', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const run = vi.fn().mockResolvedValue({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
+    const service = createTaskSubvolumeService({
+      enabled: true,
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
+    })
+
+    await expect(service.inspect('repository.with.dots_1')).resolves.toEqual({
+      kind: 'subvolume',
+      subvolumeId: 4321,
+    })
+    expect(run).toHaveBeenCalledWith([
+      '-n',
+      '/usr/bin/btrfs',
+      'subvolume',
+      'show',
+      '/data/tasks/repository.with.dots_1',
+    ])
+  })
+
+  it('rejects path traversal task ids before filesystem or sudo access', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const run = vi.fn()
+    const lstat = vi.fn()
+    const service = createTaskSubvolumeService({
+      enabled: true,
+      tasksRoot: '/data/tasks',
+      run,
+      lstat,
+    })
+
+    for (const taskId of ['', '.', '..', 'nested/task', 'nested\\task']) {
+      await expect(service.inspect(taskId)).rejects.toThrow('invalid task id')
+    }
     expect(run).not.toHaveBeenCalled()
     expect(lstat).not.toHaveBeenCalled()
   })

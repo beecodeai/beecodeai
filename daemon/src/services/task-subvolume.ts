@@ -1,15 +1,13 @@
 /** Btrfs Task 子卷操作：唯一的 sudo btrfs 调用入口。 */
 
 import { execFile } from 'node:child_process'
-import { lstat as defaultLstat } from 'node:fs/promises'
+import { lstat as defaultLstat, mkdir as defaultMkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { isTaskBtrfsSubvolumesEnabled } from '../env-config'
 import { tasksRoot } from './task-paths'
 
 const execFileAsync = promisify(execFile)
-const SAFE_TASK_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
-
 type LstatResult = { isDirectory(): boolean; isSymbolicLink(): boolean }
 
 export type TaskStorage =
@@ -35,10 +33,19 @@ export interface TaskSubvolumeServiceOptions {
   tasksRoot: string
   run?: (args: string[]) => Promise<{ stdout: string; stderr: string }>
   lstat?: (path: string) => Promise<LstatResult>
+  mkdir?: (path: string, options: { recursive: true }) => Promise<void>
+  owner?: { uid: number; gid: number }
 }
 
 function assertTaskId(taskId: string): void {
-  if (!SAFE_TASK_ID.test(taskId)) {
+  if (
+    !taskId ||
+    taskId.trim() === '' ||
+    taskId.includes('/') ||
+    taskId.includes('\\') ||
+    taskId === '.' ||
+    taskId === '..'
+  ) {
     throw new Error(`[task-subvolume] invalid task id: ${taskId}`)
   }
 }
@@ -58,9 +65,18 @@ function isLegacySubvolumeError(error: unknown): boolean {
 }
 
 function parseSubvolumeId(stdout: string): number {
-  const match = stdout.match(/^Subvolume ID:\s*(\d+)\s*$/m)
+  const match = stdout.match(/^\s*Subvolume ID:\s*(\d+)\s*$/m)
   if (!match) throw new Error('[task-subvolume] btrfs show output has no Subvolume ID')
   return Number(match[1])
+}
+
+function currentProcessOwner(): { uid: number; gid: number } {
+  const uid = process.getuid?.()
+  const gid = process.getgid?.()
+  if (uid === undefined || gid === undefined) {
+    throw new Error('[task-subvolume] Btrfs subvolumes require POSIX uid/gid support')
+  }
+  return { uid, gid }
 }
 
 async function defaultRun(args: string[]): Promise<{ stdout: string; stderr: string }> {
@@ -75,6 +91,8 @@ export function createTaskSubvolumeService(
 ): TaskSubvolumeService {
   const run = options.run ?? defaultRun
   const lstat = options.lstat ?? defaultLstat
+  const mkdir = options.mkdir ?? defaultMkdir
+  const owner = options.owner ?? currentProcessOwner()
 
   function target(taskId: string): string {
     assertTaskId(taskId)
@@ -110,9 +128,13 @@ export function createTaskSubvolumeService(
     const current = await inspect(taskId)
     if (current.kind !== 'missing') return current
 
+    // btrfs subvolume create 不会递归创建父目录；首次写入前先保证 tasks 集合根存在。
+    await mkdir(options.tasksRoot, { recursive: true })
     const path = target(taskId)
     try {
       await run(['-n', '/usr/bin/btrfs', 'subvolume', 'create', path])
+      // sudo 创建的子卷默认归 root；交回 daemon 用户，否则后续普通 workdir 无法写入。
+      await run(['-n', '/usr/bin/chown', '--', `${owner.uid}:${owner.gid}`, path])
     } catch (error) {
       // 并发首次创建时，另一个调用可能已完成；重新识别后才接受。
       const afterRace = await inspect(taskId)
