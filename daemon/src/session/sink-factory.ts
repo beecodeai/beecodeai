@@ -5,10 +5,10 @@
  * 无 store 时直接拒绝——store 是 history/realtime 同源的基础设施。
  */
 
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { checkReplyReminder } from '../services/reply-reminder'
 import type { IMessageStore } from './message-store/interface'
 import { serializeRawForStoreSafe } from './message-store/schema'
+import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
 import { LongLivedSession } from './sdk-adapter'
 import type { TurnSink } from './turn-executor'
 import { makeSinkEvents } from './turn-executor'
@@ -86,17 +86,9 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         })),
       )
 
-      // 广播每条 normalized
-      const timestamp = Date.now()
-      for (let i = 0; i < result.normalizedSeqs.length; i++) {
-        const seq = result.normalizedSeqs[i]
-        const msg = output.normalized[i]
-        entry.buffer.broadcast({
-          seq,
-          sessionId: entry.sessionId,
-          timestamp,
-          event: { kind: 'sdk', data: msg as SDKMessage },
-        })
+      // 提交后从 normalized 行统一投影，实时路径与 store replay 保持同构。
+      for (const message of result.normalizedMessages) {
+        entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
       }
     },
     onTerminal: (info) => {
@@ -105,13 +97,6 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
           code: String(info.error.code),
           message: info.error.message,
         }
-        const terminalEvent = {
-          kind: 'terminal' as const,
-          reason: 'dead' as const,
-          sessionId: entry.sessionId,
-          error: errorInfo,
-        }
-
         if (store) {
           const terminalContent = JSON.stringify({ ...errorInfo, reason: 'dead' })
           const result = store.append(
@@ -132,14 +117,8 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
               },
             ],
           )
-          const timestamp = Date.now()
-          for (const seq of result.normalizedSeqs) {
-            entry.buffer.broadcast({
-              seq,
-              sessionId: entry.sessionId,
-              timestamp,
-              event: terminalEvent,
-            })
+          for (const message of result.normalizedMessages) {
+            entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
           }
         } else {
           console.error(
