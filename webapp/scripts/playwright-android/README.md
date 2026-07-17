@@ -94,14 +94,3 @@ await page.waitForTimeout(3000)
 const link = page.locator('a:has-text("example")').first()
 ```
 
-### 设备管理
-
-使用 `adb-device` 工具管理设备生命周期，避免设备占用冲突：
-
-```bash
-# 获取设备
-DEVICE=$(adb-device acquire --timeout 30m --task "test" --json | jq -r .device)
-
-# 释放设备
-adb-device release $DEVICE
-```
