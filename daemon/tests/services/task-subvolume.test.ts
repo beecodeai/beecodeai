@@ -111,6 +111,63 @@ describe('task subvolume storage', () => {
     await expect(service.ensure('task_1')).rejects.toThrow('chown denied')
   })
 
+  it('repairs the owner of an existing subvolume before returning it', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
+      .mockResolvedValueOnce({ stdout: '', stderr: '' })
+    const service = createTaskSubvolumeService({
+      enabled: true,
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
+      ownerLstat: vi.fn().mockResolvedValue({
+        uid: 0,
+        gid: 0,
+        isDirectory: () => true,
+        isSymbolicLink: () => false,
+      }),
+      owner: { uid: 1000, gid: 1000 },
+    } as Parameters<typeof createTaskSubvolumeService>[0])
+
+    await expect(service.ensure('task_1')).resolves.toEqual({
+      kind: 'subvolume',
+      subvolumeId: 4321,
+    })
+    expect(run).toHaveBeenNthCalledWith(2, [
+      '-n',
+      '/usr/bin/chown',
+      '--',
+      '1000:1000',
+      '/data/tasks/task_1',
+    ])
+  })
+
+  it('does not invoke chown when an existing subvolume already has the daemon owner', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const run = vi.fn().mockResolvedValue({ stdout: '\tSubvolume ID: \t4321\n', stderr: '' })
+    const service = createTaskSubvolumeService({
+      enabled: true,
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
+      ownerLstat: vi.fn().mockResolvedValue({
+        uid: 1000,
+        gid: 1000,
+        isDirectory: () => true,
+        isSymbolicLink: () => false,
+      }),
+      owner: { uid: 1000, gid: 1000 },
+    })
+
+    await expect(service.ensure('task_1')).resolves.toEqual({
+      kind: 'subvolume',
+      subvolumeId: 4321,
+    })
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
   it('returns disabled without executing sudo or inspecting the filesystem', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi.fn()

@@ -9,6 +9,7 @@ import { tasksRoot } from './task-paths'
 
 const execFileAsync = promisify(execFile)
 type LstatResult = { isDirectory(): boolean; isSymbolicLink(): boolean }
+type OwnerLstatResult = LstatResult & { uid: number; gid: number }
 
 export type TaskStorage =
   | { kind: 'disabled' }
@@ -33,6 +34,7 @@ export interface TaskSubvolumeServiceOptions {
   tasksRoot: string
   run?: (args: string[]) => Promise<{ stdout: string; stderr: string }>
   lstat?: (path: string) => Promise<LstatResult>
+  ownerLstat?: (path: string) => Promise<OwnerLstatResult>
   mkdir?: (path: string, options: { recursive: true }) => Promise<void>
   owner?: { uid: number; gid: number }
 }
@@ -91,12 +93,24 @@ export function createTaskSubvolumeService(
 ): TaskSubvolumeService {
   const run = options.run ?? defaultRun
   const lstat = options.lstat ?? defaultLstat
+  const ownerLstat = options.ownerLstat ?? defaultLstat
   const mkdir = options.mkdir ?? defaultMkdir
   const owner = options.owner ?? currentProcessOwner()
 
   function target(taskId: string): string {
     assertTaskId(taskId)
     return join(options.tasksRoot, taskId)
+  }
+
+  async function repairSubvolumeOwner(path: string): Promise<void> {
+    const stat = await ownerLstat(path)
+    if (stat.isSymbolicLink())
+      throw new Error(`[task-subvolume] task root is a symbolic link: ${path}`)
+    if (!stat.isDirectory())
+      throw new Error(`[task-subvolume] task root is not a directory: ${path}`)
+    if (stat.uid === owner.uid && stat.gid === owner.gid) return
+
+    await run(['-n', '/usr/bin/chown', '--', `${owner.uid}:${owner.gid}`, path])
   }
 
   async function inspect(taskId: string): Promise<TaskStorage> {
@@ -126,6 +140,10 @@ export function createTaskSubvolumeService(
 
   async function ensure(taskId: string): Promise<TaskStorage> {
     const current = await inspect(taskId)
+    if (current.kind === 'subvolume') {
+      await repairSubvolumeOwner(target(taskId))
+      return current
+    }
     if (current.kind !== 'missing') return current
 
     // btrfs subvolume create 不会递归创建父目录；首次写入前先保证 tasks 集合根存在。
@@ -136,7 +154,10 @@ export function createTaskSubvolumeService(
     } catch (error) {
       // 并发首次创建时，另一个调用可能已完成；重新识别后才接受。
       const afterRace = await inspect(taskId)
-      if (afterRace.kind === 'subvolume') return afterRace
+      if (afterRace.kind === 'subvolume') {
+        await repairSubvolumeOwner(path)
+        return afterRace
+      }
       throw error
     }
 
