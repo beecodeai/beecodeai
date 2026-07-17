@@ -14,6 +14,7 @@ import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
 import { closeStore, getOrCreateStore } from './message-store/sqlite-store'
+import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
@@ -258,13 +259,8 @@ export class SessionRegistry {
             },
           ],
         )
-        for (const seq of result.normalizedSeqs) {
-          entry.buffer.broadcast({
-            seq,
-            sessionId,
-            timestamp,
-            event: { kind: 'terminal', reason: 'closed', sessionId },
-          })
+        for (const message of result.normalizedMessages) {
+          entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
         }
       } catch (err) {
         console.error(
@@ -335,14 +331,8 @@ export class SessionRegistry {
           },
         ],
       )
-      const timestamp = Date.now()
-      for (const seq of result.normalizedSeqs) {
-        entry.buffer.broadcast({
-          seq,
-          sessionId,
-          timestamp,
-          event: { kind: 'user_prompt', data: { text } },
-        })
+      for (const message of result.normalizedMessages) {
+        entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
       }
     } catch (err) {
       console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
@@ -425,18 +415,8 @@ export class SessionRegistry {
             },
           ],
         )
-        for (const seq of result.normalizedSeqs) {
-          entry.buffer.broadcast({
-            seq,
-            sessionId,
-            timestamp,
-            event: {
-              kind: 'terminal',
-              reason: 'dead',
-              sessionId,
-              error: { code: 'SESSION_FAILED', message: reason },
-            },
-          })
+        for (const message of result.normalizedMessages) {
+          entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
         }
       } catch (err) {
         console.error(

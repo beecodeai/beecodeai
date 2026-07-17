@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SessionStreamBufferManager } from '../../src/session/buffer'
 import { closeStore, SessionSqliteStore } from '../../src/session/message-store/sqlite-store'
+import { normalizedSessionMessageToSequencedEvent } from '../../src/session/normalized-message-event'
 import { createBufferSink } from '../../src/session/sink-factory'
 import type { SessionEntry } from '../../src/session/types'
 
@@ -63,6 +64,26 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
     } catch {
       // ignore
     }
+  })
+
+  it('broadcasts the same event projection that store replay will use', () => {
+    const received: unknown[] = []
+    entry.buffer.addListener((event) => received.push(event))
+    const sink = createBufferSink(entry, {
+      entries: new Map(),
+      buffers: { remove: () => {} },
+      clearIdleTimer: () => {},
+      store,
+    })
+
+    sink.onRuntimeOutput({
+      raw: { source: 'test' },
+      normalized: [{ type: 'assistant', message: { role: 'assistant', content: [] } }] as never[],
+      rawContentType: 'sdk_message',
+    })
+
+    const [stored] = store.listNormalizedAfter(0)
+    expect(received).toEqual([normalizedSessionMessageToSequencedEvent(stored!)])
   })
 
   function feedAndVerify(

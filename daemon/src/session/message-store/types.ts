@@ -60,6 +60,12 @@ export interface SessionMessage {
   createdAt: number
 }
 
+/** 已提交的 normalized 行，contentType 收窄为可对外投影的三种类型。 */
+export interface NormalizedSessionMessage extends Omit<SessionMessage, 'kind' | 'contentType'> {
+  kind: 'normalized'
+  contentType: NormalizedContentType
+}
+
 // ─── RawFact ─────────────────────────────────────────────────────────
 
 /**

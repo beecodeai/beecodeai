@@ -15,9 +15,10 @@ import type {
   IMessageStore,
   ListNormalizedPageParams,
   ListNormalizedPageResult,
+  NormalizedAppendEntry,
 } from './interface'
 import { MESSAGES_INDEXES_DDL, MESSAGES_TABLE_DDL } from './schema'
-import type { SessionMessage } from './types'
+import type { NormalizedSessionMessage, SessionMessage } from './types'
 
 // ─── Store 行类型 ─────────────────────────────────────────────────────
 
@@ -107,7 +108,7 @@ export class SessionSqliteStore implements IMessageStore {
 
   // ─── append ───────────────────────────────────────────────────────
 
-  append(raw: AppendEntry, normalized: AppendEntry[]): AppendResult {
+  append(raw: AppendEntry, normalized: NormalizedAppendEntry[]): AppendResult {
     const txn = this.db.transaction(() => {
       const createdAt = Date.now()
 
@@ -124,19 +125,36 @@ export class SessionSqliteStore implements IMessageStore {
 
       // 写 normalized 行（ref_seq 指向 raw）
       const normalizedSeqs: number[] = []
+      const normalizedMessages: NormalizedSessionMessage[] = []
       for (const n of normalized) {
+        const normalizedCreatedAt = n.createdAt ?? createdAt
         const result = this.insertStmt.run({
-          created_at: n.createdAt ?? createdAt,
+          created_at: normalizedCreatedAt,
           runtime_type: n.runtimeType,
           kind: n.kind,
           content_type: n.contentType,
           ref_seq: rawSeq,
           content: n.content,
         })
-        normalizedSeqs.push(Number(result.lastInsertRowid))
+        const seq = Number(result.lastInsertRowid)
+        normalizedSeqs.push(seq)
+        normalizedMessages.push(
+          rowToSessionMessage(
+            {
+              seq,
+              created_at: normalizedCreatedAt,
+              runtime_type: n.runtimeType,
+              kind: 'normalized',
+              content_type: n.contentType,
+              ref_seq: rawSeq,
+              content: n.content,
+            },
+            this.sessionId,
+          ) as NormalizedSessionMessage,
+        )
       }
 
-      return { rawSeq, normalizedSeqs }
+      return { rawSeq, normalizedSeqs, normalizedMessages }
     })
 
     return txn()
@@ -144,9 +162,9 @@ export class SessionSqliteStore implements IMessageStore {
 
   // ─── 查询 ─────────────────────────────────────────────────────────
 
-  listNormalizedAfter(afterSeq: number): SessionMessage[] {
+  listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
     const rows = this.listNormalizedAfterStmt.all({ afterSeq }) as MessageRow[]
-    return rows.map((row) => rowToSessionMessage(row, this.sessionId))
+    return rows.map((row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage)
   }
 
   listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult {
@@ -165,7 +183,9 @@ export class SessionSqliteStore implements IMessageStore {
     // 结果是 desc 序，反转为 asc 序
     rows.reverse()
 
-    const messages = rows.map((row) => rowToSessionMessage(row, this.sessionId))
+    const messages = rows.map(
+      (row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage,
+    )
     return { messages, hasMore }
   }
 

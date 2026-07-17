@@ -70,6 +70,43 @@ describe('SessionSqliteStore', () => {
     expect(store.maxSeq()).toBe(2)
   })
 
+  it('returns the committed normalized messages for live stream projection', () => {
+    const createdAt = 1_784_251_200_000
+    const result = store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'user_prompt',
+        refSeq: null,
+        content: JSON.stringify({ role: 'user', content: 'hello' }),
+        createdAt,
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'user_prompt',
+          refSeq: null,
+          content: JSON.stringify({ text: 'hello' }),
+          createdAt,
+        },
+      ],
+    )
+
+    expect(result.normalizedMessages).toEqual([
+      {
+        sessionId: 'test-session',
+        runtimeType: 'claude',
+        seq: 2,
+        kind: 'normalized',
+        contentType: 'user_prompt',
+        refSeq: 1,
+        content: { text: 'hello' },
+        createdAt,
+      },
+    ])
+  })
+
   it('ref_seq of normalized points to raw seq', () => {
     store.append(
       {

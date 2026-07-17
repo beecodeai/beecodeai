@@ -28,7 +28,6 @@
  */
 
 import type { IncomingMessage } from 'node:http'
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { WebSocket } from 'ws'
 import { getDatabase } from '../db/database'
 import { getSession } from '../db/sessions'
@@ -38,6 +37,7 @@ import { WsStreamFrameSchema } from '../schemas/wire-inbound/ws-stream'
 import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
 import type { TaskRowOut } from '../schemas/wire-outbound/tasks'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
+import { normalizedSessionMessageToSequencedEvent } from '../session/normalized-message-event'
 import type { SessionEntryStatus, SessionRegistry } from '../session/registry'
 import { sequencedEventToStreamEvent } from '../stream-event-serializer'
 import { getFirstTaskEventId, listTaskEvents } from './task-event'
@@ -283,37 +283,8 @@ async function handleSubscribe(
   if (store) {
     try {
       const msgs = store.listNormalizedAfter(effectiveLastSeq)
-      const timestamp = Date.now()
       for (const msg of msgs) {
-        if (msg.contentType === 'session_terminated') {
-          let reason: 'dead' | 'closed' = 'closed'
-          let error: { code: string; message: string } | undefined
-          try {
-            const parsed = msg.content as Record<string, unknown>
-            if (parsed?.reason === 'dead') reason = 'dead'
-            if (parsed?.code || parsed?.message) {
-              error = {
-                code: (parsed.code as string) || 'UNKNOWN',
-                message: (parsed.message as string) || '',
-              }
-            }
-          } catch {
-            // fallback to closed
-          }
-          replayMessages.push({
-            seq: msg.seq,
-            sessionId,
-            timestamp,
-            event: { kind: 'terminal', reason, sessionId, error },
-          })
-        } else {
-          replayMessages.push({
-            seq: msg.seq,
-            sessionId,
-            timestamp,
-            event: { kind: 'sdk', data: msg.content as SDKMessage },
-          })
-        }
+        replayMessages.push(normalizedSessionMessageToSequencedEvent(msg))
       }
     } catch (err) {
       console.error(`[stream-ws] store replay failed for ${sessionId}:`, err)
