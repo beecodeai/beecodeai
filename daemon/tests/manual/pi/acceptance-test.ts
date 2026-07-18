@@ -1,7 +1,7 @@
 /**
  * PiRuntime 验收测试
  *
- * 用法: source data-sources/llm-apikey.env && npx tsx tests/manual/pi/acceptance-test.ts
+ * 用法: source credentials/llm-apikey.env && npx tsx tests/manual/pi/acceptance-test.ts
  */
 import { PiRuntime } from '../../../src/runtime/pi/PiRuntime.js'
 

@@ -1,10 +1,10 @@
 /**
  * repo 子命令组 — 项目管理
  *
- * beecodeai repo create --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--data-source-ids <ids>]
+ * beecodeai repo create --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
  * beecodeai repo list
  * beecodeai repo get --id <slug>
- * beecodeai repo update --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--data-source-ids <ids>]
+ * beecodeai repo update --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
  */
 
 import type { Command } from 'commander'
@@ -49,7 +49,7 @@ export function registerRepoCommands(program: Command): void {
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
     .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
-    .option('--data-source-ids <ids>', '关联 Data Source ID（逗号分隔）')
+    .option('--credential-ids <ids>', '关联 Credential ID（逗号分隔）')
     .action(
       withErrorHandling(
         async (opts: {
@@ -61,7 +61,7 @@ export function registerRepoCommands(program: Command): void {
           description?: string
           subdirectory?: string
           allowInitScript?: boolean
-          dataSourceIds?: string
+          credentialIds?: string
         }) => {
           const params: Record<string, unknown> = {
             id: opts.id,
@@ -73,8 +73,8 @@ export function registerRepoCommands(program: Command): void {
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
           if (opts.allowInitScript !== undefined) params.allow_init_script = opts.allowInitScript
-          if (opts.dataSourceIds) {
-            params.data_source_ids = opts.dataSourceIds
+          if (opts.credentialIds) {
+            params.credential_ids = opts.credentialIds
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean)
@@ -127,7 +127,7 @@ export function registerRepoCommands(program: Command): void {
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
     .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
-    .option('--data-source-ids <ids>', '关联 Data Source ID（逗号分隔）')
+    .option('--credential-ids <ids>', '关联 Credential ID（逗号分隔）')
     .action(
       withErrorHandling(
         async (opts: {
@@ -139,7 +139,7 @@ export function registerRepoCommands(program: Command): void {
           description?: string
           subdirectory?: string
           allowInitScript?: boolean
-          dataSourceIds?: string
+          credentialIds?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
           if (opts.repoType) params.repo_type = opts.repoType
@@ -149,8 +149,8 @@ export function registerRepoCommands(program: Command): void {
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
           if (opts.allowInitScript !== undefined) params.allow_init_script = opts.allowInitScript
-          if (opts.dataSourceIds) {
-            params.data_source_ids = opts.dataSourceIds
+          if (opts.credentialIds) {
+            params.credential_ids = opts.credentialIds
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean)

@@ -11,10 +11,10 @@
 import type { TaskRow } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
 import {
-  buildDataSourceSection,
-  buildRepoDataSourceSection,
-  type DataSourceContextMap,
-} from './event-data-source-context'
+  buildCredentialSection,
+  buildRepoCredentialSection,
+  type CredentialContextMap,
+} from './event-credential-context'
 import { formatBatch } from './event-formatter'
 import {
   buildReferencedRepoSectionFromIds,
@@ -24,10 +24,10 @@ import {
 export interface FirstPromptContext {
   task: Pick<TaskRow, 'id' | 'title'> &
     Partial<Pick<TaskRow, 'stage' | 'is_recurring' | 'recurrence_rule' | 'description'>>
-  /** repo 关联的数据源 ID 列表（无需在任务中 @ 即默认可用） */
-  repoDataSourceIds?: string[]
-  /** 任务级 data source ID 列表（从 markdown mention 投影到 tasks.data_source_ids） */
-  taskDataSourceIds?: string[]
+  /** repo 关联的凭据 ID 列表（无需在任务中 @ 即默认可用） */
+  repoCredentialIds?: string[]
+  /** 任务级 credential ID 列表（从 markdown mention 投影到 tasks.credential_ids） */
+  taskCredentialIds?: string[]
   /** 任务级 referenced repo ID 列表（从 markdown mention 投影到 tasks.referenced_repo_ids） */
   taskReferencedRepoIds?: string[]
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
@@ -100,7 +100,7 @@ export function buildFirstPrompt(
   events: TaskEvent[],
   selfAgentId: string,
   ctx: FirstPromptContext,
-  dsContexts?: DataSourceContextMap,
+  dsContexts?: CredentialContextMap,
   repoContexts?: ReferencedRepoContextMap,
   isSoleAgent = false,
 ): string {
@@ -120,13 +120,13 @@ export function buildFirstPrompt(
   }
   const header = lines.join('\n')
 
-  // repo 关联数据源：与评论临时 @ 的 data-source 节点格式一致，包裹在 <repo-data-sources> 容器内
-  const repoDsSection = buildRepoDataSourceSection(ctx.repoDataSourceIds ?? [], task.id)
-  // 任务级 data source（从 markdown mention 投影），包裹在 <task-data-sources> 内
-  const taskDsSection = buildDataSourceSection(
-    ctx.taskDataSourceIds ?? [],
+  // repo 关联凭据：与评论临时 @ 的 credential 节点格式一致，包裹在 <repo-credentials> 容器内
+  const repoDsSection = buildRepoCredentialSection(ctx.repoCredentialIds ?? [], task.id)
+  // 任务级 credential（从 markdown mention 投影），包裹在 <task-credentials> 内
+  const taskDsSection = buildCredentialSection(
+    ctx.taskCredentialIds ?? [],
     task.id,
-    'task-data-sources',
+    'task-credentials',
   )
 
   // 任务级 referenced repo（从 markdown mention 投影），用于首提示告知 Agent 可用代码库路径

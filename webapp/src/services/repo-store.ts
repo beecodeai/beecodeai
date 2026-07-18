@@ -21,8 +21,8 @@ export interface RepoConfig {
   subdirectory: string | null
   localPath: string | null
   allowInitScript: boolean
-  /** 关联的数据源 ID 列表（无需在任务中 @ 即默认可用） */
-  dataSourceIds: string[]
+  /** 关联的凭据 ID 列表（无需在任务中 @ 即默认可用） */
+  credentialIds: string[]
   createdAt: number
   updatedAt: number
 }
@@ -44,7 +44,7 @@ interface RepoActions {
     subdirectory?: string | null
     localPath?: string | null
     allowInitScript?: boolean
-    dataSourceIds?: string[]
+    credentialIds?: string[]
   }) => Promise<RepoConfig>
   updateRepo: (
     id: string,
@@ -56,7 +56,7 @@ interface RepoActions {
       subdirectory?: string | null
       localPath?: string | null
       allowInitScript?: boolean
-      dataSourceIds?: string[]
+      credentialIds?: string[]
     },
   ) => Promise<void>
   removeRepo: (id: string) => Promise<void>
@@ -80,7 +80,7 @@ function fromApi(r: RepoResponse): RepoConfig {
     subdirectory: r.subdirectory,
     localPath: r.local_path,
     allowInitScript: r.allow_init_script,
-    dataSourceIds: r.data_source_ids ?? [],
+    credentialIds: r.credential_ids ?? [],
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -120,7 +120,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       subdirectory: data.subdirectory,
       local_path: data.localPath,
       allow_init_script: data.allowInitScript,
-      data_source_ids: data.dataSourceIds,
+      credential_ids: data.credentialIds,
     })
     const config = fromApi(res)
     set((s) => ({ repos: [...s.repos, config] }))
@@ -139,7 +139,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       subdirectory: updates.subdirectory,
       local_path: updates.localPath,
       allow_init_script: updates.allowInitScript,
-      data_source_ids: updates.dataSourceIds,
+      credential_ids: updates.credentialIds,
     })
     const config = fromApi(res)
     set((s) => ({

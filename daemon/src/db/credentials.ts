@@ -1,5 +1,5 @@
 /**
- * Data Sources 数据库操作 — CRUD
+ * Credentials 数据库操作 — CRUD
  *
  * slug 即主键 id，创建后不可变。
  * 硬删除。
@@ -7,9 +7,9 @@
  */
 import { desc, eq } from 'drizzle-orm'
 import type { DrizzleDb } from './database'
-import { dataSources } from './schema'
+import { credentials } from './schema'
 
-export interface DataSourceRow {
+export interface CredentialRow {
   id: string
   name: string
   description: string
@@ -19,7 +19,7 @@ export interface DataSourceRow {
   updated_at: number
 }
 
-type DataSourceDbRow = {
+type CredentialDbRow = {
   id: string
   name: string
   description: string
@@ -29,7 +29,7 @@ type DataSourceDbRow = {
   updatedAt: number
 }
 
-function toRow(row: DataSourceDbRow): DataSourceRow {
+function toRow(row: CredentialDbRow): CredentialRow {
   return {
     id: row.id,
     name: row.name,
@@ -41,7 +41,7 @@ function toRow(row: DataSourceDbRow): DataSourceRow {
   }
 }
 
-interface CreateDataSourceData {
+interface CreateCredentialData {
   id: string
   name?: string
   description?: string
@@ -49,32 +49,32 @@ interface CreateDataSourceData {
   env_text?: string
 }
 
-interface UpdateDataSourceData {
+interface UpdateCredentialData {
   name?: string
   description?: string
   instructions?: string
   env_text?: string
 }
 
-export function listDataSources(db: DrizzleDb): DataSourceRow[] {
+export function listCredentials(db: DrizzleDb): CredentialRow[] {
   const rows = db
     .select()
-    .from(dataSources)
-    .orderBy(desc(dataSources.createdAt))
-    .all() as DataSourceDbRow[]
+    .from(credentials)
+    .orderBy(desc(credentials.createdAt))
+    .all() as CredentialDbRow[]
   return rows.map(toRow)
 }
 
-export function getDataSource(db: DrizzleDb, id: string): DataSourceRow | undefined {
-  const row = db.select().from(dataSources).where(eq(dataSources.id, id)).get() as
-    | DataSourceDbRow
+export function getCredential(db: DrizzleDb, id: string): CredentialRow | undefined {
+  const row = db.select().from(credentials).where(eq(credentials.id, id)).get() as
+    | CredentialDbRow
     | undefined
   return row ? toRow(row) : undefined
 }
 
-export function createDataSource(db: DrizzleDb, data: CreateDataSourceData): DataSourceRow {
+export function createCredential(db: DrizzleDb, data: CreateCredentialData): CredentialRow {
   const now = Date.now()
-  db.insert(dataSources)
+  db.insert(credentials)
     .values({
       id: data.id,
       name: data.name ?? '',
@@ -85,15 +85,15 @@ export function createDataSource(db: DrizzleDb, data: CreateDataSourceData): Dat
       updatedAt: now,
     })
     .run()
-  return getDataSource(db, data.id)!
+  return getCredential(db, data.id)!
 }
 
-export function updateDataSource(
+export function updateCredential(
   db: DrizzleDb,
   id: string,
-  data: UpdateDataSourceData,
-): DataSourceRow | undefined {
-  const existing = getDataSource(db, id)
+  data: UpdateCredentialData,
+): CredentialRow | undefined {
+  const existing = getCredential(db, id)
   if (!existing) return undefined
 
   const now = Date.now()
@@ -104,13 +104,13 @@ export function updateDataSource(
   if (data.instructions !== undefined) sets.instructions = data.instructions
   if (data.env_text !== undefined) sets.envText = data.env_text
 
-  db.update(dataSources).set(sets).where(eq(dataSources.id, id)).run()
-  return getDataSource(db, id)
+  db.update(credentials).set(sets).where(eq(credentials.id, id)).run()
+  return getCredential(db, id)
 }
 
-export function deleteDataSource(db: DrizzleDb, id: string): boolean {
-  const existing = getDataSource(db, id)
+export function deleteCredential(db: DrizzleDb, id: string): boolean {
+  const existing = getCredential(db, id)
   if (!existing) return false
-  db.delete(dataSources).where(eq(dataSources.id, id)).run()
+  db.delete(credentials).where(eq(credentials.id, id)).run()
   return true
 }

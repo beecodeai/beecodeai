@@ -5,7 +5,7 @@
  * （对齐 Claude SDK），而非修复前的 system/status。
  *
  * 依赖：opencode CLI、真实 LLM API（消耗少量 token）。
- * 数据源：ACCEPTANCE_OPENAI_* 环境变量（.env.acceptance）。
+ * 凭据：ACCEPTANCE_OPENAI_* 环境变量（.env.acceptance）。
  * 无敏感信息：badkey 场景用假 key 'sk-invalid-...'，不涉及真实凭据。
  *
  * 用法：

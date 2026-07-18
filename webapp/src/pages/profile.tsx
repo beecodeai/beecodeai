@@ -146,7 +146,7 @@ export function Profile() {
           count={stages.length}
           onClick={() => navigate('/stages')}
         />
-        <ListItem icon={Database} label="数据源" onClick={() => navigate('/data-sources')} />
+        <ListItem icon={Database} label="凭据" onClick={() => navigate('/credentials')} />
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
         <ListItem icon={Server} label="系统" onClick={() => navigate('/daemon')} />
       </div>

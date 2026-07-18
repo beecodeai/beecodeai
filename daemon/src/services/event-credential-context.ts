@@ -1,20 +1,20 @@
 /**
- * Data source 上下文格式化 — event-formatter 的数据源注入扩展
+ * Credential 上下文格式化 — event-formatter 的凭据注入扩展
  *
  * 负责：
- * - 从 data source row 生成 Agent 上下文 XML 节点（formatDataSourceContext）
- * - 从事件 content 提取 data-source mention 并拼接对应节点（buildDataSourceNodes）
+ * - 从 credential row 生成 Agent 上下文 XML 节点（formatCredentialContext）
+ * - 从事件 content 提取 credential mention 并拼接对应节点（buildCredentialNodes）
  *
  * 注入点：formatBatch / buildFirstPrompt（在 event-formatter.ts 中编排）。
  */
 
-import { getDataSource } from '../db/data-sources'
+import { getCredential } from '../db/credentials'
 import { getDatabase } from '../db/database'
 import type { TaskEvent } from '../schemas/task-events'
-import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
+import { extractMentionedCredentialIds } from '../utils/markdown-mentions'
 import { cdata, escapeAttr } from './event-formatter'
 
-export interface DataSourceContextInput {
+export interface CredentialContextInput {
   id: string
   name: string
   instructions: string
@@ -22,17 +22,17 @@ export interface DataSourceContextInput {
   taskId: string
 }
 
-/** 预计算的数据源上下文，供 formatBatch/buildFirstPrompt 注入 */
-export type DataSourceContextMap = Record<string, string>
+/** 预计算的凭据上下文，供 formatBatch/buildFirstPrompt 注入 */
+export type CredentialContextMap = Record<string, string>
 
 /**
- * 格式化单个数据源的 Agent 上下文节点。
+ * 格式化单个凭据的 Agent 上下文节点。
  *
- * 用在 comment 事件后追加 data source 信息。
+ * 用在 comment 事件后追加 credential 信息。
  * env_text 中的变量名通过 split('=') 提取 key 列表。
  */
-export function formatDataSourceContext(ds: DataSourceContextInput): string {
-  const envFile = `\${BEECODEAI_TASK_DIR}/data-sources/${ds.id}.env`
+export function formatCredentialContext(ds: CredentialContextInput): string {
+  const envFile = `\${BEECODEAI_TASK_DIR}/credentials/${ds.id}.env`
   const envVars = ds.env_text
     .split('\n')
     .map((line) => line.trim())
@@ -41,7 +41,7 @@ export function formatDataSourceContext(ds: DataSourceContextInput): string {
     .join(', ')
 
   return [
-    `<data-source id="${escapeAttr(ds.id)}" name="${escapeAttr(ds.name)}">`,
+    `<credential id="${escapeAttr(ds.id)}" name="${escapeAttr(ds.name)}">`,
     `<instructions>${cdata(ds.instructions)}</instructions>`,
     `<env-file>${escapeAttr(envFile)}</env-file>`,
     envVars ? `<env-vars>${escapeAttr(envVars)}</env-vars>` : `<env-vars>(空)</env-vars>`,
@@ -54,23 +54,23 @@ export function formatDataSourceContext(ds: DataSourceContextInput): string {
         `  cp ${envFile} .env.local （先确认 .env.local 在 .gitignore 中）`,
       ].join('\n'),
     ),
-    `</data-source>`,
+    `</credential>`,
   ].join('\n')
 }
 
 /**
- * 从事件 content 中提取 data-source mention，返回对应 XML 节点字符串。
- * 一个事件可以引用多个数据源，返回多个节点的拼接。
+ * 从事件 content 中提取 credential mention，返回对应 XML 节点字符串。
+ * 一个事件可以引用多个凭据，返回多个节点的拼接。
  */
-export function buildDataSourceNodes(
+export function buildCredentialNodes(
   event: TaskEvent,
-  dsContexts?: DataSourceContextMap,
+  dsContexts?: CredentialContextMap,
 ): string | null {
   if (!dsContexts) return null
   const content = (event as { content?: string }).content
   if (!content) return null
 
-  const dsIds = extractMentionedDataSourceIds(content)
+  const dsIds = extractMentionedCredentialIds(content)
   if (dsIds.length === 0) return null
 
   return dsIds
@@ -80,19 +80,19 @@ export function buildDataSourceNodes(
 }
 
 /**
- * 构建 data source 列表的 XML 上下文区块（与评论里临时 @ 的 data-source 节点格式一致）。
+ * 构建 credential 列表的 XML 上下文区块（与评论里临时 @ 的 credential 节点格式一致）。
  *
  * 放在首个提示词的 `## 当前任务` header 之后，包裹在指定的 XML 容器内。
  *
- * - 仅包含仍存在的 data source（被删的 id 通过 getDataSource 判空后跳过，无需级联删除）。
+ * - 仅包含仍存在的 credential（被删的 id 通过 getCredential 判空后跳过，无需级联删除）。
  * - 节点内容仍只暴露 instructions / env-file 路径 / env-vars 变量名，不含 env_text 值。
- * - 无有效数据源时返回空串。
+ * - 无有效凭据时返回空串。
  *
- * @param ids — data source ID 列表
+ * @param ids — credential ID 列表
  * @param taskId — 所属任务 ID
- * @param containerTag — XML 容器标签名（如 'repo-data-sources' / 'task-data-sources'）
+ * @param containerTag — XML 容器标签名（如 'repo-credentials' / 'task-credentials'）
  */
-export function buildDataSourceSection(
+export function buildCredentialSection(
   ids: string[],
   taskId: string,
   containerTag: string,
@@ -101,9 +101,9 @@ export function buildDataSourceSection(
   const db = getDatabase()
   const nodes = ids
     .map((id) => {
-      const ds = getDataSource(db, id)
+      const ds = getCredential(db, id)
       if (!ds) return null
-      return formatDataSourceContext({
+      return formatCredentialContext({
         id: ds.id,
         name: ds.name,
         instructions: ds.instructions,
@@ -118,15 +118,15 @@ export function buildDataSourceSection(
 }
 
 /**
- * 构建 repo 关联数据源的 XML 上下文区块（与评论里临时 @ 的 data-source 节点格式一致）。
+ * 构建 repo 关联凭据的 XML 上下文区块（与评论里临时 @ 的 credential 节点格式一致）。
  *
- * 放在首个提示词的 `## 当前任务` header 之后，包裹在 `<repo-data-sources>` 容器内，
- * 让 Agent 清楚这些是「代码库默认可用、无需在任务中 @」的数据源。
+ * 放在首个提示词的 `## 当前任务` header 之后，包裹在 `<repo-credentials>` 容器内，
+ * 让 Agent 清楚这些是「代码库默认可用、无需在任务中 @」的凭据。
  *
- * - 仅包含仍存在的 data source（被删的 id 通过 getDataSource 判空后跳过，无需级联删除）。
+ * - 仅包含仍存在的 credential（被删的 id 通过 getCredential 判空后跳过，无需级联删除）。
  * - 节点内容仍只暴露 instructions / env-file 路径 / env-vars 变量名，不含 env_text 值。
- * - 无有效数据源时返回空串。
+ * - 无有效凭据时返回空串。
  */
-export function buildRepoDataSourceSection(ids: string[], taskId: string): string {
-  return buildDataSourceSection(ids, taskId, 'repo-data-sources')
+export function buildRepoCredentialSection(ids: string[], taskId: string): string {
+  return buildCredentialSection(ids, taskId, 'repo-credentials')
 }

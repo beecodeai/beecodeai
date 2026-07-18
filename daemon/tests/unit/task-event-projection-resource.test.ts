@@ -1,7 +1,7 @@
 /**
  * task-event-projection 资源 mention 投影 — 单元测试
  *
- * 覆盖 comment 和 stage_changed 事件中 data-source / repo mention 的投影逻辑。
+ * 覆盖 comment 和 stage_changed 事件中 credential / repo mention 的投影逻辑。
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -16,7 +16,7 @@ function makeState(overrides: Partial<TaskProjectionState> = {}): TaskProjection
     agentIds: '[]',
     pausedAgentIds: '[]',
     relatedIds: '[]',
-    dataSourceIds: '[]',
+    credentialIds: '[]',
     referencedRepoIds: '[]',
     ...overrides,
   }
@@ -59,15 +59,15 @@ function makeStageChangedEvent(opts: {
 describe('applyEventToTask — 资源 mention 投影', () => {
   // ── comment 事件 ──
 
-  it('comment 含 data-source mention → 投影到 dataSourceIds', () => {
+  it('comment 含 credential mention → 投影到 credentialIds', () => {
     const state = makeState()
     const event = makeCommentEvent({
       eventId: 1,
       ts: 1000,
-      content: '请参考 [@ds1](mention://data-source/ds1)',
+      content: '请参考 [@ds1](mention://credential/ds1)',
     })
     const result = applyEventToTask(event, state)
-    expect(result.dataSourceIds).toBe(JSON.stringify(['ds1']))
+    expect(result.credentialIds).toBe(JSON.stringify(['ds1']))
     expect(result.referencedRepoIds).toBeUndefined()
   })
 
@@ -80,34 +80,34 @@ describe('applyEventToTask — 资源 mention 投影', () => {
     })
     const result = applyEventToTask(event, state)
     expect(result.referencedRepoIds).toBe(JSON.stringify(['repo-a']))
-    expect(result.dataSourceIds).toBeUndefined()
+    expect(result.credentialIds).toBeUndefined()
   })
 
-  it('comment 同时含 data-source 和 repo mention → 两者都投影', () => {
+  it('comment 同时含 credential 和 repo mention → 两者都投影', () => {
     const state = makeState()
     const event = makeCommentEvent({
       eventId: 1,
       ts: 1000,
-      content: '参考 [@ds1](mention://data-source/ds1) 和 [@repo-a](mention://repo/repo-a)',
+      content: '参考 [@ds1](mention://credential/ds1) 和 [@repo-a](mention://repo/repo-a)',
     })
     const result = applyEventToTask(event, state)
-    expect(result.dataSourceIds).toBe(JSON.stringify(['ds1']))
+    expect(result.credentialIds).toBe(JSON.stringify(['ds1']))
     expect(result.referencedRepoIds).toBe(JSON.stringify(['repo-a']))
   })
 
   it('comment 已有字段 → 新 mention 去重合并', () => {
     const state = makeState({
-      dataSourceIds: JSON.stringify(['ds1']),
+      credentialIds: JSON.stringify(['ds1']),
       referencedRepoIds: JSON.stringify(['repo-a']),
     })
     const event = makeCommentEvent({
       eventId: 1,
       ts: 1000,
       content:
-        '再看 [@ds1](mention://data-source/ds1) 和 [@ds2](mention://data-source/ds2) 还有 [@repo-b](mention://repo/repo-b)',
+        '再看 [@ds1](mention://credential/ds1) 和 [@ds2](mention://credential/ds2) 还有 [@repo-b](mention://repo/repo-b)',
     })
     const result = applyEventToTask(event, state)
-    const dsIds = JSON.parse(result.dataSourceIds as string) as string[]
+    const dsIds = JSON.parse(result.credentialIds as string) as string[]
     expect(dsIds).toHaveLength(2)
     expect(dsIds).toContain('ds1')
     expect(dsIds).toContain('ds2')
@@ -125,7 +125,7 @@ describe('applyEventToTask — 资源 mention 投影', () => {
       content: '普通评论，无任何 mention',
     })
     const result = applyEventToTask(event, state)
-    expect(result.dataSourceIds).toBeUndefined()
+    expect(result.credentialIds).toBeUndefined()
     expect(result.referencedRepoIds).toBeUndefined()
   })
 
@@ -142,23 +142,23 @@ describe('applyEventToTask — 资源 mention 投影', () => {
       content: '',
     }
     const result = applyEventToTask(event, state)
-    expect(result.dataSourceIds).toBeUndefined()
+    expect(result.credentialIds).toBeUndefined()
     expect(result.referencedRepoIds).toBeUndefined()
   })
 
   // ── stage_changed 事件 ──
 
-  it('stage_changed 含 content data-source mention → 投影', () => {
+  it('stage_changed 含 content credential mention → 投影', () => {
     const state = makeState()
     const event = makeStageChangedEvent({
       eventId: 1,
       ts: 1000,
       oldStage: 'discussing',
       newStage: 'developing',
-      content: '开始开发，请参考 [@ds1](mention://data-source/ds1)',
+      content: '开始开发，请参考 [@ds1](mention://credential/ds1)',
     })
     const result = applyEventToTask(event, state)
-    expect(result.dataSourceIds).toBe(JSON.stringify(['ds1']))
+    expect(result.credentialIds).toBe(JSON.stringify(['ds1']))
     expect(result.stage).toBe('developing')
   })
 
@@ -185,7 +185,7 @@ describe('applyEventToTask — 资源 mention 投影', () => {
     })
     const result = applyEventToTask(event, state)
     expect(result.stage).toBe('developing')
-    expect(result.dataSourceIds).toBeUndefined()
+    expect(result.credentialIds).toBeUndefined()
     expect(result.referencedRepoIds).toBeUndefined()
   })
 })

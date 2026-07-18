@@ -8,7 +8,7 @@
  *
  * 返回去重后的 ID 列表；无则空数组。
  *
- * 模式与 data-source-collection.ts 对齐。
+ * 模式与 credential-collection.ts 对齐。
  */
 
 import type { DrizzleDb } from '../db/database'

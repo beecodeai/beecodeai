@@ -40,6 +40,12 @@ function computeBaselineHash(): string {
   return createHash('sha256').update(sql).digest('hex')
 }
 
+function readLatestMigrationSql(): string {
+  const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8'))
+  const migrationTag = journal.entries.at(-1).tag
+  return readFileSync(join(MIGRATIONS_DIR, `${migrationTag}.sql`), 'utf-8')
+}
+
 function readTableNames(sqlite: Database.Database): string[] {
   return sqlite
     .prepare(
@@ -77,7 +83,7 @@ describe('database initialization', () => {
     expect(readTableNames(sqlite)).toEqual([
       'agents',
       'collections',
-      'data_sources',
+      'credentials',
       'model_providers',
       'repos',
       'sessions',
@@ -93,9 +99,38 @@ describe('database initialization', () => {
     const rows = sqlite
       .prepare('SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at')
       .all() as Array<{ hash: string; created_at: number }>
-    // 新库有 baseline + 0001~0030 migration = 31 条记录（baseline 自身 + 30 = 31）
-    expect(rows).toHaveLength(31)
+    // 新库有 baseline + 0001~0032 migration = 33 条记录。
+    expect(rows).toHaveLength(33)
     expect(rows[0].hash).toBe(computeBaselineHash())
+  })
+
+  it('凭据迁移重命名表和关联列且保留已有值', () => {
+    const sqlite = new Database(':memory:')
+    sqlite.exec(`
+      CREATE TABLE data_sources (id text PRIMARY KEY, name text NOT NULL);
+      CREATE TABLE repos (id text PRIMARY KEY, data_source_ids text NOT NULL);
+      CREATE TABLE tasks (id text PRIMARY KEY, data_source_ids text NOT NULL);
+    `)
+    sqlite.prepare('INSERT INTO data_sources (id, name) VALUES (?, ?)').run('erp-prod', 'ERP 生产')
+    sqlite
+      .prepare('INSERT INTO repos (id, data_source_ids) VALUES (?, ?)')
+      .run('erp', '["erp-prod"]')
+    sqlite
+      .prepare('INSERT INTO tasks (id, data_source_ids) VALUES (?, ?)')
+      .run('erp_1', '["erp-prod"]')
+
+    sqlite.exec(readLatestMigrationSql())
+
+    expect(sqlite.prepare('SELECT name FROM credentials WHERE id = ?').get('erp-prod')).toEqual({
+      name: 'ERP 生产',
+    })
+    expect(sqlite.prepare('SELECT credential_ids FROM repos WHERE id = ?').get('erp')).toEqual({
+      credential_ids: '["erp-prod"]',
+    })
+    expect(sqlite.prepare('SELECT credential_ids FROM tasks WHERE id = ?').get('erp_1')).toEqual({
+      credential_ids: '["erp-prod"]',
+    })
+    sqlite.close()
   })
 
   it('旧库：检测到 agents 表则跳过 baseline，保留已有数据', () => {

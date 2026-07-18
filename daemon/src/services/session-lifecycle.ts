@@ -297,8 +297,8 @@ async function doOpen(
       is_recurring: task.is_recurring,
       recurrence_rule: task.recurrence_rule,
     },
-    repoDataSourceIds: repo?.data_source_ids ?? [],
-    taskDataSourceIds: task.data_source_ids,
+    repoCredentialIds: repo?.credential_ids ?? [],
+    taskCredentialIds: task.credential_ids,
     taskReferencedRepoIds: task.referenced_repo_ids,
     isResume,
   }

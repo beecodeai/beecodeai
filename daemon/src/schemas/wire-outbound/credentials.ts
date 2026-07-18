@@ -1,11 +1,11 @@
 /**
- * Wire outbound — data-source CRUD 返回值 schema
+ * Wire outbound — credential CRUD 返回值 schema
  *
  * 全部返回明文 env_text。前端负责 display masking。
  */
 import { z } from 'zod'
 
-export const DataSourceRowSchema = z.object({
+export const CredentialRowSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string(),
@@ -15,4 +15,4 @@ export const DataSourceRowSchema = z.object({
   updated_at: z.number(),
 })
 
-export type DataSourceRowOut = z.infer<typeof DataSourceRowSchema>
+export type CredentialRowOut = z.infer<typeof CredentialRowSchema>

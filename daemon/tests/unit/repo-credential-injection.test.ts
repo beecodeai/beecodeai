@@ -1,17 +1,17 @@
 /**
- * 首个提示词 repo 关联数据源注入测试
+ * 首个提示词 repo 关联凭据注入测试
  *
  * 验证：
- * - repo 关联数据源以 `<repo-data-sources>` 容器 + `<data-source>` 节点形式注入首个提示词
+ * - repo 关联凭据以 `<repo-credentials>` 容器 + `<credential>` 节点形式注入首个提示词
  * - 节点仅含 instructions / env-file 路径 / env-vars 变量名，绝不泄露 env_text 值
- * - 被删数据源（getDataSource 返回 undefined）自动跳过
- * - repoDataSourceIds 为空时不注入容器
+ * - 被删凭据（getCredential 返回 undefined）自动跳过
+ * - repoCredentialIds 为空时不注入容器
  * - env-file 使用 ${BEECODEAI_TASK_DIR} 稳定路径，不含绝对 task 路径
  */
 import { describe, expect, it, vi } from 'vitest'
-import type { DataSourceRow } from '../../src/db/data-sources'
+import type { CredentialRow } from '../../src/db/credentials'
 
-const { getDataSource } = vi.hoisted(() => ({ getDataSource: vi.fn() }))
+const { getCredential } = vi.hoisted(() => ({ getCredential: vi.fn() }))
 
 const fakeDb = {}
 
@@ -19,18 +19,18 @@ vi.mock('../../src/db/database.js', () => ({
   getDatabase: () => fakeDb,
 }))
 
-vi.mock('../../src/db/data-sources.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/db/data-sources.js')>()
-  return { ...actual, getDataSource }
+vi.mock('../../src/db/credentials.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/credentials.js')>()
+  return { ...actual, getCredential }
 })
 
 import type { TaskEvent } from '../../src/schemas/task-events'
-import { formatDataSourceContext } from '../../src/services/event-data-source-context'
+import { formatCredentialContext } from '../../src/services/event-credential-context'
 import { buildFirstPrompt } from '../../src/services/event-first-prompt'
 
-describe('buildFirstPrompt repo 关联数据源注入', () => {
-  it('注入 <repo-data-sources> 容器 + <data-source> 节点，且不含 env_text 值', () => {
-    getDataSource.mockImplementation((_db: unknown, id: string): DataSourceRow | undefined => {
+describe('buildFirstPrompt repo 关联凭据注入', () => {
+  it('注入 <repo-credentials> 容器 + <credential> 节点，且不含 env_text 值', () => {
+    getCredential.mockImplementation((_db: unknown, id: string): CredentialRow | undefined => {
       if (id === 'ds1') {
         return {
           id: 'ds1',
@@ -47,32 +47,32 @@ describe('buildFirstPrompt repo 关联数据源注入', () => {
 
     const prompt = buildFirstPrompt([] as TaskEvent[], 'agent1', {
       task: { id: 'task1', title: '任务', description: '描述' },
-      repoDataSourceIds: ['ds1', 'deleted-ds'],
+      repoCredentialIds: ['ds1', 'deleted-ds'],
     })
 
     // 容器与节点存在
-    expect(prompt).toContain('<repo-data-sources>')
-    expect(prompt).toContain('<data-source id="ds1"')
+    expect(prompt).toContain('<repo-credentials>')
+    expect(prompt).toContain('<credential id="ds1"')
     // 变量名出现（env-vars 列表）
     expect(prompt).toContain('SECRET_KEY')
     expect(prompt).toContain('API_TOKEN')
     // 关键：密钥值绝不出现在 prompt
     expect(prompt).not.toContain('topsecret123')
     expect(prompt).not.toContain('abcdef')
-    // 被删数据源被过滤
-    expect(prompt).not.toContain('<data-source id="deleted-ds"')
+    // 被删凭据被过滤
+    expect(prompt).not.toContain('<credential id="deleted-ds"')
   })
 
-  it('repoDataSourceIds 为空时不注入容器', () => {
+  it('repoCredentialIds 为空时不注入容器', () => {
     const prompt = buildFirstPrompt([] as TaskEvent[], 'agent1', {
       task: { id: 'task1', title: '任务' },
-      repoDataSourceIds: [],
+      repoCredentialIds: [],
     })
-    expect(prompt).not.toContain('<repo-data-sources>')
+    expect(prompt).not.toContain('<repo-credentials>')
   })
 
-  it('与任务描述/事件内的临时 @ 数据源格式一致（同用 <data-source> 节点）', () => {
-    getDataSource.mockImplementation((_db: unknown, id: string): DataSourceRow | undefined => {
+  it('与任务描述/事件内的临时 @ 凭据格式一致（同用 <credential> 节点）', () => {
+    getCredential.mockImplementation((_db: unknown, id: string): CredentialRow | undefined => {
       if (id === 'ds_event') {
         return {
           id: 'ds_event',
@@ -89,24 +89,24 @@ describe('buildFirstPrompt repo 关联数据源注入', () => {
 
     const prompt = buildFirstPrompt([] as TaskEvent[], 'agent1', {
       task: { id: 'task1', title: '任务' },
-      repoDataSourceIds: ['ds_event'],
+      repoCredentialIds: ['ds_event'],
     })
-    // repo 级与事件级节点格式统一（都含 <data-source），靠容器区分
-    expect(prompt).toContain('<repo-data-sources>')
-    expect(prompt).toContain('<data-source id="ds_event"')
+    // repo 级与事件级节点格式统一（都含 <credential），靠容器区分
+    expect(prompt).toContain('<repo-credentials>')
+    expect(prompt).toContain('<credential id="ds_event"')
     expect(prompt).not.toContain('val')
   })
 })
 
-describe('formatDataSourceContext — env-file 路径契约', () => {
+describe('formatCredentialContext — env-file 路径契约', () => {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
-  const expectedEnvFileTag = '<env-file>${BEECODEAI_TASK_DIR}/data-sources/my-db.env</env-file>'
+  const expectedEnvFileTag = '<env-file>${BEECODEAI_TASK_DIR}/credentials/my-db.env</env-file>'
 
   // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
-  const expectedCpLine = 'cp ${BEECODEAI_TASK_DIR}/data-sources/my-db.env .env.local'
+  const expectedCpLine = 'cp ${BEECODEAI_TASK_DIR}/credentials/my-db.env .env.local'
 
   it('env-file 和 cp 示例均使用稳定路径，无绝对路径', () => {
-    const output = formatDataSourceContext({
+    const output = formatCredentialContext({
       id: 'my-db',
       name: '测试库',
       instructions: '只读',

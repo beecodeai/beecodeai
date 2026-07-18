@@ -94,7 +94,7 @@ describe('RepoRowSchema', () => {
       subdirectory: 'packages/core',
       local_path: null,
       allow_init_script: false,
-      data_source_ids: [],
+      credential_ids: [],
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })
@@ -111,7 +111,7 @@ describe('RepoRowSchema', () => {
       subdirectory: null,
       local_path: null,
       allow_init_script: false,
-      data_source_ids: [],
+      credential_ids: [],
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })
@@ -128,7 +128,7 @@ describe('RepoRowSchema', () => {
       subdirectory: null,
       local_path: '~/my-deploy-dir',
       allow_init_script: false,
-      data_source_ids: [],
+      credential_ids: [],
       created_at: 1700000000000,
       updated_at: 1700000000000,
     })

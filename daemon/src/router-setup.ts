@@ -27,15 +27,15 @@ import {
   handleCollectionUpdate,
 } from './handlers/collection'
 import { handleCommentCreate, handleCommentList } from './handlers/comment'
+import {
+  handleCredentialCreate,
+  handleCredentialDelete,
+  handleCredentialGet,
+  handleCredentialList,
+  handleCredentialUpdate,
+} from './handlers/credential'
 import { handleDaemonInfo } from './handlers/daemon'
 import { handleDaemonResource } from './handlers/daemon-resource'
-import {
-  handleDataSourceCreate,
-  handleDataSourceDelete,
-  handleDataSourceGet,
-  handleDataSourceList,
-  handleDataSourceUpdate,
-} from './handlers/data-source'
 import { handlePing } from './handlers/heartbeat'
 import {
   handleModelProviderCreate,
@@ -163,12 +163,12 @@ export function createRouter(): Router {
   router.register(Methods.stage.update, handleStageUpdate)
   router.register(Methods.stage.delete, handleStageDelete)
 
-  // data-source CRUD
-  router.register(Methods.dataSource.list, handleDataSourceList)
-  router.register(Methods.dataSource.get, handleDataSourceGet)
-  router.register(Methods.dataSource.create, handleDataSourceCreate)
-  router.register(Methods.dataSource.update, handleDataSourceUpdate)
-  router.register(Methods.dataSource.delete, handleDataSourceDelete)
+  // credential CRUD
+  router.register(Methods.credential.list, handleCredentialList)
+  router.register(Methods.credential.get, handleCredentialGet)
+  router.register(Methods.credential.create, handleCredentialCreate)
+  router.register(Methods.credential.update, handleCredentialUpdate)
+  router.register(Methods.credential.delete, handleCredentialDelete)
 
   return router
 }

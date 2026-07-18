@@ -15,8 +15,8 @@ import { getRepo } from '../db/repos'
 import { createSession, listSessions, updateSessionWorkdir } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { SessionRegistry } from '../session/registry'
-import { collectTaskDataSourceIds } from './data-source-collection'
-import { materializeDataSources } from './data-source-materializer'
+import { collectTaskCredentialIds } from './credential-collection'
+import { materializeCredentials } from './credential-materializer'
 import { ensureReferencedRepos } from './referenced-repo-cloner'
 import { collectTaskRepoIds } from './repo-collection'
 import { toSessionRowOut } from './session-status'
@@ -195,10 +195,10 @@ export async function ensureAgentSessionStarted(
   registry.registerPlaceholder(session.id)
   broadcastCreated(toSessionRowOut(registry, session))
 
-  // 物化 data sources
-  const allDsIds = collectTaskDataSourceIds(db, taskId)
+  // 物化 credentials
+  const allDsIds = collectTaskCredentialIds(db, taskId)
   if (allDsIds.length > 0) {
-    await materializeDataSources(db, taskId, allDsIds)
+    await materializeCredentials(db, taskId, allDsIds)
   }
 
   // 异步 prepare + 启动 Agent（后台执行，不阻塞调用方）
@@ -213,7 +213,7 @@ export async function ensureAgentSessionStarted(
       subdirectory: null,
       local_path: null,
       allow_init_script: false,
-      data_source_ids: [],
+      credential_ids: [],
       created_at: 0,
       updated_at: 0,
     } as RepoRow)

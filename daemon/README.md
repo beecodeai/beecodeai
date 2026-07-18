@@ -198,7 +198,7 @@ daemon 启动时检测到旧版数据库（有 `agents` 表）会自动把当前
 {beecodeaiDir}/tasks/{taskId}/
   workdirs/{agentId}/               # daemon 管的 git/test clone workdir
   sessions/                         # session 消息 store（预留，路径由 task-paths 提供）
-  data-sources/{dataSourceId}.env   # task 共享 datasource env（0600）
+  credentials/{credentialId}.env    # task 共享凭据 env（0600）
 ```
 
 - 路径由 `src/services/task-paths.ts` 统一构造（正向 `taskWorkdir` 等 + 反向 `parseTaskWorkdirCwd`），CLI 身份解析与写入端共用同一段位顺序。

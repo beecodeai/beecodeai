@@ -80,7 +80,7 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   // 4. 广播 task.updated 全局通知（客户端感知 status 变化，用于 reopen 自动订阅）
   broadcastTaskUpdated(TaskRowSchema.parse(result.updatedTask))
 
-  // 注：task 数据（workdirs/data-sources/sessions）不在 close 时清理，
+  // 注：task 数据（workdirs/credentials/sessions）不在 close 时清理，
   // 由 TTL 清理器（task-data-cleaner）按 closed_at + TTL 统一删除整个 tasks/{taskId}。
 
   return TaskRowSchema.parse(result.updatedTask)

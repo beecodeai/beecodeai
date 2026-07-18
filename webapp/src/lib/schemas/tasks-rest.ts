@@ -25,8 +25,8 @@ export interface TaskResponse {
   next_run_at?: number | null
   last_triggered_at?: number | null
   recurring_agent_ids?: string[]
-  /** 任务引用的 data source ID 列表（从 markdown mention 解析投影，去重） */
-  data_source_ids?: string[]
+  /** 任务引用的 credential ID 列表（从 markdown mention 解析投影，去重） */
+  credential_ids?: string[]
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
   referenced_repo_ids?: string[]
 }

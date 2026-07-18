@@ -15,8 +15,8 @@ import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { useRepoStore } from '@/services/repo-store'
 import { validateSlug } from '@/utils/validation'
-import { RepoDataSourceField } from './repo-data-source-field'
-import { useRepoDataSources } from './use-repo-data-sources'
+import { RepoCredentialField } from './repo-credential-field'
+import { useRepoCredentials } from './use-repo-credentials'
 
 /** 校验 local_path 格式：必须以 / 或 ~ 开头 */
 function validateLocalPathFormat(value: string): string | null {
@@ -42,8 +42,8 @@ export function RepoCreate() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  // 关联数据源（加载列表 / 多选 / 移除逻辑在 hook 内复用）
-  const dsPicker = useRepoDataSources()
+  // 关联凭据（加载列表 / 多选 / 移除逻辑在 hook 内复用）
+  const dsPicker = useRepoCredentials()
 
   const slugError = slug ? validateSlug(slug, 'Slug') : null
   const slugDuplicate = repos.some((r) => r.id === slug)
@@ -84,7 +84,7 @@ export function RepoCreate() {
       id: slug,
       repoType,
       description: description || undefined,
-      dataSourceIds: dsPicker.dataSourceIds,
+      credentialIds: dsPicker.credentialIds,
     }
 
     addRepo(
@@ -259,7 +259,7 @@ export function RepoCreate() {
             </FormField>
           )}
 
-          <RepoDataSourceField picker={dsPicker} />
+          <RepoCredentialField picker={dsPicker} />
         </div>
 
         {repoType === 'git' ? (

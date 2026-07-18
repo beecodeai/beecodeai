@@ -10,8 +10,8 @@ const {
   mockGetRepo,
   mockCreateSession,
   mockBroadcastSessionCreated,
-  mockCollectTaskDataSourceIds,
-  mockMaterializeDataSources,
+  mockCollectTaskCredentialIds,
+  mockMaterializeCredentials,
   mockCollectTaskRepoIds,
   mockEnsureReferencedRepos,
 } = vi.hoisted(() => ({
@@ -21,8 +21,8 @@ const {
   mockGetRepo: vi.fn(),
   mockCreateSession: vi.fn(),
   mockBroadcastSessionCreated: vi.fn(),
-  mockCollectTaskDataSourceIds: vi.fn(() => []),
-  mockMaterializeDataSources: vi.fn(),
+  mockCollectTaskCredentialIds: vi.fn(() => []),
+  mockMaterializeCredentials: vi.fn(),
   mockCollectTaskRepoIds: vi.fn(() => []),
   mockEnsureReferencedRepos: vi.fn().mockResolvedValue([]),
 }))
@@ -41,11 +41,11 @@ vi.mock('../../src/db/repos', () => ({ getRepo: mockGetRepo }))
 vi.mock('../../src/handlers/broadcast', () => ({
   broadcastSessionCreated: mockBroadcastSessionCreated,
 }))
-vi.mock('../../src/services/data-source-collection', () => ({
-  collectTaskDataSourceIds: mockCollectTaskDataSourceIds,
+vi.mock('../../src/services/credential-collection', () => ({
+  collectTaskCredentialIds: mockCollectTaskCredentialIds,
 }))
-vi.mock('../../src/services/data-source-materializer', () => ({
-  materializeDataSources: mockMaterializeDataSources,
+vi.mock('../../src/services/credential-materializer', () => ({
+  materializeCredentials: mockMaterializeCredentials,
 }))
 vi.mock('../../src/services/repo-collection', () => ({
   collectTaskRepoIds: mockCollectTaskRepoIds,
@@ -104,8 +104,8 @@ describe('ensureAgentSessionStarted', () => {
     mockGetRepo.mockReset()
     mockCreateSession.mockReset()
     mockBroadcastSessionCreated.mockReset()
-    mockCollectTaskDataSourceIds.mockReset()
-    mockMaterializeDataSources.mockReset()
+    mockCollectTaskCredentialIds.mockReset()
+    mockMaterializeCredentials.mockReset()
     mockCollectTaskRepoIds.mockReset()
     mockEnsureReferencedRepos.mockReset()
 

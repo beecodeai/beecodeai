@@ -4,28 +4,28 @@
  * 纯函数，不依赖数据库或外部模块，仅依赖 TaskEvent 类型。
  */
 import type { TaskEvent } from '../schemas/task-events'
-import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
+import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 
 /**
- * 从事件 content 中提取 data-source 和 repo mention，去重合并到现有投影字段。
+ * 从事件 content 中提取 credential 和 repo mention，去重合并到现有投影字段。
  *
  * 所有携带评论正文的事件（comment / stage_changed）共用此逻辑，
  * 避免 comment create --stage ... 路径漏掉资源投影。
  */
 function mergeResourceMentions(
   content: string | undefined,
-  task: { dataSourceIds?: string | null; referencedRepoIds?: string | null },
+  task: { credentialIds?: string | null; referencedRepoIds?: string | null },
 ): Record<string, unknown> {
   if (!content) return {}
 
-  const currentDsIds = JSON.parse(task.dataSourceIds ?? '[]') as string[]
+  const currentDsIds = JSON.parse(task.credentialIds ?? '[]') as string[]
   const currentRepoIds = JSON.parse(task.referencedRepoIds ?? '[]') as string[]
-  const newDsIds = extractMentionedDataSourceIds(content)
+  const newDsIds = extractMentionedCredentialIds(content)
   const newRepoIds = extractMentionedRepoIds(content)
 
   const patch: Record<string, unknown> = {}
   if (newDsIds.length > 0) {
-    patch.dataSourceIds = JSON.stringify([...new Set([...currentDsIds, ...newDsIds])])
+    patch.credentialIds = JSON.stringify([...new Set([...currentDsIds, ...newDsIds])])
   }
   if (newRepoIds.length > 0) {
     patch.referencedRepoIds = JSON.stringify([...new Set([...currentRepoIds, ...newRepoIds])])
@@ -39,7 +39,7 @@ export type TaskProjectionState = {
   agentIds: string
   pausedAgentIds?: string | null
   relatedIds?: string | null
-  dataSourceIds?: string | null
+  credentialIds?: string | null
   referencedRepoIds?: string | null
 }
 
@@ -139,7 +139,7 @@ export function applyEventToTask(
       }
 
     case 'comment': {
-      // 从评论 content 中提取 data-source 和 repo mention，去重合并投影到 tasks 表
+      // 从评论 content 中提取 credential 和 repo mention，去重合并投影到 tasks 表
       return { ...base, ...mergeResourceMentions((event as { content?: string }).content, task) }
     }
 

@@ -19,8 +19,8 @@ export const RepoRowSchema = z.object({
   local_path: z.string().nullable(),
   /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
   allow_init_script: z.boolean(),
-  /** 关联的数据源 ID 列表 */
-  data_source_ids: z.array(z.string()),
+  /** 关联的凭据 ID 列表 */
+  credential_ids: z.array(z.string()),
   created_at: z.number(),
   updated_at: z.number(),
 })

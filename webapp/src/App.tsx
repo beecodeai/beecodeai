@@ -10,9 +10,9 @@ import { AgentsList } from './pages/agents/list'
 import { CollectionCreate } from './pages/collections/create'
 import { CollectionDetail } from './pages/collections/detail'
 import { CollectionsList } from './pages/collections/list'
+import { CredentialCreate } from './pages/credentials/create'
+import { CredentialList } from './pages/credentials/list'
 import { DaemonPage } from './pages/daemon'
-import { DataSourceCreate } from './pages/data-sources/create'
-import { DataSourceList } from './pages/data-sources/list'
 import { DebugTailwind } from './pages/debug-tailwind'
 import { Layout } from './pages/layout'
 import { Models } from './pages/models'
@@ -88,9 +88,9 @@ export default function App() {
           <Route path="/models/create" element={<ProviderCreate />} />
           <Route path="/models/:id/edit" element={<ProviderEdit />} />
           <Route path="/daemon" element={<DaemonPage />} />
-          <Route path="/data-sources" element={<DataSourceList />} />
-          <Route path="/data-sources/create" element={<DataSourceCreate />} />
-          <Route path="/data-sources/:id/edit" element={<DataSourceCreate />} />
+          <Route path="/credentials" element={<CredentialList />} />
+          <Route path="/credentials/create" element={<CredentialCreate />} />
+          <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
           {APP_ENV !== 'prod' && <Route path="/debug" element={<DebugTailwind />} />}
         </Route>
         <Route path="*" element={<Navigate to="/home" replace />} />

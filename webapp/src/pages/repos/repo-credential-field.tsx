@@ -1,19 +1,19 @@
 /**
- * 代码库「关联数据源」表单字段 + Picker（create/detail 复用）。
+ * 代码库「关联凭据」表单字段 + Picker（create/detail 复用）。
  *
  * 仅渲染 name/description，不渲染任何密钥（env_text）。
- * 数据源选中状态由 useRepoDataSources 的返回值驱动。
+ * 凭据选中状态由 useRepoCredentials 的返回值驱动。
  */
 
 import { Database, X } from 'lucide-react'
 import { PickerModal } from '@/components/picker-modal'
 import { FormField } from '@/components/ui'
-import type { useRepoDataSources } from './use-repo-data-sources'
+import type { useRepoCredentials } from './use-repo-credentials'
 
-export function RepoDataSourceField({ picker }: { picker: ReturnType<typeof useRepoDataSources> }) {
+export function RepoCredentialField({ picker }: { picker: ReturnType<typeof useRepoCredentials> }) {
   const {
-    dataSourceIds,
-    selectedDataSources,
+    credentialIds,
+    selectedCredentials,
     pickerItems,
     pickerOpen,
     setPickerOpen,
@@ -23,7 +23,7 @@ export function RepoDataSourceField({ picker }: { picker: ReturnType<typeof useR
 
   return (
     <>
-      <FormField label="关联数据源">
+      <FormField label="关联凭据">
         <div className="flex flex-col gap-2">
           <button
             type="button"
@@ -31,12 +31,12 @@ export function RepoDataSourceField({ picker }: { picker: ReturnType<typeof useR
             className="inline-flex items-center gap-1.5 self-start px-3 py-1.5 rounded-full text-[13px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all"
           >
             <Database size={13} />
-            关联数据源
+            关联凭据
           </button>
 
-          {selectedDataSources.length > 0 ? (
+          {selectedCredentials.length > 0 ? (
             <div className="flex flex-col gap-2">
-              {selectedDataSources.map((ds) => (
+              {selectedCredentials.map((ds) => (
                 <div
                   key={ds.id}
                   className="flex items-start gap-2 rounded-lg bg-muted/40 px-3 py-2"
@@ -62,7 +62,7 @@ export function RepoDataSourceField({ picker }: { picker: ReturnType<typeof useR
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
-              未关联。关联后该代码库下任务无需在描述中 @ 数据源即可默认可用。
+              未关联。关联后该代码库下任务无需在描述中 @ 凭据即可默认可用。
             </p>
           )}
         </div>
@@ -70,13 +70,13 @@ export function RepoDataSourceField({ picker }: { picker: ReturnType<typeof useR
 
       <PickerModal
         visible={pickerOpen}
-        title="关联数据源"
+        title="关联凭据"
         items={pickerItems}
         mode="multi"
-        selectedIds={dataSourceIds}
+        selectedIds={credentialIds}
         onToggle={toggle}
         onClose={() => setPickerOpen(false)}
-        emptyText="暂无数据源"
+        emptyText="暂无凭据"
       />
     </>
   )

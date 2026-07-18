@@ -38,8 +38,8 @@ export const repos = sqliteTable(
     localPath: text('local_path'),
     /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
     allowInitScript: integer('allow_init_script').notNull().default(0),
-    /** 关联的数据源 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
-    dataSourceIds: text('data_source_ids').notNull().default('[]'),
+    /** 关联的凭据 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
+    credentialIds: text('credential_ids').notNull().default('[]'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
@@ -81,8 +81,8 @@ export const tasks = sqliteTable(
     stage: text('stage'),
     /** JSON 数组字符串，暂停的 agent ID 列表。与 agent_ids 互斥，不在 agent_ids 中 */
     pausedAgentIds: text('paused_agent_ids').notNull().default('[]'),
-    /** JSON 数组字符串，任务引用的 data source ID 列表（从 markdown mention 解析投影，去重）。不做级联删除。 */
-    dataSourceIds: text('data_source_ids').notNull().default('[]'),
+    /** JSON 数组字符串，任务引用的 credential ID 列表（从 markdown mention 解析投影，去重）。不做级联删除。 */
+    credentialIds: text('credential_ids').notNull().default('[]'),
     /** JSON 数组字符串，任务引用的 repo ID 列表（从 markdown mention 解析投影，去重）。不做级联删除。 */
     referencedRepoIds: text('referenced_repo_ids').notNull().default('[]'),
   },
@@ -183,13 +183,13 @@ export const sessions = sqliteTable(
   ],
 )
 
-export const dataSources = sqliteTable('data_sources', {
+export const credentials = sqliteTable('credentials', {
   id: text('id').primaryKey(),
   name: text('name').notNull().default(''),
   description: text('description').notNull().default(''),
   /** Markdown 使用说明，注入 Agent 上下文 */
   instructions: text('instructions').notNull().default(''),
-  /** .env 格式密钥文本，不注入 Agent 上下文，物化为 tasks/{taskId}/data-sources 下的 .env 文件 */
+  /** .env 格式密钥文本，不注入 Agent 上下文，物化为 tasks/{taskId}/credentials 下的 .env 文件 */
   envText: text('env_text').notNull().default(''),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),

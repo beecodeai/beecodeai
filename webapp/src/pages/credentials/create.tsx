@@ -1,5 +1,5 @@
 /**
- * Data Source Create/Edit Page — 创建/编辑数据源
+ * Credential Create/Edit Page — 创建/编辑凭据
  *
  * 表单页风格：Header + 表单区域 + 底部保存按钮。
  * 支持 create 和 edit 两种模式。
@@ -13,11 +13,11 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
-import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
+import type { CredentialResponse } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client.js'
 import { validateSlug } from '@/utils/validation'
 
-export function DataSourceCreate() {
+export function CredentialCreate() {
   const { id } = useParams<{ id?: string }>()
   const navigate = useNavigate()
   const isEdit = !!id
@@ -32,11 +32,11 @@ export function DataSourceCreate() {
   const [error, setError] = useState('')
   const [existingIds, setExistingIds] = useState<string[]>([])
 
-  // Fetch existing data sources to validate duplicate ID on create
+  // Fetch existing credentials to validate duplicate ID on create
   useEffect(() => {
     const client = getClient()
     if (!client) return
-    client.dataSource
+    client.credential
       .list()
       .then((list) => {
         setExistingIds(list.map((ds) => ds.id))
@@ -52,9 +52,9 @@ export function DataSourceCreate() {
     const client = getClient()
     if (!client) return
     setSaving(true)
-    client.dataSource
+    client.credential
       .get({ id })
-      .then((ds: DataSourceResponse) => {
+      .then((ds: CredentialResponse) => {
         setSlug(ds.id)
         setName(ds.name)
         setDescription(ds.description || '')
@@ -62,14 +62,14 @@ export function DataSourceCreate() {
         setEnvText(ds.env_text || '')
       })
       .catch((e: Error) => {
-        setError(e.message || '加载数据源失败')
+        setError(e.message || '加载凭据失败')
       })
       .finally(() => {
         setSaving(false)
       })
   }, [isEdit, id])
 
-  const slugError = slug && !isEdit ? validateSlug(slug, '数据源 ID') : null
+  const slugError = slug && !isEdit ? validateSlug(slug, '凭据 ID') : null
   const slugDuplicate = !isEdit && existingIds.includes(slug)
 
   async function handleSave() {
@@ -80,13 +80,13 @@ export function DataSourceCreate() {
     }
 
     if (!isEdit) {
-      const slugErr = validateSlug(slug, '数据源 ID')
+      const slugErr = validateSlug(slug, '凭据 ID')
       if (slugErr) {
         setError(slugErr)
         return
       }
       if (slugDuplicate) {
-        setError('该数据源 ID 已存在')
+        setError('该凭据 ID 已存在')
         return
       }
     }
@@ -100,23 +100,23 @@ export function DataSourceCreate() {
     setSaving(true)
     try {
       if (isEdit && id) {
-        await client.dataSource.update({
+        await client.credential.update({
           id,
           name: name.trim(),
           description: description.trim() || undefined,
           instructions: instructions || undefined,
           env_text: envText || undefined,
         })
-        toast.success('数据源已更新')
+        toast.success('凭据已更新')
       } else {
-        await client.dataSource.create({
+        await client.credential.create({
           id: slug,
           name: name.trim(),
           description: description.trim() || undefined,
           instructions: instructions || undefined,
           env_text: envText || undefined,
         })
-        toast.success('数据源已创建')
+        toast.success('凭据已创建')
       }
       navigate(-1)
     } catch (e) {
@@ -131,14 +131,14 @@ export function DataSourceCreate() {
     const client = getClient()
     if (!client) return
 
-    const confirmed = window.confirm(`确定要删除数据源 "${name || id}" 吗？`)
+    const confirmed = window.confirm(`确定要删除凭据 "${name || id}" 吗？`)
     if (!confirmed) return
 
     setDeleting(true)
     try {
-      await client.dataSource.delete({ id })
-      toast.success('数据源已删除')
-      navigate('/data-sources', { replace: true })
+      await client.credential.delete({ id })
+      toast.success('凭据已删除')
+      navigate('/credentials', { replace: true })
     } catch (e) {
       setError(e instanceof Error ? e.message : '删除失败')
       setDeleting(false)
@@ -146,15 +146,18 @@ export function DataSourceCreate() {
   }
 
   const canSave = !isEdit
-    ? slug && !validateSlug(slug, '数据源 ID') && !slugDuplicate && name.trim() && !saving
+    ? slug && !validateSlug(slug, '凭据 ID') && !slugDuplicate && name.trim() && !saving
     : name.trim() && !saving
 
   return (
     <PageLayout>
-      <PageHeader title={isEdit ? `编辑 ${name || id}` : '创建数据源'} backButton />
+      <PageHeader title={isEdit ? `编辑 ${name || id}` : '创建凭据'} backButton />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">
+        <p className="px-4 pt-3 text-xs text-muted-foreground">
+          让 AI 使用系统所需的账号、密码、密钥、地址和操作说明。
+        </p>
         <div className="mt-2 divide-y divide-border">
           <FormField label="ID" required={!isEdit}>
             {isEdit ? (
@@ -167,12 +170,10 @@ export function DataSourceCreate() {
                 placeholder="github-issues"
                 autoComplete="off"
                 disabled={saving}
-                error={
-                  slugError || (slugDuplicate && !slugError ? '该数据源 ID 已存在' : undefined)
-                }
+                error={slugError || (slugDuplicate && !slugError ? '该凭据 ID 已存在' : undefined)}
               />
             )}
-            <p className="text-xs text-muted-foreground mt-1">英文标识，作为数据源唯一标识</p>
+            <p className="text-xs text-muted-foreground mt-1">英文标识，作为凭据唯一标识</p>
           </FormField>
 
           <FormField label="名称" required>
@@ -184,7 +185,7 @@ export function DataSourceCreate() {
               autoComplete="off"
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground mt-1">数据源显示名称</p>
+            <p className="text-xs text-muted-foreground mt-1">凭据显示名称</p>
           </FormField>
 
           <FormField label="描述">
@@ -196,14 +197,14 @@ export function DataSourceCreate() {
               autoComplete="off"
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground mt-1">可选，简要说明数据源用途</p>
+            <p className="text-xs text-muted-foreground mt-1">可选，简要说明凭据用途</p>
           </FormField>
 
           <FormField label="使用说明 (Instructions)">
             <Textarea
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
-              placeholder="Agent 使用此数据源的操作说明（Markdown 格式）"
+              placeholder="Agent 使用此凭据的操作说明（Markdown 格式）"
               autoHeight
               rows={4}
               className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5"
@@ -257,7 +258,7 @@ export function DataSourceCreate() {
             ) : (
               <Trash2 size={16} className="mr-1.5" />
             )}
-            删除数据源
+            删除凭据
           </Button>
         )}
       </PageFooter>

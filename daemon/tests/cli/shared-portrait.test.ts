@@ -119,8 +119,8 @@ describe('getAgentId', () => {
     const workdir = `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`
     expect(resolveAgentIdFromCwd(workdir)).toBe('test-agent')
     expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
-    // data-sources 子路径不被误判为 agent workdir
-    expect(resolveAgentIdFromCwd(`${getBeecodeaiDir()}/tasks/task-123/data-sources`)).toBeNull()
+    // credentials 子路径不被误判为 agent workdir
+    expect(resolveAgentIdFromCwd(`${getBeecodeaiDir()}/tasks/task-123/credentials`)).toBeNull()
   })
 })
 

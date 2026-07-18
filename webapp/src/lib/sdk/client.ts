@@ -12,8 +12,8 @@ import { ConsoleLogger } from './logger.js'
 import { AgentModule } from './modules/agent.js'
 import { CollectionModule } from './modules/collection.js'
 import { CommentModule } from './modules/comment.js'
+import { CredentialModule } from './modules/credential.js'
 import { DaemonModule } from './modules/daemon.js'
-import { DataSourceModule } from './modules/data-source.js'
 import { ModelProviderModule } from './modules/provider.js'
 import { RepoModule } from './modules/repo.js'
 import { RuntimeModule } from './modules/runtime.js'
@@ -66,7 +66,7 @@ export class SdkClient {
   readonly collection: CollectionModule
   readonly stage: StageModule
   readonly upload: UploadModule
-  readonly dataSource: DataSourceModule
+  readonly credential: CredentialModule
 
   constructor(config: SdkClientConfig) {
     this.#logger = config.logger ?? new ConsoleLogger()
@@ -97,7 +97,7 @@ export class SdkClient {
     this.collection = new CollectionModule(http)
     this.stage = new StageModule(http)
     this.upload = new UploadModule(http)
-    this.dataSource = new DataSourceModule(http)
+    this.credential = new CredentialModule(http)
   }
 
   // ─── 连接管理 ──────────────────────────────────────────────────────

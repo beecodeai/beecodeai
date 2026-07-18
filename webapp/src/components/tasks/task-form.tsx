@@ -4,7 +4,7 @@
  * 功能：
  * - 选择项目（按钮组，单选）
  * - 输入标题
- * - 描述区（MentionEditor + 附件上传 + 数据源引用，复用 TaskMessageEditor）
+ * - 描述区（MentionEditor + 附件上传 + 凭据引用，复用 TaskMessageEditor）
  * - 重复任务配置（创建/编辑模式均可编辑）
  */
 
@@ -204,7 +204,7 @@ export function TaskForm({
               attachments={attachments}
               onAttachmentsChange={setAttachments}
               disabled={submitting}
-              allowedCategories={['data-source', 'repo']}
+              allowedCategories={['credential', 'repo']}
               onUploadingChange={handleUploadingChange}
             />
           </div>

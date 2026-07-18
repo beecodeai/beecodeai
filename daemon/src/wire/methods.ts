@@ -78,12 +78,12 @@ export const Methods = {
     update: 'stage/update',
     delete: 'stage/delete',
   },
-  dataSource: {
-    list: 'data-source/list',
-    get: 'data-source/get',
-    create: 'data-source/create',
-    update: 'data-source/update',
-    delete: 'data-source/delete',
+  credential: {
+    list: 'credential/list',
+    get: 'credential/get',
+    create: 'credential/create',
+    update: 'credential/update',
+    delete: 'credential/delete',
   },
 } as const
 
@@ -99,7 +99,7 @@ export type MethodPath =
   | (typeof Methods.collection)[keyof typeof Methods.collection]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
   | (typeof Methods.stage)[keyof typeof Methods.stage]
-  | (typeof Methods.dataSource)[keyof typeof Methods.dataSource]
+  | (typeof Methods.credential)[keyof typeof Methods.credential]
 
 /** 合法模块名 */
 export type ModuleName = keyof typeof Methods
