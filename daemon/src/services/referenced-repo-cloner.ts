@@ -13,6 +13,7 @@
 import { existsSync } from 'node:fs'
 import type { DrizzleDb } from '../db/database'
 import { getRepo, type RepoRow } from '../db/repos'
+import { getDiskCapacityService } from '../resources/disk-capacity'
 import { taskReferencedRepoDir } from './task-paths'
 import { ensureTaskSubvolume } from './task-subvolume'
 import { cloneRepo } from './workdir'
@@ -93,6 +94,7 @@ export async function ensureReferencedRepo(
     }
   }
 
+  await getDiskCapacityService().assertCanCreate()
   await ensureTaskSubvolume(taskId)
   const targetDir = taskReferencedRepoDir(taskId, repoId)
 

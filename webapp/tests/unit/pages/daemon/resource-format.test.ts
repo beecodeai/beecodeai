@@ -42,6 +42,13 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
       psi: { memory: 'ok', io: 'ok' },
       limits: { cpu_cores: 11, memory_high_bytes: 1, memory_max_bytes: 2 },
     },
+    disk: {
+      status: 'ok',
+      path: '/data/tasks',
+      total_bytes: 100,
+      available_bytes: 80,
+      used_percent: 20,
+    },
     active_session_count: 0,
     sessions: [],
     ...over,
@@ -92,6 +99,22 @@ describe('deriveHealth', () => {
       }),
     )
     expect(h.level).toBe('busy')
+  })
+
+  it('磁盘 critical → critical', () => {
+    const h = deriveHealth(
+      makeResource({
+        disk: {
+          status: 'critical',
+          path: '/data/tasks',
+          total_bytes: 100,
+          available_bytes: 5,
+          used_percent: 95,
+        },
+      }),
+    )
+    expect(h.level).toBe('critical')
+    expect(h.text).toContain('磁盘')
   })
 
   it('一切正常 → ok', () => {

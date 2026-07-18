@@ -173,6 +173,15 @@ export function DaemonPage() {
                 value={`CPU ${formatCores(resource.guard.limits.cpu_cores)} 核 · 内存 ${formatBytes(resource.guard.limits.memory_high_bytes)}/${formatBytes(resource.guard.limits.memory_max_bytes)}`}
               />
               <InfoRow
+                icon={Server}
+                label="磁盘"
+                value={
+                  resource.disk.status === 'unavailable'
+                    ? `不可读取：${resource.disk.error}`
+                    : `${resource.disk.used_percent}% 已用 · 可用 ${formatBytes(resource.disk.available_bytes)}`
+                }
+              />
+              <InfoRow
                 icon={Layers}
                 label="活跃会话"
                 value={String(resource.active_session_count)}

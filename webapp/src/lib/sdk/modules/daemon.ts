@@ -104,6 +104,16 @@ export interface DaemonResourceHeavy {
   }
 }
 
+export type DiskCapacity =
+  | {
+      status: 'ok' | 'warning' | 'critical'
+      path: string
+      total_bytes: number
+      available_bytes: number
+      used_percent: number
+    }
+  | { status: 'unavailable'; path: string; error: string }
+
 export interface DaemonResource {
   /** 全局隔离是否生效 */
   isolation: IsolationStatus
@@ -122,6 +132,7 @@ export interface DaemonResource {
       memory_max_bytes: number
     }
   }
+  disk: DiskCapacity
   active_session_count: number
   sessions: DaemonResourceSession[]
   /** Heavy workload 资源状态 */

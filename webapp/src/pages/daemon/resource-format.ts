@@ -96,6 +96,13 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     }
   }
 
+  if (r.disk.status === 'unavailable') {
+    return { level: 'critical', text: `磁盘容量不可读取：${r.disk.error}` }
+  }
+  if (r.disk.status === 'critical') {
+    return { level: 'critical', text: `磁盘空间不足（已使用 ${r.disk.used_percent}%）` }
+  }
+
   const interrupted = r.sessions.filter((s) => s.breaker.state === 'interrupted').length
   const memCritical = r.guard.psi.memory === 'critical'
   const ioCritical = r.guard.psi.io === 'critical'
@@ -106,6 +113,10 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     if (memCritical) parts.push('内存高压')
     if (ioCritical) parts.push('IO 高压')
     return { level: 'critical', text: parts.join(' · ') }
+  }
+
+  if (r.disk.status === 'warning') {
+    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
   }
 
   const psiWarn = r.guard.psi.memory === 'warning' || r.guard.psi.io === 'warning'

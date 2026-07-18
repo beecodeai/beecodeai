@@ -5,6 +5,7 @@
  */
 
 import {
+  AlertTriangle,
   ArrowRight,
   Bot,
   Cpu,
@@ -21,7 +22,13 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
-import { clearDaemonUrl, disconnect, getDaemonUrl, onStatus } from '@/services/agent-client'
+import {
+  clearDaemonUrl,
+  disconnect,
+  getClient,
+  getDaemonUrl,
+  onStatus,
+} from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
 import { useProviderStore } from '@/services/provider-store'
@@ -43,6 +50,7 @@ export function Profile() {
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [daemonUrl] = useState(() => getDaemonUrl())
+  const [diskWarning, setDiskWarning] = useState(false)
 
   const modelCount = providers.filter((p) => p.env.ANTHROPIC_MODEL || p.env.OPENAI_MODEL).length
 
@@ -76,6 +84,32 @@ export function Profile() {
     }
   }, [connectionStatus, fetchProviders])
 
+  useEffect(() => {
+    if (connectionStatus !== 'connected') {
+      setDiskWarning(false)
+      return
+    }
+    let cancelled = false
+    const refreshDisk = () => {
+      const client = getClient()
+      if (!client) return
+      client.daemon
+        .resource()
+        .then((resource) => {
+          if (!cancelled) setDiskWarning(resource.disk.status !== 'ok')
+        })
+        .catch(() => {
+          if (!cancelled) setDiskWarning(true)
+        })
+    }
+    refreshDisk()
+    const timer = window.setInterval(refreshDisk, 60_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [connectionStatus])
+
   function handleSwitchDevice() {
     const confirmed = window.confirm('确定要更换设备吗？将断开当前连接。')
     if (!confirmed) return
@@ -102,6 +136,13 @@ export function Profile() {
           <div className="text-lg font-bold text-foreground">我的</div>
           <div className="flex items-center gap-1.5 mt-1 overflow-x-auto">
             <ConnectionDot status={connectionStatus} />
+            {diskWarning && (
+              <AlertTriangle
+                size={14}
+                className="shrink-0 text-destructive"
+                aria-label="磁盘空间异常"
+              />
+            )}
             <span className="text-sm text-muted-foreground shrink-0">
               {connectionStatus === 'connected' && '已连接'}
               {connectionStatus === 'connecting' && '连接中'}
