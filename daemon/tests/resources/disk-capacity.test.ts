@@ -26,6 +26,9 @@ describe('DiskCapacityService', () => {
       used_percent: 75,
       total_bytes: 4096000,
       available_bytes: 1024000,
+      used_bytes: 3072000,
+      warning_percent: 70,
+      block_percent: 95,
     })
   })
 

@@ -15,7 +15,6 @@ import { broadcastSessionCreated } from '../handlers/broadcast'
 import type { SessionRegistry } from '../session/registry'
 import { ensureAgentSessionStarted, prepareAndStartAgent } from './agent-session-starter'
 import { ensureSessionOpen } from './session-lifecycle'
-import { writeDiskCapacityWarning } from './system-comment'
 
 /** prepare 阶段错误上报回调：高层模块负责写 system comment，低层不感知 */
 type PrepareErrorReporter = (taskId: string, errors: string[]) => Promise<void>
@@ -91,7 +90,7 @@ export async function ensureAgentSessionsStarted(
       agentId,
       ensureSessionOpen,
       broadcastSessionCreated,
-      { onPrepareErrors: opts?.onPrepareErrors, onDiskWarning: writeDiskCapacityWarning },
+      { onPrepareErrors: opts?.onPrepareErrors },
     )
   }
 }

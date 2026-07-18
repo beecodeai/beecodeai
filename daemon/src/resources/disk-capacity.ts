@@ -16,6 +16,9 @@ export interface DiskCapacity {
   path: string
   total_bytes: number
   available_bytes: number
+  used_bytes: number
+  warning_percent: number
+  block_percent: number
   used_percent: number
 }
 
@@ -85,6 +88,9 @@ export function createDiskCapacityService(
         path,
         total_bytes: totalBytes,
         available_bytes: availableBytes,
+        used_bytes: totalBytes - availableBytes,
+        warning_percent: options.thresholds.warningPercent,
+        block_percent: options.thresholds.blockPercent,
         used_percent: usedPercent,
       }
     } catch (error) {

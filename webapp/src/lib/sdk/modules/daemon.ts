@@ -110,6 +110,9 @@ export type DiskCapacity =
       path: string
       total_bytes: number
       available_bytes: number
+      used_bytes: number
+      warning_percent: number
+      block_percent: number
       used_percent: number
     }
   | { status: 'unavailable'; path: string; error: string }

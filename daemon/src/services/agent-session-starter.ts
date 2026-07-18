@@ -14,7 +14,6 @@ import type { RepoRow } from '../db/repos'
 import { getRepo } from '../db/repos'
 import { createSession, listSessions, updateSessionWorkdir } from '../db/sessions'
 import { getTask } from '../db/tasks'
-import { getDiskCapacityService } from '../resources/disk-capacity'
 import type { SessionRegistry } from '../session/registry'
 import { collectTaskDataSourceIds } from './data-source-collection'
 import { materializeDataSources } from './data-source-materializer'
@@ -184,11 +183,7 @@ export async function ensureAgentSessionStarted(
     const { workdir: expandedPath } = prepareLocalPath(repo.local_path)
     workdir = expandedPath
   } else {
-    const disk = await getDiskCapacityService().assertCanCreate()
     workdir = await prepareWorkdir(agentId, taskId)
-    if (disk.status === 'warning' && opts?.onDiskWarning) {
-      await opts.onDiskWarning(taskId, disk.used_percent)
-    }
   }
 
   const session = createSession(db, {

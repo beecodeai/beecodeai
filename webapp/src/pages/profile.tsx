@@ -50,7 +50,7 @@ export function Profile() {
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [daemonUrl] = useState(() => getDaemonUrl())
-  const [diskWarning, setDiskWarning] = useState(false)
+  const [diskStatus, setDiskStatus] = useState<'warning' | 'critical' | 'unavailable' | null>(null)
 
   const modelCount = providers.filter((p) => p.env.ANTHROPIC_MODEL || p.env.OPENAI_MODEL).length
 
@@ -86,7 +86,7 @@ export function Profile() {
 
   useEffect(() => {
     if (connectionStatus !== 'connected') {
-      setDiskWarning(false)
+      setDiskStatus(null)
       return
     }
     let cancelled = false
@@ -96,10 +96,10 @@ export function Profile() {
       client.daemon
         .resource()
         .then((resource) => {
-          if (!cancelled) setDiskWarning(resource.disk.status !== 'ok')
+          if (!cancelled) setDiskStatus(resource.disk.status === 'ok' ? null : resource.disk.status)
         })
         .catch(() => {
-          if (!cancelled) setDiskWarning(true)
+          if (!cancelled) setDiskStatus('unavailable')
         })
     }
     refreshDisk()
@@ -136,12 +136,21 @@ export function Profile() {
           <div className="text-lg font-bold text-foreground">我的</div>
           <div className="flex items-center gap-1.5 mt-1 overflow-x-auto">
             <ConnectionDot status={connectionStatus} />
-            {diskWarning && (
-              <AlertTriangle
-                size={14}
-                className="shrink-0 text-destructive"
-                aria-label="磁盘空间异常"
-              />
+            {diskStatus && (
+              <button
+                type="button"
+                onClick={() => navigate('/daemon')}
+                className={
+                  diskStatus === 'warning'
+                    ? 'shrink-0 text-yellow-500'
+                    : 'shrink-0 text-destructive'
+                }
+                aria-label={
+                  diskStatus === 'warning' ? '磁盘空间紧张，打开系统页' : '磁盘空间异常，打开系统页'
+                }
+              >
+                <AlertTriangle size={14} />
+              </button>
             )}
             <span className="text-sm text-muted-foreground shrink-0">
               {connectionStatus === 'connected' && '已连接'}

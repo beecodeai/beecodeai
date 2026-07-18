@@ -48,6 +48,9 @@ const DiskCapacitySchema = z.discriminatedUnion('status', [
     path: z.string(),
     total_bytes: z.number(),
     available_bytes: z.number(),
+    used_bytes: z.number(),
+    warning_percent: z.number(),
+    block_percent: z.number(),
     used_percent: z.number(),
   }),
   z.object({
