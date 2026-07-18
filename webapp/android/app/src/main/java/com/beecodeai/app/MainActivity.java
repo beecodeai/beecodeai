@@ -7,6 +7,9 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Register custom plugins BEFORE super.onCreate()
+        registerPlugin(FileDownloadPlugin.class);
+
         super.onCreate(savedInstanceState);
 
         // Enable edge-to-edge mode (Google recommended API)

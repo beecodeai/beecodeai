@@ -8,6 +8,7 @@
  */
 
 import type { SystemBrowserOptions, WebViewOptions } from '@capacitor/inappbrowser'
+import { enqueueDownload, extractFilename } from '@/plugins/file-download'
 import { isCapacitor } from './platform'
 
 /** 缓存一次构造的 WebViewOptions（openInWebView 用） */
@@ -95,21 +96,24 @@ export async function openLink(url: string): Promise<void> {
 
 /**
  * 打开附件链接——按文件类型自动路由：
+ * - Office/zip/二进制 → Android DownloadManager 直接下载
  * - PDF/网页/图片 → openInWebView（内置 PDF.js，工具栏干净）
- * - 其他 → openInWebView
  */
 export async function openAttachment(url: string): Promise<void> {
   if (!url) return
 
   if (isCapacitor()) {
     try {
-      const { InAppBrowser } = await import('@capacitor/inappbrowser')
       if (needsSystemBrowser(url)) {
-        await InAppBrowser.openInSystemBrowser({
-          url,
-          options: await getSystemBrowserOptions(),
+        // Append download=1 to ensure daemon sends Content-Disposition: attachment
+        const dlUrl = new URL(url)
+        dlUrl.searchParams.set('download', '1')
+        await enqueueDownload({
+          url: dlUrl.toString(),
+          filename: extractFilename(url),
         })
       } else {
+        const { InAppBrowser } = await import('@capacitor/inappbrowser')
         await InAppBrowser.openInWebView({
           url,
           options: await getWebViewOptions(),

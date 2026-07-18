@@ -39,4 +39,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- DownloadManager needs WRITE_EXTERNAL_STORAGE on Android 8-9 (API 26-28).
+         On Android 10+ (API 29+), DownloadManager uses MediaStore and doesn't need this permission. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 </manifest>
