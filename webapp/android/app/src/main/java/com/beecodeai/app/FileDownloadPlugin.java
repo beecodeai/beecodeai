@@ -86,8 +86,13 @@ public class FileDownloadPlugin extends Plugin {
     private void openDownloadedFile(DownloadManager dm, long downloadId) {
         try {
             Uri uri = dm.getUriForDownloadedFile(downloadId);
+            // Use ContentResolver to get the actual MIME type for content:// URIs
+            String mimeType = getContext().getContentResolver().getType(uri);
+            if (mimeType == null) {
+                mimeType = getMimeTypeByExtension(uri.toString());
+            }
             Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(uri, getMimeType(uri.toString()));
+            intent.setDataAndType(uri, mimeType);
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             try {
                 getContext().startActivity(intent);
@@ -101,7 +106,8 @@ public class FileDownloadPlugin extends Plugin {
         }
     }
 
-    private String getMimeType(String fileName) {
+    /** Fallback: infer MIME type from file extension in URL string */
+    private String getMimeTypeByExtension(String fileName) {
         String extension = MimeTypeMap.getFileExtensionFromUrl(fileName);
         if (extension != null) {
             String mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
