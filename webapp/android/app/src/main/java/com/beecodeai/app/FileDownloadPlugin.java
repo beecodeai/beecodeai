@@ -56,8 +56,8 @@ public class FileDownloadPlugin extends Plugin {
                             result.put("status", "success");
                             call.resolve(result);
 
-                            // Open the downloaded file
-                            openDownloadedFile(localUri);
+                            // Open the downloaded file via content:// URI
+                            openDownloadedFile(dm, downloadId);
                         } else {
                             int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
                             JSObject result = new JSObject();
@@ -83,15 +83,20 @@ public class FileDownloadPlugin extends Plugin {
         }
     }
 
-    private void openDownloadedFile(String localUri) {
+    private void openDownloadedFile(DownloadManager dm, long downloadId) {
         try {
-            Uri uri = Uri.parse(localUri);
+            Uri uri = dm.getUriForDownloadedFile(downloadId);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(uri, getMimeType(uri.toString()));
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            getContext().startActivity(intent);
+            try {
+                getContext().startActivity(intent);
+            } catch (Exception e) {
+                // No app can handle this file type — show Toast as fallback
+                Toast.makeText(getContext(), "已下载到 Downloads 文件夹", Toast.LENGTH_LONG).show();
+            }
         } catch (Exception e) {
-            android.util.Log.e("FileDownload", "Failed to open file: " + e.getMessage());
+            android.util.Log.e("FileDownload", "Failed to get download URI: " + e.getMessage());
             Toast.makeText(getContext(), "已下载到 Downloads 文件夹", Toast.LENGTH_LONG).show();
         }
     }
