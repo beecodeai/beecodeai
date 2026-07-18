@@ -19,6 +19,11 @@ export interface DaemonInfo {
   uptime: number
   pid: number
   nodeVersion: string
+  system: {
+    cpuCores: number
+    memoryTotalBytes: number
+    diskTotalBytes: number | null
+  }
   runtimeInfos: RuntimeInfo[]
   totalAgents: number
   totalProviders: number

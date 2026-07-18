@@ -11,6 +11,7 @@
 
 import {
   AlertCircle,
+  AlertTriangle,
   Bot,
   Check,
   ChevronDown,
@@ -39,12 +40,13 @@ import {
 } from '@/components/ui/drawer'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { ConnectionStatus } from '@/lib/sdk'
-import { onStatus } from '@/services/agent-client'
+import { getClient, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
+import { deriveHealth, type HealthStatus } from '../daemon/resource-format'
 
 // ---------------------------------------------------------------------------
 // SetupGuide — 新用户引导（没有项目或 Agent 时显示）
@@ -161,6 +163,7 @@ export function TaskList() {
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
+  const [systemHealth, setSystemHealth] = useState<HealthStatus | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [triggeringTaskId, setTriggeringTaskId] = useState<string | null>(null)
   const [showErrorDetail, setShowErrorDetail] = useState(false)
@@ -180,6 +183,32 @@ export function TaskList() {
     })
     return unsub
   }, [])
+
+  useEffect(() => {
+    if (connectionStatus !== 'connected') {
+      setSystemHealth(null)
+      return
+    }
+    let cancelled = false
+    const refreshSystemHealth = () => {
+      const client = getClient()
+      if (!client) return
+      client.daemon
+        .resource()
+        .then((resource) => {
+          if (!cancelled) setSystemHealth(deriveHealth(resource))
+        })
+        .catch(() => {
+          if (!cancelled) setSystemHealth({ level: 'critical', text: '系统资源状态不可读取' })
+        })
+    }
+    refreshSystemHealth()
+    const timer = window.setInterval(refreshSystemHealth, 60_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [connectionStatus])
 
   const tasks = useTaskStore((s) => s.tasks)
   // 订阅 eventLogs 变化，确保评论更新时 Comment Preview 重算
@@ -322,6 +351,16 @@ ${errorDetail || '无详细信息'}`
               </DrawerContent>
             </Drawer>
             <ConnectionStatusText status={connectionStatus} />
+            {systemHealth && systemHealth.level !== 'ok' && (
+              <button
+                type="button"
+                onClick={() => navigate('/daemon')}
+                className={systemHealth.level === 'busy' ? 'text-yellow-500' : 'text-destructive'}
+                aria-label={`${systemHealth.text}，打开系统页`}
+              >
+                <AlertTriangle size={14} />
+              </button>
+            )}
           </div>
           {canCreateTask && (
             <Button

@@ -273,12 +273,22 @@ export function DaemonPage() {
                     <InfoRow icon={Terminal} label="PID" value={String(daemonInfo.pid)} />
                     <InfoRow icon={Terminal} label="Node.js" value={daemonInfo.nodeVersion} />
                     <InfoRow
+                      icon={Cpu}
+                      label="CPU 总量"
+                      value={`${daemonInfo.system.cpuCores} 核`}
+                    />
+                    <InfoRow
                       icon={Server}
-                      label="磁盘容量"
+                      label="内存总量"
+                      value={formatBytes(daemonInfo.system.memoryTotalBytes)}
+                    />
+                    <InfoRow
+                      icon={Server}
+                      label="磁盘总量"
                       value={
-                        resource.disk.status === 'unavailable'
-                          ? `不可读取：${resource.disk.error}`
-                          : `${formatBytes(resource.disk.used_bytes)}/${formatBytes(resource.disk.total_bytes)}（${resource.disk.used_percent}%）· 可用 ${formatBytes(resource.disk.available_bytes)}`
+                        daemonInfo.system.diskTotalBytes === null
+                          ? '不可读取'
+                          : formatBytes(daemonInfo.system.diskTotalBytes)
                       }
                     />
                     {daemonInfo.runtimeInfos

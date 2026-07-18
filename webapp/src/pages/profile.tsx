@@ -5,7 +5,6 @@
  */
 
 import {
-  AlertTriangle,
   ArrowRight,
   Bot,
   Cpu,
@@ -22,19 +21,12 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
-import {
-  clearDaemonUrl,
-  disconnect,
-  getClient,
-  getDaemonUrl,
-  onStatus,
-} from '@/services/agent-client'
+import { clearDaemonUrl, disconnect, getDaemonUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useStageStore } from '@/services/stage-store'
-import { deriveHealth, type HealthStatus } from './daemon/resource-format'
 
 export function Profile() {
   const navigate = useNavigate()
@@ -51,7 +43,6 @@ export function Profile() {
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [daemonUrl] = useState(() => getDaemonUrl())
-  const [systemHealth, setSystemHealth] = useState<HealthStatus | null>(null)
 
   const modelCount = providers.filter((p) => p.env.ANTHROPIC_MODEL || p.env.OPENAI_MODEL).length
 
@@ -85,32 +76,6 @@ export function Profile() {
     }
   }, [connectionStatus, fetchProviders])
 
-  useEffect(() => {
-    if (connectionStatus !== 'connected') {
-      setSystemHealth(null)
-      return
-    }
-    let cancelled = false
-    const refreshSystemHealth = () => {
-      const client = getClient()
-      if (!client) return
-      client.daemon
-        .resource()
-        .then((resource) => {
-          if (!cancelled) setSystemHealth(deriveHealth(resource))
-        })
-        .catch(() => {
-          if (!cancelled) setSystemHealth({ level: 'critical', text: '系统资源状态不可读取' })
-        })
-    }
-    refreshSystemHealth()
-    const timer = window.setInterval(refreshSystemHealth, 60_000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [connectionStatus])
-
   function handleSwitchDevice() {
     const confirmed = window.confirm('确定要更换设备吗？将断开当前连接。')
     if (!confirmed) return
@@ -137,20 +102,6 @@ export function Profile() {
           <div className="text-lg font-bold text-foreground">我的</div>
           <div className="flex items-center gap-1.5 mt-1 overflow-x-auto">
             <ConnectionDot status={connectionStatus} />
-            {systemHealth && systemHealth.level !== 'ok' && (
-              <button
-                type="button"
-                onClick={() => navigate('/daemon')}
-                className={
-                  systemHealth.level === 'busy'
-                    ? 'shrink-0 text-yellow-500'
-                    : 'shrink-0 text-destructive'
-                }
-                aria-label={`${systemHealth.text}，打开系统页`}
-              >
-                <AlertTriangle size={14} />
-              </button>
-            )}
             <span className="text-sm text-muted-foreground shrink-0">
               {connectionStatus === 'connected' && '已连接'}
               {connectionStatus === 'connecting' && '连接中'}
