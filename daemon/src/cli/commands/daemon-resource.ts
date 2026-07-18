@@ -43,6 +43,13 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
     console.log(`降级原因: ${data.fallback_reason}`)
   }
   console.log(`PSI 健康: memory=${data.guard.psi.memory}, io=${data.guard.psi.io}`)
+  if (data.disk.status === 'unavailable') {
+    console.log(`磁盘: unavailable (${data.disk.error})`)
+  } else {
+    console.log(
+      `磁盘: ${data.disk.status} ${data.disk.used_percent}% · ${formatMemBytes(data.disk.available_bytes)} 可用 / ${formatMemBytes(data.disk.total_bytes)} 总量`,
+    )
+  }
   console.log(
     `限额: CPU=${data.guard.limits.cpu_cores}核, 内存=${formatMemBytes(data.guard.limits.memory_high_bytes)}(high) / ${formatMemBytes(data.guard.limits.memory_max_bytes)}(max)`,
   )
