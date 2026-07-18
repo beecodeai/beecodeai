@@ -18,7 +18,7 @@ import {
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { calculateNextRunAt } from '../services/recurring-rule'
-import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
+import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
 import { handleTaskEventSync, listTaskEvents } from './task-event'
 import { computeInitialNextRunAt } from './task-recurring'
@@ -76,7 +76,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
       recurring_agent_ids: params.recurring_agent_ids,
       next_run_at: computeInitialNextRunAt(params.recurrence_rule ?? null, params.dtstart),
       // 从 description 解析资源 mention 并直接投影到新任务字段
-      data_source_ids: params.description ? extractMentionedDataSourceIds(params.description) : [],
+      credential_ids: params.description ? extractMentionedCredentialIds(params.description) : [],
       referenced_repo_ids: params.description ? extractMentionedRepoIds(params.description) : [],
     })
 
@@ -131,10 +131,10 @@ export const handleTaskUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.description !== undefined) {
     directUpdates.description = params.description
     // 增量合并：从新 description 中提取 mention 并与已有字段合并（去重）
-    const newDsIds = extractMentionedDataSourceIds(params.description)
+    const newDsIds = extractMentionedCredentialIds(params.description)
     const newRepoIds = extractMentionedRepoIds(params.description)
     if (newDsIds.length > 0) {
-      directUpdates.dataSourceIds = [...new Set([...task.data_source_ids, ...newDsIds])]
+      directUpdates.credentialIds = [...new Set([...task.credential_ids, ...newDsIds])]
     }
     if (newRepoIds.length > 0) {
       directUpdates.referencedRepoIds = [...new Set([...task.referenced_repo_ids, ...newRepoIds])]

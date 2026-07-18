@@ -269,7 +269,7 @@ export function TaskInputBar({
             attachments={attachments}
             onAttachmentsChange={handleAttachmentsChange}
             disabled={sending}
-            allowedCategories={['agent', 'data-source', 'repo']}
+            allowedCategories={['agent', 'credential', 'repo']}
             repoId={repoId}
             onTriggerMention={() => setMentionPickerOpen(true)}
             onUploadingChange={handleUploadingChange}

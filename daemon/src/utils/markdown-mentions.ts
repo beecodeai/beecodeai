@@ -4,7 +4,7 @@
  * 支持的 mention 格式（Markdown 链接）：
  * - Agent:       `[@agent_id](mention://agent/agent_id)`
  * - Task:        `[#task_id](mention://task/task_id)`
- * - DataSource:  `[@名称](mention://data-source/id)`
+ * - Credential:  `[@名称](mention://credential/id)`
  * - Repo:        `[@repo_id](mention://repo/repo_id)`
  *
  * 使用 marked lexer 解析 markdown AST，用官方 walkTokens 遍历提取 link tokens。
@@ -24,7 +24,7 @@ export interface MentionedTasks {
 export interface ExtractedMentions {
   agent_ids: string[]
   task_ids: string[]
-  data_source_ids: string[]
+  credential_ids: string[]
   repo_ids: string[]
 }
 
@@ -42,12 +42,12 @@ export const EXCLUDED_MENTION_AGENT_IDS: ReadonlySet<string> = new Set(['boss'])
  * @returns 提取到的 agent_ids 和 task_ids（已去重）
  */
 export function extractMentions(content: string): ExtractedMentions {
-  if (!content) return { agent_ids: [], task_ids: [], data_source_ids: [], repo_ids: [] }
+  if (!content) return { agent_ids: [], task_ids: [], credential_ids: [], repo_ids: [] }
 
   const tokens = lexer(content)
   const agentIds = new Set<string>()
   const taskIds = new Set<string>()
-  const dataSourceIds = new Set<string>()
+  const credentialIds = new Set<string>()
   const repoIds = new Set<string>()
 
   walkTokens(tokens, (token) => {
@@ -56,7 +56,7 @@ export function extractMentions(content: string): ExtractedMentions {
       if (parsed) {
         if (parsed.kind === 'agent') agentIds.add(parsed.id)
         if (parsed.kind === 'task') taskIds.add(parsed.id)
-        if (parsed.kind === 'data-source') dataSourceIds.add(parsed.id)
+        if (parsed.kind === 'credential') credentialIds.add(parsed.id)
         if (parsed.kind === 'repo') repoIds.add(parsed.id)
       }
     }
@@ -65,7 +65,7 @@ export function extractMentions(content: string): ExtractedMentions {
   return {
     agent_ids: [...agentIds],
     task_ids: [...taskIds],
-    data_source_ids: [...dataSourceIds],
+    credential_ids: [...credentialIds],
     repo_ids: [...repoIds],
   }
 }
@@ -87,10 +87,10 @@ export function extractMentionedTaskIds(content: string): string[] {
 }
 
 /**
- * 仅提取 data source IDs（便捷方法）
+ * 仅提取 credential IDs（便捷方法）
  */
-export function extractMentionedDataSourceIds(content: string): string[] {
-  return extractMentions(content).data_source_ids
+export function extractMentionedCredentialIds(content: string): string[] {
+  return extractMentions(content).credential_ids
 }
 
 /**
@@ -103,11 +103,11 @@ export function extractMentionedRepoIds(content: string): string[] {
 /**
  * 解析 mention:// 协议 URL
  *
- * 格式：mention://agent/{id} 或 mention://task/{id} 或 mention://data-source/{id} 或 mention://repo/{id}
+ * 格式：mention://agent/{id} 或 mention://task/{id} 或 mention://credential/{id} 或 mention://repo/{id}
  */
 function parseMentionUrl(
   href: string,
-): { kind: 'agent' | 'task' | 'data-source' | 'repo'; id: string } | null {
+): { kind: 'agent' | 'task' | 'credential' | 'repo'; id: string } | null {
   if (!href.startsWith('mention://')) return null
 
   const rest = href.slice('mention://'.length)
@@ -121,7 +121,7 @@ function parseMentionUrl(
 
   if (kind === 'agent') return { kind: 'agent', id }
   if (kind === 'task') return { kind: 'task', id }
-  if (kind === 'data-source') return { kind: 'data-source', id }
+  if (kind === 'credential') return { kind: 'credential', id }
   if (kind === 'repo') return { kind: 'repo', id }
   return null
 }

@@ -63,8 +63,8 @@ export const RepoCreateParamsSchema = z.object({
   subdirectory: SubdirectoryFieldSchema,
   local_path: LocalPathFieldSchema,
   allow_init_script: z.boolean().optional(),
-  /** 关联的数据源 ID 列表 */
-  data_source_ids: z.array(z.string()).optional(),
+  /** 关联的凭据 ID 列表 */
+  credential_ids: z.array(z.string()).optional(),
 })
 export type RepoCreateParams = z.infer<typeof RepoCreateParamsSchema>
 
@@ -77,8 +77,8 @@ export const RepoUpdateParamsSchema = z.object({
   subdirectory: SubdirectoryFieldSchema,
   local_path: LocalPathFieldSchema,
   allow_init_script: z.boolean().optional(),
-  /** 关联的数据源 ID 列表 */
-  data_source_ids: z.array(z.string()).optional(),
+  /** 关联的凭据 ID 列表 */
+  credential_ids: z.array(z.string()).optional(),
 })
 export type RepoUpdateParams = z.infer<typeof RepoUpdateParamsSchema>
 

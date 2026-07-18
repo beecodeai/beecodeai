@@ -2,7 +2,7 @@
  * task-paths 单元测试
  *
  * 覆盖：
- * - 正向路径构造（taskRoot / taskWorkdir / taskSessionsDir / taskDataSourcesDir / taskDataSourceEnv）
+ * - 正向路径构造（taskRoot / taskWorkdir / taskSessionsDir / taskCredentialsDir / taskCredentialEnv）
  * - 反向 CWD 解析（parseTaskWorkdirCwd，只认完整 workdir 形态）
  * - 安全闸门（非法 id 拒绝：空、含分隔符、含 . / .. 段）
  *
@@ -37,14 +37,14 @@ describe('task-paths 正向构造', () => {
     expect(paths.taskSessionsDir('t1')).toBe(`${dir}/tasks/t1/sessions`)
   })
 
-  it('taskDataSourcesDir 返回 tasks/{taskId}/data-sources（连字符）', async () => {
+  it('taskCredentialsDir 返回 tasks/{taskId}/credentials（连字符）', async () => {
     const { paths, dir } = await load()
-    expect(paths.taskDataSourcesDir('t1')).toBe(`${dir}/tasks/t1/data-sources`)
+    expect(paths.taskCredentialsDir('t1')).toBe(`${dir}/tasks/t1/credentials`)
   })
 
-  it('taskDataSourceEnv 返回 tasks/{taskId}/data-sources/{id}.env', async () => {
+  it('taskCredentialEnv 返回 tasks/{taskId}/credentials/{id}.env', async () => {
     const { paths, dir } = await load()
-    expect(paths.taskDataSourceEnv('t1', 'ds1')).toBe(`${dir}/tasks/t1/data-sources/ds1.env`)
+    expect(paths.taskCredentialEnv('t1', 'ds1')).toBe(`${dir}/tasks/t1/credentials/ds1.env`)
   })
 
   it('taskReferencedReposDir 返回 tasks/{taskId}/referenced-repos', async () => {
@@ -76,11 +76,11 @@ describe('task-paths 安全闸门（非法 id 抛错）', () => {
     }
   })
 
-  it('taskDataSourceEnv 拒绝非法 id', async () => {
+  it('taskCredentialEnv 拒绝非法 id', async () => {
     const { paths } = await load()
     for (const id of bad) {
-      expect(() => paths.taskDataSourceEnv(id, 'ds1')).toThrow()
-      expect(() => paths.taskDataSourceEnv('t1', id)).toThrow()
+      expect(() => paths.taskCredentialEnv(id, 'ds1')).toThrow()
+      expect(() => paths.taskCredentialEnv('t1', id)).toThrow()
     }
   })
 
@@ -123,9 +123,9 @@ describe('parseTaskWorkdirCwd 反向解析（只认完整 workdir 形态）', ()
     expect(paths.parseTaskWorkdirCwd('/')).toBeNull()
   })
 
-  it('data-sources / sessions 子路径不被误判为 agent workdir', async () => {
+  it('credentials / sessions 子路径不被误判为 agent workdir', async () => {
     const { paths, dir } = await load()
-    expect(paths.parseTaskWorkdirCwd(`${dir}/tasks/task-123/data-sources`)).toBeNull()
+    expect(paths.parseTaskWorkdirCwd(`${dir}/tasks/task-123/credentials`)).toBeNull()
     expect(paths.parseTaskWorkdirCwd(`${dir}/tasks/task-123/sessions`)).toBeNull()
   })
 

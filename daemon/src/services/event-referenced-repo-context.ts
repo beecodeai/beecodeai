@@ -6,7 +6,7 @@
  * - 从事件 content 提取 repo mention 并拼接对应节点（buildReferencedRepoNodes）
  *
  * 注入点：formatBatch（在 event-formatter.ts 中编排）。
- * 模式与 event-data-source-context.ts 完全对齐。
+ * 模式与 event-credential-context.ts 完全对齐。
  */
 
 import { existsSync } from 'node:fs'

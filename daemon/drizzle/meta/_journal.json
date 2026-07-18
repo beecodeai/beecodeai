@@ -225,6 +225,13 @@
       "when": 1784033746752,
       "tag": "0031_ancient_stick",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1784360379329,
+      "tag": "0032_condemned_meggan",
+      "breakpoints": true
     }
   ]
 }

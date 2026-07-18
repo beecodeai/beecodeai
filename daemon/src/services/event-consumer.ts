@@ -21,15 +21,15 @@
  */
 
 import { existsSync } from 'node:fs'
-import { getDataSource } from '../db/data-sources'
+import { getCredential } from '../db/credentials'
 import { getDatabase } from '../db/database'
 import { getRepo } from '../db/repos'
 import { getLastConsumedEventId, updateConsumedEventId } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
-import { extractMentionedDataSourceIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
-import { type DataSourceContextMap, formatDataSourceContext } from './event-data-source-context'
+import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
+import { type CredentialContextMap, formatCredentialContext } from './event-credential-context'
 import { buildFirstPrompt, type FirstPromptContext } from './event-first-prompt'
 import { formatBatch } from './event-formatter'
 import {
@@ -70,25 +70,25 @@ function shouldFilterSelfEcho(
 }
 
 /**
- * 从一批事件中提取所有 data-source mention，构建 DataSourceContextMap。
- * 每个 data source 的节点只生成一次（去重）。
+ * 从一批事件中提取所有 credential mention，构建 CredentialContextMap。
+ * 每个 credential 的节点只生成一次（去重）。
  */
-function buildDataSourceContextMap(events: TaskEvent[], taskId: string): DataSourceContextMap {
+function buildCredentialContextMap(events: TaskEvent[], taskId: string): CredentialContextMap {
   const db = getDatabase()
   const dsIds = new Set<string>()
   for (const event of events) {
     const content = (event as { content?: string }).content
     if (content) {
-      for (const id of extractMentionedDataSourceIds(content)) {
+      for (const id of extractMentionedCredentialIds(content)) {
         dsIds.add(id)
       }
     }
   }
-  const map: DataSourceContextMap = {}
+  const map: CredentialContextMap = {}
   for (const id of dsIds) {
-    const ds = getDataSource(db, id)
+    const ds = getCredential(db, id)
     if (ds) {
-      map[id] = formatDataSourceContext({
+      map[id] = formatCredentialContext({
         id: ds.id,
         name: ds.name,
         instructions: ds.instructions,
@@ -253,7 +253,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
     let prompt: string
     if (filtered.length > 0) {
       const taskId = firstPromptContext.task.id
-      const dsContexts = buildDataSourceContextMap(filtered, taskId)
+      const dsContexts = buildCredentialContextMap(filtered, taskId)
       const repoContexts = buildReferencedRepoContextMap(filtered, taskId)
       if (!hasDeliveredFirst) {
         hasDeliveredFirst = true

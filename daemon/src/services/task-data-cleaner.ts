@@ -3,7 +3,7 @@
  *
  * 架构（仿 recurring-scheduler）：
  * - 真值在 DB：扫描 status='closed' 且 closed_at + TTL < now 的任务。
- * - 到期即删除整个 tasks/{taskId}（workdirs + data-sources + sessions）。
+ * - 到期即删除整个 tasks/{taskId}（workdirs + credentials + sessions）。
  * - close/reopen/recurring 滚动都不再即时清理，清理只由本模块负责。
  *
  * 安全：

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   EXCLUDED_MENTION_AGENT_IDS,
   extractMentionedAgentIds,
-  extractMentionedDataSourceIds,
+  extractMentionedCredentialIds,
   extractMentionedRepoIds,
   extractMentionedTaskIds,
   extractMentions,
@@ -37,7 +37,7 @@ describe('extractMentions', () => {
     expect(extractMentions('')).toEqual({
       agent_ids: [],
       task_ids: [],
-      data_source_ids: [],
+      credential_ids: [],
       repo_ids: [],
     })
   })
@@ -47,7 +47,7 @@ describe('extractMentions', () => {
     expect(extractMentions(content)).toEqual({
       agent_ids: [],
       task_ids: [],
-      data_source_ids: [],
+      credential_ids: [],
       repo_ids: [],
     })
   })
@@ -64,7 +64,7 @@ describe('extractMentions', () => {
     expect(extractMentions(content)).toEqual({
       agent_ids: [],
       task_ids: [],
-      data_source_ids: [],
+      credential_ids: [],
       repo_ids: [],
     })
   })
@@ -74,7 +74,7 @@ describe('extractMentions', () => {
     expect(extractMentions(content)).toEqual({
       agent_ids: [],
       task_ids: [],
-      data_source_ids: [],
+      credential_ids: [],
       repo_ids: [],
     })
   })
@@ -130,7 +130,7 @@ describe('extractMentions', () => {
     expect(extractMentions(content)).toEqual({
       agent_ids: [],
       task_ids: [],
-      data_source_ids: [],
+      credential_ids: [],
       repo_ids: [],
     })
   })
@@ -140,7 +140,7 @@ describe('extractMentions', () => {
     expect(extractMentions(content)).toEqual({
       agent_ids: [],
       task_ids: [],
-      data_source_ids: [],
+      credential_ids: [],
       repo_ids: [],
     })
   })
@@ -170,16 +170,16 @@ describe('extractMentionedTaskIds', () => {
   })
 })
 
-describe('extractMentionedDataSourceIds', () => {
-  it('returns data source ids from mentions', () => {
+describe('extractMentionedCredentialIds', () => {
+  it('returns credential ids from mentions', () => {
     const content =
-      '用 [@生产数据库](mention://data-source/prod-db) 和 [@测试库](mention://data-source/test-db) 分析'
-    expect(extractMentionedDataSourceIds(content)).toEqual(['prod-db', 'test-db'])
+      '用 [🔑 生产数据库](mention://credential/prod-db) 和 [🔑 测试库](mention://credential/test-db) 分析'
+    expect(extractMentionedCredentialIds(content)).toEqual(['prod-db', 'test-db'])
   })
 
-  it('returns empty array when no data-source mentioned', () => {
+  it('returns empty array when no credential mentioned', () => {
     const content = '[@agent](mention://agent/agent) [#task](mention://task/task)'
-    expect(extractMentionedDataSourceIds(content)).toEqual([])
+    expect(extractMentionedCredentialIds(content)).toEqual([])
   })
 })
 
@@ -202,12 +202,12 @@ describe('extractMentionedRepoIds', () => {
 
   it('extracts mentions from full extractMentions result', () => {
     const content =
-      '[@agent](mention://agent/agent) [@repo](mention://repo/repo) [#task](mention://task/task) [@ds](mention://data-source/ds)'
+      '[@agent](mention://agent/agent) [@repo](mention://repo/repo) [#task](mention://task/task) [@ds](mention://credential/ds)'
     const result = extractMentions(content)
     expect(result.agent_ids).toEqual(['agent'])
     expect(result.repo_ids).toEqual(['repo'])
     expect(result.task_ids).toEqual(['task'])
-    expect(result.data_source_ids).toEqual(['ds'])
+    expect(result.credential_ids).toEqual(['ds'])
   })
 })
 

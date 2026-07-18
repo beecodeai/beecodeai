@@ -8,7 +8,7 @@
  * - 图片/文件上传按钮 + 隐藏 input
  * - 附件预览区（图片缩略图 + 文件类型图标，可删除）
  * - 拖放上传 / 粘贴图片上传
- * - 数据源 Picker（自包含）
+ * - 凭据 Picker（自包含）
  * - children slot 用于右侧操作按钮（如 Send）
  */
 
@@ -19,7 +19,7 @@ import { MentionEditor, type MentionEditorRef } from '@/components/mention-edito
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
 import type { RepoResponse } from '@/lib/schemas/repos-rest.js'
-import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
+import type { CredentialResponse } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
@@ -42,7 +42,7 @@ export interface TaskMessageEditorProps {
   /** Disable editor and buttons */
   disabled?: boolean
   /** Restrict mention categories. undefined = allow all. */
-  allowedCategories?: ('agent' | 'data-source' | 'repo')[]
+  allowedCategories?: ('agent' | 'credential' | 'repo')[]
   /** Current task's repo ID — used to gray out in picker */
   repoId?: string
   /** Rendered on the right side of the action bar (e.g., Send button) */
@@ -88,20 +88,20 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       },
       [onUploadingChange],
     )
-    const [dataSourcePickerOpen, setDataSourcePickerOpen] = useState(false)
-    const [dataSources, setDataSources] = useState<DataSourceResponse[]>([])
+    const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
+    const [credentials, setCredentials] = useState<CredentialResponse[]>([])
 
     // ── Drag state ──
     const [isDragging, setIsDragging] = useState(false)
     const dragCounterRef = useRef(0)
 
-    // Fetch data sources
+    // Fetch credentials
     useEffect(() => {
       const client = getClient()
       if (!client) return
-      client.dataSource
+      client.credential
         .list()
-        .then(setDataSources)
+        .then(setCredentials)
         .catch(() => {
           // Ignore errors
         })
@@ -112,7 +112,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const [repoPickerOpen, setRepoPickerOpen] = useState(false)
     const [repos, setRepos] = useState<RepoResponse[]>([])
 
-    // Fetch repos (unconditional like data source; allowedCategories only
+    // Fetch repos (unconditional like credential; allowedCategories only
     // controls whether mentions are rendered as chips vs plain text)
     useEffect(() => {
       const client = getClient()
@@ -316,16 +316,16 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       [disabled, uploading, uploadFiles, onAttachmentsChange, setUploadingState],
     )
 
-    // ── Data Source Picker ──
+    // ── Credential Picker ──
 
-    const dataSourcePickerItems: PickerItem[] = dataSources.map((ds) => ({
+    const credentialPickerItems: PickerItem[] = credentials.map((ds) => ({
       id: ds.id,
       label: ds.name,
       subtitle: ds.description || undefined,
     }))
 
-    const handleDataSourcePick = useCallback((item: PickerItem) => {
-      editorRef.current?.insertDataSourceMention(item.id, item.label)
+    const handleCredentialPick = useCallback((item: PickerItem) => {
+      editorRef.current?.insertCredentialMention(item.id, item.label)
     }, [])
 
     // ── Repo Picker ──
@@ -468,10 +468,10 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             </button>
             <button
               type="button"
-              onClick={() => setDataSourcePickerOpen(true)}
+              onClick={() => setCredentialPickerOpen(true)}
               disabled={actionDisabled}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-              title="引用数据源"
+              title="引用凭据"
             >
               <KeyRound size={20} />
             </button>
@@ -488,14 +488,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           {children}
         </div>
 
-        {/* Data Source Picker */}
+        {/* Credential Picker */}
         <PickerModal
-          visible={dataSourcePickerOpen}
-          title="引用数据源"
-          items={dataSourcePickerItems}
-          onSelect={handleDataSourcePick}
-          onClose={() => setDataSourcePickerOpen(false)}
-          emptyText="暂无数据源"
+          visible={credentialPickerOpen}
+          title="引用凭据"
+          items={credentialPickerItems}
+          onSelect={handleCredentialPick}
+          onClose={() => setCredentialPickerOpen(false)}
+          emptyText="暂无凭据"
         />
 
         {/* Repo Picker */}

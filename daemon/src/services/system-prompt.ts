@@ -211,7 +211,7 @@ ${repoSection}
 - \`beecodeai stage list|get|create|update\` — Stage 管理
 - \`beecodeai upload --file <path> --json\` — 上传文件
 - \`beecodeai agent list|get|create|update|self-test\` — Agent 管理
-- \`beecodeai data-source list|get|create|update\` — Data Source 管理
+- \`beecodeai credential list|get|create|update\` — Credential 管理
 - \`beecodeai model-provider list|get|create|update\` — 模型供应商管理
 - \`beecodeai collection list|get|create|update\` — 清单管理
 - \`beecodeai runtime list-models --runtime-type <type>\` — Runtime 内置模型

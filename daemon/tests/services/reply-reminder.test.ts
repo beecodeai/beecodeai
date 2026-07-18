@@ -328,7 +328,7 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
           is_recurring: false,
           recurrence_rule: null,
         },
-        repoDataSourceIds: [],
+        repoCredentialIds: [],
         isResume: false,
       },
     })
@@ -403,7 +403,7 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
           is_recurring: false,
           recurrence_rule: null,
         },
-        repoDataSourceIds: [],
+        repoCredentialIds: [],
         isResume: false,
       },
     })
@@ -464,7 +464,7 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
           is_recurring: false,
           recurrence_rule: null,
         },
-        repoDataSourceIds: [],
+        repoCredentialIds: [],
         isResume: false,
       },
     })
@@ -527,7 +527,7 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
           is_recurring: false,
           recurrence_rule: null,
         },
-        repoDataSourceIds: [],
+        repoCredentialIds: [],
         isResume: false,
       },
     })

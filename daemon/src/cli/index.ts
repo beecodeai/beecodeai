@@ -16,8 +16,8 @@ import { registerAgentCommands } from './commands/agent'
 import { registerCollectionCommands } from './commands/collection'
 import { registerCommentCommands } from './commands/comment'
 import { registerConfigCommands } from './commands/config'
+import { registerCredentialCommands } from './commands/credential'
 import { registerDaemonCommands } from './commands/daemon'
-import { registerDataSourceCommands } from './commands/data-source'
 import { registerHeavyCommands } from './commands/heavy'
 import { registerInternalCommands } from './commands/internal'
 import { registerModelProviderCommands } from './commands/model-provider'
@@ -46,7 +46,7 @@ registerStageCommands(program)
 registerSessionCommands(program)
 registerUploadCommands(program)
 registerConfigCommands(program)
-registerDataSourceCommands(program)
+registerCredentialCommands(program)
 registerHeavyCommands(program)
 registerModelProviderCommands(program)
 registerCollectionCommands(program)

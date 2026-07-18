@@ -18,10 +18,10 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
  *
  * 默认 Mention 只声明 id + label，category 在 ProseMirror 的 JSON ↔ Node
  * 转换中会被丢弃。serializeToMarkdown 依赖它区分 mention://agent vs
- * mention://data-source，丢失后 fallback 为 'agent'，导致数据源引用变成
- * agent 引用——表现在后端：extractMentionedDataSourceIds 永远找不到任何
- * 数据源引用；handleCommentCreate 不调用 materializeDataSources，Agent
- * 上下文里不出现 <data-source> 节点，数据源完全不可见。
+ * mention://credential，丢失后 fallback 为 'agent'，导致凭据引用变成
+ * agent 引用——表现在后端：extractMentionedCredentialIds 永远找不到任何
+ * 凭据引用；handleCommentCreate 不调用 materializeCredentials，Agent
+ * 上下文里不出现 <credential> 节点，凭据完全不可见。
  */
 export const CustomMention = Mention.extend({
   addAttributes() {
@@ -58,14 +58,14 @@ export interface MentionEditorProps {
    * Categories not in the list are preserved as plain markdown text.
    * When undefined, all categories are allowed (backward-compatible).
    */
-  allowedCategories?: ('agent' | 'data-source' | 'repo')[]
+  allowedCategories?: ('agent' | 'credential' | 'repo')[]
 }
 
 export interface MentionEditorRef {
   /** Insert an agent mention chip at the current cursor position */
   insertMention: (agentId: string) => void
-  /** Insert a data source mention chip at the current cursor position */
-  insertDataSourceMention: (dataSourceId: string, label?: string) => void
+  /** Insert a credential mention chip at the current cursor position */
+  insertCredentialMention: (credentialId: string, label?: string) => void
   /** Insert a repo mention chip at the current cursor position */
   insertRepoMention: (repoId: string) => void
   /** Set content programmatically */
@@ -100,7 +100,7 @@ export function serializeToMarkdown(json: TipTapJSON): string {
         const label = node.attrs?.label || node.attrs?.id || ''
         if (category === 'agent') {
           parts.push(`[@${label}](${url})`)
-        } else if (category === 'data-source') {
+        } else if (category === 'credential') {
           parts.push(`[🔑 ${label}](${url})`)
         } else if (category === 'repo') {
           parts.push(`[📚 ${label}](${url})`)
@@ -126,10 +126,10 @@ export function serializeToMarkdown(json: TipTapJSON): string {
 /** Parse markdown with mention syntax to TipTap JSON */
 export function parseMarkdownToNodes(
   text: string,
-  allowedCategories?: ('agent' | 'data-source' | 'repo')[],
+  allowedCategories?: ('agent' | 'credential' | 'repo')[],
 ): TipTapNode[] {
   const nodes: TipTapNode[] = []
-  const mentionRegex = /\[([^\]]+)\]\(mention:\/\/(agent|data-source|repo)\/([^)]+)\)/g
+  const mentionRegex = /\[([^\]]+)\]\(mention:\/\/(agent|credential|repo)\/([^)]+)\)/g
   let lastIndex = 0
   let match: RegExpExecArray | null = mentionRegex.exec(text)
 
@@ -142,11 +142,11 @@ export function parseMarkdownToNodes(
       }
     }
 
-    const category = match[2] // 'agent', 'data-source', or 'repo'
+    const category = match[2] // 'agent', 'credential', or 'repo'
 
     if (
       allowedCategories &&
-      !allowedCategories.includes(category as 'agent' | 'data-source' | 'repo')
+      !allowedCategories.includes(category as 'agent' | 'credential' | 'repo')
     ) {
       // Not an allowed category — preserve as plain markdown text
       nodes.push({ type: 'text', text: match[0] })
@@ -182,7 +182,7 @@ export function parseMarkdownToNodes(
 function insertMentionNode(
   editor: Editor | null,
   id: string,
-  category: 'agent' | 'data-source' | 'repo',
+  category: 'agent' | 'credential' | 'repo',
   label?: string,
 ) {
   if (!editor) return
@@ -324,8 +324,8 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       insertMention: (agentId: string) => {
         insertMentionNode(editor, agentId, 'agent', agentId)
       },
-      insertDataSourceMention: (dataSourceId: string, label?: string) => {
-        insertMentionNode(editor, dataSourceId, 'data-source', label || dataSourceId)
+      insertCredentialMention: (credentialId: string, label?: string) => {
+        insertMentionNode(editor, credentialId, 'credential', label || credentialId)
       },
       insertRepoMention: (repoId: string) => {
         insertMentionNode(editor, repoId, 'repo', repoId)

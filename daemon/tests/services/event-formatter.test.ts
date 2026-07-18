@@ -870,14 +870,14 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
   })
 })
 
-describe('formatBatch with DataSourceContextMap', () => {
+describe('formatBatch with CredentialContextMap', () => {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
-  const dsEnvFileTag = '<env-file>${BEECODEAI_TASK_DIR}/data-sources/prod-db.env</env-file>'
+  const dsEnvFileTag = '<env-file>${BEECODEAI_TASK_DIR}/credentials/prod-db.env</env-file>'
   const dsContexts = {
-    'prod-db': `<data-source id="prod-db" name="生产数据库">\n<instructions>只读</instructions>\n${dsEnvFileTag}\n<env-vars>PGHOST, PGPASSWORD</env-vars>\n</data-source>`,
+    'prod-db': `<credential id="prod-db" name="生产数据库">\n<instructions>只读</instructions>\n${dsEnvFileTag}\n<env-vars>PGHOST, PGPASSWORD</env-vars>\n</credential>`,
   }
 
-  it('event 含 data-source mention 时追加节点', () => {
+  it('event 含 credential mention 时追加节点', () => {
     const event = {
       id: 1,
       task_id: 't1',
@@ -886,10 +886,10 @@ describe('formatBatch with DataSourceContextMap', () => {
       author_type: 'agent' as const,
       author_task_id: null,
       created_at: 0,
-      content: '[@生产数据库](mention://data-source/prod-db)',
+      content: '[@生产数据库](mention://credential/prod-db)',
     }
     const out = formatBatch([event], 'agent-a', dsContexts)
-    expect(out).toContain('<data-source id="prod-db"')
+    expect(out).toContain('<credential id="prod-db"')
     expect(out).toContain(dsEnvFileTag)
     expect(out).toContain('<env-vars>PGHOST, PGPASSWORD</env-vars>')
   })
@@ -906,7 +906,7 @@ describe('formatBatch with DataSourceContextMap', () => {
       content: 'hello world',
     }
     const out = formatBatch([event], 'agent-a', dsContexts)
-    expect(out).not.toContain('<data-source')
+    expect(out).not.toContain('<credential')
   })
 
   it('同一批多个 event 各自独立追加', () => {
@@ -918,7 +918,7 @@ describe('formatBatch with DataSourceContextMap', () => {
       author_type: 'agent' as const,
       author_task_id: null,
       created_at: 0,
-      content: '[@生产数据库](mention://data-source/prod-db)',
+      content: '[@生产数据库](mention://credential/prod-db)',
     }
     const e2 = {
       id: 2,
@@ -932,10 +932,10 @@ describe('formatBatch with DataSourceContextMap', () => {
     }
     const out = formatBatch([e1, e2], 'agent-a', dsContexts)
     // e1 应该有
-    const idx1 = out.indexOf('<data-source')
+    const idx1 = out.indexOf('<credential')
     expect(idx1).not.toBe(-1)
     // e2 不应有第二个
-    const idx2 = out.indexOf('<data-source', idx1 + 1)
+    const idx2 = out.indexOf('<credential', idx1 + 1)
     expect(idx2).toBe(-1)
   })
 
@@ -948,7 +948,7 @@ describe('formatBatch with DataSourceContextMap', () => {
       author_type: 'agent' as const,
       author_task_id: null,
       created_at: 0,
-      content: '[@生产数据库](mention://data-source/prod-db)',
+      content: '[@生产数据库](mention://credential/prod-db)',
     }
     const out = formatBatch([event], 'agent-a', dsContexts)
     expect(out).not.toContain('abc123')
@@ -964,10 +964,10 @@ describe('formatBatch with DataSourceContextMap', () => {
       author_type: 'agent' as const,
       author_task_id: null,
       created_at: 0,
-      content: '[@生产数据库](mention://data-source/prod-db)',
+      content: '[@生产数据库](mention://credential/prod-db)',
     }
     const out = formatBatch([event], 'agent-a')
-    expect(out).not.toContain('<data-source')
+    expect(out).not.toContain('<credential')
   })
 })
 

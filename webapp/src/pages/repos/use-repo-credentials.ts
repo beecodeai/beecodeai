@@ -1,62 +1,62 @@
 /**
- * 代码库关联数据源的选中状态与 Picker 逻辑（create/detail 复用）。
+ * 代码库关联凭据的选中状态与 Picker 逻辑（create/detail 复用）。
  *
- * 只管理「已关联哪些数据源」的前端状态 + 加载可选列表，不涉及表单提交；
- * 提交时由父页面读取 dataSourceIds 拼入 repo 保存参数。
+ * 只管理「已关联哪些凭据」的前端状态 + 加载可选列表，不涉及表单提交；
+ * 提交时由父页面读取 credentialIds 拼入 repo 保存参数。
  */
 
 import { useEffect, useState } from 'react'
 import type { PickerItem } from '@/components/picker-modal'
-import type { DataSourceResponse } from '@/lib/sdk/modules/data-source.js'
+import type { CredentialResponse } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
 
-export interface SelectedDataSource {
+export interface SelectedCredential {
   id: string
   name: string
   description: string
 }
 
-export function useRepoDataSources(initialIds: string[] = []) {
-  const [dataSourceIds, setDataSourceIds] = useState<string[]>(initialIds)
-  const [dataSources, setDataSources] = useState<DataSourceResponse[]>([])
+export function useRepoCredentials(initialIds: string[] = []) {
+  const [credentialIds, setCredentialIds] = useState<string[]>(initialIds)
+  const [credentials, setCredentials] = useState<CredentialResponse[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
 
   useEffect(() => {
     const client = getClient()
     if (!client) return
-    client.dataSource
+    client.credential
       .list()
-      .then(setDataSources)
+      .then(setCredentials)
       .catch(() => {
         // 忽略错误
       })
   }, [])
 
-  const selectedDataSources: SelectedDataSource[] = dataSourceIds.map((id) => {
-    const ds = dataSources.find((d) => d.id === id)
+  const selectedCredentials: SelectedCredential[] = credentialIds.map((id) => {
+    const ds = credentials.find((d) => d.id === id)
     return { id, name: ds?.name ?? id, description: ds?.description ?? '' }
   })
 
-  const pickerItems: PickerItem[] = dataSources.map((ds) => ({
+  const pickerItems: PickerItem[] = credentials.map((ds) => ({
     id: ds.id,
     label: ds.name,
     subtitle: ds.description || undefined,
   }))
 
   const toggle = (item: PickerItem) => {
-    setDataSourceIds((prev) =>
+    setCredentialIds((prev) =>
       prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id],
     )
   }
 
   const remove = (id: string) => {
-    setDataSourceIds((prev) => prev.filter((x) => x !== id))
+    setCredentialIds((prev) => prev.filter((x) => x !== id))
   }
 
   return {
-    dataSourceIds,
-    setDataSourceIds,
-    selectedDataSources,
+    credentialIds,
+    setCredentialIds,
+    selectedCredentials,
     pickerItems,
     pickerOpen,
     setPickerOpen,

@@ -13,8 +13,8 @@ export interface RepoResponse {
   subdirectory: string | null
   local_path: string | null
   allow_init_script: boolean
-  /** 关联的数据源 ID 列表（无需在任务中 @ 即默认可用） */
-  data_source_ids: string[]
+  /** 关联的凭据 ID 列表（无需在任务中 @ 即默认可用） */
+  credential_ids: string[]
   created_at: number
   updated_at: number
 }
@@ -28,8 +28,8 @@ export interface CreateRepoParams {
   subdirectory?: string | null
   local_path?: string | null
   allow_init_script?: boolean
-  /** 关联的数据源 ID 列表 */
-  data_source_ids?: string[]
+  /** 关联的凭据 ID 列表 */
+  credential_ids?: string[]
 }
 
 export interface UpdateRepoParams {
@@ -41,6 +41,6 @@ export interface UpdateRepoParams {
   subdirectory?: string | null
   local_path?: string | null
   allow_init_script?: boolean
-  /** 关联的数据源 ID 列表 */
-  data_source_ids?: string[]
+  /** 关联的凭据 ID 列表 */
+  credential_ids?: string[]
 }

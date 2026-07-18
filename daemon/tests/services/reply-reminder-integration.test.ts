@@ -276,7 +276,7 @@ describe('reply-reminder integration: sink-factory → turnQueue', () => {
           is_recurring: false,
           recurrence_rule: null,
         },
-        repoDataSourceIds: [],
+        repoCredentialIds: [],
         isResume: false,
       },
     })

@@ -2,7 +2,7 @@
  * 首提示 resource 注入测试
  *
  * 覆盖：
- * - buildDataSourceSection XML 容器标签正确闭合
+ * - buildCredentialSection XML 容器标签正确闭合
  * - buildReferencedRepoSectionFromIds 自引用跳过
  * - createTask description 自动解析资源投影
  */
@@ -10,14 +10,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   mockGetDatabase,
-  mockGetDataSource,
+  mockGetCredential,
   mockGetRepo,
   mockGetTask,
   mockExistsSync,
   mockExpandTilde,
 } = vi.hoisted(() => ({
   mockGetDatabase: vi.fn(() => ({})),
-  mockGetDataSource: vi.fn(),
+  mockGetCredential: vi.fn(),
   mockGetRepo: vi.fn(),
   mockGetTask: vi.fn(),
   mockExistsSync: vi.fn(() => false),
@@ -25,7 +25,7 @@ const {
 }))
 
 vi.mock('../../src/db/database.js', () => ({ getDatabase: mockGetDatabase }))
-vi.mock('../../src/db/data-sources.js', () => ({ getDataSource: mockGetDataSource }))
+vi.mock('../../src/db/credentials.js', () => ({ getCredential: mockGetCredential }))
 vi.mock('../../src/db/repos.js', () => ({ getRepo: mockGetRepo }))
 vi.mock('../../src/db/tasks.js', () => ({
   getTask: mockGetTask,
@@ -39,15 +39,15 @@ vi.mock('../../src/services/task-paths.js', () => ({
   ),
 }))
 
-import { buildDataSourceSection } from '../../src/services/event-data-source-context'
+import { buildCredentialSection } from '../../src/services/event-credential-context'
 import { buildFirstPrompt } from '../../src/services/event-first-prompt'
 import { buildReferencedRepoSectionFromIds } from '../../src/services/event-referenced-repo-context'
 
-function makeDataSourceRow(overrides: Record<string, unknown> = {}) {
+function makeCredentialRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'ds1',
     name: 'Test DS',
-    description: 'A test data source',
+    description: 'A test credential',
     instructions: 'Use this for testing',
     env_text: 'KEY=value\nSECRET=xxx',
     created_at: 0,
@@ -66,60 +66,60 @@ function makeRepoRow(overrides: Record<string, unknown> = {}) {
     subdirectory: null,
     local_path: null,
     allow_init_script: false,
-    data_source_ids: [],
+    credential_ids: [],
     created_at: 0,
     updated_at: 0,
     ...overrides,
   }
 }
 
-describe('buildDataSourceSection', () => {
+describe('buildCredentialSection', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
   it('空 ID 列表 → 返回空串', () => {
-    expect(buildDataSourceSection([], 'task-1', 'repo-data-sources')).toBe('')
+    expect(buildCredentialSection([], 'task-1', 'repo-credentials')).toBe('')
   })
 
-  it('存在的 data source → XML 包裹在指定容器标签内', () => {
-    mockGetDataSource.mockReturnValue(makeDataSourceRow())
-    const result = buildDataSourceSection(['ds1'], 'task-1', 'repo-data-sources')
-    expect(result).toMatch(/^<repo-data-sources>/)
-    expect(result).toMatch(/<\/repo-data-sources>$/)
-    expect(result).toContain('<data-source')
+  it('存在的 credential → XML 包裹在指定容器标签内', () => {
+    mockGetCredential.mockReturnValue(makeCredentialRow())
+    const result = buildCredentialSection(['ds1'], 'task-1', 'repo-credentials')
+    expect(result).toMatch(/^<repo-credentials>/)
+    expect(result).toMatch(/<\/repo-credentials>$/)
+    expect(result).toContain('<credential')
     expect(result).toContain('id="ds1"')
-    expect(result).not.toContain('<task-data-sources>')
+    expect(result).not.toContain('<task-credentials>')
   })
 
-  it('task-data-sources 容器标签正确', () => {
-    mockGetDataSource.mockReturnValue(makeDataSourceRow())
-    const result = buildDataSourceSection(['ds1'], 'task-1', 'task-data-sources')
-    expect(result).toMatch(/^<task-data-sources>/)
-    expect(result).toMatch(/<\/task-data-sources>$/)
+  it('task-credentials 容器标签正确', () => {
+    mockGetCredential.mockReturnValue(makeCredentialRow())
+    const result = buildCredentialSection(['ds1'], 'task-1', 'task-credentials')
+    expect(result).toMatch(/^<task-credentials>/)
+    expect(result).toMatch(/<\/task-credentials>$/)
   })
 
   it('开闭标签成对出现且只出现一次', () => {
-    mockGetDataSource.mockReturnValue(makeDataSourceRow())
-    const result = buildDataSourceSection(['ds1'], 'task-1', 'custom-tag')
+    mockGetCredential.mockReturnValue(makeCredentialRow())
+    const result = buildCredentialSection(['ds1'], 'task-1', 'custom-tag')
     const openCount = (result.match(/<custom-tag>/g) || []).length
     const closeCount = (result.match(/<\/custom-tag>/g) || []).length
     expect(openCount).toBe(1)
     expect(closeCount).toBe(1)
   })
 
-  it('不存在的 data source → 跳过，返回空串', () => {
-    mockGetDataSource.mockReturnValue(undefined)
-    const result = buildDataSourceSection(['ds-nonexistent'], 'task-1', 'repo-data-sources')
+  it('不存在的 credential → 跳过，返回空串', () => {
+    mockGetCredential.mockReturnValue(undefined)
+    const result = buildCredentialSection(['ds-nonexistent'], 'task-1', 'repo-credentials')
     expect(result).toBe('')
   })
 
-  it('多个 data source，部分不存在 → 仅包含存在的', () => {
-    mockGetDataSource.mockImplementation((_db: unknown, id: string) => {
-      if (id === 'ds1' || id === 'ds3') return makeDataSourceRow({ id })
+  it('多个 credential，部分不存在 → 仅包含存在的', () => {
+    mockGetCredential.mockImplementation((_db: unknown, id: string) => {
+      if (id === 'ds1' || id === 'ds3') return makeCredentialRow({ id })
       return undefined
     })
-    const result = buildDataSourceSection(['ds1', 'ds2', 'ds3'], 'task-1', 'repo-data-sources')
+    const result = buildCredentialSection(['ds1', 'ds2', 'ds3'], 'task-1', 'repo-credentials')
     expect(result).toContain('id="ds1"')
     expect(result).toContain('id="ds3"')
     expect(result).not.toContain('id="ds2"')
@@ -209,17 +209,17 @@ describe('buildFirstPrompt — task resource 注入', () => {
     vi.clearAllMocks()
   })
 
-  it('taskDataSourceIds 非空 → 首提示含 <task-data-sources> 节点', () => {
+  it('taskCredentialIds 非空 → 首提示含 <task-credentials> 节点', () => {
     mockGetTask.mockReturnValue({ repo_id: 'task-repo' })
-    mockGetDataSource.mockReturnValue(makeDataSourceRow())
+    mockGetCredential.mockReturnValue(makeCredentialRow())
 
     const result = buildFirstPrompt([], 'agent-1', {
       task: { id: 'task-1', title: 'Test' },
-      taskDataSourceIds: ['ds1'],
+      taskCredentialIds: ['ds1'],
     })
 
-    expect(result).toContain('<task-data-sources>')
-    expect(result).toContain('</task-data-sources>')
+    expect(result).toContain('<task-credentials>')
+    expect(result).toContain('</task-credentials>')
     expect(result).toContain('id="ds1"')
   })
 
@@ -237,31 +237,31 @@ describe('buildFirstPrompt — task resource 注入', () => {
     expect(result).toContain('id="repo-a"')
   })
 
-  it('taskDataSourceIds 和 taskReferencedRepoIds 同时传入 → 两者都出现在首提示', () => {
+  it('taskCredentialIds 和 taskReferencedRepoIds 同时传入 → 两者都出现在首提示', () => {
     mockGetTask.mockReturnValue({ repo_id: 'task-repo' })
-    mockGetDataSource.mockReturnValue(makeDataSourceRow())
+    mockGetCredential.mockReturnValue(makeCredentialRow())
     mockGetRepo.mockReturnValue(makeRepoRow({ id: 'repo-a' }))
     mockExistsSync.mockReturnValue(true)
 
     const result = buildFirstPrompt([], 'agent-1', {
       task: { id: 'task-1', title: 'Test' },
-      taskDataSourceIds: ['ds1'],
+      taskCredentialIds: ['ds1'],
       taskReferencedRepoIds: ['repo-a'],
     })
 
-    expect(result).toContain('<task-data-sources>')
+    expect(result).toContain('<task-credentials>')
     expect(result).toContain('<referenced-repo')
   })
 
-  it('taskDataSourceIds 空 → 首提示不含 <task-data-sources>', () => {
+  it('taskCredentialIds 空 → 首提示不含 <task-credentials>', () => {
     mockGetTask.mockReturnValue({ repo_id: 'task-repo' })
 
     const result = buildFirstPrompt([], 'agent-1', {
       task: { id: 'task-1', title: 'Test' },
-      taskDataSourceIds: [],
+      taskCredentialIds: [],
     })
 
-    expect(result).not.toContain('<task-data-sources>')
+    expect(result).not.toContain('<task-credentials>')
   })
 
   it('taskReferencedRepoIds 空 → 首提示不含 <referenced-repo>', () => {

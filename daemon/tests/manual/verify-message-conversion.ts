@@ -162,7 +162,7 @@ type VerificationReport = {
   agent_id: string
   workdir: string
   runtime_session_id: string | null
-  data_source: string
+  credential: string
   summary: {
     total_raw_items: number
     total_thread_items: number
@@ -897,7 +897,7 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
     agent_id: session.agent_id,
     workdir: session.workdir,
     runtime_session_id: session.runtime_session_id,
-    data_source: rolloutFile,
+    credential: rolloutFile,
     summary: {
       total_raw_items: items.length,
       total_thread_items: threadItems.length,
@@ -1048,7 +1048,7 @@ async function verifyOpenCodeSession(session: SessionRow): Promise<VerificationR
     agent_id: session.agent_id,
     workdir: session.workdir,
     runtime_session_id: session.runtime_session_id,
-    data_source: `OpenCode API ${OPENCODE_SERVER_URL}`,
+    credential: `OpenCode API ${OPENCODE_SERVER_URL}`,
     summary: {
       total_raw_items: partIdx,
       total_thread_items: 0, // OpenCode 不使用 ThreadItem

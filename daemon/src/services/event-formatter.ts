@@ -232,7 +232,7 @@ export function formatTaskEvent(
   }
 }
 
-import { buildDataSourceNodes, type DataSourceContextMap } from './event-data-source-context'
+import { buildCredentialNodes, type CredentialContextMap } from './event-credential-context'
 import {
   buildReferencedRepoNodes,
   type ReferencedRepoContextMap,
@@ -242,14 +242,14 @@ import {
 export function formatBatch(
   events: TaskEvent[],
   selfAgentId: string,
-  dsContexts?: DataSourceContextMap,
+  dsContexts?: CredentialContextMap,
   repoContexts?: ReferencedRepoContextMap,
   isSoleAgent = false,
 ): string {
   return events
     .map((e) => {
       const formatted = formatTaskEvent(e, selfAgentId, isSoleAgent)
-      const dsNodes = buildDataSourceNodes(e, dsContexts)
+      const dsNodes = buildCredentialNodes(e, dsContexts)
       const repoNodes = buildReferencedRepoNodes(e, repoContexts)
       const extra = [dsNodes, repoNodes].filter(Boolean).join('\n')
       return extra ? `${formatted}\n${extra}` : formatted

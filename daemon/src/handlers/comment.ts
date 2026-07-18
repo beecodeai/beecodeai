@@ -27,7 +27,7 @@ import { RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/wire-inbound/comment'
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
-import { materializeDataSources } from '../services/data-source-materializer'
+import { materializeCredentials } from '../services/credential-materializer'
 import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
 import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
@@ -35,7 +35,7 @@ import { writeSystemComment } from '../services/system-comment'
 import { filterExistingAgents } from '../utils/agent-validators'
 import {
   extractMentionedAgentIds,
-  extractMentionedDataSourceIds,
+  extractMentionedCredentialIds,
   extractMentionedRepoIds,
   extractMentionedTaskIds,
 } from '../utils/markdown-mentions'
@@ -81,11 +81,11 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
   const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds, 'comment')
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
-  const mentionedDataSourceIds = extractMentionedDataSourceIds(params.content)
+  const mentionedCredentialIds = extractMentionedCredentialIds(params.content)
 
-  // ─── 物化 data source（必须在事件推送前完成，避免 Agent 读取时文件未就绪）───
-  if (mentionedDataSourceIds.length > 0) {
-    await materializeDataSources(db, params.task_id, mentionedDataSourceIds)
+  // ─── 物化 credential（必须在事件推送前完成，避免 Agent 读取时文件未就绪）───
+  if (mentionedCredentialIds.length > 0) {
+    await materializeCredentials(db, params.task_id, mentionedCredentialIds)
   }
 
   // ─── 克隆引用代码库（同步完成，确保 Agent 读取事件时代码库已就绪）───

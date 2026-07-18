@@ -1,11 +1,11 @@
 /**
- * 收集任务需要物化的 data source ID 集合。
+ * 收集任务需要物化的 credential ID 集合。
  *
  * 来源三类，合并去重：
- * - 任务 tasks.data_source_ids 字段（从 markdown mention 解析投影的结果，优先使用）
- * - 任务描述 + 全历史评论里临时 @ 的 data source（mention://data-source/{id}）— fallback
- *   仅当 tasks.data_source_ids 为空时扫描，兼做存量数据的隐式回填
- * - 任务所属 repo 关联的数据源（repos.data_source_ids，无需在任务中 @ 即默认可用）。
+ * - 任务 tasks.credential_ids 字段（从 markdown mention 解析投影的结果，优先使用）
+ * - 任务描述 + 全历史评论里临时 @ 的 credential（mention://credential/{id}）— fallback
+ *   仅当 tasks.credential_ids 为空时扫描，兼做存量数据的隐式回填
+ * - 任务所属 repo 关联的凭据（repos.credential_ids，无需在任务中 @ 即默认可用）。
  *
  * 返回去重后的 ID 列表；无则空数组。
  */
@@ -14,22 +14,22 @@ import type { DrizzleDb } from '../db/database'
 import { getRepo } from '../db/repos'
 import { getTask, updateTask } from '../db/tasks'
 import { listTaskEvents } from '../handlers/task-event-query'
-import { extractMentionedDataSourceIds } from '../utils/markdown-mentions'
+import { extractMentionedCredentialIds } from '../utils/markdown-mentions'
 
-export function collectTaskDataSourceIds(db: DrizzleDb, taskId: string): string[] {
+export function collectTaskCredentialIds(db: DrizzleDb, taskId: string): string[] {
   const task = getTask(db, taskId)
   if (!task) return []
   const allDsIds = new Set<string>()
 
   // 优先从 tasks 表字段读取（投影结果）
-  if (task.data_source_ids.length > 0) {
-    for (const id of task.data_source_ids) {
+  if (task.credential_ids.length > 0) {
+    for (const id of task.credential_ids) {
       if (id) allDsIds.add(id)
     }
   } else {
     // fallback：扫描全量事件（存量兼容 + 隐式回填）
     if (task.description) {
-      for (const id of extractMentionedDataSourceIds(task.description)) {
+      for (const id of extractMentionedCredentialIds(task.description)) {
         allDsIds.add(id)
       }
     }
@@ -38,14 +38,14 @@ export function collectTaskDataSourceIds(db: DrizzleDb, taskId: string): string[
       for (const event of events) {
         const content = (event as { content?: string }).content
         if (content) {
-          for (const id of extractMentionedDataSourceIds(content)) {
+          for (const id of extractMentionedCredentialIds(content)) {
             allDsIds.add(id)
           }
         }
       }
     } catch (e) {
       console.error(
-        `[data-source-collection] Failed to scan task events for data-source mentions:`,
+        `[credential-collection] Failed to scan task events for credential mentions:`,
         e,
       )
     }
@@ -53,17 +53,17 @@ export function collectTaskDataSourceIds(db: DrizzleDb, taskId: string): string[
     const dsIds = [...allDsIds]
     if (dsIds.length > 0) {
       try {
-        updateTask(db, taskId, { dataSourceIds: dsIds })
+        updateTask(db, taskId, { credentialIds: dsIds })
       } catch {
         // 回填失败不影响功能
       }
     }
   }
 
-  // repo 默认关联的数据源
+  // repo 默认关联的凭据
   const repo = getRepo(db, task.repo_id)
   if (repo) {
-    for (const id of repo.data_source_ids) {
+    for (const id of repo.credential_ids) {
       if (id) allDsIds.add(id)
     }
   }

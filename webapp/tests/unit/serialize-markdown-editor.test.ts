@@ -3,7 +3,7 @@
  *
  * 区别于 serialize-markdown.test.ts：本测试走真实的 TipTap/ProseMirror 链路
  * （editor.commands.setContent → editor.getJSON），覆盖属性被 schema 丢弃的
- * 真实 bug 场景。不加 CustomMention 时 data-source 会退化为 agent。
+ * 真实 bug 场景。不加 CustomMention 时 credential 会退化为 agent。
  */
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
@@ -43,9 +43,9 @@ function editorRoundTrip(markdown: string): string {
 }
 
 describe('CustomMention — TipTap Editor 真实往返', () => {
-  it('data-source mention 经过 TipTap setContent/getJSON 后仍是 data-source', () => {
-    const result = editorRoundTrip('[@LLM API Key](mention://data-source/llm-apikey)')
-    expect(result).toBe('[🔑 LLM API Key](mention://data-source/llm-apikey)')
+  it('credential mention 经过 TipTap setContent/getJSON 后仍是 credential', () => {
+    const result = editorRoundTrip('[@LLM API Key](mention://credential/llm-apikey)')
+    expect(result).toBe('[🔑 LLM API Key](mention://credential/llm-apikey)')
   })
 
   it('agent mention 经过 TipTap setContent/getJSON 后仍是 agent', () => {
@@ -55,16 +55,16 @@ describe('CustomMention — TipTap Editor 真实往返', () => {
 
   it('混合列表内所有 mention category 保持不变', () => {
     const input =
-      '[@Claude](mention://agent/agent-1) 负责代码，[@LLM API Key](mention://data-source/llm-apikey) 负责密钥'
+      '[@Claude](mention://agent/agent-1) 负责代码，[@LLM API Key](mention://credential/llm-apikey) 负责密钥'
     expect(editorRoundTrip(input)).toBe(
-      '[@Claude](mention://agent/agent-1) 负责代码，[🔑 LLM API Key](mention://data-source/llm-apikey) 负责密钥',
+      '[@Claude](mention://agent/agent-1) 负责代码，[🔑 LLM API Key](mention://credential/llm-apikey) 负责密钥',
     )
   })
 
-  it('data-source mention 作为段落中间元素往返不变', () => {
-    const input = '请使用 [@LLM API Key](mention://data-source/llm-apikey) 提供的密钥'
+  it('credential mention 作为段落中间元素往返不变', () => {
+    const input = '请使用 [@LLM API Key](mention://credential/llm-apikey) 提供的密钥'
     expect(editorRoundTrip(input)).toBe(
-      '请使用 [🔑 LLM API Key](mention://data-source/llm-apikey) 提供的密钥',
+      '请使用 [🔑 LLM API Key](mention://credential/llm-apikey) 提供的密钥',
     )
   })
 })

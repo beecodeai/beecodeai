@@ -14,8 +14,8 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { useRepoStore } from '@/services/repo-store'
-import { RepoDataSourceField } from './repo-data-source-field'
-import { sameArray, useRepoDataSources } from './use-repo-data-sources'
+import { RepoCredentialField } from './repo-credential-field'
+import { sameArray, useRepoCredentials } from './use-repo-credentials'
 
 export function RepoDetail() {
   const { id } = useParams<{ id: string }>()
@@ -33,8 +33,8 @@ export function RepoDetail() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
 
-  // 关联数据源（加载列表 / 多选 / 移除逻辑在 hook 内复用）
-  const dsPicker = useRepoDataSources(repo?.dataSourceIds ?? [])
+  // 关联凭据（加载列表 / 多选 / 移除逻辑在 hook 内复用）
+  const dsPicker = useRepoCredentials(repo?.credentialIds ?? [])
 
   useEffect(() => {
     fetchRepos()
@@ -48,9 +48,9 @@ export function RepoDetail() {
       setSubdirectory(repo.subdirectory ?? '')
       setLocalPath(repo.localPath ?? '')
       setAllowInitScript(repo.allowInitScript ?? false)
-      dsPicker.setDataSourceIds(repo.dataSourceIds ?? [])
+      dsPicker.setCredentialIds(repo.credentialIds ?? [])
     }
-  }, [repo, dsPicker.setDataSourceIds])
+  }, [repo, dsPicker.setCredentialIds])
 
   if (!repo) {
     return (
@@ -83,14 +83,14 @@ export function RepoDetail() {
     updateRepo(
       id!,
       isLocalPath
-        ? { ...base, localPath: localPath || null, dataSourceIds: dsPicker.dataSourceIds }
+        ? { ...base, localPath: localPath || null, credentialIds: dsPicker.credentialIds }
         : {
             ...base,
             gitUrl: gitUrl || undefined,
             branch: branch || undefined,
             subdirectory: subdirectory || null,
             allowInitScript,
-            dataSourceIds: dsPicker.dataSourceIds,
+            credentialIds: dsPicker.credentialIds,
           },
     )
       .then(() => {
@@ -126,13 +126,13 @@ export function RepoDetail() {
   const hasChanges = isLocalPath
     ? localPath !== (repo.localPath ?? '') ||
       description !== (repo.description ?? '') ||
-      !sameArray(dsPicker.dataSourceIds, repo.dataSourceIds ?? [])
+      !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
     : description !== (repo.description ?? '') ||
       gitUrl !== (repo.gitUrl ?? '') ||
       branch !== repo.branch ||
       subdirectory !== (repo.subdirectory ?? '') ||
       allowInitScript !== (repo.allowInitScript ?? false) ||
-      !sameArray(dsPicker.dataSourceIds, repo.dataSourceIds ?? [])
+      !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
 
   return (
     <PageLayout>
@@ -244,7 +244,7 @@ export function RepoDetail() {
             </>
           )}
 
-          <RepoDataSourceField picker={dsPicker} />
+          <RepoCredentialField picker={dsPicker} />
         </div>
 
         {isLocalPath ? (
