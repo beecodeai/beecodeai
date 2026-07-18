@@ -27,3 +27,30 @@ export async function writeSystemComment(taskId: string, errors: string[]): Prom
     content,
   })
 }
+
+const DISK_WARNING_PREFIX = '⚠️ 磁盘空间告警：'
+
+/** 同一任务每天至多写入一次磁盘容量告警，避免多 Agent 启动刷屏。 */
+export async function writeDiskCapacityWarning(taskId: string, usedPercent: number): Promise<void> {
+  const { getDatabase } = await import('../db/database')
+  const { listCommentEvents } = await import('../handlers/task-event')
+  const now = Date.now()
+  const startOfDay = new Date(now)
+  startOfDay.setHours(0, 0, 0, 0)
+  const alreadyWarned = listCommentEvents(getDatabase(), taskId).some(
+    (comment) =>
+      comment.created_at >= startOfDay.getTime() && comment.content.startsWith(DISK_WARNING_PREFIX),
+  )
+  if (alreadyWarned) return
+
+  await handleTaskEvent({
+    id: 0,
+    task_id: taskId,
+    type: 'comment',
+    author_id: null,
+    author_type: 'system',
+    author_task_id: null,
+    created_at: now,
+    content: `${DISK_WARNING_PREFIX}工作目录所在磁盘已使用 ${usedPercent}%，请尽快清理空间。`,
+  })
+}
