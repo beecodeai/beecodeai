@@ -56,10 +56,10 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
 }
 
 describe('deriveHealth', () => {
-  it('全局 noop → degraded，带降级原因', () => {
+  it('全局 noop 且磁盘正常 → ok，不视为系统异常', () => {
     const h = deriveHealth(makeResource({ isolation: 'noop', fallback_reason: 'not-delegated' }))
-    expect(h.level).toBe('degraded')
-    expect(h.text).toContain('not-delegated')
+    expect(h.level).toBe('ok')
+    expect(h.text).toContain('未启用 cgroup')
   })
 
   it('有会话被压制 → critical', () => {

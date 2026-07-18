@@ -17,7 +17,6 @@ import {
   Loader2,
   RefreshCw,
   Server,
-  ShieldAlert,
   ShieldCheck,
   Terminal,
 } from 'lucide-react'
@@ -151,13 +150,9 @@ export function DaemonPage() {
             {/* ── daemon 概览 ── */}
             <div className="divide-y divide-border">
               <InfoRow
-                icon={resource.isolation === 'cgroup' ? ShieldCheck : ShieldAlert}
+                icon={resource.isolation === 'cgroup' ? ShieldCheck : Server}
                 label="隔离"
-                value={
-                  resource.isolation === 'cgroup'
-                    ? 'cgroup 隔离生效'
-                    : `降级：${resource.fallback_reason ?? '未知'}`
-                }
+                value={resource.isolation === 'cgroup' ? 'cgroup 隔离生效' : '未启用 cgroup 隔离'}
               />
               <div className="flex items-center gap-3 px-4 py-3">
                 <Gauge size={18} className="shrink-0 text-muted-foreground" />

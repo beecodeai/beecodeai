@@ -89,18 +89,17 @@ function nearCpuLimit(s: DaemonResourceSession): boolean {
  * 优先级：全局降级 > 熔断/高压 > 紧张 > 正常。
  */
 export function deriveHealth(r: DaemonResource): HealthStatus {
-  if (r.isolation === 'noop') {
-    return {
-      level: 'degraded',
-      text: `资源隔离未生效（${r.fallback_reason ?? '未知原因'}）· 无法按会话限制/统计或精准释放`,
-    }
-  }
-
   if (r.disk.status === 'unavailable') {
     return { level: 'critical', text: `磁盘容量不可读取：${r.disk.error}` }
   }
   if (r.disk.status === 'critical') {
     return { level: 'critical', text: `磁盘空间不足（已使用 ${r.disk.used_percent}%）` }
+  }
+  if (r.disk.status === 'warning') {
+    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
+  }
+  if (r.isolation === 'noop') {
+    return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离' }
   }
 
   const interrupted = r.sessions.filter((s) => s.breaker.state === 'interrupted').length
@@ -113,10 +112,6 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     if (memCritical) parts.push('内存高压')
     if (ioCritical) parts.push('IO 高压')
     return { level: 'critical', text: parts.join(' · ') }
-  }
-
-  if (r.disk.status === 'warning') {
-    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
   }
 
   const psiWarn = r.guard.psi.memory === 'warning' || r.guard.psi.io === 'warning'
