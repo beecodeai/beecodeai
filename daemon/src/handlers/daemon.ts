@@ -35,9 +35,9 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
     pid: process.pid,
     nodeVersion: process.version,
     system: {
-      cpu_cores: systemInfo.cpuCores,
-      memory_total_bytes: systemInfo.memTotalBytes,
-      disk_total_bytes: diskTotalBytes,
+      cpuCores: systemInfo.cpuCores,
+      memoryTotalBytes: systemInfo.memTotalBytes,
+      diskTotalBytes: diskTotalBytes,
     },
     runtimeInfos: await getRuntimeManager().listRuntimeInfos(),
     totalAgents: agents.length,
