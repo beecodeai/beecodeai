@@ -42,8 +42,8 @@ async function getSystemBrowserOptions(): Promise<SystemBrowserOptions> {
   return _cachedSystemOptions
 }
 
-/** 需要用系统浏览器（Chrome Custom Tabs）打开的文件扩展名 */
-const SYSTEM_BROWSER_EXTENSIONS = [
+/** 需要直接下载（走 DownloadManager）的文件扩展名 */
+const DOWNLOAD_EXTENSIONS = [
   '.doc',
   '.docx',
   '.xls',
@@ -61,11 +61,11 @@ const SYSTEM_BROWSER_EXTENSIONS = [
   '.msi',
 ]
 
-/** 根据 URL 扩展名判断是否需要用系统浏览器打开 */
-function needsSystemBrowser(url: string): boolean {
+/** 根据 URL 扩展名判断是否需要走下载通道 */
+function needsDownload(url: string): boolean {
   try {
     const pathname = new URL(url).pathname.toLowerCase()
-    return SYSTEM_BROWSER_EXTENSIONS.some((ext) => pathname.endsWith(ext))
+    return DOWNLOAD_EXTENSIONS.some((ext) => pathname.endsWith(ext))
   } catch {
     return false
   }
@@ -104,7 +104,7 @@ export async function openAttachment(url: string): Promise<void> {
 
   if (isCapacitor()) {
     try {
-      if (needsSystemBrowser(url)) {
+      if (needsDownload(url)) {
         // Append download=1 to ensure daemon sends Content-Disposition: attachment
         const dlUrl = new URL(url)
         dlUrl.searchParams.set('download', '1')
@@ -124,7 +124,11 @@ export async function openAttachment(url: string): Promise<void> {
       window.open(url, '_blank', 'noopener,noreferrer')
     }
   } else {
-    window.open(url, '_blank', 'noopener,noreferrer')
+    if (needsDownload(url)) {
+      await enqueueDownload({ url, filename: extractFilename(url) })
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
   }
 }
 

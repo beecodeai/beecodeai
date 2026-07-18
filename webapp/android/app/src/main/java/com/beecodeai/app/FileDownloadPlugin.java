@@ -9,6 +9,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
 import android.webkit.MimeTypeMap;
+import android.widget.Toast;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -75,7 +76,11 @@ public class FileDownloadPlugin extends Plugin {
         };
 
         IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
-        getContext().registerReceiver(downloadCompleteReceiver, filter);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            getContext().registerReceiver(downloadCompleteReceiver, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            getContext().registerReceiver(downloadCompleteReceiver, filter);
+        }
     }
 
     private void openDownloadedFile(String localUri) {
@@ -87,6 +92,7 @@ public class FileDownloadPlugin extends Plugin {
             getContext().startActivity(intent);
         } catch (Exception e) {
             android.util.Log.e("FileDownload", "Failed to open file: " + e.getMessage());
+            Toast.makeText(getContext(), "Downloaded to Downloads folder", Toast.LENGTH_LONG).show();
         }
     }
 
