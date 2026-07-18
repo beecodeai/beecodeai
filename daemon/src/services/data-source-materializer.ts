@@ -10,18 +10,20 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { getDataSource } from '../db/data-sources'
 import type { DrizzleDb } from '../db/database'
 import { taskDataSourceEnv, taskDataSourcesDir } from './task-paths'
+import { ensureTaskSubvolume } from './task-subvolume'
 
 /**
  * 物化单个数据源到任务资源目录
  */
-export function materializeDataSource(
+export async function materializeDataSource(
   db: DrizzleDb,
   taskId: string,
   dataSourceId: string,
-): string | null {
+): Promise<string | null> {
   const ds = getDataSource(db, dataSourceId)
   if (!ds) return null
 
+  await ensureTaskSubvolume(taskId)
   mkdirSync(taskDataSourcesDir(taskId), { recursive: true })
 
   const filePath = taskDataSourceEnv(taskId, dataSourceId)
@@ -33,14 +35,14 @@ export function materializeDataSource(
 /**
  * 物化多个数据源
  */
-export function materializeDataSources(
+export async function materializeDataSources(
   db: DrizzleDb,
   taskId: string,
   dataSourceIds: string[],
-): string[] {
+): Promise<string[]> {
   const paths: string[] = []
   for (const id of dataSourceIds) {
-    const path = materializeDataSource(db, taskId, id)
+    const path = await materializeDataSource(db, taskId, id)
     if (path) paths.push(path)
   }
   return paths

@@ -16,6 +16,7 @@ import { cloneRepoOptimized } from './clone-strategy'
 import { BIN_DIR, execFileAsync } from './exec-utils'
 import { resolveRealGit } from './real-bin'
 import { taskWorkdir } from './task-paths'
+import { ensureTaskSubvolume } from './task-subvolume'
 
 const execAsync = promisify(exec)
 
@@ -40,7 +41,8 @@ export function expandTilde(rawPath: string): string {
  * 只负责创建目录，不执行 clone 或 init.sh。
  * 返回工作目录的绝对路径 `tasks/{taskId}/workdirs/{agentId}`（路径由 task-paths 统一构造）。
  */
-export function prepareWorkdir(agentId: string, taskId: string): string {
+export async function prepareWorkdir(agentId: string, taskId: string): Promise<string> {
+  await ensureTaskSubvolume(taskId)
   const abs = taskWorkdir(taskId, agentId)
   mkdirSync(abs, { recursive: true })
   return abs

@@ -137,3 +137,90 @@ describe('runOnce', () => {
     expect(existsSync(dir)).toBe(true)
   })
 })
+
+describe('enabled Btrfs cleanup', () => {
+  const featureFlag = 'BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED'
+  let previousFeatureFlag: string | undefined
+
+  beforeEach(() => {
+    vi.resetModules()
+    previousFeatureFlag = process.env[featureFlag]
+    process.env.BEECODEAI_ENV = 'dev'
+    process.env[featureFlag] = 'true'
+  })
+
+  afterEach(() => {
+    vi.doUnmock('node:fs/promises')
+    vi.doUnmock('../../src/services/task-subvolume.js')
+    if (previousFeatureFlag === undefined) delete process.env[featureFlag]
+    else process.env[featureFlag] = previousFeatureFlag
+  })
+
+  it('does not recursively remove an enabled subvolume after successful delete and sync', async () => {
+    const rm = vi.fn().mockResolvedValue(undefined)
+    const deleteTaskStorage = vi.fn().mockResolvedValue({
+      kind: 'subvolume',
+      subvolumeId: 123,
+      committed: true,
+      synced: true,
+      elapsedMs: 10,
+    })
+    vi.doMock('node:fs/promises', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('node:fs/promises')>()),
+      rm,
+    }))
+    vi.doMock('../../src/services/task-subvolume.js', () => ({ deleteTaskStorage }))
+
+    const { deleteTaskData } = await import('../../src/services/task-data-cleaner.js')
+    await deleteTaskData('repo_1')
+
+    expect(deleteTaskStorage).toHaveBeenCalledWith('repo_1')
+    expect(rm).not.toHaveBeenCalled()
+  })
+
+  it('uses explicit recursive cleanup only for an enabled legacy directory', async () => {
+    const rm = vi.fn().mockResolvedValue(undefined)
+    const deleteTaskStorage = vi.fn().mockResolvedValue({
+      kind: 'legacy',
+      elapsedMs: 10,
+    })
+    vi.doMock('node:fs/promises', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('node:fs/promises')>()),
+      rm,
+    }))
+    vi.doMock('../../src/services/task-subvolume.js', () => ({ deleteTaskStorage }))
+
+    const { deleteTaskData } = await import('../../src/services/task-data-cleaner.js')
+    const { taskRoot } = await import('../../src/services/task-paths.js')
+    await deleteTaskData('repo_1')
+
+    expect(deleteTaskStorage).toHaveBeenCalledWith('repo_1')
+    expect(rm).toHaveBeenCalledWith(taskRoot('repo_1'), { recursive: true, force: true })
+  })
+
+  it('records recovery sync when an earlier deletion already removed the task root', async () => {
+    const rm = vi.fn().mockResolvedValue(undefined)
+    const deleteTaskStorage = vi.fn().mockResolvedValue({
+      kind: 'missing',
+      synced: true,
+      elapsedMs: 10,
+    })
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.doMock('node:fs/promises', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('node:fs/promises')>()),
+      rm,
+    }))
+    vi.doMock('../../src/services/task-subvolume.js', () => ({ deleteTaskStorage }))
+
+    const { deleteTaskData } = await import('../../src/services/task-data-cleaner.js')
+    await deleteTaskData('repo_1')
+
+    expect(rm).not.toHaveBeenCalled()
+    expect(JSON.parse(log.mock.calls[0][0] as string)).toMatchObject({
+      operation: 'recovery-sync',
+      storage: 'missing',
+      synced: true,
+    })
+    log.mockRestore()
+  })
+})

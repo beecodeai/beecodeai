@@ -47,6 +47,7 @@ import {
   type ExtSessionConfig,
 } from './runtime-session-factory'
 import { markSessionFailed } from './session-failure'
+import { ensureTaskSubvolume } from './task-subvolume'
 
 /**
  * 确保 session 的 SDK 进程正在运行（幂等，通过 registry 的 'opening' 状态实现并发控制）。
@@ -226,6 +227,8 @@ async function doOpen(
   session: { task_id: string; agent_id: string; workdir: string },
   db: ReturnType<typeof getDatabase>,
 ): Promise<void> {
+  await ensureTaskSubvolume(session.task_id)
+
   // 查询 Agent、Task 和 Repo 信息，构建 AgentContext
   const agent = getAgent(db, session.agent_id)
   const task = getTask(db, session.task_id)

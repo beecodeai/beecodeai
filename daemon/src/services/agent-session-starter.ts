@@ -180,7 +180,7 @@ export async function ensureAgentSessionStarted(
     const { workdir: expandedPath } = prepareLocalPath(repo.local_path)
     workdir = expandedPath
   } else {
-    workdir = prepareWorkdir(agentId, taskId)
+    workdir = await prepareWorkdir(agentId, taskId)
   }
 
   const session = createSession(db, {
@@ -198,7 +198,7 @@ export async function ensureAgentSessionStarted(
   // 物化 data sources
   const allDsIds = collectTaskDataSourceIds(db, taskId)
   if (allDsIds.length > 0) {
-    materializeDataSources(db, taskId, allDsIds)
+    await materializeDataSources(db, taskId, allDsIds)
   }
 
   // 异步 prepare + 启动 Agent（后台执行，不阻塞调用方）
@@ -255,7 +255,7 @@ export async function ensureAgentSessionStarted(
       console.error(
         `[agent-session-starter] Repo ${repo.id} is local_path but local_path is null, falling back to cloneRoot`,
       )
-      const cloneRoot = prepareWorkdir(agentId, taskId)
+      const cloneRoot = await prepareWorkdir(agentId, taskId)
       const more = await prepareAndStartAgent(
         registry,
         session.id,
@@ -268,7 +268,7 @@ export async function ensureAgentSessionStarted(
       )
       errors.push(...more)
     } else {
-      const cloneRoot = prepareWorkdir(agentId, taskId)
+      const cloneRoot = await prepareWorkdir(agentId, taskId)
       const subdirectory = repo?.subdirectory ?? null
       const agentCwd = resolveSubdir(cloneRoot, subdirectory)
       const more = await prepareAndStartAgent(

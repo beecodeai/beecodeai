@@ -284,3 +284,9 @@ export function getCgroupPidsMax(): number {
 export function getHeavyQuotaOfDaemonPercent(): number {
   return readInt('BEECODEAI_HEAVY_QUOTA_PERCENT', 80, 1)
 }
+
+/** 是否为 Task 数据根启用 Btrfs 子卷生命周期。默认关闭，避免升级改变现有目录语义。 */
+export function isTaskBtrfsSubvolumesEnabled(): boolean {
+  const raw = process.env.BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED
+  return raw === '1' || raw === 'true'
+}

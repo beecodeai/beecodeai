@@ -248,14 +248,14 @@ describe('prepareWorkdir', () => {
     delete process.env.HOME
   })
 
-  it('创建工作目录并返回路径', () => {
-    const workdir = prepareWorkdir('agent-1', 'task-1')
+  it('创建工作目录并返回路径', async () => {
+    const workdir = await prepareWorkdir('agent-1', 'task-1')
     expect(existsSync(workdir)).toBe(true)
     expect(path.isAbsolute(workdir)).toBe(true)
   })
 
-  it('返回的路径包含 agentId 和 taskId', () => {
-    const workdir = prepareWorkdir('agent-1', 'task-1')
+  it('返回的路径包含 agentId 和 taskId', async () => {
+    const workdir = await prepareWorkdir('agent-1', 'task-1')
     expect(workdir).toContain('agent-1')
     expect(workdir).toContain('task-1')
   })

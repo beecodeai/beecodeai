@@ -23,8 +23,9 @@ import { rm } from 'node:fs/promises'
 import { isAbsolute, relative } from 'node:path'
 import { getDatabase } from '../db/database'
 import { listExpiredClosedTasks } from '../db/tasks'
-import { getTaskDataTtlMs } from '../env-config'
+import { getTaskDataTtlMs, isTaskBtrfsSubvolumesEnabled } from '../env-config'
 import { taskRoot, tasksRoot } from './task-paths'
+import { deleteTaskStorage } from './task-subvolume'
 
 let timer: ReturnType<typeof setInterval> | null = null
 let tickRunning = false
@@ -45,7 +46,33 @@ export function safeTaskDataDir(taskId: string): string {
 
 /** 删除单个 task 的数据目录（经安全校验）。异步删除，避免大 workdir 阻塞主线程。 */
 export async function deleteTaskData(taskId: string): Promise<void> {
-  await rm(safeTaskDataDir(taskId), { recursive: true, force: true })
+  const path = safeTaskDataDir(taskId)
+  if (!isTaskBtrfsSubvolumesEnabled()) {
+    await rm(path, { recursive: true, force: true })
+    return
+  }
+
+  const result = await deleteTaskStorage(taskId)
+  if (result.kind === 'legacy') {
+    await rm(path, { recursive: true, force: true })
+  }
+  console.log(
+    JSON.stringify({
+      component: 'task-subvolume',
+      operation:
+        result.kind === 'legacy'
+          ? 'legacy-delete'
+          : result.kind === 'missing'
+            ? 'recovery-sync'
+            : 'delete',
+      taskId,
+      storage: result.kind,
+      subvolumeId: result.kind === 'subvolume' ? result.subvolumeId : undefined,
+      committed: result.committed,
+      synced: result.synced,
+      elapsedMs: result.elapsedMs,
+    }),
+  )
 }
 
 /**

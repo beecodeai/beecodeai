@@ -85,7 +85,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
 
   // ─── 物化 data source（必须在事件推送前完成，避免 Agent 读取时文件未就绪）───
   if (mentionedDataSourceIds.length > 0) {
-    materializeDataSources(db, params.task_id, mentionedDataSourceIds)
+    await materializeDataSources(db, params.task_id, mentionedDataSourceIds)
   }
 
   // ─── 克隆引用代码库（同步完成，确保 Agent 读取事件时代码库已就绪）───
