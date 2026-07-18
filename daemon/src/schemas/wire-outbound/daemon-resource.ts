@@ -42,6 +42,24 @@ const SessionResourceSchema = z.object({
   }),
 })
 
+const DiskCapacitySchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.enum(['ok', 'warning', 'critical']),
+    path: z.string(),
+    total_bytes: z.number(),
+    available_bytes: z.number(),
+    used_bytes: z.number(),
+    warning_percent: z.number(),
+    block_percent: z.number(),
+    used_percent: z.number(),
+  }),
+  z.object({
+    status: z.literal('unavailable'),
+    path: z.string(),
+    error: z.string(),
+  }),
+])
+
 const HeavyWorkloadSchema = z.object({
   name: z.string(),
   alive: z.boolean(),
@@ -77,6 +95,7 @@ export const DaemonResourceSchema = z.object({
       memory_max_bytes: z.number(),
     }),
   }),
+  disk: DiskCapacitySchema,
   active_session_count: z.number(),
   sessions: z.array(SessionResourceSchema),
   heavy_workloads: z.array(HeavyWorkloadSchema),

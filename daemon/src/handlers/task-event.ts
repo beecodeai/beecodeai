@@ -14,6 +14,7 @@ import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { taskEvents, tasks } from '../db/schema'
 import type { TaskEvent } from '../schemas/task-events'
+import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { broadcastTaskEvent } from './broadcast'
 import { pushEventToActiveSessions } from './task-event-dualwrite'
 import { applyEventToTask, type TaskProjectionState } from './task-event-projection'
@@ -100,6 +101,12 @@ export async function handleTaskEvent(
   event: TaskEvent,
   opts?: { skipReopen?: boolean },
 ): Promise<TaskEvent> {
+  const createsAgentWorkdir =
+    (event.type === 'agents_updated' && event.added.length > 0) ||
+    (event.type === 'stage_changed' && (event.add_agents?.length ?? 0) > 0)
+  if (createsAgentWorkdir) {
+    await assertTaskStorageCanCreate(getDatabase(), event.task_id)
+  }
   const eventWithId = handleTaskEventSync(event, undefined, opts)
   // 4. 广播 WebSocket 事件
   broadcastTaskEvent(eventWithId)

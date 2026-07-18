@@ -29,6 +29,7 @@ import type { SessionRegistry } from '../session/registry'
 import { advanceAndCalcNext } from './recurring-rule'
 import { ensureAgentSessionsStarted } from './session-service'
 import { writeSystemComment } from './system-comment'
+import { assertTaskStorageCanCreate } from './task-storage-capacity'
 
 /**
  * 检查 task 是否有正在运行的 session（busy 状态）。
@@ -86,6 +87,9 @@ export async function triggerRecurringTask(
 
   // 事务前检查：是否有 session 正在运行（in-memory registry 状态）
   const isBusy = hasRunningSessionsForTask(ctx.registry, db, taskId)
+
+  // 新一轮会创建 Agent workdir 时，先在写 task_triggered/agents_updated 前预检。
+  if (!isBusy) await assertTaskStorageCanCreate(db, taskId)
 
   // 同步事务：检查 + 写事件（如有）+ 推进 dtstart/next_run_at
   const { shouldStartAgents, recurringAgentIds } = db.transaction((tx) => {

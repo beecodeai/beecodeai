@@ -8,6 +8,8 @@ import { createRequire } from 'node:module'
 import { listAgents } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { listModelProviders } from '../db/model-providers'
+import { getDiskCapacityService } from '../resources/disk-capacity'
+import { getSystemInfo } from '../resources/system-info'
 import type { RpcHandler } from '../rpc'
 import { getRuntimeManager } from '../runtime/manager'
 import { type DaemonInfoOut, DaemonInfoSchema } from '../schemas/wire-outbound/daemon'
@@ -19,12 +21,24 @@ export const handleDaemonInfo: RpcHandler<Record<string, unknown>, DaemonInfoOut
   const db = getDatabase()
   const agents = listAgents(db)
   const providers = listModelProviders(db)
+  const systemInfo = await getSystemInfo()
+  let diskTotalBytes: number | null = null
+  try {
+    diskTotalBytes = (await getDiskCapacityService().read()).total_bytes
+  } catch {
+    // Daemon Info remains available even if the disk snapshot is unavailable.
+  }
 
   return DaemonInfoSchema.parse({
     version: pkg.version,
     uptime: Math.floor(process.uptime()),
     pid: process.pid,
     nodeVersion: process.version,
+    system: {
+      cpuCores: systemInfo.cpuCores,
+      memoryTotalBytes: systemInfo.memTotalBytes,
+      diskTotalBytes: diskTotalBytes,
+    },
     runtimeInfos: await getRuntimeManager().listRuntimeInfos(),
     totalAgents: agents.length,
     totalProviders: providers.length,

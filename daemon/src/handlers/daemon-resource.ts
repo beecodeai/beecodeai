@@ -14,6 +14,7 @@ import {
   getDaemonMemoryMaxPercent,
   getSessionMemoryMaxOfDaemonPercent,
 } from '../env-config'
+import { DiskCapacityUnavailableError, getDiskCapacityService } from '../resources/disk-capacity'
 import { readHeavyWorkloadStats } from '../resources/heavy-stats'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { getResourceMonitor } from '../resources/resource-monitor-singleton'
@@ -40,6 +41,18 @@ export const handleDaemonResource: RpcHandler<
     memory: 'unknown' as const,
     io: 'unknown' as const,
     path: '',
+  }
+
+  let disk: unknown
+  try {
+    disk = await getDiskCapacityService().read()
+  } catch (error) {
+    if (!(error instanceof DiskCapacityUnavailableError)) throw error
+    disk = {
+      status: 'unavailable',
+      path: '',
+      error: error.message,
+    }
   }
 
   const sysInfo = await getSystemInfo()
@@ -165,6 +178,7 @@ export const handleDaemonResource: RpcHandler<
         memory_max_bytes: Math.floor(sysInfo.memTotalBytes * (daemonMemMax / 100)),
       },
     },
+    disk,
     active_session_count: snapshots.activeSessionCount,
     sessions,
     heavy_workloads: heavyWorkloads,

@@ -20,6 +20,11 @@ export const DaemonInfoSchema = z.object({
   uptime: z.number().int().nonnegative(),
   pid: z.number().int().positive(),
   nodeVersion: z.string(),
+  system: z.object({
+    cpuCores: z.number().int().positive(),
+    memoryTotalBytes: z.number().positive(),
+    diskTotalBytes: z.number().positive().nullable(),
+  }),
   runtimeInfos: z.array(RuntimeInfoSchema),
   totalAgents: z.number().int().nonnegative(),
   totalProviders: z.number().int().nonnegative(),

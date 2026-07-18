@@ -42,6 +42,13 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
       psi: { memory: 'ok', io: 'ok' },
       limits: { cpu_cores: 11, memory_high_bytes: 1, memory_max_bytes: 2 },
     },
+    disk: {
+      status: 'ok',
+      path: '/data/tasks',
+      total_bytes: 100,
+      available_bytes: 80,
+      used_percent: 20,
+    },
     active_session_count: 0,
     sessions: [],
     ...over,
@@ -49,10 +56,10 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
 }
 
 describe('deriveHealth', () => {
-  it('全局 noop → degraded，带降级原因', () => {
+  it('全局 noop 且磁盘正常 → ok，不视为系统异常', () => {
     const h = deriveHealth(makeResource({ isolation: 'noop', fallback_reason: 'not-delegated' }))
-    expect(h.level).toBe('degraded')
-    expect(h.text).toContain('not-delegated')
+    expect(h.level).toBe('ok')
+    expect(h.text).toContain('未启用 cgroup')
   })
 
   it('有会话被压制 → critical', () => {
@@ -92,6 +99,25 @@ describe('deriveHealth', () => {
       }),
     )
     expect(h.level).toBe('busy')
+  })
+
+  it('磁盘 critical → critical', () => {
+    const h = deriveHealth(
+      makeResource({
+        disk: {
+          status: 'critical',
+          path: '/data/tasks',
+          total_bytes: 100,
+          available_bytes: 5,
+          used_bytes: 95,
+          warning_percent: 80,
+          block_percent: 95,
+          used_percent: 95,
+        },
+      }),
+    )
+    expect(h.level).toBe('critical')
+    expect(h.text).toContain('磁盘')
   })
 
   it('一切正常 → ok', () => {

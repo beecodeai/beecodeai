@@ -19,6 +19,11 @@ export interface DaemonInfo {
   uptime: number
   pid: number
   nodeVersion: string
+  system: {
+    cpuCores: number
+    memoryTotalBytes: number
+    diskTotalBytes: number | null
+  }
   runtimeInfos: RuntimeInfo[]
   totalAgents: number
   totalProviders: number
@@ -104,6 +109,19 @@ export interface DaemonResourceHeavy {
   }
 }
 
+export type DiskCapacity =
+  | {
+      status: 'ok' | 'warning' | 'critical'
+      path: string
+      total_bytes: number
+      available_bytes: number
+      used_bytes: number
+      warning_percent: number
+      block_percent: number
+      used_percent: number
+    }
+  | { status: 'unavailable'; path: string; error: string }
+
 export interface DaemonResource {
   /** 全局隔离是否生效 */
   isolation: IsolationStatus
@@ -122,6 +140,7 @@ export interface DaemonResource {
       memory_max_bytes: number
     }
   }
+  disk: DiskCapacity
   active_session_count: number
   sessions: DaemonResourceSession[]
   /** Heavy workload 资源状态 */

@@ -17,7 +17,6 @@ import {
   Loader2,
   RefreshCw,
   Server,
-  ShieldAlert,
   ShieldCheck,
   Terminal,
 } from 'lucide-react'
@@ -151,13 +150,9 @@ export function DaemonPage() {
             {/* ── daemon 概览 ── */}
             <div className="divide-y divide-border">
               <InfoRow
-                icon={resource.isolation === 'cgroup' ? ShieldCheck : ShieldAlert}
+                icon={resource.isolation === 'cgroup' ? ShieldCheck : Server}
                 label="隔离"
-                value={
-                  resource.isolation === 'cgroup'
-                    ? 'cgroup 隔离生效'
-                    : `降级：${resource.fallback_reason ?? '未知'}`
-                }
+                value={resource.isolation === 'cgroup' ? 'cgroup 隔离生效' : '未启用 cgroup 隔离'}
               />
               <div className="flex items-center gap-3 px-4 py-3">
                 <Gauge size={18} className="shrink-0 text-muted-foreground" />
@@ -171,6 +166,15 @@ export function DaemonPage() {
                 icon={Cpu}
                 label="配额"
                 value={`CPU ${formatCores(resource.guard.limits.cpu_cores)} 核 · 内存 ${formatBytes(resource.guard.limits.memory_high_bytes)}/${formatBytes(resource.guard.limits.memory_max_bytes)}`}
+              />
+              <InfoRow
+                icon={Server}
+                label="磁盘"
+                value={
+                  resource.disk.status === 'unavailable'
+                    ? `不可读取：${resource.disk.error}`
+                    : `${resource.disk.used_percent}% 已用 · 可用 ${formatBytes(resource.disk.available_bytes)}`
+                }
               />
               <InfoRow
                 icon={Layers}
@@ -263,6 +267,25 @@ export function DaemonPage() {
                     <InfoRow icon={Cpu} label="运行时长" value={formatUptime(daemonInfo.uptime)} />
                     <InfoRow icon={Terminal} label="PID" value={String(daemonInfo.pid)} />
                     <InfoRow icon={Terminal} label="Node.js" value={daemonInfo.nodeVersion} />
+                    <InfoRow
+                      icon={Cpu}
+                      label="CPU 总量"
+                      value={`${daemonInfo.system.cpuCores} 核`}
+                    />
+                    <InfoRow
+                      icon={Server}
+                      label="内存总量"
+                      value={formatBytes(daemonInfo.system.memoryTotalBytes)}
+                    />
+                    <InfoRow
+                      icon={Server}
+                      label="磁盘总量"
+                      value={
+                        daemonInfo.system.diskTotalBytes === null
+                          ? '不可读取'
+                          : formatBytes(daemonInfo.system.diskTotalBytes)
+                      }
+                    />
                     {daemonInfo.runtimeInfos
                       .filter((r) => r.registered)
                       .map((r) => (

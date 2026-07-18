@@ -136,7 +136,10 @@ export async function ensureAgentSessionStarted(
   agentId: string,
   ensureOpen: EnsureOpenFn,
   broadcastCreated: BroadcastCreatedFn,
-  opts?: { onPrepareErrors?: PrepareErrorReporter },
+  opts?: {
+    onPrepareErrors?: PrepareErrorReporter
+    onDiskWarning?: (taskId: string, usedPercent: number) => Promise<void>
+  },
 ): Promise<AgentSessionResult> {
   // 1. 检查已有活跃 session（幂等保护）
   const activeSessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)

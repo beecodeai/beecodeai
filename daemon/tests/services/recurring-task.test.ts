@@ -46,6 +46,10 @@ vi.mock('../../src/services/session-service.js', () => ({
   ensureAgentSessionsStarted: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('../../src/services/task-storage-capacity.js', () => ({
+  assertTaskStorageCanCreate: vi.fn().mockResolvedValue(undefined),
+}))
+
 import { listSessions } from '../../src/db/sessions'
 import { getTask } from '../../src/db/tasks'
 import { handleTaskEventSync } from '../../src/handlers/task-event'

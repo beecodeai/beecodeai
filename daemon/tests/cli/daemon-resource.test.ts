@@ -47,6 +47,16 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
       psi: { memory: 'ok' as const, io: 'ok' as const },
       limits: { cpu_cores: 80, memory_high_bytes: 30064771072, memory_max_bytes: 34359738368 },
     },
+    disk: {
+      status: 'warning' as const,
+      path: '/data/tasks',
+      total_bytes: 100 * 1024 ** 3,
+      available_bytes: 15 * 1024 ** 3,
+      used_bytes: 85 * 1024 ** 3,
+      used_percent: 85,
+      warning_percent: 80,
+      block_percent: 95,
+    },
     active_session_count: 1,
     sessions: [
       {
@@ -188,6 +198,13 @@ describe('humanizeDaemonResource 输出', () => {
 
   afterEach(() => {
     consoleLogSpy.mockRestore()
+  })
+
+  it('全局概览显示磁盘状态和容量', () => {
+    humanizeDaemonResource(makeResourceFixture())
+    const calls = consoleLogSpy.mock.calls.map((c) => c.join(' '))
+    expect(calls.some((line) => line.includes('磁盘: warning 85%'))).toBe(true)
+    expect(calls.some((line) => line.includes('15.0G 可用'))).toBe(true)
   })
 
   it('全局概览包含隔离模式和 PSI', () => {

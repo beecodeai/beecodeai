@@ -290,3 +290,24 @@ export function isTaskBtrfsSubvolumesEnabled(): boolean {
   const raw = process.env.BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED
   return raw === '1' || raw === 'true'
 }
+
+// ─── 磁盘容量保护 ─────────────────────────────────────────────────
+
+const DEFAULT_DISK_WARNING_PERCENT = 80
+const DEFAULT_DISK_BLOCK_PERCENT = 95
+
+/** Task 存储磁盘使用率阈值。无效或顺序错误时回退安全默认值。 */
+export function getDiskCapacityThresholds(): { warningPercent: number; blockPercent: number } {
+  const warningPercent = readInt('BEECODEAI_DISK_WARNING_PERCENT', DEFAULT_DISK_WARNING_PERCENT, 0)
+  const blockPercent = readInt('BEECODEAI_DISK_BLOCK_PERCENT', DEFAULT_DISK_BLOCK_PERCENT, 1)
+  if (warningPercent >= blockPercent || blockPercent > 100) {
+    console.warn(
+      `[env-config] invalid disk thresholds warning=${warningPercent}, block=${blockPercent}; using defaults`,
+    )
+    return {
+      warningPercent: DEFAULT_DISK_WARNING_PERCENT,
+      blockPercent: DEFAULT_DISK_BLOCK_PERCENT,
+    }
+  }
+  return { warningPercent, blockPercent }
+}
