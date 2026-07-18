@@ -116,3 +116,45 @@ describe('openLink', () => {
     })
   })
 })
+
+describe('openAttachment', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    delete (window as Record<string, unknown>).Capacitor
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  describe('web 环境', () => {
+    it('Office/zip 文件走 enqueueDownload（带 download=1）', async () => {
+      const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
+
+      const { openAttachment } = await import('@/utils/open-link')
+      await openAttachment('http://daemon/uploads/uuid.docx?name=test.docx')
+
+      expect(openSpy).toHaveBeenCalled()
+      const callArg = (openSpy.mock.calls[0] as string[])[0] as string
+      expect(callArg).toContain('download=1')
+      expect(callArg).toContain('test.docx')
+    })
+
+    it('非 Office/zip 文件走 window.open', async () => {
+      const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
+
+      const { openAttachment } = await import('@/utils/open-link')
+      await openAttachment('http://daemon/uploads/uuid.pdf?name=test.pdf')
+
+      expect(openSpy).toHaveBeenCalledWith(
+        expect.stringContaining('uuid.pdf'),
+        '_blank',
+        'noopener,noreferrer',
+      )
+      // PDF should NOT have download=1 appended
+      const callArg = (openSpy.mock.calls[0] as string[])[0] as string
+      expect(callArg).not.toContain('download=1')
+    })
+  })
+})

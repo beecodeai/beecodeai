@@ -92,7 +92,7 @@ public class FileDownloadPlugin extends Plugin {
             getContext().startActivity(intent);
         } catch (Exception e) {
             android.util.Log.e("FileDownload", "Failed to open file: " + e.getMessage());
-            Toast.makeText(getContext(), "Downloaded to Downloads folder", Toast.LENGTH_LONG).show();
+            Toast.makeText(getContext(), "已下载到 Downloads 文件夹", Toast.LENGTH_LONG).show();
         }
     }
 
