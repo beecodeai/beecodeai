@@ -59,9 +59,10 @@ describe('openLink', () => {
       expect(openInWebViewMock).toHaveBeenCalledWith({
         url: 'https://example.com',
         options: expect.objectContaining({
-          showToolbar: false,
+          showToolbar: true,
           showURL: false,
-          showNavigationButtons: false,
+          showNavigationButtons: true,
+          closeButtonText: '关闭',
         }),
       })
     })
