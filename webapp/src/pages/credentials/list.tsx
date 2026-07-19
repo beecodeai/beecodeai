@@ -1,10 +1,10 @@
 /**
  * Credential List Page — 凭据列表
  *
- * 列表风格：白色背景、连续列表项、底部分割线、左侧 Database 图标。
+ * 列表风格：白色背景、连续列表项、底部分割线、左侧 Key 图标。
  */
 
-import { ChevronRight, Database, Plus } from 'lucide-react'
+import { ChevronRight, Key, Plus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -84,10 +84,10 @@ export function CredentialList() {
         ) : credentials.length === 0 ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh] px-6 gap-4 text-muted-foreground">
             <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center">
-              <Database size={32} />
+              <Key size={32} />
             </div>
-            <p className="text-sm">暂无凭据</p>
-            <p className="text-center text-xs">添加后可在任务中引用，让 AI 使用对应系统。</p>
+            <p className="text-sm">还没有凭据</p>
+            <p className="text-center text-xs">添加后，AI 可在任务中调用对应系统。</p>
           </div>
         ) : (
           <div className="divide-y divide-border animate-page-enter">
@@ -106,13 +106,13 @@ export function CredentialList() {
                 className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
               >
                 <div className="w-12 h-12 rounded-lg bg-accent flex items-center justify-center shrink-0">
-                  <Database size={20} className="text-accent-foreground" />
+                  <Key size={20} className="text-accent-foreground" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[17px] font-medium text-foreground truncate">{ds.name}</div>
-                  {ds.description && (
+                  {(ds.description || ds.instructions) && (
                     <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                      {ds.description.slice(0, 50)}
+                      {(ds.description || ds.instructions || '').slice(0, 50)}
                     </div>
                   )}
                 </div>
@@ -121,6 +121,21 @@ export function CredentialList() {
             ))}
           </div>
         )}
+
+        {/* AI 模型在「模型」页面管理 */}
+        <div className="px-4 py-4">
+          <p className="text-xs text-muted-foreground text-center">
+            AI 模型在{' '}
+            <button
+              type="button"
+              className="text-primary underline"
+              onClick={() => navigate('/models')}
+            >
+              模型
+            </button>{' '}
+            页面管理。
+          </p>
+        </div>
       </div>
     </PageLayout>
   )

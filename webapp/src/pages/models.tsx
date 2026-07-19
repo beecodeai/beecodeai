@@ -196,6 +196,21 @@ export function Models() {
             </div>
           </div>
         )}
+
+        {/* 外部系统在「凭据」页面管理 */}
+        <div className="px-4 py-4">
+          <p className="text-xs text-muted-foreground text-center">
+            外部系统在{' '}
+            <button
+              type="button"
+              className="text-primary underline"
+              onClick={() => navigate('/credentials')}
+            >
+              凭据
+            </button>{' '}
+            页面管理。
+          </p>
+        </div>
       </div>
     </PageLayout>
   )
