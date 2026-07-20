@@ -62,7 +62,7 @@ export function RepoCredentialField({ picker }: { picker: ReturnType<typeof useR
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
-              未关联。关联后，该代码库的任务会自动使用这些凭据。
+              未关联。关联后，该代码库的任务可直接使用这些凭据，无需重复添加。
             </p>
           )}
         </div>
