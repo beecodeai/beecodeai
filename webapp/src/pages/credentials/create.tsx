@@ -210,21 +210,25 @@ export function CredentialCreate() {
               className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5"
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground mt-1">告诉 AI 如何访问和使用此系统。</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              告诉 AI 如何访问和使用此系统，支持 Markdown。
+            </p>
           </FormField>
 
           <FormField label="访问配置">
             <Textarea
               value={envText}
               onChange={(e) => setEnvText(e.target.value)}
-              placeholder={'GITHUB_TOKEN=ghp_xxx\nGITHUB_OWNER=my-org\nGITHUB_REPO=my-repo'}
+              placeholder={
+                'MYSQL_HOST=192.0.2.10\nMYSQL_USER=admin\nMYSQL_PASSWORD=your_password\nMYSQL_DATABASE=erp'
+              }
               autoHeight
               rows={4}
               className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5 font-mono text-sm"
               disabled={saving}
             />
             <p className="text-xs text-muted-foreground mt-1">
-              每行一项，写成 名称=内容，可含 API Key、账号、地址等。
+              每行一项，写成 名称=内容，可含地址、账号、密码、API Key 等。
             </p>
           </FormField>
         </div>
