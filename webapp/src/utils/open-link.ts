@@ -1,13 +1,14 @@
 /**
  * 统一的链接打开工具
  *
- * - openLink()：在 APP 内 WebView 打开链接（无工具栏，PDF.js 渲染 PDF）
- * - openAttachment()：按文件类型路由——PDF 走 WebView，Office/zip 走系统浏览器
+ * - openLink()：在 APP 内 WebView 打开链接（带导航栏）
+ * - openAttachment()：按文件类型路由——PDF/网页走 WebView，Office/zip 直接下载
  * - openLinkInBrowser()：使用系统浏览器（Chrome Custom Tabs），作为"用浏览器打开"备用
  * - Web 环境：降级使用 window.open()
  */
 
 import type { SystemBrowserOptions, WebViewOptions } from '@capacitor/inappbrowser'
+import { enqueueDownload, extractFilename } from '@/plugins/file-download'
 import { isCapacitor } from './platform'
 
 /** 缓存一次构造的 WebViewOptions（openInWebView 用） */
@@ -18,9 +19,10 @@ async function getWebViewOptions(): Promise<WebViewOptions> {
   const { DefaultWebViewOptions } = await import('@capacitor/inappbrowser')
   _cachedWebViewOptions = {
     ...DefaultWebViewOptions,
-    showToolbar: false,
-    showURL: false,
-    showNavigationButtons: false,
+    showToolbar: true,
+    showURL: true,
+    showNavigationButtons: true,
+    closeButtonText: '✕',
   }
   return _cachedWebViewOptions
 }
@@ -41,8 +43,8 @@ async function getSystemBrowserOptions(): Promise<SystemBrowserOptions> {
   return _cachedSystemOptions
 }
 
-/** 需要用系统浏览器（Chrome Custom Tabs）打开的文件扩展名 */
-const SYSTEM_BROWSER_EXTENSIONS = [
+/** 需要直接下载（走 DownloadManager）的文件扩展名 */
+const DOWNLOAD_EXTENSIONS = [
   '.doc',
   '.docx',
   '.xls',
@@ -60,18 +62,18 @@ const SYSTEM_BROWSER_EXTENSIONS = [
   '.msi',
 ]
 
-/** 根据 URL 扩展名判断是否需要用系统浏览器打开 */
-function needsSystemBrowser(url: string): boolean {
+/** 根据 URL 扩展名判断是否需要走下载通道 */
+function needsDownload(url: string): boolean {
   try {
     const pathname = new URL(url).pathname.toLowerCase()
-    return SYSTEM_BROWSER_EXTENSIONS.some((ext) => pathname.endsWith(ext))
+    return DOWNLOAD_EXTENSIONS.some((ext) => pathname.endsWith(ext))
   } catch {
     return false
   }
 }
 
 /**
- * 在 APP 内 WebView 打开链接（无工具栏，PDF.js 渲染 PDF）
+ * 在 APP 内 WebView 打开链接（显示导航栏与 URL 地址）
  * Web 环境降级为 window.open()
  */
 export async function openLink(url: string): Promise<void> {
@@ -95,21 +97,24 @@ export async function openLink(url: string): Promise<void> {
 
 /**
  * 打开附件链接——按文件类型自动路由：
- * - PDF/网页/图片 → openInWebView（内置 PDF.js，工具栏干净）
- * - 其他 → openInWebView
+ * - Office/zip/二进制 → Android DownloadManager 直接下载
+ * - PDF/网页/图片 → openInWebView（内置 PDF.js，带导航栏）
  */
 export async function openAttachment(url: string): Promise<void> {
   if (!url) return
 
   if (isCapacitor()) {
     try {
-      const { InAppBrowser } = await import('@capacitor/inappbrowser')
-      if (needsSystemBrowser(url)) {
-        await InAppBrowser.openInSystemBrowser({
-          url,
-          options: await getSystemBrowserOptions(),
+      if (needsDownload(url)) {
+        // Append download=1 to ensure daemon sends Content-Disposition: attachment
+        const dlUrl = new URL(url)
+        dlUrl.searchParams.set('download', '1')
+        await enqueueDownload({
+          url: dlUrl.toString(),
+          filename: extractFilename(url),
         })
       } else {
+        const { InAppBrowser } = await import('@capacitor/inappbrowser')
         await InAppBrowser.openInWebView({
           url,
           options: await getWebViewOptions(),
@@ -120,7 +125,11 @@ export async function openAttachment(url: string): Promise<void> {
       window.open(url, '_blank', 'noopener,noreferrer')
     }
   } else {
-    window.open(url, '_blank', 'noopener,noreferrer')
+    if (needsDownload(url)) {
+      await enqueueDownload({ url, filename: extractFilename(url) })
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
   }
 }
 
