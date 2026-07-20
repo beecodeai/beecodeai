@@ -86,6 +86,10 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         })),
       )
 
+      // raw 已经提交才计入 Runtime 活动；UI 是否有 normalized 输出不影响停滞判定。
+      entry.lastRuntimeOutputAt = Date.now()
+      entry.runtimeOutputCount++
+
       // 提交后从 normalized 行统一投影，实时路径与 store replay 保持同构。
       for (const message of result.normalizedMessages) {
         entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))

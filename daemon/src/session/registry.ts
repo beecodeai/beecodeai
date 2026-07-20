@@ -86,6 +86,8 @@ export class SessionRegistry {
       buffer,
       status: 'preparing',
       lastActiveAt: this.now(),
+      lastRuntimeOutputAt: 0,
+      runtimeOutputCount: 0,
     }
     this.entries.set(sessionId, entry)
     this.scheduleIdleCheck(sessionId)
@@ -155,6 +157,8 @@ export class SessionRegistry {
       buffer,
       status: 'preparing',
       lastActiveAt: this.now(),
+      lastRuntimeOutputAt: 0,
+      runtimeOutputCount: 0,
     }
     this.entries.set(args.sessionId, entry)
     this.attachTurnQueue(args.sessionId, args.initialEvents ?? [])
@@ -221,7 +225,7 @@ export class SessionRegistry {
     await entry.session.interrupt()
   }
 
-  async close(sessionId: string): Promise<void> {
+  async close(sessionId: string, terminalDetails: Record<string, unknown> = {}): Promise<void> {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.status === 'preparing' || entry.status === 'opening') {
@@ -238,7 +242,7 @@ export class SessionRegistry {
     const timestamp = Date.now()
     if (entry.store) {
       try {
-        const terminalContent = JSON.stringify({ reason: 'closed' })
+        const terminalContent = JSON.stringify({ reason: 'closed', ...terminalDetails })
         const result = entry.store.append(
           {
             runtimeType: entry.runtimeType,

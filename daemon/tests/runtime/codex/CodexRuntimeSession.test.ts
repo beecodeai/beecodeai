@@ -22,6 +22,9 @@ interface StoredListener {
 
 function makeMockClient() {
   const listeners: StoredListener[] = []
+  const notificationListeners: Array<
+    (notification: { method: string; params: Record<string, unknown> }) => void
+  > = []
   const turnStart = vi.fn()
   const turnSteer = vi.fn()
   const turnInterrupt = vi.fn()
@@ -30,6 +33,7 @@ function makeMockClient() {
 
   return {
     listeners,
+    notificationListeners,
     turnStart,
     turnSteer,
     turnInterrupt,
@@ -47,6 +51,11 @@ function makeMockClient() {
         }
         return unsub
       }),
+      onNotification: vi.fn(
+        (listener: (notification: { method: string; params: Record<string, unknown> }) => void) => {
+          notificationListeners.push(listener)
+        },
+      ),
       turn: {
         start: turnStart,
         steer: turnSteer,
@@ -55,6 +64,14 @@ function makeMockClient() {
       close: clientClose,
     },
   }
+}
+
+function fireNotification(
+  listeners: Array<(notification: { method: string; params: Record<string, unknown> }) => void>,
+  method: string,
+  params: Record<string, unknown>,
+): void {
+  for (const listener of listeners) listener({ method, params })
 }
 
 function fireEvent(
@@ -97,6 +114,88 @@ async function collectThenClose(
 }
 
 describe('CodexRuntimeSession (TurnOrientedSession)', () => {
+  it('persists non-UI notification as raw output', async () => {
+    const { notificationListeners, turnStart, mock } = makeMockClient()
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-raw-notification',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+
+    const outputs: unknown[] = []
+    const outputStream = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    await session.prompt({ text: 'task' })
+    fireNotification(notificationListeners, 'item/reasoning/textDelta', {
+      threadId: 'thread-1',
+      turnId: 'turn-1',
+      itemId: 'reasoning-1',
+      delta: 'thinking',
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await session.close()
+    await outputStream
+
+    expect(outputs).toContainEqual({
+      raw: {
+        method: 'item/reasoning/textDelta',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          itemId: 'reasoning-1',
+          delta: 'thinking',
+        },
+      },
+      normalized: [],
+      rawContentType: 'delta_chunk',
+    })
+  })
+
+  it('persists completed items even when they have no UI mapping', async () => {
+    const { listeners, turnStart, mock } = makeMockClient()
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-raw-completed-item',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+    const outputs: unknown[] = []
+    const outputStream = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    await session.prompt({ text: 'task' })
+    fireEvent(listeners, 'item/completed', {
+      threadId: 'thread-1',
+      turnId: 'turn-1',
+      item: { type: 'contextCompaction', id: 'compaction-1' },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await session.close()
+    await outputStream
+
+    expect(outputs).toContainEqual({
+      raw: {
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: { type: 'contextCompaction', id: 'compaction-1' },
+        },
+      },
+      normalized: [],
+      rawContentType: 'thread_item',
+    })
+  })
+
   // ── 场景 1: pre-start buffer ──────────────────────────────────
   it('pre-start buffer: event before turn.start resolves', async () => {
     const { listeners, turnStart, mock } = makeMockClient()

@@ -175,36 +175,6 @@ export class CodexRuntime implements IRuntime {
       }
     }
 
-    // Subscribe to ALL server notifications for observability.
-    // TurnStreamCollector (upstream SDK) only subscribes to 5 turn-stream events
-    // (turn/started, item/started, item/agentMessage/delta, item/completed,
-    // turn/completed). Everything else — errors, reasoning deltas, command output,
-    // hooks, config warnings, deprecation notices — is silently dropped by the SDK.
-    //
-    // We catch them here so they're visible in daemon logs, which is critical for
-    // debugging API errors, reasoning issues, and model compatibility problems.
-    client.onNotification((notification) => {
-      const method = (notification as { method?: string }).method ?? 'unknown'
-      const params = (notification as { params?: unknown }).params
-
-      // These 5 are already handled by TurnStreamCollector → our eventQueue →
-      // CodexRuntimeSession event loop. Logging them here would be noise.
-      const handledByTurnStream = new Set([
-        'turn/started',
-        'item/started',
-        'item/agentMessage/delta',
-        'item/completed',
-        'turn/completed',
-      ])
-      if (handledByTurnStream.has(method)) return
-
-      // Log all other events so nothing is silently swallowed
-      console.error(
-        `[codex-runtime] session ${sessionLabel} notification method=${method}`,
-        JSON.stringify(params),
-      )
-    })
-
     let threadId: string
 
     if (opts.extSessionId) {

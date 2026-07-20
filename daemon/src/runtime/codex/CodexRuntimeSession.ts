@@ -66,6 +66,9 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     this.#threadId = init.threadId
     this.#model = init.model ?? 'codex'
     this.#effort = init.effort
+    this.#client.onNotification((notification) => {
+      this.#handleNotification(notification as { method?: string; params?: unknown })
+    })
   }
 
   get lastTurnStartedAt(): number | undefined {
@@ -124,13 +127,11 @@ export class CodexRuntimeSession extends TurnOrientedSession {
         if (ev.params.turnId !== resolvedTurnId) return
 
         const rms = convertThreadItem(item)
-        if (rms.length > 0) {
-          this.pushOutput({
-            raw: item,
-            normalized: rms.map(toSDKMessage),
-            rawContentType: 'thread_item',
-          })
-        }
+        this.pushOutput({
+          raw: { method: ev.method, params: ev.params },
+          normalized: rms.map(toSDKMessage),
+          rawContentType: 'thread_item',
+        })
       }),
     )
 
@@ -147,7 +148,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
         // 只处理当前 turn
         if (ev.params.turn.id !== resolvedTurnId) return
 
-        this.#handleTurnCompleted(turn)
+        this.#handleTurnCompleted(turn, { method: ev.method, params: ev.params })
       }),
     )
 
@@ -157,27 +158,6 @@ export class CodexRuntimeSession extends TurnOrientedSession {
         bufferIfPending(ev.method, ev.params as Record<string, unknown>)
       }),
     )
-
-    // 额外事件 — ignored but logged for debugging
-    const ignoredMethods = new Set([
-      'item/started',
-      'item/agentMessage/delta',
-      'item/reasoning/textDelta',
-      'item/reasoning/summaryTextDelta',
-      'item/reasoning/summaryPartAdded',
-      'item/commandExecution/outputDelta',
-      'item/fileChange/outputDelta',
-      'turn/diff/updated',
-      'turn/plan/updated',
-    ])
-
-    for (const method of ignoredMethods) {
-      unsubs.push(
-        this.#client.onEvent(method as Parameters<ManagedAppServerClient['onEvent']>[0], () => {
-          // noop — events are logged via onNotification in CodexRuntime
-        }),
-      )
-    }
 
     this.#turnUnsubs = unsubs
 
@@ -220,13 +200,11 @@ export class CodexRuntimeSession extends TurnOrientedSession {
           const item = ev.params.item as AppServerThreadItem
           if (!item) break
           const rms = convertThreadItem(item)
-          if (rms.length > 0) {
-            this.pushOutput({
-              raw: item,
-              normalized: rms.map(toSDKMessage),
-              rawContentType: 'thread_item',
-            })
-          }
+          this.pushOutput({
+            raw: { method: ev.method, params: ev.params },
+            normalized: rms.map(toSDKMessage),
+            rawContentType: 'thread_item',
+          })
           break
         }
         case 'turn/completed': {
@@ -235,7 +213,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
             error?: { message?: string } | null
           }
           // 用统一的 handleTurnCompleted，确保 unsubscribe 不会被遗漏
-          this.#handleTurnCompleted(turnCompleted)
+          this.#handleTurnCompleted(turnCompleted, { method: ev.method, params: ev.params })
           break
         }
         case 'turn/started':
@@ -314,11 +292,14 @@ export class CodexRuntimeSession extends TurnOrientedSession {
    *
    * 所有路径统一调用 #finishTurn() 清理订阅 + 清 currentTurnId。
    */
-  #handleTurnCompleted(turn: { status?: string; error?: { message?: string } | null }): void {
+  #handleTurnCompleted(
+    turn: { status?: string; error?: { message?: string } | null },
+    raw: unknown,
+  ): void {
     if (turn.status === 'completed') {
       const msg = toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed' })
       this.pushOutput({
-        raw: { turnStatus: 'completed' },
+        raw,
         normalized: [msg],
         rawContentType: 'thread_item',
       })
@@ -326,7 +307,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     } else if (turn.status === 'interrupted') {
       const msg = toSDKMessage({ type: 'interrupted' })
       this.pushOutput({
-        raw: { turnStatus: 'interrupted' },
+        raw,
         normalized: [msg],
         rawContentType: 'thread_item',
       })
@@ -336,7 +317,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       console.error(`[codex-runtime] session ${this.sessionId} turn failed:`, errMsg.slice(0, 500))
       const msg = toSDKMessage({ type: 'result', status: 'error', text: errMsg })
       this.pushOutput({
-        raw: { turnStatus: 'failed', error: errMsg },
+        raw,
         normalized: [msg],
         rawContentType: 'error',
       })
@@ -351,6 +332,22 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   #finishTurn(): void {
     this.#unsubscribeTurn()
     this.#currentTurnId = null
+  }
+
+  /** 将不投影 UI 的 app-server notification 作为 raw 事实保留。 */
+  #handleNotification(notification: { method?: string; params?: unknown }): void {
+    if (this.#dead) return
+
+    const method = notification.method ?? 'unknown'
+    // item/completed 和 turn/completed 由 onEvent 负责生命周期及 UI 投影；
+    // 这里只避免为同一上游事件写入第二条 raw。
+    if (method === 'item/completed' || method === 'turn/completed') return
+
+    this.pushOutput({
+      raw: { method, params: notification.params },
+      normalized: [],
+      rawContentType: method.toLowerCase().includes('delta') ? 'delta_chunk' : 'unknown',
+    })
   }
 
   #unsubscribeTurn(): void {

@@ -194,6 +194,31 @@ describe('SessionRegistry (Route S)', () => {
     await expect(registry.close('unknown')).resolves.toBeUndefined()
   })
 
+  it('close persists supplied terminal diagnostics without changing reopen semantics', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const rs = makeMockRuntimeSession()
+    const entry = registry.openSession({ sessionId: 's1', runtimeSession: rs })
+    const append = vi.fn().mockReturnValue({ normalizedMessages: [] })
+    entry.store = { append } as never
+
+    await registry.close('s1', {
+      reason: 'stalled',
+      stallType: 'quiet-idle',
+      lastRuntimeOutputAt: 123,
+    })
+
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: JSON.stringify({
+          reason: 'stalled',
+          stallType: 'quiet-idle',
+          lastRuntimeOutputAt: 123,
+        }),
+      }),
+      expect.any(Array),
+    )
+  })
+
   it('onSessionDead callback invoked when consumer crashes', async () => {
     const onSessionDead = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })

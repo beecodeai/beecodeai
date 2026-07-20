@@ -31,6 +31,8 @@ function makeEntry(store: SessionSqliteStore): SessionEntry {
     buffer: new SessionStreamBufferManager().create('test-sink-ct'),
     status: 'idle',
     lastActiveAt: Date.now(),
+    lastRuntimeOutputAt: 0,
+    runtimeOutputCount: 0,
     store,
   }
 }
@@ -84,6 +86,24 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
 
     const [stored] = store.listNormalizedAfter(0)
     expect(received).toEqual([normalizedSessionMessageToSequencedEvent(stored!)])
+  })
+
+  it('updates runtime output activity after a raw-only output is committed', () => {
+    const sink = createBufferSink(entry, {
+      entries: new Map(),
+      buffers: { remove: () => {} },
+      clearIdleTimer: () => {},
+      store,
+    })
+
+    sink.onRuntimeOutput({
+      raw: { method: 'item/reasoning/textDelta', params: { delta: 'thinking' } },
+      normalized: [],
+      rawContentType: 'delta_chunk',
+    })
+
+    expect(entry.lastRuntimeOutputAt).toBeGreaterThan(0)
+    expect(entry.runtimeOutputCount).toBe(1)
   })
 
   function feedAndVerify(
