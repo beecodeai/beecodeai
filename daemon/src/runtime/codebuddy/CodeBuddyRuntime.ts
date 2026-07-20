@@ -78,12 +78,25 @@ export class CodeBuddyRuntime implements IRuntime {
       ? { append: buildSystemPrompt(opts.agentContext) }
       : undefined
 
+    // CodeBuddy 的 --settings env 会覆盖 Options.env。自配 provider 必须在两处
+    // 注入 daemon CLI 路径与任务身份，避免子进程解析到宿主机的其他 beecodeai CLI。
+    const runtimeEnv = {
+      PATH: prependBinDir(),
+      // CodeBuddy Bash 不会直接继承 CLI 的 PATH；仅此变量会显式传递路径前缀。
+      WORKBUDDY_EXTRA_PATHS: prependBinDir(''),
+      ...buildBeecodeaiContextEnv({
+        agentId: opts.agentId,
+        taskId: opts.taskId,
+      }),
+    }
+
     // 构建 extraArgs（自配模式注入 provider env，内置模式不需要）
     const extraArgs: Options['extraArgs'] = isBuiltin
       ? undefined
       : {
           settings: JSON.stringify({
             env: {
+              ...runtimeEnv,
               CODEBUDDY_API_KEY: apiKey,
               CODEBUDDY_BASE_URL: baseUrl,
             },
@@ -100,13 +113,7 @@ export class CodeBuddyRuntime implements IRuntime {
       disallowedTools: CODEBUDDY_DISABLED_TOOLS,
       maxTurns: 500,
       systemPrompt,
-      env: {
-        PATH: prependBinDir(),
-        ...buildBeecodeaiContextEnv({
-          agentId: opts.agentId,
-          taskId: opts.taskId,
-        }),
-      },
+      env: runtimeEnv,
       settingSources: ['user', 'project', 'local'],
       // 自配模式：通过 extraArgs --settings 注入 provider env，以最高优先级覆盖
       // settings 文件中的旧 CODEBUDDY_API_KEY/BASE_URL。settings.env 整体
