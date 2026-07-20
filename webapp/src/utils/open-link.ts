@@ -1,8 +1,8 @@
 /**
  * 统一的链接打开工具
  *
- * - openLink()：在 APP 内 WebView 打开链接（无工具栏，PDF.js 渲染 PDF）
- * - openAttachment()：按文件类型路由——PDF 走 WebView，Office/zip 走系统浏览器
+ * - openLink()：在 APP 内 WebView 打开链接（带导航栏）
+ * - openAttachment()：按文件类型路由——PDF/网页走 WebView，Office/zip 直接下载
  * - openLinkInBrowser()：使用系统浏览器（Chrome Custom Tabs），作为"用浏览器打开"备用
  * - Web 环境：降级使用 window.open()
  */
@@ -19,9 +19,10 @@ async function getWebViewOptions(): Promise<WebViewOptions> {
   const { DefaultWebViewOptions } = await import('@capacitor/inappbrowser')
   _cachedWebViewOptions = {
     ...DefaultWebViewOptions,
-    showToolbar: false,
-    showURL: false,
-    showNavigationButtons: false,
+    showToolbar: true,
+    showURL: true,
+    showNavigationButtons: true,
+    closeButtonText: '✕',
   }
   return _cachedWebViewOptions
 }
@@ -72,7 +73,7 @@ function needsDownload(url: string): boolean {
 }
 
 /**
- * 在 APP 内 WebView 打开链接（无工具栏，PDF.js 渲染 PDF）
+ * 在 APP 内 WebView 打开链接（显示导航栏与 URL 地址）
  * Web 环境降级为 window.open()
  */
 export async function openLink(url: string): Promise<void> {
@@ -97,7 +98,7 @@ export async function openLink(url: string): Promise<void> {
 /**
  * 打开附件链接——按文件类型自动路由：
  * - Office/zip/二进制 → Android DownloadManager 直接下载
- * - PDF/网页/图片 → openInWebView（内置 PDF.js，工具栏干净）
+ * - PDF/网页/图片 → openInWebView（内置 PDF.js，带导航栏）
  */
 export async function openAttachment(url: string): Promise<void> {
   if (!url) return
