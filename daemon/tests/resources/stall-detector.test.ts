@@ -352,6 +352,33 @@ describe('StallDetector', () => {
   })
 
   describe('quiet-idle', () => {
+    it('marks the session closing before killing its runtime scope', async () => {
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('s1', {
+        status: 'turn-running',
+        lastTurnAt: Date.now() - 900_000,
+        lastRuntimeOutputAt: 0,
+      })
+      let statusDuringKill: string | undefined
+      const guard = makeFakeGuard()
+      const scope = guard.getScope('s1')
+      guard.getScope = () => ({
+        ...scope,
+        async kill() {
+          statusDuringKill = registry.get('s1')?.status
+        },
+      })
+      const detector = new StallDetector(registry, guard, makeTestConfig({ quietIdleWindowMs: 1 }))
+
+      const proposal = (await detector.evaluate()).find(
+        (candidate) => candidate.metrics.stallType === 'quiet-idle',
+      )
+      await proposal?.onAccepted?.()
+
+      expect(statusDuringKill).toBe('closing')
+      expect(registry.closed).toContain('s1')
+    })
+
     it('closes a confirmed quiet-idle session', async () => {
       const registry = makeFakeRegistry() as any
       registry.registerEntry('s1', {
