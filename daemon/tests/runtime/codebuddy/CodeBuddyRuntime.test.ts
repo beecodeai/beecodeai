@@ -63,9 +63,42 @@ const EXPECTED_DISABLED_TOOLS = [
   'EnterWorktree',
   'LeaveWorktree',
   'AskUserQuestion',
+  'WebFetch',
+  'WebSearch',
+  'ImageGen',
+  'ImageEdit',
+  'VideoGen',
+  'WeChatReply',
+  'WeComReply',
+  'ComputerUse',
+  'Workflow',
 ]
 
 describe('CodeBuddyRuntime V1 Options', () => {
+  it('disables platform-dependent and unattended-incompatible tools', async () => {
+    const options = await captureOptions({
+      providerEnv: {
+        CODEBUDDY_API_KEY: 'sk-test',
+        CODEBUDDY_BASE_URL: 'https://api.example.com/v1',
+        CODEBUDDY_MODEL: 'test-model',
+      },
+    })
+
+    expect(options.disallowedTools).toEqual(
+      expect.arrayContaining([
+        'WebFetch',
+        'WebSearch',
+        'ImageGen',
+        'ImageEdit',
+        'VideoGen',
+        'WeChatReply',
+        'WeComReply',
+        'ComputerUse',
+        'Workflow',
+      ]),
+    )
+  })
+
   it('capabilities 与 Claude runtime 对齐', () => {
     const runtime = new CodeBuddyRuntime()
     expect(runtime.id).toBe('codebuddy')
@@ -101,7 +134,7 @@ describe('CodeBuddyRuntime V1 Options', () => {
     expect(options.permissionMode).toBe('bypassPermissions')
   })
 
-  it('disallowedTools 禁用 8 个工具且不重复', async () => {
+  it('disallowedTools 禁用 14 个工具且不重复', async () => {
     const options = await captureOptions({
       providerEnv: {
         CODEBUDDY_API_KEY: 'sk-test',
@@ -110,8 +143,8 @@ describe('CodeBuddyRuntime V1 Options', () => {
       },
     })
     const tools = options.disallowedTools ?? []
-    expect(tools).toHaveLength(5)
-    expect(new Set(tools).size).toBe(5)
+    expect(tools).toHaveLength(14)
+    expect(new Set(tools).size).toBe(14)
   })
 
   it('maxTurns 上限为 500（兜底）', async () => {

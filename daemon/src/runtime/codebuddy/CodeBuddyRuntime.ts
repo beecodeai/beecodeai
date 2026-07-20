@@ -35,6 +35,17 @@ const CODEBUDDY_DISABLED_TOOLS = [
   'EnterWorktree',
   'LeaveWorktree',
   'AskUserQuestion',
+  // These tools use CodeBuddy platform services or require a local interactive UI.
+  // Daemon sessions must only depend on their configured model provider.
+  'WebFetch',
+  'WebSearch',
+  'ImageGen',
+  'ImageEdit',
+  'VideoGen',
+  'WeChatReply',
+  'WeComReply',
+  'ComputerUse',
+  'Workflow',
 ]
 
 /**
