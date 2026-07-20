@@ -21,10 +21,15 @@ interface StoredListener {
 }
 
 function makeMockClient() {
-  const listeners: StoredListener[] = []
+  const listeners = [] as StoredListener[] & {
+    notificationListeners?: Array<
+      (notification: { method: string; params: Record<string, unknown> }) => void
+    >
+  }
   const notificationListeners: Array<
     (notification: { method: string; params: Record<string, unknown> }) => void
   > = []
+  listeners.notificationListeners = notificationListeners
   const turnStart = vi.fn()
   const turnSteer = vi.fn()
   const turnInterrupt = vi.fn()
@@ -85,6 +90,7 @@ function fireEvent(
       l.listener({ method, params } as never)
     }
   }
+  fireNotification(listeners.notificationListeners ?? [], method, params)
 }
 
 /**
@@ -154,6 +160,41 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       },
       normalized: [],
       rawContentType: 'delta_chunk',
+    })
+  })
+
+  it('persists a late completed notification as raw output', async () => {
+    const { notificationListeners, mock } = makeMockClient()
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-late-completed',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+    const outputs: unknown[] = []
+    const outputStream = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    fireNotification(notificationListeners, 'item/completed', {
+      threadId: 'thread-1',
+      turnId: 'finished-turn',
+      item: { type: 'contextCompaction', id: 'compaction-late' },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await session.close()
+    await outputStream
+
+    expect(outputs).toContainEqual({
+      raw: {
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'finished-turn',
+          item: { type: 'contextCompaction', id: 'compaction-late' },
+        },
+      },
+      normalized: [],
+      rawContentType: 'thread_item',
     })
   })
 
@@ -377,7 +418,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   })
 
   // ── 场景 6: close ─────────────────────────────────────────────
-  it('close: unsubscribe all events and call client.close', async () => {
+  it('close: call client.close without per-turn event subscriptions', async () => {
     const { turnStart, clientClose, getUnsubCallCount, mock } = makeMockClient()
 
     turnStart.mockResolvedValueOnce({
@@ -394,7 +435,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
 
     await session.close()
     expect(clientClose).toHaveBeenCalled()
-    expect(getUnsubCallCount()).toBeGreaterThan(0)
+    expect(getUnsubCallCount()).toBe(0)
 
     // After close, messages returns nothing
     const msgs: unknown[] = []
@@ -501,8 +542,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     expect(otherMsg).toBeUndefined()
   })
 
-  // ── 场景 8: fast turn completed in pre-start → unsubscribe ─────
-  it('fast turn: pre-start completed triggers unsubscribe', async () => {
+  // ── 场景 8: fast turn completed in pre-start → complete ────────
+  it('fast turn: pre-start completed finishes the turn', async () => {
     const { listeners, turnStart, getUnsubCallCount, mock } = makeMockClient()
 
     let resolveStart: (v: unknown) => void = () => {}
@@ -532,8 +573,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     resolveStart({ turn: { id: 'turn-pre', status: 'inProgress', items: [] } })
     await promptPromise
 
-    // After fast turn replay, handleTurnCompleted calls finishTurn → unsubscribeTurn
-    expect(getUnsubCallCount()).toBeGreaterThan(unsubCallsBefore)
+    // Notification capture is session-wide; a fast turn completion needs no per-turn unsubscribe.
+    expect(getUnsubCallCount()).toBe(unsubCallsBefore)
 
     // Session should be idle after completed fast turn
     turnStart.mockResolvedValueOnce({

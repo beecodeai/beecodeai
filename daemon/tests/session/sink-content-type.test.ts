@@ -6,7 +6,7 @@
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionStreamBufferManager } from '../../src/session/buffer'
 import { closeStore, SessionSqliteStore } from '../../src/session/message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from '../../src/session/normalized-message-event'
@@ -104,6 +104,30 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
 
     expect(entry.lastRuntimeOutputAt).toBeGreaterThan(0)
     expect(entry.runtimeOutputCount).toBe(1)
+  })
+
+  it('does not let runtime death finalize a session already closing intentionally', () => {
+    entry.status = 'closing'
+    const entries = new Map([[entry.sessionId, entry]])
+    const buffers = { remove: vi.fn() }
+    const onSessionDead = vi.fn()
+    const sink = createBufferSink(entry, {
+      entries,
+      buffers,
+      clearIdleTimer: () => {},
+      store,
+      onSessionDead,
+    })
+
+    sink.onTerminal({
+      status: 'error',
+      error: { code: 'KILLED', message: 'cgroup killed runtime' },
+    })
+
+    expect(entries.get(entry.sessionId)).toBe(entry)
+    expect(buffers.remove).not.toHaveBeenCalled()
+    expect(onSessionDead).not.toHaveBeenCalled()
+    expect(store.maxSeq()).toBe(0)
   })
 
   function feedAndVerify(

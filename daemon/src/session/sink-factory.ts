@@ -97,6 +97,10 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
     },
     onTerminal: (info) => {
       if (info.status === 'error') {
+        // Registry 已声明有意关闭（例如 detector 先封住 session 再 cgroup.kill）时，
+        // Runtime death 是关闭过程的预期副作用，不能抢先写 dead terminal 或删除 entry。
+        if (entry.status === 'closing') return
+
         const errorInfo = {
           code: String(info.error.code),
           message: info.error.message,

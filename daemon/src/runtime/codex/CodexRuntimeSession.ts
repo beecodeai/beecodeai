@@ -34,10 +34,10 @@ interface CodexUserInput {
   text_elements: Array<unknown>
 }
 
-/** Pre-start buffer 条目 */
-interface PendingEvent {
+/** turn.start 尚未返回时缓存的 notification。 */
+interface PendingNotification {
   method: string
-  params: Record<string, unknown>
+  params: unknown
 }
 
 export class CodexRuntimeSession extends TurnOrientedSession {
@@ -53,8 +53,8 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   /** 上次 turn 开始时间戳 */
   #lastTurnAt: number | undefined
 
-  /** 当前 turn 事件订阅的取消函数列表 */
-  #turnUnsubs: Array<() => void> = []
+  /** turn.start 尚未返回期间的 notification；返回后一次性按序投影。 */
+  #pendingNotifications: PendingNotification[] | null = null
 
   /** 是否已标记为 dead（防止重复 markDead） */
   #dead = false
@@ -96,72 +96,11 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
     this.#lastTurnAt = Date.now()
 
-    // ── 1. Pre-start buffer ──────────────────────────────────────
-    const pending: PendingEvent[] = []
-    let startResolved = false
-    let resolvedTurnId: string | null = null
+    // 全局 onNotification 是 raw 的唯一写入路径。turn.start 尚未返回时，先
+    // 缓存 notification，等拿到 turnId 后在同一条 RuntimeOutput 中完成 raw/UI 投影。
+    this.#pendingNotifications = []
 
-    const bufferIfPending = (method: string, params: Record<string, unknown>): void => {
-      if (!startResolved) {
-        // 只缓冲当前 threadId 的事件（同 client 上可能有其他 thread 的通知）
-        const eventThreadId = params.threadId as string | undefined
-        if (eventThreadId !== this.#threadId) return
-        pending.push({ method, params })
-      }
-    }
-
-    // ── 2. 注册持久事件订阅（在 turn.start 之前） ───────────────
-    const unsubs: Array<() => void> = []
-
-    unsubs.push(
-      this.#client.onEvent('item/completed', (ev) => {
-        if (this.#dead) return
-
-        const item = ev.params.item as AppServerThreadItem
-        if (!item) return
-
-        bufferIfPending(ev.method, ev.params as Record<string, unknown>)
-
-        if (!startResolved) return
-        // 只处理当前 turn
-        if (ev.params.turnId !== resolvedTurnId) return
-
-        const rms = convertThreadItem(item)
-        this.pushOutput({
-          raw: { method: ev.method, params: ev.params },
-          normalized: rms.map(toSDKMessage),
-          rawContentType: 'thread_item',
-        })
-      }),
-    )
-
-    unsubs.push(
-      this.#client.onEvent('turn/completed', (ev) => {
-        if (this.#dead) return
-
-        const turn = ev.params.turn as { status?: string; error?: { message?: string } | null }
-
-        bufferIfPending(ev.method, ev.params as Record<string, unknown>)
-
-        if (!startResolved) return
-        if (ev.params.threadId !== this.#threadId) return
-        // 只处理当前 turn
-        if (ev.params.turn.id !== resolvedTurnId) return
-
-        this.#handleTurnCompleted(turn, { method: ev.method, params: ev.params })
-      }),
-    )
-
-    unsubs.push(
-      this.#client.onEvent('turn/started', (ev) => {
-        if (this.#dead) return
-        bufferIfPending(ev.method, ev.params as Record<string, unknown>)
-      }),
-    )
-
-    this.#turnUnsubs = unsubs
-
-    // ── 3. 启动 turn ────────────────────────────────────────────
+    // ── 启动 turn ────────────────────────────────────────────────
     const input: CodexUserInput[] = [{ type: 'text', text, text_elements: [] }]
     let startResponse: TurnStartResponse
 
@@ -176,53 +115,13 @@ export class CodexRuntimeSession extends TurnOrientedSession {
           : {}),
       })
     } catch (err) {
-      // start 失败 → 清理订阅
-      for (const u of unsubs) u()
-      this.#turnUnsubs = []
+      this.#flushPendingNotifications(null)
       throw err
     }
 
     const turnId = startResponse.turn.id
     this.#currentTurnId = turnId
-    resolvedTurnId = turnId
-    startResolved = true
-
-    // ── 4. Replay pre-start buffer ──────────────────────────────
-    // 只处理当前 turnId 的事件（buffer 阶段已过滤 threadId，这里再过滤 turnId）
-    for (const ev of pending) {
-      const evTurnId = (ev.params.turnId ?? (ev.params.turn as { id?: string })?.id) as
-        | string
-        | undefined
-      if (evTurnId && evTurnId !== turnId) continue
-
-      switch (ev.method) {
-        case 'item/completed': {
-          const item = ev.params.item as AppServerThreadItem
-          if (!item) break
-          const rms = convertThreadItem(item)
-          this.pushOutput({
-            raw: { method: ev.method, params: ev.params },
-            normalized: rms.map(toSDKMessage),
-            rawContentType: 'thread_item',
-          })
-          break
-        }
-        case 'turn/completed': {
-          const turnCompleted = ev.params.turn as {
-            status?: string
-            error?: { message?: string } | null
-          }
-          // 用统一的 handleTurnCompleted，确保 unsubscribe 不会被遗漏
-          this.#handleTurnCompleted(turnCompleted, { method: ev.method, params: ev.params })
-          break
-        }
-        case 'turn/started':
-          // noop — 我们已经有了 turnId
-          break
-      }
-    }
-
-    pending.length = 0
+    this.#flushPendingNotifications(turnId)
   }
 
   /**
@@ -274,7 +173,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
   protected async doClose(): Promise<void> {
     this.#dead = true
-    this.#unsubscribeTurn()
+    this.#flushPendingNotifications(null)
     try {
       await this.#client.close()
     } catch {
@@ -285,79 +184,98 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   // ── 内部 ──────────────────────────────────────────────────────
 
   /**
-   * 统一处理 turn/completed 事件。
-   *
-   * completed / interrupted → push result → markTurnEnded
-   * failed → push error result → markDead
-   *
-   * 所有路径统一调用 #finishTurn() 清理订阅 + 清 currentTurnId。
+   * 在 turn/completed 已作为唯一 RuntimeOutput 写入后推进生命周期。
    */
-  #handleTurnCompleted(
-    turn: { status?: string; error?: { message?: string } | null },
-    raw: unknown,
-  ): void {
+  #finishTurnCompleted(turn: { status?: string; error?: { message?: string } | null }): void {
     if (turn.status === 'completed') {
-      const msg = toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed' })
-      this.pushOutput({
-        raw,
-        normalized: [msg],
-        rawContentType: 'thread_item',
-      })
       this.markTurnEnded()
     } else if (turn.status === 'interrupted') {
-      const msg = toSDKMessage({ type: 'interrupted' })
-      this.pushOutput({
-        raw,
-        normalized: [msg],
-        rawContentType: 'thread_item',
-      })
       this.markTurnEnded()
     } else {
       const errMsg = turn.error?.message ?? 'Turn failed'
       console.error(`[codex-runtime] session ${this.sessionId} turn failed:`, errMsg.slice(0, 500))
-      const msg = toSDKMessage({ type: 'result', status: 'error', text: errMsg })
-      this.pushOutput({
-        raw,
-        normalized: [msg],
-        rawContentType: 'error',
-      })
       this.#dead = true
       this.markDead(errMsg)
     }
 
-    this.#finishTurn()
-  }
-
-  /** 清理当前 turn 的订阅和状态 */
-  #finishTurn(): void {
-    this.#unsubscribeTurn()
     this.#currentTurnId = null
   }
 
-  /** 将不投影 UI 的 app-server notification 作为 raw 事实保留。 */
+  /** 全部 app-server notification 的唯一 raw 捕获与 UI/lifecycle 投影路径。 */
   #handleNotification(notification: { method?: string; params?: unknown }): void {
     if (this.#dead) return
 
     const method = notification.method ?? 'unknown'
-    // item/completed 和 turn/completed 由 onEvent 负责生命周期及 UI 投影；
-    // 这里只避免为同一上游事件写入第二条 raw。
-    if (method === 'item/completed' || method === 'turn/completed') return
-
-    this.pushOutput({
-      raw: { method, params: notification.params },
-      normalized: [],
-      rawContentType: method.toLowerCase().includes('delta') ? 'delta_chunk' : 'unknown',
-    })
+    if (this.#pendingNotifications) {
+      this.#pendingNotifications.push({ method, params: notification.params })
+      return
+    }
+    this.#emitNotification({ method, params: notification.params }, this.#currentTurnId)
   }
 
-  #unsubscribeTurn(): void {
-    for (const u of this.#turnUnsubs) {
-      try {
-        u()
-      } catch {
-        /* ignore */
-      }
+  #flushPendingNotifications(turnId: string | null): void {
+    const pending = this.#pendingNotifications
+    this.#pendingNotifications = null
+    for (const notification of pending ?? []) {
+      this.#emitNotification(notification, turnId)
     }
-    this.#turnUnsubs = []
+  }
+
+  #emitNotification(notification: PendingNotification, activeTurnId: string | null): void {
+    const params = (notification.params ?? {}) as Record<string, unknown>
+    const method = notification.method
+    const eventTurnId = (params.turnId ?? (params.turn as { id?: string } | undefined)?.id) as
+      | string
+      | undefined
+    const isActiveTurn = activeTurnId !== null && eventTurnId === activeTurnId
+    const raw = { method, params: notification.params }
+
+    if (method === 'item/completed') {
+      const item = params.item as AppServerThreadItem | undefined
+      this.pushOutput({
+        raw,
+        normalized: isActiveTurn && item ? convertThreadItem(item).map(toSDKMessage) : [],
+        rawContentType: 'thread_item',
+      })
+      return
+    }
+
+    if (method === 'turn/completed') {
+      const turn = params.turn as
+        | { status?: string; error?: { message?: string } | null }
+        | undefined
+      const normalized = isActiveTurn
+        ? [
+            toSDKMessage(
+              turn?.status === 'completed'
+                ? { type: 'result', status: 'success', text: 'Turn completed' }
+                : turn?.status === 'interrupted'
+                  ? { type: 'interrupted' }
+                  : {
+                      type: 'result',
+                      status: 'error',
+                      text: turn?.error?.message ?? 'Turn failed',
+                    },
+            ),
+          ]
+        : []
+      this.pushOutput({
+        raw,
+        normalized,
+        rawContentType: turn?.status === 'failed' ? 'error' : 'thread_item',
+      })
+      if (isActiveTurn && turn) this.#finishTurnCompleted(turn)
+      return
+    }
+
+    this.pushOutput({
+      raw,
+      normalized: [],
+      rawContentType: method.toLowerCase().includes('delta')
+        ? 'delta_chunk'
+        : method === 'error'
+          ? 'error'
+          : 'unknown',
+    })
   }
 }

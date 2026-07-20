@@ -372,6 +372,9 @@ export class StallDetector {
     const entry = this.registry.get(sessionId)
     const lastRuntimeOutputAt = entry?.lastRuntimeOutputAt ?? 0
     const outputAgeMs = lastRuntimeOutputAt > 0 ? Date.now() - lastRuntimeOutputAt : -1
+    // 必须在 cgroup.kill 前封住 registry：Runtime consumer 可能因 kill 立即抛错，
+    // 不能让 dead cleanup 抢先写 terminal/删除 entry。
+    if (!this.registry.beginClose(sessionId)) return
     const scope = this.resourceGuard?.getScope(sessionId)
     let killSuccess = false
     if (scope) {

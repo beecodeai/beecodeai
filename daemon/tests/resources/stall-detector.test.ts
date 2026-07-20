@@ -43,6 +43,12 @@ function makeFakeRegistry() {
       closed.add(sessionId)
       entries.delete(sessionId)
     },
+    beginClose(sessionId: string) {
+      const entry = entries.get(sessionId)
+      if (!entry || entry.status === 'closing') return false
+      entry.status = 'closing'
+      return true
+    },
     listTurnRunningEntries() {
       return [...entries.values()].filter((e) => e.status === 'turn-running')
     },

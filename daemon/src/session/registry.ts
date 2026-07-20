@@ -225,6 +225,21 @@ export class SessionRegistry {
     await entry.session.interrupt()
   }
 
+  /**
+   * 先封住 Session，供会杀死 Runtime 进程的调用方建立有意关闭边界。
+   * 此后 Runtime consumer 的 error terminal 不得抢先走 dead cleanup。
+   */
+  beginClose(sessionId: string): boolean {
+    const entry = this.entries.get(sessionId)
+    if (!entry || entry.status === 'closing') return false
+    entry.status = 'closing'
+    this.onStatusChange?.(sessionId, 'closing')
+    this.idleTimers.cancel(sessionId)
+    this.cancelPromptDriver(sessionId)
+    entry.turnQueue?.close()
+    return true
+  }
+
   async close(sessionId: string, terminalDetails: Record<string, unknown> = {}): Promise<void> {
     const entry = this.entries.get(sessionId)
     if (!entry) return
@@ -233,10 +248,7 @@ export class SessionRegistry {
         `[session-registry] closing ${entry.status} session ${sessionId} (SDK not yet started)`,
       )
     }
-    entry.status = 'closing'
-    this.onStatusChange?.(sessionId, 'closing')
-    this.idleTimers.cancel(sessionId)
-    this.cancelPromptDriver(sessionId) // ← 先取消 driver，再关闭 turnQueue
+    this.beginClose(sessionId)
 
     // 写入 store + 广播 SessionTerminated{closed}
     const timestamp = Date.now()
@@ -276,11 +288,6 @@ export class SessionRegistry {
       console.error(`[session-registry] no store for session ${sessionId} on close`)
     }
     entry.buffer.markCompleted()
-
-    // 关闭 TurnQueue → consumeEvents 的 drainAll 返回 [] → SDK for-await 自然结束
-    if (entry.turnQueue) {
-      entry.turnQueue.close()
-    }
 
     if (entry.session) {
       try {
