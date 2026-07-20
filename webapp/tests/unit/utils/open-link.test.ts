@@ -60,9 +60,9 @@ describe('openLink', () => {
         url: 'https://example.com',
         options: expect.objectContaining({
           showToolbar: true,
-          showURL: false,
+          showURL: true,
           showNavigationButtons: true,
-          closeButtonText: '关闭',
+          closeButtonText: '✕',
         }),
       })
     })

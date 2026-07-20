@@ -20,9 +20,9 @@ async function getWebViewOptions(): Promise<WebViewOptions> {
   _cachedWebViewOptions = {
     ...DefaultWebViewOptions,
     showToolbar: true,
-    showURL: false,
+    showURL: true,
     showNavigationButtons: true,
-    closeButtonText: '关闭',
+    closeButtonText: '✕',
   }
   return _cachedWebViewOptions
 }
@@ -73,7 +73,7 @@ function needsDownload(url: string): boolean {
 }
 
 /**
- * 在 APP 内 WebView 打开链接（显示导航栏，不显示 URL 地址）
+ * 在 APP 内 WebView 打开链接（显示导航栏与 URL 地址）
  * Web 环境降级为 window.open()
  */
 export async function openLink(url: string): Promise<void> {
@@ -98,7 +98,7 @@ export async function openLink(url: string): Promise<void> {
 /**
  * 打开附件链接——按文件类型自动路由：
  * - Office/zip/二进制 → Android DownloadManager 直接下载
- * - PDF/网页/图片 → openInWebView（内置 PDF.js，工具栏干净）
+ * - PDF/网页/图片 → openInWebView（内置 PDF.js，带导航栏）
  */
 export async function openAttachment(url: string): Promise<void> {
   if (!url) return
