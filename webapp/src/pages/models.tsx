@@ -208,7 +208,7 @@ export function Models() {
             >
               凭据
             </button>{' '}
-            页面管理。
+            页面配置。
           </p>
         </div>
       </div>
