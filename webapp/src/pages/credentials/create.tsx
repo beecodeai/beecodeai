@@ -156,7 +156,7 @@ export function CredentialCreate() {
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <p className="px-4 pt-3 text-xs text-muted-foreground">
-          让 AI 使用系统所需的账号、密码、密钥、地址和操作说明。
+          凭据用于 AI 在任务中访问外部系统。
         </p>
         <div className="mt-2 divide-y divide-border">
           <FormField label="ID" required={!isEdit}>
@@ -197,33 +197,39 @@ export function CredentialCreate() {
               autoComplete="off"
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground mt-1">可选，简要说明凭据用途</p>
+            <p className="text-xs text-muted-foreground mt-1">可选</p>
           </FormField>
 
-          <FormField label="使用说明 (Instructions)">
+          <FormField label="访问说明">
             <Textarea
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
-              placeholder="Agent 使用此凭据的操作说明（Markdown 格式）"
+              placeholder="此系统的访问方式，如网址、账号、使用方法"
               autoHeight
               rows={4}
               className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5"
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground mt-1">Markdown 格式，Agent 使用指南</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              告诉 AI 如何访问和使用此系统，支持 Markdown。
+            </p>
           </FormField>
 
-          <FormField label="环境变量 (env_text)">
+          <FormField label="访问配置">
             <Textarea
               value={envText}
               onChange={(e) => setEnvText(e.target.value)}
-              placeholder={'GITHUB_TOKEN=ghp_xxx\nGITHUB_OWNER=my-org\nGITHUB_REPO=my-repo'}
+              placeholder={
+                'MYSQL_HOST=192.0.2.10\nMYSQL_USER=admin\nMYSQL_PASSWORD=your_password\nMYSQL_DATABASE=erp'
+              }
               autoHeight
               rows={4}
               className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5 font-mono text-sm"
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground mt-1">.env 格式，用于存储密钥等敏感信息</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              每行一项，写成 名称=内容，可含地址、账号、密码、API Key 等。
+            </p>
           </FormField>
         </div>
       </div>
