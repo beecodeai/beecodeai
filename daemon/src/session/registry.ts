@@ -250,6 +250,16 @@ export class SessionRegistry {
     }
     this.beginClose(sessionId)
 
+    // Stop the Runtime before persisting the terminal. Closing is an irreversible
+    // output boundary: sink ignores every late output/terminal while closing.
+    if (entry.session) {
+      try {
+        await entry.session.close()
+      } catch {
+        // ignore
+      }
+    }
+
     // 写入 store + 广播 SessionTerminated{closed}
     const timestamp = Date.now()
     if (entry.store) {
@@ -288,14 +298,6 @@ export class SessionRegistry {
       console.error(`[session-registry] no store for session ${sessionId} on close`)
     }
     entry.buffer.markCompleted()
-
-    if (entry.session) {
-      try {
-        await entry.session.close()
-      } catch {
-        // ignore
-      }
-    }
 
     // 关闭 store（closeStore removes from cache, file preserved on disk）
     if (entry.store) {

@@ -25,6 +25,10 @@ export interface CodexSessionInit {
   model?: string
   /** reasoning effort: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' */
   effort?: string
+  pendingNotifications?: Array<{ method?: string; params?: unknown }>
+  installNotificationHandler?: (
+    handler: (notification: { method?: string; params?: unknown }) => void,
+  ) => void
 }
 
 /** Codex UserInput 类型（从 codex-app-server-client 内联，避免直接依赖内部路径） */
@@ -66,9 +70,15 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     this.#threadId = init.threadId
     this.#model = init.model ?? 'codex'
     this.#effort = init.effort
-    this.#client.onNotification((notification) => {
+    const handleNotification = (notification: { method?: string; params?: unknown }) => {
       this.#handleNotification(notification as { method?: string; params?: unknown })
-    })
+    }
+    if (init.installNotificationHandler) {
+      init.installNotificationHandler(handleNotification)
+    } else {
+      this.#client.onNotification(handleNotification)
+    }
+    for (const notification of init.pendingNotifications ?? []) handleNotification(notification)
   }
 
   get lastTurnStartedAt(): number | undefined {

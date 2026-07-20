@@ -142,6 +142,17 @@ export class CodexRuntime implements IRuntime {
       stderr,
     })
 
+    // Subscribe before thread.start/resume: those requests may themselves emit
+    // thread notifications. Buffer until the Session installs the sole writer.
+    const pendingNotifications: Array<{ method?: string; params?: unknown }> = []
+    let notificationHandler:
+      | ((notification: { method?: string; params?: unknown }) => void)
+      | undefined
+    client.onNotification((notification) => {
+      if (notificationHandler) notificationHandler(notification)
+      else pendingNotifications.push(notification)
+    })
+
     // P2c: 把 app-server 进程及其子进程 attach 到 session cgroup。
     //
     // Codex CLI 有两层：Node.js wrapper (MainThread) → Rust binary (codex app-server)。
@@ -211,6 +222,10 @@ export class CodexRuntime implements IRuntime {
       threadId,
       model: model ?? 'codex',
       effort: extraConfig.effort,
+      pendingNotifications,
+      installNotificationHandler: (handler) => {
+        notificationHandler = handler
+      },
     })
   }
 
