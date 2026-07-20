@@ -188,29 +188,34 @@ export class CodexRuntime implements IRuntime {
 
     let threadId: string
 
-    if (opts.extSessionId) {
-      // Reopen: 恢复已有 thread，传 model 覆盖旧 thread 缓存的模型名
-      await client.thread.resume({
-        threadId: opts.extSessionId,
-        persistExtendedHistory: true,
-        ...(model ? { model } : {}),
+    try {
+      if (opts.extSessionId) {
+        await client.thread.resume({
+          threadId: opts.extSessionId,
+          persistExtendedHistory: true,
+          ...(model ? { model } : {}),
+        })
+        threadId = opts.extSessionId
+      } else {
+        const baseInstructions = opts.agentContext
+          ? buildSystemPrompt(opts.agentContext)
+          : undefined
+        const result = await client.thread.start({
+          cwd: opts.workdir,
+          approvalPolicy: 'never',
+          sandbox: 'danger-full-access',
+          experimentalRawEvents: false,
+          persistExtendedHistory: true,
+          ...(model ? { model } : {}),
+          ...(baseInstructions ? { baseInstructions } : {}),
+        })
+        threadId = result.thread.id
+      }
+    } catch (err) {
+      await Promise.resolve(client.close()).catch(() => {
+        /* best-effort */
       })
-      threadId = opts.extSessionId
-    } else {
-      // 构建系统提示词（如果有 agentContext）
-      const baseInstructions = opts.agentContext ? buildSystemPrompt(opts.agentContext) : undefined
-
-      // 新建 thread
-      const result = await client.thread.start({
-        cwd: opts.workdir,
-        approvalPolicy: 'never',
-        sandbox: 'danger-full-access',
-        experimentalRawEvents: false,
-        persistExtendedHistory: true,
-        ...(model ? { model } : {}),
-        ...(baseInstructions ? { baseInstructions } : {}),
-      })
-      threadId = result.thread.id
+      throw err
     }
 
     // 提取 reasoning effort 等配置覆写
