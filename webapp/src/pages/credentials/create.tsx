@@ -156,7 +156,7 @@ export function CredentialCreate() {
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <p className="px-4 pt-3 text-xs text-muted-foreground">
-          凭据用于 AI 在任务中调用外部系统。
+          凭据用于 AI 在任务中访问外部系统。
         </p>
         <div className="mt-2 divide-y divide-border">
           <FormField label="ID" required={!isEdit}>
@@ -200,11 +200,11 @@ export function CredentialCreate() {
             <p className="text-xs text-muted-foreground mt-1">可选</p>
           </FormField>
 
-          <FormField label="调用说明">
+          <FormField label="访问说明">
             <Textarea
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
-              placeholder="此系统的调用方式，如地址、接口、鉴权方式"
+              placeholder="此系统的访问方式，如地址、接口、鉴权方式"
               autoHeight
               rows={4}
               className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5"

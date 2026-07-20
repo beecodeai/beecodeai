@@ -87,7 +87,7 @@ export function CredentialList() {
               <Key size={32} />
             </div>
             <p className="text-sm">还没有凭据</p>
-            <p className="text-center text-xs">添加后，AI 可在任务中调用对应系统。</p>
+            <p className="text-center text-xs">添加后，AI 可在任务中访问对应系统。</p>
           </div>
         ) : (
           <div className="divide-y divide-border animate-page-enter">
