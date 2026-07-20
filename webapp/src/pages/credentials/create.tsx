@@ -204,16 +204,16 @@ export function CredentialCreate() {
             <Textarea
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
-              placeholder="此系统的访问方式，如地址、接口、鉴权方式"
+              placeholder="此系统的访问方式，如网址、账号、使用方法"
               autoHeight
               rows={4}
               className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5"
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground mt-1">Markdown 格式</p>
+            <p className="text-xs text-muted-foreground mt-1">告诉 AI 如何访问和使用此系统。</p>
           </FormField>
 
-          <FormField label="密钥">
+          <FormField label="访问配置">
             <Textarea
               value={envText}
               onChange={(e) => setEnvText(e.target.value)}
@@ -223,7 +223,9 @@ export function CredentialCreate() {
               className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5 font-mono text-sm"
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground mt-1">API Key、Token 等（.env 格式）</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              每行一项，写成 名称=内容，可含 API Key、账号、地址等。
+            </p>
           </FormField>
         </div>
       </div>
