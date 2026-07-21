@@ -148,10 +148,10 @@ export class CodexRuntime implements IRuntime {
     let notificationHandler:
       | ((notification: { method?: string; params?: unknown }) => void)
       | undefined
-    client.onNotification((notification) => {
+    const unsubscribe = client.onNotification((notification) => {
       if (notificationHandler) notificationHandler(notification)
       else pendingNotifications.push(notification)
-    })
+    }) as unknown as (() => void) | undefined
 
     // P2c: 把 app-server 进程及其子进程 attach 到 session cgroup。
     //
@@ -212,6 +212,7 @@ export class CodexRuntime implements IRuntime {
         threadId = result.thread.id
       }
     } catch (err) {
+      if (typeof unsubscribe === 'function') unsubscribe()
       await Promise.resolve(client.close()).catch(() => {
         /* best-effort */
       })
