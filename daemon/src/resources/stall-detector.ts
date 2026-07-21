@@ -4,7 +4,6 @@
  * 独立于 ResourceMonitor（CPU Breaker），检测"turn 长时间无可观测进展"的场景：
  * - quiet-hot：长时间无 RuntimeOutput + CPU 持续 >= 0.8 core 単线程 CPU 卡死
  * - spam-hot：高频 RuntimeOutput + CPU 热 刷屏死循环
- * - quiet-idle：长时间无 RuntimeOutput + CPU/IO 都低 LLM hang / 等待锁 / 网络超时
  *
  * 只产出 ActionProposal[]，不直接操作 session。
  */
@@ -15,7 +14,7 @@ import type { ResourceGuard } from './resource-guard'
 
 // ─── 类型 ───────────────────────────────────────────────────────��──
 
-export type StallType = 'quiet-hot' | 'spam-hot' | 'quiet-idle'
+export type StallType = 'quiet-hot' | 'spam-hot'
 
 export interface StallDetectorConfig {
   /** 采样间隔 (ms)，默认 30_000 */
@@ -24,9 +23,6 @@ export interface StallDetectorConfig {
   minTurnAgeMs?: number
   /** CPU 判定为 "hot" 的阈值 (单核百分比)，默认 80 (0.8 core) */
   cpuHotPercent?: number
-  /** I/O 判定为 "idle" 的阈值 (bytes/s)，默认 10_000 */
-  ioIdleBytesPerSec?: number
-
   // ─── spam-hot ───
   /** 高频输出判定阈值 (events/s)，默认 100 */
   spamRateThreshold?: number
@@ -43,12 +39,6 @@ export interface StallDetectorConfig {
   /** quiet-hot 最大 strike 数，默认 3 */
   quietHotMaxStrikes?: number
 
-  // ─── quiet-idle ───
-  /** quiet-idle 需无输出时长 (ms)，默认 900_000 (15min) */
-  quietIdleWindowMs?: number
-  /** quiet-idle cooldown (ms)，默认 900_000 (15min) */
-  quietIdleCooldownMs?: number
-
   /** interrupt grace 时长 (ms)，默认 30_000 */
   graceMs?: number
 }
@@ -60,7 +50,6 @@ interface SessionStallState {
     timestamp: number
     cpuUsageUsec: number
     runtimeOutputCount: number
-    ioBytes: number
   } | null
 
   activeType: StallType | null
@@ -68,7 +57,6 @@ interface SessionStallState {
 
   strikesByType: Record<StallType, number>
   interruptedAtByType: Record<StallType, number | null>
-  cooldownUntilByType: Record<StallType, number | null>
 }
 
 // ─── StallDetector ─────────────────────────────────────────────────
@@ -94,15 +82,12 @@ export class StallDetector {
       sampleIntervalMs: config.sampleIntervalMs ?? 30_000,
       minTurnAgeMs: config.minTurnAgeMs ?? 600_000,
       cpuHotPercent: config.cpuHotPercent ?? 80,
-      ioIdleBytesPerSec: config.ioIdleBytesPerSec ?? 10_000,
       spamRateThreshold: config.spamRateThreshold ?? 100,
       spamHotWindowMs: config.spamHotWindowMs ?? 180_000,
       spamHotMaxStrikes: config.spamHotMaxStrikes ?? 2,
       spamHotAutoKillEnabled: config.spamHotAutoKillEnabled ?? false,
       quietHotOutputStallMs: config.quietHotOutputStallMs ?? 600_000,
       quietHotMaxStrikes: config.quietHotMaxStrikes ?? 3,
-      quietIdleWindowMs: config.quietIdleWindowMs ?? 900_000,
-      quietIdleCooldownMs: config.quietIdleCooldownMs ?? 900_000,
       graceMs: config.graceMs ?? 30_000,
     }
     this.log = log
@@ -164,9 +149,8 @@ export class StallDetector {
           lastSample: null,
           activeType: null,
           activeSince: null,
-          strikesByType: { 'quiet-hot': 0, 'spam-hot': 0, 'quiet-idle': 0 },
-          interruptedAtByType: { 'quiet-hot': null, 'spam-hot': null, 'quiet-idle': null },
-          cooldownUntilByType: { 'quiet-hot': null, 'spam-hot': null, 'quiet-idle': null },
+          strikesByType: { 'quiet-hot': 0, 'spam-hot': 0 },
+          interruptedAtByType: { 'quiet-hot': null, 'spam-hot': null },
         }
         this.sessionStates.set(sessionId, state)
       }
@@ -174,7 +158,6 @@ export class StallDetector {
       const outputAge = now - Math.max(entry.lastRuntimeOutputAt, entry.lastTurnAt ?? 0)
 
       let cpuPercent = 0
-      let ioDelta = 0
       let appendRate = 0
 
       // 读取 session cgroup stats（如果 ResourceGuard 可用）
@@ -186,21 +169,16 @@ export class StallDetector {
             const cpuDelta = stats.cpuUsageUsec - state.lastSample.cpuUsageUsec
             cpuPercent = (cpuDelta / (dtSec * 1_000_000)) * 100
 
-            const ioBytes = stats.ioStats.reduce((s, e) => s + e.rbytes + e.wbytes, 0)
-            ioDelta = (ioBytes - state.lastSample.ioBytes) / dtSec
-
             const outputDelta = entry.runtimeOutputCount - state.lastSample.runtimeOutputCount
             appendRate = outputDelta / dtSec
           }
         }
 
         if (stats) {
-          const ioBytes = stats.ioStats.reduce((s, e) => s + e.rbytes + e.wbytes, 0)
           state.lastSample = {
             timestamp: now,
             cpuUsageUsec: stats.cpuUsageUsec,
             runtimeOutputCount: entry.runtimeOutputCount,
-            ioBytes,
           }
         }
       } catch {
@@ -212,7 +190,6 @@ export class StallDetector {
           timestamp: now,
           cpuUsageUsec: 0,
           runtimeOutputCount: entry.runtimeOutputCount,
-          ioBytes: 0,
         }
         continue
       }
@@ -229,11 +206,6 @@ export class StallDetector {
       } else if (outputAge >= this.config.quietHotOutputStallMs) {
         if (cpuPercent >= this.config.cpuHotPercent) {
           candidate = 'quiet-hot'
-        } else if (
-          outputAge >= this.config.quietIdleWindowMs &&
-          ioDelta < this.config.ioIdleBytesPerSec
-        ) {
-          candidate = 'quiet-idle'
         }
       }
 
@@ -249,10 +221,7 @@ export class StallDetector {
         const shouldTrigger = this.shouldTrigger(candidate, activeDuration)
 
         if (shouldTrigger) {
-          const proposal = this.makeProposal(state, candidate, now)
-          if (proposal) {
-            proposals.push(proposal)
-          }
+          proposals.push(this.makeProposal(state, candidate, now))
         }
       } else if (!candidate) {
         // 恢复：有输出 清除状态和 strike
@@ -282,32 +251,17 @@ export class StallDetector {
       case 'quiet-hot':
         // outputAge already checked >= quietHotOutputStallMs, trigger immediately
         return true
-      case 'quiet-idle':
-        // outputAge already checked >= quietIdleWindowMs, trigger immediately
-        return true
     }
   }
 
   private clearStrikes(state: SessionStallState): void {
-    state.strikesByType = { 'quiet-hot': 0, 'spam-hot': 0, 'quiet-idle': 0 }
+    state.strikesByType = { 'quiet-hot': 0, 'spam-hot': 0 }
     state.activeType = null
     state.activeSince = null
   }
 
-  /** 生成 proposal，返回 null 表示跳过（如 quiet-idle 在 cooldown 中） */
-  private makeProposal(
-    state: SessionStallState,
-    type: StallType,
-    now: number,
-  ): ActionProposal | null {
-    // quiet-idle cooldown check：在 cooldown 期间不产生任何 proposal
-    if (type === 'quiet-idle') {
-      const cooldownUntil = state.cooldownUntilByType['quiet-idle']
-      if (cooldownUntil && now < cooldownUntil) {
-        return null
-      }
-    }
-
+  /** 生成 proposal。 */
+  private makeProposal(state: SessionStallState, type: StallType, now: number): ActionProposal {
     // 计算将以 onAccepted 同步推行的 strikes（当前值 + 1）
     const currentStrikes = state.strikesByType[type]
     const nextStrikes = currentStrikes + 1
@@ -353,15 +307,13 @@ export class StallDetector {
   }
 
   /** 通过 ResourceGuard 读取 session cgroup stats */
-  private async getSessionStats(
-    sessionId: string,
-  ): Promise<{ cpuUsageUsec: number; ioStats: Array<{ rbytes: number; wbytes: number }> } | null> {
+  private async getSessionStats(sessionId: string): Promise<{ cpuUsageUsec: number } | null> {
     if (!this.resourceGuard) return null
     const scope = this.resourceGuard.getScope(sessionId)
     if (!scope) return null
     try {
       const stats = await scope.stats()
-      return { cpuUsageUsec: stats.cpuUsageUsec, ioStats: stats.ioStats }
+      return { cpuUsageUsec: stats.cpuUsageUsec }
     } catch {
       return null
     }
