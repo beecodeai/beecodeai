@@ -16,6 +16,9 @@ vi.mock('../../src/db/sessions.js', () => ({
   updateConsumedEventId: vi.fn(),
   getLastConsumedEventId: vi.fn(() => 0),
 }))
+vi.mock('../../src/db/tasks.js', () => ({
+  getTask: vi.fn(() => ({ agent_ids: ['a1'] })),
+}))
 
 import { updateConsumedEventId } from '../../src/db/sessions'
 import type { IRuntimeSession } from '../../src/runtime/interface'

@@ -11,10 +11,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   claimAndOccupyWorkloadDir,
   ensureHeavyRootReady,
-  formatMemBytes,
   NAME_RE,
   waitPopulatedZero,
 } from '../../src/cli/commands/heavy-helpers'
+import { formatMemBytes } from '../../src/cli/formatter'
 
 // ─── 临时目录 ──────────────────────────────────────────────────────
 
