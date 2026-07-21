@@ -85,15 +85,12 @@ per-session 限额以 daemon 总限额为基数计算。
 | `BEECODEAI_STALL_DETECTOR_INTERVAL_MS` | 采样间隔 | 30000ms | |
 | `BEECODEAI_STALL_DETECTOR_MIN_TURN_AGE_MS` | turn 最小运行时长 | 600000ms (10min) | |
 | `BEECODEAI_STALL_DETECTOR_CPU_HOT_PERCENT` | CPU hot 判定阈值（单核百分比） | 80% | |
-| `BEECODEAI_STALL_DETECTOR_IO_IDLE_BPS` | IO idle 阈值 (bytes/s) | 10000 | |
 | `BEECODEAI_STALL_DETECTOR_SPAM_RATE` | spam 输出速率阈值 (events/s) | 100 | |
 | `BEECODEAI_STALL_DETECTOR_SPAM_HOT_WINDOW_MS` | spam-hot 窗口 | 180000ms (3min) | |
 | `BEECODEAI_STALL_DETECTOR_SPAM_HOT_MAX_STRIKES` | spam-hot max strikes | 2 | |
 | `BEECODEAI_STALL_DETECTOR_SPAM_HOT_AUTO_KILL` | spam-hot auto-kill 开关 | 0 (关闭) | |
 | `BEECODEAI_STALL_DETECTOR_QUIET_HOT_OUTPUT_STALL_MS` | quiet-hot 输出停滞窗口 | 600000ms (10min) | |
 | `BEECODEAI_STALL_DETECTOR_QUIET_HOT_MAX_STRIKES` | quiet-hot max strikes | 3 | |
-| `BEECODEAI_STALL_DETECTOR_QUIET_IDLE_WINDOW_MS` | quiet-idle 窗口 | 900000ms (15min) | |
-| `BEECODEAI_STALL_DETECTOR_QUIET_IDLE_COOLDOWN_MS` | quiet-idle cooldown | 900000ms (15min) | |
 | `BEECODEAI_STALL_DETECTOR_GRACE_MS` | StallDetector grace | 30000ms | |
 
 ### 其他参数

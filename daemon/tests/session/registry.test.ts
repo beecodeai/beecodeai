@@ -203,7 +203,7 @@ describe('SessionRegistry (Route S)', () => {
 
     await registry.close('s1', {
       reason: 'stalled',
-      stallType: 'quiet-idle',
+      stallType: 'quiet-hot',
       lastRuntimeOutputAt: 123,
     })
 
@@ -420,7 +420,7 @@ describe('SessionRegistry (Route S)', () => {
     killTriggered = true
     await new Promise((r) => setTimeout(r, 30))
     // 3. registry.close 写唯一 stalled terminal 并清理
-    await registry.close('s1', { reason: 'stalled', stallType: 'quiet-idle' })
+    await registry.close('s1', { reason: 'stalled', stallType: 'quiet-hot' })
 
     // onSessionClosed 恰好一次；runtime death 发生在 closing 之后被 sink 屏蔽，不走 onSessionDead
     expect(onSessionClosed).toHaveBeenCalledTimes(1)
