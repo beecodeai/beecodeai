@@ -1,6 +1,6 @@
 # Workdir Cache 配置契约
 
-Workdir Cache 是本机开发环境的 workdir 加速层：仓库声明哪些准备命令可以生成可复用目录，daemon 在新 task workdir 创建时优先从 cache 复制这些目录。它只用于 `BEECODEAI_ENV=dev`，生产环境暂不自动启用或迁移；生产上线处理见 [Workdir Cache 生产迁移说明](./workdir-cache-migration.md)。
+Workdir Cache 是本机的 workdir 加速层：仓库声明哪些准备命令可以生成可复用目录，daemon 在新 task workdir 创建时优先从 cache 复制这些目录。默认启用，可通过 `BEECODEAI_WORKDIR_CACHE_ENABLED=0|false|off|no` 关闭；该开关不改变 `BEECODEAI_ENV` 的数据目录语义。生产迁移处理见 [Workdir Cache 生产迁移说明](./workdir-cache-migration.md)。
 
 它不是跨机器构建缓存，也不隔离用户环境。daemon 只缓存仓库显式声明的输入与输出；未声明的用户全局配置、环境变量和工具链状态按“本机稳定、受信任前提”处理。
 
