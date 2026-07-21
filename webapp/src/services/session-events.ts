@@ -2,11 +2,10 @@
  * Session Event 分发器 — V4
  *
  * Daemon 通过 WebSocket session-event 帧推送 StreamEvent。
- * 所有事件统一挂 _seq 后走 appendBlock → applyEvent 状态机路由。
+ * 所有事件统一挂 _seq 后经 applySessionEvent 原子事务 → applyEvent 状态机路由。
  */
 
 import type { StreamEvent } from '@/lib/schemas/index.js'
-import type { SDKMessage } from '@/lib/schemas/messages.js'
 import { useSessionStore } from '@/services/session-store.js'
 
 export function handleSessionEvent(event: StreamEvent | null | undefined): void {
@@ -16,36 +15,29 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
 
   const store = useSessionStore.getState()
 
-  // seq 去重
-  const lastSeq = store.lastSeq[sid] ?? -1
-  if (event.seq <= lastSeq) return
-  store.setLastSeq(sid, event.seq)
-
-  store.appendMessage(sid, event)
-
   if (event.type === 'UserPrompt') {
-    store.appendBlock(sid, {
+    store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
       type: 'user_prompt',
       text: event.data.text,
-    } as unknown as SDKMessage)
+    })
     return
   }
 
   if (event.type === 'SDKMessage') {
-    store.appendBlock(sid, {
+    store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
       ...(event.data as Record<string, unknown>),
-    } as unknown as SDKMessage)
+    })
     return
   }
 
   if (event.type === 'SessionTerminated') {
-    store.appendBlock(sid, {
+    store.applySessionEvent(sid, event.seq, {
       _seq: event.seq,
       type: 'SessionTerminated',
       data: event.data,
-    } as unknown as SDKMessage)
+    })
     return
   }
 }
