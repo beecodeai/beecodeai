@@ -128,4 +128,20 @@ describe('formatCredentialContext — env-file 路径契约', () => {
     // CDATA 中包含 BEECODEAI_TASK_DIR 说明
     expect(output).toContain('BEECODEAI_TASK_DIR')
   })
+
+  it('使用精简的密钥安全提示，不限制受控文件写入或环境排查', () => {
+    const output = formatCredentialContext({
+      id: 'my-db',
+      name: '测试库',
+      instructions: '只读',
+      env_text: 'DB_PASS=secret',
+      taskId: 'task-abc',
+    })
+
+    expect(output).toContain('禁止将密钥写入代码、日志，或提交到代码库。')
+    expect(output).toContain('如果要让框架自动加载，执行:')
+    expect(output).not.toContain('禁止运行 env/printenv 命令。')
+    expect(output).not.toContain('禁止将密钥写入代码、文件、日志或评论。')
+    expect(output).not.toContain('Next/Vite/Django')
+  })
 })

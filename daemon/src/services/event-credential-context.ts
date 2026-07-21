@@ -48,9 +48,8 @@ export function formatCredentialContext(ds: CredentialContextInput): string {
     cdata(
       [
         `source 此文件后即可使用变量。BEECODEAI_TASK_DIR 为 daemon 自动注入的环境变量，指向当前任务数据目录。`,
-        `禁止运行 env/printenv 命令。`,
-        `禁止将密钥写入代码、文件、日志或评论。`,
-        `如果要让框架（Next/Vite/Django）自动加载，执行:`,
+        `禁止将密钥写入代码、日志，或提交到代码库。`,
+        `如果要让框架自动加载，执行:`,
         `  cp ${envFile} .env.local （先确认 .env.local 在 .gitignore 中）`,
       ].join('\n'),
     ),
