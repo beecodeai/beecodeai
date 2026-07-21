@@ -179,7 +179,12 @@ async function ensureConfigEntries(
     if (!existsSync(cwdPath) || !statSync(cwdPath).isDirectory()) {
       throw new Error(`workdir-cache cwd must be an existing directory: ${entry.cwd}`)
     }
-    await ensureEntry(sourcePath, workdirCachePath, entry)
+    try {
+      await ensureEntry(sourcePath, workdirCachePath, entry)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new Error(`entry ${entry.id} failed: ${message}`)
+    }
   }
 }
 

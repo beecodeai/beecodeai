@@ -118,6 +118,28 @@ async function cloneFull(gitUrl: string, branch: string, tmpWorkdir: string): Pr
   )
 }
 
+async function cloneSourceToTemp(
+  cachePath: string,
+  gitUrl: string,
+  branch: string,
+  tmpWorkdir: string,
+): Promise<void> {
+  if (await detectCoWSupport()) {
+    if (await cloneWithCoW(cachePath, tmpWorkdir)) return
+    console.error('[clone-strategy] Falling back to reference clone')
+  }
+
+  if (await cloneWithReference(cachePath, gitUrl, branch, tmpWorkdir)) return
+  console.error('[clone-strategy] Falling back to full clone')
+
+  await cloneFull(gitUrl, branch, tmpWorkdir)
+}
+
+function formatWorkdirCacheWarning(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  return `Workdir Cache failed, skipped cache outputs and started with source-only workdir: ${message}`
+}
+
 /**
  * 将基准仓库克隆到工作目录。
  * 三级自动降级：CoW → 引用 → 完整。
@@ -127,25 +149,26 @@ export async function cloneToWorkdir(
   cachePath: string,
   gitUrl: string,
   branch: string,
-): Promise<void> {
+  preparedCache: Awaited<ReturnType<typeof prepareWorkdirCache>> = null,
+): Promise<string | undefined> {
   const tmpWorkdir = `${workdir}.tmp`
+  await cloneSourceToTemp(cachePath, gitUrl, branch, tmpWorkdir)
 
-  if (await detectCoWSupport()) {
-    if (await cloneWithCoW(cachePath, tmpWorkdir)) {
+  if (preparedCache) {
+    try {
+      await hydrateWorkdirCache(tmpWorkdir, preparedCache)
+    } catch (error) {
+      const warning = formatWorkdirCacheWarning(error)
+      console.error(`[clone-strategy] ${warning}`)
+      await cleanupDir(tmpWorkdir)
+      await cloneSourceToTemp(cachePath, gitUrl, branch, tmpWorkdir)
       await replaceWorkdir(tmpWorkdir, workdir)
-      return
+      return warning
     }
-    console.error('[clone-strategy] Falling back to reference clone')
   }
 
-  if (await cloneWithReference(cachePath, gitUrl, branch, tmpWorkdir)) {
-    await replaceWorkdir(tmpWorkdir, workdir)
-    return
-  }
-  console.error('[clone-strategy] Falling back to full clone')
-
-  await cloneFull(gitUrl, branch, tmpWorkdir)
   await replaceWorkdir(tmpWorkdir, workdir)
+  return undefined
 }
 
 /**
@@ -166,10 +189,19 @@ export async function cloneRepoOptimized(
   }
 
   return withRepoLock(repoId, async () => {
+    const warnings: string[] = []
     const { cachePath, warning } = await ensureRepoCached(repoId, gitUrl, branch)
-    const preparedCache = await prepareWorkdirCache(repoId, cachePath, allowRepoSetup)
-    await cloneToWorkdir(workdir, cachePath, gitUrl, branch)
-    await hydrateWorkdirCache(workdir, preparedCache)
-    return warning
+    if (warning) warnings.push(warning)
+
+    let preparedCache: Awaited<ReturnType<typeof prepareWorkdirCache>> = null
+    try {
+      preparedCache = await prepareWorkdirCache(repoId, cachePath, allowRepoSetup)
+    } catch (error) {
+      warnings.push(formatWorkdirCacheWarning(error))
+    }
+
+    const hydrateWarning = await cloneToWorkdir(workdir, cachePath, gitUrl, branch, preparedCache)
+    if (hydrateWarning) warnings.push(hydrateWarning)
+    return warnings.length > 0 ? warnings.join('\n') : undefined
   })
 }

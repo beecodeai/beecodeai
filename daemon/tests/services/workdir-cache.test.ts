@@ -134,7 +134,12 @@ describe('Workdir Cache integration', () => {
     git('git add .beecodeai/workdir-cache.json', repoPath)
     git('git commit -m "break cache command"', repoPath)
 
-    await expect(cloneRepoOptimized(workdir2, repoId, repoPath, 'main', true)).rejects.toThrow()
+    const warning = await cloneRepoOptimized(workdir2, repoId, repoPath, 'main', true)
+
+    expect(warning).toContain('Workdir Cache failed')
+    expect(warning).toContain('source-only')
+    expect(existsSync(join(workdir2, '.git'))).toBe(true)
+    expect(existsSync(join(workdir2, 'pkg', 'cache-output'))).toBe(false)
     expect(readFileSync(cachedOutput, 'utf8')).toBe('old-cache\n')
   })
 
@@ -155,6 +160,43 @@ describe('Workdir Cache integration', () => {
     expect(readFileSync(join(workdir2, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).toContain(
       'lockfileVersion',
     )
+  })
+
+  it('falls back to source-only without partial outputs when hydrate fails', async () => {
+    writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
+      version: 1,
+      entries: [
+        {
+          id: 'first-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p first-output && echo first > first-output/value.txt',
+          inputs: ['package.json', 'package-lock.json', '.npmrc'],
+          outputs: ['first-output'],
+        },
+        {
+          id: 'second-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p second-output && echo second > second-output/value.txt',
+          inputs: ['package.json', 'package-lock.json', '.npmrc'],
+          outputs: ['second-output'],
+        },
+      ],
+    })
+    git('git add .beecodeai/workdir-cache.json', repoPath)
+    git('git commit -m "add two cache entries"', repoPath)
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true)
+    await rm(
+      join(CACHE_DIR, 'repos', repoId, 'workdir-cache', 'second-cache', 'outputs', 'second-output'),
+      { recursive: true, force: true },
+    )
+
+    const warning = await cloneRepoOptimized(workdir2, repoId, repoPath, 'main', true)
+
+    expect(warning).toContain('Workdir Cache failed')
+    expect(warning).toContain('source-only')
+    expect(existsSync(join(workdir2, '.git'))).toBe(true)
+    expect(existsSync(join(workdir2, 'pkg', 'first-output'))).toBe(false)
+    expect(existsSync(join(workdir2, 'pkg', 'second-output'))).toBe(false)
   })
 
   it('rebuilds when inputCommands stdout changes', async () => {
@@ -230,7 +272,12 @@ describe('Workdir Cache integration', () => {
     git('git add .beecodeai/workdir-cache.json', repoPath)
     git('git commit -m "fail input command"', repoPath)
 
-    await expect(cloneRepoOptimized(workdir2, repoId, repoPath, 'main', true)).rejects.toThrow()
+    const warning = await cloneRepoOptimized(workdir2, repoId, repoPath, 'main', true)
+
+    expect(warning).toContain('Workdir Cache failed')
+    expect(warning).toContain('source-only')
+    expect(existsSync(join(workdir2, '.git'))).toBe(true)
+    expect(existsSync(join(workdir2, 'pkg', 'cache-output'))).toBe(false)
     expect(readFileSync(cachedOutput, 'utf8')).toBe('old-cache\n')
   })
 
