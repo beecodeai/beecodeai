@@ -66,8 +66,14 @@ vi.mock('../../src/db/sessions.js', async (importOriginal) => {
   }
 })
 
+vi.mock('../../src/db/stages.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/stages.js')>()
+  return { ...actual, getStage: vi.fn() }
+})
+
 import { getAgent } from '../../src/db/agents'
 import { listSessions } from '../../src/db/sessions'
+import { getStage } from '../../src/db/stages'
 import { getTask } from '../../src/db/tasks'
 import { handleCommentCreate, handleCommentList } from '../../src/handlers/comment'
 import { handleTaskEvent, listCommentEvents } from '../../src/handlers/task-event'
@@ -188,6 +194,33 @@ describe('handleCommentCreate', () => {
     })
     expect((r as any).author_id).toBe('agent1')
     expect((r as any).author_type).toBe('agent')
+  })
+
+  it('returns stage transition metadata when switching stage', async () => {
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      stage: 'discussing',
+      agent_ids: [],
+      paused_agent_ids: [],
+    } as any)
+    vi.mocked(getStage).mockReturnValue({
+      id: 'developing',
+      boss_only: false,
+      mentioned_agent_ids: [],
+      auto_comment: null,
+    } as any)
+
+    const result = await handleCommentCreate(makeCtx(), {
+      task_id: 'repo1_1',
+      author_id: 'agent1',
+      author_type: 'agent',
+      author_task_id: 'test-task-1',
+      content: 'Stage update',
+      stage: 'developing',
+    })
+
+    expect(result).toMatchObject({ old_stage: 'discussing', new_stage: 'developing' })
   })
 
   describe('auto-extracted mentioned_agent_ids', () => {

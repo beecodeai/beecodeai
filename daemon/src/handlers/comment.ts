@@ -273,5 +273,6 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     author_task_id: params.author_task_id ?? null,
     content: params.content,
     created_at: createdAt,
+    ...(params.stage ? { old_stage: task.stage, new_stage: params.stage } : {}),
   }
 }

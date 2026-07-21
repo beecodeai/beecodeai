@@ -75,6 +75,34 @@ export function formatDetail(obj: Record<string, unknown>, fields: [string, stri
   }
 }
 
+/** 输出创建评论的轻量摘要，避免长正文再次写入 Agent 上下文。 */
+export function formatCommentCreateResult(obj: Record<string, unknown>): void {
+  const content = String(obj.content ?? '')
+  const lines = content.split('\n')
+  const labelWidth = Math.max('内容'.length, '开头'.length, '结尾'.length, '阶段'.length)
+  const preview = (value: string): string => value.replaceAll('\n', '\\n')
+  formatDetail(obj, [
+    ['id', 'ID'],
+    ['task_id', '任务'],
+    ['author_id', '作者'],
+    ['created_at', '创建时间'],
+  ])
+  console.log(
+    `${'内容'.padEnd(labelWidth + 2)}${content.length} 字符 / ${lines.length} 行 / ${Buffer.byteLength(content, 'utf8')} 字节`,
+  )
+  if (content.length <= 100) {
+    console.log(`${'内容'.padEnd(labelWidth + 2)}${preview(content)}`)
+  } else {
+    console.log(`${'开头'.padEnd(labelWidth + 2)}${preview(content.slice(0, 50))}`)
+    console.log(`${'结尾'.padEnd(labelWidth + 2)}${preview(content.slice(-50))}`)
+  }
+  if (obj.old_stage !== undefined || obj.new_stage !== undefined) {
+    console.log(
+      `${'阶段'.padEnd(labelWidth + 2)}${String(obj.old_stage ?? '(无)')} → ${String(obj.new_stage ?? '(无)')}`,
+    )
+  }
+}
+
 /**
  * 格式化单个值为人类友好的字符串
  */

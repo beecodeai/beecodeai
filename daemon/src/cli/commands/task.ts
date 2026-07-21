@@ -17,6 +17,8 @@
  * （优先 BEECODEAI_AGENT_ID/BEECODEAI_TASK_ID 环境变量，未设置时从 CWD workdir 路径推断）。
  */
 
+import { readFileSync } from 'node:fs'
+
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
@@ -78,21 +80,35 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--repo-id <repo>', '项目 ID')
     .requiredOption('--title <title>', '任务标题')
     .option('--description <description>', '任务描述（自动创建为第一条评论）')
+    .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .action(
-      withErrorHandling(async (opts: { repoId: string; title: string; description?: string }) => {
-        const params: Record<string, unknown> = {
-          repo_id: opts.repoId,
-          title: opts.title,
-          ...author(),
-        }
-        if (opts.description) {
-          params.description = opts.description
-        }
-        const result = await apiCall('task/create', params)
-        output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
-        })
-      }),
+      withErrorHandling(
+        async (opts: {
+          repoId: string
+          title: string
+          description?: string
+          descriptionFile?: string
+        }) => {
+          if (opts.description !== undefined && opts.descriptionFile !== undefined) {
+            throw new Error('不能同时指定 --description 和 --description-file')
+          }
+          const description = opts.descriptionFile
+            ? readFileSync(opts.descriptionFile, 'utf8')
+            : opts.description
+          const params: Record<string, unknown> = {
+            repo_id: opts.repoId,
+            title: opts.title,
+            ...author(),
+          }
+          if (description !== undefined) {
+            params.description = description
+          }
+          const result = await apiCall('task/create', params)
+          output(result, (data) => {
+            formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          })
+        },
+      ),
     )
 
   // task list
@@ -153,16 +169,30 @@ export function registerTaskCommands(program: Command): void {
     .requiredOption('--id <id>', '任务 ID')
     .option('--title <title>', '新标题')
     .option('--description <desc>', '任务描述')
+    .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .action(
-      withErrorHandling(async (opts: { id: string; title?: string; description?: string }) => {
-        const params: Record<string, unknown> = { id: opts.id, ...author() }
-        if (opts.title) params.title = opts.title
-        if (opts.description !== undefined) params.description = opts.description
-        const result = await apiCall('task/update', params)
-        output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
-        })
-      }),
+      withErrorHandling(
+        async (opts: {
+          id: string
+          title?: string
+          description?: string
+          descriptionFile?: string
+        }) => {
+          if (opts.description !== undefined && opts.descriptionFile !== undefined) {
+            throw new Error('不能同时指定 --description 和 --description-file')
+          }
+          const description = opts.descriptionFile
+            ? readFileSync(opts.descriptionFile, 'utf8')
+            : opts.description
+          const params: Record<string, unknown> = { id: opts.id, ...author() }
+          if (opts.title) params.title = opts.title
+          if (description !== undefined) params.description = description
+          const result = await apiCall('task/update', params)
+          output(result, (data) => {
+            formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          })
+        },
+      ),
     )
 
   // task reopen
