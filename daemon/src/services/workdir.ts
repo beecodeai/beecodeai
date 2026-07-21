@@ -76,7 +76,7 @@ async function getWorkdirRemoteUrl(workdir: string): Promise<string | null> {
  */
 export async function cloneRepo(
   workdir: string,
-  repo: { id: string; git_url: string | null; branch: string },
+  repo: { id: string; git_url: string | null; branch: string; allow_init_script?: boolean },
 ): Promise<string | null> {
   if (!repo.git_url) return null
 
@@ -103,7 +103,13 @@ export async function cloneRepo(
   }
 
   try {
-    const warning = await cloneRepoOptimized(workdir, repo.id, repo.git_url, repo.branch)
+    const warning = await cloneRepoOptimized(
+      workdir,
+      repo.id,
+      repo.git_url,
+      repo.branch,
+      repo.allow_init_script ?? false,
+    )
     if (warning) {
       console.warn(`[workdir] Clone warning for ${repo.git_url}: ${warning}`)
       return warning

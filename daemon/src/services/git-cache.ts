@@ -8,8 +8,9 @@
 import { existsSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CACHE_CLONE_TIMEOUT_MS, CACHE_DIR, execFileAsync, validateGitUrl } from './exec-utils'
+import { CACHE_CLONE_TIMEOUT_MS, execFileAsync, validateGitUrl } from './exec-utils'
 import { resolveRealGit } from './real-bin'
+import { getRepoSourceCachePath, removeRepoWorkdirCache } from './workdir-cache'
 
 // 进程内锁，按 repoId 互斥。export 用于测试验证锁清理。
 export const locks = new Map<string, Promise<unknown>>()
@@ -75,8 +76,14 @@ async function getCurrentBranch(repoPath: string): Promise<string> {
   return stdout.trim()
 }
 
-async function rebuildCache(cachePath: string, gitUrl: string, branch: string): Promise<void> {
+async function rebuildCache(
+  repoId: string,
+  cachePath: string,
+  gitUrl: string,
+  branch: string,
+): Promise<void> {
   await rm(cachePath, { recursive: true, force: true })
+  await removeRepoWorkdirCache(repoId)
   await gitClone(gitUrl, cachePath, branch)
 }
 
@@ -99,10 +106,10 @@ export async function ensureRepoCached(
     throw new Error(urlError)
   }
 
-  const cachePath = join(CACHE_DIR, repoId)
+  const cachePath = getRepoSourceCachePath(repoId)
 
   if (!existsSync(cachePath)) {
-    await mkdir(CACHE_DIR, { recursive: true })
+    await mkdir(join(cachePath, '..'), { recursive: true })
     await gitClone(gitUrl, cachePath, branch)
     return { cachePath }
   }
@@ -113,7 +120,7 @@ export async function ensureRepoCached(
     console.log(
       `[git-cache] Remote URL changed (${currentRemoteUrl} → ${gitUrl}), rebuilding cache ${cachePath}`,
     )
-    await rebuildCache(cachePath, gitUrl, branch)
+    await rebuildCache(repoId, cachePath, gitUrl, branch)
     return { cachePath }
   }
 
@@ -127,7 +134,7 @@ export async function ensureRepoCached(
       `[git-cache] Failed to read branch of cache ${cachePath}:`,
       err instanceof Error ? err.message : String(err),
     )
-    await rebuildCache(cachePath, gitUrl, branch)
+    await rebuildCache(repoId, cachePath, gitUrl, branch)
     return { cachePath }
   }
 
@@ -135,7 +142,7 @@ export async function ensureRepoCached(
     console.log(
       `[git-cache] Branch changed (${currentBranch} → ${branch}), rebuilding cache ${cachePath}`,
     )
-    await rebuildCache(cachePath, gitUrl, branch)
+    await rebuildCache(repoId, cachePath, gitUrl, branch)
     return { cachePath }
   }
 

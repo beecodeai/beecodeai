@@ -19,6 +19,15 @@ import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.hoisted(() => {
+  process.env.BEECODEAI_ENV = 'dev'
+  process.env.BEECODEAI_DIR = `${process.cwd()}/tmp/vitest-session-service-dir`
+})
+// cleanup isolated BEECODEAI_DIR
+afterAll(() => {
+  rmSync(process.env.BEECODEAI_DIR ?? '', { recursive: true, force: true })
+})
+
 // mock SDK 的 getSessionInfo
 vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>()
@@ -64,7 +73,12 @@ describe('cloneRepo', () => {
   afterEach(() => {
     rmSync(tempBase, { recursive: true, force: true })
     // 清理本测试创建的 cache，避免污染其他测试
-    const cacheDir = path.join(homedir(), '.beecodeai', '.cache', `test-repo-${testCounter}`)
+    const cacheDir = path.join(
+      process.env.BEECODEAI_DIR ?? '',
+      '.cache',
+      'repos',
+      `test-repo-${testCounter}`,
+    )
     rmSync(cacheDir, { recursive: true, force: true })
     testCounter++
   })
@@ -194,7 +208,7 @@ describe('prepareWorkdirForAgent', () => {
 
     // 3. 改 cache 的 origin 到无效 URL（file:///nonexistent）→ 下次 fetch 必失败
     const { getBeecodeaiDir } = await import('../../src/env-config.js')
-    const cachePath = path.join(getBeecodeaiDir(), '.cache', repoId)
+    const cachePath = path.join(getBeecodeaiDir(), '.cache', 'repos', repoId, 'source')
     gitExec(cachePath, 'remote', 'set-url', 'origin', 'file:///nonexistent')
 
     // 4. 第二次 prepareWorkdirForAgent → cloneRepo 返回 warning + workdir2 有 .git + init.sh

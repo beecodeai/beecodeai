@@ -5,8 +5,17 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { detectCoWSupport, replaceWorkdir } from '../../src/services/clone-strategy'
+
+vi.hoisted(() => {
+  process.env.BEECODEAI_ENV = 'dev'
+  process.env.BEECODEAI_DIR = `${process.cwd()}/tmp/vitest-clone-strategy-dir`
+})
+// cleanup isolated BEECODEAI_DIR
+afterAll(() => {
+  rmSync(process.env.BEECODEAI_DIR ?? '', { recursive: true, force: true })
+})
 
 describe('detectCoWSupport', () => {
   // 注意：detectCoWSupport 的结果是缓存的，测试中无法重置。

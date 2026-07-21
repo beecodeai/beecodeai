@@ -7,9 +7,18 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CACHE_DIR } from '../../src/services/exec-utils'
 import { ensureRepoCached, locks, withRepoLock } from '../../src/services/git-cache'
+
+vi.hoisted(() => {
+  process.env.BEECODEAI_ENV = 'dev'
+  process.env.BEECODEAI_DIR = `${process.cwd()}/tmp/vitest-git-cache-dir`
+})
+// cleanup isolated BEECODEAI_DIR
+afterAll(async () => {
+  await rm(process.env.BEECODEAI_DIR ?? '', { recursive: true, force: true })
+})
 
 describe('withRepoLock', () => {
   it('同一 repoId 串行执行', async () => {
@@ -120,13 +129,13 @@ describe('ensureRepoCached URL 变更检测', () => {
     execSync('git commit -m "init repo2"', { cwd: repo2Path })
 
     // 清理可能遗留的缓存
-    const cachePath = join(CACHE_DIR, testRepoId)
+    const cachePath = join(CACHE_DIR, 'repos', testRepoId)
     await rm(cachePath, { recursive: true, force: true })
   })
 
   afterEach(async () => {
     // 清理缓存
-    const cachePath = join(CACHE_DIR, testRepoId)
+    const cachePath = join(CACHE_DIR, 'repos', testRepoId)
     await rm(cachePath, { recursive: true, force: true })
     // 清理临时文件
     await rm(tempBase, { recursive: true, force: true })
@@ -134,7 +143,7 @@ describe('ensureRepoCached URL 变更检测', () => {
 
   it('首次克隆创建缓存', async () => {
     const result = await ensureRepoCached(testRepoId, repo1Path, testBranch)
-    expect(result.cachePath).toBe(join(CACHE_DIR, testRepoId))
+    expect(result.cachePath).toBe(join(CACHE_DIR, 'repos', testRepoId, 'source'))
     expect(result.warning).toBeUndefined()
     expect(existsSync(result.cachePath)).toBe(true)
     // 验证内容来自 repo1
@@ -145,7 +154,7 @@ describe('ensureRepoCached URL 变更检测', () => {
   it('URL 未变时复用缓存（不重建）', async () => {
     // 首次克隆
     await ensureRepoCached(testRepoId, repo1Path, testBranch)
-    const cachePath = join(CACHE_DIR, testRepoId)
+    const cachePath = join(CACHE_DIR, 'repos', testRepoId, 'source')
 
     // 修改缓存中的文件（模拟 fetch 之外的状态）
     writeFileSync(join(cachePath, 'EXTRA.md'), '# extra')
@@ -160,7 +169,7 @@ describe('ensureRepoCached URL 变更检测', () => {
   it('URL 变更时重建缓存', async () => {
     // 用 repo1 的路径作为 URL 首次克隆
     await ensureRepoCached(testRepoId, repo1Path, testBranch)
-    const cachePath = join(CACHE_DIR, testRepoId)
+    const cachePath = join(CACHE_DIR, 'repos', testRepoId, 'source')
     expect(existsSync(cachePath)).toBe(true)
 
     // 标记文件以验证缓存被重建

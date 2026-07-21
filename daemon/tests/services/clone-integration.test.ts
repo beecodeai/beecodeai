@@ -8,13 +8,22 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /** 使用真实 git（绕过 PATH 中的 git wrapper） */
 const REAL_GIT = '/usr/bin/git'
 function gitExec(cwd: string, ...args: string[]): void {
   execFileSync(REAL_GIT, args, { cwd, stdio: 'pipe' })
 }
+
+vi.hoisted(() => {
+  process.env.BEECODEAI_ENV = 'dev'
+  process.env.BEECODEAI_DIR = `${process.cwd()}/tmp/vitest-clone-integration-dir`
+})
+// cleanup isolated BEECODEAI_DIR
+afterAll(() => {
+  rmSync(process.env.BEECODEAI_DIR ?? '', { recursive: true, force: true })
+})
 
 import { cloneRepoOptimized } from '../../src/services/clone-strategy'
 import { ensureRepoCached, withRepoLock } from '../../src/services/git-cache'
