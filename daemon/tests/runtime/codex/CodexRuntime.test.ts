@@ -270,7 +270,6 @@ describe('CodexRuntime resourceScope 接入', () => {
     taskId: 'test-task',
     providerEnv: { OPENAI_API_KEY: 'test-key' },
     isResume: false,
-    input: (async function* () {})(),
   }
 
   beforeEach(() => {
