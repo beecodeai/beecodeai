@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { CACHE_DIR, execFileAsync, validateGitUrl, WORKDIR_CLONE_TIMEOUT_MS } from './exec-utils'
 import { ensureRepoCached, withRepoLock } from './git-cache'
 import { resolveRealGit } from './real-bin'
+import { hydrateWorkdirCache, prepareWorkdirCache } from './workdir-cache'
 
 let cowSupported: boolean | null = null
 
@@ -92,11 +93,12 @@ async function cloneWithReference(
         '--branch',
         branch,
         '--',
-        gitUrl,
+        cachePath,
         '.',
       ],
       tmpWorkdir,
     )
+    await gitCloneToDir(['remote', 'set-url', 'origin', gitUrl], tmpWorkdir)
     return true
   } catch (err) {
     console.error(
@@ -107,14 +109,20 @@ async function cloneWithReference(
   }
 }
 
-async function cloneFull(gitUrl: string, branch: string, tmpWorkdir: string): Promise<void> {
+async function cloneFull(
+  cachePath: string,
+  gitUrl: string,
+  branch: string,
+  tmpWorkdir: string,
+): Promise<void> {
   await cleanupDir(tmpWorkdir)
   await mkdir(tmpWorkdir, { recursive: true })
   // 使用 -- 分隔选项和参数，防止 URL 被解析为命令行选项
   await gitCloneToDir(
-    ['clone', '--single-branch', '--branch', branch, '--', gitUrl, '.'],
+    ['clone', '--single-branch', '--branch', branch, '--', cachePath, '.'],
     tmpWorkdir,
   )
+  await gitCloneToDir(['remote', 'set-url', 'origin', gitUrl], tmpWorkdir)
 }
 
 /**
@@ -143,7 +151,7 @@ export async function cloneToWorkdir(
   }
   console.error('[clone-strategy] Falling back to full clone')
 
-  await cloneFull(gitUrl, branch, tmpWorkdir)
+  await cloneFull(cachePath, gitUrl, branch, tmpWorkdir)
   await replaceWorkdir(tmpWorkdir, workdir)
 }
 
@@ -156,6 +164,7 @@ export async function cloneRepoOptimized(
   repoId: string,
   gitUrl: string,
   branch: string,
+  allowRepoSetup = false,
 ): Promise<string | undefined> {
   // Layer 2: 主要防线，校验 git_url 安全性
   const urlError = validateGitUrl(gitUrl)
@@ -165,7 +174,9 @@ export async function cloneRepoOptimized(
 
   return withRepoLock(repoId, async () => {
     const { cachePath, warning } = await ensureRepoCached(repoId, gitUrl, branch)
+    const preparedCache = await prepareWorkdirCache(repoId, cachePath, allowRepoSetup)
     await cloneToWorkdir(workdir, cachePath, gitUrl, branch)
+    await hydrateWorkdirCache(workdir, preparedCache)
     return warning
   })
 }
