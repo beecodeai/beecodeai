@@ -221,10 +221,7 @@ export class StallDetector {
         const shouldTrigger = this.shouldTrigger(candidate, activeDuration)
 
         if (shouldTrigger) {
-          const proposal = this.makeProposal(state, candidate, now)
-          if (proposal) {
-            proposals.push(proposal)
-          }
+          proposals.push(this.makeProposal(state, candidate, now))
         }
       } else if (!candidate) {
         // 恢复：有输出 清除状态和 strike
@@ -264,11 +261,7 @@ export class StallDetector {
   }
 
   /** 生成 proposal。 */
-  private makeProposal(
-    state: SessionStallState,
-    type: StallType,
-    now: number,
-  ): ActionProposal | null {
+  private makeProposal(state: SessionStallState, type: StallType, now: number): ActionProposal {
     // 计算将以 onAccepted 同步推行的 strikes（当前值 + 1）
     const currentStrikes = state.strikesByType[type]
     const nextStrikes = currentStrikes + 1
