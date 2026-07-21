@@ -230,6 +230,14 @@ describe('CodexRuntime', () => {
     expect(callArgs.model).toBeUndefined()
   })
 
+  it('thread.start 失败时关闭 client 并保留原错误', async () => {
+    mockThreadStart.mockRejectedValueOnce(new Error('start failed'))
+    const runtime = new CodexRuntime()
+
+    await expect(runtime.createSession(baseOpts)).rejects.toThrow('start failed')
+    expect(mockClientClose).toHaveBeenCalledTimes(1)
+  })
+
   it('[1m] 后缀解析为 clean model 名，无需报错', async () => {
     // parseOpenAIModel('mimo-v2.5-pro[1m]') → { model: 'mimo-v2.5-pro', contextWindow: 1048576 }
     // catalog file generation happens inside createClient which is mocked here,

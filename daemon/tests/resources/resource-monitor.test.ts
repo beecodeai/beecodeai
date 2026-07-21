@@ -50,7 +50,7 @@ function makeStats(overrides: Partial<ResourceStats> = {}): ResourceStats {
   }
 }
 
-/** 创建简单的 fake registry（含 buffer.lastAppendAt） */
+/** 创建简单的 fake registry（含 RuntimeOutput 活动水位） */
 function makeFakeRegistry() {
   const entries = new Map<
     string,
@@ -60,6 +60,8 @@ function makeFakeRegistry() {
       agentId: string
       status: string
       lastActiveAt: number
+      lastRuntimeOutputAt: number
+      runtimeOutputCount: number
       buffer: { lastAppendAt: number }
     }
   >()
@@ -80,13 +82,20 @@ function makeFakeRegistry() {
       closed.add(sessionId)
       entries.delete(sessionId)
     },
-    registerEntry(sessionId: string, taskId = 'task-1', agentId = 'agent-1') {
+    registerEntry(
+      sessionId: string,
+      taskId = 'task-1',
+      agentId = 'agent-1',
+      runtimeOutput: { lastAt?: number; count?: number } = {},
+    ) {
       entries.set(sessionId, {
         sessionId,
         taskId,
         agentId,
         status: 'turn-running',
         lastActiveAt: Date.now(),
+        lastRuntimeOutputAt: runtimeOutput.lastAt ?? 0,
+        runtimeOutputCount: runtimeOutput.count ?? 0,
         buffer: { lastAppendAt: 0 }, // 0 = 无输出记录，允许熔断
       })
     },
@@ -179,6 +188,50 @@ describe('computeIoRate', () => {
 
 describe('ResourceMonitor', () => {
   describe('CPU circuit breaker', () => {
+    it('does not treat a raw-only runtime output as CPU output-stalled', async () => {
+      const events: CircuitBreakerEvent[] = []
+      let callIdx = 0
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-raw-active',
+        async attachPid() {},
+        async stats() {
+          callIdx++
+          return makeStats({
+            cpuUsageUsec: callIdx * 9000,
+            cpuNrThrottled: callIdx * 2,
+            cpuNrPeriods: callIdx * 2,
+          })
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('session-raw-active', 'task-1', 'agent-1', {
+        lastAt: Date.now(),
+        count: 1,
+      })
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          cpuSustainedWindowMs: 30,
+          graceMs: 20,
+          cpuMaxQuotaCores: 1,
+          cpuSaturationRatio: 0.9,
+          cpuOutputStallMs: 1_000,
+        },
+        { onLog: () => {} },
+      )
+
+      monitor.on('circuit-breaker', (event) => events.push(event))
+      await driveRounds(monitor, { rounds: 12, gapMs: 5 })
+      expect(events).toHaveLength(0)
+    })
+
     it('triggers interrupt then kill after sustained CPU saturation + throttling', async () => {
       const events: CircuitBreakerEvent[] = []
       const audits: AuditInfo[] = []

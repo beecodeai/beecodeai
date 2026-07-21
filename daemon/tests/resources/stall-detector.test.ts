@@ -21,6 +21,8 @@ function makeFakeRegistry() {
       status: string
       lastActiveAt: number
       lastTurnAt?: number
+      lastRuntimeOutputAt: number
+      runtimeOutputCount: number
       buffer: { lastAppendAt: number; appendCount: number }
     }
   >()
@@ -41,6 +43,12 @@ function makeFakeRegistry() {
       closed.add(sessionId)
       entries.delete(sessionId)
     },
+    beginClose(sessionId: string) {
+      const entry = entries.get(sessionId)
+      if (!entry || entry.status === 'closing') return false
+      entry.status = 'closing'
+      return true
+    },
     listTurnRunningEntries() {
       return [...entries.values()].filter((e) => e.status === 'turn-running')
     },
@@ -49,6 +57,8 @@ function makeFakeRegistry() {
       opts: {
         status?: string
         lastTurnAt?: number
+        lastRuntimeOutputAt?: number
+        runtimeOutputCount?: number
         lastAppendAt?: number
         appendCount?: number
         taskId?: string
@@ -63,6 +73,8 @@ function makeFakeRegistry() {
         status: opts.status ?? 'turn-running',
         lastActiveAt: now,
         lastTurnAt: opts.lastTurnAt ?? now - 900_000, // 15min ago
+        lastRuntimeOutputAt: opts.lastRuntimeOutputAt ?? 0,
+        runtimeOutputCount: opts.runtimeOutputCount ?? 0,
         buffer: {
           lastAppendAt: opts.lastAppendAt ?? 0,
           appendCount: opts.appendCount ?? 0,
@@ -212,7 +224,29 @@ describe('StallDetector', () => {
   })
 
   describe('quiet-hot', () => {
-    it('classifies no-output + CPU hot as quiet-hot interrupt', async () => {
+    it('does not classify raw-only runtime activity as stalled when UI buffer is silent', async () => {
+      const registry = makeFakeRegistry() as any
+      const now = Date.now()
+      registry.registerEntry('s1', {
+        status: 'turn-running',
+        lastTurnAt: now - 900_000,
+        lastAppendAt: now - 900_000,
+        lastRuntimeOutputAt: now,
+        runtimeOutputCount: 3,
+      })
+      const guard = makeFakeGuard()
+      const detector = new StallDetector(
+        registry,
+        guard,
+        makeTestConfig({ quietHotOutputStallMs: 200, quietIdleWindowMs: 300 }),
+      )
+
+      await detector.evaluate()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(await detector.evaluate()).toHaveLength(0)
+    })
+
+    it('closes a confirmed no-output + CPU-hot session', async () => {
       const registry = makeFakeRegistry() as any
       const now = Date.now()
       registry.registerEntry('s1', {
@@ -238,12 +272,12 @@ describe('StallDetector', () => {
       const quietHot = proposals.filter((p) => p.metrics.stallType === 'quiet-hot')
       expect(quietHot.length).toBeGreaterThan(0)
       if (quietHot.length > 0) {
-        expect(quietHot[0].action).toBe('interrupt')
+        expect(quietHot[0].action).toBe('kill')
         expect(quietHot[0].dimension).toBe('progress')
       }
     })
 
-    it('first strike is interrupt only, not kill', async () => {
+    it('closes quiet-hot on its first confirmed detection', async () => {
       const registry = makeFakeRegistry() as any
       registry.registerEntry('s1', {
         status: 'turn-running',
@@ -263,12 +297,11 @@ describe('StallDetector', () => {
         await new Promise((r) => setTimeout(r, 15))
       }
 
-      // First proposal should be interrupt
+      // Confirmed quiet-hot closes immediately; it must not return to idle after an interrupt.
       const proposals = await sd.evaluate()
       const quietHot = proposals.filter((p) => p.metrics.stallType === 'quiet-hot')
-      // At strike 1: should be interrupt, not kill
       const kills = quietHot.filter((p) => p.action === 'kill')
-      expect(kills.length).toBeLessThan(quietHot.length + 1) // kill may or may not appear at strike 1 depending on timing
+      expect(kills).toHaveLength(1)
     })
   })
 
@@ -319,7 +352,34 @@ describe('StallDetector', () => {
   })
 
   describe('quiet-idle', () => {
-    it('does not auto-kill', async () => {
+    it('marks the session closing before killing its runtime scope', async () => {
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry('s1', {
+        status: 'turn-running',
+        lastTurnAt: Date.now() - 900_000,
+        lastRuntimeOutputAt: 0,
+      })
+      let statusDuringKill: string | undefined
+      const guard = makeFakeGuard()
+      const scope = guard.getScope('s1')
+      guard.getScope = () => ({
+        ...scope,
+        async kill() {
+          statusDuringKill = registry.get('s1')?.status
+        },
+      })
+      const detector = new StallDetector(registry, guard, makeTestConfig({ quietIdleWindowMs: 1 }))
+
+      const proposal = (await detector.evaluate()).find(
+        (candidate) => candidate.metrics.stallType === 'quiet-idle',
+      )
+      await proposal?.onAccepted?.()
+
+      expect(statusDuringKill).toBe('closing')
+      expect(registry.closed).toContain('s1')
+    })
+
+    it('closes a confirmed quiet-idle session', async () => {
       const registry = makeFakeRegistry() as any
       registry.registerEntry('s1', {
         status: 'turn-running',
@@ -337,7 +397,7 @@ describe('StallDetector', () => {
       const idleKills = proposals.filter(
         (p) => p.metrics.stallType === 'quiet-idle' && p.action === 'kill',
       )
-      expect(idleKills).toHaveLength(0)
+      expect(idleKills).toHaveLength(1)
     })
 
     it('cooldown prevents repeated interrupt', async () => {

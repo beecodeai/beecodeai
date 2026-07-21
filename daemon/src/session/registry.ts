@@ -86,6 +86,8 @@ export class SessionRegistry {
       buffer,
       status: 'preparing',
       lastActiveAt: this.now(),
+      lastRuntimeOutputAt: 0,
+      runtimeOutputCount: 0,
     }
     this.entries.set(sessionId, entry)
     this.scheduleIdleCheck(sessionId)
@@ -155,6 +157,8 @@ export class SessionRegistry {
       buffer,
       status: 'preparing',
       lastActiveAt: this.now(),
+      lastRuntimeOutputAt: 0,
+      runtimeOutputCount: 0,
     }
     this.entries.set(args.sessionId, entry)
     this.attachTurnQueue(args.sessionId, args.initialEvents ?? [])
@@ -221,7 +225,22 @@ export class SessionRegistry {
     await entry.session.interrupt()
   }
 
-  async close(sessionId: string): Promise<void> {
+  /**
+   * 先封住 Session，供会杀死 Runtime 进程的调用方建立有意关闭边界。
+   * 此后 Runtime consumer 的 error terminal 不得抢先走 dead cleanup。
+   */
+  beginClose(sessionId: string): boolean {
+    const entry = this.entries.get(sessionId)
+    if (!entry || entry.status === 'closing') return false
+    entry.status = 'closing'
+    this.onStatusChange?.(sessionId, 'closing')
+    this.idleTimers.cancel(sessionId)
+    this.cancelPromptDriver(sessionId)
+    entry.turnQueue?.close()
+    return true
+  }
+
+  async close(sessionId: string, terminalDetails: Record<string, unknown> = {}): Promise<void> {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.status === 'preparing' || entry.status === 'opening') {
@@ -229,16 +248,23 @@ export class SessionRegistry {
         `[session-registry] closing ${entry.status} session ${sessionId} (SDK not yet started)`,
       )
     }
-    entry.status = 'closing'
-    this.onStatusChange?.(sessionId, 'closing')
-    this.idleTimers.cancel(sessionId)
-    this.cancelPromptDriver(sessionId) // ← 先取消 driver，再关闭 turnQueue
+    this.beginClose(sessionId)
+
+    // Stop the Runtime before persisting the terminal. Closing is an irreversible
+    // output boundary: sink ignores every late output/terminal while closing.
+    if (entry.session) {
+      try {
+        await entry.session.close()
+      } catch {
+        // ignore
+      }
+    }
 
     // 写入 store + 广播 SessionTerminated{closed}
     const timestamp = Date.now()
     if (entry.store) {
       try {
-        const terminalContent = JSON.stringify({ reason: 'closed' })
+        const terminalContent = JSON.stringify({ reason: 'closed', ...terminalDetails })
         const result = entry.store.append(
           {
             runtimeType: entry.runtimeType,
@@ -272,19 +298,6 @@ export class SessionRegistry {
       console.error(`[session-registry] no store for session ${sessionId} on close`)
     }
     entry.buffer.markCompleted()
-
-    // 关闭 TurnQueue → consumeEvents 的 drainAll 返回 [] → SDK for-await 自然结束
-    if (entry.turnQueue) {
-      entry.turnQueue.close()
-    }
-
-    if (entry.session) {
-      try {
-        await entry.session.close()
-      } catch {
-        // ignore
-      }
-    }
 
     // 关闭 store（closeStore removes from cache, file preserved on disk）
     if (entry.store) {

@@ -5,13 +5,13 @@
  * 自动 interrupt → grace → kill → close → 写审计 comment。
  *
  * 监控维度：
- * - CPU：持续打满配额 + throttling 增长 + buffer 无新输出 → interrupt → kill（选 top consumer）
+ * - CPU：持续打满配额 + throttling 增长 + RuntimeOutput 无新输出 → interrupt → kill（选 top consumer）
  * - 内存：daemon 子树 memory.pressure full avg10 ≥ 阈值持续 N 秒 → 选 anon 最大 victim → kill
  * - IO：daemon 子树 io.pressure full avg10 ≥ 阈值持续 N 秒 → 选 IO delta 最大 victim → kill
  * - pids：pids.current / pids.max ≥ 90% → interrupt → kill
  *
  * 每个维度独立维护 interrupt/grace 状态，避免跨维度干扰。
- * buffer.lastAppendAt 作为 turn 输出信号（有输出 = 正常工作，不杀）。
+ * 成功提交的 RuntimeOutput 作为 turn 输出信号（有 raw 活动 = 正常工作，不杀）。
  */
 
 import { EventEmitter } from 'node:events'
@@ -82,8 +82,8 @@ interface SessionMonitorState {
   cpuMaxQuotaCores: number
   /** CPU 维度 strike 计数 */
   cpuStrikes: number
-  /** 上次采样的 buffer.appendCount（用于计算 appendRate delta） */
-  lastAppendCount: number
+  /** 上次采样的 RuntimeOutput 数（用于计算 outputRate delta） */
+  lastRuntimeOutputCount: number
 }
 
 /** daemon 级 grace 状态（独立于 per-session） */
@@ -159,7 +159,7 @@ export interface ResourceMonitorConfig {
   cpuSaturationRatio?: number
   /** CPU throttling ratio 阈值 delta(nr_throttled)/delta(nr_periods)，默认 0.5 */
   cpuThrottleRatioThreshold?: number
-  /** CPU 输出停滞判定阈值（ms）；buffer.lastAppendAt 超过此值认为 turn 无新输出，默认 120000 */
+  /** CPU 输出停滞判定阈值（ms）；RuntimeOutput 超过此值认为 turn 无新输出，默认 120000 */
   cpuOutputStallMs?: number
   /** CPU 高频输出判定阈值 (events/s)，默认 50 */
   cpuHighFreqAppendRate?: number
@@ -1056,11 +1056,11 @@ export class ResourceMonitor {
       if (sustainedMs < this.config.cpuSustainedWindowMs) return false
 
       const entry = this.registry.get(c.scope.sessionId)
-      if (!entry?.buffer) return true // no buffer → treat as NO_OUTPUT
+      if (!entry) return true // no entry → treat as NO_OUTPUT
 
-      const outputAge = now - entry.buffer.lastAppendAt
+      const outputAge = now - entry.lastRuntimeOutputAt
       const outputStalled =
-        entry.buffer.lastAppendAt <= 0 || outputAge >= this.config.cpuOutputStallMs
+        entry.lastRuntimeOutputAt <= 0 || outputAge >= this.config.cpuOutputStallMs
 
       // HIGH_FREQ output: use pre-computed appendRate from sampleSession
       if (!outputStalled && c.appendRate >= this.config.cpuHighFreqAppendRate) {
@@ -1089,8 +1089,8 @@ export class ResourceMonitor {
       // 3 strikes for NO_OUTPUT, 2 strikes for HIGH_FREQ
       const outputAge = (() => {
         const entry = this.registry.get(top.scope.sessionId)
-        if (!entry?.buffer) return 999_999
-        return now - entry.buffer.lastAppendAt
+        if (!entry) return 999_999
+        return now - entry.lastRuntimeOutputAt
       })()
       const isHighFreq = outputAge < this.config.cpuOutputStallMs && outputAge >= 0
       const maxStrikes = isHighFreq ? 2 : 3
@@ -1136,7 +1136,7 @@ export class ResourceMonitor {
         dimensionState: createDimensionStates(),
         cpuMaxQuotaCores: -1,
         cpuStrikes: 0,
-        lastAppendCount: 0,
+        lastRuntimeOutputCount: 0,
       }
       this.sessionStates.set(sessionId, state)
     }
@@ -1186,15 +1186,15 @@ export class ResourceMonitor {
     const throttleRatio = computeThrottleRatio(state.lastSample, currentSample)
     const pidsRatio = stats.pidsCurrent / this.config.pidsMax
 
-    // Compute appendRate BEFORE updating lastSample (uses old timestamp)
+    // Compute outputRate BEFORE updating lastSample (uses old timestamp)
     let appendRate = 0
     const entry = this.registry.get(sessionId)
-    if (entry?.buffer) {
+    if (entry) {
       const dtSec = (now - state.lastSample.timestamp) / 1000
       if (dtSec > 0) {
-        appendRate = (entry.buffer.appendCount - state.lastAppendCount) / dtSec
+        appendRate = (entry.runtimeOutputCount - state.lastRuntimeOutputCount) / dtSec
       }
-      state.lastAppendCount = entry.buffer.appendCount
+      state.lastRuntimeOutputCount = entry.runtimeOutputCount
     }
 
     const result = { scope, state, cpuPercent, throttling, throttleRatio, pidsRatio, appendRate }

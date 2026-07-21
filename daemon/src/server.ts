@@ -504,9 +504,11 @@ export class AgentServer {
           `**触发信息**`,
           `- 停滞类型: ${stallType}`,
           `- kill 成功: ${metrics.killSuccess === 1 ? '是' : '否'}`,
+          `- 最后 RuntimeOutput: ${metrics.lastRuntimeOutputAt || '无'}`,
+          `- 无 RuntimeOutput 时长: ${metrics.outputAgeMs ?? '未知'}ms`,
           `- 来源: stall-detector`,
           '',
-          '请检查 Agent 是否陷入死循环、卡死在 I/O 等待、或 LLM API 挂起。',
+          '系统不会自动恢复；你可以在检查 raw messages 后主动 reopen 此会话。',
         ].join('\n')
         void handleTaskEvent(
           {

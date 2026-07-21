@@ -142,6 +142,17 @@ export class CodexRuntime implements IRuntime {
       stderr,
     })
 
+    // Subscribe before thread.start/resume: those requests may themselves emit
+    // thread notifications. Buffer until the Session installs the sole writer.
+    const pendingNotifications: Array<{ method?: string; params?: unknown }> = []
+    let notificationHandler:
+      | ((notification: { method?: string; params?: unknown }) => void)
+      | undefined
+    const unsubscribe = client.onNotification((notification) => {
+      if (notificationHandler) notificationHandler(notification)
+      else pendingNotifications.push(notification)
+    }) as unknown as (() => void) | undefined
+
     // P2c: 把 app-server 进程及其子进程 attach 到 session cgroup。
     //
     // Codex CLI 有两层：Node.js wrapper (MainThread) → Rust binary (codex app-server)。
@@ -175,61 +186,37 @@ export class CodexRuntime implements IRuntime {
       }
     }
 
-    // Subscribe to ALL server notifications for observability.
-    // TurnStreamCollector (upstream SDK) only subscribes to 5 turn-stream events
-    // (turn/started, item/started, item/agentMessage/delta, item/completed,
-    // turn/completed). Everything else — errors, reasoning deltas, command output,
-    // hooks, config warnings, deprecation notices — is silently dropped by the SDK.
-    //
-    // We catch them here so they're visible in daemon logs, which is critical for
-    // debugging API errors, reasoning issues, and model compatibility problems.
-    client.onNotification((notification) => {
-      const method = (notification as { method?: string }).method ?? 'unknown'
-      const params = (notification as { params?: unknown }).params
-
-      // These 5 are already handled by TurnStreamCollector → our eventQueue →
-      // CodexRuntimeSession event loop. Logging them here would be noise.
-      const handledByTurnStream = new Set([
-        'turn/started',
-        'item/started',
-        'item/agentMessage/delta',
-        'item/completed',
-        'turn/completed',
-      ])
-      if (handledByTurnStream.has(method)) return
-
-      // Log all other events so nothing is silently swallowed
-      console.error(
-        `[codex-runtime] session ${sessionLabel} notification method=${method}`,
-        JSON.stringify(params),
-      )
-    })
-
     let threadId: string
 
-    if (opts.extSessionId) {
-      // Reopen: 恢复已有 thread，传 model 覆盖旧 thread 缓存的模型名
-      await client.thread.resume({
-        threadId: opts.extSessionId,
-        persistExtendedHistory: true,
-        ...(model ? { model } : {}),
+    try {
+      if (opts.extSessionId) {
+        await client.thread.resume({
+          threadId: opts.extSessionId,
+          persistExtendedHistory: true,
+          ...(model ? { model } : {}),
+        })
+        threadId = opts.extSessionId
+      } else {
+        const baseInstructions = opts.agentContext
+          ? buildSystemPrompt(opts.agentContext)
+          : undefined
+        const result = await client.thread.start({
+          cwd: opts.workdir,
+          approvalPolicy: 'never',
+          sandbox: 'danger-full-access',
+          experimentalRawEvents: false,
+          persistExtendedHistory: true,
+          ...(model ? { model } : {}),
+          ...(baseInstructions ? { baseInstructions } : {}),
+        })
+        threadId = result.thread.id
+      }
+    } catch (err) {
+      if (typeof unsubscribe === 'function') unsubscribe()
+      await Promise.resolve(client.close()).catch(() => {
+        /* best-effort */
       })
-      threadId = opts.extSessionId
-    } else {
-      // 构建系统提示词（如果有 agentContext）
-      const baseInstructions = opts.agentContext ? buildSystemPrompt(opts.agentContext) : undefined
-
-      // 新建 thread
-      const result = await client.thread.start({
-        cwd: opts.workdir,
-        approvalPolicy: 'never',
-        sandbox: 'danger-full-access',
-        experimentalRawEvents: false,
-        persistExtendedHistory: true,
-        ...(model ? { model } : {}),
-        ...(baseInstructions ? { baseInstructions } : {}),
-      })
-      threadId = result.thread.id
+      throw err
     }
 
     // 提取 reasoning effort 等配置覆写
@@ -241,6 +228,10 @@ export class CodexRuntime implements IRuntime {
       threadId,
       model: model ?? 'codex',
       effort: extraConfig.effort,
+      pendingNotifications,
+      installNotificationHandler: (handler) => {
+        notificationHandler = handler
+      },
     })
   }
 

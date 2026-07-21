@@ -2,9 +2,9 @@
  * StallDetector — turn 进度停滞检测器
  *
  * 独立于 ResourceMonitor（CPU Breaker），检测"turn 长时间无可观测进展"的场景：
- * - quiet-hot：长时间无输出 + CPU 持续 >= 0.8 core 単线程 CPU 卡死
- * - spam-hot：高频输出 + CPU 热 刷屏死循环
- * - quiet-idle：长时间无输出 + CPU/IO 都低 LLM hang / 等待锁 / 网络超时
+ * - quiet-hot：长时间无 RuntimeOutput + CPU 持续 >= 0.8 core 単线程 CPU 卡死
+ * - spam-hot：高频 RuntimeOutput + CPU 热 刷屏死循环
+ * - quiet-idle：长时间无 RuntimeOutput + CPU/IO 都低 LLM hang / 等待锁 / 网络超时
  *
  * 只产出 ActionProposal[]，不直接操作 session。
  */
@@ -59,7 +59,7 @@ interface SessionStallState {
   lastSample: {
     timestamp: number
     cpuUsageUsec: number
-    appendCount: number
+    runtimeOutputCount: number
     ioBytes: number
   } | null
 
@@ -171,7 +171,7 @@ export class StallDetector {
         this.sessionStates.set(sessionId, state)
       }
 
-      const outputAge = now - Math.max(entry.buffer.lastAppendAt, entry.lastTurnAt ?? 0)
+      const outputAge = now - Math.max(entry.lastRuntimeOutputAt, entry.lastTurnAt ?? 0)
 
       let cpuPercent = 0
       let ioDelta = 0
@@ -189,8 +189,8 @@ export class StallDetector {
             const ioBytes = stats.ioStats.reduce((s, e) => s + e.rbytes + e.wbytes, 0)
             ioDelta = (ioBytes - state.lastSample.ioBytes) / dtSec
 
-            const acDelta = entry.buffer.appendCount - state.lastSample.appendCount
-            appendRate = acDelta / dtSec
+            const outputDelta = entry.runtimeOutputCount - state.lastSample.runtimeOutputCount
+            appendRate = outputDelta / dtSec
           }
         }
 
@@ -199,7 +199,7 @@ export class StallDetector {
           state.lastSample = {
             timestamp: now,
             cpuUsageUsec: stats.cpuUsageUsec,
-            appendCount: entry.buffer.appendCount,
+            runtimeOutputCount: entry.runtimeOutputCount,
             ioBytes,
           }
         }
@@ -211,7 +211,7 @@ export class StallDetector {
         state.lastSample = {
           timestamp: now,
           cpuUsageUsec: 0,
-          appendCount: entry.buffer.appendCount,
+          runtimeOutputCount: entry.runtimeOutputCount,
           ioBytes: 0,
         }
         continue
@@ -308,7 +308,6 @@ export class StallDetector {
       }
     }
 
-    const isQuietIdle = type === 'quiet-idle'
     // 计算将以 onAccepted 同步推行的 strikes（当前值 + 1）
     const currentStrikes = state.strikesByType[type]
     const nextStrikes = currentStrikes + 1
@@ -316,16 +315,17 @@ export class StallDetector {
     const maxStrikes =
       type === 'quiet-hot' ? this.config.quietHotMaxStrikes : this.config.spamHotMaxStrikes
 
-    // quiet-idle: never kill
-    // spam-hot without auto-kill: always interrupt
-    // otherwise: kill when strikes >= maxStrikes
-    const action: 'interrupt' | 'kill' = isQuietIdle
-      ? 'interrupt'
-      : type === 'spam-hot' && !this.config.spamHotAutoKillEnabled
-        ? 'interrupt'
-        : nextStrikes >= maxStrikes
-          ? 'kill'
-          : 'interrupt'
+    // Confirmed quiet stalls close the running session immediately. spam-hot retains
+    // its existing configurable interrupt/strike behavior because it is a separate
+    // resource-abuse protection, not a no-progress diagnosis.
+    const action: 'interrupt' | 'kill' =
+      type !== 'spam-hot'
+        ? 'kill'
+        : !this.config.spamHotAutoKillEnabled
+          ? 'interrupt'
+          : nextStrikes >= maxStrikes
+            ? 'kill'
+            : 'interrupt'
 
     const isKill = action === 'kill'
 
@@ -344,9 +344,6 @@ export class StallDetector {
         // 只在被 Coordinator accept 后才推进 strike/cooldown
         state.strikesByType[type] = nextStrikes
         state.interruptedAtByType[type] = now
-        if (isQuietIdle) {
-          state.cooldownUntilByType['quiet-idle'] = now + this.config.quietIdleCooldownMs
-        }
         // 如果 proposal 是 kill，执行真实 kill 流程（await 完成）
         if (isKill) {
           await this.executeKill(state.sessionId, type)
@@ -372,6 +369,12 @@ export class StallDetector {
 
   /** 执行真实的 kill 流程：scope.kill + registry.close + audit */
   private async executeKill(sessionId: string, type: StallType): Promise<void> {
+    const entry = this.registry.get(sessionId)
+    const lastRuntimeOutputAt = entry?.lastRuntimeOutputAt ?? 0
+    const outputAgeMs = lastRuntimeOutputAt > 0 ? Date.now() - lastRuntimeOutputAt : -1
+    // 必须在 cgroup.kill 前封住 registry：Runtime consumer 可能因 kill 立即抛错，
+    // 不能让 dead cleanup 抢先写 terminal/删除 entry。
+    if (!this.registry.beginClose(sessionId)) return
     const scope = this.resourceGuard?.getScope(sessionId)
     let killSuccess = false
     if (scope) {
@@ -383,7 +386,13 @@ export class StallDetector {
       }
     }
     try {
-      await this.registry.close(sessionId)
+      await this.registry.close(sessionId, {
+        reason: 'stalled',
+        stallType: type,
+        lastRuntimeOutputAt,
+        outputAgeMs,
+        killSuccess,
+      })
     } catch {
       /* best-effort */
     }
@@ -395,6 +404,8 @@ export class StallDetector {
         await this.onKillAudit(sessionId, {
           stallType: type,
           killSuccess: killSuccess ? 1 : 0,
+          lastRuntimeOutputAt,
+          outputAgeMs,
           source: 'stall-detector',
         })
       } catch {
