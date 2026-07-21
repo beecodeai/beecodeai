@@ -11,7 +11,12 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { getSessionCloseGraceMs } from '../env-config'
-import type { IRuntimeSession, PromptResult, RuntimeInput } from '../runtime/interface'
+import type {
+  IRuntimeSession,
+  PromptResult,
+  RuntimeContextUsageResult,
+  RuntimeInput,
+} from '../runtime/interface'
 import type { RuntimeResourceScope } from './interface'
 
 /** scope 清理完成后的回调（用于注销多 session 注册表） */
@@ -56,6 +61,16 @@ export class ScopedRuntimeSession implements IRuntimeSession {
 
   async interrupt(): Promise<void> {
     await this.inner.interrupt()
+  }
+
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    return (
+      (await this.inner.getContextUsage?.()) ?? {
+        status: 'unavailable',
+        reason: 'sdk_not_supported',
+        message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+      }
+    )
   }
 
   async close(): Promise<void> {
