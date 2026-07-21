@@ -73,6 +73,14 @@ export function isDevEnv(): boolean {
   return getEnv() === 'dev'
 }
 
+/** Whether the workdir dependency cache is enabled (enabled by default). */
+export function isWorkdirCacheEnabled(): boolean {
+  const raw = process.env.BEECODEAI_WORKDIR_CACHE_ENABLED?.trim().toLowerCase()
+  if (!raw) return true
+  if (['0', 'false', 'off', 'no'].includes(raw)) return false
+  return true
+}
+
 /** 根据 env 值计算后缀：prod → ''，其他 → '-{env}' */
 export function getEnvSuffixFor(env: string): string {
   return env === 'prod' ? '' : `-${env}`

@@ -13,6 +13,7 @@ import {
   getRecurringSchedulerIntervalMs,
   isRecurringSchedulerEnabled,
   isTaskBtrfsSubvolumesEnabled,
+  isWorkdirCacheEnabled,
 } from '../../src/env-config'
 
 const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
@@ -34,6 +35,40 @@ afterEach(() => {
   delete process.env.BEECODEAI_RECURRING_SCHEDULER_ENABLED
   delete process.env.BEECODEAI_RECURRING_SCHEDULER_INTERVAL_MS
   delete process.env.BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED
+  delete process.env.BEECODEAI_WORKDIR_CACHE_ENABLED
+})
+
+describe('isWorkdirCacheEnabled', () => {
+  it('defaults to enabled when env is unset or empty', () => {
+    withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', undefined, () => {
+      expect(isWorkdirCacheEnabled()).toBe(true)
+    })
+    withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', '', () => {
+      expect(isWorkdirCacheEnabled()).toBe(true)
+    })
+  })
+
+  it('accepts explicit true-like values', () => {
+    for (const value of ['1', 'true', 'TRUE', 'on', 'yes']) {
+      withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', value, () => {
+        expect(isWorkdirCacheEnabled()).toBe(true)
+      })
+    }
+  })
+
+  it('disables the cache for explicit false-like values', () => {
+    for (const value of ['0', 'false', 'FALSE', 'off', 'no']) {
+      withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', value, () => {
+        expect(isWorkdirCacheEnabled()).toBe(false)
+      })
+    }
+  })
+
+  it('keeps the default enabled for invalid values', () => {
+    withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', 'invalid', () => {
+      expect(isWorkdirCacheEnabled()).toBe(true)
+    })
+  })
 })
 
 describe('getIdleTimeoutMs', () => {

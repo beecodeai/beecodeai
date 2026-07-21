@@ -3,7 +3,7 @@ import { existsSync, statSync } from 'node:fs'
 import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
-import { isDevEnv } from '../env-config'
+import { isDevEnv, isWorkdirCacheEnabled } from '../env-config'
 import { CACHE_DIR, execFileAsync } from './exec-utils'
 import {
   loadWorkdirCacheConfig,
@@ -35,7 +35,7 @@ export function getRepoWorkdirCachePath(repoId: string): string {
 }
 
 export async function removeRepoWorkdirCache(repoId: string): Promise<void> {
-  if (!isDevEnv()) return
+  if (!isWorkdirCacheEnabled()) return
   await rm(getRepoWorkdirCachePath(repoId), { recursive: true, force: true })
 }
 
@@ -159,7 +159,7 @@ export async function prepareWorkdirCache(
   sourcePath: string,
   allowRepoSetup: boolean,
 ): Promise<PreparedWorkdirCache | null> {
-  if (!isDevEnv() || !allowRepoSetup) return null
+  if (!isWorkdirCacheEnabled() || !allowRepoSetup) return null
   const config = loadWorkdirCacheConfig(sourcePath)
   if (!config) return null
   const workdirCachePath = getRepoWorkdirCachePath(repoId)
