@@ -16,6 +16,7 @@ vi.mock('@tencent-ai/agent-sdk', () => ({
 
 import type { Options } from '@tencent-ai/agent-sdk'
 import { CodeBuddyRuntime } from '../../../src/runtime/codebuddy/CodeBuddyRuntime'
+import { prependBinDir } from '../../../src/services/session-path'
 
 function makeFakeQuery() {
   const q: Record<string, unknown> = {
@@ -118,9 +119,39 @@ describe('CodeBuddyRuntime V1 Options', () => {
     expect(options.disallowedTools).toEqual(EXPECTED_DISABLED_TOOLS)
   })
 
+  it('自配 provider 的 settings env 保留 daemon CLI 与任务环境', async () => {
+    vi.stubEnv('BEECODEAI_PORT', '9876')
+    try {
+      const options = await captureOptions({
+        providerEnv: {
+          CODEBUDDY_API_KEY: 'sk-test',
+          CODEBUDDY_BASE_URL: 'https://api.example.com/v1',
+          CODEBUDDY_MODEL: 'test-model',
+        },
+      })
+      const extraArgs = options.extraArgs as { settings?: string }
+      const settings = JSON.parse(extraArgs.settings ?? '{}') as { env?: Record<string, string> }
+
+      expect(settings.env).toMatchObject({
+        CODEBUDDY_API_KEY: 'sk-test',
+        CODEBUDDY_BASE_URL: 'https://api.example.com/v1',
+        BEECODEAI_PORT: '9876',
+        BEECODEAI_AGENT_ID: 'test-agent',
+        BEECODEAI_TASK_ID: 'test-task',
+      })
+      expect(settings.env).toMatchObject(options.env ?? {})
+      expect(settings.env?.PATH).toBe(options.env?.PATH)
+      expect(settings.env?.WORKBUDDY_EXTRA_PATHS).toBe(prependBinDir(''))
+      expect(options.env?.WORKBUDDY_EXTRA_PATHS).toBe(prependBinDir(''))
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('createSession 注入 disallowedTools（内置模式）', async () => {
     const options = await captureOptions()
     expect(options.disallowedTools).toEqual(EXPECTED_DISABLED_TOOLS)
+    expect(options.extraArgs).toBeUndefined()
   })
 
   it('createSession 设置 permissionMode=bypassPermissions', async () => {
