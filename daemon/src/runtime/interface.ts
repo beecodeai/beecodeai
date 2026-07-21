@@ -157,6 +157,7 @@ export interface IRuntimeSession {
    *
    * 各 Runtime 负责把 SDK 原始数据适配为统一的 RuntimeContextUsageResult：
    * - Claude/QwenCode: 返回 SDK 原生 getContextUsage() 数据，level='full'
+   * - Codex: 缓存 app-server 的 thread/tokenUsage/updated，level='full'
    * - KimiCode: 映射 getStatus()，level='basic'
    * - 其他 Runtime: 不实现此方法即可（LongLivedSession 鸭子兜底返回 unavailable）
    */
