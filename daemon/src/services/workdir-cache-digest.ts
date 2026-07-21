@@ -1,8 +1,9 @@
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { arch, platform } from 'node:os'
-import { BIN_DIR, execFileAsync } from './exec-utils'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
 import type { WorkdirCacheEntry } from './workdir-cache-config'
 import { resolveEntryPath } from './workdir-cache-config'
 
@@ -12,12 +13,7 @@ export type WorkdirCacheManifest = {
   version: 1
   digest: string
   entry: WorkdirCacheEntry
-  runtime: {
-    node: string
-    npm: string
-    platform: string
-    arch: string
-  }
+  inputCommands: Array<{ command: string; stdoutSha256: string }>
   inputs: Array<{ path: string; present: boolean; sha256?: string }>
 }
 
@@ -31,29 +27,32 @@ function frame(hash: ReturnType<typeof createHash>, name: string, value: FrameVa
   hash.update('\0')
 }
 
-async function getNpmVersion(): Promise<string> {
-  const { stdout } = await execFileAsync('npm', ['--version'], {
-    env: {
-      HOME: process.env.HOME ?? '',
-      PATH: `${BIN_DIR}:${process.env.PATH ?? ''}`,
-      npm_config_userconfig: '/dev/null',
-    },
-    timeout: 30_000,
-  })
-  return stdout.trim()
-}
+const execFileAsync = promisify(execFile)
+const INPUT_COMMAND_TIMEOUT_MS = 30_000
+const INPUT_COMMAND_MAX_BUFFER = 1024 * 1024
 
+async function runInputCommand(
+  sourcePath: string,
+  entry: WorkdirCacheEntry,
+  command: string,
+): Promise<Buffer> {
+  const { stdout } = await execFileAsync(
+    '/usr/bin/bash',
+    ['--noprofile', '--norc', '-euo', 'pipefail', '-c', command, 'beecodeai-workdir-cache-input'],
+    {
+      cwd: join(sourcePath, entry.cwd),
+      env: process.env,
+      encoding: 'buffer',
+      timeout: INPUT_COMMAND_TIMEOUT_MS,
+      maxBuffer: INPUT_COMMAND_MAX_BUFFER,
+    },
+  )
+  return Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout)
+}
 export async function computeWorkdirCacheManifest(
   sourcePath: string,
   entry: WorkdirCacheEntry,
 ): Promise<WorkdirCacheManifest> {
-  const npm = await getNpmVersion()
-  const runtime = {
-    node: process.version,
-    npm,
-    platform: platform(),
-    arch: arch(),
-  }
   const inputPaths = [...entry.inputs].sort((a, b) =>
     Buffer.compare(Buffer.from(a), Buffer.from(b)),
   )
@@ -64,11 +63,16 @@ export async function computeWorkdirCacheManifest(
   frame(hash, 'entry.cwd', entry.cwd)
   frame(hash, 'entry.command', entry.command)
   for (const input of inputPaths) frame(hash, 'entry.input', input)
+  for (const command of entry.inputCommands) frame(hash, 'entry.inputCommand', command)
   for (const output of entry.outputs) frame(hash, 'entry.output', output)
-  frame(hash, 'runtime.node', runtime.node)
-  frame(hash, 'runtime.npm', runtime.npm)
-  frame(hash, 'runtime.platform', runtime.platform)
-  frame(hash, 'runtime.arch', runtime.arch)
+
+  const inputCommands: WorkdirCacheManifest['inputCommands'] = []
+  for (const command of entry.inputCommands) {
+    const stdout = await runInputCommand(sourcePath, entry, command)
+    const stdoutHash = createHash('sha256').update(stdout).digest('hex')
+    frame(hash, `inputCommand.${command}.stdout`, stdout)
+    inputCommands.push({ command, stdoutSha256: stdoutHash })
+  }
 
   const inputs: WorkdirCacheManifest['inputs'] = []
   for (const input of inputPaths) {
@@ -87,5 +91,5 @@ export async function computeWorkdirCacheManifest(
     inputs.push({ path: input, present: true, sha256: inputHash })
   }
 
-  return { version: 1, digest: hash.digest('hex'), entry, runtime, inputs }
+  return { version: 1, digest: hash.digest('hex'), entry, inputCommands, inputs }
 }

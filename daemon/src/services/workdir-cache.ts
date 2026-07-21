@@ -4,7 +4,7 @@ import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { isDevEnv } from '../env-config'
-import { BIN_DIR, CACHE_DIR, execFileAsync } from './exec-utils'
+import { CACHE_DIR, execFileAsync } from './exec-utils'
 import {
   loadWorkdirCacheConfig,
   resolveEntryPath,
@@ -55,17 +55,6 @@ async function copyTree(src: string, dst: string): Promise<void> {
     await execFileAsync('cp', ['--reflink=always', '-a', src, dst])
   } catch {
     await cp(src, dst, { recursive: true, force: true, verbatimSymlinks: true })
-  }
-}
-
-function makeControlledEnv(): NodeJS.ProcessEnv {
-  return {
-    BEECODEAI_ENV: process.env.BEECODEAI_ENV ?? 'dev',
-    HOME: process.env.HOME ?? '',
-    LANG: process.env.LANG ?? 'C.UTF-8',
-    LC_ALL: process.env.LC_ALL ?? 'C.UTF-8',
-    PATH: `${BIN_DIR}:${process.env.PATH ?? ''}`,
-    npm_config_userconfig: '/dev/null',
   }
 }
 
@@ -125,10 +114,10 @@ async function buildEntry(
     await copyTree(`${sourcePath}/.`, buildWorkdir)
     await execFilePromise(
       '/usr/bin/bash',
-      ['-euo', 'pipefail', '-c', entry.command, 'beecodeai-workdir-cache'],
+      ['--noprofile', '--norc', '-euo', 'pipefail', '-c', entry.command, 'beecodeai-workdir-cache'],
       {
         cwd: join(buildWorkdir, entry.cwd),
-        env: makeControlledEnv(),
+        env: process.env,
         timeout: WORKDIR_CACHE_TIMEOUT_MS,
         maxBuffer: 50 * 1024 * 1024,
       },

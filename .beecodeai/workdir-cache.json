@@ -6,6 +6,7 @@
       "cwd": "daemon",
       "command": "npm ci",
       "inputs": ["package.json", "package-lock.json", ".npmrc"],
+      "inputCommands": ["node --version", "npm --version"],
       "outputs": ["node_modules"]
     },
     {
@@ -13,6 +14,7 @@
       "cwd": "webapp",
       "command": "npm ci",
       "inputs": ["package.json", "package-lock.json", ".npmrc"],
+      "inputCommands": ["node --version", "npm --version"],
       "outputs": ["node_modules"]
     }
   ]

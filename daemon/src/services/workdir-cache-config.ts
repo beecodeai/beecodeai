@@ -8,6 +8,7 @@ export type WorkdirCacheEntry = {
   cwd: string
   command: string
   inputs: string[]
+  inputCommands: string[]
   outputs: string[]
 }
 
@@ -75,6 +76,10 @@ function parseEntry(value: unknown, index: number): WorkdirCacheEntry {
   const inputs = requireStringArray(value.inputs, `entries[${index}].inputs`).map(
     (input, inputIndex) => normalizeRelativePath(input, `entries[${index}].inputs[${inputIndex}]`),
   )
+  const inputCommands =
+    value.inputCommands === undefined
+      ? []
+      : requireStringArray(value.inputCommands, `entries[${index}].inputCommands`)
   const outputs = requireStringArray(value.outputs, `entries[${index}].outputs`).map(
     (output, outputIndex) =>
       normalizeRelativePath(output, `entries[${index}].outputs[${outputIndex}]`),
@@ -82,7 +87,7 @@ function parseEntry(value: unknown, index: number): WorkdirCacheEntry {
   assertUnique(inputs, `entries[${index}].inputs`)
   assertUnique(outputs, `entries[${index}].outputs`)
 
-  return { id, cwd, command, inputs, outputs }
+  return { id, cwd, command, inputs, inputCommands, outputs }
 }
 
 export function parseWorkdirCacheConfig(raw: string): WorkdirCacheConfig {

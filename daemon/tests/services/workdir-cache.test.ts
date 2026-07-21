@@ -157,6 +157,83 @@ describe('Workdir Cache integration', () => {
     )
   })
 
+  it('rebuilds when inputCommands stdout changes', async () => {
+    const versionPath = join(tempBase, 'tool-version.txt')
+    writeFileSync(versionPath, 'v1\n')
+    writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
+      version: 1,
+      entries: [
+        {
+          id: 'pkg-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p cache-output && cat package-lock.json > cache-output/generated.txt',
+          inputs: ['package.json', 'package-lock.json', '.npmrc'],
+          inputCommands: [`cat ${versionPath}`],
+          outputs: ['cache-output'],
+        },
+      ],
+    })
+    git('git add .beecodeai/workdir-cache.json', repoPath)
+    git('git commit -m "add input command"', repoPath)
+
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true)
+    const cachedOutput = join(
+      CACHE_DIR,
+      'repos',
+      repoId,
+      'workdir-cache',
+      'pkg-cache',
+      'outputs',
+      'cache-output',
+      'generated.txt',
+    )
+    writeFileSync(cachedOutput, 'old-cache\n')
+    writeFileSync(versionPath, 'v2\n')
+
+    await cloneRepoOptimized(workdir2, repoId, repoPath, 'main', true)
+
+    expect(readFileSync(join(workdir2, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).toContain(
+      'lockfileVersion',
+    )
+    expect(readFileSync(join(workdir2, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).not.toBe(
+      'old-cache\n',
+    )
+  })
+
+  it('fails cache preparation when an inputCommand fails and keeps the published entry', async () => {
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true)
+    const cachedOutput = join(
+      CACHE_DIR,
+      'repos',
+      repoId,
+      'workdir-cache',
+      'pkg-cache',
+      'outputs',
+      'cache-output',
+      'generated.txt',
+    )
+    writeFileSync(cachedOutput, 'old-cache\n')
+
+    writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
+      version: 1,
+      entries: [
+        {
+          id: 'pkg-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p cache-output && cat package-lock.json > cache-output/generated.txt',
+          inputs: ['package.json', 'package-lock.json', '.npmrc'],
+          inputCommands: ['echo before-fail && exit 12'],
+          outputs: ['cache-output'],
+        },
+      ],
+    })
+    git('git add .beecodeai/workdir-cache.json', repoPath)
+    git('git commit -m "fail input command"', repoPath)
+
+    await expect(cloneRepoOptimized(workdir2, repoId, repoPath, 'main', true)).rejects.toThrow()
+    expect(readFileSync(cachedOutput, 'utf8')).toBe('old-cache\n')
+  })
+
   it('supports nested output directories declared by the repository', async () => {
     writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
       version: 1,
