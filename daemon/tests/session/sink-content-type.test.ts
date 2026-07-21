@@ -130,6 +130,79 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
     expect(store.maxSeq()).toBe(0)
   })
 
+  // ── closing 边界不可逆：所有晚到 terminal/output 都必须被屏蔽 ──
+  // sink.onRuntimeOutput / onTerminal 在顶部检查 entry.status === 'closing'。
+  // 这防止 stall-detector 的 beginClose→kill→close 流程中，Runtime consumer
+  // 在被杀前后产出的 completed/turn-error/晚到 output 抢先改写状态、复活 session
+  // 或把消息写到 terminal 之后。
+
+  it('does not let a late completed terminal revive a session already closing', () => {
+    entry.status = 'closing'
+    const entries = new Map([[entry.sessionId, entry]])
+    const buffers = { remove: vi.fn() }
+    const onStatusChange = vi.fn()
+    const sink = createBufferSink(entry, {
+      entries,
+      buffers,
+      clearIdleTimer: () => {},
+      store,
+      onStatusChange,
+    })
+
+    sink.onTerminal({ status: 'completed' })
+
+    // closing 不可逆：completed 不能把 status 改回 idle，也不广播状态变更
+    expect(entry.status).toBe('closing')
+    expect(onStatusChange).not.toHaveBeenCalled()
+    expect(store.maxSeq()).toBe(0)
+  })
+
+  it('does not let a late turn-error terminal fire onTurnError for a session already closing', () => {
+    entry.status = 'closing'
+    const entries = new Map([[entry.sessionId, entry]])
+    const buffers = { remove: vi.fn() }
+    const onTurnError = vi.fn()
+    const onStatusChange = vi.fn()
+    const sink = createBufferSink(entry, {
+      entries,
+      buffers,
+      clearIdleTimer: () => {},
+      store,
+      onTurnError,
+      onStatusChange,
+    })
+
+    sink.onTerminal({ status: 'turn-error', errorMessage: 'late provider error' })
+
+    expect(entry.status).toBe('closing')
+    expect(onTurnError).not.toHaveBeenCalled()
+    expect(onStatusChange).not.toHaveBeenCalled()
+    expect(store.maxSeq()).toBe(0)
+  })
+
+  it('does not commit late runtime output (nor refresh activity) once closing', () => {
+    entry.status = 'closing'
+    const previousCount = entry.runtimeOutputCount
+    const previousOutputAt = entry.lastRuntimeOutputAt
+    const sink = createBufferSink(entry, {
+      entries: new Map(),
+      buffers: { remove: () => {} },
+      clearIdleTimer: () => {},
+      store,
+    })
+
+    sink.onRuntimeOutput({
+      raw: { method: 'item/reasoning/textDelta', params: { delta: 'late' } },
+      normalized: [],
+      rawContentType: 'delta_chunk',
+    })
+
+    // 晚到 output 既不写 store，也不刷新 RuntimeOutput 水位（否则会干扰已确认的停滞判定）
+    expect(store.maxSeq()).toBe(0)
+    expect(entry.runtimeOutputCount).toBe(previousCount)
+    expect(entry.lastRuntimeOutputAt).toBe(previousOutputAt)
+  })
+
   function feedAndVerify(
     rawContentType: string,
     rawData: unknown,

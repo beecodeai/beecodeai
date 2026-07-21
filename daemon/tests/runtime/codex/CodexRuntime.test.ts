@@ -270,7 +270,6 @@ describe('CodexRuntime resourceScope 接入', () => {
     taskId: 'test-task',
     providerEnv: { OPENAI_API_KEY: 'test-key' },
     isResume: false,
-    input: (async function* () {})(),
   }
 
   beforeEach(() => {
@@ -478,5 +477,138 @@ describe('CodexRuntime.canResume', () => {
     const result = await runtime.canResume('daemon-s1', '/tmp/test')
 
     expect(result).toBe(false)
+  })
+})
+
+// ═══ pre-session notification capture 测试 ═══
+//
+// thread.start/thread.resume 请求期间，app-server 可能立即回推 notification
+// （thread/started、thread/status 等）。此时 CodexRuntimeSession 尚未构造，
+// CodexRuntime 必须先 buffer 这些 notification，构造 Session 后按原序移交为
+// 唯一 raw RuntimeOutput——pre-session 阶段不能丢 raw。这是本 PR 修复的核心
+// 新路径，之前的 mock onNotification 是空 vi.fn()，对此零覆盖。
+
+describe('CodexRuntime pre-session notification capture', () => {
+  let notificationListeners: Array<(n: { method?: string; params?: unknown }) => void>
+  let unsubscribeCalls: number
+
+  const baseOpts: RuntimeSessionOptions = {
+    sessionId: 'test-session',
+    workdir: '/tmp/test',
+    agentId: 'test-agent',
+    taskId: 'test-task',
+    providerEnv: { OPENAI_API_KEY: 'test-key' },
+    isResume: false,
+    input: (async function* () {})(),
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    notificationListeners = []
+    unsubscribeCalls = 0
+    mockCreateClient.mockResolvedValue({
+      process: { pid: MOCK_APP_SERVER_PID },
+      thread: { start: mockThreadStart, resume: mockThreadResume, read: mockThreadRead },
+      close: mockClientClose,
+      onNotification: vi.fn((listener) => {
+        notificationListeners.push(listener)
+        return () => {
+          unsubscribeCalls++
+          const idx = notificationListeners.indexOf(listener)
+          if (idx !== -1) notificationListeners.splice(idx, 1)
+        }
+      }),
+    })
+    mockThreadStart.mockResolvedValue({ thread: { id: 'test-thread-id' } })
+    mockThreadResume.mockResolvedValue(undefined)
+    mockClientClose.mockResolvedValue(undefined)
+    mockGetChildPids.mockReturnValue([MOCK_BINARY_PID])
+  })
+
+  async function collectOutputs(
+    session: Awaited<ReturnType<CodexRuntime['createSession']>>,
+  ): Promise<Array<{ raw?: { method?: string }; rawContentType?: string; normalized: unknown[] }>> {
+    const outputs: Array<{
+      raw?: { method?: string }
+      rawContentType?: string
+      normalized: unknown[]
+    }> = []
+    const stream = (async () => {
+      for await (const o of session.messages()) outputs.push(o as never)
+    })()
+    await new Promise((r) => setTimeout(r, 20))
+    await session.close()
+    await stream
+    return outputs
+  }
+
+  function fire(method: string, params: Record<string, unknown>): void {
+    for (const listener of [...notificationListeners]) listener({ method, params })
+  }
+
+  it('persists notification emitted during thread.start as raw exactly-once', async () => {
+    mockThreadStart.mockImplementation(async () => {
+      fire('thread/started', { threadId: 'test-thread-id' })
+      return { thread: { id: 'test-thread-id' } }
+    })
+
+    const runtime = new CodexRuntime()
+    const session = await runtime.createSession(baseOpts)
+    const outputs = await collectOutputs(session)
+
+    // 一条上游 notification 恰好产出一条 raw（onNotification 是唯一 writer，无双写）。
+    const started = outputs.filter((o) => o.raw?.method === 'thread/started')
+    expect(started).toHaveLength(1)
+    expect(started[0].normalized).toEqual([])
+    expect(typeof started[0].rawContentType).toBe('string')
+  })
+
+  it('preserves arrival order of pre-start notifications', async () => {
+    mockThreadStart.mockImplementation(async () => {
+      fire('thread/status', { threadId: 'test-thread-id', status: 'active' })
+      fire('thread/started', { threadId: 'test-thread-id' })
+      return { thread: { id: 'test-thread-id' } }
+    })
+
+    const runtime = new CodexRuntime()
+    const session = await runtime.createSession(baseOpts)
+    const outputs = await collectOutputs(session)
+
+    const methods = outputs
+      .map((o) => o.raw?.method)
+      .filter((m): m is string => typeof m === 'string' && m.startsWith('thread/'))
+    expect(methods).toEqual(['thread/status', 'thread/started'])
+  })
+
+  it('persists notification emitted during thread.resume as raw exactly-once', async () => {
+    mockThreadResume.mockImplementation(async () => {
+      fire('thread/resumed', { threadId: 'ext-thread' })
+      return undefined
+    })
+
+    const runtime = new CodexRuntime()
+    const session = await runtime.createSession({ ...baseOpts, extSessionId: 'ext-thread' })
+    const outputs = await collectOutputs(session)
+
+    const resumed = outputs.filter((o) => o.raw?.method === 'thread/resumed')
+    expect(resumed).toHaveLength(1)
+  })
+
+  it('thread.start reject unsubscribes the listener before closing client', async () => {
+    mockThreadStart.mockRejectedValue(new Error('start boom'))
+    const runtime = new CodexRuntime()
+    await expect(runtime.createSession(baseOpts)).rejects.toThrow('start boom')
+    expect(unsubscribeCalls).toBe(1)
+    expect(mockClientClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('thread.resume reject unsubscribes the listener before closing client', async () => {
+    mockThreadResume.mockRejectedValue(new Error('resume boom'))
+    const runtime = new CodexRuntime()
+    await expect(
+      runtime.createSession({ ...baseOpts, extSessionId: 'ext-thread' }),
+    ).rejects.toThrow('resume boom')
+    expect(unsubscribeCalls).toBe(1)
+    expect(mockClientClose).toHaveBeenCalledTimes(1)
   })
 })

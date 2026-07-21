@@ -374,6 +374,46 @@ describe('SessionRegistry (Route S)', () => {
     consoleSpy.mockRestore()
   })
 
+  // ─── stalled close 竞态：kill 导致的 runtime death 不能抢 stalled terminal ───
+  // stall-detector 的 executeKill 顺序是 beginClose → scope.kill → registry.close。
+  // cgroup.kill 后 runtime consumer 会立即抛错（runtime death），sink 必须因
+  // closing 边界屏蔽这条 dead terminal，让 registry.close 唯一写 stalled terminal
+  // 并走 onSessionClosed（而非 onSessionDead）。
+
+  it('stalled close: runtime death during kill does not preempt stalled terminal', async () => {
+    let killTriggered = false
+    const rs: IRuntimeSession = {
+      sessionId: 'rs1',
+      messages: async function* () {
+        while (!killTriggered) await new Promise((r) => setTimeout(r, 2))
+        throw new Error('runtime killed by cgroup')
+      },
+      interrupt: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+    } as any
+
+    const onSessionDead = vi.fn()
+    const onSessionClosed = vi.fn()
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead, onSessionClosed })
+    registry.openSession({ sessionId: 's1', runtimeSession: rs })
+
+    // 1. 先 beginClose 封住 closing 边界（stall-detector 在 cgroup.kill 前调用）
+    expect(registry.beginClose('s1')).toBe(true)
+    expect(registry.get('s1')!.status).toBe('closing')
+    // 2. cgroup.kill 副作用：consumer 抛错（runtime death）
+    killTriggered = true
+    await new Promise((r) => setTimeout(r, 30))
+    // 3. registry.close 写唯一 stalled terminal 并清理
+    await registry.close('s1', { reason: 'stalled', stallType: 'quiet-idle' })
+
+    // onSessionClosed 恰好一次；runtime death 发生在 closing 之后被 sink 屏蔽，不走 onSessionDead
+    expect(onSessionClosed).toHaveBeenCalledTimes(1)
+    expect(onSessionDead).not.toHaveBeenCalled()
+    expect(registry.get('s1')).toBeUndefined()
+    consoleSpy.mockRestore()
+  })
+
   // ─── markSessionFailed（driver fatal / prompt failed 的 terminal 终态）─────
 
   it('markSessionFailed appends dead terminal with SESSION_FAILED error, cancels driver, fires onSessionDead, cleans up', () => {
