@@ -171,6 +171,46 @@ describe('ScopedRuntimeSession', () => {
     expect(closeResolved).toBe(false)
   })
 
+  describe('getContextUsage', () => {
+    it('delegates to inner.getContextUsage and passes through available result', async () => {
+      const inner = {
+        ...createMockSession(),
+        async getContextUsage() {
+          return {
+            status: 'available' as const,
+            level: 'full' as const,
+            usage: {
+              totalTokens: 50000,
+              maxTokens: 200000,
+              percentage: 25,
+              model: 'claude-sonnet-5',
+            },
+          }
+        },
+      }
+      const scope = createMockScope()
+      const wrapped = new ScopedRuntimeSession(inner, scope)
+
+      const result = await wrapped.getContextUsage()
+      expect(result.status).toBe('available')
+      expect(result.usage?.totalTokens).toBe(50000)
+      expect(result.usage?.maxTokens).toBe(200000)
+    })
+
+    it('returns unavailable when inner does not implement getContextUsage', async () => {
+      const inner = createMockSession() // no getContextUsage
+      const scope = createMockScope()
+      const wrapped = new ScopedRuntimeSession(inner, scope)
+
+      const result = await wrapped.getContextUsage()
+      expect(result.status).toBe('unavailable')
+      expect(result.reason).toBe('sdk_not_supported')
+    })
+
+    // Note: inner.getContextUsage() throwing is NOT handled here — ScopedRuntimeSession
+    // is a transparent proxy; LongLivedSession.getContextUsage() catches errors.
+  })
+
   it('close() proceeds without delay when inner.close() resolves within grace', async () => {
     const inner = {
       ...createMockSession(),
