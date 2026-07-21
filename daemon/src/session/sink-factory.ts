@@ -44,6 +44,7 @@ interface BufferSinkCleanup {
   onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
   onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
   onStatusChange?: (sessionId: string, newStatus: SessionEntry['status']) => void
+  scheduleIdleTimer?: (sessionId: string) => void
 }
 
 /**
@@ -150,6 +151,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
       } else if (info.status === 'turn-error') {
         entry.status = 'turn-error'
         cleanup.onStatusChange?.(entry.sessionId, 'turn-error')
+        cleanup.scheduleIdleTimer?.(entry.sessionId)
         if (info.errorMessage) {
           cleanup.onTurnError?.(entry.sessionId, {
             code: 'TURN_ERROR',
@@ -159,6 +161,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
       } else {
         entry.status = 'idle'
         cleanup.onStatusChange?.(entry.sessionId, entry.status)
+        cleanup.scheduleIdleTimer?.(entry.sessionId)
 
         // ── Reply Reminder 检查（Runtime 无关，所有 Runtime 统一走这里）──
         // 安全阀：上一轮已推送过提醒 → 本轮跳过检查并复位（等价 stop_hook_active）

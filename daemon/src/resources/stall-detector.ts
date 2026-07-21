@@ -388,6 +388,7 @@ export class StallDetector {
     try {
       await this.registry.close(sessionId, {
         reason: 'stalled',
+        closeCause: 'stalled',
         stallType: type,
         lastRuntimeOutputAt,
         outputAgeMs,

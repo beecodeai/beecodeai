@@ -26,7 +26,7 @@ export async function closeTaskSessions(
   // 并行触发 registry close（正常路径由 onSessionClosed 回调完成 DB + 广播）
   await Promise.all(
     unfinishedSessions.map((session) =>
-      ctx.registry.close(session.id).catch(() => {
+      ctx.registry.close(session.id, { closeCause: 'task_lifecycle' }).catch(() => {
         // session 可能已关闭，忽略
       }),
     ),

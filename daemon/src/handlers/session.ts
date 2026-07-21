@@ -171,7 +171,7 @@ export const handleSessionClose: RpcHandler = async (ctx, rawParams) => {
   // 关闭 SDK session（如果未结束）
   if (session.ended_at === null) {
     try {
-      await ctx.registry.close(params.id)
+      await ctx.registry.close(params.id, { closeCause: 'manual' })
     } catch (err) {
       console.debug('[session/close] registry.close 失败（session 可能已关闭）:', err)
     }
@@ -211,7 +211,7 @@ export const handleSessionAbandon: RpcHandler = async (ctx, rawParams) => {
   // 关闭 SDK session（如果未结束）
   if (session.ended_at === null) {
     try {
-      await ctx.registry.close(params.id)
+      await ctx.registry.close(params.id, { closeCause: 'manual' })
     } catch (err) {
       console.debug('[session/abandon] registry.close 失败（session 可能已关闭）:', err)
     }

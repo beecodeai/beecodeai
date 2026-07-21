@@ -19,6 +19,8 @@ import { createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
   OpenSessionArgs,
+  SessionCloseCause,
+  SessionCloseInfo,
   SessionEntry,
   SessionEntryStatus,
   SessionRegistryOptions,
@@ -40,7 +42,7 @@ export class SessionRegistry {
     sessionId: string,
     error: { code: string; message: string },
   ) => void
-  private readonly onSessionClosed?: (sessionId: string) => void
+  private readonly onSessionClosed?: (sessionId: string, info: SessionCloseInfo) => void
   private readonly onStatusChange?: (sessionId: string, newStatus: SessionEntryStatus) => void
 
   constructor(opts: SessionRegistryOptions = {}) {
@@ -240,13 +242,23 @@ export class SessionRegistry {
     return true
   }
 
-  async close(sessionId: string, terminalDetails: Record<string, unknown> = {}): Promise<void> {
+  async close(
+    sessionId: string,
+    terminalDetails: Record<string, unknown> & { closeCause?: SessionCloseCause } = {},
+  ): Promise<void> {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.status === 'preparing' || entry.status === 'opening') {
       console.log(
         `[session-registry] closing ${entry.status} session ${sessionId} (SDK not yet started)`,
       )
+    }
+    const closeInfo: SessionCloseInfo = {
+      closeCause: terminalDetails.closeCause ?? 'manual',
+      status: entry.status,
+      lastActiveAt: entry.lastActiveAt,
+      lastTurnAt: entry.lastTurnAt,
+      lastRuntimeOutputAt: entry.lastRuntimeOutputAt,
     }
     this.beginClose(sessionId)
 
@@ -264,7 +276,11 @@ export class SessionRegistry {
     const timestamp = Date.now()
     if (entry.store) {
       try {
-        const terminalContent = JSON.stringify({ reason: 'closed', ...terminalDetails })
+        const terminalContent = JSON.stringify({
+          reason: 'closed',
+          ...closeInfo,
+          ...terminalDetails,
+        })
         const result = entry.store.append(
           {
             runtimeType: entry.runtimeType,
@@ -308,7 +324,10 @@ export class SessionRegistry {
     this.buffers.remove(sessionId)
 
     // 通知上层更新 DB 的 ended_at（与 onSessionDead 互斥）
-    this.onSessionClosed?.(sessionId)
+    console.log(
+      `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
+    )
+    this.onSessionClosed?.(sessionId, closeInfo)
   }
 
   /** 刷新活跃时间戳（任意 RPC / WS 事件都应调用一次） */
@@ -498,14 +517,34 @@ export class SessionRegistry {
       onSessionDead: this.onSessionDead,
       onTurnError: this.onTurnError,
       onStatusChange: this.onStatusChange,
+      scheduleIdleTimer: (sessionId: string) => this.scheduleIdleCheck(sessionId),
     }
   }
 
   private scheduleIdleCheck(sessionId: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry) return
+    if (
+      entry.status === 'preparing' ||
+      entry.status === 'opening' ||
+      entry.status === 'turn-running' ||
+      entry.status === 'closing'
+    ) {
+      this.idleTimers.cancel(sessionId)
+      return
+    }
     this.idleTimers.schedule(sessionId, () => {
-      const entry = this.entries.get(sessionId)
-      if (!entry || entry.status === 'closing') return
-      void this.close(sessionId).catch(() => {
+      const current = this.entries.get(sessionId)
+      if (
+        !current ||
+        current.status === 'preparing' ||
+        current.status === 'opening' ||
+        current.status === 'closing' ||
+        current.status === 'turn-running'
+      ) {
+        return
+      }
+      void this.close(sessionId, { closeCause: 'idle_timeout' }).catch(() => {
         /* best-effort close */
       })
     })

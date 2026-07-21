@@ -869,7 +869,7 @@ describe('handleTaskClose', () => {
       author_type: 'agent',
     })
     // 并行调用 registry.close 关闭 session
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'task_lifecycle' })
     // 兜底：closeSessionIfNull 被调用，但 onSessionClosed 已设置 ended_at，返回 undefined
     expect(closeSessionIfNull).toHaveBeenCalledWith(expect.anything(), 's1')
     expect(broadcastSessionUpdated).not.toHaveBeenCalled()
@@ -895,7 +895,7 @@ describe('handleTaskClose', () => {
       author_task_id: 'test-task-1',
       author_type: 'agent',
     })
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'task_lifecycle' })
     expect(closeSessionIfNull).toHaveBeenCalledWith(expect.anything(), 's1')
     // 兜底广播：session 不在 registry 中，由 closeTaskSessions 直接广播
     expect(broadcastSessionUpdated).toHaveBeenCalledWith(
@@ -1115,7 +1115,7 @@ describe('handleTaskUpdateAgents', () => {
       }),
     )
     expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'agent_paused' })
     expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
   })
 
@@ -1161,7 +1161,7 @@ describe('handleTaskUpdateAgents', () => {
       ['a2'],
       { onPrepareErrors: expect.any(Function) },
     )
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'agent_paused' })
     expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
   })
 

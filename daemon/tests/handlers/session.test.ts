@@ -324,7 +324,7 @@ describe('handleSessionClose', () => {
 
     const r = await handleSessionClose(ctx, { id: 's1' })
 
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'manual' })
     expect(closeSession).toHaveBeenCalledWith(mockDb, 's1')
     expect(r).toHaveProperty('status', 'ended')
   })
@@ -404,7 +404,7 @@ describe('handleSessionAbandon', () => {
 
     const r = await handleSessionAbandon(ctx, { id: 's1' })
 
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1')
+    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'manual' })
     expect(abandonSession).toHaveBeenCalledWith(mockDb, 's1')
     expect(r).toHaveProperty('status', 'ended')
     expect(broadcastSessionUpdated).toHaveBeenCalled()

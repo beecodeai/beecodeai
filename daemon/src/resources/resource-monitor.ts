@@ -884,6 +884,7 @@ export class ResourceMonitor {
         metrics: { ...metrics, sustainedMs },
         sustainedMs,
         onAccepted: async () => {
+          if (!this.registry.beginClose(sessionId)) return
           let killSuccess = false
           try {
             await scope.kill()
@@ -911,7 +912,7 @@ export class ResourceMonitor {
               })
           }
           try {
-            await this.registry.close(sessionId)
+            await this.registry.close(sessionId, { closeCause: 'resource_killed', dimension })
           } catch {
             /* best-effort */
           }
@@ -921,6 +922,7 @@ export class ResourceMonitor {
       return
     }
 
+    if (!this.registry.beginClose(sessionId)) return
     let killSuccess = false
     try {
       await scope.kill()
@@ -950,7 +952,7 @@ export class ResourceMonitor {
     }
 
     try {
-      await this.registry.close(sessionId)
+      await this.registry.close(sessionId, { closeCause: 'resource_killed', dimension })
     } catch {
       /* best-effort */
     }
@@ -1304,6 +1306,7 @@ export class ResourceMonitor {
     metrics: Record<string, number | string>,
     sustainedMs: number,
   ): Promise<void> {
+    if (!this.registry.beginClose(sessionId)) return
     let killSuccess = false
     try {
       await scope.kill()
@@ -1333,7 +1336,7 @@ export class ResourceMonitor {
     }
 
     try {
-      await this.registry.close(sessionId)
+      await this.registry.close(sessionId, { closeCause: 'resource_killed', dimension })
     } catch {
       /* best-effort */
     }
