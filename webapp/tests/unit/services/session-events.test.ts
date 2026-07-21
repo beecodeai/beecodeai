@@ -15,13 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // ─── Mock stores ─────────────────────────────────────────────────────────
 
 const sessionStoreMock = {
-  lastSeq: {} as Record<string, number>,
-  setLastSeq: vi.fn((sid: string, seq: number) => {
-    const prev = sessionStoreMock.lastSeq[sid]
-    sessionStoreMock.lastSeq[sid] = prev === undefined ? seq : Math.max(prev, seq)
-  }),
-  appendMessage: vi.fn(),
-  appendBlock: vi.fn(),
+  applySessionEvent: vi.fn(),
 }
 
 vi.mock('@/services/session-store.js', () => ({
@@ -33,14 +27,11 @@ vi.mock('@/services/session-store.js', () => ({
 // ─── Tests ───────────────────────────────────────────────────────────────
 
 beforeEach(() => {
-  sessionStoreMock.lastSeq = {}
-  sessionStoreMock.setLastSeq.mockClear()
-  sessionStoreMock.appendMessage.mockClear()
-  sessionStoreMock.appendBlock.mockClear()
+  sessionStoreMock.applySessionEvent.mockClear()
 })
 
 describe('handleSessionEvent', () => {
-  it('SDKMessage(assistant text) → appendMessage + appendBlock', async () => {
+  it('converts SDKMessage assistant text and delegates one atomic event', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent({
       type: 'SDKMessage',
@@ -54,12 +45,14 @@ describe('handleSessionEvent', () => {
         session_id: 'sess-1',
       },
     })
-    expect(sessionStoreMock.appendMessage).toHaveBeenCalledTimes(1)
-    expect(sessionStoreMock.appendMessage).toHaveBeenCalledWith('sess-1', expect.any(Object))
-    expect(sessionStoreMock.appendBlock).toHaveBeenCalledWith('sess-1', expect.any(Object))
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith(
+      'sess-1',
+      1,
+      expect.objectContaining({ _seq: 1, type: 'assistant' }),
+    )
   })
 
-  it('SDKMessage(user) → appendMessage + appendBlock', async () => {
+  it('converts SDKMessage user message and delegates one atomic event', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent({
       type: 'SDKMessage',
@@ -73,8 +66,11 @@ describe('handleSessionEvent', () => {
         session_id: 'sess-1',
       },
     })
-    expect(sessionStoreMock.appendMessage).toHaveBeenCalledTimes(1)
-    expect(sessionStoreMock.appendBlock).toHaveBeenCalledWith('sess-1', expect.any(Object))
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith(
+      'sess-1',
+      3,
+      expect.objectContaining({ _seq: 3, type: 'user' }),
+    )
   })
 
   it('缺少 sessionId → 不做任何更新', async () => {
@@ -84,7 +80,7 @@ describe('handleSessionEvent', () => {
       seq: 1,
       data: { type: 'assistant', message: {}, uuid: 'u', session_id: 'sess-1' },
     })
-    expect(sessionStoreMock.appendMessage).not.toHaveBeenCalled()
+    expect(sessionStoreMock.applySessionEvent).not.toHaveBeenCalled()
   })
 
   it('event 不是对象 → 安全返回', async () => {
@@ -95,7 +91,7 @@ describe('handleSessionEvent', () => {
   })
 })
 
-describe('handleSessionEvent — seq 去重与水位', () => {
+describe('handleSessionEvent — seq 委托', () => {
   function sdkEvent(seq: number, uuid = `u${seq}`) {
     return {
       type: 'SDKMessage' as const,
@@ -111,41 +107,44 @@ describe('handleSessionEvent — seq 去重与水位', () => {
     }
   }
 
-  it('首次收到事件 → 记录水位并追加', async () => {
+  it('首次收到事件 → 传递 seq 和归一消息', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent(sdkEvent(1))
-    expect(sessionStoreMock.setLastSeq).toHaveBeenCalledWith('sess-1', 1)
-    expect(sessionStoreMock.appendMessage).toHaveBeenCalledTimes(1)
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith(
+      'sess-1',
+      1,
+      expect.objectContaining({ _seq: 1 }),
+    )
   })
 
-  it('重复 seq → 丢弃（不追加、不移动水位）', async () => {
+  it('重复 seq → 交由 store 原子去重', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent(sdkEvent(5))
-    expect(sessionStoreMock.setLastSeq).toHaveBeenLastCalledWith('sess-1', 5)
-    sessionStoreMock.appendMessage.mockClear()
-    sessionStoreMock.setLastSeq.mockClear()
-
     handleSessionEvent(sdkEvent(5)) // 重复
-    expect(sessionStoreMock.appendMessage).not.toHaveBeenCalled()
-    expect(sessionStoreMock.setLastSeq).not.toHaveBeenCalled()
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledTimes(2)
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenLastCalledWith(
+      'sess-1',
+      5,
+      expect.objectContaining({ _seq: 5 }),
+    )
   })
 
-  it('seq 回落（旧事件乱序到达）→ 丢弃', async () => {
+  it('seq 回落（旧事件乱序到达）→ 交由 store 原子去重', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent(sdkEvent(10))
-    sessionStoreMock.appendMessage.mockClear()
-    sessionStoreMock.setLastSeq.mockClear()
-
     handleSessionEvent(sdkEvent(7)) // 小于水位
-    expect(sessionStoreMock.appendMessage).not.toHaveBeenCalled()
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledTimes(2)
   })
 
-  it('seq 存在空隙（raw 行被跳过）→ 仍可正常追加，不报错', async () => {
+  it('seq 存在空隙（raw 行被跳过）→ 原样传给 store', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     handleSessionEvent(sdkEvent(2))
     handleSessionEvent(sdkEvent(9)) // 中间缺少 3..8，是 raw 行的 seq 空隙
-    expect(sessionStoreMock.appendMessage).toHaveBeenCalledTimes(2)
-    expect(sessionStoreMock.setLastSeq).toHaveBeenLastCalledWith('sess-1', 9)
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenLastCalledWith(
+      'sess-1',
+      9,
+      expect.objectContaining({ _seq: 9 }),
+    )
   })
 
   it('不同 session 之间的水位互不干扰', async () => {
@@ -154,8 +153,16 @@ describe('handleSessionEvent — seq 去重与水位', () => {
     const other = sdkEvent(3, 'b')
     other.sessionId = 'sess-2'
     handleSessionEvent(other)
-    expect(sessionStoreMock.setLastSeq).toHaveBeenCalledWith('sess-1', 20)
-    expect(sessionStoreMock.setLastSeq).toHaveBeenCalledWith('sess-2', 3)
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith(
+      'sess-1',
+      20,
+      expect.objectContaining({ _seq: 20 }),
+    )
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith(
+      'sess-2',
+      3,
+      expect.objectContaining({ _seq: 3 }),
+    )
   })
 })
 

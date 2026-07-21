@@ -29,6 +29,7 @@ export {
 type SessionMessages = Record<string, unknown[]>
 type SessionBlocks = Record<string, ContentBlock[]>
 type SessionSMContexts = Record<string, StateMachineContext>
+type NormalizedSessionEvent = Record<string, unknown>
 
 interface SessionState {
   sessions: Record<string, SessionConfig[]>
@@ -50,9 +51,8 @@ interface SessionActions {
   updateSessionFromApi: (session: SessionRowResponse) => void
   setMessages: (sessionId: string, messages: unknown[]) => void
   setLastSeq: (sessionId: string, seq: number) => void
-  appendMessage: (sessionId: string, message: unknown) => void
-  /** 增量追加 block（event 必须带 _seq） */
-  appendBlock: (sessionId: string, event: SDKMessage) => void
+  /** 原子应用一条已归一的实时事件（event 必须带 _seq）。 */
+  applySessionEvent: (sessionId: string, seq: number, event: NormalizedSessionEvent) => void
   /** HTTP 历史加载后重建 blocks */
   buildBlocks: (sessionId: string) => void
   getBlocks: (sessionId: string) => ContentBlock[]
@@ -174,40 +174,41 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
     set((state) => ({ messages: { ...state.messages, [sessionId]: messages } }))
   },
 
-  appendMessage: (sessionId, message) => {
-    set(
-      produce((state: SessionState) => {
-        if (!state.messages[sessionId]) state.messages[sessionId] = []
-        state.messages[sessionId].push(message)
-      }),
-    )
-  },
-
   setLastSeq: (sessionId, seq) => {
-    set(
-      produce((state: SessionState) => {
-        const prev = state.lastSeq[sessionId]
-        state.lastSeq[sessionId] = prev === undefined ? seq : Math.max(prev, seq)
-      }),
-    )
+    set((state) => {
+      const prev = state.lastSeq[sessionId]
+      return {
+        lastSeq: {
+          ...state.lastSeq,
+          [sessionId]: prev === undefined ? seq : Math.max(prev, seq),
+        },
+      }
+    })
   },
 
-  appendBlock: (sessionId, event) => {
-    let smContext = get().smContexts[sessionId]
-    if (!smContext) {
-      smContext = createInitialSMContext()
-      set((state) => ({ smContexts: { ...state.smContexts, [sessionId]: smContext! } }))
-    }
+  applySessionEvent: (sessionId, seq, event) => {
+    set(
+      produce((state: SessionState) => {
+        const previousSeq = state.lastSeq[sessionId] ?? -1
+        if (seq <= previousSeq) return
 
-    const currentBlocks = get().blocks[sessionId] ?? []
-    const sessionData = createInitialSessionData(sessionId)
-    sessionData.blocks = [...currentBlocks]
-    sessionData.eventLog.push(event as SDKMessage)
-    applyEvent(event as SDKMessage, sessionData, smContext)
+        if (!state.messages[sessionId]) state.messages[sessionId] = []
+        state.messages[sessionId].push(event)
 
-    set((state) => ({
-      blocks: { ...state.blocks, [sessionId]: sessionData.blocks },
-    }))
+        let smContext = state.smContexts[sessionId]
+        if (!smContext) {
+          smContext = createInitialSMContext()
+          state.smContexts[sessionId] = smContext
+        }
+
+        const sessionData = createInitialSessionData(sessionId)
+        sessionData.blocks = state.blocks[sessionId] ?? []
+        sessionData.eventLog.push(event as SDKMessage)
+        applyEvent(event, sessionData, smContext)
+        state.blocks[sessionId] = sessionData.blocks
+        state.lastSeq[sessionId] = seq
+      }),
+    )
   },
 
   buildBlocks: (sessionId) => {
