@@ -209,11 +209,7 @@ describe('SessionRegistry (Route S)', () => {
 
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({
-        content: JSON.stringify({
-          reason: 'stalled',
-          stallType: 'quiet-idle',
-          lastRuntimeOutputAt: 123,
-        }),
+        content: expect.stringContaining('"closeCause":"manual"'),
       }),
       expect.any(Array),
     )
@@ -345,7 +341,10 @@ describe('SessionRegistry (Route S)', () => {
     registry.openSession({ sessionId: 's1', runtimeSession: rs })
     closed = true
     await registry.close('s1')
-    expect(onSessionClosed).toHaveBeenCalledWith('s1')
+    expect(onSessionClosed).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({ closeCause: 'manual' }),
+    )
   })
 
   it('onSessionClosed callback invoked on idle timeout', async () => {
@@ -356,8 +355,24 @@ describe('SessionRegistry (Route S)', () => {
       runtimeSession: makeMockRuntimeSession(),
     })
     await new Promise((r) => setTimeout(r, 700))
-    expect(onSessionClosed).toHaveBeenCalledWith('s1')
+    expect(onSessionClosed).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({ closeCause: 'idle_timeout' }),
+    )
     expect(registry.get('s1')).toBeUndefined()
+  })
+
+  it('reports idle_timeout as the close cause', async () => {
+    const onSessionClosed = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 50, onSessionClosed })
+    registry.openSession({ sessionId: 's1', runtimeSession: makeMockRuntimeSession() })
+
+    await new Promise((resolve) => setTimeout(resolve, 700))
+
+    expect(onSessionClosed).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({ closeCause: 'idle_timeout', status: 'idle' }),
+    )
   })
 
   it('onSessionClosed NOT invoked when SDK dies (onSessionDead path)', async () => {
@@ -467,6 +482,49 @@ describe('SessionRegistry (Route S)', () => {
     expect(registry.get('s1')).toBeUndefined()
   })
 
+  it('does not close a turn-running session when the idle TTL elapses', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 50 })
+    registry.openSession({
+      sessionId: 's1',
+      runtimeSession: makeMockRuntimeSession(),
+    })
+
+    registry.markTurnRunning('s1')
+    await new Promise((resolve) => setTimeout(resolve, 80))
+
+    expect(registry.get('s1')).toBeDefined()
+    expect(registry.get('s1')!.status).toBe('turn-running')
+  })
+
+  it('starts idle TTL after a turn completes rather than when the turn starts', async () => {
+    let completeTurn!: () => void
+    const turnCompleted = new Promise<void>((resolve) => {
+      completeTurn = resolve
+    })
+    const registry = new SessionRegistry({ idleTimeoutMs: 50 })
+    registry.openSession({
+      sessionId: 's1',
+      runtimeSession: makeMockRuntimeSession({
+        messages: async function* () {
+          await turnCompleted
+          yield {
+            raw: { type: 'result', subtype: 'success', is_error: false, result: 'done' },
+            normalized: [{ type: 'result', subtype: 'success', is_error: false, result: 'done' }],
+          } as any
+          await new Promise(() => {})
+        },
+      }),
+    })
+
+    registry.markTurnRunning('s1')
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    completeTurn()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+
+    expect(registry.get('s1')).toBeDefined()
+    expect(registry.get('s1')!.status).toBe('idle')
+  })
+
   it('idleTimeoutMs=0 disables idle TTL', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({
@@ -501,6 +559,16 @@ describe('SessionRegistry (Route S)', () => {
     expect(entry.buffer).toBeDefined()
     expect(registry.get('s1')).toBe(entry)
     expect(registry.activeCount).toBe(1)
+  })
+
+  it('does not run the idle TTL while a session is preparing', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 50 })
+    registry.registerPlaceholder('s1')
+
+    await new Promise((resolve) => setTimeout(resolve, 80))
+
+    expect(registry.get('s1')).toBeDefined()
+    expect(registry.get('s1')!.status).toBe('preparing')
   })
 
   it('registerPlaceholder throws if sessionId already exists', () => {
@@ -611,14 +679,6 @@ describe('SessionRegistry (Route S)', () => {
       runtimeSession: makeMockRuntimeSession(),
     })
     expect(entry.buffer).toBe(bufferBefore)
-  })
-
-  it('idle TTL auto-closes preparing entry', async () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 50 })
-    registry.registerPlaceholder('s1')
-    expect(registry.get('s1')).toBeDefined()
-    await new Promise((r) => setTimeout(r, 80))
-    expect(registry.get('s1')).toBeUndefined()
   })
 })
 

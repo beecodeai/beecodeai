@@ -125,14 +125,16 @@ export class AgentServer {
       console.error(`[server] session ${sessionId} turn error: ${error.message}`)
     }
     // 显式关闭或 idle 超时关闭时设置 ended_at + 广播
-    registryOpts.onSessionClosed = (sessionId) => {
+    registryOpts.onSessionClosed = (sessionId, closeInfo) => {
       try {
         const db = getDatabase()
         const updated = closeSession(db, sessionId)
         if (updated) {
           broadcastSessionUpdated(toSessionRowOut(this.registry, updated))
         }
-        console.log(`[server] session ${sessionId} closed in DB after explicit/idle close`)
+        console.log(
+          `[server] session ${sessionId} closed in DB cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
+        )
       } catch (e) {
         console.error(`[server] Failed to close session ${sessionId} in DB:`, e)
       }

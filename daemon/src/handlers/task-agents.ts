@@ -80,7 +80,7 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
     for (const session of sessions) {
       if (session.ended_at !== null) continue
       try {
-        await ctx.registry.close(session.id)
+        await ctx.registry.close(session.id, { closeCause: 'agent_paused' })
       } catch {
         // 忽略
       }
@@ -94,7 +94,7 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
     for (const session of sessions) {
       if (session.ended_at !== null) continue
       try {
-        await ctx.registry.close(session.id)
+        await ctx.registry.close(session.id, { closeCause: 'agent_paused' })
       } catch {
         // 忽略
       }

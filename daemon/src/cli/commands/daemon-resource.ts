@@ -23,6 +23,7 @@ export const SESSION_RESOURCE_COLUMNS = [
   { header: 'IO(R/W)', key: 'io' },
   { header: '进程', key: 'pids' },
   { header: '熔断', key: 'breaker' },
+  { header: '活动', key: 'activity' },
 ]
 
 export const HEAVY_WORKLOAD_COLUMNS = [
@@ -69,6 +70,10 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
       pids: `${s.pids.current}/${s.pids.max}`,
       breaker:
         s.breaker.state === 'interrupted' ? `⚠ ${s.breaker.dimension ?? '?'}` : s.breaker.state,
+      activity:
+        s.activity.status === null
+          ? '未知'
+          : `${s.activity.status} · 输出 ${s.activity.runtime_output_age_ms ?? '无'}ms`,
     }))
     formatTable(rows as Record<string, unknown>[], SESSION_RESOURCE_COLUMNS)
   } else {

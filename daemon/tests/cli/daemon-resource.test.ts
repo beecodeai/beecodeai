@@ -77,6 +77,12 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
         io: { read_bps: 2048, write_bps: 51200 },
         pids: { current: 12, max: 256 },
         breaker: { state: 'normal' as const, dimension: null, since: null },
+        activity: {
+          status: 'turn-running',
+          runtime_output_age_ms: 2000,
+          turn_age_ms: 5000,
+          idle_deadline_ms: null,
+        },
       },
       {
         session_id: 'sess-def456-yyyy',
@@ -96,6 +102,12 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
         io: { read_bps: 512, write_bps: 1024 },
         pids: { current: 5, max: 256 },
         breaker: { state: 'interrupted' as const, dimension: 'memory', since: 1700000000000 },
+        activity: {
+          status: 'idle',
+          runtime_output_age_ms: 10000,
+          turn_age_ms: 20000,
+          idle_deadline_ms: 1700003600000,
+        },
       },
     ],
     heavy_workloads: [
@@ -164,6 +176,7 @@ describe('SESSION_RESOURCE_COLUMNS 列定义', () => {
       'io',
       'pids',
       'breaker',
+      'activity',
     ])
   })
 

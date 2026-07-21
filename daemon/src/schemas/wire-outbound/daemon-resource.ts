@@ -40,6 +40,14 @@ const SessionResourceSchema = z.object({
     dimension: z.string().nullable(),
     since: z.number().nullable(),
   }),
+  activity: z.object({
+    status: z
+      .enum(['preparing', 'opening', 'idle', 'turn-running', 'turn-error', 'closing'])
+      .nullable(),
+    runtime_output_age_ms: z.number().nullable(),
+    turn_age_ms: z.number().nullable(),
+    idle_deadline_ms: z.number().nullable(),
+  }),
 })
 
 const DiskCapacitySchema = z.discriminatedUnion('status', [

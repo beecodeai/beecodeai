@@ -11,6 +11,22 @@ import type { SessionStreamBuffer } from './buffer'
 import type { LongLivedSession } from './sdk-adapter'
 import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 
+export type SessionCloseCause =
+  | 'idle_timeout'
+  | 'manual'
+  | 'task_lifecycle'
+  | 'agent_paused'
+  | 'resource_killed'
+  | 'stalled'
+
+export interface SessionCloseInfo {
+  closeCause: SessionCloseCause
+  status: SessionEntryStatus
+  lastActiveAt: number
+  lastTurnAt?: number
+  lastRuntimeOutputAt: number
+}
+
 export type SessionEntryStatus =
   | 'preparing'
   | 'opening'
@@ -68,7 +84,7 @@ export interface SessionRegistryOptions {
    * 由上层（server.ts）注册，用于设置 ended_at 并广播。
    * 与 onSessionDead 互斥：SDK 死亡走 onSessionDead，正常关闭走 onSessionClosed。
    */
-  onSessionClosed?: (sessionId: string) => void
+  onSessionClosed?: (sessionId: string, info: SessionCloseInfo) => void
   /**
    * 状态变更回调（任何 registry 状态转换时触发）。
    * 由上层（server.ts）注册，用于派生 status 广播 session.updated。

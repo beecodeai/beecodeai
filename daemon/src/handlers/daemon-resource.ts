@@ -12,6 +12,7 @@ import {
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
+  getIdleTimeoutMs,
   getSessionMemoryMaxOfDaemonPercent,
 } from '../env-config'
 import { DiskCapacityUnavailableError, getDiskCapacityService } from '../resources/disk-capacity'
@@ -30,10 +31,9 @@ function mapPsiLevel(level: string): 'ok' | 'warning' | 'critical' {
   return 'ok'
 }
 
-export const handleDaemonResource: RpcHandler<
-  Record<string, unknown>,
-  DaemonResourceOut
-> = async () => {
+export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonResourceOut> = async (
+  ctx,
+) => {
   const resourceGuard = getResourceGuard()
   const resourceMonitor = getResourceMonitor()
   const capabilities = resourceGuard.getCapabilities()
@@ -90,8 +90,11 @@ export const handleDaemonResource: RpcHandler<
     ? await resourceMonitor.freezeSnapshot()
     : { activeSessionCount: 0, sessions: [] }
 
+  const now = Date.now()
+  const idleTimeoutMs = getIdleTimeoutMs()
   const sessions = snapshots.sessions.map((s) => {
     const meta = sessionMeta.get(s.sessionId)
+    const entry = ctx.registry.get(s.sessionId)
     const task = meta ? getTask(db, meta.taskId) : null
     const agent = meta ? getAgent(db, meta.agentId) : null
 
@@ -126,6 +129,14 @@ export const handleDaemonResource: RpcHandler<
         state: s.breaker.state,
         dimension: s.breaker.dimension ?? null,
         since: s.breaker.since ?? null,
+      },
+      activity: {
+        status: entry?.status ?? null,
+        runtime_output_age_ms:
+          entry && entry.lastRuntimeOutputAt > 0 ? now - entry.lastRuntimeOutputAt : null,
+        turn_age_ms: entry?.lastTurnAt ? now - entry.lastTurnAt : null,
+        idle_deadline_ms:
+          entry?.status === 'idle' && idleTimeoutMs > 0 ? entry.lastActiveAt + idleTimeoutMs : null,
       },
     }
   })

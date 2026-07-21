@@ -78,6 +78,12 @@ function makeFakeRegistry() {
     async interrupt(sessionId: string) {
       interrupted.add(sessionId)
     },
+    beginClose(sessionId: string) {
+      const entry = entries.get(sessionId)
+      if (!entry || entry.status === 'closing') return false
+      entry.status = 'closing'
+      return true
+    },
     async close(sessionId: string) {
       closed.add(sessionId)
       entries.delete(sessionId)
