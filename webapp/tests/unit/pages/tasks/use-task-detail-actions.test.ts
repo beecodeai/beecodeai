@@ -1,0 +1,88 @@
+import { act, renderHook } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const addComment = vi.fn()
+const removeOptimisticComment = vi.fn()
+
+vi.mock('react-router', () => ({
+  useNavigate: () => vi.fn(),
+}))
+
+vi.mock('@/services/task-store', () => ({
+  useTaskStore: () => ({
+    addComment,
+    removeOptimisticComment,
+    closeTask: vi.fn(),
+    reopenTask: vi.fn(),
+    updateAgents: vi.fn(),
+    setStage: vi.fn(),
+    triggerTask: vi.fn(),
+  }),
+}))
+
+vi.mock('@/services/session-store', () => ({
+  useSessionStore: () => ({ fetchSessions: vi.fn() }),
+}))
+
+import { useTaskDetailActions } from '@/pages/tasks/use-task-detail-actions'
+
+const mentionContent = '请处理 [@worker](mention://agent/worker)'
+
+describe('useTaskDetailActions comment payloads', () => {
+  beforeEach(() => {
+    addComment.mockReset().mockResolvedValue({ ok: true })
+    removeOptimisticComment.mockReset()
+  })
+
+  it('sends mention markdown unchanged without the retired mentioned_agent_ids field', async () => {
+    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+
+    await act(() => result.current.handleSend(mentionContent))
+
+    expect(addComment).toHaveBeenCalledWith({
+      task_id: 'task-1',
+      content: mentionContent,
+      author_type: 'human',
+    })
+  })
+
+  it('sends a normal comment unchanged', async () => {
+    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+
+    await act(() => result.current.handleSend('普通评论'))
+
+    expect(addComment).toHaveBeenCalledWith({
+      task_id: 'task-1',
+      content: '普通评论',
+      author_type: 'human',
+    })
+  })
+
+  it('retains stage when sending a stage comment', async () => {
+    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+
+    await act(() => result.current.handleSend(mentionContent, 'reviewing'))
+
+    expect(addComment).toHaveBeenCalledWith({
+      task_id: 'task-1',
+      content: mentionContent,
+      author_type: 'human',
+      stage: 'reviewing',
+    })
+  })
+
+  it('retries mention markdown without the retired mentioned_agent_ids field', async () => {
+    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+
+    await act(() =>
+      result.current.handleRetry({ content: mentionContent, optimisticKey: 'optimistic-1' }),
+    )
+
+    expect(removeOptimisticComment).toHaveBeenCalledWith('optimistic-1')
+    expect(addComment).toHaveBeenCalledWith({
+      task_id: 'task-1',
+      content: mentionContent,
+      author_type: 'human',
+    })
+  })
+})

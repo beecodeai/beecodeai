@@ -17,6 +17,5 @@ export interface CreateCommentParams {
   author_id?: string
   author_type: 'agent' | 'human'
   content: string
-  mentioned_agent_ids?: string[]
   stage?: string
 }

@@ -11,21 +11,6 @@ import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 
-/** 从评论内容中提取 mentioned agent IDs */
-function extractMentionedAgentIds(content: string): string[] {
-  const mentionRegex = /\[@([^\]]+)\]\(mention:\/\/agent\/([^)]+)\)/g
-  const agentIds: string[] = []
-  let match: RegExpExecArray | null = mentionRegex.exec(content)
-  while (match !== null) {
-    const agentId = decodeURIComponent(match[2])
-    if (!agentIds.includes(agentId)) {
-      agentIds.push(agentId)
-    }
-    match = mentionRegex.exec(content)
-  }
-  return agentIds
-}
-
 export function useTaskDetailActions(taskId: string | undefined) {
   const navigate = useNavigate()
   const {
@@ -45,12 +30,10 @@ export function useTaskDetailActions(taskId: string | undefined) {
   const handleSend = useCallback(
     async (content: string, stage?: string) => {
       if (!content || !taskId) return
-      const mentionedAgentIds = extractMentionedAgentIds(content)
       const result = await addComment({
         task_id: taskId,
         content,
         author_type: 'human',
-        mentioned_agent_ids: mentionedAgentIds.length > 0 ? mentionedAgentIds : undefined,
         ...(stage ? { stage } : {}),
       })
       if (!result.ok) toast.error(result.error)
@@ -62,12 +45,10 @@ export function useTaskDetailActions(taskId: string | undefined) {
     async (comment: { content: string; optimisticKey?: string }) => {
       if (!taskId || !comment.optimisticKey) return
       removeOptimisticComment(comment.optimisticKey)
-      const mentionedAgentIds = extractMentionedAgentIds(comment.content)
       const result = await addComment({
         task_id: taskId,
         content: comment.content,
         author_type: 'human',
-        mentioned_agent_ids: mentionedAgentIds.length > 0 ? mentionedAgentIds : undefined,
       })
       if (!result.ok) toast.error(result.error)
     },
