@@ -2,7 +2,7 @@
  * Session Event 分发器 — V4
  *
  * Daemon 通过 WebSocket session-event 帧推送 StreamEvent。
- * 所有事件统一挂 _seq 后走 appendBlock → applyEvent 状态机路由。
+ * 所有事件统一挂 _seq 后经 applySessionEvent 原子事务 → applyEvent 状态机路由。
  */
 
 import type { StreamEvent } from '@/lib/schemas/index.js'
