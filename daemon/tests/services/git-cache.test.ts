@@ -7,13 +7,17 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CACHE_DIR } from '../../src/services/exec-utils'
 import { ensureRepoCached, locks, withRepoLock } from '../../src/services/git-cache'
 
 vi.hoisted(() => {
   process.env.BEECODEAI_ENV = 'dev'
   process.env.BEECODEAI_DIR = `${process.cwd()}/tmp/vitest-git-cache-dir`
+})
+// cleanup isolated BEECODEAI_DIR
+afterAll(async () => {
+  await rm(process.env.BEECODEAI_DIR ?? '', { recursive: true, force: true })
 })
 
 describe('withRepoLock', () => {
@@ -125,13 +129,13 @@ describe('ensureRepoCached URL 变更检测', () => {
     execSync('git commit -m "init repo2"', { cwd: repo2Path })
 
     // 清理可能遗留的缓存
-    const cachePath = join(CACHE_DIR, 'repos', testRepoId, 'source')
+    const cachePath = join(CACHE_DIR, 'repos', testRepoId)
     await rm(cachePath, { recursive: true, force: true })
   })
 
   afterEach(async () => {
     // 清理缓存
-    const cachePath = join(CACHE_DIR, 'repos', testRepoId, 'source')
+    const cachePath = join(CACHE_DIR, 'repos', testRepoId)
     await rm(cachePath, { recursive: true, force: true })
     // 清理临时文件
     await rm(tempBase, { recursive: true, force: true })

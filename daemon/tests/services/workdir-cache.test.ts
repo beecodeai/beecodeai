@@ -2,13 +2,17 @@ import { execSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloneRepoOptimized } from '../../src/services/clone-strategy'
 import { CACHE_DIR } from '../../src/services/exec-utils'
 
 vi.hoisted(() => {
   process.env.BEECODEAI_ENV = 'dev'
   process.env.BEECODEAI_DIR = `${process.cwd()}/tmp/vitest-workdir-cache-dir`
+})
+// cleanup isolated BEECODEAI_DIR
+afterAll(async () => {
+  await rm(process.env.BEECODEAI_DIR ?? '', { recursive: true, force: true })
 })
 
 function git(cmd: string, cwd: string): void {
@@ -149,6 +153,61 @@ describe('Workdir Cache integration', () => {
     expect(existsSync(previousRoot)).toBe(false)
     expect(existsSync(buildingRoot)).toBe(false)
     expect(readFileSync(join(workdir2, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).toContain(
+      'lockfileVersion',
+    )
+  })
+
+  it('supports nested output directories declared by the repository', async () => {
+    writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
+      version: 1,
+      entries: [
+        {
+          id: 'pkg-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p dist/assets && echo nested > dist/assets/generated.txt',
+          inputs: ['package.json', 'package-lock.json', '.npmrc'],
+          outputs: ['dist/assets'],
+        },
+      ],
+    })
+    git('git add .beecodeai/workdir-cache.json', repoPath)
+    git('git commit -m "use nested output"', repoPath)
+
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true)
+
+    expect(readFileSync(join(workdir1, 'pkg', 'dist', 'assets', 'generated.txt'), 'utf8')).toBe(
+      'nested\n',
+    )
+  })
+
+  it('serializes concurrent clones for the same repo and builds a missing entry once', async () => {
+    const counterPath = join(tempBase, 'build-count.txt')
+    writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
+      version: 1,
+      entries: [
+        {
+          id: 'pkg-cache',
+          cwd: 'pkg',
+          command: `mkdir -p cache-output && echo build >> ${counterPath} && cat package-lock.json > cache-output/generated.txt`,
+          inputs: ['package.json', 'package-lock.json', '.npmrc'],
+          outputs: ['cache-output'],
+        },
+      ],
+    })
+    git('git add .beecodeai/workdir-cache.json', repoPath)
+    git('git commit -m "count cache builds"', repoPath)
+    const workdir3 = join(tempBase, 'workdir-3')
+
+    await Promise.all([
+      cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true),
+      cloneRepoOptimized(workdir3, repoId, repoPath, 'main', true),
+    ])
+
+    expect(readFileSync(counterPath, 'utf8').trim().split('\n')).toEqual(['build'])
+    expect(readFileSync(join(workdir1, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).toContain(
+      'lockfileVersion',
+    )
+    expect(readFileSync(join(workdir3, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).toContain(
       'lockfileVersion',
     )
   })

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, normalize, relative } from 'node:path'
+import { dirname, isAbsolute, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { isDevEnv } from '../env-config'
 import { BIN_DIR, CACHE_DIR, execFileAsync } from './exec-utils'
@@ -50,6 +50,7 @@ function safeJoin(base: string, relPath: string): string {
 
 async function copyTree(src: string, dst: string): Promise<void> {
   await rm(dst, { recursive: true, force: true })
+  await mkdir(dirname(dst), { recursive: true })
   try {
     await execFileAsync('cp', ['--reflink=always', '-a', src, dst])
   } catch {

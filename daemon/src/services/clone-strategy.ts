@@ -93,12 +93,11 @@ async function cloneWithReference(
         '--branch',
         branch,
         '--',
-        cachePath,
+        gitUrl,
         '.',
       ],
       tmpWorkdir,
     )
-    await gitCloneToDir(['remote', 'set-url', 'origin', gitUrl], tmpWorkdir)
     return true
   } catch (err) {
     console.error(
@@ -109,20 +108,14 @@ async function cloneWithReference(
   }
 }
 
-async function cloneFull(
-  cachePath: string,
-  gitUrl: string,
-  branch: string,
-  tmpWorkdir: string,
-): Promise<void> {
+async function cloneFull(gitUrl: string, branch: string, tmpWorkdir: string): Promise<void> {
   await cleanupDir(tmpWorkdir)
   await mkdir(tmpWorkdir, { recursive: true })
   // 使用 -- 分隔选项和参数，防止 URL 被解析为命令行选项
   await gitCloneToDir(
-    ['clone', '--single-branch', '--branch', branch, '--', cachePath, '.'],
+    ['clone', '--single-branch', '--branch', branch, '--', gitUrl, '.'],
     tmpWorkdir,
   )
-  await gitCloneToDir(['remote', 'set-url', 'origin', gitUrl], tmpWorkdir)
 }
 
 /**
@@ -151,7 +144,7 @@ export async function cloneToWorkdir(
   }
   console.error('[clone-strategy] Falling back to full clone')
 
-  await cloneFull(cachePath, gitUrl, branch, tmpWorkdir)
+  await cloneFull(gitUrl, branch, tmpWorkdir)
   await replaceWorkdir(tmpWorkdir, workdir)
 }
 
