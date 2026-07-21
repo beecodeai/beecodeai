@@ -155,6 +155,16 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('beecodeai comment list')
     })
 
+    it('要求所有评论使用带引号 heredoc，且不展示普通字符串发送方式', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('必须使用 heredoc 方式')
+      expect(result).toContain('不区分内容长短、是否有特殊字符，一律用 heredoc')
+      expect(result).toContain("$(cat <<'MDEOF'")
+      expect(result).not.toContain('--content "内容"')
+      expect(result).not.toContain('--content "..."')
+      expect(result).not.toContain('--content "已完成"')
+    })
+
     it('包含上传命令', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('beecodeai upload')
