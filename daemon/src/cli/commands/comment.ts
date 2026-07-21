@@ -8,8 +8,10 @@
  * （优先环境变量，未设置时从 CWD workdir 路径推断）。
  */
 
+import { readFileSync } from 'node:fs'
+
 import type { Command } from 'commander'
-import { formatDetail, formatTable, formatTimestamp, truncate } from '../formatter'
+import { formatCommentCreateResult, formatTable, formatTimestamp, truncate } from '../formatter'
 import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
 
 const COMMENT_LIST_COLUMNS = [
@@ -25,16 +27,6 @@ const COMMENT_LIST_COLUMNS = [
   },
   { header: 'CONTENT', key: 'content', format: (v: unknown) => truncate(String(v ?? ''), 60) },
   { header: 'CREATED', key: 'created_at', format: (v: unknown) => formatTimestamp(v) },
-]
-
-const COMMENT_DETAIL_FIELDS: [string, string][] = [
-  ['id', 'ID'],
-  ['repo_id', '项目'],
-  ['task_id', '任务'],
-  ['author_id', '作者'],
-  ['author_type', '作者类型'],
-  ['content', '内容'],
-  ['created_at', '创建时间'],
 ]
 
 export function registerCommentCommands(program: Command): void {
@@ -64,25 +56,40 @@ export function registerCommentCommands(program: Command): void {
     .command('create')
     .description('创建评论')
     .requiredOption('--task-id <id>', 'Task ID')
-    .requiredOption('--content <content>', '评论内容')
+    .option('--content <content>', '评论内容（短内容）')
+    .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
     .option('--stage <stage>', '同时切换到指定阶段')
     .action(
-      withErrorHandling(async (opts: { taskId: string; content: string; stage?: string }) => {
-        const params: Record<string, unknown> = {
-          task_id: opts.taskId,
-          content: opts.content,
-          author_id: requireAgentId(),
-          author_type: 'agent' as const,
-          author_task_id: requireTaskId(),
-        }
-        if (opts.stage) {
-          params.stage = opts.stage
-        }
+      withErrorHandling(
+        async (opts: {
+          taskId: string
+          content?: string
+          contentFile?: string
+          stage?: string
+        }) => {
+          if ((opts.content === undefined) === (opts.contentFile === undefined)) {
+            throw new Error('必须且只能指定 --content 或 --content-file')
+          }
+          const content =
+            opts.contentFile === undefined
+              ? (opts.content as string)
+              : readFileSync(opts.contentFile, 'utf8')
+          const params: Record<string, unknown> = {
+            task_id: opts.taskId,
+            content,
+            author_id: requireAgentId(),
+            author_type: 'agent' as const,
+            author_task_id: requireTaskId(),
+          }
+          if (opts.stage) {
+            params.stage = opts.stage
+          }
 
-        const result = await apiCall('comment/create', params)
-        output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, COMMENT_DETAIL_FIELDS)
-        })
-      }),
+          const result = await apiCall('comment/create', params)
+          output(result, (data) => {
+            formatCommentCreateResult(data as Record<string, unknown>)
+          })
+        },
+      ),
     )
 }

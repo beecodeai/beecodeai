@@ -7,6 +7,8 @@
  * 用 vi.mock 替换 apiCall，运行命令后检查 apiCall 收到的参数。
  */
 
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/cli/shared.js', async (importOriginal) => {
@@ -52,6 +54,24 @@ describe('task CLI author 注入', () => {
     })
   })
 
+  it('task create 从 --description-file 读取完整描述', async () => {
+    mkdirSync(resolve('./tmp'), { recursive: true })
+    const description = '任务首行\n代码: `$HOME`\n任务尾行\n'
+    const path = resolve('./tmp/task-description.md')
+    writeFileSync(path, description)
+
+    await runTaskCommand(['create', '--repo-id', 'r1', '--title', 'T', '--description-file', path])
+
+    expect(apiCall).toHaveBeenCalledWith('task/create', {
+      repo_id: 'r1',
+      title: 'T',
+      description,
+      author_id: 'claude-dev',
+      author_type: 'agent',
+      author_task_id: 'test-task-ctx',
+    })
+  })
+
   it('task update 注入 author', async () => {
     await runTaskCommand(['update', '--id', 'i1', '--title', 'New'])
     expect(apiCall).toHaveBeenCalledWith('task/update', {
@@ -61,6 +81,48 @@ describe('task CLI author 注入', () => {
       author_type: 'agent',
       author_task_id: 'test-task-ctx',
     })
+  })
+
+  it('task update 从 --description-file 读取完整描述', async () => {
+    mkdirSync(resolve('./tmp'), { recursive: true })
+    const description = '更新首行\n更新尾行\n'
+    const path = resolve('./tmp/task-update-description.md')
+    writeFileSync(path, description)
+
+    await runTaskCommand(['update', '--id', 'i1', '--description-file', path])
+
+    expect(apiCall).toHaveBeenCalledWith('task/update', {
+      id: 'i1',
+      description,
+      author_id: 'claude-dev',
+      author_type: 'agent',
+      author_task_id: 'test-task-ctx',
+    })
+  })
+
+  it('task create 拒绝同时指定内联描述和文件', async () => {
+    mkdirSync(resolve('./tmp'), { recursive: true })
+    const path = resolve('./tmp/task-description.md')
+    writeFileSync(path, 'file description')
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit')
+    }) as never)
+
+    await expect(
+      runTaskCommand([
+        'create',
+        '--repo-id',
+        'r1',
+        '--title',
+        'T',
+        '--description',
+        'inline description',
+        '--description-file',
+        path,
+      ]),
+    ).rejects.toThrow('exit')
+    expect(apiCall).not.toHaveBeenCalled()
+    exit.mockRestore()
   })
 
   it('task reopen 注入 author', async () => {
@@ -145,6 +207,46 @@ describe('comment CLI author 注入', () => {
       author_type: 'agent',
       author_task_id: 'test-task-ctx',
     })
+  })
+
+  it('comment create 从 --content-file 读取完整内容', async () => {
+    mkdirSync(resolve('./tmp'), { recursive: true })
+    const content = '首行 `$HOME`\n中间\n尾行 `code`\n'
+    const path = resolve('./tmp/comment-content.md')
+    writeFileSync(path, content)
+
+    await runCommentCommand(['create', '--task-id', 'i1', '--content-file', path])
+
+    expect(apiCall).toHaveBeenCalledWith('comment/create', {
+      task_id: 'i1',
+      content,
+      author_id: 'claude-dev',
+      author_type: 'agent',
+      author_task_id: 'test-task-ctx',
+    })
+  })
+
+  it('comment create 拒绝同时指定内联内容和文件', async () => {
+    mkdirSync(resolve('./tmp'), { recursive: true })
+    const path = resolve('./tmp/comment-content.md')
+    writeFileSync(path, 'file content')
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit')
+    }) as never)
+
+    await expect(
+      runCommentCommand([
+        'create',
+        '--task-id',
+        'i1',
+        '--content',
+        'inline content',
+        '--content-file',
+        path,
+      ]),
+    ).rejects.toThrow('exit')
+    expect(apiCall).not.toHaveBeenCalled()
+    exit.mockRestore()
   })
 
   it('comment create 不再支持 --author-id 参数（commander 会拒绝未知选项？）', async () => {

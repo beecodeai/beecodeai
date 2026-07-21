@@ -15,6 +15,8 @@ export const CommentRowSchema = z.object({
   author_type: z.enum(['agent', 'human']),
   content: z.string(),
   created_at: z.number(),
+  old_stage: z.string().nullable().optional(),
+  new_stage: z.string().nullable().optional(),
 })
 
 export type CommentRowOut = z.infer<typeof CommentRowSchema>
