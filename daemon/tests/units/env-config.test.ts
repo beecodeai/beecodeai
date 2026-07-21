@@ -127,9 +127,9 @@ describe('getRecurringSchedulerIntervalMs', () => {
 })
 
 describe('isTaskBtrfsSubvolumesEnabled', () => {
-  it('defaults to disabled and only accepts 1 or true', () => {
+  it('defaults to enabled and accepts explicit false-like values as disabled', () => {
     withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', undefined, () => {
-      expect(isTaskBtrfsSubvolumesEnabled()).toBe(false)
+      expect(isTaskBtrfsSubvolumesEnabled()).toBe(true)
     })
     withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', '1', () => {
       expect(isTaskBtrfsSubvolumesEnabled()).toBe(true)
@@ -138,6 +138,9 @@ describe('isTaskBtrfsSubvolumesEnabled', () => {
       expect(isTaskBtrfsSubvolumesEnabled()).toBe(true)
     })
     withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', 'yes', () => {
+      expect(isTaskBtrfsSubvolumesEnabled()).toBe(false)
+    })
+    withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', 'false', () => {
       expect(isTaskBtrfsSubvolumesEnabled()).toBe(false)
     })
   })
