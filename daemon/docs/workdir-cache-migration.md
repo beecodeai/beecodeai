@@ -1,5 +1,7 @@
 # Workdir Cache 生产迁移说明（未执行）
 
+配置契约与字段语义见 [Workdir Cache 配置契约](./workdir-cache.md)。
+
 本次开发只在 `BEECODEAI_ENV=dev` 启用 Workdir Cache，不会自动迁移生产 `~/.beecodeai*` 的既有 Git cache。正式上线到 v4/v5/prod 前，按下面流程单独执行。
 
 ## 目标结构
