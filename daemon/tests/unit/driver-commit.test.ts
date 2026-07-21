@@ -14,6 +14,9 @@ vi.mock('../../src/db/sessions.js', () => ({
   updateConsumedEventId: vi.fn(),
   getLastConsumedEventId: vi.fn(() => 0),
 }))
+vi.mock('../../src/db/tasks.js', () => ({
+  getTask: vi.fn(() => ({ agent_ids: ['self-agent'] })),
+}))
 
 import { updateConsumedEventId } from '../../src/db/sessions'
 import type { TaskEvent } from '../../src/schemas/task-events'
@@ -137,7 +140,7 @@ describe('prompt driver commit semantics', () => {
     // If all filtered → immediate commit. Since boss passes, it's a yield batch.
     const batch = (await gen.next()).value
     expect(batch.text).toContain('boss')
-    expect(batch.text).not.toContain('self')
+    expect(batch.text).not.toContain('CDATA[self]')
 
     batch.commit()
     expect(updateConsumedEventId).toHaveBeenCalledWith(expect.anything(), 's4', 2)

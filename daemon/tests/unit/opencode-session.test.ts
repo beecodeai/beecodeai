@@ -63,17 +63,19 @@ async function drainMessages(
   session: OpenCodeRuntimeSession,
   inputs: string[],
 ): Promise<unknown[]> {
+  const messagesPromise = (async () => {
+    const msgs: unknown[] = []
+    for await (const output of session.messages()) {
+      const msg = output.normalized[0] // v4.3 unwrap {
+      if (msg) msgs.push(msg)
+    }
+    return msgs
+  })()
   for (const text of inputs) {
     await session.prompt({ text })
   }
   await session.close()
-
-  const msgs: unknown[] = []
-  for await (const output of session.messages()) {
-    const msg = output.normalized[0] // v4.3 unwrap {
-    msgs.push(msg)
-  }
-  return msgs
+  return messagesPromise
 }
 
 describe('OpenCodeRuntimeSession — system prompt injection', () => {

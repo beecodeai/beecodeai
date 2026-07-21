@@ -21,12 +21,14 @@ function createChild() {
     pid: number | undefined
     stdin: PassThrough
     stdout: PassThrough
+    stdio: Array<PassThrough>
     exitCode: number | null
     kill: ReturnType<typeof vi.fn>
   }
   child.pid = 20000 + allChildren.length
   child.stdin = new PassThrough()
   child.stdout = new PassThrough()
+  child.stdio = [child.stdin, child.stdout, new PassThrough(), new PassThrough()]
   child.exitCode = null
   child.kill = vi.fn()
   return child
@@ -45,7 +47,10 @@ vi.mock('node:child_process', async (importOriginal) => {
         child.pid = undefined
         setTimeout(() => child.emit('error', Object.assign(new Error(fail.code), fail)), 0)
       } else {
-        setTimeout(() => child.emit('spawn'), 0)
+        setTimeout(() => {
+          child.emit('spawn')
+          setTimeout(() => child.stdio[3].write('{"type":"spawned"}\n'), 0)
+        }, 0)
       }
       return child
     }),
