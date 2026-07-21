@@ -198,9 +198,9 @@ ${repoSection}
 
 ### 评论
 
-- \`beecodeai comment create --task-id <task-id> --content "内容"\` — 发评论（长内容使用 \`--content-file\`）
-- \`beecodeai comment create --task-id <task-id> --stage <stage> --content "内容"\` — 发评论同时切换 Stage
-- \`beecodeai comment create --task-id <task-id> --content-file <path>\` — 从文件读取长评论或含代码块的评论
+- \`beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF' ... MDEOF)"\` — 发评论（一律使用下方 heredoc 方式）
+- \`beecodeai comment create --task-id <task-id> --stage <stage> --content "$(cat <<'MDEOF' ... MDEOF)"\` — 发评论同时切换 Stage
+- \`beecodeai comment create --task-id <task-id> --content-file <path>\` — 从已有文件读取评论内容
 - \`beecodeai comment list --task-id <task-id> --json\` — 查看评论
 
 ### Session 管理
@@ -230,32 +230,31 @@ ${repoSection}
 
 ### CLI 长文本传参
 
-调用 \`beecodeai comment create\`、\`beecodeai task create\` 等 CLI 命令传入长篇内容时，**必须先写入文件，再使用 \`--content-file\` 或 \`--description-file\`**。纯文本短内容可以直接使用 \`--content\` 或 \`--description\`；短内容若含换行、backtick、\`$\`、引号或其它 Markdown 特殊字符，使用下方的**带引号 heredoc**，不要直接用 shell 双引号。
+调用 \`beecodeai comment create\`、\`beecodeai task create\` 等 CLI 命令传入 markdown 内容时，**必须使用 heredoc 方式**，禁止用双引号或单引号直接传字符串。
 
 **原因**：bash 双引号会解释 backtick（\`）和 \`$\`（变量展开/命令替换），导致内容被破坏。
 
-**长内容正确示例**：
+**正确示例（heredoc）**：
 
 \`\`\`bash
-beecodeai comment create --task-id <task-id> --content-file ./tmp/comment.md
-\`\`\`
-
-**纯文本短内容示例**：
-
-\`\`\`bash
-beecodeai comment create --task-id X --content "已完成"
-\`\`\`
-
-**含特殊内容时的安全示例**：
-
-\`\`\`bash
-beecodeai comment create --task-id X --content "$(cat <<'MDEOF'
-运行了 \`npm test\`，结果为 $STATUS
+beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF'
+这里写任意 markdown 内容
+包含 backtick \`code\`、$HOME、代码块、表格都安全
 MDEOF
 )"
 \`\`\`
 
-**注意**：\`--content\` 与 \`--content-file\` 互斥；\`--description\` 与 \`--description-file\` 互斥。不要用未加引号的 heredoc、双引号直接包裹 backtick/\`$\` 内容。长内容统一用 file，避免 shell 拼接剥离尾部换行。
+**错误示例（禁止）**：
+
+\`\`\`bash
+# ❌ 双引号：backtick 和 $ 会被 bash 解释
+beecodeai comment create --task-id X --content "代码: \`npm run dev\`"
+
+# ❌ 单引号：内容含单引号时会出错，且不便处理多行
+beecodeai comment create --task-id X --content '代码: \`npm run dev\`'
+\`\`\`
+
+**统一规则**：不区分内容长短、是否有特殊字符，一律用 heredoc。使用 \`MDEOF\` 作为标记符（避免与内容中的 \`EOF\` 冲突）。\`--content-file\` 与 \`--description-file\` 可用于已有文件内容，但不是评论传参的默认方式。
 
 ### 文件上传和引用
 
@@ -311,10 +310,16 @@ discussing → developing → reviewing → prmerge → done
 
 \`\`\`bash
 # 发评论同时切换 Stage
-beecodeai comment create --task-id <id> --stage <stage> --content "..."
+beecodeai comment create --task-id <id> --stage <stage> --content "$(cat <<'MDEOF'
+阶段说明
+MDEOF
+)"
 
 # 示例：Agent 推进到 reviewing，附带 reviewer 指定
-beecodeai comment create --task-id <id> --stage reviewing --content "..."
+beecodeai comment create --task-id <id> --stage reviewing --content "$(cat <<'MDEOF'
+已完成自查，[@reviewer](mention://agent/reviewer) 请审查。
+MDEOF
+)"
 \`\`\`
 
 - Stage 的默认评论（auto_comment）是 placeholder，可以按需修改
