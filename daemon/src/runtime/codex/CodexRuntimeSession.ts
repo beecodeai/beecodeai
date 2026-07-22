@@ -9,6 +9,7 @@
  */
 
 import type { ManagedAppServerClient, TurnStartResponse } from 'codex-app-server-client'
+import type { RuntimeContextUsageResult } from '../interface'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 import type { AppServerThreadItem } from './message-mapper'
@@ -44,6 +45,11 @@ interface PendingNotification {
   params: unknown
 }
 
+interface CodexThreadTokenUsage {
+  total: { totalTokens: number }
+  modelContextWindow: number | null
+}
+
 export class CodexRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
   readonly #client: ManagedAppServerClient
@@ -62,6 +68,9 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
   /** 是否已标记为 dead（防止重复 markDead） */
   #dead = false
+
+  /** Codex app-server 最近一次上报的当前 thread 上下文用量。 */
+  #tokenUsage: CodexThreadTokenUsage | null = null
 
   constructor(init: CodexSessionInit) {
     super()
@@ -88,6 +97,31 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   /** Codex thread ID（供 session-lifecycle 持久化） */
   get threadId(): string {
     return this.#threadId
+  }
+
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    const usage = this.#tokenUsage
+    const maxTokens = usage?.modelContextWindow ?? null
+    if (!usage || maxTokens === null || maxTokens <= 0) {
+      return {
+        status: 'unavailable',
+        reason: 'no_data',
+        message: 'Codex 尚未上报上下文窗口用量。',
+      }
+    }
+
+    return {
+      status: 'available',
+      level: 'full',
+      usage: {
+        totalTokens: usage.total.totalTokens,
+        maxTokens,
+        rawMaxTokens: maxTokens,
+        percentage: (usage.total.totalTokens / maxTokens) * 100,
+        model: this.#model,
+        source: 'codex.thread/tokenUsage/updated',
+      },
+    }
   }
 
   // ── TurnOrientedSession 原语 ──────────────────────────────────
@@ -239,6 +273,18 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       | undefined
     const isActiveTurn = activeTurnId !== null && eventTurnId === activeTurnId
     const raw = { method, params: notification.params }
+
+    if (method === 'thread/tokenUsage/updated' && params.threadId === this.#threadId) {
+      const tokenUsage = params.tokenUsage as CodexThreadTokenUsage | undefined
+      if (
+        tokenUsage &&
+        typeof tokenUsage.total?.totalTokens === 'number' &&
+        (typeof tokenUsage.modelContextWindow === 'number' ||
+          tokenUsage.modelContextWindow === null)
+      ) {
+        this.#tokenUsage = tokenUsage
+      }
+    }
 
     if (method === 'item/completed') {
       const item = params.item as AppServerThreadItem | undefined

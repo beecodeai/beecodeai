@@ -66,6 +66,24 @@ describe('ScopedRuntimeSession', () => {
     expect(wrapped.sessionId).toBe('test-session')
   })
 
+  it('delegates context usage to the inner runtime session', async () => {
+    const inner = {
+      ...createMockSession(),
+      getContextUsage: async () => ({
+        status: 'available' as const,
+        level: 'full' as const,
+        usage: { totalTokens: 100, maxTokens: 200, percentage: 50 },
+      }),
+    }
+    const wrapped = new ScopedRuntimeSession(inner, createMockScope())
+
+    await expect(wrapped.getContextUsage()).resolves.toEqual({
+      status: 'available',
+      level: 'full',
+      usage: { totalTokens: 100, maxTokens: 200, percentage: 50 },
+    })
+  })
+
   it('delegates messages to inner session', async () => {
     const inner = createMockSession()
     const scope = createMockScope()
