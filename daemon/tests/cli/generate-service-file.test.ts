@@ -12,13 +12,20 @@ import { describe, expect, it } from 'vitest'
 import { computeDaemonCpuQuotaPercent, generateServiceFile } from '../../src/cli/commands/daemon'
 
 describe('generateServiceFile', () => {
+  it('binds the generated service to the v5 deployment environment', () => {
+    const content = generateServiceFile(9689)
+
+    expect(content).toMatch(/^Environment=BEECODEAI_ENV=v5$/m)
+    expect(content).toContain('daemon run --port 9689')
+  })
+
   it('ExecStart 通过 cli daemon run 入口启动', () => {
-    const content = generateServiceFile(9688)
-    expect(content).toContain('src/cli/index.ts daemon run --port 9688')
+    const content = generateServiceFile(9689)
+    expect(content).toContain('src/cli/index.ts daemon run --port 9689')
   })
 
   it('使用项目内 node_modules/.bin/tsx 加载 TypeScript（CWD 无关）', () => {
-    const content = generateServiceFile(9688)
+    const content = generateServiceFile(9689)
     expect(content).toMatch(/node_modules\/\.bin\/tsx/)
     // 不能用 bare specifier `--import tsx`，否则在非项目目录下 Node 解析失败
     expect(content).not.toMatch(/--import\s+tsx/)
@@ -27,24 +34,24 @@ describe('generateServiceFile', () => {
   })
 
   it('ExecStart 指向 src/cli/index.ts（不直接调 src/index.ts）', () => {
-    const content = generateServiceFile(9688)
+    const content = generateServiceFile(9689)
     expect(content).toContain('src/cli/index.ts')
     // 不能出现 "src/index.ts" 这种直接入口（会被 src/cli/index.ts 误匹配，所以用更严格的边界）
     expect(content).not.toMatch(/(?<!cli\/)src\/index\.ts/)
   })
 
   it('不设置 Environment=PORT（端口由 --port 参数控制）', () => {
-    const content = generateServiceFile(9688)
+    const content = generateServiceFile(9689)
     expect(content).not.toMatch(/^Environment=PORT=/m)
   })
 
   it('不同端口被正确写入 ExecStart', () => {
     expect(generateServiceFile(9628)).toContain('--port 9628')
-    expect(generateServiceFile(9688)).toContain('--port 9688')
+    expect(generateServiceFile(9689)).toContain('--port 9689')
   })
 
   it('保留关键 systemd 进程管理配置', () => {
-    const content = generateServiceFile(9688)
+    const content = generateServiceFile(9689)
     expect(content).toMatch(/^Restart=always$/m)
     expect(content).toMatch(/^KillMode=control-group$/m)
     expect(content).toMatch(/^KillSignal=SIGTERM$/m)
@@ -52,7 +59,7 @@ describe('generateServiceFile', () => {
   })
 
   it('配置资源限制防止异常子进程拖垮系统', () => {
-    const content = generateServiceFile(9688)
+    const content = generateServiceFile(9689)
     // 内存限额：百分比化，运行时按本机物理内存换算
     // MemoryHigh=70%（软线），MemoryMax=80%（硬上限）
     expect(content).toMatch(/^\s*MemoryHigh=\d+%$/m)
@@ -75,7 +82,7 @@ describe('generateServiceFile', () => {
     })
 
     it('生成的 CPUQuota 已乘本机核数（不再是单核百分比）', () => {
-      const content = generateServiceFile(9688)
+      const content = generateServiceFile(9689)
       const match = content.match(/^\s*CPUQuota=(\d+)%$/m)
       expect(match).not.toBeNull()
       const quota = Number(match![1])
@@ -87,22 +94,22 @@ describe('generateServiceFile', () => {
   })
 
   it('通过环境变量把 idle 超时设为 1 小时（默认 24h 太长导致进程堆积）', () => {
-    const content = generateServiceFile(9688)
+    const content = generateServiceFile(9689)
     expect(content).toMatch(/^Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000$/m)
   })
 
   it('显式落地资源监控采样间隔为 5s（不依赖代码隐性默认）', () => {
-    const content = generateServiceFile(9688)
+    const content = generateServiceFile(9689)
     expect(content).toMatch(/^Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000$/m)
   })
 
   it('WorkingDirectory 来自当前 cwd', () => {
-    const content = generateServiceFile(9688)
+    const content = generateServiceFile(9689)
     expect(content).toMatch(/^WorkingDirectory=\/\S+/m)
   })
 
   it('生成完整的 systemd unit 框架', () => {
-    const content = generateServiceFile(9688)
+    const content = generateServiceFile(9689)
     expect(content).toContain('[Unit]')
     expect(content).toContain('[Service]')
     expect(content).toContain('[Install]')

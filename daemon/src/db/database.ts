@@ -57,7 +57,7 @@ export function resolveDbPath(): { dataDir: string; dbPath: string } {
       console.error(
         `[database] 拒绝启动: BEECODEAI_ENV=${env} 但 BEECODEAI_DB_PATH 指向生产路径 ${envPath}\n` +
           '  开发环境请用 npm run dev（默认使用 dev 库）\n' +
-          '  生产环境请设置 BEECODEAI_ENV=v4（systemd 已自动设置）',
+          '  生产环境请设置 BEECODEAI_ENV=v5（systemd 已自动设置）',
       )
       process.exit(1)
     }

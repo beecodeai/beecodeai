@@ -47,7 +47,7 @@ async function main() {
   console.log('=== verify-codex-attach: 验证 attachPid 实际效果 ===\n')
 
   const testDir = mkdtempSync(join(tmpdir(), 'codex-attach-test-'))
-  const delegatedRoot = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v4.service'
+  const delegatedRoot = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service'
   const testCgroupName = `test-codex-attach-${Date.now()}`
   const testCgroupPath = join(delegatedRoot, testCgroupName)
 

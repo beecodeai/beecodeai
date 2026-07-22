@@ -33,13 +33,13 @@ describe('safeSessionId', () => {
 
 describe('detectDelegatedRoot', () => {
   it('returns parent when basename is daemon (DelegateSubgroup)', () => {
-    const result = detectDelegatedRoot('/system.slice/beecodeai-daemon-v4.service/daemon')
-    expect(result).toBe('/sys/fs/cgroup/system.slice/beecodeai-daemon-v4.service')
+    const result = detectDelegatedRoot('/system.slice/beecodeai-daemon-v5.service/daemon')
+    expect(result).toBe('/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service')
   })
 
   it('returns self when basename is not daemon', () => {
-    const result = detectDelegatedRoot('/system.slice/beecodeai-daemon-v4.service')
-    expect(result).toBe('/sys/fs/cgroup/system.slice/beecodeai-daemon-v4.service')
+    const result = detectDelegatedRoot('/system.slice/beecodeai-daemon-v5.service')
+    expect(result).toBe('/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service')
   })
 
   it('handles nested service paths', () => {

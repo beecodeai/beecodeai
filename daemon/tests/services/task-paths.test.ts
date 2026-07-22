@@ -6,7 +6,7 @@
  * - 反向 CWD 解析（parseTaskWorkdirCwd，只认完整 workdir 形态）
  * - 安全闸门（非法 id 拒绝：空、含分隔符、含 . / .. 段）
  *
- * 所有路径基于 getBeecodeaiDir()；测试固定 BEECODEAI_ENV=v4 以获得稳定的 beecodeaiDir。
+ * 所有路径基于 getBeecodeaiDir()；测试固定 BEECODEAI_ENV=v5 以获得稳定的 beecodeaiDir。
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 

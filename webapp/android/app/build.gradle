@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
 // 应用环境 — 切版本改这里（与 webapp/src/constants/env.ts 的 APP_ENV 保持一致）
-def appEnv = 'v4'
+def appEnv = 'v5'
 def displayEnv = appEnv.toUpperCase()   // V4, V5, DEV
 
 android {

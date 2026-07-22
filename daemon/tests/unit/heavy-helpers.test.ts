@@ -177,7 +177,7 @@ describe('runInWorkload exit cleanup', () => {
     await new Promise<void>((resolve) => child.on('exit', () => resolve()))
 
     // 迁回（模拟 runInWorkload 的 exit handler）
-    const origPath = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v4.service/session-fake'
+    const origPath = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service/session-fake'
     try {
       await writeFile(join(origPath, 'cgroup.procs'), String(process.pid))
     } catch {
