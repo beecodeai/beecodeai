@@ -56,17 +56,17 @@ Markdown	react-markdown + remark-gfm	latest
 
 ### 一键打包与上传
 
-上传路径由环境变量提供，不写入仓库。先 source 开发设备凭据提供的 env 文件，再执行：
+`build-apk.sh` 只负责构建。上传路径由环境变量提供、不写入仓库；需要打包并上传时，先 source 开发设备凭据提供的 env 文件，再执行：
 
 ```bash
 source <credential-env-file>
-./scripts/build-apk.sh
+./scripts/build-and-upload-apk.sh
 ```
 
 - `APK_UPLOAD_DIR`：上传目录；默认上传时必填。
 - `APK_DOWNLOAD_URL`：可选，上传完成后显示下载地址。
 - `QA_APK_PROD_DEBUG`、`QA_APK_DEV_DEBUG`：可选，覆盖 prod/dev APK 输出路径。
-- `./scripts/build-apk.sh --no-upload`：仅构建，不需要上传相关变量。
+- `./scripts/build-and-upload-apk.sh --no-upload`：仅构建，不需要上传相关变量。
 
 上传文件名为 `beecodeai-<MMdd-HHmmss>-prod.apk` 和 `beecodeai-<MMdd-HHmmss>-dev.apk`。
 
