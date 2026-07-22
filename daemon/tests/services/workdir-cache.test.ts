@@ -98,6 +98,31 @@ describe('Workdir Cache integration', () => {
     )
   })
 
+  it('supports a Repo Workdir Cache entry rooted at the repository', async () => {
+    writeFileSync(join(repoPath, 'root-input.txt'), 'root input\n')
+    git('git add root-input.txt', repoPath)
+    git('git commit -m "add root cache input"', repoPath)
+
+    const config = JSON.stringify({
+      version: 1,
+      entries: [
+        {
+          id: 'root-cache',
+          cwd: '.',
+          command: 'mkdir -p root-output && cat root-input.txt > root-output/generated.txt',
+          inputs: ['root-input.txt'],
+          outputs: ['root-output'],
+        },
+      ],
+    })
+
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true, config)
+
+    expect(readFileSync(join(workdir1, 'root-output', 'generated.txt'), 'utf8')).toBe(
+      'root input\n',
+    )
+  })
+
   it('does not run Workdir Cache commands without allow_init_script opt-in', async () => {
     await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', false)
 
