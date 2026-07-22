@@ -387,6 +387,16 @@ describe('buildSystemPrompt', () => {
     })
   })
 
+  describe('当前任务事件上下文', () => {
+    it('禁止重复查询已投递的当前任务事件和评论', () => {
+      const result = buildSystemPrompt(baseContext)
+
+      expect(result).toContain('直接阅读已投递的事件了解指令和分工')
+      expect(result).toContain('不要调用 `task events` 或 `comment list` 重复查询')
+      expect(result).not.toContain('先查看他们的评论了解各自分工')
+    })
+  })
+
   // 反兜底/反兼容适配原则（治 Agent 用 fallback 掩盖错误）
   describe('反兜底与错误暴露', () => {
     it('明确禁止兼容适配/兜底/fallback 代码', () => {
