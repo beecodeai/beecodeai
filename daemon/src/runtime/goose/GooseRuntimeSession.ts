@@ -28,6 +28,7 @@ export interface GooseSessionInit {
 
 export class GooseRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
+  readonly runtimeSessionId: string
   readonly extSessionId: string
   private readonly conn: ClientSideConnection
   private readonly proc: ChildProcess
@@ -40,6 +41,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
 
   constructor(init: GooseSessionInit) {
     this.sessionId = init.sessionId
+    this.runtimeSessionId = init.extSessionId
     this.extSessionId = init.extSessionId
     this.conn = init.conn
     this.proc = init.proc

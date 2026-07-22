@@ -13,6 +13,7 @@ import type { RuntimeCapabilities } from '../../resources/interface'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { buildRuntimeEnv } from '../../services/runtime-env'
 import { buildSystemPrompt } from '../../services/system-prompt'
+import { taskSessionsDir } from '../../services/task-paths'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { buildImageReadGuardExtension } from './hooks'
 import { PiRuntimeSession } from './PiRuntimeSession'
@@ -84,7 +85,13 @@ export class PiRuntime implements IRuntime {
     })
 
     // CLI args
-    const extraArgs: string[] = ['--no-session']
+    const runtimeSessionId = opts.runtimeSessionId ?? opts.sessionId
+    const extraArgs: string[] = [
+      '--session-id',
+      runtimeSessionId,
+      '--session-dir',
+      piSessionDir(opts.taskId),
+    ]
     if (opts.agentContext) {
       extraArgs.push('--append-system-prompt', buildSystemPrompt(opts.agentContext))
     }
@@ -143,7 +150,21 @@ export class PiRuntime implements IRuntime {
     }
 
     const sessionModelInfo = { provider: modelInfo.provider, modelId: modelInfo.modelId }
-    return new PiRuntimeSession(opts.sessionId, rpcClient, pid, sessionModelInfo, imageGuard)
+    return new PiRuntimeSession(
+      opts.sessionId,
+      rpcClient,
+      pid,
+      sessionModelInfo,
+      imageGuard,
+      runtimeSessionId,
+    )
+  }
+
+  async canResume(runtimeSessionId: string, workdir: string, taskId?: string): Promise<boolean> {
+    if (!taskId) return false
+    const { SessionManager } = await import('@earendil-works/pi-coding-agent')
+    const sessions = await SessionManager.list(workdir, piSessionDir(taskId))
+    return sessions.some((session) => session.id === runtimeSessionId)
   }
 
   private resolveModel(env: Record<string, string>): ResolvedPiModel {
@@ -185,4 +206,8 @@ export class PiRuntime implements IRuntime {
       'No supported provider API key found. Set ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY',
     )
   }
+}
+
+function piSessionDir(taskId: string): string {
+  return `${taskSessionsDir(taskId)}/pi`
 }

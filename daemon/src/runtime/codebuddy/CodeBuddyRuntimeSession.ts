@@ -32,7 +32,7 @@ export interface CodeBuddySessionInit {
   baseOptions: Options
   /**
    * 复用/恢复的 CodeBuddy 服务端 session ID（持久化到 runtime_session_id）。
-   * resume 场景 = extSessionId；新建场景 = sessionId。
+   * 恢复场景 = runtimeSessionId；新建场景 = sessionId。
    */
   codebuddySessionId: string
   /** 首轮模式：resume（恢复已有 session）/ new（新建） */
@@ -51,6 +51,9 @@ type TurnMode = 'new' | 'resume'
 
 export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
+  get runtimeSessionId(): string {
+    return this.codebuddySessionId
+  }
   /** CodeBuddy 服务端 session ID，供调用方持久化到 runtime_session_id。
    *  fallback 到新 session 后可被更新为真实生效的 id。 */
   codebuddySessionId: string
@@ -139,7 +142,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     this.resumeId = activeId
     if (this.codebuddySessionId !== activeId) {
       // fallback 后 active session id 变化 → 同步暴露字段并持久化到 DB，
-      // 避免下一轮重复 resume 已失效的旧 extSessionId，且 DB runtime_session_id 保持一致
+      // 避免下一轮重复 resume 已失效的旧 runtimeSessionId，且 DB runtime_session_id 保持一致
       this.codebuddySessionId = activeId
       try {
         await this.persistSessionId?.(activeId)

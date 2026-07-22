@@ -36,30 +36,39 @@ describe('computeSdkResume', () => {
     mockCanResume.mockResolvedValue(true)
     mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
 
-    const result = await computeSdkResume({} as never, 's1', '/work', rt)
+    const result = await computeSdkResume('runtime-1', '/work', rt, 'task-1')
     expect(result).toBe(true)
-    expect(mockCanResume).toHaveBeenCalledWith('s1', '/work')
+    expect(mockCanResume).toHaveBeenCalledWith('runtime-1', '/work', 'task-1')
   })
 
   it.each(['codex', 'opencode', 'claude'])('%s: 委托给 runtime.canResume → false', async (rt) => {
     mockCanResume.mockResolvedValue(false)
     mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
 
-    const result = await computeSdkResume({} as never, 's1', '/work', rt)
+    const result = await computeSdkResume('runtime-1', '/work', rt, 'task-1')
     expect(result).toBe(false)
   })
 
   it('runtime 未注册 → fallback false', async () => {
     mockGetRuntime.mockReturnValue(undefined)
 
-    const result = await computeSdkResume({} as never, 's1', '/work', 'codex')
+    const result = await computeSdkResume('runtime-1', '/work', 'codex')
     expect(result).toBe(false)
   })
 
   it('runtime 无 canResume 方法 → fallback false', async () => {
     mockGetRuntime.mockReturnValue({}) // no canResume
 
-    const result = await computeSdkResume({} as never, 's1', '/work', 'codex')
+    const result = await computeSdkResume('runtime-1', '/work', 'codex')
     expect(result).toBe(false)
+  })
+
+  it('DB 中没有 runtime session ID → 不调用 runtime，走新建路径', async () => {
+    mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
+
+    const result = await computeSdkResume(null, '/work', 'claude', 'task-1')
+
+    expect(result).toBe(false)
+    expect(mockCanResume).not.toHaveBeenCalled()
   })
 })

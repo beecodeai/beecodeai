@@ -47,6 +47,10 @@ export class ScopedRuntimeSession implements IRuntimeSession {
     return this.inner.sessionId
   }
 
+  get runtimeSessionId(): string {
+    return this.inner.runtimeSessionId
+  }
+
   async *messages(): AsyncIterable<SDKMessage> {
     try {
       yield* this.inner.messages()

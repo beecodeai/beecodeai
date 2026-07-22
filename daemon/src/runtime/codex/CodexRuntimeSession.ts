@@ -52,6 +52,7 @@ interface CodexThreadTokenUsage {
 
 export class CodexRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
+  readonly runtimeSessionId: string
   readonly #client: ManagedAppServerClient
   readonly #threadId: string
   readonly #model: string
@@ -75,6 +76,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   constructor(init: CodexSessionInit) {
     super()
     this.sessionId = init.sessionId
+    this.runtimeSessionId = init.threadId
     this.#client = init.client
     this.#threadId = init.threadId
     this.#model = init.model ?? 'codex'

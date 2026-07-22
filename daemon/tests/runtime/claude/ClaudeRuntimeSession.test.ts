@@ -80,6 +80,7 @@ function makeResultMsg(subtype: 'success' | 'error' = 'success'): SDKMessage {
 function makeSession(): ClaudeRuntimeSession {
   return new ClaudeRuntimeSession({
     sessionId: 'test-session',
+    runtimeSessionId: 'test-session',
     options: {} as never,
     input: (async function* () {
       yield { type: 'user', message: { role: 'user', content: 'hello' } } as SDKMessage

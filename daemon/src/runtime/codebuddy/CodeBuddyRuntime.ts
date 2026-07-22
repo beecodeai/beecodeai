@@ -141,8 +141,8 @@ export class CodeBuddyRuntime implements IRuntime {
       },
     }
 
-    const codebuddySessionId = opts.extSessionId ?? opts.sessionId
-    const initialMode = opts.extSessionId ? 'resume' : 'new'
+    const codebuddySessionId = opts.runtimeSessionId ?? opts.sessionId
+    const initialMode = opts.runtimeSessionId ? 'resume' : 'new'
 
     return new CodeBuddyRuntimeSession({
       sessionId: opts.sessionId,
@@ -172,16 +172,8 @@ export class CodeBuddyRuntime implements IRuntime {
    * 注意：DB 有值 ≠ CodeBuddy 本地数据一定可恢复。launchTurn 内 resume 失败时会
    * fallback 到新建 session（保活，丢失历史），不会打死 session。
    */
-  async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
-    try {
-      const { getDatabase } = await import('../../db/database')
-      const { getSession } = await import('../../db/sessions')
-      const db = getDatabase()
-      const extSessionId = getSession(db, daemonSessionId)?.runtime_session_id
-      return !!extSessionId
-    } catch {
-      return false
-    }
+  async canResume(runtimeSessionId: string, _workdir: string): Promise<boolean> {
+    return runtimeSessionId.length > 0
   }
 
   async getVersion(): Promise<string | undefined> {

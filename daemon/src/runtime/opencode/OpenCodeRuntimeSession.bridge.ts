@@ -31,6 +31,7 @@ export interface LegacySessionInit {
 
 export class OpenCodeRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
+  readonly runtimeSessionId: string
   readonly opencodeSessionId: string
   get opencodeClient(): OpencodeClient {
     return this.client
@@ -49,6 +50,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
 
   constructor(init: LegacySessionInit) {
     this.sessionId = init.sessionId
+    this.runtimeSessionId = init.opencodeSessionId
     this.opencodeSessionId = init.opencodeSessionId
     this.client = init.client
     this.agentName = init.agentName

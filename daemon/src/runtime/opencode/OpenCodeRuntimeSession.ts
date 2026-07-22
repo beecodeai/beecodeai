@@ -31,6 +31,7 @@ export interface OpenCodeSessionInit {
 
 export class OpenCodeRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
+  readonly runtimeSessionId: string
   /** OpenCode 服务端 session ID（ses_xxx），供调用方持久化等操作 */
   readonly opencodeSessionId: string
   /** V2 客户端（供历史查询等复用） */
@@ -47,6 +48,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   constructor(init: OpenCodeSessionInit) {
     super()
     this.sessionId = init.sessionId
+    this.runtimeSessionId = init.opencodeSessionId
     this.opencodeSessionId = init.opencodeSessionId
     this.client = init.client
     this.v2ConfigDir = init.v2ConfigDir

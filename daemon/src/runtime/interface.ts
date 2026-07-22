@@ -57,7 +57,7 @@ export interface IRuntime {
    * 检查是否可以恢复已有 session（可选，仅对已有 DB session 调用）。
    * 未实现时默认走"新建"路径。
    */
-  canResume?(sessionId: string, workdir: string): Promise<boolean>
+  canResume?(runtimeSessionId: string, workdir: string, taskId?: string): Promise<boolean>
 }
 
 // ─── Context Usage 统一类型 ─────────────────────────────────────
@@ -127,6 +127,8 @@ export type PromptResult =
 export interface IRuntimeSession {
   /** SDK 层面的 session ID */
   readonly sessionId: string
+  /** Runtime 自己使用的会话 ID；由 factory 持久化到 sessions.runtime_session_id。 */
+  readonly runtimeSessionId: string
 
   /**
    * 提交一条输入。语义由 session 内部状态决定：
@@ -177,8 +179,8 @@ export interface RuntimeSessionOptions {
   agentContext?: AgentContext
   /** Provider 环境变量（API key、base URL、model 等，opaque 配置袋） */
   providerEnv: Record<string, string>
-  /** 外部 Runtime 已有会话 ID，用于 resume（Codex thread ID / OpenCode session ID 等） */
-  extSessionId?: string
+  /** 已持久化的 Runtime 会话 ID，用于恢复。 */
+  runtimeSessionId?: string
   /** SDK resume 信号，由 computeSdkResume() 计算后传入。
    *  true → resume 已有 session；false → 新建。 */
   isResume: boolean

@@ -428,27 +428,18 @@ describe('CodexRuntime.canResume', () => {
     })
   })
 
-  it('DB session 不存在 → false', async () => {
-    mockGetSessionForCanResume.mockReturnValue(undefined)
+  it('runtime session ID 为空 → false', async () => {
     const runtime = new CodexRuntime()
-    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+    const result = await runtime.canResume('', '/tmp/test')
     expect(result).toBe(false)
     expect(mockCreateClient).not.toHaveBeenCalled()
   })
 
-  it('DB 中 runtime_session_id 为 null → false', async () => {
-    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: null })
-    const runtime = new CodexRuntime()
-    const result = await runtime.canResume('daemon-s1', '/tmp/test')
-    expect(result).toBe(false)
-  })
-
   it('thread.read 成功 → true', async () => {
-    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: 'thread-123' })
     mockThreadRead.mockResolvedValue({})
 
     const runtime = new CodexRuntime()
-    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+    const result = await runtime.canResume('thread-123', '/tmp/test')
 
     expect(result).toBe(true)
     expect(mockThreadRead).toHaveBeenCalledWith({
@@ -459,22 +450,20 @@ describe('CodexRuntime.canResume', () => {
   })
 
   it('thread.read 失败（thread 不存在） → false', async () => {
-    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: 'stale-thread' })
     mockThreadRead.mockRejectedValue(new Error('Thread not found'))
 
     const runtime = new CodexRuntime()
-    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+    const result = await runtime.canResume('stale-thread', '/tmp/test')
 
     expect(result).toBe(false)
     expect(mockClientClose).toHaveBeenCalled()
   })
 
   it('createClient 抛错 → false（优雅降级）', async () => {
-    mockGetSessionForCanResume.mockReturnValue({ runtime_session_id: 'thread-err' })
     mockCreateClient.mockRejectedValue(new Error('Connection refused'))
 
     const runtime = new CodexRuntime()
-    const result = await runtime.canResume('daemon-s1', '/tmp/test')
+    const result = await runtime.canResume('thread-err', '/tmp/test')
 
     expect(result).toBe(false)
   })
@@ -587,7 +576,7 @@ describe('CodexRuntime pre-session notification capture', () => {
     })
 
     const runtime = new CodexRuntime()
-    const session = await runtime.createSession({ ...baseOpts, extSessionId: 'ext-thread' })
+    const session = await runtime.createSession({ ...baseOpts, runtimeSessionId: 'ext-thread' })
     const outputs = await collectOutputs(session)
 
     const resumed = outputs.filter((o) => o.raw?.method === 'thread/resumed')
@@ -606,7 +595,7 @@ describe('CodexRuntime pre-session notification capture', () => {
     mockThreadResume.mockRejectedValue(new Error('resume boom'))
     const runtime = new CodexRuntime()
     await expect(
-      runtime.createSession({ ...baseOpts, extSessionId: 'ext-thread' }),
+      runtime.createSession({ ...baseOpts, runtimeSessionId: 'ext-thread' }),
     ).rejects.toThrow('resume boom')
     expect(unsubscribeCalls).toBe(1)
     expect(mockClientClose).toHaveBeenCalledTimes(1)

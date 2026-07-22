@@ -93,59 +93,18 @@ describe('canResumeOpencodeSession', () => {
     vi.clearAllMocks()
   })
 
-  it('runtime_session_id 非空且 ended_reason 非 abandoned → true', async () => {
-    mockGetSession.mockReturnValue({
-      runtime_session_id: 'ses_abc',
-      ended_reason: null,
-    })
-    const result = await canResumeOpencodeSession('daemon-sid')
+  it('runtime session ID 非空 → true', async () => {
+    const result = await canResumeOpencodeSession('ses_abc')
     expect(result).toBe(true)
   })
 
-  it('runtime_session_id 非空且 ended_reason 为 closed → true', async () => {
-    mockGetSession.mockReturnValue({
-      runtime_session_id: 'ses_abc',
-      ended_reason: 'closed',
-    })
-    const result = await canResumeOpencodeSession('daemon-sid')
-    expect(result).toBe(true)
-  })
-
-  it('DB 中无 runtime_session_id → false', async () => {
-    mockGetSession.mockReturnValue({ runtime_session_id: null })
-    const result = await canResumeOpencodeSession('daemon-sid')
+  it('runtime session ID 为空 → false', async () => {
+    const result = await canResumeOpencodeSession('')
     expect(result).toBe(false)
   })
 
-  it('sessionRow 不存在 → false', async () => {
-    mockGetSession.mockReturnValue(undefined)
-    const result = await canResumeOpencodeSession('daemon-sid')
-    expect(result).toBe(false)
-  })
-
-  it('ended_reason 为 abandoned → false', async () => {
-    mockGetSession.mockReturnValue({
-      runtime_session_id: 'ses_abc',
-      ended_reason: 'abandoned',
-    })
-    const result = await canResumeOpencodeSession('daemon-sid')
-    expect(result).toBe(false)
-  })
-
-  it('DB 异常 → false', async () => {
-    mockGetSession.mockImplementation(() => {
-      throw new Error('DB error')
-    })
-    const result = await canResumeOpencodeSession('daemon-sid')
-    expect(result).toBe(false)
-  })
-
-  it('不启动 server（纯 DB 判断，无副作用）', async () => {
-    mockGetSession.mockReturnValue({
-      runtime_session_id: 'ses_abc',
-      ended_reason: null,
-    })
-    await canResumeOpencodeSession('daemon-sid')
+  it('不启动 server', async () => {
+    await canResumeOpencodeSession('ses_abc')
     expect(mockCreatePerSessionServer).not.toHaveBeenCalled()
   })
 })
@@ -195,7 +154,7 @@ describe('createOpencodeCompatibleSession', () => {
     expect(opts?.onSpawn).toBeUndefined()
   })
 
-  it('新建 session（无 extSessionId）→ 调用 v2.session.create（opencode V2 路径）', async () => {
+  it('新建 session（无 runtimeSessionId）→ 调用 v2.session.create（opencode V2 路径）', async () => {
     await createOpencodeCompatibleSession('opencode', makeOptions())
     expect(mockClientV2SessionCreate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -206,10 +165,14 @@ describe('createOpencodeCompatibleSession', () => {
     )
   })
 
-  it('opencode 不复用 extSessionId（V2 暂不支持）', async () => {
-    await createOpencodeCompatibleSession('opencode', makeOptions({ extSessionId: 'ses_existing' }))
-    // V2 路径忽略 extSessionId，始终走 v2.session.create
-    expect(mockClientV2SessionCreate).toHaveBeenCalled()
+  it('opencode 恢复时把 runtimeSessionId 传给 V2 session.create', async () => {
+    await createOpencodeCompatibleSession(
+      'opencode',
+      makeOptions({ runtimeSessionId: 'ses_existing' }),
+    )
+    expect(mockClientV2SessionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ses_existing' }),
+    )
   })
 
   it('无 OPENCODE_PROVIDER_ID → 抛错', async () => {

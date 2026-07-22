@@ -62,14 +62,14 @@ export class GooseRuntime implements IRuntime {
     // 3. 新建或恢复 session（失败时确保清理子进程）
     let extSessionId: string
     try {
-      if (options.extSessionId && options.isResume) {
+      if (options.runtimeSessionId && options.isResume) {
         // Resume: 通过 session/load 恢复已有 session
         await conn.loadSession({
-          sessionId: options.extSessionId,
+          sessionId: options.runtimeSessionId,
           cwd: options.workdir,
           mcpServers: [],
         })
-        extSessionId = options.extSessionId
+        extSessionId = options.runtimeSessionId
       } else {
         // New: 创建新 session
         const session = await conn.newSession({
@@ -115,18 +115,8 @@ export class GooseRuntime implements IRuntime {
     })
   }
 
-  async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
-    try {
-      const { getDatabase } = await import('../../db/database')
-      const { getSession } = await import('../../db/sessions')
-      const db = getDatabase()
-      const sessionRow = getSession(db, daemonSessionId)
-      if (!sessionRow?.runtime_session_id) return false
-      if (sessionRow.ended_reason === 'abandoned') return false
-      return true
-    } catch {
-      return false
-    }
+  async canResume(runtimeSessionId: string, _workdir: string): Promise<boolean> {
+    return runtimeSessionId.length > 0
   }
 }
 

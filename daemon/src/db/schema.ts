@@ -167,7 +167,7 @@ export const sessions = sqliteTable(
     workdir: text('workdir').notNull(),
     /** Runtime 类型（冗余 agents.runtime_type，方便 session 级查询无需 JOIN） */
     runtimeType: text('runtime_type').notNull().default('claude'),
-    /** 外部 Runtime 分配的会话 ID（Codex thread ID / OpenCode session ID 等）；Claude 不需要（NULL） */
+    /** Runtime 使用的会话 ID（Codex thread ID / OpenCode session ID / Claude daemon UUID 等）。 */
     runtimeSessionId: text('runtime_session_id'),
     /** 最近一次传给 SDK 的事件 ID（消费点）。新建 session 默认 0 = 从头拉 */
     lastConsumedEventId: integer('last_consumed_event_id').notNull().default(0),

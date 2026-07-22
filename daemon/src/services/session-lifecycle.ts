@@ -9,25 +9,21 @@ import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { getModelProvider } from '../db/model-providers'
 import { getRepo } from '../db/repos'
+import type { SessionRow } from '../db/sessions'
 import {
   closeSession,
   getLastConsumedEventId,
   getSession,
   openSession as openSessionDb,
-  updateRuntimeSessionId,
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import { listTaskEvents } from '../handlers/task-event-query'
-import type { CodeBuddyRuntimeSession } from '../runtime/codebuddy/CodeBuddyRuntimeSession'
-import type { CodexRuntimeSession } from '../runtime/codex/CodexRuntimeSession'
-import type { GooseRuntimeSession } from '../runtime/goose/GooseRuntimeSession'
 import {
   BUILTIN_MODEL_RUNTIME_TYPES,
   getRuntimeManager,
   isOpencodeFamily,
   type RuntimeManager,
 } from '../runtime/manager'
-import type { OpenCodeRuntimeSession } from '../runtime/opencode/OpenCodeRuntimeSession'
 import type { SessionRegistry } from '../session/registry'
 import type { FirstPromptContext } from './event-first-prompt'
 import type { AgentContext } from './system-prompt'
@@ -35,17 +31,12 @@ import type { AgentContext } from './system-prompt'
 export {
   computeSdkResume,
   createRuntimeSession,
-  type ExtSessionConfig,
   type RuntimeSessionCreateOpts,
 } from './runtime-session-factory'
 export { markSessionFailed } from './session-failure'
 
 import { renderGuardWrappers } from './real-bin'
-import {
-  computeSdkResume,
-  createRuntimeSession,
-  type ExtSessionConfig,
-} from './runtime-session-factory'
+import { computeSdkResume, createRuntimeSession } from './runtime-session-factory'
 import { markSessionFailed } from './session-failure'
 import { ensureTaskSubvolume } from './task-subvolume'
 
@@ -189,7 +180,7 @@ export async function ensureSessionOpen(
 async function doReopen(
   registry: SessionRegistry,
   sessionId: string,
-  session: { task_id: string; agent_id: string; workdir: string },
+  session: SessionRow,
   db: ReturnType<typeof getDatabase>,
 ): Promise<void> {
   // 清除 ended_at
@@ -224,7 +215,7 @@ async function doReopen(
 async function doOpen(
   registry: SessionRegistry,
   sessionId: string,
-  session: { task_id: string; agent_id: string; workdir: string },
+  session: SessionRow,
   db: ReturnType<typeof getDatabase>,
 ): Promise<void> {
   await ensureTaskSubvolume(session.task_id)
@@ -285,7 +276,13 @@ async function doOpen(
   const runtimeType = (agent.runtime_type || 'claude') as string
   runtimeManager.requireSupported(runtimeType)
 
-  const isResume = await computeSdkResume(db, sessionId, session.workdir, runtimeType)
+  const runtimeSessionId = session.runtime_session_id
+  const isResume = await computeSdkResume(
+    runtimeSessionId,
+    session.workdir,
+    runtimeType,
+    session.task_id,
+  )
 
   // 构建 FirstPromptContext（首次提示词用：任务信息）
   const firstPromptContext: FirstPromptContext = {
@@ -308,53 +305,19 @@ async function doOpen(
     providerEnv = { ...providerEnv, OPENCODE_PROVIDER_ID: agent.provider_id }
   }
 
-  // 构建 extSessionConfig（Claude 不需要）
-  let extConfig: ExtSessionConfig | undefined
-  if (
-    runtimeType === 'codex' ||
-    runtimeType === 'opencode' ||
-    runtimeType === 'codebuddy' ||
-    runtimeType === 'goose' ||
-    runtimeType === 'mimocode'
-  ) {
-    extConfig = {
-      resolveExtSessionId: (sid) => getSession(db, sid)?.runtime_session_id || undefined,
-      persistExtSessionId: (sid, rs) => {
-        if (runtimeType === 'codex') {
-          updateRuntimeSessionId(db, sid, (rs as unknown as CodexRuntimeSession).threadId)
-        } else if (runtimeType === 'codebuddy') {
-          updateRuntimeSessionId(
-            db,
-            sid,
-            (rs as unknown as CodeBuddyRuntimeSession).codebuddySessionId,
-          )
-        } else if (runtimeType === 'goose') {
-          updateRuntimeSessionId(db, sid, (rs as unknown as GooseRuntimeSession).extSessionId)
-        } else {
-          updateRuntimeSessionId(
-            db,
-            sid,
-            (rs as unknown as OpenCodeRuntimeSession).opencodeSessionId,
-          )
-        }
-      },
-    }
-  }
-
-  await createRuntimeSession(
-    {
-      registry,
-      sessionId,
-      agentId: session.agent_id,
-      taskId: session.task_id,
-      workdir: session.workdir,
-      context,
-      providerEnv,
-      firstPromptContext,
-      turnQueue,
-      runtimeType,
-      isResume,
-    },
-    extConfig,
-  )
+  await createRuntimeSession({
+    registry,
+    sessionId,
+    agentId: session.agent_id,
+    taskId: session.task_id,
+    workdir: session.workdir,
+    context,
+    providerEnv,
+    firstPromptContext,
+    turnQueue,
+    runtimeType,
+    isResume,
+    runtimeSessionId: isResume ? (runtimeSessionId ?? undefined) : undefined,
+    db,
+  })
 }

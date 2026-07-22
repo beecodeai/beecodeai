@@ -25,6 +25,7 @@ export interface QwenCodeSessionInit {
 
 export class QwenCodeRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
+  readonly runtimeSessionId: string
   private readonly query: Query
   private readonly inbox: InputInbox<QwenSDKUserMessage>
   private _closing = false
@@ -32,6 +33,7 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
 
   constructor(init: QwenCodeSessionInit) {
     this.sessionId = init.sessionId
+    this.runtimeSessionId = init.sessionId
     this.query = init.query
     this.inbox = init.inbox ?? new InputInbox<QwenSDKUserMessage>()
   }

@@ -29,8 +29,8 @@ export class MimoRuntime implements IRuntime {
   readonly name = 'MiMo Code'
   readonly capabilities = MIMO_CAPABILITIES
 
-  async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
-    return canResumeOpencodeSession(daemonSessionId)
+  async canResume(runtimeSessionId: string, _workdir: string): Promise<boolean> {
+    return canResumeOpencodeSession(runtimeSessionId)
   }
 
   async getVersion(): Promise<string | undefined> {
