@@ -566,6 +566,12 @@ function parseListeningUrl(line: string): string | null {
 const V2_AGENT_PREFIX = 'beecodeai'
 
 /**
+ * daemon 的 OpenCode agent 无法处理交互式 permission 请求：非 question 工具必须自动执行。
+ * question 同时必须拒绝，确保与 Boss 的通信只经 beecodeai comment create。
+ */
+const UNATTENDED_V2_AGENT_PERMISSION = { '*': 'allow', question: 'deny' }
+
+/**
  * 构建 V2 项目的 opencode.json 内容。
  *
  * 包含 provider 配置（与 V1 格式相同）和 agent 配置（含 model + system prompt）。
@@ -603,9 +609,7 @@ function buildV2Config(
     const agentName = `${V2_AGENT_PREFIX}-${p.providerId}`
     const agent: Record<string, unknown> = {
       model: `${p.providerId}/${p.modelID}`,
-      permission: {
-        question: 'deny',
-      },
+      permission: UNATTENDED_V2_AGENT_PERMISSION,
       tools: {
         question: false,
       },
