@@ -181,7 +181,7 @@ function makeDbSession(overrides: Record<string, unknown> = {}) {
 
 // ─── tests ───────────────────────────────────────────────────────────
 
-describe('openCodexSession: canResume 信号驱动 extSessionId 和持久化决策', () => {
+describe('openCodexSession: canResume 信号驱动 runtimeSessionId 和持久化决策', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     registryHolder.current = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as never
