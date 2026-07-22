@@ -4,7 +4,7 @@
  * Tests: Tasks (mobile + desktop), Profile (mobile),
  * Agents, Projects, Models (desktop), plus console error checks.
  */
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 const DESKTOP = { width: 1280, height: 800 }
 const MOBILE = { width: 390, height: 844 } // iPhone 14 Pro
@@ -24,8 +24,10 @@ test('1. Tasks page mobile (iPhone 14 Pro)', async ({ page }) => {
   await page.goto('/home', { waitUntil: 'networkidle' })
   await page.waitForTimeout(1500)
 
-  // Page title "任务" visible
-  await expect(page.locator('h1').filter({ hasText: '任务' })).toBeVisible({ timeout: 5000 })
+  // Acceptance seed task and real WebSocket connection are visible.
+  await expect(page.locator('h1').filter({ hasText: '全部任务' })).toBeVisible({ timeout: 5000 })
+  await expect(page.getByText('Acceptance UI task')).toBeVisible({ timeout: 5000 })
+  await expect(page.getByText('已连接').first()).toBeVisible({ timeout: 10_000 })
 
   // Bottom tab bar with 2 tabs (visible on mobile)
   const mobileNav = page.locator('nav').last()
@@ -37,11 +39,6 @@ test('1. Tasks page mobile (iPhone 14 Pro)', async ({ page }) => {
   // Verify tab labels
   await expect(mobileTabs.nth(0)).toContainText('任务')
   await expect(mobileTabs.nth(1)).toContainText('我的')
-
-  await page.screenshot({
-    path: './tmp/phase3-tasks-mobile.png',
-    fullPage: false,
-  })
 
   expect(errors).toEqual([])
   if (warnings.length > 0) {
@@ -64,17 +61,9 @@ test('2. Tasks page desktop (1280x800)', async ({ page }) => {
   await page.goto('/home', { waitUntil: 'networkidle' })
   await page.waitForTimeout(1500)
 
-  // Page title "任务" visible
-  await expect(page.locator('h1').filter({ hasText: '任务' })).toBeVisible({ timeout: 5000 })
-
-  // "+" button exists for creating tasks
-  const headerRow = page.locator('h1').locator('..')
-  await expect(headerRow.locator('button')).toBeVisible({ timeout: 5000 })
-
-  await page.screenshot({
-    path: './tmp/phase3-tasks-desktop.png',
-    fullPage: false,
-  })
+  await expect(page.locator('h1').filter({ hasText: '全部任务' })).toBeVisible({ timeout: 5000 })
+  await expect(page.getByText('Acceptance UI task')).toBeVisible({ timeout: 5000 })
+  await expect(page.getByText('已连接').first()).toBeVisible({ timeout: 10_000 })
 
   expect(errors).toEqual([])
   if (warnings.length > 0) {
@@ -98,22 +87,16 @@ test('3. Profile page mobile', async ({ page }) => {
   await page.waitForTimeout(1500)
 
   // Click on "我的" tab to switch to profile
-  const profileTab = page.getByRole('button', { name: '我的' }).last()
+  const profileTab = page.locator('nav').getByRole('button', { name: '我的' })
   await profileTab.click()
   await page.waitForTimeout(500)
 
-  // "Agent", "项目" navigation cards visible within profile area
+  // Acceptance resource counts are rendered from the connected daemon.
   await expect(page.getByText('Agent').first()).toBeVisible({ timeout: 5000 })
-  await expect(page.getByText('项目').first()).toBeVisible({ timeout: 5000 })
+  await expect(page.getByRole('button', { name: '代码库' })).toBeVisible({ timeout: 5000 })
 
-  // Connection status card with "已连接" or "未连接" text
-  const statusText = page.getByText(/已连接|未连接/).first()
-  await expect(statusText).toBeVisible({ timeout: 5000 })
-
-  await page.screenshot({
-    path: './tmp/phase3-profile-mobile.png',
-    fullPage: true,
-  })
+  // This must be a live WebSocket connection, not merely a rendered profile card.
+  await expect(page.getByText(/我的\s*已连接/)).toBeVisible({ timeout: 10_000 })
 
   expect(errors).toEqual([])
   if (warnings.length > 0) {
@@ -138,16 +121,8 @@ test('4. Agents list desktop', async ({ page }) => {
 
   // Header "Agent" visible
   await expect(page.locator('h1').filter({ hasText: 'Agent' })).toBeVisible({ timeout: 5000 })
-
-  // "+" button exists
-  await expect(page.getByRole('button').filter({ hasText: '' }).first()).toBeVisible({
-    timeout: 5000,
-  })
-
-  await page.screenshot({
-    path: './tmp/phase3-agents.png',
-    fullPage: false,
-  })
+  await expect(page.getByText('rt-claude')).toBeVisible({ timeout: 5000 })
+  await expect(page.getByText('rt-pi')).toBeVisible({ timeout: 5000 })
 
   expect(errors).toEqual([])
   if (warnings.length > 0) {
@@ -167,21 +142,11 @@ test('5. Projects list desktop', async ({ page }) => {
   })
 
   await page.setViewportSize(DESKTOP)
-  await page.goto('/projects', { waitUntil: 'networkidle' })
+  await page.goto('/repos', { waitUntil: 'networkidle' })
   await page.waitForTimeout(1500)
 
-  // Header "项目" visible
-  await expect(page.locator('h1').filter({ hasText: '项目' })).toBeVisible({ timeout: 5000 })
-
-  // "+" button exists
-  await expect(page.getByRole('button').filter({ hasText: '' }).first()).toBeVisible({
-    timeout: 5000,
-  })
-
-  await page.screenshot({
-    path: './tmp/phase3-projects.png',
-    fullPage: false,
-  })
+  await expect(page.locator('h1').filter({ hasText: '代码库' })).toBeVisible({ timeout: 5000 })
+  await expect(page.getByText('acc-ui-repo')).toBeVisible({ timeout: 5000 })
 
   expect(errors).toEqual([])
   if (warnings.length > 0) {
@@ -208,11 +173,7 @@ test('6. Models page desktop', async ({ page }) => {
   await expect(page.locator('text=模型').first()).toBeVisible({
     timeout: 5000,
   })
-
-  await page.screenshot({
-    path: './tmp/phase3-models.png',
-    fullPage: false,
-  })
+  await expect(page.getByText('acc-anthropic')).toBeVisible({ timeout: 5000 })
 
   expect(errors).toEqual([])
   if (warnings.length > 0) {
@@ -226,7 +187,7 @@ test('7. Console error summary across all pages', async ({ page }) => {
   const pages = [
     { url: '/home', label: 'tasks' },
     { url: '/agents', label: 'agents' },
-    { url: '/projects', label: 'projects' },
+    { url: '/repos', label: 'repos' },
     { url: '/models', label: 'models' },
   ]
 

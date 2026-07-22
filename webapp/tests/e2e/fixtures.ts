@@ -18,6 +18,12 @@
  */
 import { test as base, expect } from '@playwright/test'
 
+const daemonHost = process.env.PLAYWRIGHT_DAEMON_HOST
+
+if (!daemonHost) {
+  throw new Error('PLAYWRIGHT_DAEMON_HOST is required: run E2E through the acceptance environment')
+}
+
 /** 应用侧诊断数据（对应 window.__APP_DIAGNOSTICS__） */
 interface AppDiagnosticsData {
   errors: Array<{
@@ -45,6 +51,12 @@ interface DiagnosticsFixture {
 }
 
 export const test = base.extend<{ diagnostics: DiagnosticsFixture }>({
+  page: async ({ page }, use) => {
+    await page.addInitScript((host) => {
+      localStorage.setItem('beecodeai_v4_daemon_url', host)
+    }, daemonHost)
+    await use(page)
+  },
   diagnostics: async ({ page }, use) => {
     const pageErrors: Error[] = []
 

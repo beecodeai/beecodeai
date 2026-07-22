@@ -164,8 +164,13 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | 开发服务器 | `npm run dev` |
 | 类型检查 | `npm run typecheck` |
 | 单元测试 | `npm test` |
+| E2E 验收测试 | `npm run test:e2e` |
 | Lint | `npm run lint` |
 | 构建 Web | `npm run build` |
 | 同步 Android | `npx cap sync android` |
 | 构建正式包 | `cd android && ./gradlew assembleProdDebug` |
 | 构建测试包 | `cd android && ./gradlew assembleDevDebug` |
+
+`npm run test:e2e` 自动复用 daemon 的隔离 acceptance 环境（迁移、seed、真实 HTTP/WebSocket
+连接与退出清理），不启动孤立 Vite。运行时 LLM acceptance 的凭据要求和失败诊断见
+[`../daemon/tests/acceptance/README.md`](../daemon/tests/acceptance/README.md)。

@@ -7,7 +7,7 @@
  * 流程：
  *   1. 创建空 SQLite 数据库
  *   2. daemon 启动时会自动运行 drizzle migration 创建完整 schema
- *   3. 本脚本只插入 seed 数据（providers、agents、repo、stages）
+ *   3. 本脚本只插入 seed 数据（providers、agents、repo、task、stages）
  *
  * 环境变量（从 .env.acceptance 读取）：
  *   ACCEPTANCE_ANTHROPIC_API_KEY          — Anthropic Messages API 密钥（API Key 必填，其余有默认值）
@@ -17,7 +17,17 @@
 
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
+
+export const UI_TASK_FIXTURE = {
+  id: 'acc-ui-task',
+  num: 1,
+  repoId: 'acc-ui-repo',
+  title: 'Acceptance UI task',
+  description: 'Non-LLM fixture for webapp acceptance tests',
+  stage: 'discussing',
+} as const
 
 // ─── Provider 配置 ───────────────────────────────────────────
 
@@ -217,6 +227,28 @@ function insertSeedData(dbPath: string): void {
   db.prepare(
     'INSERT OR REPLACE INTO repos (id, repo_type, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
   ).run('__runtime_acceptance__', 'test', 'Acceptance test repo', now, now)
+  db.prepare(
+    'INSERT OR REPLACE INTO repos (id, repo_type, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(UI_TASK_FIXTURE.repoId, 'git', 'Non-LLM fixture for webapp acceptance tests', now, now)
+
+  // 无 agent/session 的普通任务，只用于真实 UI acceptance；不会触发 LLM runtime。
+  db.prepare(
+    `INSERT OR REPLACE INTO tasks
+      (id, num, repo_id, title, description, status, agent_ids, related_ids, created_at, updated_at, stage)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    UI_TASK_FIXTURE.id,
+    UI_TASK_FIXTURE.num,
+    UI_TASK_FIXTURE.repoId,
+    UI_TASK_FIXTURE.title,
+    UI_TASK_FIXTURE.description,
+    'open',
+    '[]',
+    '[]',
+    now,
+    now,
+    UI_TASK_FIXTURE.stage,
+  )
 
   // 插入 stages
   const insertStage = db.prepare(
@@ -237,22 +269,30 @@ function insertSeedData(dbPath: string): void {
   console.log(`Seed data inserted:`)
   console.log(`  Providers: ${getProviders().length}`)
   console.log(`  Agents: ${getAgents().length}`)
+  console.log('  Repos: 2 (including non-LLM UI fixture)')
+  console.log('  Tasks: 1 (non-LLM UI fixture)')
   console.log(`  Stages: ${getStages().length}`)
 }
 
 // ─── CLI ─────────────────────────────────────────────────────
 
-const dbPath = process.argv[2]
-if (!dbPath) {
-  console.error('Error: db-path argument is required')
-  console.error('Usage: npx tsx tests/acceptance/seed.ts <db-path> [--with-data]')
-  process.exit(1)
+function main(): void {
+  const dbPath = process.argv[2]
+  if (!dbPath) {
+    console.error('Error: db-path argument is required')
+    console.error('Usage: npx tsx tests/acceptance/seed.ts <db-path> [--with-data]')
+    process.exit(1)
+  }
+  createEmptyDb(dbPath)
+  // 注意：seed 数据需要在 daemon 运行 migration 后才能插入
+  // run-acceptance.mjs 会先启动 daemon（触发 migration），然后调用 insertSeedData
+  if (process.argv.includes('--with-data')) {
+    insertSeedData(dbPath)
+  }
 }
-createEmptyDb(dbPath)
-// 注意：seed 数据需要在 daemon 运行 migration 后才能插入
-// run-acceptance.mjs 会先启动 daemon（触发 migration），然后调用 insertSeedData
-if (process.argv.includes('--with-data')) {
-  insertSeedData(dbPath)
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main()
 }
 
 export { createEmptyDb, insertSeedData }
