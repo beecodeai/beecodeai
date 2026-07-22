@@ -14,11 +14,18 @@ import { Writable } from 'node:stream'
 
 import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeCapabilities } from '../../resources/interface'
-import { parseModelWithContextWindow } from '../../services/model-utils'
 import { buildRuntimeEnv } from '../../services/runtime-env'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
+import {
+  buildCodexArgs,
+  buildThreadResumeParams,
+  buildThreadStartParams,
+  CodexResumeRolloutNotFoundError,
+  isMissingCodexRolloutError,
+  parseCodexConfig,
+} from './config'
 import { getChildPids } from './process-utils'
 
 export class CodexRuntime implements IRuntime {
@@ -46,21 +53,7 @@ export class CodexRuntime implements IRuntime {
   }
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
-    // trim 首尾空格（运行时读取层防御，修复已存脏数据如 baseURL 尾空格导致请求 URL 非法）
-    const apiKey = (opts.providerEnv.OPENAI_API_KEY ?? '').trim()
-    if (!apiKey) {
-      throw new Error('CodexRuntime: OPENAI_API_KEY is required in provider env')
-    }
-
-    const baseUrl = (opts.providerEnv.OPENAI_BASE_URL ?? '').trim() || undefined
-    // Normalize model name and extract context window from suffix.
-    // Anthropic endpoints accept suffixes like [1m] / [128k] in the model name;
-    // OpenAI-compatible endpoints reject them. Parse the suffix and use it as
-    // the default catalog context_window so the model gets the right window size
-    // without the provider having to set OPENAI_MODEL_CONTEXT_WINDOW separately.
-    const parsed = parseModelWithContextWindow(opts.providerEnv.OPENAI_MODEL)
-    const model = parsed?.clean || undefined
-    const parsedContextWindow = parsed?.contextWindow
+    const config = parseCodexConfig(opts.providerEnv)
 
     // app-server auth 通过环境变量 + CLI args 传递：
     //   CODEX_API_KEY → codex CLI API key（环境变量）
@@ -69,7 +62,7 @@ export class CodexRuntime implements IRuntime {
     const env = buildRuntimeEnv({
       agentId: opts.agentId,
       taskId: opts.taskId,
-      extra: { CODEX_API_KEY: apiKey },
+      extra: { CODEX_API_KEY: config.apiKey },
     })
 
     // 构建 app-server 启动参数。
@@ -79,40 +72,21 @@ export class CodexRuntime implements IRuntime {
     //    --config openai_base_url 的值，导致请求发到错误的 upstream
     // 2. Mimo token-plan 的 Responses API 不支持 web_search tool，
     //    必须显式关掉，否则报 "tool type 'web_search' is not supported"
-    const providerId = 'beecodeai'
-    const args = [
-      'app-server',
-      '--listen',
-      'stdio://',
-      '--config',
-      `model_providers.${providerId}.name="beecodeai"`,
-      '--config',
-      `model_providers.${providerId}.requires_openai_auth=true`,
-      '--config',
-      `model_providers.${providerId}.env_key="CODEX_API_KEY"`,
-      '--config',
-      `model_provider="${providerId}"`,
-      '--config',
-      `web_search="disabled"`,
-    ]
-    if (baseUrl) {
-      args.push('--config', `model_providers.${providerId}.base_url="${baseUrl}"`)
-      args.push('--config', `model_providers.${providerId}.wire_api="responses"`)
-    }
-    if (model) {
-      args.push('--config', `model="${model}"`)
-    }
     // Generate a model-catalogs.json for non-OpenAI models (Mimo, DeepSeek, etc.)
     // that aren't in Codex's built-in registry.
     //
     // Context window priority: explicit OPENAI_MODEL_CONTEXT_WINDOW env >
     // parsed from model name suffix [1m]/[128k].
-    const explicitWindow = opts.providerEnv.OPENAI_MODEL_CONTEXT_WINDOW
-    const catalogWindow = explicitWindow ? Number(explicitWindow) : parsedContextWindow
-    if (model && catalogWindow) {
-      const catalogPath = generateModelCatalog(model, catalogWindow)
-      args.push('--config', `model_catalog_json="${catalogPath}"`)
-    }
+    const catalogPath =
+      config.model && config.catalogWindow
+        ? generateModelCatalog(config.model, config.catalogWindow)
+        : undefined
+    const args = buildCodexArgs({
+      providerId: 'beecodeai',
+      baseUrl: config.baseUrl,
+      model: config.model,
+      catalogPath,
+    })
 
     // 延迟 import 避免 Claude 路径加载 app-server 依赖
     const { createClient } = await import('codex-app-server-client')
@@ -190,25 +164,21 @@ export class CodexRuntime implements IRuntime {
 
     try {
       if (opts.runtimeSessionId) {
-        await client.thread.resume({
-          threadId: opts.runtimeSessionId,
-          persistExtendedHistory: true,
-          ...(model ? { model } : {}),
-        })
+        await client.thread.resume(
+          buildThreadResumeParams({ threadId: opts.runtimeSessionId, model: config.model }),
+        )
         threadId = opts.runtimeSessionId
       } else {
-        const baseInstructions = opts.agentContext
+        const developerInstructions = opts.agentContext
           ? buildSystemPrompt(opts.agentContext)
           : undefined
-        const result = await client.thread.start({
-          cwd: opts.workdir,
-          approvalPolicy: 'never',
-          sandbox: 'danger-full-access',
-          experimentalRawEvents: false,
-          persistExtendedHistory: true,
-          ...(model ? { model } : {}),
-          ...(baseInstructions ? { baseInstructions } : {}),
-        })
+        const result = await client.thread.start(
+          buildThreadStartParams({
+            workdir: opts.workdir,
+            model: config.model,
+            developerInstructions,
+          }),
+        )
         threadId = result.thread.id
       }
     } catch (err) {
@@ -216,18 +186,19 @@ export class CodexRuntime implements IRuntime {
       await Promise.resolve(client.close()).catch(() => {
         /* best-effort */
       })
+      if (opts.runtimeSessionId && isMissingCodexRolloutError(err)) {
+        throw new CodexResumeRolloutNotFoundError(opts.runtimeSessionId, { cause: err })
+      }
       throw err
     }
 
     // 提取 reasoning effort 等配置覆写
-    const extraConfig = extractConfigOverrides(opts.providerEnv)
-
     return new CodexRuntimeSession({
       sessionId: opts.sessionId,
       client,
       threadId,
-      model: model ?? 'codex',
-      effort: extraConfig.effort,
+      model: config.model ?? 'codex',
+      effort: config.effort,
       pendingNotifications,
       installNotificationHandler: (handler) => {
         notificationHandler = handler
@@ -312,19 +283,4 @@ function generateModelCatalog(model: string, contextWindow: number): string {
   const path = join(dir, `${model.replace(/[^a-zA-Z0-9._-]/g, '_')}.json`)
   writeFileSync(path, JSON.stringify(catalog))
   return path
-}
-
-/**
- * 从 providerEnv 中提取 Codex config 覆写。
- *
- * 支持的 key：
- *   OPENAI_MODEL_REASONING_EFFORT → effort
- *   OPENAI_WEB_SEARCH → web_search
- */
-function extractConfigOverrides(env: Record<string, string>): {
-  effort?: string
-} {
-  // Default to 'high' for all non-OpenAI models (Mimo, DeepSeek);
-  // override via OPENAI_MODEL_REASONING_EFFORT if needed.
-  return { effort: env.OPENAI_MODEL_REASONING_EFFORT || 'medium' }
 }

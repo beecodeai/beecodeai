@@ -120,6 +120,41 @@ async function collectThenClose(
 }
 
 describe('CodexRuntimeSession (TurnOrientedSession)', () => {
+  it('passes configured reasoning effort to turn.start', async () => {
+    const { turnStart, mock } = makeMockClient()
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-effort',
+      client: mock as never,
+      threadId: 'thread-1',
+      effort: 'medium',
+    })
+
+    await session.prompt({ text: 'task' })
+
+    expect(turnStart).toHaveBeenCalledWith(expect.objectContaining({ effort: 'medium' }))
+    await session.close()
+  })
+
+  it('omits effort from turn.start when a session has no override', async () => {
+    const { turnStart, mock } = makeMockClient()
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-no-effort',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+
+    await session.prompt({ text: 'task' })
+
+    expect(turnStart.mock.calls[0][0]).not.toHaveProperty('effort')
+    await session.close()
+  })
+
   it('persists non-UI notification as raw output', async () => {
     const { notificationListeners, turnStart, mock } = makeMockClient()
     turnStart.mockResolvedValueOnce({
