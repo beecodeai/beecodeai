@@ -189,13 +189,13 @@ export class CodexRuntime implements IRuntime {
     let threadId: string
 
     try {
-      if (opts.extSessionId) {
+      if (opts.runtimeSessionId) {
         await client.thread.resume({
-          threadId: opts.extSessionId,
+          threadId: opts.runtimeSessionId,
           persistExtendedHistory: true,
           ...(model ? { model } : {}),
         })
-        threadId = opts.extSessionId
+        threadId = opts.runtimeSessionId
       } else {
         const baseInstructions = opts.agentContext
           ? buildSystemPrompt(opts.agentContext)
@@ -242,20 +242,15 @@ export class CodexRuntime implements IRuntime {
    * thread.read 验证 thread 是否真实存在。daemon 重启后 app-server 数据持久化
    * 于磁盘，thread 仍存在 → 返回 true。
    */
-  async canResume(daemonSessionId: string, _workdir: string): Promise<boolean> {
+  async canResume(runtimeSessionId: string, _workdir: string): Promise<boolean> {
+    if (!runtimeSessionId) return false
     try {
-      const { getDatabase } = await import('../../db/database')
-      const { getSession } = await import('../../db/sessions')
-      const db = getDatabase()
-      const extSessionId = getSession(db, daemonSessionId)?.runtime_session_id
-      if (!extSessionId) return false
-
       const { createClient } = await import('codex-app-server-client')
       const client = await createClient({
         clientInfo: { name: 'beecodeai-daemon', version: '0.1.0' },
       })
       try {
-        await client.thread.read({ threadId: extSessionId, includeTurns: false })
+        await client.thread.read({ threadId: runtimeSessionId, includeTurns: false })
         return true
       } catch {
         return false

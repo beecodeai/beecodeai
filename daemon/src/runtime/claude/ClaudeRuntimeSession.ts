@@ -25,6 +25,7 @@ export interface ClaudeSessionInit {
 
 export class ClaudeRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
+  readonly runtimeSessionId: string
   private readonly query: Query
   private readonly inbox = new InputInbox<SDKUserMessage>()
   private _status: SessionStatus = 'idle'
@@ -33,6 +34,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
 
   constructor(init: ClaudeSessionInit) {
     this.sessionId = init.sessionId
+    this.runtimeSessionId = init.sessionId
     // SDK 的 streamInput 从 inbox drain（替���外部 AsyncIterable）
     this.query = sdkQuery({
       prompt: this.inbox,

@@ -65,9 +65,9 @@ export class ClaudeRuntime implements IRuntime {
     })
   }
 
-  async canResume(sessionId: string, workdir: string): Promise<boolean> {
+  async canResume(runtimeSessionId: string, workdir: string): Promise<boolean> {
     try {
-      const existing = await getSessionInfo(sessionId, { dir: workdir })
+      const existing = await getSessionInfo(runtimeSessionId, { dir: workdir })
       return !!existing
     } catch {
       return false

@@ -52,6 +52,9 @@ interface LongLivedSessionInit {
 
 export class LongLivedSession implements IRuntimeSession {
   readonly sessionId: string
+  get runtimeSessionId(): string {
+    return this.runtimeSession.runtimeSessionId
+  }
   private readonly runtimeSession: IRuntimeSession
   private readonly events: Partial<SessionEvents>
   private _status: SessionStatus = 'idle'

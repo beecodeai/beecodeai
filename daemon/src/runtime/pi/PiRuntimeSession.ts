@@ -36,6 +36,7 @@ interface QueueEntry {
 
 export class PiRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
+  readonly runtimeSessionId: string
   readonly pid: number
   private readonly rpcClient: PiRpcClient
   private readonly modelInfo: PiModelInfo | undefined
@@ -54,8 +55,10 @@ export class PiRuntimeSession implements IRuntimeSession {
     pid: number,
     modelInfo?: PiModelInfo,
     imageGuard?: ImageGuardExtension,
+    runtimeSessionId = sessionId,
   ) {
     this.sessionId = sessionId
+    this.runtimeSessionId = runtimeSessionId
     this.rpcClient = rpcClient
     this.pid = pid
     this.modelInfo = modelInfo

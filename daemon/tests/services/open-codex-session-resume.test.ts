@@ -1,9 +1,7 @@
 /**
  * openCodexSession resume/new 决策 — 集成测试
  *
- * 验证 canResume 信号到 extSessionId 决策和持久化的完整链路：
- *  - canResume=true → extSessionId 复用旧 threadId，不持久化
- *  - canResume=false → 不传 extSessionId，新建后持久化新 threadId
+ * 验证 canResume 信号到 runtimeSessionId 决策和持久化的完整链路。
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -199,7 +197,7 @@ describe('openCodexSession: canResume 信号驱动 extSessionId 和持久化决�
     // runtimeSession: 带 threadId（模拟新建 session 返回）
     mockRuntimeCreateSession.mockResolvedValue({
       sessionId: 's-codex',
-      threadId: 'thread_new_123',
+      runtimeSessionId: 'thread_new_123',
       messages: (async function* () {
         // 不产生消息，让 runner 挂起
         await new Promise(() => {})
@@ -209,23 +207,26 @@ describe('openCodexSession: canResume 信号驱动 extSessionId 和持久化决�
     })
   })
 
-  it('canResume=true 且有旧 runtime_session_id → createSession 收到 extSessionId，不持久化', async () => {
+  it('canResume=true 且有旧 runtime_session_id → createSession 收到并重新持久化该 ID', async () => {
     mockRuntimeCanResume.mockResolvedValue(true)
     mockGetSession.mockReturnValue(makeDbSession({ runtime_session_id: 'thread_old_456' }))
 
     const reg = registry()
     await ensureSessionOpen(reg, 's-codex')
 
-    // createSession 被调用，带 extSessionId
+    // createSession 被调用，带 runtimeSessionId
     expect(mockRuntimeCreateSession).toHaveBeenCalledTimes(1)
     const callOpts = mockRuntimeCreateSession.mock.calls[0][0] as Record<string, unknown>
-    expect(callOpts.extSessionId).toBe('thread_old_456')
+    expect(callOpts.runtimeSessionId).toBe('thread_old_456')
 
-    // updateRuntimeSessionId 未被调用（复用旧 thread，不需要持久化）
-    expect(mockUpdateRuntimeSessionId).not.toHaveBeenCalled()
+    expect(mockUpdateRuntimeSessionId).toHaveBeenCalledWith(
+      expect.anything(),
+      's-codex',
+      'thread_new_123',
+    )
   })
 
-  it('canResume=false（daemon 重启后 thread 已丢）→ 不传 extSessionId，持久化新 threadId', async () => {
+  it('canResume=false（daemon 重启后 thread 已丢）→ 不传 runtimeSessionId，持久化新 threadId', async () => {
     mockRuntimeCanResume.mockResolvedValue(false)
     // DB 仍有旧的 runtime_session_id（stale）
     mockGetSession.mockReturnValue(makeDbSession({ runtime_session_id: 'thread_stale_789' }))
@@ -233,10 +234,10 @@ describe('openCodexSession: canResume 信号驱动 extSessionId 和持久化决�
     const reg = registry()
     await ensureSessionOpen(reg, 's-codex')
 
-    // createSession 被调用，extSessionId 为 undefined（走新建路径）
+    // createSession 被调用，runtimeSessionId 为 undefined（走新建路径）
     expect(mockRuntimeCreateSession).toHaveBeenCalledTimes(1)
     const callOpts = mockRuntimeCreateSession.mock.calls[0][0] as Record<string, unknown>
-    expect(callOpts.extSessionId).toBeUndefined()
+    expect(callOpts.runtimeSessionId).toBeUndefined()
 
     // updateRuntimeSessionId 被调用，持久化新的 Codex thread ID
     expect(mockUpdateRuntimeSessionId).toHaveBeenCalledWith(

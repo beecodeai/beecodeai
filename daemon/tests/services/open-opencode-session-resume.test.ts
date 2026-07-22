@@ -1,9 +1,7 @@
 /**
  * openOpenCodeSession resume/new 决策 — 集成测试
  *
- * 验证 canResume 信号到 extSessionId 决策和持久化的完整链路：
- *  - canResume=true → extSessionId 复用旧 ID，不持久化
- *  - canResume=false → 不传 extSessionId，新建后持久化新 ID
+ * 验证 canResume 信号到 runtimeSessionId 决策和持久化的完整链路。
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -217,7 +215,7 @@ describe('openOpenCodeSession: canResume 信号驱动 extSessionId 和持久化�
     // runtimeSession: 带 opencodeSessionId（模拟新建 session 返回）
     mockRuntimeCreateSession.mockResolvedValue({
       sessionId: 's-opencode',
-      opencodeSessionId: 'ses_new_123',
+      runtimeSessionId: 'ses_new_123',
       messages: (async function* () {
         // 不产生消息，让 runner 挂起
         await new Promise(() => {})
@@ -227,23 +225,26 @@ describe('openOpenCodeSession: canResume 信号驱动 extSessionId 和持久化�
     })
   })
 
-  it('canResume=true 且有旧 runtime_session_id → createSession 收到 extSessionId，不持久化', async () => {
+  it('canResume=true 且有旧 runtime_session_id → createSession 收到并重新持久化该 ID', async () => {
     mockRuntimeCanResume.mockResolvedValue(true)
     mockGetSession.mockReturnValue(makeDbSession({ runtime_session_id: 'ses_old_456' }))
 
     const reg = registry()
     await ensureSessionOpen(reg, 's-opencode')
 
-    // createSession 被调用，带 extSessionId
+    // createSession 被调用，带 runtimeSessionId
     expect(mockRuntimeCreateSession).toHaveBeenCalledTimes(1)
     const callOpts = mockRuntimeCreateSession.mock.calls[0][0] as Record<string, unknown>
-    expect(callOpts.extSessionId).toBe('ses_old_456')
+    expect(callOpts.runtimeSessionId).toBe('ses_old_456')
 
-    // updateRuntimeSessionId 未被调用（复用旧 session，不需要持久化）
-    expect(mockUpdateRuntimeSessionId).not.toHaveBeenCalled()
+    expect(mockUpdateRuntimeSessionId).toHaveBeenCalledWith(
+      expect.anything(),
+      's-opencode',
+      'ses_new_123',
+    )
   })
 
-  it('canResume=false（daemon 重启后 server 丢失 session）→ 不传 extSessionId，持久化新 ID', async () => {
+  it('canResume=false（daemon 重启后 server 丢失 session）→ 不传 runtimeSessionId，持久化新 ID', async () => {
     mockRuntimeCanResume.mockResolvedValue(false)
     // DB 仍有旧的 runtime_session_id（stale）
     mockGetSession.mockReturnValue(makeDbSession({ runtime_session_id: 'ses_stale_789' }))
@@ -251,10 +252,10 @@ describe('openOpenCodeSession: canResume 信号驱动 extSessionId 和持久化�
     const reg = registry()
     await ensureSessionOpen(reg, 's-opencode')
 
-    // createSession 被调用，extSessionId 为 undefined（走新建路径）
+    // createSession 被调用，runtimeSessionId 为 undefined（走新建路径）
     expect(mockRuntimeCreateSession).toHaveBeenCalledTimes(1)
     const callOpts = mockRuntimeCreateSession.mock.calls[0][0] as Record<string, unknown>
-    expect(callOpts.extSessionId).toBeUndefined()
+    expect(callOpts.runtimeSessionId).toBeUndefined()
 
     // updateRuntimeSessionId 被调用，持久化新的 opencode session ID
     expect(mockUpdateRuntimeSessionId).toHaveBeenCalledWith(

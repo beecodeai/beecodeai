@@ -1,7 +1,7 @@
 /**
  * OpenCodeRuntime 单元测试 — canResume
  *
- * canResume 改为纯 DB 判断：runtime_session_id 非空且 ended_reason != 'abandoned'。
+ * canResume 直接消费已从 DB 读取的 runtime session ID。
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,37 +25,15 @@ describe('OpenCodeRuntime.canResume', () => {
     vi.clearAllMocks()
   })
 
-  it('runtime_session_id 非空且 ended_reason 非 abandoned → true', async () => {
-    mockGetSession.mockReturnValue({
-      runtime_session_id: 'ses_abc',
-      ended_reason: null,
-    })
+  it('runtime_session_id 非空 → true', async () => {
     const runtime = new OpenCodeRuntime()
-    const result = await runtime.canResume('daemon-s1', '/tmp/work')
+    const result = await runtime.canResume('ses_abc', '/tmp/work')
     expect(result).toBe(true)
   })
 
-  it('DB 中无 runtime_session_id → false', async () => {
-    mockGetSession.mockReturnValue({ runtime_session_id: null })
+  it('runtime_session_id 为空 → false', async () => {
     const runtime = new OpenCodeRuntime()
-    const result = await runtime.canResume('daemon-s1', '/tmp/work')
-    expect(result).toBe(false)
-  })
-
-  it('sessionRow 不存在 → false', async () => {
-    mockGetSession.mockReturnValue(undefined)
-    const runtime = new OpenCodeRuntime()
-    const result = await runtime.canResume('daemon-s1', '/tmp/work')
-    expect(result).toBe(false)
-  })
-
-  it('ended_reason 为 abandoned → false', async () => {
-    mockGetSession.mockReturnValue({
-      runtime_session_id: 'ses_abc',
-      ended_reason: 'abandoned',
-    })
-    const runtime = new OpenCodeRuntime()
-    const result = await runtime.canResume('daemon-s1', '/tmp/work')
+    const result = await runtime.canResume('', '/tmp/work')
     expect(result).toBe(false)
   })
 })

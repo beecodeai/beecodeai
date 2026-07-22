@@ -103,6 +103,7 @@ export interface KimiSessionInit {
 
 export class KimiCodeRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
+  readonly runtimeSessionId: string
   private readonly harness: KimiHarness
   private readonly session: KimiSession
   private readonly systemPrompt?: string
@@ -117,6 +118,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
   constructor(init: KimiSessionInit) {
     super()
     this.sessionId = init.sessionId
+    this.runtimeSessionId = init.sessionId
     this.harness = init.harness
     this.session = init.session
     this.systemPrompt = init.systemPrompt

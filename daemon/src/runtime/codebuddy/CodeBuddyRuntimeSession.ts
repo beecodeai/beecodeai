@@ -51,6 +51,9 @@ type TurnMode = 'new' | 'resume'
 
 export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
+  get runtimeSessionId(): string {
+    return this.codebuddySessionId
+  }
   /** CodeBuddy 服务端 session ID，供调用方持久化到 runtime_session_id。
    *  fallback 到新 session 后可被更新为真实生效的 id。 */
   codebuddySessionId: string

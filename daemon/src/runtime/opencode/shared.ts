@@ -7,8 +7,6 @@
  * - mimo/kilo: V1 bridge（保留当前行为，临时兼容）
  */
 
-import { getDatabase } from '../../db/database'
-import { getSession } from '../../db/sessions'
 import { resolveProviderModelInfo } from '../../services/model-utils'
 import {
   buildOpencodeProviderFromEnv,
@@ -22,16 +20,8 @@ import { buildSystemPrompt } from '../../services/system-prompt'
 import type { IRuntimeSession, RuntimeSessionOptions } from '../interface'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
 
-export async function canResumeOpencodeSession(daemonSessionId: string): Promise<boolean> {
-  try {
-    const db = getDatabase()
-    const sessionRow = getSession(db, daemonSessionId)
-    if (!sessionRow?.runtime_session_id) return false
-    if (sessionRow.ended_reason === 'abandoned') return false
-    return true
-  } catch {
-    return false
-  }
+export async function canResumeOpencodeSession(runtimeSessionId: string): Promise<boolean> {
+  return runtimeSessionId.length > 0
 }
 
 export async function createOpencodeCompatibleSession(
@@ -84,7 +74,7 @@ export async function createOpencodeCompatibleSession(
       const client = createOpencodeClient({ baseUrl: server.url, directory: options.workdir })
       const info = resolveProviderModelInfo(options.providerEnv)
       const session = await client.v2.session.create({
-        ...(options.extSessionId ? { id: options.extSessionId } : {}),
+        ...(options.runtimeSessionId ? { id: options.runtimeSessionId } : {}),
         agent: getV2AgentName(providerID),
         model: info ? { id: info.modelID, providerID } : undefined,
         location: { directory: options.workdir },
@@ -102,8 +92,8 @@ export async function createOpencodeCompatibleSession(
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
     const client = createOpencodeClient({ baseUrl: server.url, directory: options.workdir })
     let opencodeSessionId: string
-    if (options.extSessionId) {
-      opencodeSessionId = options.extSessionId
+    if (options.runtimeSessionId) {
+      opencodeSessionId = options.runtimeSessionId
     } else {
       const session = await client.session.create({
         body: { title: `BeeCodeAI Session ${options.sessionId}` },

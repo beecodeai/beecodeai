@@ -9,7 +9,8 @@
  * （批量合并/自回声过滤/水位延迟提交/首批 buildFirstPrompt）。
  */
 
-import type { getDatabase } from '../db/database'
+import type { DrizzleDb } from '../db/database'
+import { updateRuntimeSessionId } from '../db/sessions'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { ScopedRuntimeSession } from '../resources/scoped-session'
 import type { IRuntimeSession } from '../runtime/interface'
@@ -32,20 +33,14 @@ export interface RuntimeSessionCreateOpts {
   turnQueue: TurnQueue<QueuedTaskEvent>
   runtimeType: string
   isResume: boolean
-}
-
-export interface ExtSessionConfig {
-  resolveExtSessionId: (sessionId: string) => string | undefined
-  persistExtSessionId: (sessionId: string, runtimeSession: IRuntimeSession) => void
+  runtimeSessionId: string | undefined
+  db: DrizzleDb
 }
 
 /**
  * 创建 Runtime Session 并打开 registry entry，启动 prompt driver 循环。
  */
-export async function createRuntimeSession(
-  opts: RuntimeSessionCreateOpts,
-  extConfig?: ExtSessionConfig,
-): Promise<void> {
+export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Promise<void> {
   const {
     registry,
     sessionId,
@@ -58,17 +53,13 @@ export async function createRuntimeSession(
     turnQueue,
     runtimeType,
     isResume,
+    runtimeSessionId,
+    db,
   } = opts
 
   const runtimeManager: RuntimeManager = getRuntimeManager()
   const runtime = runtimeManager.getRuntime(runtimeType)
   if (!runtime) throw new Error(`Runtime "${runtimeType}" not registered in RuntimeManager`)
-
-  const extSessionId = extConfig
-    ? isResume
-      ? extConfig.resolveExtSessionId(sessionId) || undefined
-      : undefined
-    : undefined
 
   const resourceGuard = getResourceGuard()
   const resourceScope = await resourceGuard.createScope(sessionId)
@@ -84,7 +75,7 @@ export async function createRuntimeSession(
       providerEnv,
       isResume,
       resourceScope,
-      ...(extSessionId ? { extSessionId } : {}),
+      ...(runtimeSessionId ? { runtimeSessionId } : {}),
     })
   } catch (error) {
     try {
@@ -105,7 +96,7 @@ export async function createRuntimeSession(
     resourceGuard.unregisterScope(sid)
   })
 
-  if (extConfig && !extSessionId) extConfig.persistExtSessionId(sessionId, runtimeSession)
+  updateRuntimeSessionId(db, sessionId, runtimeSession.runtimeSessionId)
 
   registry.openSession({
     sessionId,
@@ -208,11 +199,12 @@ export function startPromptDriver(
  * 按 runtime 类型返回 SDK 真实 resume 信号。
  */
 export async function computeSdkResume(
-  _db: ReturnType<typeof getDatabase>,
-  sessionId: string,
+  runtimeSessionId: string | null,
   workdir: string,
   runtimeType: string,
+  taskId?: string,
 ): Promise<boolean> {
+  if (!runtimeSessionId) return false
   const runtime = getRuntimeManager().getRuntime(runtimeType)
-  return runtime?.canResume ? runtime.canResume(sessionId, workdir) : false
+  return runtime?.canResume ? runtime.canResume(runtimeSessionId, workdir, taskId) : false
 }

@@ -110,7 +110,10 @@ export class KimiCodeRuntime implements IRuntime {
     let session: unknown
     if (opts.isResume) {
       try {
-        session = await harness.resumeSession({ id: opts.sessionId, kaos: sessionKaos })
+        session = await harness.resumeSession({
+          id: opts.runtimeSessionId ?? opts.sessionId,
+          kaos: sessionKaos,
+        })
       } catch (err) {
         console.warn(
           `KimiCodeRuntime: resumeSession failed (sessionId=${opts.sessionId}), ` +
@@ -118,7 +121,7 @@ export class KimiCodeRuntime implements IRuntime {
           err,
         )
         session = await harness.createSession({
-          id: opts.sessionId, // daemon sessionId = Kimi session id（canResume 对齐）
+          id: opts.runtimeSessionId ?? opts.sessionId,
           workDir: opts.workdir,
           permission: 'yolo',
           kaos: sessionKaos,
@@ -126,7 +129,7 @@ export class KimiCodeRuntime implements IRuntime {
       }
     } else {
       session = await harness.createSession({
-        id: opts.sessionId, // daemon sessionId = Kimi session id（canResume 对齐）
+        id: opts.runtimeSessionId ?? opts.sessionId,
         workDir: opts.workdir,
         permission: 'yolo',
         kaos: sessionKaos,
@@ -157,7 +160,7 @@ export class KimiCodeRuntime implements IRuntime {
     }
   }
 
-  async canResume(sessionId: string, workdir: string): Promise<boolean> {
+  async canResume(runtimeSessionId: string, workdir: string): Promise<boolean> {
     try {
       const { createKimiHarness } = await import('@botiverse/kimi-code-sdk')
       const harness = createKimiHarness({})
@@ -168,7 +171,7 @@ export class KimiCodeRuntime implements IRuntime {
         id: string
       }>
       await harness.close()
-      return sessions.some((s) => s.id === sessionId)
+      return sessions.some((s) => s.id === runtimeSessionId)
     } catch {
       return false
     }

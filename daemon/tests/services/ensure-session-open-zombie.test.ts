@@ -23,6 +23,7 @@ vi.mock('../../src/db/sessions', () => ({
   closeSession: mockCloseSession,
   getLastConsumedEventId: mockGetLastConsumedEventId,
   updateConsumedEventId: mockUpdateConsumedEventId,
+  updateRuntimeSessionId: vi.fn(),
   openSession: vi.fn(),
 }))
 
@@ -85,6 +86,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
 // Runtime manager — getRuntime 返回 mock runtime（不再通过 new ClaudeRuntime()）
 const mockClaudeSession = {
   sessionId: 's-zombie',
+  runtimeSessionId: 's-zombie',
   messages: async function* () {
     await new Promise(() => {}) // 永不结束
   } as unknown as () => AsyncIterable<unknown>,

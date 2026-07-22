@@ -16,12 +16,14 @@ const rpcMock = {
   abort: vi.fn().mockResolvedValue(undefined),
   process: { pid: 12345 as number | null },
 }
+const mockListSessions = vi.fn()
 
 vi.mock('@earendil-works/pi-coding-agent', () => ({
   RpcClient: vi.fn(function (this: Record<string, unknown>, opts: Record<string, unknown>) {
     rpcOpts = opts
     Object.assign(this, rpcMock)
   }),
+  SessionManager: { list: mockListSessions },
 }))
 
 vi.mock('../../../src/services/model-utils.js', () => ({
@@ -74,6 +76,7 @@ describe('PiRuntime', () => {
     rpcMock.prompt = vi.fn().mockResolvedValue(undefined)
     rpcMock.abort = vi.fn().mockResolvedValue(undefined)
     rpcMock.process = { pid: 12345 }
+    mockListSessions.mockReset()
   })
 
   it('id + name + capabilities', () => {
@@ -92,7 +95,10 @@ describe('PiRuntime', () => {
       await new PiRuntime().createSession(makeOptions())
       expect(rpcOpts!.provider).toBe('deepseek')
       expect(rpcOpts!.model).toBe('deepseek-v4-pro')
-      expect(rpcOpts!.args).toContain('--no-session')
+      expect(rpcOpts!.args).not.toContain('--no-session')
+      expect(rpcOpts!.args).toEqual(
+        expect.arrayContaining(['--session-id', 'ses-001', '--session-dir']),
+      )
     })
 
     it('OPENAI_API_KEY + deepseek model → deepseek provider', async () => {
@@ -177,6 +183,25 @@ describe('PiRuntime', () => {
     it('pid null → throw', async () => {
       rpcMock.process = null as unknown as { pid: number | null }
       await expect(new PiRuntime().createSession(makeOptions())).rejects.toThrow('no pid')
+    })
+  })
+
+  describe('canResume', () => {
+    it('在同一 task 私有目录中精确匹配 runtime session ID', async () => {
+      mockListSessions.mockResolvedValue([{ id: 'pi-existing' }, { id: 'pi-other' }])
+
+      await expect(new PiRuntime().canResume('pi-existing', '/work', 'task-1')).resolves.toBe(true)
+
+      expect(mockListSessions).toHaveBeenCalledWith(
+        '/work',
+        expect.stringMatching(/tasks\/task-1\/sessions\/pi$/),
+      )
+    })
+
+    it('目标 ID 不存在时不恢复', async () => {
+      mockListSessions.mockResolvedValue([{ id: 'pi-other' }])
+
+      await expect(new PiRuntime().canResume('pi-missing', '/work', 'task-1')).resolves.toBe(false)
     })
   })
 })
