@@ -48,6 +48,8 @@ function makeRepo(overrides: Partial<RepoRow> = {}): RepoRow {
     subdirectory: null,
     local_path: null,
     allow_init_script: false,
+    init_sh: null,
+    workdir_cache_json: null,
     credential_ids: [],
     created_at: 0,
     updated_at: 0,
@@ -83,6 +85,30 @@ describe('handleRepoList', () => {
     const result = await handleRepoList(makeCtx(), {})
     expect(result).toHaveLength(2)
     expect(result.map((r) => r.id)).toEqual(['r1', 'r2'])
+  })
+
+  it('returns setup sources without exposing setup bodies', async () => {
+    vi.mocked(listRepos).mockReturnValue([
+      makeRepo({ id: 'db', init_sh: 'echo init', workdir_cache_json: '{"version":1}' }),
+      makeRepo({ id: 'repo-file' }),
+    ])
+
+    const result = await handleRepoList(makeCtx(), {})
+
+    expect(result).toEqual([
+      expect.objectContaining({
+        id: 'db',
+        init_source: 'database',
+        workdir_cache_source: 'database',
+      }),
+      expect.objectContaining({
+        id: 'repo-file',
+        init_source: 'repo_file',
+        workdir_cache_source: 'repo_file',
+      }),
+    ])
+    expect(result[0]).not.toHaveProperty('init_sh')
+    expect(result[0]).not.toHaveProperty('workdir_cache_json')
   })
 })
 
@@ -126,6 +152,41 @@ describe('handleRepoCreate', () => {
     const r = (await handleRepoCreate(makeCtx(), { id: 'r1', description: 'Test repo' })) as RepoRow
     expect(r.id).toBe('r1')
     expect(r.description).toBe('Test repo')
+  })
+
+  it('accepts setup file bodies and returns them from detail', async () => {
+    vi.mocked(createRepo).mockReturnValue(
+      makeRepo({
+        id: 'r1',
+        init_sh: 'echo init',
+        workdir_cache_json: '{"version":1,"entries":[]}',
+      }),
+    )
+
+    const result = await handleRepoCreate(makeCtx(), {
+      id: 'r1',
+      init_sh: 'echo init',
+      workdir_cache_json: '{"version":1,"entries":[]}',
+    })
+
+    expect(result).toMatchObject({
+      init_sh: 'echo init',
+      workdir_cache_json: '{"version":1,"entries":[]}',
+    })
+  })
+
+  it('rejects invalid workdir cache JSON at the API boundary', async () => {
+    await expect(
+      handleRepoCreate(makeCtx(), { id: 'r1', workdir_cache_json: '{invalid' }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+    expect(createRepo).not.toHaveBeenCalled()
+  })
+
+  it('rejects an empty DB init_sh override', async () => {
+    await expect(handleRepoCreate(makeCtx(), { id: 'r1', init_sh: '  ' })).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+    expect(createRepo).not.toHaveBeenCalled()
   })
 
   it('rejects ext:: git_url (RCE prevention)', async () => {

@@ -2,6 +2,12 @@
 
 Workdir Cache 是本机的 workdir 加速层：仓库声明哪些准备命令可以生成可复用目录，daemon 在新 task workdir 创建时优先从 cache 复制这些目录。默认启用，可通过 `BEECODEAI_WORKDIR_CACHE_ENABLED=0|false|off|no` 关闭；该开关不改变 `BEECODEAI_ENV` 的数据目录语义。生产迁移处理见 [Workdir Cache 生产迁移说明](./workdir-cache-migration.md)。
 
+## Repo 对象配置来源
+
+`Repo` 可以直接在数据库字段 `workdir_cache_json` 中保存完整配置原文。字段为 `NULL` 时读取仓库内 `.beecodeai/workdir-cache.json`；字段为字符串时只解析并使用该字符串，不与仓库文件合并。`Repo.init_sh` 对 `.beecodeai/init.sh` 采用相同的独立来源规则。两个字段可分别选择来源。
+
+`allow_init_script` 是两类受信任 setup 命令的统一执行开关；关闭时即使 Repo 字段或仓库文件存在，也不会执行 init/cache。Repo 配置更新只影响后续新 workdir，不重跑已有 session。Repo API 的 list 只返回来源状态，详情接口才返回正文。
+
 它不是跨机器构建缓存，也不隔离用户环境。daemon 只缓存仓库显式声明的输入与输出；未声明的用户全局配置、环境变量和工具链状态按“本机稳定、受信任前提”处理。
 
 ## v1 schema 示例

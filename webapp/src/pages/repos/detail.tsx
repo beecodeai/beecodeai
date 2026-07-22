@@ -15,12 +15,13 @@ import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { useRepoStore } from '@/services/repo-store'
 import { RepoCredentialField } from './repo-credential-field'
+import { RepoSetupField } from './repo-setup-fields'
 import { sameArray, useRepoCredentials } from './use-repo-credentials'
 
 export function RepoDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { repos, updateRepo, removeRepo, fetchRepos } = useRepoStore()
+  const { repos, updateRepo, removeRepo, fetchRepo } = useRepoStore()
   const repo = repos.find((r) => r.id === id)
 
   const [description, setDescription] = useState(() => repo?.description ?? '')
@@ -29,6 +30,14 @@ export function RepoDetail() {
   const [subdirectory, setSubdirectory] = useState(() => repo?.subdirectory ?? '')
   const [localPath, setLocalPath] = useState(() => repo?.localPath ?? '')
   const [allowInitScript, setAllowInitScript] = useState(() => repo?.allowInitScript ?? false)
+  const [initSource, setInitSource] = useState<'repo_file' | 'database'>(
+    () => repo?.initSource ?? 'repo_file',
+  )
+  const [initSh, setInitSh] = useState(() => repo?.initSh ?? '')
+  const [workdirCacheSource, setWorkdirCacheSource] = useState<'repo_file' | 'database'>(
+    () => repo?.workdirCacheSource ?? 'repo_file',
+  )
+  const [workdirCacheJson, setWorkdirCacheJson] = useState(() => repo?.workdirCacheJson ?? '')
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -37,8 +46,8 @@ export function RepoDetail() {
   const dsPicker = useRepoCredentials(repo?.credentialIds ?? [])
 
   useEffect(() => {
-    fetchRepos()
-  }, [fetchRepos])
+    if (id) fetchRepo(id).catch(() => undefined)
+  }, [fetchRepo, id])
 
   useEffect(() => {
     if (repo) {
@@ -48,6 +57,10 @@ export function RepoDetail() {
       setSubdirectory(repo.subdirectory ?? '')
       setLocalPath(repo.localPath ?? '')
       setAllowInitScript(repo.allowInitScript ?? false)
+      setInitSource(repo.initSource)
+      setInitSh(repo.initSh ?? '')
+      setWorkdirCacheSource(repo.workdirCacheSource)
+      setWorkdirCacheJson(repo.workdirCacheJson ?? '')
       dsPicker.setCredentialIds(repo.credentialIds ?? [])
     }
   }, [repo, dsPicker.setCredentialIds])
@@ -90,6 +103,8 @@ export function RepoDetail() {
             branch: branch || undefined,
             subdirectory: subdirectory || null,
             allowInitScript,
+            initSh: initSource === 'database' ? initSh : null,
+            workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
             credentialIds: dsPicker.credentialIds,
           },
     )
@@ -132,6 +147,10 @@ export function RepoDetail() {
       branch !== repo.branch ||
       subdirectory !== (repo.subdirectory ?? '') ||
       allowInitScript !== (repo.allowInitScript ?? false) ||
+      initSource !== repo.initSource ||
+      (initSource === 'database' && initSh !== (repo.initSh ?? '')) ||
+      workdirCacheSource !== repo.workdirCacheSource ||
+      (workdirCacheSource === 'database' && workdirCacheJson !== (repo.workdirCacheJson ?? '')) ||
       !sameArray(dsPicker.credentialIds, repo.credentialIds ?? [])
 
   return (
@@ -219,9 +238,9 @@ export function RepoDetail() {
               <FormField label="初始化脚本">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm">允许执行 .beecodeai/init.sh</p>
+                    <p className="text-sm">允许执行 Repo setup（init/cache）</p>
                     <p className="text-xs text-muted-foreground">
-                      开启后仓库中的初始化脚本将自动执行
+                      开启后会执行所选来源的初始化脚本和 Workdir Cache 命令
                     </p>
                   </div>
                   <button
@@ -241,6 +260,22 @@ export function RepoDetail() {
                   </button>
                 </div>
               </FormField>
+              <RepoSetupField
+                label="init.sh 来源"
+                filePath=".beecodeai/init.sh"
+                source={initSource}
+                value={initSh}
+                onSourceChange={setInitSource}
+                onValueChange={setInitSh}
+              />
+              <RepoSetupField
+                label="Workdir Cache 来源"
+                filePath=".beecodeai/workdir-cache.json"
+                source={workdirCacheSource}
+                value={workdirCacheJson}
+                onSourceChange={setWorkdirCacheSource}
+                onValueChange={setWorkdirCacheJson}
+              />
             </>
           )}
 

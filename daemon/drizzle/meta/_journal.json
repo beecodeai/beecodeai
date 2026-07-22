@@ -232,6 +232,13 @@
       "when": 1784360379329,
       "tag": "0032_condemned_meggan",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1784679333976,
+      "tag": "0033_early_killraven",
+      "breakpoints": true
     }
   ]
 }

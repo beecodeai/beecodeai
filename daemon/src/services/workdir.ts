@@ -6,7 +6,7 @@
  * 支持两种 Repo 类型：git（Git 仓库克隆）和 local_path（固定本地路径）。
  */
 
-import { exec } from 'node:child_process'
+import { exec, execFile } from 'node:child_process'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -20,6 +20,7 @@ import { taskWorkdir } from './task-paths'
 import { ensureTaskSubvolume } from './task-subvolume'
 
 const execAsync = promisify(exec)
+const runFileAsync = promisify(execFile)
 
 /**
  * 展开路径中的 ~ 符号为用户 home 目录。
@@ -76,7 +77,13 @@ async function getWorkdirRemoteUrl(workdir: string): Promise<string | null> {
  */
 export async function cloneRepo(
   workdir: string,
-  repo: { id: string; git_url: string | null; branch: string; allow_init_script?: boolean },
+  repo: {
+    id: string
+    git_url: string | null
+    branch: string
+    allow_init_script?: boolean
+    workdir_cache_json?: string | null
+  },
 ): Promise<string | null> {
   if (!repo.git_url) return null
 
@@ -109,6 +116,7 @@ export async function cloneRepo(
       repo.git_url,
       repo.branch,
       repo.allow_init_script ?? false,
+      repo.workdir_cache_json,
     )
     if (warning) {
       console.warn(`[workdir] Clone warning for ${repo.git_url}: ${warning}`)
@@ -137,6 +145,7 @@ export async function runInitScript(
   agentId: string,
   taskId: string,
   allowInitScript: boolean,
+  initSh?: string | null,
 ): Promise<string | null> {
   // 安全控制：默认不允许执行 init.sh，需显式 opt-in
   if (!allowInitScript) {
@@ -144,20 +153,26 @@ export async function runInitScript(
   }
 
   const scriptPath = join(workdir, '.beecodeai', 'init.sh')
+  const dbScript = initSh !== null && initSh !== undefined ? initSh : null
 
-  if (!existsSync(scriptPath)) return null
+  if (dbScript === null && !existsSync(scriptPath)) return null
 
   try {
-    await execAsync('./.beecodeai/init.sh', {
-      cwd: workdir,
-      timeout: 120_000,
-      env: {
-        ...process.env,
-        BEECODEAI_AGENT_ID: agentId,
-        BEECODEAI_TASK_ID: taskId,
-        PATH: `${BIN_DIR}:${process.env.PATH}`,
-      },
-    })
+    const env = {
+      ...process.env,
+      BEECODEAI_AGENT_ID: agentId,
+      BEECODEAI_TASK_ID: taskId,
+      PATH: `${BIN_DIR}:${process.env.PATH}`,
+    }
+    if (dbScript !== null) {
+      await runFileAsync(
+        '/usr/bin/bash',
+        ['--noprofile', '--norc', '-euo', 'pipefail', '-c', dbScript, './.beecodeai/init.sh'],
+        { cwd: workdir, timeout: 120_000, env },
+      )
+    } else {
+      await execAsync('./.beecodeai/init.sh', { cwd: workdir, timeout: 120_000, env })
+    }
     return null
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -176,7 +191,14 @@ export async function runInitScript(
  */
 export async function prepareWorkdirForAgent(
   workdir: string,
-  repo: { id: string; git_url: string | null; branch: string; allow_init_script?: boolean },
+  repo: {
+    id: string
+    git_url: string | null
+    branch: string
+    allow_init_script?: boolean
+    init_sh?: string | null
+    workdir_cache_json?: string | null
+  },
   agentId: string,
   taskId: string,
 ): Promise<string[]> {
@@ -186,7 +208,13 @@ export async function prepareWorkdirForAgent(
   if (cloneError) errors.push(cloneError)
   // 克隆成功（workdir 有 .git）就跑 init，即使 cache 更新失败（warning）
   if (existsSync(join(workdir, '.git'))) {
-    const initError = await runInitScript(workdir, agentId, taskId, repo.allow_init_script ?? false)
+    const initError = await runInitScript(
+      workdir,
+      agentId,
+      taskId,
+      repo.allow_init_script ?? false,
+      repo.init_sh,
+    )
     if (initError) errors.push(initError)
   }
 

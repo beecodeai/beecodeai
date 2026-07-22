@@ -19,6 +19,8 @@ export const RepoRowSchema = z.object({
   local_path: z.string().nullable(),
   /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
   allow_init_script: z.boolean(),
+  init_sh: z.string().nullable(),
+  workdir_cache_json: z.string().nullable(),
   /** 关联的凭据 ID 列表 */
   credential_ids: z.array(z.string()),
   created_at: z.number(),
@@ -26,3 +28,13 @@ export const RepoRowSchema = z.object({
 })
 
 export type RepoRowOut = z.infer<typeof RepoRowSchema>
+
+export const RepoListRowSchema = RepoRowSchema.omit({
+  init_sh: true,
+  workdir_cache_json: true,
+}).extend({
+  init_source: z.enum(['repo_file', 'database']),
+  workdir_cache_source: z.enum(['repo_file', 'database']),
+})
+
+export type RepoListRowOut = z.infer<typeof RepoListRowSchema>

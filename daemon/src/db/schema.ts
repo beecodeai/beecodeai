@@ -38,6 +38,10 @@ export const repos = sqliteTable(
     localPath: text('local_path'),
     /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
     allowInitScript: integer('allow_init_script').notNull().default(0),
+    /** Repo 配置的 init.sh 原文；null 表示使用仓库内 .beecodeai/init.sh */
+    initSh: text('init_sh'),
+    /** Repo 配置的 workdir-cache.json 原文；null 表示使用仓库内文件 */
+    workdirCacheJson: text('workdir_cache_json'),
     /** 关联的凭据 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
     credentialIds: text('credential_ids').notNull().default('[]'),
     createdAt: integer('created_at').notNull(),

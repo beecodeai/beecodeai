@@ -16,6 +16,7 @@ import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { useRepoStore } from '@/services/repo-store'
 import { validateSlug } from '@/utils/validation'
 import { RepoCredentialField } from './repo-credential-field'
+import { RepoSetupField } from './repo-setup-fields'
 import { useRepoCredentials } from './use-repo-credentials'
 
 /** 校验 local_path 格式：必须以 / 或 ~ 开头 */
@@ -39,6 +40,12 @@ export function RepoCreate() {
   const [subdirectory, setSubdirectory] = useState('')
   const [localPath, setLocalPath] = useState('')
   const [allowInitScript, setAllowInitScript] = useState(false)
+  const [initSource, setInitSource] = useState<'repo_file' | 'database'>('repo_file')
+  const [initSh, setInitSh] = useState('')
+  const [workdirCacheSource, setWorkdirCacheSource] = useState<'repo_file' | 'database'>(
+    'repo_file',
+  )
+  const [workdirCacheJson, setWorkdirCacheJson] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -95,6 +102,8 @@ export function RepoCreate() {
             branch: branch || undefined,
             subdirectory: subdirectory || null,
             allowInitScript,
+            initSh: initSource === 'database' ? initSh : null,
+            workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
           }
         : {
             ...base,
@@ -213,9 +222,9 @@ export function RepoCreate() {
               <FormField label="初始化脚本">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm">允许执行 .beecodeai/init.sh</p>
+                    <p className="text-sm">允许执行 Repo setup（init/cache）</p>
                     <p className="text-xs text-muted-foreground">
-                      开启后仓库中的初始化脚本将自动执行
+                      开启后会执行所选来源的初始化脚本和 Workdir Cache 命令
                     </p>
                   </div>
                   <button
@@ -235,6 +244,22 @@ export function RepoCreate() {
                   </button>
                 </div>
               </FormField>
+              <RepoSetupField
+                label="init.sh 来源"
+                filePath=".beecodeai/init.sh"
+                source={initSource}
+                value={initSh}
+                onSourceChange={setInitSource}
+                onValueChange={setInitSh}
+              />
+              <RepoSetupField
+                label="Workdir Cache 来源"
+                filePath=".beecodeai/workdir-cache.json"
+                source={workdirCacheSource}
+                value={workdirCacheJson}
+                onSourceChange={setWorkdirCacheSource}
+                onValueChange={setWorkdirCacheJson}
+              />
             </>
           ) : (
             <FormField label="固定路径" required>

@@ -108,6 +108,16 @@ export function loadWorkdirCacheConfig(sourcePath: string): WorkdirCacheConfig |
   return parseWorkdirCacheConfig(readFileSync(configPath, 'utf8'))
 }
 
+export function loadWorkdirCacheConfigFromSource(
+  sourcePath: string,
+  rawConfig: string | null | undefined,
+): WorkdirCacheConfig | null {
+  if (rawConfig !== null && rawConfig !== undefined) {
+    return parseWorkdirCacheConfig(rawConfig)
+  }
+  return loadWorkdirCacheConfig(sourcePath)
+}
+
 export function resolveEntryPath(
   sourcePath: string,
   entry: WorkdirCacheEntry,

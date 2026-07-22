@@ -4,7 +4,7 @@
 
 export type RepoType = 'git' | 'local_path'
 
-export interface RepoResponse {
+interface RepoBase {
   id: string
   repo_type: RepoType
   git_url: string | null
@@ -19,6 +19,16 @@ export interface RepoResponse {
   updated_at: number
 }
 
+export interface RepoListResponse extends RepoBase {
+  init_source: 'repo_file' | 'database'
+  workdir_cache_source: 'repo_file' | 'database'
+}
+
+export interface RepoResponse extends RepoBase {
+  init_sh: string | null
+  workdir_cache_json: string | null
+}
+
 export interface CreateRepoParams {
   id: string
   repo_type?: RepoType
@@ -28,6 +38,8 @@ export interface CreateRepoParams {
   subdirectory?: string | null
   local_path?: string | null
   allow_init_script?: boolean
+  init_sh?: string | null
+  workdir_cache_json?: string | null
   /** 关联的凭据 ID 列表 */
   credential_ids?: string[]
 }
@@ -41,6 +53,8 @@ export interface UpdateRepoParams {
   subdirectory?: string | null
   local_path?: string | null
   allow_init_script?: boolean
+  init_sh?: string | null
+  workdir_cache_json?: string | null
   /** 关联的凭据 ID 列表 */
   credential_ids?: string[]
 }

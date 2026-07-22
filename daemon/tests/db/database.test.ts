@@ -40,10 +40,10 @@ function computeBaselineHash(): string {
   return createHash('sha256').update(sql).digest('hex')
 }
 
-function readLatestMigrationSql(): string {
+function readMigrationSql(tag: string): string {
   const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8'))
-  const migrationTag = journal.entries.at(-1).tag
-  return readFileSync(join(MIGRATIONS_DIR, `${migrationTag}.sql`), 'utf-8')
+  expect(journal.entries.some((entry: { tag: string }) => entry.tag === tag)).toBe(true)
+  return readFileSync(join(MIGRATIONS_DIR, `${tag}.sql`), 'utf-8')
 }
 
 function readTableNames(sqlite: Database.Database): string[] {
@@ -99,8 +99,9 @@ describe('database initialization', () => {
     const rows = sqlite
       .prepare('SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at')
       .all() as Array<{ hash: string; created_at: number }>
-    // 新库有 baseline + 0001~0032 migration = 33 条记录。
-    expect(rows).toHaveLength(33)
+    // 新库有 baseline + 当前 journal 中的全部 migration 记录。
+    const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8'))
+    expect(rows).toHaveLength(journal.entries.length)
     expect(rows[0].hash).toBe(computeBaselineHash())
   })
 
@@ -119,7 +120,7 @@ describe('database initialization', () => {
       .prepare('INSERT INTO tasks (id, data_source_ids) VALUES (?, ?)')
       .run('erp_1', '["erp-prod"]')
 
-    sqlite.exec(readLatestMigrationSql())
+    sqlite.exec(readMigrationSql('0032_condemned_meggan'))
 
     expect(sqlite.prepare('SELECT name FROM credentials WHERE id = ?').get('erp-prod')).toEqual({
       name: 'ERP 生产',

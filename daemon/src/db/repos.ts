@@ -21,6 +21,10 @@ export interface RepoRow {
   local_path: string | null
   /** 是否允许执行 .beecodeai/init.sh 初始化脚本（安全 opt-in，默认关闭） */
   allow_init_script: boolean
+  /** Repo 配置的 init.sh 原文；null 表示使用仓库内文件 */
+  init_sh: string | null
+  /** Repo 配置的 workdir-cache.json 原文；null 表示使用仓库内文件 */
+  workdir_cache_json: string | null
   /** 关联的凭据 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
   credential_ids: string[]
   created_at: number
@@ -37,6 +41,8 @@ type RepoDbRow = {
   subdirectory: string | null
   localPath: string | null
   allowInitScript: number
+  initSh: string | null
+  workdirCacheJson: string | null
   credentialIds: string
   createdAt: number
   updatedAt: number
@@ -67,6 +73,8 @@ function toRepoRow(row: RepoDbRow): RepoRow {
     subdirectory: row.subdirectory ?? null,
     local_path: row.localPath ?? null,
     allow_init_script: row.allowInitScript === 1,
+    init_sh: row.initSh ?? null,
+    workdir_cache_json: row.workdirCacheJson ?? null,
     credential_ids: parseCredentialIds(row.credentialIds),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -82,6 +90,8 @@ interface CreateRepoData {
   subdirectory?: string | null
   local_path?: string | null
   allow_init_script?: boolean
+  init_sh?: string | null
+  workdir_cache_json?: string | null
   /** 关联的凭据 ID 列表 */
   credential_ids?: string[]
 }
@@ -94,6 +104,8 @@ interface UpdateRepoData {
   subdirectory?: string | null
   local_path?: string | null
   allow_init_script?: boolean
+  init_sh?: string | null
+  workdir_cache_json?: string | null
   /** 关联的凭据 ID 列表 */
   credential_ids?: string[]
 }
@@ -120,6 +132,8 @@ export function createRepo(db: DrizzleDb, data: CreateRepoData): RepoRow {
       subdirectory: data.subdirectory ?? null,
       localPath: data.local_path ?? null,
       allowInitScript: data.allow_init_script ? 1 : 0,
+      initSh: data.init_sh ?? null,
+      workdirCacheJson: data.workdir_cache_json ?? null,
       credentialIds: JSON.stringify(data.credential_ids ?? []),
       createdAt: now,
       updatedAt: now,
@@ -142,6 +156,8 @@ export function updateRepo(db: DrizzleDb, id: string, data: UpdateRepoData): Rep
   if (data.subdirectory !== undefined) sets.subdirectory = data.subdirectory
   if (data.local_path !== undefined) sets.localPath = data.local_path
   if (data.allow_init_script !== undefined) sets.allowInitScript = data.allow_init_script ? 1 : 0
+  if (data.init_sh !== undefined) sets.initSh = data.init_sh
+  if (data.workdir_cache_json !== undefined) sets.workdirCacheJson = data.workdir_cache_json
   if (data.credential_ids !== undefined) sets.credentialIds = JSON.stringify(data.credential_ids)
 
   db.update(repos).set(sets).where(eq(repos.id, id)).run()

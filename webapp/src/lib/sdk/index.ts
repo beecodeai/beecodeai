@@ -68,6 +68,7 @@ export type {
   PermissionMode,
   PermissionResult,
   PermissionUpdate,
+  RepoListResponse,
   RepoResponse,
   RewindFilesResult,
   RuntimeListModelsResponse,
