@@ -99,3 +99,28 @@ describe('ClaudeRuntime resourceScope 接入', () => {
     expect(capturedOptions?.resume).toBe('runtime-session-1')
   })
 })
+
+it('rejects an incomplete Anthropic provider before SDK configuration', async () => {
+  await expect(
+    new ClaudeRuntime().createSession({
+      ...baseOpts(),
+      providerEnv: { ANTHROPIC_AUTH_TOKEN: 'secret', ANTHROPIC_MODEL: 'model' },
+    } as never),
+  ).rejects.toThrow('ANTHROPIC_BASE_URL is required')
+})
+
+it.each([
+  ['ANTHROPIC_BASE_URL', { ANTHROPIC_AUTH_TOKEN: 'key', ANTHROPIC_MODEL: 'model' }],
+  [
+    'ANTHROPIC_AUTH_TOKEN',
+    { ANTHROPIC_BASE_URL: 'https://provider.test/v1', ANTHROPIC_MODEL: 'model' },
+  ],
+  [
+    'ANTHROPIC_MODEL',
+    { ANTHROPIC_BASE_URL: 'https://provider.test/v1', ANTHROPIC_AUTH_TOKEN: 'key' },
+  ],
+])('reports the actual missing Anthropic key: %s', async (missingKey, providerEnv) => {
+  await expect(
+    new ClaudeRuntime().createSession({ ...baseOpts(), providerEnv } as never),
+  ).rejects.toThrow(`${missingKey} is required`)
+})

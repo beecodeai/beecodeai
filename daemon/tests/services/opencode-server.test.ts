@@ -60,13 +60,13 @@ describe('buildOpencodeProviderFromEnv', () => {
     })
   })
 
-  it('Anthropic 无 baseURL → 使用默认值', () => {
+  it('Anthropic 无 baseURL → 不构造 provider', () => {
     const result = buildOpencodeProviderFromEnv('p2', {
       ANTHROPIC_AUTH_TOKEN: 'sk-test',
       ANTHROPIC_MODEL: 'model[1m]',
     })
 
-    expect(result?.baseURL).toBe('https://api.anthropic.com')
+    expect(result).toBeUndefined()
   })
 
   it('OpenAI env → 返回单 provider 配置', () => {
@@ -85,20 +85,22 @@ describe('buildOpencodeProviderFromEnv', () => {
     })
   })
 
-  it('OpenAI 无 baseURL → 使用默认值', () => {
+  it('OpenAI 无 baseURL → 不构造 provider', () => {
     const result = buildOpencodeProviderFromEnv('p4', {
       OPENAI_API_KEY: 'sk-openai',
       OPENAI_MODEL: 'model',
     })
 
-    expect(result?.baseURL).toBe('https://api.openai.com/v1')
+    expect(result).toBeUndefined()
   })
 
   it('Anthropic 优先于 OpenAI', () => {
     const result = buildOpencodeProviderFromEnv('p5', {
       ANTHROPIC_AUTH_TOKEN: 'anthro-key',
+      ANTHROPIC_BASE_URL: 'https://anthropic.test/v1',
       ANTHROPIC_MODEL: 'anthro-model[1m]',
       OPENAI_API_KEY: 'openai-key',
+      OPENAI_BASE_URL: 'https://openai.test/v1',
       OPENAI_MODEL: 'openai-model',
     })
 

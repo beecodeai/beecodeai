@@ -22,6 +22,19 @@ import {
 import { InputInbox } from '../shared/input-inbox'
 import { QwenCodeRuntimeSession } from './QwenCodeRuntimeSession'
 
+function assertCompleteProtocolConfig(env: Record<string, string>): void {
+  const protocols = [
+    ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL'],
+    ['OPENAI_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_MODEL'],
+  ] as const
+  for (const keys of protocols) {
+    const values = keys.map((key) => env[key])
+    if (!values.some(Boolean)) continue
+    const missingKey = keys.find((key) => !env[key]?.trim())
+    if (missingKey) throw new Error(`${missingKey} is required for configured provider`)
+  }
+}
+
 export class QwenCodeRuntime implements IRuntime {
   readonly id = 'qwencode'
   readonly name = 'Qwen Code'
@@ -43,6 +56,7 @@ export class QwenCodeRuntime implements IRuntime {
   }
 
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
+    assertCompleteProtocolConfig(options.providerEnv)
     // 1. 复用共享函数解析 provider（与 OpenCode/Codex 一致）
     const info = resolveProviderModelInfo(options.providerEnv)
     const authType = info?.format === 'anthropic' ? 'anthropic' : 'openai'

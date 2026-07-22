@@ -26,10 +26,12 @@ import {
   ProviderDeleteParamsSchema,
   ProviderGetParamsSchema,
   ProviderListParamsSchema,
+  ProviderSelfTestParamsSchema,
   ProviderSyncParamsSchema,
   ProviderUpdateParamsSchema,
 } from '../schemas/wire-inbound/model-provider'
 import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
+import { selfTestModelProvider } from '../services/model-provider-self-test'
 
 const CCC_PATH_ENV = 'BEECODEAI_CCC_JSON_PATH'
 
@@ -141,4 +143,12 @@ export const handleModelProviderSync: RpcHandler = async (_ctx, rawParams) => {
   }
 
   return { synced, updated, total: synced + updated }
+}
+
+// ---------------------------------------------------------------------------
+// selfTest
+// ---------------------------------------------------------------------------
+export const handleModelProviderSelfTest: RpcHandler = async (_ctx, rawParams) => {
+  const params = parseInbound('model-provider/selfTest', ProviderSelfTestParamsSchema, rawParams)
+  return selfTestModelProvider(params.env)
 }

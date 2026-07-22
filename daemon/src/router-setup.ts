@@ -42,6 +42,7 @@ import {
   handleModelProviderDelete,
   handleModelProviderGet,
   handleModelProviderList,
+  handleModelProviderSelfTest,
   handleModelProviderSync,
   handleModelProviderUpdate,
 } from './handlers/model-provider'
@@ -102,6 +103,7 @@ export function createRouter(): Router {
   router.register(Methods.modelProvider.update, handleModelProviderUpdate)
   router.register(Methods.modelProvider.delete, handleModelProviderDelete)
   router.register(Methods.modelProvider.sync, handleModelProviderSync)
+  router.register(Methods.modelProvider.selfTest, handleModelProviderSelfTest)
 
   // agent CRUD
   router.register(Methods.agent.list, handleAgentList)

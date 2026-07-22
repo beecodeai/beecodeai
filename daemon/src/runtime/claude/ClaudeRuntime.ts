@@ -25,6 +25,19 @@ const CLAUDE_CAPABILITIES: RuntimeCapabilities = {
   resourceStats: true,
 }
 
+function assertCompleteProtocolConfig(env: Record<string, string>): void {
+  const protocols = [
+    ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL'],
+    ['OPENAI_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_MODEL'],
+  ] as const
+  for (const keys of protocols) {
+    const values = keys.map((key) => env[key])
+    if (!values.some(Boolean)) continue
+    const missingKey = keys.find((key) => !env[key]?.trim())
+    if (missingKey) throw new Error(`${missingKey} is required for configured provider`)
+  }
+}
+
 export class ClaudeRuntime implements IRuntime {
   readonly id = 'claude'
   readonly name = 'Claude Code'
@@ -44,6 +57,7 @@ export class ClaudeRuntime implements IRuntime {
   }
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
+    assertCompleteProtocolConfig(opts.providerEnv)
     const runtimeSessionId = opts.runtimeSessionId ?? opts.sessionId
     // Claude SDK 深度配置由 buildAgentSdkOptions 构建（Claude 专有）
     const options = await buildAgentSdkOptions(

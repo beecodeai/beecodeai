@@ -40,6 +40,13 @@ export class KimiCodeRuntime implements IRuntime {
       )
     }
 
+    if (env.ANTHROPIC_AUTH_TOKEN && !env.ANTHROPIC_BASE_URL?.trim()) {
+      throw new Error('KimiCodeRuntime: ANTHROPIC_BASE_URL is required in provider env')
+    }
+    if (env.OPENAI_API_KEY && !env.OPENAI_BASE_URL?.trim()) {
+      throw new Error('KimiCodeRuntime: OPENAI_BASE_URL is required in provider env')
+    }
+
     // dynamic import 隔离 zod v4
     // 注意：必须先 await import，再设 env + 构造 harness，确保"设 env →
     // createKimiHarness"在同一同步段（JS 单线程保证并发安全）。

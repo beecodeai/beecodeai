@@ -55,7 +55,11 @@ const baseOpts: RuntimeSessionOptions = {
   workdir: '/tmp/test',
   agentId: 'test-agent',
   taskId: 'test-task',
-  providerEnv: { OPENAI_API_KEY: 'test-key', OPENAI_MODEL: 'gpt-4' },
+  providerEnv: {
+    OPENAI_API_KEY: 'test-key',
+    OPENAI_BASE_URL: 'https://provider.test/v1',
+    OPENAI_MODEL: 'gpt-4',
+  },
   isResume: false,
   input: (async function* () {})(),
 }

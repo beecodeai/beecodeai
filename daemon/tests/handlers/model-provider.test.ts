@@ -3,7 +3,7 @@
  *
  * Mock db 模块和 fs 模块以避免依赖真实数据库和文件系统。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/db/model-providers.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/db/model-providers.js')>()
@@ -62,6 +62,10 @@ function makeProviderRow(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 // ---------------------------------------------------------------------------
@@ -339,4 +343,254 @@ describe('handleModelProviderSync', () => {
     expect(r.updated).toBe(1)
     expect(r.synced).toBe(1)
   })
+})
+
+// ---------------------------------------------------------------------------
+// selfTest
+// ---------------------------------------------------------------------------
+describe('handleModelProviderSelfTest', () => {
+  it('sends an OpenAI-compatible request and returns its text reply', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ choices: [{ message: { content: '收到' } }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+
+    await expect(
+      handleModelProviderSelfTest(makeCtx(), {
+        env: {
+          OPENAI_BASE_URL: 'https://gateway.example.test/v1',
+          OPENAI_API_KEY: 'secret-token',
+          OPENAI_MODEL: 'example-model[128k]',
+        },
+      }),
+    ).resolves.toEqual({
+      results: [
+        {
+          protocol: 'openai',
+          model: 'example-model',
+          status: 'success',
+          latency_ms: expect.any(Number),
+          reply: '收到',
+        },
+      ],
+    })
+    const [requestUrl, request] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('https://gateway.example.test/v1/chat/completions')
+    expect(request.method).toBe('POST')
+    expect(new Headers(request.headers).get('authorization')).toBe('Bearer secret-token')
+    expect(JSON.parse(request.body as string)).toEqual({
+      model: 'example-model',
+      messages: [{ role: 'user', content: '请只回复：收到' }],
+      max_tokens: 4000,
+    })
+  })
+})
+
+describe('handleModelProviderSelfTest diagnostics', () => {
+  it('tests Anthropic independently and preserves the configured URL prefix', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'msg_test',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-compatible',
+          content: [
+            { type: 'thinking', thinking: 'reasoning', signature: 'signature' },
+            { type: 'text', text: '收到' },
+          ],
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+
+    await expect(
+      handleModelProviderSelfTest(makeCtx(), {
+        env: {
+          ANTHROPIC_BASE_URL: 'https://gateway.example.test/custom/v1',
+          ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
+          ANTHROPIC_MODEL: 'claude-compatible',
+        },
+      }),
+    ).resolves.toMatchObject({
+      results: [{ protocol: 'anthropic', status: 'success', reply: '收到' }],
+    })
+    const [requestUrl, request] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('https://gateway.example.test/custom/v1/messages')
+    expect(new Headers(request.headers).get('x-api-key')).toBe('anthropic-secret')
+    expect(new Headers(request.headers).get('anthropic-version')).toBe('2023-06-01')
+  })
+
+  it('returns an incomplete result without making a network request', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+
+    await expect(
+      handleModelProviderSelfTest(makeCtx(), {
+        env: { OPENAI_BASE_URL: 'https://gateway.example.test/v1', OPENAI_MODEL: 'missing-key' },
+      }),
+    ).resolves.toEqual({
+      results: [
+        expect.objectContaining({
+          protocol: 'openai',
+          status: 'skipped',
+          error: expect.objectContaining({ code: 'IncompleteConfig' }),
+        }),
+      ],
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('does not expose API keys in upstream error messages', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { message: 'invalid key secret-token' } }), {
+          status: 401,
+        }),
+      ),
+    )
+    const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+
+    const result = await handleModelProviderSelfTest(makeCtx(), {
+      env: {
+        OPENAI_BASE_URL: 'https://gateway.example.test/v1',
+        OPENAI_API_KEY: 'secret-token',
+        OPENAI_MODEL: 'example-model',
+      },
+    })
+    expect(JSON.stringify(result)).not.toContain('secret-token')
+    expect(result).toMatchObject({
+      results: [
+        expect.objectContaining({ error: expect.objectContaining({ code: 'UpstreamError' }) }),
+      ],
+    })
+  })
+})
+
+describe('handleModelProviderSelfTest empty configuration', () => {
+  it('returns visible incomplete results instead of an empty success set', async () => {
+    const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+    await expect(handleModelProviderSelfTest(makeCtx(), { env: {} })).resolves.toMatchObject({
+      results: [
+        { protocol: 'anthropic', status: 'skipped', error: { code: 'IncompleteConfig' } },
+        { protocol: 'openai', status: 'skipped', error: { code: 'IncompleteConfig' } },
+      ],
+    })
+  })
+
+  it('preserves a trailing slash in Base URL when locating the resource', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ choices: [{ message: { content: '收到' } }] }), {
+        status: 200,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+    await handleModelProviderSelfTest(makeCtx(), {
+      env: {
+        OPENAI_BASE_URL: 'https://gateway.example.test/v1/',
+        OPENAI_API_KEY: 'secret',
+        OPENAI_MODEL: 'model',
+      },
+    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://gateway.example.test/v1/chat/completions',
+      expect.anything(),
+    )
+  })
+})
+
+it('redacts API keys echoed by a successful model response', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ choices: [{ message: { content: '收到 secret-token' } }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+  const result = await handleModelProviderSelfTest(makeCtx(), {
+    env: {
+      OPENAI_BASE_URL: 'https://gateway.example.test/v1',
+      OPENAI_API_KEY: 'secret-token',
+      OPENAI_MODEL: 'model',
+    },
+  })
+  expect(JSON.stringify(result)).not.toContain('secret-token')
+  expect(result).toMatchObject({ results: [{ reply: '收到 [REDACTED]' }] })
+})
+
+it('classifies malformed 2xx JSON as InvalidResponse rather than NetworkError', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValue(
+        new Response('not json', { status: 200, headers: { 'content-type': 'application/json' } }),
+      ),
+  )
+  const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+  await expect(
+    handleModelProviderSelfTest(makeCtx(), {
+      env: {
+        OPENAI_BASE_URL: 'https://gateway.example.test/v1',
+        OPENAI_API_KEY: 'secret',
+        OPENAI_MODEL: 'model',
+      },
+    }),
+  ).resolves.toMatchObject({
+    results: [
+      {
+        protocol: 'openai',
+        status: 'failed',
+        error: { code: 'InvalidResponse' },
+      },
+    ],
+  })
+})
+
+it('reports the service deadline as Timeout when the SDK receives its abort signal', async () => {
+  const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort())
+  const fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+  const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+
+  try {
+    await expect(
+      handleModelProviderSelfTest(makeCtx(), {
+        env: {
+          OPENAI_BASE_URL: 'https://gateway.example.test/v1',
+          OPENAI_API_KEY: 'secret',
+          OPENAI_MODEL: 'model',
+        },
+      }),
+    ).resolves.toMatchObject({
+      results: [
+        {
+          protocol: 'openai',
+          status: 'failed',
+          error: { code: 'Timeout' },
+        },
+      ],
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  } finally {
+    timeoutSpy.mockRestore()
+  }
 })

@@ -63,6 +63,7 @@ describe('resolveProviderModelInfo', () => {
   it('ANTHROPIC_AUTH_TOKEN 存在 → anthropic format', () => {
     const result = resolveProviderModelInfo({
       ANTHROPIC_AUTH_TOKEN: 'sk-test',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
       ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
     })
     expect(result).toEqual({
@@ -82,6 +83,7 @@ describe('resolveProviderModelInfo', () => {
   it('OPENAI_API_KEY 存在（无 ANTHROPIC） → openai format', () => {
     const result = resolveProviderModelInfo({
       OPENAI_API_KEY: 'sk-test',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
       OPENAI_MODEL: 'deepseek-v4-pro[128k]',
     })
     expect(result).toEqual({
@@ -106,8 +108,10 @@ describe('resolveProviderModelInfo', () => {
   it('ANTHROPIC 优先于 OPENAI：两者都存在 → anthropic', () => {
     const result = resolveProviderModelInfo({
       ANTHROPIC_AUTH_TOKEN: 'anthro-key',
+      ANTHROPIC_BASE_URL: 'https://anthropic.test/v1',
       ANTHROPIC_MODEL: 'claude-model',
       OPENAI_API_KEY: 'openai-key',
+      OPENAI_BASE_URL: 'https://openai.test/v1',
       OPENAI_MODEL: 'gpt-model',
     })
     expect(result?.format).toBe('anthropic')
@@ -117,6 +121,7 @@ describe('resolveProviderModelInfo', () => {
   it('模型名无 [1m] 后缀 → clean = 原始名', () => {
     const result = resolveProviderModelInfo({
       OPENAI_API_KEY: 'sk-test',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
       OPENAI_MODEL: 'gpt-5.5',
     })
     expect(result?.format).toBe('openai')

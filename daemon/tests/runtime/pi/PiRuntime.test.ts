@@ -60,7 +60,11 @@ function makeOptions(overrides?: Partial<RuntimeSessionOptions>): RuntimeSession
     workdir: '/tmp/work',
     agentId: 'agent-1',
     taskId: 'task-1',
-    providerEnv: { OPENAI_API_KEY: 'sk-test', OPENAI_MODEL: 'deepseek-v4-pro[1m]' },
+    providerEnv: {
+      OPENAI_API_KEY: 'sk-test',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
+      OPENAI_MODEL: 'deepseek-v4-pro[1m]',
+    },
     isResume: false,
     ...overrides,
   }
@@ -103,7 +107,13 @@ describe('PiRuntime', () => {
 
     it('OPENAI_API_KEY + deepseek model → deepseek provider', async () => {
       await new PiRuntime().createSession(
-        makeOptions({ providerEnv: { OPENAI_API_KEY: 'sk', OPENAI_MODEL: 'deepseek-v4-pro' } }),
+        makeOptions({
+          providerEnv: {
+            OPENAI_API_KEY: 'sk',
+            OPENAI_BASE_URL: 'https://provider.test/v1',
+            OPENAI_MODEL: 'deepseek-v4-pro',
+          },
+        }),
       )
       expect(rpcOpts!.provider).toBe('deepseek')
       expect((rpcOpts!.env as Record<string, string>).DEEPSEEK_API_KEY).toBe('sk')
@@ -112,7 +122,11 @@ describe('PiRuntime', () => {
     it('ANTHROPIC_AUTH_TOKEN + deepseek model → deepseek provider', async () => {
       await new PiRuntime().createSession(
         makeOptions({
-          providerEnv: { ANTHROPIC_AUTH_TOKEN: 'ak', ANTHROPIC_MODEL: 'deepseek-v4-pro' },
+          providerEnv: {
+            ANTHROPIC_AUTH_TOKEN: 'ak',
+            ANTHROPIC_BASE_URL: 'https://provider.test/v1',
+            ANTHROPIC_MODEL: 'deepseek-v4-pro',
+          },
         }),
       )
       expect(rpcOpts!.provider).toBe('deepseek')
@@ -122,7 +136,11 @@ describe('PiRuntime', () => {
     it('ANTHROPIC_AUTH_TOKEN + claude model → anthropic provider', async () => {
       await new PiRuntime().createSession(
         makeOptions({
-          providerEnv: { ANTHROPIC_AUTH_TOKEN: 'ak', ANTHROPIC_MODEL: 'claude-opus-4-8' },
+          providerEnv: {
+            ANTHROPIC_AUTH_TOKEN: 'ak',
+            ANTHROPIC_BASE_URL: 'https://provider.test/v1',
+            ANTHROPIC_MODEL: 'claude-opus-4-8',
+          },
         }),
       )
       expect(rpcOpts!.provider).toBe('anthropic')

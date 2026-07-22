@@ -7,6 +7,7 @@ describe('mapProviderEnv', () => {
   it('maps anthropic provider from ANTHROPIC_AUTH_TOKEN', () => {
     const result = mapProviderEnv({
       ANTHROPIC_AUTH_TOKEN: 'sk-ant-key',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
       ANTHROPIC_MODEL: 'claude-sonnet-4-20250514',
     })
     expect(result.provider).toBe('anthropic')
@@ -17,6 +18,7 @@ describe('mapProviderEnv', () => {
   it('strips [1m] suffix from anthropic model', () => {
     const result = mapProviderEnv({
       ANTHROPIC_AUTH_TOKEN: 'sk-ant-key',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
       ANTHROPIC_MODEL: 'mimo-v2.5-pro[1m]',
     })
     expect(result.model).toBe('mimo-v2.5-pro')
@@ -42,6 +44,7 @@ describe('mapProviderEnv', () => {
   it('maps openai provider from OPENAI_API_KEY', () => {
     const result = mapProviderEnv({
       OPENAI_API_KEY: 'sk-openai-key',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
       OPENAI_MODEL: 'gpt-4o',
     })
     expect(result.provider).toBe('openai')
@@ -52,6 +55,7 @@ describe('mapProviderEnv', () => {
   it('strips [128k] suffix from openai model', () => {
     const result = mapProviderEnv({
       OPENAI_API_KEY: 'sk-openai-key',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
       OPENAI_MODEL: 'deepseek-v4-pro[128k]',
     })
     expect(result.model).toBe('deepseek-v4-pro')
@@ -81,8 +85,10 @@ describe('mapProviderEnv', () => {
   it('Anthropic path takes priority over OpenAI', () => {
     const result = mapProviderEnv({
       ANTHROPIC_AUTH_TOKEN: 'sk-ant-key',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
       ANTHROPIC_MODEL: 'claude-sonnet-4',
       OPENAI_API_KEY: 'sk-openai-key',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
       OPENAI_MODEL: 'gpt-4o',
     })
     expect(result.provider).toBe('anthropic')

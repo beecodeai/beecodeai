@@ -174,6 +174,7 @@ export class PiRuntime implements IRuntime {
     if (env.ANTHROPIC_AUTH_TOKEN) {
       const modelRaw = env.ANTHROPIC_MODEL
       if (!modelRaw) throw new Error('ANTHROPIC_AUTH_TOKEN is set but ANTHROPIC_MODEL is missing')
+      if (!env.ANTHROPIC_BASE_URL?.trim()) throw new Error('ANTHROPIC_BASE_URL is required')
       const parsed = parseModelWithContextWindow(modelRaw)
       const modelId = parsed?.clean ?? modelRaw
       if (isDeepseekModel(modelId)) {
@@ -190,6 +191,7 @@ export class PiRuntime implements IRuntime {
     if (env.OPENAI_API_KEY) {
       const modelRaw = env.OPENAI_MODEL
       if (!modelRaw) throw new Error('OPENAI_API_KEY is set but OPENAI_MODEL is missing')
+      if (!env.OPENAI_BASE_URL?.trim()) throw new Error('OPENAI_BASE_URL is required')
       const parsed = parseModelWithContextWindow(modelRaw)
       const modelId = parsed?.clean ?? modelRaw
       if (isDeepseekModel(modelId)) {

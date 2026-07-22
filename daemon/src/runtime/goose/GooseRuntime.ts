@@ -138,13 +138,9 @@ export function mapProviderEnv(providerEnv: Record<string, string>): GooseConfig
     const parsed = parseModelWithContextWindow(modelRaw)
     if (!parsed) throw new Error('GooseRuntime: failed to parse ANTHROPIC_MODEL')
 
-    const env: Record<string, string> = {
-      ANTHROPIC_API_KEY: anthropicKey,
-    }
     const baseURL = providerEnv.ANTHROPIC_BASE_URL?.trim()
-    if (baseURL) {
-      env.ANTHROPIC_HOST = baseURL
-    }
+    if (!baseURL) throw new Error('GooseRuntime: ANTHROPIC_BASE_URL is required')
+    const env: Record<string, string> = { ANTHROPIC_API_KEY: anthropicKey, ANTHROPIC_HOST: baseURL }
 
     return {
       provider: 'anthropic',
@@ -161,13 +157,9 @@ export function mapProviderEnv(providerEnv: Record<string, string>): GooseConfig
     const parsed = parseModelWithContextWindow(modelRaw)
     if (!parsed) throw new Error('GooseRuntime: failed to parse OPENAI_MODEL')
 
-    const env: Record<string, string> = {
-      OPENAI_API_KEY: openaiKey,
-    }
     const baseURL = providerEnv.OPENAI_BASE_URL?.trim()
-    if (baseURL) {
-      env.OPENAI_HOST = baseURL
-    }
+    if (!baseURL) throw new Error('GooseRuntime: OPENAI_BASE_URL is required')
+    const env: Record<string, string> = { OPENAI_API_KEY: openaiKey, OPENAI_HOST: baseURL }
 
     return {
       provider: 'openai',

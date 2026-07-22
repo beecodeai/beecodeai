@@ -6,10 +6,23 @@
  */
 
 const MAX_LOG_BODY_BYTES = 1024
+const SENSITIVE_FIELD = /(?:api[_-]?key|auth[_-]?token|access[_-]?token|password|secret)/i
 
 function truncate(s: string, max = MAX_LOG_BODY_BYTES): string {
   if (s.length <= max) return s
   return `${s.slice(0, max)}... (${s.length} bytes)`
+}
+
+function redactBody(body: unknown): unknown {
+  if (Array.isArray(body)) return body.map(redactBody)
+  if (!body || typeof body !== 'object') return body
+
+  return Object.fromEntries(
+    Object.entries(body as Record<string, unknown>).map(([key, value]) => [
+      key,
+      SENSITIVE_FIELD.test(key) ? '[REDACTED]' : redactBody(value),
+    ]),
+  )
 }
 
 function safeBodyPreview(body: unknown): { bytes: number; preview: string } {
@@ -18,7 +31,7 @@ function safeBodyPreview(body: unknown): { bytes: number; preview: string } {
   if (typeof body === 'string') str = body
   else {
     try {
-      str = JSON.stringify(body)
+      str = JSON.stringify(redactBody(body))
     } catch {
       str = String(body)
     }

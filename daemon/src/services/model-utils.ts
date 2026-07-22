@@ -76,6 +76,10 @@ export function resolveProviderModelInfo(
   const anthropicApiKey = env.ANTHROPIC_AUTH_TOKEN
   if (anthropicApiKey) {
     const modelRaw = env.ANTHROPIC_MODEL
+    if (!env.ANTHROPIC_BASE_URL) {
+      console.warn('[model-utils] ANTHROPIC_AUTH_TOKEN present but no ANTHROPIC_BASE_URL, skipping')
+      return undefined
+    }
     if (!modelRaw) {
       console.warn('[model-utils] ANTHROPIC_AUTH_TOKEN present but no ANTHROPIC_MODEL, skipping')
       return undefined
@@ -89,6 +93,10 @@ export function resolveProviderModelInfo(
   const openaiApiKey = env.OPENAI_API_KEY
   if (openaiApiKey) {
     const modelRaw = env.OPENAI_MODEL
+    if (!env.OPENAI_BASE_URL) {
+      console.warn('[model-utils] OPENAI_API_KEY present but no OPENAI_BASE_URL, skipping')
+      return undefined
+    }
     if (!modelRaw) {
       console.warn('[model-utils] OPENAI_API_KEY present but no OPENAI_MODEL, skipping')
       return undefined

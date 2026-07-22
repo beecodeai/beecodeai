@@ -24,6 +24,8 @@ import {
   FormField,
   Input,
 } from '@/components/ui'
+import type { ProviderSelfTestResult } from '@/lib/sdk/modules/provider'
+import { getClient } from '@/services/agent-client'
 import { PROVIDER_PRESET_GROUPS, PROVIDER_PRESET_KEYS } from '@/services/model-presets'
 import { useProviderStore } from '@/services/provider-store'
 
@@ -36,6 +38,8 @@ export function ProviderEdit() {
   const [order, setOrder] = useState<string>('')
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResults, setTestResults] = useState<ProviderSelfTestResult[]>([])
   const [error, setError] = useState('')
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
 
@@ -99,6 +103,26 @@ export function ProviderEdit() {
     }
   }
 
+  async function handleSelfTest() {
+    setError('')
+    setTesting(true)
+    try {
+      const client = getClient()
+      if (!client) throw new Error('未连接 daemon')
+      const result = await client.modelProvider.selfTest({ env: filterEmpty(env) })
+      setTestResults(result.results)
+      if (result.results.every((item) => item.status === 'success')) {
+        toast.success('模型自检通过')
+      } else {
+        toast.error('模型自检未全部通过')
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '自检失败')
+    } finally {
+      setTesting(false)
+    }
+  }
+
   async function handleDelete() {
     if (!id) return
     setDeleting(true)
@@ -141,7 +165,7 @@ export function ProviderEdit() {
               value={order}
               onChange={(e) => setOrder(e.target.value)}
               placeholder="留空则按 ID 排序"
-              disabled={saving || deleting}
+              disabled={saving || deleting || testing}
             />
             <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
@@ -156,7 +180,7 @@ export function ProviderEdit() {
           <EnvKvEditor
             value={env}
             onChange={setEnv}
-            disabled={saving || deleting}
+            disabled={saving || deleting || testing}
             presetGroups={PROVIDER_PRESET_GROUPS}
           />
         </section>
@@ -169,12 +193,43 @@ export function ProviderEdit() {
             <span>{error}</span>
           </div>
         )}
+        {testResults.length > 0 && (
+          <div className="mb-3 space-y-2">
+            {testResults.map((result) => (
+              <div key={result.protocol} className="rounded-lg bg-muted px-3 py-2 text-sm">
+                <div className="font-medium">
+                  {result.protocol === 'anthropic' ? 'Anthropic 协议' : 'OpenAI 协议'}：
+                  {result.status === 'success'
+                    ? '通过'
+                    : result.status === 'skipped'
+                      ? '未执行'
+                      : '失败'}
+                  {' · '}
+                  {result.latency_ms}ms
+                </div>
+                <p className="mt-1 text-muted-foreground break-words">
+                  {result.reply ?? result.error?.message}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+        <Button
+          variant="ghost"
+          size="lg"
+          className="w-full"
+          onClick={handleSelfTest}
+          disabled={saving || deleting || testing}
+        >
+          {testing && <Loader2 size={16} className="animate-spin mr-1.5" />}
+          自检
+        </Button>
         <Button
           variant="primary"
           size="lg"
-          className="w-full"
+          className="w-full mt-2"
           onClick={handleSave}
-          disabled={saving || deleting}
+          disabled={saving || deleting || testing}
         >
           {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
           保存
@@ -184,7 +239,7 @@ export function ProviderEdit() {
           size="lg"
           className="w-full mt-2 text-destructive hover:text-destructive"
           onClick={() => setDeleteDialogOpen(true)}
-          disabled={saving || deleting}
+          disabled={saving || deleting || testing}
         >
           <Trash2 size={16} className="mr-1.5" />
           删除模型配置

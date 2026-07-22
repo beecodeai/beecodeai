@@ -493,10 +493,13 @@ export function buildOpencodeProviderFromEnv(
 
   const isAnthropic = info.format === 'anthropic'
   const baseURL = (
-    isAnthropic
-      ? providerEnv.ANTHROPIC_BASE_URL || 'https://api.anthropic.com'
-      : providerEnv.OPENAI_BASE_URL || 'https://api.openai.com/v1'
+    isAnthropic ? providerEnv.ANTHROPIC_BASE_URL : providerEnv.OPENAI_BASE_URL
   ).trim()
+  if (!baseURL) {
+    throw new Error(
+      `OpenCode provider ${providerId}: ${isAnthropic ? 'ANTHROPIC_BASE_URL' : 'OPENAI_BASE_URL'} is required`,
+    )
+  }
   const apiKey = (
     isAnthropic ? providerEnv.ANTHROPIC_AUTH_TOKEN : providerEnv.OPENAI_API_KEY
   ).trim()
@@ -527,13 +530,6 @@ async function waitForHealth(url: string, timeoutMs: number): Promise<boolean> {
   return false
 }
 
-/** 正常化 baseURL — Anthropic 格式确保以 /v1 结尾 */
-function normalizeBaseURL(url: string): string {
-  const trimmed = url.endsWith('/') ? url.slice(0, -1) : url
-  if (trimmed.endsWith('/v1')) return trimmed
-  return `${trimmed}/v1`
-}
-
 function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknown> {
   const provider: Record<string, unknown> = {}
   for (const p of providers) {
@@ -542,7 +538,7 @@ function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknow
       npm: isAnthropic ? '@ai-sdk/anthropic' : '@ai-sdk/openai-compatible',
       options: {
         apiKey: p.apiKey,
-        baseURL: isAnthropic ? normalizeBaseURL(p.baseURL) : p.baseURL,
+        baseURL: p.baseURL,
       },
       models: {
         [p.modelID]: {
@@ -589,7 +585,7 @@ function buildV2Config(
       npm: isAnthropic ? '@ai-sdk/anthropic' : '@ai-sdk/openai-compatible',
       options: {
         apiKey: p.apiKey,
-        baseURL: isAnthropic ? normalizeBaseURL(p.baseURL) : p.baseURL,
+        baseURL: p.baseURL,
       },
       models: {
         [p.modelID]: {

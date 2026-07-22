@@ -82,6 +82,7 @@ describe('CodexRuntime', () => {
     agentId: 'test-agent',
     providerEnv: {
       OPENAI_API_KEY: 'test-key',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
     },
     modelProviderId: 'test-provider',
     input: (async function* () {
@@ -168,6 +169,7 @@ describe('CodexRuntime', () => {
       agentContext,
       providerEnv: {
         OPENAI_API_KEY: 'test-key',
+        OPENAI_BASE_URL: 'https://provider.test/v1',
         OPENAI_MODEL: 'gpt-4',
       },
     })
@@ -190,6 +192,7 @@ describe('CodexRuntime', () => {
       ...baseOpts,
       providerEnv: {
         OPENAI_API_KEY: 'test-key',
+        OPENAI_BASE_URL: 'https://provider.test/v1',
         OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
       },
     })
@@ -209,6 +212,7 @@ describe('CodexRuntime', () => {
       ...baseOpts,
       providerEnv: {
         OPENAI_API_KEY: 'test-key',
+        OPENAI_BASE_URL: 'https://provider.test/v1',
         OPENAI_MODEL: 'deepseek-v4-pro[128k]',
       },
     })
@@ -276,6 +280,7 @@ describe('CodexRuntime', () => {
       ...baseOpts,
       providerEnv: {
         OPENAI_API_KEY: 'test-key',
+        OPENAI_BASE_URL: 'https://provider.test/v1',
       },
     })
 
@@ -327,6 +332,7 @@ describe('CodexRuntime', () => {
       ...baseOpts,
       providerEnv: {
         OPENAI_API_KEY: 'test-key',
+        OPENAI_BASE_URL: 'https://provider.test/v1',
         OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
       },
     })
@@ -348,7 +354,7 @@ describe('CodexRuntime resourceScope 接入', () => {
     workdir: '/tmp/test',
     agentId: 'test-agent',
     taskId: 'test-task',
-    providerEnv: { OPENAI_API_KEY: 'test-key' },
+    providerEnv: { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'https://provider.test/v1' },
     isResume: false,
   }
 
@@ -566,7 +572,7 @@ describe('CodexRuntime pre-session notification capture', () => {
     workdir: '/tmp/test',
     agentId: 'test-agent',
     taskId: 'test-task',
-    providerEnv: { OPENAI_API_KEY: 'test-key' },
+    providerEnv: { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'https://provider.test/v1' },
     isResume: false,
     input: (async function* () {})(),
   }

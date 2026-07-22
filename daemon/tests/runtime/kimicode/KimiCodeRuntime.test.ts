@@ -186,6 +186,7 @@ describe('KimiCodeRuntime.createSession', () => {
     const runtime = new KimiCodeRuntime()
     const providerEnv = {
       ANTHROPIC_AUTH_TOKEN: 'sk-token',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
     }
 
     await runtime.createSession({ ...baseOpts, providerEnv })
@@ -204,16 +205,17 @@ describe('KimiCodeRuntime.createSession', () => {
     )
   })
 
-  it('ANTHROPIC_AUTH_TOKEN 无 BASE_URL 时，baseUrl 为空串', async () => {
+  it('ANTHROPIC_BASE_URL 原样传递', async () => {
     const runtime = new KimiCodeRuntime()
     const providerEnv = {
       ANTHROPIC_AUTH_TOKEN: 'sk-token',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
       ANTHROPIC_MODEL: 'test-model',
     }
 
     await runtime.createSession({ ...baseOpts, providerEnv })
 
-    expect(process.env.KIMI_MODEL_BASE_URL).toBe('')
+    expect(process.env.KIMI_MODEL_BASE_URL).toBe('https://provider.test/v1')
   })
 
   // ── OpenAI 分支 ──
@@ -238,6 +240,7 @@ describe('KimiCodeRuntime.createSession', () => {
     const runtime = new KimiCodeRuntime()
     const providerEnv = {
       OPENAI_API_KEY: 'sk-openai-key',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
       OPENAI_MODEL: 'mimo-v2.5-pro[1m]',
     }
 
@@ -281,7 +284,9 @@ describe('KimiCodeRuntime.createSession', () => {
     const runtime = new KimiCodeRuntime()
     const providerEnv = {
       ANTHROPIC_AUTH_TOKEN: 'sk-anthropic',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
       OPENAI_API_KEY: 'sk-openai',
+      OPENAI_BASE_URL: 'https://provider.test/v1',
       ANTHROPIC_MODEL: 'test-anthropic-model',
       OPENAI_MODEL: 'test-openai-model',
     }
@@ -297,7 +302,10 @@ describe('KimiCodeRuntime.createSession', () => {
 
   it('isResume=true 时走 resumeSession，且不调 createSession', async () => {
     const runtime = new KimiCodeRuntime()
-    const providerEnv = { ANTHROPIC_AUTH_TOKEN: 'sk-token' }
+    const providerEnv = {
+      ANTHROPIC_AUTH_TOKEN: 'sk-token',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
+    }
 
     await runtime.createSession({ ...baseOpts, providerEnv, isResume: true })
 
@@ -310,7 +318,10 @@ describe('KimiCodeRuntime.createSession', () => {
 
   it('isResume=true 且 resumeSession 抛错时，fallback 到 createSession 并 console.warn', async () => {
     const runtime = new KimiCodeRuntime()
-    const providerEnv = { ANTHROPIC_AUTH_TOKEN: 'sk-token' }
+    const providerEnv = {
+      ANTHROPIC_AUTH_TOKEN: 'sk-token',
+      ANTHROPIC_BASE_URL: 'https://provider.test/v1',
+    }
     mockResumeSession.mockRejectedValue(new Error('resume boom'))
 
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})

@@ -16,7 +16,7 @@ export const PROVIDER_PRESET_GROUPS: PresetEnvGroup[] = [
     title: 'Anthropic 协议',
     description: 'Claude 兼容接口',
     keys: [
-      { key: 'ANTHROPIC_BASE_URL', label: '服务地址', placeholder: 'https://...' },
+      { key: 'ANTHROPIC_BASE_URL', label: '服务地址', placeholder: 'https://.../v1' },
       { key: 'ANTHROPIC_AUTH_TOKEN', label: 'API 密钥', type: 'password' },
       { key: 'ANTHROPIC_MODEL', label: '模型名' },
     ],
@@ -26,7 +26,7 @@ export const PROVIDER_PRESET_GROUPS: PresetEnvGroup[] = [
     title: 'OpenAI 协议',
     description: 'OpenAI 兼容接口',
     keys: [
-      { key: 'OPENAI_BASE_URL', label: '服务地址', placeholder: 'https://...' },
+      { key: 'OPENAI_BASE_URL', label: '服务地址', placeholder: 'https://.../v1' },
       { key: 'OPENAI_API_KEY', label: 'API 密钥', type: 'password' },
       { key: 'OPENAI_MODEL', label: '模型名' },
     ],

@@ -36,3 +36,7 @@ export const ProviderDeleteParamsSchema = z.object({
 })
 
 export const ProviderSyncParamsSchema = z.object({}).strict()
+
+export const ProviderSelfTestParamsSchema = z.object({
+  env: envRecord,
+})

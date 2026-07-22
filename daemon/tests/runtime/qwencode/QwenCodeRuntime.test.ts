@@ -277,3 +277,21 @@ describe('QwenCodeRuntime', () => {
     })
   })
 })
+
+it('rejects incomplete OpenAI provider instead of falling back to SDK defaults', async () => {
+  await expect(
+    new QwenCodeRuntime().createSession(
+      makeOptions({ providerEnv: { OPENAI_API_KEY: 'secret', OPENAI_MODEL: 'model' } }),
+    ),
+  ).rejects.toThrow('OPENAI_BASE_URL is required')
+})
+
+it.each([
+  ['OPENAI_BASE_URL', { OPENAI_API_KEY: 'key', OPENAI_MODEL: 'model' }],
+  ['OPENAI_API_KEY', { OPENAI_BASE_URL: 'https://provider.test/v1', OPENAI_MODEL: 'model' }],
+  ['OPENAI_MODEL', { OPENAI_BASE_URL: 'https://provider.test/v1', OPENAI_API_KEY: 'key' }],
+])('reports the actual missing OpenAI key: %s', async (missingKey, providerEnv) => {
+  await expect(new QwenCodeRuntime().createSession(makeOptions({ providerEnv }))).rejects.toThrow(
+    `${missingKey} is required`,
+  )
+})
