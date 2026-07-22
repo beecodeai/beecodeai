@@ -20,7 +20,7 @@ Workdir Cache 默认启用，不会自动迁移生产 `~/.beecodeai*` 的既有 
 1. 确认服务窗口：停止对应 systemd 服务，避免 daemon 正在 clone/fetch。
 2. 备份 `{beecodeaiDir}/.cache` 或至少记录目录清单与磁盘剩余空间。
 3. 预留首次冷构建空间：本仓库当前需要同时容纳 Git source、daemon `node_modules`、webapp `node_modules` 以及构建 staging。
-4. 确认仓库已包含 `.beecodeai/workdir-cache.json`，且 Repo 配置仍显式启用 `allow_init_script`。
+4. 确认 Repo 对象已保存有效的 Workdir Cache JSON，且显式启用 `allow_init_script`。
 
 ## 迁移策略
 
