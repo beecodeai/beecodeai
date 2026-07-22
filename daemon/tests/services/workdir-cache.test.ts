@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloneRepoOptimized } from '../../src/services/clone-strategy'
 import { CACHE_DIR } from '../../src/services/exec-utils'
+import { parseWorkdirCacheConfig } from '../../src/services/workdir-cache-config'
 
 vi.hoisted(() => {
   process.env.BEECODEAI_ENV = 'dev'
@@ -96,6 +97,58 @@ describe('Workdir Cache integration', () => {
     expect(readFileSync(join(workdir2, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).toBe(
       'cache-hit-marker\n',
     )
+  })
+
+  it('supports a Repo Workdir Cache entry rooted at the repository', async () => {
+    writeFileSync(join(repoPath, 'root-input.txt'), 'root input\n')
+    git('git add root-input.txt', repoPath)
+    git('git commit -m "add root cache input"', repoPath)
+
+    const config = JSON.stringify({
+      version: 1,
+      entries: [
+        {
+          id: 'root-cache',
+          cwd: '.',
+          command: 'mkdir -p root-output && cat root-input.txt > root-output/generated.txt',
+          inputs: ['root-input.txt'],
+          outputs: ['root-output'],
+        },
+      ],
+    })
+
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true, config)
+
+    expect(readFileSync(join(workdir1, 'root-output', 'generated.txt'), 'utf8')).toBe(
+      'root input\n',
+    )
+  })
+
+  it('only permits the exact root marker for cwd', () => {
+    const entry = {
+      id: 'root-cache',
+      cwd: '.',
+      command: 'mkdir -p output',
+      inputs: ['input.txt'],
+      outputs: ['output'],
+    }
+
+    expect(() =>
+      parseWorkdirCacheConfig(JSON.stringify({ version: 1, entries: [entry] })),
+    ).not.toThrow()
+    expect(() =>
+      parseWorkdirCacheConfig(JSON.stringify({ version: 1, entries: [{ ...entry, cwd: './' }] })),
+    ).toThrow('entries[0].cwd must not escape cwd')
+    expect(() =>
+      parseWorkdirCacheConfig(
+        JSON.stringify({ version: 1, entries: [{ ...entry, inputs: ['.'] }] }),
+      ),
+    ).toThrow('entries[0].inputs[0] must not escape cwd')
+    expect(() =>
+      parseWorkdirCacheConfig(
+        JSON.stringify({ version: 1, entries: [{ ...entry, outputs: ['.'] }] }),
+      ),
+    ).toThrow('entries[0].outputs[0] must not escape cwd')
   })
 
   it('does not run Workdir Cache commands without allow_init_script opt-in', async () => {

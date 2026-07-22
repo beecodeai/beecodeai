@@ -41,12 +41,16 @@ function assertSafeSlug(value: string, field: string): void {
   }
 }
 
-function normalizeRelativePath(value: string, field: string): string {
+function normalizeRelativePath(value: string, field: string, allowRepositoryRoot = false): string {
   if (value.includes('\0') || isAbsolute(value)) {
     throw new Error(`workdir-cache ${field} must be a relative path: ${value}`)
   }
-  const normalized = normalize(value).replaceAll('\\', '/')
-  if (normalized === '.' || normalized.startsWith('../') || normalized === '..') {
+  const normalized = normalize(value).replaceAll('\\', '/').replace(/\/+$/, '')
+  if (
+    (normalized === '.' && !(allowRepositoryRoot && value === '.')) ||
+    normalized.startsWith('../') ||
+    normalized === '..'
+  ) {
     throw new Error(`workdir-cache ${field} must not escape cwd: ${value}`)
   }
   if (normalized.includes('*')) {
@@ -71,6 +75,7 @@ function parseEntry(value: unknown, index: number): WorkdirCacheEntry {
   const cwd = normalizeRelativePath(
     requireString(value.cwd, `entries[${index}].cwd`),
     `entries[${index}].cwd`,
+    true,
   )
   const command = requireString(value.command, `entries[${index}].command`)
   const inputs = requireStringArray(value.inputs, `entries[${index}].inputs`).map(
