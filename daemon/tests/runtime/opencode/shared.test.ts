@@ -154,7 +154,7 @@ describe('createOpencodeCompatibleSession', () => {
     expect(opts?.onSpawn).toBeUndefined()
   })
 
-  it('新建 session（无 extSessionId）→ 调用 v2.session.create（opencode V2 路径）', async () => {
+  it('新建 session（无 runtimeSessionId）→ 调用 v2.session.create（opencode V2 路径）', async () => {
     await createOpencodeCompatibleSession('opencode', makeOptions())
     expect(mockClientV2SessionCreate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -165,10 +165,14 @@ describe('createOpencodeCompatibleSession', () => {
     )
   })
 
-  it('opencode 不复用 extSessionId（V2 暂不支持）', async () => {
-    await createOpencodeCompatibleSession('opencode', makeOptions({ extSessionId: 'ses_existing' }))
-    // V2 路径忽略 extSessionId，始终走 v2.session.create
-    expect(mockClientV2SessionCreate).toHaveBeenCalled()
+  it('opencode 恢复时把 runtimeSessionId 传给 V2 session.create', async () => {
+    await createOpencodeCompatibleSession(
+      'opencode',
+      makeOptions({ runtimeSessionId: 'ses_existing' }),
+    )
+    expect(mockClientV2SessionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ses_existing' }),
+    )
   })
 
   it('无 OPENCODE_PROVIDER_ID → 抛错', async () => {
