@@ -1,8 +1,10 @@
 import { FormField, Textarea } from '@/components/ui'
 
 type SetupSource = 'repo_file' | 'database'
+type SetupKind = 'init' | 'workdir-cache'
 
 interface RepoSetupFieldProps {
+  kind: SetupKind
   label: string
   filePath: string
   source: SetupSource
@@ -12,6 +14,7 @@ interface RepoSetupFieldProps {
 }
 
 export function RepoSetupField({
+  kind,
   label,
   filePath,
   source,
@@ -49,7 +52,69 @@ export function RepoSetupField({
             className="font-mono text-xs"
           />
         )}
+        {kind === 'init' ? <InitScriptHelp /> : <WorkdirCacheHelp />}
       </div>
     </FormField>
+  )
+}
+
+function InitScriptHelp() {
+  return (
+    <details className="rounded border border-border px-3 py-2 text-xs text-muted-foreground">
+      <summary className="cursor-pointer text-foreground">如何写 init.sh</summary>
+      <div className="mt-2 space-y-2 leading-relaxed">
+        <p>开启「允许执行 Repo setup」后，脚本在 workdir 根目录以 Bash 执行，限时 120 秒。</p>
+        <p>
+          可使用 <code>BEECODEAI_AGENT_ID</code>、<code>BEECODEAI_TASK_ID</code>；建议以{' '}
+          <code>set -euo pipefail</code> 开头。
+        </p>
+        <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px] text-foreground">
+          <code>{`#!/usr/bin/env bash
+set -euo pipefail
+echo "prepare $BEECODEAI_TASK_ID"`}</code>
+        </pre>
+        <p>
+          Repo 配置保存时只检查非空；Bash 语法和实际命令会在创建新 workdir
+          时才执行并报告结果。使用仓库文件时，该文件还必须可执行。
+        </p>
+      </div>
+    </details>
+  )
+}
+
+function WorkdirCacheHelp() {
+  return (
+    <details className="rounded border border-border px-3 py-2 text-xs text-muted-foreground">
+      <summary className="cursor-pointer text-foreground">如何写 Workdir Cache</summary>
+      <div className="mt-2 space-y-2 leading-relaxed">
+        <p>
+          每个 entry 缓存一组可复用输出：cwd 相对仓库根；command 和 inputCommands 在 cwd
+          执行；inputs 和 outputs 相对 cwd，命中后复制 outputs 到新 workdir。
+        </p>
+        <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px] text-foreground">
+          <code>{`{
+  "version": 1,
+  "entries": [{
+    "id": "node", "cwd": "app", "command": "npm ci",
+    "inputs": ["package.json", "package-lock.json"],
+    "inputCommands": ["node --version"], "outputs": ["node_modules"]
+  }]
+}`}</code>
+        </pre>
+        <p>
+          <code>id、cwd、command、inputs、outputs</code> 必填；<code>inputCommands</code> 可省略。id
+          使用安全 slug；路径不能使用绝对路径、<code>..</code> 或 glob。
+        </p>
+        <p>
+          inputs 文件内容和 inputCommands 的命令原文与 stdout 都决定 cache
+          是否重建；漏写会复用过期输出。
+        </p>
+        <p>
+          保存时校验 JSON、版本、字段类型、重复
+          id/路径和路径安全性。cwd、输入文件、命令和输出目录是否真实可用，要在创建新 workdir
+          时才验证；失败会提示 warning 并使用未 hydrate Cache 的 workdir。
+        </p>
+      </div>
+    </details>
   )
 }

@@ -245,6 +245,7 @@ export function RepoCreate() {
                 </div>
               </FormField>
               <RepoSetupField
+                kind="init"
                 label="init.sh 来源"
                 filePath=".beecodeai/init.sh"
                 source={initSource}
@@ -253,6 +254,7 @@ export function RepoCreate() {
                 onValueChange={setInitSh}
               />
               <RepoSetupField
+                kind="workdir-cache"
                 label="Workdir Cache 来源"
                 filePath=".beecodeai/workdir-cache.json"
                 source={workdirCacheSource}
