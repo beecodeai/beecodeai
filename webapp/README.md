@@ -49,16 +49,25 @@ Markdown	react-markdown + remark-gfm	latest
 
 | Flavor | 包名 (applicationId) | 应用名 |
 |--------|----------------------|--------|
-| **prod** | `com.beecodeai.app.v4` | 艺爪编程V4 |
+| **prod** | `com.beecodeai.app.v5` | 艺爪编程V5 |
 | **dev** | `com.beecodeai.app.dev` | 艺爪编程DEV |
 
-包名和应用名由 `src/constants/env.ts`（APP_ENV）和 `build.gradle`（appEnv）统一控制，切 v5 改两处即可。
+包名和应用名由 `src/constants/env.ts`（APP_ENV）和 `build.gradle`（appEnv）统一控制；当前发布环境为 v5。
 
-### 一键打包
+### 一键打包与上传
+
+`build-apk.sh` 只负责构建。上传路径由环境变量提供、不写入仓库；需要打包并上传时，先 source 开发设备凭据提供的 env 文件，再执行：
 
 ```bash
-./scripts/build-apk.sh
+source <credential-env-file>
+./scripts/build-and-upload-apk.sh
 ```
+
+- `APK_UPLOAD_DIR`：上传目录；默认上传时必填。
+- `APK_DOWNLOAD_URL`：可选，上传完成后显示下载地址。
+- `QA_APK_PROD_DEBUG`、`QA_APK_DEV_DEBUG`：可选，覆盖 prod/dev APK 输出路径。
+
+上传文件名为 `beecodeai-<MMdd-HHmmss>-prod.apk` 和 `beecodeai-<MMdd-HHmmss>-dev.apk`。
 
 ### 手动执行各步骤
 
@@ -87,8 +96,8 @@ adb devices                                    # 查看已连接设备
 
 # 正式包
 adb install -r android/app/build/outputs/apk/prod/debug/app-prod-debug.apk
-adb shell am start -n com.beecodeai.app.v4/com.beecodeai.app.MainActivity
-adb uninstall com.beecodeai.app.v4
+adb shell am start -n com.beecodeai.app.v5/com.beecodeai.app.MainActivity
+adb uninstall com.beecodeai.app.v5
 
 # 测试包
 adb install -r android/app/build/outputs/apk/dev/debug/app-dev-debug.apk
@@ -107,7 +116,7 @@ adb devices
 # 2. 安装 APK（以 dev 为例；正式包路径见上面 APK 安装节）
 adb install -r android/app/build/outputs/apk/dev/debug/app-dev-debug.apk
 
-# 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.v4）
+# 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.v5）
 adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 
 # 4. Chrome DevTools 调试 WebView

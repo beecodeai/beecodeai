@@ -33,7 +33,7 @@ export function resetResourceGuard(): void {
 function createDefaultGuard(): ResourceGuard {
   try {
     const cgroupContent = readFileSync('/proc/self/cgroup', 'utf-8').trim()
-    // 格式: 0::/system.slice/beecodeai-daemon-v4.service/daemon
+    // 格式: 0::/system.slice/beecodeai-daemon-v5.service/daemon
     const match = cgroupContent.match(/^0::(.+)$/m)
     if (!match) {
       return new ResourceGuard('/sys/fs/cgroup')

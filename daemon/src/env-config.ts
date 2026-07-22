@@ -14,10 +14,10 @@ import { join } from 'node:path'
 const DEFAULT_ENV = 'dev'
 
 /** 当前部署的环境值，切版本改这里 */
-export const DEPLOY_ENV = 'v4'
+export const DEPLOY_ENV = 'v5'
 
 /** 当前部署端口，切版本共存改这里 */
-export const DEPLOY_PORT = 9688
+export const DEPLOY_PORT = 9689
 
 /** 开发端口 */
 export const DEV_PORT = 9628

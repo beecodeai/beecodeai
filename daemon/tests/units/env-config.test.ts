@@ -9,6 +9,8 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  DEPLOY_ENV,
+  DEPLOY_PORT,
   getIdleTimeoutMs,
   getRecurringSchedulerIntervalMs,
   isRecurringSchedulerEnabled,
@@ -178,5 +180,12 @@ describe('isTaskBtrfsSubvolumesEnabled', () => {
     withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', 'false', () => {
       expect(isTaskBtrfsSubvolumesEnabled()).toBe(false)
     })
+  })
+})
+
+describe('v5 deployment defaults', () => {
+  it('uses isolated v5 environment and port', () => {
+    expect(DEPLOY_ENV).toBe('v5')
+    expect(DEPLOY_PORT).toBe(9689)
   })
 })
