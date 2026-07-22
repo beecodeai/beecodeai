@@ -5,17 +5,24 @@
  * 用法：
  *   npm run acceptance:test      # 自动跑完所有 selfTest，输出报告，退出
  *   npm run acceptance:server    # 启动 daemon + webapp，输出 TailScale 地址，保持运行
+ *   npm run acceptance:webapp-e2e # 启动真实 acceptance 环境后执行 webapp Playwright
  *
  * 选项：
  *   --timeout=120000  每个 runtime 的超时时间（ms）
  *   --skip-webapp     不启动 webapp（仅 server 模式有效）
+ *   --keep-artifacts  E2E 结束后保留 daemon 日志和隔离数据库（默认清理）
  */
 
-import { execSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  hasFailedRuntime,
+  parseAcceptanceArgs,
+  shouldCleanWebappE2eArtifacts,
+} from './runner-options.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const PROJECT_ROOT = join(__dirname, '../..')
@@ -86,26 +93,6 @@ const RUNTIME_AGENTS = [
 ]
 
 // ─── 参数解析 ──────────────────────────────────────────────
-
-function parseArgs() {
-  const args = process.argv.slice(2)
-  let mode = 'test'
-  if (args.includes('--server') || args.includes('--mode=server')) {
-    mode = 'server'
-  }
-  const opts = {
-    mode,
-    timeout: 120_000,
-    skipWebapp: false,
-    runtime: null, // 指定单个 runtime 测试
-  }
-  for (const arg of args) {
-    if (arg.startsWith('--timeout=')) opts.timeout = parseInt(arg.split('=')[1], 10)
-    else if (arg === '--skip-webapp') opts.skipWebapp = true
-    else if (arg.startsWith('--runtime=')) opts.runtime = arg.split('=')[1]
-  }
-  return opts
-}
 
 // ─── 工具函数 ──────────────────────────────────────────────
 
@@ -182,6 +169,21 @@ async function waitForDaemon(port, maxWaitMs = 30_000) {
   return false
 }
 
+/** 等待 webapp Vite 服务可访问。 */
+async function waitForWebapp(port, maxWaitMs = 30_000) {
+  const start = Date.now()
+  while (Date.now() - start < maxWaitMs) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}`)
+      if (res.ok) return true
+    } catch {
+      // webapp not ready yet
+    }
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  return false
+}
+
 /** 获取 TailScale IP */
 function getTailscaleIp() {
   try {
@@ -197,9 +199,10 @@ function getTailscaleIp() {
 // ─── 主流程 ──────────────────────────────────────────────
 
 async function main() {
-  const opts = parseArgs()
+  const opts = parseAcceptanceArgs(process.argv.slice(2))
   const runId = `acceptance-${Date.now()}`
   const runDir = join(PROJECT_ROOT, 'tmp', 'acceptance', runId)
+  let dataDir = null
 
   // 设置独立 tmux socket，隔离于系统默认 socket
   TMUX_SOCKET = `acc-${runId}`
@@ -217,6 +220,10 @@ async function main() {
     if (cleaned) return
     cleaned = true
     killTmuxServer()
+    if (shouldCleanWebappE2eArtifacts(opts)) {
+      rmSync(runDir, { recursive: true, force: true })
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true })
+    }
     if (exit) process.exit(0)
   }
   process.on('SIGINT', () => cleanup(true))
@@ -227,7 +234,7 @@ async function main() {
     // 1. 创建空 DB（daemon 启动时会自动运行 migration）
     console.log('📦 Creating empty DB...')
     // 使用独立的 data 目录，确保 task workdir 路径正确
-    const dataDir = join(PROJECT_ROOT, 'data', 'acceptance', runId)
+    dataDir = join(PROJECT_ROOT, 'data', 'acceptance', runId)
     const dbPath = join(dataDir, 'beecodeai.db')
     mkdirSync(dataDir, { recursive: true })
     mkdirSync(runDir, { recursive: true })
@@ -241,7 +248,9 @@ async function main() {
 
     // 2. 分配端口
     const daemonPort = await getFreePort()
-    const webappPort = opts.mode === 'server' && !opts.skipWebapp ? await getFreePort() : null
+    const shouldStartWebapp =
+      (opts.mode === 'server' && !opts.skipWebapp) || opts.mode === 'webapp-e2e'
+    const webappPort = shouldStartWebapp ? await getFreePort() : null
 
     console.log(`\n🔌 Ports:`)
     console.log(`   Daemon: ${daemonPort}`)
@@ -283,12 +292,18 @@ async function main() {
       env: { ...process.env },
     })
 
-    // 4. 启动 webapp（mode=server 时，也通过 tmux）
-    if (opts.mode === 'server' && webappPort) {
+    // 4. 启动 webapp（server / webapp-e2e 模式均通过 tmux）
+    if (webappPort) {
       console.log('\n🌐 Starting webapp via tmux...')
       const webappCmd = `cd ${WEBAPP_DIR} && npm run dev -- --host 0.0.0.0 --port ${webappPort} 2>&1`
-      startTmuxSession(`acceptance-webapp-${runId}`, webappCmd)
-      console.log(`   ✅ Webapp starting on port ${webappPort}`)
+      const webappSession = startTmuxSession(`acceptance-webapp-${runId}`, webappCmd)
+      const webappReady = await waitForWebapp(webappPort)
+      if (!webappReady) {
+        console.error('   ❌ Webapp failed to start. Last log:')
+        console.error(captureTmuxPane(webappSession, 30))
+        throw new Error('Webapp failed to start')
+      }
+      console.log(`   ✅ Webapp ready on port ${webappPort}`)
     }
 
     // 5. 输出访问地址
@@ -368,7 +383,29 @@ async function main() {
       writeFileSync(reportPath, JSON.stringify({ runId, results, timestamp: Date.now() }, null, 2))
       console.log(`\n📄 Report: ${reportPath}`)
       console.log(`📄 Daemon log: ${daemonLogPath}`)
+      if (hasFailedRuntime(results)) {
+        throw new Error(`Runtime acceptance failed: ${okCount}/${results.length} passed`)
+      }
       console.log('\n✅ Done')
+    }
+
+    if (opts.mode === 'webapp-e2e') {
+      if (!webappPort) throw new Error('Webapp port was not allocated')
+      console.log('\n🧪 Running webapp Playwright against acceptance daemon...\n')
+      const result = spawnSync('npx', ['playwright', 'test', ...opts.playwrightArgs], {
+        cwd: WEBAPP_DIR,
+        env: {
+          ...process.env,
+          PLAYWRIGHT_BASE_URL: `http://127.0.0.1:${webappPort}`,
+          PLAYWRIGHT_DAEMON_HOST: `127.0.0.1:${daemonPort}`,
+        },
+        stdio: 'inherit',
+      })
+      if (result.error) throw result.error
+      if (result.status !== 0) {
+        throw new Error(`Webapp Playwright failed with exit code ${result.status ?? 'unknown'}`)
+      }
+      console.log('\n✅ Webapp acceptance E2E passed')
     }
 
     // 7. mode=server 时保持运行

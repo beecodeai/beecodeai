@@ -1,6 +1,6 @@
 # Runtime Acceptance Tests
 
-独立、隔离的验收测试环境，用于测试 8 个 Runtime 的 selfTest。
+独立、隔离的验收测试环境，用于测试 Runtime selfTest 和 webapp E2E。
 
 ## 快速开始
 
@@ -35,6 +35,22 @@ npm run acceptance:server
 
 启动 daemon + webapp，输出 TailScale 可访问的一键 URL。
 
+### 4. 运行 webapp E2E
+
+```bash
+cd ../webapp
+npm run test:e2e
+```
+
+该命令始终创建隔离 daemon、迁移并写入 acceptance seed，再启动 webapp 和
+Playwright。浏览器通过真实 HTTP 与 WebSocket 连接随机端口上的 daemon；测试完成后
+默认清理该次运行的 daemon、webapp、数据库和日志。传入 `-- --keep-artifacts` 可保留
+本次 daemon 日志与数据库用于排障；Playwright 失败截图/trace 按其默认 `test-results/`
+规则保留。
+
+UI E2E 不调用 LLM，因此不需要 API Key。`npm run acceptance:test` 仍会调用各 runtime，
+需要 `.env.acceptance` 中的真实 API Key。
+
 ## 目录结构
 
 ```
@@ -51,8 +67,9 @@ daemon/
 ## Seed DB 内容
 
 - **Providers**: 3 个（acc-anthropic、acc-openai、acc-response）
-- **Agents**: 8 个（每种 runtime 一个）
-- **Repo**: 1 个 test 类型
+- **Agents**: 9 个（每种 runtime 一个）
+- **Repos**: 1 个 runtime test 类型 + 1 个 UI 可见的 git 类型
+- **Task**: 1 个非 LLM 的开放任务（仅供 UI 断言，不创建 session）
 - **Stages**: 默认 5 个
 
 ## 环境隔离
