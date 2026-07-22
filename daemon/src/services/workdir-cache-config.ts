@@ -45,7 +45,7 @@ function normalizeRelativePath(value: string, field: string, allowRepositoryRoot
   if (value.includes('\0') || isAbsolute(value)) {
     throw new Error(`workdir-cache ${field} must be a relative path: ${value}`)
   }
-  const normalized = normalize(value).replaceAll('\\', '/')
+  const normalized = normalize(value).replaceAll('\\', '/').replace(/\/+$/, '')
   if (
     (normalized === '.' && !(allowRepositoryRoot && value === '.')) ||
     normalized.startsWith('../') ||
