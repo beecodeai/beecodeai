@@ -13,7 +13,7 @@
     "format": "biome format --write src/ tests/",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "test": "vitest run",
+    "test": "vitest run && ./tests/scripts/build-apk.test.sh",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "npm --prefix ../daemon run acceptance:webapp-e2e --",
