@@ -337,7 +337,7 @@ describe('createV2ConfigDir', () => {
     }
   })
 
-  it('生成的 opencode.json 中 agent 配置包含 permission.question=deny', async () => {
+  it('生成的 opencode.json 同时允许无人值守工具执行并禁用 question', async () => {
     const { createV2ConfigDir } = await import('../../src/services/opencode-server')
 
     const providers = [
@@ -354,10 +354,11 @@ describe('createV2ConfigDir', () => {
     const configPath = join(configDir, 'opencode.json')
     const config = JSON.parse(readFileSync(configPath, 'utf-8'))
 
-    // V2 agent 配置中包含 permission.question='deny'
     const agentKey = Object.keys(config.agent)[0]
     const agentConfig = config.agent[agentKey]
-    expect(agentConfig.permission).toEqual({ question: 'deny' })
+
+    // daemon 无 UI：工具必须自动执行；同时 question 必须完全不可用。
+    expect(agentConfig.permission).toEqual({ '*': 'allow', question: 'deny' })
     expect(agentConfig.tools).toEqual({ question: false })
   })
 
