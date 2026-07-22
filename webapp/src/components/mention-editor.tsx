@@ -38,6 +38,33 @@ export const CustomMention = Mention.extend({
   },
 })
 
+/**
+ * MentionEditor stores plain Markdown source text, so unsupported rich-text
+ * nodes/marks must not enter the ProseMirror schema and disappear during
+ * serialization. Mentions and hard breaks are the only non-text structures it
+ * intentionally supports.
+ */
+export const plainTextStarterKitOptions = {
+  blockquote: false,
+  bold: false,
+  bulletList: false,
+  code: false,
+  codeBlock: false,
+  dropcursor: false,
+  gapcursor: false,
+  heading: false,
+  horizontalRule: false,
+  italic: false,
+  link: false,
+  listItem: false,
+  listKeymap: false,
+  orderedList: false,
+  strike: false,
+  trailingNode: false,
+  underline: false,
+  hardBreak: { keepMarks: false },
+} as const
+
 // --- Types ---
 
 export interface MentionEditorProps {
@@ -245,7 +272,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
 
     const editor = useEditor({
       extensions: [
-        StarterKit,
+        StarterKit.configure(plainTextStarterKitOptions),
         CustomMention.configure({
           HTMLAttributes: {
             class: 'mention-chip',
