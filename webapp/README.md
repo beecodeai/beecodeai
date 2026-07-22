@@ -66,7 +66,6 @@ source <credential-env-file>
 - `APK_UPLOAD_DIR`：上传目录；默认上传时必填。
 - `APK_DOWNLOAD_URL`：可选，上传完成后显示下载地址。
 - `QA_APK_PROD_DEBUG`、`QA_APK_DEV_DEBUG`：可选，覆盖 prod/dev APK 输出路径。
-- `./scripts/build-and-upload-apk.sh --no-upload`：仅构建，不需要上传相关变量。
 
 上传文件名为 `beecodeai-<MMdd-HHmmss>-prod.apk` 和 `beecodeai-<MMdd-HHmmss>-dev.apk`。
 
