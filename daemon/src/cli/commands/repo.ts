@@ -12,6 +12,27 @@ import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { apiCall, output, withErrorHandling } from '../shared'
 
+export const REPO_SETUP_HELP = `
+Repo setup（init.sh / Workdir Cache）：
+  两项可分别使用仓库文件，或用 --init-sh-file / --workdir-cache-json-file 写入 Repo 配置。
+  Repo 配置会完全覆盖对应仓库文件；update 的 --clear-init-sh / --clear-workdir-cache-json 可切回文件来源。
+  必须同时设置 --allow-init-script，才会执行 init.sh 和 Cache command。
+
+init.sh：
+  Repo 配置内容以 Bash 在 workdir 根目录执行，环境中有 BEECODEAI_AGENT_ID、BEECODEAI_TASK_ID；限时 120 秒。
+  建议以 set -euo pipefail 开头。保存时仅拒绝空白内容；语法与实际执行会在创建新 workdir 时验证。
+
+Workdir Cache JSON（v1）：
+  { "version": 1, "entries": [{ "id": "node", "cwd": "app", "command": "npm ci",
+    "inputs": ["package.json", "package-lock.json"], "inputCommands": ["node --version"],
+    "outputs": ["node_modules"] }] }
+  每个 entry 必须有 id、cwd、command、inputs、outputs；inputCommands 可省略。
+  cwd 相对仓库根；inputs、outputs 相对 cwd。command 和 inputCommands 都在 cwd 执行，命中后复制 outputs 到新 workdir。
+  id 是安全 slug；路径不能是绝对路径、.. 或 glob；同类路径和 id 不可重复。
+  inputs 文件内容和 inputCommands 的命令原文与 stdout 都参与 digest，决定 cache 是否重建；漏写会复用过期输出。
+  保存时校验 JSON 和以上结构。cwd、inputs、command 与 output 是否可用只能在创建新 workdir 时验证；失败会报告 warning 并使用无 Cache 的 workdir。
+`
+
 const REPO_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
   { header: 'TYPE', key: 'repo_type' },
@@ -42,6 +63,7 @@ export function registerRepoCommands(program: Command): void {
   repo
     .command('create')
     .description('创建项目')
+    .addHelpText('after', REPO_SETUP_HELP)
     .requiredOption('--id <slug>', '项目 ID（slug 格式）')
     .option('--repo-type <type>', '代码库类型（git | local_path）', 'git')
     .option('--git-url <url>', 'Git 仓库地址')
@@ -127,6 +149,7 @@ export function registerRepoCommands(program: Command): void {
   repo
     .command('update')
     .description('更新项目')
+    .addHelpText('after', REPO_SETUP_HELP)
     .requiredOption('--id <slug>', '项目 ID')
     .option('--repo-type <type>', '代码库类型（git | local_path）')
     .option('--git-url <url>', 'Git 仓库地址')
