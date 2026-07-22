@@ -72,7 +72,7 @@ describe('CustomMention — TipTap Editor 真实往返', () => {
   it('schema 不注册会被序列化丢失的富文本节点和 mark', () => {
     const editor = createEditor('')
 
-    expect(editor.schema.nodes.link).toBeUndefined()
+    expect(editor.schema.marks.link).toBeUndefined()
     expect(editor.schema.nodes.heading).toBeUndefined()
     expect(editor.schema.nodes.bulletList).toBeUndefined()
     expect(editor.schema.marks.bold).toBeUndefined()
