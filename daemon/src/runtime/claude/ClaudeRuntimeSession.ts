@@ -20,6 +20,7 @@ import { InputInbox } from '../shared/input-inbox'
 /** ClaudeRuntimeSession 初始化参数 */
 export interface ClaudeSessionInit {
   sessionId: string
+  runtimeSessionId: string
   options: Options
 }
 
@@ -34,7 +35,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
 
   constructor(init: ClaudeSessionInit) {
     this.sessionId = init.sessionId
-    this.runtimeSessionId = init.sessionId
+    this.runtimeSessionId = init.runtimeSessionId
     // SDK 的 streamInput 从 inbox drain（替���外部 AsyncIterable）
     this.query = sdkQuery({
       prompt: this.inbox,

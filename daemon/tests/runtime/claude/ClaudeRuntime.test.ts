@@ -83,8 +83,19 @@ describe('ClaudeRuntime resourceScope 接入', () => {
     expect(capturedOptions?.spawnClaudeCodeProcess).toBeUndefined()
   })
 
-  it('runtime session ID 与 daemon session ID 相同', async () => {
+  it('新建时 runtime session ID 与 daemon session ID 相同', async () => {
     const session = await new ClaudeRuntime().createSession(baseOpts() as never)
     expect(session.runtimeSessionId).toBe('sess-1')
+  })
+
+  it('恢复时用 runtimeSessionId 构造 SDK resume 参数', async () => {
+    capturedOptions = undefined
+    await new ClaudeRuntime().createSession({
+      ...baseOpts(),
+      isResume: true,
+      runtimeSessionId: 'runtime-session-1',
+    } as never)
+
+    expect(capturedOptions?.resume).toBe('runtime-session-1')
   })
 })

@@ -44,13 +44,14 @@ export class ClaudeRuntime implements IRuntime {
   }
 
   async createSession(opts: RuntimeSessionOptions): Promise<IRuntimeSession> {
+    const runtimeSessionId = opts.runtimeSessionId ?? opts.sessionId
     // Claude SDK 深度配置由 buildAgentSdkOptions 构建（Claude 专有）
     const options = await buildAgentSdkOptions(
       opts.workdir,
       opts.isResume,
       opts.agentContext,
       { env: opts.providerEnv },
-      opts.sessionId,
+      runtimeSessionId,
       opts.agentId,
       opts.taskId,
       {
@@ -61,6 +62,7 @@ export class ClaudeRuntime implements IRuntime {
 
     return new ClaudeRuntimeSession({
       sessionId: opts.sessionId,
+      runtimeSessionId,
       options,
     })
   }
