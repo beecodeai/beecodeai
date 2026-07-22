@@ -47,6 +47,7 @@ interface PendingNotification {
 
 interface CodexThreadTokenUsage {
   total: { totalTokens: number }
+  last: { totalTokens: number }
   modelContextWindow: number | null
 }
 
@@ -116,10 +117,10 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       status: 'available',
       level: 'full',
       usage: {
-        totalTokens: usage.total.totalTokens,
+        totalTokens: usage.last.totalTokens,
         maxTokens,
         rawMaxTokens: maxTokens,
-        percentage: (usage.total.totalTokens / maxTokens) * 100,
+        percentage: (usage.last.totalTokens / maxTokens) * 100,
         model: this.#model,
         source: 'codex.thread/tokenUsage/updated',
       },
@@ -281,6 +282,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       if (
         tokenUsage &&
         typeof tokenUsage.total?.totalTokens === 'number' &&
+        typeof tokenUsage.last?.totalTokens === 'number' &&
         (typeof tokenUsage.modelContextWindow === 'number' ||
           tokenUsage.modelContextWindow === null)
       ) {

@@ -179,6 +179,8 @@ export interface RuntimeSessionOptions {
   agentContext?: AgentContext
   /** Provider 环境变量（API key、base URL、model 等，opaque 配置袋） */
   providerEnv: Record<string, string>
+  /** Model Provider 的唯一 ID，用于 runtime 隔离 provider 级本地资源。 */
+  modelProviderId?: string
   /** 已持久化的 Runtime 会话 ID，用于恢复。 */
   runtimeSessionId?: string
   /** SDK resume 信号，由 computeSdkResume() 计算后传入。

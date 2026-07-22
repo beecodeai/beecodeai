@@ -246,4 +246,14 @@ describe('openCodexSession: canResume 信号驱动 runtimeSessionId 和持久化
       'thread_new_123',
     )
   })
+
+  it('passes the agent model provider ID to the Codex runtime', async () => {
+    mockRuntimeCanResume.mockResolvedValue(false)
+    mockGetSession.mockReturnValue(makeDbSession())
+
+    await ensureSessionOpen(registry(), 's-codex')
+
+    const callOpts = mockRuntimeCreateSession.mock.calls[0][0] as Record<string, unknown>
+    expect(callOpts.modelProviderId).toBe('p1')
+  })
 })

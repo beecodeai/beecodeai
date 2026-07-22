@@ -29,6 +29,7 @@ export interface RuntimeSessionCreateOpts {
   workdir: string
   context: AgentContext | undefined
   providerEnv: Record<string, string>
+  modelProviderId?: string
   firstPromptContext: FirstPromptContext
   turnQueue: TurnQueue<QueuedTaskEvent>
   runtimeType: string
@@ -49,6 +50,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     workdir,
     context,
     providerEnv,
+    modelProviderId,
     firstPromptContext,
     turnQueue,
     runtimeType,
@@ -73,6 +75,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
       taskId,
       agentContext: context,
       providerEnv,
+      modelProviderId,
       isResume,
       resourceScope,
       ...(runtimeSessionId ? { runtimeSessionId } : {}),

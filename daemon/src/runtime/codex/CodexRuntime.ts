@@ -8,7 +8,7 @@
  * （对应 Claude 的 bypassPermissions）。
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 
@@ -79,10 +79,10 @@ export class CodexRuntime implements IRuntime {
     // parsed from model name suffix [1m]/[128k].
     const catalogPath =
       config.model && config.catalogWindow
-        ? generateModelCatalog(config.model, config.catalogWindow)
+        ? generateModelCatalog(opts.modelProviderId, config.model, config.catalogWindow)
         : undefined
     const args = buildCodexArgs({
-      providerId: 'beecodeai',
+      appServerProviderId: 'beecodeai',
       baseUrl: config.baseUrl,
       model: config.model,
       catalogPath,
@@ -240,10 +240,17 @@ export class CodexRuntime implements IRuntime {
  * a catalog file, the app-server emits "Model metadata for X not found" and
  * falls back to a 258k context window.
  *
- * The file is cached in the beecodeai data directory keyed by model slug so
- * concurrent sessions for the same model reuse it.
+ * The file is cached in the beecodeai data directory keyed by Model Provider ID,
+ * so providers using the same model name cannot overwrite each other's metadata.
  */
-function generateModelCatalog(model: string, contextWindow: number): string {
+function generateModelCatalog(
+  modelProviderId: string | undefined,
+  model: string,
+  contextWindow: number,
+): string {
+  if (!modelProviderId) {
+    throw new Error('CodexRuntime: modelProviderId is required when configuring a model catalog')
+  }
   const dir = join(getBeecodeaiDir(), 'codex-catalogs')
   mkdirSync(dir, { recursive: true })
 
@@ -280,7 +287,10 @@ function generateModelCatalog(model: string, contextWindow: number): string {
     ],
   }
 
-  const path = join(dir, `${model.replace(/[^a-zA-Z0-9._-]/g, '_')}.json`)
-  writeFileSync(path, JSON.stringify(catalog))
+  const providerKey = Buffer.from(modelProviderId, 'utf8').toString('base64url')
+  const path = join(dir, `provider-${providerKey}.json`)
+  const tempPath = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
+  writeFileSync(tempPath, JSON.stringify(catalog))
+  renameSync(tempPath, path)
   return path
 }

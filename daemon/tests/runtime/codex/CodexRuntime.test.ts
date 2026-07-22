@@ -4,6 +4,7 @@
  * 验证 createSession() 正确构建系统提示词并传递给 thread.start()。
  */
 
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodexRuntime } from '../../../src/runtime/codex/CodexRuntime'
 import { CodexResumeRolloutNotFoundError } from '../../../src/runtime/codex/config'
@@ -82,6 +83,7 @@ describe('CodexRuntime', () => {
     providerEnv: {
       OPENAI_API_KEY: 'test-key',
     },
+    modelProviderId: 'test-provider',
     input: (async function* () {
       // empty generator
     })(),
@@ -216,6 +218,55 @@ describe('CodexRuntime', () => {
         model: 'deepseek-v4-pro',
       }),
     )
+  })
+
+  it('uses a distinct catalog file for each model provider even when models match', async () => {
+    const runtime = new CodexRuntime()
+    const terraEnv = {
+      OPENAI_API_KEY: 'test-key',
+      OPENAI_MODEL: 'gpt-5.6-terra',
+      OPENAI_MODEL_CONTEXT_WINDOW: '1050000',
+    }
+    const proxyEnv = {
+      ...terraEnv,
+      OPENAI_MODEL_CONTEXT_WINDOW: '128000',
+    }
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: terraEnv,
+      modelProviderId: 'gpt56-terra',
+    })
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: proxyEnv,
+      modelProviderId: 'gpterra-proxy',
+    })
+
+    const firstArgs = mockCreateClient.mock.calls.at(-2)?.[0]?.args as string[]
+    const secondArgs = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
+    const firstCatalog = firstArgs.find((arg) => arg.startsWith('model_catalog_json='))
+    const secondCatalog = secondArgs.find((arg) => arg.startsWith('model_catalog_json='))
+
+    expect(firstCatalog).toContain('provider-Z3B0NTYtdGVycmE.json')
+    expect(secondCatalog).toContain('provider-Z3B0ZXJyYS1wcm94eQ.json')
+    expect(firstCatalog).not.toBe(secondCatalog)
+
+    const firstPath = JSON.parse(firstCatalog!.slice('model_catalog_json='.length))
+    const secondPath = JSON.parse(secondCatalog!.slice('model_catalog_json='.length))
+    const firstModel = JSON.parse(readFileSync(firstPath, 'utf8')).models[0]
+    const secondModel = JSON.parse(readFileSync(secondPath, 'utf8')).models[0]
+
+    expect(firstModel).toMatchObject({
+      slug: 'gpt-5.6-terra',
+      context_window: 1050000,
+      max_context_window: 1050000,
+    })
+    expect(secondModel).toMatchObject({
+      slug: 'gpt-5.6-terra',
+      context_window: 128000,
+      max_context_window: 128000,
+    })
   })
 
   it('没有 OPENAI_MODEL 时 parseOpenAIModel 不应该抛错', async () => {
