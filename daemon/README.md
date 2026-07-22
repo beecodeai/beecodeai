@@ -153,8 +153,8 @@ npx tsx src/cli/index.ts daemon uninstall
 | 端口 | 用途 |
 |------|------|
 | **9628** | 开发/测试（`daemon run` 默认，`DEV_PORT`） |
-| **9688** | 生产 v4（`daemon install` 默认，`DEPLOY_PORT`） |
-| **9689** | 生产 v5（切 v5 时 `DEPLOY_PORT=9689`） |
+| **9689** | 生产 v5（`daemon install` 默认，`DEPLOY_PORT`） |
+| **9688** | 生产 v4（旧版独立部署） |
 
 进程管理使用 `KillMode=control-group`，停止时自动清理所有子进程。
 
