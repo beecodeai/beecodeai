@@ -30,7 +30,7 @@ Workdir Cache 默认启用，不会自动迁移生产 `~/.beecodeai*` 的既有 
 2. 升级代码并安装服务。
 3. 启动服务。
 4. 触发一个开发/测试 task，观察日志中 source cache 与 Workdir Cache 首次构建是否成功。
-5. 确认新 workdir 内依赖、`.git/hooks`、开发 DB 初始化均正常。
+5. 确认新 workdir 内依赖和 `.git/hooks` 均正常。
 6. 稳定后再人工清理旧 `{beecodeaiDir}/.cache/<repo-id>` 目录。
 
 如果要复用旧 Git source，可在停服务期间把旧 `{beecodeaiDir}/.cache/<repo-id>` 移动为 `{beecodeaiDir}/.cache/repos/<repo-id>/source`。移动前必须确认目标目录不存在；不要移动或复制任何 `node_modules` 到 `source/`。
