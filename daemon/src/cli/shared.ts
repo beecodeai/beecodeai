@@ -25,11 +25,14 @@ export function parsePortFromExecStart(execStart: string): number | null {
 }
 
 /**
- * 从 systemd 服务定义读 daemon 实际监听端口
+ * Resolve the configured port of this deployment's systemd service.
  *
- * 返回 null 表示：未安装 systemd 服务，或 ExecStart 里没有 --port 参数。
+ * Unlike resolveDaemonPort, this intentionally ignores BEECODEAI_PORT because
+ * service inspection must describe the service itself, not the calling CLI's
+ * client routing override. Returns null when the service is unavailable or its
+ * ExecStart does not declare a port.
  */
-function detectServicePort(): number | null {
+export function resolveServicePort(): number | null {
   try {
     const execStart = execSync(`systemctl show -p ExecStart --value ${SERVICE_NAME}`, {
       encoding: 'utf-8',
@@ -52,7 +55,7 @@ export function resolveDaemonPort(): number {
   if (process.env.BEECODEAI_PORT) {
     return parseInt(process.env.BEECODEAI_PORT, 10)
   }
-  return detectServicePort() ?? DEFAULT_PORT
+  return resolveServicePort() ?? DEFAULT_PORT
 }
 
 /**

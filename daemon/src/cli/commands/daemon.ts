@@ -24,7 +24,7 @@ import {
   getDaemonMemoryMaxPercent,
   getEnvSuffixFor,
 } from '../../env-config'
-import { output, resolveDaemonPort } from '../shared'
+import { output, resolveServicePort } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
@@ -249,25 +249,30 @@ export function registerDaemonCommands(program: Command): void {
       }
 
       if (isActive) {
-        // 复用统一的端口解析（BEECODEAI_PORT > systemd > 默认 9628）
-        const port = resolveDaemonPort()
-        statusData.port = port
-        const url = `http://localhost:${port}/api/status`
-        try {
-          const response = await fetch(url, { signal: AbortSignal.timeout(3000) })
-          if (response.ok) {
-            const data = (await response.json()) as Record<string, unknown>
-            statusData.version = data.version
-            statusData.sdk_version = data.sdk_version
-            statusData.active_queries = data.active_queries
-            if (data.resource_monitor) {
-              statusData.resource_monitor = data.resource_monitor
+        // status inspects this deployment service, so it must ignore the calling CLI
+        // BEECODEAI_PORT override and use the service ExecStart port directly.
+        const port = resolveServicePort()
+        if (port === null) {
+          statusData.port_error = '无法从 systemd service 解析监听端口'
+        } else {
+          statusData.port = port
+          const url = `http://localhost:${port}/api/status`
+          try {
+            const response = await fetch(url, { signal: AbortSignal.timeout(3000) })
+            if (response.ok) {
+              const data = (await response.json()) as Record<string, unknown>
+              statusData.version = data.version
+              statusData.sdk_version = data.sdk_version
+              statusData.active_queries = data.active_queries
+              if (data.resource_monitor) {
+                statusData.resource_monitor = data.resource_monitor
+              }
+            } else {
+              statusData.http_status = response.status
             }
-          } else {
-            statusData.http_status = response.status
+          } catch {
+            statusData.http_error = `无法连接 daemon (端口 ${port})`
           }
-        } catch {
-          statusData.http_error = `无法连接 daemon (端口 ${port})`
         }
       }
 
@@ -287,6 +292,9 @@ export function registerDaemonCommands(program: Command): void {
           if (psi) {
             console.log(`PSI 健康: memory=${psi.memory ?? 'unknown'} io=${psi.io ?? 'unknown'}`)
           }
+        }
+        if (d.port_error) {
+          console.log(`端口: ${d.port_error}`)
         }
         if (d.http_error) {
           console.log(`HTTP: ${d.http_error}`)
