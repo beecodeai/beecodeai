@@ -1,0 +1,117 @@
+import { parseModelWithContextWindow } from '../../services/model-utils'
+
+const REASONING_EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh'])
+
+export type CodexReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+
+export interface CodexConfig {
+  apiKey: string
+  baseUrl?: string
+  model?: string
+  catalogWindow?: number
+  effort: CodexReasoningEffort
+}
+
+export function parseCodexConfig(env: Record<string, string>): CodexConfig {
+  const apiKey = (env.OPENAI_API_KEY ?? '').trim()
+  if (!apiKey) throw new Error('CodexRuntime: OPENAI_API_KEY is required in provider env')
+
+  const parsedModel = parseModelWithContextWindow(env.OPENAI_MODEL)
+  const explicitWindow = (env.OPENAI_MODEL_CONTEXT_WINDOW ?? '').trim()
+  const catalogWindow = explicitWindow ? Number(explicitWindow) : parsedModel?.contextWindow
+  if (catalogWindow !== undefined && (!Number.isInteger(catalogWindow) || catalogWindow <= 0)) {
+    throw new Error('CodexRuntime: OPENAI_MODEL_CONTEXT_WINDOW must be a positive integer')
+  }
+
+  const rawEffort = (env.OPENAI_MODEL_REASONING_EFFORT ?? '').trim()
+  const effort = rawEffort || 'medium'
+  if (!REASONING_EFFORTS.has(effort)) {
+    throw new Error(
+      'CodexRuntime: OPENAI_MODEL_REASONING_EFFORT must be one of minimal, low, medium, high, xhigh',
+    )
+  }
+
+  return {
+    apiKey,
+    baseUrl: (env.OPENAI_BASE_URL ?? '').trim() || undefined,
+    model: parsedModel?.clean || undefined,
+    catalogWindow,
+    effort: effort as CodexReasoningEffort,
+  }
+}
+
+function tomlString(value: string): string {
+  return JSON.stringify(value)
+}
+
+export function buildCodexArgs({
+  providerId,
+  baseUrl,
+  model,
+  catalogPath,
+}: {
+  providerId: string
+  baseUrl?: string
+  model?: string
+  catalogPath?: string
+}): string[] {
+  const provider = `model_providers.${providerId}`
+  const args = [
+    'app-server',
+    '--listen',
+    'stdio://',
+    '--config',
+    `${provider}.name=${tomlString(providerId)}`,
+    '--config',
+    `${provider}.requires_openai_auth=true`,
+    '--config',
+    `${provider}.env_key=${tomlString('CODEX_API_KEY')}`,
+    '--config',
+    `model_provider=${tomlString(providerId)}`,
+    '--config',
+    `web_search=${tomlString('disabled')}`,
+  ]
+  if (baseUrl) {
+    args.push('--config', `${provider}.base_url=${tomlString(baseUrl)}`)
+    args.push('--config', `${provider}.wire_api=${tomlString('responses')}`)
+  }
+  if (model) args.push('--config', `model=${tomlString(model)}`)
+  if (catalogPath) args.push('--config', `model_catalog_json=${tomlString(catalogPath)}`)
+  return args
+}
+
+export function buildThreadStartParams({
+  workdir,
+  model,
+  developerInstructions,
+}: {
+  workdir: string
+  model?: string
+  developerInstructions?: string
+}) {
+  const prompt = developerInstructions?.trim()
+  return {
+    cwd: workdir,
+    approvalPolicy: 'never' as const,
+    sandbox: 'danger-full-access' as const,
+    experimentalRawEvents: false,
+    ...(model ? { model } : {}),
+    ...(prompt ? { developerInstructions: prompt } : {}),
+  }
+}
+
+export function buildThreadResumeParams({ threadId, model }: { threadId: string; model?: string }) {
+  return { threadId, persistExtendedHistory: false, ...(model ? { model } : {}) }
+}
+
+export function isMissingCodexRolloutError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /no rollout found for thread id/i.test(message)
+}
+
+export class CodexResumeRolloutNotFoundError extends Error {
+  constructor(threadId: string, options: ErrorOptions) {
+    super(`CodexRuntime: cannot resume thread ${threadId}: rollout is unavailable`, options)
+    this.name = 'CodexResumeRolloutNotFoundError'
+  }
+}

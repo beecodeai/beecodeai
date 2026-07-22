@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildCodexArgs,
+  buildThreadResumeParams,
+  buildThreadStartParams,
+  isMissingCodexRolloutError,
+  parseCodexConfig,
+} from '../../../src/runtime/codex/config'
+
+describe('Codex runtime configuration', () => {
+  it('uses medium effort when the environment value is absent or blank', () => {
+    expect(parseCodexConfig({ OPENAI_API_KEY: 'key' }).effort).toBe('medium')
+    expect(
+      parseCodexConfig({ OPENAI_API_KEY: 'key', OPENAI_MODEL_REASONING_EFFORT: '  ' }).effort,
+    ).toBe('medium')
+  })
+
+  it('trims and validates an explicit reasoning effort', () => {
+    expect(
+      parseCodexConfig({ OPENAI_API_KEY: 'key', OPENAI_MODEL_REASONING_EFFORT: ' high ' }).effort,
+    ).toBe('high')
+    expect(() =>
+      parseCodexConfig({ OPENAI_API_KEY: 'key', OPENAI_MODEL_REASONING_EFFORT: 'maximum' }),
+    ).toThrow('OPENAI_MODEL_REASONING_EFFORT')
+  })
+
+  it('normalizes model context suffixes and explicitly provided context windows', () => {
+    expect(
+      parseCodexConfig({
+        OPENAI_API_KEY: 'key',
+        OPENAI_MODEL: 'mimo-v2[1m]',
+        OPENAI_MODEL_CONTEXT_WINDOW: '128000',
+      }),
+    ).toMatchObject({ model: 'mimo-v2', catalogWindow: 128000 })
+  })
+
+  it('escapes special characters in CLI TOML string values', () => {
+    expect(
+      buildCodexArgs({
+        providerId: 'beecodeai',
+        baseUrl: 'https://example.test/a"\\b',
+        model: 'model"name',
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        'model_providers.beecodeai.base_url="https://example.test/a\\"\\\\b"',
+        'model="model\\"name"',
+      ]),
+    )
+  })
+
+  it('builds new-thread params with non-empty developer instructions only', () => {
+    expect(
+      buildThreadStartParams({ workdir: '/work', model: 'gpt', developerInstructions: 'prompt' }),
+    ).toEqual({
+      cwd: '/work',
+      approvalPolicy: 'never',
+      sandbox: 'danger-full-access',
+      experimentalRawEvents: false,
+      model: 'gpt',
+      developerInstructions: 'prompt',
+    })
+    expect(
+      buildThreadStartParams({ workdir: '/work', developerInstructions: '  ' }),
+    ).not.toHaveProperty('developerInstructions')
+  })
+
+  it('builds resume params without start-only overrides and disables extended history', () => {
+    expect(buildThreadResumeParams({ threadId: 'thread-1', model: 'gpt' })).toEqual({
+      threadId: 'thread-1',
+      model: 'gpt',
+      persistExtendedHistory: false,
+    })
+  })
+
+  it('recognizes missing-rollout resume errors without matching unrelated errors', () => {
+    expect(isMissingCodexRolloutError(new Error('no rollout found for thread id abc'))).toBe(true)
+    expect(isMissingCodexRolloutError(new Error('thread not found'))).toBe(false)
+  })
+})
