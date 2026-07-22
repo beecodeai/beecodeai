@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CustomMention,
   parseMarkdownToNodes,
+  plainTextStarterKitOptions,
   serializeToMarkdown,
 } from '@/components/mention-editor.js'
 
@@ -18,7 +19,7 @@ import {
 function createEditor(initialMarkdown: string): Editor {
   const nodes = parseMarkdownToNodes(initialMarkdown)
   const editor = new Editor({
-    extensions: [StarterKit, CustomMention],
+    extensions: [StarterKit.configure(plainTextStarterKitOptions), CustomMention],
     content: {
       type: 'doc',
       content: [{ type: 'paragraph', content: nodes }],
@@ -66,5 +67,52 @@ describe('CustomMention — TipTap Editor 真实往返', () => {
     expect(editorRoundTrip(input)).toBe(
       '请使用 [🔑 LLM API Key](mention://credential/llm-apikey) 提供的密钥',
     )
+  })
+
+  it('schema 不注册会被序列化丢失的富文本节点和 mark', () => {
+    const editor = createEditor('')
+
+    expect(editor.schema.marks.link).toBeUndefined()
+    expect(editor.schema.nodes.heading).toBeUndefined()
+    expect(editor.schema.nodes.bulletList).toBeUndefined()
+    expect(editor.schema.marks.bold).toBeUndefined()
+    expect(editor.schema.marks.italic).toBeUndefined()
+    expect(editor.schema.marks.underline).toBeUndefined()
+    expect(editor.schema.marks.strike).toBeUndefined()
+    expect(editor.schema.marks.code).toBeUndefined()
+    editor.destroy()
+  })
+
+  it('粘贴 HTML 链接和富文本后只保留原始文本', () => {
+    const editor = createEditor('')
+
+    editor.commands.setContent(
+      '<p><a href="https://example.com">https://example.com</a> <strong>bold</strong> <em>italic</em></p>',
+    )
+
+    expect(serializeToMarkdown(editor.getJSON())).toBe('https://example.com bold italic')
+    expect(editor.getJSON()).toEqual({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'https://example.com bold italic' }],
+        },
+      ],
+    })
+    editor.destroy()
+  })
+
+  it('URL 后继续输入的文本不继承链接 mark', () => {
+    const editor = createEditor('')
+
+    editor.commands.insertContent('https://example.com ')
+    editor.commands.insertContent('普通文本')
+
+    expect(serializeToMarkdown(editor.getJSON())).toBe('https://example.com 普通文本')
+    expect(editor.getJSON().content?.[0]?.content).toEqual([
+      { type: 'text', text: 'https://example.com 普通文本' },
+    ])
+    editor.destroy()
   })
 })
