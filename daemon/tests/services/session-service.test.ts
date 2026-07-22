@@ -7,7 +7,15 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 
 /** 使用真实 git（绕过 PATH 中的 git wrapper） */
 const REAL_GIT = '/usr/bin/git'
@@ -162,6 +170,61 @@ describe('runInitScript', () => {
     const result = await runInitScript(workdir, 'agent-1', 'task-1', false)
     expect(result).toBeNull()
     expect(existsSync(path.join(workdir, '.beecodeai', 'init-ran'))).toBe(false)
+  })
+
+  it('executes DB init_sh instead of the repository init.sh file', async () => {
+    const workdir = path.join(tempBase, 'test-db-config')
+    mkdirSync(path.join(workdir, '.beecodeai'), { recursive: true })
+    writeFileSync(path.join(workdir, '.beecodeai', 'init.sh'), 'touch repo-init-ran')
+    chmodSync(path.join(workdir, '.beecodeai', 'init.sh'), 0o755)
+
+    const result = await runInitScript(
+      workdir,
+      'agent-db',
+      'task-db',
+      true,
+      'touch db-init-ran && printf "%s/%s" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" > db-context',
+    )
+
+    expect(result).toBeNull()
+    expect(existsSync(path.join(workdir, 'db-init-ran'))).toBe(true)
+    expect(existsSync(path.join(workdir, 'repo-init-ran'))).toBe(false)
+    expect(readFileSync(path.join(workdir, 'db-context'), 'utf8')).toBe('agent-db/task-db')
+  })
+
+  it('runs DB init_sh with ordinary Bash options', async () => {
+    const workdir = path.join(tempBase, 'test-db-config-bash')
+    mkdirSync(workdir, { recursive: true })
+    const variableName = 'BEECODEAI_TEST_OPTIONAL_DB_VAR'
+    const previous = process.env[variableName]
+    delete process.env[variableName]
+
+    try {
+      const result = await runInitScript(
+        workdir,
+        'agent-db',
+        'task-db',
+        true,
+        `printf '<%s>' "\${${variableName}}" > db-bash-context; false | true; touch db-bash-ran`,
+      )
+
+      expect(result).toBeNull()
+      expect(readFileSync(path.join(workdir, 'db-bash-context'), 'utf8')).toBe('<>')
+      expect(existsSync(path.join(workdir, 'db-bash-ran'))).toBe(true)
+    } finally {
+      if (previous === undefined) delete process.env[variableName]
+      else process.env[variableName] = previous
+    }
+  })
+
+  it('does not execute DB init_sh when setup is disabled', async () => {
+    const workdir = path.join(tempBase, 'test-db-config-disabled')
+    mkdirSync(workdir, { recursive: true })
+
+    const result = await runInitScript(workdir, 'agent-db', 'task-db', false, 'touch db-init-ran')
+
+    expect(result).toBeNull()
+    expect(existsSync(path.join(workdir, 'db-init-ran'))).toBe(false)
   })
 })
 

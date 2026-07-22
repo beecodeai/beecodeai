@@ -105,6 +105,70 @@ describe('Workdir Cache integration', () => {
     expect(existsSync(join(CACHE_DIR, 'repos', repoId, 'workdir-cache'))).toBe(false)
   })
 
+  it('uses the supplied Repo workdir_cache_json instead of the repository file', async () => {
+    writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
+      version: 1,
+      entries: [
+        {
+          id: 'repo-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p repo-output && echo repo > repo-output/value.txt',
+          inputs: ['package.json', 'package-lock.json', '.npmrc'],
+          outputs: ['repo-output'],
+        },
+      ],
+    })
+    git('git add .beecodeai/workdir-cache.json', repoPath)
+    git('git commit -m "add repository cache fixture"', repoPath)
+
+    const config = JSON.stringify({
+      version: 1,
+      entries: [
+        {
+          id: 'db-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p db-output && echo db > db-output/value.txt',
+          inputs: ['package.json', 'package-lock.json', '.npmrc'],
+          outputs: ['db-output'],
+        },
+      ],
+    })
+
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true, config)
+
+    expect(readFileSync(join(workdir1, 'pkg', 'db-output', 'value.txt'), 'utf8')).toBe('db\n')
+    expect(existsSync(join(workdir1, 'pkg', 'repo-output'))).toBe(false)
+  })
+
+  it('uses the repository workdir cache file when the DB override is null', async () => {
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true, null)
+
+    expect(readFileSync(join(workdir1, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).toContain(
+      'lockfileVersion',
+    )
+  })
+
+  it('rebuilds the cache when the supplied Repo JSON changes', async () => {
+    const config = (value: string) =>
+      JSON.stringify({
+        version: 1,
+        entries: [
+          {
+            id: 'db-cache',
+            cwd: 'pkg',
+            command: `mkdir -p db-output && echo ${value} > db-output/value.txt`,
+            inputs: ['package.json', 'package-lock.json', '.npmrc'],
+            outputs: ['db-output'],
+          },
+        ],
+      })
+
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true, config('v1'))
+    await cloneRepoOptimized(workdir2, repoId, repoPath, 'main', true, config('v2'))
+
+    expect(readFileSync(join(workdir2, 'pkg', 'db-output', 'value.txt'), 'utf8')).toBe('v2\n')
+  })
+
   it('keeps the published cache when a rebuild command fails', async () => {
     await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true)
     const cachedOutput = join(

@@ -7,6 +7,7 @@
  * beecodeai repo update --id <slug> [--repo-type <type>] [--git-url <url>] [--local-path <path>] [--credential-ids <ids>]
  */
 
+import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
 import { apiCall, output, withErrorHandling } from '../shared'
@@ -49,6 +50,8 @@ export function registerRepoCommands(program: Command): void {
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
     .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
+    .option('--init-sh-file <path>', '使用文件内容作为 Repo init.sh 配置')
+    .option('--workdir-cache-json-file <path>', '使用文件内容作为 Repo Workdir Cache 配置')
     .option('--credential-ids <ids>', '关联 Credential ID（逗号分隔）')
     .action(
       withErrorHandling(
@@ -61,6 +64,8 @@ export function registerRepoCommands(program: Command): void {
           description?: string
           subdirectory?: string
           allowInitScript?: boolean
+          initShFile?: string
+          workdirCacheJsonFile?: string
           credentialIds?: string
         }) => {
           const params: Record<string, unknown> = {
@@ -73,6 +78,9 @@ export function registerRepoCommands(program: Command): void {
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
           if (opts.allowInitScript !== undefined) params.allow_init_script = opts.allowInitScript
+          if (opts.initShFile) params.init_sh = readFileSync(opts.initShFile, 'utf8')
+          if (opts.workdirCacheJsonFile)
+            params.workdir_cache_json = readFileSync(opts.workdirCacheJsonFile, 'utf8')
           if (opts.credentialIds) {
             params.credential_ids = opts.credentialIds
               .split(',')
@@ -127,6 +135,10 @@ export function registerRepoCommands(program: Command): void {
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
     .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
+    .option('--init-sh-file <path>', '使用文件内容作为 Repo init.sh 配置')
+    .option('--workdir-cache-json-file <path>', '使用文件内容作为 Repo Workdir Cache 配置')
+    .option('--clear-init-sh', '切回仓库中的 .beecodeai/init.sh')
+    .option('--clear-workdir-cache-json', '切回仓库中的 .beecodeai/workdir-cache.json')
     .option('--credential-ids <ids>', '关联 Credential ID（逗号分隔）')
     .action(
       withErrorHandling(
@@ -139,6 +151,10 @@ export function registerRepoCommands(program: Command): void {
           description?: string
           subdirectory?: string
           allowInitScript?: boolean
+          initShFile?: string
+          workdirCacheJsonFile?: string
+          clearInitSh?: boolean
+          clearWorkdirCacheJson?: boolean
           credentialIds?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
@@ -149,6 +165,15 @@ export function registerRepoCommands(program: Command): void {
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
           if (opts.allowInitScript !== undefined) params.allow_init_script = opts.allowInitScript
+          if (opts.initShFile && opts.clearInitSh)
+            throw new Error('--init-sh-file 与 --clear-init-sh 不能同时使用')
+          if (opts.workdirCacheJsonFile && opts.clearWorkdirCacheJson)
+            throw new Error('--workdir-cache-json-file 与 --clear-workdir-cache-json 不能同时使用')
+          if (opts.initShFile) params.init_sh = readFileSync(opts.initShFile, 'utf8')
+          else if (opts.clearInitSh) params.init_sh = null
+          if (opts.workdirCacheJsonFile)
+            params.workdir_cache_json = readFileSync(opts.workdirCacheJsonFile, 'utf8')
+          else if (opts.clearWorkdirCacheJson) params.workdir_cache_json = null
           if (opts.credentialIds) {
             params.credential_ids = opts.credentialIds
               .split(',')

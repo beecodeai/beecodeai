@@ -18,7 +18,7 @@ import { toast } from 'sonner'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
-import type { RepoResponse } from '@/lib/schemas/repos-rest.js'
+import type { RepoListResponse } from '@/lib/schemas/repos-rest.js'
 import type { CredentialResponse } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
@@ -110,7 +110,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // ── Repo Picker ──
 
     const [repoPickerOpen, setRepoPickerOpen] = useState(false)
-    const [repos, setRepos] = useState<RepoResponse[]>([])
+    const [repos, setRepos] = useState<RepoListResponse[]>([])
 
     // Fetch repos (unconditional like credential; allowedCategories only
     // controls whether mentions are rendered as chips vs plain text)

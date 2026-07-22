@@ -5,7 +5,7 @@
  * 通过 SDK client.repo.* 读写，启动时调用 fetchRepos() 同步。
  */
 import { create } from 'zustand'
-import type { RepoResponse, RepoType } from '@/lib/schemas/repos-rest.js'
+import type { RepoListResponse, RepoResponse, RepoType } from '@/lib/schemas/repos-rest.js'
 import { getClient } from '@/services/agent-client.js'
 
 // ---------------------------------------------------------------------------
@@ -21,6 +21,10 @@ export interface RepoConfig {
   subdirectory: string | null
   localPath: string | null
   allowInitScript: boolean
+  initSh: string | null
+  workdirCacheJson: string | null
+  initSource: 'repo_file' | 'database'
+  workdirCacheSource: 'repo_file' | 'database'
   /** 关联的凭据 ID 列表（无需在任务中 @ 即默认可用） */
   credentialIds: string[]
   createdAt: number
@@ -45,6 +49,8 @@ interface RepoActions {
     localPath?: string | null
     allowInitScript?: boolean
     credentialIds?: string[]
+    initSh?: string | null
+    workdirCacheJson?: string | null
   }) => Promise<RepoConfig>
   updateRepo: (
     id: string,
@@ -57,8 +63,11 @@ interface RepoActions {
       localPath?: string | null
       allowInitScript?: boolean
       credentialIds?: string[]
+      initSh?: string | null
+      workdirCacheJson?: string | null
     },
   ) => Promise<void>
+  fetchRepo: (id: string) => Promise<RepoConfig | undefined>
   removeRepo: (id: string) => Promise<void>
   getRepo: (id: string) => RepoConfig | undefined
   clearError: () => void
@@ -70,7 +79,8 @@ export type RepoStore = RepoState & RepoActions
 // 字段映射
 // ---------------------------------------------------------------------------
 
-function fromApi(r: RepoResponse): RepoConfig {
+function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
+  const detail = 'init_sh' in r
   return {
     id: r.id,
     repoType: r.repo_type as RepoType,
@@ -80,6 +90,14 @@ function fromApi(r: RepoResponse): RepoConfig {
     subdirectory: r.subdirectory,
     localPath: r.local_path,
     allowInitScript: r.allow_init_script,
+    initSh: detail ? r.init_sh : null,
+    workdirCacheJson: detail ? r.workdir_cache_json : null,
+    initSource: detail ? (r.init_sh === null ? 'repo_file' : 'database') : r.init_source,
+    workdirCacheSource: detail
+      ? r.workdir_cache_json === null
+        ? 'repo_file'
+        : 'database'
+      : r.workdir_cache_source,
     credentialIds: r.credential_ids ?? [],
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -121,6 +139,8 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       local_path: data.localPath,
       allow_init_script: data.allowInitScript,
       credential_ids: data.credentialIds,
+      init_sh: data.initSh,
+      workdir_cache_json: data.workdirCacheJson,
     })
     const config = fromApi(res)
     set((s) => ({ repos: [...s.repos, config] }))
@@ -140,11 +160,25 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       local_path: updates.localPath,
       allow_init_script: updates.allowInitScript,
       credential_ids: updates.credentialIds,
+      init_sh: updates.initSh,
+      workdir_cache_json: updates.workdirCacheJson,
     })
     const config = fromApi(res)
     set((s) => ({
       repos: s.repos.map((r) => (r.id === id ? config : r)),
     }))
+  },
+
+  fetchRepo: async (id) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 daemon')
+    const config = fromApi(await client.repo.get({ id }))
+    set((s) => ({
+      repos: s.repos.some((repo) => repo.id === id)
+        ? s.repos.map((repo) => (repo.id === id ? config : repo))
+        : [...s.repos, config],
+    }))
+    return config
   },
 
   removeRepo: async (id) => {

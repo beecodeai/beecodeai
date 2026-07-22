@@ -245,6 +245,7 @@ export type {
 } from './comments-rest'
 export type {
   CreateRepoParams,
+  RepoListResponse,
   RepoResponse,
   UpdateRepoParams,
 } from './repos-rest'

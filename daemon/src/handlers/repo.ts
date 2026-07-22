@@ -15,7 +15,7 @@ import { isAbsolute } from 'node:path'
 import { parseInbound } from '../api-helpers'
 import { validateSlug } from '../db/agents'
 import { getDatabase } from '../db/database'
-import { createRepo, deleteRepo, getRepo, listRepos, updateRepo } from '../db/repos'
+import { createRepo, deleteRepo, getRepo, listRepos, type RepoRow, updateRepo } from '../db/repos'
 import { errorMessage } from '../error-utils'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
@@ -27,8 +27,9 @@ import {
   RepoUpdateParamsSchema,
 } from '../schemas/wire-inbound/repo'
 import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
-import { RepoRowSchema } from '../schemas/wire-outbound/repos'
+import { RepoListRowSchema, RepoRowSchema } from '../schemas/wire-outbound/repos'
 import { validateGitUrl } from '../services/exec-utils'
+import { parseWorkdirCacheConfig } from '../services/workdir-cache-config'
 
 /** 校验 local_path 格式：必须为绝对路径或以 ~ 开头 */
 function validateLocalPath(localPath: string | null | undefined): string | null {
@@ -65,11 +66,35 @@ function validateRepoParams(
   return null
 }
 
+function validateWorkdirCacheConfig(raw: string | null | undefined): void {
+  if (raw === null || raw === undefined) return
+  try {
+    parseWorkdirCacheConfig(raw)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    throw new RpcError('InvalidParams', `workdir_cache_json 无效: ${message}`)
+  }
+}
+
+function validateInitScript(raw: string | null | undefined): void {
+  if (raw !== null && raw !== undefined && raw.trim() === '') {
+    throw new RpcError('InvalidParams', 'init_sh 不能为空')
+  }
+}
+
+function toRepoListRow(repo: RepoRow) {
+  return RepoListRowSchema.parse({
+    ...repo,
+    init_source: repo.init_sh === null ? 'repo_file' : 'database',
+    workdir_cache_source: repo.workdir_cache_json === null ? 'repo_file' : 'database',
+  })
+}
+
 export const handleRepoList: RpcHandler = async (_ctx, rawParams) => {
   parseInbound('repo/list', RepoListParamsSchema, rawParams)
   return listRepos(getDatabase())
     .filter((r) => r.repo_type !== 'test')
-    .map((r) => RepoRowSchema.parse(r))
+    .map((r) => toRepoListRow(r))
 }
 
 export const handleRepoGet: RpcHandler = async (_ctx, rawParams) => {
@@ -93,6 +118,8 @@ export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
     local_path,
     allow_init_script,
     credential_ids,
+    init_sh,
+    workdir_cache_json,
   } = params
 
   const slugErr = validateSlug(id)
@@ -113,6 +140,9 @@ export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
     }
   }
 
+  validateWorkdirCacheConfig(workdir_cache_json)
+  validateInitScript(init_sh)
+
   try {
     return RepoRowSchema.parse(
       createRepo(getDatabase(), {
@@ -125,6 +155,8 @@ export const handleRepoCreate: RpcHandler = async (_ctx, rawParams) => {
         local_path,
         allow_init_script,
         credential_ids,
+        init_sh,
+        workdir_cache_json,
       }),
     )
   } catch (e: unknown) {
@@ -155,6 +187,12 @@ export const handleRepoUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.allow_init_script !== undefined)
     cleanUpdates.allow_init_script = params.allow_init_script
   if (params.credential_ids !== undefined) cleanUpdates.credential_ids = params.credential_ids
+  if (params.init_sh !== undefined) cleanUpdates.init_sh = params.init_sh
+  if (params.init_sh !== undefined) validateInitScript(params.init_sh)
+  if (params.workdir_cache_json !== undefined) {
+    validateWorkdirCacheConfig(params.workdir_cache_json)
+    cleanUpdates.workdir_cache_json = params.workdir_cache_json
+  }
   if (Object.keys(cleanUpdates).length === 0) {
     throw new RpcError('InvalidParams', '请求体为空')
   }

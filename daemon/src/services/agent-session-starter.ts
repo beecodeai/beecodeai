@@ -216,6 +216,8 @@ export async function ensureAgentSessionStarted(
       subdirectory: null,
       local_path: null,
       allow_init_script: false,
+      init_sh: null,
+      workdir_cache_json: null,
       credential_ids: [],
       created_at: 0,
       updated_at: 0,

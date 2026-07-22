@@ -181,6 +181,7 @@ export async function cloneRepoOptimized(
   gitUrl: string,
   branch: string,
   allowRepoSetup = false,
+  workdirCacheJson?: string | null,
 ): Promise<string | undefined> {
   // Layer 2: 主要防线，校验 git_url 安全性
   const urlError = validateGitUrl(gitUrl)
@@ -195,7 +196,7 @@ export async function cloneRepoOptimized(
 
     let preparedCache: Awaited<ReturnType<typeof prepareWorkdirCache>> = null
     try {
-      preparedCache = await prepareWorkdirCache(repoId, cachePath, allowRepoSetup)
+      preparedCache = await prepareWorkdirCache(repoId, cachePath, allowRepoSetup, workdirCacheJson)
     } catch (error) {
       warnings.push(formatWorkdirCacheWarning(error))
     }

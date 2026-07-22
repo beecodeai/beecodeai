@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { isDevEnv, isWorkdirCacheEnabled } from '../env-config'
 import { CACHE_DIR, execFileAsync } from './exec-utils'
 import {
-  loadWorkdirCacheConfig,
+  loadWorkdirCacheConfigFromSource,
   resolveEntryPath,
   type WorkdirCacheConfig,
   type WorkdirCacheEntry,
@@ -158,9 +158,10 @@ export async function prepareWorkdirCache(
   repoId: string,
   sourcePath: string,
   allowRepoSetup: boolean,
+  workdirCacheJson?: string | null,
 ): Promise<PreparedWorkdirCache | null> {
   if (!isWorkdirCacheEnabled() || !allowRepoSetup) return null
-  const config = loadWorkdirCacheConfig(sourcePath)
+  const config = loadWorkdirCacheConfigFromSource(sourcePath, workdirCacheJson)
   if (!config) return null
   const workdirCachePath = getRepoWorkdirCachePath(repoId)
   await mkdir(workdirCachePath, { recursive: true })

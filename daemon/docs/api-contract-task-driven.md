@@ -18,7 +18,7 @@
 
 ### POST /api/repo/list
 请求: `{}`
-响应: `RepoResponse[]`
+响应: `RepoListResponse[]`（不返回配置正文）
 
 ### POST /api/repo/get
 请求: `{ id: string }`
@@ -41,11 +41,23 @@
 ```typescript
 interface RepoResponse {
   id: string           // slug
+  repo_type: 'git' | 'local_path'
   git_url: string | null
   branch: string       // 默认 'main'
   description: string | null
+  subdirectory: string | null
+  local_path: string | null
+  allow_init_script: boolean
+  init_sh: string | null              // 非 null 时覆盖仓库 .beecodeai/init.sh
+  workdir_cache_json: string | null   // 非 null 时覆盖仓库 .beecodeai/workdir-cache.json
+  credential_ids: string[]
   created_at: number
   updated_at: number
+}
+
+interface RepoListResponse extends Omit<RepoResponse, 'init_sh' | 'workdir_cache_json'> {
+  init_source: 'repo_file' | 'database'
+  workdir_cache_source: 'repo_file' | 'database'
 }
 
 interface CreateRepoParams {
@@ -53,6 +65,8 @@ interface CreateRepoParams {
   git_url?: string
   branch?: string      // 默认 'main'
   description?: string
+  init_sh?: string | null
+  workdir_cache_json?: string | null
 }
 
 interface UpdateRepoParams {
@@ -60,7 +74,11 @@ interface UpdateRepoParams {
   git_url?: string
   branch?: string
   description?: string
+  init_sh?: string | null
+  workdir_cache_json?: string | null
 }
+
+`init_sh` 与 `workdir_cache_json` 是两个独立的可选 Repo 配置来源：`null` 表示使用仓库内同名文件；字符串表示使用 Repo 对象中的原文并覆盖文件。两者不可合并。`allow_init_script=false` 时两类配置均不执行。
 ```
 
 ---
