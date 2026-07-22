@@ -622,7 +622,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     session.close().catch(() => {})
   })
 
-  it('returns the current context usage from its thread token usage notification', async () => {
+  it('uses the latest request context instead of cumulative thread token usage', async () => {
     const { notificationListeners, mock } = makeMockClient()
     const session = new CodexRuntimeSession({
       sessionId: 'test-context-usage',
@@ -636,20 +636,20 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       turnId: 'turn-1',
       tokenUsage: {
         total: {
-          totalTokens: 120000,
+          totalTokens: 803106,
           inputTokens: 110000,
           cachedInputTokens: 30000,
           outputTokens: 5000,
           reasoningOutputTokens: 5000,
         },
         last: {
-          totalTokens: 1000,
+          totalTokens: 92559,
           inputTokens: 900,
           cachedInputTokens: 0,
           outputTokens: 100,
           reasoningOutputTokens: 0,
         },
-        modelContextWindow: 200000,
+        modelContextWindow: 258400,
       },
     })
 
@@ -657,17 +657,40 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       status: 'available',
       level: 'full',
       usage: {
-        totalTokens: 120000,
-        maxTokens: 200000,
-        rawMaxTokens: 200000,
-        percentage: 60,
+        totalTokens: 92559,
+        maxTokens: 258400,
+        rawMaxTokens: 258400,
+        percentage: (92559 / 258400) * 100,
         model: 'gpt-5-codex',
         source: 'codex.thread/tokenUsage/updated',
       },
     })
   })
 
-  it('keeps the resumed thread context usage from the pre-session notification buffer', async () => {
+  it('does not present cumulative usage when the app-server omits latest request usage', async () => {
+    const { notificationListeners, mock } = makeMockClient()
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-context-usage-without-last',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+
+    fireNotification(notificationListeners, 'thread/tokenUsage/updated', {
+      threadId: 'thread-1',
+      tokenUsage: {
+        total: { totalTokens: 803106 },
+        modelContextWindow: 258400,
+      },
+    })
+
+    await expect(session.getContextUsage()).resolves.toEqual({
+      status: 'unavailable',
+      reason: 'no_data',
+      message: 'Codex 尚未上报上下文窗口用量。',
+    })
+  })
+
+  it('keeps the resumed thread latest context usage from the pre-session notification buffer', async () => {
     const { mock } = makeMockClient()
     const session = new CodexRuntimeSession({
       sessionId: 'test-resumed-context-usage',
@@ -691,7 +714,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
 
     await expect(session.getContextUsage()).resolves.toMatchObject({
       status: 'available',
-      usage: { totalTokens: 100000, maxTokens: 200000, percentage: 50 },
+      usage: { totalTokens: 1000, maxTokens: 200000, percentage: 0.5 },
     })
   })
 

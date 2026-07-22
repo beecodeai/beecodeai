@@ -45,29 +45,29 @@ function tomlString(value: string): string {
 }
 
 export function buildCodexArgs({
-  providerId,
+  appServerProviderId,
   baseUrl,
   model,
   catalogPath,
 }: {
-  providerId: string
+  appServerProviderId: string
   baseUrl?: string
   model?: string
   catalogPath?: string
 }): string[] {
-  const provider = `model_providers.${providerId}`
+  const provider = `model_providers.${appServerProviderId}`
   const args = [
     'app-server',
     '--listen',
     'stdio://',
     '--config',
-    `${provider}.name=${tomlString(providerId)}`,
+    `${provider}.name=${tomlString(appServerProviderId)}`,
     '--config',
     `${provider}.requires_openai_auth=true`,
     '--config',
     `${provider}.env_key=${tomlString('CODEX_API_KEY')}`,
     '--config',
-    `model_provider=${tomlString(providerId)}`,
+    `model_provider=${tomlString(appServerProviderId)}`,
     '--config',
     `web_search=${tomlString('disabled')}`,
   ]

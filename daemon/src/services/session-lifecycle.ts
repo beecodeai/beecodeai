@@ -313,6 +313,7 @@ async function doOpen(
     workdir: session.workdir,
     context,
     providerEnv,
+    modelProviderId: agent.provider_id || undefined,
     firstPromptContext,
     turnQueue,
     runtimeType,

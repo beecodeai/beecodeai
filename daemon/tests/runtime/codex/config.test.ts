@@ -37,7 +37,7 @@ describe('Codex runtime configuration', () => {
   it('escapes special characters in CLI TOML string values', () => {
     expect(
       buildCodexArgs({
-        providerId: 'beecodeai',
+        appServerProviderId: 'beecodeai',
         baseUrl: 'https://example.test/a"\\b',
         model: 'model"name',
       }),
