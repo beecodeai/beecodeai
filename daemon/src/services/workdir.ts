@@ -165,11 +165,11 @@ export async function runInitScript(
       PATH: `${BIN_DIR}:${process.env.PATH}`,
     }
     if (dbScript !== null) {
-      await runFileAsync(
-        '/usr/bin/bash',
-        ['--noprofile', '--norc', '-euo', 'pipefail', '-c', dbScript, './.beecodeai/init.sh'],
-        { cwd: workdir, timeout: 120_000, env },
-      )
+      await runFileAsync('/usr/bin/bash', ['-c', dbScript, './.beecodeai/init.sh'], {
+        cwd: workdir,
+        timeout: 120_000,
+        env,
+      })
     } else {
       await execAsync('./.beecodeai/init.sh', { cwd: workdir, timeout: 120_000, env })
     }

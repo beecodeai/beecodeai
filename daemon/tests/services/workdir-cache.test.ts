@@ -105,8 +105,22 @@ describe('Workdir Cache integration', () => {
     expect(existsSync(join(CACHE_DIR, 'repos', repoId, 'workdir-cache'))).toBe(false)
   })
 
-  it('uses the supplied Repo workdir_cache_json when the repository file is absent', async () => {
-    await rm(join(repoPath, '.beecodeai', 'workdir-cache.json'))
+  it('uses the supplied Repo workdir_cache_json instead of the repository file', async () => {
+    writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
+      version: 1,
+      entries: [
+        {
+          id: 'repo-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p repo-output && echo repo > repo-output/value.txt',
+          inputs: ['package.json', 'package-lock.json', '.npmrc'],
+          outputs: ['repo-output'],
+        },
+      ],
+    })
+    git('git add .beecodeai/workdir-cache.json', repoPath)
+    git('git commit -m "add repository cache fixture"', repoPath)
+
     const config = JSON.stringify({
       version: 1,
       entries: [
@@ -123,6 +137,15 @@ describe('Workdir Cache integration', () => {
     await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true, config)
 
     expect(readFileSync(join(workdir1, 'pkg', 'db-output', 'value.txt'), 'utf8')).toBe('db\n')
+    expect(existsSync(join(workdir1, 'pkg', 'repo-output'))).toBe(false)
+  })
+
+  it('uses the repository workdir cache file when the DB override is null', async () => {
+    await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true, null)
+
+    expect(readFileSync(join(workdir1, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).toContain(
+      'lockfileVersion',
+    )
   })
 
   it('rebuilds the cache when the supplied Repo JSON changes', async () => {

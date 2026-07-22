@@ -192,6 +192,31 @@ describe('runInitScript', () => {
     expect(readFileSync(path.join(workdir, 'db-context'), 'utf8')).toBe('agent-db/task-db')
   })
 
+  it('runs DB init_sh with ordinary Bash options', async () => {
+    const workdir = path.join(tempBase, 'test-db-config-bash')
+    mkdirSync(workdir, { recursive: true })
+    const variableName = 'BEECODEAI_TEST_OPTIONAL_DB_VAR'
+    const previous = process.env[variableName]
+    delete process.env[variableName]
+
+    try {
+      const result = await runInitScript(
+        workdir,
+        'agent-db',
+        'task-db',
+        true,
+        `printf '<%s>' "\${${variableName}}" > db-bash-context; false | true; touch db-bash-ran`,
+      )
+
+      expect(result).toBeNull()
+      expect(readFileSync(path.join(workdir, 'db-bash-context'), 'utf8')).toBe('<>')
+      expect(existsSync(path.join(workdir, 'db-bash-ran'))).toBe(true)
+    } finally {
+      if (previous === undefined) delete process.env[variableName]
+      else process.env[variableName] = previous
+    }
+  })
+
   it('does not execute DB init_sh when setup is disabled', async () => {
     const workdir = path.join(tempBase, 'test-db-config-disabled')
     mkdirSync(workdir, { recursive: true })
