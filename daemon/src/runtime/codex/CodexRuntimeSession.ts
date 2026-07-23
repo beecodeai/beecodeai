@@ -61,6 +61,15 @@ interface CodexThreadTokenUsage {
   modelContextWindow: number | null
 }
 
+function activeTurnFoundInMismatch(message: string): string | undefined {
+  const match = message.match(/expected active turn id `[^`]+` but found `([^`]+)`/)
+  return match?.[1]
+}
+
+function hasNoActiveTurn(message: string): boolean {
+  return message.includes('no active turn to steer') || message.includes('turn is not active')
+}
+
 export class CodexRuntimeSession extends TurnOrientedSession {
   readonly sessionId: string
   readonly runtimeSessionId: string
@@ -201,24 +210,33 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
     const input: CodexUserInput[] = [{ type: 'text', text, text_elements: [] }]
 
-    try {
+    const steer = async (expectedTurnId: string): Promise<void> => {
       await this.#client.turn.steer({
         threadId: this.#threadId,
         input: input as never,
-        expectedTurnId: this.#currentTurnId,
+        expectedTurnId,
       })
+    }
+
+    const attemptedTurnId = this.#currentTurnId
+    try {
+      await steer(attemptedTurnId)
       return true
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      // 只有明确的 optimistic lock 失败才返回 false 触发 fallback
-      if (
-        msg.includes('no active turn to steer') ||
-        msg.includes('expected turn') ||
-        msg.includes('stale') ||
-        msg.includes('not active')
-      ) {
-        return false
+      const foundTurnId = activeTurnFoundInMismatch(msg)
+      if (foundTurnId && foundTurnId !== attemptedTurnId) {
+        this.#currentTurnId = foundTurnId
+        try {
+          await steer(foundTurnId)
+          return true
+        } catch (retryErr) {
+          const retryMessage = retryErr instanceof Error ? retryErr.message : String(retryErr)
+          if (hasNoActiveTurn(retryMessage)) return false
+          throw retryErr
+        }
       }
+      if (hasNoActiveTurn(msg)) return false
       throw err
     }
   }
@@ -376,6 +394,13 @@ export class CodexRuntimeSession extends TurnOrientedSession {
           tokenUsage.modelContextWindow === null)
       ) {
         this.#tokenUsage = tokenUsage
+      }
+    }
+
+    if (method === 'turn/started' && params.threadId === this.#threadId) {
+      const turn = params.turn as { id?: string } | undefined
+      if (typeof turn?.id === 'string' && turn.id.length > 0) {
+        this.#currentTurnId = turn.id
       }
     }
 
