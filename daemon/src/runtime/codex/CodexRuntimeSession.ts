@@ -14,6 +14,7 @@ import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 import type { AppServerThreadItem } from './message-mapper'
 import { convertThreadItem } from './message-mapper'
+import type { CodexServerRequestEvent } from './server-request'
 
 /** CodexRuntimeSession 初始化参数 */
 export interface CodexSessionInit {
@@ -27,10 +28,12 @@ export interface CodexSessionInit {
   /** reasoning effort: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' */
   effort?: string
   pendingNotifications?: Array<{ method?: string; params?: unknown }>
+  pendingServerRequestEvents?: CodexServerRequestEvent[]
+  pendingStderr?: string[]
   installNotificationHandler?: (
     handler: (notification: { method?: string; params?: unknown }) => void,
   ) => void
-  pendingStderr?: string[]
+  installServerRequestEventHandler?: (handler: (event: CodexServerRequestEvent) => void) => void
   installStderrHandler?: (handler: (line: string) => void) => void
 }
 
@@ -100,10 +103,10 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     } else {
       this.#client.onNotification(handleNotification)
     }
-    if (init.installStderrHandler) {
-      init.installStderrHandler((line) => this.#handleStderr(line))
-    }
+    init.installServerRequestEventHandler?.((event) => this.#emitServerRequestEvent(event))
+    init.installStderrHandler?.((line) => this.#handleStderr(line))
     for (const notification of init.pendingNotifications ?? []) handleNotification(notification)
+    for (const event of init.pendingServerRequestEvents ?? []) this.#emitServerRequestEvent(event)
     for (const line of init.pendingStderr ?? []) this.#handleStderr(line)
   }
 
@@ -343,6 +346,11 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       return
     }
     this.#emitNotification({ method, params: notification.params })
+  }
+
+  #emitServerRequestEvent(event: CodexServerRequestEvent): void {
+    if (this.#dead) return
+    this.pushOutput({ raw: event, normalized: [], rawContentType: 'unknown' })
   }
 
   #flushPendingNotifications(): void {
