@@ -30,7 +30,7 @@ function formatEventText(
   event: TaskEvent,
   getAgentName: (id: string) => string,
   getStageName: (id: string) => string,
-): string {
+): string | null {
   switch (event.type) {
     case 'stage_changed': {
       const oldStage = event.old_stage ? getStageName(event.old_stage) : '未设置'
@@ -60,9 +60,18 @@ function formatEventText(
       return '重新打开了任务'
     case 'tasks_linked':
       return `关联了 Task #${event.related_task_id}`
+    case 'task_triggered':
+      return '触发了任务'
+    case 'task_created':
+    case 'comment':
+      return null
     default:
-      return ''
+      return assertNever(event)
   }
+}
+
+function assertNever(event: never): never {
+  throw new Error(`Unsupported task event: ${JSON.stringify(event)}`)
 }
 
 export const SystemEventCard = memo(function SystemEventCard({

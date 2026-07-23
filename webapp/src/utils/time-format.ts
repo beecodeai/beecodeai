@@ -31,13 +31,9 @@ export function formatDateTime(ms: number): string {
   const day = String(date.getDate()).padStart(2, '0')
   const hour = String(date.getHours()).padStart(2, '0')
   const minute = String(date.getMinutes()).padStart(2, '0')
-  const now = new Date()
+  const second = String(date.getSeconds()).padStart(2, '0')
 
-  // 今年不显示年份
-  if (year === now.getFullYear()) {
-    return `${month}-${day} ${hour}:${minute}`
-  }
-  return `${year}-${month}-${day} ${hour}:${minute}`
+  return `${year}-${month}-${day} ${hour}:${minute}:${second}`
 }
 
 export function truncateText(text: string, maxLen: number): string {

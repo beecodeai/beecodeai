@@ -15,8 +15,8 @@ import type { TaskEvent } from '../../src/schemas/task-events'
 import { buildFirstPrompt } from '../../src/services/event-first-prompt'
 import { formatBatch, formatTaskEvent } from '../../src/services/event-formatter'
 
-const BASE_TIME = new Date('2026-06-16T14:30:30Z').getTime()
-const BASE_TIME_STR = new Date(BASE_TIME).toLocaleString('zh-CN')
+const BASE_TIME = new Date(2026, 5, 16, 14, 30, 30).getTime()
+const BASE_TIME_STR = '2026-06-16 14:30:30'
 
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
   return {
@@ -340,8 +340,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       author_type: 'system',
     })
     const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toContain('<task-triggered ')
-    expect(out).toContain('author="system"')
+    expect(out).toBe(`<task-triggered author="system" time="${BASE_TIME_STR}" />`)
   })
 
   it('未知事件类型 → 输出 <unknown-event> 标签', () => {
