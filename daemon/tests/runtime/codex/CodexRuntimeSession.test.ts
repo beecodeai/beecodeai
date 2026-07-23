@@ -8,8 +8,9 @@
  * 4. steer RPC 错误(非 stale) → failed + dead
  * 5. interrupt → status=interrupted → markTurnEnded
  * 6. close → unsubscribe + client.close
- * 7. pre-start buffer preserves continuation turn notifications
- * 8. fast turn completed in pre-start → session becomes idle
+ * 7. turn failed → client.close + death error
+ * 8. pre-start buffer preserves continuation turn notifications
+ * 9. fast turn completed in pre-start → session becomes idle
  */
 
 import { describe, expect, it, vi } from 'vitest'
