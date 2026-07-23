@@ -8,7 +8,7 @@
  * 4. steer RPC 错误(非 stale) → failed + dead
  * 5. interrupt → status=interrupted → markTurnEnded
  * 6. close → unsubscribe + client.close
- * 7. turn failed → client.close + death error
+ * 7. turn failed → keep session alive for the next turn
  * 8. pre-start buffer preserves continuation turn notifications
  * 9. fast turn completed in pre-start → session becomes idle
  */
@@ -121,6 +121,39 @@ async function collectThenClose(
 }
 
 describe('CodexRuntimeSession (TurnOrientedSession)', () => {
+  it('persists buffered and live app-server stderr as raw error output', async () => {
+    const { mock } = makeMockClient()
+    let stderrHandler: ((line: string) => void) | undefined
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-stderr',
+      client: mock as never,
+      threadId: 'thread-1',
+      pendingStderr: ['startup diagnostic'],
+      installStderrHandler: (handler) => {
+        stderrHandler = handler
+      },
+    })
+    const messages = session.messages()
+
+    expect((await messages.next()).value).toEqual(
+      expect.objectContaining({
+        raw: { source: 'codex-stderr', message: 'startup diagnostic' },
+        rawContentType: 'stderr',
+      }),
+    )
+
+    const liveOutput = messages.next()
+    stderrHandler?.('live diagnostic')
+    expect((await liveOutput).value).toEqual(
+      expect.objectContaining({
+        raw: { source: 'codex-stderr', message: 'live diagnostic' },
+        rawContentType: 'stderr',
+      }),
+    )
+
+    await session.close()
+  }, 500)
+
   it('passes configured reasoning effort to turn.start', async () => {
     const { turnStart, mock } = makeMockClient()
     turnStart.mockResolvedValueOnce({
@@ -488,8 +521,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   })
 
   // ── 场景 4: steer RPC 错误(非 stale) → failed ────────────────
-  it('steer non-stale error: throw → failed disposition', async () => {
-    const { turnStart, turnSteer, mock } = makeMockClient()
+  it('steer non-stale error: marks the session dead', async () => {
+    const { turnStart, turnSteer, clientClose, mock } = makeMockClient()
 
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
@@ -507,7 +540,13 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     const r2 = await session.prompt({ text: 'inject' })
     expect(r2).toEqual({ disposition: 'failed', reason: 'RPC timeout' })
 
-    session.close().catch(() => {})
+    await vi.waitFor(() => {
+      expect(clientClose).toHaveBeenCalledTimes(1)
+    })
+    await expect(session.prompt({ text: 'another task' })).resolves.toEqual({
+      disposition: 'dropped',
+      reason: 'session-dead',
+    })
   })
 
   // ── 场景 5: interrupt ────────────────────────────────────────
@@ -578,50 +617,41 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     expect(msgs.length).toBe(0)
   })
 
-  // ── 场景 7: turn failed → client.close() 被调用 ─────────────────
-  it('turn failed: client.close() called, messages throws deathError', async () => {
+  // ── 场景 7: turn failed → 保活，下一轮可继续 ─────────────────────
+  it('turn failed: keeps the client open and accepts the next turn', async () => {
     const { listeners, turnStart, clientClose, mock } = makeMockClient()
 
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
     })
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
+    })
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-failed-close',
+      sessionId: 'test-failed-recover',
       client: mock as never,
       threadId: 'thread-1',
     })
+    const messages = session.messages()
 
     await session.prompt({ text: 'task 1' })
-
-    // Fire failed turn event
+    const failedOutput = messages.next()
     fireEvent(listeners, 'turn/completed', {
       threadId: 'thread-1',
       turn: { id: 'turn-1', status: 'failed', error: { message: '402 quota exceeded' } },
     })
 
-    // Wait for event handler to complete
-    await new Promise((r) => setTimeout(r, 50))
+    expect((await failedOutput).value).toEqual(expect.objectContaining({ rawContentType: 'error' }))
+    expect(clientClose).not.toHaveBeenCalled()
 
-    // Collect messages - should get error result then deathError
-    const msgs: unknown[] = []
-    let deathErr: unknown = null
-    try {
-      for await (const msg of session.messages()) {
-        msgs.push(msg)
-      }
-    } catch (err) {
-      deathErr = err
-    }
+    await expect(session.prompt({ text: 'task 2' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    expect(turnStart).toHaveBeenCalledTimes(2)
+    expect(turnStart.mock.calls[1][0]).toMatchObject({ threadId: 'thread-1' })
 
-    // Error result should be yielded
-    expect(msgs.length).toBeGreaterThan(0)
-
-    // DeathError should be the real error message
-    expect(deathErr).toBe('402 quota exceeded')
-
-    // client.close() should have been called (via doClose)
-    expect(clientClose).toHaveBeenCalled()
+    await session.close()
   })
 
   // ── 场景 8: pre-start buffer 保留 continuation turn ─────────────

@@ -3,6 +3,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
+import * as piConverter from '../../../src/runtime/pi/converter'
 import { PiRuntimeSession } from '../../../src/runtime/pi/PiRuntimeSession'
 
 function makeMockRpcClient() {
@@ -70,6 +71,33 @@ describe('PiRuntimeSession', () => {
   })
 
   describe('messages', () => {
+    it('persists an event when conversion throws', async () => {
+      const { client, emit } = makeMockRpcClient()
+      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const converterSpy = vi
+        .spyOn(piConverter, 'piEventToRuntimeMessages')
+        .mockImplementationOnce(() => {
+          throw new Error('converter failed')
+        })
+      const output = s.messages().next()
+
+      emit({ type: 'agent_start' })
+
+      await expect(output).resolves.toMatchObject({
+        value: {
+          raw: {
+            source: 'pi-event-conversion',
+            event: { type: 'agent_start' },
+            message: 'converter failed',
+          },
+          normalized: [],
+          rawContentType: 'error',
+        },
+      })
+      converterSpy.mockRestore()
+      await s.close()
+    })
+
     it('agent_start → system init', async () => {
       const { client, emit } = makeMockRpcClient()
       const s = new PiRuntimeSession('s1', client as never, 12345)

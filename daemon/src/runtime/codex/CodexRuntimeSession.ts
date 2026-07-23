@@ -30,6 +30,8 @@ export interface CodexSessionInit {
   installNotificationHandler?: (
     handler: (notification: { method?: string; params?: unknown }) => void,
   ) => void
+  pendingStderr?: string[]
+  installStderrHandler?: (handler: (line: string) => void) => void
 }
 
 /** Codex UserInput 类型（从 codex-app-server-client 内联，避免直接依赖内部路径） */
@@ -90,7 +92,11 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     } else {
       this.#client.onNotification(handleNotification)
     }
+    if (init.installStderrHandler) {
+      init.installStderrHandler((line) => this.#handleStderr(line))
+    }
     for (const notification of init.pendingNotifications ?? []) handleNotification(notification)
+    for (const line of init.pendingStderr ?? []) this.#handleStderr(line)
   }
 
   get lastTurnStartedAt(): number | undefined {
@@ -234,18 +240,24 @@ export class CodexRuntimeSession extends TurnOrientedSession {
    * 在 turn/completed 已作为唯一 RuntimeOutput 写入后推进生命周期。
    */
   #finishTurnCompleted(turn: { status?: string; error?: { message?: string } | null }): void {
-    if (turn.status === 'completed') {
-      this.markTurnEnded()
-    } else if (turn.status === 'interrupted') {
-      this.markTurnEnded()
-    } else {
+    if (turn.status === 'failed') {
       const errMsg = turn.error?.message ?? 'Turn failed'
       console.error(`[codex-runtime] session ${this.sessionId} turn failed:`, errMsg.slice(0, 500))
-      this.#dead = true
-      this.markDead(errMsg)
     }
-
+    // `turn/completed` is a healthy app-server notification even when the turn
+    // failed. Keep the session and thread reusable for the next user input;
+    // actual app-server/stdio failures still reach markDead through messages().
+    this.markTurnEnded()
     this.#currentTurnId = null
+  }
+
+  /** 将 app-server stderr 保留在 session 的 raw message store。 */
+  #handleStderr(line: string): void {
+    this.pushOutput({
+      raw: { source: 'codex-stderr', message: line },
+      normalized: [],
+      rawContentType: 'stderr',
+    })
   }
 
   /** 全部 app-server notification 的唯一 raw 捕获与 UI/lifecycle 投影路径。 */

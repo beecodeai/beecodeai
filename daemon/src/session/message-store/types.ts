@@ -22,6 +22,7 @@ export type RawContentType =
   | 'aggregated_text'
   | 'terminal'
   | 'error'
+  | 'stderr'
   | 'unknown'
 
 export type ContentType = NormalizedContentType | RawContentType
@@ -39,6 +40,7 @@ export const CONTENT_TYPE = {
     'aggregated_text',
     'terminal',
     'error',
+    'stderr',
     'unknown',
   ] as const,
 } as const

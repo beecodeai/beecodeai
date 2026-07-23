@@ -669,6 +669,25 @@ describe('CodexRuntime pre-session notification capture', () => {
     expect(resumed).toHaveLength(1)
   })
 
+  it('persists app-server stderr as raw session output', async () => {
+    const runtime = new CodexRuntime()
+    const session = await runtime.createSession(baseOpts)
+    const createOptions = mockCreateClient.mock.calls[0]![0] as {
+      stderr: { write(chunk: string): boolean }
+    }
+    const output = session.messages().next()
+
+    createOptions.stderr.write('app-server diagnostic\n')
+
+    await expect(output).resolves.toMatchObject({
+      value: {
+        raw: { source: 'codex-stderr', message: 'app-server diagnostic' },
+        rawContentType: 'stderr',
+      },
+    })
+    await session.close()
+  })
+
   it('thread.start reject unsubscribes the listener before closing client', async () => {
     mockThreadStart.mockRejectedValue(new Error('start boom'))
     const runtime = new CodexRuntime()

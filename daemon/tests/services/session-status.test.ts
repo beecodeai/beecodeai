@@ -59,6 +59,12 @@ describe('deriveSessionStatus', () => {
     expect(deriveSessionStatus(registry, dbSession)).toBe('ended')
   })
 
+  it('entry 不存在 + ended_reason=failed → failed', () => {
+    const registry = makeRegistry(null)
+    const dbSession = makeDbSession({ ended_at: 1234, ended_reason: 'failed' })
+    expect(deriveSessionStatus(registry, dbSession)).toBe('failed')
+  })
+
   it('entry 不存在 + ended_at=null → failed', () => {
     const registry = makeRegistry(null)
     const dbSession = makeDbSession({ ended_at: null })
