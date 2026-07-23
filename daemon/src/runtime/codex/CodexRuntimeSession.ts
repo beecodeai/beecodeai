@@ -135,8 +135,8 @@ export class CodexRuntimeSession extends TurnOrientedSession {
    * 契约：先注册 client.onEvent() 订阅，再调用 client.turn.start()，
    * 拿到 turnId 后立即返回。turn 完成由 turn/completed 事件异步通知。
    *
-   * Pre-start buffer：复制 SDK TurnStreamCollector 语义 —
-   * 只缓冲当前 threadId 的事件，replay 时只处理当前 turnId 的事件。
+   * Pre-start buffer：在 turn.start 返回前保留 app-server 通知，返回后按原序投影。
+   * app-server 进程一对一属于本 session，因此其后续 turn 也必须展示。
    */
   protected async launchTurn(text: string): Promise<void> {
     if (this.#dead) throw new Error('session is dead')
@@ -144,7 +144,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     this.#lastTurnAt = Date.now()
 
     // 全局 onNotification 是 raw 的唯一写入路径。turn.start 尚未返回时，先
-    // 缓存 notification，等拿到 turnId 后在同一条 RuntimeOutput 中完成 raw/UI 投影。
+    // 缓存 notification，返回后按序完成 raw/UI 投影。
     this.#pendingNotifications = []
 
     // ── 启动 turn ────────────────────────────────────────────────
@@ -162,13 +162,13 @@ export class CodexRuntimeSession extends TurnOrientedSession {
           : {}),
       })
     } catch (err) {
-      this.#flushPendingNotifications(null)
+      this.#flushPendingNotifications()
       throw err
     }
 
     const turnId = startResponse.turn.id
     this.#currentTurnId = turnId
-    this.#flushPendingNotifications(turnId)
+    this.#flushPendingNotifications()
   }
 
   /**
@@ -220,7 +220,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
   protected async doClose(): Promise<void> {
     this.#dead = true
-    this.#flushPendingNotifications(null)
+    this.#flushPendingNotifications()
     try {
       await this.#client.close()
     } catch {
@@ -257,24 +257,20 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       this.#pendingNotifications.push({ method, params: notification.params })
       return
     }
-    this.#emitNotification({ method, params: notification.params }, this.#currentTurnId)
+    this.#emitNotification({ method, params: notification.params })
   }
 
-  #flushPendingNotifications(turnId: string | null): void {
+  #flushPendingNotifications(): void {
     const pending = this.#pendingNotifications
     this.#pendingNotifications = null
     for (const notification of pending ?? []) {
-      this.#emitNotification(notification, turnId)
+      this.#emitNotification(notification)
     }
   }
 
-  #emitNotification(notification: PendingNotification, activeTurnId: string | null): void {
+  #emitNotification(notification: PendingNotification): void {
     const params = (notification.params ?? {}) as Record<string, unknown>
     const method = notification.method
-    const eventTurnId = (params.turnId ?? (params.turn as { id?: string } | undefined)?.id) as
-      | string
-      | undefined
-    const isActiveTurn = activeTurnId !== null && eventTurnId === activeTurnId
     const raw = { method, params: notification.params }
 
     if (method === 'thread/tokenUsage/updated' && params.threadId === this.#threadId) {
@@ -294,7 +290,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       const item = params.item as AppServerThreadItem | undefined
       this.pushOutput({
         raw,
-        normalized: isActiveTurn && item ? convertThreadItem(item).map(toSDKMessage) : [],
+        normalized: item ? convertThreadItem(item).map(toSDKMessage) : [],
         rawContentType: 'thread_item',
       })
       return
@@ -302,29 +298,27 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
     if (method === 'turn/completed') {
       const turn = params.turn as
-        | { status?: string; error?: { message?: string } | null }
+        | { id?: string; status?: string; error?: { message?: string } | null }
         | undefined
-      const normalized = isActiveTurn
-        ? [
-            toSDKMessage(
-              turn?.status === 'completed'
-                ? { type: 'result', status: 'success', text: 'Turn completed' }
-                : turn?.status === 'interrupted'
-                  ? { type: 'interrupted' }
-                  : {
-                      type: 'result',
-                      status: 'error',
-                      text: turn?.error?.message ?? 'Turn failed',
-                    },
-            ),
-          ]
-        : []
+      const normalized = [
+        toSDKMessage(
+          turn?.status === 'completed'
+            ? { type: 'result', status: 'success', text: 'Turn completed' }
+            : turn?.status === 'interrupted'
+              ? { type: 'interrupted' }
+              : {
+                  type: 'result',
+                  status: 'error',
+                  text: turn?.error?.message ?? 'Turn failed',
+                },
+        ),
+      ]
       this.pushOutput({
         raw,
         normalized,
         rawContentType: turn?.status === 'failed' ? 'error' : 'thread_item',
       })
-      if (isActiveTurn && turn) this.#finishTurnCompleted(turn)
+      if (turn?.id === this.#currentTurnId) this.#finishTurnCompleted(turn)
       return
     }
 

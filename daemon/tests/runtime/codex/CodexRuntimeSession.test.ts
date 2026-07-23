@@ -233,6 +233,103 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     })
   })
 
+  it('projects a continuation turn command even when it was not launched locally', async () => {
+    const { notificationListeners, mock } = makeMockClient()
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-continuation-command',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+    const outputs: unknown[] = []
+    const outputStream = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    fireNotification(notificationListeners, 'item/completed', {
+      threadId: 'thread-1',
+      turnId: 'continuation-turn',
+      item: {
+        type: 'commandExecution',
+        id: 'command-1',
+        command: 'printf continuation',
+        aggregatedOutput: 'continuation output',
+        exitCode: 0,
+        status: 'completed',
+      },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await session.close()
+    await outputStream
+
+    expect(outputs).toContainEqual({
+      raw: expect.objectContaining({ method: 'item/completed' }),
+      normalized: [
+        expect.objectContaining({
+          type: 'assistant',
+          message: expect.objectContaining({
+            content: [
+              expect.objectContaining({
+                type: 'tool_use',
+                name: 'Bash',
+                input: { command: 'printf continuation' },
+              }),
+            ],
+          }),
+        }),
+        expect.objectContaining({
+          type: 'user',
+          message: expect.objectContaining({
+            content: [
+              expect.objectContaining({
+                type: 'tool_result',
+                content: 'continuation output',
+              }),
+            ],
+          }),
+        }),
+      ],
+      rawContentType: 'thread_item',
+    })
+  })
+
+  it('projects a continuation turn completion without changing local turn control state', async () => {
+    const { notificationListeners, turnStart, mock } = makeMockClient()
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'controlled-turn', status: 'inProgress' as const, items: [] },
+    })
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-continuation-completion',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+    const outputs: unknown[] = []
+    const outputStream = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    await session.prompt({ text: 'task' })
+    fireNotification(notificationListeners, 'turn/completed', {
+      threadId: 'thread-1',
+      turn: { id: 'continuation-turn', status: 'completed', error: null },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(outputs).toContainEqual({
+      raw: expect.objectContaining({ method: 'turn/completed' }),
+      normalized: [expect.objectContaining({ type: 'result', subtype: 'success' })],
+      rawContentType: 'thread_item',
+    })
+    await expect(session.prompt({ text: 'steer current turn' })).resolves.toEqual({
+      disposition: 'steered-turn',
+    })
+    expect(mock.turn.steer).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedTurnId: 'controlled-turn' }),
+    )
+
+    await session.close()
+    await outputStream
+  })
+
   it('persists completed items even when they have no UI mapping', async () => {
     const { listeners, turnStart, mock } = makeMockClient()
     turnStart.mockResolvedValueOnce({
