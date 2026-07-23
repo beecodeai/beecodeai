@@ -67,11 +67,7 @@ function activeTurnFoundInMismatch(message: string): string | undefined {
 }
 
 function hasNoActiveTurn(message: string): boolean {
-  return (
-    message.includes('no active turn to steer') ||
-    message.includes('stale') ||
-    message.includes('not active')
-  )
+  return message.includes('no active turn to steer') || message.includes('turn is not active')
 }
 
 export class CodexRuntimeSession extends TurnOrientedSession {
@@ -222,13 +218,14 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       })
     }
 
+    const attemptedTurnId = this.#currentTurnId
     try {
-      await steer(this.#currentTurnId)
+      await steer(attemptedTurnId)
       return true
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       const foundTurnId = activeTurnFoundInMismatch(msg)
-      if (foundTurnId && foundTurnId !== this.#currentTurnId) {
+      if (foundTurnId && foundTurnId !== attemptedTurnId) {
         this.#currentTurnId = foundTurnId
         try {
           await steer(foundTurnId)

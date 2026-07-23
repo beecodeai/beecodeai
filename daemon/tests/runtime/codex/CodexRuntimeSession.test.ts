@@ -551,6 +551,47 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     expect(turnStart).toHaveBeenCalledTimes(1)
   })
 
+  it('retries the in-flight steer with a turn ID learned from turn/started', async () => {
+    const { notificationListeners, turnStart, turnSteer, mock } = makeMockClient()
+
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-stale', status: 'inProgress' as const, items: [] },
+    })
+    let rejectFirstSteer: (error: Error) => void = () => {}
+    turnSteer
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          rejectFirstSteer = reject
+        }),
+      )
+      .mockResolvedValueOnce({ turnId: 'turn-active' })
+
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-in-flight-steer-resync',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+
+    await session.prompt({ text: 'first' })
+    const followUp = session.prompt({ text: 'follow-up' })
+    fireNotification(notificationListeners, 'turn/started', {
+      threadId: 'thread-1',
+      turn: { id: 'turn-active', status: 'inProgress' },
+    })
+    rejectFirstSteer(new Error('expected active turn id `turn-stale` but found `turn-active`'))
+
+    await expect(followUp).resolves.toEqual({ disposition: 'steered-turn' })
+    expect(turnSteer).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ expectedTurnId: 'turn-stale' }),
+    )
+    expect(turnSteer).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ expectedTurnId: 'turn-active' }),
+    )
+    expect(turnStart).toHaveBeenCalledTimes(1)
+  })
+
   // ── 场景 3: stale expectedTurnId → fallback ───────────────────
   it('stale expectedTurnId: steer returns false → fallback launchTurn', async () => {
     const { turnStart, turnSteer, mock } = makeMockClient()
