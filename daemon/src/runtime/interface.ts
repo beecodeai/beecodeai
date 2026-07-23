@@ -103,6 +103,8 @@ export interface RuntimeOutput {
   raw: unknown
   normalized: SDKMessage[]
   rawContentType: RawContentType
+  /** Framework synthetic prompt to enqueue only after this turn reaches the terminal sink. */
+  continuationPrompt?: string
 }
 
 // ─── Prompt 输入/输出类型 ───────────────────────────────────────

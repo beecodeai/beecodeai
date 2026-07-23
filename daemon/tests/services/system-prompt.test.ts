@@ -13,6 +13,12 @@ import { describe, expect, it } from 'vitest'
 import { buildSystemPrompt } from '../../src/services/system-prompt'
 
 describe('buildSystemPrompt', () => {
+  it('提醒 Agent 跟进仍在运行的长命令', () => {
+    const result = buildSystemPrompt(baseContext)
+    expect(result).toContain('长命令要跟进')
+    expect(result).toContain('不要只汇报已启动就结束')
+  })
+
   const baseContext = {
     agent: {
       id: 'test-agent',

@@ -624,6 +624,313 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     expect(clientClose).toHaveBeenCalled()
   })
 
+  describe('unfinished command continuation', () => {
+    it('attaches one continuation prompt when a completed turn still has a running command', async () => {
+      const { notificationListeners, turnStart, mock } = makeMockClient()
+      turnStart.mockResolvedValueOnce({
+        turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+      })
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-command-continuation',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      await session.prompt({ text: 'start work' })
+      const outputs = await collectThenClose(session, () => {
+        fireNotification(notificationListeners, 'item/started', {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'command-1',
+            command: 'sleep 60',
+            cwd: '/tmp/project',
+            processId: '37814',
+            status: 'inProgress',
+          },
+        })
+        fireNotification(notificationListeners, 'turn/completed', {
+          threadId: 'thread-1',
+          turn: { id: 'turn-1', status: 'completed', error: null },
+        })
+      })
+
+      const terminal = outputs.find(
+        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
+      ) as { continuationPrompt?: string }
+      expect(terminal.continuationPrompt).toContain('请继续完成刚才的工作')
+      expect(terminal.continuationPrompt).toContain('session_id: 37814')
+      expect(terminal.continuationPrompt).toContain('sleep 60')
+    })
+
+    it('continues again when the continuation turn starts another unfinished command', async () => {
+      const { notificationListeners, turnStart, mock } = makeMockClient()
+      turnStart
+        .mockResolvedValueOnce({
+          turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+        })
+        .mockResolvedValueOnce({
+          turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
+        })
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-command-continuation-twice',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      await session.prompt({ text: 'start work' })
+      fireNotification(notificationListeners, 'item/started', {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'command-1',
+          command: 'sleep 60',
+          processId: '101',
+          status: 'inProgress',
+        },
+      })
+      fireNotification(notificationListeners, 'turn/completed', {
+        threadId: 'thread-1',
+        turn: { id: 'turn-1', status: 'completed', error: null },
+      })
+
+      await session.prompt({ text: 'continue work' })
+      const outputs = await collectThenClose(session, () => {
+        fireNotification(notificationListeners, 'item/started', {
+          threadId: 'thread-1',
+          turnId: 'turn-2',
+          item: {
+            type: 'commandExecution',
+            id: 'command-2',
+            command: 'make test',
+            processId: '202',
+            status: 'inProgress',
+          },
+        })
+        fireNotification(notificationListeners, 'turn/completed', {
+          threadId: 'thread-1',
+          turn: { id: 'turn-2', status: 'completed', error: null },
+        })
+      })
+
+      const terminals = outputs.filter(
+        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
+      ) as Array<{ continuationPrompt?: string }>
+      expect(terminals).toHaveLength(2)
+      expect(terminals[0].continuationPrompt).toContain('session_id: 101')
+      expect(terminals[1].continuationPrompt).toContain('session_id: 202')
+    })
+
+    it('does not continue again when the continuation turn starts no new command', async () => {
+      const { notificationListeners, turnStart, mock } = makeMockClient()
+      turnStart
+        .mockResolvedValueOnce({
+          turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+        })
+        .mockResolvedValueOnce({
+          turn: { id: 'turn-2', status: 'inProgress' as const, items: [] },
+        })
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-command-continuation-once',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      await session.prompt({ text: 'start work' })
+      fireNotification(notificationListeners, 'item/started', {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'command-1',
+          command: 'sleep 60',
+          processId: '101',
+          status: 'inProgress',
+        },
+      })
+      fireNotification(notificationListeners, 'turn/completed', {
+        threadId: 'thread-1',
+        turn: { id: 'turn-1', status: 'completed', error: null },
+      })
+
+      await session.prompt({ text: 'continue work' })
+      const outputs = await collectThenClose(session, () => {
+        fireNotification(notificationListeners, 'turn/completed', {
+          threadId: 'thread-1',
+          turn: { id: 'turn-2', status: 'completed', error: null },
+        })
+      })
+
+      const terminals = outputs.filter(
+        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
+      ) as Array<{ continuationPrompt?: string }>
+      expect(terminals).toHaveLength(2)
+      expect(terminals[0].continuationPrompt).toContain('session_id: 101')
+      expect(terminals[1].continuationPrompt).toBeUndefined()
+    })
+
+    it('does not attach continuation when the command completed before the turn', async () => {
+      const { notificationListeners, turnStart, mock } = makeMockClient()
+      turnStart.mockResolvedValueOnce({
+        turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+      })
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-command-finished',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      await session.prompt({ text: 'start work' })
+      const outputs = await collectThenClose(session, () => {
+        fireNotification(notificationListeners, 'item/started', {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'command-1',
+            command: 'sleep 1',
+            processId: '100',
+            status: 'inProgress',
+          },
+        })
+        fireNotification(notificationListeners, 'item/completed', {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'command-1',
+            command: 'sleep 1',
+            processId: '100',
+            status: 'completed',
+            exitCode: 0,
+            aggregatedOutput: '',
+          },
+        })
+        fireNotification(notificationListeners, 'turn/completed', {
+          threadId: 'thread-1',
+          turn: { id: 'turn-1', status: 'completed', error: null },
+        })
+      })
+
+      const terminal = outputs.find(
+        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
+      ) as { continuationPrompt?: string }
+      expect(terminal.continuationPrompt).toBeUndefined()
+    })
+
+    it('ignores command items that have no process id', async () => {
+      const { notificationListeners, turnStart, mock } = makeMockClient()
+      turnStart.mockResolvedValueOnce({
+        turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+      })
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-command-approval',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      await session.prompt({ text: 'start work' })
+      const outputs = await collectThenClose(session, () => {
+        fireNotification(notificationListeners, 'item/started', {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'command-approval',
+            command: 'dangerous command',
+            processId: null,
+            status: 'inProgress',
+          },
+        })
+        fireNotification(notificationListeners, 'turn/completed', {
+          threadId: 'thread-1',
+          turn: { id: 'turn-1', status: 'completed', error: null },
+        })
+      })
+
+      const terminal = outputs.find(
+        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
+      ) as { continuationPrompt?: string }
+      expect(terminal.continuationPrompt).toBeUndefined()
+    })
+
+    it('batches multiple running commands from the same turn into one continuation', async () => {
+      const { notificationListeners, turnStart, mock } = makeMockClient()
+      turnStart.mockResolvedValueOnce({
+        turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+      })
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-command-batch',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      await session.prompt({ text: 'start work' })
+      const outputs = await collectThenClose(session, () => {
+        for (const [id, processId, command] of [
+          ['command-1', '101', 'sleep 10'],
+          ['command-2', '102', 'make test'],
+        ]) {
+          fireNotification(notificationListeners, 'item/started', {
+            threadId: 'thread-1',
+            turnId: 'turn-1',
+            item: { type: 'commandExecution', id, command, processId, status: 'inProgress' },
+          })
+        }
+        fireNotification(notificationListeners, 'turn/completed', {
+          threadId: 'thread-1',
+          turn: { id: 'turn-1', status: 'completed', error: null },
+        })
+      })
+
+      const terminal = outputs.find(
+        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
+      ) as { continuationPrompt?: string }
+      expect(terminal.continuationPrompt).toContain('session_id: 101')
+      expect(terminal.continuationPrompt).toContain('session_id: 102')
+      expect(terminal.continuationPrompt).toContain('sleep 10')
+      expect(terminal.continuationPrompt).toContain('make test')
+    })
+
+    it('clears unfinished commands without continuation when the turn is interrupted', async () => {
+      const { notificationListeners, turnStart, mock } = makeMockClient()
+      turnStart.mockResolvedValueOnce({
+        turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+      })
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-command-interrupted',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      await session.prompt({ text: 'start work' })
+      const outputs = await collectThenClose(session, () => {
+        fireNotification(notificationListeners, 'item/started', {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'command-1',
+            command: 'sleep 60',
+            processId: '103',
+            status: 'inProgress',
+          },
+        })
+        fireNotification(notificationListeners, 'turn/completed', {
+          threadId: 'thread-1',
+          turn: { id: 'turn-1', status: 'interrupted', error: null },
+        })
+      })
+
+      const terminal = outputs.find(
+        (output) => (output as { raw?: { method?: string } }).raw?.method === 'turn/completed',
+      ) as { continuationPrompt?: string }
+      expect(terminal.continuationPrompt).toBeUndefined()
+    })
+  })
+
   // ── 场景 8: pre-start buffer 保留 continuation turn ─────────────
   it('pre-start buffer: projects continuation command notifications', async () => {
     const { listeners, turnStart, mock } = makeMockClient()

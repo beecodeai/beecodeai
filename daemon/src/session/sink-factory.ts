@@ -55,6 +55,7 @@ interface BufferSinkCleanup {
 export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup): TurnSink {
   const store = cleanup.store ?? entry.store
   const runtimeType = entry.runtimeType
+  let pendingContinuationPrompt: string | null = null
 
   return {
     onRuntimeOutput: (output) => {
@@ -91,6 +92,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
       // raw 已经提交才计入 Runtime 活动；UI 是否有 normalized 输出不影响停滞判定。
       entry.lastRuntimeOutputAt = Date.now()
       entry.runtimeOutputCount++
+      if (output.continuationPrompt) pendingContinuationPrompt = output.continuationPrompt
 
       // 提交后从 normalized 行统一投影，实时路径与 store replay 保持同构。
       for (const message of result.normalizedMessages) {
@@ -100,6 +102,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
     onTerminal: (info) => {
       if (entry.status === 'closing') return
       if (info.status === 'error') {
+        pendingContinuationPrompt = null
         // Registry 已声明有意关闭（例如 detector 先封住 session 再 cgroup.kill）时，
         // Runtime death 是关闭过程的预期副作用，不能抢先写 dead terminal 或删除 entry。
         const errorInfo = {
@@ -149,6 +152,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         }
         cleanup.onSessionDead?.(entry.sessionId, errorInfo)
       } else if (info.status === 'turn-error') {
+        pendingContinuationPrompt = null
         entry.status = 'turn-error'
         cleanup.onStatusChange?.(entry.sessionId, 'turn-error')
         cleanup.scheduleIdleTimer?.(entry.sessionId)
@@ -162,6 +166,23 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         entry.status = 'idle'
         cleanup.onStatusChange?.(entry.sessionId, entry.status)
         cleanup.scheduleIdleTimer?.(entry.sessionId)
+
+        const continuationPrompt = pendingContinuationPrompt
+        pendingContinuationPrompt = null
+        if (continuationPrompt && !entry.turnQueue.isClosed()) {
+          try {
+            entry.turnQueue.push({
+              kind: 'synthetic-prompt',
+              text: continuationPrompt,
+              source: 'background-command-continuation',
+            })
+            console.log(
+              `[buffer-sink] session ${entry.sessionId} queued background command continuation`,
+            )
+          } catch {
+            // turnQueue raced with close; the consumed continuation is intentionally not retried.
+          }
+        }
 
         // ── Reply Reminder 检查（Runtime 无关，所有 Runtime 统一走这里）──
         // 安全阀：上一轮已推送过提醒 → 本轮跳过检查并复位（等价 stop_hook_active）
