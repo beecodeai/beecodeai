@@ -100,8 +100,23 @@ export function buildThreadStartParams({
   }
 }
 
-export function buildThreadResumeParams({ threadId, model }: { threadId: string; model?: string }) {
-  return { threadId, persistExtendedHistory: false, ...(model ? { model } : {}) }
+export function buildThreadResumeParams({
+  threadId,
+  workdir,
+  model,
+}: {
+  threadId: string
+  workdir: string
+  model?: string
+}) {
+  return {
+    threadId,
+    cwd: workdir,
+    approvalPolicy: 'never' as const,
+    sandbox: 'danger-full-access' as const,
+    persistExtendedHistory: false,
+    ...(model ? { model } : {}),
+  }
 }
 
 export function isMissingCodexRolloutError(error: unknown): boolean {

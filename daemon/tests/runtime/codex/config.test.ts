@@ -65,9 +65,14 @@ describe('Codex runtime configuration', () => {
     ).not.toHaveProperty('developerInstructions')
   })
 
-  it('builds resume params without start-only overrides and disables extended history', () => {
-    expect(buildThreadResumeParams({ threadId: 'thread-1', model: 'gpt' })).toEqual({
+  it('preserves BeeCodeAI execution settings when resuming a thread', () => {
+    expect(
+      buildThreadResumeParams({ threadId: 'thread-1', workdir: '/work', model: 'gpt' }),
+    ).toEqual({
       threadId: 'thread-1',
+      cwd: '/work',
+      approvalPolicy: 'never',
+      sandbox: 'danger-full-access',
       model: 'gpt',
       persistExtendedHistory: false,
     })

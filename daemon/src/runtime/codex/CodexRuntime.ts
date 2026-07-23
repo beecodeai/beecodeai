@@ -165,7 +165,11 @@ export class CodexRuntime implements IRuntime {
     try {
       if (opts.runtimeSessionId) {
         await client.thread.resume(
-          buildThreadResumeParams({ threadId: opts.runtimeSessionId, model: config.model }),
+          buildThreadResumeParams({
+            threadId: opts.runtimeSessionId,
+            workdir: opts.workdir,
+            model: config.model,
+          }),
         )
         threadId = opts.runtimeSessionId
       } else {
