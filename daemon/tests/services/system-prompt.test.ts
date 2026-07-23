@@ -321,6 +321,11 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('都不能解除 blocking')
     })
 
+    it('实施阶段尽早创建 PR/MR 并持续更新', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('尽早创建 PR/MR，并在开发过程中持续提交更新')
+    })
+
     it('实施阶段不开子任务推迟因果连带', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('也不开子任务推迟')
