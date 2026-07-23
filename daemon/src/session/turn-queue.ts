@@ -10,7 +10,11 @@ import type { TaskEvent } from '../schemas/task-events'
  */
 export type QueuedTaskEvent =
   | { kind: 'task-event'; event: TaskEvent; source: 'live' | 'history' }
-  | { kind: 'synthetic-prompt'; text: string; source: 'reply-reminder' }
+  | {
+      kind: 'synthetic-prompt'
+      text: string
+      source: 'reply-reminder' | 'background-command-continuation'
+    }
 
 /**
  * TurnQueue — 事件驱动队列（泛型版）

@@ -45,6 +45,11 @@ interface PendingNotification {
   params: unknown
 }
 
+interface UnhandledCommand {
+  processId: string
+  command: string
+}
+
 interface CodexThreadTokenUsage {
   total: { totalTokens: number }
   last: { totalTokens: number }
@@ -70,6 +75,9 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
   /** 是否已标记为 dead（防止重复 markDead） */
   #dead = false
+
+  /** Commands started by a turn whose terminal result has not arrived yet. */
+  readonly #unhandledCommandsByTurn = new Map<string, Map<string, UnhandledCommand>>()
 
   /** Codex app-server 最近一次上报的当前 thread 上下文用量。 */
   #tokenUsage: CodexThreadTokenUsage | null = null
@@ -220,6 +228,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
   protected async doClose(): Promise<void> {
     this.#dead = true
+    this.#unhandledCommandsByTurn.clear()
     this.#flushPendingNotifications()
     try {
       await this.#client.close()
@@ -229,6 +238,70 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   }
 
   // ── 内部 ──────────────────────────────────────────────────────
+
+  #recordUnhandledCommand(params: Record<string, unknown>): void {
+    if (params.threadId !== this.#threadId || typeof params.turnId !== 'string') return
+    const item = params.item as
+      | {
+          type?: string
+          id?: string
+          command?: string
+          processId?: string | null
+          status?: string
+        }
+      | undefined
+    if (
+      item?.type !== 'commandExecution' ||
+      item.status !== 'inProgress' ||
+      typeof item.id !== 'string' ||
+      typeof item.processId !== 'string'
+    ) {
+      return
+    }
+
+    let commands = this.#unhandledCommandsByTurn.get(params.turnId)
+    if (!commands) {
+      commands = new Map()
+      this.#unhandledCommandsByTurn.set(params.turnId, commands)
+    }
+    commands.set(item.id, {
+      processId: item.processId,
+      command: item.command ?? '',
+    })
+  }
+
+  #removeUnhandledCommand(params: Record<string, unknown>): void {
+    if (typeof params.turnId !== 'string') return
+    const item = params.item as { type?: string; id?: string } | undefined
+    if (item?.type !== 'commandExecution' || typeof item.id !== 'string') return
+
+    const commands = this.#unhandledCommandsByTurn.get(params.turnId)
+    commands?.delete(item.id)
+    if (commands?.size === 0) this.#unhandledCommandsByTurn.delete(params.turnId)
+  }
+
+  #takeUnhandledCommands(turnId: string): UnhandledCommand[] {
+    const commands = this.#unhandledCommandsByTurn.get(turnId)
+    this.#unhandledCommandsByTurn.delete(turnId)
+    return commands ? [...commands.values()] : []
+  }
+
+  #formatContinuationPrompt(commands: UnhandledCommand[]): string {
+    const items = commands
+      .map(({ processId, command }) => {
+        const compactCommand = command.replace(/\s+/g, ' ').trim().replace(/`/g, '\\`')
+        return `- session_id: ${processId}\n  command: \`${compactCommand}\``
+      })
+      .join('\n\n')
+
+    return [
+      '请继续完成刚才的工作。下面的命令在上一轮结束时尚未返回最终结果：',
+      '',
+      items,
+      '',
+      '如果命令仍在运行，使用 `write_stdin` 等待或查看结果，或继续相关检查；如果已经结束，检查输出和退出码，然后继续后续工作。',
+    ].join('\n')
+  }
 
   /**
    * 在 turn/completed 已作为唯一 RuntimeOutput 写入后推进生命周期。
@@ -286,7 +359,10 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       }
     }
 
+    if (method === 'item/started') this.#recordUnhandledCommand(params)
+
     if (method === 'item/completed') {
+      this.#removeUnhandledCommand(params)
       const item = params.item as AppServerThreadItem | undefined
       this.pushOutput({
         raw,
@@ -300,6 +376,12 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       const turn = params.turn as
         | { id?: string; status?: string; error?: { message?: string } | null }
         | undefined
+      const isCurrentTurn = turn?.id === this.#currentTurnId
+      const commands = isCurrentTurn && turn?.id ? this.#takeUnhandledCommands(turn.id) : []
+      const continuationPrompt =
+        isCurrentTurn && turn?.status === 'completed' && commands.length > 0
+          ? this.#formatContinuationPrompt(commands)
+          : undefined
       const normalized = [
         toSDKMessage(
           turn?.status === 'completed'
@@ -317,8 +399,9 @@ export class CodexRuntimeSession extends TurnOrientedSession {
         raw,
         normalized,
         rawContentType: turn?.status === 'failed' ? 'error' : 'thread_item',
+        ...(continuationPrompt ? { continuationPrompt } : {}),
       })
-      if (turn?.id === this.#currentTurnId) this.#finishTurnCompleted(turn)
+      if (isCurrentTurn) this.#finishTurnCompleted(turn)
       return
     }
 
