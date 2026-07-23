@@ -187,6 +187,11 @@ export class PiRuntimeSession implements IRuntimeSession {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[pi:session ${this.sessionId}] event error:`, message)
+      this.pushOutput({
+        raw: { source: 'pi-event-conversion', event, message },
+        normalized: [],
+        rawContentType: 'error',
+      })
     }
   }
 

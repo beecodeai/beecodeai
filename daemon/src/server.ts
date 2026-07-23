@@ -16,7 +16,7 @@ import { WebSocketServer } from 'ws'
 import { buildApp } from './app-builder'
 import { getAgent } from './db/agents'
 import { closeDatabase, getDatabase } from './db/database'
-import { closeSession, getSession, listUnfinishedSessions } from './db/sessions'
+import { closeSession, getSession, listUnfinishedSessions, updateEndedReason } from './db/sessions'
 import {
   getCpuSustainedWindowMs,
   getDaemonCpuQuotaPercent,
@@ -108,7 +108,10 @@ export class AgentServer {
         const db = getDatabase()
         const updated = closeSession(db, sessionId)
         if (updated) {
-          broadcastSessionUpdated(toSessionRowOut(this.registry, updated))
+          updateEndedReason(db, sessionId, 'failed')
+          broadcastSessionUpdated(
+            toSessionRowOut(this.registry, { ...updated, ended_reason: 'failed' }),
+          )
         }
         console.log(`[server] session ${sessionId} closed in DB after SDK death: ${error.message}`)
       } catch (e) {

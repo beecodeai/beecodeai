@@ -54,6 +54,7 @@ vi.mock('../src/db/sessions', () => ({
   closeSession: vi.fn(),
   getSession: vi.fn(),
   listUnfinishedSessions: vi.fn(),
+  updateEndedReason: vi.fn(),
 }))
 
 // Mock session-status
@@ -89,7 +90,12 @@ vi.mock('../src/handlers/ws-stream', () => ({
   handleStreamWebSocket: vi.fn(),
 }))
 
-import { closeSession, getSession, listUnfinishedSessions } from '../src/db/sessions'
+import {
+  closeSession,
+  getSession,
+  listUnfinishedSessions,
+  updateEndedReason,
+} from '../src/db/sessions'
 import { broadcastSessionUpdated } from '../src/handlers/broadcast'
 import { handleTaskEvent } from '../src/handlers/task-event'
 import { resetRuntimeManager } from '../src/runtime/manager'
@@ -303,6 +309,13 @@ describe('AgentServer session error visibility', () => {
   }
 
   it('onSessionDead closes session in DB and broadcasts on consumer crash', async () => {
+    vi.mocked(closeSession).mockReturnValue({
+      id: 's1',
+      task_id: 'task-1',
+      agent_id: 'agent-1',
+      ended_at: Date.now(),
+      ended_reason: null,
+    } as never)
     const server = new AgentServer({ port: 19700 })
     const registry = getRegistry()
     const { rs, trigger } = makeCrashingRuntime()
@@ -313,6 +326,7 @@ describe('AgentServer session error visibility', () => {
 
     // onSessionDead 关闭 DB session + 广播（不写任务评论）
     expect(closeSession).toHaveBeenCalled()
+    expect(updateEndedReason).toHaveBeenCalledWith(mockDb, 's1', 'failed')
     expect(broadcastSessionUpdated).toHaveBeenCalled()
     expect(handleTaskEvent).not.toHaveBeenCalled()
     consoleSpy.mockRestore()

@@ -35,7 +35,9 @@ export function deriveSessionStatus(
     }
     return entry.status
   }
-  if (dbSession.ended_at !== null) return 'ended'
+  if (dbSession.ended_at !== null) {
+    return dbSession.ended_reason === 'failed' ? 'failed' : 'ended'
+  }
   return 'failed'
 }
 

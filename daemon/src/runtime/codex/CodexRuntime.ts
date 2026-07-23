@@ -91,8 +91,11 @@ export class CodexRuntime implements IRuntime {
     // 延迟 import 避免 Claude 路径加载 app-server 依赖
     const { createClient } = await import('codex-app-server-client')
 
-    // stderr hook：把 codex CLI 子进程 stderr 流到 daemon 日志（与 Claude agent-options.ts 对齐）
+    // Keep app-server stderr in daemon logs and this session's raw message
+    // stream. Buffer it until CodexRuntimeSession installs the output handler.
     const sessionLabel = opts.sessionId ?? 'unknown'
+    const pendingStderr: string[] = []
+    let stderrHandler: ((line: string) => void) | undefined
     const stderr = new Writable({
       write(
         chunk: Buffer | string,
@@ -101,7 +104,10 @@ export class CodexRuntime implements IRuntime {
       ): void {
         const text = String(chunk).replace(/\n$/, '')
         for (const line of text.split('\n')) {
-          if (line) console.error(`[codex:stderr session=${sessionLabel}] ${line}`)
+          if (!line) continue
+          console.error(`[codex:stderr session=${sessionLabel}] ${line}`)
+          if (stderrHandler) stderrHandler(line)
+          else pendingStderr.push(line)
         }
         callback()
       },
@@ -206,6 +212,10 @@ export class CodexRuntime implements IRuntime {
       pendingNotifications,
       installNotificationHandler: (handler) => {
         notificationHandler = handler
+      },
+      pendingStderr,
+      installStderrHandler: (handler) => {
+        stderrHandler = handler
       },
     })
   }
