@@ -26,6 +26,7 @@ import {
   isMissingCodexRolloutError,
   parseCodexConfig,
 } from './config'
+import { isCodexBuiltinModel } from './model-list'
 import { getChildPids } from './process-utils'
 
 export class CodexRuntime implements IRuntime {
@@ -77,10 +78,24 @@ export class CodexRuntime implements IRuntime {
     //
     // Context window priority: explicit OPENAI_MODEL_CONTEXT_WINDOW env >
     // parsed from model name suffix [1m]/[128k].
-    const catalogPath =
-      config.model && config.catalogWindow
-        ? generateModelCatalog(opts.modelProviderId, config.model, config.catalogWindow)
-        : undefined
+    let catalogPath: string | undefined
+    if (config.model && config.catalogWindow) {
+      try {
+        const isBuiltin = await isCodexBuiltinModel(config.model)
+        if (!isBuiltin) {
+          catalogPath = generateModelCatalog(
+            opts.modelProviderId,
+            config.model,
+            config.catalogWindow,
+          )
+        }
+      } catch (error) {
+        // Discovery failure must not silently omit metadata for an unknown model.
+        // Conservatively inject the configured catalog and retain the diagnostic.
+        console.error('[codex:model-list] builtin model discovery failed; using catalog', error)
+        catalogPath = generateModelCatalog(opts.modelProviderId, config.model, config.catalogWindow)
+      }
+    }
     const args = buildCodexArgs({
       appServerProviderId: 'beecodeai',
       baseUrl: config.baseUrl,

@@ -38,6 +38,14 @@ vi.mock('codex-app-server-client', () => ({
   createClient: mockCreateClient,
 }))
 
+const { mockIsCodexBuiltinModel } = vi.hoisted(() => ({
+  mockIsCodexBuiltinModel: vi.fn<() => Promise<boolean>>().mockResolvedValue(false),
+}))
+
+vi.mock('../../../src/runtime/codex/model-list.js', () => ({
+  isCodexBuiltinModel: mockIsCodexBuiltinModel,
+}))
+
 // hoisted mock — 必须在 vi.mock 之前定义（vitest hoisting 规则）
 // vi.hoisted() 内不能引用模块级变量，必须自给自定
 const { mockGetChildPids } = vi.hoisted(() => ({
@@ -73,6 +81,8 @@ function createMockScope(
 
 afterEach(() => {
   mockThreadStart.mockClear()
+  mockIsCodexBuiltinModel.mockReset()
+  mockIsCodexBuiltinModel.mockResolvedValue(false)
 })
 
 describe('CodexRuntime', () => {
@@ -224,27 +234,41 @@ describe('CodexRuntime', () => {
     )
   })
 
-  it('uses a distinct catalog file for each model provider even when models match', async () => {
+  it('does not generate a catalog for a known model with an explicit context window', async () => {
+    mockIsCodexBuiltinModel.mockResolvedValueOnce(true)
     const runtime = new CodexRuntime()
-    const terraEnv = {
-      OPENAI_API_KEY: 'test-key',
-      OPENAI_MODEL: 'gpt-5.6-terra',
-      OPENAI_MODEL_CONTEXT_WINDOW: '1050000',
-    }
-    const proxyEnv = {
-      ...terraEnv,
-      OPENAI_MODEL_CONTEXT_WINDOW: '128000',
-    }
 
     await runtime.createSession({
       ...baseOpts,
-      providerEnv: terraEnv,
-      modelProviderId: 'gpt56-terra',
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'gpt-5.6-terra',
+        OPENAI_MODEL_CONTEXT_WINDOW: '1050000',
+      },
     })
+
+    const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
+    expect(mockIsCodexBuiltinModel).toHaveBeenCalledWith('gpt-5.6-terra')
+    expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(false)
+  })
+
+  it('generates provider-specific catalogs for unknown models with an explicit context window', async () => {
+    const runtime = new CodexRuntime()
+    const mimoEnv = {
+      OPENAI_API_KEY: 'test-key',
+      OPENAI_MODEL: 'mimo-v2',
+      OPENAI_MODEL_CONTEXT_WINDOW: '1050000',
+    }
+    const proxyEnv = {
+      ...mimoEnv,
+      OPENAI_MODEL_CONTEXT_WINDOW: '128000',
+    }
+
+    await runtime.createSession({ ...baseOpts, providerEnv: mimoEnv, modelProviderId: 'mimo' })
     await runtime.createSession({
       ...baseOpts,
       providerEnv: proxyEnv,
-      modelProviderId: 'gpterra-proxy',
+      modelProviderId: 'mimo-proxy',
     })
 
     const firstArgs = mockCreateClient.mock.calls.at(-2)?.[0]?.args as string[]
@@ -252,25 +276,37 @@ describe('CodexRuntime', () => {
     const firstCatalog = firstArgs.find((arg) => arg.startsWith('model_catalog_json='))
     const secondCatalog = secondArgs.find((arg) => arg.startsWith('model_catalog_json='))
 
-    expect(firstCatalog).toContain('provider-Z3B0NTYtdGVycmE.json')
-    expect(secondCatalog).toContain('provider-Z3B0ZXJyYS1wcm94eQ.json')
+    expect(firstCatalog).toContain('provider-bWltbw.json')
+    expect(secondCatalog).toContain('provider-bWltby1wcm94eQ.json')
     expect(firstCatalog).not.toBe(secondCatalog)
 
     const firstPath = JSON.parse(firstCatalog!.slice('model_catalog_json='.length))
     const secondPath = JSON.parse(secondCatalog!.slice('model_catalog_json='.length))
-    const firstModel = JSON.parse(readFileSync(firstPath, 'utf8')).models[0]
-    const secondModel = JSON.parse(readFileSync(secondPath, 'utf8')).models[0]
-
-    expect(firstModel).toMatchObject({
-      slug: 'gpt-5.6-terra',
+    expect(JSON.parse(readFileSync(firstPath, 'utf8')).models[0]).toMatchObject({
+      slug: 'mimo-v2',
       context_window: 1050000,
-      max_context_window: 1050000,
     })
-    expect(secondModel).toMatchObject({
-      slug: 'gpt-5.6-terra',
+    expect(JSON.parse(readFileSync(secondPath, 'utf8')).models[0]).toMatchObject({
+      slug: 'mimo-v2',
       context_window: 128000,
-      max_context_window: 128000,
     })
+  })
+
+  it('conservatively generates a catalog when builtin model discovery fails', async () => {
+    mockIsCodexBuiltinModel.mockRejectedValueOnce(new Error('model/list unavailable'))
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'mimo-v2',
+        OPENAI_MODEL_CONTEXT_WINDOW: '128000',
+      },
+    })
+
+    const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
+    expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(true)
   })
 
   it('没有 OPENAI_MODEL 时 parseOpenAIModel 不应该抛错', async () => {
