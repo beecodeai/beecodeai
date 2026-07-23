@@ -296,7 +296,7 @@ describe('CodexRuntime', () => {
     expect(mockClientClose).toHaveBeenCalledTimes(1)
   })
 
-  it('resume 只传 thread/model 并禁用 extended history', async () => {
+  it('resume preserves the thread execution settings and disables extended history', async () => {
     mockThreadResume.mockResolvedValueOnce(undefined)
     const runtime = new CodexRuntime()
     await runtime.createSession({
@@ -306,6 +306,9 @@ describe('CodexRuntime', () => {
     })
     expect(mockThreadResume).toHaveBeenCalledWith({
       threadId: 'resumed-thread',
+      cwd: '/tmp/test',
+      approvalPolicy: 'never',
+      sandbox: 'danger-full-access',
       model: 'gpt-4',
       persistExtendedHistory: false,
     })
