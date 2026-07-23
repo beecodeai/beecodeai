@@ -17,6 +17,7 @@ const mockThreadStart = vi.fn().mockResolvedValue({
 const mockThreadRead = vi.fn().mockResolvedValue({})
 const mockThreadResume = vi.fn()
 const mockClientClose = vi.fn()
+const mockOnRequest = vi.fn()
 
 /** app-server 子进程 mock（ManagedAppServerClient.process getter 返回真实 ChildProcess） */
 const MOCK_APP_SERVER_PID = 12345
@@ -32,6 +33,7 @@ const mockCreateClient = vi.fn().mockResolvedValue({
   },
   close: mockClientClose,
   onNotification: vi.fn(),
+  onRequest: mockOnRequest,
 })
 
 vi.mock('codex-app-server-client', () => ({
@@ -83,6 +85,7 @@ afterEach(() => {
   mockThreadStart.mockClear()
   mockIsCodexBuiltinModel.mockReset()
   mockIsCodexBuiltinModel.mockResolvedValue(false)
+  mockOnRequest.mockClear()
 })
 
 describe('CodexRuntime', () => {
@@ -406,6 +409,7 @@ describe('CodexRuntime resourceScope 接入', () => {
       thread: { start: mockThreadStart, resume: mockThreadResume, read: mockThreadRead },
       close: mockClientClose,
       onNotification: vi.fn(),
+      onRequest: mockOnRequest,
     })
   })
 
@@ -604,6 +608,7 @@ describe('CodexRuntime.canResume', () => {
 
 describe('CodexRuntime pre-session notification capture', () => {
   let notificationListeners: Array<(n: { method?: string; params?: unknown }) => void>
+  let requestListeners: Array<(request: unknown) => void>
   let unsubscribeCalls: number
 
   const baseOpts: RuntimeSessionOptions = {
@@ -619,6 +624,7 @@ describe('CodexRuntime pre-session notification capture', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     notificationListeners = []
+    requestListeners = []
     unsubscribeCalls = 0
     mockCreateClient.mockResolvedValue({
       process: { pid: MOCK_APP_SERVER_PID },
@@ -630,6 +636,14 @@ describe('CodexRuntime pre-session notification capture', () => {
           unsubscribeCalls++
           const idx = notificationListeners.indexOf(listener)
           if (idx !== -1) notificationListeners.splice(idx, 1)
+        }
+      }),
+      onRequest: vi.fn((listener) => {
+        requestListeners.push(listener)
+        return () => {
+          unsubscribeCalls++
+          const idx = requestListeners.indexOf(listener)
+          if (idx !== -1) requestListeners.splice(idx, 1)
         }
       }),
     })
@@ -659,6 +673,51 @@ describe('CodexRuntime pre-session notification capture', () => {
   function fire(method: string, params: Record<string, unknown>): void {
     for (const listener of [...notificationListeners]) listener({ method, params })
   }
+
+  function fireRequest(request: unknown): void {
+    for (const listener of [...requestListeners]) listener(request)
+  }
+
+  it('rejects and persists a server request emitted while starting a thread', async () => {
+    const respond = vi.fn().mockResolvedValue(undefined)
+    const respondError = vi.fn().mockResolvedValue(undefined)
+    mockThreadStart.mockImplementation(async () => {
+      fireRequest({
+        id: 7,
+        method: 'item/commandExecution/requestApproval',
+        params: { threadId: 'test-thread-id', command: 'rm -f marker' },
+        respond,
+        respondError,
+      })
+      await vi.waitFor(() => expect(respond).toHaveBeenCalledWith({ decision: 'decline' }))
+      return { thread: { id: 'test-thread-id' } }
+    })
+
+    const runtime = new CodexRuntime()
+    const session = await runtime.createSession(baseOpts)
+    const outputs = await collectOutputs(session)
+    const requestEvents = outputs.filter(
+      (output) =>
+        (output.raw as { type?: string } | undefined)?.type === 'server_request' ||
+        (output.raw as { type?: string } | undefined)?.type === 'server_request_response',
+    )
+
+    expect(respondError).not.toHaveBeenCalled()
+    expect(requestEvents.map((output) => output.raw)).toEqual([
+      {
+        type: 'server_request',
+        id: 7,
+        method: 'item/commandExecution/requestApproval',
+        params: { threadId: 'test-thread-id', command: 'rm -f marker' },
+      },
+      {
+        type: 'server_request_response',
+        id: 7,
+        method: 'item/commandExecution/requestApproval',
+        result: { decision: 'decline' },
+      },
+    ])
+  })
 
   it('persists notification emitted during thread.start as raw exactly-once', async () => {
     mockThreadStart.mockImplementation(async () => {
@@ -731,7 +790,7 @@ describe('CodexRuntime pre-session notification capture', () => {
     mockThreadStart.mockRejectedValue(new Error('start boom'))
     const runtime = new CodexRuntime()
     await expect(runtime.createSession(baseOpts)).rejects.toThrow('start boom')
-    expect(unsubscribeCalls).toBe(1)
+    expect(unsubscribeCalls).toBe(2)
     expect(mockClientClose).toHaveBeenCalledTimes(1)
   })
 
@@ -741,7 +800,7 @@ describe('CodexRuntime pre-session notification capture', () => {
     await expect(
       runtime.createSession({ ...baseOpts, runtimeSessionId: 'ext-thread' }),
     ).rejects.toThrow('resume boom')
-    expect(unsubscribeCalls).toBe(1)
+    expect(unsubscribeCalls).toBe(2)
     expect(mockClientClose).toHaveBeenCalledTimes(1)
   })
 })

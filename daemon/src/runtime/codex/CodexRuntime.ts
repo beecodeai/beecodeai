@@ -28,6 +28,11 @@ import {
 } from './config'
 import { isCodexBuiltinModel } from './model-list'
 import { getChildPids } from './process-utils'
+import {
+  type CodexServerRequest,
+  type CodexServerRequestEvent,
+  rejectServerRequest,
+} from './server-request'
 
 export class CodexRuntime implements IRuntime {
   readonly id = 'codex'
@@ -137,8 +142,26 @@ export class CodexRuntime implements IRuntime {
       stderr,
     })
 
-    // Subscribe before thread.start/resume: those requests may themselves emit
-    // thread notifications. Buffer until the Session installs the sole writer.
+    // Subscribe before thread.start/resume: app-server events may arrive before
+    // the Session installs its sole writer. Buffer them without delaying replies.
+    const pendingServerRequestEvents: CodexServerRequestEvent[] = []
+    let serverRequestEventHandler: ((event: CodexServerRequestEvent) => void) | undefined
+    const emitServerRequestEvent = (event: CodexServerRequestEvent) => {
+      if (serverRequestEventHandler) serverRequestEventHandler(event)
+      else pendingServerRequestEvents.push(event)
+    }
+    const unsubscribeRequest = client.onRequest((request) => {
+      void rejectServerRequest(
+        request as unknown as CodexServerRequest,
+        emitServerRequestEvent,
+      ).catch((err) => {
+        console.error(
+          `[codex-runtime] session ${sessionLabel} could not answer app-server request ${request.method}:`,
+          err,
+        )
+      })
+    })
+
     const pendingNotifications: Array<{ method?: string; params?: unknown }> = []
     let notificationHandler:
       | ((notification: { method?: string; params?: unknown }) => void)
@@ -208,6 +231,7 @@ export class CodexRuntime implements IRuntime {
       }
     } catch (err) {
       if (typeof unsubscribe === 'function') unsubscribe()
+      if (typeof unsubscribeRequest === 'function') unsubscribeRequest()
       await Promise.resolve(client.close()).catch(() => {
         /* best-effort */
       })
@@ -225,8 +249,12 @@ export class CodexRuntime implements IRuntime {
       model: config.model ?? 'codex',
       effort: config.effort,
       pendingNotifications,
+      pendingServerRequestEvents,
       installNotificationHandler: (handler) => {
         notificationHandler = handler
+      },
+      installServerRequestEventHandler: (handler) => {
+        serverRequestEventHandler = handler
       },
       pendingStderr,
       installStderrHandler: (handler) => {
