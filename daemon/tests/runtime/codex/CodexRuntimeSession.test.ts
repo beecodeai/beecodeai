@@ -8,8 +8,9 @@
  * 4. steer RPC 错误(非 stale) → failed + dead
  * 5. interrupt → status=interrupted → markTurnEnded
  * 6. close → unsubscribe + client.close
- * 7. pre-start buffer filters by threadId
- * 8. fast turn completed in pre-start → unsubscribe called
+ * 7. turn failed → client.close + death error
+ * 8. pre-start buffer preserves continuation turn notifications
+ * 9. fast turn completed in pre-start → session becomes idle
  */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -231,6 +232,103 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       normalized: [],
       rawContentType: 'thread_item',
     })
+  })
+
+  it('projects a continuation turn command even when it was not launched locally', async () => {
+    const { notificationListeners, mock } = makeMockClient()
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-continuation-command',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+    const outputs: unknown[] = []
+    const outputStream = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    fireNotification(notificationListeners, 'item/completed', {
+      threadId: 'thread-1',
+      turnId: 'continuation-turn',
+      item: {
+        type: 'commandExecution',
+        id: 'command-1',
+        command: 'printf continuation',
+        aggregatedOutput: 'continuation output',
+        exitCode: 0,
+        status: 'completed',
+      },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await session.close()
+    await outputStream
+
+    expect(outputs).toContainEqual({
+      raw: expect.objectContaining({ method: 'item/completed' }),
+      normalized: [
+        expect.objectContaining({
+          type: 'assistant',
+          message: expect.objectContaining({
+            content: [
+              expect.objectContaining({
+                type: 'tool_use',
+                name: 'Bash',
+                input: { command: 'printf continuation' },
+              }),
+            ],
+          }),
+        }),
+        expect.objectContaining({
+          type: 'user',
+          message: expect.objectContaining({
+            content: [
+              expect.objectContaining({
+                type: 'tool_result',
+                content: 'continuation output',
+              }),
+            ],
+          }),
+        }),
+      ],
+      rawContentType: 'thread_item',
+    })
+  })
+
+  it('projects a continuation turn completion without changing local turn control state', async () => {
+    const { notificationListeners, turnStart, mock } = makeMockClient()
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'controlled-turn', status: 'inProgress' as const, items: [] },
+    })
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-continuation-completion',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+    const outputs: unknown[] = []
+    const outputStream = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    await session.prompt({ text: 'task' })
+    fireNotification(notificationListeners, 'turn/completed', {
+      threadId: 'thread-1',
+      turn: { id: 'continuation-turn', status: 'completed', error: null },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(outputs).toContainEqual({
+      raw: expect.objectContaining({ method: 'turn/completed' }),
+      normalized: [expect.objectContaining({ type: 'result', subtype: 'success' })],
+      rawContentType: 'thread_item',
+    })
+    await expect(session.prompt({ text: 'steer current turn' })).resolves.toEqual({
+      disposition: 'steered-turn',
+    })
+    expect(mock.turn.steer).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedTurnId: 'controlled-turn' }),
+    )
+
+    await session.close()
+    await outputStream
   })
 
   it('persists completed items even when they have no UI mapping', async () => {
@@ -526,8 +624,8 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     expect(clientClose).toHaveBeenCalled()
   })
 
-  // ── 场景 8: pre-start buffer 过滤 other threadId ───────────────
-  it('pre-start buffer: ignores events from other threadId', async () => {
+  // ── 场景 8: pre-start buffer 保留 continuation turn ─────────────
+  it('pre-start buffer: projects continuation command notifications', async () => {
     const { listeners, turnStart, mock } = makeMockClient()
 
     let resolveStart: (v: unknown) => void = () => {}
@@ -538,21 +636,26 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     )
 
     const session = new CodexRuntimeSession({
-      sessionId: 'test-filter',
+      sessionId: 'test-pre-start-continuation',
       client: mock as never,
       threadId: 'thread-1',
     })
 
     const promptPromise = session.prompt({ text: 'hello' })
 
-    // Fire event from OTHER thread — bufferIfPending should filter it
     fireEvent(listeners, 'item/completed', {
-      item: { type: 'userMessage', id: 'msg-other', content: [] },
-      threadId: 'thread-999',
-      turnId: 'turn-other',
+      item: {
+        type: 'commandExecution',
+        id: 'command-pre',
+        command: 'printf pre-start',
+        aggregatedOutput: 'pre-start output',
+        exitCode: 0,
+        status: 'completed',
+      },
+      threadId: 'thread-1',
+      turnId: 'continuation-turn',
     })
 
-    // Collect concurrently
     const collected: unknown[] = []
     const collectDone = new Promise<unknown[]>((resolve) => {
       void (async () => {
@@ -563,21 +666,30 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       })()
     })
 
-    resolveStart({ turn: { id: 'turn-pre', status: 'inProgress', items: [] } })
+    resolveStart({ turn: { id: 'controlled-turn', status: 'inProgress', items: [] } })
     await promptPromise
 
     await new Promise((r) => setTimeout(r, 10))
     await session.close()
 
-    const msgs = await collectDone
-    // No item from thread-999 should have been replayed
-    const otherMsg = msgs.find(
-      (m: unknown) => (m as Record<string, unknown>)?.rawMessage?.id === 'msg-other',
-    )
-    expect(otherMsg).toBeUndefined()
+    const outputs = await collectDone
+    expect(outputs).toContainEqual({
+      raw: expect.objectContaining({
+        method: 'item/completed',
+        params: expect.objectContaining({
+          turnId: 'continuation-turn',
+          item: expect.objectContaining({ id: 'command-pre' }),
+        }),
+      }),
+      normalized: [
+        expect.objectContaining({ type: 'assistant' }),
+        expect.objectContaining({ type: 'user' }),
+      ],
+      rawContentType: 'thread_item',
+    })
   })
 
-  // ── 场景 8: fast turn completed in pre-start → complete ────────
+  // ── 场景 9: fast turn completed in pre-start → complete ────────
   it('fast turn: pre-start completed finishes the turn', async () => {
     const { listeners, turnStart, getUnsubCallCount, mock } = makeMockClient()
 
@@ -604,7 +716,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
 
     const unsubCallsBefore = getUnsubCallCount()
 
-    // Resolve start — replay should call handleTurnCompleted → finishTurn → unsubscribe
+    // Resolve start — replay should finish the locally controlled turn
     resolveStart({ turn: { id: 'turn-pre', status: 'inProgress', items: [] } })
     await promptPromise
 
