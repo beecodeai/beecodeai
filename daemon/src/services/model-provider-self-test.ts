@@ -69,10 +69,6 @@ function validBaseUrl(baseUrl: string): boolean {
   }
 }
 
-function requestUrl(baseUrl: string, path: string): string {
-  return baseUrl.endsWith('/') ? `${baseUrl}${path}` : `${baseUrl}/${path}`
-}
-
 async function requestReply(
   protocol: SelfTestProtocol,
   baseUrl: string,
@@ -80,14 +76,16 @@ async function requestReply(
   model: string,
 ): Promise<string | undefined> {
   if (protocol === 'anthropic') {
+    // 与 Claude Code 实际调用一致：Anthropic SDK 对 baseURL 自动追加 /v1/messages，
+    // 故 ANTHROPIC_BASE_URL 不应含 /v1（含则产生 /v1/v1/messages，Claude Code 同样失败）。
+    // 不要用自定义 fetch 改写路径——旧实现把路径硬拼成 {base}/messages 去抵消"含 /v1"
+    // 的配置，但真实能用的 provider（example/deepseek/doubao/glm…）base 都不含 /v1，
+    // 导致自检路径与 Claude Code 不一致而误报（example-kimi-k3 自检报错根因）。
     const client = new Anthropic({
       apiKey,
       baseURL: baseUrl,
       timeout: SELF_TEST_TIMEOUT_MS,
       maxRetries: 0,
-      // The SDK always addresses `/v1/messages`; configured Base URLs already include
-      // their version prefix, so route its request below that exact user value.
-      fetch: (_input, init) => fetch(requestUrl(baseUrl, 'messages'), init),
     })
     const response = await client.messages.create(
       {
@@ -97,6 +95,10 @@ async function requestReply(
       },
       { signal: AbortSignal.timeout(SELF_TEST_TIMEOUT_MS) },
     )
+    // content 缺失保护：上游返回非 Anthropic 格式（HTML / 自家 JSON）时 SDK 不会抛错，
+    // 而是返回 content 为 undefined 的对象。返回 undefined 让外层归 InvalidResponse，
+    // 而非对 undefined 调 .find() 抛 TypeError 落入 NetworkError（example-kimi-k3 现场）。
+    if (!Array.isArray(response.content)) return undefined
     return response.content.find((block) => block.type === 'text')?.text
   }
   const client = new OpenAI({
@@ -113,7 +115,10 @@ async function requestReply(
     },
     { signal: AbortSignal.timeout(SELF_TEST_TIMEOUT_MS) },
   )
-  return response.choices[0]?.message.content ?? undefined
+  // choices 缺失保护（与 anthropic 分支对称）：SDK 对非标准 2xx 响应可能返回
+  // choices 为 undefined 的对象，返回 undefined 让外层归 InvalidResponse。
+  if (!Array.isArray(response.choices) || !response.choices[0]) return undefined
+  return response.choices[0].message?.content ?? undefined
 }
 
 export async function selfTestModelProvider(env: Record<string, string>): Promise<{

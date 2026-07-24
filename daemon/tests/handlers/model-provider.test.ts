@@ -391,7 +391,12 @@ describe('handleModelProviderSelfTest', () => {
 })
 
 describe('handleModelProviderSelfTest diagnostics', () => {
-  it('tests Anthropic independently and preserves the configured URL prefix', async () => {
+  it('anthropic 自检请求 {base}/v1/messages，与 Claude Code 实际调用一致', async () => {
+    // 自检必须复现 Claude Code 的真实调用路径：Anthropic SDK 对 baseURL 自动追加
+    // /v1/messages（探针实测，且 example/deepseek/doubao/glm 等真实 provider 的
+    // base 均不含 /v1、在 Claude Code 下可用）。旧实现用自定义 fetch 硬拼 {base}/messages
+    // （去掉 /v1），与 Claude Code 不一致，对 new-api 等只认 /v1/messages 的网关会命中
+    // 前端 SPA 返回 HTML 而误报（example-kimi-k3 自检报错根因）。
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -419,7 +424,7 @@ describe('handleModelProviderSelfTest diagnostics', () => {
     await expect(
       handleModelProviderSelfTest(makeCtx(), {
         env: {
-          ANTHROPIC_BASE_URL: 'https://gateway.example.test/custom/v1',
+          ANTHROPIC_BASE_URL: 'https://gateway.example.test/anthropic',
           ANTHROPIC_AUTH_TOKEN: 'anthropic-secret',
           ANTHROPIC_MODEL: 'claude-compatible',
         },
@@ -428,9 +433,41 @@ describe('handleModelProviderSelfTest diagnostics', () => {
       results: [{ protocol: 'anthropic', status: 'success', reply: '收到' }],
     })
     const [requestUrl, request] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(requestUrl).toBe('https://gateway.example.test/custom/v1/messages')
+    expect(requestUrl).toBe('https://gateway.example.test/anthropic/v1/messages')
     expect(new Headers(request.headers).get('x-api-key')).toBe('anthropic-secret')
     expect(new Headers(request.headers).get('anthropic-version')).toBe('2023-06-01')
+  })
+
+  it('anthropic 自检不做路径去重：含 /v1 的 base 会与 SDK 一致地产生 /v1/v1', async () => {
+    // 与 Claude Code 一致：Anthropic SDK 对已含 /v1 的 base 会拼成 /v1/v1/messages（重复），
+    // 因此 ANTHROPIC_BASE_URL 不应含 /v1。自检忠实复现 SDK、不替用户"修正"路径——
+    // 含 /v1 的配置在 Claude Code 下同样失败，自检与之保持一致而非静默兼容。
+    // 配套已把 UI placeholder 从 https://.../v1 改为不含 /v1 的提示，避免诱导错误配置。
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'msg_v1',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-compatible',
+          content: [{ type: 'text', text: '收到' }],
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+    await handleModelProviderSelfTest(makeCtx(), {
+      env: {
+        ANTHROPIC_BASE_URL: 'https://gateway.example.test/v1',
+        ANTHROPIC_AUTH_TOKEN: 'k',
+        ANTHROPIC_MODEL: 'claude-compatible',
+      },
+    })
+    const [requestUrl] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('https://gateway.example.test/v1/v1/messages')
   })
 
   it('returns an incomplete result without making a network request', async () => {
@@ -593,4 +630,56 @@ it('reports the service deadline as Timeout when the SDK receives its abort sign
   } finally {
     timeoutSpy.mockRestore()
   }
+})
+
+it('classifies Anthropic 2xx response without content as InvalidResponse, not NetworkError', async () => {
+  // 上游返回 2xx 合法 JSON 但缺 content 字段（真实场景：new-api 对错误路径返回
+  // HTML/自家格式，SDK 解析后 content 为 undefined）。旧实现对 undefined 调 .find()
+  // 抛 TypeError 落入兜底 NetworkError，消息是 JS 堆栈"Cannot read...reading 'find'"，
+  // 完全不可读。修复后应归 InvalidResponse 并保留可读消息。
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: 'not found', type: 'new_api_error' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+  const result = await handleModelProviderSelfTest(makeCtx(), {
+    env: {
+      ANTHROPIC_BASE_URL: 'https://gateway.example.test',
+      ANTHROPIC_AUTH_TOKEN: 'secret',
+      ANTHROPIC_MODEL: 'model',
+    },
+  })
+  expect(result).toMatchObject({
+    results: [{ protocol: 'anthropic', status: 'failed', error: { code: 'InvalidResponse' } }],
+  })
+  expect(JSON.stringify(result)).not.toContain('Cannot read')
+})
+
+it('classifies OpenAI 2xx response without choices as InvalidResponse, not NetworkError', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ model: 'x' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  const { handleModelProviderSelfTest } = await import('../../src/handlers/model-provider.js')
+  const result = await handleModelProviderSelfTest(makeCtx(), {
+    env: {
+      OPENAI_BASE_URL: 'https://gateway.example.test/v1',
+      OPENAI_API_KEY: 'secret',
+      OPENAI_MODEL: 'model',
+    },
+  })
+  expect(result).toMatchObject({
+    results: [{ protocol: 'openai', status: 'failed', error: { code: 'InvalidResponse' } }],
+  })
+  expect(JSON.stringify(result)).not.toContain('Cannot read')
 })
