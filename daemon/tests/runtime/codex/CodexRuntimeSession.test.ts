@@ -21,7 +21,7 @@ interface StoredListener {
   listener: (ev: { method: string; params: Record<string, unknown> }) => void
 }
 
-function makeMockClient() {
+function makeMockClient({ autoTurnStarted = true }: { autoTurnStarted?: boolean } = {}) {
   const listeners = [] as StoredListener[] & {
     notificationListeners?: Array<
       (notification: { method: string; params: Record<string, unknown> }) => void
@@ -36,6 +36,18 @@ function makeMockClient() {
   const turnInterrupt = vi.fn()
   const clientClose = vi.fn()
   let unsubCallCount = 0
+
+  const start = async (params: { threadId?: string }) => {
+    const response = await turnStart(params)
+    const turn = (response as { turn?: { id?: string; status?: string } }).turn
+    if (autoTurnStarted && typeof params.threadId === 'string' && typeof turn?.id === 'string') {
+      fireNotification(notificationListeners, 'turn/started', {
+        threadId: params.threadId,
+        turn: { id: turn.id, status: turn.status ?? 'inProgress' },
+      })
+    }
+    return response
+  }
 
   return {
     listeners,
@@ -63,7 +75,7 @@ function makeMockClient() {
         },
       ),
       turn: {
-        start: turnStart,
+        start,
         steer: turnSteer,
         interrupt: turnInterrupt,
       },
@@ -452,7 +464,9 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   })
 
   it('uses the buffered turn/started ID when the start response disagrees', async () => {
-    const { notificationListeners, turnStart, turnSteer, mock } = makeMockClient()
+    const { notificationListeners, turnStart, turnSteer, mock } = makeMockClient({
+      autoTurnStarted: false,
+    })
 
     let resolveStart: (value: unknown) => void = () => {}
     turnStart.mockReturnValueOnce(
@@ -483,6 +497,146 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
       expect.objectContaining({ expectedTurnId: 'turn-notification' }),
     )
     expect(turnStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for turn/started before allowing the next prompt to steer the new turn', async () => {
+    const { notificationListeners, turnStart, turnSteer, mock } = makeMockClient({
+      autoTurnStarted: false,
+    })
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+    turnSteer.mockResolvedValueOnce({ turnId: 'turn-1' })
+
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-started-ready',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+
+    let firstPromptSettled = false
+    const firstPrompt = session.prompt({ text: 'first' }).then((result) => {
+      firstPromptSettled = true
+      return result
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(firstPromptSettled).toBe(false)
+
+    fireNotification(notificationListeners, 'turn/started', {
+      threadId: 'thread-1',
+      turn: { id: 'turn-1', status: 'inProgress' },
+    })
+
+    await expect(firstPrompt).resolves.toEqual({ disposition: 'started-turn' })
+    await expect(session.prompt({ text: 'follow-up' })).resolves.toEqual({
+      disposition: 'steered-turn',
+    })
+    expect(turnStart).toHaveBeenCalledTimes(1)
+    expect(turnSteer).toHaveBeenCalledWith(expect.objectContaining({ expectedTurnId: 'turn-1' }))
+  })
+
+  it('fails with a raw lifecycle diagnostic when turn/started does not arrive within one second', async () => {
+    vi.useFakeTimers()
+    try {
+      const { turnStart, mock } = makeMockClient({ autoTurnStarted: false })
+      turnStart.mockResolvedValueOnce({
+        turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+      })
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-started-timeout',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      const output = session.messages().next()
+      const prompt = session.prompt({ text: 'first' })
+      let promptResult: Awaited<typeof prompt> | undefined
+      void prompt.then((result) => {
+        promptResult = result
+      })
+
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(promptResult).toEqual({
+        disposition: 'failed',
+        reason: 'Codex turn/start confirmation timed out after 1000ms for response turn turn-1',
+      })
+      await expect(output).resolves.toMatchObject({
+        value: {
+          raw: {
+            source: 'codex-lifecycle',
+            event: 'turn_started_timeout',
+            threadId: 'thread-1',
+            responseTurnId: 'turn-1',
+            waitedMs: 1000,
+          },
+          normalized: [],
+          rawContentType: 'error',
+        },
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels a pending turn/started wait when the session closes', async () => {
+    const { turnStart, mock } = makeMockClient({ autoTurnStarted: false })
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-started-close',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+
+    const prompt = session.prompt({ text: 'first' })
+    let promptResult: Awaited<typeof prompt> | undefined
+    void prompt.then((result) => {
+      promptResult = result
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    await session.close()
+
+    expect(promptResult).toEqual({
+      disposition: 'failed',
+      reason: 'Codex session closed before turn/started',
+    })
+  })
+
+  it('does not arm a turn/started wait when close wins before turn/start responds', async () => {
+    vi.useFakeTimers()
+    try {
+      const { turnStart, mock } = makeMockClient({ autoTurnStarted: false })
+      let resolveStart: (value: unknown) => void = () => {}
+      turnStart.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveStart = resolve
+        }),
+      )
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-started-close-before-response',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      const prompt = session.prompt({ text: 'first' })
+      let promptResult: Awaited<typeof prompt> | undefined
+      void prompt.then((result) => {
+        promptResult = result
+      })
+
+      await session.close()
+      resolveStart({ turn: { id: 'turn-1', status: 'inProgress', items: [] } })
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(promptResult).toEqual({ disposition: 'failed', reason: 'session is dead' })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // ── 场景 2: steer 成功 ────────────────────────────────────────
@@ -718,12 +872,14 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     expect(clientClose).toHaveBeenCalled()
     expect(getUnsubCallCount()).toBe(0)
 
-    // After close, messages returns nothing
+    // turn/started is retained as a raw lifecycle notification before close.
     const msgs: unknown[] = []
     for await (const msg of session.messages()) {
       msgs.push(msg)
     }
-    expect(msgs.length).toBe(0)
+    expect(msgs).toEqual([
+      expect.objectContaining({ raw: expect.objectContaining({ method: 'turn/started' }) }),
+    ])
   })
 
   // ── 场景 7: turn failed → 保活，下一轮可继续 ─────────────────────
@@ -745,6 +901,10 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     const messages = session.messages()
 
     await session.prompt({ text: 'task 1' })
+    const startedOutput = await messages.next()
+    expect(startedOutput.value).toEqual(
+      expect.objectContaining({ raw: expect.objectContaining({ method: 'turn/started' }) }),
+    )
     const failedOutput = messages.next()
     fireEvent(listeners, 'turn/completed', {
       threadId: 'thread-1',
