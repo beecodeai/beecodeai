@@ -606,6 +606,39 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     })
   })
 
+  it('does not arm a turn/started wait when close wins before turn/start responds', async () => {
+    vi.useFakeTimers()
+    try {
+      const { turnStart, mock } = makeMockClient({ autoTurnStarted: false })
+      let resolveStart: (value: unknown) => void = () => {}
+      turnStart.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveStart = resolve
+        }),
+      )
+      const session = new CodexRuntimeSession({
+        sessionId: 'test-started-close-before-response',
+        client: mock as never,
+        threadId: 'thread-1',
+      })
+
+      const prompt = session.prompt({ text: 'first' })
+      let promptResult: Awaited<typeof prompt> | undefined
+      void prompt.then((result) => {
+        promptResult = result
+      })
+
+      await session.close()
+      resolveStart({ turn: { id: 'turn-1', status: 'inProgress', items: [] } })
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(promptResult).toEqual({ disposition: 'failed', reason: 'session is dead' })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   // ── 场景 2: steer 成功 ────────────────────────────────────────
   it('steer success: running prompt() → steer → steered-turn', async () => {
     const { listeners, turnStart, turnSteer, mock } = makeMockClient()

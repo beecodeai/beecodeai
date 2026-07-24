@@ -204,6 +204,8 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       throw err
     }
 
+    if (this.#dead) throw new Error('session is dead')
+
     const turnId = startResponse.turn.id
     const turnStarted = this.#beginTurnStartedWaiter()
     this.#currentTurnId = turnId
