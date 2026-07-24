@@ -49,11 +49,13 @@ export function buildCodexArgs({
   baseUrl,
   model,
   catalogPath,
+  modelContextWindow,
 }: {
   appServerProviderId: string
   baseUrl?: string
   model?: string
   catalogPath?: string
+  modelContextWindow?: number
 }): string[] {
   const provider = `model_providers.${appServerProviderId}`
   const args = [
@@ -76,6 +78,9 @@ export function buildCodexArgs({
     args.push('--config', `${provider}.wire_api=${tomlString('responses')}`)
   }
   if (model) args.push('--config', `model=${tomlString(model)}`)
+  if (modelContextWindow !== undefined) {
+    args.push('--config', `model_context_window=${modelContextWindow}`)
+  }
   if (catalogPath) args.push('--config', `model_catalog_json=${tomlString(catalogPath)}`)
   return args
 }
