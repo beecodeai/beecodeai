@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import {
   CodexBundledCatalogCache,
@@ -70,24 +72,22 @@ describe('CodexBundledCatalogCache', () => {
 })
 
 describe('loadCodexBundledCatalog', () => {
-  it('reports observed command facts when the catalog command exits unsuccessfully', async () => {
-    const cause = Object.assign(new Error('Command failed'), {
-      code: 23,
-      signal: 'SIGTERM',
-      stderr: 'catalog unavailable',
-    })
+  it('reports a real spawn system error as an error code rather than an exit code', async () => {
+    const execute = promisify(execFile)
 
-    await expect(loadCodexBundledCatalog(() => Promise.reject(cause))).rejects.toMatchObject({
-      message: expect.stringContaining('exit code 23'),
-      cause,
-    })
+    await expect(
+      loadCodexBundledCatalog(async () => await execute('codex-does-not-exist', [])),
+    ).rejects.toThrow('error code ENOENT')
   })
 
-  it('reports an observed command timeout', async () => {
-    const cause = Object.assign(new Error('Command timed out'), { code: 'ETIMEDOUT' })
+  it('reports real execFile timeout facts and the configured command timeout', async () => {
+    const execute = promisify(execFile)
 
-    await expect(loadCodexBundledCatalog(() => Promise.reject(cause))).rejects.toThrow(
-      'timeout after 15000ms',
-    )
+    await expect(
+      loadCodexBundledCatalog(
+        async () =>
+          await execute(process.execPath, ['-e', 'setTimeout(() => {}, 1000)'], { timeout: 10 }),
+      ),
+    ).rejects.toThrow('signal SIGTERM, killed, configured timeout 15000ms')
   })
 })

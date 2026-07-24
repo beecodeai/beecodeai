@@ -86,41 +86,38 @@ export class CodexRuntime implements IRuntime {
     let catalogPath: string | undefined
     let modelContextWindow: number | undefined
     if (config.model && config.catalogWindow) {
+      let bundledModel: CodexModelCatalogEntry | undefined
       try {
-        const bundledModel = await getCodexBundledModel(config.model)
-        if (!bundledModel) {
+        bundledModel = await getCodexBundledModel(config.model)
+      } catch (error) {
+        throw new Error(
+          `CodexRuntime: failed to load bundled catalog for provider ${opts.modelProviderId ?? '(missing)'}, model ${config.model}, requested context window ${config.catalogWindow}`,
+          { cause: error },
+        )
+      }
+      if (!bundledModel) {
+        catalogPath = generateModelCatalog(opts.modelProviderId, config.model, config.catalogWindow)
+      } else {
+        const maxContextWindow = bundledModel.max_context_window
+        if (
+          typeof maxContextWindow !== 'number' ||
+          !Number.isInteger(maxContextWindow) ||
+          maxContextWindow <= 0
+        ) {
+          throw new Error(
+            `CodexRuntime: bundled catalog entry ${config.model} has no positive max_context_window`,
+          )
+        }
+        if (config.catalogWindow <= maxContextWindow) {
+          modelContextWindow = config.catalogWindow
+        } else {
           catalogPath = generateModelCatalog(
             opts.modelProviderId,
             config.model,
             config.catalogWindow,
+            bundledModel,
           )
-        } else {
-          const maxContextWindow = bundledModel.max_context_window
-          if (
-            typeof maxContextWindow !== 'number' ||
-            !Number.isInteger(maxContextWindow) ||
-            maxContextWindow <= 0
-          ) {
-            throw new Error(
-              `Codex bundled catalog entry ${config.model} has no positive max_context_window`,
-            )
-          }
-          if (config.catalogWindow <= maxContextWindow) {
-            modelContextWindow = config.catalogWindow
-          } else {
-            catalogPath = generateModelCatalog(
-              opts.modelProviderId,
-              config.model,
-              config.catalogWindow,
-              bundledModel,
-            )
-          }
         }
-      } catch (error) {
-        throw new Error(
-          `CodexRuntime: failed to resolve bundled catalog for provider ${opts.modelProviderId ?? '(missing)'}, model ${config.model}, requested context window ${config.catalogWindow}`,
-          { cause: error },
-        )
       }
     }
     const args = buildCodexArgs({
@@ -319,8 +316,9 @@ export class CodexRuntime implements IRuntime {
  * use BeeCodeAI's existing minimal metadata. Built-in models retain their full
  * bundled entry while overriding only their configured capacity fields.
  *
- * The file is cached in the beecodeai data directory keyed by Model Provider ID,
- * so providers using the same model name cannot overwrite each other's metadata.
+ * The file is regenerated for every session and atomically replaced at a path
+ * keyed by Model Provider ID, so different providers cannot overwrite each
+ * other's metadata.
  */
 function generateModelCatalog(
   modelProviderId: string | undefined,

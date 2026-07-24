@@ -137,10 +137,11 @@ function formatCommandFailure(cause: unknown): string {
   if (!cause || typeof cause !== 'object') return `error=${String(cause)}`
   const error = cause as { code?: unknown; signal?: unknown; stderr?: unknown; killed?: unknown }
   const facts: string[] = []
-  if (error.code === 'ETIMEDOUT') facts.push(`timeout after ${CATALOG_COMMAND_TIMEOUT_MS}ms`)
-  else if (error.code !== undefined) facts.push(`exit code ${String(error.code)}`)
+  if (typeof error.code === 'number') facts.push(`exit code ${error.code}`)
+  else if (typeof error.code === 'string') facts.push(`error code ${error.code}`)
   if (error.signal !== undefined) facts.push(`signal ${String(error.signal)}`)
   if (error.killed === true) facts.push('killed')
+  if (error.killed === true) facts.push(`configured timeout ${CATALOG_COMMAND_TIMEOUT_MS}ms`)
   if (typeof error.stderr === 'string' && error.stderr.trim()) {
     facts.push(`stderr ${JSON.stringify(error.stderr.trim())}`)
   }

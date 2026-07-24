@@ -306,12 +306,29 @@ describe('CodexRuntime', () => {
       },
     })
     await expect(create).rejects.toThrow(
-      'provider test-provider, model gpt-5.6-terra, requested context window 1050000',
+      'failed to load bundled catalog for provider test-provider, model gpt-5.6-terra, requested context window 1050000',
     )
     await expect(create).rejects.toMatchObject({
       cause: expect.objectContaining({ message: 'catalog command failed' }),
     })
     expect(mockCreateClient).toHaveBeenCalledTimes(createClientCallCount)
+  })
+
+  it('reports a missing provider ID as a catalog-write configuration error', async () => {
+    mockGetCodexBundledModel.mockResolvedValueOnce(undefined)
+    const runtime = new CodexRuntime()
+
+    await expect(
+      runtime.createSession({
+        ...baseOpts,
+        modelProviderId: undefined,
+        providerEnv: {
+          OPENAI_API_KEY: 'test-key',
+          OPENAI_MODEL: 'mimo-v2',
+          OPENAI_MODEL_CONTEXT_WINDOW: '128000',
+        },
+      }),
+    ).rejects.toThrow('modelProviderId is required when configuring a model catalog')
   })
 
   it('generates provider-specific catalogs for unknown models with an explicit context window', async () => {
