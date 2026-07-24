@@ -1,0 +1,156 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const CATALOG_CACHE_TTL_MS = 24 * 60 * 60 * 1000
+const CATALOG_COMMAND_TIMEOUT_MS = 15_000
+const CATALOG_COMMAND_MAX_BUFFER = 10 * 1024 * 1024
+
+export interface CodexModelCatalogEntry {
+  slug: string
+  context_window?: number
+  max_context_window?: number
+  [key: string]: unknown
+}
+
+export interface CodexBundledCatalog {
+  models: readonly CodexModelCatalogEntry[]
+}
+
+export type CodexBundledCatalogLoader = () => Promise<CodexBundledCatalog>
+export type CodexBundledCatalogCommand = () => Promise<{ stdout: string }>
+
+export function parseCodexBundledCatalog(stdout: string): CodexBundledCatalog {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(stdout)
+  } catch (cause) {
+    throw new Error('Codex bundled catalog returned invalid JSON', { cause })
+  }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    !Array.isArray((parsed as { models?: unknown }).models)
+  ) {
+    throw new Error('Codex bundled catalog must contain a models array')
+  }
+
+  const models = (parsed as { models: unknown[] }).models
+  if (models.length === 0) throw new Error('Codex bundled catalog models array must not be empty')
+  const slugs = new Set<string>()
+  for (const model of models) {
+    if (
+      !model ||
+      typeof model !== 'object' ||
+      typeof (model as { slug?: unknown }).slug !== 'string'
+    ) {
+      throw new Error('Codex bundled catalog contains a model without a string slug')
+    }
+    const slug = (model as { slug: string }).slug.trim()
+    if (!slug) throw new Error('Codex bundled catalog contains a model with an empty slug')
+    if (slugs.has(slug))
+      throw new Error(`Codex bundled catalog contains duplicate model slug: ${slug}`)
+    slugs.add(slug)
+  }
+  return { models: models as CodexModelCatalogEntry[] }
+}
+
+export class CodexBundledCatalogCache {
+  #catalog: CodexBundledCatalog | undefined
+  #fetchedAt = 0
+  #inFlight: Promise<CodexBundledCatalog> | undefined
+  readonly #loadCatalog: CodexBundledCatalogLoader
+  readonly #options: { now?: () => number; ttlMs?: number }
+
+  constructor(
+    loadCatalog: CodexBundledCatalogLoader,
+    options: { now?: () => number; ttlMs?: number } = {},
+  ) {
+    this.#loadCatalog = loadCatalog
+    this.#options = options
+  }
+
+  async find(slug: string): Promise<CodexModelCatalogEntry | undefined> {
+    return (await this.get()).models.find((model) => model.slug === slug)
+  }
+
+  async get(): Promise<CodexBundledCatalog> {
+    if (this.#catalog && this.#now() - this.#fetchedAt < this.#ttlMs()) return this.#catalog
+    if (!this.#inFlight) {
+      const inFlight = this.#loadCatalog().then((catalog) => {
+        this.#catalog = catalog
+        this.#fetchedAt = this.#now()
+        return catalog
+      })
+      this.#inFlight = inFlight
+      void inFlight
+        .finally(() => {
+          if (this.#inFlight === inFlight) this.#inFlight = undefined
+        })
+        .catch(() => undefined)
+    }
+    return await this.#inFlight
+  }
+
+  #now(): number {
+    return this.#options.now?.() ?? Date.now()
+  }
+
+  #ttlMs(): number {
+    return this.#options.ttlMs ?? CATALOG_CACHE_TTL_MS
+  }
+}
+
+async function executeCodexBundledCatalogCommand(): Promise<{ stdout: string }> {
+  const execute = promisify(execFile)
+  return await execute('codex', ['debug', 'models', '--bundled'], {
+    timeout: CATALOG_COMMAND_TIMEOUT_MS,
+    maxBuffer: CATALOG_COMMAND_MAX_BUFFER,
+    encoding: 'utf8',
+  })
+}
+
+export async function loadCodexBundledCatalog(
+  execute: CodexBundledCatalogCommand = executeCodexBundledCatalogCommand,
+): Promise<CodexBundledCatalog> {
+  let stdout: string
+  try {
+    ;({ stdout } = await execute())
+  } catch (cause) {
+    throw new Error(
+      `Codex bundled catalog command failed: codex debug models --bundled (${formatCommandFailure(cause)})`,
+      { cause },
+    )
+  }
+  try {
+    return parseCodexBundledCatalog(stdout)
+  } catch (cause) {
+    throw new Error(
+      'Codex bundled catalog output validation failed: codex debug models --bundled',
+      {
+        cause,
+      },
+    )
+  }
+}
+
+function formatCommandFailure(cause: unknown): string {
+  if (!cause || typeof cause !== 'object') return `error=${String(cause)}`
+  const error = cause as { code?: unknown; signal?: unknown; stderr?: unknown; killed?: unknown }
+  const facts: string[] = []
+  if (error.code === 'ETIMEDOUT') facts.push(`timeout after ${CATALOG_COMMAND_TIMEOUT_MS}ms`)
+  else if (error.code !== undefined) facts.push(`exit code ${String(error.code)}`)
+  if (error.signal !== undefined) facts.push(`signal ${String(error.signal)}`)
+  if (error.killed === true) facts.push('killed')
+  if (typeof error.stderr === 'string' && error.stderr.trim()) {
+    facts.push(`stderr ${JSON.stringify(error.stderr.trim())}`)
+  }
+  return facts.join(', ') || `error=${String(cause)}`
+}
+
+const codexBundledCatalogCache = new CodexBundledCatalogCache(loadCodexBundledCatalog)
+
+export async function getCodexBundledModel(
+  slug: string,
+): Promise<CodexModelCatalogEntry | undefined> {
+  return await codexBundledCatalogCache.find(slug)
+}

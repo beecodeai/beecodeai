@@ -40,12 +40,12 @@ vi.mock('codex-app-server-client', () => ({
   createClient: mockCreateClient,
 }))
 
-const { mockIsCodexBuiltinModel } = vi.hoisted(() => ({
-  mockIsCodexBuiltinModel: vi.fn<() => Promise<boolean>>().mockResolvedValue(false),
+const { mockGetCodexBundledModel } = vi.hoisted(() => ({
+  mockGetCodexBundledModel: vi.fn<() => Promise<Record<string, unknown> | undefined>>(),
 }))
 
-vi.mock('../../../src/runtime/codex/model-list.js', () => ({
-  isCodexBuiltinModel: mockIsCodexBuiltinModel,
+vi.mock('../../../src/runtime/codex/model-catalog.js', () => ({
+  getCodexBundledModel: mockGetCodexBundledModel,
 }))
 
 // hoisted mock — 必须在 vi.mock 之前定义（vitest hoisting 规则）
@@ -83,8 +83,7 @@ function createMockScope(
 
 afterEach(() => {
   mockThreadStart.mockClear()
-  mockIsCodexBuiltinModel.mockReset()
-  mockIsCodexBuiltinModel.mockResolvedValue(false)
+  mockGetCodexBundledModel.mockReset()
   mockOnRequest.mockClear()
 })
 
@@ -237,8 +236,41 @@ describe('CodexRuntime', () => {
     )
   })
 
-  it('does not generate a catalog for a known model with an explicit context window', async () => {
-    mockIsCodexBuiltinModel.mockResolvedValueOnce(true)
+  it('passes a smaller explicit window to a bundled model without a catalog', async () => {
+    mockGetCodexBundledModel.mockResolvedValueOnce({
+      slug: 'gpt-5.6-terra',
+      max_context_window: 272000,
+    })
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'gpt-5.6-terra',
+        OPENAI_MODEL_CONTEXT_WINDOW: '100000',
+      },
+    })
+
+    const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
+    expect(mockGetCodexBundledModel).toHaveBeenCalledWith('gpt-5.6-terra')
+    expect(args).toContain('model_context_window=100000')
+    expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(false)
+  })
+
+  it('patches only context-window fields of a bundled model that exceeds its builtin maximum', async () => {
+    const bundledTerra = {
+      slug: 'gpt-5.6-terra',
+      display_name: 'GPT-5.6-Terra',
+      context_window: 272000,
+      max_context_window: 272000,
+      effective_context_window_percent: 95,
+      supported_reasoning_levels: [{ effort: 'medium' }],
+      input_modalities: ['text', 'image'],
+      model_messages: { instructions_template: 'preserve me' },
+      supports_parallel_tool_calls: true,
+    }
+    mockGetCodexBundledModel.mockResolvedValueOnce(bundledTerra)
     const runtime = new CodexRuntime()
 
     await runtime.createSession({
@@ -251,8 +283,35 @@ describe('CodexRuntime', () => {
     })
 
     const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
-    expect(mockIsCodexBuiltinModel).toHaveBeenCalledWith('gpt-5.6-terra')
-    expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(false)
+    const catalogArg = args.find((arg) => arg.startsWith('model_catalog_json='))
+    expect(catalogArg).toBeDefined()
+    const path = JSON.parse(catalogArg!.slice('model_catalog_json='.length))
+    const catalog = JSON.parse(readFileSync(path, 'utf8'))
+    expect(catalog.models).toEqual([
+      { ...bundledTerra, context_window: 1050000, max_context_window: 1050000 },
+    ])
+  })
+
+  it('fails the session when loading a required bundled entry fails', async () => {
+    mockGetCodexBundledModel.mockRejectedValueOnce(new Error('catalog command failed'))
+    const runtime = new CodexRuntime()
+    const createClientCallCount = mockCreateClient.mock.calls.length
+
+    const create = runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'gpt-5.6-terra',
+        OPENAI_MODEL_CONTEXT_WINDOW: '1050000',
+      },
+    })
+    await expect(create).rejects.toThrow(
+      'provider test-provider, model gpt-5.6-terra, requested context window 1050000',
+    )
+    await expect(create).rejects.toMatchObject({
+      cause: expect.objectContaining({ message: 'catalog command failed' }),
+    })
+    expect(mockCreateClient).toHaveBeenCalledTimes(createClientCallCount)
   })
 
   it('generates provider-specific catalogs for unknown models with an explicit context window', async () => {
@@ -293,23 +352,6 @@ describe('CodexRuntime', () => {
       slug: 'mimo-v2',
       context_window: 128000,
     })
-  })
-
-  it('conservatively generates a catalog when builtin model discovery fails', async () => {
-    mockIsCodexBuiltinModel.mockRejectedValueOnce(new Error('model/list unavailable'))
-    const runtime = new CodexRuntime()
-
-    await runtime.createSession({
-      ...baseOpts,
-      providerEnv: {
-        OPENAI_API_KEY: 'test-key',
-        OPENAI_MODEL: 'mimo-v2',
-        OPENAI_MODEL_CONTEXT_WINDOW: '128000',
-      },
-    })
-
-    const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
-    expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(true)
   })
 
   it('没有 OPENAI_MODEL 时 parseOpenAIModel 不应该抛错', async () => {

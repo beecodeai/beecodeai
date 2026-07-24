@@ -26,7 +26,7 @@ import {
   isMissingCodexRolloutError,
   parseCodexConfig,
 } from './config'
-import { isCodexBuiltinModel } from './model-list'
+import { type CodexModelCatalogEntry, getCodexBundledModel } from './model-catalog'
 import { getChildPids } from './process-utils'
 import {
   type CodexServerRequest,
@@ -78,27 +78,49 @@ export class CodexRuntime implements IRuntime {
     //    --config openai_base_url 的值，导致请求发到错误的 upstream
     // 2. Mimo token-plan 的 Responses API 不支持 web_search tool，
     //    必须显式关掉，否则报 "tool type 'web_search' is not supported"
-    // Generate a model-catalogs.json for non-OpenAI models (Mimo, DeepSeek, etc.)
-    // that aren't in Codex's built-in registry.
+    // Generate a model catalog for unknown provider models, or patch the complete
+    // bundled entry when a provider declares a larger context window.
     //
     // Context window priority: explicit OPENAI_MODEL_CONTEXT_WINDOW env >
     // parsed from model name suffix [1m]/[128k].
     let catalogPath: string | undefined
+    let modelContextWindow: number | undefined
     if (config.model && config.catalogWindow) {
       try {
-        const isBuiltin = await isCodexBuiltinModel(config.model)
-        if (!isBuiltin) {
+        const bundledModel = await getCodexBundledModel(config.model)
+        if (!bundledModel) {
           catalogPath = generateModelCatalog(
             opts.modelProviderId,
             config.model,
             config.catalogWindow,
           )
+        } else {
+          const maxContextWindow = bundledModel.max_context_window
+          if (
+            typeof maxContextWindow !== 'number' ||
+            !Number.isInteger(maxContextWindow) ||
+            maxContextWindow <= 0
+          ) {
+            throw new Error(
+              `Codex bundled catalog entry ${config.model} has no positive max_context_window`,
+            )
+          }
+          if (config.catalogWindow <= maxContextWindow) {
+            modelContextWindow = config.catalogWindow
+          } else {
+            catalogPath = generateModelCatalog(
+              opts.modelProviderId,
+              config.model,
+              config.catalogWindow,
+              bundledModel,
+            )
+          }
         }
       } catch (error) {
-        // Discovery failure must not silently omit metadata for an unknown model.
-        // Conservatively inject the configured catalog and retain the diagnostic.
-        console.error('[codex:model-list] builtin model discovery failed; using catalog', error)
-        catalogPath = generateModelCatalog(opts.modelProviderId, config.model, config.catalogWindow)
+        throw new Error(
+          `CodexRuntime: failed to resolve bundled catalog for provider ${opts.modelProviderId ?? '(missing)'}, model ${config.model}, requested context window ${config.catalogWindow}`,
+          { cause: error },
+        )
       }
     }
     const args = buildCodexArgs({
@@ -106,6 +128,7 @@ export class CodexRuntime implements IRuntime {
       baseUrl: config.baseUrl,
       model: config.model,
       catalogPath,
+      modelContextWindow,
     })
 
     // 延迟 import 避免 Claude 路径加载 app-server 依赖
@@ -292,10 +315,9 @@ export class CodexRuntime implements IRuntime {
 }
 
 /**
- * Generate a minimal model-catalogs.json for a non-OpenAI model and return its
- * absolute path. Codex's built-in registry only covers OpenAI models — without
- * a catalog file, the app-server emits "Model metadata for X not found" and
- * falls back to a 258k context window.
+ * Generate a single-model catalog and return its absolute path. Unknown models
+ * use BeeCodeAI's existing minimal metadata. Built-in models retain their full
+ * bundled entry while overriding only their configured capacity fields.
  *
  * The file is cached in the beecodeai data directory keyed by Model Provider ID,
  * so providers using the same model name cannot overwrite each other's metadata.
@@ -304,6 +326,7 @@ function generateModelCatalog(
   modelProviderId: string | undefined,
   model: string,
   contextWindow: number,
+  bundledModel?: CodexModelCatalogEntry,
 ): string {
   if (!modelProviderId) {
     throw new Error('CodexRuntime: modelProviderId is required when configuring a model catalog')
@@ -312,36 +335,44 @@ function generateModelCatalog(
   mkdirSync(dir, { recursive: true })
 
   const catalog = {
-    models: [
-      {
-        slug: model,
-        display_name: model,
-        description: `${model} (beecodeai)`,
-        default_reasoning_level: 'high' as const,
-        supported_reasoning_levels: [
-          { effort: 'none' as const, description: 'Disable Thinking' },
-          { effort: 'high' as const, description: 'Enabled Thinking' },
+    models: bundledModel
+      ? [
+          {
+            ...structuredClone(bundledModel),
+            context_window: contextWindow,
+            max_context_window: contextWindow,
+          },
+        ]
+      : [
+          {
+            slug: model,
+            display_name: model,
+            description: `${model} (beecodeai)`,
+            default_reasoning_level: 'high' as const,
+            supported_reasoning_levels: [
+              { effort: 'none' as const, description: 'Disable Thinking' },
+              { effort: 'high' as const, description: 'Enabled Thinking' },
+            ],
+            shell_type: 'shell_command' as const,
+            visibility: 'list' as const,
+            supported_in_api: true,
+            priority: 0,
+            base_instructions:
+              'You are a coding assistant. Use tools to read, write, edit files and run commands.',
+            supports_reasoning_summaries: true,
+            default_reasoning_summary: 'none' as const,
+            support_verbosity: false,
+            truncation_policy: { mode: 'bytes' as const, limit: 10000 },
+            supports_parallel_tool_calls: false,
+            supports_image_detail_original: false,
+            context_window: contextWindow,
+            max_context_window: contextWindow,
+            effective_context_window_percent: 95,
+            experimental_supported_tools: [],
+            input_modalities: ['text'],
+            supports_search_tool: false,
+          },
         ],
-        shell_type: 'shell_command' as const,
-        visibility: 'list' as const,
-        supported_in_api: true,
-        priority: 0,
-        base_instructions:
-          'You are a coding assistant. Use tools to read, write, edit files and run commands.',
-        supports_reasoning_summaries: true,
-        default_reasoning_summary: 'none' as const,
-        support_verbosity: false,
-        truncation_policy: { mode: 'bytes' as const, limit: 10000 },
-        supports_parallel_tool_calls: false,
-        supports_image_detail_original: false,
-        context_window: contextWindow,
-        max_context_window: contextWindow,
-        effective_context_window_percent: 95,
-        experimental_supported_tools: [],
-        input_modalities: ['text'],
-        supports_search_tool: false,
-      },
-    ],
   }
 
   const providerKey = Buffer.from(modelProviderId, 'utf8').toString('base64url')
