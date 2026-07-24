@@ -47,6 +47,16 @@ describe('buildSystemPrompt', () => {
     })
   })
 
+  describe('任务隔离与 Agent 分身', () => {
+    it('明确当前目录是此任务 Agent 的独立工作区，而非 Git worktree', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain(
+        '当前工作目录是系统已创建的此任务 Agent 独立工作区，不是 Git worktree',
+      )
+      expect(result).toContain('无需创建、进入或假设任何额外 worktree')
+    })
+  })
+
   describe('权限限制', () => {
     it('禁止直接向主干分支推送，主干变更走 PR/MR', () => {
       const result = buildSystemPrompt(baseContext)
