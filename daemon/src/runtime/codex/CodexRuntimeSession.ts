@@ -16,6 +16,8 @@ import type { AppServerThreadItem } from './message-mapper'
 import { convertThreadItem } from './message-mapper'
 import type { CodexServerRequestEvent } from './server-request'
 
+const TURN_STARTED_TIMEOUT_MS = 1_000
+
 /** CodexRuntimeSession 初始化参数 */
 export interface CodexSessionInit {
   sessionId: string
@@ -55,6 +57,13 @@ interface UnhandledCommand {
   command: string
 }
 
+interface TurnStartedWaiter {
+  timer: ReturnType<typeof setTimeout> | null
+  settled: boolean
+  resolve: () => void
+  reject: (error: Error) => void
+}
+
 interface CodexThreadTokenUsage {
   total: { totalTokens: number }
   last: { totalTokens: number }
@@ -86,6 +95,9 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
   /** turn.start 尚未返回期间的 notification；返回后一次性按序投影。 */
   #pendingNotifications: PendingNotification[] | null = null
+
+  /** turn.start response 后等待 turn/started 确认真正可 steer 的状态。 */
+  #turnStartedWaiter: TurnStartedWaiter | null = null
 
   /** 是否已标记为 dead（防止重复 markDead） */
   #dead = false
@@ -193,8 +205,11 @@ export class CodexRuntimeSession extends TurnOrientedSession {
     }
 
     const turnId = startResponse.turn.id
+    const turnStarted = this.#beginTurnStartedWaiter()
     this.#currentTurnId = turnId
+    this.#armTurnStartedWaiter(turnId)
     this.#flushPendingNotifications()
+    await turnStarted
   }
 
   /**
@@ -255,6 +270,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
 
   protected async doClose(): Promise<void> {
     this.#dead = true
+    this.#rejectTurnStartedWaiter(new Error('Codex session closed before turn/started'))
     this.#unhandledCommandsByTurn.clear()
     this.#flushPendingNotifications()
     try {
@@ -265,6 +281,66 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   }
 
   // ── 内部 ──────────────────────────────────────────────────────
+
+  #beginTurnStartedWaiter(): Promise<void> {
+    if (this.#turnStartedWaiter) {
+      throw new Error('turn/start called before the previous turn/started notification')
+    }
+
+    return new Promise<void>((resolve, reject) => {
+      const waiter: TurnStartedWaiter = {
+        timer: null,
+        settled: false,
+        resolve: () => {
+          if (waiter.settled) return
+          waiter.settled = true
+          if (waiter.timer) clearTimeout(waiter.timer)
+          if (this.#turnStartedWaiter === waiter) this.#turnStartedWaiter = null
+          resolve()
+        },
+        reject: (error) => {
+          if (waiter.settled) return
+          waiter.settled = true
+          if (waiter.timer) clearTimeout(waiter.timer)
+          if (this.#turnStartedWaiter === waiter) this.#turnStartedWaiter = null
+          reject(error)
+        },
+      }
+      this.#turnStartedWaiter = waiter
+    })
+  }
+
+  #resolveTurnStartedWaiter(): void {
+    this.#turnStartedWaiter?.resolve()
+  }
+
+  #armTurnStartedWaiter(responseTurnId: string): void {
+    const waiter = this.#turnStartedWaiter
+    if (!waiter || waiter.settled) return
+
+    waiter.timer = setTimeout(() => {
+      const error = new Error(
+        `Codex turn/start confirmation timed out after ${TURN_STARTED_TIMEOUT_MS}ms for response turn ${responseTurnId}`,
+      )
+      this.pushOutput({
+        raw: {
+          source: 'codex-lifecycle',
+          event: 'turn_started_timeout',
+          threadId: this.#threadId,
+          responseTurnId,
+          waitedMs: TURN_STARTED_TIMEOUT_MS,
+        },
+        normalized: [],
+        rawContentType: 'error',
+      })
+      waiter.reject(error)
+    }, TURN_STARTED_TIMEOUT_MS)
+  }
+
+  #rejectTurnStartedWaiter(error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error)
+    this.#turnStartedWaiter?.reject(new Error(message))
+  }
 
   #recordUnhandledCommand(params: Record<string, unknown>): void {
     if (params.threadId !== this.#threadId || typeof params.turnId !== 'string') return
@@ -401,6 +477,7 @@ export class CodexRuntimeSession extends TurnOrientedSession {
       const turn = params.turn as { id?: string } | undefined
       if (typeof turn?.id === 'string' && turn.id.length > 0) {
         this.#currentTurnId = turn.id
+        this.#resolveTurnStartedWaiter()
       }
     }
 
