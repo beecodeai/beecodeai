@@ -67,7 +67,7 @@
 | 4 | **CodeBuddyRuntime** | `@tencent-ai/agent-sdk` | CodeBuddy Code | P3 |
 | 5 | **AcpRuntime** | `@agentclientprotocol/sdk` | Gemini CLI / Kimi / Qwen / Trae / Copilot / Goose / Devin / Mistral / Droid / Cline / GLM Agent / Auggie... (13+) | P3 |
 
-### 2.3 核心接口
+### 2.3 Runtime Session 边界
 
 ```typescript
 // daemon/src/runtime/interface.ts
@@ -82,25 +82,34 @@ interface IRuntime {
 
 interface IRuntimeSession {
   readonly sessionId: string
+  readonly runtimeSessionId: string
 
-  // 核心消息流 — 统一产出 Claude SDKMessage 格式
-  messages(): AsyncIterable<SDKMessage>
+  // SDK 进程内的完整输出流
+  messages(): AsyncIterable<RuntimeOutput>
 
-  // 控制
-  prompt(message: RuntimeUserMessage): Promise<void>
+  // SDK 进程内控制
+  prompt(input: RuntimeInput): Promise<PromptResult>
   interrupt(): Promise<void>
   close(): Promise<void>
+  getContextUsage?(): Promise<RuntimeContextUsageResult>
 }
 
-// Claude 深度能力（MCP管理、插件、rewind 等）不进入通用接口，
-// 外部通过 session instanceof ClaudeRuntimeSession 判断并直接访问扩展方法
+interface RuntimeSessionHandle {
+  readonly runtimeSessionId: string
+  prompt(input: RuntimeInput): Promise<PromptResult>
+  interrupt(): Promise<void>
+  close(): Promise<void>
+  getContextUsage?(): Promise<RuntimeContextUsageResult>
+}
 ```
 
 **设计要点**：
-- 薄接口（4 个方法）：只封装所有 Runtime 共有的"对话生命周期 + 消息流"
-- 消息出口统一为 `SDKMessage`（Claude 直通，非 Claude 一次性转换）
-- Claude 深度能力（setMcpServers / reloadPlugins / setModel / readFile 等）走旁路扩展
-- 非 Claude Runtime 的 `messages()` 内部负责将各自的 Item/Part/Update 转换为 SDKMessage
+- `IRuntimeSession` 是 SDK 所在进程的完整接口，保留输出流；它不继承 `RuntimeSessionHandle`。
+- Daemon Session 编排只持有最小 `RuntimeSessionHandle`，不得通过类型窄化取得 SDK session 或 Runtime 内部对象。
+- local Handle（当前 `LongLivedSession`）组合一个 `IRuntimeSession`，在内部消费 `messages()`，通过既有 sink 写 Messages store 并广播。
+- 未来 Worker Handle 组合控制 HTTP client；输出同样不经过 Handle，而由 Worker 写入消息存储并由 Daemon 投影。
+- Handle 不承载 `messages()`、runId、mode、status、done、start、PID、port、ResourceScope、Task、DB 或 cursor。
+- `runtimeSessionId` 在 `IRuntime.createSession()` 成功后同步存在，factory 在注册 Handle 前持久化到 `sessions.runtime_session_id`。
 
 ### 2.4 消息持久化策略
 

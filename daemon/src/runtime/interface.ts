@@ -124,6 +124,21 @@ export type PromptResult =
   | { disposition: 'dropped'; reason: 'session-closing' | 'session-dead' }
   | { disposition: 'failed'; reason: string }
 
+/**
+ * Daemon 编排 Runtime Session 所需的最小控制面。
+ *
+ * 它有意不暴露输出流或 Runtime/进程内部状态：local 实现通过组合
+ * IRuntimeSession 消费 messages()；未来 Worker 实现则通过组合控制 HTTP client。
+ */
+export interface RuntimeSessionHandle {
+  /** Runtime 自己使用的会话 ID；由 factory 持久化到 sessions.runtime_session_id。 */
+  readonly runtimeSessionId: string
+  prompt(input: RuntimeInput): Promise<PromptResult>
+  interrupt(): Promise<void>
+  close(): Promise<void>
+  getContextUsage?(): Promise<RuntimeContextUsageResult>
+}
+
 // ─── IRuntimeSession ────────────────────────────────────────────
 
 export interface IRuntimeSession {

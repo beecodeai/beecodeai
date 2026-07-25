@@ -155,7 +155,7 @@ describe('SessionRegistry (Route S)', () => {
     expect(onStatusChange).toHaveBeenCalledWith('s1', 'turn-running')
   })
 
-  it('markTurnRunning 也调 session.markTurnStart()', () => {
+  it('markTurnRunning 只更新 Registry 状态，不访问 Handle 内部状态', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({
       sessionId: 's1',
@@ -163,7 +163,7 @@ describe('SessionRegistry (Route S)', () => {
     })
     registry.markTurnRunning('s1')
     const entry = registry.get('s1')!
-    expect(entry.session.status).toBe('turn-running')
+    expect(entry.status).toBe('turn-running')
     expect(entry.lastTurnAt).toBeDefined()
   })
 

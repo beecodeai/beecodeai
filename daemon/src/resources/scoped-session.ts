@@ -9,13 +9,13 @@
  * 确保只执行一次。
  */
 
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { getSessionCloseGraceMs } from '../env-config'
 import type {
   IRuntimeSession,
   PromptResult,
   RuntimeContextUsageResult,
   RuntimeInput,
+  RuntimeOutput,
 } from '../runtime/interface'
 import type { RuntimeResourceScope } from './interface'
 
@@ -38,11 +38,6 @@ export class ScopedRuntimeSession implements IRuntimeSession {
     this.onScopeCleanup = onScopeCleanup
   }
 
-  /** 获取被包装的底层 runtime session（供 history query 等场景类型窄化） */
-  getInner(): IRuntimeSession {
-    return this.inner
-  }
-
   get sessionId(): string {
     return this.inner.sessionId
   }
@@ -51,7 +46,7 @@ export class ScopedRuntimeSession implements IRuntimeSession {
     return this.inner.runtimeSessionId
   }
 
-  async *messages(): AsyncIterable<SDKMessage> {
+  async *messages(): AsyncIterable<RuntimeOutput> {
     try {
       yield* this.inner.messages()
     } finally {

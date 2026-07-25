@@ -21,7 +21,7 @@ vi.mock('../../src/db/tasks.js', () => ({
 }))
 
 import { updateConsumedEventId } from '../../src/db/sessions'
-import type { IRuntimeSession } from '../../src/runtime/interface'
+import type { RuntimeSessionHandle } from '../../src/runtime/interface'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents } from '../../src/services/event-consumer'
 import { startPromptDriver } from '../../src/services/runtime-session-factory'
@@ -70,18 +70,17 @@ function makeEventStream(text: string) {
 }
 
 describe('startPromptDriver (production)', () => {
-  let session: IRuntimeSession & { prompt: ReturnType<typeof vi.fn> }
+  let session: RuntimeSessionHandle & { prompt: ReturnType<typeof vi.fn> }
 
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(updateConsumedEventId).mockClear()
     session = {
-      sessionId: 's1',
+      runtimeSessionId: 'runtime-s1',
       prompt: vi.fn(),
-      messages: async function* () {},
       interrupt: vi.fn(),
       close: vi.fn(),
-    } as any
+    }
   })
 
   it('started-turn → commit + markTurnRunning', async () => {

@@ -13,7 +13,7 @@ import type { DrizzleDb } from '../db/database'
 import { updateRuntimeSessionId } from '../db/sessions'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { ScopedRuntimeSession } from '../resources/scoped-session'
-import type { IRuntimeSession } from '../runtime/interface'
+import type { IRuntimeSession, RuntimeSessionHandle } from '../runtime/interface'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
@@ -101,7 +101,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
 
   updateRuntimeSessionId(db, sessionId, runtimeSession.runtimeSessionId)
 
-  registry.openSession({
+  const entry = registry.openSession({
     sessionId,
     agentId,
     taskId,
@@ -119,7 +119,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     firstPromptContext,
   })
 
-  const driverHandle = startPromptDriver(promptStream, scopedSession, sessionId, registry)
+  const driverHandle = startPromptDriver(promptStream, entry.session, sessionId, registry)
 
   // 注册到 registry：close() 时取消 driver
   registry.setPromptDriver(sessionId, driverHandle)
@@ -153,7 +153,7 @@ export interface PromptDriverHandle {
  */
 export function startPromptDriver(
   promptStream: AsyncGenerator<EventBatch>,
-  session: IRuntimeSession,
+  session: RuntimeSessionHandle,
   sessionId: string,
   registry: SessionRegistry,
 ): PromptDriverHandle {

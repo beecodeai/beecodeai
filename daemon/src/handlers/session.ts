@@ -248,7 +248,13 @@ export const handleSessionGetContextUsage: RpcHandler = async (ctx, rawParams) =
   const runtimeType = session?.runtime_type ?? 'unknown'
 
   try {
-    const result = await entry.session.getContextUsage()
+    const result =
+      (await entry.session.getContextUsage?.()) ??
+      ({
+        status: 'unavailable',
+        reason: 'sdk_not_supported',
+        message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+      } as const)
     if (result.status === 'unavailable') {
       console.info('[session/getContextUsage] unavailable', {
         session_id: params.session_id,
