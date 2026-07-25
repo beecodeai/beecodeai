@@ -6,6 +6,7 @@
 
 import {
   ArrowRight,
+  Bluetooth,
   Bot,
   Cpu,
   FolderOpen,
@@ -156,6 +157,7 @@ export function Profile() {
 
       {/* 设备分组 */}
       <div className="divide-y divide-border">
+        <ListItem icon={Bluetooth} label="添加设备" onClick={() => navigate('/devices/discover')} />
         <div
           role="button"
           tabIndex={0}
