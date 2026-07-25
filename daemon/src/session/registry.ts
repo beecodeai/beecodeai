@@ -1,7 +1,7 @@
 /**
  * SessionRegistry — session-scoped 注册中心
  *
- * 一个 sessionId ↔ 一个 LongLivedSession + 一个 TurnQueue<TaskEvent> + 一个 SessionStreamBuffer。
+ * 一个 sessionId ↔ 一个 RuntimeSessionHandle + 一个 TurnQueue<TaskEvent> + 一个 SessionStreamBuffer。
  * 类型定义见 types.ts，sink/工厂见 sink-factory.ts，idle 定时器见 idle-timer.ts。
  */
 
@@ -72,7 +72,7 @@ export class SessionRegistry {
     return result
   }
 
-  /** 注册占位 entry（只创建 buffer，不创建 TurnQueue 和 LongLivedSession）。 */
+  /** 注册占位 entry（只创建 buffer，不创建 TurnQueue 和 RuntimeSessionHandle）。 */
   registerPlaceholder(sessionId: string): SessionEntry {
     if (this.entries.has(sessionId)) {
       throw new RpcError('InvalidParams', `Session already exists: ${sessionId}`)
@@ -179,27 +179,18 @@ export class SessionRegistry {
         `Session ${entry.sessionId} turnQueue not attached (call attachTurnQueue first)`,
       )
     }
-    const turnQueue = entry.turnQueue
-
     // 创建 per-session message store
     if (entry.taskId && !entry.store) {
       const storePath = join(taskSessionsDir(entry.taskId), `${entry.sessionId}.sqlite`)
       entry.store = getOrCreateStore(entry.sessionId, storePath)
     }
 
-    const refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry } = {
-      entry,
-    }
-    const promptStream = this.buildPromptStream(args, turnQueue, refs)
     const sink = createBufferSink(entry, this.makeSinkCleanup())
     const session = createLongLivedSession(
       { sessionId: args.sessionId, runtimeSession: args.runtimeSession! },
-      promptStream,
       sink,
     )
-    session.start()
     entry.session = session
-    refs.session = session
     // 如果 SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景），
     // markTurnRunning 可能已将状态设为 turn-running。不要覆盖为 idle。
     if (entry.status !== 'turn-running') {
@@ -390,7 +381,6 @@ export class SessionRegistry {
     entry.lastActiveAt = this.now()
     this.scheduleIdleCheck(sessionId)
     this.onStatusChange?.(sessionId, entry.status)
-    entry.session?.markTurnStart()
   }
 
   /** 注册 prompt driver handle，供生命周期管理 */
@@ -493,19 +483,6 @@ export class SessionRegistry {
     console.error(
       `[session-registry] session ${sessionId} marked as failed (prev_status=${prevStatus}): ${reason}`,
     )
-  }
-
-  /** 返回 no-op prompt 流（input 已由 runtimeSession 内部消费）。 */
-  private buildPromptStream(
-    _args: OpenSessionArgs,
-    _turnQueue: TurnQueue<QueuedTaskEvent>,
-    _refs: { session?: import('./sdk-adapter').LongLivedSession; entry?: SessionEntry },
-  ): AsyncIterable<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage> {
-    return {
-      [Symbol.asyncIterator]: async function* () {
-        // no-op — input 已由 runtimeSession 内部消费
-      },
-    }
   }
 
   /** 构建 createBufferSink 所需的 cleanup 对象 */

@@ -21,18 +21,19 @@ interface SessionCreationArgs {
 }
 
 /**
- * 创建 LongLivedSession（Route S 路径：代理 IRuntimeSession）。
+ * 创建并启动 local RuntimeSessionHandle（Route S：组合 IRuntimeSession）。
  */
 export function createLongLivedSession(
   args: SessionCreationArgs,
-  _promptStream: AsyncIterable<import('@anthropic-ai/claude-agent-sdk').SDKUserMessage>,
   sink: TurnSink,
-): LongLivedSession {
-  return new LongLivedSession({
+): import('../runtime/interface').RuntimeSessionHandle {
+  const session = new LongLivedSession({
     sessionId: args.sessionId,
     runtimeSession: args.runtimeSession,
     events: makeSinkEvents(sink),
   })
+  session.start()
+  return session
 }
 
 /** createBufferSink 的清理回调参数 */

@@ -498,6 +498,22 @@ describe('handleSessionGetContextUsage', () => {
     })
   })
 
+  it('should return unavailable when the control handle omits context usage', async () => {
+    const ctx = createMockContext()
+    const entry = createMockRegistryEntry({ session: {} })
+    ;(ctx.registry.get as ReturnType<typeof vi.fn>).mockReturnValue(entry)
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue({ runtime_type: 'unsupported' })
+
+    const result = await handleSessionGetContextUsage(ctx, { session_id: 's1' })
+
+    expect(result).toEqual({
+      status: 'unavailable',
+      reason: 'sdk_not_supported',
+      message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+      runtime: 'unsupported',
+    })
+  })
+
   it('should return available with basic level (KimiCode)', async () => {
     const ctx = createMockContext()
     const mockUsage = {

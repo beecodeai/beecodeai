@@ -42,6 +42,27 @@ function wrapOutput(msg: SDKMessage): RuntimeOutput {
 }
 
 describe('LongLivedSession (sdk-adapter)', () => {
+  it('keeps runtime output consumption internal to the local control handle', async () => {
+    const outputCalls: RuntimeOutput[] = []
+    const runtimeSession = createMockRuntimeSession(async function* () {
+      yield {
+        raw: { type: 'assistant' },
+        normalized: [],
+        rawContentType: 'assistant',
+      }
+    })
+    const session = new LongLivedSession({
+      sessionId: 's1',
+      runtimeSession,
+      events: { onOutput: (output) => outputCalls.push(output) },
+    })
+
+    session.start()
+
+    await vi.waitFor(() => expect(outputCalls).toHaveLength(1))
+    expect(session).not.toHaveProperty('messages')
+  })
+
   // ── 场景 1: messages() yield result(error) 后 throw → onTurnEnd → onDead 顺序 ──
   it('messages() yield result(error) then throw → onTurnEnd(turn-error) then onDead', async () => {
     const turnEndCalls: Array<{ status: string; errorMessage?: string }> = []
@@ -92,9 +113,6 @@ describe('LongLivedSession (sdk-adapter)', () => {
 
     // 验证顺序：turnEnd 在 onDead 之前
     // （通过调用顺序隐式验证，因为 turnEnd 先 push）
-
-    // status 应该是 dead
-    expect(session.status).toBe('dead')
   })
 
   // ── 场景 2: 显式 close() 不触发 onDead ─────────────────────────

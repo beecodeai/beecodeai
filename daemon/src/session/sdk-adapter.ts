@@ -1,13 +1,13 @@
 /**
- * LongLivedSession — IRuntimeSession 代理容器
+ * LongLivedSession — local RuntimeSessionHandle
  *
- * 设计核心：一个 sessionId ↔ 一个 runtimeSession ↔ 多 turn。
+ * 组合本进程 IRuntimeSession，供 Daemon 以最小控制面编排。
  *
- * 架构（Route S）：LongLivedSession 代理 IRuntimeSession
- *   - input: consumeEvents AsyncIterable → runtime.createSession() 注入
+ * 架构（Route S）：
+ *   - input: prompt driver → RuntimeSessionHandle.prompt()
  *   - output: runtimeSession.messages() → events 回调 → buffer
  *
- * 状态机：idle ⇄ turn-running → idle，close → closing，consumer 抛错 → dead。
+ * Registry 维护 session 生命周期状态；本类只负责 local 输出消费与控制转发。
  */
 
 import type {
@@ -16,8 +16,10 @@ import type {
   RuntimeContextUsageResult,
   RuntimeInput,
   RuntimeOutput,
+  RuntimeSessionHandle,
 } from '../runtime/interface'
 
+/** Runtime adapters that keep their own turn state share this vocabulary. */
 export type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
 
 /**
@@ -50,15 +52,14 @@ interface LongLivedSessionInit {
   events?: Partial<SessionEvents>
 }
 
-export class LongLivedSession implements IRuntimeSession {
-  readonly sessionId: string
+export class LongLivedSession implements RuntimeSessionHandle {
+  private readonly sessionId: string
   get runtimeSessionId(): string {
     return this.runtimeSession.runtimeSessionId
   }
   private readonly runtimeSession: IRuntimeSession
   private readonly events: Partial<SessionEvents>
-  private _status: SessionStatus = 'idle'
-  private _lastTurnAt: number | undefined
+  private isDead = false
   private consumerDone: Promise<void> | null = null
 
   constructor(init: LongLivedSessionInit) {
@@ -67,27 +68,14 @@ export class LongLivedSession implements IRuntimeSession {
     this.events = init.events ?? {}
   }
 
-  get status(): SessionStatus {
-    return this._status
-  }
-
-  get lastTurnStartedAt(): number | undefined {
-    return this._lastTurnAt
-  }
-
-  /** 获取底层 runtime session（供 getMessages 等历史查询复用 client） */
-  getRuntimeSession(): IRuntimeSession {
-    return this.runtimeSession
-  }
-
-  /** 启动后台 for-await 消费循环。必须在 session 注册到 registry 后调用一次。 */
+  /** 启动后台 for-await 消费循环。必须在 Registry entry 准备后调用一次。 */
   start(): void {
     if (this.consumerDone) return
     this.consumerDone = this.runConsumer()
   }
 
-  /** IRuntimeSession.messages() — RuntimeOutput 输出流（拉模型） */
-  async *messages(): AsyncGenerator<RuntimeOutput> {
+  /** local 输出路径：在 wrapper 内部消费 IRuntimeSession.messages()。 */
+  private async runConsumer(): Promise<void> {
     try {
       for await (const output of this.runtimeSession.messages()) {
         this.events.onOutput?.(output)
@@ -102,10 +90,6 @@ export class LongLivedSession implements IRuntimeSession {
           if (m.type === 'result') {
             const isError = m.is_error === true || m.subtype !== 'success'
             const status = isError ? 'turn-error' : 'completed'
-            if (this._status === 'turn-running') {
-              this._status = 'idle'
-            }
-            this._lastTurnAt = undefined
             this.events.onTurnEnd?.({
               status,
               errorMessage: isError
@@ -114,10 +98,9 @@ export class LongLivedSession implements IRuntimeSession {
             })
           }
         }
-        yield output
       }
     } catch (err) {
-      this._status = 'dead'
+      this.isDead = true
       const errMsg = err instanceof Error ? err.message : String(err)
       console.error(`[sdk-adapter] session ${this.sessionId} consumer died: ${errMsg}`)
       if (err instanceof Error && err.stack) {
@@ -129,20 +112,7 @@ export class LongLivedSession implements IRuntimeSession {
     }
   }
 
-  /** 内部：后台消费 messages() */
-  private async runConsumer(): Promise<void> {
-    for await (const _ of this.messages()) {
-      /* drain — events triggered inside messages() */
-    }
-  }
-
-  markTurnStart(): void {
-    if (this._status === 'dead' || this._status === 'closing') return
-    this._status = 'turn-running'
-    this._lastTurnAt = Date.now()
-  }
-
-  // ─── IRuntimeSession 代理方法 ──────────────────────────────────────
+  // ─── RuntimeSessionHandle 代理方法 ─────────────────────────────────
 
   async prompt(input: RuntimeInput): Promise<PromptResult> {
     return this.runtimeSession.prompt(input)
@@ -153,8 +123,7 @@ export class LongLivedSession implements IRuntimeSession {
   }
 
   async close(): Promise<void> {
-    if (this._status === 'dead') return
-    this._status = 'closing'
+    if (this.isDead) return
     if (this.consumerDone) {
       try {
         await Promise.race([this.consumerDone, new Promise<void>((r) => setTimeout(r, 500))])
