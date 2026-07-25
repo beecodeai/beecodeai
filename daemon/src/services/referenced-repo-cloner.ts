@@ -114,6 +114,8 @@ export async function ensureReferencedRepo(
     id: repo.id,
     git_url: repo.git_url,
     branch: repo.branch,
+    allow_init_script: repo.allow_init_script,
+    workdir_cache_json: repo.workdir_cache_json,
   }
   const error = await cloneRepo(targetDir, cloneRepoForRef)
   if (error) {
