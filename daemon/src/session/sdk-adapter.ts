@@ -1,10 +1,10 @@
 /**
- * LongLivedSession — IRuntimeSession 代理容器
+ * LongLivedSession — local RuntimeSessionHandle
  *
- * 设计核心：一个 sessionId ↔ 一个 runtimeSession ↔ 多 turn。
+ * 组合本进程 IRuntimeSession，供 Daemon 以最小控制面编排。
  *
- * 架构（Route S）：LongLivedSession 代理 IRuntimeSession
- *   - input: consumeEvents AsyncIterable → runtime.createSession() 注入
+ * 架构（Route S）：
+ *   - input: prompt driver → RuntimeSessionHandle.prompt()
  *   - output: runtimeSession.messages() → events 回调 → buffer
  *
  * Registry 维护 session 生命周期状态；本类只负责 local 输出消费与控制转发。
