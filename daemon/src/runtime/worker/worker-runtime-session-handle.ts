@@ -1,0 +1,32 @@
+import type {
+  PromptResult,
+  RuntimeContextUsageResult,
+  RuntimeInput,
+  RuntimeSessionHandle,
+} from '../interface'
+
+export type WorkerControlRequest = (path: string, body?: unknown) => Promise<unknown>
+
+/** Daemon-side control handle for a runtime that owns execution in a Worker process. */
+export class WorkerRuntimeSessionHandle implements RuntimeSessionHandle {
+  constructor(
+    readonly runtimeSessionId: string,
+    private readonly request: WorkerControlRequest,
+  ) {}
+
+  async prompt(input: RuntimeInput): Promise<PromptResult> {
+    return (await this.request('/input', input)) as PromptResult
+  }
+
+  async interrupt(): Promise<void> {
+    await this.request('/interrupt')
+  }
+
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    return (await this.request('/contextUsage')) as RuntimeContextUsageResult
+  }
+
+  async close(): Promise<void> {
+    await this.request('/close')
+  }
+}
