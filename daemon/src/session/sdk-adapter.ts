@@ -124,17 +124,17 @@ export class LongLivedSession implements RuntimeSessionHandle {
 
   async close(): Promise<void> {
     if (this.isDead) return
+    try {
+      await this.runtimeSession.close()
+    } catch {
+      /* best-effort */
+    }
     if (this.consumerDone) {
       try {
         await Promise.race([this.consumerDone, new Promise<void>((r) => setTimeout(r, 500))])
       } catch {
         /* ignore */
       }
-    }
-    try {
-      await this.runtimeSession.close()
-    } catch {
-      /* best-effort */
     }
   }
 

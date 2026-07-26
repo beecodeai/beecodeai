@@ -13,6 +13,7 @@ import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
+import { serializeRawForStore } from './message-store/schema'
 import { closeStore, getOrCreateStore } from './message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
@@ -263,22 +264,24 @@ export class SessionRegistry {
       }
     }
 
-    // 写入 store + 广播 SessionTerminated{closed}
+    // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
     const timestamp = Date.now()
     if (entry.store) {
       try {
-        const terminalContent = JSON.stringify({
-          reason: 'closed',
-          ...closeInfo,
-          ...terminalDetails,
-        })
+        const terminalFact = {
+          type: 'session-terminal' as const,
+          reason: 'closed' as const,
+          closeInfo,
+          details: terminalDetails,
+        }
+        const terminalContent = JSON.stringify({ reason: 'closed' })
         const result = entry.store.append(
           {
             runtimeType: entry.runtimeType,
             kind: 'raw',
-            contentType: 'terminal',
+            contentType: 'control_fact',
             refSeq: null,
-            content: terminalContent,
+            content: JSON.stringify(terminalFact),
             createdAt: timestamp,
           },
           [
@@ -292,27 +295,26 @@ export class SessionRegistry {
             },
           ],
         )
-        for (const message of result.normalizedMessages) {
-          entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
-        }
+        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
       } catch (err) {
         console.error(
           `[session-registry] store write failed on close ${sessionId}, not broadcasting:`,
           err,
         )
+        this.failProjection(entry, err)
+        return
       }
     } else {
       console.error(`[session-registry] no store for session ${sessionId} on close`)
     }
-    entry.buffer.markCompleted()
-
-    // 关闭 store（closeStore removes from cache, file preserved on disk）
-    if (entry.store) {
-      closeStore(entry.sessionId)
+    // Projector terminal effect owns normal-path cleanup. The no-projector
+    // fallback still needs the legacy cleanup because it has no durable effect.
+    if (!entry.projector) {
+      entry.buffer.markCompleted()
+      if (entry.store) closeStore(entry.sessionId)
+      this.entries.delete(sessionId)
+      this.buffers.remove(sessionId)
     }
-
-    this.entries.delete(sessionId)
-    this.buffers.remove(sessionId)
 
     // 通知上层更新 DB 的 ended_at（与 onSessionDead 互斥）
     console.log(
@@ -354,11 +356,10 @@ export class SessionRegistry {
           },
         ],
       )
-      for (const message of result.normalizedMessages) {
-        entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
-      }
+      this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
     } catch (err) {
       console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
+      this.failProjection(entry, err)
     }
   }
 
@@ -398,7 +399,7 @@ export class SessionRegistry {
   }
 
   /** 标记 session 失败（prompt driver fatal / prompt() failed 触发） */
-  markSessionFailed(sessionId: string, reason: string): void {
+  markSessionFailed(sessionId: string, reason: string, cause?: unknown): void {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.status === 'closing') return
@@ -412,6 +413,13 @@ export class SessionRegistry {
     const timestamp = Date.now()
     if (entry.store) {
       try {
+        const terminalFact = {
+          type: 'session-terminal' as const,
+          reason: 'dead' as const,
+          code: 'SESSION_FAILED',
+          message: reason,
+          ...(cause === undefined ? {} : { cause: JSON.parse(serializeRawForStore(cause)) }),
+        }
         const terminalContent = JSON.stringify({
           reason: 'dead',
           code: 'SESSION_FAILED',
@@ -421,9 +429,9 @@ export class SessionRegistry {
           {
             runtimeType: entry.runtimeType,
             kind: 'raw',
-            contentType: 'terminal',
+            contentType: 'control_fact',
             refSeq: null,
-            content: terminalContent,
+            content: JSON.stringify(terminalFact),
             createdAt: timestamp,
           },
           [
@@ -437,19 +445,23 @@ export class SessionRegistry {
             },
           ],
         )
-        for (const message of result.normalizedMessages) {
-          entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
-        }
+        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
       } catch (err) {
         console.error(
           `[session-registry] store write failed on markSessionFailed ${sessionId}:`,
           err,
         )
+        this.failProjection(entry, err)
+        return
       }
     } else {
       console.error(`[session-registry] no store for session ${sessionId} on markSessionFailed`)
     }
-    entry.buffer.markCompleted()
+    if (!entry.projector) {
+      entry.buffer.markCompleted()
+      this.entries.delete(sessionId)
+      this.buffers.remove(sessionId)
+    }
 
     this.onStatusChange?.(sessionId, 'closing')
 
@@ -469,9 +481,6 @@ export class SessionRegistry {
       }
     }
 
-    // Clean up entry
-    this.entries.delete(sessionId)
-    this.buffers.remove(sessionId)
     this.promptDrivers.delete(sessionId)
 
     // Notify upper layer — DB cleanup + WS broadcast
@@ -485,12 +494,48 @@ export class SessionRegistry {
     )
   }
 
+  /** Active local runs must project the exact committed interval; legacy test entries have no store. */
+  private projectCommitted(
+    entry: SessionEntry,
+    committedThrough: number | undefined,
+    fallbackMessages: import('./message-store/types').NormalizedSessionMessage[],
+  ): void {
+    if (entry.projector) {
+      if (committedThrough === undefined) {
+        throw new Error(`missing committedThrough for session ${entry.sessionId}`)
+      }
+      entry.projector.projectThrough(committedThrough)
+      return
+    }
+    for (const message of fallbackMessages) {
+      entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
+    }
+  }
+
+  /** Projector/store faults are terminal: expose them through the existing dead callback. */
+  private failProjection(entry: SessionEntry, error: unknown): void {
+    if (!this.entries.has(entry.sessionId)) return
+    const message = error instanceof Error ? error.message : String(error)
+    entry.buffer.markCompleted()
+    this.idleTimers.cancel(entry.sessionId)
+    this.cancelPromptDriver(entry.sessionId)
+    entry.turnQueue?.close()
+    closeStore(entry.sessionId)
+    this.entries.delete(entry.sessionId)
+    this.buffers.remove(entry.sessionId)
+    this.onSessionDead?.(entry.sessionId, {
+      code: 'MESSAGE_PROJECTION_FAILED',
+      message,
+    })
+  }
+
   /** 构建 createBufferSink 所需的 cleanup 对象 */
   private makeSinkCleanup() {
     return {
       entries: this.entries,
       buffers: this.buffers,
       clearIdleTimer: (sessionId: string) => this.idleTimers.cancel(sessionId),
+      closeStore,
       onSessionDead: this.onSessionDead,
       onTurnError: this.onTurnError,
       onStatusChange: this.onStatusChange,

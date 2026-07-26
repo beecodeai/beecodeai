@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   updateRuntimeSessionId: vi.fn(),
   createScope: vi.fn(),
   unregisterScope: vi.fn(),
-  storeAppend: vi.fn(() => ({ normalizedMessages: [] })),
+  storeRows: [] as Array<Record<string, unknown>>,
+  nextSeq: 1,
+  storeAppend: vi.fn(),
 }))
 
 vi.mock('../../src/runtime/manager', () => ({
@@ -32,7 +34,16 @@ vi.mock('../../src/resources/resource-guard-singleton', () => ({
 }))
 vi.mock('../../src/services/task-paths', () => ({ taskSessionsDir: () => '/sessions' }))
 vi.mock('../../src/session/message-store/sqlite-store', () => ({
-  getOrCreateStore: () => ({ append: mocks.storeAppend }),
+  getOrCreateStore: (sessionId: string) => ({
+    append: mocks.storeAppend,
+    maxSeq: () => mocks.nextSeq - 1,
+    listAfter: (afterSeq: number, throughSeq: number) =>
+      mocks.storeRows.filter((row) => row.seq > afterSeq && row.seq <= throughSeq),
+    listNormalizedPage: vi.fn(),
+    listNormalizedAfter: vi.fn(),
+    close: vi.fn(),
+    sessionId,
+  }),
   closeStore: vi.fn(),
 }))
 
@@ -45,6 +56,54 @@ function eventStream(commit: ReturnType<typeof vi.fn>) {
 describe('RuntimeSessionHandle local factory → registry integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.storeRows = []
+    mocks.nextSeq = 1
+    mocks.storeAppend.mockImplementation((raw, normalized, controlFacts = []) => {
+      const rawSeq = mocks.nextSeq++
+      mocks.storeRows.push({
+        sessionId: 's',
+        seq: rawSeq,
+        kind: 'raw',
+        contentType: raw.contentType,
+        content: JSON.parse(raw.content),
+        runtimeType: raw.runtimeType,
+        refSeq: null,
+        createdAt: raw.createdAt ?? Date.now(),
+      })
+      const normalizedMessages = normalized.map((item: any) => {
+        const seq = mocks.nextSeq++
+        const row = {
+          sessionId: 's',
+          seq,
+          kind: 'normalized' as const,
+          contentType: item.contentType,
+          content: JSON.parse(item.content),
+          runtimeType: item.runtimeType,
+          refSeq: rawSeq,
+          createdAt: item.createdAt ?? Date.now(),
+        }
+        mocks.storeRows.push(row)
+        return row
+      })
+      for (const fact of controlFacts) {
+        mocks.storeRows.push({
+          sessionId: 's',
+          seq: mocks.nextSeq++,
+          kind: 'raw',
+          contentType: 'control_fact',
+          content: JSON.parse(fact.content),
+          runtimeType: fact.runtimeType,
+          refSeq: null,
+          createdAt: fact.createdAt ?? Date.now(),
+        })
+      }
+      return {
+        rawSeq,
+        normalizedSeqs: normalizedMessages.map((row: any) => row.seq),
+        normalizedMessages,
+        committedThrough: mocks.nextSeq - 1,
+      }
+    })
   })
 
   it.each([

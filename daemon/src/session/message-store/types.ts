@@ -23,6 +23,7 @@ export type RawContentType =
   | 'terminal'
   | 'error'
   | 'stderr'
+  | 'control_fact'
   | 'unknown'
 
 export type ContentType = NormalizedContentType | RawContentType
@@ -41,6 +42,7 @@ export const CONTENT_TYPE = {
     'terminal',
     'error',
     'stderr',
+    'control_fact',
     'unknown',
   ] as const,
 } as const

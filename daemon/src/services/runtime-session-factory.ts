@@ -185,7 +185,7 @@ export function startPromptDriver(
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      registry.markSessionFailed(sessionId, `driver error: ${message}`)
+      registry.markSessionFailed(sessionId, `driver error: ${message}`, err)
     }
   })()
 

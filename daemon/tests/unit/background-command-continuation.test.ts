@@ -24,11 +24,49 @@ function makeEntry(): SessionEntry {
 }
 
 function makeStore(): IMessageStore {
+  let nextSeq = 1
+  const rows: Array<Record<string, unknown>> = []
   return {
-    append: vi.fn(() => ({ rawSeq: 1, normalizedSeqs: [], normalizedMessages: [] })),
+    append: vi.fn((raw, normalized) => {
+      const rawSeq = nextSeq++
+      rows.push({
+        sessionId: 'session-1',
+        seq: rawSeq,
+        runtimeType: raw.runtimeType,
+        kind: 'raw',
+        contentType: raw.contentType,
+        refSeq: null,
+        content: JSON.parse(raw.content),
+        createdAt: Date.now(),
+      })
+      const normalizedMessages = normalized.map((item) => {
+        const seq = nextSeq++
+        const row = {
+          sessionId: 'session-1',
+          seq,
+          runtimeType: item.runtimeType,
+          kind: 'normalized' as const,
+          contentType: item.contentType,
+          refSeq: rawSeq,
+          content: JSON.parse(item.content),
+          createdAt: Date.now(),
+        }
+        rows.push(row)
+        return row
+      })
+      return {
+        rawSeq,
+        normalizedSeqs: normalizedMessages.map((row) => row.seq),
+        normalizedMessages,
+        committedThrough: nextSeq - 1,
+      }
+    }),
     listNormalizedPage: vi.fn(),
     listNormalizedAfter: vi.fn(),
-    maxSeq: vi.fn(),
+    listAfter: vi.fn((afterSeq, throughSeq) =>
+      rows.filter((row) => row.seq > afterSeq && row.seq <= throughSeq),
+    ),
+    maxSeq: vi.fn(() => nextSeq - 1),
     close: vi.fn(),
   } as never
 }

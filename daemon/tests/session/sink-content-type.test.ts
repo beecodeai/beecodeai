@@ -83,9 +83,24 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       normalized: [{ type: 'assistant', message: { role: 'assistant', content: [] } }] as never[],
       rawContentType: 'sdk_message',
     })
+    sink.onRuntimeOutput({
+      raw: { delta: 'raw-only gap' },
+      normalized: [],
+      rawContentType: 'delta_chunk',
+    })
+    sink.onRuntimeOutput({
+      raw: { source: 'second' },
+      normalized: [
+        { type: 'assistant', message: { role: 'assistant', content: ['two'] } },
+      ] as never[],
+      rawContentType: 'sdk_message',
+    })
 
-    const [stored] = store.listNormalizedAfter(0)
-    expect(received).toEqual([normalizedSessionMessageToSequencedEvent(stored!)])
+    const stored = store.listNormalizedAfter(0)
+    const history = store.listNormalizedPage({ beforeSeq: store.maxSeq() + 1, limit: 10 })
+    expect(history.messages).toEqual(stored)
+    expect(stored.map((message) => message.refSeq)).toEqual([1, 4])
+    expect(received).toEqual(stored.map(normalizedSessionMessageToSequencedEvent))
   })
 
   it('updates runtime output activity after a raw-only output is committed', () => {

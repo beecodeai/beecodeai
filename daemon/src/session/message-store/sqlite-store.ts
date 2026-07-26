@@ -63,6 +63,7 @@ export class SessionSqliteStore implements IMessageStore {
   private readonly insertStmt: Database.Statement
   private readonly listNormalizedAfterStmt: Database.Statement
   private readonly listNormalizedPageStmt: Database.Statement
+  private readonly listAfterStmt: Database.Statement
   private readonly maxSeqStmt: Database.Statement
 
   constructor(sessionId: string, dbPath: string) {
@@ -99,6 +100,13 @@ export class SessionSqliteStore implements IMessageStore {
       WHERE kind = 'normalized' AND seq < @beforeSeq
       ORDER BY seq DESC
       LIMIT @limit
+    `)
+
+    this.listAfterStmt = this.db.prepare(/* sql */ `
+      SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+      FROM messages
+      WHERE seq > @afterSeq AND seq <= @throughSeq
+      ORDER BY seq ASC
     `)
 
     this.maxSeqStmt = this.db.prepare(/* sql */ `
@@ -154,7 +162,12 @@ export class SessionSqliteStore implements IMessageStore {
         )
       }
 
-      return { rawSeq, normalizedSeqs, normalizedMessages }
+      return {
+        rawSeq,
+        normalizedSeqs,
+        normalizedMessages,
+        committedThrough: normalizedSeqs.at(-1) ?? rawSeq,
+      }
     })
 
     return txn()
@@ -165,6 +178,11 @@ export class SessionSqliteStore implements IMessageStore {
   listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
     const rows = this.listNormalizedAfterStmt.all({ afterSeq }) as MessageRow[]
     return rows.map((row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage)
+  }
+
+  listAfter(afterSeq: number, throughSeq: number): SessionMessage[] {
+    const rows = this.listAfterStmt.all({ afterSeq, throughSeq }) as MessageRow[]
+    return rows.map((row) => rowToSessionMessage(row, this.sessionId))
   }
 
   listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult {

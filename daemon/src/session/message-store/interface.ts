@@ -5,7 +5,12 @@
  * 实现类负责：连接管理、WAL 配置、写入序列化、读取查询。
  */
 
-import type { MessageKind, NormalizedContentType, NormalizedSessionMessage } from './types'
+import type {
+  MessageKind,
+  NormalizedContentType,
+  NormalizedSessionMessage,
+  SessionMessage,
+} from './types'
 
 // ─── Append 参数 ─────────────────────────────────────────────────────
 
@@ -31,6 +36,8 @@ export interface AppendResult {
   normalizedSeqs: number[]
   /** 事务实际提交的 normalized 行，供实时路径与 replay 共用投影。 */
   normalizedMessages: NormalizedSessionMessage[]
+  /** 本次事务提交的末尾 seq（inclusive）。 */
+  committedThrough: number
 }
 
 // ─── 查询参数 ────────────────────────────────────────────────────────
@@ -54,6 +61,8 @@ export interface IMessageStore {
 
   listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult
   listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[]
+  /** Projector 专用：读取完整 seq 区间，不隐藏 raw/control 行。 */
+  listAfter(afterSeq: number, throughSeq: number): SessionMessage[]
   maxSeq(): number
   close(): void
 }
