@@ -19,6 +19,7 @@
     "verify:pi-worker-runtime": "tsx scripts/verify-pi-worker-runtime.ts",
     "verify:pi-worker-resume": "tsx scripts/verify-pi-worker-resume.ts",
     "verify:pi-worker-sigkill": "tsx scripts/verify-pi-worker-sigkill.ts",
+    "verify:pi-e2e": "tsx scripts/verify-pi-e2e.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src/ tests/",
     "lint:fix": "biome check --write src/ tests/",
