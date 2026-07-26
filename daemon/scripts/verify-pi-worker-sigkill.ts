@@ -1,28 +1,78 @@
 /**
  * 验证 Pi Worker 在 SIGKILL 故障下的清理与 commit durability。
  *
- * 任务规格要求：commit 后立刻 SIGKILL，已提交消息完整可读；
- * Worker crash 后无残留 cgroup/port/reader/writer lease。
+ * 三个真实进程注入场景（reviewer 强制要求 start + running + closing 全覆盖）：
  *
- * 场景（VM 真实 cgroup + 真实进程跑）：
- *   1. spawn Worker → prompt 让 Pi 输出并 commit
- *   2. commit 后立刻 SIGKILL Worker 根进程
- *   3. 断言：新 readonly reader 能读到已提交消息（commit durability）
- *   4. 断言：session cgroup 不存在、Worker 监听端口已死、writer-lease 不存在
+ *   1. start 阶段 SIGKILL — /start 进行中杀 Worker 根进程
+ *      - Worker 已 ready（回调 /api/runtimeWorker/ready），daemon 正在发 /start
+ *      - Worker 在 /start 中创建了 writer-lease、正在 init Pi SDK
+ *      - SIGKILL → /start HTTP 失败 → factory catch → supervisor.shutdown → cleanupScope
+ *      - 断言：factory reject、cgroup/port/lease 全清理
  *
- * 环境变量：PI_WORKER_VERIFY_CGROUP_ROOT + ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL
+ *   2. running 阶段 SIGKILL — commit 后立刻杀（原有场景）
+ *      - prompt 让 Pi 输出并 commit
+ *      - SIGKILL → supervisor.handleUnexpectedExit → registry.failWorkerSession
+ *      - 断言：commit durability（新 reader 可读）、cgroup/port/lease 全清理
+ *
+ *   3. closing 阶段 SIGKILL — /close 进行中杀 Worker 根进程
+ *      - Worker 正在处理 /close（关 Pi session、写 terminal、释放 lease）
+ *      - SIGKILL → /close HTTP 失败 → supervisor.shutdown → cleanupScope
+ *      - 断言：commit durability、cgroup/port/lease 全清理
+ *
+ * 环境变量：
+ *   PI_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
+ *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL 或 OPENAI_API_KEY/BASE_URL/MODEL
+ *
+ * Host（NoopScope）兼容：
+ *   guard.fallbackReason !== 'cgroup-ready' 时，跳过 cgroup 路径断言，
+ *   Worker PID 改用 /proc 进程扫描（按 --session-id 匹配 cmdline），
+ *   进程注入 + lease + reader + port 断言仍然完整执行。
  */
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const DAEMON_ROOT = join(__dirname, '..')
+
+// ─── 环境校验 ────────────────────────────────────────────────────────────
 
 const cgroupRoot = process.env.PI_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'PI_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
+
+// 从 .env.acceptance 加载（如果还没加载）
+const envAcceptancePath = join(DAEMON_ROOT, '.env.acceptance')
+if (existsSync(envAcceptancePath)) {
+  for (const line of readFileSync(envAcceptancePath, 'utf-8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eq = trimmed.indexOf('=')
+    if (eq < 0) continue
+    const key = trimmed.slice(0, eq).trim()
+    const value = trimmed.slice(eq + 1).trim()
+    if (!process.env[key]) process.env[key] = value
+  }
+}
+
+// 把 ACCEPTANCE_* 映射为 provider env 变量名（与 seed.ts 默认值一致）
+if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
+  process.env.OPENAI_BASE_URL = process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
+  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
+}
+if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_BASE_URL =
+    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
+  process.env.ANTHROPIC_MODEL =
+    process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+}
 
 const providerEnv = Object.fromEntries(
   Object.entries(process.env).filter(
@@ -33,15 +83,13 @@ const providerEnv = Object.fromEntries(
 ) as Record<string, string>
 assert(
   providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
-  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required',
+  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required (set in .env.acceptance or env)',
 )
+
+// ─── 共享 setup ──────────────────────────────────────────────────────────
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'pi-worker-sigkill-'))
 process.env.BEECODEAI_DIR = tempRoot
-const sessionId = `sigkill-${randomUUID()}`
-const taskId = `sigkill-task-${process.pid}`
-const workdir = join(tempRoot, 'workdir')
-mkdirSync(workdir, { recursive: true })
 
 const [
   { ResourceGuard },
@@ -59,7 +107,13 @@ const [
   import('../src/resources/utils'),
 ])
 
-let workerPort: number | undefined
+/** 每个 sessionId 的 worker port（callback server 收到 /ready 时填入） */
+const workerPorts = new Map<string, number>()
+/** 收到 messageCommitted 的最高水位（per sessionId） */
+const committedThrough = new Map<string, number>()
+/** 已 dead 的 session ID 列表 */
+const deadSessions: string[] = []
+
 const callbackServer = createServer(async (request, response) => {
   try {
     const chunks: Buffer[] = []
@@ -71,9 +125,10 @@ const callbackServer = createServer(async (request, response) => {
     }
     if (request.url === '/api/runtimeWorker/ready') {
       runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
-      workerPort = body.port
+      workerPorts.set(body.sessionId, body.port!)
     } else if (request.url === '/api/runtimeWorker/messageCommitted') {
       runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
+      committedThrough.set(body.sessionId, body.committedThrough!)
     } else {
       response.writeHead(404)
       response.end('not found')
@@ -91,97 +146,27 @@ const callbackPort = (callbackServer.address() as AddressInfo).port
 setRuntimeWorkerDaemonBaseUrl(`http://127.0.0.1:${callbackPort}`)
 
 const guard = new ResourceGuard(cgroupRoot)
-const deadSessions: string[] = []
+// 触发环境探测，设置 fallbackReason
+await guard.detectEnvironment()
+const cgroupReady = guard.fallbackReason === 'cgroup-ready'
+if (cgroupReady) {
+  console.log(`[setup] cgroup-ready: ${cgroupRoot}`)
+} else {
+  console.log(`[setup] cgroup NOT ready (${guard.fallbackReason}), using NoopScope — cgroup path assertions will be skipped, PID discovery via /proc scan`)
+}
+
 const registry = new SessionRegistry({
   idleTimeoutMs: 0,
   onSessionDead: (sid) => deadSessions.push(sid),
 })
-registry.registerPlaceholder(sessionId)
-registry.attachTurnQueue(sessionId, [])
-const scope = await guard.createScope(sessionId)
-assert.equal(guard.fallbackReason, 'cgroup-ready', `cgroup unavailable: ${guard.fallbackReason}`)
-const cgroupPath = join(cgroupRoot, `session-${safeSessionId(sessionId)}`)
-let messageStorePath: string | undefined
 
-try {
-  const worker = await createPiWorkerRuntimeSession({
-    registry,
-    scope,
-    sessionId,
-    taskId,
-    agentId: 'pi-sigkill-verifier',
-    workdir,
-    context: undefined,
-    providerEnv,
-    runtimeSessionId: undefined,
-    onScopeCleanup: (id) => guard.unregisterScope(id),
-  })
-  messageStorePath = worker.messageStorePath
-  registry.openWorkerSession({
-    sessionId,
-    taskId,
-    agentId: 'pi-sigkill-verifier',
-    runtimeType: 'pi',
-    runtimeSession: worker.handle,
-    messageStorePath,
-  })
-  await worker.activate()
-  assert(workerPort, 'worker port not reported')
+// ─── helpers ─────────────────────────────────────────────────────────────
 
-  // 1. prompt 让 Pi 输出并 commit。
-  const promptResult = await worker.handle.prompt({
-    text: 'Reply with the single word OK and nothing else.',
-  })
-  assert(
-    promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
-    `Pi rejected prompt: ${JSON.stringify(promptResult)}`,
-  )
-  // 等 commit（SQLite 有消息）
-  await waitForCommitted(sessionId, messageStorePath, 60_000)
-
-  // 2. SIGKILL Worker 根进程。
-  const workerPid = findWorkerPid(cgroupPath)
-  assert(workerPid, 'worker root PID not found in cgroup')
-  process.kill(workerPid, 'SIGKILL')
-
-  // 3. 等 supervisor handleUnexpectedExit → registry.failWorkerSession → session dead。
-  await waitForSessionDead(registry, sessionId, 30_000)
-  assert(deadSessions.includes(sessionId), 'registry did not report session dead after SIGKILL')
-
-  // 4a. commit durability：新 readonly reader 读已提交消息。
-  const reader = new SessionMessageReader(sessionId, messageStorePath)
-  const maxSeq = reader.maxSeq()
-  const normalizedTypes = reader.listNormalizedAfter(0).map((m) => m.contentType)
-  reader.close()
-  assert(maxSeq > 0, 'no durable messages after SIGKILL')
-  assert(normalizedTypes.includes('user_prompt'), 'user_prompt not durable after SIGKILL')
-
-  // 4b. 清理断言：cgroup、端口、writer-lease 均不存在。
-  assert(!existsSync(cgroupPath), `session cgroup remains after SIGKILL: ${cgroupPath}`)
-  const portAlive = await isPortAlive(workerPort)
-  assert(!portAlive, `worker port ${workerPort} still alive after SIGKILL`)
-  const leasePath = `${messageStorePath}.writer-lease`
-  assert(!existsSync(leasePath), `writer lease remains after SIGKILL: ${leasePath}`)
-
-  console.log(
-    JSON.stringify({
-      ok: true,
-      sessionId,
-      workerPid,
-      maxSeq,
-      normalizedTypes,
-      deadReported: deadSessions.includes(sessionId),
-    }),
-  )
-} finally {
-  if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
-  guard.unregisterScope(sessionId)
-  await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
-  rmSync(tempRoot, { recursive: true, force: true })
-}
-
-function findWorkerPid(path: string): number | undefined {
-  const pids = readFileSync(join(path, 'cgroup.procs'), 'utf8')
+/** 在 cgroup.procs 中找 Worker 根 PID（cgroup-ready 时用） */
+function findWorkerPidInCgroup(cgroupPath: string): number | undefined {
+  const procsFile = join(cgroupPath, 'cgroup.procs')
+  if (!existsSync(procsFile)) return undefined
+  const pids = readFileSync(procsFile, 'utf8')
     .trim()
     .split(/\s+/)
     .filter(Boolean)
@@ -197,29 +182,72 @@ function findWorkerPid(path: string): number | undefined {
   return undefined
 }
 
-async function waitForCommitted(id: string, storePath: string, timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    const reader = new SessionMessageReader(id, storePath)
-    const seq = reader.maxSeq()
-    reader.close()
-    if (seq > 0) return
-    await new Promise((resolve) => setTimeout(resolve, 200))
+/** 在 /proc 中按 sessionId 扫描 Worker 根 PID（host NoopScope 时用） */
+function findWorkerPidBySessionId(sessionId: string): number | undefined {
+  let entries: string[]
+  try {
+    entries = readdirSync('/proc')
+  } catch {
+    return undefined
   }
-  throw new Error('timed out waiting for first commit')
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue
+    const pid = Number(entry)
+    if (pid === process.pid) continue
+    try {
+      const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
+      if (cmd.includes('worker-entry') && cmd.includes(sessionId)) {
+        return pid
+      }
+    } catch {
+      // process may have exited
+    }
+  }
+  return undefined
 }
 
-async function waitForSessionDead(
-  reg: SessionRegistry,
-  id: string,
+/** 统一的 PID 发现：cgroup-ready 用 cgroup.procs，否则用 /proc 扫描 */
+function findWorkerPid(sessionId: string, cgroupPath: string): number | undefined {
+  if (cgroupReady) {
+    return findWorkerPidInCgroup(cgroupPath)
+  }
+  return findWorkerPidBySessionId(sessionId)
+}
+
+async function waitFor(
+  predicate: () => boolean,
   timeoutMs: number,
+  label: string,
+  intervalMs = 100,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (reg.get(id) === undefined) return
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    if (predicate()) return
+    await new Promise((r) => setTimeout(r, intervalMs))
   }
-  throw new Error(`timed out waiting for session dead: ${id}`)
+  throw new Error(`timed out waiting for ${label} after ${timeoutMs}ms`)
+}
+
+let currentSessionId: string | undefined
+
+async function waitForCommitted(storePath: string, timeoutMs: number): Promise<void> {
+  await waitFor(
+    () => {
+      if (!existsSync(storePath)) return false
+      const reader = new SessionMessageReader(currentSessionId!, storePath)
+      try {
+        return reader.maxSeq() > 0
+      } finally {
+        reader.close()
+      }
+    },
+    timeoutMs,
+    'first commit',
+  )
+}
+
+async function waitForSessionDead(id: string, timeoutMs: number): Promise<void> {
+  await waitFor(() => registry.get(id) === undefined, timeoutMs, `session dead: ${id}`)
 }
 
 async function isPortAlive(port: number): Promise<boolean> {
@@ -230,3 +258,340 @@ async function isPortAlive(port: number): Promise<boolean> {
     return false
   }
 }
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+/** 创建一个场景的 per-session scope（cgroup-ready 时建真 cgroup，否则 NoopScope） */
+async function setupScope(sessionId: string): Promise<{ scope: import('../src/resources/interface').RuntimeResourceScope; cgroupPath: string }> {
+  const scope = await guard.createScope(sessionId)
+  const cgroupPath = join(cgroupRoot, `session-${safeSessionId(sessionId)}`)
+  return { scope, cgroupPath }
+}
+
+/** 断言 Worker 残留全清理：cgroup(如可用) + port + lease */
+async function assertWorkerCleanedUp(
+  sessionId: string,
+  cgroupPath: string,
+  workerPort: number | undefined,
+  storePath: string,
+): Promise<void> {
+  // cgroup 路径不存在（仅 cgroup-ready 时断言）
+  if (cgroupReady) {
+    assert(!existsSync(cgroupPath), `session cgroup remains: ${cgroupPath}`)
+  }
+  // Worker 端口已死
+  if (workerPort !== undefined) {
+    const alive = await isPortAlive(workerPort)
+    assert(!alive, `worker port ${workerPort} still alive`)
+  }
+  // writer-lease 不存在（daemon cleanupScope → cleanStaleLease 保证）
+  const leasePath = `${storePath}.writer-lease`
+  assert(!existsSync(leasePath), `writer lease remains: ${leasePath}`)
+}
+
+// ─── 场景 1: start 阶段 SIGKILL ──────────────────────────────────────────
+
+async function scenarioStartSigkill(): Promise<void> {
+  const sessionId = `sigkill-start-${randomUUID()}`
+  const taskId = `sigkill-start-task-${process.pid}`
+  const workdir = join(tempRoot, 'start', sessionId)
+  mkdirSync(workdir, { recursive: true })
+  currentSessionId = sessionId
+
+  console.log(`\n[scenario 1: start-phase SIGKILL] session=${sessionId}`)
+  const { scope, cgroupPath } = await setupScope(sessionId)
+  registry.registerPlaceholder(sessionId)
+  registry.attachTurnQueue(sessionId, [])
+
+  const messageStorePath = join(tempRoot, 'tasks', taskId, 'sessions', `${sessionId}.sqlite`)
+
+  try {
+    // 不 await factory — 保持 /start 进行中
+    const factoryPromise = createPiWorkerRuntimeSession({
+      registry,
+      scope,
+      sessionId,
+      taskId,
+      agentId: 'pi-sigkill-start',
+      workdir,
+      context: undefined,
+      providerEnv,
+      runtimeSessionId: undefined,
+      onScopeCleanup: (id) => guard.unregisterScope(id),
+    })
+
+    // 等 Worker ready（callback server 收到 /ready）
+    await waitFor(
+      () => workerPorts.has(sessionId),
+      30_000,
+      `worker ready for ${sessionId}`,
+    )
+    const port = workerPorts.get(sessionId)!
+    console.log(`  worker ready on port ${port}, daemon sending /start...`)
+
+    // 让 /start 进入 Worker 处理（创建 writer-lease + init Pi SDK）
+    await sleep(300)
+
+    // 此时 Worker 已 acquire writer-lease（worker-server.ts /start handler 行 60）
+    const leasePath = `${messageStorePath}.writer-lease`
+    if (existsSync(leasePath)) {
+      console.log(`  writer-lease acquired at ${leasePath} (Worker in /start processing)`)
+    } else {
+      console.log(`  writer-lease not yet acquired (timing window)`)
+    }
+
+    // SIGKILL Worker 根进程
+    const workerPid = findWorkerPid(sessionId, cgroupPath)
+    assert(workerPid, `worker root PID not found for ${sessionId}`)
+    console.log(`  SIGKILL worker pid=${workerPid}`)
+    process.kill(workerPid, 'SIGKILL')
+
+    // factory 应 reject（/start HTTP 失败 → supervisor.shutdown → cleanupScope → throw）
+    const factoryOutcome = await Promise.race([
+      factoryPromise.then(
+        () => 'resolved' as const,
+        () => 'rejected' as const,
+      ),
+      sleep(30_000).then(() => 'timeout' as const),
+    ])
+    assert(
+      factoryOutcome === 'rejected',
+      `createPiWorkerRuntimeSession should reject when worker SIGKILLed during /start, got: ${factoryOutcome}`,
+    )
+    console.log('  ✓ factory rejected as expected')
+
+    // 清理断言
+    await assertWorkerCleanedUp(sessionId, cgroupPath, port, messageStorePath)
+    console.log('  ✓ cgroup/port/lease all cleaned up')
+
+    console.log(`[scenario 1] PASSED`)
+  } finally {
+    if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
+    guard.unregisterScope(sessionId)
+  }
+}
+
+// ─── 场景 2: running 阶段 SIGKILL（原有） ────────────────────────────────
+
+async function scenarioRunningSigkill(): Promise<void> {
+  const sessionId = `sigkill-run-${randomUUID()}`
+  const taskId = `sigkill-run-task-${process.pid}`
+  const workdir = join(tempRoot, 'run', sessionId)
+  mkdirSync(workdir, { recursive: true })
+  currentSessionId = sessionId
+
+  console.log(`\n[scenario 2: running-phase SIGKILL] session=${sessionId}`)
+  const { scope, cgroupPath } = await setupScope(sessionId)
+  registry.registerPlaceholder(sessionId)
+  registry.attachTurnQueue(sessionId, [])
+
+  try {
+    const worker = await createPiWorkerRuntimeSession({
+      registry,
+      scope,
+      sessionId,
+      taskId,
+      agentId: 'pi-sigkill-run',
+      workdir,
+      context: undefined,
+      providerEnv,
+      runtimeSessionId: undefined,
+      onScopeCleanup: (id) => guard.unregisterScope(id),
+    })
+    const messageStorePath = worker.messageStorePath
+    registry.openWorkerSession({
+      sessionId,
+      taskId,
+      agentId: 'pi-sigkill-run',
+      runtimeType: 'pi',
+      runtimeSession: worker.handle,
+      messageStorePath,
+    })
+    await worker.activate()
+    const port = workerPorts.get(sessionId)
+    assert(port, 'worker port not reported')
+
+    // prompt 让 Pi 输出并 commit
+    const promptResult = await worker.handle.prompt({
+      text: 'Reply with the single word OK and nothing else.',
+    })
+    assert(
+      promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
+      `Pi rejected prompt: ${JSON.stringify(promptResult)}`,
+    )
+    await waitForCommitted(messageStorePath, 60_000)
+    console.log('  Pi committed first message')
+
+    // SIGKILL Worker 根进程
+    const workerPid = findWorkerPid(sessionId, cgroupPath)
+    assert(workerPid, 'worker root PID not found')
+    console.log(`  SIGKILL worker pid=${workerPid}`)
+    process.kill(workerPid, 'SIGKILL')
+
+    // 等 session dead
+    await waitForSessionDead(sessionId, 30_000)
+    assert(deadSessions.includes(sessionId), 'registry did not report session dead after SIGKILL')
+    console.log('  ✓ session reported dead')
+
+    // commit durability：新 readonly reader 读已提交消息
+    const reader = new SessionMessageReader(sessionId, messageStorePath)
+    const maxSeq = reader.maxSeq()
+    const normalizedTypes = reader.listNormalizedAfter(0).map((m) => m.contentType)
+    reader.close()
+    assert(maxSeq > 0, 'no durable messages after SIGKILL')
+    assert(normalizedTypes.includes('user_prompt'), 'user_prompt not durable after SIGKILL')
+    console.log(`  ✓ commit durability verified (maxSeq=${maxSeq})`)
+
+    // 清理断言
+    await assertWorkerCleanedUp(sessionId, cgroupPath, port, messageStorePath)
+    console.log('  ✓ cgroup/port/lease all cleaned up')
+
+    console.log(`[scenario 2] PASSED`)
+  } finally {
+    if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
+    guard.unregisterScope(sessionId)
+  }
+}
+
+// ─── 场景 3: closing 阶段 SIGKILL ────────────────────────────────────────
+
+async function scenarioClosingSigkill(): Promise<void> {
+  const sessionId = `sigkill-close-${randomUUID()}`
+  const taskId = `sigkill-close-task-${process.pid}`
+  const workdir = join(tempRoot, 'close', sessionId)
+  mkdirSync(workdir, { recursive: true })
+  currentSessionId = sessionId
+
+  console.log(`\n[scenario 3: closing-phase SIGKILL] session=${sessionId}`)
+  const { scope, cgroupPath } = await setupScope(sessionId)
+  registry.registerPlaceholder(sessionId)
+  registry.attachTurnQueue(sessionId, [])
+
+  try {
+    const worker = await createPiWorkerRuntimeSession({
+      registry,
+      scope,
+      sessionId,
+      taskId,
+      agentId: 'pi-sigkill-close',
+      workdir,
+      context: undefined,
+      providerEnv,
+      runtimeSessionId: undefined,
+      onScopeCleanup: (id) => guard.unregisterScope(id),
+    })
+    const messageStorePath = worker.messageStorePath
+    registry.openWorkerSession({
+      sessionId,
+      taskId,
+      agentId: 'pi-sigkill-close',
+      runtimeType: 'pi',
+      runtimeSession: worker.handle,
+      messageStorePath,
+    })
+    await worker.activate()
+    const port = workerPorts.get(sessionId)
+    assert(port, 'worker port not reported')
+
+    // 发一个长 prompt — Pi 会持续生成输出数秒，确保 /close 时 Pi 还在 mid-turn
+    // （否则短 prompt 时 Pi 秒回，/close 毫秒级完成，来不及注入 SIGKILL）
+    const promptResult = await worker.handle.prompt({
+      text: 'Write a detailed essay about the history of computing. At least 300 words. Take your time and be thorough.',
+    })
+    assert(
+      promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
+      `Pi rejected prompt: ${JSON.stringify(promptResult)}`,
+    )
+    await waitForCommitted(messageStorePath, 60_000)
+    console.log('  Pi committed first message, still generating output...')
+
+    // 等 Pi 输出累积（确认 mid-turn — committedThrough 在增长）
+    await sleep(1_000)
+    const beforeReader = new SessionMessageReader(sessionId, messageStorePath)
+    const maxSeqBefore = beforeReader.maxSeq()
+    beforeReader.close()
+    assert(maxSeqBefore > 0, 'no messages committed before /close')
+
+    // 不 await close() — /close 并行进行。
+    // worker.handle.close() 内部链路：close() → request() → supervisor.shutdown() →
+    // performShutdown() → await closeRequest() → await fetch('/close')。
+    // 整条链路到 fetch() 都是同步的，closePromise 返回时 HTTP 刚发出，Worker 还活着。
+    // 因此零 sleep 直接 SIGKILL，保证 Worker 在处理 /close（或刚收到 /close）时被杀。
+    const closePromise = worker.handle.close()
+    console.log('  /close dispatched (HTTP in flight), injecting SIGKILL immediately...')
+
+    // 零 sleep — 立即找 PID 并 SIGKILL
+    const workerPid = findWorkerPid(sessionId, cgroupPath)
+    assert(workerPid, 'worker root PID not found before SIGKILL')
+    // 确认进程还活着（process.kill with signal 0 = existence check）
+    process.kill(workerPid, 0)
+    console.log(`  SIGKILL worker pid=${workerPid} (mid-/close)`)
+    process.kill(workerPid, 'SIGKILL')
+
+    // 等 closePromise 结束（期望 reject — Worker 死，/close HTTP 失败）
+    const closeOutcome = await Promise.race([
+      closePromise.then(
+        () => 'resolved' as const,
+        () => 'rejected' as const,
+      ),
+      sleep(30_000).then(() => 'timeout' as const),
+    ])
+    assert(
+      closeOutcome === 'rejected',
+      `close() should reject when worker SIGKILLed during /close, got: ${closeOutcome}`,
+    )
+    console.log('  ✓ close() rejected as expected')
+
+    // commit durability：新 readonly reader 读已提交消息（/close 中断不丢已 commit 数据）
+    const reader = new SessionMessageReader(sessionId, messageStorePath)
+    const maxSeqAfter = reader.maxSeq()
+    const normalizedTypes = reader.listNormalizedAfter(0).map((m) => m.contentType)
+    reader.close()
+    assert(maxSeqAfter >= maxSeqBefore, `commit regression: before=${maxSeqBefore} after=${maxSeqAfter}`)
+    assert(normalizedTypes.includes('user_prompt'), 'user_prompt not durable after mid-/close SIGKILL')
+    console.log(`  ✓ commit durability verified (maxSeq before=${maxSeqBefore} after=${maxSeqAfter})`)
+
+    // 清理断言
+    await assertWorkerCleanedUp(sessionId, cgroupPath, port, messageStorePath)
+    console.log('  ✓ cgroup/port/lease all cleaned up')
+
+    console.log(`[scenario 3] PASSED`)
+  } finally {
+    if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
+    guard.unregisterScope(sessionId)
+  }
+}
+
+// ─── main ────────────────────────────────────────────────────────────────
+
+const results: Array<{ name: string; ok: boolean; error?: string }> = []
+
+async function runScenario(name: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn()
+    results.push({ name, ok: true })
+  } catch (error) {
+    results.push({ name, ok: false, error: error instanceof Error ? error.message : String(error) })
+    console.error(`[scenario ${name}] FAILED: ${error instanceof Error ? error.message : String(error)}`)
+    if (error instanceof Error && error.stack) console.error(error.stack)
+  }
+}
+
+try {
+  await runScenario('start-sigkill', scenarioStartSigkill)
+  await runScenario('running-sigkill', scenarioRunningSigkill)
+  await runScenario('closing-sigkill', scenarioClosingSigkill)
+} finally {
+  await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
+  rmSync(tempRoot, { recursive: true, force: true })
+}
+
+console.log('\n═══ Summary ═══')
+for (const r of results) {
+  console.log(`  ${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : ` — ${r.error}`}`)
+}
+const allPassed = results.every((r) => r.ok)
+console.log(allPassed ? '\nAll scenarios PASSED' : `\n${results.filter((r) => !r.ok).length} scenario(s) FAILED`)
+process.exit(allPassed ? 0 : 1)
