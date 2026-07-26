@@ -42,6 +42,33 @@ function wrapOutput(msg: SDKMessage): RuntimeOutput {
 }
 
 describe('LongLivedSession (sdk-adapter)', () => {
+  it('closes the Runtime before waiting for its messages consumer to drain', async () => {
+    const order: string[] = []
+    let release!: () => void
+    const runtimeSession = createMockRuntimeSession(async function* () {
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+    })
+    runtimeSession.close = vi.fn(async () => {
+      order.push('runtime-close')
+      release()
+    })
+    const session = new LongLivedSession({ sessionId: 'close-order', runtimeSession })
+    session.start()
+
+    await expect(
+      Promise.race([
+        session.close(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('close timed out')), 50),
+        ),
+      ]),
+    ).resolves.toBeUndefined()
+
+    expect(order).toEqual(['runtime-close'])
+  })
+
   it('keeps runtime output consumption internal to the local control handle', async () => {
     const outputCalls: RuntimeOutput[] = []
     const runtimeSession = createMockRuntimeSession(async function* () {
