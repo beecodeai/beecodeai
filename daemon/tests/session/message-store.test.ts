@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { serializeRawForStoreSafe } from '../../src/session/message-store/schema'
+import { serializeRawForStore } from '../../src/session/message-store/schema'
 import {
   closeStore,
   getOrCreateStore,
@@ -405,6 +405,35 @@ describe('SessionSqliteStore', () => {
     expect(msgs[0].contentType).toBe('sdk_message')
   })
 
+  it('reads 100k committed rows in continuous seq order', () => {
+    for (let i = 0; i < 50_000; i++) {
+      store.append(
+        {
+          runtimeType: 'claude',
+          kind: 'raw',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: JSON.stringify({ i }),
+        },
+        [
+          {
+            runtimeType: 'claude',
+            kind: 'normalized',
+            contentType: 'sdk_message',
+            refSeq: null,
+            content: JSON.stringify({ i }),
+          },
+        ],
+      )
+    }
+
+    const rows = store.listAfter(0, store.maxSeq())
+    expect(rows).toHaveLength(100_000)
+    expect(rows[0]?.seq).toBe(1)
+    expect(rows.at(-1)?.seq).toBe(100_000)
+    expect(rows.every((row, index) => row.seq === index + 1)).toBe(true)
+  }, 15_000)
+
   it('accepts durable_event contentType for OpenCode/Pi raw events', () => {
     const result = store.append(
       {
@@ -479,10 +508,10 @@ describe('SessionSqliteStore', () => {
   })
 })
 
-describe('serializeRawForStoreSafe', () => {
+describe('serializeRawForStore', () => {
   it('serializes Error objects with name/message/stack', () => {
     const err = new Error('test error')
-    const json = serializeRawForStoreSafe(err)
+    const json = serializeRawForStore(err)
     const parsed = JSON.parse(json)
     expect(parsed.__error__).toBe(true)
     expect(parsed.name).toBe('Error')
@@ -491,26 +520,26 @@ describe('serializeRawForStoreSafe', () => {
   })
 
   it('serializes BigInt', () => {
-    const json = serializeRawForStoreSafe({ value: BigInt(12345) })
+    const json = serializeRawForStore({ value: BigInt(12345) })
     expect(json).toContain('__bigint__:12345')
   })
 
   it('serializes Buffer as base64', () => {
     const buf = Buffer.from('hello')
-    const json = serializeRawForStoreSafe(buf)
+    const json = serializeRawForStore(buf)
     expect(json).toContain('__base64__:aGVsbG8=')
   })
 
   it('serializes Uint8Array as base64', () => {
     const arr = new Uint8Array([1, 2, 3])
-    const json = serializeRawForStoreSafe(arr)
+    const json = serializeRawForStore(arr)
     expect(json).toContain('__base64__:AQID')
   })
 
   it('handles circular references', () => {
     const obj: Record<string, unknown> = { name: 'root' }
     obj.self = obj
-    const json = serializeRawForStoreSafe(obj)
+    const json = serializeRawForStore(obj)
     expect(json).toContain('__circular__')
     // should not throw
     const parsed = JSON.parse(json)
@@ -524,7 +553,7 @@ describe('serializeRawForStoreSafe', () => {
         throw new Error('cannot serialize')
       },
     }
-    const json = serializeRawForStoreSafe(bad)
+    const json = serializeRawForStore(bad)
     const parsed = JSON.parse(json)
     expect(parsed.__serialization_error__).toBe(true)
   })

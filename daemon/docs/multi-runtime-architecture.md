@@ -106,12 +106,14 @@ interface RuntimeSessionHandle {
 **设计要点**：
 - `IRuntimeSession` 是 SDK 所在进程的完整接口，保留输出流；它不继承 `RuntimeSessionHandle`。
 - Daemon Session 编排只持有最小 `RuntimeSessionHandle`，不得通过类型窄化取得 SDK session 或 Runtime 内部对象。
-- local Handle（当前 `LongLivedSession`）组合一个 `IRuntimeSession`，在内部消费 `messages()`，通过既有 sink 写 Messages store 并广播。
-- 未来 Worker Handle 组合控制 HTTP client；输出同样不经过 Handle，而由 Worker 写入消息存储并由 Daemon 投影。
+- local Handle（当前 `LongLivedSession`）组合一个 `IRuntimeSession`，在内部消费 `messages()`，通过 sink 写 Messages store；每次提交均由 `MessageProjector` 从 committed seq 区间投影广播与状态。
+- 未来 Worker Handle 组合控制 HTTP client；输出同样不经过 Handle，而由 Worker 写入消息存储并通知 Daemon 投影同一 committed seq 区间。
 - Handle 不承载 `messages()`、runId、mode、status、done、start、PID、port、ResourceScope、Task、DB 或 cursor。
 - `runtimeSessionId` 在 `IRuntime.createSession()` 成功后同步存在，factory 在注册 Handle 前持久化到 `sessions.runtime_session_id`。
 
 ### 2.4 消息持久化策略
+
+当前的 per-session Messages SQLite 是 daemon history/realtime 的唯一事实源：raw 行完整保存 Runtime fact event，normalized 行是对外 wire 投影；`MessageProjector` 只读已提交 seq 区间并驱动实时效果。详细契约见 [message-store.md](message-store.md)。本节以下的 Runtime 原生历史方案是早期设计资料，不描述现行 `session/getMessages` 路径。
 
 **不复用 daemon 自建存储，复用各 Runtime 原生持久化**：
 

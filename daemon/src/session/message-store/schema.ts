@@ -126,23 +126,6 @@ function replacer(_key: string, value: unknown): unknown {
   return value
 }
 
-/** 检测并处理循环引用：使用 WeakSet 跟踪已访问对象 */
-export function serializeRawForStoreSafe(raw: unknown): string {
-  const preprocessed = preprocessRaw(raw)
-  try {
-    return JSON.stringify(preprocessed, replacer)
-  } catch {
-    try {
-      return JSON.stringify({
-        __serialization_error__: true,
-        type: typeof raw,
-      })
-    } catch {
-      return '{"__serialization_error__":true}'
-    }
-  }
-}
-
 // ─── content_type validator ───────────────────────────────────────────
 
 const VALID_CONTENT_TYPES = new Set([

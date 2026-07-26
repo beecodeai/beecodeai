@@ -90,4 +90,21 @@ describe('MessageProjector', () => {
     expect(() => projector.projectThrough(committed.committedThrough)).toThrow()
     expect(projector.observedThrough).toBe(0)
   })
+
+  it('rejects a watermark beyond the durable store maximum', () => {
+    const fixture = makeStore()
+    stores.push(fixture)
+    const projector = new MessageProjector({
+      store: fixture.store,
+      effects: {
+        broadcast: vi.fn(),
+        onRawActivity: vi.fn(),
+        onTurnEnded: vi.fn(),
+        onTerminal: vi.fn(),
+      },
+    })
+
+    expect(() => projector.projectThrough(1)).toThrow('exceeds store maxSeq')
+    expect(projector.observedThrough).toBe(0)
+  })
 })

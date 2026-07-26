@@ -301,6 +301,8 @@ export class SessionRegistry {
           `[session-registry] store write failed on close ${sessionId}, not broadcasting:`,
           err,
         )
+        this.failProjection(entry, err)
+        return
       }
     } else {
       console.error(`[session-registry] no store for session ${sessionId} on close`)
@@ -358,6 +360,7 @@ export class SessionRegistry {
       this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
     } catch (err) {
       console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
+      this.failProjection(entry, err)
     }
   }
 
@@ -449,6 +452,8 @@ export class SessionRegistry {
           `[session-registry] store write failed on markSessionFailed ${sessionId}:`,
           err,
         )
+        this.failProjection(entry, err)
+        return
       }
     } else {
       console.error(`[session-registry] no store for session ${sessionId} on markSessionFailed`)
@@ -505,6 +510,23 @@ export class SessionRegistry {
     for (const message of fallbackMessages) {
       entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
     }
+  }
+
+  /** Projector/store faults are terminal: expose them through the existing dead callback. */
+  private failProjection(entry: SessionEntry, error: unknown): void {
+    if (!this.entries.has(entry.sessionId)) return
+    const message = error instanceof Error ? error.message : String(error)
+    entry.buffer.markCompleted()
+    this.idleTimers.cancel(entry.sessionId)
+    this.cancelPromptDriver(entry.sessionId)
+    entry.turnQueue?.close()
+    closeStore(entry.sessionId)
+    this.entries.delete(entry.sessionId)
+    this.buffers.remove(entry.sessionId)
+    this.onSessionDead?.(entry.sessionId, {
+      code: 'MESSAGE_PROJECTION_FAILED',
+      message,
+    })
   }
 
   /** 构建 createBufferSink 所需的 cleanup 对象 */
