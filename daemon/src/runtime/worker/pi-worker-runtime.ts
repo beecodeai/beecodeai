@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { unlinkSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { RuntimeResourceScope } from '../../resources/interface'
 import { buildRuntimeEnv } from '../../services/runtime-env'
@@ -76,7 +77,16 @@ export async function createPiWorkerRuntimeSession(
       runtimeWorkerRegistry.unregister(sessionId)
       options.onScopeCleanup?.(sessionId)
     },
-    onUnexpectedExit: (error) => options.registry.failWorkerSession(options.sessionId, error),
+    onUnexpectedExit: (error) => {
+      options.registry.failWorkerSession(options.sessionId, error)
+      // Worker 进程已确认退出，但它的 writer 不会 close，writer-lease 文件会残留，
+      // 阻碍后续 session 复用同一 store；清理 stale lease（Worker PID 已不存在）。
+      try {
+        unlinkSync(`${messageStorePath}.writer-lease`)
+      } catch {
+        // lease 已清或不存在
+      }
+    },
     onMessageCommitted: (committedThrough) =>
       options.registry.projectWorkerMessages(options.sessionId, committedThrough),
     spawn: () => {
