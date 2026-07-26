@@ -52,9 +52,11 @@ vi.mock('../../src/session/message-store/sqlite-store', () => ({
   },
 }))
 
-function eventStream(commit: ReturnType<typeof vi.fn>) {
+function eventStream(commits: ReturnType<typeof vi.fn>[]) {
   return (async function* () {
-    yield { text: 'hello', commit } as never
+    for (const [index, commit] of commits.entries()) {
+      yield { text: `hello ${index + 1}`, commit } as never
+    }
   })()
 }
 
@@ -142,10 +144,11 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
       kill: vi.fn(async () => {}),
       close: vi.fn(async () => {}),
     }
-    const commit = vi.fn()
+    const firstCommit = vi.fn()
+    const secondCommit = vi.fn()
     mocks.createSession.mockResolvedValue(runtimeSession)
     mocks.createScope.mockResolvedValue(scope)
-    mocks.consumeEvents.mockReturnValue(eventStream(commit))
+    mocks.consumeEvents.mockReturnValue(eventStream([firstCommit, secondCommit]))
 
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const turnQueue = new TurnQueue<QueuedTaskEvent>()
@@ -165,7 +168,9 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
       db: {} as never,
     })
 
-    await vi.waitFor(() => expect(runtimeSession.prompt).toHaveBeenCalledWith({ text: 'hello' }))
+    await vi.waitFor(() => expect(runtimeSession.prompt).toHaveBeenCalledTimes(2))
+    expect(runtimeSession.prompt).toHaveBeenNthCalledWith(1, { text: 'hello 1' })
+    expect(runtimeSession.prompt).toHaveBeenNthCalledWith(2, { text: 'hello 2' })
     const entry = registry.get(`s-${runtimeType}`)!
     expect(entry.session.runtimeSessionId).toBe(`native-${runtimeType}`)
     expect(entry.session).not.toHaveProperty('messages')
@@ -174,7 +179,8 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
       `s-${runtimeType}`,
       `native-${runtimeType}`,
     )
-    expect(commit).toHaveBeenCalledOnce()
+    expect(firstCommit).toHaveBeenCalledOnce()
+    expect(secondCommit).toHaveBeenCalledOnce()
 
     releaseOutput()
     await vi.waitFor(() => expect(mocks.storeAppend).toHaveBeenCalled())
