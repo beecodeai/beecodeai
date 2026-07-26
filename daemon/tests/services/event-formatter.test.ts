@@ -81,6 +81,18 @@ describe('formatTaskEvent — XML 格式化', () => {
   })
 
   describe('agents_updated', () => {
+    it('聚合 changes 中的多个成员动作为单个 XML 属性', () => {
+      const event = makeEvent({
+        type: 'agents_updated',
+        changes: [
+          { action: 'assign_agent', agent_id: 'a' },
+          { action: 'assign_agent', agent_id: 'b' },
+          { action: 'assign_agent', agent_id: 'c' },
+        ],
+      })
+      expect(formatTaskEvent(event, 'self')).toContain('added="a, b, c"')
+    })
+
     it('输出 <agents-updated> 自闭合标签 + added 属性', () => {
       const event = makeEvent({
         type: 'agents_updated',

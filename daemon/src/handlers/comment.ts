@@ -23,7 +23,7 @@ import { listSessions } from '../db/sessions'
 import { getStage } from '../db/stages'
 import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
-import { RpcError } from '../rpc'
+import { ErrorCode, RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/wire-inbound/comment'
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
@@ -90,7 +90,10 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   const mentionedRoles = new Set<string>()
   for (const mention of roleMentions) {
     if (mentionedRoles.has(mention.role!)) {
-      throw new RpcError('InvalidParams', `DuplicateRoleMention: ${mention.role}`)
+      throw new RpcError(
+        ErrorCode.DuplicateRoleMention,
+        `角色 "${mention.role}" 在同一评论中重复指定`,
+      )
     }
     mentionedRoles.add(mention.role!)
   }
@@ -212,7 +215,16 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       try {
         plan = planAgentChanges(task, requested)
       } catch (error) {
-        throw new RpcError('InvalidParams', error instanceof Error ? error.message : String(error))
+        const message = error instanceof Error ? error.message : String(error)
+        const [code] = message.split(': ', 1)
+        const errorCode = {
+          ConflictingAgentChange: ErrorCode.ConflictingAgentChange,
+          RoleHandoffRequired: ErrorCode.RoleHandoffRequired,
+          RoleTargetNotMember: ErrorCode.RoleTargetNotMember,
+          InvalidRoleAssignment: ErrorCode.InvalidRoleAssignment,
+          AgentPaused: ErrorCode.AgentPaused,
+        }[code ?? '']
+        throw new RpcError(errorCode ?? ErrorCode.InvalidParams, message)
       }
       if (plan.changes.length === 0)
         return {

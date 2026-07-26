@@ -25,6 +25,12 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   if (!task) throw new RpcError('TaskNotFound', '任务不存在')
 
   const usesChanges = params.changes !== undefined
+  if (
+    usesChanges &&
+    (params.add !== undefined || params.pause !== undefined || params.remove !== undefined)
+  ) {
+    throw new RpcError(ErrorCode.MixedAgentUpdateFormat, 'changes 与 add/pause/remove 不能同时出现')
+  }
   const requested: RequestedTaskAgentChange[] =
     params.changes ?? legacyChanges(task, params.add ?? [], params.pause ?? [], params.remove ?? [])
   if (requested.length === 0) {

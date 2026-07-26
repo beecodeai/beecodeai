@@ -69,6 +69,7 @@ export const ErrorCode = {
   RoleTargetNotMember: 'RoleTargetNotMember',
   InvalidRoleAssignment: 'InvalidRoleAssignment',
   AgentPaused: 'AgentPaused',
+  DuplicateRoleMention: 'DuplicateRoleMention',
 
   // 权限
   PermissionDenied: 'PermissionDenied',
@@ -129,6 +130,7 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   RoleTargetNotMember: 400,
   InvalidRoleAssignment: 400,
   AgentPaused: 409,
+  DuplicateRoleMention: 400,
   InvalidFileType: 400,
   ConfigInvalid: 400,
   ConfigNotFound: 404,

@@ -266,17 +266,8 @@ export const TaskUpdateAgentsParamsSchema = z
     author_task_id: authorTaskIdField,
   })
   .superRefine((data, ctx) => {
-    const legacyPresent =
-      data.add !== undefined || data.pause !== undefined || data.remove !== undefined
     if (data.changes !== undefined && data.changes.length === 0) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'changes 不能为空', path: ['changes'] })
-    }
-    if (data.changes !== undefined && legacyPresent) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'changes 与 add/pause/remove 不能同时出现',
-        path: ['changes'],
-      })
     }
   })
   .superRefine(requireAuthorTaskIdForAgent)
