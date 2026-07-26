@@ -76,16 +76,13 @@ export async function createPiWorkerRuntimeSession(
     onScopeCleanup: (sessionId) => {
       runtimeWorkerRegistry.unregister(sessionId)
       options.onScopeCleanup?.(sessionId)
+      // 统一在 scope cleanup 清理 Worker writer-lease（覆盖正常 /close、SIGKILL、abort）。
+      // 非 ENOENT 失败 throw → cleanupScope 聚合 → shutdown/registry.close 向上暴露。
+      cleanStaleLease(messageStorePath, sessionId)
     },
     onUnexpectedExit: (error) => {
       options.registry.failWorkerSession(options.sessionId, error)
-      // Worker 进程已确认退出，但它的 writer 不会 close，writer-lease 文件会残留，
-      // 阻碍后续 session 复用同一 store；清理 stale lease（Worker PID 已不存在）。
-      try {
-        unlinkSync(`${messageStorePath}.writer-lease`)
-      } catch {
-        // lease 已清或不存在
-      }
+      // lease 清理统一在 onScopeCleanup（cleanupScope）做，覆盖此路径。
     },
     onMessageCommitted: (committedThrough) =>
       options.registry.projectWorkerMessages(options.sessionId, committedThrough),
@@ -144,6 +141,7 @@ export async function createPiWorkerRuntimeSession(
         return null
       } finally {
         runtimeWorkerRegistry.unregister(options.sessionId)
+        // lease 清理统一在 onScopeCleanup（supervisor.shutdown → cleanupScope）做。
       }
     }
     return {
@@ -169,6 +167,22 @@ export async function createPiWorkerRuntimeSession(
       runtimeWorkerRegistry.unregister(options.sessionId)
     }
     throw error
+  }
+}
+
+export function cleanStaleLease(messageStorePath: string, sessionId: string): void {
+  // 只把 lease 已清（ENOENT）视为幂等成功；其他 unlink 失败（权限/IO）必须抛出，
+  // 由 cleanupScope 聚合进 shutdown 错误（正常 /close 向上暴露为 registry.close reject；
+  // 异常退出记录为 cleanup failure），不能静默吞。
+  try {
+    unlinkSync(`${messageStorePath}.writer-lease`)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new Error(
+        `failed to clean stale writer-lease for session ${sessionId} at ${messageStorePath}: ${(error as Error).message}`,
+        { cause: error },
+      )
+    }
   }
 }
 

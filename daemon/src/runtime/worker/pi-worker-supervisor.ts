@@ -305,8 +305,11 @@ export class PiWorkerSupervisor {
           await this.options.scope.close()
         } catch (error) {
           errors.push(error)
-        } finally {
+        }
+        try {
           this.options.onScopeCleanup?.(this.options.scope.sessionId)
+        } catch (error) {
+          errors.push(error)
         }
         if (errors.length === 1) throw errors[0]
         if (errors.length > 1) throw new AggregateError(errors, 'Pi worker scope cleanup failed')
