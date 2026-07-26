@@ -207,6 +207,8 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     next_run_at: null,
     stage: null,
     paused_agent_ids: [],
+    executor_agent_id: null,
+    reviewer_agent_id: null,
     ...overrides,
   }
 }
@@ -926,13 +928,17 @@ describe('handleTaskReopen', () => {
       closed_at: Date.now(),
       agent_ids: ['a1', 'a2'],
       paused_agent_ids: ['a3'],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     const reopenedTask = makeTask({
       id: 'repo1_1',
       status: 'open',
       closed_at: null,
       agent_ids: [],
-      paused_agent_ids: [],
+      paused_agent_ids: ['a1', 'a2', 'a3'],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     vi.mocked(getTask).mockReturnValueOnce(closedTask).mockReturnValueOnce(reopenedTask)
     const r = (await handleTaskReopen(makeCtx(), {
@@ -942,7 +948,10 @@ describe('handleTaskReopen', () => {
       author_type: 'agent',
     })) as TaskRow
     expect(r.status).toBe('open')
-    expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'task_reopened' }))
+    expect(handleTaskEventSync).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'task_reopened' }),
+      expect.anything(),
+    )
     // 不应调用 ensureAgentSessionsStarted
     expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
     expect(broadcastTaskUpdated).toHaveBeenCalledWith(
@@ -950,20 +959,24 @@ describe('handleTaskReopen', () => {
     )
   })
 
-  it('reopen 清除所有 agents（active + paused）', async () => {
+  it('reopen 保留成员和职责，将 active 成员全部暂停', async () => {
     const closedTask = makeTask({
       id: 'repo1_1',
       status: 'closed',
       closed_at: Date.now(),
       agent_ids: ['a1', 'a2'],
       paused_agent_ids: ['a3'],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     const reopenedTask = makeTask({
       id: 'repo1_1',
       status: 'open',
       closed_at: null,
       agent_ids: [],
-      paused_agent_ids: [],
+      paused_agent_ids: ['a1', 'a2', 'a3'],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     vi.mocked(getTask).mockReturnValueOnce(closedTask).mockReturnValueOnce(reopenedTask)
 
@@ -975,10 +988,20 @@ describe('handleTaskReopen', () => {
     })) as TaskRow
 
     expect(r.agent_ids).toEqual([])
-    expect(r.paused_agent_ids).toEqual([])
-    // 只有一个 task_reopened 事件，没有额外的 agents_updated
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'task_reopened' }))
+    expect(r.paused_agent_ids).toEqual(['a1', 'a2', 'a3'])
+    expect(r.executor_agent_id).toBe('a1')
+    expect(r.reviewer_agent_id).toBe('a2')
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(2)
+    expect(handleTaskEventSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'agents_updated',
+        changes: [
+          { action: 'pause_agent', agent_id: 'a1', from_status: 'active', to_status: 'paused' },
+          { action: 'pause_agent', agent_id: 'a2', from_status: 'active', to_status: 'paused' },
+        ],
+      }),
+      expect.anything(),
+    )
   })
 
   it('已 open 的任务 reopen 不做任何操作', async () => {
@@ -987,6 +1010,8 @@ describe('handleTaskReopen', () => {
       status: 'open',
       agent_ids: ['a1'],
       paused_agent_ids: [],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a1',
     })
     vi.mocked(getTask).mockReturnValueOnce(openTask)
 
@@ -1067,9 +1092,11 @@ describe('handleTaskUpdateAgents', () => {
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'agents_updated',
-        added: ['a1'],
-        paused: [],
-        removed: [],
+        changes: [
+          { action: 'assign_agent', agent_id: 'a1' },
+          { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'a1' },
+          { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'a1' },
+        ],
       }),
     )
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -1086,11 +1113,15 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       agent_ids: ['a1', 'a2'],
       paused_agent_ids: [],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     const updatedTask = makeTask({
       id: 'repo1_1',
       agent_ids: ['a2'],
       paused_agent_ids: ['a1'],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     vi.mocked(listSessions).mockReturnValue([makeSession()])
@@ -1109,12 +1140,18 @@ describe('handleTaskUpdateAgents', () => {
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'agents_updated',
-        added: [],
-        paused: ['a1'],
-        removed: [],
+        changes: [
+          { action: 'pause_agent', agent_id: 'a1', from_status: 'active', to_status: 'paused' },
+        ],
       }),
     )
-    expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
+    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'repo1_1',
+      ['a2'],
+      { onPrepareErrors: expect.any(Function) },
+    )
     expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'agent_paused' })
     expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
   })
@@ -1124,11 +1161,15 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       agent_ids: ['a1'],
       paused_agent_ids: [],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a1',
     })
     const updatedTask = makeTask({
       id: 'repo1_1',
       agent_ids: ['a2'],
       paused_agent_ids: ['a1'],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     vi.mocked(listSessions).mockReturnValue([makeSession()])
@@ -1149,9 +1190,11 @@ describe('handleTaskUpdateAgents', () => {
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'agents_updated',
-        added: ['a2'],
-        paused: ['a1'],
-        removed: [],
+        changes: [
+          { action: 'assign_agent', agent_id: 'a2' },
+          { action: 'assign_role', role: 'reviewer', from_agent_id: 'a1', to_agent_id: 'a2' },
+          { action: 'pause_agent', agent_id: 'a1', from_status: 'active', to_status: 'paused' },
+        ],
       }),
     )
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -1170,11 +1213,15 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       agent_ids: ['a1'],
       paused_agent_ids: ['a2'],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     const updatedTask = makeTask({
       id: 'repo1_1',
       agent_ids: ['a1', 'a2'],
       paused_agent_ids: [],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     // Return a closed session for the paused agent
@@ -1198,18 +1245,22 @@ describe('handleTaskUpdateAgents', () => {
 
     expect(r.agent_ids).toContain('a2')
     expect(r.paused_agent_ids).not.toContain('a2')
-    // Should emit agents_updated with added (resume)
+    // Should emit canonical resume change
     expect(handleTaskEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'agents_updated',
-        added: ['a2'],
-        paused: [],
-        removed: [],
+        changes: [
+          { action: 'resume_agent', agent_id: 'a2', from_status: 'paused', to_status: 'active' },
+        ],
       }),
     )
-    // Should reopen the closed session (not create new)
-    expect(mockEnsureSessionOpen).toHaveBeenCalledWith(expect.anything(), 's-a2-old')
-    expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
+    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'repo1_1',
+      ['a1', 'a2'],
+      { onPrepareErrors: expect.any(Function) },
+    )
   })
 
   it('add paused agent with only abandoned sessions → creates new session', async () => {
@@ -1217,8 +1268,17 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       agent_ids: ['a1'],
       paused_agent_ids: ['a2'],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
-    vi.mocked(getTask).mockReturnValue(task)
+    const updatedTask = makeTask({
+      id: 'repo1_1',
+      agent_ids: ['a1', 'a2'],
+      paused_agent_ids: [],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
+    })
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     // listSessions 返回 abandoned session → 无法 reopen → fallback 新建
     const abandonedSession = makeSession({
       id: 's-a2-abandoned',
@@ -1239,14 +1299,12 @@ describe('handleTaskUpdateAgents', () => {
       author_type: 'agent',
     })
 
-    // 不应调用 reopen
-    expect(mockEnsureSessionOpen).not.toHaveBeenCalled()
-    // 应调用 ensureAgentSessionsStarted 创建新 session
+    // 应调用 ensureAgentSessionsStarted 收敛 active Session
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
       'repo1_1',
-      ['a2'],
+      ['a1', 'a2'],
       { onPrepareErrors: expect.any(Function) },
     )
   })
@@ -1258,11 +1316,15 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       agent_ids: ['a1'],
       paused_agent_ids: ['a2'],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     const updatedTask = makeTask({
       id: 'repo1_1',
       agent_ids: ['a1', 'a2'],
       paused_agent_ids: [],
+      executor_agent_id: 'a1',
+      reviewer_agent_id: 'a2',
     })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     vi.mocked(listSessions).mockReturnValue([])
@@ -1294,7 +1356,7 @@ describe('handleTaskUpdateAgents', () => {
         author_type: 'agent',
       }),
     ).rejects.toMatchObject({
-      code: 'InvalidParams',
+      code: 'ConflictingAgentChange',
     })
   })
 
@@ -1310,7 +1372,7 @@ describe('handleTaskUpdateAgents', () => {
         author_type: 'agent',
       }),
     ).rejects.toMatchObject({
-      code: 'InvalidParams',
+      code: 'ConflictingAgentChange',
     })
   })
 
@@ -1326,7 +1388,7 @@ describe('handleTaskUpdateAgents', () => {
         author_type: 'agent',
       }),
     ).rejects.toMatchObject({
-      code: 'InvalidParams',
+      code: 'ConflictingAgentChange',
     })
   })
 })
@@ -1438,12 +1500,13 @@ describe('task handlers 透传 author', () => {
       author_task_id: 'test-task-1',
       author_type: 'agent',
     })
-    expect(handleTaskEvent).toHaveBeenCalledWith(
+    expect(handleTaskEventSync).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'task_reopened',
         author_id: 'claude-dev',
         author_type: 'agent',
       }),
+      expect.anything(),
     )
   })
 
@@ -1605,7 +1668,7 @@ describe('handleTaskUpdateStage', () => {
     )
   })
 
-  it('mentioned_agent_ids 嵌入 stage_changed 事件的 add_agents 字段', async () => {
+  it('mentioned_agent_ids 写入独立的 agents_updated 事件', async () => {
     const taskInitial = makeTask({ stage: null, agent_ids: [] })
     const taskAfterStage = makeTask({ stage: 'deploy', agent_ids: [] })
     const taskAfterAgents = makeTask({
@@ -1634,12 +1697,16 @@ describe('handleTaskUpdateStage', () => {
       author_type: 'human',
     })
 
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(
+    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
+    expect(handleTaskEvent).toHaveBeenNthCalledWith(
+      1,
       expect.objectContaining({
         type: 'stage_changed',
-        add_agents: ['deploy-agent', 'monitor-agent'],
       }),
+    )
+    expect(handleTaskEvent).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ type: 'agents_updated' }),
     )
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
       expect.anything(),
@@ -1685,17 +1752,13 @@ describe('handleTaskUpdateStage', () => {
       author_type: 'human',
     })
 
-    // add_agents 只包含未分配的 agent
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'stage_changed',
-        add_agents: ['monitor-agent'],
-      }),
+    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
+    expect(handleTaskEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'agents_updated' }),
     )
   })
 
-  it('auto_comment + mentioned_agent_ids 同时触发 → 合并为一个 stage_changed 事件', async () => {
+  it('auto_comment 与 mentioned_agent_ids 分别写 stage 与成员事件', async () => {
     const taskInitial = makeTask({ stage: null, agent_ids: [] })
     const taskAfterStage = makeTask({ stage: 'qa', agent_ids: [] })
     const taskAfterAgents = makeTask({ stage: 'qa', agent_ids: ['qa-agent'] })
@@ -1721,13 +1784,12 @@ describe('handleTaskUpdateStage', () => {
       author_type: 'human',
     })
 
-    // 合并为 1 个事件: stage_changed (含 content + add_agents)
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(
+    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
+    expect(handleTaskEvent).toHaveBeenNthCalledWith(
+      1,
       expect.objectContaining({
         type: 'stage_changed',
         content: '进入 QA 阶段',
-        add_agents: ['qa-agent'],
       }),
     )
   })
@@ -1778,12 +1840,9 @@ describe('handleTaskUpdateStage', () => {
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('忽略不存在的 Agent: "ghost-agent"'),
     )
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'stage_changed',
-        add_agents: ['deploy-agent'],
-      }),
+    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
+    expect(handleTaskEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'agents_updated' }),
     )
     expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
       expect.anything(),

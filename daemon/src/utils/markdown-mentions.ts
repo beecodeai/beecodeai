@@ -17,6 +17,11 @@ export interface MentionedAgents {
   agent_ids: string[]
 }
 
+export interface AgentMention {
+  agent_id: string
+  role: 'executor' | 'reviewer' | null
+}
+
 export interface MentionedTasks {
   task_ids: string[]
 }
@@ -79,6 +84,30 @@ export function extractMentionedAgentIds(content: string): string[] {
   return extractMentions(content).agent_ids.filter((id) => !EXCLUDED_MENTION_AGENT_IDS.has(id))
 }
 
+/** Extracts agent mentions in Markdown order, retaining validated role intent from the URL query. */
+export function extractAgentMentions(content: string): AgentMention[] {
+  if (!content) return []
+  const mentions: AgentMention[] = []
+  walkTokens(lexer(content), (token) => {
+    if (token.type !== 'link' || !token.href) return
+    let url: URL
+    try {
+      url = new URL(token.href)
+    } catch {
+      return
+    }
+    if (url.protocol !== 'mention:' || url.hostname !== 'agent') return
+    const agentId = decodeURIComponent(url.pathname.slice(1))
+    if (!agentId || EXCLUDED_MENTION_AGENT_IDS.has(agentId)) return
+    const role = url.searchParams.get('role')
+    mentions.push({
+      agent_id: agentId,
+      role: role === 'executor' || role === 'reviewer' ? role : null,
+    })
+  })
+  return mentions
+}
+
 /**
  * 仅提取 task IDs（便捷方法）
  */
@@ -108,16 +137,16 @@ export function extractMentionedRepoIds(content: string): string[] {
 function parseMentionUrl(
   href: string,
 ): { kind: 'agent' | 'task' | 'credential' | 'repo'; id: string } | null {
-  if (!href.startsWith('mention://')) return null
-
-  const rest = href.slice('mention://'.length)
-  const slashIdx = rest.indexOf('/')
-  if (slashIdx <= 0) return null
-
-  const kind = rest.slice(0, slashIdx)
-  const id = rest.slice(slashIdx + 1)
-
-  if (!id) return null
+  let url: URL
+  try {
+    url = new URL(href)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'mention:') return null
+  const kind = url.hostname
+  const id = decodeURIComponent(url.pathname.slice(1))
+  if (!kind || !id) return null
 
   if (kind === 'agent') return { kind: 'agent', id }
   if (kind === 'task') return { kind: 'task', id }

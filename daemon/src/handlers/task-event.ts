@@ -61,12 +61,24 @@ export function handleTaskEventSync(
       newTitle: event.type === 'task_created' ? event.title : null,
       agentsAdded:
         event.type === 'agents_updated'
-          ? JSON.stringify(event.added)
+          ? 'changes' in event
+            ? null
+            : JSON.stringify(event.added)
           : event.type === 'stage_changed' && event.add_agents
             ? JSON.stringify(event.add_agents)
             : null,
-      agentsPaused: event.type === 'agents_updated' ? JSON.stringify(event.paused) : null,
-      agentsRemoved: event.type === 'agents_updated' ? JSON.stringify(event.removed) : null,
+      agentsPaused:
+        event.type === 'agents_updated' && !('changes' in event)
+          ? JSON.stringify(event.paused)
+          : null,
+      agentsRemoved:
+        event.type === 'agents_updated' && !('changes' in event)
+          ? JSON.stringify(event.removed)
+          : null,
+      changesJson:
+        event.type === 'agents_updated' && 'changes' in event
+          ? JSON.stringify(event.changes)
+          : null,
       relatedTaskId: 'related_task_id' in event ? event.related_task_id : null,
       oldStage: event.type === 'stage_changed' ? event.old_stage : null,
       newStage: event.type === 'stage_changed' ? event.new_stage : null,
@@ -102,7 +114,10 @@ export async function handleTaskEvent(
   opts?: { skipReopen?: boolean },
 ): Promise<TaskEvent> {
   const createsAgentWorkdir =
-    (event.type === 'agents_updated' && event.added.length > 0) ||
+    (event.type === 'agents_updated' &&
+      ('changes' in event
+        ? event.changes.some((change) => change.action === 'assign_agent')
+        : event.added.length > 0)) ||
     (event.type === 'stage_changed' && (event.add_agents?.length ?? 0) > 0)
   if (createsAgentWorkdir) {
     await assertTaskStorageCanCreate(getDatabase(), event.task_id)

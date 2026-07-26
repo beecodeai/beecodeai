@@ -243,7 +243,10 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent-a'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'assign_agent',
+        agent_id: 'agent-a',
+      })
 
       // Should call ensureAgentSessionsStarted
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -295,7 +298,10 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent2'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'assign_agent',
+        agent_id: 'agent2',
+      })
 
       // Should start agent2
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -326,7 +332,12 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent-a'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'resume_agent',
+        agent_id: 'agent-a',
+        from_status: 'paused',
+        to_status: 'active',
+      })
 
       // listSessions returns [] → closedSessions is empty → fallback to ensureAgentSessionsStarted
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -410,7 +421,10 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent-a'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'assign_agent',
+        agent_id: 'agent-a',
+      })
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
         ctx.registry,
         expect.anything(),
@@ -498,7 +512,10 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent-real'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'assign_agent',
+        agent_id: 'agent-real',
+      })
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
         ctx.registry,
         expect.anything(),
@@ -536,9 +553,14 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          added: ['agent-paused'],
-          paused: [],
-          removed: [],
+          changes: [
+            {
+              action: 'resume_agent',
+              agent_id: 'agent-paused',
+              from_status: 'paused',
+              to_status: 'active',
+            },
+          ],
         }),
       )
       // Should reopen the closed session
@@ -589,9 +611,7 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          added: ['agent-new'],
-          paused: [],
-          removed: [],
+          changes: expect.arrayContaining([{ action: 'assign_agent', agent_id: 'agent-new' }]),
         }),
       )
       expect(ensureAgentSessionsStarted).toHaveBeenCalled()
@@ -615,9 +635,7 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          added: ['agent-new'],
-          paused: [],
-          removed: [],
+          changes: expect.arrayContaining([{ action: 'assign_agent', agent_id: 'agent-new' }]),
         }),
       )
       expect(ensureAgentSessionsStarted).toHaveBeenCalled()

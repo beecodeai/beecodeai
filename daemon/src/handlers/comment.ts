@@ -32,8 +32,10 @@ import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
 import { ensureSessionOpen } from '../services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../services/session-service'
 import { writeSystemComment } from '../services/system-comment'
+import { type PlannedAgentUpdate, planAgentChanges } from '../services/task-agent-changes'
 import { filterExistingAgents } from '../utils/agent-validators'
 import {
+  extractAgentMentions,
   extractMentionedAgentIds,
   extractMentionedCredentialIds,
   extractMentionedRepoIds,
@@ -79,6 +81,19 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
 
   // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
   const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
+  const roleMentions = extractAgentMentions(params.content).filter(
+    (mention) => mention.role !== null,
+  )
+  if (roleMentions.length > 0 && params.author_type !== 'human') {
+    throw new RpcError('PermissionDenied', '只有 Boss 可以指定职责')
+  }
+  const mentionedRoles = new Set<string>()
+  for (const mention of roleMentions) {
+    if (mentionedRoles.has(mention.role!)) {
+      throw new RpcError('InvalidParams', `DuplicateRoleMention: ${mention.role}`)
+    }
+    mentionedRoles.add(mention.role!)
+  }
   const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds, 'comment')
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
   const mentionedCredentialIds = extractMentionedCredentialIds(params.content)
@@ -182,9 +197,35 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       }
     }
 
-    // 分配新 agent + Boss 唤醒待命 agent：合并为 agents_updated.added
     const allAdded = [...agentsToAdd, ...agentsToResume]
-    if (allAdded.length > 0) {
+    if (allAdded.length > 0 || roleMentions.length > 0) {
+      const requested = [
+        ...agentsToAdd.map((agent_id) => ({ action: 'assign_agent' as const, agent_id })),
+        ...agentsToResume.map((agent_id) => ({ action: 'resume_agent' as const, agent_id })),
+        ...roleMentions.map((mention) => ({
+          action: 'assign_role' as const,
+          role: mention.role!,
+          to_agent_id: mention.agent_id,
+        })),
+      ]
+      let plan: PlannedAgentUpdate
+      try {
+        plan = planAgentChanges(task, requested)
+      } catch (error) {
+        throw new RpcError('InvalidParams', error instanceof Error ? error.message : String(error))
+      }
+      if (plan.changes.length === 0)
+        return {
+          id: mainEventId,
+          repo_id: task.repo_id,
+          task_id: params.task_id,
+          author_id: params.author_id ?? null,
+          author_type: params.author_type,
+          author_task_id: params.author_task_id ?? null,
+          content: params.content,
+          created_at: createdAt,
+          ...(params.stage ? { old_stage: task.stage, new_stage: params.stage } : {}),
+        }
       const agentsEvent: TaskEvent = {
         id: 0,
         task_id: params.task_id,
@@ -193,9 +234,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         author_type: params.author_type,
         author_task_id: params.author_task_id ?? null,
         created_at: createdAt,
-        added: allAdded,
-        paused: [],
-        removed: [],
+        changes: plan.changes,
       }
       await handleTaskEvent(agentsEvent)
 

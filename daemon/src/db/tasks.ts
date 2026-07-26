@@ -32,6 +32,10 @@ export interface TaskRow {
   stage: string | null
   /** 暂停的 agent ID 列表。与 agent_ids 互斥 */
   paused_agent_ids: string[]
+  /** 当前执行职责持有人；null 仅表示 Task 没有成员 */
+  executor_agent_id: string | null
+  /** 当前审查职责持有人；null 仅表示 Task 没有成员 */
+  reviewer_agent_id: string | null
   /** 任务引用的 credential ID 列表（从 markdown mention 解析投影，去重） */
   credential_ids: string[]
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
@@ -59,6 +63,8 @@ type TaskDbRow = {
   nextRunAt: number | null
   stage: string | null
   pausedAgentIds: string
+  executorAgentId: string | null
+  reviewerAgentId: string | null
   credentialIds: string
   referencedRepoIds: string
 }
@@ -85,6 +91,8 @@ function toTaskRow(row: TaskDbRow): TaskRow {
     next_run_at: row.nextRunAt ?? null,
     stage: row.stage ?? null,
     paused_agent_ids: parseJsonArray(row.pausedAgentIds),
+    executor_agent_id: row.executorAgentId ?? null,
+    reviewer_agent_id: row.reviewerAgentId ?? null,
     credential_ids: parseJsonArray(row.credentialIds),
     referenced_repo_ids: parseJsonArray(row.referencedRepoIds),
   }
@@ -194,6 +202,8 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
         nextRunAt: data.next_run_at ?? null,
         stage: null,
         pausedAgentIds: '[]',
+        executorAgentId: null,
+        reviewerAgentId: null,
         credentialIds: JSON.stringify(credentialIds),
         referencedRepoIds: JSON.stringify(referencedRepoIds),
       })

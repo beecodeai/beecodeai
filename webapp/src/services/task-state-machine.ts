@@ -62,6 +62,8 @@ export function createInitialTaskConfig(): TaskConfig {
     status: 'open',
     agentIds: [],
     pausedAgentIds: [],
+    executorAgentId: null,
+    reviewerAgentId: null,
     stage: null,
     lastEventId: null,
     parentId: null,
@@ -94,6 +96,7 @@ function handleTaskCreated(event: TaskEvent, task: TaskConfig): TaskConfig {
 
 function handleAgentsUpdated(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as AgentsUpdatedEvent
+  if ('changes' in e) return applyAgentChanges(e, task)
   const agentIds = [...task.agentIds]
   const pausedIds = [...(task.pausedAgentIds ?? [])]
   const added = Array.isArray(e.added) ? e.added : []
@@ -174,8 +177,48 @@ function handleTaskReopened(event: TaskEvent, task: TaskConfig): TaskConfig {
     ...task,
     status: 'open',
     closedAt: null,
-    agentIds: [],
-    pausedAgentIds: [],
+    updatedAt: event.created_at,
+    lastEventId: event.id,
+  }
+}
+
+function applyAgentChanges(
+  event: Extract<AgentsUpdatedEvent, { changes: unknown }>,
+  task: TaskConfig,
+): TaskConfig {
+  const agentIds = [...task.agentIds]
+  const pausedAgentIds = [...task.pausedAgentIds]
+  let executorAgentId = task.executorAgentId
+  let reviewerAgentId = task.reviewerAgentId
+
+  for (const change of event.changes) {
+    const activeIndex = 'agent_id' in change ? agentIds.indexOf(change.agent_id) : -1
+    const pausedIndex = 'agent_id' in change ? pausedAgentIds.indexOf(change.agent_id) : -1
+    if (change.action === 'assign_agent') agentIds.push(change.agent_id)
+    if (change.action === 'pause_agent') {
+      agentIds.splice(activeIndex, 1)
+      pausedAgentIds.push(change.agent_id)
+    }
+    if (change.action === 'resume_agent') {
+      pausedAgentIds.splice(pausedIndex, 1)
+      agentIds.push(change.agent_id)
+    }
+    if (change.action === 'remove_agent') {
+      if (activeIndex !== -1) agentIds.splice(activeIndex, 1)
+      if (pausedIndex !== -1) pausedAgentIds.splice(pausedIndex, 1)
+    }
+    if (change.action === 'assign_role') {
+      if (change.role === 'executor') executorAgentId = change.to_agent_id
+      else reviewerAgentId = change.to_agent_id
+    }
+  }
+
+  return {
+    ...task,
+    agentIds,
+    pausedAgentIds,
+    executorAgentId,
+    reviewerAgentId,
     updatedAt: event.created_at,
     lastEventId: event.id,
   }

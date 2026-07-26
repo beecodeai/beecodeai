@@ -29,6 +29,7 @@ import type { SessionRegistry } from '../session/registry'
 import { advanceAndCalcNext } from './recurring-rule'
 import { ensureAgentSessionsStarted } from './session-service'
 import { writeSystemComment } from './system-comment'
+import { planAgentChanges } from './task-agent-changes'
 import { assertTaskStorageCanCreate } from './task-storage-capacity'
 
 /**
@@ -159,19 +160,27 @@ function triggerInTransaction(
   }
   handleTaskEventSync(triggeredEvent, db)
 
-  const agentsEvent: TaskEvent = {
-    id: 0,
-    task_id: taskId,
-    type: 'agents_updated',
-    author_id: authorId,
-    author_type: authorType,
-    author_task_id: authorTaskId ?? null,
-    created_at: now + 1,
-    added: task.recurring_agent_ids,
-    paused: [],
-    removed: task.agent_ids,
+  const plan = planAgentChanges(
+    task,
+    task.recurring_agent_ids.map((agent_id) =>
+      task.paused_agent_ids.includes(agent_id)
+        ? { action: 'resume_agent' as const, agent_id }
+        : { action: 'assign_agent' as const, agent_id },
+    ),
+  )
+  if (plan.changes.length > 0) {
+    const agentsEvent: TaskEvent = {
+      id: 0,
+      task_id: taskId,
+      type: 'agents_updated',
+      author_id: authorId,
+      author_type: authorType,
+      author_task_id: authorTaskId ?? null,
+      created_at: now + 1,
+      changes: plan.changes,
+    }
+    handleTaskEventSync(agentsEvent, db)
   }
-  handleTaskEventSync(agentsEvent, db)
 
   // 推进 dtstart + 更新 next_run_at + last_triggered_at
   advanceNextRunAtInTx(db, task, now)

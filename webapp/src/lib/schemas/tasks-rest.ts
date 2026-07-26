@@ -12,6 +12,8 @@ export interface TaskResponse {
   agent_ids: string[]
   /** 暂停（待命）的 agent ID 列表，与 agent_ids 互斥 */
   paused_agent_ids?: string[]
+  executor_agent_id?: string | null
+  reviewer_agent_id?: string | null
   stage: string | null
   last_event_id: number | null
   parent_id?: string | null

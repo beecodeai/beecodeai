@@ -43,14 +43,17 @@ function formatEventText(
     }
     case 'agents_updated': {
       const parts: string[] = []
-      if (event.added.length > 0) {
-        parts.push(`分配了 Agent: ${event.added.map(getAgentName).join(', ')}`)
+      const added = event.added ?? []
+      const paused = event.paused ?? []
+      const removed = event.removed ?? []
+      if (added.length > 0) {
+        parts.push(`分配了 Agent: ${added.map(getAgentName).join(', ')}`)
       }
-      if (event.paused.length > 0) {
-        parts.push(`${event.paused.map(getAgentName).join(', ')} 待命`)
+      if (paused.length > 0) {
+        parts.push(`${paused.map(getAgentName).join(', ')} 待命`)
       }
-      if (event.removed.length > 0) {
-        parts.push(`移除了 Agent: ${event.removed.map(getAgentName).join(', ')}`)
+      if (removed.length > 0) {
+        parts.push(`移除了 Agent: ${removed.map(getAgentName).join(', ')}`)
       }
       return parts.join('；')
     }

@@ -30,7 +30,9 @@ export interface TaskCreatedEvent {
   repo_id: string
 }
 
-export interface AgentsUpdatedEvent {
+import type { AppliedTaskAgentChange } from '../services/task-agent-changes'
+
+export interface NewAgentsUpdatedEvent {
   id: number
   task_id: string
   type: 'agents_updated'
@@ -38,11 +40,25 @@ export interface AgentsUpdatedEvent {
   author_type: 'human' | 'agent' | 'system'
   author_task_id: string | null
   created_at: number
-  // 操作数
+  /** 新事件的唯一成员/职责事实。 */
+  changes: AppliedTaskAgentChange[]
+}
+
+/** 仅用于读取和 replay 旧数据库行；新代码不得写入这些数组。 */
+export interface LegacyAgentsUpdatedEvent {
+  id: number
+  task_id: string
+  type: 'agents_updated'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  author_task_id: string | null
+  created_at: number
   added: string[] // 加入 active（新增分配 / 恢复待命）
   paused: string[] // 待命（active → paused）
   removed: string[] // 彻底取消分配（active/paused → 未分配）
 }
+
+export type AgentsUpdatedEvent = NewAgentsUpdatedEvent | LegacyAgentsUpdatedEvent
 
 export interface TaskClosedEvent {
   id: number

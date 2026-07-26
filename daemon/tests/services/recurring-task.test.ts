@@ -137,7 +137,7 @@ describe('triggerRecurringTask — 前置检查', () => {
 })
 
 describe('triggerRecurringTask — 空闲场景（真触发）', () => {
-  it('写 task_triggered + agents_updated 事件（重置 agent_ids）', async () => {
+  it('写 task_triggered + agents_updated 事件且保留当前成员', async () => {
     // 即使 agent_ids 非空，只要无 running session 就应写事件
     vi.mocked(getTask).mockReturnValue(makeTask({ agent_ids: ['old-agent'] }))
     await triggerRecurringTask(makeCtx(), 'repo1_1', 'boss', 'human')
@@ -148,11 +148,18 @@ describe('triggerRecurringTask — 空闲场景（真触发）', () => {
     expect(eventTypes).toContain('task_triggered')
     expect(eventTypes).toContain('agents_updated')
 
-    // agents_updated 应包含 removed（清理旧 agent）+ added（新 agent）
+    // agents_updated 只确保 recurring 成员，不得移除当前成员或职责持有人
     const agentsCall = vi.mocked(handleTaskEventSync).mock.calls[1][0]
     expect(agentsCall.type).toBe('agents_updated')
-    expect(agentsCall.removed).toEqual(['old-agent'])
-    expect(agentsCall.added).toEqual(['agent-1'])
+    expect(agentsCall.changes).toEqual([
+      { action: 'assign_agent', agent_id: 'agent-1' },
+      {
+        action: 'assign_role',
+        role: 'reviewer',
+        from_agent_id: 'old-agent',
+        to_agent_id: 'agent-1',
+      },
+    ])
   })
 
   it('异步启动 agent（ensureAgentSessionsStarted）', async () => {
