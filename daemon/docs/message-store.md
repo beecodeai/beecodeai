@@ -8,8 +8,8 @@ ordering source for both history and realtime delivery.
 `SessionMessageWriter` is the only append entry point. It owns a process-visible
 `<dbPath>.writer-lease`; a second writer fails while its owner is alive. The
 lease records Linux boot id, PID, process start time, and an owner token, so a
-crashed process can be distinguished from PID reuse. Stale recovery is
-serialized and re-checks ownership while holding its recovery lock.
+crashed process can be distinguished from PID reuse. A stale lease is removed
+only after that identity check; a concurrent handoff attempt fails closed.
 
 `SessionMessageReader` opens SQLite with `readonly: true` and `fileMustExist`.
 It never creates directories, tables, migrations, or PRAGMA state. Projectors,

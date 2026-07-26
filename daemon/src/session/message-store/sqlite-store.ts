@@ -264,21 +264,16 @@ export class SessionMessageWriter {
       }
     }
 
-    this.withRecoveryLock(() => {
-      try {
-        this.createLease()
-        return
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      }
-
-      const lease = this.readLease()
-      if (!this.isStaleLease(lease)) {
-        throw new Error(`message writer lease is held: ${this.leasePath}`)
-      }
-      unlinkSync(this.leasePath)
+    const lease = this.readLease()
+    if (!this.isStaleLease(lease)) {
+      throw new Error(`message writer lease is held: ${this.leasePath}`)
+    }
+    unlinkSync(this.leasePath)
+    try {
       this.createLease()
-    })
+    } catch (error) {
+      throw new Error(`message writer lease handoff raced: ${this.leasePath}`, { cause: error })
+    }
   }
 
   private createLease(): void {
@@ -288,25 +283,6 @@ export class SessionMessageWriter {
       writeFileSync(fd, JSON.stringify(this.leasePayload()))
     } finally {
       if (fd !== undefined) closeSync(fd)
-    }
-  }
-
-  /** Serializes stale recovery; writer creation itself remains protected by O_EXCL. */
-  private withRecoveryLock(action: () => void): void {
-    const lock = new Database(`${this.leasePath}.recovery-lock`)
-    try {
-      lock.exec('BEGIN EXCLUSIVE')
-      action()
-      lock.exec('COMMIT')
-    } catch (error) {
-      try {
-        lock.exec('ROLLBACK')
-      } catch {
-        // No transaction was opened, or SQLite already rolled it back.
-      }
-      throw error
-    } finally {
-      lock.close()
     }
   }
 
