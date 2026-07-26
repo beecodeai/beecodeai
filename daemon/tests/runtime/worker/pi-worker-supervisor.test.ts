@@ -360,4 +360,31 @@ describe('PiWorkerSupervisor', () => {
     expect(scope.attachPid).not.toHaveBeenCalled()
     expect(child.kill).toHaveBeenCalledWith('SIGKILL')
   })
+
+  it('rejects when the worker never reports ready before readyTimeoutMs', async () => {
+    const child = new FakeChild()
+    const scope = {
+      sessionId: 's1',
+      attachPid: vi.fn().mockResolvedValue(undefined),
+      kill: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+    }
+    const supervisor = new PiWorkerSupervisor({
+      scope,
+      spawn: () => child,
+      readyTimeoutMs: 30,
+    })
+
+    await expect(supervisor.startWhenReady(async () => 'never')).rejects.toThrow(
+      'worker ready timed out for session s1',
+    )
+
+    // ready 超时后 child 已 spawn+attach；调用方（pi-worker-runtime catch）负责 shutdown 清理。
+    await supervisor.shutdown(async () => undefined).catch(() => undefined)
+
+    // performShutdown 先发 SIGTERM；FakeChild.kill 立即 emit exit，无需升级到 SIGKILL。
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(scope.kill).toHaveBeenCalledOnce()
+    expect(scope.close).toHaveBeenCalledOnce()
+  })
 })
