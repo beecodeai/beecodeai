@@ -7,24 +7,13 @@
  * Pi CLI: node_modules/@earendil-works/pi-coding-agent/dist/cli.js --mode rpc
  */
 
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { RuntimeCapabilities } from '../../resources/interface'
-import { parseModelWithContextWindow } from '../../services/model-utils'
 import { buildRuntimeEnv } from '../../services/runtime-env'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import { taskSessionsDir } from '../../services/task-paths'
 import type { IRuntime, IRuntimeSession, RuntimeSessionOptions } from '../interface'
+import { getPiCliPath, piSessionDir, type ResolvedPiModel, resolvePiModel } from './config'
 import { buildImageReadGuardExtension } from './hooks'
 import { PiRuntimeSession } from './PiRuntimeSession'
-
-// ─── Pi CLI 路径 ────────────────────────────────────────────────────
-
-function getPiCliPath(): string {
-  const currentDir = dirname(fileURLToPath(import.meta.url))
-  const daemonRoot = join(currentDir, '..', '..', '..')
-  return join(daemonRoot, 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'cli.js')
-}
 
 // ─── RpcClient 类型（动态 import，CJS 兼容） ─────────────────────────
 
@@ -47,12 +36,6 @@ const PI_CAPABILITIES: RuntimeCapabilities = {
 }
 
 // ─── 模型解析 ────────────────────────────────────────────────────────
-
-interface ResolvedPiModel {
-  provider: string
-  modelId: string
-  extraEnv: Record<string, string>
-}
 
 // ─── PiRuntime ───────────────────────────────────────────────────────
 
@@ -132,23 +115,6 @@ export class PiRuntime implements IRuntime {
         `pid=${pid}, workdir=${opts.workdir}`,
     )
 
-    // attachPid（fail-closed）
-    if (opts.resourceScope) {
-      try {
-        await opts.resourceScope.attachPid(pid)
-        console.log(`[pi:runtime] attached pid=${pid} to session cgroup`)
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        console.error(`[pi:runtime] attachPid failed for pid=${pid}: ${msg}`)
-        try {
-          await rpcClient.stop()
-        } catch {
-          /* best-effort */
-        }
-        throw new Error(`PiRuntime: attachPid failed for pid=${pid}: ${msg}`)
-      }
-    }
-
     const sessionModelInfo = { provider: modelInfo.provider, modelId: modelInfo.modelId }
     return new PiRuntimeSession(
       opts.sessionId,
@@ -168,48 +134,6 @@ export class PiRuntime implements IRuntime {
   }
 
   private resolveModel(env: Record<string, string>): ResolvedPiModel {
-    const isDeepseekModel = (id: string) => id.toLowerCase().includes('deepseek')
-
-    // ANTHROPIC_AUTH_TOKEN — deepseek 模型 → Pi deepseek provider
-    if (env.ANTHROPIC_AUTH_TOKEN) {
-      const modelRaw = env.ANTHROPIC_MODEL
-      if (!modelRaw) throw new Error('ANTHROPIC_AUTH_TOKEN is set but ANTHROPIC_MODEL is missing')
-      if (!env.ANTHROPIC_BASE_URL?.trim()) throw new Error('ANTHROPIC_BASE_URL is required')
-      const parsed = parseModelWithContextWindow(modelRaw)
-      const modelId = parsed?.clean ?? modelRaw
-      if (isDeepseekModel(modelId)) {
-        const extraEnv: Record<string, string> = { DEEPSEEK_API_KEY: env.ANTHROPIC_AUTH_TOKEN }
-        if (env.ANTHROPIC_BASE_URL) extraEnv.DEEPSEEK_BASE_URL = env.ANTHROPIC_BASE_URL
-        return { provider: 'deepseek', modelId, extraEnv }
-      }
-      const extraEnv: Record<string, string> = { ANTHROPIC_API_KEY: env.ANTHROPIC_AUTH_TOKEN }
-      if (env.ANTHROPIC_BASE_URL) extraEnv.ANTHROPIC_BASE_URL = env.ANTHROPIC_BASE_URL
-      return { provider: 'anthropic', modelId, extraEnv }
-    }
-
-    // OPENAI_API_KEY — deepseek 模型 → Pi deepseek provider
-    if (env.OPENAI_API_KEY) {
-      const modelRaw = env.OPENAI_MODEL
-      if (!modelRaw) throw new Error('OPENAI_API_KEY is set but OPENAI_MODEL is missing')
-      if (!env.OPENAI_BASE_URL?.trim()) throw new Error('OPENAI_BASE_URL is required')
-      const parsed = parseModelWithContextWindow(modelRaw)
-      const modelId = parsed?.clean ?? modelRaw
-      if (isDeepseekModel(modelId)) {
-        const extraEnv: Record<string, string> = { DEEPSEEK_API_KEY: env.OPENAI_API_KEY }
-        if (env.OPENAI_BASE_URL) extraEnv.DEEPSEEK_BASE_URL = env.OPENAI_BASE_URL
-        return { provider: 'deepseek', modelId, extraEnv }
-      }
-      const extraEnv: Record<string, string> = { OPENAI_API_KEY: env.OPENAI_API_KEY }
-      if (env.OPENAI_BASE_URL) extraEnv.OPENAI_BASE_URL = env.OPENAI_BASE_URL
-      return { provider: 'openai', modelId, extraEnv }
-    }
-
-    throw new Error(
-      'No supported provider API key found. Set ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY',
-    )
+    return resolvePiModel(env)
   }
-}
-
-function piSessionDir(taskId: string): string {
-  return `${taskSessionsDir(taskId)}/pi`
 }

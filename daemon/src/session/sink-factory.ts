@@ -43,7 +43,7 @@ export function createLongLivedSession(
 }
 
 /** createBufferSink 的清理回调参数 */
-interface BufferSinkCleanup {
+export interface BufferSinkCleanup {
   entries: Map<string, SessionEntry>
   buffers: { remove(sessionId: string): void }
   clearIdleTimer: (sessionId: string) => void
@@ -137,6 +137,26 @@ function createProjectionEffects(
   }
 }
 
+/** Attach the daemon's readonly projection side for either local or Worker-owned writers. */
+export function attachMessageProjection(
+  entry: SessionEntry,
+  cleanup: BufferSinkCleanup,
+): MessageProjector {
+  const reader = entry.messageReader
+  if (!reader) throw new Error(`session ${entry.sessionId} has no message reader`)
+  const projector = new MessageProjector({
+    store: reader,
+    effects: createProjectionEffects(entry, cleanup),
+    observedThrough: reader.maxSeq(),
+  })
+  entry.projector = projector
+  entry.messageReconciler = new SessionMessageReconciler(projector, 1_000, (error) => {
+    cleanup.onMessageStoreError?.(entry, error)
+  })
+  entry.messageReconciler.start()
+  return projector
+}
+
 /**
  * 创建 session 的 TurnSink：RuntimeOutput → store 事务 → 广播 normalized。
  *
@@ -176,16 +196,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
       },
     }
   }
-  const projector = new MessageProjector({
-    store: reader,
-    effects: createProjectionEffects(entry, cleanup),
-    observedThrough: reader.maxSeq(),
-  })
-  entry.projector = projector
-  entry.messageReconciler = new SessionMessageReconciler(projector, 1_000, (error) => {
-    cleanup.onMessageStoreError?.(entry, error)
-  })
-  entry.messageReconciler.start()
+  const projector = attachMessageProjection(entry, cleanup)
 
   return {
     onRuntimeOutput: (output) => {

@@ -16,10 +16,11 @@ import { IdleTimerManager } from './idle-timer'
 import { serializeRawForStore } from './message-store/schema'
 import { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
-import { createBufferSink, createLongLivedSession } from './sink-factory'
+import { attachMessageProjection, createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
   OpenSessionArgs,
+  OpenWorkerSessionArgs,
   SessionCloseCause,
   SessionCloseInfo,
   SessionEntry,
@@ -124,6 +125,22 @@ export class SessionRegistry {
     return turnQueue
   }
 
+  /** Remove an opening placeholder after runtime creation failed before an active handle existed. */
+  discardOpeningSession(sessionId: string): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry) return
+    if (entry.status !== 'preparing' && entry.status !== 'opening') {
+      throw new RpcError('InvalidParams', `Session ${sessionId} is already active`)
+    }
+    this.idleTimers.cancel(sessionId)
+    this.cancelPromptDriver(sessionId)
+    entry.turnQueue?.close()
+    this.releaseMessageResources(entry)
+    entry.buffer.markCompleted()
+    this.entries.delete(sessionId)
+    this.buffers.remove(sessionId)
+  }
+
   /** 创建并启动一个新 session（复用占位 entry 或新建）。 */
   openSession(args: OpenSessionArgs): SessionEntry {
     const existing = this.entries.get(args.sessionId)
@@ -166,6 +183,106 @@ export class SessionRegistry {
     this.entries.set(args.sessionId, entry)
     this.attachTurnQueue(args.sessionId, args.initialEvents ?? [])
     return this.startSession(entry, args)
+  }
+
+  /** Open a Pi session whose sole message writer lives in the managed Worker process. */
+  openWorkerSession(args: OpenWorkerSessionArgs): SessionEntry {
+    const entry = this.entries.get(args.sessionId)
+    if (!entry) {
+      throw new RpcError('SessionNotFound', `Session not found: ${args.sessionId}`)
+    }
+    if (entry.status !== 'preparing' && entry.status !== 'opening') {
+      throw new RpcError('InvalidParams', `Session already active: ${args.sessionId}`)
+    }
+    if (!entry.turnQueue) {
+      throw new RpcError(
+        'InvalidParams',
+        `Session ${entry.sessionId} turnQueue not attached (call attachTurnQueue first)`,
+      )
+    }
+    if (entry.messageWriter || entry.messageReader || entry.projector) {
+      throw new RpcError(
+        'InvalidParams',
+        `Session ${entry.sessionId} message resources already open`,
+      )
+    }
+
+    entry.agentId = args.agentId ?? ''
+    entry.taskId = args.taskId ?? ''
+    entry.runtimeType = args.runtimeType
+    entry.session = args.runtimeSession
+    entry.messageStorePath = args.messageStorePath
+    try {
+      entry.messageReader = new SessionMessageReader(entry.sessionId, args.messageStorePath)
+      attachMessageProjection(entry, this.makeSinkCleanup())
+    } catch (error) {
+      try {
+        entry.messageReader?.close()
+      } finally {
+        entry.messageReader = undefined
+        entry.messageStorePath = undefined
+      }
+      throw error
+    }
+    entry.status = 'idle'
+    this.scheduleIdleCheck(entry.sessionId)
+    this.onStatusChange?.(entry.sessionId, entry.status)
+    return entry
+  }
+
+  /** Project a committed Worker watermark through the daemon's readonly reader. */
+  projectWorkerMessages(sessionId: string, committedThrough: number): void {
+    const entry = this.requireEntry(sessionId)
+    if (entry.runtimeType !== 'pi' || !entry.projector || entry.messageWriter) {
+      throw new RpcError('InvalidParams', `Session ${sessionId} is not a Pi Worker session`)
+    }
+    try {
+      entry.projector.projectThrough(committedThrough)
+    } catch (error) {
+      this.failProjection(entry, error)
+      throw error
+    }
+  }
+
+  /** Reconcile every durable row before exposing an unexpected managed Worker death. */
+  failWorkerSession(sessionId: string, error: unknown): void {
+    const message = this.releaseFailedWorkerSession(sessionId, error)
+    if (message !== undefined) {
+      this.onSessionDead?.(sessionId, { code: 'PI_WORKER_EXITED', message })
+    }
+  }
+
+  private releaseFailedWorkerSession(sessionId: string, error: unknown): string | undefined {
+    const entry = this.entries.get(sessionId)
+    if (!entry) return undefined
+    if (entry.runtimeType !== 'pi' || !entry.projector || entry.messageWriter) {
+      throw new RpcError('InvalidParams', `Session ${sessionId} is not a Pi Worker session`)
+    }
+
+    let message = error instanceof Error ? error.message : String(error)
+    try {
+      entry.projector.reconcile()
+    } catch (projectionError) {
+      message = `${message}; final message reconciliation failed: ${
+        projectionError instanceof Error ? projectionError.message : String(projectionError)
+      }`
+    }
+    if (!this.entries.has(sessionId)) return undefined
+
+    entry.buffer.markCompleted()
+    this.idleTimers.cancel(sessionId)
+    this.cancelPromptDriver(sessionId)
+    entry.turnQueue?.close()
+    try {
+      this.releaseMessageResources(entry)
+    } catch (closeError) {
+      message = `${message}; message resource cleanup failed: ${
+        closeError instanceof Error ? closeError.message : String(closeError)
+      }`
+    }
+    this.entries.delete(sessionId)
+    this.buffers.remove(sessionId)
+    return message
   }
 
   /**
@@ -264,12 +381,32 @@ export class SessionRegistry {
 
     // Stop the Runtime before persisting the terminal. Closing is an irreversible
     // output boundary: sink ignores every late output/terminal while closing.
+    let runtimeCloseError: unknown
     if (entry.session) {
       try {
         await entry.session.close()
-      } catch {
-        // ignore
+      } catch (error) {
+        runtimeCloseError = error
       }
+    }
+
+    if (entry.runtimeType === 'pi' && !entry.messageWriter) {
+      if (runtimeCloseError !== undefined) {
+        this.failProjection(entry, runtimeCloseError)
+        throw runtimeCloseError
+      }
+      if (this.entries.has(sessionId)) {
+        const error = new Error(
+          `Pi worker close completed without projecting a terminal fact for session ${sessionId}`,
+        )
+        this.failProjection(entry, error)
+        throw error
+      }
+      console.log(
+        `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
+      )
+      this.onSessionClosed?.(sessionId, closeInfo)
+      return
     }
 
     // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
@@ -329,6 +466,21 @@ export class SessionRegistry {
       `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
     )
     this.onSessionClosed?.(sessionId, closeInfo)
+  }
+
+  /** Close every active runtime and aggregate failures after all cleanup attempts complete. */
+  async closeAll(
+    terminalDetails: Record<string, unknown> & { closeCause?: SessionCloseCause } = {},
+  ): Promise<void> {
+    const errors: unknown[] = []
+    for (const sessionId of [...this.entries.keys()]) {
+      try {
+        await this.close(sessionId, terminalDetails)
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    if (errors.length > 0) throw new AggregateError(errors, 'failed to close all sessions')
   }
 
   /** 刷新活跃时间戳（任意 RPC / WS 事件都应调用一次） */
@@ -474,11 +626,11 @@ export class SessionRegistry {
     this.onStatusChange?.(sessionId, 'closing')
 
     // Close session (best-effort)
-    try {
-      void entry.session.close()
-    } catch {
-      /* best-effort */
-    }
+    void entry.session.close().catch((closeError) => {
+      if (entry.runtimeType === 'pi' && !entry.messageWriter) {
+        this.releaseFailedWorkerSession(sessionId, closeError)
+      }
+    })
 
     // Close turnQueue
     if (entry.turnQueue) {

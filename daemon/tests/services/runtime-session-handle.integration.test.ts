@@ -17,10 +17,12 @@ const mocks = vi.hoisted(() => ({
   storeRows: [] as Array<Record<string, unknown>>,
   nextSeq: 1,
   storeAppend: vi.fn(),
+  createPiWorkerRuntimeSession: vi.fn(),
+  getRuntime: vi.fn(),
 }))
 
 vi.mock('../../src/runtime/manager', () => ({
-  getRuntimeManager: () => ({ getRuntime: () => ({ createSession: mocks.createSession }) }),
+  getRuntimeManager: () => ({ getRuntime: mocks.getRuntime }),
 }))
 vi.mock('../../src/services/event-consumer', () => ({
   consumeEvents: (...args: unknown[]) => mocks.consumeEvents(...args),
@@ -31,6 +33,9 @@ vi.mock('../../src/resources/resource-guard-singleton', () => ({
     createScope: mocks.createScope,
     unregisterScope: mocks.unregisterScope,
   }),
+}))
+vi.mock('../../src/runtime/worker/pi-worker-runtime', () => ({
+  createPiWorkerRuntimeSession: (...args: unknown[]) => mocks.createPiWorkerRuntimeSession(...args),
 }))
 vi.mock('../../src/services/task-paths', () => ({ taskSessionsDir: () => '/sessions' }))
 vi.mock('../../src/session/message-store/sqlite-store', () => ({
@@ -63,6 +68,7 @@ function eventStream(commits: ReturnType<typeof vi.fn>[]) {
 describe('RuntimeSessionHandle local factory → registry integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.getRuntime.mockReturnValue({ createSession: mocks.createSession })
     mocks.storeRows = []
     mocks.nextSeq = 1
     mocks.storeAppend.mockImplementation((raw, normalized, controlFacts = []) => {
@@ -116,7 +122,6 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
   it.each([
     'claude',
     'codex',
-    'pi',
   ])('%s keeps control on the Handle while local output remains in the Runtime session', async (runtimeType) => {
     let releaseOutput!: () => void
     const outputReady = new Promise<void>((resolve) => {
@@ -191,5 +196,142 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     expect(close).toHaveBeenCalledOnce()
     expect(scope.kill).toHaveBeenCalledOnce()
     expect(scope.close).toHaveBeenCalledOnce()
+  })
+
+  it('routes Pi through the managed Worker handle without daemon-side prompt writes', async () => {
+    const prompt = vi.fn().mockResolvedValue({ disposition: 'started-turn' })
+    const workerHandle = {
+      runtimeSessionId: 'pi-worker-native',
+      prompt,
+      interrupt: vi.fn(),
+      close: vi.fn(),
+      getContextUsage: vi.fn(),
+    }
+    const activate = vi.fn()
+    const abort = vi.fn()
+    const scope = {
+      sessionId: 's-pi',
+      attachPid: vi.fn(),
+      kill: vi.fn(),
+      close: vi.fn(),
+    }
+    const commit = vi.fn()
+    mocks.createScope.mockResolvedValue(scope)
+    mocks.createPiWorkerRuntimeSession.mockResolvedValue({
+      handle: workerHandle,
+      messageStorePath: '/sessions/s-pi.sqlite',
+      activate,
+      abort,
+    })
+    mocks.consumeEvents.mockReturnValue(eventStream([commit]))
+
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const turnQueue = new TurnQueue<QueuedTaskEvent>()
+    registry.registerPlaceholder('s-pi')
+    registry.attachTurnQueue('s-pi', [])
+    await createRuntimeSession({
+      registry,
+      sessionId: 's-pi',
+      agentId: 'a1',
+      taskId: 't1',
+      workdir: '/workdir',
+      context: undefined,
+      providerEnv: { OPENAI_API_KEY: 'key', OPENAI_MODEL: 'model', OPENAI_BASE_URL: 'url' },
+      firstPromptContext: { task: { id: 't1', title: 'T' } },
+      turnQueue,
+      runtimeType: 'pi',
+      isResume: false,
+      runtimeSessionId: undefined,
+      db: {} as never,
+    })
+
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith({ text: 'hello 1' }))
+    expect(commit).toHaveBeenCalledOnce()
+    expect(mocks.createSession).not.toHaveBeenCalled()
+    expect(mocks.createPiWorkerRuntimeSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 's-pi', scope, registry }),
+    )
+    expect(mocks.storeAppend).not.toHaveBeenCalled()
+    expect(registry.get('s-pi')?.messageWriter).toBeUndefined()
+    expect(mocks.updateRuntimeSessionId).toHaveBeenCalledWith(
+      expect.anything(),
+      's-pi',
+      'pi-worker-native',
+    )
+    expect(activate).toHaveBeenCalledOnce()
+    expect(abort).not.toHaveBeenCalled()
+  })
+
+  it('shuts down a started Pi Worker when daemon projection setup fails', async () => {
+    const workerHandle = {
+      runtimeSessionId: 'pi-worker-native',
+      prompt: vi.fn(),
+      interrupt: vi.fn(),
+      close: vi.fn(),
+      getContextUsage: vi.fn(),
+    }
+    const abort = vi.fn().mockResolvedValue(undefined)
+    const scope = {
+      sessionId: 's-pi',
+      attachPid: vi.fn(),
+      kill: vi.fn(),
+      close: vi.fn(),
+    }
+    mocks.createScope.mockResolvedValue(scope)
+    mocks.createPiWorkerRuntimeSession.mockResolvedValue({
+      handle: workerHandle,
+      messageStorePath: '/sessions/s-pi.sqlite',
+      activate: vi.fn(),
+      abort,
+    })
+
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.registerPlaceholder('s-pi')
+    registry.attachTurnQueue('s-pi', [])
+    vi.spyOn(registry, 'openWorkerSession').mockImplementation(() => {
+      throw new Error('readonly projection failed')
+    })
+
+    await expect(
+      createRuntimeSession({
+        registry,
+        sessionId: 's-pi',
+        agentId: 'a1',
+        taskId: 't1',
+        workdir: '/workdir',
+        context: undefined,
+        providerEnv: { OPENAI_API_KEY: 'key', OPENAI_MODEL: 'model', OPENAI_BASE_URL: 'url' },
+        firstPromptContext: { task: { id: 't1', title: 'T' } },
+        turnQueue: new TurnQueue<QueuedTaskEvent>(),
+        runtimeType: 'pi',
+        isResume: false,
+        runtimeSessionId: undefined,
+        db: {} as never,
+      }),
+    ).rejects.toThrow('readonly projection failed')
+    expect(abort).toHaveBeenCalledOnce()
+  })
+
+  it('does not create a resource scope for an unregistered local runtime', async () => {
+    mocks.getRuntime.mockReturnValue(undefined)
+
+    await expect(
+      createRuntimeSession({
+        registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+        sessionId: 's-missing',
+        agentId: 'a1',
+        taskId: 't1',
+        workdir: '/workdir',
+        context: undefined,
+        providerEnv: {},
+        firstPromptContext: { task: { id: 't1', title: 'T' } },
+        turnQueue: new TurnQueue<QueuedTaskEvent>(),
+        runtimeType: 'missing',
+        isResume: false,
+        runtimeSessionId: undefined,
+        db: {} as never,
+      }),
+    ).rejects.toThrow('not registered')
+    expect(mocks.createScope).not.toHaveBeenCalled()
   })
 })

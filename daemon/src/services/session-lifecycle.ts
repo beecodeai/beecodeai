@@ -5,18 +5,22 @@
  * 同时导出 markSessionFailed 和 computeSdkResume。
  */
 
+import { randomUUID } from 'node:crypto'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { getModelProvider } from '../db/model-providers'
 import { getRepo } from '../db/repos'
 import type { SessionRow } from '../db/sessions'
 import {
+  abandonSession,
   closeSession,
+  createSession,
   getLastConsumedEventId,
   getSession,
   openSession as openSessionDb,
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
+import { broadcastSessionCreated, broadcastSessionUpdated } from '../handlers/broadcast'
 import { listTaskEvents } from '../handlers/task-event-query'
 import {
   BUILTIN_MODEL_RUNTIME_TYPES,
@@ -24,8 +28,10 @@ import {
   isOpencodeFamily,
   type RuntimeManager,
 } from '../runtime/manager'
+import { PiWorkerResumeInvalidError } from '../runtime/worker/pi-worker-runtime'
 import type { SessionRegistry } from '../session/registry'
 import type { FirstPromptContext } from './event-first-prompt'
+import { toSessionRowOut } from './session-status'
 import type { AgentContext } from './system-prompt'
 
 export {
@@ -133,7 +139,6 @@ export async function ensureSessionOpen(
       await promise
     } catch (error) {
       // 失败：标记 failed（entry 可能已被 close 删除，markSessionFailed 会处理）
-      // 失败：标记 failed（entry 可能已被 close 删除，markSessionFailed 会处理）
       // 动态 import 避免静态循环依赖
       markSessionFailed(sessionId, String(error))
       throw error
@@ -199,6 +204,8 @@ async function doReopen(
   // openSession 后检查 entry 是否被 close 删除
   const entry = registry.get(sessionId)
   if (!entry) {
+    const replaced = getSession(db, sessionId)
+    if (replaced?.ended_reason === 'abandoned') return
     // entry 被 close 删除 → 回滚 ended_at
     try {
       closeSession(db, sessionId)
@@ -305,20 +312,38 @@ async function doOpen(
     providerEnv = { ...providerEnv, OPENCODE_PROVIDER_ID: agent.provider_id }
   }
 
-  await createRuntimeSession({
-    registry,
-    sessionId,
-    agentId: session.agent_id,
-    taskId: session.task_id,
-    workdir: session.workdir,
-    context,
-    providerEnv,
-    modelProviderId: agent.provider_id || undefined,
-    firstPromptContext,
-    turnQueue,
-    runtimeType,
-    isResume,
-    runtimeSessionId: isResume ? (runtimeSessionId ?? undefined) : undefined,
-    db,
-  })
+  try {
+    await createRuntimeSession({
+      registry,
+      sessionId,
+      agentId: session.agent_id,
+      taskId: session.task_id,
+      workdir: session.workdir,
+      context,
+      providerEnv,
+      modelProviderId: agent.provider_id || undefined,
+      firstPromptContext,
+      turnQueue,
+      runtimeType,
+      isResume,
+      runtimeSessionId: isResume ? (runtimeSessionId ?? undefined) : undefined,
+      db,
+    })
+  } catch (error) {
+    if (!(error instanceof PiWorkerResumeInvalidError) || runtimeType !== 'pi') throw error
+    registry.discardOpeningSession(sessionId)
+    const abandoned = abandonSession(db, sessionId)
+    if (abandoned) broadcastSessionUpdated(toSessionRowOut(registry, abandoned))
+
+    const replacement = createSession(db, {
+      id: randomUUID(),
+      task_id: session.task_id,
+      agent_id: session.agent_id,
+      workdir: session.workdir,
+      runtime_type: 'pi',
+    })
+    registry.registerPlaceholder(replacement.id)
+    broadcastSessionCreated(toSessionRowOut(registry, replacement))
+    await doOpen(registry, replacement.id, replacement, db)
+  }
 }

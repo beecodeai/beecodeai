@@ -71,4 +71,12 @@ describe('computeSdkResume', () => {
     expect(result).toBe(false)
     expect(mockCanResume).not.toHaveBeenCalled()
   })
+
+  it('Pi trusts the persisted runtime session ID without loading SDK canResume', async () => {
+    mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
+
+    await expect(computeSdkResume('pi-existing', '/work', 'pi', 'task-1')).resolves.toBe(true)
+    expect(mockGetRuntime).not.toHaveBeenCalled()
+    expect(mockCanResume).not.toHaveBeenCalled()
+  })
 })

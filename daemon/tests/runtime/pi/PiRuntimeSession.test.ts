@@ -2,6 +2,7 @@
  * PiRuntimeSession 单元测试 — 包装 Pi 官方 RpcClient
  */
 
+import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import * as piConverter from '../../../src/runtime/pi/converter'
 import { PiRuntimeSession } from '../../../src/runtime/pi/PiRuntimeSession'
@@ -71,6 +72,22 @@ describe('PiRuntimeSession', () => {
   })
 
   describe('messages', () => {
+    it('fails the output stream when the Pi CLI exits unexpectedly while idle', async () => {
+      const { client } = makeMockRpcClient()
+      const cliProcess = Object.assign(new EventEmitter(), { pid: 12345 })
+      ;(client as { process: unknown }).process = cliProcess
+      const session = new PiRuntimeSession('s1', client as never, 12345)
+      const next = session.messages().next()
+
+      cliProcess.emit('exit', 70, null)
+
+      await expect(next).rejects.toThrow('Pi CLI exited unexpectedly')
+      await expect(session.prompt({ text: 'after crash' })).resolves.toEqual({
+        disposition: 'dropped',
+        reason: 'session-dead',
+      })
+    })
+
     it('persists an event when conversion throws', async () => {
       const { client, emit } = makeMockRpcClient()
       const s = new PiRuntimeSession('s1', client as never, 12345)

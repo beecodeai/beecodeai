@@ -76,6 +76,10 @@ export function runtimeToServeCommand(runtimeType: string): string {
 
 export class RuntimeManager {
   private readonly runtimes = new Map<string, IRuntime>()
+  private readonly managedRuntimes = new Map<
+    string,
+    (() => Promise<string | undefined>) | undefined
+  >()
 
   /**
    * 注册 Runtime 实例。
@@ -85,10 +89,19 @@ export class RuntimeManager {
    * 直接 new 实例，不经过 register()。
    */
   register(runtime: IRuntime): void {
-    if (this.runtimes.has(runtime.id)) {
+    if (this.runtimes.has(runtime.id) || this.managedRuntimes.has(runtime.id)) {
       throw new Error(`Runtime "${runtime.id}" is already registered`)
     }
     this.runtimes.set(runtime.id, runtime)
+  }
+
+  /** Register a runtime whose execution implementation lives only in a managed Worker. */
+  registerManaged(type: string, getVersion?: () => Promise<string | undefined>): void {
+    this.requireSupported(type)
+    if (this.runtimes.has(type) || this.managedRuntimes.has(type)) {
+      throw new Error(`Runtime "${type}" is already registered`)
+    }
+    this.managedRuntimes.set(type, getVersion)
   }
 
   /** 按类型获取已注册的 Runtime 实例（可能不存在 — Codex 等按需创建） */
@@ -105,7 +118,7 @@ export class RuntimeManager {
 
   /** 列出所有已注册的 runtime id */
   listRegistered(): string[] {
-    return [...this.runtimes.keys()]
+    return [...this.runtimes.keys(), ...this.managedRuntimes.keys()]
   }
 
   /** 列出所有受支持的 runtime type（含已实现但按需创建的） */
@@ -117,12 +130,20 @@ export class RuntimeManager {
   async listRuntimeInfos(): Promise<RuntimeInfo[]> {
     const registered = new Set(this.listRegistered())
     // 并行获取所有已注册 runtime 的版本号
+    const versionLoaders: Array<
+      readonly [string, (() => Promise<string | undefined>) | undefined]
+    > = [
+      ...[...this.runtimes.entries()].map(
+        ([type, runtime]) => [type, runtime.getVersion?.bind(runtime)] as const,
+      ),
+      ...this.managedRuntimes.entries(),
+    ]
     const versions = new Map(
       await Promise.all(
-        [...this.runtimes.entries()].map(async ([type, rt]) => {
-          if (!rt.getVersion) return [type, undefined] as const
+        versionLoaders.map(async ([type, getVersion]) => {
+          if (!getVersion) return [type, undefined] as const
           try {
-            return [type, await rt.getVersion()] as const
+            return [type, await getVersion()] as const
           } catch {
             return [type, undefined] as const
           }

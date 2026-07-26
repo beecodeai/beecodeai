@@ -55,6 +55,10 @@ import {
 } from './handlers/repo'
 import { handleRuntimeListModels } from './handlers/runtime'
 import {
+  handleRuntimeWorkerMessageCommitted,
+  handleRuntimeWorkerReady,
+} from './handlers/runtime-worker'
+import {
   handleSessionAbandon,
   handleSessionClose,
   handleSessionGet,
@@ -150,6 +154,10 @@ export function createRouter(): Router {
 
   // runtime
   router.register(Methods.runtime.listModels, handleRuntimeListModels)
+
+  // managed runtime Worker → Daemon callbacks
+  router.register(Methods.runtimeWorker.ready, handleRuntimeWorkerReady)
+  router.register(Methods.runtimeWorker.messageCommitted, handleRuntimeWorkerMessageCommitted)
 
   // collection CRUD
   router.register(Methods.collection.list, handleCollectionList)

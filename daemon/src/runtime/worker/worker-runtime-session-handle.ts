@@ -4,8 +4,9 @@ import type {
   RuntimeInput,
   RuntimeSessionHandle,
 } from '../interface'
+import type { WorkerControlPath } from './worker-http-client'
 
-export type WorkerControlRequest = (path: string, body?: unknown) => Promise<unknown>
+export type WorkerControlRequest = (path: WorkerControlPath, body?: unknown) => Promise<unknown>
 
 /** Daemon-side control handle for a runtime that owns execution in a Worker process. */
 export class WorkerRuntimeSessionHandle implements RuntimeSessionHandle {

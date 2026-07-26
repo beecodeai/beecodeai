@@ -32,6 +32,29 @@ const ContextUsageSchema = z.discriminatedUnion('status', [
     .strict(),
 ])
 
+const StartResultSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('started'), runtimeSessionId: z.string().min(1) }).strict(),
+  z
+    .object({
+      status: z.literal('resume-invalid'),
+      reason: z.enum(['not_found', 'corrupt', 'incompatible']),
+      message: z.string(),
+    })
+    .strict(),
+])
+
+const CloseResultSchema = z.object({ committedThrough: z.number().int().nonnegative() }).strict()
+
+export type WorkerControlPath = '/start' | '/input' | '/interrupt' | '/contextUsage' | '/close'
+
+const WORKER_CONTROL_PATHS: ReadonlySet<string> = new Set<WorkerControlPath>([
+  '/start',
+  '/input',
+  '/interrupt',
+  '/contextUsage',
+  '/close',
+])
+
 export interface WorkerHttpClientOptions {
   fetchImpl?: typeof fetch
   timeoutMs?: number
@@ -50,8 +73,16 @@ export class WorkerHttpClient {
     this.timeoutMs = options.timeoutMs ?? 10_000
   }
 
-  async request(path: string, body?: unknown): Promise<unknown> {
-    const signal = AbortSignal.timeout(this.timeoutMs)
+  async request(
+    path: WorkerControlPath,
+    body?: unknown,
+    callerSignal?: AbortSignal,
+  ): Promise<unknown> {
+    if (!WORKER_CONTROL_PATHS.has(path)) {
+      throw new Error(`unsupported worker path: ${path}`)
+    }
+    const timeoutSignal = AbortSignal.timeout(this.timeoutMs)
+    const signal = callerSignal ? AbortSignal.any([timeoutSignal, callerSignal]) : timeoutSignal
     const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -67,10 +98,13 @@ export class WorkerHttpClient {
       throw new Error(`invalid worker response for ${path}: response is not JSON`)
     }
     try {
+      if (path === '/start') return StartResultSchema.parse(parsed)
       if (path === '/input') return PromptResultSchema.parse(parsed)
       if (path === '/contextUsage') return ContextUsageSchema.parse(parsed)
       if (path === '/interrupt') return z.null().parse(parsed)
-      return parsed
+      if (path === '/close') return CloseResultSchema.parse(parsed)
+      const exhaustive: never = path
+      throw new Error(`unsupported worker path: ${exhaustive}`)
     } catch (error) {
       throw new Error(
         `invalid worker response for ${path}: ${error instanceof Error ? error.message : String(error)}`,

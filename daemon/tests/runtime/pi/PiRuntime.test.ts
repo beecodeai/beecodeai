@@ -179,18 +179,10 @@ describe('PiRuntime', () => {
       )
     })
 
-    it('resourceScope → attachPid', async () => {
+    it('does not attach the Pi CLI PID because the managed Worker root owns the cgroup', async () => {
       const attachPid = vi.fn()
       await new PiRuntime().createSession(makeOptions({ resourceScope: { attachPid } as never }))
-      expect(attachPid).toHaveBeenCalledWith(12345)
-    })
-
-    it('attachPid 失败 → stop + throw', async () => {
-      const attachPid = vi.fn().mockRejectedValue(new Error('cgroup fail'))
-      await expect(
-        new PiRuntime().createSession(makeOptions({ resourceScope: { attachPid } as never })),
-      ).rejects.toThrow('attachPid failed for pid=12345')
-      expect(rpcMock.stop).toHaveBeenCalled()
+      expect(attachPid).not.toHaveBeenCalled()
     })
 
     it('RpcClient.start 失败 → throw', async () => {
