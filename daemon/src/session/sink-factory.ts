@@ -224,25 +224,34 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         const fact = { type: 'session-terminal' as const, reason: 'dead' as const, ...errorInfo }
         if (info.cause !== undefined) Object.assign(fact, { cause: rawValue(info.cause) })
         const normalized = JSON.stringify({ reason: fact.reason, ...errorInfo })
-        const result = store.append(
-          {
-            runtimeType,
-            kind: 'raw',
-            contentType: 'control_fact',
-            refSeq: null,
-            content: JSON.stringify(fact),
-          },
-          [
+        try {
+          const result = store.append(
             {
               runtimeType,
-              kind: 'normalized',
-              contentType: 'session_terminated',
+              kind: 'raw',
+              contentType: 'control_fact',
               refSeq: null,
-              content: normalized,
+              content: JSON.stringify(fact),
             },
-          ],
-        )
-        projector.projectThrough(result.committedThrough)
+            [
+              {
+                runtimeType,
+                kind: 'normalized',
+                contentType: 'session_terminated',
+                refSeq: null,
+                content: normalized,
+              },
+            ],
+          )
+          projector.projectThrough(result.committedThrough)
+        } catch (error) {
+          applyTerminal(entry, cleanup, fact)
+          cleanup.onSessionDead?.(entry.sessionId, {
+            code: 'MESSAGE_PROJECTION_FAILED',
+            message: error instanceof Error ? error.message : String(error),
+          })
+          return
+        }
         console.error(
           `[session-registry] session ${entry.sessionId} died: ${errorInfo.code} ${errorInfo.message}`,
         )
