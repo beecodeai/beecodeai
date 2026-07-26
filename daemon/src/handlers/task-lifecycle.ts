@@ -18,12 +18,13 @@ import {
   TaskUpdateStageParamsSchema,
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
-import { ensureAgentSessionsStarted } from '../services/session-service'
-import { writeSystemComment } from '../services/system-comment'
 import { planAgentChanges, type RequestedTaskAgentChange } from '../services/task-agent-changes'
+import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
+import { reconcileTaskSessions } from './task-agents'
 import { handleTaskEvent, handleTaskEventSync } from './task-event'
+import { pushEventToActiveSessions } from './task-event-dualwrite'
 import { createNextRecurringInstance } from './task-recurring'
 import { closeTaskSessions } from './task-shared'
 
@@ -262,30 +263,37 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     new_stage: params.stage,
     ...(content ? { content } : {}),
   }
-  await handleTaskEvent(event)
-
-  if (agentChanges.length > 0) {
-    const plan = planAgentChanges(task, agentChanges)
-    if (plan.changes.length > 0) {
-      await handleTaskEvent({
-        id: 0,
-        task_id: params.id,
-        type: 'agents_updated',
-        author_id: params.author_id,
-        author_type: params.author_type,
-        author_task_id: params.author_task_id ?? null,
-        created_at: createdAt + 1,
-        changes: plan.changes,
-      })
+  const plan = agentChanges.length > 0 ? planAgentChanges(task, agentChanges) : undefined
+  if (plan && plan.changes.length > 0) {
+    if (plan.changes.some((change) => change.action === 'assign_agent')) {
+      await assertTaskStorageCanCreate(db, params.id)
     }
-  }
-
-  // 2. 启动自动分配的 agent session
-  if (agentChanges.length > 0) {
-    const activeAgentIds = planAgentChanges(task, agentChanges).task.agent_ids
-    await ensureAgentSessionsStarted(ctx.registry, db, params.id, activeAgentIds, {
-      onPrepareErrors: writeSystemComment,
+    const eventsToBroadcast = db.transaction((tx) => {
+      const txa = tx as unknown as DrizzleDb
+      const committedStage = handleTaskEventSync(event, txa, { skipSessionPush: true })
+      const committedAgents = handleTaskEventSync(
+        {
+          id: 0,
+          task_id: params.id,
+          type: 'agents_updated',
+          author_id: params.author_id,
+          author_type: params.author_type,
+          author_task_id: params.author_task_id ?? null,
+          created_at: createdAt + 1,
+          changes: plan.changes,
+        },
+        txa,
+        { skipSessionPush: true },
+      )
+      return [committedStage, committedAgents]
     })
+    for (const committedEvent of eventsToBroadcast) {
+      pushEventToActiveSessions(db, committedEvent)
+      broadcastTaskEvent(committedEvent)
+    }
+    await reconcileTaskSessions(ctx, params.id, plan.task.agent_ids)
+  } else {
+    await handleTaskEvent(event)
   }
 
   const updatedTask = getTask(db, params.id)

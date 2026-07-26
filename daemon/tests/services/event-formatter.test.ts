@@ -721,6 +721,20 @@ describe('formatBatch', () => {
 })
 
 describe('buildFirstPrompt — 头部 Markdown', () => {
+  it('includes the task role snapshot and the current agent roles', () => {
+    const out = buildFirstPrompt([], 'agent-b', {
+      task: {
+        id: 'task-1',
+        title: 'Role-aware task',
+        executor_agent_id: 'agent-a',
+        reviewer_agent_id: 'agent-b',
+      },
+    })
+
+    expect(out).toContain('**当前任务职责**：executor=agent-a；reviewer=agent-b。')
+    expect(out).toContain('**你当前担任**：审查者。')
+  })
+
   const ctx = {
     task: { id: 'repo1_1', title: 'T' },
   }

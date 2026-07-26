@@ -82,10 +82,14 @@ vi.mock('../../src/db/database.js', () => ({
 
 vi.mock('../../src/handlers/task-event.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/handlers/task-event.js')>()
+  const handle = vi.fn().mockResolvedValue(undefined)
   return {
     ...actual,
-    handleTaskEvent: vi.fn().mockResolvedValue(undefined),
-    handleTaskEventSync: vi.fn((event) => ({ ...event, id: 1 })),
+    handleTaskEvent: handle,
+    handleTaskEventSync: vi.fn((event) => {
+      handle(event)
+      return { ...event, id: 1 }
+    }),
     listTaskEvents: vi.fn(() => []),
   }
 })

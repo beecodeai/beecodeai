@@ -293,6 +293,8 @@ async function doOpen(
       stage: task.stage,
       is_recurring: task.is_recurring,
       recurrence_rule: task.recurrence_rule,
+      executor_agent_id: task.executor_agent_id,
+      reviewer_agent_id: task.reviewer_agent_id,
     },
     repoCredentialIds: repo?.credential_ids ?? [],
     taskCredentialIds: task.credential_ids,

@@ -114,7 +114,7 @@ function requestedAgentIds(changes: RequestedTaskAgentChange[]): string[] {
 }
 
 /** Converges process state even for a network retry whose domain event is a no-op. */
-async function reconcileTaskSessions(
+export async function reconcileTaskSessions(
   ctx: Parameters<RpcHandler>[0],
   taskId: string,
   activeAgentIds: string[],

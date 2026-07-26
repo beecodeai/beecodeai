@@ -33,6 +33,8 @@ export function handleTaskEventSync(
   db: DrizzleDb = getDatabase(),
   opts?: {
     skipReopen?: boolean
+    /** 事务内事件在提交后由调用方统一投递，避免回滚泄漏到 TurnQueue。 */
+    skipSessionPush?: boolean
     /** 调用者已有的 tasks 表行（camelCase），传入后跳过投影前的 SELECT */
     existingTask?: TaskProjectionState
   },
@@ -99,7 +101,9 @@ export function handleTaskEventSync(
   }
 
   // 3. 双写：push TaskEvent 到该 task 所有已有 TurnQueue 的 session（不过滤）
-  pushEventToActiveSessions(db, eventWithId, opts)
+  if (!opts?.skipSessionPush) {
+    pushEventToActiveSessions(db, eventWithId, opts)
+  }
 
   return eventWithId
 }
