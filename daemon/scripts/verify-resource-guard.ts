@@ -56,7 +56,7 @@ async function main(): Promise<void> {
     process.exit(0)
   }
 
-  // ─── 2. 启用 subtree_control ───
+  // ─── 2. 初始化 delegated root 与 sessions/ pressure domain ───
   try {
     const available = readFileSync(`${delegatedRoot}/cgroup.controllers`, 'utf-8')
     const controllers = ['cpu', 'io', 'memory', 'pids']
@@ -65,13 +65,20 @@ async function main(): Promise<void> {
       .join(' ')
     if (controllers) {
       require('node:fs').writeFileSync(`${delegatedRoot}/cgroup.subtree_control`, controllers)
-      console.log(`2. subtree_control: ${PASS} (${controllers})`)
+      const sessionsRoot = `${delegatedRoot}/sessions`
+      try {
+        require('node:fs').mkdirSync(sessionsRoot)
+      } catch (e: unknown) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      }
+      require('node:fs').writeFileSync(`${sessionsRoot}/cgroup.subtree_control`, controllers)
+      console.log(`2. sessions subtree_control: ${PASS} (${controllers})`)
     } else {
-      console.log(`2. subtree_control: ${FAIL} (无可用控制器)`)
+      console.log(`2. sessions subtree_control: ${FAIL} (无可用控制器)`)
     }
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)
-    console.log(`2. subtree_control: ${FAIL} (${msg})`)
+    console.log(`2. sessions subtree_control: ${FAIL} (${msg})`)
   }
 
   // ─── 3. 创建 session cgroup ───
