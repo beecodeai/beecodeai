@@ -543,6 +543,12 @@ export class SessionRegistry {
     })
   }
 
+  /** Fails an active session when any readonly projection consumer detects a store fault. */
+  failMessageStore(sessionId: string, error: unknown): void {
+    const entry = this.entries.get(sessionId)
+    if (entry) this.failProjection(entry, error)
+  }
+
   /** 构建 createBufferSink 所需的 cleanup 对象 */
   private makeSinkCleanup() {
     return {

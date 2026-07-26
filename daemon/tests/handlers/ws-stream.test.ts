@@ -14,6 +14,14 @@ import { broadcastToAll, handleStreamWebSocket } from '../../src/handlers/ws-str
 import type { IRuntimeSession } from '../../src/runtime/interface'
 import { SessionRegistry } from '../../src/session/registry'
 
+const mocks = vi.hoisted(() => ({
+  getSession: vi.fn(),
+}))
+
+vi.mock('../../src/db/sessions', () => ({
+  getSession: mocks.getSession,
+}))
+
 const WS_OPEN = 1
 
 class FakeWebSocket extends EventEmitter {
@@ -67,11 +75,52 @@ function setupRegistry(sessionId = 's1') {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.getSession.mockReturnValue(undefined)
 })
 
 // ═══ subscribe RPC ═══════════════════════════════════════════
 
 describe('handleStreamWebSocket — subscribe', () => {
+  it('fails the active session closed when its readonly reader fails during replay', async () => {
+    const onSessionDead = vi.fn()
+    const registry = new SessionRegistry({ onSessionDead })
+    const entry = registry.openSession({
+      sessionId: 's1',
+      runtimeSession: makeFakeRuntimeSession(),
+    })
+    const readerError = new Error('SQLITE_IOERR')
+    const reader = {
+      listNormalizedAfter: vi.fn(() => {
+        throw readerError
+      }),
+      close: vi.fn(),
+    }
+    entry.messageReader = reader as never
+    mocks.getSession.mockReturnValue({ id: 's1', task_id: 't1' })
+
+    const ws = new FakeWebSocket()
+    handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
+    ws.recv({ type: 'subscribe', requestId: 'r1', sessionId: 's1' })
+
+    await vi.waitFor(() =>
+      expect(ws.sent).toContainEqual({
+        type: 'subscribe-response',
+        requestId: 'r1',
+        ok: false,
+        error: { code: 'InternalError', message: 'Failed to read message store: SQLITE_IOERR' },
+      }),
+    )
+    expect(registry.get('s1')).toBeUndefined()
+    expect(reader.close).toHaveBeenCalledOnce()
+    expect(onSessionDead).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({
+        code: 'MESSAGE_PROJECTION_FAILED',
+        message: expect.stringContaining('SQLITE_IOERR'),
+      }),
+    )
+  })
+
   it('does not push after unsubscribe', () => {
     const registry = setupRegistry('s1')
     const buffer = registry.get('s1')!.buffer

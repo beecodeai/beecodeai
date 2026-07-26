@@ -266,6 +266,7 @@ async function handleSubscribe(
   // Stage 2: 读 store replay。无 live entry 时从 disk 打开 store
   const replayMessages: SequencedEvent[] = []
   let replayError: string | undefined
+  let replayCause: unknown
   let store = entry?.messageReader
   let transientReader:
     | import('../session/message-store/sqlite-store').SessionMessageReader
@@ -284,25 +285,38 @@ async function handleSubscribe(
         store = transientReader
       }
     } catch (err) {
-      console.warn(`[stream-ws] failed to open store for replay ${sessionId}:`, err)
+      replayCause = err
+      replayError = err instanceof Error ? err.message : String(err)
+      console.error(`[stream-ws] failed to open store for replay ${sessionId}:`, err)
     }
   }
 
-  if (store) {
-    try {
+  try {
+    if (store) {
       const msgs = store.listNormalizedAfter(effectiveLastSeq)
       for (const msg of msgs) {
         replayMessages.push(normalizedSessionMessageToSequencedEvent(msg))
       }
+    }
+  } catch (err) {
+    replayCause = err
+    replayError = err instanceof Error ? err.message : String(err)
+    console.error(`[stream-ws] store replay failed for ${sessionId}:`, err)
+  } finally {
+    try {
+      transientReader?.close()
     } catch (err) {
-      replayError = err instanceof Error ? err.message : String(err)
-      console.error(`[stream-ws] store replay failed for ${sessionId}:`, err)
+      replayCause ??= err
+      replayError ??= err instanceof Error ? err.message : String(err)
+      console.error(`[stream-ws] failed to close replay reader for ${sessionId}:`, err)
     }
   }
-  transientReader?.close()
 
   if (replayError) {
     if (liveListener && buffer) buffer.removeListener(liveListener)
+    if (entry && store === entry.messageReader) {
+      registry.failMessageStore(sessionId, replayCause ?? new Error(replayError))
+    }
     ws.send(
       JSON.stringify({
         type: 'subscribe-response',
