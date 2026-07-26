@@ -12,6 +12,7 @@ import Database from 'better-sqlite3'
 import type {
   AppendEntry,
   AppendResult,
+  ControlFactAppendEntry,
   IMessageStore,
   ListNormalizedPageParams,
   ListNormalizedPageResult,
@@ -63,6 +64,7 @@ export class SessionSqliteStore implements IMessageStore {
   private readonly insertStmt: Database.Statement
   private readonly listNormalizedAfterStmt: Database.Statement
   private readonly listNormalizedPageStmt: Database.Statement
+  private readonly listAfterStmt: Database.Statement
   private readonly maxSeqStmt: Database.Statement
 
   constructor(sessionId: string, dbPath: string) {
@@ -101,6 +103,13 @@ export class SessionSqliteStore implements IMessageStore {
       LIMIT @limit
     `)
 
+    this.listAfterStmt = this.db.prepare(/* sql */ `
+      SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+      FROM messages
+      WHERE seq > @afterSeq AND seq <= @throughSeq
+      ORDER BY seq ASC
+    `)
+
     this.maxSeqStmt = this.db.prepare(/* sql */ `
       SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages
     `)
@@ -108,7 +117,11 @@ export class SessionSqliteStore implements IMessageStore {
 
   // ─── append ───────────────────────────────────────────────────────
 
-  append(raw: AppendEntry, normalized: NormalizedAppendEntry[]): AppendResult {
+  append(
+    raw: AppendEntry,
+    normalized: NormalizedAppendEntry[],
+    controlFacts: ControlFactAppendEntry[] = [],
+  ): AppendResult {
     const txn = this.db.transaction(() => {
       const createdAt = Date.now()
 
@@ -154,7 +167,20 @@ export class SessionSqliteStore implements IMessageStore {
         )
       }
 
-      return { rawSeq, normalizedSeqs, normalizedMessages }
+      let committedThrough = normalizedSeqs.at(-1) ?? rawSeq
+      for (const fact of controlFacts) {
+        const result = this.insertStmt.run({
+          created_at: fact.createdAt ?? createdAt,
+          runtime_type: fact.runtimeType,
+          kind: 'raw',
+          content_type: 'control_fact',
+          ref_seq: null,
+          content: fact.content,
+        })
+        committedThrough = Number(result.lastInsertRowid)
+      }
+
+      return { rawSeq, normalizedSeqs, normalizedMessages, committedThrough }
     })
 
     return txn()
@@ -165,6 +191,11 @@ export class SessionSqliteStore implements IMessageStore {
   listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
     const rows = this.listNormalizedAfterStmt.all({ afterSeq }) as MessageRow[]
     return rows.map((row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage)
+  }
+
+  listAfter(afterSeq: number, throughSeq: number): SessionMessage[] {
+    const rows = this.listAfterStmt.all({ afterSeq, throughSeq }) as MessageRow[]
+    return rows.map((row) => rowToSessionMessage(row, this.sessionId))
   }
 
   listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult {

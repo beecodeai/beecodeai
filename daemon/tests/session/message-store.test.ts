@@ -70,6 +70,41 @@ describe('SessionSqliteStore', () => {
     expect(store.maxSeq()).toBe(2)
   })
 
+  it('returns the transaction watermark and reads the full committed interval', () => {
+    const result = store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'delta_chunk',
+        refSeq: null,
+        content: JSON.stringify({ delta: 'thinking' }),
+      },
+      [],
+      [
+        {
+          runtimeType: 'claude',
+          content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+        },
+      ],
+    )
+
+    expect(result.committedThrough).toBe(2)
+    expect(store.listAfter(0, result.committedThrough)).toMatchObject([
+      {
+        seq: 1,
+        kind: 'raw',
+        contentType: 'delta_chunk',
+        content: { delta: 'thinking' },
+      },
+      {
+        seq: 2,
+        kind: 'raw',
+        contentType: 'control_fact',
+        content: { type: 'turn-ended', outcome: 'completed' },
+      },
+    ])
+  })
+
   it('returns the committed normalized messages for live stream projection', () => {
     const createdAt = 1_784_251_200_000
     const result = store.append(

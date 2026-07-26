@@ -157,6 +157,8 @@ const VALID_CONTENT_TYPES = new Set([
   'aggregated_text',
   'terminal',
   'error',
+  'stderr',
+  'control_fact',
   'unknown',
 ])
 
