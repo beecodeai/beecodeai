@@ -6,7 +6,7 @@
  * 不进 drizzle/migration，用 CREATE TABLE IF NOT EXISTS 自举。
  */
 
-import { mkdirSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import Database from 'better-sqlite3'
 import type {
@@ -220,6 +220,131 @@ export class SessionSqliteStore implements IMessageStore {
     } catch {
       // 忽略关闭错误
     }
+  }
+}
+
+/**
+ * The writable facade. A lease is acquired before opening SQLite so a second
+ * process cannot become a concurrent writer for the same session file.
+ */
+export class SessionMessageWriter implements IMessageStore {
+  private readonly store: SessionSqliteStore
+  private readonly leasePath: string
+  private closed = false
+
+  constructor(sessionId: string, dbPath: string) {
+    mkdirSync(dirname(dbPath), { recursive: true })
+    this.leasePath = `${dbPath}.writer-lease`
+    let fd: number | undefined
+    try {
+      fd = openSync(this.leasePath, 'wx', 0o600)
+      writeFileSync(fd, JSON.stringify({ pid: process.pid }))
+      closeSync(fd)
+      fd = undefined
+    } catch (error) {
+      if (fd !== undefined) closeSync(fd)
+      throw new Error(`message writer lease is held: ${this.leasePath}`, { cause: error })
+    }
+
+    try {
+      this.store = new SessionSqliteStore(sessionId, dbPath)
+    } catch (error) {
+      unlinkSync(this.leasePath)
+      throw error
+    }
+  }
+
+  append(raw: AppendEntry, normalized: NormalizedAppendEntry[]): AppendResult {
+    this.assertOpen()
+    return this.store.append(raw, normalized)
+  }
+
+  listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult {
+    return this.store.listNormalizedPage(params)
+  }
+
+  listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
+    return this.store.listNormalizedAfter(afterSeq)
+  }
+
+  listAfter(afterSeq: number, throughSeq: number): SessionMessage[] {
+    return this.store.listAfter(afterSeq, throughSeq)
+  }
+
+  maxSeq(): number {
+    return this.store.maxSeq()
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.store.close()
+    unlinkSync(this.leasePath)
+    this.closed = true
+  }
+
+  private assertOpen(): void {
+    if (this.closed) throw new Error('message writer is closed')
+  }
+}
+
+/** Strict read-only facade. It never creates schema, directories, or WAL state. */
+export class SessionMessageReader {
+  private readonly db: Database.Database
+  private readonly sessionId: string
+
+  constructor(sessionId: string, dbPath: string) {
+    this.sessionId = sessionId
+    this.db = new Database(dbPath, { readonly: true, fileMustExist: true })
+  }
+
+  listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
+    const rows = this.db
+      .prepare(/* sql */ `
+        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        FROM messages WHERE kind = 'normalized' AND seq > ? ORDER BY seq ASC
+      `)
+      .all(afterSeq) as MessageRow[]
+    return rows.map((row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage)
+  }
+
+  listAfter(afterSeq: number, throughSeq: number): SessionMessage[] {
+    const rows = this.db
+      .prepare(/* sql */ `
+        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        FROM messages WHERE seq > ? AND seq <= ? ORDER BY seq ASC
+      `)
+      .all(afterSeq, throughSeq) as MessageRow[]
+    return rows.map((row) => rowToSessionMessage(row, this.sessionId))
+  }
+
+  listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult {
+    const rows = this.db
+      .prepare(/* sql */ `
+        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        FROM messages WHERE kind = 'normalized' AND seq < ? ORDER BY seq DESC LIMIT ?
+      `)
+      .all(params.beforeSeq, params.limit + 1) as MessageRow[]
+    const hasMore = rows.length > params.limit
+    if (hasMore) rows.pop()
+    rows.reverse()
+    return {
+      messages: rows.map(
+        (row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage,
+      ),
+      hasMore,
+    }
+  }
+
+  maxSeq(): number {
+    return (
+      this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages').get() as {
+        max_seq: number
+      }
+    ).max_seq
+  }
+
+  close(): void {
+    this.db.close()
   }
 }
 
