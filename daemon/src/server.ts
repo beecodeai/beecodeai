@@ -245,6 +245,15 @@ export class AgentServer {
 
     // per-session server 在 session 创建时自动启动，无需预初始化
 
+    // 先创建 sessions/ 聚合压力域，即使当前没有 session，monitor 也能稳定读取 PSI。
+    try {
+      await getResourceGuard().ensureSessionsRoot()
+    } catch (err) {
+      console.error(
+        `[startup] sessions root init failed: ${err instanceof Error ? err.message : err}`,
+      )
+    }
+
     // 启动清理：移除上次运行遗留的空 session cgroup 目录（daemon 崩溃/未走 close 时残留）。
     // 必须在 restoreUnfinishedSessions 重建 scope 之前执行，避免与活跃 session 竞态。
     try {

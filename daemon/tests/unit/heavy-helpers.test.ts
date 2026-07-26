@@ -12,6 +12,7 @@ import {
   claimAndOccupyWorkloadDir,
   ensureHeavyRootReady,
   NAME_RE,
+  parseDelegatedRoot,
   waitPopulatedZero,
 } from '../../src/cli/commands/heavy-helpers'
 import { formatMemBytes } from '../../src/cli/formatter'
@@ -177,7 +178,7 @@ describe('runInWorkload exit cleanup', () => {
     await new Promise<void>((resolve) => child.on('exit', () => resolve()))
 
     // 迁回（模拟 runInWorkload 的 exit handler）
-    const origPath = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service/session-fake'
+    const origPath = '/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service/sessions/fake'
     try {
       await writeFile(join(origPath, 'cgroup.procs'), String(process.pid))
     } catch {
@@ -208,6 +209,20 @@ describe('NAME_RE', () => {
   it('非法', () => {
     expect(NAME_RE.test('test vm')).toBe(false)
     expect(NAME_RE.test('../session-xxx')).toBe(false)
+  })
+})
+
+describe('parseDelegatedRoot', () => {
+  it('从 sessions/<id> 解析 daemon delegated root', () => {
+    expect(
+      parseDelegatedRoot('0::/system.slice/beecodeai-daemon-v5.service/sessions/abc-123'),
+    ).toBe('/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service')
+  })
+
+  it('拒绝不在 sessions 域内的进程', () => {
+    expect(() => parseDelegatedRoot('0::/system.slice/other.service/daemon')).toThrow(
+      '无法解析 cgroup 路径',
+    )
   })
 })
 

@@ -10,14 +10,23 @@ daemon 通过 Linux cgroup v2 对每个 Agent Session 进行资源隔离（CPU/�
 |------|------|
 | **cgroup 隔离** | 每个 session 创建独立 cgroup，限制 CPU/内存/pids |
 | **自动熔断** | 3s 采样 → 检测异常 → interrupt → grace → kill |
-| **熔断维度** | CPU（持续满载+限流）、内存（daemon PSI 超阈值）、IO（daemon PSI 超阈值）、pids（接近上限） |
+| **熔断维度** | CPU（持续满载+限流）、内存（sessions PSI 超阈值）、IO（sessions PSI 超阈值）、pids（接近上限） |
 | **API 可观测** | `daemon/resource` 查看全局 + per-session 资源状态 |
 | **前端管理** | 手机端「系统」页查看/手动关闭 session |
 | **heavy workload** | `beecodeai heavy <name> -- <cmd>` 在独立 cgroup 中执行重负载命令，跳过 session 限额 |
 
 ### Heavy Workload
 
-`heavy` 是 daemon 内的独立 cgroup（与 session-* 同级），用于执行 VM、Docker、大编译等超过 session 限额的重负载命令。
+daemon 使用以下 cgroup 层级，使熔断压力域与可处置的 session 域一致：
+
+```text
+<delegated-root>/
+├── daemon/
+├── heavy/<name>/
+└── sessions/<session-id>/
+```
+
+`heavy` 与 `sessions` 同级，用于执行 VM、Docker、大编译等超过 session 限额的重负载命令。heavy 产生的 PSI 不进入 `sessions/`，因此不会触发 session 熔断。
 
 ```bash
 beecodeai heavy <name> -- <cmd>       # 启动（同名已存在则拒绝）
@@ -69,6 +78,8 @@ per-session 限额以 daemon 总限额为基数计算。
 
 ### 熔断监控参数
 
+内存和 IO 熔断只读取 `sessions/memory.pressure`、`sessions/io.pressure`。触发后，内存选择 `memory.stat anon` 最大且大于 0 的 session；IO 选择本地 `io.pressure.full.avg10` 最大且大于 0 的 session。grace 结束前会复核同一 IO victim 的本地 PSI；kill、恢复或 victim 消失后均重新开始 sustained window，避免级联处置其他 session。
+
 | 环境变量 | 含义 | 默认值 | 说明 |
 |----------|------|--------|------|
 | `BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS` | 采样间隔 | 3000ms | 最小 1000ms |
@@ -108,7 +119,7 @@ per-session 限额以 daemon 总限额为基数计算。
 POST /api/daemon/resource
 ```
 
-返回全局隔离状态、daemon 级 PSI/限额、所有活跃 session 的资源指标（CPU 核数/内存/IO/进程数/熔断状态）。
+返回全局隔离状态、sessions 聚合 PSI、daemon 限额、所有活跃 session 的资源指标（CPU 核数/内存/IO/进程数/熔断状态）。
 
 ### `session/close` — 关闭 session（优雅 + 强制释放）
 
@@ -129,7 +140,7 @@ POST /api/session/close { id: "<session-id>" }
    - **无徽章但高消耗**：手动关闭（点 ✕）
 4. 关闭后 cgroup 自动清理，资源立即释放
 
-### daemon 整体资源紧张
+### session 域整体资源紧张
 
 1. 查看 `daemon/resource` 的 `guard.status`（内存/IO PSI）
 2. 若 PSI warning/critical，系统会自动选 victim 进行熔断
