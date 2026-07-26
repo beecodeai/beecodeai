@@ -85,6 +85,9 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
     })
 
     const [stored] = store.listNormalizedAfter(0)
+    const history = store.listNormalizedPage({ beforeSeq: store.maxSeq() + 1, limit: 10 })
+    expect(history.messages).toEqual([stored])
+    expect(stored?.refSeq).toBe(1)
     expect(received).toEqual([normalizedSessionMessageToSequencedEvent(stored!)])
   })
 
