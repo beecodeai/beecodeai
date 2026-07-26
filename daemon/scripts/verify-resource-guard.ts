@@ -77,7 +77,7 @@ async function main(): Promise<void> {
   // ─── 3. 创建 session cgroup ───
   const sessionId = `verify-${Date.now()}`
   const safeId = sessionId.replace(/[^a-zA-Z0-9_-]/g, '-')
-  const cgroupPath = `${delegatedRoot}/session-${safeId}`
+  const cgroupPath = `${delegatedRoot}/sessions/${safeId}`
 
   try {
     require('node:fs').mkdirSync(cgroupPath)

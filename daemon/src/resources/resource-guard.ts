@@ -9,6 +9,7 @@
  * - per-session 级：CPU=daemon×50%, Memory=daemon×30%
  */
 
+import type { Dirent } from 'node:fs'
 import { mkdir, readdir, readFile, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -42,15 +43,21 @@ export class ResourceGuard {
   private readonly delegatedRoot: string
   private readonly _scopes = new Map<string, RuntimeResourceScope>()
   private _isReady = false
+  private _sessionsReady = false
   private _fallbackReason: FallbackReason | 'cgroup-ready' | null = null
 
   constructor(delegatedRoot?: string) {
     this.delegatedRoot = delegatedRoot || ''
   }
 
-  /** delegated root cgroup 路径（供 monitor 读 daemon 级 PSI） */
+  /** delegated root cgroup 路径 */
   get daemonCgroupPath(): string {
     return this.delegatedRoot
+  }
+
+  /** session 聚合 cgroup 路径（只包含 session，不含 daemon/heavy） */
+  get sessionsCgroupPath(): string {
+    return join(this.delegatedRoot, 'sessions')
   }
 
   /** 最近创建的 scope（供 factory 层向后兼容） */
@@ -189,9 +196,11 @@ export class ResourceGuard {
       }
     }
 
+    await this.ensureSessionsRoot()
+
     // 创建 session cgroup
     const safeId = safeSessionId(sessionId)
-    const cgroupPath = join(this.delegatedRoot, `session-${safeId}`)
+    const cgroupPath = join(this.sessionsCgroupPath, safeId)
     // 处理目录已存在的情况：daemon 崩溃恢复时 cgroup 目录残留
     // （close() 未执行），导致 mkdir 抛 EEXIST。
     //
@@ -234,7 +243,7 @@ export class ResourceGuard {
    * 进程虽已随重启（KillMode=control-group）清空，但空目录长期堆积。
    *
    * 边界保护（只删「确定安全」的）：
-   * - 只处理 `session-*` 目录，不碰 daemon 叶子及任何其它目录；
+   * - sessions/ 下只处理 session 叶子；delegated root 下只兼容清理旧 `session-*` 目录；
    * - 只删 `cgroup.procs` 为空（无活进程）的目录；仍有活进程的一律跳过；
    * - rmdir 失败（如目录非空/竞态）计入 skipped，不抛。
    *
@@ -243,25 +252,33 @@ export class ResourceGuard {
   async cleanupStaleSessionCgroups(): Promise<{ removed: number; skipped: number }> {
     let removed = 0
     let skipped = 0
-    let entries: string[]
-    try {
-      entries = await readdir(this.delegatedRoot)
-    } catch {
-      return { removed: 0, skipped: 0 } // delegatedRoot 不存在/不可读 → 无事可做
-    }
+    const roots: Array<{ path: string; legacy: boolean }> = [
+      { path: this.sessionsCgroupPath, legacy: false },
+      { path: this.delegatedRoot, legacy: true },
+    ]
 
-    for (const name of entries) {
-      if (!name.startsWith('session-')) continue
-      const dir = join(this.delegatedRoot, name)
-      if (await this.hasLiveProcesses(dir)) {
-        skipped++
+    for (const root of roots) {
+      let entries: Dirent[]
+      try {
+        entries = await readdir(root.path, { withFileTypes: true })
+      } catch {
         continue
       }
-      try {
-        await rmdir(dir)
-        removed++
-      } catch {
-        skipped++ // 目录非空（残留控制文件外的内容）或竞态 → 保守跳过
+
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue
+        if (root.legacy && !entry.name.startsWith('session-')) continue
+        const dir = join(root.path, entry.name)
+        if (await this.hasLiveProcesses(dir)) {
+          skipped++
+          continue
+        }
+        try {
+          await rmdir(dir)
+          removed++
+        } catch {
+          skipped++ // 目录非空（残留控制文件外的内容）或竞态 → 保守跳过
+        }
       }
     }
     return { removed, skipped }
@@ -315,6 +332,42 @@ export class ResourceGuard {
       throw new Error('No required cgroup controllers available')
     }
     await writeFile(join(this.delegatedRoot, 'cgroup.subtree_control'), enable)
+  }
+
+  /**
+   * 确保 sessions/ pressure domain 存在并向 session 叶子下放 controllers。
+   *
+   * 自包含，允许 daemon 启动时在尚无活跃 session 的情况下先创建聚合压力域。
+   */
+  async ensureSessionsRoot(): Promise<void> {
+    if (this._sessionsReady) return
+
+    if (this._fallbackReason === null) {
+      await this.detectEnvironment()
+    }
+    if (this._fallbackReason !== 'cgroup-ready') return
+
+    if (!this._isReady) {
+      try {
+        await this.ensureSubtreeControl()
+        this._isReady = true
+      } catch {
+        this._fallbackReason = 'controllers-unavailable'
+        return
+      }
+    }
+
+    try {
+      await mkdir(this.sessionsCgroupPath)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+    }
+
+    const available = await readFile(join(this.delegatedRoot, 'cgroup.controllers'), 'utf-8')
+    const enable = enableSubtreeControl(available)
+    if (!enable) throw new Error('No required cgroup controllers available for sessions')
+    await writeFile(join(this.sessionsCgroupPath, 'cgroup.subtree_control'), enable)
+    this._sessionsReady = true
   }
 
   /**
@@ -376,7 +429,7 @@ export class ResourceGuard {
   /**
    * 确保 heavy workload cgroup 存在并写入配额。
    *
-   * heavy/ 是所有 heavy workload 的内部节点（domain cgroup），与 session-* 同级。
+   * heavy/ 是所有 heavy workload 的内部节点（domain cgroup），与 sessions/ 同级。
    * 启用 subtree_control 后不能直接放进程，子 cgroup 继承控制器和配额。
    * 配额 = daemon 配额的 HEAVY_QUOTA_PERCENT%（默认 80%）。
    *

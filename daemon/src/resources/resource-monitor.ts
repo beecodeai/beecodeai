@@ -6,8 +6,8 @@
  *
  * 监控维度：
  * - CPU：持续打满配额 + throttling 增长 + RuntimeOutput 无新输出 → interrupt → kill（选 top consumer）
- * - 内存：daemon 子树 memory.pressure full avg10 ≥ 阈值持续 N 秒 → 选 anon 最大 victim → kill
- * - IO：daemon 子树 io.pressure full avg10 ≥ 阈值持续 N 秒 → 选 IO delta 最大 victim → kill
+ * - 内存：sessions 子树 memory.pressure full avg10 ≥ 阈值持续 N 秒 → 选 anon 最大 victim → kill
+ * - IO：sessions 子树 io.pressure full avg10 ≥ 阈值持续 N 秒 → 选本地 IO PSI 最大 victim → kill
  * - pids：pids.current / pids.max ≥ 90% → interrupt → kill
  *
  * 每个维度独立维护 interrupt/grace 状态，避免跨维度干扰。
@@ -86,8 +86,8 @@ interface SessionMonitorState {
   lastRuntimeOutputCount: number
 }
 
-/** daemon 级 grace 状态（独立于 per-session） */
-interface DaemonGraceState {
+/** sessions 聚合压力 grace 状态（独立于 per-session） */
+interface SessionsGraceState {
   interruptedAt: number | null
   interruptedDimension: 'memory' | 'io' | null
   victimSessionId: string | null
@@ -96,8 +96,6 @@ interface DaemonGraceState {
   runtimeType: string | null
   interruptMetrics: Record<string, number | string> | null
   interruptSustainedMs: number | null
-  /** interrupt 时的 IO delta（用于审计） */
-  ioDeltaAtInterrupt?: number
 }
 
 export interface CircuitBreakerEvent {
@@ -172,11 +170,11 @@ export interface ResourceMonitorConfig {
   /** 单轮采样耗时超过此阈值（ms）时打慢轮告警（观测采样成本/卡死）；默认 3000 */
   slowRoundLogMs?: number
   /**
-   * daemon 级压力采样回调（依赖注入，用于测试可控性）。
+   * sessions 聚合压力采样回调（依赖注入，用于测试可控性）。
    *
    * 不提供时默认从 cgroup 文件读 real PSI；测试可通过注入返回合成值。
    */
-  getDaemonPressure?: () => Promise<{ memory: number; io: number }>
+  getSessionsPressure?: () => Promise<{ memory: number; io: number }>
 }
 
 export interface ResourceMonitorCallbacks {
@@ -214,21 +212,14 @@ export function computeIoRate(prev: SamplePoint, curr: SamplePoint): number {
   return (currIo - prevIo) / deltaSec
 }
 
-/** 计算 IO delta（当前累计 - 上次采样累计） */
-export function computeIoDelta(prev: SamplePoint, curr: SamplePoint): number {
-  const prevIo = prev.stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
-  const currIo = curr.stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
-  return Math.max(0, currIo - prevIo)
-}
+// ─── sessions 聚合 PSI 采样 ────────────────────────────────────────
 
-// ─── daemon 级系统采样 ──────────────────────────────────────────────
-
-async function readDaemonMemoryPressure(daemonCgroupPath: string): Promise<PsiReadResult> {
-  if (!daemonCgroupPath) {
-    return { ok: false, error: { code: 'EMPTY_PATH', message: 'daemonCgroupPath is empty' } }
+async function readSessionsMemoryPressure(sessionsCgroupPath: string): Promise<PsiReadResult> {
+  if (!sessionsCgroupPath) {
+    return { ok: false, error: { code: 'EMPTY_PATH', message: 'sessionsCgroupPath is empty' } }
   }
   try {
-    const content = await readFile(`${daemonCgroupPath}/memory.pressure`, 'utf-8')
+    const content = await readFile(`${sessionsCgroupPath}/memory.pressure`, 'utf-8')
     const match = content.match(/full avg10=(\d+(?:\.\d+)?)/)
     if (!match) {
       return {
@@ -251,12 +242,12 @@ async function readDaemonMemoryPressure(daemonCgroupPath: string): Promise<PsiRe
   }
 }
 
-async function readDaemonIoPressure(daemonCgroupPath: string): Promise<PsiReadResult> {
-  if (!daemonCgroupPath) {
-    return { ok: false, error: { code: 'EMPTY_PATH', message: 'daemonCgroupPath is empty' } }
+async function readSessionsIoPressure(sessionsCgroupPath: string): Promise<PsiReadResult> {
+  if (!sessionsCgroupPath) {
+    return { ok: false, error: { code: 'EMPTY_PATH', message: 'sessionsCgroupPath is empty' } }
   }
   try {
-    const content = await readFile(`${daemonCgroupPath}/io.pressure`, 'utf-8')
+    const content = await readFile(`${sessionsCgroupPath}/io.pressure`, 'utf-8')
     const match = content.match(/full avg10=(\d+(?:\.\d+)?)/)
     if (!match) {
       return {
@@ -301,10 +292,10 @@ export class ResourceMonitor {
   private readonly sessionStates = new Map<string, SessionMonitorState>()
   private running = false
   private readonly emitter = new EventEmitter()
-  private readonly daemonCgroupPath: string
+  private readonly pressureCgroupPath: string
   private memoryPressureSince: number | null = null
   private ioPressureSince: number | null = null
-  private daemonGrace: DaemonGraceState = {
+  private sessionsGrace: SessionsGraceState = {
     interruptedAt: null,
     interruptedDimension: null,
     victimSessionId: null,
@@ -321,8 +312,8 @@ export class ResourceMonitor {
     memory: 'unknown',
     io: 'unknown',
   }
-  /** 最近一次成功采样的 daemon pressure 值（供 executeDaemonCircuitBreaker 复用，避免失败转 0） */
-  private lastDaemonPressure: { memory: number; io: number } | null = null
+  /** 最近一次成功采样的 sessions pressure 值（供熔断审计复用，避免失败转 0） */
+  private lastSessionsPressure: { memory: number; io: number } | null = null
   /** 是否在 proposal 收集模式（evaluate() 调用中）；true 时不直接执行 interrupt/kill */
   private collectionMode = false
   /** proposal 收集模式下的暂存队列 */
@@ -351,10 +342,10 @@ export class ResourceMonitor {
       pidsMax: config.pidsMax ?? getCgroupPidsMax(),
       pidsThresholdRatio: config.pidsThresholdRatio ?? 0.9,
       slowRoundLogMs: config.slowRoundLogMs ?? 3000,
-      getDaemonPressure: config.getDaemonPressure,
+      getSessionsPressure: config.getSessionsPressure,
     } as Required<ResourceMonitorConfig>
     this.callbacks = callbacks
-    this.daemonCgroupPath = resourceGuard.daemonCgroupPath
+    this.pressureCgroupPath = resourceGuard.sessionsCgroupPath
   }
 
   on(event: 'circuit-breaker', listener: (event: CircuitBreakerEvent) => void): void {
@@ -427,16 +418,16 @@ export class ResourceMonitor {
     }
   }
 
-  // ─── daemon 级内存/IO 监控 ─────────────────────────────────────
+  // ─── sessions 聚合内存/IO 监控 ─────────────────────────────────
 
   private async checkDaemonPressure(now: number): Promise<void> {
-    const { memory, io } = await this.readDaemonPressure()
+    const { memory, io } = await this.readSessionsPressure()
 
     // 内存压力
     if (memory.ok) {
       this.trackPsiSuccess('memory')
-      this.lastDaemonPressure = this.lastDaemonPressure ?? { memory: 0, io: 0 }
-      this.lastDaemonPressure.memory = memory.value
+      this.lastSessionsPressure = this.lastSessionsPressure ?? { memory: 0, io: 0 }
+      this.lastSessionsPressure.memory = memory.value
       if (memory.value >= this.config.memoryPressureThreshold) {
         if (!this.memoryPressureSince) this.memoryPressureSince = now
       } else {
@@ -450,8 +441,8 @@ export class ResourceMonitor {
     // IO 压力
     if (io.ok) {
       this.trackPsiSuccess('io')
-      this.lastDaemonPressure = this.lastDaemonPressure ?? { memory: 0, io: 0 }
-      this.lastDaemonPressure.io = io.value
+      this.lastSessionsPressure = this.lastSessionsPressure ?? { memory: 0, io: 0 }
+      this.lastSessionsPressure.io = io.value
       if (io.value >= this.config.ioPressureThreshold) {
         if (!this.ioPressureSince) this.ioPressureSince = now
       } else {
@@ -468,12 +459,12 @@ export class ResourceMonitor {
     if (this.psiHealth[dimension] === 'error') {
       const filename = dimension === 'memory' ? 'memory.pressure' : 'io.pressure'
       this.callbacks.onLog?.(
-        `[ResourceMonitor] PSI ${dimension} reading recovered (${this.daemonCgroupPath}/${filename})`,
+        `[ResourceMonitor] PSI ${dimension} reading recovered (${this.pressureCgroupPath}/${filename})`,
       )
     }
     this.psiHealth[dimension] = 'ok'
     // 清理该维度的所有错误 key
-    const prefix = `${this.daemonCgroupPath}:${dimension === 'memory' ? 'memory.pressure' : 'io.pressure'}:`
+    const prefix = `${this.pressureCgroupPath}:${dimension === 'memory' ? 'memory.pressure' : 'io.pressure'}:`
     for (const key of this.psiErrorKeys.keys()) {
       if (key.startsWith(prefix)) this.psiErrorKeys.delete(key)
     }
@@ -482,13 +473,13 @@ export class ResourceMonitor {
   /** 记录 PSI 读取失败，首次或错误变化时才告警 */
   private trackPsiError(dimension: PsiDimension, error: { code: string; message: string }): void {
     const filename = dimension === 'memory' ? 'memory.pressure' : 'io.pressure'
-    const key = `${this.daemonCgroupPath}:${filename}:${error.code}`
+    const key = `${this.pressureCgroupPath}:${filename}:${error.code}`
 
     if (!this.psiErrorKeys.has(key)) {
       this.psiErrorKeys.set(key, Date.now())
       this.callbacks.onLog?.(
         `[ResourceMonitor] PSI ${dimension} reading failed: ` +
-          `path=${this.daemonCgroupPath}/${filename} ` +
+          `path=${this.pressureCgroupPath}/${filename} ` +
           `error=${error.code}: ${error.message}`,
       )
     }
@@ -500,7 +491,7 @@ export class ResourceMonitor {
     return {
       memory: this.psiHealth.memory,
       io: this.psiHealth.io,
-      path: this.daemonCgroupPath,
+      path: this.pressureCgroupPath,
     }
   }
 
@@ -525,15 +516,15 @@ export class ResourceMonitor {
 
     // Also include daemon-level grace victim (memory/IO pressure)
     if (
-      this.daemonGrace.interruptedAt &&
-      this.daemonGrace.victimSessionId &&
-      this.daemonGrace.interruptedDimension
+      this.sessionsGrace.interruptedAt &&
+      this.sessionsGrace.victimSessionId &&
+      this.sessionsGrace.interruptedDimension
     ) {
-      const dim = this.daemonGrace.interruptedDimension
-      result.set(this.daemonGrace.victimSessionId, {
+      const dim = this.sessionsGrace.interruptedDimension
+      result.set(this.sessionsGrace.victimSessionId, {
         state: 'interrupted',
         dimension: dim,
-        since: this.daemonGrace.interruptedAt,
+        since: this.sessionsGrace.interruptedAt,
       })
     }
 
@@ -620,64 +611,73 @@ export class ResourceMonitor {
     }
   }
 
-  /** 读 daemon 级资源压力（优先用注入回调，fallback 到 cgroup 文件） */
-  private async readDaemonPressure(): Promise<{
+  /** 读 sessions 聚合压力（优先用注入回调，fallback 到 cgroup 文件） */
+  private async readSessionsPressure(): Promise<{
     memory: PsiReadResult
     io: PsiReadResult
   }> {
-    if (this.config.getDaemonPressure) {
-      const result = await this.config.getDaemonPressure()
+    if (this.config.getSessionsPressure) {
+      const result = await this.config.getSessionsPressure()
       return {
         memory: { ok: true, value: result.memory },
         io: { ok: true, value: result.io },
       }
     }
     return {
-      memory: await readDaemonMemoryPressure(this.daemonCgroupPath),
-      io: await readDaemonIoPressure(this.daemonCgroupPath),
+      memory: await readSessionsMemoryPressure(this.pressureCgroupPath),
+      io: await readSessionsIoPressure(this.pressureCgroupPath),
     }
   }
 
   private async checkDaemonGrace(scopes: RuntimeResourceScope[], now: number): Promise<void> {
-    if (this.daemonGrace.interruptedAt) {
-      const elapsed = now - this.daemonGrace.interruptedAt
+    if (this.sessionsGrace.interruptedAt) {
+      const elapsed = now - this.sessionsGrace.interruptedAt
       if (elapsed < this.config.graceMs) return
 
       // grace 结束
-      const dim = this.daemonGrace.interruptedDimension!
-      const stillUnderPressure =
+      const dim = this.sessionsGrace.interruptedDimension!
+      let stillUnderPressure =
         dim === 'memory' ? this.memoryPressureSince !== null : this.ioPressureSince !== null
 
-      if (stillUnderPressure) {
-        // 仍异常 → kill（必须是同一个 victim）
-        const victimId = this.daemonGrace.victimSessionId!
-        const victim = scopes.find((s) => s.sessionId === victimId)
-        if (victim) {
-          await this.executeDaemonCircuitBreaker(
-            victim,
-            dim,
-            now,
-            true,
-            this.daemonGrace.ioDeltaAtInterrupt,
-          )
-        } else {
-          // victim 在 grace 期间消失 → 记录审计/日志，不杀新 victim
+      const victimId = this.sessionsGrace.victimSessionId!
+      const victim = scopes.find((s) => s.sessionId === victimId)
+
+      // Aggregate sessions PSI only decides whether to start attribution. Before killing an IO
+      // victim, verify that the same session is still locally blocked above the threshold.
+      if (dim === 'io' && victim && stillUnderPressure) {
+        try {
+          const victimStats = await victim.stats()
+          stillUnderPressure = victimStats.ioPressure.full.avg10 >= this.config.ioPressureThreshold
+        } catch (err) {
+          stillUnderPressure = false
           this.callbacks.onLog?.(
-            `[ResourceMonitor] ${dim} daemon grace: victim ${victimId} vanished during grace period, not killed (pressure=${stillUnderPressure})`,
-          )
-          await this.auditVictimVanished()
-        }
-      } else {
-        // 压力已恢复且 victim 不在 scopes → 打日志即可，不写 comment
-        const victimId = this.daemonGrace.victimSessionId!
-        const victim = scopes.find((s) => s.sessionId === victimId)
-        if (!victim) {
-          this.callbacks.onLog?.(
-            `[ResourceMonitor] ${dim} daemon grace: victim ${victimId} vanished during grace period, pressure recovered, not killed`,
+            `[ResourceMonitor] IO grace: failed to verify victim ${victimId} pressure, not killed: ${err}`,
           )
         }
       }
-      this.daemonGrace = {
+
+      if (stillUnderPressure) {
+        // 仍异常 → kill（必须是同一个 victim）
+        if (victim) {
+          await this.executeSessionsCircuitBreaker(victim, dim, now, true)
+        } else {
+          // victim 在 grace 期间消失 → 记录审计/日志，不杀新 victim
+          this.callbacks.onLog?.(
+            `[ResourceMonitor] ${dim} sessions grace: victim ${victimId} vanished during grace period, not killed (pressure=${stillUnderPressure})`,
+          )
+          await this.auditVictimVanished()
+          this.resetPressureWindow(dim)
+        }
+      } else {
+        // 压力已恢复且 victim 不在 scopes → 打日志即可，不写 comment
+        if (!victim) {
+          this.callbacks.onLog?.(
+            `[ResourceMonitor] ${dim} sessions grace: victim ${victimId} vanished during grace period, pressure recovered, not killed`,
+          )
+        }
+        this.resetPressureWindow(dim)
+      }
+      this.sessionsGrace = {
         interruptedAt: null,
         interruptedDimension: null,
         victimSessionId: null,
@@ -694,27 +694,34 @@ export class ResourceMonitor {
     if (this.memoryPressureSince) {
       const sustainedMs = now - this.memoryPressureSince
       if (sustainedMs >= this.config.memorySustainedWindowMs) {
-        const victim = await this.selectDaemonVictim('memory', scopes)
+        const victim = await this.selectSessionsVictim('memory', scopes)
         if (victim) {
-          await this.executeDaemonCircuitBreaker(victim, 'memory', now, false)
+          await this.executeSessionsCircuitBreaker(victim, 'memory', now, false)
         }
       }
     }
 
-    if (this.ioPressureSince && !this.daemonGrace.interruptedAt) {
+    if (this.ioPressureSince && !this.sessionsGrace.interruptedAt) {
       const sustainedMs = now - this.ioPressureSince
       if (sustainedMs >= this.config.ioSustainedWindowMs) {
-        const victim = await this.selectDaemonVictim('io', scopes)
+        const victim = await this.selectSessionsVictim('io', scopes)
         if (victim) {
-          const ioDelta = await this.computeVictimIoDelta(victim)
-          await this.executeDaemonCircuitBreaker(victim, 'io', now, false, ioDelta)
+          await this.executeSessionsCircuitBreaker(victim, 'io', now, false)
         }
       }
     }
   }
 
-  /** daemon 级选 victim */
-  private async selectDaemonVictim(
+  private resetPressureWindow(dimension: 'memory' | 'io'): void {
+    if (dimension === 'memory') {
+      this.memoryPressureSince = null
+    } else {
+      this.ioPressureSince = null
+    }
+  }
+
+  /** 从 sessions 压力域中选择可归因 victim */
+  private async selectSessionsVictim(
     dimension: 'memory' | 'io',
     scopes: RuntimeResourceScope[],
   ): Promise<RuntimeResourceScope | null> {
@@ -730,12 +737,7 @@ export class ResourceMonitor {
         if (dimension === 'memory') {
           score = stats.memoryAnon
         } else {
-          // IO delta 速率
-          const state = this.sessionStates.get(scope.sessionId)
-          const prevIo =
-            state?.lastSample?.stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0) ?? 0
-          const currIo = stats.ioStats.reduce((sum, e) => sum + e.rbytes + e.wbytes, 0)
-          score = Math.max(0, currIo - prevIo)
+          score = stats.ioPressure.full.avg10
         }
         if (score > bestScore) {
           bestScore = score
@@ -746,46 +748,33 @@ export class ResourceMonitor {
       }
     }
 
-    return bestScope
+    return bestScore > 0 ? bestScope : null
   }
 
-  /** 计算 victim 的 IO delta */
-  private async computeVictimIoDelta(scope: RuntimeResourceScope): Promise<number> {
-    try {
-      const state = this.sessionStates.get(scope.sessionId)
-      if (!state?.lastSample) return 0
-      const stats = await scope.stats()
-      return computeIoDelta(state.lastSample, { timestamp: Date.now(), stats })
-    } catch {
-      return 0
-    }
-  }
-
-  /** daemon 级熔断执行 */
-  private async executeDaemonCircuitBreaker(
+  /** sessions 聚合压力熔断执行 */
+  private async executeSessionsCircuitBreaker(
     scope: RuntimeResourceScope,
     dimension: 'memory' | 'io',
     now: number,
     alreadyInterrupted: boolean,
-    ioDelta?: number,
   ): Promise<void> {
     const sessionId = scope.sessionId
     const stats = await scope.stats()
     // 复用 checkDaemonPressure 中缓存的上一次成功采样值，避免冗余文件读和静默 0
-    const memValue = this.lastDaemonPressure?.memory ?? 0
-    const ioValue = this.lastDaemonPressure?.io ?? 0
+    const memValue = this.lastSessionsPressure?.memory ?? 0
+    const ioValue = this.lastSessionsPressure?.io ?? 0
 
     const metrics: Record<string, number | string> = {}
     if (dimension === 'memory') {
-      metrics.daemonMemoryPressureFullAvg10 = memValue
+      metrics.sessionsMemoryPressureFullAvg10 = memValue
       metrics.memoryPressureThreshold = this.config.memoryPressureThreshold
       metrics.victimAnonBytes = stats.memoryAnon
       const sustainedSince = this.memoryPressureSince ?? now
       metrics.sustainedMs = now - sustainedSince
     } else {
-      metrics.daemonIoPressureFullAvg10 = ioValue
+      metrics.sessionsIoPressureFullAvg10 = ioValue
       metrics.ioPressureThreshold = this.config.ioPressureThreshold
-      metrics.victimIoDeltaBytes = ioDelta ?? 0
+      metrics.victimIoPressureFullAvg10 = stats.ioPressure.full.avg10
       const sustainedSince = this.ioPressureSince ?? now
       metrics.sustainedMs = now - sustainedSince
     }
@@ -801,17 +790,16 @@ export class ResourceMonitor {
         sustainedMs,
       })
       this.callbacks.onLog?.(
-        `[ResourceMonitor] ${dimension} daemon pressure interrupt: session=${sessionId}`,
+        `[ResourceMonitor] ${dimension} sessions pressure interrupt: session=${sessionId}`,
       )
 
       // Collection mode: push proposal instead of executing
       if (this.collectionMode) {
-        // Capture daemon grace context for onAccepted
+        // Capture sessions grace context for onAccepted
         const entry = this.registry.get(sessionId)
         const taskId = entry?.taskId ?? ''
         const agentId = entry?.agentId ?? ''
         const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
-        const _ioDelta = ioDelta
         this.pendingProposals.push({
           sessionId,
           source: 'resource-monitor',
@@ -821,7 +809,7 @@ export class ResourceMonitor {
           metrics: { ...metrics, sustainedMs },
           sustainedMs,
           onAccepted: () => {
-            this.daemonGrace = {
+            this.sessionsGrace = {
               interruptedAt: now,
               interruptedDimension: dimension,
               victimSessionId: sessionId,
@@ -830,7 +818,6 @@ export class ResourceMonitor {
               runtimeType,
               interruptMetrics: metrics,
               interruptSustainedMs: sustainedMs,
-              ioDeltaAtInterrupt: _ioDelta,
             }
           },
         })
@@ -841,7 +828,7 @@ export class ResourceMonitor {
       const entry = this.registry.get(sessionId)
       const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
 
-      this.daemonGrace = {
+      this.sessionsGrace = {
         interruptedAt: now,
         interruptedDimension: dimension,
         victimSessionId: sessionId,
@@ -850,7 +837,6 @@ export class ResourceMonitor {
         runtimeType,
         interruptMetrics: metrics,
         interruptSustainedMs: sustainedMs,
-        ioDeltaAtInterrupt: ioDelta,
       }
 
       try {
@@ -870,7 +856,7 @@ export class ResourceMonitor {
       sustainedMs,
     })
     this.callbacks.onLog?.(
-      `[ResourceMonitor] ${dimension} daemon pressure kill: session=${sessionId}`,
+      `[ResourceMonitor] ${dimension} sessions pressure kill: session=${sessionId}`,
     )
 
     // Collection mode: push proposal instead of executing
@@ -884,6 +870,7 @@ export class ResourceMonitor {
         metrics: { ...metrics, sustainedMs },
         sustainedMs,
         onAccepted: async () => {
+          this.resetPressureWindow(dimension)
           if (!this.registry.beginClose(sessionId)) return
           let killSuccess = false
           try {
@@ -922,6 +909,7 @@ export class ResourceMonitor {
       return
     }
 
+    this.resetPressureWindow(dimension)
     if (!this.registry.beginClose(sessionId)) return
     let killSuccess = false
     try {
@@ -959,23 +947,23 @@ export class ResourceMonitor {
     this.sessionStates.delete(sessionId)
   }
 
-  /** victim 在 daemon grace 期间消失 → 写审计 comment */
+  /** victim 在 sessions grace 期间消失 → 写审计 comment */
   private async auditVictimVanished(): Promise<void> {
     if (!this.callbacks.onAudit) return
-    const taskId = this.daemonGrace.victimTaskId
-    const sessionId = this.daemonGrace.victimSessionId
-    const dim = this.daemonGrace.interruptedDimension
+    const taskId = this.sessionsGrace.victimTaskId
+    const sessionId = this.sessionsGrace.victimSessionId
+    const dim = this.sessionsGrace.interruptedDimension
     if (!taskId || !sessionId || !dim) return
 
     await this.callbacks
       .onAudit({
         sessionId,
         taskId,
-        agentId: this.daemonGrace.victimAgentId ?? '',
-        runtimeType: this.daemonGrace.runtimeType ?? 'unknown',
+        agentId: this.sessionsGrace.victimAgentId ?? '',
+        runtimeType: this.sessionsGrace.runtimeType ?? 'unknown',
         dimension: dim,
-        metrics: this.daemonGrace.interruptMetrics ?? {},
-        sustainedMs: this.daemonGrace.interruptSustainedMs ?? 0,
+        metrics: this.sessionsGrace.interruptMetrics ?? {},
+        sustainedMs: this.sessionsGrace.interruptSustainedMs ?? 0,
         action: 'victim-vanished',
       })
       .catch(() => {

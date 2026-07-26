@@ -108,10 +108,10 @@ describe('heavy 配额计算', () => {
 describe('resolveDelegatedRoot', () => {
   // 实际解析需要 /proc/self/cgroup 存在（Linux only）
   // 这里只测正则匹配逻辑
-  const CGROUP_PATTERN = /^0::(.+)\/session-[^/]+$/
+  const CGROUP_PATTERN = /^0::(.+)\/sessions\/[^/]+$/
 
   it('解析标准 cgroup v2 行', () => {
-    const line = '0::/system.slice/beecodeai-daemon-v5.service/session-abc123'
+    const line = '0::/system.slice/beecodeai-daemon-v5.service/sessions/abc123'
     const match = line.match(CGROUP_PATTERN)
     expect(match).not.toBeNull()
     expect(match![1]).toBe('/system.slice/beecodeai-daemon-v5.service')
@@ -119,7 +119,7 @@ describe('resolveDelegatedRoot', () => {
 
   it('解析带多个 session 的路径', () => {
     const line =
-      '0::/system.slice/beecodeai-daemon-v5.service/session-658f3e40-7489-4c66-9cbc-e599fbb79aa6'
+      '0::/system.slice/beecodeai-daemon-v5.service/sessions/658f3e40-7489-4c66-9cbc-e599fbb79aa6'
     const match = line.match(CGROUP_PATTERN)
     expect(match).not.toBeNull()
   })

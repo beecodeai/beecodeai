@@ -31,8 +31,9 @@ describe('ResourceGuard', () => {
       expect(scope).toBeDefined()
 
       const { stat } = await import('node:fs/promises')
-      const sessionDir = join(tmpRoot, 'session-test-session-123')
+      const sessionDir = join(tmpRoot, 'sessions', 'test-session-123')
       await expect(stat(sessionDir)).resolves.toBeDefined()
+      await expect(stat(join(tmpRoot, 'sessions'))).resolves.toBeDefined()
 
       // AbortSignal 退出 close 轮询（非 cgroupfs 无法做 rmdir 验证）
       const ctrl = new AbortController()
@@ -74,7 +75,7 @@ describe('ResourceGuard', () => {
       await guard.createScope('test-limits')
 
       const { readFile } = await import('node:fs/promises')
-      const sessionDir = join(tmpRoot, 'session-test-limits')
+      const sessionDir = join(tmpRoot, 'sessions', 'test-limits')
 
       const cpuMax = await readFile(join(sessionDir, 'cpu.max'), 'utf-8')
       expect(cpuMax.trim()).toBeTruthy()
@@ -105,8 +106,8 @@ describe('ResourceGuard', () => {
       await guard.createScope('test-b')
 
       const { stat } = await import('node:fs/promises')
-      await expect(stat(join(tmpRoot, 'session-test-a'))).resolves.toBeDefined()
-      await expect(stat(join(tmpRoot, 'session-test-b'))).resolves.toBeDefined()
+      await expect(stat(join(tmpRoot, 'sessions', 'test-a'))).resolves.toBeDefined()
+      await expect(stat(join(tmpRoot, 'sessions', 'test-b'))).resolves.toBeDefined()
     })
 
     it('sanitizes sessionId for directory name', async () => {
@@ -117,7 +118,28 @@ describe('ResourceGuard', () => {
       await guard.createScope('a/b:c d')
 
       const { stat } = await import('node:fs/promises')
-      await expect(stat(join(tmpRoot, 'session-a-b-c-d'))).resolves.toBeDefined()
+      await expect(stat(join(tmpRoot, 'sessions', 'a-b-c-d'))).resolves.toBeDefined()
+    })
+  })
+
+  describe('ensureSessionsRoot', () => {
+    it('initializes the sessions pressure domain before any session exists', async () => {
+      await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
+      await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
+
+      const guard = new ResourceGuard(tmpRoot)
+      await guard.ensureSessionsRoot()
+
+      const { readFile, stat } = await import('node:fs/promises')
+      await expect(stat(join(tmpRoot, 'sessions'))).resolves.toBeDefined()
+      const subtreeControl = await readFile(
+        join(tmpRoot, 'sessions', 'cgroup.subtree_control'),
+        'utf-8',
+      )
+      expect(subtreeControl).toContain('cpu')
+      expect(subtreeControl).toContain('io')
+      expect(subtreeControl).toContain('memory')
+      expect(subtreeControl).toContain('pids')
     })
   })
 
@@ -279,7 +301,7 @@ describe('ResourceGuard', () => {
 
       // 模拟 cgroup 目录被外部删除
       const { rm } = await import('node:fs/promises')
-      const cgroupPath = join(tmpRoot, 'session-session-stale')
+      const cgroupPath = join(tmpRoot, 'sessions', 'session-stale')
       await rm(cgroupPath, { recursive: true, force: true })
 
       const scope2 = await guard.createScope('session-stale')
@@ -321,7 +343,7 @@ describe('ResourceGuard', () => {
       expect(guard.getScope('session-recreate')).toBeUndefined()
 
       // 清理残留目录（测试非 cgroupfs 环境 rmdir 可能失败）
-      const cgroupPath = join(tmpRoot, 'session-session-recreate')
+      const cgroupPath = join(tmpRoot, 'sessions', 'session-recreate')
       await rm(cgroupPath, { recursive: true, force: true })
 
       // 再次创建应返回新 scope（不是复用旧对象）
@@ -336,7 +358,8 @@ describe('ResourceGuard', () => {
     it('handles empty stale directory', async () => {
       await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
-      await mkdir(join(tmpRoot, 'session-ee-empty'))
+      await mkdir(join(tmpRoot, 'sessions'), { recursive: true })
+      await mkdir(join(tmpRoot, 'sessions', 'ee-empty'))
       const guard = new ResourceGuard(tmpRoot)
       const scope = await guard.createScope('ee-empty')
       expect(scope.sessionId).toBe('ee-empty')
@@ -352,12 +375,13 @@ describe('ResourceGuard', () => {
     it('fail-closed when residual PIDs cannot be killed', async () => {
       await writeFile(join(tmpRoot, 'cgroup.controllers'), 'cpu io memory pids')
       await writeFile(join(tmpRoot, 'cgroup.subtree_control'), '')
-      await mkdir(join(tmpRoot, 'session-ee-stuck'))
-      await writeFile(join(tmpRoot, 'session-ee-stuck', 'cgroup.procs'), '99999')
+      await mkdir(join(tmpRoot, 'sessions'), { recursive: true })
+      await mkdir(join(tmpRoot, 'sessions', 'ee-stuck'))
+      await writeFile(join(tmpRoot, 'sessions', 'ee-stuck', 'cgroup.procs'), '99999')
       const guard = new ResourceGuard(tmpRoot)
       await expect(guard.createScope('ee-stuck')).rejects.toThrow(/Cannot create session cgroup/)
       const { rm } = await import('node:fs/promises')
-      await rm(join(tmpRoot, 'session-ee-stuck'), { recursive: true, force: true })
+      await rm(join(tmpRoot, 'sessions', 'ee-stuck'), { recursive: true, force: true })
     })
   })
 
@@ -366,44 +390,59 @@ describe('ResourceGuard', () => {
     // 测试目录里带真实 cgroup.procs 文件会 ENOTEMPTY（见上文 createScope 注释），故这里只造空目录。
     it('删除 0 进程的残留 session cgroup 空目录', async () => {
       const { stat } = await import('node:fs/promises')
-      await mkdir(join(tmpRoot, 'session-empty-a'))
-      await mkdir(join(tmpRoot, 'session-empty-b'))
+      await mkdir(join(tmpRoot, 'sessions'), { recursive: true })
+      await mkdir(join(tmpRoot, 'sessions', 'empty-a'))
+      await mkdir(join(tmpRoot, 'sessions', 'empty-b'))
 
       const guard = new ResourceGuard(tmpRoot)
       const result = await guard.cleanupStaleSessionCgroups()
 
       expect(result.removed).toBe(2)
-      await expect(stat(join(tmpRoot, 'session-empty-a'))).rejects.toThrow()
-      await expect(stat(join(tmpRoot, 'session-empty-b'))).rejects.toThrow()
+      await expect(stat(join(tmpRoot, 'sessions', 'empty-a'))).rejects.toThrow()
+      await expect(stat(join(tmpRoot, 'sessions', 'empty-b'))).rejects.toThrow()
     })
 
     it('不删除仍有活进程的 session cgroup（边界：非空必须保留）', async () => {
       const { stat, rm } = await import('node:fs/promises')
-      await mkdir(join(tmpRoot, 'session-live'))
-      await writeFile(join(tmpRoot, 'session-live', 'cgroup.procs'), '12345')
+      await mkdir(join(tmpRoot, 'sessions'), { recursive: true })
+      await mkdir(join(tmpRoot, 'sessions', 'live'))
+      await writeFile(join(tmpRoot, 'sessions', 'live', 'cgroup.procs'), '12345')
 
       const guard = new ResourceGuard(tmpRoot)
       const result = await guard.cleanupStaleSessionCgroups()
 
       expect(result.removed).toBe(0)
       expect(result.skipped).toBe(1)
-      await expect(stat(join(tmpRoot, 'session-live'))).resolves.toBeDefined()
-      await rm(join(tmpRoot, 'session-live'), { recursive: true, force: true })
+      await expect(stat(join(tmpRoot, 'sessions', 'live'))).resolves.toBeDefined()
+      await rm(join(tmpRoot, 'sessions', 'live'), { recursive: true, force: true })
     })
 
     it('不碰非 session-* 目录（边界：daemon 叶子/其它目录不受影响）', async () => {
       const { stat } = await import('node:fs/promises')
       await mkdir(join(tmpRoot, 'daemon'))
       await mkdir(join(tmpRoot, 'other-dir'))
-      await mkdir(join(tmpRoot, 'session-stale'))
+      await mkdir(join(tmpRoot, 'sessions'), { recursive: true })
+      await mkdir(join(tmpRoot, 'sessions', 'stale'))
 
       const guard = new ResourceGuard(tmpRoot)
       const result = await guard.cleanupStaleSessionCgroups()
 
-      expect(result.removed).toBe(1) // 只删了 session-stale
+      expect(result.removed).toBe(1) // 只删了 sessions/stale
       await expect(stat(join(tmpRoot, 'daemon'))).resolves.toBeDefined()
       await expect(stat(join(tmpRoot, 'other-dir'))).resolves.toBeDefined()
-      await expect(stat(join(tmpRoot, 'session-stale'))).rejects.toThrow()
+      await expect(stat(join(tmpRoot, 'sessions', 'stale'))).rejects.toThrow()
+    })
+
+    it('清理升级前遗留在 delegated root 的空 session-* cgroup', async () => {
+      const { stat } = await import('node:fs/promises')
+      await mkdir(join(tmpRoot, 'sessions'), { recursive: true })
+      await mkdir(join(tmpRoot, 'session-legacy-empty'))
+
+      const guard = new ResourceGuard(tmpRoot)
+      const result = await guard.cleanupStaleSessionCgroups()
+
+      expect(result.removed).toBe(1)
+      await expect(stat(join(tmpRoot, 'session-legacy-empty'))).rejects.toThrow()
     })
 
     it('delegatedRoot 不存在时安全返回零（不抛）', async () => {

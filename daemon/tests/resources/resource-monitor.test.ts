@@ -108,11 +108,12 @@ function makeFakeRegistry() {
   }
 }
 
-/** 创建 fake ResourceGuard（暴露 daemonCgroupPath，接受自定义 path 用于测试） */
+/** 创建 fake ResourceGuard（暴露 sessionsCgroupPath，接受自定义 path 用于测试） */
 function makeFakeGuard(scopes: RuntimeResourceScope[], cgroupPath?: string) {
   return {
     listActiveScopes: () => scopes,
     daemonCgroupPath: cgroupPath ?? '/sys/fs/cgroup',
+    sessionsCgroupPath: cgroupPath ?? '/sys/fs/cgroup/sessions',
   } as any
 }
 
@@ -123,6 +124,7 @@ function makeMutableGuard(initialScopes: RuntimeResourceScope[]) {
     scopes,
     listActiveScopes: () => scopes,
     daemonCgroupPath: '/sys/fs/cgroup',
+    sessionsCgroupPath: '/sys/fs/cgroup/sessions',
   } as any
 }
 
@@ -593,7 +595,7 @@ describe('ResourceMonitor', () => {
     })
   })
 
-  describe('daemon-level memory/IO circuit breaker', () => {
+  describe('sessions-level memory/IO circuit breaker', () => {
     beforeEach(() => {
       vi.useFakeTimers()
     })
@@ -629,7 +631,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
-          getDaemonPressure: async () => ({ memory: 75, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 75, io: 0 }),
         },
         {
           onAudit: async (info) => audits.push(info),
@@ -658,16 +660,29 @@ describe('ResourceMonitor', () => {
       expect(audits[0].metrics.victimAnonBytes).toBe(500_000_000)
     })
 
-    it('IO PSI victim selected by delta triggers interrupt then kill', async () => {
+    it('IO PSI victim is selected by highest local pressure, not byte delta', async () => {
       const events: CircuitBreakerEvent[] = []
 
-      // scope-A: static IO (no delta)
+      let ioCallIdxA = 0
       const scopeA: RuntimeResourceScope = {
         sessionId: 'session-io-a',
         async attachPid() {},
         async stats() {
+          ioCallIdxA++
           return makeStats({
-            ioStats: [{ device: '8:0', rbytes: 1_000_000, wbytes: 1_000_000, rios: 10, wios: 10 }],
+            ioStats: [
+              {
+                device: '8:0',
+                rbytes: ioCallIdxA * 10_000_000,
+                wbytes: ioCallIdxA * 10_000_000,
+                rios: ioCallIdxA,
+                wios: ioCallIdxA,
+              },
+            ],
+            ioPressure: {
+              some: { avg10: 10, avg60: 0, avg300: 0, total: ioCallIdxA * 10_000 },
+              full: { avg10: 10, avg60: 0, avg300: 0, total: ioCallIdxA * 10_000 },
+            },
           })
         },
         async kill() {},
@@ -677,7 +692,6 @@ describe('ResourceMonitor', () => {
         },
       }
 
-      // scope-B: growing IO delta
       let ioCallIdxB = 0
       const scopeB: RuntimeResourceScope = {
         sessionId: 'session-io-b',
@@ -688,12 +702,16 @@ describe('ResourceMonitor', () => {
             ioStats: [
               {
                 device: '8:0',
-                rbytes: ioCallIdxB * 100_000,
-                wbytes: ioCallIdxB * 100_000,
+                rbytes: ioCallIdxB * 1_000,
+                wbytes: ioCallIdxB * 1_000,
                 rios: ioCallIdxB,
                 wios: ioCallIdxB,
               },
             ],
+            ioPressure: {
+              some: { avg10: 75, avg60: 0, avg300: 0, total: ioCallIdxB * 75_000 },
+              full: { avg10: 75, avg60: 0, avg300: 0, total: ioCallIdxB * 75_000 },
+            },
           })
         },
         async kill() {},
@@ -715,7 +733,7 @@ describe('ResourceMonitor', () => {
           ioSustainedWindowMs: 20,
           graceMs: 10,
           ioPressureThreshold: 60,
-          getDaemonPressure: async () => ({ memory: 0, io: 75 }),
+          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
         },
         { onLog: () => {} },
       )
@@ -733,13 +751,201 @@ describe('ResourceMonitor', () => {
       expect(ioInterrupts[0].sessionId).toBe('session-io-b')
       expect(ioKills.length).toBeGreaterThanOrEqual(1)
       expect(ioKills[0].sessionId).toBe('session-io-b')
-      // Verify metrics contains delta (not cumulative)
-      if (typeof ioKills[0].metrics.victimIoDeltaBytes === 'number') {
-        expect(ioKills[0].metrics.victimIoDeltaBytes).toBeGreaterThan(0)
-      }
+      expect(ioKills[0].metrics.sessionsIoPressureFullAvg10).toBe(75)
+      expect(ioKills[0].metrics.victimIoPressureFullAvg10).toBe(75)
     })
 
-    it('daemon grace kills SAME victim without re-selecting', async () => {
+    it('does not select an IO victim when aggregate pressure is high but every session PSI is zero', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-io-idle',
+        async attachPid() {},
+        async stats() {
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(scope.sessionId)
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          ioSustainedWindowMs: 20,
+          graceMs: 10,
+          ioPressureThreshold: 60,
+          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
+        },
+        { onLog: () => {} },
+      )
+      monitor.on('circuit-breaker', (event) => events.push(event))
+
+      for (let i = 0; i < 10; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
+
+      expect(events.filter((event) => event.dimension === 'io')).toHaveLength(0)
+      expect(registry.interrupted).not.toContain(scope.sessionId)
+      expect(registry.closed).not.toContain(scope.sessionId)
+    })
+
+    it('does not trigger when only the sibling heavy domain is under IO pressure', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-not-heavy',
+        async attachPid() {},
+        async stats() {
+          return makeStats()
+        },
+        async kill() {},
+        async close() {},
+      }
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(scope.sessionId)
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          ioSustainedWindowMs: 20,
+          ioPressureThreshold: 60,
+          // Heavy is a sibling of sessions/, so its pressure is absent from this aggregate.
+          getSessionsPressure: async () => ({ memory: 0, io: 0 }),
+        },
+        { onLog: () => {} },
+      )
+      monitor.on('circuit-breaker', (event) => events.push(event))
+
+      for (let i = 0; i < 10; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
+
+      expect(events).toHaveLength(0)
+    })
+
+    it('cancels IO kill when the interrupted victim local pressure recovers during grace', async () => {
+      const events: CircuitBreakerEvent[] = []
+      let localPressure = 75
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-io-recovers',
+        async attachPid() {},
+        async stats() {
+          return makeStats({
+            ioPressure: {
+              some: { avg10: localPressure, avg60: 0, avg300: 0, total: 1 },
+              full: { avg10: localPressure, avg60: 0, avg300: 0, total: 1 },
+            },
+          })
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(scope.sessionId)
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          ioSustainedWindowMs: 20,
+          graceMs: 10,
+          ioPressureThreshold: 60,
+          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
+        },
+        { onLog: () => {} },
+      )
+      monitor.on('circuit-breaker', (event) => events.push(event))
+
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
+      expect(events.some((event) => event.action === 'interrupt')).toBe(true)
+
+      localPressure = 0
+      await vi.advanceTimersByTimeAsync(10)
+      await monitor.sampleAndCheck()
+
+      expect(events.some((event) => event.action === 'kill')).toBe(false)
+      expect(registry.closed).not.toContain(scope.sessionId)
+    })
+
+    it('starts a new sustained window after an IO victim is killed', async () => {
+      const events: CircuitBreakerEvent[] = []
+      let activeScopes: RuntimeResourceScope[] = []
+      const makePressureScope = (sessionId: string, pressure: number): RuntimeResourceScope => ({
+        sessionId,
+        async attachPid() {},
+        async stats() {
+          return makeStats({
+            ioPressure: {
+              some: { avg10: pressure, avg60: 0, avg300: 0, total: pressure },
+              full: { avg10: pressure, avg60: 0, avg300: 0, total: pressure },
+            },
+          })
+        },
+        async kill() {
+          activeScopes = activeScopes.filter((scope) => scope.sessionId !== sessionId)
+        },
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      })
+      const scopeA = makePressureScope('session-io-first', 80)
+      const scopeB = makePressureScope('session-io-second', 70)
+      activeScopes = [scopeA, scopeB]
+      const guard = {
+        listActiveScopes: () => activeScopes,
+        daemonCgroupPath: '/sys/fs/cgroup',
+        sessionsCgroupPath: '/sys/fs/cgroup/sessions',
+      } as any
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(scopeA.sessionId)
+      registry.registerEntry(scopeB.sessionId)
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          ioSustainedWindowMs: 20,
+          graceMs: 10,
+          ioPressureThreshold: 60,
+          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
+        },
+        { onLog: () => {} },
+      )
+      monitor.on('circuit-breaker', (event) => events.push(event))
+
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
+      expect(
+        events.some((event) => event.action === 'kill' && event.sessionId === scopeA.sessionId),
+      ).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(10)
+      await monitor.sampleAndCheck()
+
+      expect(
+        events.some(
+          (event) => event.action === 'interrupt' && event.sessionId === scopeB.sessionId,
+        ),
+      ).toBe(false)
+    })
+
+    it('sessions grace kills SAME victim without re-selecting', async () => {
       const events: CircuitBreakerEvent[] = []
 
       const scopeA: RuntimeResourceScope = {
@@ -780,7 +986,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
-          getDaemonPressure: async () => ({ memory: 80, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 80, io: 0 }),
         },
         { onLog: () => {} },
       )
@@ -836,6 +1042,7 @@ describe('ResourceMonitor', () => {
       const guard = {
         listActiveScopes: () => activeScopes,
         daemonCgroupPath: '/sys/fs/cgroup',
+        sessionsCgroupPath: '/sys/fs/cgroup/sessions',
       } as any
 
       const registry = makeFakeRegistry() as any
@@ -849,7 +1056,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
-          getDaemonPressure: async () => ({ memory: 80, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 80, io: 0 }),
         },
         {
           onAudit: async (info) => audits.push(info),
@@ -886,7 +1093,7 @@ describe('ResourceMonitor', () => {
       expect(vanished[0].runtimeType).toBe('claude')
       expect(vanished[0].killSuccess).toBeUndefined()
       expect(vanished[0].sustainedMs).toBeGreaterThan(0)
-      expect(typeof vanished[0].metrics.daemonMemoryPressureFullAvg10).toBe('number')
+      expect(typeof vanished[0].metrics.sessionsMemoryPressureFullAvg10).toBe('number')
 
       expect(logs.some((l) => l.includes('vanished'))).toBe(true)
 
@@ -894,7 +1101,7 @@ describe('ResourceMonitor', () => {
       expect(kills.length).toBe(0)
     })
 
-    it('victim vanished + pressure continues: next cycle re-interrupts new victim', async () => {
+    it('victim vanished + pressure continues: waits for a new sustained window', async () => {
       const events: CircuitBreakerEvent[] = []
 
       const scopeA: RuntimeResourceScope = {
@@ -920,6 +1127,7 @@ describe('ResourceMonitor', () => {
       const guard = {
         listActiveScopes: () => activeScopes,
         daemonCgroupPath: '/sys/fs/cgroup',
+        sessionsCgroupPath: '/sys/fs/cgroup/sessions',
       } as any
 
       const registry = makeFakeRegistry() as any
@@ -933,7 +1141,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
-          getDaemonPressure: async () => ({ memory: 80, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 80, io: 0 }),
         },
         { onLog: () => {} },
       )
@@ -954,8 +1162,15 @@ describe('ResourceMonitor', () => {
       activeScopes = [scopeB]
       registry.entries.delete('session-v2-a')
 
-      // 继续推进：过 grace → A vanished、daemonGrace 清空；压力仍高 → B 被选为新 victim（先 interrupt 再 kill）
-      for (let i = 0; i < 3; i++) {
+      // 过 grace 后 A vanished，旧 sustained window 必须清空，不能立刻处置 B。
+      await vi.advanceTimersByTimeAsync(10)
+      await monitor.sampleAndCheck()
+      expect(events.some((e) => e.action === 'interrupt' && e.sessionId === 'session-v2-b')).toBe(
+        false,
+      )
+
+      // 压力持续达到新的窗口后，B 才进入自己的 interrupt → grace → kill 流程。
+      for (let i = 0; i < 4; i++) {
         await vi.advanceTimersByTimeAsync(10)
         await monitor.sampleAndCheck()
       }
@@ -1004,6 +1219,7 @@ describe('ResourceMonitor', () => {
       const guard = {
         listActiveScopes: () => activeScopes,
         daemonCgroupPath: '/sys/fs/cgroup',
+        sessionsCgroupPath: '/sys/fs/cgroup/sessions',
       } as any
 
       const registry = makeFakeRegistry() as any
@@ -1016,7 +1232,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
-          getDaemonPressure: async () => daemonPressure,
+          getSessionsPressure: async () => daemonPressure,
         },
         {
           onAudit: async (info) => audits.push(info),
@@ -1111,7 +1327,7 @@ describe('ResourceMonitor', () => {
         graceMs: 5000,
         cpuMaxQuotaCores: 8,
         cpuSaturationRatio: 0.9,
-        getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+        getSessionsPressure: async () => ({ memory: 0, io: 0 }),
       })
 
       // 启动第一轮但不 await：其 stats() 会阻塞，running 守卫置位
@@ -1177,7 +1393,7 @@ describe('ResourceMonitor', () => {
           graceMs: 5000,
           cpuMaxQuotaCores: 8,
           cpuSaturationRatio: 0.9,
-          getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 0, io: 0 }),
         },
         {
           onLog: (msg) => logMessages.push(msg),
@@ -1233,7 +1449,7 @@ describe('ResourceMonitor', () => {
         graceMs: 5000,
         cpuMaxQuotaCores: 8,
         cpuSaturationRatio: 0.9,
-        getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+        getSessionsPressure: async () => ({ memory: 0, io: 0 }),
       })
 
       monitor.on('circuit-breaker', (e) => events.push(e))
@@ -1363,7 +1579,7 @@ describe('ResourceMonitor', () => {
       const monitor = new ResourceMonitor(
         guard,
         registry,
-        { slowRoundLogMs: 10, getDaemonPressure: async () => ({ memory: 0, io: 0 }) },
+        { slowRoundLogMs: 10, getSessionsPressure: async () => ({ memory: 0, io: 0 }) },
         { onLog: (m) => logs.push(m) },
       )
 
@@ -1396,7 +1612,7 @@ describe('ResourceMonitor', () => {
       const monitor = new ResourceMonitor(
         guard,
         registry,
-        { slowRoundLogMs: 5000, getDaemonPressure: async () => ({ memory: 0, io: 0 }) },
+        { slowRoundLogMs: 5000, getSessionsPressure: async () => ({ memory: 0, io: 0 }) },
         { onLog: (m) => logs.push(m) },
       )
 
@@ -1548,7 +1764,7 @@ describe('ResourceMonitor', () => {
       expect(health.path).toBe('/sys/fs/cgroup')
     })
 
-    it('resumes normal pressure sampling with getDaemonPressure injection', async () => {
+    it('resumes normal pressure sampling with getSessionsPressure injection', async () => {
       vi.useFakeTimers()
       const events: CircuitBreakerEvent[] = []
 
@@ -1573,7 +1789,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
-          getDaemonPressure: async () => ({ memory: 75, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 75, io: 0 }),
         },
         { onLog: () => {} },
       )
@@ -1707,7 +1923,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 10,
           graceMs: 20,
           memoryPressureThreshold: 60,
-          getDaemonPressure: async () => ({ memory: 80, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 80, io: 0 }),
         },
         {
           onAudit: async () => {},
@@ -1839,7 +2055,7 @@ describe('ResourceMonitor', () => {
           sampleIntervalMs: 3000,
           cpuMaxQuotaCores: 1, // fallback only
           cpuOutputStallMs: 10,
-          getDaemonPressure: async () => ({ memory: 0, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 0, io: 0 }),
         },
         {
           onLog: () => {},
