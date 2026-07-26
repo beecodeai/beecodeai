@@ -63,11 +63,15 @@ describe('reply-reminder integration: sink-factory → turnQueue', () => {
   ): import('../../src/session/types.js').SessionEntry {
     const turnQueue = new turnQueueModule.TurnQueue()
     const sessionId = overrides.sessionId ?? 'test-session'
-    const store = new messageStoreModule.SessionSqliteStore(
-      sessionId,
-      join(tmpDir, `${sessionId}.sqlite`),
-    )
-    stores.push(store)
+    const dbPath = join(tmpDir, `${sessionId}.sqlite`)
+    const writer = new messageStoreModule.SessionMessageWriter(sessionId, dbPath)
+    const reader = new messageStoreModule.SessionMessageReader(sessionId, dbPath)
+    stores.push({
+      close: () => {
+        reader.close()
+        writer.close()
+      },
+    })
     return {
       sessionId,
       agentId: overrides.agentId ?? 'agent-a',
@@ -79,7 +83,8 @@ describe('reply-reminder integration: sink-factory → turnQueue', () => {
         broadcast: () => {},
         markCompleted: () => {},
       } as never,
-      store,
+      messageWriter: writer,
+      messageReader: reader,
       status: 'turn-running',
       lastActiveAt: Date.now(),
       lastRuntimeOutputAt: 0,

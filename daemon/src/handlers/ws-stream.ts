@@ -265,7 +265,12 @@ async function handleSubscribe(
 
   // Stage 2: 读 store replay。无 live entry 时从 disk 打开 store
   const replayMessages: SequencedEvent[] = []
-  let store = entry?.store
+  let replayError: string | undefined
+  let replayCause: unknown
+  let store = entry?.messageReader
+  let transientReader:
+    | import('../session/message-store/sqlite-store').SessionMessageReader
+    | undefined
 
   // 无 live entry 但 DB session 存在：从 disk 打开 store 读取
   if (!store && session.task_id) {
@@ -273,25 +278,54 @@ async function handleSubscribe(
       const { join } = await import('node:path')
       const { existsSync } = await import('node:fs')
       const { taskSessionsDir } = await import('../services/task-paths')
-      const { getOrCreateStore } = await import('../session/message-store/sqlite-store')
+      const { SessionMessageReader } = await import('../session/message-store/sqlite-store')
       const storePath = join(taskSessionsDir(session.task_id), `${sessionId}.sqlite`)
       if (existsSync(storePath)) {
-        store = getOrCreateStore(sessionId, storePath)
+        transientReader = new SessionMessageReader(sessionId, storePath)
+        store = transientReader
       }
     } catch (err) {
-      console.warn(`[stream-ws] failed to open store for replay ${sessionId}:`, err)
+      replayCause = err
+      replayError = err instanceof Error ? err.message : String(err)
+      console.error(`[stream-ws] failed to open store for replay ${sessionId}:`, err)
     }
   }
 
-  if (store) {
-    try {
+  try {
+    if (store) {
       const msgs = store.listNormalizedAfter(effectiveLastSeq)
       for (const msg of msgs) {
         replayMessages.push(normalizedSessionMessageToSequencedEvent(msg))
       }
-    } catch (err) {
-      console.error(`[stream-ws] store replay failed for ${sessionId}:`, err)
     }
+  } catch (err) {
+    replayCause = err
+    replayError = err instanceof Error ? err.message : String(err)
+    console.error(`[stream-ws] store replay failed for ${sessionId}:`, err)
+  } finally {
+    try {
+      transientReader?.close()
+    } catch (err) {
+      replayCause ??= err
+      replayError ??= err instanceof Error ? err.message : String(err)
+      console.error(`[stream-ws] failed to close replay reader for ${sessionId}:`, err)
+    }
+  }
+
+  if (replayError) {
+    if (liveListener && buffer) buffer.removeListener(liveListener)
+    if (entry && store === entry.messageReader) {
+      registry.failMessageStore(sessionId, replayCause ?? new Error(replayError))
+    }
+    ws.send(
+      JSON.stringify({
+        type: 'subscribe-response',
+        requestId,
+        ok: false,
+        error: { code: 'InternalError', message: `Failed to read message store: ${replayError}` },
+      }),
+    )
+    return
   }
 
   // 发送 subscribe-response.ok

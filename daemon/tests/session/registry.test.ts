@@ -199,7 +199,7 @@ describe('SessionRegistry (Route S)', () => {
     const rs = makeMockRuntimeSession()
     const entry = registry.openSession({ sessionId: 's1', runtimeSession: rs })
     const append = vi.fn().mockReturnValue({ normalizedMessages: [] })
-    entry.store = { append } as never
+    entry.messageWriter = { append, close: vi.fn() } as never
 
     await registry.close('s1', {
       reason: 'stalled',
@@ -780,5 +780,38 @@ describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
     expect(entry.turnQueue).toBeDefined()
     const drained = await entry.turnQueue.drainAll()
     expect(drained).toHaveLength(1)
+  })
+})
+
+describe('message resource failure cleanup', () => {
+  it('writer failure closes reader and writer before exposing a fatal session error', () => {
+    const onSessionDead = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
+    const entry = registry.openSession({
+      sessionId: 'writer-failure',
+      runtimeSession: makeMockRuntimeSession(),
+    })
+    const writerClose = vi.fn()
+    const readerClose = vi.fn()
+    entry.messageWriter = {
+      append: vi.fn(() => {
+        throw new Error('SQLITE_FULL')
+      }),
+      close: writerClose,
+    } as never
+    entry.messageReader = { close: readerClose } as never
+
+    registry.writeUserPrompt('writer-failure', 'hello')
+
+    expect(readerClose).toHaveBeenCalledOnce()
+    expect(writerClose).toHaveBeenCalledOnce()
+    expect(registry.get('writer-failure')).toBeUndefined()
+    expect(onSessionDead).toHaveBeenCalledWith(
+      'writer-failure',
+      expect.objectContaining({
+        code: 'MESSAGE_PROJECTION_FAILED',
+        message: expect.stringContaining('SQLITE_FULL'),
+      }),
+    )
   })
 })

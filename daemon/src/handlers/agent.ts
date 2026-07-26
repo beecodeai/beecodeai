@@ -360,7 +360,7 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
     }
     try {
       if (sessionId) {
-        ctx.registry.close(sessionId).catch(() => {
+        await ctx.registry.close(sessionId).catch(() => {
           /* best-effort */
         })
         closeSession(db, sessionId)

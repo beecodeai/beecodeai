@@ -6,13 +6,12 @@
  * 不进 drizzle/migration，用 CREATE TABLE IF NOT EXISTS 自举。
  */
 
-import { mkdirSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import Database from 'better-sqlite3'
 import type {
   AppendEntry,
   AppendResult,
-  IMessageStore,
   ListNormalizedPageParams,
   ListNormalizedPageResult,
   NormalizedAppendEntry,
@@ -54,9 +53,9 @@ function rowToSessionMessage(row: MessageRow, sessionId: string): SessionMessage
   }
 }
 
-// ─── SessionSqliteStore ────────────────────────────────────────────────
+// ─── Writer-private SQLite implementation ──────────────────────────────
 
-export class SessionSqliteStore implements IMessageStore {
+class SessionSqliteStore {
   private db: Database.Database
   private readonly sessionId: string
 
@@ -215,49 +214,224 @@ export class SessionSqliteStore implements IMessageStore {
   // ─── 生命周期 ─────────────────────────────────────────────────────
 
   close(): void {
-    try {
-      this.db.close()
-    } catch {
-      // 忽略关闭错误
-    }
+    this.db.close()
   }
 }
-
-// ─── Store 工厂 ──────────────────────────────────────────────────────
-
-/** sessionId → shared store 缓存（同 session 复用连接） */
-const storeCache = new Map<string, SessionSqliteStore>()
 
 /**
- * 获取或创建 per-session store。
- * 同 sessionId 返回同一实例（连接复用）。
+ * The writable facade. A lease is acquired before opening SQLite so a second
+ * process cannot become a concurrent writer for the same session file.
  */
-export function getOrCreateStore(sessionId: string, dbPath: string): SessionSqliteStore {
-  const existing = storeCache.get(sessionId)
-  if (existing) return existing
+export class SessionMessageWriter {
+  private readonly store: SessionSqliteStore
+  private readonly leasePath: string
+  private readonly ownerToken: string
+  private closed = false
 
-  const store = new SessionSqliteStore(sessionId, dbPath)
-  storeCache.set(sessionId, store)
-  return store
-}
+  constructor(sessionId: string, dbPath: string) {
+    mkdirSync(dirname(dbPath), { recursive: true })
+    this.leasePath = `${dbPath}.writer-lease`
+    this.ownerToken = crypto.randomUUID()
+    this.acquireLease()
 
-/** 关闭并移除 session 的 store */
-export function closeStore(sessionId: string): void {
-  const store = storeCache.get(sessionId)
-  if (store) {
-    store.close()
-    storeCache.delete(sessionId)
-  }
-}
-
-/** 关闭所有 store */
-export function closeAllStores(): void {
-  for (const [_id, store] of storeCache) {
     try {
-      store.close()
-    } catch {
-      // best-effort
+      this.store = new SessionSqliteStore(sessionId, dbPath)
+    } catch (error) {
+      this.releaseLease()
+      throw error
     }
   }
-  storeCache.clear()
+
+  append(raw: AppendEntry, normalized: NormalizedAppendEntry[]): AppendResult {
+    this.assertOpen()
+    return this.store.append(raw, normalized)
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.store.close()
+    this.releaseLease()
+    this.closed = true
+  }
+
+  private acquireLease(): void {
+    try {
+      this.createLease()
+      return
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw error
+      }
+    }
+
+    const lease = this.readLease()
+    if (!this.isStaleLease(lease)) {
+      throw new Error(`message writer lease is held: ${this.leasePath}`)
+    }
+    unlinkSync(this.leasePath)
+    try {
+      this.createLease()
+    } catch (error) {
+      throw new Error(`message writer lease handoff raced: ${this.leasePath}`, { cause: error })
+    }
+  }
+
+  private createLease(): void {
+    let fd: number | undefined
+    try {
+      fd = openSync(this.leasePath, 'wx', 0o600)
+      writeFileSync(fd, JSON.stringify(this.leasePayload()))
+    } finally {
+      if (fd !== undefined) closeSync(fd)
+    }
+  }
+
+  private leasePayload(): WriterLease {
+    return {
+      version: 1,
+      bootId: readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(),
+      pid: process.pid,
+      starttime: readLinuxProcessIdentity(process.pid).starttime,
+      ownerToken: this.ownerToken,
+    }
+  }
+
+  private readLease(): WriterLease {
+    let value: unknown
+    try {
+      value = JSON.parse(readFileSync(this.leasePath, 'utf8'))
+    } catch (error) {
+      throw new Error(`message writer lease is unreadable: ${this.leasePath}`, { cause: error })
+    }
+    if (!isWriterLease(value)) {
+      throw new Error(`message writer lease is invalid: ${this.leasePath}`)
+    }
+    return value
+  }
+
+  private isStaleLease(lease: WriterLease): boolean {
+    const bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
+    if (lease.bootId !== bootId) return true
+    try {
+      const processIdentity = readLinuxProcessIdentity(lease.pid)
+      return processIdentity.state === 'Z' || processIdentity.starttime !== lease.starttime
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true
+      throw new Error(`cannot verify message writer lease owner: ${this.leasePath}`, {
+        cause: error,
+      })
+    }
+  }
+
+  private releaseLease(): void {
+    const lease = this.readLease()
+    if (lease.ownerToken !== this.ownerToken) {
+      throw new Error(`message writer lease owner changed before close: ${this.leasePath}`)
+    }
+    unlinkSync(this.leasePath)
+  }
+
+  private assertOpen(): void {
+    if (this.closed) throw new Error('message writer is closed')
+  }
+}
+
+interface WriterLease {
+  version: 1
+  bootId: string
+  pid: number
+  starttime: number
+  ownerToken: string
+}
+
+function isWriterLease(value: unknown): value is WriterLease {
+  if (value === null || typeof value !== 'object') return false
+  const lease = value as Record<string, unknown>
+  return (
+    lease.version === 1 &&
+    typeof lease.bootId === 'string' &&
+    typeof lease.pid === 'number' &&
+    Number.isSafeInteger(lease.pid) &&
+    lease.pid > 0 &&
+    typeof lease.starttime === 'number' &&
+    Number.isSafeInteger(lease.starttime) &&
+    lease.starttime >= 0 &&
+    typeof lease.ownerToken === 'string' &&
+    lease.ownerToken.length > 0
+  )
+}
+
+function readLinuxProcessIdentity(pid: number): { state: string; starttime: number } {
+  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+  const afterComm = stat
+    .slice(stat.lastIndexOf(')') + 2)
+    .trim()
+    .split(/\s+/)
+  const state = afterComm[0]
+  const starttime = Number(afterComm[19])
+  if (!state || !Number.isSafeInteger(starttime) || starttime < 0) {
+    throw new Error(`invalid /proc/${pid}/stat process identity`)
+  }
+  return { state, starttime }
+}
+
+/** Strict read-only facade. It never creates schema, directories, or WAL state. */
+export class SessionMessageReader {
+  private readonly db: Database.Database
+  private readonly sessionId: string
+
+  constructor(sessionId: string, dbPath: string) {
+    this.sessionId = sessionId
+    this.db = new Database(dbPath, { readonly: true, fileMustExist: true })
+  }
+
+  listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
+    const rows = this.db
+      .prepare(/* sql */ `
+        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        FROM messages WHERE kind = 'normalized' AND seq > ? ORDER BY seq ASC
+      `)
+      .all(afterSeq) as MessageRow[]
+    return rows.map((row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage)
+  }
+
+  listAfter(afterSeq: number, throughSeq: number): SessionMessage[] {
+    const rows = this.db
+      .prepare(/* sql */ `
+        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        FROM messages WHERE seq > ? AND seq <= ? ORDER BY seq ASC
+      `)
+      .all(afterSeq, throughSeq) as MessageRow[]
+    return rows.map((row) => rowToSessionMessage(row, this.sessionId))
+  }
+
+  listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult {
+    const rows = this.db
+      .prepare(/* sql */ `
+        SELECT seq, created_at, runtime_type, kind, content_type, ref_seq, content
+        FROM messages WHERE kind = 'normalized' AND seq < ? ORDER BY seq DESC LIMIT ?
+      `)
+      .all(params.beforeSeq, params.limit + 1) as MessageRow[]
+    const hasMore = rows.length > params.limit
+    if (hasMore) rows.pop()
+    rows.reverse()
+    return {
+      messages: rows.map(
+        (row) => rowToSessionMessage(row, this.sessionId) as NormalizedSessionMessage,
+      ),
+      hasMore,
+    }
+  }
+
+  maxSeq(): number {
+    return (
+      this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages').get() as {
+        max_seq: number
+      }
+    ).max_seq
+  }
+
+  close(): void {
+    this.db.close()
+  }
 }

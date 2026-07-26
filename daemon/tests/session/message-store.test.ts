@@ -8,23 +8,38 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serializeRawForStore } from '../../src/session/message-store/schema'
 import {
-  closeStore,
-  getOrCreateStore,
-  SessionSqliteStore,
+  SessionMessageReader,
+  SessionMessageWriter,
 } from '../../src/session/message-store/sqlite-store'
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'message-store-test-'))
 }
 
-describe('SessionSqliteStore', () => {
+function openStore(sessionId: string, dbPath: string) {
+  const writer = new SessionMessageWriter(sessionId, dbPath)
+  const reader = new SessionMessageReader(sessionId, dbPath)
+  return {
+    append: writer.append.bind(writer),
+    maxSeq: reader.maxSeq.bind(reader),
+    listAfter: reader.listAfter.bind(reader),
+    listNormalizedAfter: reader.listNormalizedAfter.bind(reader),
+    listNormalizedPage: reader.listNormalizedPage.bind(reader),
+    close: () => {
+      reader.close()
+      writer.close()
+    },
+  }
+}
+
+describe('SessionMessageWriter and SessionMessageReader', () => {
   let dbPath: string
-  let store: SessionSqliteStore
+  let store: ReturnType<typeof openStore>
 
   beforeEach(() => {
     const dir = tempDir()
     dbPath = join(dir, 'test-store.sqlite')
-    store = new SessionSqliteStore('test-session', dbPath)
+    store = openStore('test-session', dbPath)
   })
 
   afterEach(() => {
@@ -481,7 +496,7 @@ describe('SessionSqliteStore', () => {
     expect(msgs[0].contentType).toBe('sdk_message')
   })
 
-  it('close + reopen preserves data via getOrCreateStore', () => {
+  it('close + reopen preserves data through a fresh writer and reader', () => {
     store.append(
       {
         runtimeType: 'claude',
@@ -501,8 +516,7 @@ describe('SessionSqliteStore', () => {
       ],
     )
     store.close()
-    closeStore('test-session')
-    const reopened = getOrCreateStore('test-session', dbPath)
+    const reopened = openStore('test-session', dbPath)
     try {
       expect(reopened.maxSeq()).toBe(2)
       expect(reopened.listNormalizedAfter(0)).toHaveLength(1)

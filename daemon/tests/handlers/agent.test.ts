@@ -378,6 +378,56 @@ describe('handleAgentSelfTest', () => {
       expect(result.duration_ms).toBeGreaterThanOrEqual(0)
       expect(result.task_id).toBe('t1')
     })
+
+    it('waits for registry close so the terminal message is durable before returning', async () => {
+      let capturedListener: ((event: unknown) => void) | undefined
+      let releaseClose!: () => void
+      const closeCompleted = new Promise<void>((resolve) => {
+        releaseClose = resolve
+      })
+      const close = vi.fn(() => closeCompleted)
+      vi.mocked(listSessions).mockReturnValue([makeSession()])
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        capturedListener = listener as (event: unknown) => void
+      })
+      vi.mocked(handleCommentCreate).mockImplementation(async () => {
+        setTimeout(() => {
+          capturedListener?.({
+            id: 2,
+            type: 'comment',
+            author_type: 'agent',
+            author_id: 'a1',
+            task_id: 't1',
+            content: '收到',
+            created_at: Date.now(),
+          })
+        }, 0)
+        return {
+          id: 1,
+          repo_id: '__system_test__',
+          task_id: 't1',
+          author_id: null,
+          author_type: 'human',
+          content: 'test',
+          created_at: 0,
+        }
+      })
+
+      const resultPromise = handleAgentSelfTest(
+        makeCtx({ registry: { get: vi.fn(), close } as unknown as SessionRegistry }),
+        { agent_id: 'a1' },
+      )
+      await vi.waitFor(() => expect(close).toHaveBeenCalledWith('s1'))
+      let settled = false
+      void resultPromise.then(() => {
+        settled = true
+      })
+      await Promise.resolve()
+      expect(settled).toBe(false)
+
+      releaseClose()
+      await expect(resultPromise).resolves.toMatchObject({ ok: true })
+    })
   })
 
   describe('emitter failure path', () => {

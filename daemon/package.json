@@ -14,6 +14,7 @@
     "test": "vitest run --project=unit",
     "test:all": "vitest run",
     "test:watch": "vitest --project=unit",
+    "verify:message-store-multiprocess": "tsx scripts/verify-message-store-multiprocess.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src/ tests/",
     "lint:fix": "biome check --write src/ tests/",
