@@ -61,7 +61,12 @@ try {
   await assert.rejects(readFile(`/proc/${worker.pid}/stat`, 'utf8'), { code: 'ENOENT' })
   await assert.rejects(fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' }))
   console.log(
-    JSON.stringify({ ok: true, workerPid: worker.pid, workerPort: port, preStartChildren: children }),
+    JSON.stringify({
+      ok: true,
+      workerPid: worker.pid,
+      workerPort: port,
+      preStartChildren: children,
+    }),
   )
 } finally {
   if (worker.exitCode === null && worker.signalCode === null) {

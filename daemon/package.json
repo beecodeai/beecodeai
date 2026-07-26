@@ -16,6 +16,7 @@
     "test:watch": "vitest --project=unit",
     "verify:message-store-multiprocess": "tsx scripts/verify-message-store-multiprocess.ts",
     "verify:pi-worker-bootstrap": "tsx scripts/verify-pi-worker-bootstrap.ts",
+    "verify:pi-worker-runtime": "tsx scripts/verify-pi-worker-runtime.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src/ tests/",
     "lint:fix": "biome check --write src/ tests/",
