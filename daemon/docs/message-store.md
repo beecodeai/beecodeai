@@ -3,6 +3,25 @@
 Each active agent session has one SQLite `messages` file. `seq` is the only
 ordering source for both history and realtime delivery.
 
+## Writer and reader ownership
+
+`SessionMessageWriter` is the only append entry point. It owns a process-visible
+`<dbPath>.writer-lease`; a second writer fails while its owner is alive. The
+lease records Linux boot id, PID, process start time, and an owner token, so a
+crashed process can be distinguished from PID reuse. Stale recovery is
+serialized and re-checks ownership while holding its recovery lock.
+
+`SessionMessageReader` opens SQLite with `readonly: true` and `fileMustExist`.
+It never creates directories, tables, migrations, or PRAGMA state. Projectors,
+history pagination, and WebSocket replay use readers only. A writer closes its
+SQLite connection before releasing its lease, which is the handoff barrier for
+a future Worker terminal write.
+
+`npm run verify:message-store-multiprocess` is the permanent independent
+process verification tool for WAL visibility, checkpoint coexistence, 100k
+sequence continuity, stale-lease takeover, active-writer rejection, and normal
+handoff.
+
 ## Durable rows
 
 `kind` remains `raw | normalized`:
