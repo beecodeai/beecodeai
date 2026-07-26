@@ -5,7 +5,7 @@
  * cannot prove the process-visible ownership contract.
  */
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -44,6 +44,40 @@ describe('SessionMessageWriter and SessionMessageReader', () => {
     expect(() => new SessionMessageWriter('session-1', dbPath)).toThrow(/lease/i)
 
     first.close()
+  })
+
+  it('reclaims a lease only when its process identity is stale', () => {
+    const dbPath = messagePath()
+    const stat = readFileSync('/proc/self/stat', 'utf8')
+    const afterComm = stat
+      .slice(stat.lastIndexOf(')') + 2)
+      .trim()
+      .split(/\s+/)
+    const starttime = Number(afterComm[19])
+    writeFileSync(
+      `${dbPath}.writer-lease`,
+      JSON.stringify({
+        version: 1,
+        bootId: readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(),
+        pid: process.pid,
+        starttime: starttime + 1,
+        ownerToken: 'crashed-owner',
+      }),
+      { mode: 0o600 },
+    )
+
+    const writer = new SessionMessageWriter('session-1', dbPath)
+
+    writer.close()
+  })
+
+  it('does not remove an unparseable lease', () => {
+    const dbPath = messagePath()
+    const leasePath = `${dbPath}.writer-lease`
+    writeFileSync(leasePath, 'not-json', { mode: 0o600 })
+
+    expect(() => new SessionMessageWriter('session-1', dbPath)).toThrow(/lease/i)
+    expect(readFileSync(leasePath, 'utf8')).toBe('not-json')
   })
 
   it('makes committed rows visible through an independent readonly reader', () => {

@@ -6,7 +6,7 @@
  * 不进 drizzle/migration，用 CREATE TABLE IF NOT EXISTS 自举。
  */
 
-import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import Database from 'better-sqlite3'
 import type {
@@ -230,26 +230,19 @@ export class SessionSqliteStore implements IMessageStore {
 export class SessionMessageWriter implements IMessageStore {
   private readonly store: SessionSqliteStore
   private readonly leasePath: string
+  private readonly ownerToken: string
   private closed = false
 
   constructor(sessionId: string, dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true })
     this.leasePath = `${dbPath}.writer-lease`
-    let fd: number | undefined
-    try {
-      fd = openSync(this.leasePath, 'wx', 0o600)
-      writeFileSync(fd, JSON.stringify({ pid: process.pid }))
-      closeSync(fd)
-      fd = undefined
-    } catch (error) {
-      if (fd !== undefined) closeSync(fd)
-      throw new Error(`message writer lease is held: ${this.leasePath}`, { cause: error })
-    }
+    this.ownerToken = crypto.randomUUID()
+    this.acquireLease()
 
     try {
       this.store = new SessionSqliteStore(sessionId, dbPath)
     } catch (error) {
-      unlinkSync(this.leasePath)
+      this.releaseLease()
       throw error
     }
   }
@@ -278,13 +271,153 @@ export class SessionMessageWriter implements IMessageStore {
   close(): void {
     if (this.closed) return
     this.store.close()
-    unlinkSync(this.leasePath)
+    this.releaseLease()
     this.closed = true
+  }
+
+  private acquireLease(): void {
+    try {
+      this.createLease()
+      return
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw error
+      }
+    }
+
+    this.withRecoveryLock(() => {
+      try {
+        this.createLease()
+        return
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      }
+
+      const lease = this.readLease()
+      if (!this.isStaleLease(lease)) {
+        throw new Error(`message writer lease is held: ${this.leasePath}`)
+      }
+      unlinkSync(this.leasePath)
+      this.createLease()
+    })
+  }
+
+  private createLease(): void {
+    let fd: number | undefined
+    try {
+      fd = openSync(this.leasePath, 'wx', 0o600)
+      writeFileSync(fd, JSON.stringify(this.leasePayload()))
+    } finally {
+      if (fd !== undefined) closeSync(fd)
+    }
+  }
+
+  /** Serializes stale recovery; writer creation itself remains protected by O_EXCL. */
+  private withRecoveryLock(action: () => void): void {
+    const lock = new Database(`${this.leasePath}.recovery-lock`)
+    try {
+      lock.exec('BEGIN EXCLUSIVE')
+      action()
+      lock.exec('COMMIT')
+    } catch (error) {
+      try {
+        lock.exec('ROLLBACK')
+      } catch {
+        // No transaction was opened, or SQLite already rolled it back.
+      }
+      throw error
+    } finally {
+      lock.close()
+    }
+  }
+
+  private leasePayload(): WriterLease {
+    return {
+      version: 1,
+      bootId: readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(),
+      pid: process.pid,
+      starttime: readLinuxProcessIdentity(process.pid).starttime,
+      ownerToken: this.ownerToken,
+    }
+  }
+
+  private readLease(): WriterLease {
+    let value: unknown
+    try {
+      value = JSON.parse(readFileSync(this.leasePath, 'utf8'))
+    } catch (error) {
+      throw new Error(`message writer lease is unreadable: ${this.leasePath}`, { cause: error })
+    }
+    if (!isWriterLease(value)) {
+      throw new Error(`message writer lease is invalid: ${this.leasePath}`)
+    }
+    return value
+  }
+
+  private isStaleLease(lease: WriterLease): boolean {
+    const bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
+    if (lease.bootId !== bootId) return true
+    try {
+      const processIdentity = readLinuxProcessIdentity(lease.pid)
+      return processIdentity.state === 'Z' || processIdentity.starttime !== lease.starttime
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true
+      throw new Error(`cannot verify message writer lease owner: ${this.leasePath}`, {
+        cause: error,
+      })
+    }
+  }
+
+  private releaseLease(): void {
+    const lease = this.readLease()
+    if (lease.ownerToken !== this.ownerToken) {
+      throw new Error(`message writer lease owner changed before close: ${this.leasePath}`)
+    }
+    unlinkSync(this.leasePath)
   }
 
   private assertOpen(): void {
     if (this.closed) throw new Error('message writer is closed')
   }
+}
+
+interface WriterLease {
+  version: 1
+  bootId: string
+  pid: number
+  starttime: number
+  ownerToken: string
+}
+
+function isWriterLease(value: unknown): value is WriterLease {
+  if (value === null || typeof value !== 'object') return false
+  const lease = value as Record<string, unknown>
+  return (
+    lease.version === 1 &&
+    typeof lease.bootId === 'string' &&
+    typeof lease.pid === 'number' &&
+    Number.isSafeInteger(lease.pid) &&
+    lease.pid > 0 &&
+    typeof lease.starttime === 'number' &&
+    Number.isSafeInteger(lease.starttime) &&
+    lease.starttime >= 0 &&
+    typeof lease.ownerToken === 'string' &&
+    lease.ownerToken.length > 0
+  )
+}
+
+function readLinuxProcessIdentity(pid: number): { state: string; starttime: number } {
+  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+  const afterComm = stat
+    .slice(stat.lastIndexOf(')') + 2)
+    .trim()
+    .split(/\s+/)
+  const state = afterComm[0]
+  const starttime = Number(afterComm[19])
+  if (!state || !Number.isSafeInteger(starttime) || starttime < 0) {
+    throw new Error(`invalid /proc/${pid}/stat process identity`)
+  }
+  return { state, starttime }
 }
 
 /** Strict read-only facade. It never creates schema, directories, or WAL state. */
