@@ -4,6 +4,7 @@
  * 纯函数，不依赖数据库或外部模块，仅依赖 TaskEvent 类型。
  */
 import type { TaskEvent } from '../schemas/task-events'
+import type { AppliedTaskAgentChange, TaskRole } from '../services/task-agent-changes'
 import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 
 /**
@@ -41,6 +42,8 @@ export type TaskProjectionState = {
   relatedIds?: string | null
   credentialIds?: string | null
   referencedRepoIds?: string | null
+  executorAgentId?: string | null
+  reviewerAgentId?: string | null
 }
 
 /**
@@ -65,6 +68,9 @@ export function applyEventToTask(
       }
 
     case 'agents_updated': {
+      if ('changes' in event) {
+        return applyAgentChanges(event.changes, task, base)
+      }
       const agentIds = JSON.parse(task.agentIds) as string[]
       const pausedIds = JSON.parse(task.pausedAgentIds ?? '[]') as string[]
       const addedSet = new Set(event.added)
@@ -134,8 +140,6 @@ export function applyEventToTask(
         ...base,
         status: 'open',
         closedAt: null,
-        agentIds: '[]',
-        pausedAgentIds: '[]',
       }
 
     case 'comment': {
@@ -179,5 +183,94 @@ export function applyEventToTask(
 
     default:
       return base
+  }
+}
+
+function applyAgentChanges(
+  changes: AppliedTaskAgentChange[],
+  task: TaskProjectionState,
+  base: Record<string, unknown>,
+): Record<string, unknown> {
+  const active = JSON.parse(task.agentIds) as string[]
+  const paused = JSON.parse(task.pausedAgentIds ?? '[]') as string[]
+  let executor = task.executorAgentId ?? null
+  let reviewer = task.reviewerAgentId ?? null
+
+  const members = () => new Set([...active, ...paused])
+  const roleValue = (role: TaskRole) => (role === 'executor' ? executor : reviewer)
+  const setRoleValue = (role: TaskRole, agentId: string | null) => {
+    if (role === 'executor') executor = agentId
+    else reviewer = agentId
+  }
+
+  for (const change of changes) {
+    const activeIndex = active.indexOf('agent_id' in change ? change.agent_id : '')
+    const pausedIndex = paused.indexOf('agent_id' in change ? change.agent_id : '')
+    switch (change.action) {
+      case 'assign_agent':
+        if (activeIndex !== -1 || pausedIndex !== -1) {
+          throw new Error(`agents_updated assign_agent requires non-member: ${change.agent_id}`)
+        }
+        active.push(change.agent_id)
+        break
+      case 'pause_agent':
+        if (
+          change.from_status !== 'active' ||
+          change.to_status !== 'paused' ||
+          activeIndex === -1
+        ) {
+          throw new Error(`agents_updated pause_agent from_status mismatch: ${change.agent_id}`)
+        }
+        active.splice(activeIndex, 1)
+        paused.push(change.agent_id)
+        break
+      case 'resume_agent':
+        if (
+          change.from_status !== 'paused' ||
+          change.to_status !== 'active' ||
+          pausedIndex === -1
+        ) {
+          throw new Error(`agents_updated resume_agent from_status mismatch: ${change.agent_id}`)
+        }
+        paused.splice(pausedIndex, 1)
+        active.push(change.agent_id)
+        break
+      case 'assign_role':
+        if (roleValue(change.role) !== change.from_agent_id) {
+          throw new Error(`agents_updated assign_role from_agent_id mismatch: ${change.role}`)
+        }
+        if (change.to_agent_id !== null && !members().has(change.to_agent_id)) {
+          throw new Error(`agents_updated assign_role target is not a member: ${change.role}`)
+        }
+        setRoleValue(change.role, change.to_agent_id)
+        break
+      case 'remove_agent':
+        if (
+          (change.from_status === 'active' && activeIndex === -1) ||
+          (change.from_status === 'paused' && pausedIndex === -1)
+        ) {
+          throw new Error(`agents_updated remove_agent from_status mismatch: ${change.agent_id}`)
+        }
+        if (activeIndex !== -1) active.splice(activeIndex, 1)
+        if (pausedIndex !== -1) paused.splice(pausedIndex, 1)
+        break
+    }
+  }
+
+  const finalMembers = members()
+  if (
+    (finalMembers.size === 0 && (executor !== null || reviewer !== null)) ||
+    (finalMembers.size > 0 &&
+      (!executor || !reviewer || !finalMembers.has(executor) || !finalMembers.has(reviewer)))
+  ) {
+    throw new Error('agents_updated violates role membership invariants')
+  }
+
+  return {
+    ...base,
+    agentIds: JSON.stringify(active),
+    pausedAgentIds: JSON.stringify(paused),
+    executorAgentId: executor,
+    reviewerAgentId: reviewer,
   }
 }

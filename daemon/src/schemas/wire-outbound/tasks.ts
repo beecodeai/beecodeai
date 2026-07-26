@@ -29,6 +29,10 @@ export const TaskRowSchema = z.object({
   stage: z.string().nullable(),
   /** 暂停的 agent ID 列表，与 agent_ids 互斥 */
   paused_agent_ids: z.array(z.string()).optional().default([]),
+  /** 当前执行职责持有人；null 仅表示 Task 没有成员 */
+  executor_agent_id: z.string().nullable().optional().default(null),
+  /** 当前审查职责持有人；null 仅表示 Task 没有成员 */
+  reviewer_agent_id: z.string().nullable().optional().default(null),
   /** 任务引用的 credential ID 列表（从 markdown mention 解析投影，去重） */
   credential_ids: z.array(z.string()).optional().default([]),
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */

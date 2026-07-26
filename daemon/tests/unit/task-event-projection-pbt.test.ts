@@ -905,8 +905,8 @@ describe('applyEventToTask — PBT', () => {
     )
   })
 
-  // 属性 18: task_reopened 清除所有 active 和 paused agents（daemon ↔ webapp 交叉验证）
-  it('task_reopened 清除所有 agents（daemon ↔ webapp 一致）', () => {
+  // 属性 18: task_reopened 保留成员（daemon ↔ webapp 一致）
+  it('task_reopened 保留所有 agents（daemon ↔ webapp 一致）', () => {
     fc.assert(
       fc.property(agentIdsArb, agentIdsArb, (initialActive, initialPaused) => {
         // 前置条件：初始状态合法
@@ -971,13 +971,13 @@ describe('applyEventToTask — PBT', () => {
         }
         const webappResult = webappApplyEvent(webappEvent, webappTask)
 
-        // 验证 daemon 侧清除 agents
-        if (daemonResult.active.length !== 0) return false
-        if (daemonResult.paused.length !== 0) return false
+        // 验证 daemon 侧保留 agents
+        if (daemonResult.active.join() !== initialActive.join()) return false
+        if (daemonResult.paused.join() !== initialPaused.join()) return false
 
-        // 验证 webapp 侧清除 agents
-        if (webappResult.agentIds.length !== 0) return false
-        if ((webappResult.pausedAgentIds ?? []).length !== 0) return false
+        // 验证 webapp 侧保留 agents
+        if (webappResult.agentIds.join() !== initialActive.join()) return false
+        if ((webappResult.pausedAgentIds ?? []).join() !== initialPaused.join()) return false
 
         // 验证 daemon ↔ webapp 一致
         const daemonActive = new Set(daemonResult.active)

@@ -246,9 +246,29 @@ export const TaskUpdateAgentsParamsSchema = z
     add: z.array(z.string()).optional(),
     pause: z.array(z.string()).optional(),
     remove: z.array(z.string()).optional(),
+    changes: z
+      .array(
+        z.discriminatedUnion('action', [
+          z.object({ action: z.literal('assign_agent'), agent_id: z.string().min(1) }),
+          z.object({ action: z.literal('pause_agent'), agent_id: z.string().min(1) }),
+          z.object({ action: z.literal('resume_agent'), agent_id: z.string().min(1) }),
+          z.object({ action: z.literal('remove_agent'), agent_id: z.string().min(1) }),
+          z.object({
+            action: z.literal('assign_role'),
+            role: z.enum(['executor', 'reviewer']),
+            to_agent_id: z.string().min(1),
+          }),
+        ]),
+      )
+      .optional(),
     author_id: authorIdField,
     author_type: authorTypeField,
     author_task_id: authorTaskIdField,
+  })
+  .superRefine((data, ctx) => {
+    if (data.changes !== undefined && data.changes.length === 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'changes 不能为空', path: ['changes'] })
+    }
   })
   .superRefine(requireAuthorTaskIdForAgent)
 export type TaskUpdateAgentsParams = z.infer<typeof TaskUpdateAgentsParamsSchema>

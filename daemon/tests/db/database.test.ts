@@ -105,6 +105,33 @@ describe('database initialization', () => {
     expect(rows[0].hash).toBe(computeBaselineHash())
   })
 
+  it('0034 为存量成员回填 executor 与 reviewer 快照', () => {
+    const sqlite = new Database(':memory:')
+    sqlite.exec(`
+      CREATE TABLE tasks (id TEXT PRIMARY KEY, agent_ids TEXT NOT NULL, paused_agent_ids TEXT NOT NULL);
+      CREATE TABLE task_events (id INTEGER PRIMARY KEY);
+      INSERT INTO tasks VALUES
+        ('two-active', '["a","b"]', '[]'),
+        ('one-paused', '[]', '["c"]'),
+        ('active-and-paused', '["d"]', '["e"]'),
+        ('empty', '[]', '[]');
+    `)
+
+    sqlite.exec(readMigrationSql('0034_dark_monster_badoon'))
+
+    expect(
+      sqlite
+        .prepare('SELECT id, executor_agent_id, reviewer_agent_id FROM tasks ORDER BY id')
+        .all(),
+    ).toEqual([
+      { id: 'active-and-paused', executor_agent_id: 'd', reviewer_agent_id: 'e' },
+      { id: 'empty', executor_agent_id: null, reviewer_agent_id: null },
+      { id: 'one-paused', executor_agent_id: 'c', reviewer_agent_id: 'c' },
+      { id: 'two-active', executor_agent_id: 'a', reviewer_agent_id: 'b' },
+    ])
+    sqlite.close()
+  })
+
   it('凭据迁移重命名表和关联列且保留已有值', () => {
     const sqlite = new Database(':memory:')
     sqlite.exec(`

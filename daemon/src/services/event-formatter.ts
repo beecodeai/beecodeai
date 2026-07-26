@@ -173,6 +173,35 @@ export function formatTaskEvent(
     }
 
     case 'agents_updated': {
+      if ('changes' in event) {
+        const attrs: string[] = [`author="${author}"`]
+        const added: string[] = []
+        const paused: string[] = []
+        const resumed: string[] = []
+        const removed: string[] = []
+        for (const change of event.changes) {
+          if (change.action === 'assign_agent') {
+            added.push(change.agent_id)
+          } else if (change.action === 'pause_agent') {
+            paused.push(change.agent_id)
+          } else if (change.action === 'resume_agent') {
+            resumed.push(change.agent_id)
+          } else if (change.action === 'remove_agent') {
+            removed.push(change.agent_id)
+          } else {
+            attrs.push(
+              `${change.role}-from="${escapeAttr(change.from_agent_id ?? '')}"`,
+              `${change.role}-to="${escapeAttr(change.to_agent_id ?? '')}"`,
+            )
+          }
+        }
+        if (added.length > 0) attrs.push(`added="${formatAgentIds(added, selfAgentId)}"`)
+        if (paused.length > 0) attrs.push(`paused="${formatAgentIds(paused, selfAgentId)}"`)
+        if (resumed.length > 0) attrs.push(`resumed="${formatAgentIds(resumed, selfAgentId)}"`)
+        if (removed.length > 0) attrs.push(`removed="${formatAgentIds(removed, selfAgentId)}"`)
+        attrs.push(`time="${escapeAttr(time)}"`)
+        return `<agents-updated ${attrs.join(' ')} />`
+      }
       const added = event.added || []
       const paused = event.paused || []
       const removed = event.removed || []

@@ -15,20 +15,34 @@ vi.mock('../../src/db/tasks.js', async (importOriginal) => {
 })
 
 vi.mock('../../src/db/database.js', () => ({
-  getDatabase: vi.fn(() => ({})),
+  getDatabase: vi.fn(() => ({ transaction: (fn: (tx: unknown) => unknown) => fn({}) })),
 }))
 
 vi.mock('../../src/handlers/task-event.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/handlers/task-event.js')>()
+  const handle = vi.fn().mockImplementation(async (event) => ({ ...event, id: 1 }))
   return {
     ...actual,
-    handleTaskEvent: vi.fn().mockImplementation(async (event) => {
-      // 模拟新行为：返回带 id 的新对象，不突变入参（对齐 077fb2a 第(11)项重构）
+    handleTaskEvent: handle,
+    handleTaskEventSync: vi.fn().mockImplementation((event) => {
+      handle(event)
       return { ...event, id: 1 }
     }),
     listCommentEvents: vi.fn(),
   }
 })
+
+vi.mock('../../src/services/task-storage-capacity.js', () => ({
+  assertTaskStorageCanCreate: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('../../src/handlers/broadcast.js', () => ({
+  broadcastTaskEvent: vi.fn(),
+}))
+
+vi.mock('../../src/handlers/task-event-dualwrite.js', () => ({
+  pushEventToActiveSessions: vi.fn(),
+}))
 
 vi.mock('../../src/services/session-service.js', () => ({
   ensureAgentSessionsStarted: vi.fn().mockResolvedValue(undefined),
@@ -75,8 +89,13 @@ import { getAgent } from '../../src/db/agents'
 import { listSessions } from '../../src/db/sessions'
 import { getStage } from '../../src/db/stages'
 import { getTask } from '../../src/db/tasks'
+import { broadcastTaskEvent } from '../../src/handlers/broadcast'
 import { handleCommentCreate, handleCommentList } from '../../src/handlers/comment'
-import { handleTaskEvent, listCommentEvents } from '../../src/handlers/task-event'
+import {
+  handleTaskEvent,
+  handleTaskEventSync,
+  listCommentEvents,
+} from '../../src/handlers/task-event'
 import type { HandlerCtx } from '../../src/rpc'
 import { ensureSessionOpen } from '../../src/services/session-lifecycle'
 import { ensureAgentSessionsStarted } from '../../src/services/session-service'
@@ -161,6 +180,53 @@ describe('handleCommentList', () => {
 })
 
 describe('handleCommentCreate', () => {
+  it('does not broadcast or reconcile when the member event transaction fails', async () => {
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      agent_ids: [],
+      paused_agent_ids: [],
+    } as any)
+    vi.mocked(handleTaskEventSync)
+      .mockImplementationOnce((event: any) => ({ ...event, id: 1 }))
+      .mockImplementationOnce(() => {
+        throw new Error('simulated agents_updated insert failure')
+      })
+
+    await expect(
+      handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '[@agent-a](mention://agent/agent-a)',
+      }),
+    ).rejects.toThrow('simulated agents_updated insert failure')
+
+    expect(broadcastTaskEvent).not.toHaveBeenCalled()
+    expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
+  })
+
+  it('rejects a role mention of a missing agent with AgentNotFound', async () => {
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      agent_ids: ['agent-a'],
+      paused_agent_ids: [],
+      executor_agent_id: 'agent-a',
+      reviewer_agent_id: 'agent-a',
+    } as any)
+    vi.mocked(getAgent).mockReturnValueOnce(undefined)
+
+    await expect(
+      handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '[@missing · 执行者](mention://agent/missing?role=executor)',
+      }),
+    ).rejects.toMatchObject({ code: 'AgentNotFound' })
+
+    expect(handleTaskEvent).not.toHaveBeenCalled()
+  })
+
   it('task not found → TaskNotFound', async () => {
     vi.mocked(getTask).mockReturnValue(undefined)
     await expect(
@@ -243,7 +309,10 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent-a'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'assign_agent',
+        agent_id: 'agent-a',
+      })
 
       // Should call ensureAgentSessionsStarted
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
@@ -295,14 +364,17 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent2'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'assign_agent',
+        agent_id: 'agent2',
+      })
 
       // Should start agent2
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
         ctx.registry,
         expect.anything(),
         'repo1_1',
-        ['agent2'],
+        expect.arrayContaining(['agent2']),
         { onPrepareErrors: expect.any(Function) },
       )
     })
@@ -326,14 +398,19 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent-a'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'resume_agent',
+        agent_id: 'agent-a',
+        from_status: 'paused',
+        to_status: 'active',
+      })
 
       // listSessions returns [] → closedSessions is empty → fallback to ensureAgentSessionsStarted
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
         ctx.registry,
         expect.anything(),
         'repo1_1',
-        ['agent-a'],
+        expect.arrayContaining(['agent-a']),
         { onPrepareErrors: expect.any(Function) },
       )
     })
@@ -410,7 +487,10 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent-a'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'assign_agent',
+        agent_id: 'agent-a',
+      })
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
         ctx.registry,
         expect.anything(),
@@ -498,7 +578,10 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(2)
       const agentsEvent = vi.mocked(handleTaskEvent).mock.calls[1][0]
       expect(agentsEvent.type).toBe('agents_updated')
-      expect((agentsEvent as any).added).toEqual(['agent-real'])
+      expect((agentsEvent as any).changes[0]).toEqual({
+        action: 'assign_agent',
+        agent_id: 'agent-real',
+      })
       expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
         ctx.registry,
         expect.anything(),
@@ -536,13 +619,25 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          added: ['agent-paused'],
-          paused: [],
-          removed: [],
+          changes: [
+            {
+              action: 'resume_agent',
+              agent_id: 'agent-paused',
+              from_status: 'paused',
+              to_status: 'active',
+            },
+          ],
         }),
       )
-      // Should reopen the closed session
-      expect(ensureSessionOpen).toHaveBeenCalledWith(expect.anything(), 's-paused')
+      // Session reconciliation receives the resumed member; its concrete reopen is covered by
+      // session-service tests and stays after the transaction commit.
+      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'repo1_1',
+        expect.arrayContaining(['agent-paused']),
+        { onPrepareErrors: expect.any(Function) },
+      )
     })
 
     it('Agent @ paused agent → does NOT wake (paused is protected)', async () => {
@@ -589,9 +684,7 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          added: ['agent-new'],
-          paused: [],
-          removed: [],
+          changes: expect.arrayContaining([{ action: 'assign_agent', agent_id: 'agent-new' }]),
         }),
       )
       expect(ensureAgentSessionsStarted).toHaveBeenCalled()
@@ -615,9 +708,7 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'agents_updated',
-          added: ['agent-new'],
-          paused: [],
-          removed: [],
+          changes: expect.arrayContaining([{ action: 'assign_agent', agent_id: 'agent-new' }]),
         }),
       )
       expect(ensureAgentSessionsStarted).toHaveBeenCalled()

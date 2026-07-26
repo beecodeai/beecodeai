@@ -116,6 +116,8 @@ export function fromApi(r: TaskResponse): TaskConfig {
     status: r.status,
     agentIds: r.agent_ids ?? [],
     pausedAgentIds: r.paused_agent_ids ?? [],
+    executorAgentId: r.executor_agent_id ?? null,
+    reviewerAgentId: r.reviewer_agent_id ?? null,
     stage: r.stage ?? null,
     lastEventId: r.last_event_id ?? null,
     parentId: r.parent_id ?? null,

@@ -85,6 +85,10 @@ export const tasks = sqliteTable(
     stage: text('stage'),
     /** JSON 数组字符串，暂停的 agent ID 列表。与 agent_ids 互斥，不在 agent_ids 中 */
     pausedAgentIds: text('paused_agent_ids').notNull().default('[]'),
+    /** 当前执行职责持有人；null 仅表示 Task 没有成员 */
+    executorAgentId: text('executor_agent_id'),
+    /** 当前审查职责持有人；null 仅表示 Task 没有成员 */
+    reviewerAgentId: text('reviewer_agent_id'),
     /** JSON 数组字符串，任务引用的 credential ID 列表（从 markdown mention 解析投影，去重）。不做级联删除。 */
     credentialIds: text('credential_ids').notNull().default('[]'),
     /** JSON 数组字符串，任务引用的 repo ID 列表（从 markdown mention 解析投影，去重）。不做级联删除。 */
@@ -124,6 +128,8 @@ export const taskEvents = sqliteTable(
     agentsPaused: text('agents_paused'),
     /** agents_updated — JSON 数组，彻底移除的 agent */
     agentsRemoved: text('agents_removed'),
+    /** agents_updated — 服务端规范化后的成员和职责变更 */
+    changesJson: text('changes_json'),
     /** tasks_linked */
     relatedTaskId: text('related_task_id'),
     /** stage_changed — 变更前的阶段 */

@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   EXCLUDED_MENTION_AGENT_IDS,
+  extractAgentMentions,
   extractMentionedAgentIds,
   extractMentionedCredentialIds,
   extractMentionedRepoIds,
@@ -12,6 +13,18 @@ import {
 } from '../../src/utils/markdown-mentions'
 
 describe('extractMentions', () => {
+  it('preserves ordered agent role mentions parsed from URL query', () => {
+    expect(
+      extractAgentMentions(
+        '[@a](mention://agent/a?role=executor) [@b](mention://agent/b) [@c](mention://agent/c?role=reviewer)',
+      ),
+    ).toEqual([
+      { agent_id: 'a', role: 'executor' },
+      { agent_id: 'b', role: null },
+      { agent_id: 'c', role: 'reviewer' },
+    ])
+  })
+
   it('extracts agent and task mentions from markdown links', () => {
     const content =
       '[@agent-a](mention://agent/agent-a) please check [#beecodeai-daemon_42](mention://task/beecodeai-daemon_42)'

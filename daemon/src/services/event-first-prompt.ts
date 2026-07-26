@@ -23,7 +23,17 @@ import {
 
 export interface FirstPromptContext {
   task: Pick<TaskRow, 'id' | 'title'> &
-    Partial<Pick<TaskRow, 'stage' | 'is_recurring' | 'recurrence_rule' | 'description'>>
+    Partial<
+      Pick<
+        TaskRow,
+        | 'stage'
+        | 'is_recurring'
+        | 'recurrence_rule'
+        | 'description'
+        | 'executor_agent_id'
+        | 'reviewer_agent_id'
+      >
+    >
   /** repo 关联的凭据 ID 列表（无需在任务中 @ 即默认可用） */
   repoCredentialIds?: string[]
   /** 任务级 credential ID 列表（从 markdown mention 投影到 tasks.credential_ids） */
@@ -117,6 +127,16 @@ export function buildFirstPrompt(
   lines.push(`- **当前阶段**: ${stageHint.currentStageText}`)
   if (stageHint.stageRuleText) {
     lines.push(`- **阶段规则**: ${stageHint.stageRuleText}`)
+  }
+  if (task.executor_agent_id || task.reviewer_agent_id) {
+    lines.push(
+      `- **当前任务职责**：executor=${task.executor_agent_id ?? '未分配'}；reviewer=${task.reviewer_agent_id ?? '未分配'}。`,
+    )
+    const roles = [
+      task.executor_agent_id === selfAgentId ? '执行者' : null,
+      task.reviewer_agent_id === selfAgentId ? '审查者' : null,
+    ].filter((role): role is string => role !== null)
+    lines.push(`- **你当前担任**：${roles.length > 0 ? roles.join('、') : '无职责'}。`)
   }
   const header = lines.join('\n')
 

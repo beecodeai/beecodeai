@@ -17,29 +17,33 @@
 
 import { eq } from 'drizzle-orm'
 import { parseInbound } from '../api-helpers'
+import { getAgent } from '../db/agents'
+import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
-import { listSessions } from '../db/sessions'
 import { getStage } from '../db/stages'
 import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
-import { RpcError } from '../rpc'
+import { ErrorCode, RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/wire-inbound/comment'
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
 import { materializeCredentials } from '../services/credential-materializer'
 import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
-import { ensureSessionOpen } from '../services/session-lifecycle'
-import { ensureAgentSessionsStarted } from '../services/session-service'
-import { writeSystemComment } from '../services/system-comment'
+import { type PlannedAgentUpdate, planAgentChanges } from '../services/task-agent-changes'
+import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { filterExistingAgents } from '../utils/agent-validators'
 import {
+  extractAgentMentions,
   extractMentionedAgentIds,
   extractMentionedCredentialIds,
   extractMentionedRepoIds,
   extractMentionedTaskIds,
 } from '../utils/markdown-mentions'
-import { handleTaskEvent, listCommentEvents } from './task-event'
+import { broadcastTaskEvent } from './broadcast'
+import { reconcileTaskSessions } from './task-agents'
+import { handleTaskEvent, handleTaskEventSync, listCommentEvents } from './task-event'
+import { pushEventToActiveSessions } from './task-event-dualwrite'
 
 export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('comment/list', CommentListParamsSchema, rawParams)
@@ -79,6 +83,25 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
 
   // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
   const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
+  const roleMentions = extractAgentMentions(params.content).filter(
+    (mention) => mention.role !== null,
+  )
+  if (roleMentions.length > 0 && params.author_type !== 'human') {
+    throw new RpcError('PermissionDenied', '只有 Boss 可以指定职责')
+  }
+  const mentionedRoles = new Set<string>()
+  for (const mention of roleMentions) {
+    if (mentionedRoles.has(mention.role!)) {
+      throw new RpcError(
+        ErrorCode.DuplicateRoleMention,
+        `角色 "${mention.role}" 在同一评论中重复指定`,
+      )
+    }
+    if (!getAgent(db, mention.agent_id)) {
+      throw new RpcError('AgentNotFound', `Agent "${mention.agent_id}" 不存在`)
+    }
+    mentionedRoles.add(mention.role!)
+  }
   const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds, 'comment')
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
   const mentionedCredentialIds = extractMentionedCredentialIds(params.content)
@@ -100,134 +123,95 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  // ─── 创建主事件 ───
-  // 如果指定了 stage 且阶段有变更 → 只发 stage_changed 事件（包含 content）
-  // 否则 → 发 comment 事件
+  // ─── 先用同一快照规划所有隐式成员变更 ───
+  // 规划必须发生在 comment/stage event 写入前，角色或成员校验失败时不留下半条评论。
   const isStageSwitch = params.stage && task.stage !== params.stage
   const createdAt = Date.now()
-  let mainEventId = 0
-
+  const requested = [] as Parameters<typeof planAgentChanges>[1]
+  const addOrResume = (agentId: string, canResume: boolean) => {
+    if (task.agent_ids.includes(agentId)) return
+    if (task.paused_agent_ids.includes(agentId)) {
+      if (canResume) requested.push({ action: 'resume_agent', agent_id: agentId })
+    } else {
+      requested.push({ action: 'assign_agent', agent_id: agentId })
+    }
+  }
   if (isStageSwitch && stageRow) {
-    // 计算需要自动分配的 agent
-    const currentAgents = stageRow.mentioned_agent_ids.length
-      ? (getTask(db, params.task_id)?.agent_ids ?? [])
-      : []
-    const rawStageAgentIds = stageRow.mentioned_agent_ids
-    const validStageAgentIds = filterExistingAgents(db, rawStageAgentIds, 'comment')
-    const agentsToAdd = validStageAgentIds.filter(
-      (agentId: string) => !currentAgents.includes(agentId),
-    )
-
-    // 发射 stage_changed 事件（评论内容作为 content，一个事件搞定）
-    const stageEvent: TaskEvent = {
-      id: 0,
-      task_id: params.task_id,
-      type: 'stage_changed',
-      author_id: params.author_id ?? null,
-      author_type: params.author_type,
-      author_task_id: params.author_task_id ?? null,
-      created_at: createdAt,
-      old_stage: task.stage,
-      new_stage: params.stage ?? null,
-      content: params.content, // 评论内容作为 stage_changed 的 content
-      ...(agentsToAdd.length > 0 ? { add_agents: agentsToAdd } : {}),
+    for (const agentId of filterExistingAgents(db, stageRow.mentioned_agent_ids, 'comment')) {
+      addOrResume(agentId, true)
     }
-    const stageResult = await handleTaskEvent(stageEvent)
-    mainEventId = stageResult.id
-
-    // 启动自动分配的 agent session
-    if (agentsToAdd.length > 0) {
-      await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd, {
-        onPrepareErrors: writeSystemComment,
-      })
-    }
-  } else {
-    // 普通 comment 事件
-    const commentEvent: TaskEvent = {
-      id: 0,
-      task_id: params.task_id,
-      type: 'comment',
-      author_id: params.author_id ?? null,
-      author_type: params.author_type,
-      author_task_id: params.author_task_id ?? null,
-      created_at: createdAt,
-      content: params.content,
-    }
-    const commentResult = await handleTaskEvent(commentEvent)
-    mainEventId = commentResult.id
+  }
+  for (const agentId of mentionedAgentIds) addOrResume(agentId, params.author_type === 'human')
+  for (const mention of roleMentions) {
+    requested.push({ action: 'assign_role', role: mention.role!, to_agent_id: mention.agent_id })
   }
 
-  // ─── 处理 mentioned agents 自动分配/恢复 ───
-  // 规则（Boss 拍板）：
-  //   Boss @agent → 分配新 agent + 唤醒待命 agent
-  //   Agent @agent → 分配新 agent（不能唤醒待命 agent）
-  if (mentionedAgentIds.length > 0) {
-    const currentAgents = task.agent_ids
-    const pausedAgents = task.paused_agent_ids
-    const isBoss = params.author_type === 'human'
-
-    const agentsToAdd: string[] = []
-    const agentsToResume: string[] = []
-
-    for (const agentId of mentionedAgentIds) {
-      if (currentAgents.includes(agentId)) continue // 已 active，跳过
-
-      if (pausedAgents.includes(agentId)) {
-        if (isBoss) {
-          agentsToResume.push(agentId) // 只有 Boss 能唤醒待命 agent
-        }
-        // Agent @ 待命 agent → 静默忽略（Boss 设的保护）
-      } else {
-        agentsToAdd.push(agentId) // 新 agent，谁都能分配
-      }
+  let plan: PlannedAgentUpdate | undefined
+  if (requested.length > 0) {
+    try {
+      plan = planAgentChanges(task, requested)
+    } catch (error) {
+      throwAgentChangeError(error)
     }
+  }
 
-    // 分配新 agent + Boss 唤醒待命 agent：合并为 agents_updated.added
-    const allAdded = [...agentsToAdd, ...agentsToResume]
-    if (allAdded.length > 0) {
-      const agentsEvent: TaskEvent = {
-        id: 0,
-        task_id: params.task_id,
-        type: 'agents_updated',
-        author_id: params.author_id ?? null,
-        author_type: params.author_type,
-        author_task_id: params.author_task_id ?? null,
-        created_at: createdAt,
-        added: allAdded,
-        paused: [],
-        removed: [],
-      }
-      await handleTaskEvent(agentsEvent)
-
-      if (agentsToAdd.length > 0) {
-        await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, agentsToAdd, {
-          onPrepareErrors: writeSystemComment,
-        })
-      }
-
-      // Boss 唤醒待命 agent：reopen 最近已关闭的 session（保留上下文）
-      for (const agentId of agentsToResume) {
-        const closedSessions = listSessions(db, { taskId: params.task_id, agentId }).filter(
-          (s) => s.ended_at !== null && s.ended_reason !== 'abandoned',
-        )
-        const latest = closedSessions[0]
-        if (latest) {
-          try {
-            await ensureSessionOpen(ctx.registry, latest.id)
-          } catch (e) {
-            console.error(
-              `[comment] Failed to reopen session ${latest.id} for agent ${agentId}:`,
-              e,
-            )
-          }
-        } else {
-          // 所有 session 都是 abandoned 或没有历史 → 创建新 session
-          await ensureAgentSessionsStarted(ctx.registry, db, params.task_id, [agentId], {
-            onPrepareErrors: writeSystemComment,
-          })
+  const mainEvent: TaskEvent =
+    isStageSwitch && stageRow
+      ? {
+          id: 0,
+          task_id: params.task_id,
+          type: 'stage_changed',
+          author_id: params.author_id ?? null,
+          author_type: params.author_type,
+          author_task_id: params.author_task_id ?? null,
+          created_at: createdAt,
+          old_stage: task.stage,
+          new_stage: params.stage ?? null,
+          content: params.content,
         }
-      }
+      : {
+          id: 0,
+          task_id: params.task_id,
+          type: 'comment',
+          author_id: params.author_id ?? null,
+          author_type: params.author_type,
+          author_task_id: params.author_task_id ?? null,
+          created_at: createdAt,
+          content: params.content,
+        }
+
+  let mainEventId: number
+  if (plan && plan.changes.length > 0) {
+    if (plan.changes.some((change) => change.action === 'assign_agent')) {
+      await assertTaskStorageCanCreate(db, params.task_id)
     }
+    const eventsToBroadcast = db.transaction((tx) => {
+      const txa = tx as unknown as DrizzleDb
+      const committedMain = handleTaskEventSync(mainEvent, txa, { skipSessionPush: true })
+      const agentsEvent = handleTaskEventSync(
+        {
+          id: 0,
+          task_id: params.task_id,
+          type: 'agents_updated',
+          author_id: params.author_id ?? null,
+          author_type: params.author_type,
+          author_task_id: params.author_task_id ?? null,
+          created_at: createdAt + 1,
+          changes: plan!.changes,
+        },
+        txa,
+        { skipSessionPush: true },
+      )
+      return [committedMain, agentsEvent]
+    })
+    mainEventId = eventsToBroadcast[0].id
+    for (const event of eventsToBroadcast) {
+      pushEventToActiveSessions(db, event)
+      broadcastTaskEvent(event)
+    }
+    await reconcileTaskSessions(ctx, params.task_id, plan.task.agent_ids)
+  } else {
+    mainEventId = (await handleTaskEvent(mainEvent)).id
   }
 
   // ─── 处理任务引用：自动创建 tasks_linked 事件 ───
@@ -275,4 +259,17 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     created_at: createdAt,
     ...(params.stage ? { old_stage: task.stage, new_stage: params.stage } : {}),
   }
+}
+
+function throwAgentChangeError(error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error)
+  const [code] = message.split(': ', 1)
+  const errorCode = {
+    ConflictingAgentChange: ErrorCode.ConflictingAgentChange,
+    RoleHandoffRequired: ErrorCode.RoleHandoffRequired,
+    RoleTargetNotMember: ErrorCode.RoleTargetNotMember,
+    InvalidRoleAssignment: ErrorCode.InvalidRoleAssignment,
+    AgentPaused: ErrorCode.AgentPaused,
+  }[code ?? '']
+  throw new RpcError(errorCode ?? ErrorCode.InvalidParams, message)
 }

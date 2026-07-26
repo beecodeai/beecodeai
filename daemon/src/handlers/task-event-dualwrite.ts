@@ -4,7 +4,8 @@
  * 双写机制（事件驱动 TurnQueue）：
  *  - 写表后，把 TaskEvent push 到该 task 所有"已有 TurnQueue"的 session
  *  - session 未创建/正在 prepare 时没有队列 → 跳过（创建时拉历史）
- *  - push 不过滤，所有事件都进队列；消费时由 consumeEvents 过滤 + 合并
+ *  - 只向事件投影后的 active 成员投递，避免 paused/removed Agent 在 Session
+ *    best-effort 关闭窗口继续收到新任务事实
  */
 import type { DrizzleDb } from '../db/database'
 import { listSessions } from '../db/sessions'
@@ -43,8 +44,11 @@ export function pushEventToActiveSessions(
   }
 
   const sessions = listSessions(db, { taskId: event.task_id })
+  const task = getTask(db, event.task_id)
+  const activeAgentIds = task ? new Set(task.agent_ids) : undefined
   for (const session of sessions) {
     if (session.ended_at !== null) continue
+    if (activeAgentIds && !activeAgentIds.has(session.agent_id)) continue
 
     const entry = registry.get(session.id)
     if (entry?.turnQueue) {

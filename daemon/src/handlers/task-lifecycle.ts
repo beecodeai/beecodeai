@@ -18,11 +18,13 @@ import {
   TaskUpdateStageParamsSchema,
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
-import { ensureAgentSessionsStarted } from '../services/session-service'
-import { writeSystemComment } from '../services/system-comment'
+import { planAgentChanges, type RequestedTaskAgentChange } from '../services/task-agent-changes'
+import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
+import { reconcileTaskSessions } from './task-agents'
 import { handleTaskEvent, handleTaskEventSync } from './task-event'
+import { pushEventToActiveSessions } from './task-event-dualwrite'
 import { createNextRecurringInstance } from './task-recurring'
 import { closeTaskSessions } from './task-shared'
 
@@ -123,19 +125,41 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
   // 防御性关闭残留的活跃 session
   await closeTaskSessions(ctx, db, params.id)
 
-  // 创建 task_reopened 事件（投影层同时清除 agent_ids + paused_agent_ids）
-  const event: TaskEvent = {
+  const createdAt = Date.now()
+  const reopenEvent: TaskEvent = {
     id: 0,
     task_id: params.id,
     type: 'task_reopened',
     author_id: params.author_id,
     author_type: params.author_type,
     author_task_id: params.author_task_id ?? null,
-    created_at: Date.now(),
+    created_at: createdAt,
   }
-  await handleTaskEvent(event)
-
-  const updatedTask = getTask(db, params.id)
+  const eventsToBroadcast: TaskEvent[] = [reopenEvent]
+  const updatedTask = db.transaction((tx) => {
+    const txa = tx as unknown as DrizzleDb
+    eventsToBroadcast[0] = handleTaskEventSync(reopenEvent, txa)
+    const activePauses = task.agent_ids.map((agent_id) => ({
+      action: 'pause_agent' as const,
+      agent_id,
+    }))
+    if (activePauses.length > 0) {
+      const plan = planAgentChanges(task, activePauses)
+      const agentsEvent: TaskEvent = {
+        id: 0,
+        task_id: params.id,
+        type: 'agents_updated',
+        author_id: params.author_id,
+        author_type: params.author_type,
+        author_task_id: params.author_task_id ?? null,
+        created_at: createdAt + 1,
+        changes: plan.changes,
+      }
+      eventsToBroadcast.push(handleTaskEventSync(agentsEvent, txa))
+    }
+    return getTask(txa, params.id)!
+  })
+  for (const event of eventsToBroadcast) broadcastTaskEvent(event)
   // 广播 task.updated 全局通知，让客户端感知 reopen 并自动重新订阅
   broadcastTaskUpdated(TaskRowSchema.parse(updatedTask))
   return TaskRowSchema.parse(updatedTask)
@@ -211,14 +235,18 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
   const createdAt = Date.now()
 
   // 1. 发射 stage_changed 事件（auto_comment + mentioned_agent_ids 嵌入同一事件）
-  const currentAgents = stageRow?.mentioned_agent_ids.length
-    ? (getTask(db, params.id)?.agent_ids ?? [])
+  const mentionedAgents = stageRow
+    ? filterExistingAgents(db, stageRow.mentioned_agent_ids, 'task-lifecycle')
     : []
-  const agentsToAdd = stageRow
-    ? filterExistingAgents(db, stageRow.mentioned_agent_ids, 'task-lifecycle').filter(
-        (agentId) => !currentAgents.includes(agentId),
-      )
-    : []
+  const agentChanges: RequestedTaskAgentChange[] = []
+  for (const agent_id of mentionedAgents) {
+    if (task.agent_ids.includes(agent_id)) continue
+    agentChanges.push(
+      task.paused_agent_ids.includes(agent_id)
+        ? { action: 'resume_agent', agent_id }
+        : { action: 'assign_agent', agent_id },
+    )
+  }
 
   // 确定 content：优先使用 params.comment，其次使用 stage 的 auto_comment
   const content = params.comment ?? stageRow?.auto_comment
@@ -234,15 +262,38 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     old_stage: task.stage,
     new_stage: params.stage,
     ...(content ? { content } : {}),
-    ...(agentsToAdd.length > 0 ? { add_agents: agentsToAdd } : {}),
   }
-  await handleTaskEvent(event)
-
-  // 2. 启动自动分配的 agent session
-  if (agentsToAdd.length > 0) {
-    await ensureAgentSessionsStarted(ctx.registry, db, params.id, agentsToAdd, {
-      onPrepareErrors: writeSystemComment,
+  const plan = agentChanges.length > 0 ? planAgentChanges(task, agentChanges) : undefined
+  if (plan && plan.changes.length > 0) {
+    if (plan.changes.some((change) => change.action === 'assign_agent')) {
+      await assertTaskStorageCanCreate(db, params.id)
+    }
+    const eventsToBroadcast = db.transaction((tx) => {
+      const txa = tx as unknown as DrizzleDb
+      const committedStage = handleTaskEventSync(event, txa, { skipSessionPush: true })
+      const committedAgents = handleTaskEventSync(
+        {
+          id: 0,
+          task_id: params.id,
+          type: 'agents_updated',
+          author_id: params.author_id,
+          author_type: params.author_type,
+          author_task_id: params.author_task_id ?? null,
+          created_at: createdAt + 1,
+          changes: plan.changes,
+        },
+        txa,
+        { skipSessionPush: true },
+      )
+      return [committedStage, committedAgents]
     })
+    for (const committedEvent of eventsToBroadcast) {
+      pushEventToActiveSessions(db, committedEvent)
+      broadcastTaskEvent(committedEvent)
+    }
+    await reconcileTaskSessions(ctx, params.id, plan.task.agent_ids)
+  } else {
+    await handleTaskEvent(event)
   }
 
   const updatedTask = getTask(db, params.id)

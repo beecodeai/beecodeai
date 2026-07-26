@@ -1,0 +1,412 @@
+/** Real SQLite lifecycle acceptance: handler → event store → projection → query. */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const DB_PATH_ENV = 'BEECODEAI_DB_PATH'
+
+describe('task agent lifecycle (real SQLite integration)', () => {
+  let dir: string
+  let previousDbPath: string | undefined
+  let database: typeof import('../../src/db/database.js')
+  let taskDb: typeof import('../../src/db/tasks.js')
+  let agents: typeof import('../../src/db/agents.js')
+  let repos: typeof import('../../src/db/repos.js')
+  let events: typeof import('../../src/handlers/task-event.js')
+  let lifecycle: typeof import('../../src/handlers/task-agents.js')
+  let taskLifecycle: typeof import('../../src/handlers/task-lifecycle.js')
+  let firstPrompt: typeof import('../../src/services/event-first-prompt.js')
+  let formatter: typeof import('../../src/services/event-formatter.js')
+  let sessionDb: typeof import('../../src/db/sessions.js')
+  let registryInstance: typeof import('../../src/session/registry-instance.js')
+  let runtimeManager: typeof import('../../src/runtime/manager.js')
+
+  beforeEach(async () => {
+    vi.resetModules()
+    dir = mkdtempSync(join(tmpdir(), 'beecodeai-agent-lifecycle-'))
+    previousDbPath = process.env[DB_PATH_ENV]
+    process.env[DB_PATH_ENV] = join(dir, 'test.db')
+    database = await import('../../src/db/database.js')
+    taskDb = await import('../../src/db/tasks.js')
+    agents = await import('../../src/db/agents.js')
+    repos = await import('../../src/db/repos.js')
+    events = await import('../../src/handlers/task-event.js')
+    lifecycle = await import('../../src/handlers/task-agents.js')
+    taskLifecycle = await import('../../src/handlers/task-lifecycle.js')
+    firstPrompt = await import('../../src/services/event-first-prompt.js')
+    formatter = await import('../../src/services/event-formatter.js')
+    sessionDb = await import('../../src/db/sessions.js')
+    registryInstance = await import('../../src/session/registry-instance.js')
+    runtimeManager = await import('../../src/runtime/manager.js')
+  })
+
+  afterEach(() => {
+    registryInstance.resetRegistry()
+    runtimeManager.resetRuntimeManager()
+    database.closeDatabase()
+    if (previousDbPath === undefined) delete process.env[DB_PATH_ENV]
+    else process.env[DB_PATH_ENV] = previousDbPath
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('0 → 1 → 2 members persists roles and replayable canonical changes', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'test' })
+    agents.createAgent(db, { id: 'beta', runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Lifecycle' })
+    const registry = {
+      get: () => undefined,
+      close: vi.fn().mockResolvedValue(undefined),
+      registerPlaceholder: vi.fn(),
+    }
+    const ctx = { registry, requestId: 'integration' } as any
+
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agent_id: 'alpha' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agent_id: 'beta' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(taskDb.getTask(db, task.id)).toMatchObject({
+      agent_ids: ['alpha', 'beta'],
+      paused_agent_ids: [],
+      executor_agent_id: 'alpha',
+      reviewer_agent_id: 'beta',
+    })
+    const updates = events
+      .listTaskEvents(task.id)
+      .filter((event) => event.type === 'agents_updated')
+    expect(updates).toHaveLength(2)
+    expect((updates[0] as any).changes).toEqual([
+      { action: 'assign_agent', agent_id: 'alpha' },
+      { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'alpha' },
+      { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'alpha' },
+    ])
+    expect((updates[1] as any).changes).toContainEqual({
+      action: 'assign_role',
+      role: 'reviewer',
+      from_agent_id: 'alpha',
+      to_agent_id: 'beta',
+    })
+    expect(formatter.formatTaskEvent(updates[1], 'beta')).toContain(
+      'reviewer-from="alpha" reviewer-to="beta"',
+    )
+    const snapshot = taskDb.getTask(db, task.id)!
+    const prompt = firstPrompt.buildFirstPrompt([], 'beta', { task: snapshot })
+    expect(prompt).toContain('executor=alpha；reviewer=beta')
+    expect(prompt).toContain('你当前担任**：审查者')
+  })
+
+  it('hands off before removal atomically and retries without a second event', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta', 'gamma'])
+      agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Handoff' })
+    const ctx = {
+      registry: { get: () => undefined, close: vi.fn(), registerPlaceholder: vi.fn() },
+      requestId: 'integration',
+    } as any
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+        { action: 'assign_agent', agent_id: 'gamma' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_role', role: 'executor', to_agent_id: 'gamma' },
+        { action: 'assign_role', role: 'reviewer', to_agent_id: 'beta' },
+        { action: 'remove_agent', agent_id: 'alpha' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    expect(taskDb.getTask(db, task.id)).toMatchObject({
+      agent_ids: ['beta', 'gamma'],
+      executor_agent_id: 'gamma',
+      reviewer_agent_id: 'beta',
+    })
+    const beforeRetry = events.listTaskEvents(task.id).length
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_role', role: 'executor', to_agent_id: 'gamma' },
+        { action: 'assign_role', role: 'reviewer', to_agent_id: 'beta' },
+        { action: 'remove_agent', agent_id: 'alpha' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    expect(events.listTaskEvents(task.id)).toHaveLength(beforeRetry)
+  })
+
+  it('does not enqueue a handoff event to the removed agent session', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta']) agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Delivery boundary' })
+    await events.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'agents_updated',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+        { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'alpha' },
+        { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'beta' },
+      ],
+    })
+
+    sessionDb.createSession(db, {
+      id: 'session-alpha',
+      task_id: task.id,
+      agent_id: 'alpha',
+      workdir: dir,
+      runtime_type: 'test',
+    })
+    sessionDb.createSession(db, {
+      id: 'session-beta',
+      task_id: task.id,
+      agent_id: 'beta',
+      workdir: dir,
+      runtime_type: 'test',
+    })
+    const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
+    for (const sessionId of ['session-alpha', 'session-beta']) {
+      registry.registerPlaceholder(sessionId)
+      registry.attachTurnQueue(sessionId, [])
+    }
+    const enqueue = vi.spyOn(registry, 'enqueue')
+
+    await lifecycle.handleTaskUpdateAgents({ registry, requestId: 'integration' } as any, {
+      id: task.id,
+      changes: [
+        { action: 'assign_role', role: 'executor', to_agent_id: 'beta' },
+        { action: 'remove_agent', agent_id: 'alpha' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(enqueue).not.toHaveBeenCalledWith('session-alpha', expect.anything())
+    expect(enqueue).toHaveBeenCalledWith(
+      'session-beta',
+      expect.objectContaining({
+        type: 'agents_updated',
+      }),
+    )
+  })
+
+  it('keeps the handoff fact and records a system comment when session close fails', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta']) agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Close failure' })
+    await events.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'agents_updated',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+        { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'alpha' },
+        { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'beta' },
+      ],
+    })
+    sessionDb.createSession(db, {
+      id: 'session-alpha',
+      task_id: task.id,
+      agent_id: 'alpha',
+      workdir: dir,
+      runtime_type: 'test',
+    })
+    sessionDb.createSession(db, {
+      id: 'session-beta',
+      task_id: task.id,
+      agent_id: 'beta',
+      workdir: dir,
+      runtime_type: 'test',
+    })
+    const close = vi.fn(async (sessionId: string) => {
+      if (sessionId === 'session-alpha') throw new Error('close exploded')
+    })
+    const ctx = {
+      registry: { get: () => ({ status: 'idle' }), close, registerPlaceholder: vi.fn() },
+      requestId: 'integration',
+    } as any
+
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_role', role: 'executor', to_agent_id: 'beta' },
+        { action: 'remove_agent', agent_id: 'alpha' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(taskDb.getTask(db, task.id)).toMatchObject({
+      agent_ids: ['beta'],
+      executor_agent_id: 'beta',
+      reviewer_agent_id: 'beta',
+    })
+    expect(sessionDb.getSession(db, 'session-alpha')?.ended_at).not.toBeNull()
+    expect(events.listTaskEvents(task.id)).toContainEqual(
+      expect.objectContaining({
+        type: 'comment',
+        author_type: 'system',
+        content: expect.stringContaining('close exploded'),
+      }),
+    )
+  })
+
+  it('keeps assignment roles and records startup failure through the real session path', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'codebuddy' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Start failure' })
+    const manager = new runtimeManager.RuntimeManager()
+    manager.register({
+      id: 'codebuddy',
+      name: 'Failing CodeBuddy',
+      capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
+      createSession: vi.fn().mockRejectedValue(new Error('runtime spawn exploded')),
+    } as any)
+    runtimeManager.setRuntimeManager(manager)
+    const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
+
+    await lifecycle.handleTaskUpdateAgents({ registry, requestId: 'integration' } as any, {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agent_id: 'alpha' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    await vi.waitFor(() => {
+      expect(
+        events
+          .listTaskEvents(task.id)
+          .some(
+            (event) =>
+              event.type === 'comment' &&
+              event.author_type === 'system' &&
+              event.content.includes('runtime spawn exploded'),
+          ),
+      ).toBe(true)
+    })
+    expect(taskDb.getTask(db, task.id)).toMatchObject({
+      agent_ids: ['alpha'],
+      executor_agent_id: 'alpha',
+      reviewer_agent_id: 'alpha',
+    })
+    expect(sessionDb.listSessions(db, { taskId: task.id })[0]).toMatchObject({
+      agent_id: 'alpha',
+      ended_reason: 'failed',
+    })
+
+    const successfulManager = new runtimeManager.RuntimeManager()
+    successfulManager.register({
+      id: 'codebuddy',
+      name: 'Recovered CodeBuddy',
+      capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
+      createSession: vi.fn().mockResolvedValue({
+        sessionId: 'runtime-alpha',
+        runtimeSessionId: 'runtime-alpha',
+        prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+        messages: async function* () {
+          await new Promise(() => {})
+        },
+        interrupt: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn().mockResolvedValue(undefined),
+      }),
+    } as any)
+    runtimeManager.setRuntimeManager(successfulManager)
+    const eventCountBeforeRetry = events.listTaskEvents(task.id).length
+
+    await lifecycle.handleTaskUpdateAgents({ registry, requestId: 'integration' } as any, {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agent_id: 'alpha' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(events.listTaskEvents(task.id)).toHaveLength(eventCountBeforeRetry)
+    expect(sessionDb.listSessions(db, { taskId: task.id })[0]?.ended_at).toBeNull()
+    expect(registry.get(sessionDb.listSessions(db, { taskId: task.id })[0].id)).toBeDefined()
+  })
+
+  it('reopen preserves roles and history while pausing every active member without opening sessions', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta']) agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Reopen' })
+    const registry = {
+      get: () => undefined,
+      close: vi.fn().mockResolvedValue(undefined),
+      registerPlaceholder: vi.fn(),
+    }
+    const ctx = { registry, requestId: 'integration' } as any
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    await events.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      content: 'history',
+    })
+    await events.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'task_closed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+    })
+    const historyCount = events.listTaskEvents(task.id).length
+    await taskLifecycle.handleTaskReopen(ctx, {
+      id: task.id,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    expect(taskDb.getTask(db, task.id)).toMatchObject({
+      status: 'open',
+      agent_ids: [],
+      paused_agent_ids: ['alpha', 'beta'],
+      executor_agent_id: 'alpha',
+      reviewer_agent_id: 'beta',
+    })
+    expect(events.listTaskEvents(task.id)).toHaveLength(historyCount + 2)
+    expect(registry.close).toHaveBeenCalledTimes(2)
+  })
+})

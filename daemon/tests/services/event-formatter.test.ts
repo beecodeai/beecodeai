@@ -81,6 +81,18 @@ describe('formatTaskEvent — XML 格式化', () => {
   })
 
   describe('agents_updated', () => {
+    it('聚合 changes 中的多个成员动作为单个 XML 属性', () => {
+      const event = makeEvent({
+        type: 'agents_updated',
+        changes: [
+          { action: 'assign_agent', agent_id: 'a' },
+          { action: 'assign_agent', agent_id: 'b' },
+          { action: 'assign_agent', agent_id: 'c' },
+        ],
+      })
+      expect(formatTaskEvent(event, 'self')).toContain('added="a, b, c"')
+    })
+
     it('输出 <agents-updated> 自闭合标签 + added 属性', () => {
       const event = makeEvent({
         type: 'agents_updated',
@@ -709,6 +721,20 @@ describe('formatBatch', () => {
 })
 
 describe('buildFirstPrompt — 头部 Markdown', () => {
+  it('includes the task role snapshot and the current agent roles', () => {
+    const out = buildFirstPrompt([], 'agent-b', {
+      task: {
+        id: 'task-1',
+        title: 'Role-aware task',
+        executor_agent_id: 'agent-a',
+        reviewer_agent_id: 'agent-b',
+      },
+    })
+
+    expect(out).toContain('**当前任务职责**：executor=agent-a；reviewer=agent-b。')
+    expect(out).toContain('**你当前担任**：审查者。')
+  })
+
   const ctx = {
     task: { id: 'repo1_1', title: 'T' },
   }

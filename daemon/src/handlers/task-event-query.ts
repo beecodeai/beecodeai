@@ -105,7 +105,7 @@ export function getFirstTaskEventId(db: DrizzleDb, taskId: string): number {
   return result?.minId ?? 0
 }
 
-interface TaskEventDbRow {
+export interface TaskEventDbRow {
   id: number
   taskId: string
   type: string
@@ -119,6 +119,7 @@ interface TaskEventDbRow {
   agentsAdded: string | null
   agentsPaused: string | null
   agentsRemoved: string | null
+  changesJson: string | null
   relatedTaskId: string | null
   oldStage: string | null
   newStage: string | null
@@ -155,6 +156,13 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
   }
 
   if (row.type === 'agents_updated') {
+    if (row.changesJson) {
+      return {
+        ...base,
+        type: 'agents_updated',
+        changes: JSON.parse(row.changesJson),
+      }
+    }
     return {
       ...base,
       type: 'agents_updated',

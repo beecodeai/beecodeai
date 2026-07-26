@@ -28,18 +28,47 @@ export interface TaskCreatedEvent {
   repo_id: string
 }
 
-export interface AgentsUpdatedEvent {
+export type TaskRole = 'executor' | 'reviewer'
+
+export type AppliedTaskAgentChange =
+  | { action: 'assign_agent'; agent_id: string }
+  | { action: 'pause_agent'; agent_id: string; from_status: 'active'; to_status: 'paused' }
+  | { action: 'resume_agent'; agent_id: string; from_status: 'paused'; to_status: 'active' }
+  | { action: 'remove_agent'; agent_id: string; from_status: 'active' | 'paused' }
+  | {
+      action: 'assign_role'
+      role: TaskRole
+      from_agent_id: string | null
+      to_agent_id: string | null
+    }
+
+export interface NewAgentsUpdatedEvent {
   id: number
   task_id: string
   type: 'agents_updated'
   author_id: string | null
   author_type: 'human' | 'agent' | 'system'
   created_at: number
-  // 操作数
+  changes: AppliedTaskAgentChange[]
+  /** 新事件不再写这些 legacy arrays；保留 optional 字段仅让旧 UI 编译。 */
+  added?: undefined
+  paused?: undefined
+  removed?: undefined
+}
+
+export interface LegacyAgentsUpdatedEvent {
+  id: number
+  task_id: string
+  type: 'agents_updated'
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  created_at: number
   added: string[] // 加入 active（新增分配 / 恢复待命）
   paused: string[] // 待命（active → paused）
   removed: string[] // 彻底取消分配（active/paused → 未分配）
 }
+
+export type AgentsUpdatedEvent = NewAgentsUpdatedEvent | LegacyAgentsUpdatedEvent
 
 export interface StageChangedEvent {
   id: number
@@ -125,6 +154,8 @@ export interface TaskConfig {
   agentIds: string[]
   /** 暂停（待命）的 agent ID 列表，与 agentIds 互斥 */
   pausedAgentIds: string[]
+  executorAgentId: string | null
+  reviewerAgentId: string | null
   stage: string | null
   lastEventId: number | null
   parentId: string | null

@@ -43,14 +43,33 @@ function formatEventText(
     }
     case 'agents_updated': {
       const parts: string[] = []
-      if (event.added.length > 0) {
-        parts.push(`分配了 Agent: ${event.added.map(getAgentName).join(', ')}`)
+      if ('changes' in event) {
+        for (const change of event.changes) {
+          if (change.action === 'assign_agent')
+            parts.push(`分配了 Agent: ${getAgentName(change.agent_id)}`)
+          if (change.action === 'pause_agent') parts.push(`${getAgentName(change.agent_id)} 待命`)
+          if (change.action === 'resume_agent') parts.push(`${getAgentName(change.agent_id)} 恢复`)
+          if (change.action === 'remove_agent')
+            parts.push(`移除了 Agent: ${getAgentName(change.agent_id)}`)
+          if (change.action === 'assign_role') {
+            parts.push(
+              `${change.role === 'executor' ? '执行者' : '审查者'} → ${getAgentName(change.to_agent_id ?? '')}`,
+            )
+          }
+        }
+        return parts.join('；')
       }
-      if (event.paused.length > 0) {
-        parts.push(`${event.paused.map(getAgentName).join(', ')} 待命`)
+      const added = event.added ?? []
+      const paused = event.paused ?? []
+      const removed = event.removed ?? []
+      if (added.length > 0) {
+        parts.push(`分配了 Agent: ${added.map(getAgentName).join(', ')}`)
       }
-      if (event.removed.length > 0) {
-        parts.push(`移除了 Agent: ${event.removed.map(getAgentName).join(', ')}`)
+      if (paused.length > 0) {
+        parts.push(`${paused.map(getAgentName).join(', ')} 待命`)
+      }
+      if (removed.length > 0) {
+        parts.push(`移除了 Agent: ${removed.map(getAgentName).join(', ')}`)
       }
       return parts.join('；')
     }
