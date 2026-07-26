@@ -12,7 +12,6 @@ import Database from 'better-sqlite3'
 import type {
   AppendEntry,
   AppendResult,
-  ControlFactAppendEntry,
   IMessageStore,
   ListNormalizedPageParams,
   ListNormalizedPageResult,
@@ -117,11 +116,7 @@ export class SessionSqliteStore implements IMessageStore {
 
   // ─── append ───────────────────────────────────────────────────────
 
-  append(
-    raw: AppendEntry,
-    normalized: NormalizedAppendEntry[],
-    controlFacts: ControlFactAppendEntry[] = [],
-  ): AppendResult {
+  append(raw: AppendEntry, normalized: NormalizedAppendEntry[]): AppendResult {
     const txn = this.db.transaction(() => {
       const createdAt = Date.now()
 
@@ -167,20 +162,12 @@ export class SessionSqliteStore implements IMessageStore {
         )
       }
 
-      let committedThrough = normalizedSeqs.at(-1) ?? rawSeq
-      for (const fact of controlFacts) {
-        const result = this.insertStmt.run({
-          created_at: fact.createdAt ?? createdAt,
-          runtime_type: fact.runtimeType,
-          kind: 'raw',
-          content_type: 'control_fact',
-          ref_seq: null,
-          content: fact.content,
-        })
-        committedThrough = Number(result.lastInsertRowid)
+      return {
+        rawSeq,
+        normalizedSeqs,
+        normalizedMessages,
+        committedThrough: normalizedSeqs.at(-1) ?? rawSeq,
       }
-
-      return { rawSeq, normalizedSeqs, normalizedMessages, committedThrough }
     })
 
     return txn()

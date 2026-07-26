@@ -71,7 +71,7 @@ describe('SessionSqliteStore', () => {
   })
 
   it('returns the transaction watermark and reads the full committed interval', () => {
-    const result = store.append(
+    store.append(
       {
         runtimeType: 'claude',
         kind: 'raw',
@@ -80,12 +80,16 @@ describe('SessionSqliteStore', () => {
         content: JSON.stringify({ delta: 'thinking' }),
       },
       [],
-      [
-        {
-          runtimeType: 'claude',
-          content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
-        },
-      ],
+    )
+    const result = store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+      },
+      [],
     )
 
     expect(result.committedThrough).toBe(2)

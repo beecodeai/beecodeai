@@ -307,15 +307,14 @@ export class SessionRegistry {
     } else {
       console.error(`[session-registry] no store for session ${sessionId} on close`)
     }
-    entry.buffer.markCompleted()
-
-    // 关闭 store（closeStore removes from cache, file preserved on disk）
-    if (entry.store) {
-      closeStore(entry.sessionId)
+    // Projector terminal effect owns normal-path cleanup. The no-projector
+    // fallback still needs the legacy cleanup because it has no durable effect.
+    if (!entry.projector) {
+      entry.buffer.markCompleted()
+      if (entry.store) closeStore(entry.sessionId)
+      this.entries.delete(sessionId)
+      this.buffers.remove(sessionId)
     }
-
-    this.entries.delete(sessionId)
-    this.buffers.remove(sessionId)
 
     // 通知上层更新 DB 的 ended_at（与 onSessionDead 互斥）
     console.log(

@@ -23,7 +23,7 @@ describe('MessageProjector', () => {
   it('projects a committed interval once, including raw activity and control facts', () => {
     const fixture = makeStore()
     stores.push(fixture)
-    const committed = fixture.store.append(
+    fixture.store.append(
       {
         runtimeType: 'claude',
         kind: 'raw',
@@ -40,12 +40,16 @@ describe('MessageProjector', () => {
           content: JSON.stringify({ type: 'assistant', text: 'hello' }),
         },
       ],
-      [
-        {
-          runtimeType: 'claude',
-          content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
-        },
-      ],
+    )
+    const committed = fixture.store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+      },
+      [],
     )
     const broadcast = vi.fn()
     const onRawActivity = vi.fn()

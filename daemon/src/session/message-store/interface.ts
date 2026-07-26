@@ -40,13 +40,6 @@ export interface AppendResult {
   committedThrough: number
 }
 
-/** 与原始事实同表持久化的 daemon 控制事实。 */
-export interface ControlFactAppendEntry {
-  runtimeType: string
-  content: string
-  createdAt?: number
-}
-
 // ─── 查询参数 ────────────────────────────────────────────────────────
 
 export interface ListNormalizedPageParams {
@@ -64,11 +57,7 @@ export interface ListNormalizedPageResult {
 // ─── Store 接口 ──────────────────────────────────────────────────────
 
 export interface IMessageStore {
-  append(
-    raw: AppendEntry,
-    normalized: NormalizedAppendEntry[],
-    controlFacts?: ControlFactAppendEntry[],
-  ): AppendResult
+  append(raw: AppendEntry, normalized: NormalizedAppendEntry[]): AppendResult
 
   listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult
   listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[]
