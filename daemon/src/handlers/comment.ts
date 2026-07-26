@@ -17,6 +17,7 @@
 
 import { eq } from 'drizzle-orm'
 import { parseInbound } from '../api-helpers'
+import { getAgent } from '../db/agents'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
@@ -95,6 +96,9 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         ErrorCode.DuplicateRoleMention,
         `角色 "${mention.role}" 在同一评论中重复指定`,
       )
+    }
+    if (!getAgent(db, mention.agent_id)) {
+      throw new RpcError('AgentNotFound', `Agent "${mention.agent_id}" 不存在`)
     }
     mentionedRoles.add(mention.role!)
   }

@@ -205,6 +205,28 @@ describe('handleCommentCreate', () => {
     expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
   })
 
+  it('rejects a role mention of a missing agent with AgentNotFound', async () => {
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      agent_ids: ['agent-a'],
+      paused_agent_ids: [],
+      executor_agent_id: 'agent-a',
+      reviewer_agent_id: 'agent-a',
+    } as any)
+    vi.mocked(getAgent).mockReturnValueOnce(undefined)
+
+    await expect(
+      handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '[@missing · 执行者](mention://agent/missing?role=executor)',
+      }),
+    ).rejects.toMatchObject({ code: 'AgentNotFound' })
+
+    expect(handleTaskEvent).not.toHaveBeenCalled()
+  })
+
   it('task not found → TaskNotFound', async () => {
     vi.mocked(getTask).mockReturnValue(undefined)
     await expect(
