@@ -72,6 +72,16 @@ if (role === 'writer') {
   setInterval(() => undefined, 1_000)
 } else if (role === 'reader') {
   await childReader()
+} else if (role === 'crash-transaction') {
+  // Deliberately hold an uncommitted SQLite transaction for SIGKILL verification.
+  const db = new Database(dbPath!)
+  db.exec('BEGIN IMMEDIATE')
+  db.prepare(
+    `INSERT INTO messages (created_at, runtime_type, kind, content_type, ref_seq, content)
+     VALUES (?, 'verification', 'raw', 'unknown', NULL, '{}')`,
+  ).run(Date.now())
+  send({ type: 'transaction-open' })
+  setInterval(() => undefined, 1_000)
 } else if (!role) {
   const dir = mkdtempSync(join(process.cwd(), 'tmp/message-store-multiprocess-'))
   const path = join(dir, 'messages.sqlite')
@@ -96,6 +106,16 @@ if (role === 'writer') {
     // Bootstrap first; readers must never create schema or WAL state.
     const bootstrap = new SessionMessageWriter('verification', path)
     bootstrap.close()
+
+    const uncommitted = start('crash-transaction', 1)
+    if ((await readJson(uncommitted)).type !== 'transaction-open') {
+      throw new Error('transaction child did not begin')
+    }
+    uncommitted.kill('SIGKILL')
+    await waitExit(uncommitted)
+    const rollbackReader = new SessionMessageReader('verification', path)
+    if (rollbackReader.maxSeq() !== 0) throw new Error('SIGKILL retained an uncommitted transaction')
+    rollbackReader.close()
 
     const fastReader = start('reader')
     const slowReader = start('reader')
