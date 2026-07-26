@@ -199,7 +199,7 @@ describe('SessionRegistry (Route S)', () => {
     const rs = makeMockRuntimeSession()
     const entry = registry.openSession({ sessionId: 's1', runtimeSession: rs })
     const append = vi.fn().mockReturnValue({ normalizedMessages: [] })
-    entry.store = { append } as never
+    entry.messageWriter = { append, close: vi.fn() } as never
 
     await registry.close('s1', {
       reason: 'stalled',

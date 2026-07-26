@@ -12,7 +12,6 @@ import Database from 'better-sqlite3'
 import type {
   AppendEntry,
   AppendResult,
-  IMessageStore,
   ListNormalizedPageParams,
   ListNormalizedPageResult,
   NormalizedAppendEntry,
@@ -54,9 +53,9 @@ function rowToSessionMessage(row: MessageRow, sessionId: string): SessionMessage
   }
 }
 
-// ─── SessionSqliteStore ────────────────────────────────────────────────
+// ─── Writer-private SQLite implementation ──────────────────────────────
 
-export class SessionSqliteStore implements IMessageStore {
+class SessionSqliteStore {
   private db: Database.Database
   private readonly sessionId: string
 
@@ -215,11 +214,7 @@ export class SessionSqliteStore implements IMessageStore {
   // ─── 生命周期 ─────────────────────────────────────────────────────
 
   close(): void {
-    try {
-      this.db.close()
-    } catch {
-      // 忽略关闭错误
-    }
+    this.db.close()
   }
 }
 
@@ -227,7 +222,7 @@ export class SessionSqliteStore implements IMessageStore {
  * The writable facade. A lease is acquired before opening SQLite so a second
  * process cannot become a concurrent writer for the same session file.
  */
-export class SessionMessageWriter implements IMessageStore {
+export class SessionMessageWriter {
   private readonly store: SessionSqliteStore
   private readonly leasePath: string
   private readonly ownerToken: string
@@ -250,22 +245,6 @@ export class SessionMessageWriter implements IMessageStore {
   append(raw: AppendEntry, normalized: NormalizedAppendEntry[]): AppendResult {
     this.assertOpen()
     return this.store.append(raw, normalized)
-  }
-
-  listNormalizedPage(params: ListNormalizedPageParams): ListNormalizedPageResult {
-    return this.store.listNormalizedPage(params)
-  }
-
-  listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
-    return this.store.listNormalizedAfter(afterSeq)
-  }
-
-  listAfter(afterSeq: number, throughSeq: number): SessionMessage[] {
-    return this.store.listAfter(afterSeq, throughSeq)
-  }
-
-  maxSeq(): number {
-    return this.store.maxSeq()
   }
 
   close(): void {
@@ -479,43 +458,4 @@ export class SessionMessageReader {
   close(): void {
     this.db.close()
   }
-}
-
-// ─── Store 工厂 ──────────────────────────────────────────────────────
-
-/** sessionId → shared store 缓存（同 session 复用连接） */
-const storeCache = new Map<string, SessionSqliteStore>()
-
-/**
- * 获取或创建 per-session store。
- * 同 sessionId 返回同一实例（连接复用）。
- */
-export function getOrCreateStore(sessionId: string, dbPath: string): SessionSqliteStore {
-  const existing = storeCache.get(sessionId)
-  if (existing) return existing
-
-  const store = new SessionSqliteStore(sessionId, dbPath)
-  storeCache.set(sessionId, store)
-  return store
-}
-
-/** 关闭并移除 session 的 store */
-export function closeStore(sessionId: string): void {
-  const store = storeCache.get(sessionId)
-  if (store) {
-    store.close()
-    storeCache.delete(sessionId)
-  }
-}
-
-/** 关闭所有 store */
-export function closeAllStores(): void {
-  for (const [_id, store] of storeCache) {
-    try {
-      store.close()
-    } catch {
-      // best-effort
-    }
-  }
-  storeCache.clear()
 }

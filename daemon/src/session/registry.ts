@@ -14,7 +14,7 @@ import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
 import { serializeRawForStore } from './message-store/schema'
-import { closeStore, getOrCreateStore } from './message-store/sqlite-store'
+import { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
@@ -181,9 +181,17 @@ export class SessionRegistry {
       )
     }
     // 创建 per-session message store
-    if (entry.taskId && !entry.store) {
+    if (entry.taskId && !entry.messageWriter) {
       const storePath = join(taskSessionsDir(entry.taskId), `${entry.sessionId}.sqlite`)
-      entry.store = getOrCreateStore(entry.sessionId, storePath)
+      const writer = new SessionMessageWriter(entry.sessionId, storePath)
+      try {
+        entry.messageReader = new SessionMessageReader(entry.sessionId, storePath)
+        entry.messageWriter = writer
+        entry.messageStorePath = storePath
+      } catch (error) {
+        writer.close()
+        throw error
+      }
     }
 
     const sink = createBufferSink(entry, this.makeSinkCleanup())
@@ -266,7 +274,7 @@ export class SessionRegistry {
 
     // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
     const timestamp = Date.now()
-    if (entry.store) {
+    if (entry.messageWriter) {
       try {
         const terminalFact = {
           type: 'session-terminal' as const,
@@ -275,7 +283,7 @@ export class SessionRegistry {
           details: terminalDetails,
         }
         const terminalContent = JSON.stringify({ reason: 'closed' })
-        const result = entry.store.append(
+        const result = entry.messageWriter.append(
           {
             runtimeType: entry.runtimeType,
             kind: 'raw',
@@ -311,7 +319,7 @@ export class SessionRegistry {
     // fallback still needs the legacy cleanup because it has no durable effect.
     if (!entry.projector) {
       entry.buffer.markCompleted()
-      if (entry.store) closeStore(entry.sessionId)
+      this.releaseMessageResources(entry)
       this.entries.delete(sessionId)
       this.buffers.remove(sessionId)
     }
@@ -334,11 +342,11 @@ export class SessionRegistry {
   /** 将用户输入写入 store + 广播（入 turn 队列前同步完成） */
   writeUserPrompt(sessionId: string, text: string): void {
     const entry = this.entries.get(sessionId)
-    if (!entry?.store) return
+    if (!entry?.messageWriter) return
     try {
       const rawContent = JSON.stringify({ role: 'user', content: text })
       const normContent = JSON.stringify({ text })
-      const result = entry.store.append(
+      const result = entry.messageWriter.append(
         {
           runtimeType: entry.runtimeType,
           kind: 'raw',
@@ -411,7 +419,7 @@ export class SessionRegistry {
 
     // Write terminal to store + buffer so subscribers see the failure
     const timestamp = Date.now()
-    if (entry.store) {
+    if (entry.messageWriter) {
       try {
         const terminalFact = {
           type: 'session-terminal' as const,
@@ -425,7 +433,7 @@ export class SessionRegistry {
           code: 'SESSION_FAILED',
           message: reason,
         })
-        const result = entry.store.append(
+        const result = entry.messageWriter.append(
           {
             runtimeType: entry.runtimeType,
             kind: 'raw',
@@ -515,12 +523,18 @@ export class SessionRegistry {
   /** Projector/store faults are terminal: expose them through the existing dead callback. */
   private failProjection(entry: SessionEntry, error: unknown): void {
     if (!this.entries.has(entry.sessionId)) return
-    const message = error instanceof Error ? error.message : String(error)
+    let message = error instanceof Error ? error.message : String(error)
     entry.buffer.markCompleted()
     this.idleTimers.cancel(entry.sessionId)
     this.cancelPromptDriver(entry.sessionId)
     entry.turnQueue?.close()
-    closeStore(entry.sessionId)
+    try {
+      this.releaseMessageResources(entry)
+    } catch (closeError) {
+      message = `${message}; message resource cleanup failed: ${
+        closeError instanceof Error ? closeError.message : String(closeError)
+      }`
+    }
     this.entries.delete(entry.sessionId)
     this.buffers.remove(entry.sessionId)
     this.onSessionDead?.(entry.sessionId, {
@@ -535,12 +549,40 @@ export class SessionRegistry {
       entries: this.entries,
       buffers: this.buffers,
       clearIdleTimer: (sessionId: string) => this.idleTimers.cancel(sessionId),
-      closeStore,
+      releaseMessageResources: (entry: SessionEntry) => this.releaseMessageResources(entry),
+      onMessageStoreError: (entry: SessionEntry, error: unknown) =>
+        this.failProjection(entry, error),
       onSessionDead: this.onSessionDead,
       onTurnError: this.onTurnError,
       onStatusChange: this.onStatusChange,
       scheduleIdleTimer: (sessionId: string) => this.scheduleIdleCheck(sessionId),
     }
+  }
+
+  /** Stops all reader-side activity before closing the only writer and releasing its lease. */
+  private releaseMessageResources(entry: SessionEntry): void {
+    const errors: unknown[] = []
+    try {
+      entry.messageReconciler?.stop()
+    } catch (error) {
+      errors.push(error)
+    }
+    entry.messageReconciler = undefined
+    entry.projector = undefined
+    try {
+      entry.messageReader?.close()
+    } catch (error) {
+      errors.push(error)
+    }
+    entry.messageReader = undefined
+    try {
+      entry.messageWriter?.close()
+    } catch (error) {
+      errors.push(error)
+    }
+    entry.messageWriter = undefined
+    entry.messageStorePath = undefined
+    if (errors.length > 0) throw new AggregateError(errors, 'failed to release message resources')
   }
 
   private scheduleIdleCheck(sessionId: string): void {

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RuntimeOutput } from '../../src/runtime/interface'
-import type { IMessageStore } from '../../src/session/message-store/interface'
 import { createBufferSink } from '../../src/session/sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 import type { SessionEntry } from '../../src/session/types'
@@ -23,60 +22,58 @@ function makeEntry(): SessionEntry {
   }
 }
 
-function makeStore(): IMessageStore {
+function makeStore() {
   let nextSeq = 1
   const rows: Array<Record<string, unknown>> = []
-  return {
-    append: vi.fn((raw, normalized) => {
-      const rawSeq = nextSeq++
-      rows.push({
+  const append = vi.fn((raw, normalized) => {
+    const rawSeq = nextSeq++
+    rows.push({
+      sessionId: 'session-1',
+      seq: rawSeq,
+      runtimeType: raw.runtimeType,
+      kind: 'raw',
+      contentType: raw.contentType,
+      refSeq: null,
+      content: JSON.parse(raw.content),
+      createdAt: Date.now(),
+    })
+    const normalizedMessages = normalized.map((item) => {
+      const seq = nextSeq++
+      const row = {
         sessionId: 'session-1',
-        seq: rawSeq,
-        runtimeType: raw.runtimeType,
-        kind: 'raw',
-        contentType: raw.contentType,
-        refSeq: null,
-        content: JSON.parse(raw.content),
+        seq,
+        runtimeType: item.runtimeType,
+        kind: 'normalized' as const,
+        contentType: item.contentType,
+        refSeq: rawSeq,
+        content: JSON.parse(item.content),
         createdAt: Date.now(),
-      })
-      const normalizedMessages = normalized.map((item) => {
-        const seq = nextSeq++
-        const row = {
-          sessionId: 'session-1',
-          seq,
-          runtimeType: item.runtimeType,
-          kind: 'normalized' as const,
-          contentType: item.contentType,
-          refSeq: rawSeq,
-          content: JSON.parse(item.content),
-          createdAt: Date.now(),
-        }
-        rows.push(row)
-        return row
-      })
-      return {
-        rawSeq,
-        normalizedSeqs: normalizedMessages.map((row) => row.seq),
-        normalizedMessages,
-        committedThrough: nextSeq - 1,
       }
-    }),
-    listNormalizedPage: vi.fn(),
-    listNormalizedAfter: vi.fn(),
-    listAfter: vi.fn((afterSeq, throughSeq) =>
-      rows.filter((row) => row.seq > afterSeq && row.seq <= throughSeq),
-    ),
-    maxSeq: vi.fn(() => nextSeq - 1),
-    close: vi.fn(),
-  } as never
+      rows.push(row)
+      return row
+    })
+    return {
+      rawSeq,
+      normalizedSeqs: normalizedMessages.map((row) => row.seq),
+      normalizedMessages,
+      committedThrough: nextSeq - 1,
+    }
+  })
+  const listAfter = vi.fn((afterSeq, throughSeq) =>
+    rows.filter((row) => row.seq > afterSeq && row.seq <= throughSeq),
+  )
+  const maxSeq = vi.fn(() => nextSeq - 1)
+  return {
+    writer: { append, close: vi.fn() },
+    reader: { listAfter, maxSeq, close: vi.fn() },
+  }
 }
 
-function makeCleanup(store: IMessageStore) {
+function makeCleanup() {
   return {
     entries: new Map<string, SessionEntry>(),
     buffers: { remove: vi.fn() },
     clearIdleTimer: vi.fn(),
-    store,
     onSessionDead: undefined,
     onTurnError: undefined,
     onStatusChange: undefined,
@@ -94,7 +91,10 @@ const outputWithContinuation: RuntimeOutput = {
 describe('background command continuation queue', () => {
   it('enqueues the continuation only after the completed turn reaches the sink', async () => {
     const entry = makeEntry()
-    const sink = createBufferSink(entry, makeCleanup(makeStore()))
+    const store = makeStore()
+    entry.messageWriter = store.writer as never
+    entry.messageReader = store.reader as never
+    const sink = createBufferSink(entry, makeCleanup())
 
     sink.onRuntimeOutput(outputWithContinuation)
     expect(entry.status).toBe('turn-running')
@@ -112,7 +112,10 @@ describe('background command continuation queue', () => {
 
   it('drops the pending continuation when the turn ends with an error', () => {
     const entry = makeEntry()
-    const sink = createBufferSink(entry, makeCleanup(makeStore()))
+    const store = makeStore()
+    entry.messageWriter = store.writer as never
+    entry.messageReader = store.reader as never
+    const sink = createBufferSink(entry, makeCleanup())
 
     sink.onRuntimeOutput(outputWithContinuation)
     sink.onTerminal({ status: 'turn-error', errorMessage: 'failed' })
@@ -123,7 +126,10 @@ describe('background command continuation queue', () => {
   it('does not throw when the session queue is already closed', () => {
     const entry = makeEntry()
     entry.turnQueue.close()
-    const sink = createBufferSink(entry, makeCleanup(makeStore()))
+    const store = makeStore()
+    entry.messageWriter = store.writer as never
+    entry.messageReader = store.reader as never
+    const sink = createBufferSink(entry, makeCleanup())
 
     sink.onRuntimeOutput(outputWithContinuation)
     expect(() => sink.onTerminal({ status: 'completed' })).not.toThrow()

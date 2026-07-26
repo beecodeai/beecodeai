@@ -5,8 +5,12 @@
  */
 
 import { z } from 'zod'
-import type { IMessageStore } from './message-store/interface'
 import type { NormalizedSessionMessage, SessionMessage } from './message-store/types'
+
+export interface SessionMessageReaderSource {
+  listAfter(afterSeq: number, throughSeq: number): SessionMessage[]
+  maxSeq(): number
+}
 
 const TurnEndedFactSchema = z
   .object({
@@ -53,14 +57,14 @@ export interface ProjectionEffects {
 }
 
 export interface MessageProjectorOptions {
-  store: IMessageStore
+  store: SessionMessageReaderSource
   effects: ProjectionEffects
   observedThrough?: number
 }
 
 /** One active session owns one in-memory projector and observed watermark. */
 export class MessageProjector {
-  private readonly store: IMessageStore
+  private readonly store: SessionMessageReaderSource
   private readonly effects: ProjectionEffects
   private _observedThrough: number
 
@@ -72,6 +76,11 @@ export class MessageProjector {
 
   get observedThrough(): number {
     return this._observedThrough
+  }
+
+  /** Re-reads the durable watermark after a notification may have been lost. */
+  reconcile(): void {
+    this.projectThrough(this.store.maxSeq())
   }
 
   /** Projects `(observedThrough, committedThrough]`; duplicate/reverted watermarks are no-ops. */
@@ -130,5 +139,37 @@ export class MessageProjector {
     if (row.contentType !== 'terminal') {
       this.effects.onRawActivity(row)
     }
+  }
+}
+
+/**
+ * Repairs a lost commit notification from the durable reader watermark.
+ * It deliberately has no write capability and is owned by one active entry.
+ */
+export class SessionMessageReconciler {
+  private timer: ReturnType<typeof setInterval> | undefined
+
+  constructor(
+    private readonly projector: MessageProjector,
+    private readonly intervalMs: number,
+    private readonly onError: (error: unknown) => void = console.error,
+  ) {}
+
+  start(): void {
+    if (this.timer) return
+    this.timer = setInterval(() => {
+      try {
+        this.projector.reconcile()
+      } catch (error) {
+        this.onError(error)
+      }
+    }, this.intervalMs)
+    this.timer.unref()
+  }
+
+  stop(): void {
+    if (!this.timer) return
+    clearInterval(this.timer)
+    this.timer = undefined
   }
 }

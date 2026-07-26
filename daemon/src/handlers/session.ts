@@ -102,32 +102,36 @@ export const handleSessionGetMessages: RpcHandler = async (_ctx, rawParams) => {
     if (!existsSync(storePath)) {
       return SessionMessagesEnvelopeSchema.parse({ messages: [], snapshotSeq: 0, hasMore: false })
     }
-    const { getOrCreateStore } = await import('../session/message-store/sqlite-store')
+    const { SessionMessageReader } = await import('../session/message-store/sqlite-store')
+    const reader = new SessionMessageReader(params.session_id, storePath)
+    try {
+      const maxSeq = reader.maxSeq()
+      if (maxSeq === 0) {
+        // 空 store：session 尚未产生消息或旧 session 无 store
+        return SessionMessagesEnvelopeSchema.parse({ messages: [], snapshotSeq: 0, hasMore: false })
+      }
 
-    const store = getOrCreateStore(params.session_id, storePath)
-    const maxSeq = store.maxSeq()
-
-    if (maxSeq === 0) {
-      // 空 store：session 尚未产生消息或旧 session 无 store
-      return SessionMessagesEnvelopeSchema.parse({ messages: [], snapshotSeq: 0, hasMore: false })
+      const beforeSeq = params.beforeSeq ?? maxSeq + 1
+      const limit = params.limit ?? 50
+      const { messages, hasMore } = reader.listNormalizedPage({ beforeSeq, limit })
+      return SessionMessagesEnvelopeSchema.parse({
+        messages,
+        snapshotSeq: maxSeq,
+        hasMore,
+      })
+    } finally {
+      reader.close()
     }
-
-    const beforeSeq = params.beforeSeq ?? maxSeq + 1
-    const limit = params.limit ?? 50
-    const { messages, hasMore } = store.listNormalizedPage({ beforeSeq, limit })
-
-    return SessionMessagesEnvelopeSchema.parse({
-      messages,
-      snapshotSeq: maxSeq,
-      hasMore,
-    })
   } catch (e) {
-    // Store 打开失败（文件不存在等）→ 返回空
+    // Existing but unreadable stores are data-loss faults, not empty history.
     console.warn(
       `[session/getMessages] Failed to read store for session ${params.session_id}:`,
       e instanceof Error ? e.message : String(e),
     )
-    return SessionMessagesEnvelopeSchema.parse({ messages: [], snapshotSeq: 0, hasMore: false })
+    throw new RpcError(
+      'InternalError',
+      `Failed to read message store: ${e instanceof Error ? e.message : String(e)}`,
+    )
   }
 }
 

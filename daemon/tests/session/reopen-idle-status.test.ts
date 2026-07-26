@@ -48,7 +48,7 @@ const COMMENT_EVENT = {
 } as never
 
 describe('reopen session 后状态变化', () => {
-  it('正常流程：openSession → idle → markTurnRunning → turn-running', () => {
+  it('正常流程：openSession → idle → markTurnRunning → turn-running', async () => {
     const statuses: string[] = []
     const onStatusChange = vi.fn((_sid: string, status: string) => {
       statuses.push(status)
@@ -77,9 +77,10 @@ describe('reopen session 后状态变化', () => {
     // (opening 状态的广播来自 ensureSessionOpen 内部，不在 onStatusChange 中)
     expect(statuses).toContain('idle')
     expect(statuses).toContain('turn-running')
+    await registry.close('s1')
   })
 
-  it('Bug 场景：markTurnRunning 在 opening 状态时被调用，修复后应该变成 turn-running', () => {
+  it('Bug 场景：markTurnRunning 在 opening 状态时被调用，修复后应该变成 turn-running', async () => {
     const statuses: string[] = []
     const onStatusChange = vi.fn((_sid: string, status: string) => {
       statuses.push(status)
@@ -110,6 +111,7 @@ describe('reopen session 后状态变化', () => {
 
     // onStatusChange 收到了 'turn-running'
     expect(statuses).toContain('turn-running')
+    await registry.close('s1')
   })
 
   it('markTurnRunning 从 preparing → turn-running 也应该工作', () => {

@@ -8,7 +8,10 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionStreamBufferManager } from '../../src/session/buffer'
-import { closeStore, SessionSqliteStore } from '../../src/session/message-store/sqlite-store'
+import {
+  SessionMessageReader,
+  SessionMessageWriter,
+} from '../../src/session/message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from '../../src/session/normalized-message-event'
 import { createBufferSink } from '../../src/session/sink-factory'
 import type { SessionEntry } from '../../src/session/types'
@@ -20,7 +23,7 @@ function tempDir(): string {
   return mkdtempSync(join(TMP_ROOT, 'sink-ct-test-'))
 }
 
-function makeEntry(store: SessionSqliteStore): SessionEntry {
+function makeEntry(writer: SessionMessageWriter, reader: SessionMessageReader): SessionEntry {
   return {
     sessionId: 'test-sink-ct',
     agentId: 'a1',
@@ -33,12 +36,14 @@ function makeEntry(store: SessionSqliteStore): SessionEntry {
     lastActiveAt: Date.now(),
     lastRuntimeOutputAt: 0,
     runtimeOutputCount: 0,
-    store,
+    messageWriter: writer,
+    messageReader: reader,
   }
 }
 
 describe('createBufferSink onRuntimeOutput → store contentType', () => {
-  let store: SessionSqliteStore
+  let writer: SessionMessageWriter
+  let reader: SessionMessageReader
   let dbPath: string
   let tempDirPath: string
   let entry: SessionEntry
@@ -46,18 +51,19 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
   beforeEach(() => {
     tempDirPath = tempDir()
     dbPath = join(tempDirPath, 'sink-ct.sqlite')
-    store = new SessionSqliteStore('test-sink-ct', dbPath)
-    entry = makeEntry(store)
+    writer = new SessionMessageWriter('test-sink-ct', dbPath)
+    reader = new SessionMessageReader('test-sink-ct', dbPath)
+    entry = makeEntry(writer, reader)
   })
 
   afterEach(() => {
     try {
-      store.close()
+      reader.close()
     } catch {
       // ignore
     }
     try {
-      closeStore('test-sink-ct')
+      writer.close()
     } catch {
       // ignore
     }
@@ -75,7 +81,6 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       entries: new Map(),
       buffers: { remove: () => {} },
       clearIdleTimer: () => {},
-      store,
     })
 
     sink.onRuntimeOutput({
@@ -96,8 +101,8 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       rawContentType: 'sdk_message',
     })
 
-    const stored = store.listNormalizedAfter(0)
-    const history = store.listNormalizedPage({ beforeSeq: store.maxSeq() + 1, limit: 10 })
+    const stored = reader.listNormalizedAfter(0)
+    const history = reader.listNormalizedPage({ beforeSeq: reader.maxSeq() + 1, limit: 10 })
     expect(history.messages).toEqual(stored)
     expect(stored.map((message) => message.refSeq)).toEqual([1, 4])
     expect(received).toEqual(stored.map(normalizedSessionMessageToSequencedEvent))
@@ -108,7 +113,6 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       entries: new Map(),
       buffers: { remove: () => {} },
       clearIdleTimer: () => {},
-      store,
     })
 
     sink.onRuntimeOutput({
@@ -130,7 +134,6 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       entries,
       buffers,
       clearIdleTimer: () => {},
-      store,
       onSessionDead,
     })
 
@@ -142,7 +145,7 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
     expect(entries.get(entry.sessionId)).toBe(entry)
     expect(buffers.remove).not.toHaveBeenCalled()
     expect(onSessionDead).not.toHaveBeenCalled()
-    expect(store.maxSeq()).toBe(0)
+    expect(reader.maxSeq()).toBe(0)
   })
 
   // ── closing 边界不可逆：所有晚到 terminal/output 都必须被屏蔽 ──
@@ -160,7 +163,6 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       entries,
       buffers,
       clearIdleTimer: () => {},
-      store,
       onStatusChange,
     })
 
@@ -169,7 +171,7 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
     // closing 不可逆：completed 不能把 status 改回 idle，也不广播状态变更
     expect(entry.status).toBe('closing')
     expect(onStatusChange).not.toHaveBeenCalled()
-    expect(store.maxSeq()).toBe(0)
+    expect(reader.maxSeq()).toBe(0)
   })
 
   it('does not let a late turn-error terminal fire onTurnError for a session already closing', () => {
@@ -182,7 +184,6 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       entries,
       buffers,
       clearIdleTimer: () => {},
-      store,
       onTurnError,
       onStatusChange,
     })
@@ -192,7 +193,7 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
     expect(entry.status).toBe('closing')
     expect(onTurnError).not.toHaveBeenCalled()
     expect(onStatusChange).not.toHaveBeenCalled()
-    expect(store.maxSeq()).toBe(0)
+    expect(reader.maxSeq()).toBe(0)
   })
 
   it('does not commit late runtime output (nor refresh activity) once closing', () => {
@@ -203,7 +204,6 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       entries: new Map(),
       buffers: { remove: () => {} },
       clearIdleTimer: () => {},
-      store,
     })
 
     sink.onRuntimeOutput({
@@ -213,7 +213,7 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
     })
 
     // 晚到 output 既不写 store，也不刷新 RuntimeOutput 水位（否则会干扰已确认的停滞判定）
-    expect(store.maxSeq()).toBe(0)
+    expect(reader.maxSeq()).toBe(0)
     expect(entry.runtimeOutputCount).toBe(previousCount)
     expect(entry.lastRuntimeOutputAt).toBe(previousOutputAt)
   })
@@ -229,7 +229,6 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
         entries: new Map(),
         buffers: { remove: () => {} },
         clearIdleTimer: () => {},
-        store,
       })
 
       sink.onRuntimeOutput({
@@ -239,26 +238,17 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
       })
 
       // 验证写入确实发生了
-      expect(store.maxSeq()).toBeGreaterThanOrEqual(1)
+      expect(reader.maxSeq()).toBeGreaterThanOrEqual(1)
 
-      // 直接通过 better-sqlite3 验证 content_type 字段
-      const db = (
-        store as unknown as {
-          db: { prepare: (sql: string) => { all: () => Array<Record<string, unknown>> } }
-        }
-      ).db
-      if (db?.prepare) {
-        const rows = db.prepare('SELECT content_type, kind FROM messages ORDER BY seq').all()
-        // 应该有 raw 行和 normalized 行
-        const rawRow = rows.find((r: Record<string, unknown>) => r.kind === 'raw')
-        const normRows = rows.filter((r: Record<string, unknown>) => r.kind === 'normalized')
+      const rows = reader.listAfter(0, reader.maxSeq())
+      const rawRow = rows.find((row) => row.kind === 'raw')
+      const normRows = rows.filter((row) => row.kind === 'normalized')
 
-        expect(rawRow).toBeDefined()
-        expect(rawRow!.content_type).toBe(rawContentType)
+      expect(rawRow).toBeDefined()
+      expect(rawRow!.contentType).toBe(rawContentType)
 
-        for (const nr of normRows) {
-          expect(nr.content_type).toBe('sdk_message')
-        }
+      for (const normalizedRow of normRows) {
+        expect(normalizedRow.contentType).toBe('sdk_message')
       }
     })
   }

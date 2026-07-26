@@ -2,16 +2,32 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MessageProjector } from '../../src/session/message-projector'
-import { SessionSqliteStore } from '../../src/session/message-store/sqlite-store'
+import { MessageProjector, SessionMessageReconciler } from '../../src/session/message-projector'
+import {
+  SessionMessageReader,
+  SessionMessageWriter,
+} from '../../src/session/message-store/sqlite-store'
 
-function makeStore(): { store: SessionSqliteStore; path: string } {
+function makeStore() {
   const path = join(mkdtempSync(join(tmpdir(), 'message-projector-test-')), 'messages.sqlite')
-  return { store: new SessionSqliteStore('session-1', path), path }
+  const writer = new SessionMessageWriter('session-1', path)
+  const reader = new SessionMessageReader('session-1', path)
+  return {
+    store: {
+      append: writer.append.bind(writer),
+      listAfter: reader.listAfter.bind(reader),
+      maxSeq: reader.maxSeq.bind(reader),
+      close: () => {
+        reader.close()
+        writer.close()
+      },
+    },
+    path,
+  }
 }
 
 describe('MessageProjector', () => {
-  const stores: Array<{ store: SessionSqliteStore; path: string }> = []
+  const stores: Array<ReturnType<typeof makeStore>> = []
 
   afterEach(() => {
     for (const { store, path } of stores.splice(0)) {
@@ -159,5 +175,47 @@ describe('MessageProjector', () => {
     expect(broadcast).toHaveBeenCalledOnce()
     expect(broadcast.mock.calls[0]?.[0].content).not.toHaveProperty('cause')
     expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ cause }))
+  })
+
+  it('reconciles a committed interval when its notification is lost', () => {
+    vi.useFakeTimers()
+    const fixture = makeStore()
+    stores.push(fixture)
+    const broadcast = vi.fn()
+    const projector = new MessageProjector({
+      store: fixture.store,
+      effects: {
+        broadcast,
+        onRawActivity: vi.fn(),
+        onTurnEnded: vi.fn(),
+        onTerminal: vi.fn(),
+      },
+    })
+    fixture.store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: '{}',
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: JSON.stringify({ type: 'assistant', text: 'reconciled' }),
+        },
+      ],
+    )
+
+    const reconciler = new SessionMessageReconciler(projector, 100)
+    reconciler.start()
+    vi.advanceTimersByTime(100)
+
+    expect(broadcast).toHaveBeenCalledOnce()
+    reconciler.stop()
+    vi.useRealTimers()
   })
 })

@@ -9,7 +9,8 @@ import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { TaskEvent } from '../schemas/task-events'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import type { SessionStreamBuffer } from './buffer'
-import type { MessageProjector } from './message-projector'
+import type { MessageProjector, SessionMessageReconciler } from './message-projector'
+import type { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
 import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 
 export type SessionCloseCause =
@@ -47,10 +48,13 @@ export interface SessionEntry {
   /** per-session 事件队列（存 QueuedTaskEvent = TaskEvent + source 标记） */
   turnQueue: TurnQueue<QueuedTaskEvent>
   buffer: SessionStreamBuffer
-  /** per-session message store（Part 2: 消息事实源，可选的——无 store 时降级纯内存广播） */
-  store?: import('./message-store/interface').IMessageStore
   /** 本 active run 的已提交消息投影器；历史起点不重放。 */
   projector?: MessageProjector
+  /** The active local run's sole writable connection and its independent reader. */
+  messageWriter?: SessionMessageWriter
+  messageReader?: SessionMessageReader
+  messageReconciler?: SessionMessageReconciler
+  messageStorePath?: string
   status: SessionEntryStatus
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */
   openingPromise?: Promise<void>

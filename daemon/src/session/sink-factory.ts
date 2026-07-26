@@ -9,10 +9,10 @@ import { checkReplyReminder } from '../services/reply-reminder'
 import {
   MessageProjector,
   type ProjectionEffects,
+  SessionMessageReconciler,
   type SessionTerminalFact,
   type TurnEndedFact,
 } from './message-projector'
-import type { IMessageStore } from './message-store/interface'
 import { serializeRawForStore } from './message-store/schema'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
 import { LongLivedSession } from './sdk-adapter'
@@ -47,9 +47,9 @@ interface BufferSinkCleanup {
   entries: Map<string, SessionEntry>
   buffers: { remove(sessionId: string): void }
   clearIdleTimer: (sessionId: string) => void
-  closeStore?: (sessionId: string) => void
-  store?: IMessageStore
+  releaseMessageResources?: (entry: SessionEntry) => void
   onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
+  onMessageStoreError?: (entry: SessionEntry, error: unknown) => void
   onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
   onStatusChange?: (sessionId: string, newStatus: SessionEntry['status']) => void
   scheduleIdleTimer?: (sessionId: string) => void
@@ -116,7 +116,7 @@ function applyTerminal(
 ): void {
   entry.buffer.markCompleted()
   cleanup.clearIdleTimer(entry.sessionId)
-  cleanup.closeStore?.(entry.sessionId)
+  cleanup.releaseMessageResources?.(entry)
   cleanup.entries.delete(entry.sessionId)
   cleanup.buffers.remove(entry.sessionId)
 }
@@ -143,10 +143,11 @@ function createProjectionEffects(
  * 无 store 时报错（不降级纯内存——history/realtime 必须同源）。
  */
 export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup): TurnSink {
-  const store = cleanup.store ?? entry.store
+  const writer = entry.messageWriter
+  const reader = entry.messageReader
   const runtimeType = entry.runtimeType
   let pendingContinuationPrompt: string | null = null
-  if (!store) {
+  if (!writer || !reader) {
     // Defensive legacy/error path only: active production sessions always create a store.
     // Never fabricate an in-memory projector because history/realtime must remain same-source.
     return {
@@ -176,11 +177,15 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
     }
   }
   const projector = new MessageProjector({
-    store,
+    store: reader,
     effects: createProjectionEffects(entry, cleanup),
-    observedThrough: store.maxSeq(),
+    observedThrough: reader.maxSeq(),
   })
   entry.projector = projector
+  entry.messageReconciler = new SessionMessageReconciler(projector, 1_000, (error) => {
+    cleanup.onMessageStoreError?.(entry, error)
+  })
+  entry.messageReconciler.start()
 
   return {
     onRuntimeOutput: (output) => {
@@ -191,7 +196,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
       const normalizedEntries = output.normalized.map((msg) => JSON.stringify(msg))
 
       // 写入 store 事务（raw + normalized 直通，不做 echo 过滤——去重由前端负责）
-      const result = store.append(
+      const result = writer.append(
         {
           runtimeType,
           kind: 'raw',
@@ -225,7 +230,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         if (info.cause !== undefined) Object.assign(fact, { cause: rawValue(info.cause) })
         const normalized = JSON.stringify({ reason: fact.reason, ...errorInfo })
         try {
-          const result = store.append(
+          const result = writer.append(
             {
               runtimeType,
               kind: 'raw',
@@ -268,7 +273,7 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
             : {}),
         }
         pendingContinuationPrompt = null
-        const result = store.append(
+        const result = writer.append(
           {
             runtimeType,
             kind: 'raw',

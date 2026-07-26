@@ -34,17 +34,22 @@ vi.mock('../../src/resources/resource-guard-singleton', () => ({
 }))
 vi.mock('../../src/services/task-paths', () => ({ taskSessionsDir: () => '/sessions' }))
 vi.mock('../../src/session/message-store/sqlite-store', () => ({
-  getOrCreateStore: (sessionId: string) => ({
-    append: mocks.storeAppend,
-    maxSeq: () => mocks.nextSeq - 1,
-    listAfter: (afterSeq: number, throughSeq: number) =>
-      mocks.storeRows.filter((row) => row.seq > afterSeq && row.seq <= throughSeq),
-    listNormalizedPage: vi.fn(),
-    listNormalizedAfter: vi.fn(),
-    close: vi.fn(),
-    sessionId,
-  }),
-  closeStore: vi.fn(),
+  SessionMessageWriter: function SessionMessageWriter(sessionId: string) {
+    return {
+      append: mocks.storeAppend,
+      close: vi.fn(),
+      sessionId,
+    }
+  },
+  SessionMessageReader: function SessionMessageReader(sessionId: string) {
+    return {
+      maxSeq: () => mocks.nextSeq - 1,
+      listAfter: (afterSeq: number, throughSeq: number) =>
+        mocks.storeRows.filter((row) => row.seq > afterSeq && row.seq <= throughSeq),
+      close: vi.fn(),
+      sessionId,
+    }
+  },
 }))
 
 function eventStream(commit: ReturnType<typeof vi.fn>) {

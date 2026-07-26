@@ -5,7 +5,7 @@
  * → fall-through preparing → doOpen → idle
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // ─── hoisted mocks ───────────────────────────────────────────────────
 
@@ -168,6 +168,10 @@ describe('ensureSessionOpen: zombie opening → fall-through → idle（端到�
     // 默认：session 未关闭（ended_at=null），走第四层正常 open 路径
     mockGetSession.mockReturnValue(makeDbSession({ ended_at: null }))
     mockCloseSession.mockReturnValue(undefined)
+  })
+
+  afterEach(async () => {
+    await registry().close('s-zombie')
   })
 
   it('僵尸 opening（openingPromise=undefined）→ fall-through → idle', async () => {
