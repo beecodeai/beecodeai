@@ -881,7 +881,7 @@ describe('ResourceMonitor', () => {
       expect(registry.closed).not.toContain(scope.sessionId)
     })
 
-    it('starts a new sustained window after an IO victim is killed', async () => {
+    it('starts a new sustained window after a coordinator-accepted IO kill', async () => {
       const events: CircuitBreakerEvent[] = []
       let activeScopes: RuntimeResourceScope[] = []
       const makePressureScope = (sessionId: string, pressure: number): RuntimeResourceScope => ({
@@ -929,14 +929,16 @@ describe('ResourceMonitor', () => {
 
       for (let i = 0; i < 4; i++) {
         await vi.advanceTimersByTimeAsync(10)
-        await monitor.sampleAndCheck()
+        const proposals = await monitor.evaluate()
+        for (const proposal of proposals) await proposal.onAccepted?.()
       }
       expect(
         events.some((event) => event.action === 'kill' && event.sessionId === scopeA.sessionId),
       ).toBe(true)
 
       await vi.advanceTimersByTimeAsync(10)
-      await monitor.sampleAndCheck()
+      const proposals = await monitor.evaluate()
+      for (const proposal of proposals) await proposal.onAccepted?.()
 
       expect(
         events.some(
