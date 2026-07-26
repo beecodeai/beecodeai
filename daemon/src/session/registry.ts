@@ -457,7 +457,11 @@ export class SessionRegistry {
     } else {
       console.error(`[session-registry] no store for session ${sessionId} on markSessionFailed`)
     }
-    entry.buffer.markCompleted()
+    if (!entry.projector) {
+      entry.buffer.markCompleted()
+      this.entries.delete(sessionId)
+      this.buffers.remove(sessionId)
+    }
 
     this.onStatusChange?.(sessionId, 'closing')
 
@@ -477,9 +481,6 @@ export class SessionRegistry {
       }
     }
 
-    // Clean up entry
-    this.entries.delete(sessionId)
-    this.buffers.remove(sessionId)
     this.promptDrivers.delete(sessionId)
 
     // Notify upper layer — DB cleanup + WS broadcast
