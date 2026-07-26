@@ -17,6 +17,7 @@
     "verify:message-store-multiprocess": "tsx scripts/verify-message-store-multiprocess.ts",
     "verify:pi-worker-bootstrap": "tsx scripts/verify-pi-worker-bootstrap.ts",
     "verify:pi-worker-runtime": "tsx scripts/verify-pi-worker-runtime.ts",
+    "verify:pi-worker-resume": "tsx scripts/verify-pi-worker-resume.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src/ tests/",
     "lint:fix": "biome check --write src/ tests/",
