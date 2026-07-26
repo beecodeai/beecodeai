@@ -331,16 +331,15 @@ async function scenarioStartSigkill(): Promise<void> {
     const port = workerPorts.get(sessionId)!
     console.log(`  worker ready on port ${port}, daemon sending /start...`)
 
-    // 让 /start 进入 Worker 处理（创建 writer-lease + init Pi SDK）
-    await sleep(300)
-
-    // 此时 Worker 已 acquire writer-lease（worker-server.ts /start handler 行 60）
+    // 硬断言：等 Worker 进入 /start 处理（acquire writer-lease），证明 SIGKILL 打在
+    // /start 进入 Worker 之后（而非 ready 后、/start 前）。拿不到 lease 直接 fail。
     const leasePath = `${messageStorePath}.writer-lease`
-    if (existsSync(leasePath)) {
-      console.log(`  writer-lease acquired at ${leasePath} (Worker in /start processing)`)
-    } else {
-      console.log(`  writer-lease not yet acquired (timing window)`)
-    }
+    await waitFor(
+      () => existsSync(leasePath),
+      10_000,
+      `worker to acquire writer-lease at ${leasePath} (proving /start entered Worker)`,
+    )
+    console.log(`  writer-lease acquired at ${leasePath} (Worker in /start processing)`)
 
     // SIGKILL Worker 根进程
     const workerPid = findWorkerPid(sessionId, cgroupPath)
