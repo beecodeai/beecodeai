@@ -157,7 +157,6 @@ export function Profile() {
 
       {/* 设备分组 */}
       <div className="divide-y divide-border">
-        <ListItem icon={Bluetooth} label="添加设备" onClick={() => navigate('/devices/discover')} />
         <div
           role="button"
           tabIndex={0}
@@ -176,6 +175,7 @@ export function Profile() {
           </div>
           <ArrowRight size={18} className="text-muted-foreground/50" />
         </div>
+        <ListItem icon={Bluetooth} label="添加设备" onClick={() => navigate('/devices/discover')} />
       </div>
 
       {/* 底部安全区域 */}

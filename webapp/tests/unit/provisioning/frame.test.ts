@@ -80,4 +80,49 @@ describe('BLE provisioning frame codec', () => {
 
     expect(() => reassembler.push(decodeFrame(frames[1]!))).toThrow('protocol.invalid_frame')
   })
+
+  it('rejects an unsupported frame version with the upgrade error code', () => {
+    const frame = Uint8Array.from([
+      2,
+      FRAME_KIND.response,
+      FRAME_FLAGS.start | FRAME_FLAGS.end,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      1,
+      1,
+    ])
+    expect(() => decodeFrame(frame)).toThrow('protocol.unsupported')
+  })
+
+  it('never buffers more bytes than a declared message length', () => {
+    const reassembler = new FrameReassembler(FRAME_KIND.response)
+    const start = decodeFrame(Uint8Array.from([1, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1]))
+    const extra = decodeFrame(Uint8Array.from([1, 2, 0, 0, 0, 0, 1, 0, 1, 2]))
+    expect(reassembler.push(start)).toBeNull()
+    expect(() => reassembler.push(extra)).toThrow('protocol.invalid_frame')
+  })
+
+  it('rejects non-integer encoding arguments instead of truncating or looping', () => {
+    expect(() =>
+      encodeFrames({
+        kind: FRAME_KIND.request,
+        requestId: Number.NaN,
+        payload: Uint8Array.of(1),
+        maxPayloadBytes: 20,
+      }),
+    ).toThrow('protocol.invalid_frame')
+    expect(() =>
+      encodeFrames({
+        kind: FRAME_KIND.request,
+        requestId: 1,
+        payload: Uint8Array.of(1),
+        maxPayloadBytes: Number.NaN,
+      }),
+    ).toThrow('protocol.invalid_frame')
+  })
 })

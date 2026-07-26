@@ -40,6 +40,15 @@ export function encodeFrames({
   payload: Uint8Array
   maxPayloadBytes: number
 }): Uint8Array[] {
+  if (
+    (kind !== FRAME_KIND.request && kind !== FRAME_KIND.response) ||
+    !Number.isInteger(requestId) ||
+    requestId < 0 ||
+    requestId > 0xffff_ffff ||
+    !Number.isInteger(maxPayloadBytes)
+  ) {
+    throw new Error('protocol.invalid_frame')
+  }
   if (payload.length < 1 || payload.length > MAX_MESSAGE_LENGTH) {
     throw new Error('protocol.invalid_frame')
   }
@@ -79,9 +88,10 @@ export function encodeFrames({
 }
 
 export function decodeFrame(bytes: Uint8Array): ProvisioningFrame {
-  if (bytes.length < HEADER_BYTES || bytes[0] !== PROTOCOL_VERSION) {
+  if (bytes.length < HEADER_BYTES) {
     throw new Error('protocol.invalid_frame')
   }
+  if (bytes[0] !== PROTOCOL_VERSION) throw new Error('protocol.unsupported')
   const kind = bytes[1]
   if (kind !== FRAME_KIND.request && kind !== FRAME_KIND.response) {
     throw new Error('protocol.invalid_frame')
@@ -151,10 +161,16 @@ export class FrameReassembler {
       current.chunks.push(frame.payload)
     }
 
+    const current = this.#current
+    if (
+      !current ||
+      current.chunks.reduce((length, chunk) => length + chunk.length, 0) > current.totalLength
+    ) {
+      return this.fail()
+    }
+
     if (!isEnd) return null
 
-    const current = this.#current
-    if (!current) return this.fail()
     const payload = joinChunks(current.chunks)
     this.#current = null
     if (payload.length !== current.totalLength) return this.fail()

@@ -14,6 +14,7 @@ import { CredentialCreate } from './pages/credentials/create'
 import { CredentialList } from './pages/credentials/list'
 import { DaemonPage } from './pages/daemon'
 import { DebugTailwind } from './pages/debug-tailwind'
+import { DeviceConnect } from './pages/devices/connect'
 import { DeviceDiscover } from './pages/devices/discover'
 import { Layout } from './pages/layout'
 import { Models } from './pages/models'
@@ -93,6 +94,7 @@ export default function App() {
           <Route path="/credentials/create" element={<CredentialCreate />} />
           <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
           <Route path="/devices/discover" element={<DeviceDiscover />} />
+          <Route path="/devices/connect" element={<DeviceConnect />} />
           {APP_ENV !== 'prod' && <Route path="/debug" element={<DebugTailwind />} />}
         </Route>
         <Route path="*" element={<Navigate to="/home" replace />} />
