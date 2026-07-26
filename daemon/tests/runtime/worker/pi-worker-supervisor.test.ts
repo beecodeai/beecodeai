@@ -8,6 +8,25 @@ class FakeChild extends EventEmitter {
 }
 
 describe('PiWorkerSupervisor', () => {
+  it('cleans the already-created scope when bootstrap spawn itself throws', async () => {
+    const scope = {
+      sessionId: 's1',
+      attachPid: vi.fn(),
+      kill: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+    }
+    const supervisor = new PiWorkerSupervisor({
+      scope,
+      spawn: () => {
+        throw new Error('ENOENT worker entry')
+      },
+    })
+
+    await expect(supervisor.spawnBootstrap()).rejects.toThrow('ENOENT worker entry')
+    expect(scope.kill).toHaveBeenCalledOnce()
+    expect(scope.close).toHaveBeenCalledOnce()
+  })
+
   it('fails closed before start when attaching the worker root PID fails', async () => {
     const child = new FakeChild()
     const scope = {

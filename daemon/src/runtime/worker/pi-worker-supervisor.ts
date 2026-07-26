@@ -22,7 +22,13 @@ export class PiWorkerSupervisor {
   constructor(private readonly options: PiWorkerSupervisorOptions) {}
 
   async spawnBootstrap(): Promise<WorkerChild> {
-    const child = this.options.spawn()
+    let child: WorkerChild
+    try {
+      child = this.options.spawn()
+    } catch (error) {
+      await this.closeScope()
+      throw error
+    }
     this.child = child
     if (child.pid == null) {
       this.killBootstrap()
