@@ -141,6 +141,7 @@ describe('startPromptDriver (production)', () => {
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
       expect.stringContaining('connection broken'),
+      expect.objectContaining({ message: 'connection broken' }),
     )
   })
 })

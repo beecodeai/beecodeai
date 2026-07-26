@@ -6,8 +6,14 @@
  */
 
 import { checkReplyReminder } from '../services/reply-reminder'
+import {
+  MessageProjector,
+  type ProjectionEffects,
+  type SessionTerminalFact,
+  type TurnEndedFact,
+} from './message-projector'
 import type { IMessageStore } from './message-store/interface'
-import { serializeRawForStoreSafe } from './message-store/schema'
+import { serializeRawForStore } from './message-store/schema'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
 import { LongLivedSession } from './sdk-adapter'
 import type { TurnSink } from './turn-executor'
@@ -41,11 +47,94 @@ interface BufferSinkCleanup {
   entries: Map<string, SessionEntry>
   buffers: { remove(sessionId: string): void }
   clearIdleTimer: (sessionId: string) => void
+  closeStore?: (sessionId: string) => void
   store?: IMessageStore
   onSessionDead?: (sessionId: string, error: { code: string; message: string }) => void
   onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
   onStatusChange?: (sessionId: string, newStatus: SessionEntry['status']) => void
   scheduleIdleTimer?: (sessionId: string) => void
+}
+
+function rawValue(value: unknown): unknown {
+  return JSON.parse(serializeRawForStore(value))
+}
+
+function applyTurnEnded(
+  entry: SessionEntry,
+  cleanup: BufferSinkCleanup,
+  fact: TurnEndedFact,
+): void {
+  if (fact.outcome === 'turn-error') {
+    entry.status = 'turn-error'
+    cleanup.onStatusChange?.(entry.sessionId, 'turn-error')
+    cleanup.scheduleIdleTimer?.(entry.sessionId)
+    if (fact.errorMessage) {
+      cleanup.onTurnError?.(entry.sessionId, {
+        code: 'TURN_ERROR',
+        message: fact.errorMessage,
+      })
+    }
+    return
+  }
+
+  entry.status = 'idle'
+  cleanup.onStatusChange?.(entry.sessionId, entry.status)
+  cleanup.scheduleIdleTimer?.(entry.sessionId)
+
+  if (fact.continuationPrompt && !entry.turnQueue.isClosed()) {
+    try {
+      entry.turnQueue.push({
+        kind: 'synthetic-prompt',
+        text: fact.continuationPrompt,
+        source: 'background-command-continuation',
+      })
+      console.log(`[buffer-sink] session ${entry.sessionId} queued background command continuation`)
+    } catch {
+      // turnQueue raced with close; the consumed continuation is intentionally not retried.
+    }
+  }
+
+  if (entry.replyReminderSent) {
+    entry.replyReminderSent = false
+  } else if (entry.taskId && entry.agentId && !entry.turnQueue.isClosed()) {
+    const reminder = checkReplyReminder(entry.taskId, entry.agentId)
+    if (reminder) {
+      entry.replyReminderSent = true
+      try {
+        entry.turnQueue.push({ kind: 'synthetic-prompt', text: reminder, source: 'reply-reminder' })
+      } catch {
+        // turnQueue is already closed.
+      }
+    }
+  }
+}
+
+function applyTerminal(
+  entry: SessionEntry,
+  cleanup: BufferSinkCleanup,
+  _fact: SessionTerminalFact,
+): void {
+  entry.buffer.markCompleted()
+  cleanup.clearIdleTimer(entry.sessionId)
+  cleanup.closeStore?.(entry.sessionId)
+  cleanup.entries.delete(entry.sessionId)
+  cleanup.buffers.remove(entry.sessionId)
+}
+
+function createProjectionEffects(
+  entry: SessionEntry,
+  cleanup: BufferSinkCleanup,
+): ProjectionEffects {
+  return {
+    broadcast: (message) =>
+      entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message)),
+    onRawActivity: () => {
+      entry.lastRuntimeOutputAt = Date.now()
+      entry.runtimeOutputCount++
+    },
+    onTurnEnded: (fact) => applyTurnEnded(entry, cleanup, fact),
+    onTerminal: (fact) => applyTerminal(entry, cleanup, fact),
+  }
 }
 
 /**
@@ -57,17 +146,46 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
   const store = cleanup.store ?? entry.store
   const runtimeType = entry.runtimeType
   let pendingContinuationPrompt: string | null = null
+  if (!store) {
+    // Defensive legacy/error path only: active production sessions always create a store.
+    // Never fabricate an in-memory projector because history/realtime must remain same-source.
+    return {
+      onRuntimeOutput: () => {
+        console.error(`[buffer-sink] session ${entry.sessionId} has no store, rejecting output`)
+      },
+      onTerminal: (info) => {
+        if (entry.status === 'closing') return
+        if (info.status === 'error') {
+          const errorInfo = { code: String(info.error.code), message: info.error.message }
+          applyTerminal(entry, cleanup, {
+            type: 'session-terminal',
+            reason: 'dead',
+            ...errorInfo,
+          })
+          cleanup.onSessionDead?.(entry.sessionId, errorInfo)
+          return
+        }
+        applyTurnEnded(entry, cleanup, {
+          type: 'turn-ended',
+          outcome: info.status,
+          ...(info.status === 'turn-error' && info.errorMessage
+            ? { errorMessage: info.errorMessage }
+            : {}),
+        })
+      },
+    }
+  }
+  const projector = new MessageProjector({
+    store,
+    effects: createProjectionEffects(entry, cleanup),
+    observedThrough: store.maxSeq(),
+  })
+  entry.projector = projector
 
   return {
     onRuntimeOutput: (output) => {
       if (entry.status === 'closing') return
-      if (!store) {
-        console.error(`[buffer-sink] session ${entry.sessionId} has no store, dropping output`)
-        return
-      }
-
-      // 序列化 raw
-      const rawContent = serializeRawForStoreSafe(output.raw)
+      const rawContent = serializeRawForStore(output.raw)
 
       // 序列化 normalized entries
       const normalizedEntries = output.normalized.map((msg) => JSON.stringify(msg))
@@ -90,15 +208,8 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         })),
       )
 
-      // raw 已经提交才计入 Runtime 活动；UI 是否有 normalized 输出不影响停滞判定。
-      entry.lastRuntimeOutputAt = Date.now()
-      entry.runtimeOutputCount++
       if (output.continuationPrompt) pendingContinuationPrompt = output.continuationPrompt
-
-      // 提交后从 normalized 行统一投影，实时路径与 store replay 保持同构。
-      for (const message of result.normalizedMessages) {
-        entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
-      }
+      projector.projectThrough(result.committedThrough)
     },
     onTerminal: (info) => {
       if (entry.status === 'closing') return
@@ -110,105 +221,55 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
           code: String(info.error.code),
           message: info.error.message,
         }
-        if (store) {
-          const terminalContent = JSON.stringify({ ...errorInfo, reason: 'dead' })
-          const result = store.append(
+        const fact = { type: 'session-terminal' as const, reason: 'dead' as const, ...errorInfo }
+        if (info.cause !== undefined) Object.assign(fact, { cause: rawValue(info.cause) })
+        const normalized = JSON.stringify({ reason: fact.reason, ...errorInfo })
+        const result = store.append(
+          {
+            runtimeType,
+            kind: 'raw',
+            contentType: 'control_fact',
+            refSeq: null,
+            content: JSON.stringify(fact),
+          },
+          [
             {
               runtimeType,
-              kind: 'raw',
-              contentType: 'terminal',
+              kind: 'normalized',
+              contentType: 'session_terminated',
               refSeq: null,
-              content: terminalContent,
+              content: normalized,
             },
-            [
-              {
-                runtimeType,
-                kind: 'normalized',
-                contentType: 'session_terminated',
-                refSeq: null,
-                content: terminalContent,
-              },
-            ],
-          )
-          for (const message of result.normalizedMessages) {
-            entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
-          }
-        } else {
-          console.error(
-            `[buffer-sink] no store for session ${entry.sessionId}, terminal event not broadcast`,
-          )
-        }
-
-        entry.buffer.markCompleted()
-        cleanup.clearIdleTimer(entry.sessionId)
-        cleanup.entries.delete(entry.sessionId)
-        cleanup.buffers.remove(entry.sessionId)
-        console.error(
-          `[session-registry] session ${entry.sessionId} died: ${info.error.code} ${info.error.message}`,
+          ],
         )
-        if (info.cause instanceof Error && info.cause.stack) {
-          console.error(`[session-registry] cause stack:\n${info.cause.stack}`)
-        } else if (info.cause !== undefined) {
-          console.error('[session-registry] cause:', info.cause)
-        }
+        projector.projectThrough(result.committedThrough)
+        console.error(
+          `[session-registry] session ${entry.sessionId} died: ${errorInfo.code} ${errorInfo.message}`,
+        )
         cleanup.onSessionDead?.(entry.sessionId, errorInfo)
-      } else if (info.status === 'turn-error') {
-        pendingContinuationPrompt = null
-        entry.status = 'turn-error'
-        cleanup.onStatusChange?.(entry.sessionId, 'turn-error')
-        cleanup.scheduleIdleTimer?.(entry.sessionId)
-        if (info.errorMessage) {
-          cleanup.onTurnError?.(entry.sessionId, {
-            code: 'TURN_ERROR',
-            message: info.errorMessage,
-          })
-        }
       } else {
-        entry.status = 'idle'
-        cleanup.onStatusChange?.(entry.sessionId, entry.status)
-        cleanup.scheduleIdleTimer?.(entry.sessionId)
-
-        const continuationPrompt = pendingContinuationPrompt
+        const fact = {
+          type: 'turn-ended' as const,
+          outcome: info.status,
+          ...(info.status === 'turn-error' && info.errorMessage
+            ? { errorMessage: info.errorMessage }
+            : {}),
+          ...(info.status === 'completed' && pendingContinuationPrompt
+            ? { continuationPrompt: pendingContinuationPrompt }
+            : {}),
+        }
         pendingContinuationPrompt = null
-        if (continuationPrompt && !entry.turnQueue.isClosed()) {
-          try {
-            entry.turnQueue.push({
-              kind: 'synthetic-prompt',
-              text: continuationPrompt,
-              source: 'background-command-continuation',
-            })
-            console.log(
-              `[buffer-sink] session ${entry.sessionId} queued background command continuation`,
-            )
-          } catch {
-            // turnQueue raced with close; the consumed continuation is intentionally not retried.
-          }
-        }
-
-        // ── Reply Reminder 检查（Runtime 无关，所有 Runtime 统一走这里）──
-        // 安全阀：上一轮已推送过提醒 → 本轮跳过检查并复位（等价 stop_hook_active）
-        if (entry.replyReminderSent) {
-          entry.replyReminderSent = false
-        } else if (
-          entry.taskId &&
-          entry.agentId &&
-          entry.turnQueue &&
-          !entry.turnQueue.isClosed()
-        ) {
-          const reminder = checkReplyReminder(entry.taskId, entry.agentId)
-          if (reminder) {
-            entry.replyReminderSent = true
-            try {
-              entry.turnQueue.push({
-                kind: 'synthetic-prompt',
-                text: reminder,
-                source: 'reply-reminder',
-              })
-            } catch {
-              // turnQueue 已关闭 → 静默跳过
-            }
-          }
-        }
+        const result = store.append(
+          {
+            runtimeType,
+            kind: 'raw',
+            contentType: 'control_fact',
+            refSeq: null,
+            content: JSON.stringify(fact),
+          },
+          [],
+        )
+        projector.projectThrough(result.committedThrough)
       }
     },
   }

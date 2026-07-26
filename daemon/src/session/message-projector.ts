@@ -8,28 +8,34 @@ import { z } from 'zod'
 import type { IMessageStore } from './message-store/interface'
 import type { NormalizedSessionMessage, SessionMessage } from './message-store/types'
 
-const TurnEndedFactSchema = z.object({
-  type: z.literal('turn-ended'),
-  outcome: z.enum(['completed', 'turn-error']),
-  errorMessage: z.string().optional(),
-})
+const TurnEndedFactSchema = z
+  .object({
+    type: z.literal('turn-ended'),
+    outcome: z.enum(['completed', 'turn-error']),
+    errorMessage: z.string().optional(),
+    continuationPrompt: z.string().optional(),
+  })
+  .strict()
 
-const SessionTerminalFactSchema = z.object({
-  type: z.literal('session-terminal'),
-  reason: z.enum(['dead', 'closed']),
-  code: z.string().optional(),
-  message: z.string().optional(),
-  cause: z.unknown().optional(),
-  closeInfo: z
-    .object({
-      closeCause: z.string(),
-      status: z.string(),
-      lastActiveAt: z.number(),
-      lastTurnAt: z.number().optional(),
-      lastRuntimeOutputAt: z.number(),
-    })
-    .optional(),
-})
+const SessionTerminalFactSchema = z
+  .object({
+    type: z.literal('session-terminal'),
+    reason: z.enum(['dead', 'closed']),
+    code: z.string().optional(),
+    message: z.string().optional(),
+    cause: z.unknown().optional(),
+    closeInfo: z
+      .object({
+        closeCause: z.string(),
+        status: z.string(),
+        lastActiveAt: z.number(),
+        lastTurnAt: z.number().optional(),
+        lastRuntimeOutputAt: z.number(),
+      })
+      .optional(),
+    details: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict()
 
 export const ControlFactSchema = z.discriminatedUnion('type', [
   TurnEndedFactSchema,

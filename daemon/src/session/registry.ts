@@ -13,6 +13,7 @@ import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { IdleTimerManager } from './idle-timer'
+import { serializeRawForStore } from './message-store/schema'
 import { closeStore, getOrCreateStore } from './message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
 import { createBufferSink, createLongLivedSession } from './sink-factory'
@@ -263,22 +264,24 @@ export class SessionRegistry {
       }
     }
 
-    // 写入 store + 广播 SessionTerminated{closed}
+    // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
     const timestamp = Date.now()
     if (entry.store) {
       try {
-        const terminalContent = JSON.stringify({
-          reason: 'closed',
-          ...closeInfo,
-          ...terminalDetails,
-        })
+        const terminalFact = {
+          type: 'session-terminal' as const,
+          reason: 'closed' as const,
+          closeInfo,
+          details: terminalDetails,
+        }
+        const terminalContent = JSON.stringify({ reason: 'closed' })
         const result = entry.store.append(
           {
             runtimeType: entry.runtimeType,
             kind: 'raw',
-            contentType: 'terminal',
+            contentType: 'control_fact',
             refSeq: null,
-            content: terminalContent,
+            content: JSON.stringify(terminalFact),
             createdAt: timestamp,
           },
           [
@@ -292,9 +295,7 @@ export class SessionRegistry {
             },
           ],
         )
-        for (const message of result.normalizedMessages) {
-          entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
-        }
+        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
       } catch (err) {
         console.error(
           `[session-registry] store write failed on close ${sessionId}, not broadcasting:`,
@@ -354,9 +355,7 @@ export class SessionRegistry {
           },
         ],
       )
-      for (const message of result.normalizedMessages) {
-        entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
-      }
+      this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
     } catch (err) {
       console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
     }
@@ -398,7 +397,7 @@ export class SessionRegistry {
   }
 
   /** 标记 session 失败（prompt driver fatal / prompt() failed 触发） */
-  markSessionFailed(sessionId: string, reason: string): void {
+  markSessionFailed(sessionId: string, reason: string, cause?: unknown): void {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.status === 'closing') return
@@ -412,6 +411,13 @@ export class SessionRegistry {
     const timestamp = Date.now()
     if (entry.store) {
       try {
+        const terminalFact = {
+          type: 'session-terminal' as const,
+          reason: 'dead' as const,
+          code: 'SESSION_FAILED',
+          message: reason,
+          ...(cause === undefined ? {} : { cause: JSON.parse(serializeRawForStore(cause)) }),
+        }
         const terminalContent = JSON.stringify({
           reason: 'dead',
           code: 'SESSION_FAILED',
@@ -421,9 +427,9 @@ export class SessionRegistry {
           {
             runtimeType: entry.runtimeType,
             kind: 'raw',
-            contentType: 'terminal',
+            contentType: 'control_fact',
             refSeq: null,
-            content: terminalContent,
+            content: JSON.stringify(terminalFact),
             createdAt: timestamp,
           },
           [
@@ -437,9 +443,7 @@ export class SessionRegistry {
             },
           ],
         )
-        for (const message of result.normalizedMessages) {
-          entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
-        }
+        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
       } catch (err) {
         console.error(
           `[session-registry] store write failed on markSessionFailed ${sessionId}:`,
@@ -485,12 +489,31 @@ export class SessionRegistry {
     )
   }
 
+  /** Active local runs must project the exact committed interval; legacy test entries have no store. */
+  private projectCommitted(
+    entry: SessionEntry,
+    committedThrough: number | undefined,
+    fallbackMessages: import('./message-store/types').NormalizedSessionMessage[],
+  ): void {
+    if (entry.projector) {
+      if (committedThrough === undefined) {
+        throw new Error(`missing committedThrough for session ${entry.sessionId}`)
+      }
+      entry.projector.projectThrough(committedThrough)
+      return
+    }
+    for (const message of fallbackMessages) {
+      entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
+    }
+  }
+
   /** 构建 createBufferSink 所需的 cleanup 对象 */
   private makeSinkCleanup() {
     return {
       entries: this.entries,
       buffers: this.buffers,
       clearIdleTimer: (sessionId: string) => this.idleTimers.cancel(sessionId),
+      closeStore,
       onSessionDead: this.onSessionDead,
       onTurnError: this.onTurnError,
       onStatusChange: this.onStatusChange,

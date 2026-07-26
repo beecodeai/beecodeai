@@ -63,4 +63,31 @@ describe('MessageProjector', () => {
     expect(onTurnEnded).toHaveBeenCalledWith({ type: 'turn-ended', outcome: 'completed' })
     expect(projector.observedThrough).toBe(3)
   })
+
+  it('fails closed on an illegal control fact without advancing its watermark', () => {
+    const fixture = makeStore()
+    stores.push(fixture)
+    const committed = fixture.store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed', futureField: true }),
+      },
+      [],
+    )
+    const projector = new MessageProjector({
+      store: fixture.store,
+      effects: {
+        broadcast: vi.fn(),
+        onRawActivity: vi.fn(),
+        onTurnEnded: vi.fn(),
+        onTerminal: vi.fn(),
+      },
+    })
+
+    expect(() => projector.projectThrough(committed.committedThrough)).toThrow()
+    expect(projector.observedThrough).toBe(0)
+  })
 })

@@ -19,6 +19,8 @@ describe('reply-reminder integration: sink-factory → turnQueue', () => {
   let taskDbModule: typeof import('../../src/db/tasks.js')
   let sinkFactory: typeof import('../../src/session/sink-factory.js')
   let turnQueueModule: typeof import('../../src/session/turn-queue.js')
+  let messageStoreModule: typeof import('../../src/session/message-store/sqlite-store.js')
+  const stores: Array<{ close(): void }> = []
 
   beforeEach(async () => {
     vi.resetModules()
@@ -30,9 +32,11 @@ describe('reply-reminder integration: sink-factory → turnQueue', () => {
     taskDbModule = await import('../../src/db/tasks.js')
     sinkFactory = await import('../../src/session/sink-factory.js')
     turnQueueModule = await import('../../src/session/turn-queue.js')
+    messageStoreModule = await import('../../src/session/message-store/sqlite-store.js')
   })
 
   afterEach(() => {
+    for (const store of stores.splice(0)) store.close()
     dbModule.closeDatabase()
     if (prevEnv === undefined) delete process.env[DB_PATH_ENV]
     else process.env[DB_PATH_ENV] = prevEnv
@@ -58,8 +62,14 @@ describe('reply-reminder integration: sink-factory → turnQueue', () => {
     }> = {},
   ): import('../../src/session/types.js').SessionEntry {
     const turnQueue = new turnQueueModule.TurnQueue()
+    const sessionId = overrides.sessionId ?? 'test-session'
+    const store = new messageStoreModule.SessionSqliteStore(
+      sessionId,
+      join(tmpDir, `${sessionId}.sqlite`),
+    )
+    stores.push(store)
     return {
-      sessionId: overrides.sessionId ?? 'test-session',
+      sessionId,
       agentId: overrides.agentId ?? 'agent-a',
       taskId: overrides.taskId ?? 'task-1',
       runtimeType: overrides.runtimeType ?? 'opencode',
@@ -69,8 +79,11 @@ describe('reply-reminder integration: sink-factory → turnQueue', () => {
         broadcast: () => {},
         markCompleted: () => {},
       } as never,
+      store,
       status: 'turn-running',
       lastActiveAt: Date.now(),
+      lastRuntimeOutputAt: 0,
+      runtimeOutputCount: 0,
     }
   }
 
