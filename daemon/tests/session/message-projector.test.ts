@@ -107,4 +107,53 @@ describe('MessageProjector', () => {
     expect(() => projector.projectThrough(1)).toThrow('exceeds store maxSeq')
     expect(projector.observedThrough).toBe(0)
   })
+
+  it('projects a terminal wire from its control-fact source without exposing the raw cause', () => {
+    const fixture = makeStore()
+    stores.push(fixture)
+    const cause = { name: 'Error', message: 'boom', stack: 'private stack' }
+    const committed = fixture.store.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'session-terminal',
+          reason: 'dead',
+          code: 'RUNTIME_DEAD',
+          message: 'runtime exited',
+          cause,
+        }),
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'session_terminated',
+          refSeq: null,
+          content: JSON.stringify({
+            reason: 'dead',
+            code: 'RUNTIME_DEAD',
+            message: 'runtime exited',
+          }),
+        },
+      ],
+    )
+    const broadcast = vi.fn()
+    const onTerminal = vi.fn()
+    const projector = new MessageProjector({
+      store: fixture.store,
+      effects: { broadcast, onRawActivity: vi.fn(), onTurnEnded: vi.fn(), onTerminal },
+    })
+
+    projector.projectThrough(committed.committedThrough)
+    projector.projectThrough(committed.committedThrough)
+
+    const rows = fixture.store.listAfter(0, committed.committedThrough)
+    expect(rows[1]).toMatchObject({ kind: 'normalized', refSeq: rows[0]?.seq })
+    expect(broadcast).toHaveBeenCalledOnce()
+    expect(broadcast.mock.calls[0]?.[0].content).not.toHaveProperty('cause')
+    expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ cause }))
+  })
 })
