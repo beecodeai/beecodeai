@@ -5,6 +5,7 @@
  * 状态机从事件重建 Task 状态。
  */
 
+import { resolveTaskAgentRoles } from '@/services/task-agent-roles.js'
 import type {
   AgentsUpdatedEvent,
   StageChangedEvent,
@@ -189,8 +190,12 @@ function applyAgentChanges(
 ): TaskConfig {
   const agentIds = [...task.agentIds]
   const pausedAgentIds = [...task.pausedAgentIds]
-  let executorAgentId = task.executorAgentId
-  let reviewerAgentId = task.reviewerAgentId
+  let { executorAgentId, reviewerAgentId } = resolveTaskAgentRoles(
+    agentIds,
+    pausedAgentIds,
+    task.executorAgentId,
+    task.reviewerAgentId,
+  )
 
   for (const change of event.changes) {
     const activeIndex = 'agent_id' in change ? agentIds.indexOf(change.agent_id) : -1

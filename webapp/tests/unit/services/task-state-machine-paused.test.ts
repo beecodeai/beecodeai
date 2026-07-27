@@ -268,6 +268,34 @@ describe('task-state-machine: canonical changes 完整性', () => {
     expect(task.reviewerAgentId).toBe('beta')
   })
 
+  it('旧 Task 的空职责按成员顺序投影后再处理 canonical change', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'pause_agent',
+          agent_id: 'alpha',
+          from_status: 'active',
+          to_status: 'paused',
+        },
+      ],
+    }
+
+    const result = applyEvent(event, task)
+
+    expect(result.agentIds).toEqual(['beta'])
+    expect(result.pausedAgentIds).toEqual(['alpha'])
+    expect(result.executorAgentId).toBe('alpha')
+    expect(result.reviewerAgentId).toBe('beta')
+  })
+
   it('依次投影五种 canonical action，并允许同一 Agent 兼任双职责', () => {
     let task = {
       ...createInitialTaskConfig(),

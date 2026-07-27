@@ -11,7 +11,7 @@
  * - 支持增量同步
  */
 import { create, type StoreApi } from 'zustand'
-import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
 import type { CreateTaskParams, TaskResponse } from '@/lib/schemas/tasks-rest.js'
 import { getClient } from '@/services/agent-client.js'
 import { subscribeAndLoadEvents, unsubscribeAndCleanupTask } from '@/services/app-init.js'
@@ -40,6 +40,27 @@ function applyTaskResponseIfFresh(
     if (currentEventId >= responseEventId) return state
     return { tasks: { ...state.tasks, [id]: config } }
   })
+}
+
+function mergeTaskEvents(current: TaskEvent[], incoming: TaskEvent[]): TaskEvent[] {
+  const merged = [...current]
+  for (const event of incoming) {
+    const existingIndex = merged.findIndex((candidate) => candidate.id === event.id)
+    if (existingIndex >= 0) {
+      merged[existingIndex] = event
+      continue
+    }
+    const optimisticIndex = merged.findIndex(
+      (candidate) =>
+        'optimisticStatus' in candidate &&
+        candidate.optimisticStatus === 'pending' &&
+        candidate.author_type === event.author_type &&
+        candidate.task_id === event.task_id,
+    )
+    if (optimisticIndex >= 0) merged[optimisticIndex] = event
+    else merged.push(event)
+  }
+  return merged.sort((a, b) => a.created_at - b.created_at || a.id - b.id)
 }
 
 const taskMutationQueues = new Map<string, Promise<void>>()
@@ -103,11 +124,20 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         client.task.get({ id: taskId }),
         client.task.getEvents({ task_id: taskId }),
       ])
+      const config = fromApi(taskResponse)
 
-      set((state) => ({
-        tasks: { ...state.tasks, [taskId]: fromApi(taskResponse) },
-        eventLogs: { ...state.eventLogs, [taskId]: events },
-      }))
+      set((state) => {
+        const currentEventId = state.tasks[taskId]?.lastEventId ?? -1
+        const responseEventId = config.lastEventId ?? -1
+        if (currentEventId > responseEventId) return state
+        return {
+          tasks: { ...state.tasks, [taskId]: config },
+          eventLogs: {
+            ...state.eventLogs,
+            [taskId]: mergeTaskEvents(state.eventLogs[taskId] ?? [], events),
+          },
+        }
+      })
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       const detail = e instanceof Error ? e.stack || e.message : String(e)

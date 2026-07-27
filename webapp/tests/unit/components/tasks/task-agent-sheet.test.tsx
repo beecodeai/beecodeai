@@ -63,18 +63,17 @@ describe('TaskAgentSheet', () => {
         .getAllByRole('button', { name: /引用/ })
         .map((node) => node.getAttribute('aria-label')),
     ).toEqual(['引用 beta', '引用 alpha', '引用 gamma'])
-    expect(screen.getAllByRole('button', { name: '设为执行者' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: '设为审查者' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: '设为执行者' })[1]).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '设 beta 为执行者' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '设 alpha 为执行者' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(screen.getAllByRole('button', { name: '设为审查者' })[0]).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '设 beta 为审查者' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
     expect(screen.getByRole('button', { name: '恢复 beta' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '设为执行者 gamma' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '设 gamma 为执行者' })).not.toBeInTheDocument()
   })
 
   it('clicking identity mentions and closes while management keeps the sheet open', () => {
@@ -98,7 +97,7 @@ describe('TaskAgentSheet', () => {
     expect(onMention).toHaveBeenCalledWith('gamma')
     expect(onClose).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getAllByRole('button', { name: '设为执行者' })[0])
+    fireEvent.click(screen.getByRole('button', { name: '设 beta 为执行者' }))
     expect(onAssignRole).toHaveBeenCalledWith('beta', 'executor')
     expect(onClose).toHaveBeenCalledTimes(1)
   })
@@ -146,16 +145,16 @@ describe('TaskAgentSheet', () => {
       />,
     )
 
-    fireEvent.click(screen.getAllByRole('button', { name: '设为执行者' })[0])
+    fireEvent.click(screen.getByRole('button', { name: '设 beta 为执行者' }))
 
     expect(
       screen
-        .getAllByRole('button', { name: '设为执行者' })
+        .getAllByRole('button', { name: /为执行者/ })
         .every((button) => (button as HTMLButtonElement).disabled),
     ).toBe(true)
     expect(
       screen
-        .getAllByRole('button', { name: '设为审查者' })
+        .getAllByRole('button', { name: /为审查者/ })
         .every((button) => !(button as HTMLButtonElement).disabled),
     ).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: '待命 alpha' }))

@@ -325,17 +325,19 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         onChange?.(markdown)
 
         // Detect if user just typed @ character
+        let shouldTriggerMention = false
         if (onTriggerMention) {
           const { selection } = transaction
           const { $from } = selection
           const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
           // Check if the last character is @
-          if (textBefore.endsWith('@') && !lastContentRef.current.endsWith('@')) {
-            onTriggerMention()
-          }
+          shouldTriggerMention = textBefore.endsWith('@') && !lastContentRef.current.endsWith('@')
         }
 
+        // Update before invoking the callback because it may synchronously delete the trigger
+        // and cause a nested editor update. The nested update must win for the next @ detection.
         lastContentRef.current = markdown
+        if (shouldTriggerMention) onTriggerMention?.()
       },
       onFocus: () => setIsFocused(true),
       onBlur: () => setIsFocused(false),

@@ -5,6 +5,7 @@
  */
 import type { TaskConfig, TaskEvent, TaskRole } from '@/lib/schemas/task-events.js'
 import type { TaskResponse } from '@/lib/schemas/tasks-rest.js'
+import { resolveTaskAgentRoles } from '@/services/task-agent-roles.js'
 
 // ---------------------------------------------------------------------------
 // 乐观更新 ID 计数器（负数，避免与服务端 ID 冲突）
@@ -110,6 +111,14 @@ export type TaskStore = TaskState & TaskActions
 // ---------------------------------------------------------------------------
 
 export function fromApi(r: TaskResponse): TaskConfig {
+  const agentIds = r.agent_ids ?? []
+  const pausedAgentIds = r.paused_agent_ids ?? []
+  const roles = resolveTaskAgentRoles(
+    agentIds,
+    pausedAgentIds,
+    r.executor_agent_id,
+    r.reviewer_agent_id,
+  )
   return {
     id: r.id,
     num: r.num,
@@ -117,10 +126,9 @@ export function fromApi(r: TaskResponse): TaskConfig {
     title: r.title,
     description: r.description ?? '',
     status: r.status,
-    agentIds: r.agent_ids ?? [],
-    pausedAgentIds: r.paused_agent_ids ?? [],
-    executorAgentId: r.executor_agent_id ?? null,
-    reviewerAgentId: r.reviewer_agent_id ?? null,
+    agentIds,
+    pausedAgentIds,
+    ...roles,
     stage: r.stage ?? null,
     lastEventId: r.last_event_id ?? null,
     parentId: r.parent_id ?? null,

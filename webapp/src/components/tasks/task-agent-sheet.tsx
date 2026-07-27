@@ -102,7 +102,7 @@ export function TaskAgentSheet({
                   <>
                     <button
                       type="button"
-                      aria-label="设为执行者"
+                      aria-label={`设 ${agent.id} 为执行者`}
                       aria-pressed={executor}
                       disabled={pendingActions.executor !== null}
                       onClick={() =>
@@ -124,7 +124,7 @@ export function TaskAgentSheet({
                     </button>
                     <button
                       type="button"
-                      aria-label="设为审查者"
+                      aria-label={`设 ${agent.id} 为审查者`}
                       aria-pressed={reviewer}
                       disabled={pendingActions.reviewer !== null}
                       onClick={() =>

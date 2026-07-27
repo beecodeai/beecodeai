@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TaskResponse } from '@/lib/schemas/tasks-rest'
 
 const updateAgents = vi.fn()
+const getTask = vi.fn()
+const getEvents = vi.fn()
 
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ task: { updateAgents } }),
+  getClient: () => ({ task: { updateAgents, get: getTask, getEvents } }),
 }))
 
 import { useTaskStore } from '@/services/task-store'
@@ -31,6 +33,8 @@ function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
 
 afterEach(() => {
   updateAgents.mockReset()
+  getTask.mockReset()
+  getEvents.mockReset()
   useTaskStore.setState({ tasks: {}, eventLogs: {} })
 })
 
@@ -240,6 +244,103 @@ describe('task-store agent management actions', () => {
 
     expect(useTaskStore.getState().tasks['task-1']?.title).toBe('newer metadata')
     expect(useTaskStore.getState().tasks['task-1']?.lastEventId).toBe(12)
+  })
+
+  it('does not let an older refresh overwrite a newer task event', async () => {
+    useTaskStore.setState({
+      tasks: {
+        'task-1': {
+          ...taskResponse({ title: 'newer metadata', last_event_id: 12 }),
+          repoId: 'repo-1',
+          title: 'newer metadata',
+          agentIds: ['alpha', 'beta'],
+          pausedAgentIds: [],
+          executorAgentId: 'beta',
+          reviewerAgentId: 'beta',
+          lastEventId: 12,
+          parentId: null,
+          relatedIds: [],
+          createdAt: 1,
+          updatedAt: 12,
+          closedAt: null,
+          isRecurring: false,
+          recurrenceRule: null,
+          dtstart: null,
+          nextRunAt: null,
+          lastTriggeredAt: null,
+          recurringAgentIds: [],
+        },
+      },
+    })
+    let resolveTask: (value: TaskResponse) => void = () => undefined
+    getTask.mockReturnValue(
+      new Promise<TaskResponse>((resolve) => {
+        resolveTask = resolve
+      }),
+    )
+    getEvents.mockResolvedValue([])
+
+    const pending = useTaskStore.getState().loadTask('task-1')
+    resolveTask(taskResponse({ title: 'stale refresh', last_event_id: 11 }))
+    await pending
+
+    expect(useTaskStore.getState().tasks['task-1']?.title).toBe('newer metadata')
+    expect(useTaskStore.getState().tasks['task-1']?.executorAgentId).toBe('beta')
+    expect(useTaskStore.getState().tasks['task-1']?.lastEventId).toBe(12)
+  })
+
+  it('merges refresh events without dropping a same-waterline WebSocket event', async () => {
+    useTaskStore.setState({
+      tasks: {
+        'task-1': {
+          ...taskResponse({ last_event_id: 12 }),
+          repoId: 'repo-1',
+          agentIds: ['alpha', 'beta'],
+          pausedAgentIds: [],
+          executorAgentId: 'alpha',
+          reviewerAgentId: 'beta',
+          lastEventId: 12,
+          parentId: null,
+          relatedIds: [],
+          createdAt: 1,
+          updatedAt: 12,
+          closedAt: null,
+          isRecurring: false,
+          recurrenceRule: null,
+          dtstart: null,
+          nextRunAt: null,
+          lastTriggeredAt: null,
+          recurringAgentIds: [],
+        },
+      },
+      eventLogs: {
+        'task-1': [
+          {
+            id: 12,
+            task_id: 'task-1',
+            type: 'task_reopened',
+            author_id: 'boss',
+            author_type: 'human',
+            created_at: 12,
+          },
+        ],
+      },
+    })
+    getTask.mockResolvedValue(taskResponse({ last_event_id: 12 }))
+    getEvents.mockResolvedValue([
+      {
+        id: 11,
+        task_id: 'task-1',
+        type: 'task_closed',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 11,
+      },
+    ])
+
+    await useTaskStore.getState().loadTask('task-1')
+
+    expect(useTaskStore.getState().eventLogs['task-1']?.map((event) => event.id)).toEqual([11, 12])
   })
 
   it('serializes mutations for the same task', async () => {
