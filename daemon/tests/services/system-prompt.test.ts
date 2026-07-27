@@ -45,6 +45,14 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('禁止将文字输出作为回复方式')
       expect(result).toContain('beecodeai comment create')
     })
+
+    it('comment create 是异步通知工具：发评论不结束 turn，无阻塞继续、需确认则等待', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('异步通知工具')
+      expect(result).toContain('不是同步对话、等待机制或 turn 结束信号')
+      expect(result).toContain('当前工作未完成且无真实阻塞时立即继续')
+      expect(result).toContain('需要确认时仍照常等待')
+    })
   })
 
   describe('任务隔离与 Agent 分身', () => {
@@ -398,6 +406,8 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('不是闷头干')
       // 旧规则已替换
       expect(result).not.toContain('回复即行动')
+      // 删除"回复后立即继续"绝对结论：评论不决定下一步
+      expect(result).not.toContain('回复后立即继续工作，不要等待')
     })
 
     it('@ 语义与代码一致：Agent @ 未分配 agent 会自动分配', () => {
