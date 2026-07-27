@@ -18,7 +18,19 @@ import { cleanupImageGuardExtension } from './hooks'
 // ─── RpcClient 精简类型 ──────────────────────────────────────────────
 
 interface PiRpcClient {
-  process: { pid: number } | null
+  process: {
+    pid: number
+    once?(
+      event: 'exit',
+      listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+    ): void
+    once?(event: 'error', listener: (error: Error) => void): void
+    off?(
+      event: 'exit',
+      listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+    ): void
+    off?(event: 'error', listener: (error: Error) => void): void
+  } | null
   onEvent(listener: (event: unknown) => void): () => void
   prompt(message: string): Promise<void>
   steer(message: string): Promise<void>
@@ -48,6 +60,22 @@ export class PiRuntimeSession implements IRuntimeSession {
   private _closing = false
   private unsubscribe: (() => void) | null = null
   private deathError: unknown | null = null
+  private readonly onProcessExit = (code: number | null, signal: NodeJS.Signals | null): void => {
+    if (this._closing) return
+    this.markDead(
+      new Error(
+        `Pi CLI exited unexpectedly for session ${this.sessionId}: code=${code ?? 'null'} signal=${signal ?? 'null'}`,
+      ),
+    )
+  }
+  private readonly onProcessError = (error: Error): void => {
+    if (this._closing) return
+    this.markDead(
+      new Error(`Pi CLI process error for session ${this.sessionId}: ${error.message}`, {
+        cause: error,
+      }),
+    )
+  }
 
   constructor(
     sessionId: string,
@@ -67,6 +95,8 @@ export class PiRuntimeSession implements IRuntimeSession {
     this.unsubscribe = this.rpcClient.onEvent((event: unknown) => {
       this.handlePiEvent(event as PiEvent)
     })
+    this.rpcClient.process?.once?.('exit', this.onProcessExit)
+    this.rpcClient.process?.once?.('error', this.onProcessError)
   }
 
   // ─── IRuntimeSession: prompt() ──────────────────────────────────
@@ -120,6 +150,7 @@ export class PiRuntimeSession implements IRuntimeSession {
     } finally {
       this.unsubscribe?.()
       this.unsubscribe = null
+      this.detachProcessListeners()
       this.outQueue.length = 0
       this.closeQueue()
       try {
@@ -150,6 +181,7 @@ export class PiRuntimeSession implements IRuntimeSession {
     try {
       this.unsubscribe?.()
       this.unsubscribe = null
+      this.detachProcessListeners()
       await this.rpcClient.stop()
     } catch {
       // best-effort
@@ -217,17 +249,24 @@ export class PiRuntimeSession implements IRuntimeSession {
   private markDead(error?: unknown): void {
     if (this._status === 'dead') return
     this._status = 'dead'
-    this.deathError = error ?? new Error('Pi runtime session died')
+    this.deathError =
+      error instanceof Error
+        ? error
+        : new Error(error === undefined ? 'Pi runtime session died' : String(error))
     this.closeQueue()
     queueMicrotask(() => {
       this.unsubscribe?.()
       this.unsubscribe = null
-      try {
-        this.rpcClient.stop()
-      } catch {
-        /* best-effort */
-      }
+      this.detachProcessListeners()
+      void this.rpcClient.stop().catch(() => {
+        // best-effort after an unexpected CLI exit
+      })
       console.error(`[pi:session ${this.sessionId}] marked dead: ${this.deathError}`)
     })
+  }
+
+  private detachProcessListeners(): void {
+    this.rpcClient.process?.off?.('exit', this.onProcessExit)
+    this.rpcClient.process?.off?.('error', this.onProcessError)
   }
 }

@@ -1,0 +1,241 @@
+import { serializeRawForStore } from '../../session/message-store/schema'
+import type { SessionMessageWriter } from '../../session/message-store/sqlite-store'
+import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
+
+export interface WorkerSessionOptions {
+  session: IRuntimeSession
+  writer: Pick<SessionMessageWriter, 'append' | 'close'>
+  notifyCommitted(committedThrough: number): Promise<void>
+}
+
+/** Worker-owned input boundary: durable user input always precedes Pi acceptance. */
+export class WorkerSession {
+  private readonly session: IRuntimeSession
+  private readonly writer: Pick<SessionMessageWriter, 'append' | 'close'>
+  private readonly notifyCommitted: (committedThrough: number) => Promise<void>
+  private consumerDone: Promise<void> | undefined
+  private committedThrough = 0
+  private closing = false
+  private failurePromise: Promise<{ committedThrough: number }> | undefined
+
+  constructor(options: WorkerSessionOptions) {
+    this.session = options.session
+    this.writer = options.writer
+    this.notifyCommitted = options.notifyCommitted
+  }
+
+  async input(input: RuntimeInput): Promise<PromptResult> {
+    if (this.closing) return { disposition: 'dropped', reason: 'session-closing' }
+    const result = this.writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'user_prompt',
+        refSeq: null,
+        content: JSON.stringify({ role: 'user', content: input.text }),
+      },
+      [
+        {
+          runtimeType: 'pi',
+          kind: 'normalized',
+          contentType: 'user_prompt',
+          refSeq: null,
+          content: JSON.stringify({ text: input.text }),
+        },
+      ],
+    )
+    this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+    await this.notifyCommitted(result.committedThrough)
+    return this.session.prompt(input)
+  }
+
+  startOutputConsumer(): Promise<void> {
+    if (!this.consumerDone) this.consumerDone = this.consumeOutputs()
+    return this.consumerDone
+  }
+
+  async close(): Promise<{ committedThrough: number }> {
+    if (this.closing) {
+      if (this.consumerDone) await this.consumerDone
+      return { committedThrough: this.committedThrough }
+    }
+    this.closing = true
+    let failure: unknown
+    try {
+      await this.session.close()
+      if (this.consumerDone) await this.consumerDone
+      const timestamp = Date.now()
+      const result = this.writer.append(
+        {
+          runtimeType: 'pi',
+          kind: 'raw',
+          contentType: 'control_fact',
+          refSeq: null,
+          content: JSON.stringify({ type: 'session-terminal', reason: 'closed' }),
+          createdAt: timestamp,
+        },
+        [
+          {
+            runtimeType: 'pi',
+            kind: 'normalized',
+            contentType: 'session_terminated',
+            refSeq: null,
+            content: JSON.stringify({ reason: 'closed' }),
+            createdAt: timestamp,
+          },
+        ],
+      )
+      this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+    } catch (error) {
+      failure = error
+    }
+
+    try {
+      this.writer.close()
+    } catch (closeError) {
+      if (failure !== undefined) {
+        throw new AggregateError([failure, closeError], 'worker session close failed')
+      }
+      throw closeError
+    }
+    if (failure !== undefined) throw failure
+    return { committedThrough: this.committedThrough }
+  }
+
+  async fail(error: unknown): Promise<{ committedThrough: number }> {
+    if (!this.failurePromise) this.failurePromise = this.performFail(error)
+    return this.failurePromise
+  }
+
+  private async performFail(error: unknown): Promise<{ committedThrough: number }> {
+    this.closing = true
+    const message = error instanceof Error ? error.message : String(error)
+    const errors: unknown[] = []
+    try {
+      await this.session.close()
+    } catch (closeError) {
+      errors.push(closeError)
+    }
+    try {
+      const timestamp = Date.now()
+      const result = this.writer.append(
+        {
+          runtimeType: 'pi',
+          kind: 'raw',
+          contentType: 'control_fact',
+          refSeq: null,
+          content: JSON.stringify({
+            type: 'session-terminal',
+            reason: 'dead',
+            code: 'PI_WORKER_EVENT_STREAM_FAILED',
+            message,
+            cause: JSON.parse(serializeRawForStore(error)),
+          }),
+          createdAt: timestamp,
+        },
+        [
+          {
+            runtimeType: 'pi',
+            kind: 'normalized',
+            contentType: 'session_terminated',
+            refSeq: null,
+            content: JSON.stringify({
+              reason: 'dead',
+              code: 'PI_WORKER_EVENT_STREAM_FAILED',
+              message,
+            }),
+            createdAt: timestamp,
+          },
+        ],
+      )
+      this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+      await this.notifyCommitted(this.committedThrough)
+    } catch (persistError) {
+      errors.push(persistError)
+    }
+    try {
+      this.writer.close()
+    } catch (writerCloseError) {
+      errors.push(writerCloseError)
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'worker session failure cleanup failed')
+    return { committedThrough: this.committedThrough }
+  }
+
+  private async consumeOutputs(): Promise<void> {
+    for await (const output of this.session.messages()) {
+      await this.persistOutput(output)
+    }
+  }
+
+  private async persistOutput(output: RuntimeOutput): Promise<void> {
+    const result = this.writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: output.rawContentType,
+        refSeq: null,
+        content: serializeRawForStore(output.raw),
+      },
+      output.normalized.map((message) => ({
+        runtimeType: 'pi',
+        kind: 'normalized' as const,
+        contentType: 'sdk_message' as const,
+        refSeq: null,
+        content: serializeRawForStore(message),
+      })),
+    )
+    this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+    await this.notifyCommitted(result.committedThrough)
+    await this.persistTurnTerminal(output)
+  }
+
+  private async persistTurnTerminal(output: RuntimeOutput): Promise<void> {
+    for (const message of output.normalized) {
+      const resultMessage = message as unknown as {
+        type?: string
+        subtype?: string
+        is_error?: boolean
+        result?: unknown
+        errors?: unknown
+      }
+      if (resultMessage.type !== 'result') continue
+      const failed = resultMessage.is_error === true || resultMessage.subtype !== 'success'
+      const fact: Record<string, unknown> = {
+        type: 'turn-ended',
+        outcome: failed ? 'turn-error' : 'completed',
+      }
+      if (failed) {
+        const errorMessage = this.resultErrorMessage(resultMessage)
+        if (errorMessage) fact.errorMessage = errorMessage
+      } else if (output.continuationPrompt) {
+        fact.continuationPrompt = output.continuationPrompt
+      }
+      const committed = this.writer.append(
+        {
+          runtimeType: 'pi',
+          kind: 'raw',
+          contentType: 'control_fact',
+          refSeq: null,
+          content: JSON.stringify(fact),
+        },
+        [],
+      )
+      this.committedThrough = Math.max(this.committedThrough, committed.committedThrough)
+      await this.notifyCommitted(committed.committedThrough)
+      return
+    }
+  }
+
+  private resultErrorMessage(message: { result?: unknown; errors?: unknown }): string | undefined {
+    if (Array.isArray(message.errors) && message.errors.length > 0) {
+      const first = message.errors[0]
+      if (typeof first === 'string' && first.length > 0) return first
+      if (first != null) return String(first)
+    }
+    return typeof message.result === 'string' && message.result.length > 0
+      ? message.result
+      : undefined
+  }
+}

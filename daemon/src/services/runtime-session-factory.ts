@@ -15,6 +15,7 @@ import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { ScopedRuntimeSession } from '../resources/scoped-session'
 import type { IRuntimeSession, RuntimeSessionHandle } from '../runtime/interface'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
+import { createPiWorkerRuntimeSession } from '../runtime/worker/pi-worker-runtime'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { consumeEvents, type EventBatch } from './event-consumer'
@@ -59,11 +60,60 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     db,
   } = opts
 
+  const resourceGuard = getResourceGuard()
+
+  if (runtimeType === 'pi') {
+    const resourceScope = await resourceGuard.createScope(sessionId)
+    let worker: Awaited<ReturnType<typeof createPiWorkerRuntimeSession>> | undefined
+    try {
+      worker = await createPiWorkerRuntimeSession({
+        registry,
+        scope: resourceScope,
+        sessionId,
+        taskId,
+        agentId,
+        workdir,
+        context,
+        providerEnv,
+        runtimeSessionId,
+        onScopeCleanup: (sid) => resourceGuard.unregisterScope(sid),
+      })
+      updateRuntimeSessionId(db, sessionId, worker.handle.runtimeSessionId)
+      registry.openWorkerSession({
+        sessionId,
+        agentId,
+        taskId,
+        runtimeType: 'pi',
+        runtimeSession: worker.handle,
+        messageStorePath: worker.messageStorePath,
+      })
+      await worker.activate()
+    } catch (error) {
+      let cleanupError: unknown
+      if (worker) {
+        try {
+          await worker.abort()
+        } catch (abortError) {
+          cleanupError = abortError
+        }
+      }
+      resourceGuard.unregisterScope(sessionId)
+      if (cleanupError !== undefined) {
+        throw new AggregateError(
+          [error, cleanupError],
+          `Pi Worker setup failed for session ${sessionId}; cleanup also failed`,
+        )
+      }
+      throw error
+    }
+    if (!worker) throw new Error(`Pi Worker setup returned no session for ${sessionId}`)
+    startDriver(registry, sessionId, agentId, turnQueue, firstPromptContext, worker.handle, false)
+    return
+  }
+
   const runtimeManager: RuntimeManager = getRuntimeManager()
   const runtime = runtimeManager.getRuntime(runtimeType)
   if (!runtime) throw new Error(`Runtime "${runtimeType}" not registered in RuntimeManager`)
-
-  const resourceGuard = getResourceGuard()
   const resourceScope = await resourceGuard.createScope(sessionId)
 
   let runtimeSession: IRuntimeSession
@@ -111,27 +161,34 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     initialEvents: [],
   })
 
-  // ── 启动受控 prompt driver ──────────────────────────────────
-  const promptStream = consumeEvents({
+  startDriver(registry, sessionId, agentId, turnQueue, firstPromptContext, entry.session, true)
+}
+
+function startDriver(
+  registry: SessionRegistry,
+  sessionId: string,
+  agentId: string,
+  turnQueue: TurnQueue<QueuedTaskEvent>,
+  firstPromptContext: FirstPromptContext,
+  session: RuntimeSessionHandle,
+  writeUserPrompt: boolean,
+): void {
+  const promptStream = consumeEvents({ sessionId, agentId, turnQueue, firstPromptContext })
+  const driverHandle = startPromptDriver(
+    promptStream,
+    session,
     sessionId,
-    agentId,
-    turnQueue,
-    firstPromptContext,
-  })
-
-  const driverHandle = startPromptDriver(promptStream, entry.session, sessionId, registry)
-
-  // 注册到 registry：close() 时取消 driver
+    registry,
+    writeUserPrompt,
+  )
   registry.setPromptDriver(sessionId, driverHandle)
-
-  // 监控 driver fatal error → 通知 registry close session
   void driverHandle.done.catch(async (err) => {
     const message = err instanceof Error ? err.message : String(err)
     console.error(`[prompt-driver] session ${sessionId} driver fatal: ${message}`)
     try {
       await registry.close(sessionId)
     } catch {
-      /* best-effort */
+      // best-effort after a driver fatal error
     }
   })
 }
@@ -156,6 +213,7 @@ export function startPromptDriver(
   session: RuntimeSessionHandle,
   sessionId: string,
   registry: SessionRegistry,
+  writeUserPrompt = true,
 ): PromptDriverHandle {
   let cancelled = false
   const abort = new AbortController()
@@ -166,7 +224,7 @@ export function startPromptDriver(
         if (cancelled || abort.signal.aborted) return
 
         // Write user prompt + broadcast before any runtime output
-        registry.writeUserPrompt(sessionId, batch.text)
+        if (writeUserPrompt) registry.writeUserPrompt(sessionId, batch.text)
         const result = await session.prompt({ text: batch.text })
 
         if (result.disposition === 'started-turn' || result.disposition === 'steered-turn') {
@@ -208,6 +266,7 @@ export async function computeSdkResume(
   taskId?: string,
 ): Promise<boolean> {
   if (!runtimeSessionId) return false
+  if (runtimeType === 'pi') return true
   const runtime = getRuntimeManager().getRuntime(runtimeType)
   return runtime?.canResume ? runtime.canResume(runtimeSessionId, workdir, taskId) : false
 }

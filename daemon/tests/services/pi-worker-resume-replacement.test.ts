@@ -1,0 +1,153 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  abandonSession: vi.fn(),
+  createSession: vi.fn(),
+  createRuntimeSession: vi.fn(),
+  markSessionFailed: vi.fn(),
+  broadcastSessionCreated: vi.fn(),
+  broadcastSessionUpdated: vi.fn(),
+}))
+
+vi.mock('../../src/db/database', () => ({ getDatabase: () => ({}) }))
+vi.mock('../../src/db/sessions', () => ({
+  getSession: vi.fn((_db, id: string) =>
+    id === 'old'
+      ? {
+          id: 'old',
+          task_id: 't1',
+          agent_id: 'a1',
+          workdir: '/work',
+          runtime_type: 'pi',
+          runtime_session_id: 'pi-native-old',
+          last_consumed_event_id: 0,
+          created_at: 1,
+          ended_at: null,
+          ended_reason: null,
+        }
+      : undefined,
+  ),
+  getLastConsumedEventId: vi.fn(() => 0),
+  openSession: vi.fn(),
+  closeSession: vi.fn(),
+  abandonSession: mocks.abandonSession,
+  createSession: mocks.createSession,
+}))
+vi.mock('../../src/db/agents', () => ({
+  getAgent: () => ({
+    id: 'a1',
+    display_name: 'Agent',
+    description: '',
+    provider_id: 'p1',
+    runtime_type: 'pi',
+    builtin_model: null,
+  }),
+}))
+vi.mock('../../src/db/tasks', () => ({
+  getTask: () => ({
+    id: 't1',
+    title: 'Task',
+    description: '',
+    stage: 'developing',
+    repo_id: null,
+    credential_ids: [],
+    referenced_repo_ids: [],
+    is_recurring: false,
+    recurrence_rule: null,
+  }),
+}))
+vi.mock('../../src/db/repos', () => ({ getRepo: () => undefined }))
+vi.mock('../../src/db/model-providers', () => ({
+  getModelProvider: () => ({
+    id: 'p1',
+    env: { OPENAI_API_KEY: 'key', OPENAI_MODEL: 'model', OPENAI_BASE_URL: 'url' },
+  }),
+}))
+vi.mock('../../src/handlers/task-event-query', () => ({ listTaskEvents: () => [] }))
+vi.mock('../../src/handlers/broadcast', () => ({
+  broadcastSessionCreated: mocks.broadcastSessionCreated,
+  broadcastSessionUpdated: mocks.broadcastSessionUpdated,
+}))
+vi.mock('../../src/runtime/manager', () => ({
+  BUILTIN_MODEL_RUNTIME_TYPES: new Set<string>(),
+  getRuntimeManager: () => ({ requireSupported: vi.fn() }),
+  isOpencodeFamily: () => false,
+}))
+vi.mock('../../src/services/runtime-session-factory', () => ({
+  computeSdkResume: vi.fn((runtimeSessionId: string | null) => Boolean(runtimeSessionId)),
+  createRuntimeSession: mocks.createRuntimeSession,
+}))
+vi.mock('../../src/services/session-failure', () => ({
+  markSessionFailed: mocks.markSessionFailed,
+}))
+vi.mock('../../src/services/real-bin', () => ({ renderGuardWrappers: vi.fn() }))
+vi.mock('../../src/services/task-subvolume', () => ({ ensureTaskSubvolume: vi.fn() }))
+vi.mock('../../src/services/session-status', () => ({
+  toSessionRowOut: (_registry: unknown, row: unknown) => row,
+}))
+
+import { PiWorkerResumeInvalidError } from '../../src/runtime/worker/pi-worker-runtime'
+import { ensureSessionOpen } from '../../src/services/session-lifecycle'
+import { SessionRegistry } from '../../src/session/registry'
+
+describe('Pi Worker resume replacement', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.abandonSession.mockReturnValue({ id: 'old', ended_reason: 'abandoned' })
+    mocks.createSession.mockImplementation((_db, input) => ({
+      ...input,
+      runtime_session_id: null,
+      ended_at: null,
+      ended_reason: null,
+      created_at: 2,
+    }))
+  })
+
+  it('abandons only the invalid resumed session and opens a fresh daemon session', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    mocks.createRuntimeSession
+      .mockRejectedValueOnce(new PiWorkerResumeInvalidError('corrupt', 'invalid Pi session'))
+      .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
+        activeRegistry.get(sessionId)!.status = 'idle'
+      })
+
+    await ensureSessionOpen(registry, 'old')
+
+    expect(mocks.abandonSession).toHaveBeenCalledWith(expect.anything(), 'old')
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        sessionId: 'old',
+        isResume: true,
+        runtimeSessionId: 'pi-native-old',
+      }),
+    )
+    const replacementId = mocks.createSession.mock.calls[0][1].id as string
+    expect(replacementId).not.toBe('old')
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        sessionId: replacementId,
+        isResume: false,
+        runtimeSessionId: undefined,
+      }),
+    )
+    expect(registry.get('old')).toBeUndefined()
+    expect(registry.get(replacementId)?.status).toBe('idle')
+    expect(mocks.broadcastSessionCreated).toHaveBeenCalledOnce()
+  })
+
+  it('keeps auth/provider/network failures fatal without creating a replacement', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    mocks.createRuntimeSession.mockRejectedValue(new Error('401 unauthorized provider'))
+
+    await expect(ensureSessionOpen(registry, 'old')).rejects.toThrow('401 unauthorized provider')
+
+    expect(mocks.abandonSession).not.toHaveBeenCalled()
+    expect(mocks.createSession).not.toHaveBeenCalled()
+    expect(mocks.markSessionFailed).toHaveBeenCalledWith(
+      'old',
+      expect.stringContaining('401 unauthorized provider'),
+    )
+  })
+})

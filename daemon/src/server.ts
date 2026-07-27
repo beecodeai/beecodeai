@@ -57,8 +57,9 @@ import { KimiCodeRuntime } from './runtime/kimicode/KimiCodeRuntime'
 import { getRuntimeManager } from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
-import { PiRuntime } from './runtime/pi/PiRuntime'
+import { getPiVersion } from './runtime/pi/config'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
+import { setRuntimeWorkerDaemonBaseUrl } from './runtime/worker/pi-worker-runtime'
 import { renderGuardWrappers, WRAPPERS_DIR } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { ensureSessionOpen } from './services/session-lifecycle'
@@ -204,12 +205,11 @@ export class AgentServer {
       console.warn('[server] Failed to register KimiCodeRuntime:', e)
     }
     try {
-      getRuntimeManager().register(new PiRuntime())
-      console.log('[server] Registered PiRuntime to RuntimeManager')
+      getRuntimeManager().registerManaged('pi', getPiVersion)
+      console.log('[server] Registered managed Pi runtime metadata')
     } catch (e) {
-      console.warn('[server] Failed to register PiRuntime:', e)
+      console.warn('[server] Failed to register managed Pi runtime metadata:', e)
     }
-
     const app = buildApp({
       registry: this.registry,
       router: this.router,
@@ -235,8 +235,14 @@ export class AgentServer {
     // 初始化数据库（同步，在 listen 之前完成）
     getDatabase()
 
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       this.httpServer.listen(this.config.port, this.config.host, () => {
+        const address = this.httpServer.address()
+        if (!address || typeof address === 'string') {
+          reject(new Error('daemon HTTP server did not expose a TCP address'))
+          return
+        }
+        setRuntimeWorkerDaemonBaseUrl(`http://127.0.0.1:${address.port}`)
         console.log(`Agent daemon listening on http://${this.config.host}:${this.config.port}`)
         this.startKeepalive()
         resolve()
@@ -355,6 +361,11 @@ export class AgentServer {
     stopRecurringScheduler()
     stopTaskDataCleaner()
     this.coordinator?.stop()
+    try {
+      await this.registry.closeAll({ closeCause: 'daemon_shutdown' })
+    } catch (error) {
+      console.error('[server] failed to close all sessions during shutdown:', error)
+    }
     closeDatabase()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {

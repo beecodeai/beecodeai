@@ -1,0 +1,231 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { IRuntimeSession, RuntimeOutput } from '../../../src/runtime/interface'
+import { WorkerHttpClient } from '../../../src/runtime/worker/worker-http-client'
+import { WorkerRuntimeSessionHandle } from '../../../src/runtime/worker/worker-runtime-session-handle'
+import { createWorkerServer } from '../../../src/runtime/worker/worker-server'
+import { SessionMessageReader } from '../../../src/session/message-store/sqlite-store'
+import { SessionRegistry } from '../../../src/session/registry'
+
+const dirs: string[] = []
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+function makeSession(): IRuntimeSession {
+  let close!: () => void
+  const closed = new Promise<void>((resolve) => (close = resolve))
+  return {
+    sessionId: 's1',
+    runtimeSessionId: 'pi-native-1',
+    prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+    interrupt: vi.fn().mockResolvedValue(undefined),
+    close: vi.fn(async () => close()),
+    async *messages(): AsyncIterable<RuntimeOutput> {
+      yield* [] as RuntimeOutput[]
+      await closed
+    },
+    getContextUsage: vi.fn().mockResolvedValue({
+      status: 'unavailable',
+      reason: 'no_data',
+      message: 'none',
+    }),
+  }
+}
+
+describe('managed Pi Worker HTTP server', () => {
+  it('loads Pi only on start and serves the full control lifecycle on a random loopback port', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pi-worker-server-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    const callbacks: Array<{ path: string; body: unknown }> = []
+    const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      callbacks.push({
+        path: url.pathname,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      })
+      return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as unknown as typeof fetch
+    const loadSession = vi.fn().mockResolvedValue(makeSession())
+    const worker = createWorkerServer({
+      sessionId: 's1',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl,
+      loadSession,
+    })
+
+    const port = await worker.listen()
+    expect(port).toBeGreaterThan(0)
+    expect(loadSession).not.toHaveBeenCalled()
+    expect(callbacks[0]).toEqual({
+      path: '/api/runtimeWorker/ready',
+      body: { sessionId: 's1', port },
+    })
+
+    const baseUrl = `http://127.0.0.1:${port}`
+    const startResponse = await fetch(`${baseUrl}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        workdir: dir,
+        messageStorePath: storePath,
+        sessionDir: join(dir, 'pi'),
+        provider: 'openai',
+        modelId: 'model',
+        runtimeEnv: { OPENAI_API_KEY: 'test', OPENAI_MODEL: 'model' },
+        systemPrompt: 'system',
+      }),
+    })
+    await expect(startResponse.json()).resolves.toEqual({
+      status: 'started',
+      runtimeSessionId: 'pi-native-1',
+    })
+    expect(loadSession).toHaveBeenCalledOnce()
+
+    const inputResponse = await fetch(`${baseUrl}/input`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'hello' }),
+    })
+    await expect(inputResponse.json()).resolves.toEqual({ disposition: 'started-turn' })
+
+    const usageResponse = await fetch(`${baseUrl}/contextUsage`, { method: 'POST' })
+    await expect(usageResponse.json()).resolves.toMatchObject({ status: 'unavailable' })
+    const invalidInterruptResponse = await fetch(`${baseUrl}/interrupt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ unexpected: true }),
+    })
+    expect(invalidInterruptResponse.status).toBe(500)
+    const interruptResponse = await fetch(`${baseUrl}/interrupt`, { method: 'POST' })
+    await expect(interruptResponse.json()).resolves.toBeNull()
+
+    const closeResponse = await fetch(`${baseUrl}/close`, { method: 'POST' })
+    const closeResult = (await closeResponse.json()) as { committedThrough: number }
+    expect(closeResult.committedThrough).toBeGreaterThan(0)
+    await worker.closed
+
+    const reader = new SessionMessageReader('s1', storePath)
+    expect(reader.maxSeq()).toBe(closeResult.committedThrough)
+    expect(reader.listNormalizedAfter(0).map((row) => row.contentType)).toEqual([
+      'user_prompt',
+      'session_terminated',
+    ])
+    reader.close()
+    expect(callbacks.filter((callback) => callback.path.endsWith('/messageCommitted')).length).toBe(
+      1,
+    )
+  })
+
+  it('returns resume-invalid only for a classified Pi resume failure', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pi-worker-resume-invalid-'))
+    dirs.push(dir)
+    const error = Object.assign(new Error('session was not found'), {
+      name: 'PiResumeInvalidError',
+      reason: 'not_found',
+    })
+    const worker = createWorkerServer({
+      sessionId: 's1',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      loadSession: vi.fn().mockRejectedValue(error),
+    })
+    const port = await worker.listen()
+
+    const response = await fetch(`http://127.0.0.1:${port}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        workdir: dir,
+        messageStorePath: join(dir, 'messages.sqlite'),
+        sessionDir: join(dir, 'pi'),
+        provider: 'openai',
+        modelId: 'model',
+        runtimeEnv: {},
+        runtimeSessionId: 'missing',
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({
+      status: 'resume-invalid',
+      reason: 'not_found',
+      message: 'session was not found',
+    })
+    await new Promise<void>((resolve) => worker.closed.then(resolve))
+  })
+
+  it('projects the final close watermark exactly once before daemon reader cleanup', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pi-worker-close-barrier-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    const onSessionClosed = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed })
+    const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/messageCommitted')) {
+        const body = JSON.parse(String(init?.body)) as {
+          sessionId: string
+          committedThrough: number
+        }
+        registry.projectWorkerMessages(body.sessionId, body.committedThrough)
+      }
+      return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as unknown as typeof fetch
+    const worker = createWorkerServer({
+      sessionId: 's1',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl,
+      loadSession: vi.fn().mockResolvedValue(makeSession()),
+    })
+    const port = await worker.listen()
+    const client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
+    const start = (await client.request('/start', {
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      workdir: dir,
+      messageStorePath: storePath,
+      sessionDir: join(dir, 'pi'),
+      provider: 'openai',
+      modelId: 'model',
+      runtimeEnv: {},
+    })) as { status: 'started'; runtimeSessionId: string }
+    const handle = new WorkerRuntimeSessionHandle(start.runtimeSessionId, async (path, body) => {
+      if (path !== '/close') return client.request(path, body)
+      const result = (await client.request('/close')) as { committedThrough: number }
+      expect(registry.get('s1')).toBeDefined()
+      registry.projectWorkerMessages('s1', result.committedThrough)
+      return null
+    })
+    registry.registerPlaceholder('s1')
+    registry.attachTurnQueue('s1', [])
+    registry.openWorkerSession({
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      runtimeType: 'pi',
+      runtimeSession: handle,
+      messageStorePath: storePath,
+    })
+
+    await expect(handle.prompt({ text: 'hello' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    await registry.close('s1')
+    await worker.closed
+
+    expect(registry.get('s1')).toBeUndefined()
+    expect(onSessionClosed).toHaveBeenCalledOnce()
+  })
+})

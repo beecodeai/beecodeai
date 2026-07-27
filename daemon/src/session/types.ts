@@ -20,6 +20,7 @@ export type SessionCloseCause =
   | 'agent_paused'
   | 'resource_killed'
   | 'stalled'
+  | 'daemon_shutdown'
 
 export interface SessionCloseInfo {
   closeCause: SessionCloseCause
@@ -108,4 +109,13 @@ export interface OpenSessionArgs {
   taskId?: string
   firstPromptContext?: FirstPromptContext
   initialEvents?: TaskEvent[]
+}
+
+export interface OpenWorkerSessionArgs {
+  sessionId: string
+  runtimeSession: RuntimeSessionHandle
+  runtimeType: 'pi'
+  messageStorePath: string
+  agentId?: string
+  taskId?: string
 }

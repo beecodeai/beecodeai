@@ -783,6 +783,34 @@ describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
   })
 })
 
+describe('discardOpeningSession', () => {
+  it('removes a failed pre-runtime placeholder so resume replacement can create a fresh session', () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.registerPlaceholder('stale')
+    registry.attachTurnQueue('stale', [])
+
+    registry.discardOpeningSession('stale')
+
+    expect(registry.get('stale')).toBeUndefined()
+  })
+})
+
+describe('closeAll', () => {
+  it('closes every active runtime before daemon shutdown returns', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const first = makeMockRuntimeSession()
+    const second = makeMockRuntimeSession()
+    registry.openSession({ sessionId: 's1', runtimeSession: first })
+    registry.openSession({ sessionId: 's2', runtimeSession: second })
+
+    await registry.closeAll({ closeCause: 'manual' })
+
+    expect(first.close).toHaveBeenCalledOnce()
+    expect(second.close).toHaveBeenCalledOnce()
+    expect(registry.activeCount).toBe(0)
+  })
+})
+
 describe('message resource failure cleanup', () => {
   it('writer failure closes reader and writer before exposing a fatal session error', () => {
     const onSessionDead = vi.fn()

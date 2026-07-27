@@ -16,6 +16,7 @@ vi.mock('node:http', () => ({
     listen: vi.fn((_: unknown, __: unknown, cb?: () => void) => {
       cb?.()
     }),
+    address: vi.fn(() => ({ address: '127.0.0.1', family: 'IPv4', port: 9628 })),
     close: vi.fn((cb?: () => void) => cb?.()),
   })),
 }))

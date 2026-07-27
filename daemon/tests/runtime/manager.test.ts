@@ -97,6 +97,19 @@ describe('RuntimeManager', () => {
     mgr.register(makeMockRuntime('claude', 'Claude Code'))
     expect(mgr.listRegistered()).toEqual(['claude'])
   })
+
+  it('reports a managed Worker runtime as available without exposing an in-process runtime', async () => {
+    const mgr = new RuntimeManager()
+    mgr.registerManaged('pi', async () => '0.80.6')
+
+    expect(mgr.listRegistered()).toEqual(['pi'])
+    expect(mgr.getRuntime('pi')).toBeUndefined()
+    await expect(mgr.listRuntimeInfos()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'pi', registered: true, version: '0.80.6' }),
+      ]),
+    )
+  })
 })
 
 describe('RUNTIME_TYPES 常量', () => {

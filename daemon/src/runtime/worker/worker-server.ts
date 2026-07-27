@@ -1,0 +1,227 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import type { IRuntimeSession } from '../interface'
+import { CommittedWatermarkNotifier } from './committed-watermark-notifier'
+import {
+  EmptyWorkerControlSchema,
+  WorkerInputSchema,
+  type WorkerStartConfig,
+  WorkerStartConfigSchema,
+} from './worker-protocol'
+
+export interface WorkerServerOptions {
+  sessionId: string
+  daemonBaseUrl: string
+  loadSession(config: WorkerStartConfig): Promise<IRuntimeSession>
+  fetchImpl?: typeof fetch
+}
+
+export interface WorkerServerHandle {
+  listen(): Promise<number>
+  readonly closed: Promise<void>
+}
+
+interface ActiveWorkerSession {
+  runtime: IRuntimeSession
+  session: import('./worker-session').WorkerSession
+}
+
+const MAX_BODY_BYTES = 8 * 1024 * 1024
+
+export function createWorkerServer(options: WorkerServerOptions): WorkerServerHandle {
+  const fetchImpl = options.fetchImpl ?? fetch
+  let active: ActiveWorkerSession | undefined
+  let fatalError: unknown
+  let closeStarted = false
+
+  const server = createServer((request, response) => {
+    void dispatch(request, response).catch((error) => {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+    })
+  })
+  const closed = new Promise<void>((resolve) => server.once('close', resolve))
+
+  async function dispatch(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (request.method !== 'POST' || !request.url) {
+      sendJson(response, 404, { error: 'not found' })
+      return
+    }
+    if (fatalError !== undefined) throw fatalError
+
+    const path = new URL(request.url, 'http://127.0.0.1').pathname
+    if (path === '/start') {
+      if (active) throw new Error('worker session already started')
+      const config = WorkerStartConfigSchema.parse(await readJson(request))
+      if (config.sessionId !== options.sessionId) {
+        throw new Error(`worker session mismatch: ${config.sessionId}`)
+      }
+      const { SessionMessageWriter } = await import('../../session/message-store/sqlite-store')
+      const { WorkerSession } = await import('./worker-session')
+      const writer = new SessionMessageWriter(config.sessionId, config.messageStorePath)
+      let runtime: IRuntimeSession
+      try {
+        runtime = await options.loadSession(config)
+      } catch (error) {
+        writer.close()
+        if (isResumeInvalidError(error)) {
+          sendJson(response, 200, {
+            status: 'resume-invalid',
+            reason: error.reason,
+            message: error.message,
+          })
+          setImmediate(() => server.close())
+          return
+        }
+        throw error
+      }
+      let workerSession: import('./worker-session').WorkerSession | undefined
+      const notifier = new CommittedWatermarkNotifier({
+        send: (committedThrough) =>
+          postDaemon('/api/runtimeWorker/messageCommitted', {
+            sessionId: options.sessionId,
+            committedThrough,
+          }),
+        onFatal: async (error) => {
+          fatalError = error
+          try {
+            if (workerSession) await workerSession.fail(error)
+            else await runtime.close()
+          } catch (cleanupError) {
+            console.error('[pi-worker] fatal notification cleanup failed:', cleanupError)
+          } finally {
+            server.close()
+          }
+        },
+      })
+      const session = new WorkerSession({
+        session: runtime,
+        writer,
+        notifyCommitted: (committedThrough) => notifier.notify(committedThrough),
+      })
+      workerSession = session
+      active = { runtime, session }
+      void session.startOutputConsumer().catch(async (error) => {
+        fatalError = error
+        try {
+          await session.fail(error)
+        } catch (cleanupError) {
+          console.error('[pi-worker] event stream cleanup failed:', cleanupError)
+        } finally {
+          server.close()
+        }
+      })
+      sendJson(response, 200, { status: 'started', runtimeSessionId: runtime.runtimeSessionId })
+      return
+    }
+
+    if (!active) {
+      sendJson(response, 409, { error: 'worker session not started' })
+      return
+    }
+    if (path === '/input') {
+      const input = WorkerInputSchema.parse(await readJson(request))
+      sendJson(response, 200, await active.session.input(input))
+      return
+    }
+    if (path === '/interrupt') {
+      EmptyWorkerControlSchema.parse(await readJson(request))
+      await active.runtime.interrupt()
+      sendJson(response, 200, null)
+      return
+    }
+    if (path === '/contextUsage') {
+      EmptyWorkerControlSchema.parse(await readJson(request))
+      const usage = (await active.runtime.getContextUsage?.()) ?? {
+        status: 'unavailable',
+        reason: 'sdk_not_supported',
+        message: '当前 Runtime 暂不支持上下文窗口用量查询。',
+      }
+      sendJson(response, 200, usage)
+      return
+    }
+    if (path === '/close') {
+      if (closeStarted) {
+        sendJson(response, 409, { error: 'worker close already started' })
+        return
+      }
+      EmptyWorkerControlSchema.parse(await readJson(request))
+      closeStarted = true
+      const result = await active.session.close()
+      sendJson(response, 200, result)
+      setImmediate(() => server.close())
+      return
+    }
+    sendJson(response, 404, { error: `unknown worker path: ${path}` })
+  }
+
+  async function postDaemon(path: string, body: unknown): Promise<void> {
+    const response = await fetchImpl(`${options.daemonBaseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(5_000),
+    })
+    if (!response.ok) {
+      throw new Error(
+        `daemon callback ${path} failed with HTTP ${response.status}: ${await response.text()}`,
+      )
+    }
+  }
+
+  return {
+    closed,
+    async listen(): Promise<number> {
+      await listenLoopback(server)
+      const address = server.address() as AddressInfo
+      try {
+        await postDaemon('/api/runtimeWorker/ready', {
+          sessionId: options.sessionId,
+          port: address.port,
+        })
+      } catch (error) {
+        server.close()
+        await closed
+        throw error
+      }
+      return address.port
+    },
+  }
+}
+
+function isResumeInvalidError(
+  error: unknown,
+): error is Error & { reason: 'not_found' | 'corrupt' | 'incompatible' } {
+  if (!(error instanceof Error) || error.name !== 'PiResumeInvalidError') return false
+  const reason = (error as Error & { reason?: unknown }).reason
+  return reason === 'not_found' || reason === 'corrupt' || reason === 'incompatible'
+}
+
+function listenLoopback(server: Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: Error) => reject(error)
+    server.once('error', onError)
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', onError)
+      resolve()
+    })
+  })
+}
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += buffer.length
+    if (size > MAX_BODY_BYTES) throw new Error('worker request body too large')
+    chunks.push(buffer)
+  }
+  if (chunks.length === 0) return null
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+function sendJson(response: ServerResponse, status: number, body: unknown): void {
+  if (response.headersSent || response.destroyed) return
+  response.writeHead(status, { 'content-type': 'application/json' })
+  response.end(JSON.stringify(body))
+}
