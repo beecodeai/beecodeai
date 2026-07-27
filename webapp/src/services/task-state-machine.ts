@@ -196,10 +196,16 @@ function applyAgentChanges(
     const pausedIndex = 'agent_id' in change ? pausedAgentIds.indexOf(change.agent_id) : -1
     if (change.action === 'assign_agent') agentIds.push(change.agent_id)
     if (change.action === 'pause_agent') {
+      if (activeIndex === -1) {
+        throw new Error(`pause_agent target is not active: ${change.agent_id}`)
+      }
       agentIds.splice(activeIndex, 1)
       pausedAgentIds.push(change.agent_id)
     }
     if (change.action === 'resume_agent') {
+      if (pausedIndex === -1) {
+        throw new Error(`resume_agent target is not paused: ${change.agent_id}`)
+      }
       pausedAgentIds.splice(pausedIndex, 1)
       agentIds.push(change.agent_id)
     }

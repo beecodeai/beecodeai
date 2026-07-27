@@ -178,3 +178,68 @@ describe('task-state-machine: agents_updated 加固互斥（与 daemon 投影对
     expect(result.pausedAgentIds).toEqual([])
   })
 })
+
+describe('task-state-machine: canonical changes 完整性', () => {
+  const baseEvent = {
+    id: 200,
+    task_id: 'task-1',
+    author_id: 'boss',
+    author_type: 'human' as const,
+    created_at: 1700000000000,
+  }
+
+  it('非法 pause_agent 不得删除其他成员，并明确暴露投影错误', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'pause_agent',
+          agent_id: 'missing',
+          from_status: 'active',
+          to_status: 'paused',
+        },
+      ],
+    }
+
+    expect(() => applyEvent(event, task)).toThrow('pause_agent target is not active: missing')
+    expect(task.agentIds).toEqual(['alpha', 'beta'])
+    expect(task.pausedAgentIds).toEqual([])
+    expect(task.executorAgentId).toBe('alpha')
+    expect(task.reviewerAgentId).toBe('beta')
+  })
+
+  it('非法 resume_agent 不得删除其他成员，并明确暴露投影错误', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha'],
+      pausedAgentIds: ['beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'resume_agent',
+          agent_id: 'missing',
+          from_status: 'paused',
+          to_status: 'active',
+        },
+      ],
+    }
+
+    expect(() => applyEvent(event, task)).toThrow('resume_agent target is not paused: missing')
+    expect(task.agentIds).toEqual(['alpha'])
+    expect(task.pausedAgentIds).toEqual(['beta'])
+    expect(task.executorAgentId).toBe('alpha')
+    expect(task.reviewerAgentId).toBe('beta')
+  })
+})
