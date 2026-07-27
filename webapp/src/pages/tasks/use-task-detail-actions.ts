@@ -19,6 +19,9 @@ export function useTaskDetailActions(taskId: string | undefined) {
     closeTask,
     reopenTask,
     updateAgents,
+    assignTaskRole,
+    pauseTaskAgent,
+    resumeTaskAgent,
     setStage,
     triggerTask,
   } = useTaskStore()
@@ -29,7 +32,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
 
   const handleSend = useCallback(
     async (content: string, stage?: string) => {
-      if (!content || !taskId) return
+      if (!content || !taskId) return false
       const result = await addComment({
         task_id: taskId,
         content,
@@ -37,6 +40,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
         ...(stage ? { stage } : {}),
       })
       if (!result.ok) toast.error(result.error)
+      return result.ok
     },
     [taskId, addComment],
   )
@@ -105,6 +109,44 @@ export function useTaskDetailActions(taskId: string | undefined) {
       }
     },
     [taskId, updateAgents, fetchSessions],
+  )
+
+  const handleAssignTaskRole = useCallback(
+    async (agentId: string, role: 'executor' | 'reviewer') => {
+      if (!taskId) return
+      try {
+        await assignTaskRole(taskId, role, agentId)
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : '设置职责失败')
+      }
+    },
+    [taskId, assignTaskRole],
+  )
+
+  const handlePauseTaskAgent = useCallback(
+    async (agentId: string) => {
+      if (!taskId) return
+      try {
+        await pauseTaskAgent(taskId, agentId)
+        await fetchSessions(taskId)
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : '待命 Agent 失败')
+      }
+    },
+    [taskId, pauseTaskAgent, fetchSessions],
+  )
+
+  const handleResumeTaskAgent = useCallback(
+    async (agentId: string) => {
+      if (!taskId) return
+      try {
+        await resumeTaskAgent(taskId, agentId)
+        await fetchSessions(taskId)
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : '恢复 Agent 失败')
+      }
+    },
+    [taskId, resumeTaskAgent, fetchSessions],
   )
 
   const handleResumeAgent = useCallback(
@@ -189,6 +231,9 @@ export function useTaskDetailActions(taskId: string | undefined) {
     handleStageChange,
     handleMoveToPending,
     handlePauseAgent,
+    handleAssignTaskRole,
+    handlePauseTaskAgent,
+    handleResumeTaskAgent,
     handleResumeAgent,
     handleAgentClick,
     handleMentionClick,

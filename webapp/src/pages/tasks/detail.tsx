@@ -65,8 +65,9 @@ export function TaskDetail() {
     handleClose,
     handleReopen,
     handleMoveToPending,
-    handlePauseAgent,
-    handleResumeAgent,
+    handleAssignTaskRole,
+    handlePauseTaskAgent,
+    handleResumeTaskAgent,
     handleAgentClick,
     handleMentionClick,
     handleTrigger,
@@ -129,10 +130,11 @@ export function TaskDetail() {
   const handleSendAndScroll = useCallback(
     async (content: string, stage?: string) => {
       scrollAfterLocalSendRef.current = true
-      await handleSend(content, stage)
+      const sent = await handleSend(content, stage)
       // 发送结束（无论成功失败）清空标记，避免未插入乐观事件时长列表不变导致后续误滚动。
       // 若乐观事件已使长度增加，下方的滚动 effect 已滚动并清过标记，这里再清一次无害。
       scrollAfterLocalSendRef.current = false
+      return sent
     },
     [handleSend],
   )
@@ -271,6 +273,10 @@ export function TaskDetail() {
           stages={stages}
           currentStage={task?.stage ?? null}
           repoId={task?.repoId}
+          task={task}
+          onAssignTaskRole={handleAssignTaskRole}
+          onPauseTaskAgent={handlePauseTaskAgent}
+          onResumeTaskAgent={handleResumeTaskAgent}
         />
 
         <TaskDetailSheet
@@ -278,8 +284,6 @@ export function TaskDetail() {
           eventLogs={allEvents}
           open={detailSheetOpen}
           onClose={() => setDetailSheetOpen(false)}
-          onPauseAgent={handlePauseAgent}
-          onResumeAgent={handleResumeAgent}
           onMoveToPending={() => handleMoveToPending(task.agentIds, task.pausedAgentIds)}
         />
       </PageLayout>

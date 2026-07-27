@@ -99,6 +99,8 @@ export interface MentionEditorRef {
   setContent: (content: string) => void
   /** Focus the editor */
   focus: () => void
+  /** Remove the just-typed @ that opened the external agent sheet. */
+  consumeMentionTrigger: () => void
 }
 
 // --- Mention serialization ---
@@ -372,6 +374,17 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         }
       },
       focus: () => editor?.commands.focus(),
+      consumeMentionTrigger: () => {
+        if (!editor) return
+        const { from } = editor.state.selection
+        if (from > 0 && editor.state.doc.textBetween(from - 1, from) === '@') {
+          editor
+            .chain()
+            .deleteRange({ from: from - 1, to: from })
+            .focus()
+            .run()
+        }
+      },
     }))
 
     // Sync external content changes
