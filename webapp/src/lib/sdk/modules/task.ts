@@ -16,6 +16,36 @@ export interface TaskUpdateStageParams {
   author_type: 'human' | 'agent'
 }
 
+export type TaskAgentChange =
+  | { action: 'assign_agent'; agent_id: string }
+  | { action: 'pause_agent'; agent_id: string }
+  | { action: 'resume_agent'; agent_id: string }
+  | { action: 'remove_agent'; agent_id: string }
+  | { action: 'assign_role'; role: 'executor' | 'reviewer'; to_agent_id: string }
+
+type TaskUpdateAgentsAuthor = {
+  id: string
+  author_id: string
+  author_type: 'human' | 'agent'
+  author_task_id?: string
+}
+
+export type TaskUpdateAgentsParams = TaskUpdateAgentsAuthor &
+  (
+    | {
+        changes: TaskAgentChange[]
+        add?: never
+        pause?: never
+        remove?: never
+      }
+    | {
+        changes?: never
+        add?: string[]
+        pause?: string[]
+        remove?: string[]
+      }
+  )
+
 export class TaskModule {
   readonly #http: HttpClient
 
@@ -64,14 +94,7 @@ export class TaskModule {
     return this.#http.post('task/reopen', { ...params })
   }
 
-  updateAgents(params: {
-    id: string
-    add?: string[]
-    pause?: string[]
-    remove?: string[]
-    author_id: string
-    author_type: 'human' | 'agent'
-  }): Promise<TaskResponse> {
+  updateAgents(params: TaskUpdateAgentsParams): Promise<TaskResponse> {
     return this.#http.post('task/updateAgents', { ...params })
   }
 

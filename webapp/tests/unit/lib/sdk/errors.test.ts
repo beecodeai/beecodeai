@@ -180,6 +180,8 @@ describe('ErrorCode 常量值', () => {
   it('保留的错误码字符串值正确（HTTP RPC 路径仍用）', () => {
     expect(ErrorCode.TurnInProgress).toBe('TurnInProgress')
     expect(ErrorCode.SessionDead).toBe('SessionDead')
+    expect(ErrorCode.TaskClosed).toBe('TaskClosed')
+    expect(ErrorCode.MentionQueryNotSupported).toBe('MentionQueryNotSupported')
   })
 
   it('v4.2 已删除 BufferTruncated 错误码', () => {

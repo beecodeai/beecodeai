@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { TaskUpdateAgentsParamsSchema } from '../../src/schemas/wire-inbound/task'
 import { TaskRowSchema } from '../../src/schemas/wire-outbound/tasks'
 
 const task = {
@@ -52,5 +53,20 @@ describe('TaskRowSchema roles', () => {
         reviewer_agent_id: null,
       }),
     ).toMatchObject({ executor_agent_id: null, reviewer_agent_id: null })
+  })
+})
+
+describe('TaskUpdateAgentsParamsSchema roles', () => {
+  it('accepts an independent assign_role request', () => {
+    expect(
+      TaskUpdateAgentsParamsSchema.parse({
+        id: 'repo_1',
+        changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'alpha' }],
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).toMatchObject({
+      changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'alpha' }],
+    })
   })
 })

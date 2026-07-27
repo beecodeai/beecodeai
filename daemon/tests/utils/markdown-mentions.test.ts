@@ -4,24 +4,31 @@
 import { describe, expect, it } from 'vitest'
 import {
   EXCLUDED_MENTION_AGENT_IDS,
-  extractAgentMentions,
   extractMentionedAgentIds,
   extractMentionedCredentialIds,
   extractMentionedRepoIds,
   extractMentionedTaskIds,
+  extractMentionLinks,
   extractMentions,
 } from '../../src/utils/markdown-mentions'
 
 describe('extractMentions', () => {
-  it('preserves ordered agent role mentions parsed from URL query', () => {
+  it('parses mention ids and query parameters separately in markdown order', () => {
     expect(
-      extractAgentMentions(
-        '[@a](mention://agent/a?role=executor) [@b](mention://agent/b) [@c](mention://agent/c?role=reviewer)',
+      extractMentionLinks(
+        '[@a](mention://agent/a?role=executor&role=reviewer) [#t](mention://task/t?source=comment) [@b](mention://agent/b)',
       ),
     ).toEqual([
-      { agent_id: 'a', role: 'executor' },
-      { agent_id: 'b', role: null },
-      { agent_id: 'c', role: 'reviewer' },
+      {
+        kind: 'agent',
+        id: 'a',
+        query: [
+          ['role', 'executor'],
+          ['role', 'reviewer'],
+        ],
+      },
+      { kind: 'task', id: 't', query: [['source', 'comment']] },
+      { kind: 'agent', id: 'b', query: [] },
     ])
   })
 

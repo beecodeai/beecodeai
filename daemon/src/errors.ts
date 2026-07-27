@@ -63,13 +63,14 @@ export const ErrorCode = {
 
   // Task 操作
   TaskHasActiveSessions: 'TaskHasActiveSessions',
+  TaskClosed: 'TaskClosed',
   MixedAgentUpdateFormat: 'MixedAgentUpdateFormat',
   ConflictingAgentChange: 'ConflictingAgentChange',
   RoleHandoffRequired: 'RoleHandoffRequired',
   RoleTargetNotMember: 'RoleTargetNotMember',
   InvalidRoleAssignment: 'InvalidRoleAssignment',
   AgentPaused: 'AgentPaused',
-  DuplicateRoleMention: 'DuplicateRoleMention',
+  MentionQueryNotSupported: 'MentionQueryNotSupported',
 
   // 权限
   PermissionDenied: 'PermissionDenied',
@@ -124,13 +125,14 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   SessionNotOpened: 400,
   SessionNotReady: 400,
   TaskHasActiveSessions: 409,
+  TaskClosed: 409,
   MixedAgentUpdateFormat: 400,
   ConflictingAgentChange: 400,
   RoleHandoffRequired: 409,
   RoleTargetNotMember: 400,
   InvalidRoleAssignment: 400,
   AgentPaused: 409,
-  DuplicateRoleMention: 400,
+  MentionQueryNotSupported: 400,
   InvalidFileType: 400,
   ConfigInvalid: 400,
   ConfigNotFound: 404,
