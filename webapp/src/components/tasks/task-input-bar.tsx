@@ -124,8 +124,8 @@ export function TaskInputBar({
 
   const handleSend = useCallback(async () => {
     const text = input.trim()
-    if (!text && attachments.length === 0) return
-    if (sending || isUploadingRef.current) return
+    if (!text && attachments.length === 0) return false
+    if (sending || isUploadingRef.current) return false
 
     const attachmentMd = getAttachmentMarkdown(
       attachments.map((att) => ({
@@ -140,7 +140,9 @@ export function TaskInputBar({
     if (await onSend(content, selectedStage ?? undefined)) {
       clearDraft(taskId)
       setSelectedStage(null)
+      return true
     }
+    return false
   }, [taskId, input, attachments, sending, selectedStage, onSend, clearDraft])
 
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
@@ -157,6 +159,10 @@ export function TaskInputBar({
     editorRef.current?.consumeMentionTrigger()
     setMentionPickerOpen(true)
   }, [isClosed])
+
+  const handleSubmitShortcut = useCallback(() => {
+    void handleSend()
+  }, [handleSend])
 
   const handleStageConfirm = useCallback(
     async (stageId: string | null) => {
@@ -286,6 +292,7 @@ export function TaskInputBar({
             repoId={repoId}
             onTriggerMention={handleTriggeredMention}
             onUploadingChange={handleUploadingChange}
+            onSubmitShortcut={handleSubmitShortcut}
           >
             <Button
               variant={input.trim() || hasAttachments ? 'primary' : 'secondary'}
@@ -293,7 +300,8 @@ export function TaskInputBar({
               className="shrink-0 rounded-full h-10 w-10"
               onClick={handleSend}
               disabled={(!input.trim() && !hasAttachments) || sending || isUploading}
-              title="发送"
+              title="发送（Ctrl/⌘Enter）"
+              aria-label="发送（Ctrl/⌘Enter）"
             >
               {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
             </Button>
