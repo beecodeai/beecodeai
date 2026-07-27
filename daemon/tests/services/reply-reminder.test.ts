@@ -101,6 +101,8 @@ describe('checkReplyReminder', () => {
     // 引用式设计：指向系统提示词「事事有回应」
     expect(result).toContain('事事有回应')
     expect(result).toContain('实质回应')
+    // 不再指挥评论后的后续动作（评论不决定下一步）
+    expect(result).not.toContain('回应后再继续')
   })
 
   // ========================================================================

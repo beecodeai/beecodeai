@@ -64,4 +64,16 @@ describe('comment create CLI output', () => {
     expect(output).not.toContain('开头')
     expect(output).not.toContain('结尾')
   })
+
+  it('末行提示：评论异步、不代表工作完成、未完成且无需等待回复或确认时继续', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+    formatCommentCreateResult({ content: 'hello' })
+
+    const calls = log.mock.calls.flat()
+    const lastLine = String(calls[calls.length - 1])
+    expect(lastLine).toContain('评论已发出')
+    expect(lastLine).toContain('不代表工作完成')
+    expect(lastLine).toContain('继续下一步')
+  })
 })
