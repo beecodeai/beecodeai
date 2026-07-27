@@ -147,9 +147,10 @@ export function TaskInputBar({
     editorRef.current?.insertMention(agentId)
   }, [])
   const handleTriggeredMention = useCallback(() => {
+    if (isClosed) return
     editorRef.current?.consumeMentionTrigger()
     setMentionPickerOpen(true)
-  }, [])
+  }, [isClosed])
 
   const handleStageConfirm = useCallback(
     async (stageId: string | null) => {

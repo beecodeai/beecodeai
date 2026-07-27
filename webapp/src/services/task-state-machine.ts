@@ -194,22 +194,33 @@ function applyAgentChanges(
   for (const change of event.changes) {
     const activeIndex = 'agent_id' in change ? agentIds.indexOf(change.agent_id) : -1
     const pausedIndex = 'agent_id' in change ? pausedAgentIds.indexOf(change.agent_id) : -1
-    if (change.action === 'assign_agent') agentIds.push(change.agent_id)
+    if (change.action === 'assign_agent') {
+      if (activeIndex !== -1 || pausedIndex !== -1) {
+        throw new Error(`assign_agent target is already a member: ${change.agent_id}`)
+      }
+      agentIds.push(change.agent_id)
+    }
     if (change.action === 'pause_agent') {
-      if (activeIndex === -1) {
+      if (change.from_status !== 'active' || change.to_status !== 'paused' || activeIndex === -1) {
         throw new Error(`pause_agent target is not active: ${change.agent_id}`)
       }
       agentIds.splice(activeIndex, 1)
       pausedAgentIds.push(change.agent_id)
     }
     if (change.action === 'resume_agent') {
-      if (pausedIndex === -1) {
+      if (change.from_status !== 'paused' || change.to_status !== 'active' || pausedIndex === -1) {
         throw new Error(`resume_agent target is not paused: ${change.agent_id}`)
       }
       pausedAgentIds.splice(pausedIndex, 1)
       agentIds.push(change.agent_id)
     }
     if (change.action === 'remove_agent') {
+      if (
+        (change.from_status === 'active' && activeIndex === -1) ||
+        (change.from_status === 'paused' && pausedIndex === -1)
+      ) {
+        throw new Error(`remove_agent target status mismatch: ${change.agent_id}`)
+      }
       if (activeIndex !== -1) agentIds.splice(activeIndex, 1)
       if (pausedIndex !== -1) pausedAgentIds.splice(pausedIndex, 1)
     }
@@ -227,6 +238,18 @@ function applyAgentChanges(
       if (change.role === 'executor') executorAgentId = change.to_agent_id
       else reviewerAgentId = change.to_agent_id
     }
+  }
+
+  const members = new Set([...agentIds, ...pausedAgentIds])
+  if (
+    (members.size === 0 && (executorAgentId !== null || reviewerAgentId !== null)) ||
+    (members.size > 0 &&
+      (!executorAgentId ||
+        !reviewerAgentId ||
+        !members.has(executorAgentId) ||
+        !members.has(reviewerAgentId)))
+  ) {
+    throw new Error('agents_updated violates role membership invariants')
   }
 
   return {

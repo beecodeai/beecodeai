@@ -37,7 +37,7 @@ function applyTaskResponseIfFresh(
   set((state) => {
     const currentEventId = state.tasks[id]?.lastEventId ?? -1
     const responseEventId = config.lastEventId ?? -1
-    if (currentEventId > responseEventId) return state
+    if (currentEventId >= responseEventId) return state
     return { tasks: { ...state.tasks, [id]: config } }
   })
 }

@@ -87,12 +87,12 @@ export function TaskAgentSheet({
                     <button
                       type="button"
                       aria-label="设为执行者"
-                      disabled={pendingAction !== null}
+                      disabled={pendingAction?.startsWith('executor:') ?? false}
                       onClick={() =>
                         run(`executor:${agent.id}`, () => onAssignRole(agent.id, 'executor'))
                       }
                       className={cn(
-                        'min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
+                        'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
                         executor ? 'text-green-600' : 'text-slate-400',
                       )}
                     >
@@ -106,12 +106,12 @@ export function TaskAgentSheet({
                     <button
                       type="button"
                       aria-label="设为审查者"
-                      disabled={pendingAction !== null}
+                      disabled={pendingAction?.startsWith('reviewer:') ?? false}
                       onClick={() =>
                         run(`reviewer:${agent.id}`, () => onAssignRole(agent.id, 'reviewer'))
                       }
                       className={cn(
-                        'min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
+                        'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
                         reviewer ? 'text-blue-600' : 'text-slate-400',
                       )}
                     >
@@ -125,13 +125,13 @@ export function TaskAgentSheet({
                     <button
                       type="button"
                       aria-label={paused ? `恢复 ${agent.id}` : `待命 ${agent.id}`}
-                      disabled={pendingAction !== null}
+                      disabled={pendingAction?.startsWith('status:') ?? false}
                       onClick={() =>
                         run(`status:${agent.id}`, () =>
                           paused ? onResume(agent.id) : onPause(agent.id),
                         )
                       }
-                      className="min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center disabled:opacity-50"
+                      className="min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center disabled:opacity-50"
                     >
                       {pendingAction === `status:${agent.id}` ? (
                         <Loader2 size={16} className="animate-spin" />
