@@ -17,9 +17,12 @@ export interface MentionedAgents {
   agent_ids: string[]
 }
 
-export interface AgentMention {
-  agent_id: string
-  role: 'executor' | 'reviewer' | null
+export type MentionKind = 'agent' | 'task' | 'credential' | 'repo'
+
+export interface MentionLink {
+  kind: MentionKind
+  id: string
+  query: [string, string][]
 }
 
 export interface MentionedTasks {
@@ -49,23 +52,17 @@ export const EXCLUDED_MENTION_AGENT_IDS: ReadonlySet<string> = new Set(['boss'])
 export function extractMentions(content: string): ExtractedMentions {
   if (!content) return { agent_ids: [], task_ids: [], credential_ids: [], repo_ids: [] }
 
-  const tokens = lexer(content)
   const agentIds = new Set<string>()
   const taskIds = new Set<string>()
   const credentialIds = new Set<string>()
   const repoIds = new Set<string>()
 
-  walkTokens(tokens, (token) => {
-    if (token.type === 'link' && token.href) {
-      const parsed = parseMentionUrl(token.href)
-      if (parsed) {
-        if (parsed.kind === 'agent') agentIds.add(parsed.id)
-        if (parsed.kind === 'task') taskIds.add(parsed.id)
-        if (parsed.kind === 'credential') credentialIds.add(parsed.id)
-        if (parsed.kind === 'repo') repoIds.add(parsed.id)
-      }
-    }
-  })
+  for (const mention of extractMentionLinks(content)) {
+    if (mention.kind === 'agent') agentIds.add(mention.id)
+    if (mention.kind === 'task') taskIds.add(mention.id)
+    if (mention.kind === 'credential') credentialIds.add(mention.id)
+    if (mention.kind === 'repo') repoIds.add(mention.id)
+  }
 
   return {
     agent_ids: [...agentIds],
@@ -75,6 +72,18 @@ export function extractMentions(content: string): ExtractedMentions {
   }
 }
 
+/** Extracts parsed mention URLs in Markdown order, including every query parameter. */
+export function extractMentionLinks(content: string): MentionLink[] {
+  if (!content) return []
+  const mentions: MentionLink[] = []
+  walkTokens(lexer(content), (token) => {
+    if (token.type !== 'link' || !token.href) return
+    const parsed = parseMentionUrl(token.href)
+    if (parsed) mentions.push(parsed)
+  })
+  return mentions
+}
+
 /**
  * 仅提取可分配的 agent IDs（便捷方法）
  *
@@ -82,30 +91,6 @@ export function extractMentions(content: string): ExtractedMentions {
  */
 export function extractMentionedAgentIds(content: string): string[] {
   return extractMentions(content).agent_ids.filter((id) => !EXCLUDED_MENTION_AGENT_IDS.has(id))
-}
-
-/** Extracts agent mentions in Markdown order, retaining validated role intent from the URL query. */
-export function extractAgentMentions(content: string): AgentMention[] {
-  if (!content) return []
-  const mentions: AgentMention[] = []
-  walkTokens(lexer(content), (token) => {
-    if (token.type !== 'link' || !token.href) return
-    let url: URL
-    try {
-      url = new URL(token.href)
-    } catch {
-      return
-    }
-    if (url.protocol !== 'mention:' || url.hostname !== 'agent') return
-    const agentId = decodeURIComponent(url.pathname.slice(1))
-    if (!agentId || EXCLUDED_MENTION_AGENT_IDS.has(agentId)) return
-    const role = url.searchParams.get('role')
-    mentions.push({
-      agent_id: agentId,
-      role: role === 'executor' || role === 'reviewer' ? role : null,
-    })
-  })
-  return mentions
 }
 
 /**
@@ -134,9 +119,7 @@ export function extractMentionedRepoIds(content: string): string[] {
  *
  * 格式：mention://agent/{id} 或 mention://task/{id} 或 mention://credential/{id} 或 mention://repo/{id}
  */
-function parseMentionUrl(
-  href: string,
-): { kind: 'agent' | 'task' | 'credential' | 'repo'; id: string } | null {
+function parseMentionUrl(href: string): MentionLink | null {
   let url: URL
   try {
     url = new URL(href)
@@ -148,9 +131,10 @@ function parseMentionUrl(
   const id = decodeURIComponent(url.pathname.slice(1))
   if (!kind || !id) return null
 
-  if (kind === 'agent') return { kind: 'agent', id }
-  if (kind === 'task') return { kind: 'task', id }
-  if (kind === 'credential') return { kind: 'credential', id }
-  if (kind === 'repo') return { kind: 'repo', id }
+  const query = [...url.searchParams.entries()]
+  if (kind === 'agent') return { kind: 'agent', id, query }
+  if (kind === 'task') return { kind: 'task', id, query }
+  if (kind === 'credential') return { kind: 'credential', id, query }
+  if (kind === 'repo') return { kind: 'repo', id, query }
   return null
 }

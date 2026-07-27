@@ -29,6 +29,8 @@ export const ErrorCode = {
   ProjectExists: 'ProjectExists',
   SessionNotFound: 'SessionNotFound',
   SessionCompleted: 'SessionCompleted',
+  TaskClosed: 'TaskClosed',
+  MentionQueryNotSupported: 'MentionQueryNotSupported',
   CallbackNotFound: 'CallbackNotFound',
   CallbackTimeout: 'CallbackTimeout',
   // session 生命周期（HTTP RPC 路径仍用；WS 路径用 SessionTerminated 事件）

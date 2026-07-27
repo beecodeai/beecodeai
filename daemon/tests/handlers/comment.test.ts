@@ -205,26 +205,66 @@ describe('handleCommentCreate', () => {
     expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
   })
 
-  it('rejects a role mention of a missing agent with AgentNotFound', async () => {
+  it.each([
+    'mention://agent/agent-a?role=executor',
+    'mention://agent/agent-a?role=',
+    'mention://task/repo1_2?source=sheet',
+    'mention://credential/db?scope=read',
+    'mention://repo/repo2?branch=main',
+  ])('rejects mention URL "%s" with query before writing any event', async (url) => {
     vi.mocked(getTask).mockReturnValue({
       id: 'repo1_1',
       repo_id: 'repo1',
+      status: 'open',
       agent_ids: ['agent-a'],
       paused_agent_ids: [],
       executor_agent_id: 'agent-a',
       reviewer_agent_id: 'agent-a',
     } as any)
-    vi.mocked(getAgent).mockReturnValueOnce(undefined)
 
     await expect(
       handleCommentCreate(makeCtx(), {
         task_id: 'repo1_1',
         author_type: 'human',
-        content: '[@missing · 执行者](mention://agent/missing?role=executor)',
+        content: `[@mention](${url})`,
       }),
-    ).rejects.toMatchObject({ code: 'AgentNotFound' })
+    ).rejects.toMatchObject({ code: 'MentionQueryNotSupported' })
 
+    expect(getAgent).not.toHaveBeenCalled()
     expect(handleTaskEvent).not.toHaveBeenCalled()
+    expect(handleTaskEventSync).not.toHaveBeenCalled()
+    expect(broadcastTaskEvent).not.toHaveBeenCalled()
+    expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
+  })
+
+  it('stores closed-task mentions without assigning, resuming, or waking agents', async () => {
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      status: 'closed',
+      agent_ids: [],
+      paused_agent_ids: ['agent-paused'],
+      executor_agent_id: 'agent-a',
+      reviewer_agent_id: 'agent-a',
+    } as any)
+
+    const result = await handleCommentCreate(makeCtx(), {
+      task_id: 'repo1_1',
+      author_type: 'human',
+      content:
+        '[@agent-new](mention://agent/agent-new) [@agent-paused](mention://agent/agent-paused)',
+    })
+
+    expect(result).toMatchObject({
+      task_id: 'repo1_1',
+      content:
+        '[@agent-new](mention://agent/agent-new) [@agent-paused](mention://agent/agent-paused)',
+    })
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+    expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'comment' }))
+    expect(handleTaskEventSync).not.toHaveBeenCalled()
+    expect(broadcastTaskEvent).not.toHaveBeenCalled()
+    expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
   })
 
   it('task not found → TaskNotFound', async () => {

@@ -17,7 +17,6 @@
 
 import { eq } from 'drizzle-orm'
 import { parseInbound } from '../api-helpers'
-import { getAgent } from '../db/agents'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
@@ -34,11 +33,11 @@ import { type PlannedAgentUpdate, planAgentChanges } from '../services/task-agen
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { filterExistingAgents } from '../utils/agent-validators'
 import {
-  extractAgentMentions,
   extractMentionedAgentIds,
   extractMentionedCredentialIds,
   extractMentionedRepoIds,
   extractMentionedTaskIds,
+  extractMentionLinks,
 } from '../utils/markdown-mentions'
 import { broadcastTaskEvent } from './broadcast'
 import { reconcileTaskSessions } from './task-agents'
@@ -68,6 +67,16 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('TaskNotFound', '任务 不存在')
   }
 
+  const mentionWithQuery = extractMentionLinks(params.content).find(
+    (mention) => mention.query.length > 0,
+  )
+  if (mentionWithQuery) {
+    throw new RpcError(
+      ErrorCode.MentionQueryNotSupported,
+      `mention:// URL 不支持 query 参数: ${mentionWithQuery.kind}/${mentionWithQuery.id}`,
+    )
+  }
+
   // ─── Stage 权限前置检查（如果指定了 stage） ───
   // 权限检查必须在任何事件创建之前，避免权限被拒绝时已经创建了 comment 事件
   let stageRow: ReturnType<typeof getStage> | undefined
@@ -83,25 +92,6 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
 
   // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
   const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
-  const roleMentions = extractAgentMentions(params.content).filter(
-    (mention) => mention.role !== null,
-  )
-  if (roleMentions.length > 0 && params.author_type !== 'human') {
-    throw new RpcError('PermissionDenied', '只有 Boss 可以指定职责')
-  }
-  const mentionedRoles = new Set<string>()
-  for (const mention of roleMentions) {
-    if (mentionedRoles.has(mention.role!)) {
-      throw new RpcError(
-        ErrorCode.DuplicateRoleMention,
-        `角色 "${mention.role}" 在同一评论中重复指定`,
-      )
-    }
-    if (!getAgent(db, mention.agent_id)) {
-      throw new RpcError('AgentNotFound', `Agent "${mention.agent_id}" 不存在`)
-    }
-    mentionedRoles.add(mention.role!)
-  }
   const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds, 'comment')
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
   const mentionedCredentialIds = extractMentionedCredentialIds(params.content)
@@ -136,14 +126,13 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       requested.push({ action: 'assign_agent', agent_id: agentId })
     }
   }
-  if (isStageSwitch && stageRow) {
-    for (const agentId of filterExistingAgents(db, stageRow.mentioned_agent_ids, 'comment')) {
-      addOrResume(agentId, true)
+  if (task.status !== 'closed') {
+    if (isStageSwitch && stageRow) {
+      for (const agentId of filterExistingAgents(db, stageRow.mentioned_agent_ids, 'comment')) {
+        addOrResume(agentId, true)
+      }
     }
-  }
-  for (const agentId of mentionedAgentIds) addOrResume(agentId, params.author_type === 'human')
-  for (const mention of roleMentions) {
-    requested.push({ action: 'assign_role', role: mention.role!, to_agent_id: mention.agent_id })
+    for (const agentId of mentionedAgentIds) addOrResume(agentId, params.author_type === 'human')
   }
 
   let plan: PlannedAgentUpdate | undefined

@@ -23,6 +23,9 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   const db = getDatabase()
   const task = getTask(db, params.id)
   if (!task) throw new RpcError('TaskNotFound', '任务不存在')
+  if (task.status === 'closed') {
+    throw new RpcError(ErrorCode.TaskClosed, '已关闭的任务必须先重新打开才能管理 Agent')
+  }
 
   const usesChanges = params.changes !== undefined
   if (
@@ -38,13 +41,7 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   }
   if (usesChanges && params.changes?.some((change) => change.action === 'assign_role')) {
     if (params.author_type !== 'human') {
-      throw new RpcError('PermissionDenied', '只有 Boss 可以交接职责')
-    }
-    if (!params.changes.some((change) => change.action === 'remove_agent')) {
-      throw new RpcError(
-        ErrorCode.InvalidRoleAssignment,
-        'updateAgents 的 assign_role 只能用于移除时交接',
-      )
+      throw new RpcError('PermissionDenied', '只有 Boss 可以分配职责')
     }
   }
 

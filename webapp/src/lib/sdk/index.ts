@@ -19,7 +19,12 @@ export type { RepoModule } from './modules/repo.js'
 export type { RuntimeModule } from './modules/runtime.js'
 export type { SessionModule } from './modules/session.js'
 export type { StageModule } from './modules/stage.js'
-export type { TaskModule } from './modules/task.js'
+export type {
+  TaskAgentChange,
+  TaskModule,
+  TaskUpdateAgentsParams,
+  TaskUpdateStageParams,
+} from './modules/task.js'
 
 // ─── 错误类型 ──────────────────────────────────────────────────────────
 

@@ -193,8 +193,10 @@ function applyAgentChanges(
 ): Record<string, unknown> {
   const active = JSON.parse(task.agentIds) as string[]
   const paused = JSON.parse(task.pausedAgentIds ?? '[]') as string[]
-  let executor = task.executorAgentId ?? null
-  let reviewer = task.reviewerAgentId ?? null
+  const legacyFirst = active.at(0) ?? paused.at(0) ?? null
+  const legacySecond = active.at(1) ?? paused.at(0) ?? legacyFirst
+  let executor = task.executorAgentId ?? legacyFirst
+  let reviewer = task.reviewerAgentId ?? legacySecond
 
   const members = () => new Set([...active, ...paused])
   const roleValue = (role: TaskRole) => (role === 'executor' ? executor : reviewer)

@@ -15,6 +15,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
   let repos: typeof import('../../src/db/repos.js')
   let events: typeof import('../../src/handlers/task-event.js')
   let lifecycle: typeof import('../../src/handlers/task-agents.js')
+  let comments: typeof import('../../src/handlers/comment.js')
   let taskLifecycle: typeof import('../../src/handlers/task-lifecycle.js')
   let firstPrompt: typeof import('../../src/services/event-first-prompt.js')
   let formatter: typeof import('../../src/services/event-formatter.js')
@@ -33,6 +34,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     repos = await import('../../src/db/repos.js')
     events = await import('../../src/handlers/task-event.js')
     lifecycle = await import('../../src/handlers/task-agents.js')
+    comments = await import('../../src/handlers/comment.js')
     taskLifecycle = await import('../../src/handlers/task-lifecycle.js')
     firstPrompt = await import('../../src/services/event-first-prompt.js')
     formatter = await import('../../src/services/event-formatter.js')
@@ -104,6 +106,319 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     const prompt = firstPrompt.buildFirstPrompt([], 'beta', { task: snapshot })
     expect(prompt).toContain('executor=alpha；reviewer=beta')
     expect(prompt).toContain('你当前担任**：审查者')
+  })
+
+  it('assigns each role independently to active or paused members without waking them', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta', 'gamma'])
+      agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Instant roles' })
+    const registry = {
+      get: () => undefined,
+      close: vi.fn().mockResolvedValue(undefined),
+      registerPlaceholder: vi.fn(),
+    }
+    const ctx = { registry, requestId: 'integration' } as any
+
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+        { action: 'assign_agent', agent_id: 'gamma' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'pause_agent', agent_id: 'gamma' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    const gammaSessionsBeforeRoleChange = sessionDb
+      .listSessions(db, { taskId: task.id })
+      .filter((session) => session.agent_id === 'gamma')
+
+    const executorResult = await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'gamma' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(executorResult).toMatchObject({
+      agent_ids: ['alpha', 'beta'],
+      paused_agent_ids: ['gamma'],
+      executor_agent_id: 'gamma',
+      reviewer_agent_id: 'beta',
+    })
+    const gammaSessionsAfterRoleChange = sessionDb
+      .listSessions(db, { taskId: task.id })
+      .filter((session) => session.agent_id === 'gamma')
+    expect(gammaSessionsAfterRoleChange).toEqual(gammaSessionsBeforeRoleChange)
+    expect(gammaSessionsAfterRoleChange.every((session) => session.ended_at !== null)).toBe(true)
+    const executorEvent = events.listTaskEvents(task.id).at(-1)!
+    expect(executorEvent).toMatchObject({
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'assign_role',
+          role: 'executor',
+          from_agent_id: 'alpha',
+          to_agent_id: 'gamma',
+        },
+      ],
+    })
+    expect(formatter.formatTaskEvent(executorEvent, 'beta')).toContain(
+      'executor-from="alpha" executor-to="gamma"',
+    )
+
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'assign_role', role: 'reviewer', to_agent_id: 'gamma' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    expect(taskDb.getTask(db, task.id)).toMatchObject({
+      paused_agent_ids: ['gamma'],
+      executor_agent_id: 'gamma',
+      reviewer_agent_id: 'gamma',
+    })
+
+    const eventCountBeforeNoop = events.listTaskEvents(task.id).length
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'gamma' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    expect(events.listTaskEvents(task.id)).toHaveLength(eventCountBeforeNoop)
+  })
+
+  it('rejects every membership and role mutation while the task is closed', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta', 'gamma'])
+      agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Closed guard' })
+    const registry = {
+      get: () => undefined,
+      close: vi.fn().mockResolvedValue(undefined),
+      registerPlaceholder: vi.fn(),
+    }
+    const ctx = { registry, requestId: 'integration' } as any
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'pause_agent', agent_id: 'beta' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    await events.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'task_closed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+    })
+    const snapshotBefore = taskDb.getTask(db, task.id)
+    const eventCountBefore = events.listTaskEvents(task.id).length
+    const sessionsBefore = sessionDb.listSessions(db, { taskId: task.id })
+    registry.close.mockClear()
+    registry.registerPlaceholder.mockClear()
+
+    const requests = [
+      { action: 'assign_agent', agent_id: 'gamma' },
+      { action: 'pause_agent', agent_id: 'alpha' },
+      { action: 'resume_agent', agent_id: 'beta' },
+      { action: 'remove_agent', agent_id: 'alpha' },
+      { action: 'assign_role', role: 'executor', to_agent_id: 'beta' },
+    ] as const
+    for (const change of requests) {
+      await expect(
+        lifecycle.handleTaskUpdateAgents(ctx, {
+          id: task.id,
+          changes: [change],
+          author_id: 'boss',
+          author_type: 'human',
+        }),
+      ).rejects.toMatchObject({ code: 'TaskClosed' })
+    }
+
+    expect(taskDb.getTask(db, task.id)).toEqual(snapshotBefore)
+    expect(events.listTaskEvents(task.id)).toHaveLength(eventCountBefore)
+    expect(sessionDb.listSessions(db, { taskId: task.id })).toEqual(sessionsBefore)
+    expect(registry.close).not.toHaveBeenCalled()
+    expect(registry.registerPlaceholder).not.toHaveBeenCalled()
+  })
+
+  it('rejects unauthorized, duplicate, and non-member role assignments atomically', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta', 'gamma'])
+      agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Role validation' })
+    const ctx = {
+      registry: { get: () => undefined, close: vi.fn(), registerPlaceholder: vi.fn() },
+      requestId: 'integration',
+    } as any
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    const snapshotBefore = taskDb.getTask(db, task.id)
+    const eventCountBefore = events.listTaskEvents(task.id).length
+
+    await expect(
+      lifecycle.handleTaskUpdateAgents(ctx, {
+        id: task.id,
+        changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'beta' }],
+        author_id: 'alpha',
+        author_type: 'agent',
+        author_task_id: task.id,
+      }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+    await expect(
+      lifecycle.handleTaskUpdateAgents(ctx, {
+        id: task.id,
+        changes: [
+          { action: 'assign_role', role: 'executor', to_agent_id: 'alpha' },
+          { action: 'assign_role', role: 'executor', to_agent_id: 'beta' },
+        ],
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'ConflictingAgentChange' })
+    await expect(
+      lifecycle.handleTaskUpdateAgents(ctx, {
+        id: task.id,
+        changes: [{ action: 'assign_role', role: 'reviewer', to_agent_id: 'gamma' }],
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'RoleTargetNotMember' })
+    await expect(
+      lifecycle.handleTaskUpdateAgents(ctx, {
+        id: task.id,
+        add: ['gamma'],
+        changes: [{ action: 'assign_agent', agent_id: 'gamma' }],
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'MixedAgentUpdateFormat' })
+
+    expect(taskDb.getTask(db, task.id)).toEqual(snapshotBefore)
+    expect(events.listTaskEvents(task.id)).toHaveLength(eventCountBefore)
+  })
+
+  it('rejects comment mention queries without leaving comment, member, role, or session state', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta']) agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Query rejection' })
+    const ctx = {
+      registry: { get: () => undefined, close: vi.fn(), registerPlaceholder: vi.fn() },
+      requestId: 'integration',
+    } as any
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'assign_agent', agent_id: 'alpha' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    const snapshotBefore = taskDb.getTask(db, task.id)
+    const eventsBefore = events.listTaskEvents(task.id)
+    const sessionsBefore = sessionDb.listSessions(db, { taskId: task.id })
+
+    await expect(
+      comments.handleCommentCreate(ctx, {
+        task_id: task.id,
+        author_id: 'boss',
+        author_type: 'human',
+        content: '[@beta](mention://agent/beta?role=reviewer)',
+      }),
+    ).rejects.toMatchObject({ code: 'MentionQueryNotSupported' })
+
+    expect(taskDb.getTask(db, task.id)).toEqual(snapshotBefore)
+    expect(events.listTaskEvents(task.id)).toEqual(eventsBefore)
+    expect(sessionDb.listSessions(db, { taskId: task.id })).toEqual(sessionsBefore)
+  })
+
+  it('stores a closed-task comment mention without changing or waking agents', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta', 'gamma'])
+      agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Closed comment' })
+    const registry = {
+      get: () => undefined,
+      close: vi.fn().mockResolvedValue(undefined),
+      registerPlaceholder: vi.fn(),
+    }
+    const ctx = { registry, requestId: 'integration' } as any
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'pause_agent', agent_id: 'beta' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    await events.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'task_closed',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+    })
+    const snapshotBefore = taskDb.getTask(db, task.id)
+    const eventCountBefore = events.listTaskEvents(task.id).length
+    const sessionsBefore = sessionDb.listSessions(db, { taskId: task.id })
+    registry.close.mockClear()
+    registry.registerPlaceholder.mockClear()
+
+    const result = await comments.handleCommentCreate(ctx, {
+      task_id: task.id,
+      author_id: 'boss',
+      author_type: 'human',
+      content: '[@beta](mention://agent/beta) [@gamma](mention://agent/gamma)',
+    })
+
+    expect(result).toMatchObject({ task_id: task.id })
+    expect(taskDb.getTask(db, task.id)).toEqual({
+      ...snapshotBefore,
+      last_event_id: expect.any(Number),
+      updated_at: expect.any(Number),
+    })
+    expect(events.listTaskEvents(task.id)).toHaveLength(eventCountBefore + 1)
+    expect(events.listTaskEvents(task.id).at(-1)).toMatchObject({ type: 'comment' })
+    expect(sessionDb.listSessions(db, { taskId: task.id })).toEqual(sessionsBefore)
+    expect(registry.close).not.toHaveBeenCalled()
+    expect(registry.registerPlaceholder).not.toHaveBeenCalled()
   })
 
   it('hands off before removal atomically and retries without a second event', async () => {

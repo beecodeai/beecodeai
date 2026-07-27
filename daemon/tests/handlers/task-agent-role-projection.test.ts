@@ -65,4 +65,40 @@ describe('agents_updated changes projection', () => {
       ),
     ).toThrow(/from_agent_id/)
   })
+
+  it('materializes legacy null roles before validating a canonical role change', () => {
+    const updated = applyEventToTask(
+      {
+        id: 9,
+        task_id: 'repo_1',
+        type: 'agents_updated',
+        author_id: null,
+        author_type: 'human',
+        author_task_id: null,
+        created_at: 10,
+        changes: [
+          { action: 'assign_agent', agent_id: 'beta' },
+          {
+            action: 'assign_role',
+            role: 'reviewer',
+            from_agent_id: 'alpha',
+            to_agent_id: 'beta',
+          },
+        ],
+      } as never,
+      {
+        id: 'repo_1',
+        agentIds: JSON.stringify(['alpha']),
+        pausedAgentIds: '[]',
+        executorAgentId: null,
+        reviewerAgentId: null,
+      } as never,
+    )
+
+    expect(updated).toMatchObject({
+      agentIds: JSON.stringify(['alpha', 'beta']),
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+    })
+  })
 })
