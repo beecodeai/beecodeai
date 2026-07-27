@@ -105,11 +105,12 @@ export function TaskAgentSheet({
                       aria-label={`设 ${agent.id} 为执行者`}
                       aria-pressed={executor}
                       disabled={pendingActions.executor !== null}
-                      onClick={() =>
-                        run('executor', `executor:${agent.id}`, () =>
+                      onClick={() => {
+                        if (executor) return
+                        void run('executor', `executor:${agent.id}`, () =>
                           onAssignRole(agent.id, 'executor'),
                         )
-                      }
+                      }}
                       className={cn(
                         'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
                         executor ? 'text-green-600' : 'text-slate-400',
@@ -127,11 +128,12 @@ export function TaskAgentSheet({
                       aria-label={`设 ${agent.id} 为审查者`}
                       aria-pressed={reviewer}
                       disabled={pendingActions.reviewer !== null}
-                      onClick={() =>
-                        run('reviewer', `reviewer:${agent.id}`, () =>
+                      onClick={() => {
+                        if (reviewer) return
+                        void run('reviewer', `reviewer:${agent.id}`, () =>
                           onAssignRole(agent.id, 'reviewer'),
                         )
-                      }
+                      }}
                       className={cn(
                         'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
                         reviewer ? 'text-blue-600' : 'text-slate-400',

@@ -102,6 +102,27 @@ describe('TaskAgentSheet', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('does not submit a role mutation when the agent already holds that role', () => {
+    const onAssignRole = vi.fn()
+    render(
+      <TaskAgentSheet
+        open
+        task={task as any}
+        agents={agents}
+        onClose={vi.fn()}
+        onMention={vi.fn()}
+        onAssignRole={onAssignRole}
+        onPause={vi.fn()}
+        onResume={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '设 alpha 为执行者' }))
+    fireEvent.click(screen.getByRole('button', { name: '设 beta 为审查者' }))
+
+    expect(onAssignRole).not.toHaveBeenCalled()
+  })
+
   it('closes when the task is closed remotely', () => {
     const onClose = vi.fn()
     const props = {
