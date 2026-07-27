@@ -15,20 +15,34 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const taskStoreMock = {
   applyEvent: vi.fn(),
+  loadTask: vi.fn(),
 }
+const setTaskStoreState = vi.fn()
+const updateTaskLastEventId = vi.fn()
 
 vi.mock('@/services/task-store.js', () => ({
   useTaskStore: {
     getState: () => taskStoreMock,
+    setState: setTaskStoreState,
+  },
+}))
+
+vi.mock('@/services/subscription-registry.js', () => ({
+  subscriptionRegistry: {
+    updateTaskLastEventId,
   },
 }))
 
 // ─── Tests ───────────────────────────────────────────────────────────────
 
 beforeEach(() => {
-  taskStoreMock.applyEvent.mockClear()
+  taskStoreMock.applyEvent.mockReset()
+  taskStoreMock.loadTask.mockReset().mockResolvedValue(undefined)
+  setTaskStoreState.mockReset()
+  updateTaskLastEventId.mockReset()
   vi.spyOn(console, 'debug').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
 describe('handleTaskEvent', () => {
@@ -55,6 +69,30 @@ describe('handleTaskEvent', () => {
     expect(taskStoreMock.applyEvent).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'agents_updated' }),
     )
+  })
+
+  it('投影失败时刷新 Task、记录错误且不推进订阅水位', async () => {
+    const { handleTaskEvent } = await import('@/services/task-events.js')
+    taskStoreMock.applyEvent.mockImplementationOnce(() => {
+      throw new Error('invalid canonical event')
+    })
+
+    handleTaskEvent({ ...baseEvent, id: 12, type: 'agents_updated', changes: [] })
+
+    expect(setTaskStoreState).toHaveBeenCalledWith({
+      error: 'Task 事件投影失败：invalid canonical event',
+      errorDetail: 'invalid canonical event',
+    })
+    expect(taskStoreMock.loadTask).toHaveBeenCalledWith('task-1')
+    expect(updateTaskLastEventId).not.toHaveBeenCalled()
+  })
+
+  it('投影成功后推进订阅水位', async () => {
+    const { handleTaskEvent } = await import('@/services/task-events.js')
+
+    handleTaskEvent({ ...baseEvent, id: 13, type: 'comment', content: 'ok' })
+
+    expect(updateTaskLastEventId).toHaveBeenCalledWith('task-1', 13)
   })
 
   it('task_closed → applyEvent', async () => {

@@ -26,6 +26,8 @@ import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 export interface TaskMessageEditorRef {
   /** Insert an agent mention chip at the current cursor position */
   insertMention: (agentId: string) => void
+  consumeMentionTrigger: () => void
+  focus: () => void
 }
 
 export interface TaskMessageEditorProps {
@@ -345,6 +347,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     useImperativeHandle(ref, () => ({
       insertMention: (agentId: string) => {
         editorRef.current?.insertMention(agentId)
+      },
+      consumeMentionTrigger: () => {
+        editorRef.current?.consumeMentionTrigger?.()
+      },
+      focus: () => {
+        editorRef.current?.focus()
       },
     }))
 

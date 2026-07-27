@@ -129,5 +129,18 @@ describe('task-state-machine: 空值/非数组数据防护', () => {
       const config = fromApi({ ...baseTask, description: '' })
       expect(config.description).toBe('')
     })
+
+    it('旧 Task 快照的空职责按成员顺序补齐', () => {
+      const config = fromApi({
+        ...baseTask,
+        agent_ids: ['alpha', 'beta'],
+        paused_agent_ids: [],
+        executor_agent_id: null,
+        reviewer_agent_id: null,
+      })
+
+      expect(config.executorAgentId).toBe('alpha')
+      expect(config.reviewerAgentId).toBe('beta')
+    })
   })
 })

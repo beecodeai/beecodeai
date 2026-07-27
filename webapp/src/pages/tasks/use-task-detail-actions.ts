@@ -19,6 +19,10 @@ export function useTaskDetailActions(taskId: string | undefined) {
     closeTask,
     reopenTask,
     updateAgents,
+    assignTaskRole,
+    pauseTaskAgent,
+    resumeTaskAgent,
+    loadTask,
     setStage,
     triggerTask,
   } = useTaskStore()
@@ -29,7 +33,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
 
   const handleSend = useCallback(
     async (content: string, stage?: string) => {
-      if (!content || !taskId) return
+      if (!content || !taskId) return false
       const result = await addComment({
         task_id: taskId,
         content,
@@ -37,6 +41,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
         ...(stage ? { stage } : {}),
       })
       if (!result.ok) toast.error(result.error)
+      return result.ok
     },
     [taskId, addComment],
   )
@@ -92,34 +97,45 @@ export function useTaskDetailActions(taskId: string | undefined) {
     [taskId, setStage],
   )
 
-  const handlePauseAgent = useCallback(
-    async (agentId: string) => {
+  const handleAssignTaskRole = useCallback(
+    async (agentId: string, role: 'executor' | 'reviewer') => {
       if (!taskId) return
       try {
-        await updateAgents(taskId, undefined, [agentId])
-        await fetchSessions(taskId)
-        toast.success(`已待命: ${agentId}`)
+        await assignTaskRole(taskId, role, agentId)
       } catch (e) {
-        console.error('[TaskDetail] handlePauseAgent failed:', e)
-        toast.error(e instanceof Error ? e.message : '待命 Agent 失败')
+        toast.error(e instanceof Error ? e.message : '设置职责失败')
+        await loadTask(taskId)
       }
     },
-    [taskId, updateAgents, fetchSessions],
+    [taskId, assignTaskRole, loadTask],
   )
 
-  const handleResumeAgent = useCallback(
+  const handlePauseTaskAgent = useCallback(
     async (agentId: string) => {
       if (!taskId) return
       try {
-        await updateAgents(taskId, [agentId])
-        await fetchSessions(taskId)
-        toast.success(`已恢复: ${agentId}`)
+        await pauseTaskAgent(taskId, agentId)
+        void fetchSessions(taskId)
       } catch (e) {
-        console.error('[TaskDetail] handleResumeAgent failed:', e)
-        toast.error(e instanceof Error ? e.message : '恢复 Agent 失败')
+        toast.error(e instanceof Error ? e.message : '待命 Agent 失败')
+        await loadTask(taskId)
       }
     },
-    [taskId, updateAgents, fetchSessions],
+    [taskId, pauseTaskAgent, fetchSessions, loadTask],
+  )
+
+  const handleResumeTaskAgent = useCallback(
+    async (agentId: string) => {
+      if (!taskId) return
+      try {
+        await resumeTaskAgent(taskId, agentId)
+        void fetchSessions(taskId)
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : '恢复 Agent 失败')
+        await loadTask(taskId)
+      }
+    },
+    [taskId, resumeTaskAgent, fetchSessions, loadTask],
   )
 
   const handleMoveToPending = useCallback(
@@ -188,8 +204,9 @@ export function useTaskDetailActions(taskId: string | undefined) {
     handleReopen,
     handleStageChange,
     handleMoveToPending,
-    handlePauseAgent,
-    handleResumeAgent,
+    handleAssignTaskRole,
+    handlePauseTaskAgent,
+    handleResumeTaskAgent,
     handleAgentClick,
     handleMentionClick,
     handleTrigger,

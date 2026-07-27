@@ -178,3 +178,213 @@ describe('task-state-machine: agents_updated 加固互斥（与 daemon 投影对
     expect(result.pausedAgentIds).toEqual([])
   })
 })
+
+describe('task-state-machine: canonical changes 完整性', () => {
+  const baseEvent = {
+    id: 200,
+    task_id: 'task-1',
+    author_id: 'boss',
+    author_type: 'human' as const,
+    created_at: 1700000000000,
+  }
+
+  it('非法 pause_agent 不得删除其他成员，并明确暴露投影错误', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'pause_agent',
+          agent_id: 'missing',
+          from_status: 'active',
+          to_status: 'paused',
+        },
+      ],
+    }
+
+    expect(() => applyEvent(event, task)).toThrow('pause_agent target is not active: missing')
+    expect(task.agentIds).toEqual(['alpha', 'beta'])
+    expect(task.pausedAgentIds).toEqual([])
+    expect(task.executorAgentId).toBe('alpha')
+    expect(task.reviewerAgentId).toBe('beta')
+  })
+
+  it('非法 resume_agent 不得删除其他成员，并明确暴露投影错误', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha'],
+      pausedAgentIds: ['beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'resume_agent',
+          agent_id: 'missing',
+          from_status: 'paused',
+          to_status: 'active',
+        },
+      ],
+    }
+
+    expect(() => applyEvent(event, task)).toThrow('resume_agent target is not paused: missing')
+    expect(task.agentIds).toEqual(['alpha'])
+    expect(task.pausedAgentIds).toEqual(['beta'])
+    expect(task.executorAgentId).toBe('alpha')
+    expect(task.reviewerAgentId).toBe('beta')
+  })
+
+  it('职责 change 的 from_agent_id 不匹配时不得改写职责', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'assign_role',
+          role: 'executor',
+          from_agent_id: 'wrong-agent',
+          to_agent_id: 'beta',
+        },
+      ],
+    }
+
+    expect(() => applyEvent(event, task)).toThrow('assign_role from_agent_id mismatch: executor')
+    expect(task.executorAgentId).toBe('alpha')
+    expect(task.reviewerAgentId).toBe('beta')
+  })
+
+  it('旧 Task 的空职责按成员顺序投影后再处理 canonical change', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'pause_agent',
+          agent_id: 'alpha',
+          from_status: 'active',
+          to_status: 'paused',
+        },
+      ],
+    }
+
+    const result = applyEvent(event, task)
+
+    expect(result.agentIds).toEqual(['beta'])
+    expect(result.pausedAgentIds).toEqual(['alpha'])
+    expect(result.executorAgentId).toBe('alpha')
+    expect(result.reviewerAgentId).toBe('beta')
+  })
+
+  it('依次投影五种 canonical action，并允许同一 Agent 兼任双职责', () => {
+    let task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+    }
+    const changes: TaskEvent[] = [
+      {
+        ...baseEvent,
+        id: 201,
+        type: 'agents_updated',
+        changes: [{ action: 'assign_agent', agent_id: 'gamma' }],
+      },
+      {
+        ...baseEvent,
+        id: 202,
+        type: 'agents_updated',
+        changes: [
+          { action: 'pause_agent', agent_id: 'gamma', from_status: 'active', to_status: 'paused' },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 203,
+        type: 'agents_updated',
+        changes: [
+          { action: 'resume_agent', agent_id: 'gamma', from_status: 'paused', to_status: 'active' },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 204,
+        type: 'agents_updated',
+        changes: [
+          {
+            action: 'assign_role',
+            role: 'executor',
+            from_agent_id: 'alpha',
+            to_agent_id: 'gamma',
+          },
+          {
+            action: 'assign_role',
+            role: 'reviewer',
+            from_agent_id: 'beta',
+            to_agent_id: 'gamma',
+          },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 205,
+        type: 'agents_updated',
+        changes: [{ action: 'remove_agent', agent_id: 'alpha', from_status: 'active' }],
+      },
+    ]
+
+    for (const event of changes) task = applyEvent(event, task)
+
+    expect(task.agentIds).toEqual(['beta', 'gamma'])
+    expect(task.pausedAgentIds).toEqual([])
+    expect(task.executorAgentId).toBe('gamma')
+    expect(task.reviewerAgentId).toBe('gamma')
+    expect(task.lastEventId).toBe(205)
+  })
+
+  it('重复投影同一个 canonical event 不得再次执行或重复记录', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+      lastEventId: 199,
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      id: 200,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'assign_role',
+          role: 'executor',
+          from_agent_id: 'alpha',
+          to_agent_id: 'beta',
+        },
+      ],
+    }
+
+    const once = applyEvent(event, task)
+    expect(() => applyEvent(event, once)).not.toThrow()
+  })
+})

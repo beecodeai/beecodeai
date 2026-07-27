@@ -99,6 +99,8 @@ export interface MentionEditorRef {
   setContent: (content: string) => void
   /** Focus the editor */
   focus: () => void
+  /** Remove the just-typed @ that opened the external agent sheet. */
+  consumeMentionTrigger: () => void
 }
 
 // --- Mention serialization ---
@@ -323,17 +325,19 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         onChange?.(markdown)
 
         // Detect if user just typed @ character
+        let shouldTriggerMention = false
         if (onTriggerMention) {
           const { selection } = transaction
           const { $from } = selection
           const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
           // Check if the last character is @
-          if (textBefore.endsWith('@') && !lastContentRef.current.endsWith('@')) {
-            onTriggerMention()
-          }
+          shouldTriggerMention = textBefore.endsWith('@') && !lastContentRef.current.endsWith('@')
         }
 
+        // Update before invoking the callback because it may synchronously delete the trigger
+        // and cause a nested editor update. The nested update must win for the next @ detection.
         lastContentRef.current = markdown
+        if (shouldTriggerMention) onTriggerMention?.()
       },
       onFocus: () => setIsFocused(true),
       onBlur: () => setIsFocused(false),
@@ -372,6 +376,17 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         }
       },
       focus: () => editor?.commands.focus(),
+      consumeMentionTrigger: () => {
+        if (!editor) return
+        const { from } = editor.state.selection
+        if (from > 0 && editor.state.doc.textBetween(from - 1, from) === '@') {
+          editor
+            .chain()
+            .deleteRange({ from: from - 1, to: from })
+            .focus()
+            .run()
+        }
+      },
     }))
 
     // Sync external content changes

@@ -7,7 +7,7 @@
  * - 文件类型过滤通过构造不同 mock 数据测试
  * - onTriggerMention / onUploadingChange 回调传递验证
  */
-import { act, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskInputBar } from '@/components/tasks/task-input-bar.js'
@@ -17,6 +17,12 @@ import { useTaskDraftStore } from '@/services/task-draft-store.js'
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 
 // ── Mock MentionEditor ──
+const editorMethods = vi.hoisted(() => ({
+  insertMention: vi.fn(),
+  focus: vi.fn(),
+  consumeMentionTrigger: vi.fn(),
+}))
+
 vi.mock('@/components/mention-editor.js', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require('react')
@@ -25,11 +31,12 @@ vi.mock('@/components/mention-editor.js', () => {
     ref: any,
   ) {
     React.useImperativeHandle(ref, () => ({
-      insertMention: () => {},
+      insertMention: editorMethods.insertMention,
       insertCredentialMention: () => {},
       insertRepoMention: () => {},
       setContent: () => {},
-      focus: () => {},
+      focus: editorMethods.focus,
+      consumeMentionTrigger: editorMethods.consumeMentionTrigger,
     }))
     return React.createElement(
       'div',
@@ -90,11 +97,65 @@ vi.mock('@/services/stage-store.js', () => ({
 // ── Constants ──
 const PROPS = {
   taskId: 't1',
-  onSend: vi.fn(),
+  onSend: vi.fn().mockResolvedValue(true),
   onCloseTask: vi.fn(),
   onReopenTask: vi.fn(),
   sending: false,
   isClosed: false,
+}
+const TASK = {
+  id: 't1',
+  num: 1,
+  repoId: 'repo-1',
+  title: 'Task',
+  description: '',
+  status: 'open' as const,
+  agentIds: ['alpha'],
+  pausedAgentIds: [],
+  executorAgentId: 'alpha',
+  reviewerAgentId: 'alpha',
+  stage: null,
+  lastEventId: 1,
+  parentId: null,
+  relatedIds: [],
+  createdAt: 1,
+  updatedAt: 1,
+  closedAt: null,
+  isRecurring: false,
+  recurrenceRule: null,
+  dtstart: null,
+  nextRunAt: null,
+  lastTriggeredAt: null,
+  recurringAgentIds: [],
+}
+const AGENTS = [
+  {
+    id: 'alpha',
+    providerId: 'provider-a',
+    builtinModel: '',
+    description: '',
+    runtimeType: '',
+    order: null,
+    createdAt: 1,
+    updatedAt: 1,
+  },
+  {
+    id: 'gamma',
+    providerId: 'provider-g',
+    builtinModel: '',
+    description: '',
+    runtimeType: '',
+    order: null,
+    createdAt: 1,
+    updatedAt: 1,
+  },
+]
+const AGENT_PROPS = {
+  task: TASK,
+  agents: AGENTS,
+  onAssignTaskRole: vi.fn().mockResolvedValue(undefined),
+  onPauseTaskAgent: vi.fn().mockResolvedValue(undefined),
+  onResumeTaskAgent: vi.fn().mockResolvedValue(undefined),
 }
 const EDITOR = '[data-testid="task-message-editor-container"]'
 const SEND_TITLE = '发送'
@@ -312,8 +373,8 @@ describe('TaskInputBar — 回归测试', () => {
 
   // ═══ B1: onTriggerMention 回调透传 → Agent picker 打开 ═══
 
-  it('onTriggerMention → 打开 Agent picker', () => {
-    render(<TaskInputBar {...PROPS} />)
+  it('键入 @ 时消费触发字符并打开统一 Agent Sheet', () => {
+    render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
 
     // Mock MentionEditor renders a trigger-mention-btn when onTriggerMention is passed
     const triggerBtn = document.querySelector('[data-testid="trigger-mention-btn"]')
@@ -322,8 +383,83 @@ describe('TaskInputBar — 回归测试', () => {
     // Clicking it should open the Agent mention picker
     fireEvent.click(triggerBtn!)
 
-    // The Agent picker modal should be visible
-    expect(document.querySelector('[data-testid="mention-editor-mock"]')).toBeTruthy()
+    expect(editorMethods.consumeMentionTrigger).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('@智能体')).toBeInTheDocument()
+  })
+
+  it('closed Task 键入 @ 不消费字符也不打开 Agent Sheet', () => {
+    render(
+      <TaskInputBar {...PROPS} {...AGENT_PROPS} isClosed task={{ ...TASK, status: 'closed' }} />,
+    )
+
+    fireEvent.click(screen.getByTestId('trigger-mention-btn'))
+
+    expect(editorMethods.consumeMentionTrigger).not.toHaveBeenCalled()
+    expect(screen.queryByText('@智能体')).not.toBeInTheDocument()
+  })
+
+  it('open recurring Task 即使暂无 Session 也可打开 Agent Sheet', () => {
+    render(<TaskInputBar {...PROPS} {...AGENT_PROPS} isRecurring hasSessions={false} />)
+
+    const agentButton = screen.getByRole('button', { name: '智能体' })
+    expect(agentButton).toBeEnabled()
+    fireEvent.click(agentButton)
+    expect(screen.getByText('@智能体')).toBeInTheDocument()
+  })
+
+  it('点击 Agent 身份后插入 mention、关闭 Sheet 并恢复编辑器焦点', async () => {
+    render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
+    fireEvent.click(screen.getByRole('button', { name: '智能体' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '引用 gamma' }))
+
+    expect(editorMethods.insertMention).toHaveBeenCalledWith('gamma')
+    await waitFor(() => expect(editorMethods.focus).toHaveBeenCalledTimes(1))
+  })
+
+  it('发送失败时保留文字、附件和阶段选择', async () => {
+    const onSend = vi.fn().mockResolvedValue(false)
+    const attachment = {
+      path: '20260727/report.pdf',
+      name: 'report.pdf',
+      previewData: '',
+      type: 'file' as const,
+    }
+    useTaskDraftStore.setState({
+      drafts: { t1: { text: '保留草稿', attachments: [attachment] } },
+    })
+    render(
+      <TaskInputBar
+        {...PROPS}
+        onSend={onSend}
+        stages={[
+          {
+            id: 'reviewing',
+            autoComment: null,
+            mentionedAgentIds: [],
+            bossOnly: false,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ]}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '阶段' }))
+    fireEvent.click(screen.getByRole('button', { name: 'reviewing' }))
+    fireEvent.click(screen.getByTitle('发送'))
+
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith(
+        '保留草稿\n\n[report.pdf](attachment://20260727/report.pdf)',
+        'reviewing',
+      ),
+    )
+    expect(useTaskDraftStore.getState().drafts.t1).toEqual({
+      text: '保留草稿',
+      attachments: [attachment],
+    })
+    expect(screen.getByRole('button', { name: 'reviewing' })).toBeInTheDocument()
   })
 
   // ═══ B2: 上传中 → Send 按钮 disabled + handleSend 防守 ═══

@@ -10,14 +10,15 @@
 
 import { AtSign, Flag, Loader2, Play, Send, XCircle } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import { StageSelectorSheet } from '@/components/tasks/stage-selector-sheet.js'
+import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import {
   TaskMessageEditor,
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor.js'
 import { Button } from '@/components/ui'
+import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
 import type { StageConfig } from '@/services/stage-store.js'
@@ -25,7 +26,7 @@ import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-dra
 
 interface TaskInputBarProps {
   taskId: string
-  onSend: (content: string, stage?: string) => void
+  onSend: (content: string, stage?: string) => Promise<boolean>
   onCloseTask: () => void
   onReopenTask: () => void
   onTrigger?: () => void
@@ -46,6 +47,10 @@ interface TaskInputBarProps {
   currentStage?: string | null
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: string
+  task?: TaskConfig
+  onAssignTaskRole?: (agentId: string, role: TaskRole) => Promise<void>
+  onPauseTaskAgent?: (agentId: string) => Promise<void>
+  onResumeTaskAgent?: (agentId: string) => Promise<void>
 }
 
 export function TaskInputBar({
@@ -65,6 +70,10 @@ export function TaskInputBar({
   stages = [],
   currentStage = null,
   repoId,
+  task,
+  onAssignTaskRole,
+  onPauseTaskAgent,
+  onResumeTaskAgent,
 }: TaskInputBarProps) {
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
@@ -113,7 +122,7 @@ export function TaskInputBar({
     [taskId, setDraft],
   )
 
-  const handleSend = useCallback(() => {
+  const handleSend = useCallback(async () => {
     const text = input.trim()
     if (!text && attachments.length === 0) return
     if (sending || isUploadingRef.current) return
@@ -128,14 +137,26 @@ export function TaskInputBar({
     )
     const content = [text, attachmentMd].filter(Boolean).join('\n\n')
 
-    onSend(content, selectedStage ?? undefined)
-    clearDraft(taskId)
-    setSelectedStage(null)
+    if (await onSend(content, selectedStage ?? undefined)) {
+      clearDraft(taskId)
+      setSelectedStage(null)
+    }
   }, [taskId, input, attachments, sending, selectedStage, onSend, clearDraft])
 
-  const handleMentionPick = useCallback((item: PickerItem) => {
-    editorRef.current?.insertMention(item.id)
-  }, [])
+  const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
+  const closeAgentSheet = useCallback(() => setMentionPickerOpen(false), [])
+  const handleMentionPick = useCallback(
+    (agentId: string) => {
+      editorRef.current?.insertMention(agentId)
+      requestAnimationFrame(restoreEditorFocus)
+    },
+    [restoreEditorFocus],
+  )
+  const handleTriggeredMention = useCallback(() => {
+    if (isClosed) return
+    editorRef.current?.consumeMentionTrigger()
+    setMentionPickerOpen(true)
+  }, [isClosed])
 
   const handleStageConfirm = useCallback(
     async (stageId: string | null) => {
@@ -156,12 +177,6 @@ export function TaskInputBar({
     },
     [stages, taskId, setDraft, clearDraft, selectedStage, input],
   )
-
-  const agentPickerItems: PickerItem[] = agents.map((agent) => ({
-    id: agent.id,
-    label: agent.id,
-    subtitle: agent.providerId,
-  }))
 
   // 当前选中的 Stage 配置
   const selectedStageConfig = useMemo(
@@ -199,17 +214,15 @@ export function TaskInputBar({
           )}
 
           {/* 分配 Agent（@ 图标，触发 mention picker） */}
-          {(!isRecurring || hasSessions) && (
-            <button
-              type="button"
-              onClick={() => setMentionPickerOpen(true)}
-              disabled={sending}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
-            >
-              <AtSign size={13} />
-              智能体
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setMentionPickerOpen(true)}
+            disabled={sending || isClosed}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
+          >
+            <AtSign size={13} />
+            智能体
+          </button>
 
           {/* 内联 Stage 选择器：显示已选阶段名或默认文字，选中态高亮 */}
           {(!isRecurring || hasSessions) && (
@@ -271,7 +284,7 @@ export function TaskInputBar({
             disabled={sending}
             allowedCategories={['agent', 'credential', 'repo']}
             repoId={repoId}
-            onTriggerMention={() => setMentionPickerOpen(true)}
+            onTriggerMention={handleTriggeredMention}
             onUploadingChange={handleUploadingChange}
           >
             <Button
@@ -288,15 +301,19 @@ export function TaskInputBar({
         </div>
       </div>
 
-      {/* Agent Mention Picker */}
-      <PickerModal
-        visible={mentionPickerOpen}
-        title="@ Agent"
-        items={agentPickerItems}
-        onSelect={handleMentionPick}
-        onClose={() => setMentionPickerOpen(false)}
-        emptyText="暂无 Agent"
-      />
+      {task && onAssignTaskRole && onPauseTaskAgent && onResumeTaskAgent && (
+        <TaskAgentSheet
+          open={mentionPickerOpen}
+          task={task}
+          agents={agents}
+          onClose={closeAgentSheet}
+          onAfterClose={restoreEditorFocus}
+          onMention={handleMentionPick}
+          onAssignRole={onAssignTaskRole}
+          onPause={onPauseTaskAgent}
+          onResume={onResumeTaskAgent}
+        />
+      )}
 
       {/* 内联 Stage 选择器 Sheet */}
       <StageSelectorSheet
