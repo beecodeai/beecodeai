@@ -33,6 +33,7 @@ const eventHandlers: Record<string, EventHandler> = {
  * 状态机入口：应用单个事件到 Task
  */
 export function applyEvent(event: TaskEvent, task: TaskConfig): TaskConfig {
+  if (task.lastEventId !== null && event.id <= task.lastEventId) return task
   const handler = eventHandlers[event.type]
   if (!handler) return task
   return handler(event, task)

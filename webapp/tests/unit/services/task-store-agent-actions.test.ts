@@ -201,6 +201,47 @@ describe('task-store agent management actions', () => {
     expect(useTaskStore.getState().tasks['task-1']?.lastEventId).toBe(12)
   })
 
+  it('does not rewrite the Task when WS and RPC carry the same event waterline', async () => {
+    useTaskStore.setState({
+      tasks: {
+        'task-1': {
+          ...taskResponse({ title: 'newer metadata', last_event_id: 12 }),
+          repoId: 'repo-1',
+          title: 'newer metadata',
+          agentIds: ['alpha', 'beta'],
+          pausedAgentIds: [],
+          executorAgentId: 'beta',
+          reviewerAgentId: 'beta',
+          lastEventId: 12,
+          parentId: null,
+          relatedIds: [],
+          createdAt: 1,
+          updatedAt: 12,
+          closedAt: null,
+          isRecurring: false,
+          recurrenceRule: null,
+          dtstart: null,
+          nextRunAt: null,
+          lastTriggeredAt: null,
+          recurringAgentIds: [],
+        },
+      },
+    })
+    updateAgents.mockResolvedValue(
+      taskResponse({
+        title: 'stale metadata',
+        executor_agent_id: 'beta',
+        reviewer_agent_id: 'beta',
+        last_event_id: 12,
+      }),
+    )
+
+    await (useTaskStore.getState() as any).assignTaskRole('task-1', 'executor', 'beta')
+
+    expect(useTaskStore.getState().tasks['task-1']?.title).toBe('newer metadata')
+    expect(useTaskStore.getState().tasks['task-1']?.lastEventId).toBe(12)
+  })
+
   it('serializes mutations for the same task', async () => {
     useTaskStore.setState({
       tasks: {

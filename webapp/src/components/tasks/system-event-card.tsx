@@ -52,9 +52,8 @@ function formatEventText(
           if (change.action === 'remove_agent')
             parts.push(`移除了 Agent: ${getAgentName(change.agent_id)}`)
           if (change.action === 'assign_role') {
-            parts.push(
-              `${change.role === 'executor' ? '执行者' : '审查者'} → ${getAgentName(change.to_agent_id ?? '')}`,
-            )
+            const target = change.to_agent_id === null ? '未设置' : getAgentName(change.to_agent_id)
+            parts.push(`${change.role === 'executor' ? '执行者' : '审查者'} → ${target}`)
           }
         }
         return parts.join('；')

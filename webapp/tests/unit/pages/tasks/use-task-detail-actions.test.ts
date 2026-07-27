@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const addComment = vi.fn()
 const removeOptimisticComment = vi.fn()
+const assignTaskRole = vi.fn()
+const pauseTaskAgent = vi.fn()
+const resumeTaskAgent = vi.fn()
+const loadTask = vi.fn()
 
 vi.mock('react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -15,6 +19,10 @@ vi.mock('@/services/task-store', () => ({
     closeTask: vi.fn(),
     reopenTask: vi.fn(),
     updateAgents: vi.fn(),
+    assignTaskRole,
+    pauseTaskAgent,
+    resumeTaskAgent,
+    loadTask,
     setStage: vi.fn(),
     triggerTask: vi.fn(),
   }),
@@ -32,6 +40,10 @@ describe('useTaskDetailActions comment payloads', () => {
   beforeEach(() => {
     addComment.mockReset().mockResolvedValue({ ok: true })
     removeOptimisticComment.mockReset()
+    assignTaskRole.mockReset()
+    pauseTaskAgent.mockReset()
+    resumeTaskAgent.mockReset()
+    loadTask.mockReset().mockResolvedValue(undefined)
   })
 
   it('sends mention markdown unchanged without the retired mentioned_agent_ids field', async () => {
@@ -84,5 +96,21 @@ describe('useTaskDetailActions comment payloads', () => {
       content: mentionContent,
       author_type: 'human',
     })
+  })
+
+  it.each([
+    ['handleAssignTaskRole', assignTaskRole, ['agent-a', 'executor']],
+    ['handlePauseTaskAgent', pauseTaskAgent, ['agent-a']],
+    ['handleResumeTaskAgent', resumeTaskAgent, ['agent-a']],
+  ] as const)('%s 失败时刷新最新 Task', async (handlerName, mutation, args) => {
+    mutation.mockRejectedValueOnce(new Error('mutation failed'))
+    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+
+    await act(async () => {
+      const handler = result.current[handlerName] as (...handlerArgs: string[]) => Promise<void>
+      await handler(...args)
+    })
+
+    expect(loadTask).toHaveBeenCalledWith('task-1')
   })
 })

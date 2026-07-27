@@ -1,9 +1,11 @@
 import { ClipboardCheck, Hammer, Loader2, Pause, Play } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer.js'
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
+
+type ActionKind = 'executor' | 'reviewer' | 'status'
 
 interface TaskAgentSheetProps {
   open: boolean
@@ -13,6 +15,7 @@ interface TaskAgentSheetProps {
   >
   agents: AgentConfig[]
   onClose: () => void
+  onAfterClose?: () => void
   onMention: (agentId: string) => void
   onAssignRole: (agentId: string, role: TaskRole) => Promise<void> | void
   onPause: (agentId: string) => Promise<void> | void
@@ -24,12 +27,17 @@ export function TaskAgentSheet({
   task,
   agents,
   onClose,
+  onAfterClose,
   onMention,
   onAssignRole,
   onPause,
   onResume,
 }: TaskAgentSheetProps) {
-  const [pendingAction, setPendingAction] = useState<string | null>(null)
+  const [pendingActions, setPendingActions] = useState<Record<ActionKind, string | null>>({
+    executor: null,
+    reviewer: null,
+    status: null,
+  })
   const members = useMemo(() => new Set([...task.agentIds, ...task.pausedAgentIds]), [task])
   const orderedAgents = useMemo(
     () => [
@@ -39,18 +47,26 @@ export function TaskAgentSheet({
     [agents, members],
   )
 
-  const run = async (key: string, action: () => Promise<void> | void) => {
-    if (pendingAction) return
-    setPendingAction(key)
+  useEffect(() => {
+    if (open && task.status === 'closed') onClose()
+  }, [open, task.status, onClose])
+
+  const run = async (kind: ActionKind, key: string, action: () => Promise<void> | void) => {
+    if (pendingActions[kind]) return
+    setPendingActions((current) => ({ ...current, [kind]: key }))
     try {
       await action()
     } finally {
-      setPendingAction(null)
+      setPendingActions((current) => ({ ...current, [kind]: null }))
     }
   }
 
   return (
-    <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
+    <Drawer
+      open={open}
+      onOpenChange={(next) => !next && onClose()}
+      onAnimationEnd={(nextOpen) => !nextOpen && onAfterClose?.()}
+    >
       <DrawerContent className="max-h-[85vh]" aria-describedby={undefined}>
         <DrawerHeader className="pb-2">
           <DrawerTitle className="text-center">@智能体</DrawerTitle>
@@ -87,16 +103,19 @@ export function TaskAgentSheet({
                     <button
                       type="button"
                       aria-label="设为执行者"
-                      disabled={pendingAction?.startsWith('executor:') ?? false}
+                      aria-pressed={executor}
+                      disabled={pendingActions.executor !== null}
                       onClick={() =>
-                        run(`executor:${agent.id}`, () => onAssignRole(agent.id, 'executor'))
+                        run('executor', `executor:${agent.id}`, () =>
+                          onAssignRole(agent.id, 'executor'),
+                        )
                       }
                       className={cn(
                         'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
                         executor ? 'text-green-600' : 'text-slate-400',
                       )}
                     >
-                      {pendingAction === `executor:${agent.id}` ? (
+                      {pendingActions.executor === `executor:${agent.id}` ? (
                         <Loader2 size={16} className="animate-spin" />
                       ) : (
                         <Hammer size={16} />
@@ -106,16 +125,19 @@ export function TaskAgentSheet({
                     <button
                       type="button"
                       aria-label="设为审查者"
-                      disabled={pendingAction?.startsWith('reviewer:') ?? false}
+                      aria-pressed={reviewer}
+                      disabled={pendingActions.reviewer !== null}
                       onClick={() =>
-                        run(`reviewer:${agent.id}`, () => onAssignRole(agent.id, 'reviewer'))
+                        run('reviewer', `reviewer:${agent.id}`, () =>
+                          onAssignRole(agent.id, 'reviewer'),
+                        )
                       }
                       className={cn(
                         'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
                         reviewer ? 'text-blue-600' : 'text-slate-400',
                       )}
                     >
-                      {pendingAction === `reviewer:${agent.id}` ? (
+                      {pendingActions.reviewer === `reviewer:${agent.id}` ? (
                         <Loader2 size={16} className="animate-spin" />
                       ) : (
                         <ClipboardCheck size={16} />
@@ -125,15 +147,15 @@ export function TaskAgentSheet({
                     <button
                       type="button"
                       aria-label={paused ? `恢复 ${agent.id}` : `待命 ${agent.id}`}
-                      disabled={pendingAction?.startsWith('status:') ?? false}
+                      disabled={pendingActions.status !== null}
                       onClick={() =>
-                        run(`status:${agent.id}`, () =>
+                        run('status', `status:${agent.id}`, () =>
                           paused ? onResume(agent.id) : onPause(agent.id),
                         )
                       }
                       className="min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center disabled:opacity-50"
                     >
-                      {pendingAction === `status:${agent.id}` ? (
+                      {pendingActions.status === `status:${agent.id}` ? (
                         <Loader2 size={16} className="animate-spin" />
                       ) : paused ? (
                         <Play size={16} />

@@ -143,9 +143,14 @@ export function TaskInputBar({
     }
   }, [taskId, input, attachments, sending, selectedStage, onSend, clearDraft])
 
-  const handleMentionPick = useCallback((agentId: string) => {
-    editorRef.current?.insertMention(agentId)
-  }, [])
+  const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
+  const handleMentionPick = useCallback(
+    (agentId: string) => {
+      editorRef.current?.insertMention(agentId)
+      requestAnimationFrame(restoreEditorFocus)
+    },
+    [restoreEditorFocus],
+  )
   const handleTriggeredMention = useCallback(() => {
     if (isClosed) return
     editorRef.current?.consumeMentionTrigger()
@@ -208,17 +213,15 @@ export function TaskInputBar({
           )}
 
           {/* 分配 Agent（@ 图标，触发 mention picker） */}
-          {(!isRecurring || hasSessions) && (
-            <button
-              type="button"
-              onClick={() => setMentionPickerOpen(true)}
-              disabled={sending || isClosed}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
-            >
-              <AtSign size={13} />
-              智能体
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setMentionPickerOpen(true)}
+            disabled={sending || isClosed}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
+          >
+            <AtSign size={13} />
+            智能体
+          </button>
 
           {/* 内联 Stage 选择器：显示已选阶段名或默认文字，选中态高亮 */}
           {(!isRecurring || hasSessions) && (
@@ -303,6 +306,7 @@ export function TaskInputBar({
           task={task}
           agents={agents}
           onClose={() => setMentionPickerOpen(false)}
+          onAfterClose={restoreEditorFocus}
           onMention={handleMentionPick}
           onAssignRole={onAssignTaskRole}
           onPause={onPauseTaskAgent}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet'
 
@@ -58,11 +58,21 @@ describe('TaskAgentSheet', () => {
     )
 
     expect(screen.getByText('@智能体')).toBeInTheDocument()
-    expect(screen.getAllByText(/alpha|beta|gamma/).map((node) => node.textContent)).toEqual(
-      expect.arrayContaining(['alpha', 'beta', 'gamma']),
-    )
+    expect(
+      screen
+        .getAllByRole('button', { name: /引用/ })
+        .map((node) => node.getAttribute('aria-label')),
+    ).toEqual(['引用 beta', '引用 alpha', '引用 gamma'])
     expect(screen.getAllByRole('button', { name: '设为执行者' })).toHaveLength(2)
     expect(screen.getAllByRole('button', { name: '设为审查者' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: '设为执行者' })[1]).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getAllByRole('button', { name: '设为审查者' })[0]).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     expect(screen.getByRole('button', { name: '恢复 beta' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '设为执行者 gamma' })).not.toBeInTheDocument()
   })
@@ -91,5 +101,66 @@ describe('TaskAgentSheet', () => {
     fireEvent.click(screen.getAllByRole('button', { name: '设为执行者' })[0])
     expect(onAssignRole).toHaveBeenCalledWith('beta', 'executor')
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes when the task is closed remotely', () => {
+    const onClose = vi.fn()
+    const props = {
+      open: true,
+      agents,
+      onClose,
+      onMention: vi.fn(),
+      onAssignRole: vi.fn(),
+      onPause: vi.fn(),
+      onResume: vi.fn(),
+    }
+    const { rerender } = render(<TaskAgentSheet {...props} task={task as any} />)
+
+    rerender(<TaskAgentSheet {...props} task={{ ...task, status: 'closed' } as any} />)
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('不同操作类别可分别排队，同类按钮在请求完成前禁用', async () => {
+    let resolveExecutor: () => void = () => undefined
+    const onAssignRole = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveExecutor = resolve
+          }),
+      )
+      .mockResolvedValue(undefined)
+    const onPause = vi.fn().mockResolvedValue(undefined)
+    render(
+      <TaskAgentSheet
+        open
+        task={task as any}
+        agents={agents}
+        onClose={vi.fn()}
+        onMention={vi.fn()}
+        onAssignRole={onAssignRole}
+        onPause={onPause}
+        onResume={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: '设为执行者' })[0])
+
+    expect(
+      screen
+        .getAllByRole('button', { name: '设为执行者' })
+        .every((button) => (button as HTMLButtonElement).disabled),
+    ).toBe(true)
+    expect(
+      screen
+        .getAllByRole('button', { name: '设为审查者' })
+        .every((button) => !(button as HTMLButtonElement).disabled),
+    ).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '待命 alpha' }))
+    expect(onPause).toHaveBeenCalledWith('alpha')
+
+    await act(async () => resolveExecutor())
   })
 })

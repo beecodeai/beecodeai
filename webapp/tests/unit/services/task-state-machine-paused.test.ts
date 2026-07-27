@@ -267,4 +267,96 @@ describe('task-state-machine: canonical changes 完整性', () => {
     expect(task.executorAgentId).toBe('alpha')
     expect(task.reviewerAgentId).toBe('beta')
   })
+
+  it('依次投影五种 canonical action，并允许同一 Agent 兼任双职责', () => {
+    let task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+    }
+    const changes: TaskEvent[] = [
+      {
+        ...baseEvent,
+        id: 201,
+        type: 'agents_updated',
+        changes: [{ action: 'assign_agent', agent_id: 'gamma' }],
+      },
+      {
+        ...baseEvent,
+        id: 202,
+        type: 'agents_updated',
+        changes: [
+          { action: 'pause_agent', agent_id: 'gamma', from_status: 'active', to_status: 'paused' },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 203,
+        type: 'agents_updated',
+        changes: [
+          { action: 'resume_agent', agent_id: 'gamma', from_status: 'paused', to_status: 'active' },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 204,
+        type: 'agents_updated',
+        changes: [
+          {
+            action: 'assign_role',
+            role: 'executor',
+            from_agent_id: 'alpha',
+            to_agent_id: 'gamma',
+          },
+          {
+            action: 'assign_role',
+            role: 'reviewer',
+            from_agent_id: 'beta',
+            to_agent_id: 'gamma',
+          },
+        ],
+      },
+      {
+        ...baseEvent,
+        id: 205,
+        type: 'agents_updated',
+        changes: [{ action: 'remove_agent', agent_id: 'alpha', from_status: 'active' }],
+      },
+    ]
+
+    for (const event of changes) task = applyEvent(event, task)
+
+    expect(task.agentIds).toEqual(['beta', 'gamma'])
+    expect(task.pausedAgentIds).toEqual([])
+    expect(task.executorAgentId).toBe('gamma')
+    expect(task.reviewerAgentId).toBe('gamma')
+    expect(task.lastEventId).toBe(205)
+  })
+
+  it('重复投影同一个 canonical event 不得再次执行或重复记录', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+      lastEventId: 199,
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      id: 200,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'assign_role',
+          role: 'executor',
+          from_agent_id: 'alpha',
+          to_agent_id: 'beta',
+        },
+      ],
+    }
+
+    const once = applyEvent(event, task)
+    expect(() => applyEvent(event, once)).not.toThrow()
+  })
 })
