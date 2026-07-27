@@ -30,7 +30,7 @@ vi.mock('@/components/mention-editor.js', () => {
     {
       content,
       onChange,
-      onKeyDown,
+      onSubmitShortcut,
       onTriggerMention,
       placeholder,
       disabled,
@@ -66,7 +66,15 @@ vi.mock('@/components/mention-editor.js', () => {
         placeholder,
         disabled,
         onChange: (e: any) => (onChange as (v: string) => void)?.(e.target.value),
-        onKeyDown,
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault()
+            const nativeEvent = e.nativeEvent
+            if (e.isComposing || nativeEvent.isComposing || e.keyCode === 229) return
+            const submitShortcut = onSubmitShortcut as (() => void) | undefined
+            submitShortcut?.()
+          }
+        },
       }),
     )
   })

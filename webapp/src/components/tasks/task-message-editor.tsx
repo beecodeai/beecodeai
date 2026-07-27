@@ -13,15 +13,7 @@
  */
 
 import { ImagePlus, KeyRound, Library, Loader2, Paperclip, X } from 'lucide-react'
-import {
-  forwardRef,
-  type KeyboardEventHandler,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
@@ -61,8 +53,8 @@ export interface TaskMessageEditorProps {
   onTriggerMention?: () => void
   /** Called when uploading state changes (for parent to disable send/submit) */
   onUploadingChange?: (uploading: boolean) => void
-  /** Receives keyboard events from the editor; consumers define page-specific shortcuts. */
-  onKeyDown?: KeyboardEventHandler<HTMLDivElement>
+  /** Task-specific Mod-Enter action for the embedded MentionEditor. */
+  onSubmitShortcut?: () => void
 }
 
 export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEditorProps>(
@@ -79,7 +71,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       children,
       onTriggerMention,
       onUploadingChange,
-      onKeyDown,
+      onSubmitShortcut,
     },
     ref,
   ) {
@@ -376,7 +368,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       <div
         className="relative"
         data-testid="task-message-editor-container"
-        onKeyDown={onKeyDown}
         onPaste={handlePaste}
         onDragOver={handleDragOver}
         onDragEnter={handleDragEnter}
@@ -462,6 +453,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             placeholder={placeholder}
             disabled={actionDisabled}
             allowedCategories={allowedCategories}
+            onSubmitShortcut={onSubmitShortcut}
           />
         </div>
 

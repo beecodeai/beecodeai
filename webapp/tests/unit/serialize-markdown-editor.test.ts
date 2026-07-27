@@ -7,9 +7,10 @@
  */
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   CustomMention,
+  createSubmitShortcutExtension,
   parseMarkdownToNodes,
   plainTextStarterKitOptions,
   serializeToMarkdown,
@@ -113,6 +114,92 @@ describe('CustomMention — TipTap Editor 真实往返', () => {
     expect(editor.getJSON().content?.[0]?.content).toEqual([
       { type: 'text', text: 'https://example.com 普通文本' },
     ])
+    editor.destroy()
+  })
+})
+
+describe('评论发送快捷键 — TipTap 真实键盘处理', () => {
+  function createShortcutEditor(onSubmitShortcut?: () => void): Editor {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    return new Editor({
+      element,
+      extensions: [
+        StarterKit.configure(plainTextStarterKitOptions),
+        CustomMention,
+        createSubmitShortcutExtension(() => onSubmitShortcut),
+      ],
+      content: '<p>hello</p>',
+    })
+  }
+
+  function pressCtrlEnter(editor: Editor): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    editor.view.dom.dispatchEvent(event)
+    return event
+  }
+
+  it('注册发送回调后 Ctrl+Enter 发送而不插入 HardBreak', () => {
+    const onSubmitShortcut = vi.fn()
+    const editor = createShortcutEditor(onSubmitShortcut)
+
+    const event = pressCtrlEnter(editor)
+
+    expect(onSubmitShortcut).toHaveBeenCalledOnce()
+    expect(event.defaultPrevented).toBe(true)
+    expect(serializeToMarkdown(editor.getJSON())).toBe('hello')
+    editor.destroy()
+  })
+
+  it('未注册发送回调时 Ctrl+Enter 保留 HardBreak 默认行为', () => {
+    const editor = createShortcutEditor()
+
+    pressCtrlEnter(editor)
+
+    expect(serializeToMarkdown(editor.getJSON())).toBe('\nhello')
+    editor.destroy()
+  })
+
+  it('IME 组合输入期间 Ctrl+Enter 不发送也不插入 HardBreak', () => {
+    const onSubmitShortcut = vi.fn()
+    const editor = createShortcutEditor(onSubmitShortcut)
+    const event = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    })
+
+    editor.view.dom.dispatchEvent(event)
+
+    expect(onSubmitShortcut).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(true)
+    expect(serializeToMarkdown(editor.getJSON())).toBe('hello')
+    editor.destroy()
+  })
+
+  it('IME keyCode=229 时 Ctrl+Enter 不发送也不插入 HardBreak', () => {
+    const onSubmitShortcut = vi.fn()
+    const editor = createShortcutEditor(onSubmitShortcut)
+    const event = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    Object.defineProperty(event, 'keyCode', { value: 229 })
+
+    editor.view.dom.dispatchEvent(event)
+
+    expect(onSubmitShortcut).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(true)
+    expect(serializeToMarkdown(editor.getJSON())).toBe('hello')
     editor.destroy()
   })
 })
