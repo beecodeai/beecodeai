@@ -115,7 +115,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
       if (!taskId) return
       try {
         await pauseTaskAgent(taskId, agentId)
-        await fetchSessions(taskId)
+        void fetchSessions(taskId)
       } catch (e) {
         toast.error(e instanceof Error ? e.message : '待命 Agent 失败')
         await loadTask(taskId)
@@ -129,7 +129,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
       if (!taskId) return
       try {
         await resumeTaskAgent(taskId, agentId)
-        await fetchSessions(taskId)
+        void fetchSessions(taskId)
       } catch (e) {
         toast.error(e instanceof Error ? e.message : '恢复 Agent 失败')
         await loadTask(taskId)

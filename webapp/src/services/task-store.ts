@@ -329,6 +329,9 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   assignTaskRole: async (id, role, agentId) => {
     return enqueueTaskMutation(id, async () => {
+      const task = get().tasks[id]
+      const currentAgentId = role === 'executor' ? task?.executorAgentId : task?.reviewerAgentId
+      if (currentAgentId === agentId) return
       const client = getClient()
       if (!client) throw new Error('未连接 daemon')
       const res = await client.task.updateAgents({

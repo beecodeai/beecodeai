@@ -7,6 +7,7 @@ const assignTaskRole = vi.fn()
 const pauseTaskAgent = vi.fn()
 const resumeTaskAgent = vi.fn()
 const loadTask = vi.fn()
+const fetchSessions = vi.fn()
 
 vi.mock('react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -29,7 +30,7 @@ vi.mock('@/services/task-store', () => ({
 }))
 
 vi.mock('@/services/session-store', () => ({
-  useSessionStore: () => ({ fetchSessions: vi.fn() }),
+  useSessionStore: () => ({ fetchSessions }),
 }))
 
 import { useTaskDetailActions } from '@/pages/tasks/use-task-detail-actions'
@@ -44,6 +45,7 @@ describe('useTaskDetailActions comment payloads', () => {
     pauseTaskAgent.mockReset()
     resumeTaskAgent.mockReset()
     loadTask.mockReset().mockResolvedValue(undefined)
+    fetchSessions.mockReset().mockResolvedValue(undefined)
   })
 
   it('sends mention markdown unchanged without the retired mentioned_agent_ids field', async () => {
@@ -112,5 +114,36 @@ describe('useTaskDetailActions comment payloads', () => {
     })
 
     expect(loadTask).toHaveBeenCalledWith('task-1')
+  })
+
+  it.each([
+    ['handlePauseTaskAgent', pauseTaskAgent],
+    ['handleResumeTaskAgent', resumeTaskAgent],
+  ] as const)('%s 不等待 session 刷新才结束 Sheet loading', async (handlerName, mutation) => {
+    let resolveSessions: () => void = () => undefined
+    mutation.mockResolvedValueOnce(undefined)
+    fetchSessions.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveSessions = resolve
+      }),
+    )
+    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+
+    let settled = false
+    const pending = (result.current[handlerName] as (agentId: string) => Promise<void>)('agent-a')
+    void pending.then(() => {
+      settled = true
+    })
+
+    await act(async () => {
+      await mutation.mock.results[0]?.value
+      await Promise.resolve()
+    })
+
+    expect(fetchSessions).toHaveBeenCalledWith('task-1')
+    expect(settled).toBe(true)
+
+    resolveSessions()
+    await act(async () => pending)
   })
 })

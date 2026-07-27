@@ -144,6 +144,7 @@ export function TaskInputBar({
   }, [taskId, input, attachments, sending, selectedStage, onSend, clearDraft])
 
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
+  const closeAgentSheet = useCallback(() => setMentionPickerOpen(false), [])
   const handleMentionPick = useCallback(
     (agentId: string) => {
       editorRef.current?.insertMention(agentId)
@@ -305,7 +306,7 @@ export function TaskInputBar({
           open={mentionPickerOpen}
           task={task}
           agents={agents}
-          onClose={() => setMentionPickerOpen(false)}
+          onClose={closeAgentSheet}
           onAfterClose={restoreEditorFocus}
           onMention={handleMentionPick}
           onAssignRole={onAssignTaskRole}

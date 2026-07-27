@@ -39,6 +39,37 @@ afterEach(() => {
 })
 
 describe('task-store agent management actions', () => {
+  it('does not call updateAgents when the latest Task already has the requested role', async () => {
+    useTaskStore.setState({
+      tasks: {
+        'task-1': {
+          ...taskResponse(),
+          repoId: 'repo-1',
+          agentIds: ['alpha', 'beta'],
+          pausedAgentIds: [],
+          executorAgentId: 'alpha',
+          reviewerAgentId: 'beta',
+          parentId: null,
+          relatedIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+          closedAt: null,
+          isRecurring: false,
+          recurrenceRule: null,
+          dtstart: null,
+          nextRunAt: null,
+          lastTriggeredAt: null,
+          recurringAgentIds: [],
+        },
+      },
+    })
+
+    await useTaskStore.getState().assignTaskRole('task-1', 'executor', 'alpha')
+    await useTaskStore.getState().assignTaskRole('task-1', 'reviewer', 'beta')
+
+    expect(updateAgents).not.toHaveBeenCalled()
+  })
+
   it('assignTaskRole sends one canonical assign_role change', async () => {
     useTaskStore.setState({
       tasks: {

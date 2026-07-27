@@ -1,5 +1,5 @@
 import { ClipboardCheck, Hammer, Loader2, Pause, Play } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer.js'
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils.js'
@@ -22,7 +22,29 @@ interface TaskAgentSheetProps {
   onResume: (agentId: string) => Promise<void> | void
 }
 
-export function TaskAgentSheet({
+function sameIds(left: string[], right: string[]) {
+  return left.length === right.length && left.every((id, index) => id === right[index])
+}
+
+function taskAgentSheetPropsEqual(previous: TaskAgentSheetProps, next: TaskAgentSheetProps) {
+  return (
+    previous.open === next.open &&
+    previous.agents === next.agents &&
+    previous.task.status === next.task.status &&
+    sameIds(previous.task.agentIds, next.task.agentIds) &&
+    sameIds(previous.task.pausedAgentIds, next.task.pausedAgentIds) &&
+    previous.task.executorAgentId === next.task.executorAgentId &&
+    previous.task.reviewerAgentId === next.task.reviewerAgentId &&
+    previous.onClose === next.onClose &&
+    previous.onAfterClose === next.onAfterClose &&
+    previous.onMention === next.onMention &&
+    previous.onAssignRole === next.onAssignRole &&
+    previous.onPause === next.onPause &&
+    previous.onResume === next.onResume
+  )
+}
+
+export const TaskAgentSheet = memo(function TaskAgentSheet({
   open,
   task,
   agents,
@@ -38,6 +60,7 @@ export function TaskAgentSheet({
     reviewer: null,
     status: null,
   })
+  const pendingActionsRef = useRef(pendingActions)
   const members = useMemo(() => new Set([...task.agentIds, ...task.pausedAgentIds]), [task])
   const orderedAgents = useMemo(
     () => [
@@ -52,12 +75,18 @@ export function TaskAgentSheet({
   }, [open, task.status, onClose])
 
   const run = async (kind: ActionKind, key: string, action: () => Promise<void> | void) => {
-    if (pendingActions[kind]) return
-    setPendingActions((current) => ({ ...current, [kind]: key }))
+    if (pendingActionsRef.current[kind]) return
+    const pending = { ...pendingActionsRef.current, [kind]: key }
+    pendingActionsRef.current = pending
+    setPendingActions(pending)
     try {
       await action()
     } finally {
-      setPendingActions((current) => ({ ...current, [kind]: null }))
+      setPendingActions((current) => {
+        const next = { ...current, [kind]: null }
+        pendingActionsRef.current = next
+        return next
+      })
     }
   }
 
@@ -77,6 +106,11 @@ export function TaskAgentSheet({
             const paused = task.pausedAgentIds.includes(agent.id)
             const executor = task.executorAgentId === agent.id
             const reviewer = task.reviewerAgentId === agent.id
+            const pendingStatus = pendingActions.status?.endsWith(`:${agent.id}`)
+              ? pendingActions.status.split(':')[0]
+              : null
+            const displayedPaused =
+              pendingStatus === 'pause' ? false : pendingStatus === 'resume' ? true : paused
             return (
               <div
                 key={agent.id}
@@ -104,7 +138,7 @@ export function TaskAgentSheet({
                       type="button"
                       aria-label={`设 ${agent.id} 为执行者`}
                       aria-pressed={executor}
-                      disabled={pendingActions.executor !== null}
+                      aria-disabled={pendingActions.executor !== null}
                       onClick={() => {
                         if (executor) return
                         void run('executor', `executor:${agent.id}`, () =>
@@ -112,7 +146,7 @@ export function TaskAgentSheet({
                         )
                       }}
                       className={cn(
-                        'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
+                        'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
                         executor ? 'text-green-600' : 'text-slate-400',
                       )}
                     >
@@ -127,7 +161,7 @@ export function TaskAgentSheet({
                       type="button"
                       aria-label={`设 ${agent.id} 为审查者`}
                       aria-pressed={reviewer}
-                      disabled={pendingActions.reviewer !== null}
+                      aria-disabled={pendingActions.reviewer !== null}
                       onClick={() => {
                         if (reviewer) return
                         void run('reviewer', `reviewer:${agent.id}`, () =>
@@ -135,7 +169,7 @@ export function TaskAgentSheet({
                         )
                       }}
                       className={cn(
-                        'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center disabled:opacity-50',
+                        'min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
                         reviewer ? 'text-blue-600' : 'text-slate-400',
                       )}
                     >
@@ -148,23 +182,23 @@ export function TaskAgentSheet({
                     </button>
                     <button
                       type="button"
-                      aria-label={paused ? `恢复 ${agent.id}` : `待命 ${agent.id}`}
-                      disabled={pendingActions.status !== null}
+                      aria-label={displayedPaused ? `恢复 ${agent.id}` : `待命 ${agent.id}`}
+                      aria-disabled={pendingActions.status !== null}
                       onClick={() =>
-                        run('status', `status:${agent.id}`, () =>
+                        run('status', `${paused ? 'resume' : 'pause'}:${agent.id}`, () =>
                           paused ? onResume(agent.id) : onPause(agent.id),
                         )
                       }
-                      className="min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center disabled:opacity-50"
+                      className="min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center"
                     >
-                      {pendingActions.status === `status:${agent.id}` ? (
+                      {pendingStatus ? (
                         <Loader2 size={16} className="animate-spin" />
-                      ) : paused ? (
+                      ) : displayedPaused ? (
                         <Play size={16} />
                       ) : (
                         <Pause size={16} />
                       )}
-                      {paused ? '恢复' : '待命'}
+                      {displayedPaused ? '恢复' : '待命'}
                     </button>
                   </>
                 )}
@@ -175,4 +209,4 @@ export function TaskAgentSheet({
       </DrawerContent>
     </Drawer>
   )
-}
+}, taskAgentSheetPropsEqual)
