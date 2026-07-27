@@ -168,6 +168,23 @@ describe('TaskDetail initial scroll', () => {
     expect(virtuoso.scrollToIndex).toHaveBeenLastCalledWith({ index: 'LAST', align: 'end' })
   })
 
+  it('positions A again after visiting a task with no display items', async () => {
+    taskStore.tasks = { a: createTask('a'), b: createTask('b') }
+    taskStore.eventLogs = {
+      a: [createComment('a', 1)],
+      b: [],
+    }
+
+    render(<TaskDetailRoute />)
+    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(document.querySelector('button:nth-of-type(2)')!)
+    expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(document.querySelector('button:nth-of-type(1)')!)
+    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(2))
+  })
+
   it('waits for the current task event cache instead of a cached description', async () => {
     taskStore.tasks = { a: createTask('a', 'already cached description') }
 

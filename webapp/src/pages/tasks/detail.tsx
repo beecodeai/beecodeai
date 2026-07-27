@@ -55,8 +55,9 @@ export function TaskDetail() {
   // 用于替代 followOutput：避免展开最后一条评论 / Agent 回复 / 图片加载触发自动贴底。
   const scrollAfterLocalSendRef = useRef(false)
   const prevDisplayLenRef = useRef(0)
-  // 同一 Task 内不因后续事件重复抢占用户阅读位置；切换到另一任务时允许重新定位。
-  const initiallyScrolledTaskIdRef = useRef<string | undefined>(undefined)
+  // 同一任务访问中不因后续事件重复抢占用户阅读位置。
+  const hasInitiallyScrolledRef = useRef(false)
+  const currentScrollVisitTaskIdRef = useRef(id)
 
   const task = tasks[id ?? '']
 
@@ -126,13 +127,13 @@ export function TaskDetail() {
   // eventLogs 的 key 存在才表示 loadTask 的事件请求完成；description 已缓存时不能提前定位。
   const hasData = displayItems.length > 0
   useEffect(() => {
-    if (
-      hasData &&
-      eventsLoaded &&
-      initiallyScrolledTaskIdRef.current !== id &&
-      virtuosoRef.current
-    ) {
-      initiallyScrolledTaskIdRef.current = id
+    // 每次路由任务变化都是一次独立访问，即使中间任务没有展示项也要重置定位状态。
+    if (currentScrollVisitTaskIdRef.current !== id) {
+      currentScrollVisitTaskIdRef.current = id
+      hasInitiallyScrolledRef.current = false
+    }
+    if (hasData && eventsLoaded && !hasInitiallyScrolledRef.current && virtuosoRef.current) {
+      hasInitiallyScrolledRef.current = true
       virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end' })
     }
   }, [hasData, id, eventsLoaded])
