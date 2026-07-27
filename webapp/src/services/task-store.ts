@@ -10,9 +10,9 @@
  * - 前端状态机实时处理所有事件
  * - 支持增量同步
  */
-import { create } from 'zustand'
+import { create, type StoreApi } from 'zustand'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
-import type { CreateTaskParams } from '@/lib/schemas/tasks-rest.js'
+import type { CreateTaskParams, TaskResponse } from '@/lib/schemas/tasks-rest.js'
 import { getClient } from '@/services/agent-client.js'
 import { subscribeAndLoadEvents, unsubscribeAndCleanupTask } from '@/services/app-init.js'
 import { loadLastRead } from '@/services/task-last-read.js'
@@ -27,6 +27,36 @@ export type { GroupedTasks, TaskStore } from '@/services/task-store-types.js'
 // ---------------------------------------------------------------------------
 // Store 实现
 // ---------------------------------------------------------------------------
+
+function applyTaskResponseIfFresh(
+  set: StoreApi<TaskState & TaskActions>['setState'],
+  id: string,
+  response: TaskResponse,
+) {
+  const config = fromApi(response)
+  set((state) => {
+    const currentEventId = state.tasks[id]?.lastEventId ?? -1
+    const responseEventId = config.lastEventId ?? -1
+    if (currentEventId > responseEventId) return state
+    return { tasks: { ...state.tasks, [id]: config } }
+  })
+}
+
+const taskMutationQueues = new Map<string, Promise<void>>()
+
+function enqueueTaskMutation<T>(taskId: string, operation: () => Promise<T>): Promise<T> {
+  const previous = taskMutationQueues.get(taskId) ?? Promise.resolve()
+  const current = previous.catch(() => undefined).then(operation)
+  const settled = current.then(
+    () => undefined,
+    () => undefined,
+  )
+  taskMutationQueues.set(taskId, settled)
+  void settled.finally(() => {
+    if (taskMutationQueues.get(taskId) === settled) taskMutationQueues.delete(taskId)
+  })
+  return current
+}
 
 export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   tasks: {},
@@ -265,5 +295,47 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     })
     const config = fromApi(res)
     set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
+  },
+
+  assignTaskRole: async (id, role, agentId) => {
+    return enqueueTaskMutation(id, async () => {
+      const client = getClient()
+      if (!client) throw new Error('未连接 daemon')
+      const res = await client.task.updateAgents({
+        id,
+        changes: [{ action: 'assign_role', role, to_agent_id: agentId }],
+        author_id: 'boss',
+        author_type: 'human',
+      })
+      applyTaskResponseIfFresh(set, id, res)
+    })
+  },
+
+  pauseTaskAgent: async (id, agentId) => {
+    return enqueueTaskMutation(id, async () => {
+      const client = getClient()
+      if (!client) throw new Error('未连接 daemon')
+      const res = await client.task.updateAgents({
+        id,
+        changes: [{ action: 'pause_agent', agent_id: agentId }],
+        author_id: 'boss',
+        author_type: 'human',
+      })
+      applyTaskResponseIfFresh(set, id, res)
+    })
+  },
+
+  resumeTaskAgent: async (id, agentId) => {
+    return enqueueTaskMutation(id, async () => {
+      const client = getClient()
+      if (!client) throw new Error('未连接 daemon')
+      const res = await client.task.updateAgents({
+        id,
+        changes: [{ action: 'resume_agent', agent_id: agentId }],
+        author_id: 'boss',
+        author_type: 'human',
+      })
+      applyTaskResponseIfFresh(set, id, res)
+    })
   },
 }))

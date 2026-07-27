@@ -3,7 +3,7 @@
  *
  * 从 task-store.ts 拆分，保持主文件低于 300 行。
  */
-import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
+import type { TaskConfig, TaskEvent, TaskRole } from '@/lib/schemas/task-events.js'
 import type { TaskResponse } from '@/lib/schemas/tasks-rest.js'
 
 // ---------------------------------------------------------------------------
@@ -89,6 +89,9 @@ export interface TaskActions {
   closeTask: (id: string, permanent?: boolean) => Promise<void>
   reopenTask: (id: string) => Promise<void>
   updateAgents: (id: string, add?: string[], pause?: string[], remove?: string[]) => Promise<void>
+  assignTaskRole: (id: string, role: TaskRole, agentId: string) => Promise<void>
+  pauseTaskAgent: (id: string, agentId: string) => Promise<void>
+  resumeTaskAgent: (id: string, agentId: string) => Promise<void>
   markAsRead: (taskId: string) => void
   isUnread: (taskId: string) => boolean
   getGroupedTasks: (

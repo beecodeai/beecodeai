@@ -214,6 +214,16 @@ function applyAgentChanges(
       if (pausedIndex !== -1) pausedAgentIds.splice(pausedIndex, 1)
     }
     if (change.action === 'assign_role') {
+      const currentRoleAgentId = change.role === 'executor' ? executorAgentId : reviewerAgentId
+      if (currentRoleAgentId !== change.from_agent_id) {
+        throw new Error(`assign_role from_agent_id mismatch: ${change.role}`)
+      }
+      if (
+        change.to_agent_id !== null &&
+        ![...agentIds, ...pausedAgentIds].includes(change.to_agent_id)
+      ) {
+        throw new Error(`assign_role target is not a member: ${change.role}`)
+      }
       if (change.role === 'executor') executorAgentId = change.to_agent_id
       else reviewerAgentId = change.to_agent_id
     }

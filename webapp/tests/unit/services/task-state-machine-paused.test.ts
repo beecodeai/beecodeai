@@ -242,4 +242,29 @@ describe('task-state-machine: canonical changes 完整性', () => {
     expect(task.executorAgentId).toBe('alpha')
     expect(task.reviewerAgentId).toBe('beta')
   })
+
+  it('职责 change 的 from_agent_id 不匹配时不得改写职责', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      agentIds: ['alpha', 'beta'],
+      executorAgentId: 'alpha',
+      reviewerAgentId: 'beta',
+    }
+    const event: TaskEvent = {
+      ...baseEvent,
+      type: 'agents_updated',
+      changes: [
+        {
+          action: 'assign_role',
+          role: 'executor',
+          from_agent_id: 'wrong-agent',
+          to_agent_id: 'beta',
+        },
+      ],
+    }
+
+    expect(() => applyEvent(event, task)).toThrow('assign_role from_agent_id mismatch: executor')
+    expect(task.executorAgentId).toBe('alpha')
+    expect(task.reviewerAgentId).toBe('beta')
+  })
 })
