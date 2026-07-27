@@ -101,7 +101,9 @@ export function formatCommentCreateResult(obj: Record<string, unknown>): void {
       `${'阶段'.padEnd(labelWidth + 2)}${String(obj.old_stage ?? '(无)')} → ${String(obj.new_stage ?? '(无)')}`,
     )
   }
-  console.log('评论已发出，不代表工作完成；还有未完成的工作且无需等待回复或确认时，继续下一步。')
+  console.log(
+    '提示：评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。',
+  )
 }
 
 /**

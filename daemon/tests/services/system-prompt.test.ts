@@ -50,8 +50,8 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('异步通知工具')
       expect(result).toContain('不是同步对话、等待机制或 turn 结束信号')
-      expect(result).toContain('当前工作未完成且无真实阻塞时立即继续')
-      expect(result).toContain('需要确认时仍照常等待')
+      expect(result).toContain('当前工作未完成且无真实阻塞时立即继续执行')
+      expect(result).toContain('只在必要确认时等待')
     })
   })
 
@@ -423,7 +423,7 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
 
       expect(result).toContain('直接阅读已投递的事件了解指令和分工')
-      expect(result).toContain('不要调用 `task events` 或 `comment list` 重复查询')
+      expect(result).toContain('无需调用 `task events` 或 `comment list` 重复查询')
       expect(result).not.toContain('先查看他们的评论了解各自分工')
     })
   })
