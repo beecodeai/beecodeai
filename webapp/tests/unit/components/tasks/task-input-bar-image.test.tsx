@@ -463,7 +463,7 @@ describe('TaskInputBar — 回归测试', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '阶段' }))
     fireEvent.click(screen.getByRole('button', { name: 'reviewing' }))
-    fireEvent.click(screen.getByTitle('发送'))
+    fireEvent.click(screen.getByTitle(SEND_TITLE))
 
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith(

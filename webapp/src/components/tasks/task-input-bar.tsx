@@ -124,8 +124,8 @@ export function TaskInputBar({
 
   const handleSend = useCallback(async () => {
     const text = input.trim()
-    if (!text && attachments.length === 0) return false
-    if (sending || isUploadingRef.current) return false
+    if (!text && attachments.length === 0) return
+    if (sending || isUploadingRef.current) return
 
     const attachmentMd = getAttachmentMarkdown(
       attachments.map((att) => ({
@@ -140,9 +140,7 @@ export function TaskInputBar({
     if (await onSend(content, selectedStage ?? undefined)) {
       clearDraft(taskId)
       setSelectedStage(null)
-      return true
     }
-    return false
   }, [taskId, input, attachments, sending, selectedStage, onSend, clearDraft])
 
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])

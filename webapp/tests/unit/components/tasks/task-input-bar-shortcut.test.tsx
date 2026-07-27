@@ -15,7 +15,7 @@ vi.mock('@/services/agent-client.js', () => ({
 
 const PROPS = {
   taskId: 'shortcut-task',
-  onSend: vi.fn(),
+  onSend: vi.fn().mockResolvedValue(true),
   onCloseTask: vi.fn(),
   onReopenTask: vi.fn(),
   sending: false,
@@ -66,6 +66,7 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
     let htmlAtSend = ''
     const onSend = vi.fn(() => {
       htmlAtSend = editorElement().innerHTML
+      return Promise.resolve(true)
     })
     render(<TaskInputBar {...PROPS} onSend={onSend} />)
 
@@ -88,7 +89,7 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
 
   it('发送中时 Ctrl+Enter 静默消费且不插入 HardBreak', () => {
     useTaskDraftStore.setState({ drafts: { 'shortcut-task': { text: 'hello', attachments: [] } } })
-    const onSend = vi.fn()
+    const onSend = vi.fn().mockResolvedValue(true)
     render(<TaskInputBar {...PROPS} onSend={onSend} sending />)
 
     pressCtrlEnter()
@@ -111,7 +112,7 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
 
   it('IME 组合输入时 Ctrl+Enter 静默消费且不插入 HardBreak', () => {
     useTaskDraftStore.setState({ drafts: { 'shortcut-task': { text: 'hello', attachments: [] } } })
-    const onSend = vi.fn()
+    const onSend = vi.fn().mockResolvedValue(true)
     render(<TaskInputBar {...PROPS} onSend={onSend} />)
 
     const event = pressCtrlEnter({ isComposing: true })
