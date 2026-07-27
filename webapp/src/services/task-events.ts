@@ -34,9 +34,17 @@ export function handleTaskEvent(event: Record<string, unknown>): void {
     return
   }
 
-  // 直接转发给 taskStore 状态机投影（同时追加到 eventLogs）
-  // taskStore.applyEvent 内部对未知 task 会静默跳过（不在 store 中）
-  useTaskStore.getState().applyEvent(event as unknown as TaskEvent)
+  // 投影失败不能把损坏事件当作已消费：保留当前 Task、显式记录错误、
+  // 刷新 daemon 快照，且不推进订阅游标，让重连能够重新取得该事件。
+  try {
+    useTaskStore.getState().applyEvent(event as unknown as TaskEvent)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(`[TaskEvents] failed to project event for ${taskId}:`, error)
+    useTaskStore.setState({ error: `Task 事件投影失败：${message}`, errorDetail: message })
+    void useTaskStore.getState().loadTask(taskId)
+    return
+  }
 
   // 更新 registry 中的 lastEventId 游标（只增不减），用于断联恢复时增量重放
   const eventId = event.id
