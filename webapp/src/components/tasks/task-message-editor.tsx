@@ -28,6 +28,22 @@ export interface TaskMessageEditorRef {
   insertMention: (agentId: string) => void
 }
 
+interface UploadingAttachment {
+  id: number
+  name: string
+  previewData: string
+  type: 'image' | 'file'
+}
+
+function readImagePreview(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => resolve('')
+    reader.readAsDataURL(file)
+  })
+}
+
 export interface TaskMessageEditorProps {
   /** Editor text content */
   text: string
@@ -74,11 +90,13 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const fileInputRef = useRef<HTMLInputElement>(null)
     const editorRef = useRef<MentionEditorRef>(null)
     const attachmentsRef = useRef(attachments)
+    const nextUploadIdRef = useRef(0)
 
     // Keep ref in sync
     attachmentsRef.current = attachments
 
     const [uploading, setUploading] = useState(false)
+    const [uploadingAttachments, setUploadingAttachments] = useState<UploadingAttachment[]>([])
 
     // Wrap setUploading to also notify parent
     const setUploadingState = useCallback(
@@ -127,50 +145,79 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     // ── Upload ──
 
-    const uploadFiles = useCallback(async (files: File[]): Promise<TaskDraftAttachment[]> => {
-      const client = getClient()
-      if (!client) {
-        toast.error('上传服务未就绪，请稍后重试')
-        return []
-      }
-
-      const newAttachments: TaskDraftAttachment[] = []
-      const failedNames: string[] = []
-      for (const file of files) {
-        try {
-          const result = await client.upload.upload(file)
-
-          const isImage = file.type.startsWith('image/')
-          const previewData = isImage
-            ? await new Promise<string>((resolve) => {
-                const reader = new FileReader()
-                reader.onload = () => resolve(reader.result as string)
-                reader.readAsDataURL(file)
-              })
-            : ''
-
-          newAttachments.push({
-            path: result.path,
-            name: file.name,
-            previewData,
-            type: isImage ? 'image' : 'file',
-          })
-        } catch (err) {
-          console.error('[TaskMessageEditor] Upload failed:', err)
-          failedNames.push(file.name)
+    const uploadFiles = useCallback(
+      async (files: File[]) => {
+        const client = getClient()
+        if (!client) {
+          toast.error('上传服务未就绪，请稍后重试')
+          return
         }
-      }
 
-      if (failedNames.length > 0) {
-        toast.error(
-          failedNames.length === 1
-            ? `${failedNames[0]} 上传失败`
-            : `${failedNames.length} 个文件上传失败`,
+        const pendingAttachments = files.map((file) => ({
+          id: nextUploadIdRef.current++,
+          name: file.name,
+          previewData: '',
+          type: file.type.startsWith('image/') ? ('image' as const) : ('file' as const),
+        }))
+        const baseAttachments = attachmentsRef.current
+        const completedAttachments: TaskDraftAttachment[] = []
+        const failedNames: string[] = []
+
+        setUploadingAttachments(pendingAttachments)
+        setUploadingState(true)
+
+        await Promise.all(
+          files.map(async (file, index) => {
+            const pendingAttachment = pendingAttachments[index]
+            const previewData =
+              pendingAttachment.type === 'image'
+                ? readImagePreview(file).then((preview) => {
+                    setUploadingAttachments((current) =>
+                      current.map((attachment) =>
+                        attachment.id === pendingAttachment.id
+                          ? { ...attachment, previewData: preview }
+                          : attachment,
+                      ),
+                    )
+                    return preview
+                  })
+                : Promise.resolve('')
+            try {
+              const [result, resolvedPreviewData] = await Promise.all([
+                client.upload.upload(file),
+                previewData,
+              ])
+              completedAttachments.push({
+                path: result.path,
+                name: file.name,
+                previewData: resolvedPreviewData,
+                type: pendingAttachment.type,
+              })
+              onAttachmentsChange([...baseAttachments, ...completedAttachments])
+              setUploadingAttachments((current) =>
+                current.filter((attachment) => attachment.id !== pendingAttachment.id),
+              )
+            } catch (err) {
+              console.error('[TaskMessageEditor] Upload failed:', err)
+              failedNames.push(file.name)
+              setUploadingAttachments((current) =>
+                current.filter((attachment) => attachment.id !== pendingAttachment.id),
+              )
+            }
+          }),
         )
-      }
 
-      return newAttachments
-    }, [])
+        if (failedNames.length > 0) {
+          toast.error(
+            failedNames.length === 1
+              ? `${failedNames[0]} 上传失败`
+              : `${failedNames.length} 个文件上传失败`,
+          )
+        }
+        setUploadingState(false)
+      },
+      [onAttachmentsChange, setUploadingState],
+    )
 
     const handlePickImage = useCallback(() => {
       imageInputRef.current?.click()
@@ -183,43 +230,33 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const handleImageChange = useCallback(
       async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files
-        if (!files || files.length === 0) return
+        if (disabled || uploading || !files || files.length === 0) return
 
-        setUploadingState(true)
         try {
-          const newAttachments = await uploadFiles(Array.from(files))
-          if (newAttachments.length > 0) {
-            onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
-          }
+          await uploadFiles(Array.from(files))
         } finally {
-          setUploadingState(false)
           if (imageInputRef.current) {
             imageInputRef.current.value = ''
           }
         }
       },
-      [uploadFiles, onAttachmentsChange, setUploadingState],
+      [disabled, uploading, uploadFiles],
     )
 
     const handleFileChange = useCallback(
       async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files
-        if (!files || files.length === 0) return
+        if (disabled || uploading || !files || files.length === 0) return
 
-        setUploadingState(true)
         try {
-          const newAttachments = await uploadFiles(Array.from(files))
-          if (newAttachments.length > 0) {
-            onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
-          }
+          await uploadFiles(Array.from(files))
         } finally {
-          setUploadingState(false)
           if (fileInputRef.current) {
             fileInputRef.current.value = ''
           }
         }
       },
-      [uploadFiles, onAttachmentsChange, setUploadingState],
+      [disabled, uploading, uploadFiles],
     )
 
     const handleRemoveAttachment = useCallback(
@@ -249,17 +286,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         if (imageFiles.length === 0) return
 
         e.preventDefault()
-        setUploadingState(true)
-        try {
-          const newAttachments = await uploadFiles(imageFiles)
-          if (newAttachments.length > 0) {
-            onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
-          }
-        } finally {
-          setUploadingState(false)
-        }
+        await uploadFiles(imageFiles)
       },
-      [disabled, uploading, uploadFiles, onAttachmentsChange, setUploadingState],
+      [disabled, uploading, uploadFiles],
     )
 
     // ── Drag & Drop ──
@@ -303,17 +332,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         const files = e.dataTransfer?.files
         if (!files || files.length === 0) return
 
-        setUploadingState(true)
-        try {
-          const newAttachments = await uploadFiles(Array.from(files))
-          if (newAttachments.length > 0) {
-            onAttachmentsChange([...attachmentsRef.current, ...newAttachments])
-          }
-        } finally {
-          setUploadingState(false)
-        }
+        await uploadFiles(Array.from(files))
       },
-      [disabled, uploading, uploadFiles, onAttachmentsChange, setUploadingState],
+      [disabled, uploading, uploadFiles],
     )
 
     // ── Credential Picker ──
@@ -350,7 +371,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     // ── Rendering ──
 
-    const hasAttachments = attachments.length > 0
+    const hasAttachments = attachments.length > 0 || uploadingAttachments.length > 0
     const actionDisabled = disabled || uploading
 
     return (
@@ -426,6 +447,39 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   >
                     <X size={10} />
                   </button>
+                </div>
+              ),
+            )}
+            {uploadingAttachments.map((att) =>
+              att.type === 'image' ? (
+                <div key={att.id} className="relative shrink-0">
+                  {att.previewData ? (
+                    <img
+                      src={att.previewData}
+                      alt={att.name}
+                      className="w-16 h-16 object-cover rounded-xl border border-[#F0F0F0]"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-xl border border-[#F0F0F0] bg-[#F8F8F8]" />
+                  )}
+                  <div className="absolute inset-0 rounded-xl bg-black/35 flex items-center justify-center">
+                    <Loader2 size={20} className="text-white animate-spin" />
+                  </div>
+                </div>
+              ) : (
+                <div key={att.id} className="relative shrink-0">
+                  <div className="w-16 h-16 rounded-xl border border-[#F0F0F0] bg-[#F8F8F8] flex flex-col items-center justify-center gap-0.5 overflow-hidden">
+                    {(() => {
+                      const Icon = getFileIcon(att.name)
+                      return <Icon size={22} className="text-[#999]" />
+                    })()}
+                    <span className="text-[10px] text-[#666] leading-tight px-1 text-center truncate w-full">
+                      {truncateName(att.name)}
+                    </span>
+                  </div>
+                  <div className="absolute inset-0 rounded-xl bg-black/20 flex items-center justify-center">
+                    <Loader2 size={20} className="text-white animate-spin" />
+                  </div>
                 </div>
               ),
             )}
