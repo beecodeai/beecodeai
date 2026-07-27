@@ -55,6 +55,9 @@ export function TaskDetail() {
   // 用于替代 followOutput：避免展开最后一条评论 / Agent 回复 / 图片加载触发自动贴底。
   const scrollAfterLocalSendRef = useRef(false)
   const prevDisplayLenRef = useRef(0)
+  // 同一任务访问中不因后续事件重复抢占用户阅读位置。
+  const hasInitiallyScrolledRef = useRef(false)
+  const currentScrollVisitTaskIdRef = useRef(id)
 
   const task = tasks[id ?? '']
 
@@ -91,7 +94,9 @@ export function TaskDetail() {
   }, [task?.lastEventId, id, markAsRead])
 
   // 事件数据
-  const allEvents = useMemo(() => eventLogs[id ?? ''] ?? [], [eventLogs, id])
+  const eventsForTask = eventLogs[id ?? '']
+  const eventsLoaded = id !== undefined && Object.hasOwn(eventLogs, id)
+  const allEvents = useMemo(() => eventsForTask ?? [], [eventsForTask])
   const displayItems = useMemo<DisplayItem[]>(() => {
     const events = allEvents.filter((e) => e.type !== 'task_created')
     if (task?.description) {
@@ -116,13 +121,22 @@ export function TaskDetail() {
     })
   }, [displayItems])
 
-  // 数据首次加载完成后滚到底部
+  // 当前路由任务的事件加载完成且有展示内容后滚到底部。
+  // TaskDetail 在 /tasks/:id 之间跳转时会复用，不能只依赖 hasData：
+  // 已缓存任务之间切换时 hasData 会持续为 true，仍需为每次访问重新定位。
+  // eventLogs 的 key 存在才表示 loadTask 的事件请求完成；description 已缓存时不能提前定位。
   const hasData = displayItems.length > 0
   useEffect(() => {
-    if (hasData && virtuosoRef.current) {
+    // 每次路由任务变化都是一次独立访问，即使中间任务没有展示项也要重置定位状态。
+    if (currentScrollVisitTaskIdRef.current !== id) {
+      currentScrollVisitTaskIdRef.current = id
+      hasInitiallyScrolledRef.current = false
+    }
+    if (hasData && eventsLoaded && !hasInitiallyScrolledRef.current && virtuosoRef.current) {
+      hasInitiallyScrolledRef.current = true
       virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end' })
     }
-  }, [hasData])
+  }, [hasData, id, eventsLoaded])
 
   // 用户自己发送评论：乐观事件插入后只滚动到底一次。
   // 不依赖 followOutput，因此展开评论/新消息到达/图片加载都不会抢滚动位置。
