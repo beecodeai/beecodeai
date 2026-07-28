@@ -102,12 +102,12 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
       if (cleanupError !== undefined) {
         throw new AggregateError(
           [error, cleanupError],
-          `Pi Worker setup failed for session ${sessionId}; cleanup also failed`,
+          `runtime Worker setup failed for session ${sessionId}; cleanup also failed`,
         )
       }
       throw error
     }
-    if (!worker) throw new Error(`Pi Worker setup returned no session for ${sessionId}`)
+    if (!worker) throw new Error(`runtime Worker setup returned no session for ${sessionId}`)
     startDriver(registry, sessionId, agentId, turnQueue, firstPromptContext, worker.handle, false)
     return
   }

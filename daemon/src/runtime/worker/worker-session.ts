@@ -130,7 +130,7 @@ export class WorkerSession {
           content: JSON.stringify({
             type: 'session-terminal',
             reason: 'dead',
-            code: 'PI_WORKER_EVENT_STREAM_FAILED',
+            code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
             message,
             cause: JSON.parse(serializeRawForStore(error)),
           }),
@@ -144,7 +144,7 @@ export class WorkerSession {
             refSeq: null,
             content: JSON.stringify({
               reason: 'dead',
-              code: 'PI_WORKER_EVENT_STREAM_FAILED',
+              code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
               message,
             }),
             createdAt: timestamp,

@@ -7,7 +7,7 @@ import { type AgentContext, buildSystemPrompt } from '../../services/system-prom
 import { taskSessionsDir } from '../../services/task-paths'
 import type { SessionRegistry } from '../../session/registry'
 import { piSessionDir, resolvePiModel } from '../pi/config'
-import { PiWorkerSupervisor } from './pi-worker-supervisor'
+import { RuntimeWorkerSupervisor } from './pi-worker-supervisor'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
 import { type WorkerControlPath, WorkerHttpClient } from './worker-http-client'
 import type { WorkerStartConfig } from './worker-protocol'
@@ -62,7 +62,7 @@ export async function createRuntimeWorkerSession(
     runtimeType === 'pi'
       ? createPiStartConfig(options, messageStorePath)
       : createKimiStartConfig(options, messageStorePath)
-  const supervisor = new PiWorkerSupervisor({
+  const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
       runtimeWorkerRegistry.unregister(sessionId)
@@ -118,7 +118,7 @@ export async function createRuntimeWorkerSession(
       )
     }
     const activeClient = client
-    if (!activeClient) throw new Error('Pi worker became ready without an HTTP client')
+    if (!activeClient) throw new Error('runtime Worker became ready without an HTTP client')
     const request = async (path: WorkerControlPath, body?: unknown): Promise<unknown> => {
       if (path !== '/close') {
         return activeClient.request(path, body, supervisor.controlSignal)

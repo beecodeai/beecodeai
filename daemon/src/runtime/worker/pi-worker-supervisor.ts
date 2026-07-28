@@ -8,7 +8,7 @@ export interface WorkerChild {
   once(event: 'error', listener: (error: Error) => void): this
 }
 
-export interface PiWorkerSupervisorOptions {
+export interface RuntimeWorkerSupervisorOptions {
   scope: Pick<RuntimeResourceScope, 'sessionId' | 'attachPid' | 'waitUntilEmpty' | 'kill' | 'close'>
   spawn(): WorkerChild
   onUnexpectedExit?(error: Error): void | Promise<void>
@@ -21,12 +21,12 @@ export interface PiWorkerSupervisorOptions {
 }
 
 /**
- * Owns the bootstrap process boundary for one Pi Worker.
+ * Owns the bootstrap process boundary for one managed runtime Worker.
  *
  * A worker may not execute Pi code until this class has attached its root PID to
  * the session scope. Any failure before that boundary is fail-closed.
  */
-export class PiWorkerSupervisor {
+export class RuntimeWorkerSupervisor {
   private child: WorkerChild | undefined
   private readyPort: number | undefined
   private readonly readyPromise: Promise<number>
@@ -49,7 +49,7 @@ export class PiWorkerSupervisor {
   private unexpectedExitPromise: Promise<void> | undefined
   private pendingCommittedThrough = 0
 
-  constructor(private readonly options: PiWorkerSupervisorOptions) {
+  constructor(private readonly options: RuntimeWorkerSupervisorOptions) {
     this.readyTimeoutMs = options.readyTimeoutMs ?? 10_000
     this.reapTimeoutMs = options.reapTimeoutMs ?? 2_000
     this.closeGraceMs = options.closeGraceMs ?? 2_000
@@ -112,7 +112,9 @@ export class PiWorkerSupervisor {
     )
     const result = await onStart(port)
     if (this.exited && !allowExitedResult(result)) {
-      throw new Error(`Pi worker exited while starting session ${this.options.scope.sessionId}`)
+      throw new Error(
+        `runtime Worker exited while starting session ${this.options.scope.sessionId}`,
+      )
     }
     if (!this.exited) this.started = true
     return result
@@ -122,7 +124,8 @@ export class PiWorkerSupervisor {
   async activate(): Promise<void> {
     if (!this.started) {
       throw (
-        this.exitError ?? new Error(`Pi worker was not started for ${this.options.scope.sessionId}`)
+        this.exitError ??
+        new Error(`runtime Worker was not started for ${this.options.scope.sessionId}`)
       )
     }
     this.active = true
@@ -157,7 +160,7 @@ export class PiWorkerSupervisor {
       child.once('error', (error) => {
         settleExit(
           new Error(
-            `Pi worker process error for session ${this.options.scope.sessionId}: ${error.message}`,
+            `runtime Worker process error for session ${this.options.scope.sessionId}: ${error.message}`,
             {
               cause: error,
             },
@@ -167,14 +170,16 @@ export class PiWorkerSupervisor {
       child.once('exit', (code, signal) => {
         settleExit(
           new Error(
-            `Pi worker exited for session ${this.options.scope.sessionId}: code=${code ?? 'null'} signal=${signal ?? 'null'}`,
+            `runtime Worker exited for session ${this.options.scope.sessionId}: code=${code ?? 'null'} signal=${signal ?? 'null'}`,
           ),
         )
       })
     })
     if (child.pid == null) {
       return this.fail(
-        new Error(`Pi worker spawned without a PID for session ${this.options.scope.sessionId}`),
+        new Error(
+          `runtime Worker spawned without a PID for session ${this.options.scope.sessionId}`,
+        ),
       )
     }
 
@@ -196,7 +201,7 @@ export class PiWorkerSupervisor {
   private async performShutdown<T>(closeRequest: () => Promise<T>): Promise<T> {
     this.shutdownStarted = true
     this.controlAbort.abort(
-      new Error(`Pi worker closing for session ${this.options.scope.sessionId}`),
+      new Error(`runtime Worker closing for session ${this.options.scope.sessionId}`),
     )
     const errors: unknown[] = []
     let result: T | undefined
@@ -231,7 +236,7 @@ export class PiWorkerSupervisor {
     }
 
     if (errors.length === 1) throw errors[0]
-    if (errors.length > 1) throw new AggregateError(errors, 'Pi worker shutdown failed')
+    if (errors.length > 1) throw new AggregateError(errors, 'runtime Worker shutdown failed')
     return result as T
   }
 
@@ -313,7 +318,8 @@ export class PiWorkerSupervisor {
           errors.push(error)
         }
         if (errors.length === 1) throw errors[0]
-        if (errors.length > 1) throw new AggregateError(errors, 'Pi worker scope cleanup failed')
+        if (errors.length > 1)
+          throw new AggregateError(errors, 'runtime Worker scope cleanup failed')
       })()
     }
     return this.scopeCleanupPromise
@@ -352,4 +358,10 @@ export class PiWorkerSupervisor {
       if (timer) clearTimeout(timer)
     }
   }
+}
+
+/** Compatibility exports for the already-shipped Pi path and its focused tests. */
+export {
+  RuntimeWorkerSupervisor as PiWorkerSupervisor,
+  type RuntimeWorkerSupervisorOptions as PiWorkerSupervisorOptions,
 }
