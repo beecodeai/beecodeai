@@ -43,7 +43,7 @@ const agents = [
 ]
 
 describe('TaskAgentSheet', () => {
-  it('limits the sheet to a 30–60vh viewport and scrolls only the agent list', () => {
+  it('limits the sheet to a 30–70vh viewport and scrolls only the agent list', () => {
     render(
       <TaskAgentSheet
         open
@@ -58,7 +58,7 @@ describe('TaskAgentSheet', () => {
     )
 
     const sheet = screen.getByRole('dialog')
-    expect(sheet).toHaveClass('min-h-[30vh]', 'max-h-[60vh]')
+    expect(sheet).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
 
     const agentList = screen.getByRole('button', { name: '引用 alpha' }).parentElement
       ?.parentElement

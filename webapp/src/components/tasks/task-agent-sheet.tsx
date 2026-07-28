@@ -96,7 +96,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
       onOpenChange={(next) => !next && onClose()}
       onAnimationEnd={(nextOpen) => !nextOpen && onAfterClose?.()}
     >
-      <DrawerContent className="min-h-[30vh] max-h-[60vh]" aria-describedby={undefined}>
+      <DrawerContent className="min-h-[30vh] max-h-[70vh]" aria-describedby={undefined}>
         <DrawerHeader className="pb-2">
           <DrawerTitle className="text-center">@智能体</DrawerTitle>
         </DrawerHeader>
