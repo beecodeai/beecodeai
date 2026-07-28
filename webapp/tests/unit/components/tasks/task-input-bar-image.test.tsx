@@ -177,6 +177,16 @@ const EDITOR = '[data-testid="task-message-editor-container"]'
 const SEND_TITLE = '发送（Ctrl/⌘Enter）'
 const fn = (name: string, type: string) => new File(['x'], name, { type })
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 /** 构造 clipboardData.items — 直接用数组，Array.from 原生支持 */
 function cbItems(entries: Array<{ type: string; file?: File }>) {
   return entries.map((e) => ({
@@ -373,6 +383,87 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
       drag(card, 'dragenter', dt([f]))
     })
     expect(card.querySelector('.text-primary')).toBeNull()
+  })
+})
+
+describe('TaskInputBar — 多文件上传', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useTaskDraftStore.setState({ drafts: {} })
+  })
+
+  it('选择多个文件时立即显示全部占位并并行发起上传', async () => {
+    const first = deferred<{ path: string }>()
+    const second = deferred<{ path: string }>()
+    mockUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    render(<TaskInputBar {...PROPS} />)
+    const editor = document.querySelector(EDITOR)!
+
+    await act(async () => {
+      selectFiles(editor, [fn('a.pdf', 'application/pdf'), fn('b.pdf', 'application/pdf')])
+    })
+
+    expect(mockUpload).toHaveBeenCalledTimes(2)
+    expect(editor).toHaveTextContent('a.pdf')
+    expect(editor).toHaveTextContent('b.pdf')
+    expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+  })
+
+  it('单个文件完成时立即保留成功附件，其他文件继续上传', async () => {
+    const first = deferred<{ path: string }>()
+    const second = deferred<{ path: string }>()
+    mockUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    render(<TaskInputBar {...PROPS} />)
+    const editor = document.querySelector(EDITOR)!
+
+    await act(async () => {
+      selectFiles(editor, [fn('a.pdf', 'application/pdf'), fn('b.pdf', 'application/pdf')])
+    })
+
+    await act(async () => {
+      first.resolve({ path: '20260727/a.pdf' })
+    })
+
+    await waitFor(() => {
+      expect(useTaskDraftStore.getState().drafts.t1?.attachments).toEqual([
+        expect.objectContaining({ name: 'a.pdf', path: '20260727/a.pdf' }),
+      ])
+    })
+    expect(editor).toHaveTextContent('b.pdf')
+    expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+  })
+
+  it('混合成功和失败时保留成功附件并在批次结束后恢复发送', async () => {
+    const first = deferred<{ path: string }>()
+    const second = deferred<{ path: string }>()
+    mockUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    render(<TaskInputBar {...PROPS} />)
+    const editor = document.querySelector(EDITOR)!
+
+    await act(async () => {
+      selectFiles(editor, [fn('a.pdf', 'application/pdf'), fn('b.pdf', 'application/pdf')])
+    })
+    await act(async () => {
+      first.resolve({ path: '20260727/a.pdf' })
+      second.reject(new Error('Upload failed'))
+    })
+
+    await waitFor(() => {
+      expect(useTaskDraftStore.getState().drafts.t1?.attachments).toEqual([
+        expect.objectContaining({ name: 'a.pdf', path: '20260727/a.pdf' }),
+      ])
+      expect(toast.error).toHaveBeenCalledWith('b.pdf 上传失败')
+    })
+    expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
+      false,
+    )
   })
 })
 
