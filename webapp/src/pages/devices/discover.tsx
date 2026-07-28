@@ -1,23 +1,22 @@
 import { Bluetooth, ChevronLeft, RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { CapacitorBleTransport } from '@/features/provisioning/ble/capacitor-transport'
 import type { BleTransport, NearbyDevice } from '@/features/provisioning/ble/transport'
 import { isCapacitor } from '@/utils/platform'
 
 /** Discovery shell. Transport wiring is intentionally kept outside existing daemon state. */
-export function DeviceDiscover({ transport: suppliedTransport }: { transport?: BleTransport }) {
+export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const navigate = useNavigate()
-  const defaultTransport = useMemo(() => new CapacitorBleTransport(), [])
-  const transport = suppliedTransport ?? defaultTransport
   const [devices, setDevices] = useState<NearbyDevice[]>([])
   const [isScanning, setIsScanning] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const devicesRef = useRef<NearbyDevice[]>([])
+  const scanGeneration = useRef(0)
 
   const stopScan = useCallback(async () => {
+    scanGeneration.current += 1
     if (scanTimer.current) clearTimeout(scanTimer.current)
     scanTimer.current = null
     setIsScanning(false)
@@ -61,6 +60,7 @@ export function DeviceDiscover({ transport: suppliedTransport }: { transport?: B
   }, [stopScan])
 
   const startScan = async () => {
+    const generation = ++scanGeneration.current
     setMessage(null)
     setDevices([])
     devicesRef.current = []
@@ -72,6 +72,7 @@ export function DeviceDiscover({ transport: suppliedTransport }: { transport?: B
       }
       setIsScanning(true)
       await transport.scan((device) => {
+        if (scanGeneration.current !== generation) return
         setDevices((current) => {
           const index = current.findIndex((item) => item.connectionId === device.connectionId)
           const next =
@@ -83,6 +84,7 @@ export function DeviceDiscover({ transport: suppliedTransport }: { transport?: B
         })
       })
       scanTimer.current = setTimeout(() => {
+        if (scanGeneration.current !== generation) return
         void stopScan().then(() => {
           if (devicesRef.current.length === 0) setMessage('未找到设备，请靠近设备后再次查找。')
         })

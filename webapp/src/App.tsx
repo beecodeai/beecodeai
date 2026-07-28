@@ -1,9 +1,11 @@
+import { useMemo } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { ErrorScreen } from '@/components/error-screen.js'
 import { LoadingScreen } from '@/components/loading-screen.js'
 import { STORAGE_KEYS } from '@/constants/config.js'
 import { APP_ENV } from '@/constants/env'
 import { useAppState } from '@/hooks/use-app-state.js'
+import { CapacitorBleTransport } from './features/provisioning/ble/capacitor-transport'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
@@ -93,7 +95,7 @@ export default function App() {
           <Route path="/credentials" element={<CredentialList />} />
           <Route path="/credentials/create" element={<CredentialCreate />} />
           <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
-          <Route path="/devices/discover" element={<DeviceDiscover />} />
+          <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
           <Route path="/devices/connect" element={<DeviceConnect />} />
           {APP_ENV !== 'prod' && <Route path="/debug" element={<DebugTailwind />} />}
         </Route>
@@ -101,4 +103,9 @@ export default function App() {
       </Routes>
     </BrowserRouter>
   )
+}
+
+function DeviceDiscoverRoute() {
+  const transport = useMemo(() => new CapacitorBleTransport(), [])
+  return <DeviceDiscover transport={transport} />
 }

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BleTransport } from '@/features/provisioning/ble/transport'
 import { DeviceDiscover } from '@/pages/devices/discover'
@@ -23,9 +23,16 @@ function renderDiscover() {
   transport = createTransport()
   return render(
     <MemoryRouter>
-      <DeviceDiscover transport={transport} />
+      <Routes>
+        <Route path="*" element={<DeviceDiscover transport={transport} />} />
+        <Route path="/devices/connect" element={<Location />} />
+      </Routes>
     </MemoryRouter>,
   )
+}
+
+function Location() {
+  return <p>{useLocation().pathname}</p>
 }
 
 afterEach(() => {
@@ -54,6 +61,46 @@ describe('DeviceDiscover', () => {
 
     act(() => document.dispatchEvent(new Event('visibilitychange')))
 
+    expect(transport.stopScan).toHaveBeenCalled()
+  })
+
+  it('ignores a delayed result after stopping the scan', async () => {
+    renderDiscover()
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+
+    act(() => transport.onDevice?.({ connectionId: 'stale', name: '不应出现', rssi: -45 }))
+
     expect(transport.stopScan).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('不应出现')).not.toBeInTheDocument()
+  })
+
+  it('stops scanning before navigating to the selected device', async () => {
+    renderDiscover()
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    act(() => transport.onDevice?.({ connectionId: 'ephemeral', name: 'Ubuntu 设备', rssi: -45 }))
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ })))
+
+    expect(transport.stopScan).toHaveBeenCalled()
+    expect(screen.getByText('/devices/connect')).toBeInTheDocument()
+  })
+
+  it('does not mix results from a prior scan into a new scan', async () => {
+    renderDiscover()
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    const firstScan = transport.onDevice
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    act(() => firstScan?.({ connectionId: 'old', name: '旧设备', rssi: -45 }))
+    act(() => transport.onDevice?.({ connectionId: 'new', name: '新设备', rssi: -45 }))
+
+    expect(screen.queryByText('旧设备')).not.toBeInTheDocument()
+    expect(screen.getByText('新设备')).toBeInTheDocument()
   })
 })

@@ -39,6 +39,7 @@ export function DeviceConnect() {
           value={username}
           onChange={(event) => setUsername(event.target.value)}
           autoComplete="off"
+          autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
         />
@@ -52,6 +53,7 @@ export function DeviceConnect() {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete="off"
+          autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
         />
