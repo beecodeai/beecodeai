@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  runtimeType: 'pi',
   abandonSession: vi.fn(),
   createSession: vi.fn(),
   createRuntimeSession: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock('../../src/db/sessions', () => ({
           task_id: 't1',
           agent_id: 'a1',
           workdir: '/work',
-          runtime_type: 'pi',
+          runtime_type: mocks.runtimeType,
           runtime_session_id: 'pi-native-old',
           last_consumed_event_id: 0,
           created_at: 1,
@@ -39,7 +40,7 @@ vi.mock('../../src/db/agents', () => ({
     display_name: 'Agent',
     description: '',
     provider_id: 'p1',
-    runtime_type: 'pi',
+    runtime_type: mocks.runtimeType,
     builtin_model: null,
   }),
 }))
@@ -86,13 +87,14 @@ vi.mock('../../src/services/session-status', () => ({
   toSessionRowOut: (_registry: unknown, row: unknown) => row,
 }))
 
-import { PiWorkerResumeInvalidError } from '../../src/runtime/worker/pi-worker-runtime'
+import { RuntimeWorkerResumeInvalidError } from '../../src/runtime/worker/pi-worker-runtime'
 import { ensureSessionOpen } from '../../src/services/session-lifecycle'
 import { SessionRegistry } from '../../src/session/registry'
 
 describe('Pi Worker resume replacement', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.runtimeType = 'pi'
     mocks.abandonSession.mockReturnValue({ id: 'old', ended_reason: 'abandoned' })
     mocks.createSession.mockImplementation((_db, input) => ({
       ...input,
@@ -106,7 +108,7 @@ describe('Pi Worker resume replacement', () => {
   it('abandons only the invalid resumed session and opens a fresh daemon session', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     mocks.createRuntimeSession
-      .mockRejectedValueOnce(new PiWorkerResumeInvalidError('corrupt', 'invalid Pi session'))
+      .mockRejectedValueOnce(new RuntimeWorkerResumeInvalidError('corrupt', 'invalid Pi session'))
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
       })
@@ -135,6 +137,44 @@ describe('Pi Worker resume replacement', () => {
     expect(registry.get('old')).toBeUndefined()
     expect(registry.get(replacementId)?.status).toBe('idle')
     expect(mocks.broadcastSessionCreated).toHaveBeenCalledOnce()
+  })
+
+  it('abandons a Kimi resume-invalid session and opens a fresh Kimi daemon session', async () => {
+    mocks.runtimeType = 'kimicode'
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    mocks.createRuntimeSession
+      .mockRejectedValueOnce(
+        new RuntimeWorkerResumeInvalidError('not_found', 'missing Kimi session'),
+      )
+      .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
+        activeRegistry.get(sessionId)!.status = 'idle'
+      })
+
+    await ensureSessionOpen(registry, 'old')
+
+    const replacementId = mocks.createSession.mock.calls[0][1].id as string
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        sessionId: 'old',
+        runtimeType: 'kimicode',
+        isResume: true,
+        runtimeSessionId: 'pi-native-old',
+      }),
+    )
+    expect(mocks.createSession).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ runtime_type: 'kimicode' }),
+    )
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        sessionId: replacementId,
+        runtimeType: 'kimicode',
+        isResume: false,
+        runtimeSessionId: undefined,
+      }),
+    )
   })
 
   it('keeps auth/provider/network failures fatal without creating a replacement', async () => {

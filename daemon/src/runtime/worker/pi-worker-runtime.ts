@@ -206,9 +206,6 @@ function createKimiStartConfig(
   }
 }
 
-/** Compatibility export for the already-shipped Pi production path. */
-export const createPiWorkerRuntimeSession = createRuntimeWorkerSession
-
 export function cleanStaleLease(messageStorePath: string, sessionId: string): void {
   // 只把 lease 已清（ENOENT）视为幂等成功；其他 unlink 失败（权限/IO）必须抛出，
   // 由 cleanupScope 聚合进 shutdown 错误（正常 /close 向上暴露为 registry.close reject；
