@@ -3,16 +3,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { CapacitorBleTransport } from '@/features/provisioning/ble/capacitor-transport'
-import type { NearbyDevice } from '@/features/provisioning/ble/transport'
+import type { BleTransport, NearbyDevice } from '@/features/provisioning/ble/transport'
+import { isCapacitor } from '@/utils/platform'
 
 /** Discovery shell. Transport wiring is intentionally kept outside existing daemon state. */
-export function DeviceDiscover() {
+export function DeviceDiscover({ transport: suppliedTransport }: { transport?: BleTransport }) {
   const navigate = useNavigate()
-  const transport = useMemo(() => new CapacitorBleTransport(), [])
+  const defaultTransport = useMemo(() => new CapacitorBleTransport(), [])
+  const transport = suppliedTransport ?? defaultTransport
   const [devices, setDevices] = useState<NearbyDevice[]>([])
   const [isScanning, setIsScanning] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const devicesRef = useRef<NearbyDevice[]>([])
 
   const stopScan = useCallback(async () => {
     if (scanTimer.current) clearTimeout(scanTimer.current)
@@ -28,9 +31,39 @@ export function DeviceDiscover() {
     [stopScan],
   )
 
+  useEffect(() => {
+    const stopWhenHidden = () => {
+      if (document.visibilityState !== 'visible') void stopScan()
+    }
+    document.addEventListener('visibilitychange', stopWhenHidden)
+
+    let disposed = false
+    let listener: { remove: () => Promise<void> } | undefined
+    if (isCapacitor()) {
+      void import('@capacitor/app')
+        .then(({ App }) =>
+          App.addListener('appStateChange', ({ isActive }) => {
+            if (!isActive) void stopScan()
+          }),
+        )
+        .then((handle) => {
+          if (disposed) void handle.remove().catch(() => undefined)
+          else listener = handle
+        })
+        .catch(() => undefined)
+    }
+
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', stopWhenHidden)
+      if (listener) void listener.remove().catch(() => undefined)
+    }
+  }, [stopScan])
+
   const startScan = async () => {
     setMessage(null)
     setDevices([])
+    devicesRef.current = []
     try {
       await transport.initialize()
       if (!(await transport.isEnabled())) {
@@ -41,12 +74,18 @@ export function DeviceDiscover() {
       await transport.scan((device) => {
         setDevices((current) => {
           const index = current.findIndex((item) => item.connectionId === device.connectionId)
-          if (index < 0) return [...current, device]
-          return current.map((item, itemIndex) => (itemIndex === index ? device : item))
+          const next =
+            index < 0
+              ? [...current, device]
+              : current.map((item, itemIndex) => (itemIndex === index ? device : item))
+          devicesRef.current = next
+          return next
         })
       })
       scanTimer.current = setTimeout(() => {
-        void stopScan().then(() => setMessage('未找到设备，请靠近设备后再次查找。'))
+        void stopScan().then(() => {
+          if (devicesRef.current.length === 0) setMessage('未找到设备，请靠近设备后再次查找。')
+        })
       }, 15_000)
     } catch {
       setMessage('暂时无法查找设备，请检查附近设备权限后重试。')
