@@ -26,4 +26,56 @@ export class CapacitorBleTransport implements BleTransport {
   stopScan(): Promise<void> {
     return BleClient.stopLEScan()
   }
+
+  connect(connectionId: string, onDisconnect: () => void): Promise<void> {
+    return BleClient.connect(connectionId, onDisconnect)
+  }
+
+  createBond(connectionId: string): Promise<void> {
+    return BleClient.createBond(connectionId)
+  }
+
+  disconnect(connectionId: string): Promise<void> {
+    return BleClient.disconnect(connectionId)
+  }
+
+  async getMtu(connectionId: string): Promise<number> {
+    return BleClient.getMtu(connectionId)
+  }
+
+  async read(connectionId: string, characteristic: string): Promise<Uint8Array> {
+    return dataViewBytes(
+      await BleClient.read(connectionId, PROVISIONING_GATT.service, characteristic),
+    )
+  }
+
+  async write(connectionId: string, characteristic: string, value: Uint8Array): Promise<void> {
+    await BleClient.write(
+      connectionId,
+      PROVISIONING_GATT.service,
+      characteristic,
+      new DataView(value.buffer, value.byteOffset, value.byteLength),
+    )
+  }
+
+  async subscribe(
+    connectionId: string,
+    characteristic: string,
+    onValue: (value: Uint8Array) => void,
+  ): Promise<void> {
+    await BleClient.startNotifications(
+      connectionId,
+      PROVISIONING_GATT.service,
+      characteristic,
+      (value) => onValue(dataViewBytes(value)),
+    )
+  }
+
+  unsubscribe(connectionId: string, characteristic: string): Promise<void> {
+    return BleClient.stopNotifications(connectionId, PROVISIONING_GATT.service, characteristic)
+  }
+}
+
+function dataViewBytes(value: DataView): Uint8Array {
+  return new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
 }

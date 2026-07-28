@@ -35,10 +35,23 @@ export function encodeCanonicalCbor(value: CborValue): Uint8Array {
 
 export function decodeCbor(bytes: Uint8Array): unknown {
   try {
-    return decode(bytes)
+    return normalizeDecodedValue(decode(bytes))
   } catch {
     throw new Error('protocol.invalid_frame')
   }
+}
+
+function normalizeDecodedValue(value: unknown): unknown {
+  if (value instanceof Map) {
+    const result: Record<string, unknown> = {}
+    for (const [key, entryValue] of value) {
+      if (typeof key !== 'string') throw new Error('protocol.invalid_frame')
+      result[key] = normalizeDecodedValue(entryValue)
+    }
+    return result
+  }
+  if (Array.isArray(value)) return value.map(normalizeDecodedValue)
+  return value
 }
 
 export function fromHex(hex: string): Uint8Array {

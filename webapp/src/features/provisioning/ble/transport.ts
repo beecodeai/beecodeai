@@ -17,4 +17,16 @@ export interface BleTransport {
   isEnabled(): Promise<boolean>
   scan(onDevice: (device: NearbyDevice) => void): Promise<void>
   stopScan(): Promise<void>
+  connect(connectionId: string, onDisconnect: () => void): Promise<void>
+  createBond(connectionId: string): Promise<void>
+  disconnect(connectionId: string): Promise<void>
+  getMtu(connectionId: string): Promise<number>
+  read(connectionId: string, characteristic: string): Promise<Uint8Array>
+  write(connectionId: string, characteristic: string, value: Uint8Array): Promise<void>
+  subscribe(
+    connectionId: string,
+    characteristic: string,
+    onValue: (value: Uint8Array) => void,
+  ): Promise<void>
+  unsubscribe(connectionId: string, characteristic: string): Promise<void>
 }

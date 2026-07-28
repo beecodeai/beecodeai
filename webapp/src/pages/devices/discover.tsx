@@ -14,13 +14,19 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const devicesRef = useRef<NearbyDevice[]>([])
   const scanGeneration = useRef(0)
+  const stopPromise = useRef<Promise<void> | null>(null)
 
-  const stopScan = useCallback(async () => {
+  const stopScan = useCallback((): Promise<void> => {
     scanGeneration.current += 1
     if (scanTimer.current) clearTimeout(scanTimer.current)
     scanTimer.current = null
     setIsScanning(false)
-    await transport.stopScan().catch(() => undefined)
+    const stopping = transport.stopScan().catch(() => undefined)
+    stopPromise.current = stopping
+    void stopping.finally(() => {
+      if (stopPromise.current === stopping) stopPromise.current = null
+    })
+    return stopping
   }, [transport])
 
   useEffect(
@@ -60,6 +66,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   }, [stopScan])
 
   const startScan = async () => {
+    await stopPromise.current
     const generation = ++scanGeneration.current
     setMessage(null)
     setDevices([])
@@ -97,7 +104,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
 
   const selectDevice = async (device: NearbyDevice) => {
     await stopScan()
-    navigate('/devices/connect', { state: { device } })
+    navigate('/devices/connect', { state: { device, transport } })
   }
 
   return (

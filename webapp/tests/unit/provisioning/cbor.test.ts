@@ -10,10 +10,8 @@ describe('Ubuntu BLE canonical CBOR fixture', () => {
   })
 
   it.each(fixture.cases)('decodes the canonical $method response', (testCase) => {
-    expect(decodeCbor(fromHex(testCase.response_cbor_hex))).toMatchObject({
-      protocol_major: fixture.protocol_major,
-      request_id: testCase.request_id,
-    })
+    const response = decodeCbor(fromHex(testCase.response_cbor_hex))
+    expect(toHex(encodeCanonicalCbor(response as never))).toBe(testCase.response_cbor_hex)
   })
 })
 

@@ -14,6 +14,14 @@ function createTransport(): BleTransport & {
       transport.onDevice = onDevice
     }),
     stopScan: vi.fn().mockResolvedValue(undefined),
+    connect: vi.fn().mockResolvedValue(undefined),
+    createBond: vi.fn().mockResolvedValue(undefined),
+    disconnect: vi.fn().mockResolvedValue(undefined),
+    getMtu: vi.fn().mockResolvedValue(23),
+    read: vi.fn().mockResolvedValue(new Uint8Array()),
+    write: vi.fn().mockResolvedValue(undefined),
+    subscribe: vi.fn().mockResolvedValue(undefined),
+    unsubscribe: vi.fn().mockResolvedValue(undefined),
   }
 }
 
@@ -102,5 +110,15 @@ describe('DeviceDiscover', () => {
 
     expect(screen.queryByText('旧设备')).not.toBeInTheDocument()
     expect(screen.getByText('新设备')).toBeInTheDocument()
+  })
+
+  it('stops an active scan when the page unmounts', async () => {
+    const view = renderDiscover()
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+
+    view.unmount()
+
+    expect(transport.stopScan).toHaveBeenCalled()
   })
 })

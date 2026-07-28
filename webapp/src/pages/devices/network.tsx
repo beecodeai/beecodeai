@@ -1,0 +1,108 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { getProvisioningClient } from '@/features/provisioning/session'
+import { decodeSsidForDisplay } from '@/features/provisioning/ssid'
+
+interface WifiAccessPoint {
+  ssid: Uint8Array
+  security: string
+  signal_percent: number
+}
+
+export function DeviceNetwork() {
+  const navigate = useNavigate()
+  const [networks, setNetworks] = useState<WifiAccessPoint[]>([])
+  const [ssid, setSsid] = useState('')
+  const [passphrase, setPassphrase] = useState('')
+  const [message, setMessage] = useState('正在查找网络…')
+  const [submitting, setSubmitting] = useState(false)
+  const client = getProvisioningClient()
+
+  useEffect(() => {
+    if (!client) {
+      navigate('/devices/discover', { replace: true })
+      return
+    }
+    void client
+      .request('wifi.scan', {})
+      .then((result) => {
+        const accessPoints = (result as { access_points?: WifiAccessPoint[] }).access_points ?? []
+        setNetworks(accessPoints)
+        setMessage(accessPoints.length ? '选择要连接的网络。' : '未找到网络，可手动添加隐藏网络。')
+      })
+      .catch(() => setMessage('暂时无法查找网络，请重试。'))
+  }, [client, navigate])
+
+  const connect = async () => {
+    if (!client || !ssid || submitting) return
+    setSubmitting(true)
+    setMessage('正在连接网络，请稍候。')
+    try {
+      await client.request(
+        'wifi.connect',
+        {
+          ssid: new TextEncoder().encode(ssid),
+          security: 'wpa2_personal',
+          passphrase,
+          is_hidden: false,
+          priority: 50,
+        },
+        50_000,
+      )
+      setPassphrase('')
+      navigate('/devices/status')
+    } catch (error) {
+      setPassphrase('')
+      setMessage(
+        error instanceof Error && error.message === 'control.busy'
+          ? '设备正在处理另一项设置，请稍后重试。'
+          : '网络连接未完成，请检查密码后重试。',
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <main className="flex flex-1 flex-col bg-background px-5 pt-8">
+      <h1 className="text-xl font-semibold">选择网络</h1>
+      <p className="mt-2 text-sm text-muted-foreground">{message}</p>
+      <div className="mt-5 divide-y rounded-xl border">
+        {networks.map((network) => (
+          <button
+            key={`${network.security}:${Array.from(network.ssid).join('-')}`}
+            type="button"
+            className="w-full px-4 py-3 text-left"
+            onClick={() => setSsid(new TextDecoder().decode(network.ssid))}
+          >
+            {decodeSsidForDisplay(network.ssid).label}
+          </button>
+        ))}
+      </div>
+      <Input
+        className="mt-5"
+        placeholder="网络名称"
+        value={ssid}
+        onChange={(event) => setSsid(event.target.value)}
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+      />
+      <Input
+        className="mt-3"
+        type="password"
+        placeholder="网络密码"
+        value={passphrase}
+        onChange={(event) => setPassphrase(event.target.value)}
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+      />
+      <Button className="mt-6 w-full" disabled={!ssid || submitting} onClick={() => void connect()}>
+        {submitting ? '正在连接…' : '连接网络'}
+      </Button>
+    </main>
+  )
+}
