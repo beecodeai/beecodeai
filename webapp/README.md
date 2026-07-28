@@ -180,6 +180,25 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | 构建正式包 | `cd android && ./gradlew assembleProdDebug` |
 | 构建测试包 | `cd android && ./gradlew assembleDevDebug` |
 
-`npm run test:e2e` 自动复用 daemon 的隔离 acceptance 环境（迁移、seed、真实 HTTP/WebSocket
-连接与退出清理），不启动孤立 Vite。运行时 LLM acceptance 的凭据要求和失败诊断见
+### 本地手工验收环境
+
+本地验收不是单独运行 `npm run dev`。它使用 daemon 提供的隔离 E2E acceptance 环境：为本次运行
+创建独立 daemon、数据库和 acceptance seed，并启动 webapp；输出的 Tailscale URL 已携带 `?daemon=`，
+可直接在手机或浏览器验收。
+
+```bash
+npm --prefix ../daemon run acceptance:server
+```
+
+用 `Ctrl+C` 结束手工验收环境。其端口、数据库和进程与日常开发环境隔离。
+
+### 自动化 E2E 验收
+
+```bash
+npm run test:e2e
+```
+
+该命令同样创建隔离 acceptance 环境，执行 Playwright 后自动清理 daemon、webapp、数据库和日志；
+加 `-- --keep-artifacts` 可保留 daemon 日志和数据库排障。UI E2E 不调用 LLM，不需要 API Key；
+运行时 LLM acceptance 的凭据要求和失败诊断见
 [`../daemon/tests/acceptance/README.md`](../daemon/tests/acceptance/README.md)。
