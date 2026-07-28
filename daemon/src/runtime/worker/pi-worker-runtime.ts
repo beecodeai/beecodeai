@@ -25,9 +25,6 @@ export class RuntimeWorkerResumeInvalidError extends Error {
   }
 }
 
-/** @deprecated Use RuntimeWorkerResumeInvalidError for all managed runtimes. */
-export { RuntimeWorkerResumeInvalidError as PiWorkerResumeInvalidError }
-
 export function setRuntimeWorkerDaemonBaseUrl(baseUrl: string): void {
   daemonCallbackBaseUrl = baseUrl.replace(/\/$/, '')
 }
