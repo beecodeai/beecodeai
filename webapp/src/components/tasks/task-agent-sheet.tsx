@@ -96,11 +96,11 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
       onOpenChange={(next) => !next && onClose()}
       onAnimationEnd={(nextOpen) => !nextOpen && onAfterClose?.()}
     >
-      <DrawerContent className="max-h-[85vh]" aria-describedby={undefined}>
+      <DrawerContent className="min-h-[30vh] max-h-[70vh]" aria-describedby={undefined}>
         <DrawerHeader className="pb-2">
           <DrawerTitle className="text-center">@智能体</DrawerTitle>
         </DrawerHeader>
-        <div className="overflow-y-auto px-4 pb-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           {orderedAgents.map((agent) => {
             const isMember = members.has(agent.id)
             const paused = task.pausedAgentIds.includes(agent.id)
@@ -125,9 +125,11 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                   }}
                   className="min-w-0 flex-1 min-h-11 text-left"
                 >
-                  <p className="truncate text-[15px] font-medium text-slate-900">{agent.id}</p>
+                  <p className="truncate text-[17px] font-medium leading-6 text-slate-900">
+                    {agent.id}
+                  </p>
                   {(agent.providerId || agent.builtinModel) && (
-                    <p className="truncate text-[12px] text-slate-400">
+                    <p className="mt-0.5 truncate text-[13px] leading-5 text-slate-400">
                       {[agent.providerId, agent.builtinModel].filter(Boolean).join(' · ')}
                     </p>
                   )}
