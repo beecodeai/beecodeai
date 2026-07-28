@@ -217,6 +217,31 @@ describe('ScopedRuntimeSession', () => {
     expect(scope.closeCalls).toBe(1)
   })
 
+  it('reports whether cleanup drained or required a successful hard kill', async () => {
+    const drainedScope = createMockScope()
+    const drained = new ScopedRuntimeSession(createMockSession(), drainedScope)
+    await drained.close()
+
+    const hardKillScope = createMockScope()
+    vi.spyOn(hardKillScope, 'waitUntilEmpty').mockResolvedValue(false)
+    const hardKilled = new ScopedRuntimeSession(createMockSession(), hardKillScope)
+    await hardKilled.close()
+
+    expect(drained.getCleanupOutcome()).toBe('drained')
+    expect(hardKilled.getCleanupOutcome()).toBe('hard-kill-succeeded')
+  })
+
+  it('reports a failed hard kill instead of reporting it as successful', async () => {
+    const scope = createMockScope()
+    vi.spyOn(scope, 'waitUntilEmpty').mockResolvedValue(false)
+    vi.spyOn(scope, 'kill').mockRejectedValue(new Error('cgroup.kill denied'))
+    const wrapped = new ScopedRuntimeSession(createMockSession(), scope)
+
+    await wrapped.close()
+
+    expect(wrapped.getCleanupOutcome()).toBe('hard-kill-failed')
+  })
+
   describe('getContextUsage', () => {
     it('delegates to inner.getContextUsage and passes through available result', async () => {
       const inner = {

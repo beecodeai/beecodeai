@@ -20,7 +20,7 @@
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { RuntimeCapabilities } from '../resources/interface'
+import type { RuntimeCapabilities, ScopeCleanupOutcome } from '../resources/interface'
 import type { RawContentType } from '../session/message-store/types'
 
 /** 默认 Runtime 能力声明（P2 接入 ResourceScope 后更新为 'attach-pid'） */
@@ -136,6 +136,8 @@ export interface RuntimeSessionHandle {
   prompt(input: RuntimeInput): Promise<PromptResult>
   interrupt(): Promise<void>
   close(): Promise<void>
+  /** cgroup cleanup outcome, when this runtime is resource-scoped. */
+  getCleanupOutcome?(): ScopeCleanupOutcome | undefined
   getContextUsage?(): Promise<RuntimeContextUsageResult>
 }
 
@@ -170,6 +172,9 @@ export interface IRuntimeSession {
 
   /** 关闭 session，释放资源 */
   close(): Promise<void>
+
+  /** cgroup cleanup outcome, when this runtime is resource-scoped. */
+  getCleanupOutcome?(): ScopeCleanupOutcome | undefined
 
   /**
    * 获取当前上下文窗口用量（可选扩展能力）。

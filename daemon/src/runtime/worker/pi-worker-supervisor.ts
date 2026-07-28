@@ -1,4 +1,5 @@
-import type { RuntimeResourceScope } from '../../resources/interface'
+import type { RuntimeResourceScope, ScopeCleanupOutcome } from '../../resources/interface'
+import { drainAndCloseScope } from '../../resources/scope-cleanup'
 
 export interface WorkerChild {
   pid?: number
@@ -8,7 +9,7 @@ export interface WorkerChild {
 }
 
 export interface PiWorkerSupervisorOptions {
-  scope: Pick<RuntimeResourceScope, 'sessionId' | 'attachPid' | 'kill' | 'close'>
+  scope: Pick<RuntimeResourceScope, 'sessionId' | 'attachPid' | 'waitUntilEmpty' | 'kill' | 'close'>
   spawn(): WorkerChild
   onUnexpectedExit?(error: Error): void | Promise<void>
   onMessageCommitted?(committedThrough: number): void
@@ -40,6 +41,7 @@ export class PiWorkerSupervisor {
   private exited = false
   private shutdownPromise: Promise<unknown> | undefined
   private scopeCleanupPromise: Promise<void> | undefined
+  private cleanupOutcome: ScopeCleanupOutcome | undefined
   private started = false
   private active = false
   private shutdownStarted = false
@@ -64,6 +66,10 @@ export class PiWorkerSupervisor {
 
   get controlSignal(): AbortSignal {
     return this.controlAbort.signal
+  }
+
+  getCleanupOutcome(): ScopeCleanupOutcome | undefined {
+    return this.cleanupOutcome
   }
 
   reportReady(port: number): void {
@@ -297,12 +303,7 @@ export class PiWorkerSupervisor {
       this.scopeCleanupPromise = (async () => {
         const errors: unknown[] = []
         try {
-          await this.options.scope.kill()
-        } catch (error) {
-          errors.push(error)
-        }
-        try {
-          await this.options.scope.close()
+          this.cleanupOutcome = await drainAndCloseScope(this.options.scope)
         } catch (error) {
           errors.push(error)
         }

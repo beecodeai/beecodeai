@@ -192,7 +192,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     await vi.waitFor(() => expect(mocks.storeAppend).toHaveBeenCalled())
 
     await registry.interrupt(`s-${runtimeType}`)
-    await registry.close(`s-${runtimeType}`)
+    await expect(registry.close(`s-${runtimeType}`)).resolves.toBe('drained')
     expect(interrupt).toHaveBeenCalledOnce()
     expect(close).toHaveBeenCalledOnce()
     expect(scope.waitUntilEmpty).toHaveBeenCalledWith(3_000)

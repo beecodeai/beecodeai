@@ -325,18 +325,17 @@ export class StallDetector {
     const lastRuntimeOutputAt = entry?.lastRuntimeOutputAt ?? 0
     const outputAgeMs = lastRuntimeOutputAt > 0 ? Date.now() - lastRuntimeOutputAt : -1
     if (!this.registry.beginClose(sessionId)) return
-    const killSuccess = true
+    let cleanupOutcome: 'drained' | 'hard-kill-succeeded' | 'hard-kill-failed' | undefined
     try {
-      await this.registry.close(sessionId, {
+      cleanupOutcome = await this.registry.close(sessionId, {
         reason: 'stalled',
         closeCause: 'stalled',
         stallType: type,
         lastRuntimeOutputAt,
         outputAgeMs,
-        killSuccess,
       })
     } catch {
-      /* best-effort */
+      cleanupOutcome = undefined
     }
     this.sessionStates.delete(sessionId)
     this.log(`[StallDetector] killed session ${sessionId} (type=${type})`)
@@ -345,7 +344,8 @@ export class StallDetector {
       try {
         await this.onKillAudit(sessionId, {
           stallType: type,
-          killSuccess: killSuccess ? 1 : 0,
+          cleanupOutcome: cleanupOutcome ?? 'unknown',
+          killSuccess: cleanupOutcome === 'hard-kill-succeeded' ? 1 : 0,
           lastRuntimeOutputAt,
           outputAgeMs,
           source: 'stall-detector',

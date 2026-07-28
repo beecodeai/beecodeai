@@ -28,4 +28,16 @@ describe('WorkerRuntimeSessionHandle', () => {
       '/close',
     ])
   })
+
+  it('exposes the supervisor cleanup outcome after close', async () => {
+    const handle = new WorkerRuntimeSessionHandle(
+      'pi-native-id',
+      vi.fn().mockResolvedValue(null),
+      () => 'hard-kill-succeeded',
+    )
+
+    await handle.close()
+
+    expect(handle.getCleanupOutcome()).toBe('hard-kill-succeeded')
+  })
 })

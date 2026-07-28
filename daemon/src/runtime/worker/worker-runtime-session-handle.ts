@@ -1,3 +1,4 @@
+import type { ScopeCleanupOutcome } from '../../resources/interface'
 import type {
   PromptResult,
   RuntimeContextUsageResult,
@@ -13,6 +14,7 @@ export class WorkerRuntimeSessionHandle implements RuntimeSessionHandle {
   constructor(
     readonly runtimeSessionId: string,
     private readonly request: WorkerControlRequest,
+    private readonly getCleanupOutcomeFromSupervisor?: () => ScopeCleanupOutcome | undefined,
   ) {}
 
   async prompt(input: RuntimeInput): Promise<PromptResult> {
@@ -29,5 +31,9 @@ export class WorkerRuntimeSessionHandle implements RuntimeSessionHandle {
 
   async close(): Promise<void> {
     await this.request('/close')
+  }
+
+  getCleanupOutcome(): ScopeCleanupOutcome | undefined {
+    return this.getCleanupOutcomeFromSupervisor?.()
   }
 }

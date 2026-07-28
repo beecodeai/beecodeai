@@ -156,6 +156,23 @@ function makeTestConfig(overrides: Partial<StallDetectorConfig> = {}): StallDete
 // ─── Tests ─────────────────────────────────────────────────────────
 
 describe('StallDetector', () => {
+  it('reports an unknown cleanup outcome when registry close fails after shutdown', async () => {
+    const registry = makeFakeRegistry() as any
+    registry.registerEntry('s1')
+    registry.close = async () => {
+      throw new Error('terminal projection failed')
+    }
+    const detector = new StallDetector(registry, null, makeTestConfig())
+    const audits: Array<Record<string, number | string>> = []
+    detector.setOnKillAudit(async (_sessionId, metrics) => {
+      audits.push(metrics)
+    })
+
+    await (detector as any).executeKill('s1', 'quiet-hot')
+
+    expect(audits).toEqual([expect.objectContaining({ cleanupOutcome: 'unknown', killSuccess: 0 })])
+  })
+
   describe('basic lifecycle', () => {
     it('start/stop without errors', () => {
       const registry = makeFakeRegistry() as any

@@ -37,6 +37,9 @@ export interface RuntimeResourceScope {
   readCpuMax(): Promise<{ quota: number; period: number; isMax: boolean }>
 }
 
+/** session scope 关闭时的资源回收结果。 */
+export type ScopeCleanupOutcome = 'drained' | 'hard-kill-succeeded' | 'hard-kill-failed'
+
 /** 资源累计指标（cgroup 原始值，非速率/百分比） */
 export interface ResourceStats {
   /** cpu.stat usage_usec 累计微秒 */
