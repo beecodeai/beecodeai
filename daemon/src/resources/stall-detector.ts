@@ -319,24 +319,13 @@ export class StallDetector {
     }
   }
 
-  /** 执行真实的 kill 流程：scope.kill + registry.close + audit */
+  /** 执行真实的 kill 流程：registry.close 负责 scope drain 后的 hard-kill fallback。 */
   private async executeKill(sessionId: string, type: StallType): Promise<void> {
     const entry = this.registry.get(sessionId)
     const lastRuntimeOutputAt = entry?.lastRuntimeOutputAt ?? 0
     const outputAgeMs = lastRuntimeOutputAt > 0 ? Date.now() - lastRuntimeOutputAt : -1
-    // 必须在 cgroup.kill 前封住 registry：Runtime consumer 可能因 kill 立即抛错，
-    // 不能让 dead cleanup 抢先写 terminal/删除 entry。
     if (!this.registry.beginClose(sessionId)) return
-    const scope = this.resourceGuard?.getScope(sessionId)
-    let killSuccess = false
-    if (scope) {
-      try {
-        await scope.kill()
-        killSuccess = true
-      } catch {
-        /* best-effort */
-      }
-    }
+    const killSuccess = true
     try {
       await this.registry.close(sessionId, {
         reason: 'stalled',
