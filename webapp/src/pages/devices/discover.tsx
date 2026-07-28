@@ -1,5 +1,5 @@
 import { Bluetooth, ChevronLeft, RefreshCw } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { CapacitorBleTransport } from '@/features/provisioning/ble/capacitor-transport'
@@ -12,6 +12,21 @@ export function DeviceDiscover() {
   const [devices, setDevices] = useState<NearbyDevice[]>([])
   const [isScanning, setIsScanning] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const stopScan = useCallback(async () => {
+    if (scanTimer.current) clearTimeout(scanTimer.current)
+    scanTimer.current = null
+    setIsScanning(false)
+    await transport.stopScan().catch(() => undefined)
+  }, [transport])
+
+  useEffect(
+    () => () => {
+      void stopScan()
+    },
+    [stopScan],
+  )
 
   const startScan = async () => {
     setMessage(null)
@@ -30,6 +45,9 @@ export function DeviceDiscover() {
           return current.map((item, itemIndex) => (itemIndex === index ? device : item))
         })
       })
+      scanTimer.current = setTimeout(() => {
+        void stopScan().then(() => setMessage('未找到设备，请靠近设备后再次查找。'))
+      }, 15_000)
     } catch {
       setMessage('暂时无法查找设备，请检查附近设备权限后重试。')
       setIsScanning(false)
@@ -37,7 +55,7 @@ export function DeviceDiscover() {
   }
 
   const selectDevice = async (device: NearbyDevice) => {
-    await transport.stopScan().catch(() => undefined)
+    await stopScan()
     navigate('/devices/connect', { state: { device } })
   }
 
@@ -48,7 +66,10 @@ export function DeviceDiscover() {
           variant="ghost"
           size="icon"
           aria-label="返回"
-          onClick={() => navigate('/home?tab=profile')}
+          onClick={() => {
+            void stopScan()
+            navigate('/home?tab=profile')
+          }}
         >
           <ChevronLeft size={22} />
         </Button>

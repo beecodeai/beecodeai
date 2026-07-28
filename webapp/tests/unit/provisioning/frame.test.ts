@@ -101,7 +101,7 @@ describe('BLE provisioning frame codec', () => {
 
   it('never buffers more bytes than a declared message length', () => {
     const reassembler = new FrameReassembler(FRAME_KIND.response)
-    const start = decodeFrame(Uint8Array.from([1, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1]))
+    const start = decodeFrame(Uint8Array.from([1, 2, 1, 0, 0, 0, 1, 0, 0, 0, 2, 1]))
     const extra = decodeFrame(Uint8Array.from([1, 2, 0, 0, 0, 0, 1, 0, 1, 2]))
     expect(reassembler.push(start)).toBeNull()
     expect(() => reassembler.push(extra)).toThrow('protocol.invalid_frame')
@@ -124,5 +124,14 @@ describe('BLE provisioning frame codec', () => {
         maxPayloadBytes: Number.NaN,
       }),
     ).toThrow('protocol.invalid_frame')
+  })
+
+  it('rejects a zero-payload fragment and an exact-length message without END', () => {
+    expect(() => decodeFrame(Uint8Array.from([1, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1]))).toThrow(
+      'protocol.invalid_frame',
+    )
+    const reassembler = new FrameReassembler(FRAME_KIND.response)
+    const completeWithoutEnd = decodeFrame(Uint8Array.from([1, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1]))
+    expect(() => reassembler.push(completeWithoutEnd)).toThrow('protocol.invalid_frame')
   })
 })

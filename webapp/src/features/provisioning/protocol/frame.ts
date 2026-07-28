@@ -111,13 +111,15 @@ export function decodeFrame(bytes: Uint8Array): ProvisioningFrame {
     throw new Error('protocol.invalid_frame')
   }
 
+  const payload = bytes.slice(payloadOffset)
+  if (payload.length === 0) throw new Error('protocol.invalid_frame')
   return {
     kind,
     flags,
     requestId: view.getUint32(3, false),
     sequence: view.getUint16(7, false),
     totalLength,
-    payload: bytes.slice(payloadOffset),
+    payload,
   }
 }
 
@@ -126,6 +128,7 @@ export class FrameReassembler {
     requestId: number
     nextSequence: number
     totalLength: number
+    receivedLength: number
     chunks: Uint8Array[]
   } | null = null
   readonly #expectedKind: FrameKind
@@ -146,6 +149,7 @@ export class FrameReassembler {
         requestId: frame.requestId,
         nextSequence: 1,
         totalLength: frame.totalLength,
+        receivedLength: frame.payload.length,
         chunks: [frame.payload],
       }
     } else {
@@ -158,13 +162,15 @@ export class FrameReassembler {
         return this.fail()
       }
       current.nextSequence += 1
+      current.receivedLength += frame.payload.length
       current.chunks.push(frame.payload)
     }
 
     const current = this.#current
     if (
       !current ||
-      current.chunks.reduce((length, chunk) => length + chunk.length, 0) > current.totalLength
+      current.receivedLength > current.totalLength ||
+      (current.receivedLength === current.totalLength && !isEnd)
     ) {
       return this.fail()
     }

@@ -1,5 +1,5 @@
 import { ChevronLeft } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,10 +10,10 @@ export function DeviceConnect() {
   const device = (useLocation().state as { device?: NearbyDevice } | null)?.device
   const [username, setUsername] = useState('ubuntu')
   const [password, setPassword] = useState('ubuntu')
-  if (!device) {
-    navigate('/devices/discover', { replace: true })
-    return null
-  }
+  useEffect(() => {
+    if (!device) navigate('/devices/discover', { replace: true })
+  }, [device, navigate])
+  if (!device) return null
   return (
     <main className="flex flex-1 flex-col bg-background">
       <header className="flex items-center gap-3 border-b border-border px-4 py-3">
@@ -38,7 +38,9 @@ export function DeviceConnect() {
           className="mt-2"
           value={username}
           onChange={(event) => setUsername(event.target.value)}
-          autoComplete="username"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
         />
         <label className="mt-5 block text-sm font-medium" htmlFor="device-password">
           密码
@@ -49,7 +51,9 @@ export function DeviceConnect() {
           type="password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          autoComplete="current-password"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
         />
         <Button className="mt-8 w-full" disabled>
           正在连接设备…
