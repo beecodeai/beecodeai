@@ -7,7 +7,7 @@
  * - 文件类型过滤通过构造不同 mock 数据测试
  * - onTriggerMention / onUploadingChange 回调传递验证
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskInputBar } from '@/components/tasks/task-input-bar.js'
@@ -27,7 +27,14 @@ vi.mock('@/components/mention-editor.js', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require('react')
   const MockMentionEditor = React.forwardRef<any, any>(function MockMentionEditor(
-    { content, onChange, onTriggerMention, placeholder, disabled }: Record<string, unknown>,
+    {
+      content,
+      onChange,
+      onSubmitShortcut,
+      onTriggerMention,
+      placeholder,
+      disabled,
+    }: Record<string, unknown>,
     ref: any,
   ) {
     React.useImperativeHandle(ref, () => ({
@@ -59,6 +66,15 @@ vi.mock('@/components/mention-editor.js', () => {
         placeholder,
         disabled,
         onChange: (e: any) => (onChange as (v: string) => void)?.(e.target.value),
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault()
+            const nativeEvent = e.nativeEvent
+            if (e.isComposing || nativeEvent.isComposing || e.keyCode === 229) return
+            const submitShortcut = onSubmitShortcut as (() => void) | undefined
+            submitShortcut?.()
+          }
+        },
       }),
     )
   })
@@ -158,7 +174,7 @@ const AGENT_PROPS = {
   onResumeTaskAgent: vi.fn().mockResolvedValue(undefined),
 }
 const EDITOR = '[data-testid="task-message-editor-container"]'
-const SEND_TITLE = '发送'
+const SEND_TITLE = '发送（Ctrl/⌘Enter）'
 const fn = (name: string, type: string) => new File(['x'], name, { type })
 
 /** 构造 clipboardData.items — 直接用数组，Array.from 原生支持 */
@@ -447,7 +463,7 @@ describe('TaskInputBar — 回归测试', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '阶段' }))
     fireEvent.click(screen.getByRole('button', { name: 'reviewing' }))
-    fireEvent.click(screen.getByTitle('发送'))
+    fireEvent.click(screen.getByTitle(SEND_TITLE))
 
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith(
@@ -546,6 +562,89 @@ describe('TaskInputBar — 回归测试', () => {
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalled()
+    })
+  })
+
+  describe('发送快捷键', () => {
+    function typeDraft(value = '快捷键消息') {
+      const textarea = document.querySelector(
+        '[data-testid="mock-editor-textarea"]',
+      ) as HTMLTextAreaElement
+      act(() => {
+        fireEvent.change(textarea, { target: { value } })
+      })
+      return textarea
+    }
+
+    it('Ctrl+Enter 发送并阻止换行', () => {
+      const onSend = vi.fn()
+      render(<TaskInputBar {...PROPS} onSend={onSend} />)
+      const textarea = typeDraft()
+      const event = createEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true })
+
+      act(() => {
+        fireEvent(textarea, event)
+      })
+
+      expect(onSend).toHaveBeenCalledWith('快捷键消息', undefined)
+      expect(event.defaultPrevented).toBe(true)
+    })
+
+    it('⌘Enter 发送', () => {
+      const onSend = vi.fn()
+      render(<TaskInputBar {...PROPS} onSend={onSend} />)
+      const textarea = typeDraft()
+
+      act(() => {
+        fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true })
+      })
+
+      expect(onSend).toHaveBeenCalledWith('快捷键消息', undefined)
+    })
+
+    it('普通 Enter 和 Shift+Enter 不发送', () => {
+      const onSend = vi.fn()
+      render(<TaskInputBar {...PROPS} onSend={onSend} />)
+      const textarea = typeDraft()
+
+      act(() => {
+        fireEvent.keyDown(textarea, { key: 'Enter' })
+        fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true })
+      })
+
+      expect(onSend).not.toHaveBeenCalled()
+    })
+
+    it('IME 组合输入期间 Ctrl+Enter 不发送', () => {
+      const onSend = vi.fn()
+      render(<TaskInputBar {...PROPS} onSend={onSend} />)
+      const textarea = typeDraft()
+
+      act(() => {
+        fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true, isComposing: true })
+      })
+
+      expect(onSend).not.toHaveBeenCalled()
+    })
+
+    it('IME 兼容 keyCode=229 时 Ctrl+Enter 不发送', () => {
+      const onSend = vi.fn()
+      render(<TaskInputBar {...PROPS} onSend={onSend} />)
+      const textarea = typeDraft()
+      const event = createEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true })
+      Object.defineProperty(event, 'keyCode', { value: 229 })
+
+      act(() => {
+        fireEvent(textarea, event)
+      })
+
+      expect(onSend).not.toHaveBeenCalled()
+    })
+
+    it('发送按钮提示快捷键', () => {
+      render(<TaskInputBar {...PROPS} />)
+
+      expect(document.querySelector('[title="发送（Ctrl/⌘Enter）"]')).toBeTruthy()
     })
   })
 })

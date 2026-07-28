@@ -53,6 +53,8 @@ export interface TaskMessageEditorProps {
   onTriggerMention?: () => void
   /** Called when uploading state changes (for parent to disable send/submit) */
   onUploadingChange?: (uploading: boolean) => void
+  /** Task-specific Mod-Enter action for the embedded MentionEditor. */
+  onSubmitShortcut?: () => void
 }
 
 export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEditorProps>(
@@ -69,6 +71,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       children,
       onTriggerMention,
       onUploadingChange,
+      onSubmitShortcut,
     },
     ref,
   ) {
@@ -450,6 +453,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             placeholder={placeholder}
             disabled={actionDisabled}
             allowedCategories={allowedCategories}
+            onSubmitShortcut={onSubmitShortcut}
           />
         </div>
 

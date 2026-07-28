@@ -8,7 +8,9 @@
  * - Integration with existing draft store
  */
 
+import { Extension } from '@tiptap/core'
 import Mention from '@tiptap/extension-mention'
+import { Plugin } from '@tiptap/pm/state'
 import { type Editor, EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
@@ -65,6 +67,40 @@ export const plainTextStarterKitOptions = {
   hardBreak: { keepMarks: false },
 } as const
 
+/**
+ * Handles Mod-Enter before TipTap's HardBreak extension.
+ *
+ * Returning true consumes the shortcut. A caller is optional so forms using
+ * MentionEditor retain TipTap's default Mod-Enter hard-break behavior.
+ */
+export function createSubmitShortcutExtension(getOnSubmitShortcut: () => (() => void) | undefined) {
+  return Extension.create({
+    name: 'submitShortcut',
+    priority: 1000,
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          props: {
+            handleKeyDown: (_view, event) => {
+              if (event.key !== 'Enter' || (!event.ctrlKey && !event.metaKey)) return false
+
+              const onSubmitShortcut = getOnSubmitShortcut()
+              if (!onSubmitShortcut) return false
+
+              // A task input treats Mod-Enter only as send. During IME composition,
+              // consume it without submitting or adding a hard break.
+              if (event.isComposing || event.keyCode === 229) return true
+
+              onSubmitShortcut()
+              return true
+            },
+          },
+        }),
+      ]
+    },
+  })
+}
+
 // --- Types ---
 
 export interface MentionEditorProps {
@@ -78,6 +114,8 @@ export interface MentionEditorProps {
   placeholder?: string
   /** Whether the editor is disabled */
   disabled?: boolean
+  /** Optional task-specific Mod-Enter action. */
+  onSubmitShortcut?: () => void
   /** Additional CSS class for the editor */
   className?: string
   /**
@@ -263,6 +301,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       onTriggerMention,
       placeholder = '输入指令...',
       disabled = false,
+      onSubmitShortcut,
       className,
       allowedCategories,
     },
@@ -271,6 +310,8 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
     const [isFocused, setIsFocused] = useState(false)
     const containerRef = useRef<HTMLDivElement>(null)
     const lastContentRef = useRef(content)
+    const submitShortcutRef = useRef(onSubmitShortcut)
+    submitShortcutRef.current = onSubmitShortcut
 
     const editor = useEditor({
       extensions: [
@@ -304,6 +345,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
             },
           },
         }),
+        createSubmitShortcutExtension(() => submitShortcutRef.current),
       ],
       content: content
         ? {
