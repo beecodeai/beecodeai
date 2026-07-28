@@ -15,15 +15,18 @@ import { WorkerRuntimeSessionHandle } from './worker-runtime-session-handle'
 
 let daemonCallbackBaseUrl: string | undefined
 
-export class PiWorkerResumeInvalidError extends Error {
+export class RuntimeWorkerResumeInvalidError extends Error {
   constructor(
     readonly reason: 'not_found' | 'corrupt' | 'incompatible',
     message: string,
   ) {
     super(message)
-    this.name = 'PiWorkerResumeInvalidError'
+    this.name = 'RuntimeWorkerResumeInvalidError'
   }
 }
+
+/** @deprecated Use RuntimeWorkerResumeInvalidError for all managed runtimes. */
+export { RuntimeWorkerResumeInvalidError as PiWorkerResumeInvalidError }
 
 export function setRuntimeWorkerDaemonBaseUrl(baseUrl: string): void {
   daemonCallbackBaseUrl = baseUrl.replace(/\/$/, '')
@@ -40,6 +43,7 @@ export interface CreatePiWorkerRuntimeSessionOptions {
   providerEnv: Record<string, string>
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
+  runtimeType?: 'pi' | 'kimicode'
 }
 
 export async function createPiWorkerRuntimeSession(
@@ -52,26 +56,12 @@ export async function createPiWorkerRuntimeSession(
 }> {
   if (!daemonCallbackBaseUrl)
     throw new Error('runtime Worker daemon callback URL is not initialized')
-  const model = resolvePiModel(options.providerEnv)
+  const runtimeType = options.runtimeType ?? 'pi'
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
-  const startConfig: WorkerStartConfig = {
-    runtimeType: 'pi',
-    sessionId: options.sessionId,
-    taskId: options.taskId,
-    agentId: options.agentId,
-    workdir: options.workdir,
-    messageStorePath,
-    sessionDir: piSessionDir(options.taskId),
-    provider: model.provider,
-    modelId: model.modelId,
-    runtimeEnv: buildRuntimeEnv({
-      agentId: options.agentId,
-      taskId: options.taskId,
-      extra: model.extraEnv,
-    }),
-    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
-    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
-  }
+  const startConfig: WorkerStartConfig =
+    runtimeType === 'pi'
+      ? createPiStartConfig(options, messageStorePath)
+      : createKimiStartConfig(options, messageStorePath)
   const supervisor = new PiWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
@@ -122,7 +112,7 @@ export async function createPiWorkerRuntimeSession(
       | { status: 'resume-invalid'; reason: string; message: string }
 
     if (startResult.status === 'resume-invalid') {
-      throw new PiWorkerResumeInvalidError(
+      throw new RuntimeWorkerResumeInvalidError(
         startResult.reason as 'not_found' | 'corrupt' | 'incompatible',
         startResult.message,
       )
@@ -170,6 +160,49 @@ export async function createPiWorkerRuntimeSession(
       runtimeWorkerRegistry.unregister(options.sessionId)
     }
     throw error
+  }
+}
+
+function createPiStartConfig(
+  options: CreatePiWorkerRuntimeSessionOptions,
+  messageStorePath: string,
+): WorkerStartConfig {
+  const model = resolvePiModel(options.providerEnv)
+  return {
+    runtimeType: 'pi',
+    sessionId: options.sessionId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    workdir: options.workdir,
+    messageStorePath,
+    sessionDir: piSessionDir(options.taskId),
+    provider: model.provider,
+    modelId: model.modelId,
+    runtimeEnv: buildRuntimeEnv({
+      agentId: options.agentId,
+      taskId: options.taskId,
+      extra: model.extraEnv,
+    }),
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
+  }
+}
+
+function createKimiStartConfig(
+  options: CreatePiWorkerRuntimeSessionOptions,
+  messageStorePath: string,
+): WorkerStartConfig {
+  return {
+    runtimeType: 'kimicode',
+    sessionId: options.sessionId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    workdir: options.workdir,
+    messageStorePath,
+    runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    providerEnv: options.providerEnv,
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
   }
 }
 

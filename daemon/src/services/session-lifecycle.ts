@@ -28,7 +28,7 @@ import {
   isOpencodeFamily,
   type RuntimeManager,
 } from '../runtime/manager'
-import { PiWorkerResumeInvalidError } from '../runtime/worker/pi-worker-runtime'
+import { RuntimeWorkerResumeInvalidError } from '../runtime/worker/pi-worker-runtime'
 import type { SessionRegistry } from '../session/registry'
 import type { FirstPromptContext } from './event-first-prompt'
 import { toSessionRowOut } from './session-status'
@@ -332,7 +332,12 @@ async function doOpen(
       db,
     })
   } catch (error) {
-    if (!(error instanceof PiWorkerResumeInvalidError) || runtimeType !== 'pi') throw error
+    if (
+      !(error instanceof RuntimeWorkerResumeInvalidError) ||
+      (runtimeType !== 'pi' && runtimeType !== 'kimicode')
+    ) {
+      throw error
+    }
     registry.discardOpeningSession(sessionId)
     const abandoned = abandonSession(db, sessionId)
     if (abandoned) broadcastSessionUpdated(toSessionRowOut(registry, abandoned))
@@ -342,7 +347,7 @@ async function doOpen(
       task_id: session.task_id,
       agent_id: session.agent_id,
       workdir: session.workdir,
-      runtime_type: 'pi',
+      runtime_type: runtimeType,
     })
     registry.registerPlaceholder(replacement.id)
     broadcastSessionCreated(toSessionRowOut(registry, replacement))
