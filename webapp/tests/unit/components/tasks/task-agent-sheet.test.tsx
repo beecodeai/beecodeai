@@ -43,6 +43,52 @@ const agents = [
 ]
 
 describe('TaskAgentSheet', () => {
+  it('limits the sheet to a 30–60vh viewport and scrolls only the agent list', () => {
+    render(
+      <TaskAgentSheet
+        open
+        task={task as any}
+        agents={agents}
+        onClose={vi.fn()}
+        onMention={vi.fn()}
+        onAssignRole={vi.fn()}
+        onPause={vi.fn()}
+        onResume={vi.fn()}
+      />,
+    )
+
+    const sheet = screen.getByRole('dialog')
+    expect(sheet).toHaveClass('min-h-[30vh]', 'max-h-[60vh]')
+
+    const agentList = screen.getByRole('button', { name: '引用 alpha' }).parentElement
+      ?.parentElement
+    expect(agentList).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+  })
+
+  it('uses the app body scale for an agent name and keeps its metadata secondary', () => {
+    render(
+      <TaskAgentSheet
+        open
+        task={task as any}
+        agents={agents}
+        onClose={vi.fn()}
+        onMention={vi.fn()}
+        onAssignRole={vi.fn()}
+        onPause={vi.fn()}
+        onResume={vi.fn()}
+      />,
+    )
+
+    const name = screen.getByText('alpha')
+    expect(name).toHaveClass('text-[17px]', 'leading-6')
+    expect(screen.getByText('p1')).toHaveClass(
+      'mt-0.5',
+      'text-[13px]',
+      'leading-5',
+      'text-slate-400',
+    )
+  })
+
   it('父组件无关更新时不重新渲染 Sheet 列表', () => {
     let idReads = 0
     const trackedAgents = agents.map((agent) => ({
