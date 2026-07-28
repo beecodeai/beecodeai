@@ -748,18 +748,24 @@ async function main(): Promise<void> {
       JSON.stringify(historySeqs) === JSON.stringify(allSeqs),
       `history seq set must equal WS seq set: history=${JSON.stringify(historySeqs.slice(0, 5))}.. ws=${JSON.stringify(allSeqs.slice(0, 5))}..`,
     )
-    // snapshotSeq 是 history 查询时刻的 store maxSeq；storeStats 在 phase 11(a) 读取可能早于查询，
-    // 期间 store 可能写入（异步消息/terminal）。查询后重读 store total maxSeq 做同时刻比较。
+    // snapshotSeq 是 history 查询时刻的冻结快照（getMessages 先读 maxSeq=N 再分页 beforeSeq=N+1）。
+    // 查询后 store 可能被异步写入（Pi worker 提交新 raw/normalized 行），故查询后重读的
+    // store totalMaxSeq 可能 > snapshotSeq。正确不变量（而非要求同时刻相等）：
+    //   1. store totalMaxSeq >= snapshotSeq（允许查询后并发推进）
+    //   2. history 返回页所有 seq <= snapshotSeq（快照边界一致性）
     const storeStatsAtHistory = readSessionStoreStats(storePath)
     assert(storeStatsAtHistory, 'store should still exist for snapshotSeq comparison')
-    assertEqual(
-      history.snapshotSeq,
-      storeStatsAtHistory.totalMaxSeq,
-      'history snapshotSeq should equal store total maxSeq at query time (incl raw)',
+    assert(
+      storeStatsAtHistory.totalMaxSeq >= history.snapshotSeq,
+      `store totalMaxSeq (${storeStatsAtHistory.totalMaxSeq}) should be >= history snapshotSeq (${history.snapshotSeq})`,
+    )
+    assert(
+      historySeqs.every((s) => s <= history.snapshotSeq),
+      `history page seqs must not exceed snapshotSeq (${history.snapshotSeq})`,
     )
     assert(!history.hasMore, 'history should not have more (limit 1000 covers all)')
     console.log(
-      `✓ history pagination consistent: ${historySeqs.length} messages, snapshotSeq=${history.snapshotSeq} (== store totalMaxSeq)`,
+      `✓ history pagination consistent: ${historySeqs.length} messages, snapshotSeq=${history.snapshotSeq} (store totalMaxSeq=${storeStatsAtHistory.totalMaxSeq})`,
     )
 
     // ─── 14. close session ───────────────────────────────────

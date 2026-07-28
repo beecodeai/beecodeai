@@ -13,7 +13,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 
 /** 内部消息类型（~10 种） */
 export type RuntimeMessage =
-  | { type: 'thinking'; content: string }
+  | { type: 'thinking'; content: string; signature?: string }
   | { type: 'text'; content: string }
   | { type: 'user_text'; content: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
@@ -33,6 +33,17 @@ export type RuntimeMessage =
 export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
   switch (msg.type) {
     case 'thinking':
+      // 映射为 Anthropic 原生 thinking content block（webapp ThinkingBlockView 折叠展示）。
+      // signature 来自 Pi ThinkingContent.thinkingSignature；缺失时空串（webapp 不校验）。
+      return {
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'thinking', thinking: msg.content, signature: msg.signature ?? '' }],
+        },
+        parent_tool_use_id: null,
+      } as SDKMessage
+
     case 'text':
       return {
         type: 'assistant',

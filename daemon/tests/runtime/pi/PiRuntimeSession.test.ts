@@ -152,20 +152,103 @@ describe('PiRuntimeSession', () => {
       expect(msgs[0].rawContentType).toBe('durable_event')
     })
 
-    it('text_delta → assistant', async () => {
+    it('message_update delta → 无 normalized，raw content 文本载荷压缩（方案B：保留结构）', async () => {
       const { client, emit } = makeMockRpcClient()
       const s = new PiRuntimeSession('s1', client as never, 12345)
       const p = collect(s)
       await new Promise((r) => setTimeout(r, 10))
       emit({
         type: 'message_update',
-        assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'Hi!' },
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: '累计思考全文...', thinkingSignature: 'sig-1' },
+            { type: 'text', text: '累计正文...' },
+          ],
+        },
+        assistantMessageEvent: {
+          type: 'text_delta',
+          contentIndex: 0,
+          delta: 'Hi!',
+          partial: {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', thinking: '累计思考全文...', thinkingSignature: 'sig-1' },
+              { type: 'text', text: '累计正文...' },
+            ],
+          },
+        },
+      })
+      setTimeout(() => s.close(), 20)
+      const msgs = await p
+      // message_update 不投影 normalized（前端只需完整消息，由 message_end 投影）
+      expect(msgs).toHaveLength(1)
+      expect(msgs[0]!.normalized).toEqual([])
+      expect(msgs[0]!.rawContentType).toBe('durable_event')
+      const raw = msgs[0]!.raw as {
+        type: string
+        message: { role: string; content: Array<Record<string, unknown>> }
+        assistantMessageEvent: {
+          type: string
+          delta: string
+          partial: { content: Array<Record<string, unknown>> }
+        }
+      }
+      // 对象结构保留：message 仍是对象（不是被整体替换为字符串）
+      expect(raw.message.role).toBe('assistant')
+      expect(raw.message.content).toHaveLength(2)
+      // content 文本载荷压缩为观测串；block 结构（type/signature）保留
+      expect(raw.message.content[0]!.type).toBe('thinking')
+      expect(typeof raw.message.content[0]!.thinking).toBe('string')
+      expect(raw.message.content[0]!.thinking).toMatch(/compacted/)
+      expect(raw.message.content[0]!.thinkingSignature).toBe('sig-1')
+      expect(raw.message.content[1]!.type).toBe('text')
+      expect(typeof raw.message.content[1]!.text).toBe('string')
+      expect(raw.message.content[1]!.text).toMatch(/compacted/)
+      // partial 同样压缩 content 文本载荷
+      expect(raw.assistantMessageEvent.partial.content[0]!.thinking).toMatch(/compacted/)
+      expect(raw.assistantMessageEvent.partial.content[1]!.text).toMatch(/compacted/)
+      // 非累计快照字段原样
+      expect(raw.type).toBe('message_update')
+      expect(raw.assistantMessageEvent.type).toBe('text_delta')
+      expect(raw.assistantMessageEvent.delta).toBe('Hi!')
+    })
+
+    it('message_end → 完整 normalized（text/thinking block）', async () => {
+      const { client, emit } = makeMockRpcClient()
+      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const p = collect(s)
+      await new Promise((r) => setTimeout(r, 10))
+      emit({
+        type: 'message_end',
+        message: {
+          content: [
+            { type: 'thinking', thinking: '思考' },
+            { type: 'text', text: '回复' },
+          ],
+        },
       })
       setTimeout(() => s.close(), 20)
       const msgs = (await p).flatMap(
-        (o) => (o as { normalized: Array<{ type: string }> }).normalized,
+        (o) => (o as { normalized: Array<{ message: { content: unknown[] } }> }).normalized,
       )
-      expect(msgs.some((m) => m.type === 'assistant')).toBe(true)
+      // message_end 投影完整消息：thinking block + text block
+      expect(msgs).toHaveLength(2)
+      expect(msgs[0]!.message.content[0]).toMatchObject({ type: 'thinking', thinking: '思考' })
+      expect(msgs[1]!.message.content[0]).toMatchObject({ type: 'text', text: '回复' })
+    })
+
+    it('message_end raw 完整保留（仅 message_update 压缩累计快照）', async () => {
+      const { client, emit } = makeMockRpcClient()
+      const s = new PiRuntimeSession('s1', client as never, 12345)
+      const p = collect(s)
+      await new Promise((r) => setTimeout(r, 10))
+      const fullMessage = { content: [{ type: 'text', text: '完整' }] }
+      emit({ type: 'message_end', message: fullMessage })
+      setTimeout(() => s.close(), 20)
+      const msgs = await p
+      const raw = msgs[0]!.raw as { message?: unknown }
+      expect(raw.message).toEqual(fullMessage)
     })
 
     it('tool events', async () => {
