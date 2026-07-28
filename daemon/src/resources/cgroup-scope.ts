@@ -5,7 +5,7 @@
  * - attachPid: echo <pid> > cgroup.procs
  * - kill: echo 1 > cgroup.kill
  * - stats: 读 cpu.stat / memory.current / io.stat / pids.current
- * - close: kill + 轮询 cgroup.events populated → rmdir（无硬超时，确保杀干净）
+ * - close: 轮询 cgroup.events populated → rmdir（无硬超时，确保杀干净）
  */
 
 import { readFile, rmdir, stat, writeFile } from 'node:fs/promises'
@@ -20,6 +20,8 @@ import {
   parsePidsCurrent,
   parsePressure,
 } from './utils'
+
+const DRAIN_POLL_INTERVAL_MS = 300
 
 export class CgroupResourceScope implements RuntimeResourceScope {
   readonly sessionId: string
@@ -45,6 +47,15 @@ export class CgroupResourceScope implements RuntimeResourceScope {
 
   async kill(): Promise<void> {
     await writeFile(join(this.cgroupPath, 'cgroup.kill'), '1')
+  }
+
+  async waitUntilEmpty(timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs
+    while (true) {
+      if ((await this.readPopulated()) === '0') return true
+      if (Date.now() >= deadline) return false
+      await sleep(Math.min(DRAIN_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())))
+    }
   }
 
   async readCpuMax(): Promise<{ quota: number; period: number; isMax: boolean }> {
@@ -114,14 +125,8 @@ export class CgroupResourceScope implements RuntimeResourceScope {
     const t0 = Date.now()
     let warned = false
 
-    // Step 1: kill（idempotent —— 冻结 cgroup + 发 SIGKILL）
-    try {
-      await this.kill()
-    } catch {
-      // cgroup 目录可能已不存在（被外部删除），继续后面的 populated 检查
-    }
-
-    // Step 2: 轮询 cgroup.events 的 populated 字段直到清空
+    // 轮询 cgroup.events 的 populated 字段直到清空。
+    // 强杀由上层在 drain timeout 后显式调用，避免父子进程被同时杀死而遗留 zombie。
     while (true) {
       // shutdown 信号 → 不等了，直接退出
       if (signal?.aborted) {

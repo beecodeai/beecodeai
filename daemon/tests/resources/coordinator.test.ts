@@ -4,7 +4,7 @@
  * 覆盖启动可观测性：start() 必须打启动日志（间隔 + 注册的 detector 数），
  * 避免运维误判「监控没启动」（历史上 ResourceMonitor.start 打日志、Coordinator.start 不打）。
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CircuitBreakerCoordinator } from '../../src/resources/coordinator'
 
 function makeFakeRegistry() {
@@ -16,6 +16,43 @@ function makeFakeRegistry() {
 }
 
 describe('CircuitBreakerCoordinator', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('delays every accepted kill proposal for 300ms after interrupting', async () => {
+    vi.useFakeTimers()
+    const calls: string[] = []
+    const registry = {
+      get: () => ({ sessionId: 's1' }),
+      async interrupt() {
+        calls.push('interrupt')
+      },
+    } as any
+    const coordinator = new CircuitBreakerCoordinator(registry)
+    coordinator.registerDetector({
+      evaluate: async () => [
+        {
+          sessionId: 's1',
+          source: 'resource-monitor' as const,
+          dimension: 'cpu' as const,
+          action: 'kill' as const,
+          priority: 0,
+          metrics: {},
+          onAccepted: () => calls.push('close'),
+        },
+      ],
+    })
+
+    const tick = coordinator.tick()
+    await vi.advanceTimersByTimeAsync(299)
+    expect(calls).toEqual(['interrupt'])
+
+    await vi.advanceTimersByTimeAsync(1)
+    await tick
+    expect(calls).toEqual(['interrupt', 'close'])
+  })
+
   it('start() 打印启动日志，含间隔与已注册 detector 数', () => {
     const logs: string[] = []
     const coordinator = new CircuitBreakerCoordinator(makeFakeRegistry(), {

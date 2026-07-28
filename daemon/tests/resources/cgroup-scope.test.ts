@@ -56,6 +56,24 @@ describe('CgroupResourceScope', () => {
     })
   })
 
+  describe('waitUntilEmpty', () => {
+    it('polls every 300ms until the cgroup drains without hard-killing it', async () => {
+      await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 1\nfrozen 0\n')
+      setTimeout(() => {
+        void writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 0\nfrozen 0\n')
+      }, 350)
+
+      const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
+      const startedAt = Date.now()
+
+      await expect(scope.waitUntilEmpty(1_000)).resolves.toBe(true)
+
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(300)
+      const { access } = await import('node:fs/promises')
+      await expect(access(join(tmpCgroup, 'cgroup.kill'))).rejects.toThrow()
+    })
+  })
+
   describe('stats', () => {
     it('reads cpu.stat, memory.current, pids.current', async () => {
       // 准备模拟的 cgroup 文件
@@ -180,7 +198,7 @@ describe('CgroupResourceScope', () => {
   })
 
   describe('close', () => {
-    it('writes cgroup.kill via kill() on entry', async () => {
+    it('does not hard-kill while waiting for a graceful drain', async () => {
       // populated=1 → close 进入轮询循环 → abort 在 100ms 后退出
       await writeFile(join(tmpCgroup, 'cgroup.events'), 'populated 1\nfrozen 0\n')
       const controller = new AbortController()
@@ -189,10 +207,8 @@ describe('CgroupResourceScope', () => {
       const scope = new CgroupResourceScope(tmpCgroup, 'test-session')
       await scope.close(controller.signal)
 
-      // kill() 应在入口处已调用
-      const { readFile } = await import('node:fs/promises')
-      const killContent = await readFile(join(tmpCgroup, 'cgroup.kill'), 'utf-8')
-      expect(killContent.trim()).toBe('1')
+      const { access } = await import('node:fs/promises')
+      await expect(access(join(tmpCgroup, 'cgroup.kill'))).rejects.toThrow()
     })
 
     it('polls cgroup.events at 1s intervals before warning', async () => {

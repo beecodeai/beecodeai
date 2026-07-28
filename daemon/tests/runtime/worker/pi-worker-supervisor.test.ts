@@ -11,9 +11,79 @@ class FakeChild extends EventEmitter {
 }
 
 describe('PiWorkerSupervisor', () => {
+  it('drains an exited worker scope without hard-killing it', async () => {
+    const child = new FakeChild()
+    const scope = {
+      sessionId: 's-drained',
+      attachPid: vi.fn().mockResolvedValue(undefined),
+      waitUntilEmpty: vi.fn().mockResolvedValue(true),
+      kill: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+    }
+    const supervisor = new PiWorkerSupervisor({
+      scope,
+      spawn: () => child,
+      closeGraceMs: 0,
+      signalGraceMs: 0,
+    })
+    const starting = supervisor.startWhenReady(async () => undefined)
+    supervisor.reportReady(43123)
+    await starting
+
+    await supervisor.shutdown(async () => undefined)
+
+    expect(scope.waitUntilEmpty).toHaveBeenCalledWith(3_000)
+    expect(scope.kill).not.toHaveBeenCalled()
+    expect(supervisor.getCleanupOutcome()).toBe('drained')
+  })
+
+  it('reports whether a timed-out worker scope hard kill succeeded or failed', async () => {
+    const successfulScope = {
+      sessionId: 's-hard-kill',
+      attachPid: vi.fn().mockResolvedValue(undefined),
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
+      kill: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+    }
+    const successful = new PiWorkerSupervisor({
+      scope: successfulScope,
+      spawn: () => new FakeChild(),
+      closeGraceMs: 0,
+      signalGraceMs: 0,
+    })
+    const successfulStart = successful.startWhenReady(async () => undefined)
+    successful.reportReady(43123)
+    await successfulStart
+    await successful.shutdown(async () => undefined)
+
+    expect(successfulScope.kill).toHaveBeenCalledOnce()
+    expect(successful.getCleanupOutcome()).toBe('hard-kill-succeeded')
+
+    const failedScope = {
+      sessionId: 's-hard-kill-failed',
+      attachPid: vi.fn().mockResolvedValue(undefined),
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
+      kill: vi.fn().mockRejectedValue(new Error('cgroup.kill denied')),
+      close: vi.fn().mockResolvedValue(undefined),
+    }
+    const failed = new PiWorkerSupervisor({
+      scope: failedScope,
+      spawn: () => new FakeChild(),
+      closeGraceMs: 0,
+      signalGraceMs: 0,
+    })
+    const failedStart = failed.startWhenReady(async () => undefined)
+    failed.reportReady(43123)
+    await failedStart
+    await failed.shutdown(async () => undefined)
+
+    expect(failed.getCleanupOutcome()).toBe('hard-kill-failed')
+  })
+
   it('cleans the already-created scope when bootstrap spawn itself throws', async () => {
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn(),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -33,6 +103,7 @@ describe('PiWorkerSupervisor', () => {
   it('preserves the spawn failure when scope cleanup also fails', async () => {
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn(),
       kill: vi.fn().mockRejectedValue(new Error('scope kill failed')),
       close: vi.fn().mockRejectedValue(new Error('scope close failed')),
@@ -55,6 +126,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockRejectedValue(new Error('cgroup.procs EACCES')),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -80,6 +152,7 @@ describe('PiWorkerSupervisor', () => {
     })
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockRejectedValue(new Error('attach failed')),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -98,6 +171,7 @@ describe('PiWorkerSupervisor', () => {
     })
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn(() => attach),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -119,6 +193,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -136,6 +211,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -156,6 +232,7 @@ describe('PiWorkerSupervisor', () => {
   it.each([0, 65536, 1.5, Number.NaN])('rejects invalid ready port %s', (port) => {
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn(),
       kill: vi.fn(),
       close: vi.fn(),
@@ -168,6 +245,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -193,6 +271,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -214,6 +293,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -245,6 +325,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -276,6 +357,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -295,6 +377,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -322,6 +405,7 @@ describe('PiWorkerSupervisor', () => {
     })
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -350,6 +434,7 @@ describe('PiWorkerSupervisor', () => {
     child.pid = undefined as never
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn(),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -365,6 +450,7 @@ describe('PiWorkerSupervisor', () => {
     const child = new FakeChild()
     const scope = {
       sessionId: 's1',
+      waitUntilEmpty: vi.fn().mockResolvedValue(false),
       attachPid: vi.fn().mockResolvedValue(undefined),
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),

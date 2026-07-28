@@ -5,8 +5,8 @@
  * - messages() 的 finally 块（正常结束/SDK 抛错/stream close）
  * - 显式 close() 调用
  *
- * 两边都会触发 scope.kill() + scope.close()，但通过 cleanupGuard
- * 确保只执行一次。
+ * 两边都会触发同一套 scope drain → hard-kill fallback → close 收尾，
+ * 并通过 cleanupGuard 确保只执行一次。
  */
 
 import { getSessionCloseGraceMs } from '../env-config'
@@ -17,16 +17,18 @@ import type {
   RuntimeInput,
   RuntimeOutput,
 } from '../runtime/interface'
-import type { RuntimeResourceScope } from './interface'
+import type { RuntimeResourceScope, ScopeCleanupOutcome } from './interface'
+import { drainAndCloseScope } from './scope-cleanup'
 
 /** scope 清理完成后的回调（用于注销多 session 注册表） */
 export type ScopeCleanupCallback = (sessionId: string) => void
-
 export class ScopedRuntimeSession implements IRuntimeSession {
   private readonly inner: IRuntimeSession
   private readonly scope: RuntimeResourceScope
   private readonly onScopeCleanup?: ScopeCleanupCallback
   private cleanedUp = false
+  private cleanupPromise: Promise<void> | undefined
+  private cleanupOutcome: ScopeCleanupOutcome | undefined
 
   constructor(
     inner: IRuntimeSession,
@@ -88,15 +90,21 @@ export class ScopedRuntimeSession implements IRuntimeSession {
     await this.cleanup()
   }
 
+  getCleanupOutcome(): ScopeCleanupOutcome | undefined {
+    return this.cleanupOutcome
+  }
+
   private async cleanup(): Promise<void> {
+    if (!this.cleanupPromise) {
+      this.cleanupPromise = this.cleanupScope()
+    }
+    await this.cleanupPromise
+  }
+
+  private async cleanupScope(): Promise<void> {
     if (this.cleanedUp) return
     try {
-      await this.scope.kill()
-    } catch {
-      /* best-effort */
-    }
-    try {
-      await this.scope.close()
+      this.cleanupOutcome = await drainAndCloseScope(this.scope)
     } catch (err) {
       console.error(`[scoped-session] scope.close failed for session=${this.sessionId}: ${err}`)
       return

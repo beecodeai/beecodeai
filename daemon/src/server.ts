@@ -432,28 +432,20 @@ export class AgentServer {
         .map(([k, v]) => `- ${k}: ${typeof v === 'number' ? v.toFixed(1) : v}`)
         .join('\n')
 
-      const isKill = info.action === 'kill'
-      const sectionHeader = isKill
-        ? `⚠️ 资源熔断：你的会话因 **${label}** 被系统终止。`
-        : `⚠️ 资源熔断：daemon **${label}** 已触发，已 interrupt 会话，但 grace 期间会话已关闭，未执行 kill。`
-
-      const actionLines = isKill
-        ? [
-            `**处置动作**`,
-            `- 动作: ${info.action}`,
-            `- kill 成功: ${info.killSuccess ? '是' : '否'}`,
-          ]
-        : [
-            `**处置动作**`,
-            `- 动作: victim-vanished（victim 在 grace 期间已关闭/结束/被清理，未执行 kill）`,
-          ]
-
-      const footerLines = isKill
-        ? [
-            `请检查是否有死循环、无限递归、内存泄漏、或资源密集型操作未正常结束。`,
-            `修复后重新启动会话即可继续。`,
-          ]
-        : [`若 daemon 资源压力仍持续，将重新选择会话处理（interrupt→grace→kill）。`]
+      const cleanupLabel =
+        info.cleanupOutcome === 'drained'
+          ? '未执行（drain 窗口内自行退出）'
+          : info.cleanupOutcome === 'hard-kill-succeeded'
+            ? '是'
+            : info.cleanupOutcome === 'hard-kill-failed'
+              ? '否'
+              : '未知'
+      const sectionHeader = `⚠️ 资源熔断：你的会话因 **${label}** 被系统终止。`
+      const actionLines = [`**处置动作**`, `- 动作: ${info.action}`, `- hard kill: ${cleanupLabel}`]
+      const footerLines = [
+        `请检查是否有死循环、无限递归、内存泄漏、或资源密集型操作未正常结束。`,
+        `修复后重新启动会话即可继续。`,
+      ]
 
       const msg = [
         sectionHeader,
@@ -522,7 +514,15 @@ export class AgentServer {
           '',
           `**触发信息**`,
           `- 停滞类型: ${stallType}`,
-          `- kill 成功: ${metrics.killSuccess === 1 ? '是' : '否'}`,
+          `- hard kill: ${
+            metrics.cleanupOutcome === 'drained'
+              ? '未执行（drain 窗口内自行退出）'
+              : metrics.cleanupOutcome === 'hard-kill-succeeded'
+                ? '是'
+                : metrics.cleanupOutcome === 'hard-kill-failed'
+                  ? '否'
+                  : '未知'
+          }`,
           `- 最后 RuntimeOutput: ${metrics.lastRuntimeOutputAt || '无'}`,
           `- 无 RuntimeOutput 时长: ${metrics.outputAgeMs ?? '未知'}ms`,
           `- 来源: stall-detector`,

@@ -8,6 +8,7 @@
 import { join } from 'node:path'
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
+import type { ScopeCleanupOutcome } from '../resources/interface'
 import type { TaskEvent } from '../schemas/task-events'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
@@ -362,9 +363,9 @@ export class SessionRegistry {
   async close(
     sessionId: string,
     terminalDetails: Record<string, unknown> & { closeCause?: SessionCloseCause } = {},
-  ): Promise<void> {
+  ): Promise<ScopeCleanupOutcome | undefined> {
     const entry = this.entries.get(sessionId)
-    if (!entry) return
+    if (!entry) return undefined
     if (entry.status === 'preparing' || entry.status === 'opening') {
       console.log(
         `[session-registry] closing ${entry.status} session ${sessionId} (SDK not yet started)`,
@@ -382,9 +383,11 @@ export class SessionRegistry {
     // Stop the Runtime before persisting the terminal. Closing is an irreversible
     // output boundary: sink ignores every late output/terminal while closing.
     let runtimeCloseError: unknown
+    let cleanupOutcome: ScopeCleanupOutcome | undefined
     if (entry.session) {
       try {
         await entry.session.close()
+        cleanupOutcome = entry.session.getCleanupOutcome?.()
       } catch (error) {
         runtimeCloseError = error
       }
@@ -406,7 +409,7 @@ export class SessionRegistry {
         `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
       )
       this.onSessionClosed?.(sessionId, closeInfo)
-      return
+      return cleanupOutcome
     }
 
     // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
@@ -447,7 +450,7 @@ export class SessionRegistry {
           err,
         )
         this.failProjection(entry, err)
-        return
+        return cleanupOutcome
       }
     } else {
       console.error(`[session-registry] no store for session ${sessionId} on close`)
@@ -466,6 +469,7 @@ export class SessionRegistry {
       `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
     )
     this.onSessionClosed?.(sessionId, closeInfo)
+    return cleanupOutcome
   }
 
   /** Close every active runtime and aggregate failures after all cleanup attempts complete. */

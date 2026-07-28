@@ -145,7 +145,9 @@ export async function createPiWorkerRuntimeSession(
       }
     }
     return {
-      handle: new WorkerRuntimeSessionHandle(startResult.runtimeSessionId, request),
+      handle: new WorkerRuntimeSessionHandle(startResult.runtimeSessionId, request, () =>
+        supervisor.getCleanupOutcome(),
+      ),
       messageStorePath,
       activate: () => supervisor.activate(),
       abort: async () => {

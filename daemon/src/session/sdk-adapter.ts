@@ -10,6 +10,7 @@
  * Registry 维护 session 生命周期状态；本类只负责 local 输出消费与控制转发。
  */
 
+import type { ScopeCleanupOutcome } from '../resources/interface'
 import type {
   IRuntimeSession,
   PromptResult,
@@ -136,6 +137,10 @@ export class LongLivedSession implements RuntimeSessionHandle {
         /* ignore */
       }
     }
+  }
+
+  getCleanupOutcome(): ScopeCleanupOutcome | undefined {
+    return this.runtimeSession.getCleanupOutcome?.()
   }
 
   /** 上下文窗口用量：Runtime 支持则透传，不支持则返回 unavailable */

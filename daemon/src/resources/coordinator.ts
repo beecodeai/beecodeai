@@ -35,6 +35,7 @@ const PRIORITY_CPU_KILL = 80
 const PRIORITY_QUIET_HOT_KILL = 70
 const PRIORITY_SPAM_HOT_KILL = 60
 const PRIORITY_INTERRUPT = 50
+const CIRCUIT_CLOSE_DELAY_MS = 300
 
 function getPriority(p: ActionProposal): number {
   if (p.action === 'kill') {
@@ -168,7 +169,8 @@ export class CircuitBreakerCoordinator {
           } catch {
             // interrupt 失败不影响 kill 执行
           }
-          // 等待 onAccepted 完成（包含 scope.kill + close + audit）
+          await new Promise<void>((resolve) => setTimeout(resolve, CIRCUIT_CLOSE_DELAY_MS))
+          // 等待 onAccepted 完成（包含 cgroup drain、必要时 hard kill、close 和审计）
           await p.onAccepted?.()
         } else {
           // interrupt: 执行 SDK 中断信号
