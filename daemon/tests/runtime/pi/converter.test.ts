@@ -46,53 +46,94 @@ describe('piEventToRuntimeMessages', () => {
     })
   })
 
-  describe('message_update', () => {
-    it('text_delta → text', () => {
-      const event: PiEvent = {
-        type: 'message_update',
-        assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'Hello!' },
-      }
-      const result = piEventToRuntimeMessages(event)
-      expect(result).toEqual([{ type: 'text', content: 'Hello!' }])
-    })
-
-    it('thinking_delta → thinking', () => {
-      const event: PiEvent = {
-        type: 'message_update',
-        assistantMessageEvent: {
-          type: 'thinking_delta',
-          contentIndex: 0,
-          delta: 'Let me think...',
-        },
-      }
-      const result = piEventToRuntimeMessages(event)
-      expect(result).toEqual([{ type: 'thinking', content: 'Let me think...' }])
-    })
-
-    it('空 delta 不产消息', () => {
-      const event: PiEvent = {
-        type: 'message_update',
-        assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '' },
-      }
-      expect(piEventToRuntimeMessages(event)).toHaveLength(0)
-    })
-
-    it('text_start/end/thinking_start/end 不产消息', () => {
+  describe('message_update → 不投影 normalized（delta 不展示）', () => {
+    // 前端只需完整消息（见 message_end）；message_update 是逐 token delta，
+    // 投影会造成碎片化。完整内容由 message_end 一次性投影。
+    it('所有 delta 子类型都不产 normalized', () => {
       for (const subtype of [
-        'thinking_start',
-        'thinking_end',
+        'text_delta',
+        'thinking_delta',
+        'toolcall_delta',
         'text_start',
         'text_end',
+        'thinking_start',
+        'thinking_end',
         'start',
         'done',
         'error',
-      ] as const) {
+      ]) {
         const event: PiEvent = {
           type: 'message_update',
-          assistantMessageEvent: { type: subtype, contentIndex: 0 },
+          assistantMessageEvent: { type: subtype, contentIndex: 0, delta: 'x' },
         }
         expect(piEventToRuntimeMessages(event)).toHaveLength(0)
       }
+    })
+
+    it('缺 assistantMessageEvent 也不产', () => {
+      const event: PiEvent = { type: 'message_update' }
+      expect(piEventToRuntimeMessages(event)).toHaveLength(0)
+    })
+  })
+
+  describe('message_end → 完整消息（对齐 claude 完整消息范式）', () => {
+    it('text content → 完整 text', () => {
+      const event: PiEvent = {
+        type: 'message_end',
+        message: { content: [{ type: 'text', text: '完整回复' }] },
+      }
+      expect(piEventToRuntimeMessages(event)).toEqual([{ type: 'text', content: '完整回复' }])
+    })
+
+    it('thinking content → 完整 thinking（携带 signature）', () => {
+      const event: PiEvent = {
+        type: 'message_end',
+        message: {
+          content: [{ type: 'thinking', thinking: '完整思考', thinkingSignature: 'sig-1' }],
+        },
+      }
+      expect(piEventToRuntimeMessages(event)).toEqual([
+        { type: 'thinking', content: '完整思考', signature: 'sig-1' },
+      ])
+    })
+
+    it('text + thinking 混合 → 按顺序多条', () => {
+      const event: PiEvent = {
+        type: 'message_end',
+        message: {
+          content: [
+            { type: 'thinking', thinking: '先思考' },
+            { type: 'text', text: '再回答' },
+          ],
+        },
+      }
+      expect(piEventToRuntimeMessages(event)).toEqual([
+        { type: 'thinking', content: '先思考' },
+        { type: 'text', content: '再回答' },
+      ])
+    })
+
+    it('跳过 toolCall（tool_use 由 tool_execution_start 投影，避免重复）', () => {
+      const event: PiEvent = {
+        type: 'message_end',
+        message: {
+          content: [
+            { type: 'thinking', thinking: 't' },
+            { type: 'toolCall', id: 'c1', name: 'bash', arguments: { command: 'ls' } },
+          ],
+        },
+      }
+      expect(piEventToRuntimeMessages(event)).toEqual([{ type: 'thinking', content: 't' }])
+    })
+
+    it('空 content → 空', () => {
+      expect(piEventToRuntimeMessages({ type: 'message_end', message: { content: [] } })).toEqual(
+        [],
+      )
+    })
+
+    it('缺 message → 空', () => {
+      expect(piEventToRuntimeMessages({ type: 'message_end' })).toEqual([])
     })
   })
 
@@ -186,11 +227,10 @@ describe('piEventToRuntimeMessages', () => {
   })
 
   describe('不产生消息的事件', () => {
-    it('agent_end / turn_start / message_start / message_end / agent_settled 之外的非匹配事件', () => {
+    it('turn_start / message_start / agent_end 等非匹配事件', () => {
       for (const type of [
         'turn_start',
         'message_start',
-        'message_end',
         'agent_end',
         'compaction_start',
         'compaction_end',

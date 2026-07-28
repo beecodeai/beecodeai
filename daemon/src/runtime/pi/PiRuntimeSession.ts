@@ -44,6 +44,84 @@ interface QueueEntry {
   output: RuntimeOutput
 }
 
+// ─── raw 累计快照压缩（方案 B：只压 content 文本载荷）──────────────
+
+/**
+ * 把一个膨胀字段的值替换为字符数观测串。
+ */
+function compactCumulativeSnapshot(value: unknown): string {
+  let chars = 0
+  try {
+    const json = JSON.stringify(value)
+    if (typeof json === 'string') chars = json.length
+  } catch {
+    // 序列化失败（含循环等）时按 0 计，不抛异常
+  }
+  return `<compacted ${chars} chars>`
+}
+
+/**
+ * 压缩单个 content block 的文本载荷字段（thinking / text / arguments）为字符数观测串。
+ * block 结构（type / id / name / thinkingSignature 等）原样保留。
+ */
+function compactContentBlock(block: unknown): unknown {
+  if (block === null || typeof block !== 'object') return block
+  const b = block as Record<string, unknown>
+  const result: Record<string, unknown> = { ...b }
+  if (b.type === 'thinking' && b.thinking !== undefined) {
+    result.thinking = compactCumulativeSnapshot(b.thinking)
+  } else if (b.type === 'text' && b.text !== undefined) {
+    result.text = compactCumulativeSnapshot(b.text)
+  } else if (b.type === 'toolCall' && b.arguments !== undefined) {
+    result.arguments = compactCumulativeSnapshot(b.arguments)
+  }
+  return result
+}
+
+/**
+ * 压缩累计快照对象（AssistantMessage）的 content 数组里的文本载荷字段。
+ * 对象的其他字段（role / api / provider / model / usage / stopReason / timestamp /
+ * responseId）原样保留；content 数组结构（block 数量 / 类型 / 顺序）保留。
+ */
+function compactCumulativeMessage(message: unknown): unknown {
+  if (message === null || typeof message !== 'object') return message
+  const m = message as Record<string, unknown>
+  if (!Array.isArray(m.content)) return message
+  return { ...m, content: m.content.map(compactContentBlock) }
+}
+
+/**
+ * 对 message_update 事件压缩累计快照（方案 B）；其他事件原样返回。
+ *
+ * Pi 的 message_update 每帧携带两份同源重复的完整累计 AssistantMessage
+ * （顶层 message + assistantMessageEvent.partial），其 content[].thinking/text/arguments
+ * 随 token 累积全文、逐帧重复存储 → O(n²)（实测 5min 会话 148 MiB）。
+ *
+ * 只压缩 message 与 partial 的 content[] 里每个 block 的文本载荷字段（thinking/text/
+ * arguments），保留对象结构、block 结构（类型 / 数量 / 顺序）、toolCall.id/name、
+ * thinkingSignature 等所有非膨胀字段。最终完整消息由 message_end 原样保留。
+ */
+function compactRawForStorage(event: PiEvent): PiEvent {
+  if (event.type !== 'message_update') return event
+  const source = event as Record<string, unknown>
+  const result: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(source)) {
+    if (key === 'message') {
+      result.message = compactCumulativeMessage(value)
+    } else if (key === 'assistantMessageEvent' && value !== null && typeof value === 'object') {
+      const ame = value as Record<string, unknown>
+      const ameResult: Record<string, unknown> = {}
+      for (const [aKey, aValue] of Object.entries(ame)) {
+        ameResult[aKey] = aKey === 'partial' ? compactCumulativeMessage(aValue) : aValue
+      }
+      result.assistantMessageEvent = ameResult
+    } else {
+      result[key] = value
+    }
+  }
+  return result as PiEvent
+}
+
 // ─── PiRuntimeSession ────────────────────────────────────────────────
 
 export class PiRuntimeSession implements IRuntimeSession {
@@ -209,13 +287,22 @@ export class PiRuntimeSession implements IRuntimeSession {
       }
 
       if (messages.length === 0) {
-        // 即使不产 normalized，raw 也必须忠实记录，用于排查和审计
-        this.pushOutput({ raw: event, normalized: [], rawContentType: 'durable_event' })
+        // 即使不产 normalized，raw 也必须忠实记录，用于排查和审计。
+        // message_update 的累计快照压缩为观测值，避免 O(n²) 存储。
+        this.pushOutput({
+          raw: compactRawForStorage(event),
+          normalized: [],
+          rawContentType: 'durable_event',
+        })
         return
       }
 
       const normalized: SDKMessage[] = messages.map((m) => toSDKMessage(m))
-      this.pushOutput({ raw: event, normalized, rawContentType: 'durable_event' })
+      this.pushOutput({
+        raw: compactRawForStorage(event),
+        normalized,
+        rawContentType: 'durable_event',
+      })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[pi:session ${this.sessionId}] event error:`, message)

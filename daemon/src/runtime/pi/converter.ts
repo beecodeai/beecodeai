@@ -36,9 +36,27 @@ interface PiTurnEndEvent {
   toolResults?: Array<{ content?: unknown }>
 }
 
+/** Pi message content block（基于 pi-ai TextContent / ThinkingContent / ToolCall） */
+interface PiContentBlock {
+  type: string
+  text?: string
+  thinking?: string
+  thinkingSignature?: string
+  // ToolCall 字段：message_end.content 可能携带，投影时跳过
+  // （tool_use 由 tool_execution_start 投影，避免重复）
+  id?: string
+  name?: string
+  arguments?: unknown
+}
+
+interface PiMessageEndEvent {
+  type: 'message_end'
+  message?: { content?: PiContentBlock[] }
+}
+
 interface PiMessageUpdateEvent {
   type: 'message_update'
-  message?: { content?: Array<{ type: string; text?: string; thinking?: string }> }
+  message?: { content?: PiContentBlock[] }
   assistantMessageEvent?: {
     type: string
     contentIndex?: number
@@ -71,7 +89,7 @@ export type PiEvent =
   | PiTurnEndEvent
   | { type: 'message_start'; message?: unknown }
   | PiMessageUpdateEvent
-  | { type: 'message_end'; message?: unknown }
+  | PiMessageEndEvent
   | PiToolExecStartEvent
   | PiToolExecEndEvent
   | {
@@ -148,7 +166,13 @@ export function piEventToRuntimeMessages(
     }
 
     case 'message_update': {
-      return convertMessageUpdate(event as PiMessageUpdateEvent)
+      // delta 不投影 normalized：前端只需完整消息（由 message_end 投影）。
+      // message_update 的 raw 仍忠实记录（累计快照在 PiRuntimeSession 压缩为观测值）。
+      return []
+    }
+
+    case 'message_end': {
+      return convertMessageEnd(event as PiMessageEndEvent)
     }
 
     case 'tool_execution_start': {
@@ -181,7 +205,6 @@ export function piEventToRuntimeMessages(
     case 'agent_end':
     case 'turn_start':
     case 'message_start':
-    case 'message_end':
     case 'tool_execution_update':
     case 'compaction_start':
     case 'compaction_end':
@@ -197,33 +220,32 @@ export function piEventToRuntimeMessages(
 
 // ─── helpers ──────────────────────────────────────────────────────
 
-function convertMessageUpdate(event: PiMessageUpdateEvent): RuntimeMessage[] {
-  const assistantEvent = event.assistantMessageEvent
-  if (!assistantEvent) return []
-
-  switch (assistantEvent.type) {
-    case 'text_delta': {
-      const delta = assistantEvent.delta ?? ''
-      if (!delta) return []
-      return [{ type: 'text', content: delta }]
+/**
+ * message_end → 完整消息（对齐 claude 完整消息范式）。
+ *
+ * Pi 的 message_end 携带完整 AssistantMessage（content 含完整 TextContent/ThinkingContent）。
+ * 投影完整的 text/thinking block，让前端展示完整消息而非逐 token delta 碎片。
+ *
+ * toolCall 跳过：实测 toolCall 与 tool_execution_start 一一对应，tool_use 已由
+ * tool_execution_start 投影，这里再投影会重复。
+ */
+function convertMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] {
+  const blocks = event.message?.content
+  if (!Array.isArray(blocks)) return []
+  const result: RuntimeMessage[] = []
+  for (const block of blocks) {
+    if (block.type === 'text' && typeof block.text === 'string') {
+      result.push({ type: 'text', content: block.text })
+    } else if (block.type === 'thinking' && typeof block.thinking === 'string') {
+      result.push({
+        type: 'thinking',
+        content: block.thinking,
+        ...(block.thinkingSignature !== undefined ? { signature: block.thinkingSignature } : {}),
+      })
     }
-    case 'thinking_delta': {
-      const delta = assistantEvent.delta ?? ''
-      if (!delta) return []
-      return [{ type: 'thinking', content: delta }]
-    }
-    case 'text_start':
-    case 'text_end':
-    case 'thinking_start':
-    case 'thinking_end':
-    case 'start':
-    case 'done':
-    case 'error':
-      // 不产生增量消息
-      return []
-    default:
-      return []
+    // toolCall / 未知类型跳过
   }
+  return result
 }
 
 function formatToolResult(result: unknown): string {
