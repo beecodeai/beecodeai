@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   storeRows: [] as Array<Record<string, unknown>>,
   nextSeq: 1,
   storeAppend: vi.fn(),
-  createPiWorkerRuntimeSession: vi.fn(),
+  createRuntimeWorkerSession: vi.fn(),
   getRuntime: vi.fn(),
 }))
 
@@ -35,7 +35,7 @@ vi.mock('../../src/resources/resource-guard-singleton', () => ({
   }),
 }))
 vi.mock('../../src/runtime/worker/pi-worker-runtime', () => ({
-  createPiWorkerRuntimeSession: (...args: unknown[]) => mocks.createPiWorkerRuntimeSession(...args),
+  createRuntimeWorkerSession: (...args: unknown[]) => mocks.createRuntimeWorkerSession(...args),
 }))
 vi.mock('../../src/services/task-paths', () => ({ taskSessionsDir: () => '/sessions' }))
 vi.mock('../../src/session/message-store/sqlite-store', () => ({
@@ -219,7 +219,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     }
     const commit = vi.fn()
     mocks.createScope.mockResolvedValue(scope)
-    mocks.createPiWorkerRuntimeSession.mockResolvedValue({
+    mocks.createRuntimeWorkerSession.mockResolvedValue({
       handle: workerHandle,
       messageStorePath: '/sessions/s-pi.sqlite',
       activate,
@@ -250,7 +250,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith({ text: 'hello 1' }))
     expect(commit).toHaveBeenCalledOnce()
     expect(mocks.createSession).not.toHaveBeenCalled()
-    expect(mocks.createPiWorkerRuntimeSession).toHaveBeenCalledWith(
+    expect(mocks.createRuntimeWorkerSession).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: 's-pi', scope, registry }),
     )
     expect(mocks.storeAppend).not.toHaveBeenCalled()
@@ -262,6 +262,53 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     )
     expect(activate).toHaveBeenCalledOnce()
     expect(abort).not.toHaveBeenCalled()
+  })
+
+  it('routes Kimi through the managed Worker handle without loading a local runtime', async () => {
+    const workerHandle = {
+      runtimeSessionId: 'kimi-worker-native',
+      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      interrupt: vi.fn(),
+      close: vi.fn(),
+      getContextUsage: vi.fn(),
+    }
+    const scope = { sessionId: 's-kimi', attachPid: vi.fn(), kill: vi.fn(), close: vi.fn() }
+    mocks.createScope.mockResolvedValue(scope)
+    mocks.createRuntimeWorkerSession.mockResolvedValue({
+      handle: workerHandle,
+      messageStorePath: '/sessions/s-kimi.sqlite',
+      activate: vi.fn(),
+      abort: vi.fn(),
+    })
+
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.registerPlaceholder('s-kimi')
+    registry.attachTurnQueue('s-kimi', [])
+    await createRuntimeSession({
+      registry,
+      sessionId: 's-kimi',
+      agentId: 'a1',
+      taskId: 't1',
+      workdir: '/workdir',
+      context: undefined,
+      providerEnv: { KIMI_API_KEY: 'key' },
+      firstPromptContext: { task: { id: 't1', title: 'T' } },
+      turnQueue: new TurnQueue<QueuedTaskEvent>(),
+      runtimeType: 'kimicode',
+      isResume: true,
+      runtimeSessionId: 'old-kimi-id',
+      db: {} as never,
+    })
+
+    expect(mocks.getRuntime).not.toHaveBeenCalled()
+    expect(mocks.createRuntimeWorkerSession).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeType: 'kimicode', runtimeSessionId: 'old-kimi-id', scope }),
+    )
+    expect(mocks.updateRuntimeSessionId).toHaveBeenCalledWith(
+      expect.anything(),
+      's-kimi',
+      'kimi-worker-native',
+    )
   })
 
   it('shuts down a started Pi Worker when daemon projection setup fails', async () => {
@@ -280,7 +327,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
       close: vi.fn(),
     }
     mocks.createScope.mockResolvedValue(scope)
-    mocks.createPiWorkerRuntimeSession.mockResolvedValue({
+    mocks.createRuntimeWorkerSession.mockResolvedValue({
       handle: workerHandle,
       messageStorePath: '/sessions/s-pi.sqlite',
       activate: vi.fn(),

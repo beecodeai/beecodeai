@@ -15,7 +15,7 @@ import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { ScopedRuntimeSession } from '../resources/scoped-session'
 import type { IRuntimeSession, RuntimeSessionHandle } from '../runtime/interface'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
-import { createPiWorkerRuntimeSession } from '../runtime/worker/pi-worker-runtime'
+import { createRuntimeWorkerSession } from '../runtime/worker/pi-worker-runtime'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { consumeEvents, type EventBatch } from './event-consumer'
@@ -64,9 +64,9 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
 
   if (runtimeType === 'pi' || runtimeType === 'kimicode') {
     const resourceScope = await resourceGuard.createScope(sessionId)
-    let worker: Awaited<ReturnType<typeof createPiWorkerRuntimeSession>> | undefined
+    let worker: Awaited<ReturnType<typeof createRuntimeWorkerSession>> | undefined
     try {
-      worker = await createPiWorkerRuntimeSession({
+      worker = await createRuntimeWorkerSession({
         registry,
         scope: resourceScope,
         sessionId,

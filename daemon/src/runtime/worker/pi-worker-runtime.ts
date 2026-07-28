@@ -32,7 +32,7 @@ export function setRuntimeWorkerDaemonBaseUrl(baseUrl: string): void {
   daemonCallbackBaseUrl = baseUrl.replace(/\/$/, '')
 }
 
-export interface CreatePiWorkerRuntimeSessionOptions {
+export interface CreateRuntimeWorkerSessionOptions {
   registry: SessionRegistry
   scope: RuntimeResourceScope
   sessionId: string
@@ -46,8 +46,8 @@ export interface CreatePiWorkerRuntimeSessionOptions {
   runtimeType?: 'pi' | 'kimicode'
 }
 
-export async function createPiWorkerRuntimeSession(
-  options: CreatePiWorkerRuntimeSessionOptions,
+export async function createRuntimeWorkerSession(
+  options: CreateRuntimeWorkerSessionOptions,
 ): Promise<{
   handle: WorkerRuntimeSessionHandle
   messageStorePath: string
@@ -164,7 +164,7 @@ export async function createPiWorkerRuntimeSession(
 }
 
 function createPiStartConfig(
-  options: CreatePiWorkerRuntimeSessionOptions,
+  options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
 ): WorkerStartConfig {
   const model = resolvePiModel(options.providerEnv)
@@ -189,7 +189,7 @@ function createPiStartConfig(
 }
 
 function createKimiStartConfig(
-  options: CreatePiWorkerRuntimeSessionOptions,
+  options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
 ): WorkerStartConfig {
   return {
@@ -205,6 +205,9 @@ function createKimiStartConfig(
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
   }
 }
+
+/** Compatibility export for the already-shipped Pi production path. */
+export const createPiWorkerRuntimeSession = createRuntimeWorkerSession
 
 export function cleanStaleLease(messageStorePath: string, sessionId: string): void {
   // 只把 lease 已清（ENOENT）视为幂等成功；其他 unlink 失败（权限/IO）必须抛出，
