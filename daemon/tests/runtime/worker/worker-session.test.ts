@@ -223,6 +223,43 @@ describe('WorkerSession', () => {
     })
   })
 
+  it('writes Kimi failed results as turn-error through the shared normalizer', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'turn.ended', error: 'provider rejected request' },
+        rawContentType: 'error' as const,
+        normalized: [
+          toSDKMessage({
+            type: 'result',
+            status: 'error',
+            text: 'provider rejected request',
+          }),
+        ],
+      }
+    }
+    const writer = {
+      append: vi
+        .fn()
+        .mockReturnValueOnce({ committedThrough: 2 })
+        .mockReturnValueOnce({ committedThrough: 3 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'kimi-native-1', messages } as never,
+      runtimeType: 'kimicode',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.startOutputConsumer()
+
+    expect(JSON.parse(writer.append.mock.calls[1][0].content)).toEqual({
+      type: 'turn-ended',
+      outcome: 'turn-error',
+      errorMessage: 'provider rejected request',
+    })
+  })
+
   it('persists an event-stream failure terminal and releases the writer lease', async () => {
     const writer = {
       append: vi.fn().mockReturnValue({ committedThrough: 2 }),
