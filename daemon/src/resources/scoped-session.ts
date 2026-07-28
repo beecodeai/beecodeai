@@ -22,11 +22,14 @@ import type { RuntimeResourceScope } from './interface'
 /** scope 清理完成后的回调（用于注销多 session 注册表） */
 export type ScopeCleanupCallback = (sessionId: string) => void
 
+const CGROUP_DRAIN_TIMEOUT_MS = 3_000
+
 export class ScopedRuntimeSession implements IRuntimeSession {
   private readonly inner: IRuntimeSession
   private readonly scope: RuntimeResourceScope
   private readonly onScopeCleanup?: ScopeCleanupCallback
   private cleanedUp = false
+  private cleanupPromise: Promise<void> | undefined
 
   constructor(
     inner: IRuntimeSession,
@@ -89,11 +92,21 @@ export class ScopedRuntimeSession implements IRuntimeSession {
   }
 
   private async cleanup(): Promise<void> {
+    if (!this.cleanupPromise) {
+      this.cleanupPromise = this.cleanupScope()
+    }
+    await this.cleanupPromise
+  }
+
+  private async cleanupScope(): Promise<void> {
     if (this.cleanedUp) return
-    try {
-      await this.scope.kill()
-    } catch {
-      /* best-effort */
+    const drained = await this.scope.waitUntilEmpty(CGROUP_DRAIN_TIMEOUT_MS)
+    if (!drained) {
+      try {
+        await this.scope.kill()
+      } catch {
+        /* best-effort */
+      }
     }
     try {
       await this.scope.close()

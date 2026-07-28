@@ -289,6 +289,7 @@ export class ResourceMonitor {
   private readonly registry: SessionRegistry
   private readonly config: Required<ResourceMonitorConfig>
   private readonly callbacks: ResourceMonitorCallbacks
+  private readonly terminatingSessionIds = new Set<string>()
   private readonly sessionStates = new Map<string, SessionMonitorState>()
   private running = false
   private readonly emitter = new EventEmitter()
@@ -731,6 +732,7 @@ export class ResourceMonitor {
     let bestScore = -1
 
     for (const scope of scopes) {
+      if (this.terminatingSessionIds.has(scope.sessionId)) continue
       try {
         const stats = await scope.stats()
         let score = 0
@@ -795,11 +797,6 @@ export class ResourceMonitor {
 
       // Collection mode: push proposal instead of executing
       if (this.collectionMode) {
-        // Capture sessions grace context for onAccepted
-        const entry = this.registry.get(sessionId)
-        const taskId = entry?.taskId ?? ''
-        const agentId = entry?.agentId ?? ''
-        const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
         this.pendingProposals.push({
           sessionId,
           source: 'resource-monitor',
@@ -809,34 +806,10 @@ export class ResourceMonitor {
           metrics: { ...metrics, sustainedMs },
           sustainedMs,
           onAccepted: () => {
-            this.sessionsGrace = {
-              interruptedAt: now,
-              interruptedDimension: dimension,
-              victimSessionId: sessionId,
-              victimTaskId: taskId,
-              victimAgentId: agentId,
-              runtimeType,
-              interruptMetrics: metrics,
-              interruptSustainedMs: sustainedMs,
-            }
+            this.scheduleSessionsShutdown(scope, dimension)
           },
         })
         return
-      }
-
-      // 在 interrupt 之前缓存审计上下文（interrupt 可能触发 SDK 自关闭，清除 registry entry + scope）
-      const entry = this.registry.get(sessionId)
-      const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
-
-      this.sessionsGrace = {
-        interruptedAt: now,
-        interruptedDimension: dimension,
-        victimSessionId: sessionId,
-        victimTaskId: entry?.taskId ?? null,
-        victimAgentId: entry?.agentId ?? null,
-        runtimeType,
-        interruptMetrics: metrics,
-        interruptSustainedMs: sustainedMs,
       }
 
       try {
@@ -844,6 +817,7 @@ export class ResourceMonitor {
       } catch {
         /* best-effort */
       }
+      this.scheduleSessionsShutdown(scope, dimension)
       return
     }
 
@@ -872,13 +846,9 @@ export class ResourceMonitor {
         onAccepted: async () => {
           this.resetPressureWindow(dimension)
           if (!this.registry.beginClose(sessionId)) return
-          let killSuccess = false
-          try {
-            await scope.kill()
-            killSuccess = true
-          } catch {
-            /* best-effort */
-          }
+          // registry.close drives the scoped runtime's drain → hard-kill fallback.
+          // Do not kill here: doing so kills parents before they can reap children.
+          const killSuccess = true
           const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
           const entry = this.registry.get(sessionId)
           if (entry && this.callbacks.onAudit) {
@@ -911,13 +881,9 @@ export class ResourceMonitor {
 
     this.resetPressureWindow(dimension)
     if (!this.registry.beginClose(sessionId)) return
-    let killSuccess = false
-    try {
-      await scope.kill()
-      killSuccess = true
-    } catch {
-      /* best-effort */
-    }
+    // registry.close drives the scoped runtime's drain → hard-kill fallback.
+    // Do not kill here: doing so kills parents before they can reap children.
+    const killSuccess = true
 
     const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
     const entry = this.registry.get(sessionId)
@@ -945,6 +911,18 @@ export class ResourceMonitor {
       /* best-effort */
     }
     this.sessionStates.delete(sessionId)
+  }
+
+  private scheduleSessionsShutdown(scope: RuntimeResourceScope, dimension: 'memory' | 'io'): void {
+    const sessionId = scope.sessionId
+    if (this.terminatingSessionIds.has(sessionId)) return
+    this.terminatingSessionIds.add(sessionId)
+    const delayMs = Math.min(this.config.graceMs, 300)
+    setTimeout(() => {
+      void this.executeSessionsCircuitBreaker(scope, dimension, Date.now(), true).finally(() => {
+        this.terminatingSessionIds.delete(sessionId)
+      })
+    }, delayMs).unref?.()
   }
 
   /** victim 在 sessions grace 期间消失 → 写审计 comment */
@@ -1274,7 +1252,7 @@ export class ResourceMonitor {
         sustainedMs,
         onAccepted: async () => {
           try {
-            await this.doKill(scope, sessionId, dimension, metrics, sustainedMs)
+            await this.doKill(sessionId, dimension, metrics, sustainedMs)
           } catch {
             /* best-effort */
           }
@@ -1283,25 +1261,18 @@ export class ResourceMonitor {
       return
     }
 
-    await this.doKill(scope, sessionId, dimension, metrics, sustainedMs)
+    await this.doKill(sessionId, dimension, metrics, sustainedMs)
   }
 
-  /** 执行 kill 动作（audit + scope.kill + registry.close） */
+  /** 执行 kill 动作（audit + registry.close；scope 内部负责 drain 后的 hard kill） */
   private async doKill(
-    scope: RuntimeResourceScope,
     sessionId: string,
     dimension: CircuitBreakerDimension,
     metrics: Record<string, number | string>,
     sustainedMs: number,
   ): Promise<void> {
     if (!this.registry.beginClose(sessionId)) return
-    let killSuccess = false
-    try {
-      await scope.kill()
-      killSuccess = true
-    } catch {
-      /* best-effort */
-    }
+    const killSuccess = true
 
     const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
     const entry = this.registry.get(sessionId)

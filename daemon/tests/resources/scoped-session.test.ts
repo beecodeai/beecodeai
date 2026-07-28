@@ -1,7 +1,7 @@
 /**
  * src/resources/scoped-session.ts 单元测试
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeResourceScope } from '../../src/resources/interface'
 import { ScopedRuntimeSession } from '../../src/resources/scoped-session'
 import type { IRuntimeSession } from '../../src/runtime/interface'
@@ -14,6 +14,9 @@ function createMockScope(): RuntimeResourceScope & { killCalls: number; closeCal
     async attachPid(_pid: number) {},
     async kill() {
       this.killCalls++
+    },
+    async waitUntilEmpty() {
+      return true
     },
     async stats() {
       return {
@@ -97,7 +100,7 @@ describe('ScopedRuntimeSession', () => {
     expect(results[0].type).toBe('assistant')
   })
 
-  it('calls scope.kill() and scope.close() on messages() finally', async () => {
+  it('closes a drained scope without hard-killing it on messages() finally', async () => {
     const inner = createMockSession()
     const scope = createMockScope()
     const wrapped = new ScopedRuntimeSession(inner, scope)
@@ -106,11 +109,11 @@ describe('ScopedRuntimeSession', () => {
       // consume
     }
 
-    expect(scope.killCalls).toBe(1)
+    expect(scope.killCalls).toBe(0)
     expect(scope.closeCalls).toBe(1)
   })
 
-  it('calls scope.kill() and scope.close() on explicit close()', async () => {
+  it('closes a drained scope without hard-killing it on explicit close()', async () => {
     const inner = createMockSession()
     const scope = createMockScope()
     const wrapped = new ScopedRuntimeSession(inner, scope)
@@ -118,7 +121,7 @@ describe('ScopedRuntimeSession', () => {
     await wrapped.close()
 
     expect(inner.closeCalled).toBe(true)
-    expect(scope.killCalls).toBe(1)
+    expect(scope.killCalls).toBe(0)
     expect(scope.closeCalls).toBe(1)
   })
 
@@ -133,8 +136,8 @@ describe('ScopedRuntimeSession', () => {
     // messages() already triggered cleanup via finally
     await wrapped.close()
 
-    // scope.kill() and scope.close() should be called exactly once
-    expect(scope.killCalls).toBe(1)
+    // scope.close() should be called exactly once without a hard kill
+    expect(scope.killCalls).toBe(0)
     expect(scope.closeCalls).toBe(1)
   })
 
@@ -161,7 +164,7 @@ describe('ScopedRuntimeSession', () => {
     await wrapped.close()
 
     // Cleanup should still run despite inner.close() failing
-    expect(scope.killCalls).toBe(1)
+    expect(scope.killCalls).toBe(0)
     expect(scope.closeCalls).toBe(1)
   })
 
@@ -183,10 +186,35 @@ describe('ScopedRuntimeSession', () => {
     await wrapped.close()
 
     // Cleanup should have run despite inner.close() never returning
-    expect(scope.killCalls).toBe(1)
+    expect(scope.killCalls).toBe(0)
     expect(scope.closeCalls).toBe(1)
     // inner.close() should NOT have resolved (still hanging)
     expect(closeResolved).toBe(false)
+  })
+
+  it('drains the cgroup for three seconds before hard-killing it', async () => {
+    const inner = createMockSession()
+    const scope = createMockScope()
+    const waitUntilEmpty = vi.spyOn(scope, 'waitUntilEmpty').mockResolvedValue(true)
+    const wrapped = new ScopedRuntimeSession(inner, scope)
+
+    await wrapped.close()
+
+    expect(waitUntilEmpty).toHaveBeenCalledWith(3_000)
+    expect(scope.killCalls).toBe(0)
+    expect(scope.closeCalls).toBe(1)
+  })
+
+  it('hard-kills only after the cgroup drain times out', async () => {
+    const inner = createMockSession()
+    const scope = createMockScope()
+    vi.spyOn(scope, 'waitUntilEmpty').mockResolvedValue(false)
+    const wrapped = new ScopedRuntimeSession(inner, scope)
+
+    await wrapped.close()
+
+    expect(scope.killCalls).toBe(1)
+    expect(scope.closeCalls).toBe(1)
   })
 
   describe('getContextUsage', () => {
@@ -246,7 +274,7 @@ describe('ScopedRuntimeSession', () => {
 
     // Should complete quickly, not wait for the full grace period
     expect(elapsed).toBeLessThan(100)
-    expect(scope.killCalls).toBe(1)
+    expect(scope.killCalls).toBe(0)
     expect(scope.closeCalls).toBe(1)
   })
 })

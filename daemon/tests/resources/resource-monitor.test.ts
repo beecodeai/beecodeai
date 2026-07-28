@@ -660,6 +660,52 @@ describe('ResourceMonitor', () => {
       expect(audits[0].metrics.victimAnonBytes).toBe(500_000_000)
     })
 
+    it('completes the interrupted IO shutdown without waiting for another monitor tick', async () => {
+      const scope: RuntimeResourceScope = {
+        sessionId: 'session-io-self-contained',
+        async attachPid() {},
+        async stats() {
+          return makeStats({
+            ioPressure: {
+              some: { avg10: 75, avg60: 0, avg300: 0, total: 1 },
+              full: { avg10: 75, avg60: 0, avg300: 0, total: 1 },
+            },
+          })
+        },
+        async kill() {},
+        async waitUntilEmpty() {
+          return true
+        },
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(scope.sessionId)
+      const monitor = new ResourceMonitor(
+        makeFakeGuard([scope]),
+        registry,
+        {
+          ioSustainedWindowMs: 10,
+          graceMs: 300,
+          ioPressureThreshold: 60,
+          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
+        },
+        { onLog: () => {} },
+      )
+
+      await vi.advanceTimersByTimeAsync(10)
+      await monitor.sampleAndCheck()
+      await vi.advanceTimersByTimeAsync(10)
+      await monitor.sampleAndCheck()
+      expect(registry.interrupted).toContain(scope.sessionId)
+
+      await vi.advanceTimersByTimeAsync(300)
+
+      expect(registry.closed).toContain(scope.sessionId)
+    })
+
     it('IO PSI victim is selected by highest local pressure, not byte delta', async () => {
       const events: CircuitBreakerEvent[] = []
 
@@ -831,7 +877,7 @@ describe('ResourceMonitor', () => {
       expect(events).toHaveLength(0)
     })
 
-    it('cancels IO kill when the interrupted victim local pressure recovers during grace', async () => {
+    it('completes IO shutdown when local pressure recovers after interrupt', async () => {
       const events: CircuitBreakerEvent[] = []
       let localPressure = 75
       const scope: RuntimeResourceScope = {
@@ -877,8 +923,8 @@ describe('ResourceMonitor', () => {
       await vi.advanceTimersByTimeAsync(10)
       await monitor.sampleAndCheck()
 
-      expect(events.some((event) => event.action === 'kill')).toBe(false)
-      expect(registry.closed).not.toContain(scope.sessionId)
+      expect(events.some((event) => event.action === 'kill')).toBe(true)
+      expect(registry.closed).toContain(scope.sessionId)
     })
 
     it('starts a new sustained window after a coordinator-accepted IO kill', async () => {
@@ -1016,7 +1062,7 @@ describe('ResourceMonitor', () => {
       expect(memKills.every((e) => e.sessionId === 'session-grace-a')).toBe(true)
     })
 
-    it('victim vanished during grace: writes audit, does NOT kill new victim', async () => {
+    it('does not retarget a self-managed shutdown when its victim vanishes', async () => {
       const events: CircuitBreakerEvent[] = []
       const audits: AuditInfo[] = []
       const logs: string[] = []
@@ -1086,21 +1132,12 @@ describe('ResourceMonitor', () => {
       await vi.advanceTimersByTimeAsync(10)
       await monitor.sampleAndCheck()
 
-      const vanished = audits.filter((a) => a.action === 'victim-vanished')
-      expect(vanished.length).toBeGreaterThanOrEqual(1)
-      expect(vanished[0].sessionId).toBe('session-v-a')
-      expect(vanished[0].taskId).toBe('task-a')
-      expect(vanished[0].agentId).toBe('agent-a')
-      expect(vanished[0].dimension).toBe('memory')
-      expect(vanished[0].runtimeType).toBe('claude')
-      expect(vanished[0].killSuccess).toBeUndefined()
-      expect(vanished[0].sustainedMs).toBeGreaterThan(0)
-      expect(typeof vanished[0].metrics.sessionsMemoryPressureFullAvg10).toBe('number')
-
-      expect(logs.some((l) => l.includes('vanished'))).toBe(true)
+      expect(audits).toHaveLength(0)
+      expect(logs.some((l) => l.includes('vanished'))).toBe(false)
 
       const kills = events.filter((e) => e.action === 'kill')
-      expect(kills.length).toBe(0)
+      expect(kills).toHaveLength(1)
+      expect(kills[0].sessionId).toBe('session-v-a')
     })
 
     it('victim vanished + pressure continues: waits for a new sustained window', async () => {
@@ -1192,7 +1229,7 @@ describe('ResourceMonitor', () => {
       expect(bInterruptIdx).toBeLessThan(bKillIdx)
     })
 
-    it('victim vanished + pressure recovered: log only, no audit', async () => {
+    it('does not rely on a later tick to diagnose a vanished shutdown victim', async () => {
       const audits: AuditInfo[] = []
       const logs: string[] = []
 
@@ -1261,8 +1298,7 @@ describe('ResourceMonitor', () => {
       // no victim-vanished audit (pressure recovered)
       expect(audits.filter((a) => a.action === 'victim-vanished')).toHaveLength(0)
 
-      // log contains vanished + pressure recovered
-      expect(logs.some((l) => l.includes('vanished') && l.includes('recovered'))).toBe(true)
+      expect(logs.some((l) => l.includes('vanished') && l.includes('recovered'))).toBe(false)
     })
   })
 
@@ -1901,13 +1937,16 @@ describe('ResourceMonitor', () => {
 
   describe('Coordinator integration', () => {
     it('daemon memory pressure → interrupt grace → kill via coordinator', async () => {
+      const kill = vi.fn()
       const scope: RuntimeResourceScope = {
         sessionId: 'coord-mem',
         async attachPid() {},
         async stats() {
           return makeStats({ memoryAnon: 1_000_000_000 })
         },
-        async kill() {},
+        async kill() {
+          kill()
+        },
         async close() {},
         async isAlive() {
           return true
@@ -1955,6 +1994,7 @@ describe('ResourceMonitor', () => {
       }
 
       expect(registry.closed.has('coord-mem')).toBe(true)
+      expect(kill).not.toHaveBeenCalled()
     })
 
     it('CPU no-output: 1st and 2nd strikes interrupt, 3rd kills', async () => {

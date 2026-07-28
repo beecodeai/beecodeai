@@ -24,7 +24,10 @@ export interface RuntimeResourceScope {
   /** 原子杀整个 session cgroup 内的所有进程 */
   kill(): Promise<void>
 
-  /** 先 kill 再轮询 cgroup.events populated=0 后删除 cgroup 目录。signal 用于 daemon shutdown 时提前退出，不设硬超时确保杀干净 */
+  /** 等待 cgroup 内所有进程退出。true 表示 timeout 内已清空。 */
+  waitUntilEmpty(timeoutMs: number): Promise<boolean>
+
+  /** 轮询 cgroup.events populated=0 后删除 cgroup 目录。signal 用于 daemon shutdown 时提前退出，不设硬超时确保杀干净 */
   close(signal?: AbortSignal): Promise<void>
 
   /** 检查 scope 是否仍可用（cgroup 目录存在 / Noop 永远 alive）。用于幂等复用前的防 stale 检查。 */

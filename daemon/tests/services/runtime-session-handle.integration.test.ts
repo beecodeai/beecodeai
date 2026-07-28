@@ -147,6 +147,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     const scope = {
       sessionId: `s-${runtimeType}`,
       kill: vi.fn(async () => {}),
+      waitUntilEmpty: vi.fn(async () => true),
       close: vi.fn(async () => {}),
     }
     const firstCommit = vi.fn()
@@ -194,7 +195,8 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     await registry.close(`s-${runtimeType}`)
     expect(interrupt).toHaveBeenCalledOnce()
     expect(close).toHaveBeenCalledOnce()
-    expect(scope.kill).toHaveBeenCalledOnce()
+    expect(scope.waitUntilEmpty).toHaveBeenCalledWith(3_000)
+    expect(scope.kill).not.toHaveBeenCalled()
     expect(scope.close).toHaveBeenCalledOnce()
   })
 
