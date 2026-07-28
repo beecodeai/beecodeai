@@ -2,15 +2,17 @@ import { z } from 'zod'
 
 export const WorkerStartConfigSchema = z
   .object({
+    runtimeType: z.enum(['pi', 'kimicode']).default('pi'),
     sessionId: z.string().min(1),
     taskId: z.string().min(1),
     agentId: z.string().min(1),
     workdir: z.string().min(1),
     messageStorePath: z.string().min(1),
-    sessionDir: z.string().min(1),
-    provider: z.string().min(1),
-    modelId: z.string().min(1),
+    sessionDir: z.string().min(1).optional(),
+    provider: z.string().min(1).optional(),
+    modelId: z.string().min(1).optional(),
     runtimeEnv: z.record(z.string(), z.string()),
+    providerEnv: z.record(z.string(), z.string()).optional(),
     systemPrompt: z.string().optional(),
     runtimeSessionId: z.string().min(1).optional(),
   })
@@ -20,3 +22,17 @@ export const WorkerInputSchema = z.object({ text: z.string() }).strict()
 export const EmptyWorkerControlSchema = z.union([z.null(), z.object({}).strict()])
 
 export type WorkerStartConfig = z.infer<typeof WorkerStartConfigSchema>
+
+export type RuntimeWorkerResumeInvalidReason = 'not_found' | 'corrupt' | 'incompatible'
+
+/** Explicit history-invalid result from a Worker adapter; all other startup errors are fatal. */
+export class RuntimeWorkerResumeInvalidError extends Error {
+  constructor(
+    readonly reason: RuntimeWorkerResumeInvalidReason,
+    message: string,
+    cause?: unknown,
+  ) {
+    super(message, { cause })
+    this.name = 'RuntimeWorkerResumeInvalidError'
+  }
+}

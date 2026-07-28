@@ -4,6 +4,7 @@ import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from 
 
 export interface WorkerSessionOptions {
   session: IRuntimeSession
+  runtimeType?: string
   writer: Pick<SessionMessageWriter, 'append' | 'close'>
   notifyCommitted(committedThrough: number): Promise<void>
 }
@@ -11,6 +12,7 @@ export interface WorkerSessionOptions {
 /** Worker-owned input boundary: durable user input always precedes Pi acceptance. */
 export class WorkerSession {
   private readonly session: IRuntimeSession
+  private readonly runtimeType: string
   private readonly writer: Pick<SessionMessageWriter, 'append' | 'close'>
   private readonly notifyCommitted: (committedThrough: number) => Promise<void>
   private consumerDone: Promise<void> | undefined
@@ -20,6 +22,7 @@ export class WorkerSession {
 
   constructor(options: WorkerSessionOptions) {
     this.session = options.session
+    this.runtimeType = options.runtimeType ?? 'pi'
     this.writer = options.writer
     this.notifyCommitted = options.notifyCommitted
   }
@@ -28,7 +31,7 @@ export class WorkerSession {
     if (this.closing) return { disposition: 'dropped', reason: 'session-closing' }
     const result = this.writer.append(
       {
-        runtimeType: 'pi',
+        runtimeType: this.runtimeType,
         kind: 'raw',
         contentType: 'user_prompt',
         refSeq: null,
@@ -36,7 +39,7 @@ export class WorkerSession {
       },
       [
         {
-          runtimeType: 'pi',
+          runtimeType: this.runtimeType,
           kind: 'normalized',
           contentType: 'user_prompt',
           refSeq: null,
@@ -67,7 +70,7 @@ export class WorkerSession {
       const timestamp = Date.now()
       const result = this.writer.append(
         {
-          runtimeType: 'pi',
+          runtimeType: this.runtimeType,
           kind: 'raw',
           contentType: 'control_fact',
           refSeq: null,
@@ -76,7 +79,7 @@ export class WorkerSession {
         },
         [
           {
-            runtimeType: 'pi',
+            runtimeType: this.runtimeType,
             kind: 'normalized',
             contentType: 'session_terminated',
             refSeq: null,
@@ -120,7 +123,7 @@ export class WorkerSession {
       const timestamp = Date.now()
       const result = this.writer.append(
         {
-          runtimeType: 'pi',
+          runtimeType: this.runtimeType,
           kind: 'raw',
           contentType: 'control_fact',
           refSeq: null,
@@ -135,7 +138,7 @@ export class WorkerSession {
         },
         [
           {
-            runtimeType: 'pi',
+            runtimeType: this.runtimeType,
             kind: 'normalized',
             contentType: 'session_terminated',
             refSeq: null,
@@ -172,14 +175,14 @@ export class WorkerSession {
   private async persistOutput(output: RuntimeOutput): Promise<void> {
     const result = this.writer.append(
       {
-        runtimeType: 'pi',
+        runtimeType: this.runtimeType,
         kind: 'raw',
         contentType: output.rawContentType,
         refSeq: null,
         content: serializeRawForStore(output.raw),
       },
       output.normalized.map((message) => ({
-        runtimeType: 'pi',
+        runtimeType: this.runtimeType,
         kind: 'normalized' as const,
         contentType: 'sdk_message' as const,
         refSeq: null,
@@ -214,7 +217,7 @@ export class WorkerSession {
       }
       const committed = this.writer.append(
         {
-          runtimeType: 'pi',
+          runtimeType: this.runtimeType,
           kind: 'raw',
           contentType: 'control_fact',
           refSeq: null,

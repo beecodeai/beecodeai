@@ -55,6 +55,7 @@ export async function createPiWorkerRuntimeSession(
   const model = resolvePiModel(options.providerEnv)
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
   const startConfig: WorkerStartConfig = {
+    runtimeType: 'pi',
     sessionId: options.sessionId,
     taskId: options.taskId,
     agentId: options.agentId,

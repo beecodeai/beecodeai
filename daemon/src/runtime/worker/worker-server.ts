@@ -4,6 +4,7 @@ import type { IRuntimeSession } from '../interface'
 import { CommittedWatermarkNotifier } from './committed-watermark-notifier'
 import {
   EmptyWorkerControlSchema,
+  RuntimeWorkerResumeInvalidError,
   WorkerInputSchema,
   type WorkerStartConfig,
   WorkerStartConfigSchema,
@@ -87,7 +88,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
             if (workerSession) await workerSession.fail(error)
             else await runtime.close()
           } catch (cleanupError) {
-            console.error('[pi-worker] fatal notification cleanup failed:', cleanupError)
+            console.error('[runtime-worker] fatal notification cleanup failed:', cleanupError)
           } finally {
             server.close()
           }
@@ -95,6 +96,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       })
       const session = new WorkerSession({
         session: runtime,
+        runtimeType: config.runtimeType,
         writer,
         notifyCommitted: (committedThrough) => notifier.notify(committedThrough),
       })
@@ -105,7 +107,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         try {
           await session.fail(error)
         } catch (cleanupError) {
-          console.error('[pi-worker] event stream cleanup failed:', cleanupError)
+          console.error('[runtime-worker] event stream cleanup failed:', cleanupError)
         } finally {
           server.close()
         }
@@ -191,7 +193,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
 function isResumeInvalidError(
   error: unknown,
 ): error is Error & { reason: 'not_found' | 'corrupt' | 'incompatible' } {
-  if (!(error instanceof Error) || error.name !== 'PiResumeInvalidError') return false
+  if (!(error instanceof RuntimeWorkerResumeInvalidError)) return false
   const reason = (error as Error & { reason?: unknown }).reason
   return reason === 'not_found' || reason === 'corrupt' || reason === 'incompatible'
 }

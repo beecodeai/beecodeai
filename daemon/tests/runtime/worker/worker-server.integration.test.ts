@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IRuntimeSession, RuntimeOutput } from '../../../src/runtime/interface'
 import { WorkerHttpClient } from '../../../src/runtime/worker/worker-http-client'
+import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
 import { WorkerRuntimeSessionHandle } from '../../../src/runtime/worker/worker-runtime-session-handle'
 import { createWorkerServer } from '../../../src/runtime/worker/worker-server'
 import { SessionMessageReader } from '../../../src/session/message-store/sqlite-store'
@@ -127,10 +128,7 @@ describe('managed Pi Worker HTTP server', () => {
   it('returns resume-invalid only for a classified Pi resume failure', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pi-worker-resume-invalid-'))
     dirs.push(dir)
-    const error = Object.assign(new Error('session was not found'), {
-      name: 'PiResumeInvalidError',
-      reason: 'not_found',
-    })
+    const error = new RuntimeWorkerResumeInvalidError('not_found', 'session was not found')
     const worker = createWorkerServer({
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
@@ -163,6 +161,47 @@ describe('managed Pi Worker HTTP server', () => {
       message: 'session was not found',
     })
     await new Promise<void>((resolve) => worker.closed.then(resolve))
+  })
+
+  it('writes Kimi worker input with the Kimi runtime type while retaining the shared protocol', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kimi-worker-server-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    const worker = createWorkerServer({
+      sessionId: 's1',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      loadSession: vi.fn().mockResolvedValue(makeSession()),
+    })
+    const port = await worker.listen()
+
+    const start = await fetch(`http://127.0.0.1:${port}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        runtimeType: 'kimicode',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        workdir: dir,
+        messageStorePath: storePath,
+        runtimeEnv: {},
+        providerEnv: { KIMI_API_KEY: 'test' },
+      }),
+    })
+    expect(start.status).toBe(200)
+    const input = await fetch(`http://127.0.0.1:${port}/input`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'hello' }),
+    })
+    expect(input.status).toBe(200)
+    await fetch(`http://127.0.0.1:${port}/close`, { method: 'POST' })
+    await worker.closed
+
+    const reader = new SessionMessageReader('s1', storePath)
+    expect(reader.listAfter(0, reader.maxSeq())[0]?.runtimeType).toBe('kimicode')
+    reader.close()
   })
 
   it('projects the final close watermark exactly once before daemon reader cleanup', async () => {

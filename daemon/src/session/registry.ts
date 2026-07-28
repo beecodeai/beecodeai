@@ -186,7 +186,7 @@ export class SessionRegistry {
     return this.startSession(entry, args)
   }
 
-  /** Open a Pi session whose sole message writer lives in the managed Worker process. */
+  /** Open a session whose sole message writer lives in the managed Worker process. */
   openWorkerSession(args: OpenWorkerSessionArgs): SessionEntry {
     const entry = this.entries.get(args.sessionId)
     if (!entry) {
@@ -211,6 +211,7 @@ export class SessionRegistry {
     entry.agentId = args.agentId ?? ''
     entry.taskId = args.taskId ?? ''
     entry.runtimeType = args.runtimeType
+    entry.managedWorker = true
     entry.session = args.runtimeSession
     entry.messageStorePath = args.messageStorePath
     try {
@@ -234,8 +235,8 @@ export class SessionRegistry {
   /** Project a committed Worker watermark through the daemon's readonly reader. */
   projectWorkerMessages(sessionId: string, committedThrough: number): void {
     const entry = this.requireEntry(sessionId)
-    if (entry.runtimeType !== 'pi' || !entry.projector || entry.messageWriter) {
-      throw new RpcError('InvalidParams', `Session ${sessionId} is not a Pi Worker session`)
+    if (!this.isManagedWorker(entry) || !entry.projector || entry.messageWriter) {
+      throw new RpcError('InvalidParams', `Session ${sessionId} is not a managed Worker session`)
     }
     try {
       entry.projector.projectThrough(committedThrough)
@@ -249,15 +250,15 @@ export class SessionRegistry {
   failWorkerSession(sessionId: string, error: unknown): void {
     const message = this.releaseFailedWorkerSession(sessionId, error)
     if (message !== undefined) {
-      this.onSessionDead?.(sessionId, { code: 'PI_WORKER_EXITED', message })
+      this.onSessionDead?.(sessionId, { code: 'RUNTIME_WORKER_EXITED', message })
     }
   }
 
   private releaseFailedWorkerSession(sessionId: string, error: unknown): string | undefined {
     const entry = this.entries.get(sessionId)
     if (!entry) return undefined
-    if (entry.runtimeType !== 'pi' || !entry.projector || entry.messageWriter) {
-      throw new RpcError('InvalidParams', `Session ${sessionId} is not a Pi Worker session`)
+    if (!this.isManagedWorker(entry) || !entry.projector || entry.messageWriter) {
+      throw new RpcError('InvalidParams', `Session ${sessionId} is not a managed Worker session`)
     }
 
     let message = error instanceof Error ? error.message : String(error)
@@ -393,14 +394,14 @@ export class SessionRegistry {
       }
     }
 
-    if (entry.runtimeType === 'pi' && !entry.messageWriter) {
+    if (this.isManagedWorker(entry) && !entry.messageWriter) {
       if (runtimeCloseError !== undefined) {
         this.failProjection(entry, runtimeCloseError)
         throw runtimeCloseError
       }
       if (this.entries.has(sessionId)) {
         const error = new Error(
-          `Pi worker close completed without projecting a terminal fact for session ${sessionId}`,
+          `managed Worker close completed without projecting a terminal fact for session ${sessionId}`,
         )
         this.failProjection(entry, error)
         throw error
@@ -631,7 +632,7 @@ export class SessionRegistry {
 
     // Close session (best-effort)
     void entry.session.close().catch((closeError) => {
-      if (entry.runtimeType === 'pi' && !entry.messageWriter) {
+      if (this.isManagedWorker(entry) && !entry.messageWriter) {
         this.releaseFailedWorkerSession(sessionId, closeError)
       }
     })
@@ -656,6 +657,10 @@ export class SessionRegistry {
     console.error(
       `[session-registry] session ${sessionId} marked as failed (prev_status=${prevStatus}): ${reason}`,
     )
+  }
+
+  private isManagedWorker(entry: SessionEntry): boolean {
+    return entry.managedWorker === true
   }
 
   /** Active local runs must project the exact committed interval; legacy test entries have no store. */

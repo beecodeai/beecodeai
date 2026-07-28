@@ -14,8 +14,13 @@ const worker = createWorkerServer({
   sessionId,
   daemonBaseUrl,
   loadSession: async (config) => {
-    const { createPiWorkerSession } = await import('../pi/worker-adapter')
-    return createPiWorkerSession(config)
+    if (config.runtimeType === 'pi') {
+      const { createPiWorkerSession } = await import('../pi/worker-adapter')
+      return createPiWorkerSession(config)
+    }
+    if (!config.providerEnv) throw new Error('Kimi Worker start config is missing providerEnv')
+    const { createKimiWorkerSession } = await import('../kimicode/worker-adapter')
+    return createKimiWorkerSession({ ...config, providerEnv: config.providerEnv })
   },
 })
 

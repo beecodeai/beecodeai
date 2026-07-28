@@ -142,6 +142,50 @@ describe('Pi Worker committed message projection', () => {
     expect(onSessionClosed).toHaveBeenCalledOnce()
   })
 
+  it('uses the same final-watermark close barrier for a Kimi managed Worker', async () => {
+    const onSessionClosed = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed })
+    const dir = mkdtempSync(join(tmpdir(), 'kimi-worker-projection-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'session.sqlite')
+    const writer = new SessionMessageWriter('s1', storePath)
+    registry.registerPlaceholder('s1')
+    registry.attachTurnQueue('s1', [])
+    const handle = makeHandle()
+    handle.close = vi.fn(async () => {
+      const result = writer.append(
+        {
+          runtimeType: 'kimicode',
+          kind: 'raw',
+          contentType: 'control_fact',
+          refSeq: null,
+          content: JSON.stringify({ type: 'session-terminal', reason: 'closed' }),
+        },
+        [
+          {
+            runtimeType: 'kimicode',
+            kind: 'normalized',
+            contentType: 'session_terminated',
+            refSeq: null,
+            content: JSON.stringify({ reason: 'closed' }),
+          },
+        ],
+      )
+      registry.projectWorkerMessages('s1', result.committedThrough)
+      writer.close()
+    })
+    registry.openWorkerSession({
+      sessionId: 's1',
+      runtimeType: 'kimicode' as never,
+      runtimeSession: handle,
+      messageStorePath: storePath,
+    })
+
+    await expect(registry.close('s1')).resolves.toBeUndefined()
+    expect(registry.get('s1')).toBeUndefined()
+    expect(onSessionClosed).toHaveBeenCalledOnce()
+  })
+
   it('exposes Worker close projection failure instead of swallowing it', async () => {
     const handle = makeHandle()
     handle.close = vi.fn().mockRejectedValue(new Error('final watermark projection failed'))
@@ -182,7 +226,7 @@ describe('Pi Worker committed message projection', () => {
     expect(events).toHaveLength(1)
     expect(registry.get('s1')).toBeUndefined()
     expect(onSessionDead).toHaveBeenCalledWith('s1', {
-      code: 'PI_WORKER_EXITED',
+      code: 'RUNTIME_WORKER_EXITED',
       message: 'worker exited code=9',
     })
     writer.close()

@@ -93,6 +93,7 @@ interface TurnBuffer {
 // ─── init 参数 ───────────────────────────────────────────────────────
 export interface KimiSessionInit {
   sessionId: string
+  runtimeSessionId?: string
   harness: KimiHarness
   session: KimiSession
   /** beecodeai 系统提示词（仅对第一条用户消息注入） */
@@ -118,7 +119,7 @@ export class KimiCodeRuntimeSession extends TurnOrientedSession {
   constructor(init: KimiSessionInit) {
     super()
     this.sessionId = init.sessionId
-    this.runtimeSessionId = init.sessionId
+    this.runtimeSessionId = init.runtimeSessionId ?? init.session.id
     this.harness = init.harness
     this.session = init.session
     this.systemPrompt = init.systemPrompt
