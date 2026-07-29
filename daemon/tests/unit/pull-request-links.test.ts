@@ -31,7 +31,7 @@ describe('pull request link resolution', () => {
     })
   })
 
-  it('extracts Markdown and bare PR/MR links while excluding code, preserving their original href order', () => {
+  it('extracts only explicit Markdown PR/MR links while excluding bare URLs and code', () => {
     expect(
       extractPullRequestLinks(`
 [GitHub](https://github.com/acme/mobile/pull/128?tab=checks)
@@ -49,13 +49,6 @@ https://github.com/acme/mobile/pull/129
         host: 'github.com',
         repository_path: 'acme/mobile',
         number: 128,
-      },
-      {
-        href: 'https://github.com/acme/mobile/pull/129',
-        platform: 'github',
-        host: 'github.com',
-        repository_path: 'acme/mobile',
-        number: 129,
       },
       {
         href: 'https://gitlab.example.test/group/api/-/merge_requests/42',

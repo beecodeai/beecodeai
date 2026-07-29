@@ -172,13 +172,15 @@ export function resolvePullRequestUrl(href: string): ResolvedPullRequestUrl | nu
   }
 }
 
-/** Extracts rendered Markdown links, including bare URLs, while code stays non-interactive. */
+/** Extracts explicit Markdown link tokens; bare URLs and code stay ordinary text. */
 export function extractPullRequestLinks(content: string): ExtractedPullRequestLink[] {
   if (!content) return []
 
   const links: ExtractedPullRequestLink[] = []
   walkTokens(lexer(content), (token) => {
-    if (token.type !== 'link' || !token.href) return
+    // marked represents GFM bare URLs as link tokens too. Product behavior
+    // intentionally enhances only explicit Markdown links (`[label](url)`).
+    if (token.type !== 'link' || !token.href || !token.raw.startsWith('[')) return
     const resolved = resolvePullRequestUrl(token.href)
     if (resolved) {
       links.push({
