@@ -45,6 +45,16 @@ export function DeviceNetwork() {
     navigate('/devices/discover', { replace: true })
   }, [connection, navigate])
 
+  // NetworkManager has no cancellation contract for wifi.connect.  Returning
+  // through Android Back during that request would hide a result whose final
+  // device state is unknown, so keep this route visible until it completes.
+  useEffect(() => {
+    if (wifi !== 'connecting') return
+    const keepCurrentRoute = () => window.history.go(1)
+    window.addEventListener('popstate', keepCurrentRoute)
+    return () => window.removeEventListener('popstate', keepCurrentRoute)
+  }, [wifi])
+
   useEffect(() => {
     if (!client) {
       navigate('/devices/discover', { replace: true })

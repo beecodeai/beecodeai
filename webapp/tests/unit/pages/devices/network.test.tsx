@@ -67,4 +67,38 @@ describe('DeviceNetwork', () => {
     expect(session.connectProvisioningWifi).toHaveBeenCalledWith(ssid, 'only-in-memory')
     expect(screen.getByPlaceholderText('网络密码（开放网络可留空）')).toHaveValue('')
   })
+
+  it('keeps the network screen active while the device is applying Wi-Fi settings', async () => {
+    const ssid = new Uint8Array([0x41])
+    const request = vi.fn().mockResolvedValue({
+      access_points: [{ ssid, security: 'wpa2', signal_percent: 70 }],
+    })
+    session.getProvisioningClient.mockReturnValue({ request })
+    session.connectProvisioningWifi.mockImplementation(() => {
+      useProvisioningStore.getState().setWifi('connecting')
+    })
+    const historyGo = vi.spyOn(window.history, 'go').mockImplementation(() => undefined)
+    renderNetwork()
+
+    await screen.findByRole('button', { name: /A.*wpa2/ })
+    fireEvent.click(screen.getByRole('button', { name: /A.*wpa2/ }))
+    fireEvent.click(screen.getByRole('button', { name: '连接网络' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '正在连接…' })).toBeDisabled())
+
+    act(() => window.dispatchEvent(new PopStateEvent('popstate')))
+
+    expect(historyGo).toHaveBeenCalledWith(1)
+  })
+
+  it('immediately returns to discovery after a native disconnect while idle', async () => {
+    session.getProvisioningClient.mockReturnValue({
+      request: vi.fn().mockResolvedValue({ access_points: [] }),
+    })
+    renderNetwork()
+    await screen.findByText('未找到可用网络，请稍后重试。')
+
+    act(() => useProvisioningStore.getState().setConnection('disconnected'))
+
+    await screen.findByText('发现页')
+  })
 })
