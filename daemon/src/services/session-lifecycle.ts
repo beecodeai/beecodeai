@@ -74,7 +74,7 @@ export async function openSessionRuntime(
       return
     }
     if (existing.status === 'preparing') {
-      // 正在被 open（opening 僵尸回退或 startAgentAsync 初始注册）
+      // 正在被 open（opening 僵尸回退或 openAgentSessionSlot 初始注册）
       // → 有 openingPromise 时等待完成；否则 fall through 继续完成 openSession
       if (existing.openingPromise) {
         await existing.openingPromise
@@ -119,7 +119,7 @@ export async function openSessionRuntime(
           return
         }
         if (entry?.status === 'preparing') {
-          // registerPlaceholder 由 startAgentAsync 注册 → 继续完成 openSession
+          // registerPlaceholder 由 openAgentSessionSlot 注册 → 继续完成 openSession
         } else {
           // 其他状态 → 无需操作
           return

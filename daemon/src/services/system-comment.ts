@@ -1,8 +1,8 @@
 /**
  * System Comment — 写系统评论到任务（通知 Agent 准备过程中的错误）
  *
- * 从 session-service.ts 提取，避免 session-service 对 handlers/task-event 的静态依赖。
- * 此模块仅供高层服务（session-service）和 handler（comment、task-agents）等调用方使用；
+ * 集中封装 session prepare 错误的 system comment 写入。
+ * 此模块仅供 Coordinator 和 handler（comment、task-agents）等高层调用方使用；
  * 低层模块（agent-session-starter）不应 import 此模块。
  */
 import { handleTaskEvent } from '../handlers/task-event'

@@ -41,7 +41,7 @@ export interface AgentSessionResult {
 export type PrepareErrorReporter = (taskId: string, errors: string[]) => Promise<void>
 
 /** runtime open 函数签名，由调用方注入以避免本模块对 session-lifecycle 的静态依赖 */
-export type EnsureOpenFn = (registry: SessionRegistry, sessionId: string) => Promise<void>
+export type OpenRuntimeFn = (registry: SessionRegistry, sessionId: string) => Promise<void>
 
 import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
 
@@ -70,7 +70,7 @@ export async function prepareAndStartAgent(
   repo: RepoRow,
   agentId: string,
   taskId: string,
-  ensureOpen: EnsureOpenFn,
+  openRuntime: OpenRuntimeFn,
 ): Promise<string[]> {
   const db = getDatabase()
   const errors: string[] = []
@@ -116,7 +116,7 @@ export async function prepareAndStartAgent(
   if (getSession(db, sessionId)?.ended_at !== null) return errors
 
   // 启动 Agent（背景异步，不阻塞返回）
-  void ensureOpen(registry, sessionId).catch((error) => {
+  void openRuntime(registry, sessionId).catch((error) => {
     const errorMsg = error instanceof Error ? error.message : String(error)
     console.error(`[agent-session-starter] Failed to start agent ${agentId}:`, errorMsg)
   })
@@ -141,7 +141,7 @@ export async function openAgentSessionSlot(
   db: DrizzleDb,
   taskId: string,
   agentId: string,
-  ensureOpen: EnsureOpenFn,
+  openRuntime: OpenRuntimeFn,
   broadcastCreated: BroadcastCreatedFn,
   opts?: {
     onPrepareErrors?: PrepareErrorReporter
@@ -156,7 +156,7 @@ export async function openAgentSessionSlot(
     const entry = registry.get(session.id)
     if (!entry) {
       try {
-        await ensureOpen(registry, session.id)
+        await openRuntime(registry, session.id)
       } catch {
         // 恢复失败不阻塞，session 仍存在
       }
@@ -170,13 +170,13 @@ export async function openAgentSessionSlot(
   )
   if (closedSessions.length > 0) {
     try {
-      await ensureOpen(registry, closedSessions[0].id)
+      await openRuntime(registry, closedSessions[0].id)
     } catch (error) {
       const winner = listSessions(db, { taskId, agentId }).find(
         (session) => session.ended_at === null,
       )
       if (!winner) throw error
-      if (!registry.get(winner.id)) await ensureOpen(registry, winner.id)
+      if (!registry.get(winner.id)) await openRuntime(registry, winner.id)
       return { sessionId: winner.id }
     }
     // reopen 后检查是否成功变为活跃
@@ -219,7 +219,7 @@ export async function openAgentSessionSlot(
 
   if (!claim.created) {
     const entry = registry.get(session.id)
-    if (!entry) await ensureOpen(registry, session.id)
+    if (!entry) await openRuntime(registry, session.id)
     return { sessionId: session.id }
   }
 
@@ -282,7 +282,7 @@ export async function openAgentSessionSlot(
         repoData,
         agentId,
         taskId,
-        ensureOpen,
+        openRuntime,
       )
       errors.push(...more)
     } else if (repo?.repo_type === 'local_path') {
@@ -298,7 +298,7 @@ export async function openAgentSessionSlot(
         repoData,
         agentId,
         taskId,
-        ensureOpen,
+        openRuntime,
       )
       errors.push(...more)
     } else {
@@ -313,7 +313,7 @@ export async function openAgentSessionSlot(
         repoData,
         agentId,
         taskId,
-        ensureOpen,
+        openRuntime,
       )
       errors.push(...more)
     }

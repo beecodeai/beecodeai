@@ -98,12 +98,12 @@ function makeSessionRow(overrides: Record<string, unknown> = {}) {
 }
 
 describe('openAgentSessionSlot', () => {
-  let ensureOpen: ReturnType<typeof vi.fn>
+  let openRuntime: ReturnType<typeof vi.fn>
   let broadcastCreated: ReturnType<typeof vi.fn>
   let reg: SessionRegistry
 
   beforeEach(() => {
-    ensureOpen = vi.fn().mockResolvedValue(undefined)
+    openRuntime = vi.fn().mockResolvedValue(undefined)
     broadcastCreated = vi.fn()
     reg = makeRegistry()
     mockListSessions.mockReset()
@@ -161,12 +161,12 @@ describe('openAgentSessionSlot', () => {
       {} as never,
       TASK_ID,
       AGENT_ID,
-      ensureOpen,
+      openRuntime,
       broadcastCreated,
     )
 
     expect(result.sessionId).toBe('s-active')
-    expect(ensureOpen).not.toHaveBeenCalled()
+    expect(openRuntime).not.toHaveBeenCalled()
   })
 
   it('does not open runtime after the session ends during preparation', async () => {
@@ -187,7 +187,7 @@ describe('openAgentSessionSlot', () => {
     expect(openRuntime).not.toHaveBeenCalled()
   })
 
-  it('DB active session without registry entry → calls ensureOpen to recover', async () => {
+  it('DB active session without registry entry → opens runtime to recover', async () => {
     mockListSessions.mockReturnValue([makeSessionRow({ id: 's-active' })])
 
     const result = await openAgentSessionSlot(
@@ -195,15 +195,15 @@ describe('openAgentSessionSlot', () => {
       {} as never,
       TASK_ID,
       AGENT_ID,
-      ensureOpen,
+      openRuntime,
       broadcastCreated,
     )
 
     expect(result.sessionId).toBe('s-active')
-    expect(ensureOpen).toHaveBeenCalledWith(reg, 's-active')
+    expect(openRuntime).toHaveBeenCalledWith(reg, 's-active')
   })
 
-  it('non-abandoned closed session → calls ensureOpen to reopen', async () => {
+  it('non-abandoned closed session → opens runtime to reopen', async () => {
     mockListSessions.mockReturnValue([
       makeSessionRow({ id: 's-closed', ended_at: 1000, ended_reason: 'closed' }),
     ])
@@ -213,11 +213,11 @@ describe('openAgentSessionSlot', () => {
       {} as never,
       TASK_ID,
       AGENT_ID,
-      ensureOpen,
+      openRuntime,
       broadcastCreated,
     )
 
-    expect(ensureOpen).toHaveBeenCalledWith(reg, 's-closed')
+    expect(openRuntime).toHaveBeenCalledWith(reg, 's-closed')
     expect(result.sessionId).toBe('s-closed')
   })
 
@@ -228,19 +228,19 @@ describe('openAgentSessionSlot', () => {
       .mockReturnValueOnce([closed])
       .mockReturnValueOnce([closed])
       .mockReturnValueOnce([winner, closed])
-    ensureOpen.mockRejectedValueOnce(new Error('UNIQUE constraint failed'))
+    openRuntime.mockRejectedValueOnce(new Error('UNIQUE constraint failed'))
 
     const result = await openAgentSessionSlot(
       reg,
       {} as never,
       TASK_ID,
       AGENT_ID,
-      ensureOpen,
+      openRuntime,
       broadcastCreated,
     )
 
     expect(result.sessionId).toBe('s-winner')
-    expect(ensureOpen).toHaveBeenLastCalledWith(reg, 's-winner')
+    expect(openRuntime).toHaveBeenLastCalledWith(reg, 's-winner')
   })
 
   it('all-abandoned sessions → creates new session', async () => {
@@ -253,7 +253,7 @@ describe('openAgentSessionSlot', () => {
       {} as never,
       TASK_ID,
       AGENT_ID,
-      ensureOpen,
+      openRuntime,
       broadcastCreated,
     )
 
@@ -268,7 +268,7 @@ describe('openAgentSessionSlot', () => {
       {} as never,
       TASK_ID,
       AGENT_ID,
-      ensureOpen,
+      openRuntime,
       broadcastCreated,
     )
 
@@ -289,7 +289,7 @@ describe('openAgentSessionSlot', () => {
       {} as never,
       TASK_ID,
       AGENT_ID,
-      ensureOpen,
+      openRuntime,
       broadcastCreated,
       { onPrepareErrors },
     )
@@ -304,7 +304,7 @@ describe('openAgentSessionSlot', () => {
     )
   })
 
-  it('referenced repos are cloned before ensureOpen in async prepare', async () => {
+  it('referenced repos are cloned before runtime open in async prepare', async () => {
     // 模拟任务描述里有 repo mention
     mockCollectTaskRepoIds.mockReturnValue(['repo-a', 'repo-b'])
 
@@ -322,7 +322,7 @@ describe('openAgentSessionSlot', () => {
       {} as never,
       TASK_ID,
       AGENT_ID,
-      ensureOpen,
+      openRuntime,
       broadcastCreated,
     )
 
@@ -331,24 +331,24 @@ describe('openAgentSessionSlot', () => {
     // 等待 async IIFE 启动
     await new Promise((r) => setTimeout(r, 5))
 
-    // clone 已发起但未完成 → ensureOpen 不应被调用
+    // clone 已发起但未完成 → runtime 不应被启动
     expect(mockEnsureReferencedRepos).toHaveBeenCalledWith(
       expect.anything(),
       TASK_ID,
       ['repo-a', 'repo-b'],
       'repo1',
     )
-    expect(ensureOpen).not.toHaveBeenCalled()
+    expect(openRuntime).not.toHaveBeenCalled()
 
     // resolve clone
     resolveClone()
     await new Promise((r) => setTimeout(r, 5))
 
-    // clone 完成后 ensureOpen 应被调用
-    expect(ensureOpen).toHaveBeenCalled()
+    // clone 完成后 runtime 应被启动
+    expect(openRuntime).toHaveBeenCalled()
   })
 
-  it('referenced repos clone failure does not block ensureOpen', async () => {
+  it('referenced repos clone failure does not block runtime open', async () => {
     mockCollectTaskRepoIds.mockReturnValue(['repo-x'])
     mockEnsureReferencedRepos.mockRejectedValue(new Error('clone failed: network error'))
 
@@ -357,7 +357,7 @@ describe('openAgentSessionSlot', () => {
       {} as never,
       TASK_ID,
       AGENT_ID,
-      ensureOpen,
+      openRuntime,
       broadcastCreated,
     )
 
@@ -367,6 +367,6 @@ describe('openAgentSessionSlot', () => {
     await new Promise((r) => setTimeout(r, 30))
 
     // clone 失败不阻塞 agent 启动
-    expect(ensureOpen).toHaveBeenCalled()
+    expect(openRuntime).toHaveBeenCalled()
   })
 })

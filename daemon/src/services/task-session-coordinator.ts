@@ -83,17 +83,6 @@ export class TaskSessionCoordinator {
     await Promise.all([...activeAgentIds].map((agentId) => this.wakeAgentSession(taskId, agentId)))
   }
 
-  async stopTaskSessions(taskId: string): Promise<void> {
-    const db = getDatabase()
-    const agentIds = new Set(listUnfinishedSessions(db, taskId).map((session) => session.agent_id))
-    for (const key of this.wakeInFlight.keys()) {
-      if (key.startsWith(`${taskId}\0`)) agentIds.add(key.slice(taskId.length + 1))
-    }
-    await Promise.all(
-      [...agentIds].map((agentId) => this.stopAgentSlot(db, taskId, agentId, 'task_lifecycle')),
-    )
-  }
-
   async stopSession(
     sessionId: string,
     intent: 'close' | 'abandon',
