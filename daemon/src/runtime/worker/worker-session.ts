@@ -18,6 +18,7 @@ export class WorkerSession {
   private consumerDone: Promise<void> | undefined
   private committedThrough = 0
   private closing = false
+  private closePromise: Promise<{ committedThrough: number }> | undefined
   private failurePromise: Promise<{ committedThrough: number }> | undefined
 
   constructor(options: WorkerSessionOptions) {
@@ -58,15 +59,24 @@ export class WorkerSession {
   }
 
   async close(): Promise<{ committedThrough: number }> {
-    if (this.closing) {
-      if (this.consumerDone) await this.consumerDone
-      return { committedThrough: this.committedThrough }
-    }
+    if (!this.closePromise) this.closePromise = this.performClose()
+    return this.closePromise
+  }
+
+  private async performClose(): Promise<{ committedThrough: number }> {
     this.closing = true
-    let failure: unknown
+    const errors: unknown[] = []
     try {
       await this.session.close()
+    } catch (error) {
+      errors.push(error)
+    }
+    try {
       if (this.consumerDone) await this.consumerDone
+    } catch (error) {
+      errors.push(error)
+    }
+    if (errors.length === 0) {
       const timestamp = Date.now()
       const result = this.writer.append(
         {
@@ -89,19 +99,15 @@ export class WorkerSession {
         ],
       )
       this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
-    } catch (error) {
-      failure = error
     }
 
     try {
       this.writer.close()
     } catch (closeError) {
-      if (failure !== undefined) {
-        throw new AggregateError([failure, closeError], 'worker session close failed')
-      }
-      throw closeError
+      errors.push(closeError)
     }
-    if (failure !== undefined) throw failure
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'worker session close failed')
     return { committedThrough: this.committedThrough }
   }
 

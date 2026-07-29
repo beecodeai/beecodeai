@@ -30,6 +30,7 @@ describe('Pi Worker verification scripts', () => {
       const source = readFileSync(`${daemonRoot}/${script}`, 'utf8')
 
       expect(source, script).toContain('RUNTIME_WORKER_VERIFY_RUNTIME')
+      expect(source, script).toContain("runtimeType === 'mimocode'")
     }
   })
 
@@ -53,5 +54,21 @@ describe('Pi Worker verification scripts', () => {
     expect(source).toContain("RUNTIME_WORKER_VERIFY_RUNTIME = 'opencode'")
     expect(source).toContain("import('./verify-pi-worker-runtime')")
     expect(source).not.toContain('OpenCodeRuntime')
+  })
+
+  it('provides dedicated MiMo runtime and serve-SIGKILL verification commands', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const sigkill = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-sigkill.ts`, 'utf8')
+
+    expect(pkg.scripts['verify:mimo-worker-runtime']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=mimocode',
+    )
+    expect(pkg.scripts['verify:mimo-worker-sigkill']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=mimocode',
+    )
+    expect(sigkill).toContain("targetCommand.includes('mimo')")
+    expect(sigkill).toContain("targetCommand.includes('serve')")
   })
 })

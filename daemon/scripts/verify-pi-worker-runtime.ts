@@ -42,8 +42,11 @@ assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 assert(
-  runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, or opencode',
+  runtimeType === 'pi' ||
+    runtimeType === 'kimicode' ||
+    runtimeType === 'opencode' ||
+    runtimeType === 'mimocode',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, or mimocode',
 )
 
 const providerEnv = Object.fromEntries(
@@ -53,7 +56,7 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
-if (runtimeType === 'opencode') {
+if (runtimeType === 'opencode' || runtimeType === 'mimocode') {
   providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
 }
 assert(

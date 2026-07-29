@@ -1,0 +1,163 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
+
+const {
+  mockBuildProvider,
+  mockCreateServer,
+  mockCreateClient,
+  mockCreateSession,
+  mockGetSession,
+  mockBridge,
+} = vi.hoisted(() => ({
+  mockBuildProvider: vi.fn(),
+  mockCreateServer: vi.fn(),
+  mockCreateClient: vi.fn(),
+  mockCreateSession: vi.fn(),
+  mockGetSession: vi.fn(),
+  mockBridge: vi.fn(),
+}))
+
+vi.mock('../../../src/services/opencode-server.js', () => ({
+  buildOpencodeProviderFromEnv: (...args: unknown[]) => mockBuildProvider(...args),
+  createPerSessionServer: (...args: unknown[]) => mockCreateServer(...args),
+}))
+vi.mock('@opencode-ai/sdk', () => ({
+  createOpencodeClient: (...args: unknown[]) => mockCreateClient(...args),
+}))
+vi.mock('../../../src/services/model-utils.js', () => ({
+  resolveProviderModelInfo: vi.fn(() => ({ modelID: 'model-a' })),
+}))
+vi.mock('../../../src/runtime/opencode/OpenCodeRuntimeSession.bridge.js', () => ({
+  OpenCodeRuntimeSession: mockBridge,
+}))
+
+import { createMimoWorkerSession } from '../../../src/runtime/mimo/worker-adapter'
+
+const config: WorkerStartConfig = {
+  runtimeType: 'mimocode',
+  sessionId: 'daemon-session',
+  taskId: 'task-a',
+  agentId: 'agent-a',
+  workdir: '/workspace/a',
+  messageStorePath: '/messages/a.sqlite',
+  runtimeEnv: {},
+  providerEnv: {
+    OPENCODE_PROVIDER_ID: 'provider-a',
+    OPENAI_API_KEY: 'key-a',
+    OPENAI_BASE_URL: 'https://provider-a.example/v1',
+    OPENAI_MODEL: 'model-a',
+    OPENCODE_AGENT: 'agent-mode',
+  },
+  systemPrompt: 'system-a',
+}
+
+describe('createMimoWorkerSession', () => {
+  const closeServer = vi.fn()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockBuildProvider.mockReturnValue({ providerId: 'provider-a', modelID: 'model-a' })
+    mockCreateServer.mockResolvedValue({
+      url: 'http://127.0.0.1:9999',
+      close: closeServer,
+      onExit: vi.fn(),
+    })
+    mockCreateClient.mockReturnValue({
+      session: { create: mockCreateSession, get: mockGetSession },
+    })
+    mockCreateSession.mockResolvedValue({ data: { id: 'mimo-new' } })
+    mockGetSession.mockResolvedValue({ data: { id: 'mimo-old' } })
+    mockBridge.mockImplementation(
+      class {
+        readonly runtimeSessionId: string
+        constructor(init: { opencodeSessionId: string }) {
+          this.runtimeSessionId = init.opencodeSessionId
+        }
+      },
+    )
+  })
+
+  it('starts mimo serve inside the Worker and returns the real created V1 session ID', async () => {
+    const session = await createMimoWorkerSession(config)
+
+    expect(mockCreateServer).toHaveBeenCalledWith(
+      'mimo',
+      [expect.objectContaining({ providerId: 'provider-a' })],
+      expect.not.objectContaining({ onSpawn: expect.anything() }),
+    )
+    expect(mockCreateClient).toHaveBeenCalledWith({
+      baseUrl: 'http://127.0.0.1:9999',
+      directory: '/workspace/a',
+    })
+    expect(mockCreateSession).toHaveBeenCalledWith({
+      body: { title: 'BeeCodeAI Session daemon-session' },
+      throwOnError: true,
+    })
+    expect(mockBridge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        opencodeSessionId: 'mimo-new',
+        systemPrompt: 'system-a',
+        serverInstance: expect.any(Object),
+      }),
+    )
+    expect(session.runtimeSessionId).toBe('mimo-new')
+  })
+
+  it('validates an existing V1 session before resuming it', async () => {
+    const session = await createMimoWorkerSession({ ...config, runtimeSessionId: 'mimo-old' })
+
+    expect(mockGetSession).toHaveBeenCalledWith({
+      path: { id: 'mimo-old' },
+      throwOnError: true,
+    })
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(session.runtimeSessionId).toBe('mimo-old')
+  })
+
+  it('maps only a structured V1 NotFoundError to resume-invalid and closes the server', async () => {
+    mockGetSession.mockRejectedValueOnce(
+      new Error('missing', { cause: { status: 404, body: { name: 'NotFoundError' } } }),
+    )
+
+    await expect(
+      createMimoWorkerSession({ ...config, runtimeSessionId: 'mimo-missing' }),
+    ).rejects.toMatchObject({ name: 'RuntimeWorkerResumeInvalidError', reason: 'not_found' })
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(closeServer).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    new Error('unauthorized', { cause: { status: 401, body: { name: 'UnauthorizedError' } } }),
+    new Error('bad request', { cause: { status: 400, body: { name: 'BadRequest' } } }),
+    new Error('other missing', {
+      cause: { status: 404, body: { name: 'MessageNotFoundError' } },
+    }),
+    new Error('network failure'),
+  ])('keeps unclassified resume failures fatal: %s', async (fatal) => {
+    mockGetSession.mockRejectedValueOnce(fatal)
+
+    await expect(createMimoWorkerSession({ ...config, runtimeSessionId: 'mimo-old' })).rejects.toBe(
+      fatal,
+    )
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(closeServer).toHaveBeenCalledOnce()
+  })
+
+  it('preserves startup and cleanup failures together', async () => {
+    const primary = new Error('resume failed')
+    const cleanup = new Error('server close failed')
+    mockGetSession.mockRejectedValueOnce(primary)
+    closeServer.mockImplementationOnce(() => {
+      throw cleanup
+    })
+
+    await expect(
+      createMimoWorkerSession({ ...config, runtimeSessionId: 'mimo-old' }),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof AggregateError &&
+        error.errors.includes(primary) &&
+        error.errors.includes(cleanup),
+    )
+  })
+})
