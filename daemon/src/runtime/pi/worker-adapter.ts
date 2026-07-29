@@ -1,4 +1,8 @@
-import type { WorkerStartConfig } from '../worker/worker-protocol'
+import {
+  RuntimeWorkerResumeInvalidError,
+  type RuntimeWorkerResumeInvalidReason,
+  type WorkerStartConfig,
+} from '../worker/worker-protocol'
 import { getPiCliPath } from './config'
 import { buildImageReadGuardExtension } from './hooks'
 import { PiRuntimeSession } from './PiRuntimeSession'
@@ -13,20 +17,14 @@ interface PiRpcClient {
   abort(): Promise<void>
 }
 
-export type PiResumeInvalidReason = 'not_found' | 'corrupt' | 'incompatible'
-
-export class PiResumeInvalidError extends Error {
-  readonly reason: PiResumeInvalidReason
-
-  constructor(reason: PiResumeInvalidReason, message: string, cause?: unknown) {
-    super(message, { cause })
-    this.name = 'PiResumeInvalidError'
-    this.reason = reason
-  }
-}
+export type PiResumeInvalidReason = RuntimeWorkerResumeInvalidReason
+export { RuntimeWorkerResumeInvalidError as PiResumeInvalidError }
 
 /** Loaded only after the managed Worker accepts /start. */
 export async function createPiWorkerSession(config: WorkerStartConfig): Promise<PiRuntimeSession> {
+  if (!config.provider || !config.modelId || !config.sessionDir) {
+    throw new Error('Pi Worker start config is missing provider, modelId, or sessionDir')
+  }
   const runtimeSessionId = config.runtimeSessionId ?? config.sessionId
   const imageGuard = buildImageReadGuardExtension(config.modelId)
   const runtimeEnv = { ...config.runtimeEnv, ...imageGuard.env }
@@ -52,7 +50,7 @@ export async function createPiWorkerSession(config: WorkerStartConfig): Promise<
     if (config.runtimeSessionId) {
       const reason = classifyPiResumeFailure(error)
       if (reason) {
-        throw new PiResumeInvalidError(
+        throw new RuntimeWorkerResumeInvalidError(
           reason,
           error instanceof Error ? error.message : String(error),
           error,

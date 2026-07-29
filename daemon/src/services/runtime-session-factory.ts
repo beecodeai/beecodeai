@@ -15,7 +15,7 @@ import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { ScopedRuntimeSession } from '../resources/scoped-session'
 import type { IRuntimeSession, RuntimeSessionHandle } from '../runtime/interface'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
-import { createPiWorkerRuntimeSession } from '../runtime/worker/pi-worker-runtime'
+import { createRuntimeWorkerSession } from '../runtime/worker/pi-worker-runtime'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { consumeEvents, type EventBatch } from './event-consumer'
@@ -62,11 +62,11 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
 
   const resourceGuard = getResourceGuard()
 
-  if (runtimeType === 'pi') {
+  if (runtimeType === 'pi' || runtimeType === 'kimicode') {
     const resourceScope = await resourceGuard.createScope(sessionId)
-    let worker: Awaited<ReturnType<typeof createPiWorkerRuntimeSession>> | undefined
+    let worker: Awaited<ReturnType<typeof createRuntimeWorkerSession>> | undefined
     try {
-      worker = await createPiWorkerRuntimeSession({
+      worker = await createRuntimeWorkerSession({
         registry,
         scope: resourceScope,
         sessionId,
@@ -76,6 +76,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
         context,
         providerEnv,
         runtimeSessionId,
+        runtimeType,
         onScopeCleanup: (sid) => resourceGuard.unregisterScope(sid),
       })
       updateRuntimeSessionId(db, sessionId, worker.handle.runtimeSessionId)
@@ -83,7 +84,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
         sessionId,
         agentId,
         taskId,
-        runtimeType: 'pi',
+        runtimeType,
         runtimeSession: worker.handle,
         messageStorePath: worker.messageStorePath,
       })
@@ -101,12 +102,12 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
       if (cleanupError !== undefined) {
         throw new AggregateError(
           [error, cleanupError],
-          `Pi Worker setup failed for session ${sessionId}; cleanup also failed`,
+          `runtime Worker setup failed for session ${sessionId}; cleanup also failed`,
         )
       }
       throw error
     }
-    if (!worker) throw new Error(`Pi Worker setup returned no session for ${sessionId}`)
+    if (!worker) throw new Error(`runtime Worker setup returned no session for ${sessionId}`)
     startDriver(registry, sessionId, agentId, turnQueue, firstPromptContext, worker.handle, false)
     return
   }
@@ -266,7 +267,7 @@ export async function computeSdkResume(
   taskId?: string,
 ): Promise<boolean> {
   if (!runtimeSessionId) return false
-  if (runtimeType === 'pi') return true
+  if (runtimeType === 'pi' || runtimeType === 'kimicode') return true
   const runtime = getRuntimeManager().getRuntime(runtimeType)
   return runtime?.canResume ? runtime.canResume(runtimeSessionId, workdir, taskId) : false
 }

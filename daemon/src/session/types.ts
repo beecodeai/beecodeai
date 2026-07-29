@@ -44,6 +44,8 @@ export interface SessionEntry {
   taskId: string
   /** Runtime 类型（用于 store 写入等场景，冗余 agents.runtime_type） */
   runtimeType: string
+  /** True when execution and the sole message writer live in a managed Worker process. */
+  managedWorker?: boolean
   /** Daemon 控制面；local 输出消费保留在 Handle 内部。 */
   session: RuntimeSessionHandle
   /** per-session 事件队列（存 QueuedTaskEvent = TaskEvent + source 标记） */
@@ -114,7 +116,7 @@ export interface OpenSessionArgs {
 export interface OpenWorkerSessionArgs {
   sessionId: string
   runtimeSession: RuntimeSessionHandle
-  runtimeType: 'pi'
+  runtimeType: string
   messageStorePath: string
   agentId?: string
   taskId?: string

@@ -7,7 +7,7 @@ import { type AgentContext, buildSystemPrompt } from '../../services/system-prom
 import { taskSessionsDir } from '../../services/task-paths'
 import type { SessionRegistry } from '../../session/registry'
 import { piSessionDir, resolvePiModel } from '../pi/config'
-import { PiWorkerSupervisor } from './pi-worker-supervisor'
+import { RuntimeWorkerSupervisor } from './pi-worker-supervisor'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
 import { type WorkerControlPath, WorkerHttpClient } from './worker-http-client'
 import type { WorkerStartConfig } from './worker-protocol'
@@ -15,13 +15,13 @@ import { WorkerRuntimeSessionHandle } from './worker-runtime-session-handle'
 
 let daemonCallbackBaseUrl: string | undefined
 
-export class PiWorkerResumeInvalidError extends Error {
+export class RuntimeWorkerResumeInvalidError extends Error {
   constructor(
     readonly reason: 'not_found' | 'corrupt' | 'incompatible',
     message: string,
   ) {
     super(message)
-    this.name = 'PiWorkerResumeInvalidError'
+    this.name = 'RuntimeWorkerResumeInvalidError'
   }
 }
 
@@ -29,7 +29,7 @@ export function setRuntimeWorkerDaemonBaseUrl(baseUrl: string): void {
   daemonCallbackBaseUrl = baseUrl.replace(/\/$/, '')
 }
 
-export interface CreatePiWorkerRuntimeSessionOptions {
+export interface CreateRuntimeWorkerSessionOptions {
   registry: SessionRegistry
   scope: RuntimeResourceScope
   sessionId: string
@@ -40,10 +40,11 @@ export interface CreatePiWorkerRuntimeSessionOptions {
   providerEnv: Record<string, string>
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
+  runtimeType?: 'pi' | 'kimicode'
 }
 
-export async function createPiWorkerRuntimeSession(
-  options: CreatePiWorkerRuntimeSessionOptions,
+export async function createRuntimeWorkerSession(
+  options: CreateRuntimeWorkerSessionOptions,
 ): Promise<{
   handle: WorkerRuntimeSessionHandle
   messageStorePath: string
@@ -52,26 +53,13 @@ export async function createPiWorkerRuntimeSession(
 }> {
   if (!daemonCallbackBaseUrl)
     throw new Error('runtime Worker daemon callback URL is not initialized')
-  const model = resolvePiModel(options.providerEnv)
+  const runtimeType = options.runtimeType ?? 'pi'
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
-  const startConfig: WorkerStartConfig = {
-    sessionId: options.sessionId,
-    taskId: options.taskId,
-    agentId: options.agentId,
-    workdir: options.workdir,
-    messageStorePath,
-    sessionDir: piSessionDir(options.taskId),
-    provider: model.provider,
-    modelId: model.modelId,
-    runtimeEnv: buildRuntimeEnv({
-      agentId: options.agentId,
-      taskId: options.taskId,
-      extra: model.extraEnv,
-    }),
-    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
-    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
-  }
-  const supervisor = new PiWorkerSupervisor({
+  const startConfig: WorkerStartConfig =
+    runtimeType === 'pi'
+      ? createPiStartConfig(options, messageStorePath)
+      : createKimiStartConfig(options, messageStorePath)
+  const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
       runtimeWorkerRegistry.unregister(sessionId)
@@ -121,13 +109,13 @@ export async function createPiWorkerRuntimeSession(
       | { status: 'resume-invalid'; reason: string; message: string }
 
     if (startResult.status === 'resume-invalid') {
-      throw new PiWorkerResumeInvalidError(
+      throw new RuntimeWorkerResumeInvalidError(
         startResult.reason as 'not_found' | 'corrupt' | 'incompatible',
         startResult.message,
       )
     }
     const activeClient = client
-    if (!activeClient) throw new Error('Pi worker became ready without an HTTP client')
+    if (!activeClient) throw new Error('runtime Worker became ready without an HTTP client')
     const request = async (path: WorkerControlPath, body?: unknown): Promise<unknown> => {
       if (path !== '/close') {
         return activeClient.request(path, body, supervisor.controlSignal)
@@ -169,6 +157,49 @@ export async function createPiWorkerRuntimeSession(
       runtimeWorkerRegistry.unregister(options.sessionId)
     }
     throw error
+  }
+}
+
+function createPiStartConfig(
+  options: CreateRuntimeWorkerSessionOptions,
+  messageStorePath: string,
+): WorkerStartConfig {
+  const model = resolvePiModel(options.providerEnv)
+  return {
+    runtimeType: 'pi',
+    sessionId: options.sessionId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    workdir: options.workdir,
+    messageStorePath,
+    sessionDir: piSessionDir(options.taskId),
+    provider: model.provider,
+    modelId: model.modelId,
+    runtimeEnv: buildRuntimeEnv({
+      agentId: options.agentId,
+      taskId: options.taskId,
+      extra: model.extraEnv,
+    }),
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
+  }
+}
+
+function createKimiStartConfig(
+  options: CreateRuntimeWorkerSessionOptions,
+  messageStorePath: string,
+): WorkerStartConfig {
+  return {
+    runtimeType: 'kimicode',
+    sessionId: options.sessionId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    workdir: options.workdir,
+    messageStorePath,
+    runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    providerEnv: options.providerEnv,
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
   }
 }
 

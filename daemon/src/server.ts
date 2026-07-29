@@ -53,7 +53,7 @@ import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
 import { CodeBuddyRuntime } from './runtime/codebuddy/CodeBuddyRuntime'
 import { CodexRuntime } from './runtime/codex/CodexRuntime'
 import { GooseRuntime } from './runtime/goose/GooseRuntime'
-import { KimiCodeRuntime } from './runtime/kimicode/KimiCodeRuntime'
+import { getKimiVersion } from './runtime/kimicode/version'
 import { getRuntimeManager } from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
 import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
@@ -199,10 +199,10 @@ export class AgentServer {
       console.warn('[server] Failed to register QwenCodeRuntime:', e)
     }
     try {
-      getRuntimeManager().register(new KimiCodeRuntime())
-      console.log('[server] Registered KimiCodeRuntime to RuntimeManager')
+      getRuntimeManager().registerManaged('kimicode', getKimiVersion)
+      console.log('[server] Registered managed Kimi Code runtime metadata')
     } catch (e) {
-      console.warn('[server] Failed to register KimiCodeRuntime:', e)
+      console.warn('[server] Failed to register managed Kimi Code runtime metadata:', e)
     }
     try {
       getRuntimeManager().registerManaged('pi', getPiVersion)

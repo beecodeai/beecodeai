@@ -1,6 +1,6 @@
-import type { PiWorkerSupervisor } from './pi-worker-supervisor'
+import type { RuntimeWorkerSupervisor } from './pi-worker-supervisor'
 
-type CallbackTarget = Pick<PiWorkerSupervisor, 'reportReady' | 'reportCommitted'>
+type CallbackTarget = Pick<RuntimeWorkerSupervisor, 'reportReady' | 'reportCommitted'>
 
 /** In-memory ownership map for callbacks from managed runtime Workers. */
 export class RuntimeWorkerRegistry {

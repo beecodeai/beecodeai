@@ -12,7 +12,7 @@
  *   5. 多轮输入：连发两条评论，重复 cursor/WS 断言
  *
  * 链路：HTTP comment/create (@mention) → ensureAgentSessionsStarted → ensureSessionOpen →
- *      doOpen (从 DB 读 provider env) → createRuntimeSession → createPiWorkerRuntimeSession →
+ *      doOpen (从 DB 读 provider env) → createRuntimeSession → createRuntimeWorkerSession →
  *      spawn Pi worker 子进程 → worker 回调 daemon /api/runtimeWorker/ready → driver 循环。
  * 不直连任何 Worker helper，全程走真实 RPC + 真实 WS。
  *

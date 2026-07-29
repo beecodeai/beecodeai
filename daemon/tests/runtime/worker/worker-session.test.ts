@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { toSDKMessage } from '../../../src/runtime/types'
 import { WorkerSession } from '../../../src/runtime/worker/worker-session'
 
 describe('WorkerSession', () => {
@@ -189,6 +190,74 @@ describe('WorkerSession', () => {
       [],
     ])
     expect(notifyCommitted.mock.calls.map(([watermark]) => watermark)).toEqual([2, 3])
+  })
+
+  it('writes Kimi successful results as completed turns through the shared normalizer', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'turn.ended' },
+        rawContentType: 'aggregated_text' as const,
+        normalized: [toSDKMessage({ type: 'result', status: 'success', text: 'done' })],
+      }
+    }
+    const writer = {
+      append: vi
+        .fn()
+        .mockReturnValueOnce({ committedThrough: 2 })
+        .mockReturnValueOnce({ committedThrough: 3 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'kimi-native-1', messages } as never,
+      runtimeType: 'kimicode',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.startOutputConsumer()
+
+    expect(writer.append.mock.calls[0][0]).toMatchObject({ runtimeType: 'kimicode' })
+    expect(writer.append.mock.calls[1][0]).toMatchObject({
+      runtimeType: 'kimicode',
+      content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+    })
+  })
+
+  it('writes Kimi failed results as turn-error through the shared normalizer', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'turn.ended', error: 'provider rejected request' },
+        rawContentType: 'error' as const,
+        normalized: [
+          toSDKMessage({
+            type: 'result',
+            status: 'error',
+            text: 'provider rejected request',
+          }),
+        ],
+      }
+    }
+    const writer = {
+      append: vi
+        .fn()
+        .mockReturnValueOnce({ committedThrough: 2 })
+        .mockReturnValueOnce({ committedThrough: 3 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: { runtimeSessionId: 'kimi-native-1', messages } as never,
+      runtimeType: 'kimicode',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.startOutputConsumer()
+
+    expect(JSON.parse(writer.append.mock.calls[1][0].content)).toEqual({
+      type: 'turn-ended',
+      outcome: 'turn-error',
+      errorMessage: 'provider rejected request',
+    })
   })
 
   it('persists an event-stream failure terminal and releases the writer lease', async () => {

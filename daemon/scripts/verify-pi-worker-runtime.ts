@@ -6,9 +6,14 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const cgroupRoot = process.env.PI_WORKER_VERIFY_CGROUP_ROOT
-assert(cgroupRoot, 'PI_WORKER_VERIFY_CGROUP_ROOT is required')
+const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
+assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
+const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
+assert(
+  runtimeType === 'pi' || runtimeType === 'kimicode',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi or kimicode',
+)
 
 const providerEnv = Object.fromEntries(
   Object.entries(process.env).filter(
@@ -31,7 +36,7 @@ mkdirSync(workdir, { recursive: true })
 
 const [
   { ResourceGuard },
-  { createPiWorkerRuntimeSession, setRuntimeWorkerDaemonBaseUrl },
+  { createRuntimeWorkerSession, setRuntimeWorkerDaemonBaseUrl },
   { runtimeWorkerRegistry },
   { SessionMessageReader },
   { SessionRegistry },
@@ -80,40 +85,41 @@ registry.registerPlaceholder(sessionId)
 registry.attachTurnQueue(sessionId, [])
 const scope = await guard.createScope(sessionId)
 assert.equal(guard.fallbackReason, 'cgroup-ready', `cgroup unavailable: ${guard.fallbackReason}`)
-const cgroupPath = join(cgroupRoot, `session-${safeSessionId(sessionId)}`)
+const cgroupPath = join(cgroupRoot, 'sessions', safeSessionId(sessionId))
 
 let messageStorePath: string | undefined
 try {
-  const worker = await createPiWorkerRuntimeSession({
+  const worker = await createRuntimeWorkerSession({
     registry,
     scope,
     sessionId,
     taskId,
-    agentId: 'pi-worker-verifier',
+    agentId: `${runtimeType}-worker-verifier`,
     workdir,
     context: undefined,
     providerEnv,
     runtimeSessionId: undefined,
     onScopeCleanup: (id) => guard.unregisterScope(id),
+    runtimeType,
   })
   messageStorePath = worker.messageStorePath
   registry.openWorkerSession({
     sessionId,
     taskId,
-    agentId: 'pi-worker-verifier',
-    runtimeType: 'pi',
+    agentId: `${runtimeType}-worker-verifier`,
+    runtimeType,
     runtimeSession: worker.handle,
     messageStorePath,
   })
   await worker.activate()
 
-  const idlePids = await waitForPids(cgroupPath, 2, 10_000)
+  const idlePids = await waitForPids(cgroupPath, runtimeType === 'pi' ? 2 : 1, 10_000)
   const promptResult = await worker.handle.prompt({
     text: 'Use the bash tool now to run exactly: sleep 10. Do not answer before running it.',
   })
   assert(
     promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
-    `Pi rejected verification prompt: ${JSON.stringify(promptResult)}`,
+    `${runtimeType} rejected verification prompt: ${JSON.stringify(promptResult)}`,
   )
   const toolPids = await waitForPids(cgroupPath, 3, 30_000)
   const processTree = toolPids.map((pid) => ({
@@ -143,6 +149,7 @@ try {
   console.log(
     JSON.stringify({
       ok: true,
+      runtimeType,
       sessionId,
       runtimeSessionId: worker.handle.runtimeSessionId,
       idlePids,
