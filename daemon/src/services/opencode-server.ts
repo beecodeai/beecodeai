@@ -37,6 +37,35 @@ export interface ServerInstance {
   onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
 }
 
+function subscribeToServerExit(
+  proc: ChildProcess,
+  listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+): () => void {
+  let active = true
+  const exitCode = proc.exitCode
+  const exitSignal = proc.signalCode
+
+  // createPerSessionServer removes its readiness listener before resolving. An
+  // exit in the interval before the session subscribes must still be observed.
+  if (exitCode != null || exitSignal != null) {
+    queueMicrotask(() => {
+      if (active) listener(exitCode, exitSignal)
+    })
+    return () => {
+      active = false
+    }
+  }
+
+  const onServerExit = (code: number | null, signal: NodeJS.Signals | null) => {
+    if (active) listener(code, signal)
+  }
+  proc.once('exit', onServerExit)
+  return () => {
+    active = false
+    proc.removeListener('exit', onServerExit)
+  }
+}
+
 // ─── command → spawn/env 映射 ─────────────────────────────────────────
 
 interface CommandConfig {
@@ -225,10 +254,7 @@ export async function createPerSessionServer(
                       }
                     },
                     onExit(listener) {
-                      const onServerExit = (code: number | null, signal: NodeJS.Signals | null) =>
-                        listener(code, signal)
-                      proc.once('exit', onServerExit)
-                      return () => proc.removeListener('exit', onServerExit)
+                      return subscribeToServerExit(proc, listener)
                     },
                   })
                 },
@@ -410,10 +436,7 @@ export async function createPerSessionServer(
                   }
                 },
                 onExit(listener) {
-                  const onServerExit = (code: number | null, signal: NodeJS.Signals | null) =>
-                    listener(code, signal)
-                  proc.once('exit', onServerExit)
-                  return () => proc.removeListener('exit', onServerExit)
+                  return subscribeToServerExit(proc, listener)
                 },
               })
             },
