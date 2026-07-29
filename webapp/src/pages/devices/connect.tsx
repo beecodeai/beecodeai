@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { admissionFailureMessage, stableAdmissionFailureCode } from '@/features/provisioning/errors'
 import {
   beginProvisioningSession,
   canStartProvisioningOperation,
@@ -43,7 +44,9 @@ export function DeviceConnect() {
           })
           .catch((error) => {
             if (!mounted) return
-            setMessage(admissionFailureMessage(error))
+            setMessage(
+              admissionFailureMessage(stableAdmissionFailureCode(error)) ?? '无法连接设备。',
+            )
           })
       })
     }
@@ -137,13 +140,4 @@ export function DeviceConnect() {
       </section>
     </main>
   )
-}
-
-function admissionFailureMessage(error: unknown): string {
-  const code = error instanceof Error ? error.message : ''
-  if (code === 'protocol.unsupported') return '此设备需要更新 App 或设备软件。'
-  if (code === 'transport.pairing_required')
-    return '配对未完成，请在系统配对提示中确认后重新选择设备。'
-  if (code === 'transport.timeout') return '连接时间已到，请重新选择设备后重试。'
-  return '无法连接设备，请在系统提示中完成配对后重试。'
 }

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BleTransport } from '@/features/provisioning/ble/transport'
+import { beginProvisioningSession } from '@/features/provisioning/session'
 import { DeviceDiscover } from '@/pages/devices/discover'
 import { useProvisioningStore } from '@/services/provisioning-store'
 import { installAppDiagnostics } from '@/utils/app-diagnostics'
@@ -50,6 +51,36 @@ afterEach(() => {
 })
 
 describe('DeviceDiscover', () => {
+  it('shows a recoverable pairing result after real admission cleanup returns to discovery', async () => {
+    transport = createTransport()
+    transport.createBond = vi.fn().mockRejectedValue(new Error('transport.pairing_required'))
+
+    await expect(
+      beginProvisioningSession(transport, {
+        connectionId: 'ephemeral',
+        name: 'Ubuntu 设备',
+        rssi: null,
+      }),
+    ).rejects.toThrow('transport.pairing_required')
+
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="*" element={<DeviceDiscover transport={transport} />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await screen.findByText('配对未完成，请在系统配对提示中确认后重新查找设备。')
+    expect(screen.getByRole('button', { name: '开始查找' })).toBeEnabled()
+    expect(document.body.textContent).not.toContain('transport.pairing_required')
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    expect(
+      screen.queryByText('配对未完成，请在系统配对提示中确认后重新查找设备。'),
+    ).not.toBeInTheDocument()
+  })
+
   it('does not claim no devices were found when a device was discovered before the scan window ends', async () => {
     vi.useFakeTimers()
     renderDiscover()

@@ -52,4 +52,13 @@ describe('CapacitorBleTransport', () => {
 
     expect(ble.BleClient.createBond).toHaveBeenCalledWith('ephemeral', { timeout: 8_000 })
   })
+
+  it('converts the plugin bonding timeout into a stable pairing requirement', async () => {
+    ble.BleClient.createBond.mockRejectedValueOnce(new Error('Bonding timeout. raw plugin detail'))
+    const transport = new CapacitorBleTransport()
+
+    await expect(transport.createBond('ephemeral', { timeout: 8_000 })).rejects.toThrow(
+      'transport.pairing_required',
+    )
+  })
 })

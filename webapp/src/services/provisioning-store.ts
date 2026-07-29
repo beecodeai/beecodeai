@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { AdmissionFailureCode } from '@/features/provisioning/errors'
 
 export type ProvisioningConnection =
   | 'idle'
@@ -17,6 +18,7 @@ interface ProvisioningState {
   wifi: ProvisioningWifi
   deviceName: string | null
   message: string | null
+  admissionFailure: AdmissionFailureCode | null
   foreground: boolean
   pendingWifiResult: WifiTerminalResult | null
 }
@@ -26,6 +28,7 @@ interface ProvisioningActions {
   setWifi: (wifi: ProvisioningWifi) => void
   setDeviceName: (deviceName: string | null) => void
   setMessage: (message: string | null) => void
+  setAdmissionFailure: (admissionFailure: AdmissionFailureCode | null) => void
   setForeground: (foreground: boolean) => void
   setPendingWifiResult: (pendingWifiResult: WifiTerminalResult | null) => void
   reset: () => void
@@ -36,6 +39,7 @@ const INITIAL_STATE: ProvisioningState = {
   wifi: 'idle',
   deviceName: null,
   message: null,
+  admissionFailure: null,
   foreground: true,
   pendingWifiResult: null,
 }
@@ -47,6 +51,7 @@ export const useProvisioningStore = create<ProvisioningState & ProvisioningActio
   setWifi: (wifi) => set({ wifi }),
   setDeviceName: (deviceName) => set({ deviceName }),
   setMessage: (message) => set({ message }),
+  setAdmissionFailure: (admissionFailure) => set({ admissionFailure }),
   setForeground: (foreground) => set({ foreground }),
   setPendingWifiResult: (pendingWifiResult) => set({ pendingWifiResult }),
   reset: () => set((state) => ({ ...INITIAL_STATE, foreground: state.foreground })),

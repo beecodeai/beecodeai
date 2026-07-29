@@ -40,8 +40,9 @@ describe('ProvisioningClient', () => {
 
       expect(transport.createBond).toHaveBeenCalledWith('ephemeral', { timeout: 8_000 })
       expect(transport.disconnect).toHaveBeenCalledTimes(1)
+      expect(transport.unsubscribe).not.toHaveBeenCalled()
       expect(transport.subscribe).not.toHaveBeenCalled()
-      await expect(admission).resolves.toMatchObject({ message: 'transport.timeout' })
+      await expect(admission).resolves.toMatchObject({ message: 'transport.pairing_required' })
       resolveBond?.()
       await vi.advanceTimersByTimeAsync(0)
       expect(transport.subscribe).not.toHaveBeenCalled()
@@ -216,6 +217,7 @@ describe('ProvisioningClient', () => {
       resolveSubscribe?.()
       await vi.advanceTimersByTimeAsync(0)
 
+      expect(transport.unsubscribe).not.toHaveBeenCalled()
       expect(transport.getMtu).not.toHaveBeenCalled()
       expect(transport.write).not.toHaveBeenCalled()
       expect(onDisconnect).toHaveBeenCalledTimes(1)
@@ -434,6 +436,7 @@ describe('ProvisioningClient', () => {
     await vi.advanceTimersByTimeAsync(50_000)
 
     await expect(connectWifi).resolves.toMatchObject({ message: 'transport.timeout' })
+    expect(transport.unsubscribe).toHaveBeenCalledWith('ephemeral', PROVISIONING_GATT.response)
     expect(transport.disconnect).toHaveBeenCalledWith('ephemeral')
     expect(onDisconnect).toHaveBeenCalledTimes(1)
     await expect(client.request('device.status', {})).rejects.toThrow('transport.disconnected')

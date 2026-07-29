@@ -17,6 +17,33 @@ afterEach(async () => {
 })
 
 describe('provisioning Wi-Fi operation', () => {
+  it('retains only a whitelisted admission failure code after cleanup', async () => {
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn(),
+      createBond: vi.fn().mockRejectedValue(new Error('raw-plugin-error private-payload')),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn(),
+      write: vi.fn(),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+
+    await expect(
+      beginProvisioningSession(transport, {
+        connectionId: 'ephemeral',
+        name: 'Ubuntu 设备',
+        rssi: null,
+      }),
+    ).rejects.toThrow('raw-plugin-error private-payload')
+
+    expect(useProvisioningStore.getState().admissionFailure).toBe('transport.disconnected')
+    expect(JSON.stringify(useProvisioningStore.getState())).not.toContain('private-payload')
+  })
+
   it('shares an in-progress admission instead of starting two BLE connections', async () => {
     let resolveConnect: (() => void) | undefined
     const transport: BleTransport = {

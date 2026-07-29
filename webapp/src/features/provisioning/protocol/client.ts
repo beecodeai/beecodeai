@@ -23,6 +23,7 @@ export class ProvisioningClient {
   private reassembler = new FrameReassembler(FRAME_KIND.response)
   private retiredRequestIds = new Set<number>()
   private connected = false
+  private subscribed = false
   private closed = false
   private disconnectNotified = false
 
@@ -51,6 +52,7 @@ export class ProvisioningClient {
       await this.withAdmissionDeadline(
         () => this.transport.createBond(this.connectionId, { timeout: bond.timeout }),
         bond.deadline,
+        'transport.pairing_required',
       )
       this.ensureActive()
       await this.withAdmissionDeadline(
@@ -61,6 +63,7 @@ export class ProvisioningClient {
         deadline,
       )
       this.ensureActive()
+      this.subscribed = true
       try {
         this.mtuPayloadSize = Math.max(
           20,
@@ -109,6 +112,7 @@ export class ProvisioningClient {
   private async withAdmissionDeadline<T>(
     operation: () => Promise<T>,
     deadline: number,
+    timeoutCode = 'transport.timeout',
   ): Promise<T> {
     const remaining = this.remainingAdmissionBudget(deadline)
     let timer: number | undefined
@@ -116,7 +120,7 @@ export class ProvisioningClient {
       return await Promise.race([
         operation(),
         new Promise<never>((_resolve, reject) => {
-          timer = window.setTimeout(() => reject(new Error('transport.timeout')), remaining)
+          timer = window.setTimeout(() => reject(new Error(timeoutCode)), remaining)
         }),
       ])
     } finally {
@@ -163,9 +167,12 @@ export class ProvisioningClient {
     this.reassembler.reset()
     this.rejectPending(new Error('transport.disconnected'))
     this.notifyDisconnect()
-    await this.transport
-      .unsubscribe(this.connectionId, PROVISIONING_GATT.response)
-      .catch(() => undefined)
+    if (this.subscribed) {
+      this.subscribed = false
+      await this.transport
+        .unsubscribe(this.connectionId, PROVISIONING_GATT.response)
+        .catch(() => undefined)
+    }
     await this.transport.disconnect(this.connectionId).catch(() => undefined)
   }
 

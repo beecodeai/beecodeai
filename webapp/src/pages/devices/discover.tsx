@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import type { BleTransport, NearbyDevice } from '@/features/provisioning/ble/transport'
+import { admissionFailureMessage } from '@/features/provisioning/errors'
 import { setProvisioningDevice, setProvisioningTransport } from '@/features/provisioning/session'
 import { useProvisioningStore } from '@/services/provisioning-store'
 import { isCapacitor } from '@/utils/platform'
@@ -26,6 +27,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const scanPhase = useRef<ScanPhase>('idle')
   const stopPromise = useRef<Promise<boolean> | null>(null)
   const setConnection = useProvisioningStore((state) => state.setConnection)
+  const admissionFailure = useProvisioningStore((state) => state.admissionFailure)
 
   const stopScan = useCallback((): Promise<boolean> => {
     if (stopPromise.current) return stopPromise.current
@@ -86,6 +88,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   }, [stopScan])
 
   const startScan = async () => {
+    useProvisioningStore.getState().setAdmissionFailure(null)
     const stopped = await stopScan()
     if (!stopped) {
       setMessage('停止查找失败，请重试。')
@@ -164,6 +167,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const selectDevice = async (device: NearbyDevice) => {
     if (isSelecting) return
     setIsSelecting(true)
+    useProvisioningStore.getState().setAdmissionFailure(null)
     const stopped = await stopScan()
     if (!stopped) {
       setMessage('停止查找失败，请重试。')
@@ -213,6 +217,11 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         >
           <RefreshCw size={18} /> 开始查找
         </Button>
+        {admissionFailure && (
+          <p className="mt-4 text-sm text-muted-foreground">
+            {admissionFailureMessage(admissionFailure)}
+          </p>
+        )}
         {message && <p className="mt-4 text-sm text-muted-foreground">{message}</p>}
         {settingsAction === 'bluetooth' && transport.openBluetoothSettings && (
           <Button

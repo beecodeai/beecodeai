@@ -123,7 +123,7 @@ describe('DeviceConnect', () => {
     session.beginProvisioningSession.mockRejectedValue(new Error('transport.pairing_required'))
     renderConnect()
 
-    await screen.findByText('配对未完成，请在系统配对提示中确认后重新选择设备。')
+    await screen.findByText('配对未完成，请在系统配对提示中确认后重新查找设备。')
     expect(document.body.textContent).not.toContain('transport.pairing_required')
   })
 
