@@ -306,6 +306,7 @@ describe('CodexRuntime', () => {
     const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
     expect(mockGetCodexBundledModel).toHaveBeenCalledWith('gpt-5.6-terra')
     expect(args).toContain('model_context_window=100000')
+    expect(args).toContain('model_auto_compact_token_limit=66500')
     expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(false)
   })
 
