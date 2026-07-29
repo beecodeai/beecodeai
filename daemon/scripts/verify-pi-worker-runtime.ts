@@ -4,15 +4,46 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const DAEMON_ROOT = join(__dirname, '..')
+
+// 与 acceptance:test 一致，从本地受忽略的凭据文件加载；显式环境优先。
+const envAcceptancePath = join(DAEMON_ROOT, '.env.acceptance')
+if (existsSync(envAcceptancePath)) {
+  for (const line of readFileSync(envAcceptancePath, 'utf-8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eq = trimmed.indexOf('=')
+    if (eq < 0) continue
+    const key = trimmed.slice(0, eq).trim()
+    const value = trimmed.slice(eq + 1).trim()
+    if (!process.env[key]) process.env[key] = value
+  }
+}
+
+if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
+  process.env.OPENAI_BASE_URL =
+    process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
+  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
+}
+if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_BASE_URL =
+    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
+  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+}
 
 const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 assert(
-  runtimeType === 'pi' || runtimeType === 'kimicode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi or kimicode',
+  runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, or opencode',
 )
 
 const providerEnv = Object.fromEntries(
@@ -22,6 +53,9 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
+if (runtimeType === 'opencode') {
+  providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
+}
 assert(
   providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
   'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required',
@@ -113,7 +147,7 @@ try {
   })
   await worker.activate()
 
-  const idlePids = await waitForPids(cgroupPath, runtimeType === 'pi' ? 2 : 1, 10_000)
+  const idlePids = await waitForPids(cgroupPath, runtimeType === 'kimicode' ? 1 : 2, 10_000)
   const promptResult = await worker.handle.prompt({
     text: 'Use the bash tool now to run exactly: sleep 10. Do not answer before running it.',
   })
@@ -138,6 +172,12 @@ try {
 
   assert(!existsSync(cgroupPath), `session cgroup remains after close: ${cgroupPath}`)
   assert(!existsSync(`${messageStorePath}.writer-lease`), 'Worker writer lease remains after close')
+  if (runtimeType === 'opencode') {
+    assert(
+      !existsSync(join(tempRoot, 'opencode-v2-configs', sessionId)),
+      'OpenCode V2 config dir remains after close',
+    )
+  }
   const reader = new SessionMessageReader(sessionId, messageStorePath)
   const maxSeq = reader.maxSeq()
   const normalizedTypes = reader.listNormalizedAfter(0).map((message) => message.contentType)

@@ -1,242 +1,50 @@
-/**
- * shared.ts 核心逻辑测试 — per-session server 创建、canResume DB 判断
- */
-
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const {
-  mockCreatePerSessionServer,
-  mockClientCreate,
-  mockClientSessionCreate,
-  mockBuildOpencodeProviderFromEnv,
-  mockResolveProviderModelInfo,
-  mockGetDatabase,
-  mockGetSession,
-  mockCreateV2ConfigDir,
-  mockCleanupV2ConfigDir,
-  mockGetV2AgentName,
-  mockBuildSystemPrompt,
-} = vi.hoisted(() => ({
-  mockCreatePerSessionServer: vi.fn(),
-  mockClientCreate: vi.fn(),
-  mockClientSessionCreate: vi.fn(),
-  mockBuildOpencodeProviderFromEnv: vi.fn(),
-  mockResolveProviderModelInfo: vi.fn(),
-  mockGetDatabase: vi.fn(() => ({})),
-  mockGetSession: vi.fn(),
-  mockCreateV2ConfigDir: vi.fn(),
-  mockCleanupV2ConfigDir: vi.fn(),
-  mockGetV2AgentName: vi.fn(() => 'beecodeai-p1'),
-  mockBuildSystemPrompt: vi.fn(() => 'system prompt'),
-}))
-
-vi.mock('../../../src/db/database.js', () => ({
-  getDatabase: mockGetDatabase,
-}))
-
-vi.mock('../../../src/db/sessions.js', () => ({
-  getSession: (...args: unknown[]) => mockGetSession(...args),
+const { mockCreateServer, mockCreateClient, mockBuildProvider } = vi.hoisted(() => ({
+  mockCreateServer: vi.fn(),
+  mockCreateClient: vi.fn(),
+  mockBuildProvider: vi.fn(),
 }))
 
 vi.mock('../../../src/services/opencode-server.js', () => ({
-  createPerSessionServer: (...args: unknown[]) => mockCreatePerSessionServer(...args),
-  buildOpencodeProviderFromEnv: (...args: unknown[]) => mockBuildOpencodeProviderFromEnv(...args),
-  createV2ConfigDir: (...args: unknown[]) => mockCreateV2ConfigDir(...args),
-  cleanupV2ConfigDir: (...args: unknown[]) => mockCleanupV2ConfigDir(...args),
-  getV2AgentName: (...args: unknown[]) => mockGetV2AgentName(...args),
+  buildOpencodeProviderFromEnv: (...args: unknown[]) => mockBuildProvider(...args),
+  createPerSessionServer: (...args: unknown[]) => mockCreateServer(...args),
 }))
-
 vi.mock('@opencode-ai/sdk', () => ({
-  createOpencodeClient: (...args: unknown[]) => mockClientCreate(...args),
+  createOpencodeClient: (...args: unknown[]) => mockCreateClient(...args),
 }))
-
-vi.mock('@opencode-ai/sdk/v2/client', () => ({
-  createOpencodeClient: (...args: unknown[]) => mockClientCreate(...args),
-}))
-
 vi.mock('../../../src/services/model-utils.js', () => ({
-  resolveProviderModelInfo: mockResolveProviderModelInfo,
+  resolveProviderModelInfo: vi.fn(() => ({ modelID: 'model-a' })),
 }))
 
-vi.mock('../../../src/services/system-prompt.js', () => ({
-  buildSystemPrompt: (...args: unknown[]) => mockBuildSystemPrompt(...args),
-}))
+import { canResumeMimoSession, createMimoSession } from '../../../src/runtime/opencode/shared'
 
-import type { RuntimeResourceScope } from '../../../src/resources/interface'
-import type { RuntimeSessionOptions } from '../../../src/runtime/interface'
-import {
-  canResumeOpencodeSession,
-  createOpencodeCompatibleSession,
-} from '../../../src/runtime/opencode/shared'
-
-function makeOptions(overrides: Partial<RuntimeSessionOptions> = {}): RuntimeSessionOptions {
-  return {
-    sessionId: 'test-sid',
-    workdir: '/tmp/test',
-    agentId: 'agent-1',
-    taskId: 'task-1',
-    providerEnv: {
-      OPENCODE_PROVIDER_ID: 'p1',
-      ANTHROPIC_AUTH_TOKEN: 'sk-test',
-      ANTHROPIC_MODEL: 'model[1m]',
-    },
-    input: (async function* () {})(),
-    isResume: false,
-    ...overrides,
-  }
-}
-
-// ─── canResumeOpencodeSession ──────────────────────────────────────
-
-describe('canResumeOpencodeSession', () => {
+describe('MiMo V1 local shared helper', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-  })
-
-  it('runtime session ID 非空 → true', async () => {
-    const result = await canResumeOpencodeSession('ses_abc')
-    expect(result).toBe(true)
-  })
-
-  it('runtime session ID 为空 → false', async () => {
-    const result = await canResumeOpencodeSession('')
-    expect(result).toBe(false)
-  })
-
-  it('不启动 server', async () => {
-    await canResumeOpencodeSession('ses_abc')
-    expect(mockCreatePerSessionServer).not.toHaveBeenCalled()
-  })
-})
-
-// ─── createOpencodeCompatibleSession ────────────────────────────────
-
-describe('createOpencodeCompatibleSession', () => {
-  const mockClientV2SessionCreate = vi.fn()
-
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockClientV2SessionCreate.mockReset()
-    mockCreatePerSessionServer.mockResolvedValue({
-      url: 'http://127.0.0.1:9999',
-      close: vi.fn(),
+    mockBuildProvider.mockReturnValue({ providerId: 'provider-a', modelID: 'model-a' })
+    mockCreateServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: vi.fn() })
+    mockCreateClient.mockReturnValue({
+      session: { create: vi.fn().mockResolvedValue({ data: { id: 'mimo-1' } }) },
     })
-    mockBuildOpencodeProviderFromEnv.mockReturnValue({
-      providerId: 'p1',
-      apiKey: 'sk-test',
-      baseURL: 'https://api.test.com',
-      modelID: 'model',
-      format: 'anthropic',
+  })
+
+  it('keeps MiMo resume as the existing local non-empty ID check', async () => {
+    await expect(canResumeMimoSession('mimo-1')).resolves.toBe(true)
+    await expect(canResumeMimoSession('')).resolves.toBe(false)
+  })
+
+  it('starts only the MiMo V1 bridge server', async () => {
+    const session = await createMimoSession({
+      sessionId: 's1',
+      workdir: '/work',
+      agentId: 'a1',
+      taskId: 't1',
+      isResume: false,
+      providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
+      input: (async function* () {})(),
     })
-    mockResolveProviderModelInfo.mockReturnValue({ modelID: 'model', format: 'anthropic' })
-    mockClientCreate.mockReturnValue({
-      session: { create: mockClientSessionCreate },
-      v2: {
-        session: {
-          create: mockClientV2SessionCreate,
-          events: vi.fn(() => Promise.resolve({ stream: (async function* () {})() })),
-        },
-      },
-    })
-    mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
-    mockClientV2SessionCreate.mockResolvedValue({ data: { data: { id: 'ses_new' } } })
-    mockCreateV2ConfigDir.mockReturnValue('/tmp/mock-config-dir')
-  })
-
-  it('透传 serveCommand 给 createPerSessionServer', async () => {
-    mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
-    await createOpencodeCompatibleSession('mimo', makeOptions())
-    // mimo 不传 resourceScope
-    const callArgs = mockCreatePerSessionServer.mock.calls[0] as unknown[]
-    expect(callArgs[0]).toBe('mimo')
-    expect(callArgs.length).toBeGreaterThan(2)
-    const opts = callArgs[2] as Record<string, unknown> | undefined
-    expect(opts?.onSpawn).toBeUndefined()
-  })
-
-  it('新建 session（无 runtimeSessionId）→ 调用 v2.session.create（opencode V2 路径）', async () => {
-    await createOpencodeCompatibleSession('opencode', makeOptions())
-    expect(mockClientV2SessionCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agent: expect.any(String),
-        model: { id: 'model', providerID: 'p1' },
-        location: { directory: expect.any(String) },
-      }),
-    )
-  })
-
-  it('opencode 恢复时把 runtimeSessionId 传给 V2 session.create', async () => {
-    await createOpencodeCompatibleSession(
-      'opencode',
-      makeOptions({ runtimeSessionId: 'ses_existing' }),
-    )
-    expect(mockClientV2SessionCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'ses_existing' }),
-    )
-  })
-
-  it('无 OPENCODE_PROVIDER_ID → 抛错', async () => {
-    await expect(
-      createOpencodeCompatibleSession('opencode', makeOptions({ providerEnv: {} })),
-    ).rejects.toThrow('Missing OPENCODE_PROVIDER_ID')
-  })
-
-  it('server 启动失败 → 抛错', async () => {
-    mockCreatePerSessionServer.mockRejectedValue(new Error('fail'))
-    await expect(createOpencodeCompatibleSession('opencode', makeOptions())).rejects.toThrow(
-      'Failed to start "opencode" server',
-    )
-  })
-
-  it('session.create 失败 → close server', async () => {
-    const mockClose = vi.fn()
-    mockCreatePerSessionServer.mockResolvedValue({
-      url: 'http://127.0.0.1:9999',
-      close: mockClose,
-    })
-    mockClientV2SessionCreate.mockRejectedValue(new Error('create failed'))
-    await expect(createOpencodeCompatibleSession('opencode', makeOptions())).rejects.toThrow(
-      'create failed',
-    )
-    expect(mockClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('返回 session 的 sessionId 正确', async () => {
-    const result = await createOpencodeCompatibleSession('opencode', makeOptions())
-    expect(result.sessionId).toBe('test-sid')
-  })
-
-  it('resourceScope 存在 → 传 onSpawn 回调给 factory（attach 内聚到 spawn 后）', async () => {
-    const mockAttachPid = vi.fn().mockResolvedValue(undefined)
-    const resourceScope: RuntimeResourceScope = {
-      sessionId: 'test-sid',
-      attachPid: mockAttachPid,
-      stats: async () => ({ cpuUsageUsec: 0, memoryBytes: 0, pidsCurrent: 0 }),
-      kill: async () => {},
-      close: async () => {},
-      isAlive: async () => true,
-    }
-
-    mockCreatePerSessionServer.mockResolvedValue({
-      url: 'http://127.0.0.1:9999',
-      pid: 54321,
-      close: vi.fn(),
-    })
-    mockClientSessionCreate.mockResolvedValue({ data: { id: 'ses_new' } })
-
-    await createOpencodeCompatibleSession('opencode', makeOptions({ resourceScope }))
-
-    // factory 被调用时传了 onSpawn 选项
-    const factoryCall = mockCreatePerSessionServer.mock.calls[0]
-    const factoryOptions = factoryCall[2] as
-      | { onSpawn?: (pid: number) => Promise<void> }
-      | undefined
-    expect(factoryOptions).toBeDefined()
-    expect(factoryOptions!.onSpawn).toBeDefined()
-    expect(typeof factoryOptions!.onSpawn).toBe('function')
-
-    // 手动调用 onSpawn 验证它调用 scope.attachPid
-    await factoryOptions!.onSpawn!(54321)
-    expect(mockAttachPid).toHaveBeenCalledWith(54321)
+    expect(mockCreateServer).toHaveBeenCalledWith('mimo', expect.any(Array), expect.any(Object))
+    expect(session.runtimeSessionId).toBe('mimo-1')
   })
 })

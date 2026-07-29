@@ -26,7 +26,10 @@ export interface OpenCodeSessionInit {
   /** V2 config 目录路径（close 时清理） */
   v2ConfigDir?: string
   /** server 实例（close 时清理） */
-  serverInstance?: { close(): void } | null
+  serverInstance?: {
+    close(): void
+    onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
+  } | null
 }
 
 export class OpenCodeRuntimeSession extends TurnOrientedSession {
@@ -40,10 +43,14 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   }
   private readonly client: OpencodeClient
   private readonly v2ConfigDir?: string
-  private readonly serverInstance?: { close(): void } | null
+  private readonly serverInstance?: OpenCodeSessionInit['serverInstance']
 
   private sseStream: AsyncGenerator<unknown> | null = null
   private sseAborter: AbortController | null = null
+  private readonly ssePump: Promise<void>
+  private removeServerExitListener: (() => void) | null = null
+  /** server 已意外退出时，SSE transport 可能永不收束，不能阻塞 scratch cleanup。 */
+  private serverExitedUnexpectedly = false
 
   constructor(init: OpenCodeSessionInit) {
     super()
@@ -54,25 +61,29 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     this.v2ConfigDir = init.v2ConfigDir
     this.serverInstance = init.serverInstance
 
+    this.removeServerExitListener =
+      this.serverInstance?.onExit?.((code, signal) => {
+        this.handleUnexpectedServerExit(code, signal)
+      }) ?? null
+
     // 启动持久 SSE pump（不 await，后台运行）
     this.sseAborter = new AbortController()
-    this.startSSEPump().catch((err) => {
-      const errMsg = err instanceof Error ? err.message : String(err)
-      console.error(`[opencode-v2] session ${this.sessionId} SSE pump fatal:`, errMsg)
-      this.markDead(errMsg)
-    })
+    this.ssePump = this.startSSEPump()
   }
 
   // ─── TurnOrientedSession 原语 ──────────────────────────────────
 
   protected async launchTurn(text: string): Promise<void> {
     try {
-      await this.client.v2.session.prompt({
-        sessionID: this.opencodeSessionId,
-        prompt: { text },
-        delivery: 'queue',
-        resume: true,
-      })
+      await this.client.v2.session.prompt(
+        {
+          sessionID: this.opencodeSessionId,
+          prompt: { text },
+          delivery: 'queue',
+          resume: true,
+        },
+        { throwOnError: true },
+      )
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[opencode-v2] session ${this.sessionId} launchTurn failed:`, message)
@@ -82,12 +93,15 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
   protected async steer(text: string): Promise<boolean> {
     try {
-      await this.client.v2.session.prompt({
-        sessionID: this.opencodeSessionId,
-        prompt: { text },
-        delivery: 'steer',
-        resume: true,
-      })
+      await this.client.v2.session.prompt(
+        {
+          sessionID: this.opencodeSessionId,
+          prompt: { text },
+          delivery: 'steer',
+          resume: true,
+        },
+        { throwOnError: true },
+      )
       return true
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
@@ -98,41 +112,85 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
   protected async doInterrupt(): Promise<void> {
     try {
-      await this.client.v2.session.interrupt({
-        sessionID: this.opencodeSessionId,
-      })
+      await this.client.v2.session.interrupt(
+        {
+          sessionID: this.opencodeSessionId,
+        },
+        { throwOnError: true },
+      )
     } catch {
       // best-effort
     }
   }
 
+  protected override propagateCloseErrors(): boolean {
+    return true
+  }
+
   protected async doClose(): Promise<void> {
-    // 先 abort → 关闭 server → SSE 连接自然断开，pump catch 因 abort 静默退出
+    const errors: unknown[] = []
+    // Normal close sends SIGTERM below. Unsubscribe first so it cannot be misclassified as a fatal exit.
+    this.removeServerExitListener?.()
+    this.removeServerExitListener = null
+    // The SSE is persistent while idle, so abort it before closing the server
+    // breaker and wait for the pump before WorkerSession can write terminal.
     this.sseAborter?.abort()
     this.sseAborter = null
 
-    // 关闭 server 实例（先于 SSE cleanup，server close 会断开底层连接，
-    // SSE for-await 自然抛错 → pump catch 检测到 abort → 静默退出，无 handle 泄漏）
     if (this.serverInstance) {
       try {
         this.serverInstance.close()
-      } catch {
-        // ignore
+      } catch (error) {
+        errors.push(error)
       }
     }
 
-    // SSE stream 清理（server 已关闭，连接已断，无需 await return）
+    if (!this.serverExitedUnexpectedly) {
+      try {
+        await this.waitForSSEPump()
+      } catch (error) {
+        errors.push(error)
+      }
+    }
     this.sseStream = null
 
-    // 清理 V2 config 目录
     if (this.v2ConfigDir) {
       const { rmSync } = await import('node:fs')
       try {
         rmSync(this.v2ConfigDir, { recursive: true, force: true })
-      } catch {
-        // best-effort
+      } catch (error) {
+        errors.push(error)
       }
     }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'OpenCode V2 close cleanup failed')
+  }
+
+  private async waitForSSEPump(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        this.ssePump,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('OpenCode V2 SSE pump close timed out')), 5_000)
+        }),
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
+  private handleUnexpectedServerExit(code: number | null, signal: NodeJS.Signals | null): void {
+    if (this.status === 'closing' || this.status === 'dead') return
+    const detail = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
+    const error = new Error(`OpenCode server exited unexpectedly (${detail})`)
+    this.serverExitedUnexpectedly = true
+    this.pushOutput({
+      raw: { error: error.message, code, signal },
+      normalized: [toSDKMessage({ type: 'result', status: 'error', text: error.message } as never)],
+      rawContentType: 'error',
+    })
+    this.markDead(error)
   }
 
   // ─── SSE 泵（后台持久）────────────────────────────────────────

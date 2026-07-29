@@ -3,7 +3,7 @@
  *
  * ClaudeRuntime: SDK query ──直通──► SDKMessage（不经过 RuntimeMessage）
  *
- * CodexRuntime/OpenCodeRuntime/AcpRuntime:
+ * CodexRuntime/OpenCodeRuntimeSession/AcpRuntime:
  *   Item/Part/Update ──► RuntimeMessage ──► toSDKMessage() ──► SDKMessage
  *
  * 集中转换逻辑，避免每个 Runtime 各自实现 SDKMessage 拼装。

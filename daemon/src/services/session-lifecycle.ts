@@ -334,7 +334,7 @@ async function doOpen(
   } catch (error) {
     if (
       !(error instanceof RuntimeWorkerResumeInvalidError) ||
-      (runtimeType !== 'pi' && runtimeType !== 'kimicode')
+      (runtimeType !== 'pi' && runtimeType !== 'kimicode' && runtimeType !== 'opencode')
     ) {
       throw error
     }

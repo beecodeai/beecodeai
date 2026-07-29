@@ -11,6 +11,9 @@
  * 2025-07-13: 新增 SSE parse 失败存储 + abort 在途事件不丢的回归测试。
  */
 
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   IRuntimeSession,
@@ -68,11 +71,22 @@ class MockSSEStream implements AsyncGenerator<unknown> {
   }
 }
 
-function makeMockClient(stream: MockSSEStream) {
+function makeMockClient(stream: MockSSEStream, abortClosesStream = true) {
   return {
     v2: {
       session: {
-        events: vi.fn().mockResolvedValue({ stream }),
+        events: vi.fn((_params: unknown, options?: { signal?: AbortSignal }) => {
+          if (abortClosesStream)
+            options?.signal?.addEventListener(
+              'abort',
+              () => {
+                // Let an event already queued at abort time drain before the fake transport closes.
+                setTimeout(() => void stream.return(), 0)
+              },
+              { once: true },
+            )
+          return Promise.resolve({ stream })
+        }),
         prompt: vi.fn().mockResolvedValue(undefined),
         interrupt: vi.fn().mockResolvedValue(undefined),
       },
@@ -126,7 +140,10 @@ describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', ()
 
     // 起一个 turn
     await session.prompt({ text: 'hello' })
-    expect(mockClient.v2.session.prompt).toHaveBeenCalled()
+    expect(mockClient.v2.session.prompt).toHaveBeenCalledWith(
+      expect.objectContaining({ delivery: 'queue', resume: true }),
+      { throwOnError: true },
+    )
 
     // 注入 step.ended 事件（正常终步）
     stream.push({
@@ -180,6 +197,45 @@ describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', ()
     await vi.waitFor(() => expect(onTurnEnd).toHaveBeenCalled(), { timeout: 1000 })
 
     expect(onTurnEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'turn-error' }))
+  })
+})
+
+describe('OpenCode V2 prompt admission failures', () => {
+  it('reports a rejected queue request as failed instead of started-turn', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    mockClient.v2.session.prompt.mockRejectedValueOnce(new Error('401 unauthorized'))
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'queue-rejected-sid',
+      opencodeSessionId: 'ses-queue-rejected',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+
+    await expect(session.prompt({ text: 'hello' })).resolves.toEqual({
+      disposition: 'failed',
+      reason: '401 unauthorized',
+    })
+  })
+
+  it('reports a rejected steer request as failed instead of steered-turn', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'steer-rejected-sid',
+      opencodeSessionId: 'ses-steer-rejected',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+    await expect(session.prompt({ text: 'first' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    mockClient.v2.session.prompt.mockRejectedValueOnce(new Error('409 conflict'))
+
+    await expect(session.prompt({ text: 'steer' })).resolves.toEqual({
+      disposition: 'failed',
+      reason: '409 conflict',
+    })
   })
 })
 
@@ -320,5 +376,154 @@ describe('SSE pump abort → 在途事件不丢', () => {
 
     // 清理：sseAborter 已被访问并 abort，doClose 中 sseAborter?.abort() 无副作用
     await session.close()
+  })
+})
+
+describe('OpenCode V2 close barrier', () => {
+  it('waits for the aborted SSE pump to settle before close returns', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream, false)
+    let pumpSettled = false
+    const serverInstance = {
+      close: () => {
+        setTimeout(() => {
+          pumpSettled = true
+          void stream.return()
+        }, 10)
+      },
+    }
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'close-barrier-sid',
+      opencodeSessionId: 'ses-close-barrier',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+      serverInstance,
+    })
+
+    await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
+      timeout: 1000,
+    })
+    await session.close()
+
+    expect(pumpSettled).toBe(true)
+  })
+
+  it('propagates a server cleanup failure through the public session close boundary', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'close-error-sid',
+      opencodeSessionId: 'ses-close-error',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+      serverInstance: {
+        close: () => {
+          throw new Error('server close failed')
+        },
+      },
+    })
+
+    await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
+      timeout: 1000,
+    })
+    await expect(session.close()).rejects.toThrow('server close failed')
+  })
+
+  it('settles an SSE fatal close without waiting for its own pump and cleans server/config', async () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'opencode-sse-fatal-'))
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    mockClient.v2.session.events.mockRejectedValueOnce(new Error('SSE disconnected'))
+    const serverInstance = { close: vi.fn() }
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'sse-fatal-close-sid',
+      opencodeSessionId: 'ses-sse-fatal-close',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+      v2ConfigDir: configDir,
+      serverInstance,
+    })
+
+    try {
+      await vi.waitFor(() => expect(serverInstance.close).toHaveBeenCalled(), { timeout: 1_000 })
+      await vi.waitFor(() => expect(existsSync(configDir)).toBe(false), { timeout: 200 })
+      await expect(session.close()).resolves.toBeUndefined()
+    } finally {
+      rmSync(configDir, { recursive: true, force: true })
+    }
+  })
+
+  it('turns an unexpected serve exit into a durable error and strict cleanup', async () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'opencode-server-exit-'))
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    let notifyServerExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined
+    const unregisterExitListener = vi.fn()
+    const serverInstance = {
+      close: vi.fn(),
+      onExit(listener: (code: number | null, signal: NodeJS.Signals | null) => void) {
+        notifyServerExit = listener
+        return unregisterExitListener
+      },
+    }
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'server-exit-sid',
+      opencodeSessionId: 'ses-server-exit',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+      v2ConfigDir: configDir,
+      serverInstance,
+    })
+    const messages = session.messages()
+
+    try {
+      await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
+        timeout: 1_000,
+      })
+      expect(notifyServerExit).toBeTypeOf('function')
+      const nextOutput = messages.next()
+      notifyServerExit!(null, 'SIGKILL')
+
+      await expect(nextOutput).resolves.toMatchObject({
+        value: { rawContentType: 'error', raw: { error: expect.stringContaining('SIGKILL') } },
+        done: false,
+      })
+      await expect(messages.next()).rejects.toThrow('OpenCode server exited unexpectedly')
+      await vi.waitFor(() => expect(existsSync(configDir)).toBe(false), { timeout: 200 })
+      expect(serverInstance.close).toHaveBeenCalled()
+      expect(unregisterExitListener).toHaveBeenCalled()
+    } finally {
+      rmSync(configDir, { recursive: true, force: true })
+    }
+  })
+
+  it('unsubscribes serve exit before normal close sends SIGTERM', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    let listener: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined
+    const unregisterExitListener = vi.fn(() => {
+      listener = undefined
+    })
+    const serverInstance = {
+      close: vi.fn(() => listener?.(null, 'SIGTERM')),
+      onExit(next: (code: number | null, signal: NodeJS.Signals | null) => void) {
+        listener = next
+        return unregisterExitListener
+      },
+    }
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'normal-server-close-sid',
+      opencodeSessionId: 'ses-normal-server-close',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+      serverInstance,
+    })
+
+    await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
+      timeout: 1_000,
+    })
+    await expect(session.close()).resolves.toBeUndefined()
+    expect(unregisterExitListener).toHaveBeenCalledOnce()
+    expect(serverInstance.close).toHaveBeenCalledOnce()
   })
 })

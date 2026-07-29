@@ -1,3 +1,4 @@
+import { loadWorkerSession } from './worker-entry-adapter'
 import { createWorkerServer } from './worker-server'
 
 function arg(name: string): string {
@@ -13,15 +14,7 @@ const daemonBaseUrl = arg('--daemon-url')
 const worker = createWorkerServer({
   sessionId,
   daemonBaseUrl,
-  loadSession: async (config) => {
-    if (config.runtimeType === 'pi') {
-      const { createPiWorkerSession } = await import('../pi/worker-adapter')
-      return createPiWorkerSession(config)
-    }
-    if (!config.providerEnv) throw new Error('Kimi Worker start config is missing providerEnv')
-    const { createKimiWorkerSession } = await import('../kimicode/worker-adapter')
-    return createKimiWorkerSession({ ...config, providerEnv: config.providerEnv })
-  },
+  loadSession: loadWorkerSession,
 })
 
 await worker.listen()

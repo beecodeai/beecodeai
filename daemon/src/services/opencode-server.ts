@@ -33,6 +33,37 @@ export interface ServerInstance {
   /** server 进程 PID（用于 attachPid 到 cgroup）；SDK 启动时可能为 undefined */
   pid?: number
   close(): void
+  /** 订阅 server 子进程退出；返回取消订阅函数。 */
+  onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
+}
+
+function subscribeToServerExit(
+  proc: ChildProcess,
+  listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+): () => void {
+  let active = true
+  const exitCode = proc.exitCode
+  const exitSignal = proc.signalCode
+
+  // createPerSessionServer removes its readiness listener before resolving. An
+  // exit in the interval before the session subscribes must still be observed.
+  if (exitCode != null || exitSignal != null) {
+    queueMicrotask(() => {
+      if (active) listener(exitCode, exitSignal)
+    })
+    return () => {
+      active = false
+    }
+  }
+
+  const onServerExit = (code: number | null, signal: NodeJS.Signals | null) => {
+    if (active) listener(code, signal)
+  }
+  proc.once('exit', onServerExit)
+  return () => {
+    active = false
+    proc.removeListener('exit', onServerExit)
+  }
 }
 
 // ─── command → spawn/env 映射 ─────────────────────────────────────────
@@ -222,6 +253,9 @@ export async function createPerSessionServer(
                         /* already dead */
                       }
                     },
+                    onExit(listener) {
+                      return subscribeToServerExit(proc, listener)
+                    },
                   })
                 },
                 // attach 已失败 → catch 分支已 reject，这里不重复处理
@@ -400,6 +434,9 @@ export async function createPerSessionServer(
                   } catch {
                     /* already dead */
                   }
+                },
+                onExit(listener) {
+                  return subscribeToServerExit(proc, listener)
                 },
               })
             },
@@ -660,9 +697,5 @@ export function createV2ConfigDir(
  */
 export function cleanupV2ConfigDir(sessionId: string): void {
   const dir = getV2ConfigDir(sessionId)
-  try {
-    rmSync(dir, { recursive: true, force: true })
-  } catch {
-    // best-effort cleanup
-  }
+  rmSync(dir, { recursive: true, force: true })
 }

@@ -32,7 +32,7 @@ describe('computeSdkResume', () => {
 
   // ─── 通用委托路径（Codex / OpenCode / Claude 共享）───
 
-  it.each(['codex', 'opencode', 'claude'])('%s: 委托给 runtime.canResume → true', async (rt) => {
+  it.each(['codex', 'claude'])('%s: 委托给 runtime.canResume → true', async (rt) => {
     mockCanResume.mockResolvedValue(true)
     mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
 
@@ -41,7 +41,7 @@ describe('computeSdkResume', () => {
     expect(mockCanResume).toHaveBeenCalledWith('runtime-1', '/work', 'task-1')
   })
 
-  it.each(['codex', 'opencode', 'claude'])('%s: 委托给 runtime.canResume → false', async (rt) => {
+  it.each(['codex', 'claude'])('%s: 委托给 runtime.canResume → false', async (rt) => {
     mockCanResume.mockResolvedValue(false)
     mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
 
@@ -76,6 +76,17 @@ describe('computeSdkResume', () => {
     mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
 
     await expect(computeSdkResume('pi-existing', '/work', 'pi', 'task-1')).resolves.toBe(true)
+    expect(mockGetRuntime).not.toHaveBeenCalled()
+    expect(mockCanResume).not.toHaveBeenCalled()
+  })
+
+  it('OpenCode trusts the persisted V2 session ID and defers actual resume validation to its Worker', async () => {
+    mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
+
+    await expect(
+      computeSdkResume('opencode-existing', '/work', 'opencode', 'task-1'),
+    ).resolves.toBe(true)
+
     expect(mockGetRuntime).not.toHaveBeenCalled()
     expect(mockCanResume).not.toHaveBeenCalled()
   })

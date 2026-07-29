@@ -56,7 +56,7 @@ import { GooseRuntime } from './runtime/goose/GooseRuntime'
 import { getKimiVersion } from './runtime/kimicode/version'
 import { getRuntimeManager } from './runtime/manager'
 import { MimoRuntime } from './runtime/mimo/MimoRuntime'
-import { OpenCodeRuntime } from './runtime/opencode/OpenCodeRuntime'
+import { getOpenCodeVersion } from './runtime/opencode/version'
 import { getPiVersion } from './runtime/pi/config'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
 import { setRuntimeWorkerDaemonBaseUrl } from './runtime/worker/pi-worker-runtime'
@@ -155,7 +155,7 @@ export class AgentServer {
     this.registry = initRegistry(registryOpts)
     this.router = createRouter()
 
-    // 注册 ClaudeRuntime、CodexRuntime、OpenCodeRuntime 和 CodeBuddyRuntime 单例到 RuntimeManager
+    // 注册 daemon-local Runtime 单例到 RuntimeManager。
     try {
       getRuntimeManager().register(new ClaudeRuntime())
       console.log('[server] Registered ClaudeRuntime to RuntimeManager')
@@ -169,10 +169,10 @@ export class AgentServer {
       console.warn('[server] Failed to register CodexRuntime:', e)
     }
     try {
-      getRuntimeManager().register(new OpenCodeRuntime())
-      console.log('[server] Registered OpenCodeRuntime to RuntimeManager')
+      getRuntimeManager().registerManaged('opencode', getOpenCodeVersion)
+      console.log('[server] Registered managed OpenCode runtime metadata')
     } catch (e) {
-      console.warn('[server] Failed to register OpenCodeRuntime:', e)
+      console.warn('[server] Failed to register managed OpenCode runtime metadata:', e)
     }
     try {
       getRuntimeManager().register(new CodeBuddyRuntime())

@@ -94,6 +94,7 @@ import { SessionRegistry } from '../../src/session/registry'
 describe('Pi Worker resume replacement', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.createRuntimeSession.mockReset()
     mocks.runtimeType = 'pi'
     mocks.abandonSession.mockReturnValue({ id: 'old', ended_reason: 'abandoned' })
     mocks.createSession.mockImplementation((_db, input) => ({
@@ -171,6 +172,44 @@ describe('Pi Worker resume replacement', () => {
       expect.objectContaining({
         sessionId: replacementId,
         runtimeType: 'kimicode',
+        isResume: false,
+        runtimeSessionId: undefined,
+      }),
+    )
+  })
+
+  it('abandons an explicitly missing OpenCode V2 session and opens a fresh managed Worker session', async () => {
+    mocks.runtimeType = 'opencode'
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    mocks.createRuntimeSession
+      .mockRejectedValueOnce(
+        new RuntimeWorkerResumeInvalidError('not_found', 'missing OpenCode V2 session'),
+      )
+      .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
+        activeRegistry.get(sessionId)!.status = 'idle'
+      })
+
+    await openSessionRuntime(registry, 'old')
+
+    const replacementId = mocks.createSession.mock.calls[0][1].id as string
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        sessionId: 'old',
+        runtimeType: 'opencode',
+        isResume: true,
+        runtimeSessionId: 'pi-native-old',
+      }),
+    )
+    expect(mocks.createSession).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ runtime_type: 'opencode' }),
+    )
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        sessionId: replacementId,
+        runtimeType: 'opencode',
         isResume: false,
         runtimeSessionId: undefined,
       }),

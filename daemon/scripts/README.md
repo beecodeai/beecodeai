@@ -8,7 +8,8 @@
 | 脚本 | 用途 |
 |---|---|
 | `verify-codex.ts` | Codex runtime 三场景（normal/badkey/badmodel）错误格式验证 |
-| `verify-opencode.ts` | OpenCode runtime 三场景验证（session.error → result-error）|
+| `verify-opencode.ts` | OpenCode V2 受管 Worker/cgroup/SQLite/projector 真实验证 |
+| `verify-pi-worker-sigkill.ts` | Pi、Kimi 或 OpenCode Worker 的 start/running/closing SIGKILL 清理验证 |
 | `verify-codex-history.ts` | Codex history 能否读到失败 turn 错误（已知限制验证）|
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 
@@ -20,10 +21,9 @@ npx tsx scripts/verify-codex.ts normal
 npx tsx scripts/verify-codex.ts badkey
 npx tsx scripts/verify-codex.ts badmodel
 
-# opencode 三场景
-npx tsx scripts/verify-opencode.ts normal
-npx tsx scripts/verify-opencode.ts badkey
-npx tsx scripts/verify-opencode.ts badmodel
+# OpenCode managed Worker（需 RUNTIME_WORKER_VERIFY_CGROUP_ROOT 与真实 provider）
+pnpm verify:opencode-worker-runtime
+pnpm verify:opencode-worker-sigkill
 
 # codex history（用 verify-codex badkey 运行日志里的 threadId）
 npx tsx scripts/verify-codex-history.ts <threadId>

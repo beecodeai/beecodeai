@@ -21,7 +21,7 @@
  *
  * 环境变量：
  *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
- *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）或 `kimicode`
+ *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode` 或 `opencode`
  *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL 或 OPENAI_API_KEY/BASE_URL/MODEL
  *
  * Host（NoopScope）兼容：
@@ -48,8 +48,8 @@ assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 assert(
-  runtimeType === 'pi' || runtimeType === 'kimicode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi or kimicode',
+  runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, or opencode',
 )
 
 // 从 .env.acceptance 加载（如果还没加载）
@@ -69,15 +69,15 @@ if (existsSync(envAcceptancePath)) {
 // 把 ACCEPTANCE_* 映射为 provider env 变量名（与 seed.ts 默认值一致）
 if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
   process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
-  process.env.OPENAI_BASE_URL = process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
+  process.env.OPENAI_BASE_URL =
+    process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
   process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
 }
 if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
   process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
   process.env.ANTHROPIC_BASE_URL =
     process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
-  process.env.ANTHROPIC_MODEL =
-    process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
 }
 
 const providerEnv = Object.fromEntries(
@@ -87,6 +87,9 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
+if (runtimeType === 'opencode') {
+  providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
+}
 assert(
   providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
   'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required (set in .env.acceptance or env)',
@@ -158,7 +161,9 @@ const cgroupReady = guard.fallbackReason === 'cgroup-ready'
 if (cgroupReady) {
   console.log(`[setup] cgroup-ready: ${cgroupRoot}`)
 } else {
-  console.log(`[setup] cgroup NOT ready (${guard.fallbackReason}), using NoopScope — cgroup path assertions will be skipped, PID discovery via /proc scan`)
+  console.log(
+    `[setup] cgroup NOT ready (${guard.fallbackReason}), using NoopScope — cgroup path assertions will be skipped, PID discovery via /proc scan`,
+  )
 }
 
 const registry = new SessionRegistry({
@@ -172,11 +177,7 @@ const registry = new SessionRegistry({
 function findWorkerPidInCgroup(cgroupPath: string): number | undefined {
   const procsFile = join(cgroupPath, 'cgroup.procs')
   if (!existsSync(procsFile)) return undefined
-  const pids = readFileSync(procsFile, 'utf8')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(Number)
+  const pids = readFileSync(procsFile, 'utf8').trim().split(/\s+/).filter(Boolean).map(Number)
   for (const pid of pids) {
     try {
       const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
@@ -218,6 +219,33 @@ function findWorkerPid(sessionId: string, cgroupPath: string): number | undefine
     return findWorkerPidInCgroup(cgroupPath)
   }
   return findWorkerPidBySessionId(sessionId)
+}
+
+/** OpenCode-specific running fault: kill serve only, leaving the Worker to observe its SSE failure. */
+function findOpenCodeServePid(sessionId: string, cgroupPath: string): number | undefined {
+  const configDir = join(tempRoot, 'opencode-v2-configs', sessionId)
+  const pids = cgroupReady
+    ? (() => {
+        const procsFile = join(cgroupPath, 'cgroup.procs')
+        return existsSync(procsFile)
+          ? readFileSync(procsFile, 'utf8').trim().split(/\s+/).filter(Boolean).map(Number)
+          : []
+      })()
+    : readdirSync('/proc')
+        .filter((entry) => /^\d+$/.test(entry))
+        .map(Number)
+  for (const pid of pids) {
+    try {
+      const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
+      if (!cmd.includes('opencode') || !cmd.includes('serve')) continue
+      if (cgroupReady) return pid
+      const environment = readFileSync(`/proc/${pid}/environ`, 'utf8')
+      if (environment.includes(`OPENCODE_CONFIG_DIR=${configDir}\0`)) return pid
+    } catch {
+      // process may have exited
+    }
+  }
+  return undefined
 }
 
 async function waitFor(
@@ -270,13 +298,16 @@ function sleep(ms: number): Promise<void> {
 }
 
 /** 创建一个场景的 per-session scope（cgroup-ready 时建真 cgroup，否则 NoopScope） */
-async function setupScope(sessionId: string): Promise<{ scope: import('../src/resources/interface').RuntimeResourceScope; cgroupPath: string }> {
+async function setupScope(sessionId: string): Promise<{
+  scope: import('../src/resources/interface').RuntimeResourceScope
+  cgroupPath: string
+}> {
   const scope = await guard.createScope(sessionId)
   const cgroupPath = join(cgroupRoot, 'sessions', safeSessionId(sessionId))
   return { scope, cgroupPath }
 }
 
-/** 断言 Worker 残留全清理：cgroup(如可用) + port + lease */
+/** 断言 Worker 残留全清理：cgroup(如可用) + port + lease + OpenCode config。 */
 async function assertWorkerCleanedUp(
   sessionId: string,
   cgroupPath: string,
@@ -295,6 +326,10 @@ async function assertWorkerCleanedUp(
   // writer-lease 不存在（daemon cleanupScope → cleanStaleLease 保证）
   const leasePath = `${storePath}.writer-lease`
   assert(!existsSync(leasePath), `writer lease remains: ${leasePath}`)
+  if (runtimeType === 'opencode') {
+    const configDir = join(tempRoot, 'opencode-v2-configs', sessionId)
+    assert(!existsSync(configDir), `OpenCode V2 config dir remains: ${configDir}`)
+  }
 }
 
 // ─── 场景 1: start 阶段 SIGKILL ──────────────────────────────────────────
@@ -330,11 +365,7 @@ async function scenarioStartSigkill(): Promise<void> {
     })
 
     // 等 Worker ready（callback server 收到 /ready）
-    await waitFor(
-      () => workerPorts.has(sessionId),
-      30_000,
-      `worker ready for ${sessionId}`,
-    )
+    await waitFor(() => workerPorts.has(sessionId), 30_000, `worker ready for ${sessionId}`)
     const port = workerPorts.get(sessionId)!
     console.log(`  worker ready on port ${port}, daemon sending /start...`)
 
@@ -431,24 +462,49 @@ async function scenarioRunningSigkill(): Promise<void> {
     await waitForCommitted(messageStorePath, 60_000)
     console.log(`  ${runtimeType} committed first message`)
 
-    // SIGKILL Worker 根进程
-    const workerPid = findWorkerPid(sessionId, cgroupPath)
-    assert(workerPid, 'worker root PID not found')
-    console.log(`  SIGKILL worker pid=${workerPid}`)
-    process.kill(workerPid, 'SIGKILL')
+    // OpenCode has a second process boundary: kill serve itself and require its SSE failure
+    // to terminate the Worker. Other runtimes kill the Worker root directly.
+    const targetPid =
+      runtimeType === 'opencode'
+        ? findOpenCodeServePid(sessionId, cgroupPath)
+        : findWorkerPid(sessionId, cgroupPath)
+    assert(
+      targetPid,
+      runtimeType === 'opencode' ? 'opencode serve PID not found' : 'worker root PID not found',
+    )
+    const targetCommand = readFileSync(`/proc/${targetPid}/cmdline`, 'utf8').replaceAll('\0', ' ')
+    assert(
+      runtimeType !== 'opencode' ||
+        (targetCommand.includes('opencode') && targetCommand.includes('serve')),
+      `refusing to SIGKILL non-serve PID ${targetPid}: ${targetCommand}`,
+    )
+    console.log(
+      `  SIGKILL ${runtimeType === 'opencode' ? 'opencode serve' : 'worker'} pid=${targetPid}: ${targetCommand}`,
+    )
+    process.kill(targetPid, 'SIGKILL')
 
-    // 等 session dead
+    // Worker persist 的 dead terminal 会被 projector 先消费并移除 registry entry。
+    // 这条路径不会再经过 supervisor 的 onUnexpectedExit callback，因此以 durable
+    // terminal fact（而非 deadSessions side-channel）作为 server-SIGKILL 的事实证据。
     await waitForSessionDead(sessionId, 30_000)
-    assert(deadSessions.includes(sessionId), 'registry did not report session dead after SIGKILL')
-    console.log('  ✓ session reported dead')
+    console.log('  ✓ dead terminal projected and session removed')
 
     // commit durability：新 readonly reader 读已提交消息
     const reader = new SessionMessageReader(sessionId, messageStorePath)
     const maxSeq = reader.maxSeq()
     const normalizedTypes = reader.listNormalizedAfter(0).map((m) => m.contentType)
+    const terminal = reader
+      .listAfter(0, maxSeq)
+      .find(
+        (message) =>
+          message.kind === 'normalized' &&
+          message.contentType === 'session_terminated' &&
+          (message.content as { reason?: unknown })?.reason === 'dead',
+      )
     reader.close()
     assert(maxSeq > 0, 'no durable messages after SIGKILL')
     assert(normalizedTypes.includes('user_prompt'), 'user_prompt not durable after SIGKILL')
+    assert(terminal, 'server SIGKILL did not persist a dead session terminal')
     console.log(`  ✓ commit durability verified (maxSeq=${maxSeq})`)
 
     // 清理断言
@@ -538,7 +594,8 @@ async function scenarioClosingSigkill(): Promise<void> {
     console.log(`  SIGKILL worker pid=${workerPid} (mid-/close)`)
     process.kill(workerPid, 'SIGKILL')
 
-    // 等 closePromise 结束（期望 reject — Worker 死，/close HTTP 失败）
+    // close 与 SIGKILL 竞态：HTTP response 可先于 kill 到达，也可能被 kill 中断；
+    // 两种获胜顺序都合法，关键是不能超时且所有已提交事实/资源均收束。
     const closeOutcome = await Promise.race([
       closePromise.then(
         () => 'resolved' as const,
@@ -546,20 +603,25 @@ async function scenarioClosingSigkill(): Promise<void> {
       ),
       sleep(30_000).then(() => 'timeout' as const),
     ])
-    assert(
-      closeOutcome === 'rejected',
-      `close() should reject when worker SIGKILLed during /close, got: ${closeOutcome}`,
-    )
-    console.log('  ✓ close() rejected as expected')
+    assert(closeOutcome !== 'timeout', 'close() timed out after Worker SIGKILL during /close')
+    console.log(`  ✓ close/SIGKILL race settled: ${closeOutcome}`)
 
     // commit durability：新 readonly reader 读已提交消息（/close 中断不丢已 commit 数据）
     const reader = new SessionMessageReader(sessionId, messageStorePath)
     const maxSeqAfter = reader.maxSeq()
     const normalizedTypes = reader.listNormalizedAfter(0).map((m) => m.contentType)
     reader.close()
-    assert(maxSeqAfter >= maxSeqBefore, `commit regression: before=${maxSeqBefore} after=${maxSeqAfter}`)
-    assert(normalizedTypes.includes('user_prompt'), 'user_prompt not durable after mid-/close SIGKILL')
-    console.log(`  ✓ commit durability verified (maxSeq before=${maxSeqBefore} after=${maxSeqAfter})`)
+    assert(
+      maxSeqAfter >= maxSeqBefore,
+      `commit regression: before=${maxSeqBefore} after=${maxSeqAfter}`,
+    )
+    assert(
+      normalizedTypes.includes('user_prompt'),
+      'user_prompt not durable after mid-/close SIGKILL',
+    )
+    console.log(
+      `  ✓ commit durability verified (maxSeq before=${maxSeqBefore} after=${maxSeqAfter})`,
+    )
 
     // 清理断言
     await assertWorkerCleanedUp(sessionId, cgroupPath, port, messageStorePath)
@@ -582,7 +644,9 @@ async function runScenario(name: string, fn: () => Promise<void>): Promise<void>
     results.push({ name, ok: true })
   } catch (error) {
     results.push({ name, ok: false, error: error instanceof Error ? error.message : String(error) })
-    console.error(`[scenario ${name}] FAILED: ${error instanceof Error ? error.message : String(error)}`)
+    console.error(
+      `[scenario ${name}] FAILED: ${error instanceof Error ? error.message : String(error)}`,
+    )
     if (error instanceof Error && error.stack) console.error(error.stack)
   }
 }
@@ -601,5 +665,9 @@ for (const r of results) {
   console.log(`  ${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : ` — ${r.error}`}`)
 }
 const allPassed = results.every((r) => r.ok)
-console.log(allPassed ? '\nAll scenarios PASSED' : `\n${results.filter((r) => !r.ok).length} scenario(s) FAILED`)
+console.log(
+  allPassed
+    ? '\nAll scenarios PASSED'
+    : `\n${results.filter((r) => !r.ok).length} scenario(s) FAILED`,
+)
 process.exit(allPassed ? 0 : 1)

@@ -230,6 +230,27 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       expect(result.pid).toBe(12345)
     })
 
+    it('ready 后订阅前已退出 → onExit 异步回放退出事实', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+
+      const promise = createPerSessionServer('opencode', makeProviders())
+      stdout.emit('data', Buffer.from('opencode server listening on http://127.0.0.1:1234\n'))
+      const result = await promise
+      proc.exitCode = 1
+      proc.signalCode = 'SIGKILL'
+      proc.emit('exit', 1, 'SIGKILL')
+      const onExit = vi.fn()
+
+      result.onExit?.(onExit)
+      expect(onExit).not.toHaveBeenCalled()
+      await Promise.resolve()
+
+      expect(onExit).toHaveBeenCalledOnce()
+      expect(onExit).toHaveBeenCalledWith(1, 'SIGKILL')
+    })
+
     it('进程在 ready 前退出 → reject + kill', async () => {
       const createPerSessionServer = await importCreatePerSessionServer()
       const { proc } = makeFakeProc(12345)
