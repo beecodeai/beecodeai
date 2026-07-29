@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PROVISIONING_ERROR } from '@/features/provisioning/errors'
 import { useProvisioningStore } from '@/services/provisioning-store'
 
 const session = vi.hoisted(() => ({
@@ -11,7 +12,7 @@ const session = vi.hoisted(() => ({
 
 vi.mock('@/features/provisioning/session', () => session)
 
-import { DeviceNetwork } from '@/pages/devices/network'
+import { DeviceNetwork, wifiErrorMessage } from '@/pages/devices/network'
 
 function renderNetwork() {
   return render(
@@ -34,6 +35,23 @@ afterEach(() => {
 })
 
 describe('DeviceNetwork', () => {
+  it.each([
+    [PROVISIONING_ERROR.controlBusy, '设备正在处理另一项设置，请稍后重试。'],
+    [PROVISIONING_ERROR.authRequired, '登录已失效，请重新查找并登录。'],
+    [PROVISIONING_ERROR.wifiUnavailable, '设备当前无法使用无线网络，请稍后重试。'],
+    [PROVISIONING_ERROR.wifiNotFound, '未找到该网络，请重新查找后选择。'],
+    [PROVISIONING_ERROR.wifiAuthenticationFailed, '网络密码不正确，请重新输入。'],
+    [PROVISIONING_ERROR.wifiActivationFailed, '设备无法连接此网络，请检查网络和密码后重试。'],
+    [PROVISIONING_ERROR.wifiActivationTimeout, '连接网络超时，请检查网络后重试。'],
+    [PROVISIONING_ERROR.wifiNoDefaultRoute, '设备尚未获得网络连接，请检查现场网络后重试。'],
+    [PROVISIONING_ERROR.networkManagerRestarted, '设备正在恢复无线网络服务，请稍后重试。'],
+    [PROVISIONING_ERROR.systemInternal, '设备暂时无法完成设置，请稍后重试。'],
+    [PROVISIONING_ERROR.transportDisconnected, '连接已中断，请重新查找并登录。'],
+    [PROVISIONING_ERROR.transportTimeout, '连接未确认完成，请重新查找并登录。'],
+  ])('maps %s to a recovery message', (code, message) => {
+    expect(wifiErrorMessage(code)).toBe(message)
+  })
+
   it('does not allow another scan or Wi-Fi connection while scanning is pending', async () => {
     const request = vi.fn().mockReturnValue(new Promise(() => undefined))
     session.getProvisioningClient.mockReturnValue({ request })

@@ -5,7 +5,6 @@ import {
   canStartProvisioningOperation,
   clearProvisioningClient,
   getProvisioningClient,
-  preserveProvisioningSession,
 } from '@/features/provisioning/session'
 import { decodeSsidForDisplay } from '@/features/provisioning/ssid'
 import { useProvisioningStore } from '@/services/provisioning-store'
@@ -99,7 +98,6 @@ export function DeviceStatus() {
         className="mt-3"
         disabled={statusPending}
         onClick={() => {
-          preserveProvisioningSession()
           navigate('/devices/network')
         }}
       >

@@ -1,5 +1,6 @@
 import { useProvisioningStore } from '@/services/provisioning-store'
 import type { BleTransport, NearbyDevice } from './ble/transport'
+import { PROVISIONING_ERROR, stableWifiTerminalCode } from './errors'
 import { ProvisioningClient } from './protocol/client'
 
 let activeClient: ProvisioningClient | null = null
@@ -63,27 +64,13 @@ export function connectProvisioningWifi(ssid: Uint8Array, passphrase: string): v
     .catch((error) => {
       useProvisioningStore.getState().setWifi('failed')
       useProvisioningStore.getState().setPendingWifiResult({
-        status: stableWifiErrorCode(error) === 'transport.disconnected' ? 'disconnected' : 'failed',
-        code: stableWifiErrorCode(error),
+        status:
+          stableWifiTerminalCode(error) === PROVISIONING_ERROR.transportDisconnected
+            ? 'disconnected'
+            : 'failed',
+        code: stableWifiTerminalCode(error),
       })
     })
-}
-
-function stableWifiErrorCode(error: unknown): string {
-  const code = error instanceof Error ? error.message : ''
-  return new Set([
-    'control.busy',
-    'transport.disconnected',
-    'transport.timeout',
-    'wifi.activation_timeout',
-    'wifi.authentication_failed',
-    'wifi.network_manager_restarted',
-    'wifi.no_default_route',
-    'wifi.not_found',
-    'wifi.unavailable',
-  ]).has(code)
-    ? code
-    : 'wifi.failed'
 }
 
 /** New BLE work is foreground-only; existing requests may finish safely. */

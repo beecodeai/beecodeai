@@ -138,6 +138,11 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
     navigate('/devices/connect')
   }
 
+  const openSettings = (open: (() => Promise<void>) | undefined) => {
+    if (!open) return
+    void open().catch(() => setMessage('无法打开系统设置，请手动完成后返回应用。'))
+  }
+
   return (
     <main className="flex flex-1 flex-col bg-background">
       <header className="flex items-center gap-3 px-4 py-3 border-b border-border">
@@ -170,7 +175,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
           <Button
             variant="outline"
             className="mt-3"
-            onClick={() => void transport.openBluetoothSettings?.()}
+            onClick={() => openSettings(transport.openBluetoothSettings)}
           >
             打开蓝牙设置
           </Button>
@@ -179,7 +184,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
           <Button
             variant="outline"
             className="mt-3"
-            onClick={() => void transport.openAppSettings?.()}
+            onClick={() => openSettings(transport.openAppSettings)}
           >
             前往系统设置
           </Button>
@@ -188,7 +193,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
           <Button
             variant="outline"
             className="mt-3"
-            onClick={() => void transport.openLocationSettings?.()}
+            onClick={() => openSettings(transport.openLocationSettings)}
           >
             打开位置信息设置
           </Button>

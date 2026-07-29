@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BleTransport } from '@/features/provisioning/ble/transport'
 import { DeviceDiscover } from '@/pages/devices/discover'
+import { installAppDiagnostics } from '@/utils/app-diagnostics'
 
 function createTransport(): BleTransport & {
   onDevice?: (device: { connectionId: string; name: string; rssi: number | null }) => void
@@ -164,5 +165,39 @@ describe('DeviceDiscover', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开位置信息设置' }))
     expect(openLocationSettings).toHaveBeenCalledTimes(1)
     Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUserAgent })
+  })
+
+  it('consumes a failed settings action without exposing plugin details', async () => {
+    renderDiscover()
+    transport.isEnabled = vi.fn().mockResolvedValue(false)
+    ;(
+      transport as BleTransport & { openBluetoothSettings?: () => Promise<void> }
+    ).openBluetoothSettings = vi
+      .fn()
+      .mockRejectedValue(
+        new Error('AA:BB:CC username=private-user passphrase=private-pass payload=raw stack=raw'),
+      )
+    installAppDiagnostics()
+    window.__APP_DIAGNOSTICS__?.clear()
+    localStorage.clear()
+    sessionStorage.clear()
+    const consoleError = vi.spyOn(console, 'error')
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await screen.findByRole('button', { name: '打开蓝牙设置' })
+    fireEvent.click(screen.getByRole('button', { name: '打开蓝牙设置' }))
+
+    await screen.findByText('无法打开系统设置，请手动完成后返回应用。')
+    expect(document.body.textContent).not.toMatch(/AA:BB|private-user|private-pass|payload|stack/)
+    expect(JSON.stringify(window.__APP_DIAGNOSTICS__?.getErrors() ?? [])).not.toMatch(
+      /AA:BB|private-user|private-pass|payload|stack/,
+    )
+    expect(JSON.stringify(window.__APP_DIAGNOSTICS__?.getEventLog() ?? [])).not.toMatch(
+      /AA:BB|private-user|private-pass|payload|stack/,
+    )
+    expect(JSON.stringify(localStorage)).not.toMatch(/private-user|private-pass/)
+    expect(JSON.stringify(sessionStorage)).not.toMatch(/private-user|private-pass/)
+    expect(consoleError).not.toHaveBeenCalled()
+    consoleError.mockRestore()
   })
 })

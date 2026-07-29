@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PROVISIONING_ERROR } from '@/features/provisioning/errors'
 import {
   clearProvisioningClient,
   connectProvisioningWifi,
@@ -69,6 +70,33 @@ describe('provisioning Wi-Fi operation', () => {
       expect(useProvisioningStore.getState().pendingWifiResult).toEqual({
         status: 'failed',
         code: 'wifi.authentication_failed',
+      }),
+    )
+  })
+
+  it.each([
+    PROVISIONING_ERROR.controlBusy,
+    PROVISIONING_ERROR.authRequired,
+    PROVISIONING_ERROR.wifiUnavailable,
+    PROVISIONING_ERROR.wifiNotFound,
+    PROVISIONING_ERROR.wifiAuthenticationFailed,
+    PROVISIONING_ERROR.wifiActivationFailed,
+    PROVISIONING_ERROR.wifiActivationTimeout,
+    PROVISIONING_ERROR.wifiNoDefaultRoute,
+    PROVISIONING_ERROR.networkManagerRestarted,
+    PROVISIONING_ERROR.systemInternal,
+    PROVISIONING_ERROR.transportDisconnected,
+    PROVISIONING_ERROR.transportTimeout,
+  ])('retains final contract code %s', async (code) => {
+    const request = vi.fn().mockRejectedValue(new Error(code))
+    setProvisioningClient({ request, close: vi.fn().mockResolvedValue(undefined) } as never)
+
+    connectProvisioningWifi(new Uint8Array([0x41]), 'temporary-secret')
+
+    await vi.waitFor(() =>
+      expect(useProvisioningStore.getState().pendingWifiResult).toEqual({
+        status: code === PROVISIONING_ERROR.transportDisconnected ? 'disconnected' : 'failed',
+        code,
       }),
     )
   })

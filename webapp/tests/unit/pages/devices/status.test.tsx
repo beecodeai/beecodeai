@@ -54,7 +54,7 @@ describe('DeviceStatus', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '重新选择网络' }))
 
-    expect(session.preserveProvisioningSession).toHaveBeenCalledTimes(1)
+    expect(session.preserveProvisioningSession).not.toHaveBeenCalled()
     expect(session.clearProvisioningClient).not.toHaveBeenCalled()
     await screen.findByText('选择网络页')
   })
