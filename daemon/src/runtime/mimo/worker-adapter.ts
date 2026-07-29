@@ -23,6 +23,7 @@ export async function createMimoWorkerSession(
   let server: ServerInstance | undefined
   try {
     server = await createPerSessionServer('mimo', [providerConfig], {
+      cwd: config.workdir,
       contextEnv: buildBeecodeaiContextEnv({ agentId: config.agentId, taskId: config.taskId }),
     })
     const { createOpencodeClient } = await import('@opencode-ai/sdk')

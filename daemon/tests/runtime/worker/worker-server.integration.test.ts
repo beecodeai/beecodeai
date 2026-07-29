@@ -38,6 +38,49 @@ function makeSession(): IRuntimeSession {
 }
 
 describe('managed Pi Worker HTTP server', () => {
+  it('signals the process boundary after fatal output cleanup closes the control server', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'worker-server-fatal-close-'))
+    dirs.push(dir)
+    const onClosed = vi.fn()
+    const session = makeSession()
+    session.messages = async function* () {
+      yield* [] as RuntimeOutput[]
+      throw new Error('runtime event stream failed')
+    }
+    const worker = createWorkerServer({
+      sessionId: 's1',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      loadSession: vi.fn().mockResolvedValue(session),
+      onClosed,
+    })
+    const port = await worker.listen()
+
+    const response = await fetch(`http://127.0.0.1:${port}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        runtimeType: 'mimocode',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        workdir: dir,
+        messageStorePath: join(dir, 'messages.sqlite'),
+        sessionDir: join(dir, 'pi'),
+        provider: 'openai',
+        modelId: 'model',
+        runtimeEnv: {},
+        providerEnv: { OPENCODE_PROVIDER_ID: 'test-provider' },
+      }),
+    })
+    expect(response.status).toBe(200)
+
+    await worker.closed
+    expect(session.close).toHaveBeenCalledOnce()
+    expect(onClosed).toHaveBeenCalledOnce()
+    expect(onClosed).toHaveBeenCalledWith('mimocode')
+  })
+
   it('loads Pi only on start and serves the full control lifecycle on a random loopback port', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pi-worker-server-'))
     dirs.push(dir)

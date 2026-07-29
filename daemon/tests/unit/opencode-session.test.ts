@@ -432,4 +432,153 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     })
     await expect(iterator.next()).rejects.toThrow('provider exploded')
   })
+
+  it('treats the session.error emitted by abort as an interrupt and keeps the session reusable', async () => {
+    let emitEvent!: (event: unknown) => void
+    let finishAbort!: () => void
+    const stream = (async function* () {
+      yield await new Promise<unknown>((resolve) => {
+        emitEvent = resolve
+      })
+    })()
+    const client = {
+      session: {
+        promptAsync: vi.fn().mockResolvedValue(undefined),
+        abort: vi.fn(
+          () =>
+            new Promise<void>((resolve) => {
+              finishAbort = resolve
+            }),
+        ),
+      },
+      event: { subscribe: vi.fn().mockResolvedValue({ stream }) },
+    }
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 's_interrupted_session_error',
+      opencodeSessionId: 'ses_test',
+      client: client as never,
+    })
+    await session.prompt({ text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    const interrupted = iterator.next()
+    await vi.waitFor(() => expect(client.event.subscribe).toHaveBeenCalledOnce())
+
+    const interrupt = session.interrupt()
+    emitEvent({
+      type: 'session.error',
+      properties: { sessionID: 'ses_test', error: { message: 'Request aborted' } },
+    })
+    const first = await interrupted
+    finishAbort()
+    await interrupt
+
+    expect(first).toMatchObject({
+      done: false,
+      value: {
+        raw: { type: 'interrupted' },
+        normalized: [
+          expect.objectContaining({ type: 'result', terminal_reason: 'aborted_streaming' }),
+        ],
+      },
+    })
+    await expect(session.prompt({ text: 'next turn' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    await session.close()
+  })
+
+  it('waits for the abort terminal event before force-closing the V1 event stream', async () => {
+    let emitEvent!: (event: unknown) => void
+    const stream = {
+      next: vi.fn(
+        () =>
+          new Promise<IteratorResult<unknown>>((resolve) => {
+            emitEvent = (event) => resolve({ done: false, value: event })
+          }),
+      ),
+      return: vi.fn().mockResolvedValue({ done: true, value: undefined }),
+      [Symbol.asyncIterator]() {
+        return this
+      },
+    }
+    const client = {
+      session: {
+        promptAsync: vi.fn().mockResolvedValue(undefined),
+        abort: vi.fn().mockResolvedValue(undefined),
+      },
+      event: { subscribe: vi.fn().mockResolvedValue({ stream }) },
+    }
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 's_delayed_abort_terminal',
+      opencodeSessionId: 'ses_test',
+      client: client as never,
+    })
+    await session.prompt({ text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    const output = iterator.next()
+    await vi.waitFor(() => expect(stream.next).toHaveBeenCalledOnce())
+
+    const interrupt = session.interrupt()
+    await client.session.abort.mock.results[0].value
+    await Promise.resolve()
+    expect(stream.return).not.toHaveBeenCalled()
+
+    emitEvent({
+      type: 'session.error',
+      properties: { sessionID: 'ses_test', error: { message: 'Request aborted' } },
+    })
+    await interrupt
+    expect(stream.return).toHaveBeenCalledOnce()
+    await expect(output).resolves.toMatchObject({ value: { raw: { type: 'interrupted' } } })
+    await session.close()
+  })
+
+  it('does not clear a replacement turn stream while the interrupted stream is closing', async () => {
+    let finishReturn!: () => void
+    const interruptedStream = {
+      next: vi.fn(),
+      return: vi.fn(
+        () =>
+          new Promise<IteratorResult<unknown>>((resolve) => {
+            finishReturn = () => resolve({ done: true, value: undefined })
+          }),
+      ),
+      [Symbol.asyncIterator]() {
+        return this
+      },
+    }
+    const replacementStream = {
+      next: vi.fn(),
+      return: vi.fn(),
+      [Symbol.asyncIterator]() {
+        return this
+      },
+    }
+    const client = {
+      session: { abort: vi.fn().mockResolvedValue(undefined) },
+      event: { subscribe: vi.fn() },
+    }
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 's_interrupt_stream_race',
+      opencodeSessionId: 'ses_test',
+      client: client as never,
+    })
+    const internal = session as unknown as {
+      _status: string
+      _currentStream: typeof interruptedStream | typeof replacementStream | null
+      _resolveInterruptObserved: (() => void) | null
+    }
+    internal._status = 'turn-running'
+    internal._currentStream = interruptedStream
+
+    const interrupt = session.interrupt()
+    await vi.waitFor(() => expect(client.session.abort).toHaveBeenCalledOnce())
+    internal._resolveInterruptObserved?.()
+    await vi.waitFor(() => expect(interruptedStream.return).toHaveBeenCalledOnce())
+    internal._currentStream = replacementStream
+    finishReturn()
+    await interrupt
+
+    expect(internal._currentStream).toBe(replacementStream)
+  })
 })

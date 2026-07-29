@@ -265,6 +265,39 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
   })
 
   describe('mimo 路径', () => {
+    it('spawns the V1 server in the session workdir', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+
+      void createPerSessionServer('mimo', makeProviders(), { cwd: '/workspace/session-a' })
+
+      expect(mockSpawn).toHaveBeenCalledWith(
+        'mimo',
+        expect.any(Array),
+        expect.objectContaining({ cwd: '/workspace/session-a', detached: true }),
+      )
+    })
+
+    it('terminates the whole MiMo process group on close', async () => {
+      vi.useFakeTimers()
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
+      const killGroup = vi.spyOn(process, 'kill').mockReturnValue(true)
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+
+      const promise = createPerSessionServer('mimo', makeProviders())
+      stdout.emit('data', Buffer.from('mimocode server listening on http://127.0.0.1:1234\n'))
+      await vi.advanceTimersByTimeAsync(500)
+      const server = await promise
+
+      server.close()
+
+      expect(killGroup).toHaveBeenCalledWith(-12345, 'SIGTERM')
+      killGroup.mockRestore()
+    })
+
     it('onSpawn 在 spawn 后立即被调用', async () => {
       const createPerSessionServer = await importCreatePerSessionServer()
       const { proc } = makeFakeProc(12345)
@@ -279,6 +312,7 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
     })
 
     it('onSpawn reject → fail-closed', async () => {
+      const killGroup = vi.spyOn(process, 'kill').mockReturnValue(true)
       const createPerSessionServer = await importCreatePerSessionServer()
       const { proc } = makeFakeProc(12345)
       mockSpawn.mockReturnValue(proc)
@@ -287,7 +321,8 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const promise = createPerSessionServer('mimo', makeProviders(), { onSpawn })
 
       await expect(promise).rejects.toThrow('Failed to attach PID 12345')
-      expect(procKillMock).toHaveBeenCalled()
+      expect(killGroup).toHaveBeenCalledWith(-12345, 'SIGKILL')
+      killGroup.mockRestore()
     })
 
     it('pid=undefined + onSpawn → fail-closed', async () => {

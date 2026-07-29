@@ -335,6 +335,7 @@ async function assertWorkerCleanedUp(
 ): Promise<void> {
   // cgroup 路径不存在（仅 cgroup-ready 时断言）
   if (cgroupReady) {
+    await waitFor(() => !existsSync(cgroupPath), 10_000, `session cgroup cleanup: ${cgroupPath}`)
     assert(!existsSync(cgroupPath), `session cgroup remains: ${cgroupPath}`)
   }
   // Worker 端口已死
@@ -344,6 +345,7 @@ async function assertWorkerCleanedUp(
   }
   // writer-lease 不存在（daemon cleanupScope → cleanStaleLease 保证）
   const leasePath = `${storePath}.writer-lease`
+  await waitFor(() => !existsSync(leasePath), 10_000, `writer lease cleanup: ${leasePath}`)
   assert(!existsSync(leasePath), `writer lease remains: ${leasePath}`)
   if (runtimeType === 'opencode') {
     const configDir = join(tempRoot, 'opencode-v2-configs', sessionId)

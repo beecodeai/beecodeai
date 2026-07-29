@@ -45,7 +45,19 @@ describe('Pi Worker verification scripts', () => {
   it("uses each runtime's actual idle process count before asserting tool descendants", () => {
     const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
 
-    expect(source).toContain("runtimeType === 'kimicode' ? 1 : 2")
+    expect(source).toContain("runtimeType === 'mimocode' ? 3")
+    expect(source).toContain("runtimeType === 'mimocode' ? 4 : 3")
+    expect(source).toContain("command.includes('sleep 10')")
+    expect(source).toContain('await waitFor(() => !existsSync(cgroupPath)')
+  })
+
+  it('covers MiMo mid-turn input, subsequent turns, raw durability, and projector status', () => {
+    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+
+    expect(source).toContain('MiMo mid-turn input')
+    expect(source).toContain('countTurnEndedFacts')
+    expect(source).toContain("message.kind === 'raw'")
+    expect(source).toContain("registry.get(sessionId)?.status === 'idle'")
   })
 
   it('routes the OpenCode verifier through the managed Worker chain, not a daemon-local runtime', () => {
@@ -70,5 +82,22 @@ describe('Pi Worker verification scripts', () => {
     )
     expect(sigkill).toContain("targetCommand.includes('mimo')")
     expect(sigkill).toContain("targetCommand.includes('serve')")
+  })
+
+  it('provides a real MiMo local-to-worker and worker-to-local resume verifier', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const source = readFileSync(`${daemonRoot}/scripts/verify-mimo-worker-resume.ts`, 'utf8')
+
+    expect(pkg.scripts['verify:mimo-worker-resume']).toContain('verify-mimo-worker-resume.ts')
+    expect(source).toContain("createPerSessionServer('mimo'")
+    expect(source).toContain('local-to-worker')
+    expect(source).toContain('worker-to-local')
+    expect(source).toContain('runtimeSessionId')
+    expect(source).toContain('real-not-found-classification')
+    expect(source).toContain("reason === 'not_found'")
+    expect(source).not.toContain('registry.entries()')
+    expect(source).toContain('activeWorkerSessionIds')
   })
 })

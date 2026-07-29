@@ -83,8 +83,9 @@ describe('createMimoWorkerSession', () => {
     expect(mockCreateServer).toHaveBeenCalledWith(
       'mimo',
       [expect.objectContaining({ providerId: 'provider-a' })],
-      expect.not.objectContaining({ onSpawn: expect.anything() }),
+      expect.objectContaining({ cwd: '/workspace/a' }),
     )
+    expect(mockCreateServer.mock.calls[0][2]).not.toHaveProperty('onSpawn')
     expect(mockCreateClient).toHaveBeenCalledWith({
       baseUrl: 'http://127.0.0.1:9999',
       directory: '/workspace/a',

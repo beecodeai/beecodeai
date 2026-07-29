@@ -59,6 +59,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   private readonly _serverExitFailure: Promise<never>
   private _rejectServerExit!: (error: Error) => void
   private _stopCurrentStream: ((error: Error) => void) | null = null
+  private _resolveInterruptObserved: (() => void) | null = null
   private readonly _closingStreamError = new Error('MiMo session closing')
   private _deathError: Error | null = null
 
@@ -204,6 +205,16 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 break
               }
               case 'session.error': {
+                if (this._interrupted) {
+                  this.markInterruptObserved()
+                  yield {
+                    raw: { type: 'interrupted' },
+                    normalized: [toSDKMessage({ type: 'interrupted' })],
+                    rawContentType: 'durable_event',
+                  }
+                  hasResult = true
+                  break
+                }
                 const errMsg =
                   messageError || (props?.error as { message?: string })?.message || 'Session error'
                 console.error(`[opencode-runtime] session ${this.sessionId} error: ${errMsg}`)
@@ -216,6 +227,16 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 break
               }
               case 'session.idle': {
+                if (this._interrupted) {
+                  this.markInterruptObserved()
+                  yield {
+                    raw: { type: 'interrupted' },
+                    normalized: [toSDKMessage({ type: 'interrupted' })],
+                    rawContentType: 'durable_event',
+                  }
+                  hasResult = true
+                  break
+                }
                 for (const [, p] of pendingParts)
                   yield wo(e, toSDKMessage({ type: p.type, content: p.content }))
                 pendingParts.clear()
@@ -246,6 +267,7 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
           if (err === this._closingStreamError) return
           if (!hasResult) {
             if (this._interrupted) {
+              this.markInterruptObserved()
               yield {
                 raw: { type: 'interrupted' },
                 normalized: [toSDKMessage({ type: 'interrupted' })],
@@ -304,20 +326,32 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   async interrupt(): Promise<void> {
     if (this._status !== 'turn-running') return
     this._interrupted = true
+    const interruptObserved = new Promise<void>((resolve) => {
+      this._resolveInterruptObserved = resolve
+    })
+    const interruptedStream = this._currentStream
     try {
       await this.client.session.abort({ path: { id: this.opencodeSessionId } })
     } catch {
       /* ignore */
     }
-    if (this._currentStream) {
-      this._stopCurrentStream?.(new Error('MiMo turn interrupted'))
+    const observed = await waitForPromise(interruptObserved, 5_000)
+    if (interruptedStream) {
+      if (!observed && this._currentStream === interruptedStream) {
+        this._stopCurrentStream?.(new Error('MiMo turn interrupted'))
+      }
       try {
-        await waitForStreamReturn(this._currentStream, 'MiMo V1 interrupt stream close timed out')
+        await waitForStreamReturn(interruptedStream, 'MiMo V1 interrupt stream close timed out')
       } catch {
         /* ignore */
       }
-      this._currentStream = null
+      if (this._currentStream === interruptedStream) this._currentStream = null
     }
+  }
+
+  private markInterruptObserved(): void {
+    this._resolveInterruptObserved?.()
+    this._resolveInterruptObserved = null
   }
 
   async close(): Promise<void> {
@@ -395,6 +429,20 @@ async function waitForStreamReturn(
       stream.return(undefined).then(() => undefined),
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new Error(timeoutMessage)), 5_000)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+async function waitForPromise(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise.then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), timeoutMs)
       }),
     ])
   } finally {
