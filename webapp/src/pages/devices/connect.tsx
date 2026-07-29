@@ -3,20 +3,26 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { BleTransport, NearbyDevice } from '@/features/provisioning/ble/transport'
+import type { NearbyDevice } from '@/features/provisioning/ble/transport'
 import { ProvisioningClient } from '@/features/provisioning/protocol/client'
-import { setProvisioningClient } from '@/features/provisioning/session'
+import {
+  clearProvisioningClient,
+  getProvisioningTransport,
+  setProvisioningClient,
+} from '@/features/provisioning/session'
+import { useProvisioningStore } from '@/services/provisioning-store'
 
 export function DeviceConnect() {
   const navigate = useNavigate()
-  const state = useLocation().state as { device?: NearbyDevice; transport?: BleTransport } | null
+  const state = useLocation().state as { device?: NearbyDevice } | null
   const device = state?.device
-  const transport = state?.transport
+  const transport = getProvisioningTransport()
   const [username, setUsername] = useState('ubuntu')
   const [password, setPassword] = useState('ubuntu')
   const [client, setClient] = useState<ProvisioningClient | null>(null)
   const [message, setMessage] = useState('正在建立安全连接…')
   const [loggingIn, setLoggingIn] = useState(false)
+  const setConnection = useProvisioningStore((state) => state.setConnection)
   useEffect(() => {
     if (!device || !transport) {
       navigate('/devices/discover', { replace: true })
@@ -28,16 +34,24 @@ export function DeviceConnect() {
     })
     void nextClient
       .connectAndAdmit()
-      .then(() => {
+      .then(async () => {
+        await nextClient.request('device.info', {})
         setProvisioningClient(nextClient)
         setClient(nextClient)
+        setConnection('ready')
         setMessage('连接已准备好，请登录。')
       })
-      .catch(() => setMessage('无法连接设备，请在系统提示中完成配对后重试。'))
-    return () => {
-      void nextClient.close()
-    }
-  }, [device, navigate, transport])
+      .catch(async (error) => {
+        await nextClient.close()
+        setConnection('disconnected')
+        setMessage(
+          error instanceof Error && error.message === 'protocol.unsupported'
+            ? '此设备需要更新 App 或设备软件。'
+            : '无法连接设备，请在系统提示中完成配对后重试。',
+        )
+      })
+    return undefined
+  }, [device, navigate, setConnection, transport])
   if (!device || !transport) return null
 
   const login = async () => {
@@ -66,7 +80,10 @@ export function DeviceConnect() {
           variant="ghost"
           size="icon"
           aria-label="返回"
-          onClick={() => navigate('/devices/discover')}
+          onClick={() => {
+            void clearProvisioningClient()
+            navigate('/devices/discover')
+          }}
         >
           <ChevronLeft size={22} />
         </Button>

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { getProvisioningClient } from '@/features/provisioning/session'
 import { decodeSsidForDisplay, encodeHiddenSsid } from '@/features/provisioning/ssid'
+import { useProvisioningStore } from '@/services/provisioning-store'
 
 interface WifiAccessPoint {
   ssid: Uint8Array
@@ -21,6 +22,7 @@ export function DeviceNetwork() {
   const [message, setMessage] = useState('正在查找网络…')
   const [submitting, setSubmitting] = useState(false)
   const client = getProvisioningClient()
+  const setWifi = useProvisioningStore((state) => state.setWifi)
 
   useEffect(() => {
     if (!client) {
@@ -30,16 +32,22 @@ export function DeviceNetwork() {
     void client
       .request('wifi.scan', {})
       .then((result) => {
+        setWifi('idle')
         const accessPoints = (result as { access_points?: WifiAccessPoint[] }).access_points ?? []
         setNetworks(accessPoints)
         setMessage(accessPoints.length ? '选择要连接的网络。' : '未找到网络，可手动添加隐藏网络。')
       })
-      .catch(() => setMessage('暂时无法查找网络，请重试。'))
-  }, [client, navigate])
+      .catch(() => {
+        setWifi('failed')
+        setMessage('暂时无法查找网络，请重试。')
+      })
+    setWifi('scanning')
+  }, [client, navigate, setWifi])
 
   const connect = async () => {
     if (!client || !ssid || submitting) return
     setSubmitting(true)
+    setWifi('connecting')
     setMessage('正在连接网络，请稍候。')
     try {
       const ssidBytes = selectedSsid ?? encodeHiddenSsid(ssid)
@@ -55,9 +63,11 @@ export function DeviceNetwork() {
         50_000,
       )
       setPassphrase('')
+      setWifi('connected')
       navigate('/devices/status')
     } catch (error) {
       setPassphrase('')
+      setWifi('failed')
       setMessage(
         error instanceof Error && error.message === 'control.busy'
           ? '设备正在处理另一项设置，请稍后重试。'

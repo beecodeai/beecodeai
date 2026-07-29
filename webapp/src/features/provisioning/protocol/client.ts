@@ -52,7 +52,8 @@ export class ProvisioningClient {
   }
 
   request(method: string, params: Record<string, CborParam>, timeoutMs = 10_000): Promise<unknown> {
-    if (!this.connected || this.pending) return Promise.reject(new Error('control.busy'))
+    if (!this.connected) return Promise.reject(new Error('transport.disconnected'))
+    if (this.pending) return Promise.reject(new Error('control.busy'))
     const requestId = this.nextRequestId()
     const payload = encodeCanonicalCbor({
       protocol_major: PROTOCOL_MAJOR,
@@ -69,7 +70,9 @@ export class ProvisioningClient {
     return new Promise((resolve, reject) => {
       const timer = window.setTimeout(() => {
         this.retiredRequestIds.add(requestId)
+        this.reassembler.reset()
         this.pending = null
+        if (method === 'wifi.connect') void this.close()
         reject(new Error('transport.timeout'))
       }, timeoutMs)
       this.pending = { requestId, resolve, reject, timer }
@@ -81,6 +84,7 @@ export class ProvisioningClient {
 
   async close(): Promise<void> {
     this.connected = false
+    this.reassembler.reset()
     this.rejectPending(new Error('transport.disconnected'))
     await this.transport
       .unsubscribe(this.connectionId, PROVISIONING_GATT.response)
@@ -108,12 +112,14 @@ export class ProvisioningClient {
       if (response.ok === true) this.resolvePending(response.result)
       else this.rejectPending(new Error(errorCode(response)))
     } catch {
+      this.reassembler.reset()
       this.rejectPending(new Error('protocol.invalid_frame'))
     }
   }
 
   private handleDisconnect(): void {
     this.connected = false
+    this.reassembler.reset()
     this.rejectPending(new Error('transport.disconnected'))
     this.onDisconnect()
   }

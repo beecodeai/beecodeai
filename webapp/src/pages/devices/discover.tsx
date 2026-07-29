@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import type { BleTransport, NearbyDevice } from '@/features/provisioning/ble/transport'
+import { setProvisioningTransport } from '@/features/provisioning/session'
+import { useProvisioningStore } from '@/services/provisioning-store'
 import { isCapacitor } from '@/utils/platform'
 
 /** Discovery shell. Transport wiring is intentionally kept outside existing daemon state. */
@@ -15,6 +17,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const devicesRef = useRef<NearbyDevice[]>([])
   const scanGeneration = useRef(0)
   const stopPromise = useRef<Promise<void> | null>(null)
+  const setConnection = useProvisioningStore((state) => state.setConnection)
 
   const stopScan = useCallback((): Promise<void> => {
     scanGeneration.current += 1
@@ -69,14 +72,19 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
     await stopPromise.current
     const generation = ++scanGeneration.current
     setMessage(null)
+    setConnection('discovering')
     setDevices([])
     devicesRef.current = []
     try {
       await transport.initialize()
+      if (scanGeneration.current !== generation) return
       if (!(await transport.isEnabled())) {
+        if (scanGeneration.current !== generation) return
+        setConnection('idle')
         setMessage('请先打开蓝牙以查找附近设备。')
         return
       }
+      if (scanGeneration.current !== generation) return
       setIsScanning(true)
       await transport.scan((device) => {
         if (scanGeneration.current !== generation) return
@@ -97,6 +105,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         })
       }, 15_000)
     } catch {
+      setConnection('idle')
       setMessage('暂时无法查找设备，请检查附近设备权限后重试。')
       setIsScanning(false)
     }
@@ -104,7 +113,10 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
 
   const selectDevice = async (device: NearbyDevice) => {
     await stopScan()
-    navigate('/devices/connect', { state: { device, transport } })
+    setProvisioningTransport(transport)
+    useProvisioningStore.getState().setDeviceName(device.name)
+    useProvisioningStore.getState().setConnection('connecting')
+    navigate('/devices/connect', { state: { device } })
   }
 
   return (
