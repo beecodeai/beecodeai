@@ -5,7 +5,7 @@ import type { TaskEvent } from '../schemas/task-events'
  *
  * - task-event：DB 真实事件
  *   - 'history'：DB 历史回放（attachTurnQueue 从 listTaskEvents 加载）→ 不过滤自己的事件
- *   - 'live'：实时 push（pushEventToActiveSessions → registry.enqueue）→ 需防回声死循环
+ *   - 'live'：实时 push（Coordinator → registry.enqueue）→ 需防回声死循环
  * - synthetic-prompt：系统合成提醒（如 reply-reminder），不参与 DB 水位推进
  */
 export type QueuedTaskEvent =

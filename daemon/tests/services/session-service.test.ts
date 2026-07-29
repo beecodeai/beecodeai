@@ -1,9 +1,9 @@
 /**
- * workdir / session-lifecycle / session-service 单元测试
+ * workdir / session-lifecycle 单元测试
  *
  * 验证：
  *  - cloneRepo / runInitScript / prepareWorkdir / prepareWorkdirForAgent（workdir 准备）
- *  - ensureSessionOpen provider resolution（session 生命周期）
+ *  - openSessionRuntime provider resolution（session 生命周期）
  */
 
 import { execFileSync } from 'node:child_process'
@@ -342,8 +342,8 @@ describe('prepareWorkdir', () => {
   })
 })
 
-describe('ensureSessionOpen provider resolution', () => {
-  // 验证 ensureSessionOpen 从 agent.provider_id 解析 provider env/model 的逻辑：
+describe('openSessionRuntime provider resolution', () => {
+  // 验证 openSessionRuntime 从 agent.provider_id 解析 provider env/model 的逻辑：
   //  - provider_id 为空时抛错
   //  - provider 在 ccc.json 不存在时抛错
 
@@ -409,14 +409,16 @@ describe('ensureSessionOpen provider resolution', () => {
       listTaskEvents: vi.fn(() => []),
     }))
 
-    const { ensureSessionOpen } = await import('../../src/services/session-lifecycle')
+    const { openSessionRuntime } = await import('../../src/services/session-lifecycle')
     const fakeRegistry = {
       get: vi.fn(() => ({ status: 'preparing' }) as never),
       openSession: vi.fn(),
       registerPlaceholder: vi.fn(),
     }
 
-    await expect(ensureSessionOpen(fakeRegistry as any, 's1')).rejects.toThrow(/未配置 provider_id/)
+    await expect(openSessionRuntime(fakeRegistry as any, 's1')).rejects.toThrow(
+      /未配置 provider_id/,
+    )
   })
 
   it('throws when provider_id not found in ccc.json', async () => {
@@ -484,190 +486,15 @@ describe('ensureSessionOpen provider resolution', () => {
       }),
     }))
 
-    const { ensureSessionOpen } = await import('../../src/services/session-lifecycle')
+    const { openSessionRuntime } = await import('../../src/services/session-lifecycle')
     const fakeRegistry = {
       get: vi.fn(() => ({ status: 'preparing' }) as never),
       openSession: vi.fn(),
       registerPlaceholder: vi.fn(),
     }
 
-    await expect(ensureSessionOpen(fakeRegistry as any, 's1')).rejects.toThrow(
+    await expect(openSessionRuntime(fakeRegistry as any, 's1')).rejects.toThrow(
       /Provider "nonexistent-provider" 不存在/,
     )
-  })
-})
-
-describe('startAgentAsync: 失败时不重复调 markSessionFailed', () => {
-  const mockMarkSessionFailed = vi.fn()
-  const mockEnsureSessionOpen = vi.fn()
-
-  beforeEach(async () => {
-    vi.resetModules()
-    mockMarkSessionFailed.mockReset()
-    mockEnsureSessionOpen.mockReset()
-
-    vi.doMock('../../src/services/session-lifecycle.js', () => ({
-      ensureSessionOpen: mockEnsureSessionOpen,
-      markSessionFailed: mockMarkSessionFailed,
-    }))
-    vi.doMock('../../src/services/workdir.js', () => ({
-      prepareLocalPath: vi.fn(() => ({ workdir: '/tmp/w', error: null })),
-      prepareWorkdir: vi.fn(() => '/tmp/w'),
-      prepareWorkdirForAgent: vi.fn().mockResolvedValue([]),
-      ensureAgentCwd: vi.fn(() => ({ warning: null })),
-      resolveSubdir: vi.fn((root: string) => root),
-    }))
-    vi.doMock('../../src/db/database.js', () => ({
-      getDatabase: vi.fn(() => ({})),
-    }))
-    vi.doMock('../../src/db/sessions.js', () => ({
-      updateSessionWorkdir: vi.fn(),
-      listSessions: vi.fn(() => []),
-      createSession: vi.fn(),
-      getSession: vi.fn(),
-    }))
-    vi.doMock('../../src/db/agents.js', () => ({
-      getAgent: vi.fn(),
-    }))
-    vi.doMock('../../src/db/repos.js', () => ({
-      getRepo: vi.fn(),
-    }))
-    vi.doMock('../../src/db/tasks.js', () => ({
-      getTask: vi.fn(),
-    }))
-    vi.doMock('../../src/handlers/task-event.js', () => ({
-      handleTaskEvent: vi.fn(),
-    }))
-    vi.doMock('../../src/handlers/broadcast.js', () => ({
-      broadcastSessionCreated: vi.fn(),
-    }))
-    vi.doMock('../../src/services/session-status.js', () => ({
-      toSessionRowOut: vi.fn(() => ({})),
-    }))
-  })
-
-  it('ensureSessionOpen reject 后不调 markSessionFailed（内层已负责）', async () => {
-    mockEnsureSessionOpen.mockRejectedValue(new Error('CODEBUDDY_API_KEY is required'))
-
-    const { startAgentAsync } = await import('../../src/services/session-service.js')
-
-    const fakeRepo = {
-      id: 'repo-1',
-      repo_type: 'git',
-      git_url: 'https://example.com/repo.git',
-      branch: 'main',
-      description: null,
-      subdirectory: null,
-      local_path: null,
-      allow_init_script: false,
-      created_at: 0,
-      updated_at: 0,
-    }
-
-    await startAgentAsync(
-      { get: vi.fn(() => undefined), registerPlaceholder: vi.fn() } as any,
-      'session-1',
-      '/tmp/clone-root',
-      '/tmp/clone-root',
-      fakeRepo as any,
-      'agent-1',
-      'task-1',
-    )
-
-    // 等待异步完成
-    await new Promise((r) => setTimeout(r, 10))
-
-    expect(mockEnsureSessionOpen).toHaveBeenCalled()
-    // 关键断言：外层不应再调 markSessionFailed
-    expect(mockMarkSessionFailed).not.toHaveBeenCalled()
-  })
-})
-
-// ─── startAgentAsync: repo_type='test' skips clone/init ────────────────
-
-describe('startAgentAsync — repo_type=test', () => {
-  const mockEnsureSessionOpen = vi.fn()
-
-  beforeEach(async () => {
-    vi.resetModules()
-    mockEnsureSessionOpen.mockReset()
-    mockEnsureSessionOpen.mockResolvedValue(undefined)
-
-    vi.doMock('../../src/services/session-lifecycle.js', () => ({
-      ensureSessionOpen: mockEnsureSessionOpen,
-      markSessionFailed: vi.fn(),
-      computeSdkResume: vi.fn().mockResolvedValue(false),
-      createRuntimeSession: vi.fn(),
-    }))
-    vi.doMock('../../src/services/workdir.js', () => ({
-      prepareLocalPath: vi.fn(() => ({ workdir: '/tmp/w', error: null })),
-      prepareWorkdir: vi.fn(() => '/tmp/w'),
-      prepareWorkdirForAgent: vi.fn().mockResolvedValue([]),
-      ensureAgentCwd: vi.fn(() => ({ warning: null })),
-      resolveSubdir: vi.fn((root: string) => root),
-    }))
-    vi.doMock('../../src/db/database.js', () => ({
-      getDatabase: vi.fn(() => ({})),
-    }))
-    vi.doMock('../../src/db/sessions.js', () => ({
-      updateSessionWorkdir: vi.fn(),
-      listSessions: vi.fn(() => []),
-      createSession: vi.fn(),
-      getSession: vi.fn(),
-    }))
-    vi.doMock('../../src/db/agents.js', () => ({
-      getAgent: vi.fn(),
-    }))
-    vi.doMock('../../src/db/repos.js', () => ({
-      getRepo: vi.fn(),
-    }))
-    vi.doMock('../../src/db/tasks.js', () => ({
-      getTask: vi.fn(),
-    }))
-    vi.doMock('../../src/handlers/task-event.js', () => ({
-      handleTaskEvent: vi.fn(),
-    }))
-    vi.doMock('../../src/handlers/broadcast.js', () => ({
-      broadcastSessionCreated: vi.fn(),
-    }))
-    vi.doMock('../../src/services/session-status.js', () => ({
-      toSessionRowOut: vi.fn(() => ({})),
-    }))
-  })
-
-  it('test branch skips clone/init and calls ensureSessionOpen', async () => {
-    // 使用 vi.doMock 的工作区模块来 spy
-    const workdirMod = await import('../../src/services/workdir.js')
-    const pfaSpy = vi.mocked(workdirMod.prepareWorkdirForAgent)
-
-    const { startAgentAsync } = await import('../../src/services/session-service.js')
-
-    const repo = {
-      id: '__system_test__',
-      repo_type: 'test',
-      git_url: null,
-      branch: 'main',
-      description: null,
-      subdirectory: null,
-      local_path: null,
-      allow_init_script: false,
-      created_at: 0,
-      updated_at: 0,
-    }
-
-    await startAgentAsync(
-      { get: vi.fn(() => undefined), registerPlaceholder: vi.fn() } as any,
-      's-test',
-      '/tmp/wd',
-      '/tmp/wd',
-      repo,
-      'a1',
-      't1',
-    )
-
-    // test 分支不调 prepareWorkdirForAgent（clone + init.sh）
-    expect(pfaSpy).not.toHaveBeenCalled()
-    // pipeline 走到了 ensureSessionOpen
-    expect(mockEnsureSessionOpen).toHaveBeenCalled()
   })
 })

@@ -104,7 +104,7 @@ describe('openSession', () => {
   })
 
   it('should not reopen an abandoned session (caller responsibility, but openSession clears anyway)', () => {
-    // openSession 本身不检查 ended_reason——那是 ensureSessionOpen 防御层的职责
+    // openSession 本身不检查 ended_reason——那是 openSessionRuntime 防御层的职责
     // 但 reopen 后 ended_reason 应被清空
     const _s = createSession(db, { id: 's1', task_id: 't1', agent_id: 'a1', workdir: '/tmp' })
     closeSession(db, 's1')

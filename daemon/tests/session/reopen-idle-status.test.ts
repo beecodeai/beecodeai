@@ -3,9 +3,8 @@
  *
  * 完整链路：
  * 1. session 被 idle timer 自动关闭 → entry 从 registry 删除，DB 设 ended_at
- * 2. 用户发新消息 → handleTaskEventSync → pushEventToActiveSessions
- * 3. pushEventToActiveSessions 跳过 ended session → reopenClosedSessionsForTask
- * 4. ensureSessionOpen → registerPlaceholder(status=opening) → doOpen
+ * 2. 用户发新消息 → Coordinator 唤醒对应 task-agent slot
+ * 3. openSessionRuntime → registerPlaceholder(status=opening) → doOpen
  * 5. doOpen: attachTurnQueue(含新消息) → runtime.createSession → registry.openSession
  * 6. openSession → startSession → entry.status='idle' → 广播 idle
  * 7. SDK consumer 异步运行 → consumeEvents → onTurnStart → markTurnRunning → 广播 turn-running
@@ -57,7 +56,7 @@ describe('reopen session 后状态变化', () => {
 
     // 模拟 doOpen 中的 attachTurnQueue + openSession
     registry.registerPlaceholder('s1')
-    registry.get('s1')!.status = 'opening' // ensureSessionOpen 设置
+    registry.get('s1')!.status = 'opening' // openSessionRuntime 设置
     registry.attachTurnQueue('s1', [COMMENT_EVENT])
 
     // registry.openSession → startSession → entry.status = 'idle'
@@ -74,7 +73,7 @@ describe('reopen session 后状态变化', () => {
     expect(registry.get('s1')!.status).toBe('turn-running')
 
     // 状态变化序列应该是: idle → turn-running
-    // (opening 状态的广播来自 ensureSessionOpen 内部，不在 onStatusChange 中)
+    // (opening 状态的广播来自 openSessionRuntime 内部，不在 onStatusChange 中)
     expect(statuses).toContain('idle')
     expect(statuses).toContain('turn-running')
     await registry.close('s1')

@@ -1,7 +1,7 @@
 /**
  * Task Lifecycle — close / reopen / updateStage / link
  *
- * 包含内部 helper 函数：closeTaskSessions、buildCloseEvent
+ * 包含内部 helper 函数：buildCloseEvent
  */
 import { parseInbound } from '../api-helpers'
 import type { DrizzleDb } from '../db/database'
@@ -19,14 +19,12 @@ import {
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { planAgentChanges, type RequestedTaskAgentChange } from '../services/task-agent-changes'
+import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { filterExistingAgents } from '../utils/agent-validators'
 import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
-import { reconcileTaskSessions } from './task-agents'
 import { handleTaskEvent, handleTaskEventSync } from './task-event'
-import { pushEventToActiveSessions } from './task-event-dualwrite'
 import { createNextRecurringInstance } from './task-recurring'
-import { closeTaskSessions } from './task-shared'
 
 export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
   const params = parseInbound('task/close', TaskCloseParamsSchema, rawParams)
@@ -38,10 +36,7 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
 
   const isPermanent = params.permanent === true
 
-  // 1. 关闭所有关联的未结束 session（涉及 registry 异步操作，放事务外）
-  await closeTaskSessions(ctx, db, params.id)
-
-  // 2. 事件写入（task_closed + 链式创建）包在一个事务内，保证原子性
+  // 1. 事件写入（task_closed + 链式创建）包在一个事务内，保证原子性
   // description 在事务外收集，避免跨连接读问题
   const createdAt = Date.now()
   const closeEvent = buildCloseEvent(params, createdAt)
@@ -71,7 +66,10 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
     return { chainedTask, updatedTask }
   })
 
-  // 3. 事务提交后统一广播
+  const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(
+    eventsToBroadcast,
+  )
+  // 2. 事务提交后统一广播
   for (const event of eventsToBroadcast) {
     broadcastTaskEvent(event)
   }
@@ -81,6 +79,7 @@ export const handleTaskClose: RpcHandler = async (ctx, rawParams) => {
 
   // 4. 广播 task.updated 全局通知（客户端感知 status 变化，用于 reopen 自动订阅）
   broadcastTaskUpdated(TaskRowSchema.parse(result.updatedTask))
+  await sessionSync
 
   // 注：task 数据（workdirs/credentials/sessions）不在 close 时清理，
   // 由 TTL 清理器（task-data-cleaner）按 closed_at + TTL 统一删除整个 tasks/{taskId}。
@@ -122,9 +121,6 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
     return TaskRowSchema.parse(task)
   }
 
-  // 防御性关闭残留的活跃 session
-  await closeTaskSessions(ctx, db, params.id)
-
   const createdAt = Date.now()
   const reopenEvent: TaskEvent = {
     id: 0,
@@ -159,9 +155,13 @@ export const handleTaskReopen: RpcHandler = async (ctx, rawParams) => {
     }
     return getTask(txa, params.id)!
   })
+  const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(
+    eventsToBroadcast,
+  )
   for (const event of eventsToBroadcast) broadcastTaskEvent(event)
   // 广播 task.updated 全局通知，让客户端感知 reopen 并自动重新订阅
   broadcastTaskUpdated(TaskRowSchema.parse(updatedTask))
+  await sessionSync
   return TaskRowSchema.parse(updatedTask)
 }
 
@@ -270,7 +270,7 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     }
     const eventsToBroadcast = db.transaction((tx) => {
       const txa = tx as unknown as DrizzleDb
-      const committedStage = handleTaskEventSync(event, txa, { skipSessionPush: true })
+      const committedStage = handleTaskEventSync(event, txa)
       const committedAgents = handleTaskEventSync(
         {
           id: 0,
@@ -283,17 +283,16 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
           changes: plan.changes,
         },
         txa,
-        { skipSessionPush: true },
       )
       return [committedStage, committedAgents]
     })
-    for (const committedEvent of eventsToBroadcast) {
-      pushEventToActiveSessions(db, committedEvent)
-      broadcastTaskEvent(committedEvent)
-    }
-    await reconcileTaskSessions(ctx, params.id, plan.task.agent_ids)
+    const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(
+      eventsToBroadcast,
+    )
+    for (const committedEvent of eventsToBroadcast) broadcastTaskEvent(committedEvent)
+    await sessionSync
   } else {
-    await handleTaskEvent(event)
+    await handleTaskEvent(event, { registry: ctx.registry })
   }
 
   const updatedTask = getTask(db, params.id)

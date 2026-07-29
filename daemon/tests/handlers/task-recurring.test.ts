@@ -84,14 +84,6 @@ vi.mock('../../src/services/session-status.js', () => ({
   })),
 }))
 
-vi.mock('../../src/services/session-service.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/services/session-service.js')>()
-  return {
-    ...actual,
-    ensureAgentSessionsStarted: vi.fn().mockResolvedValue(undefined),
-  }
-})
-
 import { getRepo } from '../../src/db/repos'
 import { createTask, listTasks } from '../../src/db/tasks'
 import { handleTaskCreate, handleTaskList } from '../../src/handlers/task'

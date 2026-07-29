@@ -6,7 +6,7 @@
  *
  * 本文件是门面模块，实际逻辑拆分到：
  * - task-event-projection.ts  — 投影逻辑（纯函数）
- * - task-event-dualwrite.ts   — 双写 push 到各 session
+ * - TaskSessionCoordinator    — 提交后投递与 session 生命周期收敛
  * - task-event-query.ts       — 事件查询 + DB 行转换
  */
 import { eq } from 'drizzle-orm'
@@ -14,9 +14,13 @@ import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { taskEvents, tasks } from '../db/schema'
 import type { TaskEvent } from '../schemas/task-events'
+import {
+  coordinateCommittedTaskEvents,
+  getTaskSessionCoordinator,
+} from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
+import type { SessionRegistry } from '../session/registry'
 import { broadcastTaskEvent } from './broadcast'
-import { pushEventToActiveSessions } from './task-event-dualwrite'
 import { applyEventToTask, type TaskProjectionState } from './task-event-projection'
 
 export { getFirstTaskEventId, listCommentEvents, listTaskEvents } from './task-event-query'
@@ -32,9 +36,6 @@ export function handleTaskEventSync(
   event: TaskEvent,
   db: DrizzleDb = getDatabase(),
   opts?: {
-    skipReopen?: boolean
-    /** 事务内事件在提交后由调用方统一投递，避免回滚泄漏到 TurnQueue。 */
-    skipSessionPush?: boolean
     /** 调用者已有的 tasks 表行（camelCase），传入后跳过投影前的 SELECT */
     existingTask?: TaskProjectionState
   },
@@ -100,11 +101,6 @@ export function handleTaskEventSync(
     db.update(tasks).set(updated).where(eq(tasks.id, eventWithId.task_id)).run()
   }
 
-  // 3. 双写：push TaskEvent 到该 task 所有已有 TurnQueue 的 session（不过滤）
-  if (!opts?.skipSessionPush) {
-    pushEventToActiveSessions(db, eventWithId, opts)
-  }
-
   return eventWithId
 }
 
@@ -115,7 +111,7 @@ export function handleTaskEventSync(
  */
 export async function handleTaskEvent(
   event: TaskEvent,
-  opts?: { skipReopen?: boolean },
+  opts?: { wakeAgents?: boolean; registry?: SessionRegistry },
 ): Promise<TaskEvent> {
   const createsAgentWorkdir =
     (event.type === 'agents_updated' &&
@@ -126,8 +122,12 @@ export async function handleTaskEvent(
   if (createsAgentWorkdir) {
     await assertTaskStorageCanCreate(getDatabase(), event.task_id)
   }
-  const eventWithId = handleTaskEventSync(event, undefined, opts)
-  // 4. 广播 WebSocket 事件
+  const eventWithId = handleTaskEventSync(event)
+  const sessionSync = opts?.registry
+    ? getTaskSessionCoordinator(opts.registry).onTaskEventsCommitted([eventWithId], opts)
+    : coordinateCommittedTaskEvents([eventWithId], opts)
+  // Broadcast after delivery has started, without waiting for session preparation.
   broadcastTaskEvent(eventWithId)
+  await sessionSync
   return eventWithId
 }

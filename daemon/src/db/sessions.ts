@@ -97,6 +97,11 @@ interface CreateSessionData {
   runtime_type?: string
 }
 
+export interface SessionClaim {
+  session: SessionRow
+  created: boolean
+}
+
 export function createSession(db: DrizzleDb, data: CreateSessionData): SessionRow {
   const now = Date.now()
   db.insert(sessions)
@@ -112,6 +117,27 @@ export function createSession(db: DrizzleDb, data: CreateSessionData): SessionRo
   return getSession(db, data.id)!
 }
 
+/** Atomically claim the single unfinished session slot for a task-agent pair. */
+export function claimUnfinishedSession(db: DrizzleDb, data: CreateSessionData): SessionClaim {
+  const now = Date.now()
+  const inserted = db
+    .insert(sessions)
+    .values({
+      id: data.id,
+      taskId: data.task_id,
+      agentId: data.agent_id,
+      workdir: data.workdir,
+      runtimeType: data.runtime_type ?? 'claude',
+      createdAt: now,
+    })
+    .onConflictDoNothing()
+    .returning({ id: sessions.id })
+    .get()
+  const session = listUnfinishedSessionsByAgentTask(db, data.agent_id, data.task_id)[0]
+  if (!session) throw new Error(`Failed to claim session slot for ${data.task_id}/${data.agent_id}`)
+  return { session, created: inserted?.id === data.id }
+}
+
 export function closeSession(db: DrizzleDb, id: string): SessionRow | undefined {
   const row = db
     .update(sessions)
@@ -125,7 +151,7 @@ export function closeSession(db: DrizzleDb, id: string): SessionRow | undefined 
 /**
  * 幂等关闭 session：仅在 ended_at IS NULL 时才设置。
  *
- * 用于 closeTaskSessions 的兜底逻辑：registry.close() 对不在 registry 中的 session 是 no-op，
+ * 用于 Coordinator stop 的兜底逻辑：registry.close() 对不在 registry 中的 session 是 no-op，
  * 此时 DB 仍需设置 ended_at。条件 UPDATE 确保不会覆盖 onSessionClosed 回调已设置的 ended_at，
  * 也不会产生重复广播（WHERE 滤掉已关闭的行，returning() 返回 undefined）。
  */

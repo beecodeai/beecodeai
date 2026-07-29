@@ -2,20 +2,18 @@
 import { parseInbound } from '../api-helpers'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
-import { closeSession, listSessions } from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
 import { ErrorCode, RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { TaskUpdateAgentsParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
-import { ensureAgentSessionsStarted } from '../services/session-service'
-import { writeSystemComment } from '../services/system-comment'
 import {
   type PlannedAgentUpdate,
   planAgentChanges,
   type RequestedTaskAgentChange,
 } from '../services/task-agent-changes'
+import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { handleTaskEvent } from './task-event'
 
 export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
@@ -76,11 +74,13 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
       created_at: Date.now(),
       changes: plan.changes,
     }
-    await handleTaskEvent(event)
+    await handleTaskEvent(event, { registry: ctx.registry })
+  } else {
+    // A retried no-op has no committed event to drive convergence.
+    await getTaskSessionCoordinator(ctx.registry).reconcileTaskMembership(params.id)
   }
 
   const updatedTask = getTask(db, params.id)!
-  await reconcileTaskSessions(ctx, params.id, updatedTask.agent_ids)
   return TaskRowSchema.parse(updatedTask)
 }
 
@@ -108,28 +108,4 @@ function requestedAgentIds(changes: RequestedTaskAgentChange[]): string[] {
       changes.map((change) => ('agent_id' in change ? change.agent_id : change.to_agent_id)),
     ),
   ]
-}
-
-/** Converges process state even for a network retry whose domain event is a no-op. */
-export async function reconcileTaskSessions(
-  ctx: Parameters<RpcHandler>[0],
-  taskId: string,
-  activeAgentIds: string[],
-): Promise<void> {
-  const db = getDatabase()
-  const active = new Set(activeAgentIds)
-  for (const session of listSessions(db, { taskId })) {
-    if (session.ended_at !== null || active.has(session.agent_id)) continue
-    try {
-      await ctx.registry.close(session.id, { closeCause: 'agent_paused' })
-    } catch (error) {
-      await writeSystemComment(taskId, [
-        `关闭 Agent ${session.agent_id} 的 Session ${session.id} 失败：${String(error)}`,
-      ])
-    }
-    closeSession(db, session.id)
-  }
-  await ensureAgentSessionsStarted(ctx.registry, db, taskId, activeAgentIds, {
-    onPrepareErrors: writeSystemComment,
-  })
 }

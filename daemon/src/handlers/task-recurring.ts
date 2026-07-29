@@ -17,9 +17,9 @@ import { TaskTriggerParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { calculateNextRunAt } from '../services/recurring-rule'
 import { triggerRecurringTask } from '../services/recurring-task'
+import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEventSync } from './task-event'
-import { closeTaskSessions } from './task-shared'
 
 /**
  * 计算重复任务的初始 next_run_at。
@@ -119,10 +119,7 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
   const task = getTask(db, taskId)
   if (!task?.is_recurring || task.status !== 'open') return
 
-  // 1. 关闭所有关联的未结束 session
-  await closeTaskSessions(ctx, db, taskId)
-
-  // 2. 事件写入（task_closed + 链式创建）
+  // 1. 事件写入（task_closed + 链式创建）
   const createdAt = Date.now()
   const closeEvent: TaskEvent = {
     id: 0,
@@ -142,13 +139,17 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
     return createNextRecurringInstance(txa, task, evt, eventsToBroadcast)
   })
 
-  // 3. 事务提交后统一广播
+  const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(
+    eventsToBroadcast,
+  )
+  // 2. 事务提交后统一广播
   for (const event of eventsToBroadcast) {
     broadcastTaskEvent(event)
   }
   if (newTask) {
     broadcastTaskCreated(TaskRowSchema.parse(newTask))
   }
+  await sessionSync
 
   // 注：task 数据不在 close/滚动时清理，由 TTL 清理器统一按 closed_at + TTL 删除。
 }

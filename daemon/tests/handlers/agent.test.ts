@@ -46,6 +46,12 @@ vi.mock('../../src/handlers/ws-stream.js', () => ({
   unregisterTaskEventListener: vi.fn(),
 }))
 
+vi.mock('../../src/services/task-session-coordinator.js', () => ({
+  getTaskSessionCoordinator: vi.fn((registry) => ({
+    stopSession: vi.fn((sessionId: string) => registry.close(sessionId)),
+  })),
+}))
+
 vi.mock('node:fs', async () => {
   const actual = await vi.importActual<typeof import('node:fs')>('node:fs')
   return {

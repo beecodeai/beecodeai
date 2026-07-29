@@ -1,14 +1,13 @@
 /**
  * server.ts — AgentServer 启动恢复机制单元测试
  *
- * 验证 daemon 启动时 restoreUnfinishedSessions 行为：
- *  - 扫描 DB 中 ended_at IS NULL 的 session
- *  - 按 (agent_id, task_id) 分组，每组只恢复最新的 session
- *  - 对每个调用 ensureSessionOpen 重新拉起
- *  - ensureSessionOpen 内部失败时会调用 markSessionFailed（设置 ended_at + 清理 entry）
- *  - server 层 catch 只记录日志，markSessionFailed 已在 ensureSessionOpen 内执行
+ * 验证 daemon 启动时把 unfinished session 恢复委托给 TaskSessionCoordinator。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const sessionCoordinator = vi.hoisted(() => ({
+  restoreUnfinishedSessions: vi.fn().mockResolvedValue(undefined),
+}))
 
 // Mock http
 vi.mock('node:http', () => ({
@@ -76,9 +75,8 @@ vi.mock('../src/handlers/task-event', () => ({
   handleTaskEvent: vi.fn(),
 }))
 
-// Mock session-service
-vi.mock('../src/services/session-lifecycle', () => ({
-  ensureSessionOpen: vi.fn().mockResolvedValue(undefined),
+vi.mock('../src/services/task-session-coordinator', () => ({
+  getTaskSessionCoordinator: vi.fn(() => sessionCoordinator),
 }))
 
 // Mock router
@@ -101,7 +99,6 @@ import { broadcastSessionUpdated } from '../src/handlers/broadcast'
 import { handleTaskEvent } from '../src/handlers/task-event'
 import { resetRuntimeManager } from '../src/runtime/manager'
 import { AgentServer } from '../src/server'
-import { ensureSessionOpen } from '../src/services/session-lifecycle'
 import { getRegistry, resetRegistry } from '../src/session/registry-instance'
 
 function wrap(msg: unknown): RuntimeOutput {
@@ -110,7 +107,6 @@ function wrap(msg: unknown): RuntimeOutput {
 describe('AgentServer startup: restoreUnfinishedSessions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(ensureSessionOpen).mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -142,16 +138,12 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     const server = new AgentServer({ port: 19627 })
     await server.start()
 
-    // 两个 session 都尝试 restore
-    expect(ensureSessionOpen).toHaveBeenCalledTimes(2)
-    const restoredIds = vi.mocked(ensureSessionOpen).mock.calls.map((c) => c[1])
-    expect(restoredIds).toContain('s1')
-    expect(restoredIds).toContain('s2')
+    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
 
     await server.stop()
   })
 
-  it('server catch block only logs — markSessionFailed 在 ensureSessionOpen 内部已执行', async () => {
+  it('delegates when unfinished sessions exist', async () => {
     vi.mocked(listUnfinishedSessions).mockReturnValue([
       {
         id: 'failed-s',
@@ -163,15 +155,11 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
         ended_at: null,
       },
     ])
-    vi.mocked(ensureSessionOpen).mockRejectedValueOnce(new Error('spawn failed'))
 
     const server = new AgentServer({ port: 19628 })
     await server.start()
 
-    // server 层不重复调用 closeSession（真实 markSessionFailed 行为
-    // 由 session-lifecycle.test.ts + ensure-session-open-zombie.test.ts 覆盖）
-    expect(closeSession).not.toHaveBeenCalled()
-    expect(broadcastSessionUpdated).not.toHaveBeenCalled()
+    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
 
     await server.stop()
   })
@@ -182,7 +170,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     const server = new AgentServer({ port: 19629 })
     await server.start()
 
-    expect(ensureSessionOpen).not.toHaveBeenCalled()
+    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
 
     await server.stop()
   })
@@ -208,16 +196,11 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
         ended_at: null,
       },
     ])
-    // s1 失败，s2 成功
-    vi.mocked(ensureSessionOpen).mockRejectedValueOnce(new Error('s1 failed'))
 
     const server = new AgentServer({ port: 19630 })
     await server.start()
 
-    // 两个都被尝试
-    expect(ensureSessionOpen).toHaveBeenCalledTimes(2)
-    // server 层不重复调用 closeSession（markSessionFailed 在 ensureSessionOpen 内已执行）
-    expect(closeSession).not.toHaveBeenCalled()
+    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
 
     await server.stop()
   })
@@ -257,12 +240,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     const server = new AgentServer({ port: 19631 })
     await server.start()
 
-    // 只恢复每组最新 session：s-new (a1:t1) 和 s-other (a1:t2)
-    expect(ensureSessionOpen).toHaveBeenCalledTimes(2)
-    const restoredIds = vi.mocked(ensureSessionOpen).mock.calls.map((c) => c[1])
-    expect(restoredIds).toContain('s-new')
-    expect(restoredIds).toContain('s-other')
-    expect(restoredIds).not.toContain('s-old')
+    expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
 
     await server.stop()
   })

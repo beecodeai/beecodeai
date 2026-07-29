@@ -421,6 +421,311 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     expect(registry.registerPlaceholder).not.toHaveBeenCalled()
   })
 
+  it('creates one replacement session when a comment resumes an abandoned-only agent', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'test' })
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Abandoned recovery' })
+    const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
+    const ctx = { registry, requestId: 'integration' } as any
+
+    events.handleTaskEventSync({
+      id: 0,
+      task_id: task.id,
+      type: 'agents_updated',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'alpha' },
+        { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'alpha' },
+      ],
+    })
+    events.handleTaskEventSync({
+      id: 0,
+      task_id: task.id,
+      type: 'agents_updated',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now() + 1,
+      changes: [
+        { action: 'pause_agent', agent_id: 'alpha', from_status: 'active', to_status: 'paused' },
+      ],
+    })
+    sessionDb.createSession(db, {
+      id: 'abandoned-alpha',
+      task_id: task.id,
+      agent_id: 'alpha',
+      workdir: dir,
+      runtime_type: 'test',
+    })
+    sessionDb.abandonSession(db, 'abandoned-alpha')
+
+    await comments.handleCommentCreate(ctx, {
+      task_id: task.id,
+      author_id: 'boss',
+      author_type: 'human',
+      content: '[@alpha](mention://agent/alpha) resume',
+    })
+
+    const replacements = sessionDb
+      .listSessions(db, { taskId: task.id, agentId: 'alpha' })
+      .filter((session) => session.id !== 'abandoned-alpha')
+    expect(replacements).toHaveLength(1)
+
+    const committed = events.listTaskEvents(task.id)
+    const prompt = firstPrompt.buildFirstPrompt(committed, 'alpha', {
+      task: taskDb.getTask(db, task.id)!,
+    })
+    expect(prompt).toContain('resume')
+    expect(prompt).toContain('agents-updated')
+    expect(prompt).toContain('resumed="alpha(你)"')
+  })
+
+  it('does not wake an abandoned-only member for a non-waking system comment', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'test' })
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'No wake' })
+    events.handleTaskEventSync({
+      id: 0,
+      task_id: task.id,
+      type: 'agents_updated',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'alpha' },
+        { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'alpha' },
+      ],
+    })
+    sessionDb.createSession(db, {
+      id: 'abandoned-alpha',
+      task_id: task.id,
+      agent_id: 'alpha',
+      workdir: dir,
+    })
+    sessionDb.abandonSession(db, 'abandoned-alpha')
+    const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
+    const coordinator = new (
+      await import('../../src/services/task-session-coordinator.js')
+    ).TaskSessionCoordinator(registry)
+    const comment = events.handleTaskEventSync({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: null,
+      author_type: 'system',
+      created_at: Date.now() + 1,
+      content: 'diagnostic only',
+    })
+
+    await coordinator.onTaskEventsCommitted([comment], { wakeAgents: false })
+
+    expect(sessionDb.listSessions(db, { taskId: task.id, agentId: 'alpha' })).toHaveLength(1)
+  })
+
+  it('delivers a committed batch to an attached queue before lifecycle convergence', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'test' })
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Live delivery' })
+    events.handleTaskEventSync({
+      id: 0,
+      task_id: task.id,
+      type: 'agents_updated',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'alpha' },
+        { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'alpha' },
+      ],
+    })
+    sessionDb.createSession(db, {
+      id: 'active-alpha',
+      task_id: task.id,
+      agent_id: 'alpha',
+      workdir: dir,
+    })
+    const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
+    registry.registerPlaceholder('active-alpha')
+    const queue = registry.attachTurnQueue('active-alpha', [])
+    const coordinator = new (
+      await import('../../src/services/task-session-coordinator.js')
+    ).TaskSessionCoordinator(registry)
+    const comment = events.handleTaskEventSync({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now() + 1,
+      content: 'deliver once',
+    })
+
+    await coordinator.onTaskEventsCommitted([comment])
+
+    expect(await queue.drainAll()).toEqual([{ kind: 'task-event', event: comment, source: 'live' }])
+  })
+
+  it('startup restore closes stale memberships and keeps valid unfinished slots', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'test' })
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'test' })
+    agents.createAgent(db, { id: 'beta', runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Restore scope' })
+    events.handleTaskEventSync({
+      id: 0,
+      task_id: task.id,
+      type: 'agents_updated',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'alpha' },
+        { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'alpha' },
+      ],
+    })
+    sessionDb.createSession(db, {
+      id: 'valid-alpha',
+      task_id: task.id,
+      agent_id: 'alpha',
+      workdir: dir,
+    })
+    sessionDb.createSession(db, {
+      id: 'stale-beta',
+      task_id: task.id,
+      agent_id: 'beta',
+      workdir: dir,
+    })
+    const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
+    registry.registerPlaceholder('valid-alpha')
+    registry.attachTurnQueue('valid-alpha', [])
+    const coordinator = new (
+      await import('../../src/services/task-session-coordinator.js')
+    ).TaskSessionCoordinator(registry)
+
+    await coordinator.restoreUnfinishedSessions()
+
+    expect(sessionDb.getSession(db, 'valid-alpha')?.ended_at).toBeNull()
+    expect(sessionDb.getSession(db, 'stale-beta')?.ended_at).not.toBeNull()
+  })
+
+  it('keeps one unfinished slot across concurrent resume comments', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'test' })
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Concurrent comments' })
+    events.handleTaskEventSync({
+      id: 0,
+      task_id: task.id,
+      type: 'agents_updated',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now(),
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_role', role: 'executor', from_agent_id: null, to_agent_id: 'alpha' },
+        { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'alpha' },
+      ],
+    })
+    events.handleTaskEventSync({
+      id: 0,
+      task_id: task.id,
+      type: 'agents_updated',
+      author_id: 'boss',
+      author_type: 'human',
+      created_at: Date.now() + 1,
+      changes: [
+        { action: 'pause_agent', agent_id: 'alpha', from_status: 'active', to_status: 'paused' },
+      ],
+    })
+    sessionDb.createSession(db, {
+      id: 'abandoned-alpha',
+      task_id: task.id,
+      agent_id: 'alpha',
+      workdir: dir,
+    })
+    sessionDb.abandonSession(db, 'abandoned-alpha')
+    const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
+    const ctx = { registry, requestId: 'integration' } as any
+
+    await Promise.all([
+      comments.handleCommentCreate(ctx, {
+        task_id: task.id,
+        author_id: 'boss',
+        author_type: 'human',
+        content: '[@alpha](mention://agent/alpha) first',
+      }),
+      comments.handleCommentCreate(ctx, {
+        task_id: task.id,
+        author_id: 'boss',
+        author_type: 'human',
+        content: '[@alpha](mention://agent/alpha) second',
+      }),
+    ])
+
+    expect(
+      sessionDb
+        .listSessions(db, { taskId: task.id, agentId: 'alpha' })
+        .filter((session) => session.ended_at === null),
+    ).toHaveLength(1)
+  })
+
+  it('enforces one unfinished session per task-agent slot', () => {
+    const db = database.getDatabase()
+    sessionDb.createSession(db, {
+      id: 'active-alpha',
+      task_id: 'task',
+      agent_id: 'alpha',
+      workdir: dir,
+    })
+
+    expect(() =>
+      sessionDb.createSession(db, {
+        id: 'duplicate-alpha',
+        task_id: 'task',
+        agent_id: 'alpha',
+        workdir: dir,
+      }),
+    ).toThrow()
+
+    sessionDb.closeSession(db, 'active-alpha')
+    expect(() =>
+      sessionDb.createSession(db, {
+        id: 'replacement-alpha',
+        task_id: 'task',
+        agent_id: 'alpha',
+        workdir: dir,
+      }),
+    ).not.toThrow()
+    expect(() => sessionDb.openSession(db, 'active-alpha')).toThrow()
+  })
+
+  it('atomically reuses the winner when claiming an occupied task-agent slot', () => {
+    const db = database.getDatabase()
+    const first = sessionDb.claimUnfinishedSession(db, {
+      id: 'winner',
+      task_id: 'task',
+      agent_id: 'alpha',
+      workdir: dir,
+    })
+    const second = sessionDb.claimUnfinishedSession(db, {
+      id: 'loser',
+      task_id: 'task',
+      agent_id: 'alpha',
+      workdir: dir,
+    })
+
+    expect(first).toMatchObject({ created: true, session: { id: 'winner' } })
+    expect(second).toMatchObject({ created: false, session: { id: 'winner' } })
+  })
+
   it('hands off before removal atomically and retries without a second event', async () => {
     const db = database.getDatabase()
     repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })

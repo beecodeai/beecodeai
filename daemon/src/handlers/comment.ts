@@ -30,6 +30,7 @@ import { CommentRowSchema } from '../schemas/wire-outbound/comments'
 import { materializeCredentials } from '../services/credential-materializer'
 import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
 import { type PlannedAgentUpdate, planAgentChanges } from '../services/task-agent-changes'
+import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { filterExistingAgents } from '../utils/agent-validators'
 import {
@@ -40,9 +41,7 @@ import {
   extractMentionLinks,
 } from '../utils/markdown-mentions'
 import { broadcastTaskEvent } from './broadcast'
-import { reconcileTaskSessions } from './task-agents'
 import { handleTaskEvent, handleTaskEventSync, listCommentEvents } from './task-event'
-import { pushEventToActiveSessions } from './task-event-dualwrite'
 
 export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('comment/list', CommentListParamsSchema, rawParams)
@@ -176,7 +175,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     }
     const eventsToBroadcast = db.transaction((tx) => {
       const txa = tx as unknown as DrizzleDb
-      const committedMain = handleTaskEventSync(mainEvent, txa, { skipSessionPush: true })
+      const committedMain = handleTaskEventSync(mainEvent, txa)
       const agentsEvent = handleTaskEventSync(
         {
           id: 0,
@@ -189,16 +188,15 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
           changes: plan!.changes,
         },
         txa,
-        { skipSessionPush: true },
       )
       return [committedMain, agentsEvent]
     })
     mainEventId = eventsToBroadcast[0].id
-    for (const event of eventsToBroadcast) {
-      pushEventToActiveSessions(db, event)
-      broadcastTaskEvent(event)
-    }
-    await reconcileTaskSessions(ctx, params.task_id, plan.task.agent_ids)
+    const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(
+      eventsToBroadcast,
+    )
+    for (const event of eventsToBroadcast) broadcastTaskEvent(event)
+    await sessionSync
   } else {
     mainEventId = (await handleTaskEvent(mainEvent)).id
   }

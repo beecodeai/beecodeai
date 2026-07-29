@@ -2,9 +2,9 @@
  * Agent Session Starter — 低层 session 启动编排
  *
  * 提供"确保 agent 有可启动 session 并调度启动"的能力。
- * 本模块禁止 import handlers/task-event.ts / services/session-service.ts / services/system-comment.ts。
+ * 本模块禁止 import handlers/task-event.ts / services/system-comment.ts。
  *
- * prepare 阶段的错误通过返回值上报，由调用方（session-service、dualwrite 等）决定如何处理。
+ * prepare 阶段的错误通过返回值上报，由 Coordinator 决定如何处理。
  */
 import { randomUUID } from 'node:crypto'
 import { getAgent } from '../db/agents'
@@ -12,7 +12,12 @@ import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import type { RepoRow } from '../db/repos'
 import { getRepo } from '../db/repos'
-import { createSession, listSessions, updateSessionWorkdir } from '../db/sessions'
+import {
+  claimUnfinishedSession,
+  getSession,
+  listSessions,
+  updateSessionWorkdir,
+} from '../db/sessions'
 import { getTask } from '../db/tasks'
 import type { SessionRegistry } from '../session/registry'
 import { collectTaskCredentialIds } from './credential-collection'
@@ -29,14 +34,14 @@ import {
 } from './workdir'
 
 export interface AgentSessionResult {
-  sessionId: string
+  sessionId: string | null
 }
 
 /** prepare 错误上报回调：由调用方注入，在后台 prepare 完成后异步调用 */
 export type PrepareErrorReporter = (taskId: string, errors: string[]) => Promise<void>
 
-/** ensureSessionOpen 的函数签名，由调用方注入以避免本模块对 session-lifecycle 的静态依赖 */
-export type EnsureOpenFn = (registry: SessionRegistry, sessionId: string) => Promise<void>
+/** runtime open 函数签名，由调用方注入以避免本模块对 session-lifecycle 的静态依赖 */
+export type OpenRuntimeFn = (registry: SessionRegistry, sessionId: string) => Promise<void>
 
 import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
 
@@ -51,11 +56,11 @@ export type BroadcastCreatedFn = (sessionRow: SessionRowOut) => void
  * 流程（git 类型）：
  * 1. clone + init.sh
  * 2. 检查 agentCwd 是否存在，不存在则 fallback 到 cloneRoot
- * 3. 启动 Agent（ensureSessionOpen）
+ * 3. 启动 Agent runtime
  *
  * 流程（local_path 类型）：
  * 1. 展开 ~ + 自动创建目录
- * 2. 启动 Agent（ensureSessionOpen）
+ * 2. 启动 Agent runtime
  */
 export async function prepareAndStartAgent(
   registry: SessionRegistry,
@@ -65,7 +70,7 @@ export async function prepareAndStartAgent(
   repo: RepoRow,
   agentId: string,
   taskId: string,
-  ensureOpen: EnsureOpenFn,
+  openRuntime: OpenRuntimeFn,
 ): Promise<string[]> {
   const db = getDatabase()
   const errors: string[] = []
@@ -107,8 +112,11 @@ export async function prepareAndStartAgent(
     }
   }
 
+  // A manual/task stop may have ended the DB row while preparation was running.
+  if (getSession(db, sessionId)?.ended_at !== null) return errors
+
   // 启动 Agent（背景异步，不阻塞返回）
-  void ensureOpen(registry, sessionId).catch((error) => {
+  void openRuntime(registry, sessionId).catch((error) => {
     const errorMsg = error instanceof Error ? error.message : String(error)
     console.error(`[agent-session-starter] Failed to start agent ${agentId}:`, errorMsg)
   })
@@ -119,8 +127,7 @@ export async function prepareAndStartAgent(
 /**
  * 确保单个 agent 有活跃 session 并已调度启动（幂等）。
  *
- * 供 task-event-dualwrite（B 机制自动恢复）直接调用；
- * 也供 session-service 的 ensureAgentSessionsStarted 包装使用。
+ * 仅由 TaskSessionCoordinator 调用。
  *
  * 逻辑：
  * 1. 已有活跃 session（ended_at IS NULL）→ 幂等返回
@@ -129,12 +136,12 @@ export async function prepareAndStartAgent(
  *
  * @returns session 的 ID 和 prepare 阶段错误列表
  */
-export async function ensureAgentSessionStarted(
+export async function openAgentSessionSlot(
   registry: SessionRegistry,
   db: DrizzleDb,
   taskId: string,
   agentId: string,
-  ensureOpen: EnsureOpenFn,
+  openRuntime: OpenRuntimeFn,
   broadcastCreated: BroadcastCreatedFn,
   opts?: {
     onPrepareErrors?: PrepareErrorReporter
@@ -149,7 +156,7 @@ export async function ensureAgentSessionStarted(
     const entry = registry.get(session.id)
     if (!entry) {
       try {
-        await ensureOpen(registry, session.id)
+        await openRuntime(registry, session.id)
       } catch {
         // 恢复失败不阻塞，session 仍存在
       }
@@ -162,7 +169,16 @@ export async function ensureAgentSessionStarted(
     (s) => s.ended_at !== null && s.ended_reason !== 'abandoned',
   )
   if (closedSessions.length > 0) {
-    await ensureOpen(registry, closedSessions[0].id)
+    try {
+      await openRuntime(registry, closedSessions[0].id)
+    } catch (error) {
+      const winner = listSessions(db, { taskId, agentId }).find(
+        (session) => session.ended_at === null,
+      )
+      if (!winner) throw error
+      if (!registry.get(winner.id)) await openRuntime(registry, winner.id)
+      return { sessionId: winner.id }
+    }
     // reopen 后检查是否成功变为活跃
     const sessions = listSessions(db, { taskId, agentId }).filter((s) => s.ended_at === null)
     if (sessions.length > 0) {
@@ -186,13 +202,26 @@ export async function ensureAgentSessionStarted(
     workdir = await prepareWorkdir(agentId, taskId)
   }
 
-  const session = createSession(db, {
+  // A wake may have become stale while workdir preparation yielded.
+  const currentTask = getTask(db, taskId)
+  if (currentTask?.status !== 'open' || !currentTask.agent_ids.includes(agentId)) {
+    return { sessionId: null }
+  }
+
+  const claim = claimUnfinishedSession(db, {
     id: randomUUID(),
     task_id: taskId,
     agent_id: agentId,
     workdir,
     runtime_type: agent?.runtime_type ?? 'claude',
   })
+  const session = claim.session
+
+  if (!claim.created) {
+    const entry = registry.get(session.id)
+    if (!entry) await openRuntime(registry, session.id)
+    return { sessionId: session.id }
+  }
 
   // 注册占位 entry + 广播
   registry.registerPlaceholder(session.id)
@@ -253,7 +282,7 @@ export async function ensureAgentSessionStarted(
         repoData,
         agentId,
         taskId,
-        ensureOpen,
+        openRuntime,
       )
       errors.push(...more)
     } else if (repo?.repo_type === 'local_path') {
@@ -269,7 +298,7 @@ export async function ensureAgentSessionStarted(
         repoData,
         agentId,
         taskId,
-        ensureOpen,
+        openRuntime,
       )
       errors.push(...more)
     } else {
@@ -284,7 +313,7 @@ export async function ensureAgentSessionStarted(
         repoData,
         agentId,
         taskId,
-        ensureOpen,
+        openRuntime,
       )
       errors.push(...more)
     }

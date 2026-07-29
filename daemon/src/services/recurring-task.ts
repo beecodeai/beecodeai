@@ -21,15 +21,15 @@ import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
 import { listSessions } from '../db/sessions'
 import { getTask, type TaskRow } from '../db/tasks'
+import { broadcastTaskEvent } from '../handlers/broadcast'
 import { handleTaskEventSync } from '../handlers/task-event'
 import type { HandlerCtx } from '../rpc'
 import { RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import type { SessionRegistry } from '../session/registry'
 import { advanceAndCalcNext } from './recurring-rule'
-import { ensureAgentSessionsStarted } from './session-service'
-import { writeSystemComment } from './system-comment'
 import { planAgentChanges } from './task-agent-changes'
+import { getTaskSessionCoordinator } from './task-session-coordinator'
 import { assertTaskStorageCanCreate } from './task-storage-capacity'
 
 /**
@@ -93,18 +93,15 @@ export async function triggerRecurringTask(
   if (!isBusy) await assertTaskStorageCanCreate(db, taskId)
 
   // 同步事务：检查 + 写事件（如有）+ 推进 dtstart/next_run_at
-  const { shouldStartAgents, recurringAgentIds } = db.transaction((tx) => {
+  const events = db.transaction((tx) => {
     const txa = tx as unknown as DrizzleDb
     return triggerInTransaction(txa, taskId, authorId, authorType, now, isBusy, authorTaskId)
   })
 
-  // 异步启动 agent（事务外，不阻塞 RPC；幂等场景跳过）
-  if (shouldStartAgents) {
-    void ensureAgentSessionsStarted(ctx.registry, db, taskId, recurringAgentIds, {
-      onPrepareErrors: writeSystemComment,
-    }).catch((e) => {
-      console.error(`[recurring-task] Failed to start agents for ${taskId}:`, e)
-    })
+  if (events.length > 0) {
+    const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(events)
+    for (const event of events) broadcastTaskEvent(event)
+    await sessionSync
   }
 
   return getTask(db, taskId)!
@@ -127,7 +124,7 @@ function triggerInTransaction(
   now: number,
   isBusy: boolean,
   authorTaskId: string | null,
-): { shouldStartAgents: boolean; recurringAgentIds: string[] } {
+): TaskEvent[] {
   const task = getTask(db, taskId)
   if (!task) {
     throw new RpcError('TaskNotFound', `任务 ${taskId} 不存在`)
@@ -145,7 +142,7 @@ function triggerInTransaction(
   if (isBusy) {
     // 执行中 → 只推进 next_run_at，不写事件不启动 agent
     advanceNextRunAtInTx(db, task, now)
-    return { shouldStartAgents: false, recurringAgentIds: task.recurring_agent_ids }
+    return []
   }
 
   // 空闲 → 真触发：写 task_triggered + agents_updated 事件（重置 agent_ids）
@@ -158,7 +155,7 @@ function triggerInTransaction(
     author_task_id: authorTaskId ?? null,
     created_at: now,
   }
-  handleTaskEventSync(triggeredEvent, db)
+  const events = [handleTaskEventSync(triggeredEvent, db)]
 
   const plan = planAgentChanges(
     task,
@@ -179,13 +176,13 @@ function triggerInTransaction(
       created_at: now + 1,
       changes: plan.changes,
     }
-    handleTaskEventSync(agentsEvent, db)
+    events.push(handleTaskEventSync(agentsEvent, db))
   }
 
   // 推进 dtstart + 更新 next_run_at + last_triggered_at
   advanceNextRunAtInTx(db, task, now)
 
-  return { shouldStartAgents: true, recurringAgentIds: task.recurring_agent_ids }
+  return events
 }
 
 /**
