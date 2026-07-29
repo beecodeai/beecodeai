@@ -141,6 +141,12 @@ try {
 
   assert(!existsSync(cgroupPath), `session cgroup remains after close: ${cgroupPath}`)
   assert(!existsSync(`${messageStorePath}.writer-lease`), 'Worker writer lease remains after close')
+  if (runtimeType === 'opencode') {
+    assert(
+      !existsSync(join(tempRoot, 'opencode-v2-configs', sessionId)),
+      'OpenCode V2 config dir remains after close',
+    )
+  }
   const reader = new SessionMessageReader(sessionId, messageStorePath)
   const maxSeq = reader.maxSeq()
   const normalizedTypes = reader.listNormalizedAfter(0).map((message) => message.contentType)

@@ -295,7 +295,7 @@ async function setupScope(sessionId: string): Promise<{ scope: import('../src/re
   return { scope, cgroupPath }
 }
 
-/** 断言 Worker 残留全清理：cgroup(如可用) + port + lease */
+/** 断言 Worker 残留全清理：cgroup(如可用) + port + lease + OpenCode config。 */
 async function assertWorkerCleanedUp(
   sessionId: string,
   cgroupPath: string,
@@ -314,6 +314,10 @@ async function assertWorkerCleanedUp(
   // writer-lease 不存在（daemon cleanupScope → cleanStaleLease 保证）
   const leasePath = `${storePath}.writer-lease`
   assert(!existsSync(leasePath), `writer lease remains: ${leasePath}`)
+  if (runtimeType === 'opencode') {
+    const configDir = join(tempRoot, 'opencode-v2-configs', sessionId)
+    assert(!existsSync(configDir), `OpenCode V2 config dir remains: ${configDir}`)
+  }
 }
 
 // ─── 场景 1: start 阶段 SIGKILL ──────────────────────────────────────────
