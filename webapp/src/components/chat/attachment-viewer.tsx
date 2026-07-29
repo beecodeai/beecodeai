@@ -13,16 +13,11 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { ArrowLeft, Download, ExternalLink, MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkBreaks from 'remark-breaks'
-import remarkGfm from 'remark-gfm'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
-import { buildAttachmentUrl, withExtensionFallback } from '@/utils/attachment-url'
 import { getPreviewType, type PreviewType } from '@/utils/file-type'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 import { isCapacitor } from '@/utils/platform'
-import { CodeBlock } from '../markdown/code-block'
-import { InlineCode } from '../markdown/inline-code'
+import { type MarkdownAttachmentInfo, MarkdownContent } from '../markdown/markdown-content'
 
 /** 预览内容最大字节数（100KB） */
 const MAX_PREVIEW_SIZE = 100 * 1024
@@ -118,116 +113,8 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
 }
 
-/** Markdown 渲染组件的简化版（不含 mention/attachment 拦截）。导出用于测试。 */
-export function MarkdownBody({ content }: { content: string }) {
-  const components = {
-    code(props: React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }) {
-      const { children, className, ...rest } = props
-      const isBlock = /language-/.test(className || '') || String(children).includes('\n')
-      if (isBlock) {
-        return (
-          <CodeBlock className={className} {...rest}>
-            {children}
-          </CodeBlock>
-        )
-      }
-      return <InlineCode {...rest}>{children}</InlineCode>
-    },
-    pre(props: React.HTMLAttributes<HTMLElement>) {
-      return <>{props.children}</>
-    },
-    table(props: React.HTMLAttributes<HTMLTableElement>) {
-      return (
-        <div className="overflow-x-auto my-2 max-w-full">
-          <table className="min-w-full border-collapse border border-border text-sm">
-            {props.children}
-          </table>
-        </div>
-      )
-    },
-    th(props: React.HTMLAttributes<HTMLTableCellElement>) {
-      return (
-        <th className="border border-border px-3 py-1.5 bg-muted/50 text-left font-semibold">
-          {props.children}
-        </th>
-      )
-    },
-    td(props: React.HTMLAttributes<HTMLTableCellElement>) {
-      return <td className="border border-border px-3 py-1.5">{props.children}</td>
-    },
-    blockquote(props: React.HTMLAttributes<HTMLQuoteElement>) {
-      return (
-        <blockquote className="border-l-[3px] border-border pl-3 text-muted-foreground my-2">
-          {props.children}
-        </blockquote>
-      )
-    },
-    ul(props: React.HTMLAttributes<HTMLUListElement>) {
-      return <ul className="list-disc pl-5 my-1 space-y-0.5">{props.children}</ul>
-    },
-    ol(props: React.HTMLAttributes<HTMLOListElement>) {
-      return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
-    },
-    img(props: React.ImgHTMLAttributes<HTMLImageElement>) {
-      const displayName = props.alt || ''
-      const src = props.src?.startsWith('attachment://')
-        ? buildAttachmentUrl(props.src, displayName)
-        : props.src
-      if (!src) return null
-      return (
-        <img
-          src={src}
-          alt={props.alt}
-          className="max-w-full h-auto rounded"
-          style={{ maxHeight: '200px' }}
-        />
-      )
-    },
-    a(props: React.HTMLAttributes<HTMLAnchorElement> & { href?: string }) {
-      const href = props.href
-      if (!href) return <a {...props}>{props.children}</a>
-      const linkText = typeof props.children === 'string' ? props.children : ''
-      const displayName = href?.startsWith('attachment://')
-        ? withExtensionFallback(linkText, href)
-        : linkText
-      const resolvedHref = href?.startsWith('attachment://')
-        ? buildAttachmentUrl(href, displayName)
-        : href
-      return (
-        <a
-          href={resolvedHref}
-          onClick={(e) => {
-            if (resolvedHref.toLowerCase().startsWith('javascript:')) {
-              e.preventDefault()
-              return
-            }
-            e.preventDefault()
-            openAttachment(resolvedHref)
-          }}
-          className="text-primary underline hover:opacity-80 cursor-pointer"
-        >
-          {props.children}
-        </a>
-      )
-    },
-  }
-
-  return (
-    <div className="markdown-body text-[16px] leading-[24px] min-w-0 p-4">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks]}
-        components={components}
-        urlTransform={(url) => {
-          if (url.startsWith('mention://')) return url
-          if (url.startsWith('attachment://')) return url
-          if (/^(https?|mailto|tel):/.test(url)) return url
-          return url
-        }}
-      >
-        {content}
-      </ReactMarkdown>
-    </div>
-  )
+function openNestedAttachment(attachment: MarkdownAttachmentInfo) {
+  openAttachment(attachment.url)
 }
 
 export function AttachmentViewer({ url, filename, typeFilename, onClose }: AttachmentViewerProps) {
@@ -393,7 +280,14 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
     if (previewType === 'md') {
       return (
         <div className="overflow-auto flex-1">
-          <MarkdownBody content={content} />
+          <MarkdownContent
+            content={content}
+            className="p-4"
+            variant="document"
+            onTextAttachmentClick={openNestedAttachment}
+            onAttachmentClick={openAttachment}
+            onLinkClick={openAttachment}
+          />
         </div>
       )
     }
@@ -411,9 +305,11 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
 
         {/* 全屏内容 */}
         <DialogPrimitive.Content
+          aria-describedby={undefined}
           className="fixed inset-0 z-50 flex flex-col outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
           onPointerDownOutside={(e) => e.preventDefault()}
         >
+          <DialogPrimitive.Title className="sr-only">{filename}</DialogPrimitive.Title>
           {/* 顶部操作栏 */}
           <div
             className="flex items-center gap-2 px-3 py-2 border-b border-border bg-background shrink-0"

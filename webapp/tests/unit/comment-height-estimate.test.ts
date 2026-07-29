@@ -25,6 +25,18 @@ describe('estimateCommentHeight', () => {
     expect(long).toBeGreaterThan(short * 2)
   })
 
+  it('prose 多段落间距计入高度预估', () => {
+    const singleParagraph = estimateCommentHeight('第一段 第二段')
+    const twoParagraphs = estimateCommentHeight('第一段\n\n第二段')
+    expect(twoParagraphs).toBeGreaterThan(singleParagraph + 10)
+  })
+
+  it('prose 标题层级间距计入高度预估', () => {
+    const plainText = estimateCommentHeight('一级标题')
+    const heading = estimateCommentHeight('# 一级标题')
+    expect(heading).toBeGreaterThan(plainText + 10)
+  })
+
   it('包含代码块增加额外高度', () => {
     const noBlock = estimateCommentHeight('普通文本')
     const withBlock = estimateCommentHeight('文本 ```\ncode here\n``` 更多文本')

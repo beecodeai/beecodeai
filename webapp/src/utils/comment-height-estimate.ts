@@ -27,6 +27,12 @@ const IMAGE_EXTRA = 208
 /** 每个表格行额外高度 */
 const TABLE_ROW_EXTRA = 36
 
+/** prose 相邻块元素折算后的垂直间距 */
+const PROSE_BLOCK_GAP = 16
+
+/** prose 标题比普通文本行多出的字号和间距 */
+const PROSE_HEADING_EXTRA = 16
+
 /**
  * 预估一条评论事件的渲染高度
  *
@@ -50,6 +56,20 @@ export function estimateCommentHeight(content: string): number {
   // 表格行：每行以 |...| 形式
   const tableRowCount = (text.match(/^\|.*\|$/gm) || []).length
   height += tableRowCount * TABLE_ROW_EXTRA
+
+  // Typography 为段落和标题引入了真实的垂直间距。排除代码块后计数，
+  // 避免把 fenced code 中的空行或 Markdown 符号误当成 prose 元素。
+  const proseText = text.replace(/```[\s\S]*?(?:```|$)/g, '')
+  const proseBlockCount = proseText.trim()
+    ? proseText
+        .trim()
+        .split(/\n\s*\n/)
+        .filter(Boolean).length
+    : 0
+  height += Math.max(0, proseBlockCount - 1) * PROSE_BLOCK_GAP
+
+  const headingCount = (proseText.match(/^#{1,6}\s+\S/gm) || []).length
+  height += headingCount * PROSE_HEADING_EXTRA
 
   return Math.round(height)
 }

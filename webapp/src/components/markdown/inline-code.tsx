@@ -8,7 +8,7 @@ interface InlineCodeProps {
 
 export function InlineCode({ children }: InlineCodeProps) {
   return (
-    <code className="bg-muted text-foreground px-1.5 py-0.5 rounded text-sm font-mono">
+    <code className="not-prose bg-muted text-foreground px-1.5 py-0.5 rounded text-sm font-mono">
       {children}
     </code>
   )

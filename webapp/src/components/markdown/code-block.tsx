@@ -52,7 +52,7 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
   const lineCount = rawCode.split('\n').length
 
   return (
-    <div className="my-2 rounded-lg overflow-hidden border border-border max-w-full">
+    <div className="not-prose my-2 rounded-lg overflow-hidden border border-border max-w-full">
       {/* Header */}
       <div className="flex items-center justify-between bg-muted px-3 py-1.5 text-xs">
         <span className="text-muted-foreground font-medium">
