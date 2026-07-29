@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,6 +13,9 @@ import { useProvisioningStore } from '@/services/provisioning-store'
 export function DeviceStatus() {
   const navigate = useNavigate()
   const [status, setStatus] = useState<Record<string, unknown> | null>(null)
+  const [message, setMessage] = useState('正在获取设备状态…')
+  const [attempt, setAttempt] = useState(0)
+  const completedAttempt = useRef(-1)
   const client = getProvisioningClient()
   const foreground = useProvisioningStore((state) => state.foreground)
   useEffect(() => {
@@ -21,11 +24,22 @@ export function DeviceStatus() {
       return
     }
     if (!foreground || !canStartProvisioningOperation()) return
+    if (completedAttempt.current === attempt) return
+    completedAttempt.current = attempt
     void client
       .request('device.status', {})
-      .then((result) => setStatus(result as Record<string, unknown>))
-      .catch(() => navigate('/devices/discover', { replace: true }))
-  }, [client, foreground, navigate])
+      .then((result) => {
+        setStatus(result as Record<string, unknown>)
+        setMessage('')
+      })
+      .catch((error) => {
+        if (error instanceof Error && error.message === 'transport.disconnected') {
+          navigate('/devices/discover', { replace: true })
+          return
+        }
+        setMessage('暂时无法获取设备状态，请重试。')
+      })
+  }, [attempt, client, foreground, navigate])
   return (
     <main className="flex flex-1 flex-col bg-background px-5 pt-8">
       <h1 className="text-xl font-semibold">设备状态</h1>
@@ -49,7 +63,7 @@ export function DeviceStatus() {
           </div>
         </dl>
       ) : (
-        <p className="mt-4 text-sm text-muted-foreground">正在获取设备状态…</p>
+        <p className="mt-4 text-sm text-muted-foreground">{message}</p>
       )}
       <Button
         className="mt-8"
@@ -60,6 +74,11 @@ export function DeviceStatus() {
       >
         完成
       </Button>
+      {!status && (
+        <Button variant="outline" className="mt-3" onClick={() => setAttempt((value) => value + 1)}>
+          重试
+        </Button>
+      )}
       <Button
         variant="outline"
         className="mt-3"
