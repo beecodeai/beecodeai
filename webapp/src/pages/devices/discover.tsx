@@ -8,10 +8,13 @@ import { useProvisioningStore } from '@/services/provisioning-store'
 import { isCapacitor } from '@/utils/platform'
 
 /** Discovery shell. Transport wiring is intentionally kept outside existing daemon state. */
+const STOP_SCAN_TIMEOUT_MS = 4_000
+
 export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const navigate = useNavigate()
   const [devices, setDevices] = useState<NearbyDevice[]>([])
   const [isScanning, setIsScanning] = useState(false)
+  const [isSelecting, setIsSelecting] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [settingsAction, setSettingsAction] = useState<
     'bluetooth' | 'permission' | 'location' | null
@@ -19,15 +22,19 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const devicesRef = useRef<NearbyDevice[]>([])
   const scanGeneration = useRef(0)
-  const stopPromise = useRef<Promise<void> | null>(null)
+  const scanPhase = useRef<'idle' | 'active' | 'stopping' | 'unknown'>('idle')
+  const stopPromise = useRef<Promise<boolean> | null>(null)
   const setConnection = useProvisioningStore((state) => state.setConnection)
 
-  const stopScan = useCallback((): Promise<void> => {
-    scanGeneration.current += 1
+  const stopScan = useCallback((): Promise<boolean> => {
+    if (stopPromise.current) return stopPromise.current
+    if (scanPhase.current === 'idle') return Promise.resolve(true)
+    const generation = ++scanGeneration.current
     if (scanTimer.current) clearTimeout(scanTimer.current)
     scanTimer.current = null
+    scanPhase.current = 'stopping'
     setIsScanning(false)
-    const stopping = transport.stopScan().catch(() => undefined)
+    const stopping = acknowledgeStop(transport, generation, scanGeneration, scanPhase)
     stopPromise.current = stopping
     void stopping.finally(() => {
       if (stopPromise.current === stopping) stopPromise.current = null
@@ -72,7 +79,11 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   }, [stopScan])
 
   const startScan = async () => {
-    await stopPromise.current
+    const stopped = await stopScan()
+    if (!stopped) {
+      setMessage('停止查找失败，请重试。')
+      return
+    }
     const generation = ++scanGeneration.current
     setMessage(null)
     setSettingsAction(null)
@@ -114,13 +125,20 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
           return next
         })
       })
+      if (scanGeneration.current !== generation) return
+      scanPhase.current = 'active'
       scanTimer.current = setTimeout(() => {
         if (scanGeneration.current !== generation) return
-        void stopScan().then(() => {
+        void stopScan().then((acknowledged) => {
+          if (!acknowledged) {
+            setMessage('停止查找失败，请重试。')
+            return
+          }
           if (devicesRef.current.length === 0) setMessage('未找到设备，请靠近设备后再次查找。')
         })
       }, 15_000)
     } catch (error) {
+      if (scanGeneration.current === generation) scanPhase.current = 'idle'
       setConnection('idle')
       const failure = discoveryFailure(error)
       setMessage(failure.message)
@@ -130,7 +148,14 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   }
 
   const selectDevice = async (device: NearbyDevice) => {
-    await stopScan()
+    if (isSelecting) return
+    setIsSelecting(true)
+    const stopped = await stopScan()
+    if (!stopped) {
+      setMessage('停止查找失败，请重试。')
+      setIsSelecting(false)
+      return
+    }
     setProvisioningTransport(transport)
     setProvisioningDevice(device)
     useProvisioningStore.getState().setDeviceName(device.name)
@@ -167,7 +192,11 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
           请靠近需要设置的 Ubuntu 设备，然后开始查找。
         </p>
-        <Button className="mt-7 w-full max-w-sm" disabled={isScanning} onClick={startScan}>
+        <Button
+          className="mt-7 w-full max-w-sm"
+          disabled={isScanning || isSelecting}
+          onClick={startScan}
+        >
           <RefreshCw size={18} /> 开始查找
         </Button>
         {message && <p className="mt-4 text-sm text-muted-foreground">{message}</p>}
@@ -199,12 +228,14 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
           </Button>
         )}
         {isScanning && <p className="mt-4 text-sm text-muted-foreground">正在查找附近设备…</p>}
+        {isSelecting && <p className="mt-4 text-sm text-muted-foreground">正在准备连接设备…</p>}
         <div className="mt-6 w-full max-w-sm divide-y divide-border rounded-xl border border-border text-left">
           {devices.map((device) => (
             <button
               type="button"
               key={device.connectionId}
               className="flex w-full items-center justify-between px-4 py-3 text-left active:bg-muted"
+              disabled={isSelecting}
               onClick={() => void selectDevice(device)}
             >
               <span className="text-[16px]">{device.name}</span>
@@ -215,6 +246,30 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
       </section>
     </main>
   )
+}
+
+function acknowledgeStop(
+  transport: BleTransport,
+  generation: number,
+  scanGeneration: { current: number },
+  scanPhase: { current: 'idle' | 'active' | 'stopping' | 'unknown' },
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (acknowledged: boolean) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timeout)
+      if (scanGeneration.current === generation)
+        scanPhase.current = acknowledged ? 'idle' : 'unknown'
+      resolve(acknowledged)
+    }
+    const timeout = window.setTimeout(() => finish(false), STOP_SCAN_TIMEOUT_MS)
+    void Promise.resolve(transport.stopScan()).then(
+      () => finish(true),
+      () => finish(false),
+    )
+  })
 }
 
 function discoveryFailure(error: unknown): {

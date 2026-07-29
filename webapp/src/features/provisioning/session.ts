@@ -8,6 +8,7 @@ let activeTransport: BleTransport | null = null
 let activeDevice: NearbyDevice | null = null
 let sessionGeneration = 0
 let preserveOnNextRouteChange = false
+let startingSession: Promise<Record<string, unknown>> | null = null
 
 export function setProvisioningTransport(transport: BleTransport): void {
   activeTransport = transport
@@ -83,46 +84,62 @@ export function canStartProvisioningOperation(): boolean {
  * the feature, rather than to a route: moving from login to network must not
  * disconnect the device.
  */
-export async function beginProvisioningSession(
+export function beginProvisioningSession(
   transport: BleTransport,
   device: NearbyDevice,
 ): Promise<Record<string, unknown>> {
-  if (!canStartProvisioningOperation()) throw new Error('app.background')
-  await clearProvisioningClient()
+  if (!canStartProvisioningOperation()) return Promise.reject(new Error('app.background'))
+  if (startingSession) return startingSession
   const generation = ++sessionGeneration
-  const client = new ProvisioningClient(transport, device.connectionId, () => {
-    if (generation !== sessionGeneration) return
-    activeClient = null
-    activeTransport = null
-    activeDevice = null
-    useProvisioningStore.getState().reset()
-    useProvisioningStore.getState().setConnection('disconnected')
-  })
-  activeTransport = transport
-  activeDevice = device
-  activeClient = client
-  useProvisioningStore.getState().setConnection('connecting')
-
-  try {
-    const deviceInfo = await client.connectAndAdmit()
+  const session = (async () => {
+    await disposeProvisioningClient()
     if (generation !== sessionGeneration) throw new Error('transport.disconnected')
-    if (typeof deviceInfo.hostname === 'string')
-      useProvisioningStore.getState().setDeviceName(deviceInfo.hostname)
-    useProvisioningStore.getState().setConnection('ready')
-    return deviceInfo
-  } catch (error) {
-    if (generation === sessionGeneration) {
+    const client = new ProvisioningClient(transport, device.connectionId, () => {
+      if (generation !== sessionGeneration) return
       activeClient = null
       activeTransport = null
+      activeDevice = null
+      useProvisioningStore.getState().reset()
       useProvisioningStore.getState().setConnection('disconnected')
-      await client.close()
+    })
+    activeTransport = transport
+    activeDevice = device
+    activeClient = client
+    useProvisioningStore.getState().setConnection('connecting')
+
+    try {
+      const deviceInfo = await client.connectAndAdmit()
+      if (generation !== sessionGeneration) throw new Error('transport.disconnected')
+      if (typeof deviceInfo.hostname === 'string')
+        useProvisioningStore.getState().setDeviceName(deviceInfo.hostname)
+      useProvisioningStore.getState().setConnection('ready')
+      return deviceInfo
+    } catch (error) {
+      if (generation === sessionGeneration) {
+        activeClient = null
+        activeTransport = null
+        useProvisioningStore.getState().setConnection('disconnected')
+        await client.close()
+      }
+      throw error
     }
-    throw error
-  }
+  })()
+  startingSession = session
+  void session
+    .finally(() => {
+      if (startingSession === session) startingSession = null
+    })
+    .catch(() => undefined)
+  return session
 }
 
 export async function clearProvisioningClient(): Promise<void> {
   sessionGeneration += 1
+  startingSession = null
+  await disposeProvisioningClient()
+}
+
+async function disposeProvisioningClient(): Promise<void> {
   const client = activeClient
   activeClient = null
   activeTransport = null

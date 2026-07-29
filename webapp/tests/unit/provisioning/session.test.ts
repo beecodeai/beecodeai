@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { BleTransport } from '@/features/provisioning/ble/transport'
 import { PROVISIONING_ERROR } from '@/features/provisioning/errors'
 import {
+  beginProvisioningSession,
   clearProvisioningClient,
   connectProvisioningWifi,
   endConnectRoute,
@@ -15,6 +17,82 @@ afterEach(async () => {
 })
 
 describe('provisioning Wi-Fi operation', () => {
+  it('shares an in-progress admission instead of starting two BLE connections', async () => {
+    let resolveConnect: (() => void) | undefined
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveConnect = resolve
+          }),
+      ),
+      createBond: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn(),
+      write: vi.fn(),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+
+    const first = beginProvisioningSession(transport, {
+      connectionId: 'ephemeral',
+      name: 'Ubuntu 设备',
+      rssi: null,
+    })
+    const second = beginProvisioningSession(transport, {
+      connectionId: 'ephemeral',
+      name: 'Ubuntu 设备',
+      rssi: null,
+    })
+
+    await vi.waitFor(() => expect(transport.connect).toHaveBeenCalledTimes(1))
+    expect(second).toBe(first)
+    await clearProvisioningClient()
+    resolveConnect?.()
+    await expect(first).rejects.toThrow('transport.disconnected')
+  })
+
+  it('does not revive a cleared admission when its pending connect later resolves', async () => {
+    const resolvers: Array<() => void> = []
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolvers.push(resolve)
+          }),
+      ),
+      createBond: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn(),
+      write: vi.fn(),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const device = { connectionId: 'ephemeral', name: 'Ubuntu 设备', rssi: null }
+
+    const staleAdmission = beginProvisioningSession(transport, device)
+    await vi.waitFor(() => expect(transport.connect).toHaveBeenCalledTimes(1))
+    await clearProvisioningClient()
+    resolvers.shift()?.()
+
+    await expect(staleAdmission).rejects.toThrow('transport.disconnected')
+    expect(useProvisioningStore.getState().connection).not.toBe('ready')
+
+    const nextAdmission = beginProvisioningSession(transport, device)
+    await vi.waitFor(() => expect(transport.connect).toHaveBeenCalledTimes(2))
+    await clearProvisioningClient()
+    resolvers.shift()?.()
+    await expect(nextAdmission).rejects.toThrow('transport.disconnected')
+  })
+
   it('preserves Network to Connect once, then terminates Connect to Discover', async () => {
     const close = vi.fn().mockResolvedValue(undefined)
     setProvisioningClient({ close } as never)

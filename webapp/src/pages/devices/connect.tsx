@@ -31,19 +31,25 @@ export function DeviceConnect() {
     } else if (getProvisioningClient()) {
       setMessage('连接已准备好，请登录。')
     } else {
-      void beginProvisioningSession(transport, device)
-        .then(() => {
-          if (!mounted) return
-          setMessage('连接已准备好，请登录。')
-        })
-        .catch((error) => {
-          if (!mounted) return
-          setMessage(
-            error instanceof Error && error.message === 'protocol.unsupported'
-              ? '此设备需要更新 App 或设备软件。'
-              : '无法连接设备，请在系统提示中完成配对后重试。',
-          )
-        })
+      // Strict Mode probes effects by mounting and immediately cleaning up.
+      // Defer admission one microtask so the probe cannot create and tear down
+      // a native GATT connection before the real route instance starts it.
+      queueMicrotask(() => {
+        if (!mounted) return
+        void beginProvisioningSession(transport, device)
+          .then(() => {
+            if (!mounted) return
+            setMessage('连接已准备好，请登录。')
+          })
+          .catch((error) => {
+            if (!mounted) return
+            setMessage(
+              error instanceof Error && error.message === 'protocol.unsupported'
+                ? '此设备需要更新 App 或设备软件。'
+                : '无法连接设备，请在系统提示中完成配对后重试。',
+            )
+          })
+      })
     }
     // Changing pages must not close the session.  Only an explicit exit,
     // disconnect, or a terminal timeout ends it in the session service.

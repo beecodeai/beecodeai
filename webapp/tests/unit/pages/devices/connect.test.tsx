@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useProvisioningStore } from '@/services/provisioning-store'
@@ -124,6 +125,25 @@ describe('DeviceConnect', () => {
     view.unmount()
 
     expect(session.endConnectRoute).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts admission once after the Strict Mode route probe', async () => {
+    session.getProvisioningTransport.mockReturnValue({})
+    session.getProvisioningClient.mockReturnValue(null)
+    session.beginProvisioningSession.mockResolvedValue({ hostname: 'Ubuntu 设备' })
+
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/devices/connect']}>
+          <Routes>
+            <Route path="/devices/connect" element={<DeviceConnect />} />
+            <Route path="/devices/discover" element={<p>发现页</p>} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    )
+
+    await waitFor(() => expect(session.beginProvisioningSession).toHaveBeenCalledTimes(1))
   })
 
   it('explicitly clears the session before returning to discovery', async () => {

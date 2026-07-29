@@ -96,6 +96,112 @@ describe('DeviceDiscover', () => {
     expect(screen.getByText('/devices/connect')).toBeInTheDocument()
   })
 
+  it('keeps the user in discovery when scan stop does not acknowledge before selecting', async () => {
+    vi.useFakeTimers()
+    renderDiscover()
+    transport.stopScan = vi.fn(() => new Promise<void>(() => undefined))
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    act(() => transport.onDevice?.({ connectionId: 'ephemeral', name: 'Ubuntu 设备', rssi: -45 }))
+
+    fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
+    await act(async () => vi.advanceTimersByTimeAsync(4_000))
+
+    expect(screen.getByText('停止查找失败，请重试。')).toBeInTheDocument()
+    expect(screen.queryByText('/devices/connect')).not.toBeInTheDocument()
+    expect(transport.stopScan).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
+    await act(async () => vi.advanceTimersByTimeAsync(4_000))
+
+    expect(screen.queryByText('/devices/connect')).not.toBeInTheDocument()
+    expect(transport.stopScan).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not start a new scan while a timed-out stop remains unconfirmed', async () => {
+    vi.useFakeTimers()
+    renderDiscover()
+    let resolveSecondStop: (() => void) | undefined
+    transport.stopScan = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>(() => undefined))
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSecondStop = resolve
+          }),
+      )
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    act(() => transport.onDevice?.({ connectionId: 'ephemeral', name: 'Ubuntu 设备', rssi: -45 }))
+    fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
+    await act(async () => vi.advanceTimersByTimeAsync(4_000))
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+
+    expect(transport.scan).toHaveBeenCalledTimes(1)
+    expect(transport.stopScan).toHaveBeenCalledTimes(2)
+    resolveSecondStop?.()
+    await act(async () => undefined)
+    expect(transport.scan).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not let a late acknowledgement from an older stop unblock a newer stop', async () => {
+    vi.useFakeTimers()
+    renderDiscover()
+    let resolveFirstStop: (() => void) | undefined
+    transport.stopScan = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveFirstStop = resolve
+          }),
+      )
+      .mockImplementationOnce(() => new Promise<void>(() => undefined))
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    act(() => transport.onDevice?.({ connectionId: 'ephemeral', name: 'Ubuntu 设备', rssi: -45 }))
+    fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
+    await act(async () => vi.advanceTimersByTimeAsync(4_000))
+
+    fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
+    resolveFirstStop?.()
+    await act(async () => undefined)
+
+    expect(screen.queryByText('/devices/connect')).not.toBeInTheDocument()
+    expect(transport.stopScan).toHaveBeenCalledTimes(2)
+  })
+
+  it('recovers discovery after scan start rejects', async () => {
+    renderDiscover()
+    transport.scan = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('scan failed'))
+      .mockResolvedValue(undefined)
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await screen.findByText('暂时无法查找设备，请稍后重试。')
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+
+    await vi.waitFor(() => expect(transport.scan).toHaveBeenCalledTimes(2))
+  })
+
+  it('does not misreport no devices when automatic scan stop is unconfirmed', async () => {
+    vi.useFakeTimers()
+    renderDiscover()
+    transport.stopScan = vi.fn(() => new Promise<void>(() => undefined))
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+
+    await act(async () => vi.advanceTimersByTimeAsync(19_000))
+
+    expect(screen.getByText('停止查找失败，请重试。')).toBeInTheDocument()
+    expect(screen.queryByText('未找到设备，请靠近设备后再次查找。')).not.toBeInTheDocument()
+  })
+
   it('does not mix results from a prior scan into a new scan', async () => {
     renderDiscover()
     fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
