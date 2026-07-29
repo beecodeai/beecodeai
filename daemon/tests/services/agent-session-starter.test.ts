@@ -1,5 +1,5 @@
 /**
- * agent-session-starter.ts 单元测试 — ensureAgentSessionStarted 行为验证
+ * agent-session-starter.ts 单元测试 — openAgentSessionSlot 行为验证
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 

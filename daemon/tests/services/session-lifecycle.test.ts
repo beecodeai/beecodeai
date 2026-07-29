@@ -1,8 +1,8 @@
 /**
- * session-lifecycle.ts 单元测试 — ensureSessionOpen 自愈 + markSessionFailed 清理
+ * session-lifecycle.ts 单元测试 — openSessionRuntime 自愈 + markSessionFailed 清理
  *
  * 验证：
- *  - 僵尸 opening（openingPromise=undefined）→ ensureSessionOpen 自愈 fall-through
+ *  - 僵尸 opening（openingPromise=undefined）→ openSessionRuntime 自愈 fall-through
  *  - markSessionFailed 正确清理 DB + registry
  */
 
@@ -207,7 +207,7 @@ describe('markSessionFailed', () => {
   })
 })
 
-describe('ensureSessionOpen: registry 状态转换支撑', () => {
+describe('openSessionRuntime: registry 状态转换支撑', () => {
   it('preparing 状态的 entry 可以被 markTurnRunning 转换为 turn-running', () => {
     const reg = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as SessionRegistry
     reg.registerPlaceholder('s1')

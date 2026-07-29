@@ -49,18 +49,6 @@ vi.mock('../../src/handlers/broadcast.js', () => ({
   broadcastTaskEvent: vi.fn(),
 }))
 
-vi.mock('../../src/handlers/task-event-dualwrite.js', () => ({
-  pushEventToActiveSessions: vi.fn(),
-}))
-
-vi.mock('../../src/services/session-service.js', () => ({
-  ensureAgentSessionsStarted: vi.fn().mockResolvedValue(undefined),
-}))
-
-vi.mock('../../src/services/session-lifecycle.js', () => ({
-  ensureSessionOpen: vi.fn().mockResolvedValue(undefined),
-}))
-
 vi.mock('../../src/db/agents.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/db/agents.js')>()
   return {
@@ -106,8 +94,6 @@ import {
   listCommentEvents,
 } from '../../src/handlers/task-event'
 import type { HandlerCtx } from '../../src/rpc'
-import { ensureSessionOpen } from '../../src/services/session-lifecycle'
-import { ensureAgentSessionsStarted } from '../../src/services/session-service'
 import type { SessionRegistry } from '../../src/session/registry'
 
 function makeCtx(): HandlerCtx {
@@ -211,7 +197,6 @@ describe('handleCommentCreate', () => {
     ).rejects.toThrow('simulated agents_updated insert failure')
 
     expect(broadcastTaskEvent).not.toHaveBeenCalled()
-    expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -243,7 +228,6 @@ describe('handleCommentCreate', () => {
     expect(handleTaskEvent).not.toHaveBeenCalled()
     expect(handleTaskEventSync).not.toHaveBeenCalled()
     expect(broadcastTaskEvent).not.toHaveBeenCalled()
-    expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
   })
 
   it('stores closed-task mentions without assigning, resuming, or waking agents', async () => {
@@ -273,7 +257,6 @@ describe('handleCommentCreate', () => {
     expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'comment' }))
     expect(handleTaskEventSync).not.toHaveBeenCalled()
     expect(broadcastTaskEvent).not.toHaveBeenCalled()
-    expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
   })
 
   it('task not found → TaskNotFound', async () => {
@@ -383,7 +366,6 @@ describe('handleCommentCreate', () => {
       const commentEvent = vi.mocked(handleTaskEvent).mock.calls[0][0]
       expect(commentEvent.type).toBe('comment')
       // Should not start agent sessions
-      expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
     })
 
     it('handles multiple agents with partial assignment', async () => {
@@ -494,7 +476,6 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(1)
       const commentEvent = vi.mocked(handleTaskEvent).mock.calls[0][0]
       expect(commentEvent.type).toBe('comment')
-      expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
     })
 
     it('excludes @boss but still assigns other agents', async () => {
@@ -560,7 +541,6 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(1)
       const commentEvent = vi.mocked(handleTaskEvent).mock.calls[0][0]
       expect(commentEvent.type).toBe('comment')
-      expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
 
       warnSpy.mockRestore()
     })
@@ -611,7 +591,6 @@ describe('handleCommentCreate', () => {
   describe('Boss rules: pause/resume via @mention', () => {
     beforeEach(() => {
       vi.mocked(listSessions).mockReturnValue([])
-      vi.mocked(ensureSessionOpen).mockClear()
     })
 
     it('Boss @ paused agent → wakes up (agents_updated added + reopen)', async () => {
@@ -668,7 +647,6 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEvent).toHaveBeenCalledTimes(1)
       const callTypes = vi.mocked(handleTaskEvent).mock.calls.map((c) => (c[0] as any).type)
       expect(callTypes).toEqual(['comment'])
-      expect(ensureSessionOpen).not.toHaveBeenCalled()
     })
 
     it('Agent @ new agent → assigns (new agent can be added by anyone)', async () => {

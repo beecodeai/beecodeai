@@ -124,31 +124,6 @@ vi.mock('../../src/services/task-session-coordinator.js', () => ({
   coordinateCommittedTaskEvents: vi.fn().mockResolvedValue(undefined),
 }))
 
-// Mock session-service 的 ensureAgentSessionsStarted
-const { mockEnsureAgentSessionsStarted } = vi.hoisted(() => ({
-  mockEnsureAgentSessionsStarted: vi.fn().mockResolvedValue(undefined),
-}))
-vi.mock('../../src/services/session-service.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/services/session-service.js')>()
-  return {
-    ...actual,
-    ensureAgentSessionsStarted: mockEnsureAgentSessionsStarted,
-  }
-})
-
-// Mock session-lifecycle 的 ensureSessionOpen
-const { mockEnsureSessionOpen } = vi.hoisted(() => ({
-  mockEnsureSessionOpen: vi.fn().mockResolvedValue(undefined),
-}))
-vi.mock('../../src/services/session-lifecycle.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/services/session-lifecycle.js')>()
-  return {
-    ...actual,
-    ensureSessionOpen: mockEnsureSessionOpen,
-    markSessionFailed: vi.fn(),
-  }
-})
-
 // Mock recurring-rule 的 calculateNextRunAt
 const { mockCalculateNextRunAt } = vi.hoisted(() => ({
   mockCalculateNextRunAt: vi.fn((_rule: string, _dtstart: number, _now: number) => 9999999999),
@@ -955,8 +930,6 @@ describe('handleTaskReopen', () => {
       expect.objectContaining({ type: 'task_reopened' }),
       expect.anything(),
     )
-    // 不应调用 ensureAgentSessionsStarted
-    expect(mockEnsureAgentSessionsStarted).not.toHaveBeenCalled()
     expect(broadcastTaskUpdated).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'repo1_1', status: 'open' }),
     )
@@ -1083,7 +1056,6 @@ describe('handleTaskUpdateAgents', () => {
     const task = makeTask({ id: 'repo1_1', agent_ids: [] })
     const updatedTask = makeTask({ id: 'repo1_1', agent_ids: ['a1'] })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
-    mockEnsureAgentSessionsStarted.mockClear()
     const r = (await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
       add: ['a1'],
@@ -1123,7 +1095,6 @@ describe('handleTaskUpdateAgents', () => {
     })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     vi.mocked(listSessions).mockReturnValue([makeSession()])
-    mockEnsureAgentSessionsStarted.mockClear()
     const ctx = makeCtx()
     const r = (await handleTaskUpdateAgents(ctx, {
       id: 'repo1_1',
@@ -1164,7 +1135,6 @@ describe('handleTaskUpdateAgents', () => {
     })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     vi.mocked(listSessions).mockReturnValue([makeSession()])
-    mockEnsureAgentSessionsStarted.mockClear()
     const ctx = makeCtx()
     const r = (await handleTaskUpdateAgents(ctx, {
       id: 'repo1_1',
@@ -1216,8 +1186,6 @@ describe('handleTaskUpdateAgents', () => {
     })
     closedSession.ended_at = 1000
     vi.mocked(listSessions).mockReturnValue([closedSession])
-    mockEnsureSessionOpen.mockClear()
-    mockEnsureAgentSessionsStarted.mockClear()
 
     const r = (await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
@@ -1267,8 +1235,6 @@ describe('handleTaskUpdateAgents', () => {
     abandonedSession.ended_at = 1000
     abandonedSession.ended_reason = 'abandoned'
     vi.mocked(listSessions).mockReturnValue([abandonedSession])
-    mockEnsureSessionOpen.mockClear()
-    mockEnsureAgentSessionsStarted.mockClear()
 
     await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
@@ -1278,7 +1244,6 @@ describe('handleTaskUpdateAgents', () => {
       author_type: 'agent',
     })
 
-    // 应调用 ensureAgentSessionsStarted 收敛 active Session
     expect(handleTaskEvent).toHaveBeenCalledTimes(1)
   })
 
@@ -1301,8 +1266,6 @@ describe('handleTaskUpdateAgents', () => {
     })
     vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updatedTask)
     vi.mocked(listSessions).mockReturnValue([])
-    mockEnsureSessionOpen.mockClear()
-    mockEnsureAgentSessionsStarted.mockClear()
 
     const r = (await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
@@ -1486,7 +1449,6 @@ describe('task handlers 透传 author', () => {
   it('handleTaskUpdateAgents 透传 author', async () => {
     vi.mocked(getTask).mockReturnValueOnce(makeTask({ agent_ids: [], paused_agent_ids: [] }))
     vi.mocked(getTask).mockReturnValue(makeTask({ agent_ids: ['a1'], paused_agent_ids: [] }))
-    mockEnsureAgentSessionsStarted.mockClear()
     await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
       add: ['a1'],
@@ -1509,7 +1471,6 @@ describe('handleTaskUpdateStage', () => {
   beforeEach(() => {
     vi.mocked(handleTaskEvent).mockClear()
     vi.mocked(handleTaskEvent).mockResolvedValue(undefined)
-    mockEnsureAgentSessionsStarted.mockClear()
     vi.mocked(getTask).mockReset()
     vi.mocked(getStage).mockReset()
   })

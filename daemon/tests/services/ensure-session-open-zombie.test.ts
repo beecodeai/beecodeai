@@ -1,7 +1,7 @@
 /**
- * ensureSessionOpen 僵尸 opening 自愈 — 端到端测试（Claude 路径）
+ * openSessionRuntime 僵尸 opening 自愈 — 端到端测试（Claude 路径）
  *
- * 构造真实链路：zombie opening entry → ensureSessionOpen
+ * 构造真实链路：zombie opening entry → openSessionRuntime
  * → fall-through preparing → doOpen → idle
  */
 
@@ -161,7 +161,7 @@ function makeDbSession(overrides: Record<string, unknown> = {}) {
 
 // ─── tests ───────────────────────────────────────────────────────────
 
-describe('ensureSessionOpen: zombie opening → fall-through → idle（端到端）', () => {
+describe('openSessionRuntime: zombie opening → fall-through → idle（端到端）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     registryHolder.current = new SessionRegistryImpl({ idleTimeoutMs: 0 }) as never
@@ -183,7 +183,7 @@ describe('ensureSessionOpen: zombie opening → fall-through → idle（端到�
     reg.get('s-zombie')!.status = 'opening'
     // openingPromise 不存在 — 模拟上一次 doOpen 失败后 finally 清空
 
-    // 调用 ensureSessionOpen
+    // 调用 openSessionRuntime
     await openSessionRuntime(reg, 's-zombie')
 
     // 验证：从僵尸 opening fall-through → 正常 open → idle

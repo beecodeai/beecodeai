@@ -52,10 +52,6 @@ vi.mock('../../src/services/recurring-rule.js', () => ({
   advanceAndCalcNext: vi.fn(),
 }))
 
-vi.mock('../../src/services/session-service.js', () => ({
-  ensureAgentSessionsStarted: vi.fn().mockResolvedValue(undefined),
-}))
-
 vi.mock('../../src/services/task-storage-capacity.js', () => ({
   assertTaskStorageCanCreate: vi.fn().mockResolvedValue(undefined),
 }))

@@ -1,12 +1,7 @@
 /**
  * server.ts — AgentServer 启动恢复机制单元测试
  *
- * 验证 daemon 启动时 restoreUnfinishedSessions 行为：
- *  - 扫描 DB 中 ended_at IS NULL 的 session
- *  - 按 (agent_id, task_id) 分组，每组只恢复最新的 session
- *  - 对每个调用 ensureSessionOpen 重新拉起
- *  - ensureSessionOpen 内部失败时会调用 markSessionFailed（设置 ended_at + 清理 entry）
- *  - server 层 catch 只记录日志，markSessionFailed 已在 ensureSessionOpen 内执行
+ * 验证 daemon 启动时把 unfinished session 恢复委托给 TaskSessionCoordinator。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -80,11 +75,6 @@ vi.mock('../src/handlers/task-event', () => ({
   handleTaskEvent: vi.fn(),
 }))
 
-// Mock session-service
-vi.mock('../src/services/session-lifecycle', () => ({
-  ensureSessionOpen: vi.fn().mockResolvedValue(undefined),
-}))
-
 vi.mock('../src/services/task-session-coordinator', () => ({
   getTaskSessionCoordinator: vi.fn(() => sessionCoordinator),
 }))
@@ -109,7 +99,6 @@ import { broadcastSessionUpdated } from '../src/handlers/broadcast'
 import { handleTaskEvent } from '../src/handlers/task-event'
 import { resetRuntimeManager } from '../src/runtime/manager'
 import { AgentServer } from '../src/server'
-import { ensureSessionOpen } from '../src/services/session-lifecycle'
 import { getRegistry, resetRegistry } from '../src/session/registry-instance'
 
 function wrap(msg: unknown): RuntimeOutput {
@@ -118,7 +107,6 @@ function wrap(msg: unknown): RuntimeOutput {
 describe('AgentServer startup: restoreUnfinishedSessions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(ensureSessionOpen).mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -155,7 +143,7 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     await server.stop()
   })
 
-  it('server catch block only logs — markSessionFailed 在 ensureSessionOpen 内部已执行', async () => {
+  it('delegates when unfinished sessions exist', async () => {
     vi.mocked(listUnfinishedSessions).mockReturnValue([
       {
         id: 'failed-s',
@@ -167,7 +155,6 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
         ended_at: null,
       },
     ])
-    vi.mocked(ensureSessionOpen).mockRejectedValueOnce(new Error('spawn failed'))
 
     const server = new AgentServer({ port: 19628 })
     await server.start()
@@ -209,8 +196,6 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
         ended_at: null,
       },
     ])
-    // s1 失败，s2 成功
-    vi.mocked(ensureSessionOpen).mockRejectedValueOnce(new Error('s1 failed'))
 
     const server = new AgentServer({ port: 19630 })
     await server.start()

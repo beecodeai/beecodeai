@@ -3,7 +3,7 @@
  *
  * 验证：
  *  - cloneRepo / runInitScript / prepareWorkdir / prepareWorkdirForAgent（workdir 准备）
- *  - ensureSessionOpen provider resolution（session 生命周期）
+ *  - openSessionRuntime provider resolution（session 生命周期）
  */
 
 import { execFileSync } from 'node:child_process'
@@ -342,8 +342,8 @@ describe('prepareWorkdir', () => {
   })
 })
 
-describe('ensureSessionOpen provider resolution', () => {
-  // 验证 ensureSessionOpen 从 agent.provider_id 解析 provider env/model 的逻辑：
+describe('openSessionRuntime provider resolution', () => {
+  // 验证 openSessionRuntime 从 agent.provider_id 解析 provider env/model 的逻辑：
   //  - provider_id 为空时抛错
   //  - provider 在 ccc.json 不存在时抛错
 
@@ -548,7 +548,7 @@ describe('startAgentAsync: 失败时不重复调 markSessionFailed', () => {
     }))
   })
 
-  it('ensureSessionOpen reject 后不调 markSessionFailed（内层已负责）', async () => {
+  it('openSessionRuntime reject 后不调 markSessionFailed（内层已负责）', async () => {
     mockEnsureSessionOpen.mockRejectedValue(new Error('CODEBUDDY_API_KEY is required'))
 
     const { startAgentAsync } = await import('../../src/services/session-service.js')
@@ -637,7 +637,7 @@ describe('startAgentAsync — repo_type=test', () => {
     }))
   })
 
-  it('test branch skips clone/init and calls ensureSessionOpen', async () => {
+  it('test branch skips clone/init and calls openSessionRuntime', async () => {
     // 使用 vi.doMock 的工作区模块来 spy
     const workdirMod = await import('../../src/services/workdir.js')
     const pfaSpy = vi.mocked(workdirMod.prepareWorkdirForAgent)
@@ -669,7 +669,7 @@ describe('startAgentAsync — repo_type=test', () => {
 
     // test 分支不调 prepareWorkdirForAgent（clone + init.sh）
     expect(pfaSpy).not.toHaveBeenCalled()
-    // pipeline 走到了 ensureSessionOpen
+    // pipeline 走到了 openSessionRuntime
     expect(mockEnsureSessionOpen).toHaveBeenCalled()
   })
 })
