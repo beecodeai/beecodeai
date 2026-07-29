@@ -50,12 +50,14 @@ export function buildCodexArgs({
   model,
   catalogPath,
   modelContextWindow,
+  modelAutoCompactTokenLimit,
 }: {
   appServerProviderId: string
   baseUrl?: string
   model?: string
   catalogPath?: string
   modelContextWindow?: number
+  modelAutoCompactTokenLimit?: number
 }): string[] {
   const provider = `model_providers.${appServerProviderId}`
   const args = [
@@ -80,6 +82,9 @@ export function buildCodexArgs({
   if (model) args.push('--config', `model=${tomlString(model)}`)
   if (modelContextWindow !== undefined) {
     args.push('--config', `model_context_window=${modelContextWindow}`)
+  }
+  if (modelAutoCompactTokenLimit !== undefined) {
+    args.push('--config', `model_auto_compact_token_limit=${modelAutoCompactTokenLimit}`)
   }
   if (catalogPath) args.push('--config', `model_catalog_json=${tomlString(catalogPath)}`)
   return args

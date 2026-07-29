@@ -9,6 +9,7 @@ export interface CodexModelCatalogEntry {
   slug: string
   context_window?: number
   max_context_window?: number
+  effective_context_window_percent?: number
   [key: string]: unknown
 }
 

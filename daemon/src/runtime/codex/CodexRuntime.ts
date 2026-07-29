@@ -34,6 +34,39 @@ import {
   rejectServerRequest,
 } from './server-request'
 
+const AUTO_COMPACT_EFFECTIVE_RATIO_PERCENT = 70
+const DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW = 256_000
+const DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT = 95
+
+function positiveInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+function effectiveContextWindowPercent(model?: CodexModelCatalogEntry): number {
+  const percent = positiveInteger(model?.effective_context_window_percent)
+  return percent && percent <= 100 ? percent : DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT
+}
+
+function resolveAutoCompactTokenLimit({
+  explicitContextWindow,
+  bundledModel,
+}: {
+  explicitContextWindow?: number
+  bundledModel?: CodexModelCatalogEntry
+}): number {
+  const contextWindow =
+    explicitContextWindow ??
+    positiveInteger(bundledModel?.context_window) ??
+    positiveInteger(bundledModel?.max_context_window) ??
+    DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW
+  return Math.floor(
+    (contextWindow *
+      effectiveContextWindowPercent(bundledModel) *
+      AUTO_COMPACT_EFFECTIVE_RATIO_PERCENT) /
+      10_000,
+  )
+}
+
 export class CodexRuntime implements IRuntime {
   readonly id = 'codex'
   readonly name = 'Codex'
@@ -85,16 +118,26 @@ export class CodexRuntime implements IRuntime {
     // parsed from model name suffix [1m]/[128k].
     let catalogPath: string | undefined
     let modelContextWindow: number | undefined
-    if (config.model && config.catalogWindow) {
-      let bundledModel: CodexModelCatalogEntry | undefined
+    let bundledModel: CodexModelCatalogEntry | undefined
+    let bundledCatalogLoaded = false
+    if (config.model) {
       try {
         bundledModel = await getCodexBundledModel(config.model)
+        bundledCatalogLoaded = true
       } catch (error) {
-        throw new Error(
-          `CodexRuntime: failed to load bundled catalog for provider ${opts.modelProviderId ?? '(missing)'}, model ${config.model}, requested context window ${config.catalogWindow}`,
-          { cause: error },
+        if (config.catalogWindow) {
+          throw new Error(
+            `CodexRuntime: failed to load bundled catalog for provider ${opts.modelProviderId ?? '(missing)'}, model ${config.model}, requested context window ${config.catalogWindow}`,
+            { cause: error },
+          )
+        }
+        console.warn(
+          `CodexRuntime: failed to load bundled catalog for model ${config.model}; using default context window for auto compaction`,
+          error,
         )
       }
+    }
+    if (config.model && config.catalogWindow) {
       if (!bundledModel) {
         catalogPath = generateModelCatalog(opts.modelProviderId, config.model, config.catalogWindow)
       } else {
@@ -119,13 +162,24 @@ export class CodexRuntime implements IRuntime {
           )
         }
       }
+    } else if (config.model && bundledCatalogLoaded && !bundledModel) {
+      catalogPath = generateModelCatalog(
+        opts.modelProviderId,
+        config.model,
+        DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW,
+      )
     }
+    const modelAutoCompactTokenLimit = resolveAutoCompactTokenLimit({
+      explicitContextWindow: config.catalogWindow,
+      bundledModel,
+    })
     const args = buildCodexArgs({
       appServerProviderId: 'beecodeai',
       baseUrl: config.baseUrl,
       model: config.model,
       catalogPath,
       modelContextWindow,
+      modelAutoCompactTokenLimit,
     })
 
     // 延迟 import 避免 Claude 路径加载 app-server 依赖

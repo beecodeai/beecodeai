@@ -198,6 +198,7 @@ describe('CodexRuntime', () => {
   })
 
   it('应该去掉 OPENAI_MODEL 的 [1m] 后缀并解析 context window', async () => {
+    mockGetCodexBundledModel.mockResolvedValueOnce(undefined)
     const runtime = new CodexRuntime()
 
     await runtime.createSession({
@@ -215,6 +216,8 @@ describe('CodexRuntime', () => {
         model: 'mimo-v2.5-pro',
       }),
     )
+    const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
+    expect(args).toContain('model_auto_compact_token_limit=665000')
   })
 
   it('应该去掉 OPENAI_MODEL 的 [128k] 后缀', async () => {
@@ -236,6 +239,80 @@ describe('CodexRuntime', () => {
     )
   })
 
+  it('按 bundled Catalog 的有效窗口 70% 配置自动压缩阈值', async () => {
+    mockGetCodexBundledModel.mockResolvedValueOnce({
+      slug: 'gpt-5.6-terra',
+      context_window: 272000,
+      max_context_window: 272000,
+      effective_context_window_percent: 95,
+    })
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'gpt-5.6-terra',
+      },
+    })
+
+    const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
+    expect(args).toContain('model_auto_compact_token_limit=180880')
+  })
+
+  it('为未知模型生成 256k Catalog 并按有效窗口 70% 配置自动压缩阈值', async () => {
+    mockGetCodexBundledModel.mockResolvedValueOnce(undefined)
+    const runtime = new CodexRuntime()
+
+    await runtime.createSession({
+      ...baseOpts,
+      providerEnv: {
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'unknown-model',
+      },
+    })
+
+    const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
+    const catalogArg = args.find((arg) => arg.startsWith('model_catalog_json='))
+    expect(catalogArg).toBeDefined()
+    const catalogPath = JSON.parse(catalogArg!.slice('model_catalog_json='.length))
+    expect(JSON.parse(readFileSync(catalogPath, 'utf8')).models).toMatchObject([
+      {
+        slug: 'unknown-model',
+        context_window: 256000,
+        max_context_window: 256000,
+        effective_context_window_percent: 95,
+      },
+    ])
+    expect(args).toContain('model_auto_compact_token_limit=170240')
+  })
+
+  it('catalog 查询失败且无显式窗口时降级为默认阈值且不中断 session', async () => {
+    mockGetCodexBundledModel.mockRejectedValueOnce(new Error('catalog command failed'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const runtime = new CodexRuntime()
+
+    try {
+      await runtime.createSession({
+        ...baseOpts,
+        providerEnv: {
+          OPENAI_API_KEY: 'test-key',
+          OPENAI_MODEL: 'gpt-5.6-terra',
+        },
+      })
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('using default context window for auto compaction'),
+        expect.any(Error),
+      )
+    } finally {
+      warn.mockRestore()
+    }
+
+    const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
+    expect(args).toContain('model_auto_compact_token_limit=170240')
+    expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(false)
+  })
+
   it('passes a smaller explicit window to a bundled model without a catalog', async () => {
     mockGetCodexBundledModel.mockResolvedValueOnce({
       slug: 'gpt-5.6-terra',
@@ -255,6 +332,7 @@ describe('CodexRuntime', () => {
     const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
     expect(mockGetCodexBundledModel).toHaveBeenCalledWith('gpt-5.6-terra')
     expect(args).toContain('model_context_window=100000')
+    expect(args).toContain('model_auto_compact_token_limit=66500')
     expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(false)
   })
 
