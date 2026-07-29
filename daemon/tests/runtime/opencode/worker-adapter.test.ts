@@ -151,6 +151,17 @@ describe('createOpenCodeWorkerSession', () => {
     expect(mockCreateSession).not.toHaveBeenCalled()
   })
 
+  it('propagates a create authentication failure without replacing the session', async () => {
+    const fatal = new Error('unauthorized', {
+      cause: { status: 401, body: { _tag: 'UnauthorizedError' } },
+    })
+    mockCreateSession.mockRejectedValueOnce(fatal)
+
+    await expect(createOpenCodeWorkerSession(config)).rejects.toBe(fatal)
+    expect(closeServer).toHaveBeenCalledOnce()
+    expect(mockCleanupConfig).toHaveBeenCalledWith('daemon-session')
+  })
+
   it('does not treat a non-session 404 body as an abandoned OpenCode history', async () => {
     const fatal = new Error('other missing resource', {
       cause: { status: 404, body: { _tag: 'MessageNotFoundError' } },
