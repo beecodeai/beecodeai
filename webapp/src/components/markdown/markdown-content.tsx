@@ -1,0 +1,250 @@
+/**
+ * MarkdownContent — shared, stateless Markdown rendering core.
+ *
+ * Parsing, element rendering, Mermaid dispatch and URL filtering live here so
+ * task comments, chat messages and Markdown attachments cannot drift apart.
+ */
+
+import { memo } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkBreaks from 'remark-breaks'
+import remarkGfm from 'remark-gfm'
+import { cn } from '@/lib/utils'
+import {
+  buildAttachmentUrl,
+  extractStoredFilename,
+  isAttachmentUrl,
+  resolveAttachmentSrc,
+  withExtensionFallback,
+} from '@/utils/attachment-url'
+import { isTextPreviewable } from '@/utils/file-type'
+import { CodeBlock } from './code-block'
+import { InlineCode } from './inline-code'
+import { MermaidBlock } from './mermaid-block'
+
+export interface MentionInfo {
+  type: 'agent' | 'task' | 'credential' | 'repo'
+  id: string
+}
+
+export interface MarkdownAttachmentInfo {
+  url: string
+  filename: string
+  typeFilename: string
+}
+
+interface MarkdownContentProps {
+  content: string
+  className?: string
+  variant?: 'compact' | 'document'
+  isStreaming?: boolean
+  enableMermaid?: boolean
+  enableImagePreview?: boolean
+  onMentionClick?: (mention: MentionInfo) => void
+  onImagePreview?: (url: string) => void
+  onTextAttachmentClick?: (attachment: MarkdownAttachmentInfo) => void
+  onAttachmentClick?: (url: string) => void
+  onLinkClick?: (url: string) => void
+}
+
+/** Repair an unfinished fenced block while assistant content is streaming. */
+function repairMarkdown(markdown: string): string {
+  const fenceCount = (markdown.match(/^```/gm) || []).length
+  return fenceCount % 2 === 0 ? markdown : `${markdown}\n\`\`\``
+}
+
+/** Allow only protocols explicitly supported by the application. */
+export function transformMarkdownUrl(url: string): string {
+  if (/^(?:https?|mailto|tel):/i.test(url)) return url
+  if (/^(?:mention|attachment):\/\//i.test(url)) return url
+  return ''
+}
+
+export const MarkdownContent = memo(function MarkdownContent({
+  content,
+  className,
+  variant = 'compact',
+  isStreaming = false,
+  enableMermaid = true,
+  enableImagePreview = false,
+  onMentionClick,
+  onImagePreview,
+  onTextAttachmentClick,
+  onAttachmentClick,
+  onLinkClick,
+}: MarkdownContentProps) {
+  const displayContent = isStreaming ? repairMarkdown(content) : content
+
+  const components = {
+    code(props: React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }) {
+      const { children, className: codeClassName, ...rest } = props
+      const match = /language-([\w-]+)/.exec(codeClassName || '')
+      const lang = match?.[1] || ''
+      const rawCode = String(children || '').replace(/\n$/, '')
+      const isBlock = /language-/.test(codeClassName || '') || String(children).includes('\n')
+
+      if (isBlock) {
+        if (enableMermaid && lang.toLowerCase() === 'mermaid') {
+          return <MermaidBlock definition={rawCode} isStreaming={isStreaming} />
+        }
+        return (
+          <CodeBlock className={codeClassName} {...rest}>
+            {children}
+          </CodeBlock>
+        )
+      }
+      return <InlineCode {...rest}>{children}</InlineCode>
+    },
+    pre(props: React.HTMLAttributes<HTMLElement>) {
+      return <>{props.children}</>
+    },
+    a(props: React.HTMLAttributes<HTMLAnchorElement> & { href?: string }) {
+      const { href, ...anchorProps } = props
+      if (!href) return <a {...anchorProps}>{props.children}</a>
+
+      const mentionMatch = href.match(/^mention:\/\/(agent|task|credential|repo)\/(.+)$/i)
+      if (mentionMatch) {
+        const mention: MentionInfo = {
+          type: mentionMatch[1].toLowerCase() as MentionInfo['type'],
+          id: decodeURIComponent(mentionMatch[2]),
+        }
+        if (!onMentionClick) return <span>{props.children}</span>
+        return (
+          <span
+            role="link"
+            tabIndex={0}
+            onClick={() => onMentionClick(mention)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onMentionClick(mention)
+              }
+            }}
+            className="text-primary cursor-pointer align-baseline"
+          >
+            {props.children}
+          </span>
+        )
+      }
+
+      if (isAttachmentUrl(href)) {
+        const linkText = typeof props.children === 'string' ? props.children : ''
+        const filename = withExtensionFallback(linkText, href)
+        const typeFilename = extractStoredFilename(href)
+        const url = buildAttachmentUrl(href, filename)
+        const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+          event.preventDefault()
+          if (isTextPreviewable(typeFilename) && onTextAttachmentClick) {
+            onTextAttachmentClick({ url, filename, typeFilename })
+            return
+          }
+          onAttachmentClick?.(url)
+        }
+        return (
+          <a
+            href={url}
+            onClick={handleClick}
+            className="text-primary underline hover:opacity-80 cursor-pointer"
+          >
+            {props.children}
+          </a>
+        )
+      }
+
+      return (
+        <a
+          href={href}
+          onClick={(event) => {
+            event.preventDefault()
+            onLinkClick?.(href)
+          }}
+          className="text-primary underline hover:opacity-80 cursor-pointer"
+        >
+          {props.children}
+        </a>
+      )
+    },
+    table(props: React.HTMLAttributes<HTMLTableElement>) {
+      return (
+        <div className="not-prose overflow-x-auto my-2 max-w-full">
+          <table className="min-w-full border-collapse border border-border text-sm">
+            {props.children}
+          </table>
+        </div>
+      )
+    },
+    th(props: React.HTMLAttributes<HTMLTableCellElement>) {
+      return (
+        <th className="border border-border px-3 py-1.5 bg-muted/50 text-left font-semibold">
+          {props.children}
+        </th>
+      )
+    },
+    td(props: React.HTMLAttributes<HTMLTableCellElement>) {
+      return <td className="border border-border px-3 py-1.5">{props.children}</td>
+    },
+    blockquote(props: React.HTMLAttributes<HTMLQuoteElement>) {
+      return (
+        <blockquote className="border-l-[3px] border-border pl-3 text-muted-foreground my-2">
+          {props.children}
+        </blockquote>
+      )
+    },
+    ul(props: React.HTMLAttributes<HTMLUListElement>) {
+      return <ul className="list-disc pl-5 my-1 space-y-0.5">{props.children}</ul>
+    },
+    ol(props: React.HTMLAttributes<HTMLOListElement>) {
+      return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
+    },
+    img(props: React.ImgHTMLAttributes<HTMLImageElement>) {
+      const src = isAttachmentUrl(props.src)
+        ? buildAttachmentUrl(props.src, props.alt || '')
+        : props.src
+      const previewSrc = resolveAttachmentSrc(props.src) ?? props.src
+      const image = (
+        <img
+          src={src}
+          alt={props.alt}
+          className={cn(
+            'max-w-full h-auto rounded',
+            enableImagePreview &&
+              onImagePreview &&
+              'cursor-pointer hover:opacity-80 transition-opacity',
+          )}
+          style={{ maxHeight: '200px' }}
+        />
+      )
+
+      if (!enableImagePreview || !onImagePreview || !previewSrc) return image
+      return (
+        <button
+          type="button"
+          className="not-prose p-0 border-0 bg-transparent"
+          onClick={() => onImagePreview(previewSrc)}
+        >
+          {image}
+        </button>
+      )
+    },
+  }
+
+  return (
+    <div
+      className={cn(
+        'markdown-body prose max-w-none min-w-0 overflow-hidden prose-headings:font-semibold',
+        variant === 'document'
+          ? 'markdown-body-document prose-lg prose-h1:text-3xl prose-h2:text-2xl prose-h3:text-xl prose-h4:text-lg'
+          : 'prose-base prose-h1:text-2xl prose-h2:text-xl prose-h3:text-lg prose-h4:text-base',
+        className,
+      )}
+    >
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkBreaks]}
+        components={components}
+        urlTransform={transformMarkdownUrl}
+      >
+        {displayContent}
+      </ReactMarkdown>
+    </div>
+  )
+})

@@ -25,15 +25,23 @@ vi.mock('@/services/agent-client.js', () => ({
 // Mock openLink / openAttachment
 const mockOpenLink = vi.fn()
 const mockOpenAttachment = vi.fn()
+const { mockRenderMermaid } = vi.hoisted(() => ({
+  mockRenderMermaid: vi.fn(),
+}))
 vi.mock('@/utils/open-link', () => ({
   openLink: (...args: unknown[]) => mockOpenLink(...args),
   openAttachment: (...args: unknown[]) => mockOpenAttachment(...args),
+}))
+vi.mock('@/lib/mermaid', () => ({
+  renderMermaid: (...args: unknown[]) => mockRenderMermaid(...args),
 }))
 
 describe('MarkdownRenderer', () => {
   beforeEach(() => {
     mockOpenLink.mockClear()
     mockOpenAttachment.mockClear()
+    mockRenderMermaid.mockReset()
+    mockRenderMermaid.mockResolvedValue('<svg data-testid="mermaid-diagram"></svg>')
   })
 
   describe('基本渲染', () => {
@@ -43,8 +51,13 @@ describe('MarkdownRenderer', () => {
     })
 
     it('渲染标题', () => {
-      render(<MarkdownRenderer content="# 标题" />)
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('标题')
+      const content = '# 一级\n\n正文\n\n## 二级\n\n正文\n\n### 三级\n\n正文\n\n###### 六级'
+      const { container } = render(<MarkdownRenderer content={content} />)
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('一级')
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('二级')
+      expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent('三级')
+      expect(screen.getByRole('heading', { level: 6 })).toHaveTextContent('六级')
+      expect(container.querySelector('.markdown-body')).toHaveClass('prose', 'max-w-none')
     })
 
     it('渲染粗体和斜体', () => {
@@ -75,7 +88,7 @@ describe('MarkdownRenderer', () => {
 `
       render(<MarkdownRenderer content={content} />)
       const tableContainer = screen.getByRole('table').parentElement
-      expect(tableContainer).toHaveClass('overflow-x-auto')
+      expect(tableContainer).toHaveClass('overflow-x-auto', 'not-prose')
     })
 
     it('渲染表头和表体', () => {
@@ -118,27 +131,37 @@ describe('MarkdownRenderer', () => {
       render(<MarkdownRenderer content={content} />)
       const pre = screen.getByText('const x = 1;').closest('pre')
       expect(pre).toHaveClass('bg-muted')
+      expect(screen.getByText('const x = 1;').closest('.not-prose')).toBeInTheDocument()
     })
   })
 
   describe('行内代码渲染', () => {
     it('渲染行内代码', () => {
       render(<MarkdownRenderer content="使用 `console.log()` 调试" />)
-      expect(screen.getByText('console.log()')).toHaveClass('font-mono')
+      expect(screen.getByText('console.log()')).toHaveClass('font-mono', 'not-prose')
     })
   })
 
   describe('Mermaid 图表', () => {
-    it('启用 Mermaid 时渲染图表', () => {
+    it('默认渲染 Mermaid 图表 SVG', async () => {
       const content = '```mermaid\ngraph TD\n  A-->B\n```'
-      render(<MarkdownRenderer content={content} enableMermaid={true} />)
-      expect(screen.getByText('mermaid')).toBeInTheDocument()
+      render(<MarkdownRenderer content={content} />)
+      const diagram = await screen.findByTestId('mermaid-diagram')
+      expect(diagram).toBeInTheDocument()
+      expect(diagram.closest('.not-prose')).toBeInTheDocument()
+      expect(mockRenderMermaid).toHaveBeenCalledOnce()
     })
 
     it('禁用 Mermaid 时显示代码块', () => {
       const content = '```mermaid\ngraph TD\n  A-->B\n```'
       render(<MarkdownRenderer content={content} enableMermaid={false} />)
       expect(screen.getByText('mermaid')).toBeInTheDocument()
+    })
+
+    it('语言名大小写不敏感', async () => {
+      const content = '```Mermaid\ngraph TD\n  A-->B\n```'
+      render(<MarkdownRenderer content={content} />)
+      expect(await screen.findByTestId('mermaid-diagram')).toBeInTheDocument()
     })
   })
 
@@ -154,21 +177,21 @@ describe('MarkdownRenderer', () => {
   describe('attachment:// 协议', () => {
     it('解析图片 attachment:// 链接', () => {
       const content = '![图片](attachment://uploads/test.png)'
-      render(<MarkdownRenderer content={content} resolveAttachmentUrls={true} />)
+      render(<MarkdownRenderer content={content} />)
       const img = screen.getByRole('img', { name: '图片' })
       expect(img).toHaveAttribute('src', expect.stringContaining('/uploads/test.png'))
     })
 
     it('解析文件 attachment:// 链接', () => {
       const content = '[查看结果](attachment://uploads/result.json)'
-      render(<MarkdownRenderer content={content} resolveAttachmentUrls={true} />)
+      render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('查看结果')
       expect(link).toHaveAttribute('href', expect.stringContaining('/uploads/result.json'))
     })
 
     it('同时处理图片和文件链接', () => {
       const content = '![截图](attachment://a.png)  [报告](attachment://b.md)'
-      render(<MarkdownRenderer content={content} resolveAttachmentUrls={true} />)
+      render(<MarkdownRenderer content={content} />)
       const img = screen.getByAltText('截图')
       expect(img).toHaveAttribute('src', expect.stringContaining('/uploads/a.png'))
       const link = screen.getByText('报告')
@@ -237,6 +260,16 @@ describe('MarkdownRenderer', () => {
 
       // openLink 不应该被调用
       expect(mockOpenLink).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      'javascript:alert(1)',
+      'data:text/html,evil',
+      'vbscript:evil',
+      'blob:https://evil',
+    ])('从 DOM 中移除非白名单协议 %s', (url) => {
+      render(<MarkdownRenderer content={`[恶意链接](${url})`} />)
+      expect(screen.getByText('恶意链接')).not.toHaveAttribute('href')
     })
 
     it('处理 mailto: 协议链接', () => {

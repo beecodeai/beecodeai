@@ -52,7 +52,7 @@ export function MermaidBlock({ definition, isStreaming }: MermaidBlockProps) {
   // 流式传输中或渲染失败：显示代码块
   if (isStreaming || (!svg && !loading)) {
     return (
-      <div className="my-2 rounded-lg overflow-hidden border border-border">
+      <div className="not-prose my-2 rounded-lg overflow-hidden border border-border">
         <div className="flex items-center justify-between bg-muted/70 px-3 py-1.5 text-xs">
           <span className="text-muted-foreground font-medium">
             mermaid
@@ -83,7 +83,7 @@ export function MermaidBlock({ definition, isStreaming }: MermaidBlockProps) {
   // 渲染成功：显示图表
   return (
     <>
-      <div className="my-2 rounded-lg overflow-hidden border border-border">
+      <div className="not-prose my-2 rounded-lg overflow-hidden border border-border">
         <div className="flex items-center justify-between bg-muted/70 px-3 py-1.5 text-xs">
           <span className="text-muted-foreground font-medium">mermaid</span>
           <div className="flex items-center gap-2">
