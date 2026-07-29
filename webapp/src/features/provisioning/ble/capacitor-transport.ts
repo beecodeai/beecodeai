@@ -3,66 +3,72 @@ import { type BleTransport, type NearbyDevice, PROVISIONING_GATT } from './trans
 
 export class CapacitorBleTransport implements BleTransport {
   async initialize(): Promise<void> {
-    await BleClient.initialize({ androidNeverForLocation: true })
-  }
-
-  isEnabled(): Promise<boolean> {
-    return BleClient.isEnabled()
-  }
-
-  openBluetoothSettings(): Promise<void> {
-    return BleClient.openBluetoothSettings()
-  }
-
-  openAppSettings(): Promise<void> {
-    return BleClient.openAppSettings()
-  }
-  isLocationEnabled(): Promise<boolean> {
-    return BleClient.isLocationEnabled()
-  }
-  openLocationSettings(): Promise<void> {
-    return BleClient.openLocationSettings()
-  }
-
-  async scan(onDevice: (device: NearbyDevice) => void): Promise<void> {
-    await BleClient.requestLEScan(
-      { services: [PROVISIONING_GATT.service], allowDuplicates: true },
-      ({ device, localName, rssi }) => {
-        onDevice({
-          connectionId: device.deviceId,
-          name: localName ?? device.name ?? 'Ubuntu 设备',
-          rssi: rssi ?? null,
-        })
-      },
+    await sanitizeBleFailure('initialize', () =>
+      BleClient.initialize({ androidNeverForLocation: true }),
     )
   }
 
-  stopScan(): Promise<void> {
-    return BleClient.stopLEScan()
+  async isEnabled(): Promise<boolean> {
+    return sanitizeBleFailure('availability', () => BleClient.isEnabled())
   }
 
-  connect(connectionId: string, onDisconnect: () => void): Promise<void> {
-    return BleClient.connect(connectionId, onDisconnect)
+  async openBluetoothSettings(): Promise<void> {
+    await sanitizeBleFailure('availability', () => BleClient.openBluetoothSettings())
   }
 
-  createBond(connectionId: string): Promise<void> {
-    return BleClient.createBond(connectionId)
+  async openAppSettings(): Promise<void> {
+    await sanitizeBleFailure('availability', () => BleClient.openAppSettings())
+  }
+  async isLocationEnabled(): Promise<boolean> {
+    return sanitizeBleFailure('availability', () => BleClient.isLocationEnabled())
+  }
+  async openLocationSettings(): Promise<void> {
+    await sanitizeBleFailure('availability', () => BleClient.openLocationSettings())
   }
 
-  disconnect(connectionId: string): Promise<void> {
-    return BleClient.disconnect(connectionId)
+  async scan(onDevice: (device: NearbyDevice) => void): Promise<void> {
+    await sanitizeBleFailure('scan', () =>
+      BleClient.requestLEScan(
+        { services: [PROVISIONING_GATT.service], allowDuplicates: true },
+        ({ device, localName, rssi }) => {
+          onDevice({
+            connectionId: device.deviceId,
+            name: localName ?? device.name ?? 'Ubuntu 设备',
+            rssi: rssi ?? null,
+          })
+        },
+      ),
+    )
+  }
+
+  async stopScan(): Promise<void> {
+    await sanitizeBleFailure('scan', () => BleClient.stopLEScan())
+  }
+
+  async connect(connectionId: string, onDisconnect: () => void): Promise<void> {
+    await sanitizeBleFailure('connection', () => BleClient.connect(connectionId, onDisconnect))
+  }
+
+  async createBond(connectionId: string): Promise<void> {
+    await sanitizeBleFailure('pairing', () => BleClient.createBond(connectionId))
+  }
+
+  async disconnect(connectionId: string): Promise<void> {
+    await sanitizeBleFailure('connection', () => BleClient.disconnect(connectionId))
   }
 
   async getMtu(connectionId: string): Promise<number> {
-    return BleClient.getMtu(connectionId)
+    return sanitizeBleFailure('connection', () => BleClient.getMtu(connectionId))
   }
 
   async write(connectionId: string, characteristic: string, value: Uint8Array): Promise<void> {
-    await BleClient.write(
-      connectionId,
-      PROVISIONING_GATT.service,
-      characteristic,
-      new DataView(value.buffer, value.byteOffset, value.byteLength),
+    await sanitizeBleFailure('write', () =>
+      BleClient.write(
+        connectionId,
+        PROVISIONING_GATT.service,
+        characteristic,
+        new DataView(value.buffer, value.byteOffset, value.byteLength),
+      ),
     )
   }
 
@@ -71,19 +77,57 @@ export class CapacitorBleTransport implements BleTransport {
     characteristic: string,
     onValue: (value: Uint8Array) => void,
   ): Promise<void> {
-    await BleClient.startNotifications(
-      connectionId,
-      PROVISIONING_GATT.service,
-      characteristic,
-      (value) => onValue(dataViewBytes(value)),
+    await sanitizeBleFailure('subscribe', () =>
+      BleClient.startNotifications(
+        connectionId,
+        PROVISIONING_GATT.service,
+        characteristic,
+        (value) => onValue(dataViewBytes(value)),
+      ),
     )
   }
 
-  unsubscribe(connectionId: string, characteristic: string): Promise<void> {
-    return BleClient.stopNotifications(connectionId, PROVISIONING_GATT.service, characteristic)
+  async unsubscribe(connectionId: string, characteristic: string): Promise<void> {
+    await sanitizeBleFailure('connection', () =>
+      BleClient.stopNotifications(connectionId, PROVISIONING_GATT.service, characteristic),
+    )
   }
 }
 
 function dataViewBytes(value: DataView): Uint8Array {
   return new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
+}
+
+async function sanitizeBleFailure<T>(
+  operation:
+    | 'availability'
+    | 'connection'
+    | 'initialize'
+    | 'pairing'
+    | 'scan'
+    | 'subscribe'
+    | 'write',
+  execute: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await execute()
+  } catch (error) {
+    throw new Error(bleErrorCode(operation, error))
+  }
+}
+
+function bleErrorCode(operation: string, error: unknown): string {
+  const message = error instanceof Error ? error.message.toLowerCase() : ''
+  if (message.includes('permission') || message.includes('denied'))
+    return 'transport.permission_denied'
+  if (message.includes('not supported') || message.includes('unsupported'))
+    return 'transport.unsupported'
+  if (
+    message.includes('authentication') ||
+    message.includes('encryption') ||
+    message.includes('bond')
+  )
+    return 'transport.pairing_required'
+  if (operation === 'scan') return 'transport.scan_failed'
+  return 'transport.disconnected'
 }

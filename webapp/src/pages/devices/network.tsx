@@ -34,9 +34,10 @@ export function DeviceNetwork() {
   useEffect(() => {
     if (!foreground || !pendingWifiResult) return
     useProvisioningStore.getState().setPendingWifiResult(null)
-    if (pendingWifiResult === 'connected') navigate('/devices/status')
-    else if (pendingWifiResult === 'disconnected') navigate('/devices/discover', { replace: true })
-    else setMessage('网络连接未完成，请稍后重试。')
+    if (pendingWifiResult.status === 'connected') navigate('/devices/status')
+    else if (pendingWifiResult.status === 'disconnected')
+      navigate('/devices/discover', { replace: true })
+    else setMessage(wifiErrorMessage(pendingWifiResult.code))
   }, [foreground, navigate, pendingWifiResult])
 
   useEffect(() => {
@@ -102,7 +103,12 @@ export function DeviceNetwork() {
       <h1 className="text-xl font-semibold">选择网络</h1>
       <p className="mt-2 text-sm text-muted-foreground">{message}</p>
       {wifi !== 'connecting' && (
-        <Button variant="outline" className="mt-3" onClick={retryScan}>
+        <Button
+          variant="outline"
+          className="mt-3"
+          disabled={wifi === 'scanning'}
+          onClick={retryScan}
+        >
           重新查找
         </Button>
       )}
@@ -111,6 +117,7 @@ export function DeviceNetwork() {
           <button
             key={`${network.security}:${Array.from(network.ssid).join('-')}`}
             type="button"
+            disabled={wifi === 'scanning'}
             aria-pressed={selectedSsid === network.ssid}
             className={`w-full px-4 py-3 text-left ${
               selectedSsid === network.ssid ? 'bg-muted' : ''
@@ -138,7 +145,7 @@ export function DeviceNetwork() {
       />
       <Button
         className="mt-6 w-full"
-        disabled={!selectedSsid || wifi === 'connecting'}
+        disabled={!selectedSsid || wifi === 'connecting' || wifi === 'scanning'}
         onClick={() => void connect()}
       >
         {wifi === 'connecting' ? '正在连接…' : '连接网络'}
@@ -148,13 +155,14 @@ export function DeviceNetwork() {
 }
 
 function wifiErrorMessage(error: unknown): string {
-  const code = error instanceof Error ? error.message : ''
+  const code = typeof error === 'string' ? error : error instanceof Error ? error.message : ''
   if (code === 'control.busy') return '设备正在处理另一项设置，请稍后重试。'
   if (code === 'wifi.authentication_failed') return '网络密码不正确，请重新输入。'
   if (code === 'wifi.not_found') return '未找到该网络，请重新查找后选择。'
   if (code === 'wifi.activation_timeout') return '连接网络超时，请检查网络后重试。'
   if (code === 'wifi.unavailable') return '设备当前无法使用无线网络，请稍后重试。'
   if (code === 'wifi.no_default_route') return '设备尚未获得网络连接，请检查现场网络后重试。'
+  if (code === 'wifi.network_manager_restarted') return '设备正在恢复无线网络服务，请稍后重试。'
   if (code === 'transport.disconnected') return '连接已中断，请重新查找并登录。'
   return '网络连接未完成，请稍后重试。'
 }

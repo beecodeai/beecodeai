@@ -25,28 +25,26 @@ export function DeviceConnect() {
   const [loggingIn, setLoggingIn] = useState(false)
   const connection = useProvisioningStore((state) => state.connection)
   useEffect(() => {
+    let mounted = true
     if (!device || !transport) {
       navigate('/devices/discover', { replace: true })
-      return
-    }
-    if (getProvisioningClient()) {
+    } else if (getProvisioningClient()) {
       setMessage('连接已准备好，请登录。')
-      return
+    } else {
+      void beginProvisioningSession(transport, device)
+        .then(() => {
+          if (!mounted) return
+          setMessage('连接已准备好，请登录。')
+        })
+        .catch((error) => {
+          if (!mounted) return
+          setMessage(
+            error instanceof Error && error.message === 'protocol.unsupported'
+              ? '此设备需要更新 App 或设备软件。'
+              : '无法连接设备，请在系统提示中完成配对后重试。',
+          )
+        })
     }
-    let mounted = true
-    void beginProvisioningSession(transport, device)
-      .then(() => {
-        if (!mounted) return
-        setMessage('连接已准备好，请登录。')
-      })
-      .catch((error) => {
-        if (!mounted) return
-        setMessage(
-          error instanceof Error && error.message === 'protocol.unsupported'
-            ? '此设备需要更新 App 或设备软件。'
-            : '无法连接设备，请在系统提示中完成配对后重试。',
-        )
-      })
     // Changing pages must not close the session.  Only an explicit exit,
     // disconnect, or a terminal timeout ends it in the session service.
     return () => {

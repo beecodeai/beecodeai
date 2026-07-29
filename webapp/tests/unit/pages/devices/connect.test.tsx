@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useProvisioningStore } from '@/services/provisioning-store'
@@ -40,6 +40,7 @@ function renderConnect() {
 }
 
 afterEach(() => {
+  cleanup()
   session.beginProvisioningSession.mockReset()
   session.canStartProvisioningOperation.mockReset().mockReturnValue(true)
   session.clearProvisioningClient.mockReset()

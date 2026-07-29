@@ -120,8 +120,14 @@ export class ProvisioningClient {
         void this.close()
         return
       }
-      if (response.ok === true) this.resolvePending(response.result)
-      else this.rejectPending(new Error(errorCode(response)))
+      if (response.ok === true) {
+        if (!Object.hasOwn(response, 'result')) throw new Error('protocol.invalid_frame')
+        this.resolvePending(response.result)
+      } else if (response.ok === false) {
+        this.rejectPending(new Error(errorCode(response)))
+      } else {
+        throw new Error('protocol.invalid_frame')
+      }
     } catch {
       this.reassembler.reset()
       this.rejectPending(new Error('protocol.invalid_frame'))
@@ -195,5 +201,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function errorCode(response: Record<string, unknown>): string {
   const error = asRecord(response.error)
-  return typeof error.code === 'string' ? error.code : 'protocol.invalid_frame'
+  if (typeof error.code !== 'string' || typeof error.retryable !== 'boolean')
+    throw new Error('protocol.invalid_frame')
+  return error.code
 }

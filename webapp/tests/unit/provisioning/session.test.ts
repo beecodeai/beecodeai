@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   clearProvisioningClient,
   connectProvisioningWifi,
+  endConnectRoute,
+  preserveProvisioningSession,
   setProvisioningClient,
 } from '@/features/provisioning/session'
 import { useProvisioningStore } from '@/services/provisioning-store'
@@ -12,6 +14,18 @@ afterEach(async () => {
 })
 
 describe('provisioning Wi-Fi operation', () => {
+  it('preserves Network to Connect once, then terminates Connect to Discover', async () => {
+    const close = vi.fn().mockResolvedValue(undefined)
+    setProvisioningClient({ close } as never)
+
+    preserveProvisioningSession()
+    await endConnectRoute()
+    expect(close).not.toHaveBeenCalled()
+
+    await endConnectRoute()
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
   it('stores the terminal result in session state instead of a route callback', async () => {
     const request = vi.fn().mockResolvedValue({ connected: true })
     setProvisioningClient({ request, close: vi.fn().mockResolvedValue(undefined) } as never)
@@ -19,7 +33,10 @@ describe('provisioning Wi-Fi operation', () => {
     connectProvisioningWifi(new Uint8Array([0x41]), 'temporary-secret')
 
     await vi.waitFor(() =>
-      expect(useProvisioningStore.getState().pendingWifiResult).toBe('connected'),
+      expect(useProvisioningStore.getState().pendingWifiResult).toEqual({
+        status: 'connected',
+        code: null,
+      }),
     )
     expect(request).toHaveBeenCalledWith(
       'wifi.connect',
@@ -35,7 +52,24 @@ describe('provisioning Wi-Fi operation', () => {
     connectProvisioningWifi(new Uint8Array([0x41]), 'temporary-secret')
 
     await vi.waitFor(() =>
-      expect(useProvisioningStore.getState().pendingWifiResult).toBe('disconnected'),
+      expect(useProvisioningStore.getState().pendingWifiResult).toEqual({
+        status: 'disconnected',
+        code: 'transport.disconnected',
+      }),
+    )
+  })
+
+  it('keeps a stable Wi-Fi failure code for foreground and background recovery', async () => {
+    const request = vi.fn().mockRejectedValue(new Error('wifi.authentication_failed'))
+    setProvisioningClient({ request, close: vi.fn().mockResolvedValue(undefined) } as never)
+
+    connectProvisioningWifi(new Uint8Array([0x41]), 'temporary-secret')
+
+    await vi.waitFor(() =>
+      expect(useProvisioningStore.getState().pendingWifiResult).toEqual({
+        status: 'failed',
+        code: 'wifi.authentication_failed',
+      }),
     )
   })
 })

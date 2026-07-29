@@ -48,7 +48,9 @@ export function getProvisioningClient(): ProvisioningClient | null {
 export function connectProvisioningWifi(ssid: Uint8Array, passphrase: string): void {
   const client = activeClient
   if (!client) {
-    useProvisioningStore.getState().setPendingWifiResult('failed')
+    useProvisioningStore
+      .getState()
+      .setPendingWifiResult({ status: 'failed', code: 'transport.disconnected' })
     return
   }
   useProvisioningStore.getState().setWifi('connecting')
@@ -56,18 +58,32 @@ export function connectProvisioningWifi(ssid: Uint8Array, passphrase: string): v
     .request('wifi.connect', { ssid, passphrase }, 50_000)
     .then(() => {
       useProvisioningStore.getState().setWifi('connected')
-      useProvisioningStore.getState().setPendingWifiResult('connected')
+      useProvisioningStore.getState().setPendingWifiResult({ status: 'connected', code: null })
     })
     .catch((error) => {
       useProvisioningStore.getState().setWifi('failed')
-      useProvisioningStore
-        .getState()
-        .setPendingWifiResult(
-          error instanceof Error && error.message === 'transport.disconnected'
-            ? 'disconnected'
-            : 'failed',
-        )
+      useProvisioningStore.getState().setPendingWifiResult({
+        status: stableWifiErrorCode(error) === 'transport.disconnected' ? 'disconnected' : 'failed',
+        code: stableWifiErrorCode(error),
+      })
     })
+}
+
+function stableWifiErrorCode(error: unknown): string {
+  const code = error instanceof Error ? error.message : ''
+  return new Set([
+    'control.busy',
+    'transport.disconnected',
+    'transport.timeout',
+    'wifi.activation_timeout',
+    'wifi.authentication_failed',
+    'wifi.network_manager_restarted',
+    'wifi.no_default_route',
+    'wifi.not_found',
+    'wifi.unavailable',
+  ]).has(code)
+    ? code
+    : 'wifi.failed'
 }
 
 /** New BLE work is foreground-only; existing requests may finish safely. */

@@ -58,4 +58,20 @@ describe('DeviceStatus', () => {
     expect(session.clearProvisioningClient).not.toHaveBeenCalled()
     await screen.findByText('选择网络页')
   })
+
+  it('does not allow a Wi-Fi scan route while device status is still pending', async () => {
+    const request = vi.fn().mockReturnValue(new Promise(() => undefined))
+    session.getProvisioningClient.mockReturnValue({ request })
+    render(
+      <MemoryRouter initialEntries={['/devices/status']}>
+        <Routes>
+          <Route path="/devices/status" element={<DeviceStatus />} />
+          <Route path="/devices/network" element={<p>选择网络页</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(request).toHaveBeenCalledWith('device.status', {}))
+
+    expect(screen.getByRole('button', { name: '重新选择网络' })).toBeDisabled()
+  })
 })

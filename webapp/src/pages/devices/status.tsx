@@ -15,6 +15,7 @@ export function DeviceStatus() {
   const [status, setStatus] = useState<Record<string, unknown> | null>(null)
   const [message, setMessage] = useState('正在获取设备状态…')
   const [attempt, setAttempt] = useState(0)
+  const [statusPending, setStatusPending] = useState(false)
   const completedAttempt = useRef(-1)
   const client = getProvisioningClient()
   const foreground = useProvisioningStore((state) => state.foreground)
@@ -32,6 +33,7 @@ export function DeviceStatus() {
     if (!foreground || !canStartProvisioningOperation()) return
     if (completedAttempt.current === attempt) return
     completedAttempt.current = attempt
+    setStatusPending(true)
     void client
       .request('device.status', {})
       .then((result) => {
@@ -46,6 +48,7 @@ export function DeviceStatus() {
         }
         setMessage('暂时无法获取设备状态，请重试。')
       })
+      .finally(() => setStatusPending(false))
   }, [attempt, client, foreground, navigate])
   return (
     <main className="flex flex-1 flex-col bg-background px-5 pt-8">
@@ -82,13 +85,19 @@ export function DeviceStatus() {
         完成
       </Button>
       {!status && (
-        <Button variant="outline" className="mt-3" onClick={() => setAttempt((value) => value + 1)}>
+        <Button
+          variant="outline"
+          className="mt-3"
+          disabled={statusPending}
+          onClick={() => setAttempt((value) => value + 1)}
+        >
           重试
         </Button>
       )}
       <Button
         variant="outline"
         className="mt-3"
+        disabled={statusPending}
         onClick={() => {
           preserveProvisioningSession()
           navigate('/devices/network')

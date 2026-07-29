@@ -7,6 +7,10 @@ export type ProvisioningConnection =
   | 'ready'
   | 'disconnected'
 export type ProvisioningWifi = 'idle' | 'scanning' | 'connecting' | 'connected' | 'failed'
+export interface WifiTerminalResult {
+  status: 'connected' | 'failed' | 'disconnected'
+  code: string | null
+}
 
 interface ProvisioningState {
   connection: ProvisioningConnection
@@ -14,7 +18,7 @@ interface ProvisioningState {
   deviceName: string | null
   message: string | null
   foreground: boolean
-  pendingWifiResult: 'connected' | 'failed' | 'disconnected' | null
+  pendingWifiResult: WifiTerminalResult | null
 }
 
 interface ProvisioningActions {
@@ -23,7 +27,7 @@ interface ProvisioningActions {
   setDeviceName: (deviceName: string | null) => void
   setMessage: (message: string | null) => void
   setForeground: (foreground: boolean) => void
-  setPendingWifiResult: (pendingWifiResult: 'connected' | 'failed' | 'disconnected' | null) => void
+  setPendingWifiResult: (pendingWifiResult: WifiTerminalResult | null) => void
   reset: () => void
 }
 

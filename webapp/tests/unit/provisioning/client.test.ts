@@ -219,6 +219,36 @@ describe('ProvisioningClient', () => {
     await expect(login).rejects.toThrow('protocol.invalid_frame')
     await vi.waitFor(() => expect(transport.disconnect).toHaveBeenCalledWith('ephemeral'))
   })
+
+  it('closes an unusable session when a failed response omits retryable', async () => {
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const transport = transportFor(onResponse, vi.fn().mockResolvedValue(undefined), (callback) => {
+      onResponse = callback
+    })
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+    await admission
+
+    const login = client.request('auth.login', { username: 'ubuntu', password: 'secret' })
+    const malformed = encodeCanonicalCbor({
+      protocol_major: 1,
+      request_id: 2,
+      ok: false,
+      error: { code: 'auth.failed' },
+    })
+    for (const frame of encodeFrames({
+      kind: FRAME_KIND.response,
+      requestId: 2,
+      payload: malformed,
+      maxPayloadBytes: 20,
+    }))
+      onResponse!(frame)
+
+    await expect(login).rejects.toThrow('protocol.invalid_frame')
+    await vi.waitFor(() => expect(transport.disconnect).toHaveBeenCalledWith('ephemeral'))
+  })
 })
 
 function transportFor(

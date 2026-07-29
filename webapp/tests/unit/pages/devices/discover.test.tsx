@@ -138,7 +138,7 @@ describe('DeviceDiscover', () => {
 
   it('explains an unavailable Bluetooth adapter without mislabeling it as a permission denial', async () => {
     renderDiscover()
-    transport.initialize = vi.fn().mockRejectedValue(new Error('Bluetooth LE is not supported'))
+    transport.initialize = vi.fn().mockRejectedValue(new Error('transport.unsupported'))
 
     fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
 

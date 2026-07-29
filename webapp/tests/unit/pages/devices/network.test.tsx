@@ -34,6 +34,16 @@ afterEach(() => {
 })
 
 describe('DeviceNetwork', () => {
+  it('does not allow another scan or Wi-Fi connection while scanning is pending', async () => {
+    const request = vi.fn().mockReturnValue(new Promise(() => undefined))
+    session.getProvisioningClient.mockReturnValue({ request })
+    renderNetwork()
+    await waitFor(() => expect(request).toHaveBeenCalledWith('wifi.scan', {}))
+
+    expect(screen.getByRole('button', { name: '重新查找' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '连接网络' })).toBeDisabled()
+  })
+
   it('does not start a second Wi-Fi scan merely because the app returns to foreground', async () => {
     const request = vi.fn().mockResolvedValue({
       access_points: [],
@@ -100,5 +110,23 @@ describe('DeviceNetwork', () => {
     act(() => useProvisioningStore.getState().setConnection('disconnected'))
 
     await screen.findByText('发现页')
+  })
+
+  it('shows the device authentication failure after a background Wi-Fi terminal result', async () => {
+    session.getProvisioningClient.mockReturnValue({
+      request: vi.fn().mockResolvedValue({ access_points: [] }),
+    })
+    renderNetwork()
+    await screen.findByText('未找到可用网络，请稍后重试。')
+
+    act(() => {
+      useProvisioningStore.getState().setForeground(false)
+      useProvisioningStore
+        .getState()
+        .setPendingWifiResult({ status: 'failed', code: 'wifi.authentication_failed' })
+    })
+    act(() => useProvisioningStore.getState().setForeground(true))
+
+    await screen.findByText('网络密码不正确，请重新输入。')
   })
 })

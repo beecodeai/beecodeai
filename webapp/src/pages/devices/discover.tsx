@@ -216,15 +216,13 @@ function discoveryFailure(error: unknown): {
   message: string
   settingsAction: 'permission' | null
 } {
-  const source = error instanceof Error ? error.message.toLowerCase() : ''
-  if (
-    source.includes('not supported') ||
-    source.includes('unsupported') ||
-    source.includes('unavailable')
-  )
+  const code = error instanceof Error ? error.message : ''
+  if (code === 'transport.unsupported')
     return { message: '此手机不支持附近设备连接。', settingsAction: null }
-  if (source.includes('permission') || source.includes('denied'))
+  if (code === 'transport.permission_denied')
     return { message: '需要附近设备权限才能查找设备。', settingsAction: 'permission' }
+  if (code === 'transport.scan_failed')
+    return { message: '暂时无法查找设备，请稍后重试。', settingsAction: null }
   return { message: '暂时无法查找设备，请稍后重试。', settingsAction: null }
 }
 
