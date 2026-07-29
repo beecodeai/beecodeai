@@ -204,6 +204,48 @@ describe('managed Pi Worker HTTP server', () => {
     reader.close()
   })
 
+  it('accepts an OpenCode V2 worker start and preserves its runtime type in Worker-owned input', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'opencode-worker-server-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    const worker = createWorkerServer({
+      sessionId: 's1',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      loadSession: vi.fn().mockResolvedValue(makeSession()),
+    })
+    const port = await worker.listen()
+
+    const start = await fetch(`http://127.0.0.1:${port}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        runtimeType: 'opencode',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        workdir: dir,
+        messageStorePath: storePath,
+        runtimeEnv: {},
+        providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
+      }),
+    })
+    expect(start.status).toBe(200)
+
+    const input = await fetch(`http://127.0.0.1:${port}/input`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'hello' }),
+    })
+    expect(input.status).toBe(200)
+    await fetch(`http://127.0.0.1:${port}/close`, { method: 'POST' })
+    await worker.closed
+
+    const reader = new SessionMessageReader('s1', storePath)
+    expect(reader.listAfter(0, reader.maxSeq())[0]?.runtimeType).toBe('opencode')
+    reader.close()
+  })
+
   it('projects the final close watermark exactly once before daemon reader cleanup', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pi-worker-close-barrier-'))
     dirs.push(dir)

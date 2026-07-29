@@ -68,11 +68,22 @@ class MockSSEStream implements AsyncGenerator<unknown> {
   }
 }
 
-function makeMockClient(stream: MockSSEStream) {
+function makeMockClient(stream: MockSSEStream, abortClosesStream = true) {
   return {
     v2: {
       session: {
-        events: vi.fn().mockResolvedValue({ stream }),
+        events: vi.fn((_params: unknown, options?: { signal?: AbortSignal }) => {
+          if (abortClosesStream)
+            options?.signal?.addEventListener(
+              'abort',
+              () => {
+                // Let an event already queued at abort time drain before the fake transport closes.
+                setTimeout(() => void stream.return(), 0)
+              },
+              { once: true },
+            )
+          return Promise.resolve({ stream })
+        }),
         prompt: vi.fn().mockResolvedValue(undefined),
         interrupt: vi.fn().mockResolvedValue(undefined),
       },
@@ -320,5 +331,56 @@ describe('SSE pump abort → 在途事件不丢', () => {
 
     // 清理：sseAborter 已被访问并 abort，doClose 中 sseAborter?.abort() 无副作用
     await session.close()
+  })
+})
+
+describe('OpenCode V2 close barrier', () => {
+  it('waits for the aborted SSE pump to settle before close returns', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream, false)
+    let pumpSettled = false
+    const serverInstance = {
+      close: () => {
+        setTimeout(() => {
+          pumpSettled = true
+          void stream.return()
+        }, 10)
+      },
+    }
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'close-barrier-sid',
+      opencodeSessionId: 'ses-close-barrier',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+      serverInstance,
+    })
+
+    await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
+      timeout: 1000,
+    })
+    await session.close()
+
+    expect(pumpSettled).toBe(true)
+  })
+
+  it('propagates a server cleanup failure through the public session close boundary', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'close-error-sid',
+      opencodeSessionId: 'ses-close-error',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+      serverInstance: {
+        close: () => {
+          throw new Error('server close failed')
+        },
+      },
+    })
+
+    await vi.waitFor(() => expect(mockClient.v2.session.events).toHaveBeenCalled(), {
+      timeout: 1000,
+    })
+    await expect(session.close()).rejects.toThrow('server close failed')
   })
 })

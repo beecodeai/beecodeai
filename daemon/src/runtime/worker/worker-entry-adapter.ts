@@ -1,0 +1,18 @@
+import type { IRuntimeSession } from '../interface'
+import type { WorkerStartConfig } from './worker-protocol'
+
+/** Dispatches a /start request after the Worker bootstrap has joined its cgroup. */
+export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRuntimeSession> {
+  if (config.runtimeType === 'pi') {
+    const { createPiWorkerSession } = await import('../pi/worker-adapter')
+    return createPiWorkerSession(config)
+  }
+  if (config.runtimeType === 'kimicode') {
+    if (!config.providerEnv) throw new Error('Kimi Worker start config is missing providerEnv')
+    const { createKimiWorkerSession } = await import('../kimicode/worker-adapter')
+    return createKimiWorkerSession({ ...config, providerEnv: config.providerEnv })
+  }
+  if (!config.providerEnv) throw new Error('OpenCode Worker start config is missing providerEnv')
+  const { createOpenCodeWorkerSession } = await import('../opencode/worker-adapter')
+  return createOpenCodeWorkerSession(config)
+}

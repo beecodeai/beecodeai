@@ -311,6 +311,62 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     )
   })
 
+  it('routes OpenCode through the managed Worker handle without loading its V2 runtime in the daemon', async () => {
+    const workerHandle = {
+      runtimeSessionId: 'opencode-worker-native',
+      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      interrupt: vi.fn(),
+      close: vi.fn(),
+      getContextUsage: vi.fn(),
+    }
+    const scope = { sessionId: 's-opencode', attachPid: vi.fn(), kill: vi.fn(), close: vi.fn() }
+    mocks.createScope.mockResolvedValue(scope)
+    mocks.createRuntimeWorkerSession.mockResolvedValue({
+      handle: workerHandle,
+      messageStorePath: '/sessions/s-opencode.sqlite',
+      activate: vi.fn(),
+      abort: vi.fn(),
+    })
+
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.registerPlaceholder('s-opencode')
+    registry.attachTurnQueue('s-opencode', [])
+    await createRuntimeSession({
+      registry,
+      sessionId: 's-opencode',
+      agentId: 'a1',
+      taskId: 't1',
+      workdir: '/workdir',
+      context: undefined,
+      providerEnv: {
+        OPENCODE_PROVIDER_ID: 'provider-a',
+        OPENAI_API_KEY: 'key',
+        OPENAI_MODEL: 'model',
+        OPENAI_BASE_URL: 'url',
+      },
+      firstPromptContext: { task: { id: 't1', title: 'T' } },
+      turnQueue: new TurnQueue<QueuedTaskEvent>(),
+      runtimeType: 'opencode',
+      isResume: true,
+      runtimeSessionId: 'old-opencode-id',
+      db: {} as never,
+    })
+
+    expect(mocks.getRuntime).not.toHaveBeenCalled()
+    expect(mocks.createRuntimeWorkerSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runtimeType: 'opencode',
+        runtimeSessionId: 'old-opencode-id',
+        scope,
+      }),
+    )
+    expect(mocks.updateRuntimeSessionId).toHaveBeenCalledWith(
+      expect.anything(),
+      's-opencode',
+      'opencode-worker-native',
+    )
+  })
+
   it('shuts down a started Pi Worker when daemon projection setup fails', async () => {
     const workerHandle = {
       runtimeSessionId: 'pi-worker-native',

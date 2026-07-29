@@ -660,9 +660,5 @@ export function createV2ConfigDir(
  */
 export function cleanupV2ConfigDir(sessionId: string): void {
   const dir = getV2ConfigDir(sessionId)
-  try {
-    rmSync(dir, { recursive: true, force: true })
-  } catch {
-    // best-effort cleanup
-  }
+  rmSync(dir, { recursive: true, force: true })
 }

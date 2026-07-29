@@ -1,0 +1,185 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
+
+const {
+  mockBuildProvider,
+  mockCleanupConfig,
+  mockCreateConfig,
+  mockCreateServer,
+  mockCreateSession,
+  mockGetSession,
+  mockGetAgentName,
+  mockCreateClient,
+  mockSession,
+} = vi.hoisted(() => ({
+  mockBuildProvider: vi.fn(),
+  mockCleanupConfig: vi.fn(),
+  mockCreateConfig: vi.fn(),
+  mockCreateServer: vi.fn(),
+  mockCreateSession: vi.fn(),
+  mockGetSession: vi.fn(),
+  mockGetAgentName: vi.fn(() => 'beecodeai-provider-a'),
+  mockCreateClient: vi.fn(),
+  mockSession: vi.fn(),
+}))
+
+vi.mock('../../../src/services/opencode-server.js', () => ({
+  buildOpencodeProviderFromEnv: (...args: unknown[]) => mockBuildProvider(...args),
+  cleanupV2ConfigDir: (...args: unknown[]) => mockCleanupConfig(...args),
+  createPerSessionServer: (...args: unknown[]) => mockCreateServer(...args),
+  createV2ConfigDir: (...args: unknown[]) => mockCreateConfig(...args),
+  getV2AgentName: (...args: unknown[]) => mockGetAgentName(...args),
+}))
+
+vi.mock('../../../src/services/model-utils.js', () => ({
+  resolveProviderModelInfo: vi.fn(() => ({ modelID: 'model-a', format: 'openai' })),
+}))
+
+vi.mock('@opencode-ai/sdk/v2/client', () => ({
+  createOpencodeClient: (...args: unknown[]) => mockCreateClient(...args),
+}))
+
+vi.mock('../../../src/runtime/opencode/OpenCodeRuntimeSession.js', () => ({
+  OpenCodeRuntimeSession: mockSession,
+}))
+
+import { createOpenCodeWorkerSession } from '../../../src/runtime/opencode/worker-adapter'
+
+const config: WorkerStartConfig = {
+  runtimeType: 'opencode',
+  sessionId: 'daemon-session',
+  taskId: 'task-a',
+  agentId: 'agent-a',
+  workdir: '/workspace/a',
+  messageStorePath: '/messages/a.sqlite',
+  runtimeEnv: {},
+  providerEnv: {
+    OPENCODE_PROVIDER_ID: 'provider-a',
+    OPENAI_API_KEY: 'key-a',
+    OPENAI_BASE_URL: 'https://provider-a.example/v1',
+    OPENAI_MODEL: 'model-a',
+  },
+  systemPrompt: 'system-a',
+}
+
+describe('createOpenCodeWorkerSession', () => {
+  const closeServer = vi.fn()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockBuildProvider.mockReturnValue({ providerId: 'provider-a', modelID: 'model-a' })
+    mockCreateConfig.mockReturnValue('/configs/daemon-session')
+    mockCreateServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: closeServer })
+    mockCreateClient.mockReturnValue({
+      v2: { session: { create: mockCreateSession, get: mockGetSession } },
+    })
+    mockCreateSession.mockResolvedValue({ data: { data: { id: 'ses-new' } } })
+    mockGetSession.mockResolvedValue({ data: { data: { id: 'ses-old' } } })
+    mockSession.mockImplementation(
+      class {
+        readonly runtimeSessionId: string
+        constructor(init: { opencodeSessionId: string }) {
+          this.runtimeSessionId = init.opencodeSessionId
+        }
+      },
+    )
+  })
+
+  it('creates all V2 ownership only in the Worker after start', async () => {
+    const session = await createOpenCodeWorkerSession(config)
+
+    expect(mockCreateConfig).toHaveBeenCalledWith(
+      'daemon-session',
+      [expect.objectContaining({ providerId: 'provider-a' })],
+      'system-a',
+    )
+    expect(mockCreateServer).toHaveBeenCalledWith(
+      'opencode',
+      [expect.objectContaining({ providerId: 'provider-a' })],
+      expect.objectContaining({ v2ConfigDir: '/configs/daemon-session' }),
+    )
+    expect(mockCreateClient).toHaveBeenCalledWith({
+      baseUrl: 'http://127.0.0.1:9999',
+      directory: '/workspace/a',
+    })
+    expect(mockCreateSession).toHaveBeenCalledWith({
+      agent: 'beecodeai-provider-a',
+      model: { id: 'model-a', providerID: 'provider-a' },
+      location: { directory: '/workspace/a' },
+    })
+    expect(session.runtimeSessionId).toBe('ses-new')
+  })
+
+  it('uses the V2 session returned by its public get path without re-creating an existing session', async () => {
+    const session = await createOpenCodeWorkerSession({ ...config, runtimeSessionId: 'ses-old' })
+
+    expect(mockGetSession).toHaveBeenCalledWith({ sessionID: 'ses-old' }, { throwOnError: true })
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(session.runtimeSessionId).toBe('ses-old')
+  })
+
+  it('maps only an explicit V2 SessionNotFoundError to resume-invalid and releases Worker resources', async () => {
+    mockGetSession.mockRejectedValueOnce(
+      new Error('session missing', {
+        cause: { status: 404, body: { _tag: 'SessionNotFoundError' } },
+      }),
+    )
+
+    await expect(
+      createOpenCodeWorkerSession({ ...config, runtimeSessionId: 'ses-missing' }),
+    ).rejects.toMatchObject({
+      name: 'RuntimeWorkerResumeInvalidError',
+      reason: 'not_found',
+    })
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(closeServer).toHaveBeenCalledOnce()
+    expect(mockCleanupConfig).toHaveBeenCalledWith('daemon-session')
+  })
+
+  it('propagates authentication and unknown resume failures without creating a replacement', async () => {
+    const fatal = new Error('unauthorized', {
+      cause: { status: 401, body: { _tag: 'UnauthorizedError' } },
+    })
+    mockGetSession.mockRejectedValueOnce(fatal)
+
+    await expect(
+      createOpenCodeWorkerSession({ ...config, runtimeSessionId: 'ses-old' }),
+    ).rejects.toBe(fatal)
+    expect(mockCreateSession).not.toHaveBeenCalled()
+  })
+
+  it('does not treat a non-session 404 body as an abandoned OpenCode history', async () => {
+    const fatal = new Error('other missing resource', {
+      cause: { status: 404, body: { _tag: 'MessageNotFoundError' } },
+    })
+    mockGetSession.mockRejectedValueOnce(fatal)
+
+    await expect(
+      createOpenCodeWorkerSession({ ...config, runtimeSessionId: 'ses-old' }),
+    ).rejects.toBe(fatal)
+    expect(mockCreateSession).not.toHaveBeenCalled()
+  })
+
+  it('preserves the startup failure when server or config cleanup also fails', async () => {
+    const primary = new Error('provider rejected')
+    const closeFailure = new Error('server close failed')
+    const configFailure = new Error('config cleanup failed')
+    mockGetSession.mockRejectedValueOnce(primary)
+    closeServer.mockImplementationOnce(() => {
+      throw closeFailure
+    })
+    mockCleanupConfig.mockImplementationOnce(() => {
+      throw configFailure
+    })
+
+    await expect(
+      createOpenCodeWorkerSession({ ...config, runtimeSessionId: 'ses-old' }),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof AggregateError &&
+        error.errors.includes(primary) &&
+        error.errors.includes(closeFailure) &&
+        error.errors.includes(configFailure),
+    )
+  })
+})

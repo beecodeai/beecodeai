@@ -44,6 +44,11 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
   protected abstract doInterrupt(): Promise<void>
   protected abstract doClose(): Promise<void>
 
+  /** Override only when close cleanup failures must abort the enclosing lifecycle. */
+  protected propagateCloseErrors(): boolean {
+    return false
+  }
+
   // ── prompt() 实现（共享）─────────────────────────────────────
 
   async prompt(input: RuntimeInput): Promise<PromptResult> {
@@ -115,7 +120,11 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
     this.deathError = error ?? new Error('Runtime session died')
     this.closeQueue()
     // deferred 避免事件回调内重入 doClose（markDead 常在 turn/completed 回调内被调）
-    queueMicrotask(() => void this.closeNativeOnce())
+    queueMicrotask(() => {
+      void this.closeNativeOnce().catch((error) => {
+        console.error(`[turn-oriented-session] native close failed for ${this.sessionId}:`, error)
+      })
+    })
   }
 
   // ─── messages() 实现（共享）───────────────────────────────────
@@ -173,13 +182,10 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
   /** promise-once 保证 doClose 恰好执行一次，无论经由 markDead 还是 close */
   private closeNativeOnce(): Promise<void> {
     if (!this.nativeClosePromise) {
-      this.nativeClosePromise = (async () => {
-        try {
-          await this.doClose()
-        } catch {
-          // best-effort
-        }
-      })()
+      this.nativeClosePromise = this.doClose().catch((error) => {
+        if (this.propagateCloseErrors()) throw error
+        console.error(`[turn-oriented-session] native close failed for ${this.sessionId}:`, error)
+      })
     }
     return this.nativeClosePromise
   }

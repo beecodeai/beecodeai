@@ -15,7 +15,7 @@ import {
   type IRuntimeSession,
   type RuntimeSessionOptions,
 } from '../interface'
-import { canResumeOpencodeSession, createOpencodeCompatibleSession } from '../opencode/shared'
+import { canResumeMimoSession, createMimoSession } from '../opencode/shared'
 
 const MIMO_CAPABILITIES: RuntimeCapabilities = {
   ...DEFAULT_RUNTIME_CAPABILITIES,
@@ -30,7 +30,7 @@ export class MimoRuntime implements IRuntime {
   readonly capabilities = MIMO_CAPABILITIES
 
   async canResume(runtimeSessionId: string, _workdir: string): Promise<boolean> {
-    return canResumeOpencodeSession(runtimeSessionId)
+    return canResumeMimoSession(runtimeSessionId)
   }
 
   async getVersion(): Promise<string | undefined> {
@@ -46,6 +46,6 @@ export class MimoRuntime implements IRuntime {
   }
 
   async createSession(options: RuntimeSessionOptions): Promise<IRuntimeSession> {
-    return createOpencodeCompatibleSession('mimo', options)
+    return createMimoSession(options)
   }
 }

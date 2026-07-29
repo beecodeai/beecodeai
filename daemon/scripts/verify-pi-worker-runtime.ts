@@ -11,8 +11,8 @@ assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 assert(
-  runtimeType === 'pi' || runtimeType === 'kimicode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi or kimicode',
+  runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, or opencode',
 )
 
 const providerEnv = Object.fromEntries(
@@ -22,6 +22,9 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
+if (runtimeType === 'opencode') {
+  providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
+}
 assert(
   providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
   'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required',
@@ -113,7 +116,7 @@ try {
   })
   await worker.activate()
 
-  const idlePids = await waitForPids(cgroupPath, runtimeType === 'pi' ? 2 : 1, 10_000)
+  const idlePids = await waitForPids(cgroupPath, runtimeType === 'kimicode' ? 1 : 2, 10_000)
   const promptResult = await worker.handle.prompt({
     text: 'Use the bash tool now to run exactly: sleep 10. Do not answer before running it.',
   })

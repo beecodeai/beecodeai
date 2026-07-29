@@ -10,8 +10,8 @@ const { mockCreateSession, mockCanResume, mockExecAsync } = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../src/runtime/opencode/shared', () => ({
-  createOpencodeCompatibleSession: mockCreateSession,
-  canResumeOpencodeSession: mockCanResume,
+  createMimoSession: mockCreateSession,
+  canResumeMimoSession: mockCanResume,
 }))
 
 vi.mock('node:child_process', () => ({
@@ -60,7 +60,7 @@ describe('MimoRuntime', () => {
     expect(proto.constructor.name).toBe('MimoRuntime')
   })
 
-  it('canResume 委托给 shared helper（不传 serveCommand）', async () => {
+  it('canResume 委托给 MiMo local helper', async () => {
     const rt = new MimoRuntime()
     mockCanResume.mockResolvedValue(true)
 
@@ -69,7 +69,7 @@ describe('MimoRuntime', () => {
     expect(mockCanResume).toHaveBeenCalledWith('daemon-sid')
   })
 
-  it('createSession 透传 serveCommand="mimo" 给 shared helper', async () => {
+  it('createSession 委托给 MiMo local helper', async () => {
     const rt = new MimoRuntime()
     const mockSession = {
       sessionId: 'test',
@@ -82,7 +82,7 @@ describe('MimoRuntime', () => {
     const opts = makeOptions()
     const result = await rt.createSession(opts)
     expect(result).toBe(mockSession)
-    expect(mockCreateSession).toHaveBeenCalledWith('mimo', opts)
+    expect(mockCreateSession).toHaveBeenCalledWith(opts)
   })
 
   describe('getVersion', () => {
