@@ -4,7 +4,38 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const DAEMON_ROOT = join(__dirname, '..')
+
+// 与 acceptance:test 一致，从本地受忽略的凭据文件加载；显式环境优先。
+const envAcceptancePath = join(DAEMON_ROOT, '.env.acceptance')
+if (existsSync(envAcceptancePath)) {
+  for (const line of readFileSync(envAcceptancePath, 'utf-8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eq = trimmed.indexOf('=')
+    if (eq < 0) continue
+    const key = trimmed.slice(0, eq).trim()
+    const value = trimmed.slice(eq + 1).trim()
+    if (!process.env[key]) process.env[key] = value
+  }
+}
+
+if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
+  process.env.OPENAI_BASE_URL =
+    process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
+  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
+}
+if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_BASE_URL =
+    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
+  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+}
 
 const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')

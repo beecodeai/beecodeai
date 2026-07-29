@@ -33,6 +33,8 @@ export interface ServerInstance {
   /** server 进程 PID（用于 attachPid 到 cgroup）；SDK 启动时可能为 undefined */
   pid?: number
   close(): void
+  /** 订阅 server 子进程退出；返回取消订阅函数。 */
+  onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
 }
 
 // ─── command → spawn/env 映射 ─────────────────────────────────────────
@@ -222,6 +224,12 @@ export async function createPerSessionServer(
                         /* already dead */
                       }
                     },
+                    onExit(listener) {
+                      const onServerExit = (code: number | null, signal: NodeJS.Signals | null) =>
+                        listener(code, signal)
+                      proc.once('exit', onServerExit)
+                      return () => proc.removeListener('exit', onServerExit)
+                    },
                   })
                 },
                 // attach 已失败 → catch 分支已 reject，这里不重复处理
@@ -400,6 +408,12 @@ export async function createPerSessionServer(
                   } catch {
                     /* already dead */
                   }
+                },
+                onExit(listener) {
+                  const onServerExit = (code: number | null, signal: NodeJS.Signals | null) =>
+                    listener(code, signal)
+                  proc.once('exit', onServerExit)
+                  return () => proc.removeListener('exit', onServerExit)
                 },
               })
             },

@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
-import { unlinkSync } from 'node:fs'
+import { rmSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
 import { buildRuntimeEnv } from '../../services/runtime-env'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
@@ -69,6 +71,9 @@ export async function createRuntimeWorkerSession(
       // 统一在 scope cleanup 清理 Worker writer-lease（覆盖正常 /close、SIGKILL、abort）。
       // 非 ENOENT 失败 throw → cleanupScope 聚合 → shutdown/registry.close 向上暴露。
       cleanStaleLease(messageStorePath, sessionId)
+      // Worker 被 SIGKILL 时无法自行删除 session 私有临时文件。Daemon 不创建/读取
+      // OpenCode config，但作为受管进程 supervisor 必须回收这个确定性的 scratch path。
+      cleanRuntimeWorkerArtifacts(runtimeType, sessionId)
     },
     onUnexpectedExit: (error) => {
       options.registry.failWorkerSession(options.sessionId, error)
@@ -237,6 +242,15 @@ export function cleanStaleLease(messageStorePath: string, sessionId: string): vo
       )
     }
   }
+}
+
+/** 回收 Worker 无法自行清理的 session 私有 scratch artifacts。 */
+function cleanRuntimeWorkerArtifacts(runtimeType: string, sessionId: string): void {
+  if (runtimeType !== 'opencode') return
+  rmSync(join(getBeecodeaiDir(), 'opencode-v2-configs', sessionId), {
+    recursive: true,
+    force: true,
+  })
 }
 
 function workerEntryPath(): string {

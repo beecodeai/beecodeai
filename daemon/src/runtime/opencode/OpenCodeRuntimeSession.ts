@@ -26,7 +26,10 @@ export interface OpenCodeSessionInit {
   /** V2 config 目录路径（close 时清理） */
   v2ConfigDir?: string
   /** server 实例（close 时清理） */
-  serverInstance?: { close(): void } | null
+  serverInstance?: {
+    close(): void
+    onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
+  } | null
 }
 
 export class OpenCodeRuntimeSession extends TurnOrientedSession {
@@ -40,11 +43,14 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   }
   private readonly client: OpencodeClient
   private readonly v2ConfigDir?: string
-  private readonly serverInstance?: { close(): void } | null
+  private readonly serverInstance?: OpenCodeSessionInit['serverInstance']
 
   private sseStream: AsyncGenerator<unknown> | null = null
   private sseAborter: AbortController | null = null
   private readonly ssePump: Promise<void>
+  private removeServerExitListener: (() => void) | null = null
+  /** server 已意外退出时，SSE transport 可能永不收束，不能阻塞 scratch cleanup。 */
+  private serverExitedUnexpectedly = false
 
   constructor(init: OpenCodeSessionInit) {
     super()
@@ -54,6 +60,11 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     this.client = init.client
     this.v2ConfigDir = init.v2ConfigDir
     this.serverInstance = init.serverInstance
+
+    this.removeServerExitListener =
+      this.serverInstance?.onExit?.((code, signal) => {
+        this.handleUnexpectedServerExit(code, signal)
+      }) ?? null
 
     // 启动持久 SSE pump（不 await，后台运行）
     this.sseAborter = new AbortController()
@@ -118,6 +129,9 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
   protected async doClose(): Promise<void> {
     const errors: unknown[] = []
+    // Normal close sends SIGTERM below. Unsubscribe first so it cannot be misclassified as a fatal exit.
+    this.removeServerExitListener?.()
+    this.removeServerExitListener = null
     // The SSE is persistent while idle, so abort it before closing the server
     // breaker and wait for the pump before WorkerSession can write terminal.
     this.sseAborter?.abort()
@@ -131,10 +145,12 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       }
     }
 
-    try {
-      await this.waitForSSEPump()
-    } catch (error) {
-      errors.push(error)
+    if (!this.serverExitedUnexpectedly) {
+      try {
+        await this.waitForSSEPump()
+      } catch (error) {
+        errors.push(error)
+      }
     }
     this.sseStream = null
 
@@ -162,6 +178,19 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     } finally {
       if (timer) clearTimeout(timer)
     }
+  }
+
+  private handleUnexpectedServerExit(code: number | null, signal: NodeJS.Signals | null): void {
+    if (this.status === 'closing' || this.status === 'dead') return
+    const detail = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
+    const error = new Error(`OpenCode server exited unexpectedly (${detail})`)
+    this.serverExitedUnexpectedly = true
+    this.pushOutput({
+      raw: { error: error.message, code, signal },
+      normalized: [toSDKMessage({ type: 'result', status: 'error', text: error.message } as never)],
+      rawContentType: 'error',
+    })
+    this.markDead(error)
   }
 
   // ─── SSE 泵（后台持久）────────────────────────────────────────
