@@ -8,6 +8,7 @@ const {
   mockGetTask,
   mockGetAgent,
   mockGetRepo,
+  mockGetSession,
   mockCreateSession,
   mockBroadcastSessionCreated,
   mockCollectTaskCredentialIds,
@@ -19,6 +20,7 @@ const {
   mockGetTask: vi.fn(),
   mockGetAgent: vi.fn(),
   mockGetRepo: vi.fn(),
+  mockGetSession: vi.fn(),
   mockCreateSession: vi.fn(),
   mockBroadcastSessionCreated: vi.fn(),
   mockCollectTaskCredentialIds: vi.fn(() => []),
@@ -32,7 +34,7 @@ vi.mock('../../src/db/sessions', () => ({
   listSessions: mockListSessions,
   createSession: mockCreateSession,
   claimUnfinishedSession: mockClaimUnfinishedSession,
-  getSession: vi.fn((_db, id) => makeSessionRow({ id })),
+  getSession: mockGetSession,
   updateSessionWorkdir: vi.fn(),
 }))
 vi.mock('../../src/db/database', () => ({
@@ -64,7 +66,10 @@ vi.mock('../../src/services/workdir', () => ({
   resolveSubdir: vi.fn((root) => root),
 }))
 
-import { openAgentSessionSlot } from '../../src/services/agent-session-starter'
+import {
+  openAgentSessionSlot,
+  prepareAndStartAgent,
+} from '../../src/services/agent-session-starter'
 import type { SessionRegistry } from '../../src/session/registry'
 import { SessionRegistry as SessionRegistryImpl } from '../../src/session/registry'
 
@@ -105,6 +110,7 @@ describe('openAgentSessionSlot', () => {
     mockGetTask.mockReset()
     mockGetAgent.mockReset()
     mockGetRepo.mockReset()
+    mockGetSession.mockReset()
     mockCreateSession.mockReset()
     mockClaimUnfinishedSession.mockReset()
     mockBroadcastSessionCreated.mockReset()
@@ -135,6 +141,7 @@ describe('openAgentSessionSlot', () => {
       branch: 'main',
       subdirectory: null,
     })
+    mockGetSession.mockImplementation((_db, id) => makeSessionRow({ id }))
     mockCreateSession.mockReturnValue(makeSessionRow({ id: 'new-s1' }))
     mockClaimUnfinishedSession.mockImplementation((db, data) => ({
       session: mockCreateSession(db, data),
@@ -160,6 +167,24 @@ describe('openAgentSessionSlot', () => {
 
     expect(result.sessionId).toBe('s-active')
     expect(ensureOpen).not.toHaveBeenCalled()
+  })
+
+  it('does not open runtime after the session ends during preparation', async () => {
+    const openRuntime = vi.fn().mockResolvedValue(undefined)
+    mockGetSession.mockReturnValue(makeSessionRow({ ended_at: Date.now() }))
+
+    await prepareAndStartAgent(
+      reg,
+      'stopped-session',
+      '/tmp/test-workdir',
+      '/tmp/test-workdir',
+      { ...mockGetRepo(), repo_type: 'test' },
+      AGENT_ID,
+      TASK_ID,
+      openRuntime,
+    )
+
+    expect(openRuntime).not.toHaveBeenCalled()
   })
 
   it('DB active session without registry entry → calls ensureOpen to recover', async () => {
