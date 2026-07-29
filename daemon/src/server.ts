@@ -172,7 +172,7 @@ export class AgentServer {
       getRuntimeManager().registerManaged('opencode', getOpenCodeVersion)
       console.log('[server] Registered managed OpenCode runtime metadata')
     } catch (e) {
-      console.warn('[server] Failed to register OpenCodeRuntime:', e)
+      console.warn('[server] Failed to register managed OpenCode runtime metadata:', e)
     }
     try {
       getRuntimeManager().register(new CodeBuddyRuntime())

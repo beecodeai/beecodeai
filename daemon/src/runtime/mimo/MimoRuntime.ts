@@ -1,11 +1,11 @@
 /**
  * MimoRuntime — IRuntime 的 MiMo Code 实现
  *
- * 薄壳：核心逻辑委托给 shared.ts，与 OpenCodeRuntime 共享同一个 helper。
- * serveCommand='mimo' 确保 opencode-server.ts 用 mimo serve 启动 server。
+ * 薄壳：核心逻辑委托给 MiMo 专用的 V1 local helper。
+ * helper 固定用 `mimo serve` 启动 per-session server。
  *
  * 用户视角：独立 Runtime（runtime_type='mimocode'），与 OpenCode 无关。
- * 代码视角：通过组合复用 OpenCode 协议族共享逻辑。
+ * 代码视角：保留独立的 V1 bridge，不参与 OpenCode V2 Worker 路由。
  */
 
 import type { RuntimeCapabilities } from '../../resources/interface'

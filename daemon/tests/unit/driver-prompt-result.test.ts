@@ -116,9 +116,9 @@ describe('startPromptDriver (production)', () => {
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
-  it('failed → no commit, markSessionFailed called', async () => {
+  it('failed Worker prompt admission → no commit, no turn-running, markSessionFailed called', async () => {
     const registry = makeMockRegistry()
-    session.prompt.mockResolvedValue({ disposition: 'failed', reason: 'native crash' })
+    session.prompt.mockResolvedValue({ disposition: 'failed', reason: '401 unauthorized' })
     const handle = startPromptDriver(makeEventStream('hello'), session, 's1', registry as any)
     await handle.done
 
@@ -126,7 +126,7 @@ describe('startPromptDriver (production)', () => {
     expect(registry.markTurnRunning).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).toHaveBeenCalledWith(
       's1',
-      expect.stringContaining('native crash'),
+      expect.stringContaining('401 unauthorized'),
     )
   })
 
