@@ -47,7 +47,7 @@ mkdirSync(workdir, { recursive: true })
 
 const [
   { ResourceGuard },
-  { createPiWorkerRuntimeSession, setRuntimeWorkerDaemonBaseUrl },
+  { createRuntimeWorkerSession, setRuntimeWorkerDaemonBaseUrl },
   { runtimeWorkerRegistry },
   { SessionMessageReader },
   { SessionRegistry },
@@ -127,7 +127,7 @@ console.error(`cgroup fallback: ${fallbackReason}`)
 
 try {
   // 2. 新 Worker 路径 resume 同一 runtimeSessionId。
-  const worker = await createPiWorkerRuntimeSession({
+  const worker = await createRuntimeWorkerSession({
     registry,
     scope,
     sessionId,

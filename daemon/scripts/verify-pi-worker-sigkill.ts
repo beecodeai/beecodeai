@@ -93,7 +93,7 @@ process.env.BEECODEAI_DIR = tempRoot
 
 const [
   { ResourceGuard },
-  { createPiWorkerRuntimeSession, setRuntimeWorkerDaemonBaseUrl },
+  { createRuntimeWorkerSession, setRuntimeWorkerDaemonBaseUrl },
   { runtimeWorkerRegistry },
   { SessionMessageReader },
   { SessionRegistry },
@@ -309,7 +309,7 @@ async function scenarioStartSigkill(): Promise<void> {
 
   try {
     // 不 await factory — 保持 /start 进行中
-    const factoryPromise = createPiWorkerRuntimeSession({
+    const factoryPromise = createRuntimeWorkerSession({
       registry,
       scope,
       sessionId,
@@ -357,7 +357,7 @@ async function scenarioStartSigkill(): Promise<void> {
     ])
     assert(
       factoryOutcome === 'rejected',
-      `createPiWorkerRuntimeSession should reject when worker SIGKILLed during /start, got: ${factoryOutcome}`,
+      `createRuntimeWorkerSession should reject when worker SIGKILLed during /start, got: ${factoryOutcome}`,
     )
     console.log('  ✓ factory rejected as expected')
 
@@ -387,7 +387,7 @@ async function scenarioRunningSigkill(): Promise<void> {
   registry.attachTurnQueue(sessionId, [])
 
   try {
-    const worker = await createPiWorkerRuntimeSession({
+    const worker = await createRuntimeWorkerSession({
       registry,
       scope,
       sessionId,
@@ -469,7 +469,7 @@ async function scenarioClosingSigkill(): Promise<void> {
   registry.attachTurnQueue(sessionId, [])
 
   try {
-    const worker = await createPiWorkerRuntimeSession({
+    const worker = await createRuntimeWorkerSession({
       registry,
       scope,
       sessionId,

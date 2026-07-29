@@ -31,7 +31,7 @@ mkdirSync(workdir, { recursive: true })
 
 const [
   { ResourceGuard },
-  { createPiWorkerRuntimeSession, setRuntimeWorkerDaemonBaseUrl },
+  { createRuntimeWorkerSession, setRuntimeWorkerDaemonBaseUrl },
   { runtimeWorkerRegistry },
   { SessionMessageReader },
   { SessionRegistry },
@@ -84,7 +84,7 @@ const cgroupPath = join(cgroupRoot, `session-${safeSessionId(sessionId)}`)
 
 let messageStorePath: string | undefined
 try {
-  const worker = await createPiWorkerRuntimeSession({
+  const worker = await createRuntimeWorkerSession({
     registry,
     scope,
     sessionId,
