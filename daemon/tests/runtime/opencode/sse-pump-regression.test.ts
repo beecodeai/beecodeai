@@ -11,6 +11,9 @@
  * 2025-07-13: 新增 SSE parse 失败存储 + abort 在途事件不丢的回归测试。
  */
 
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   IRuntimeSession,
@@ -424,5 +427,29 @@ describe('OpenCode V2 close barrier', () => {
       timeout: 1000,
     })
     await expect(session.close()).rejects.toThrow('server close failed')
+  })
+
+  it('settles an SSE fatal close without waiting for its own pump and cleans server/config', async () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'opencode-sse-fatal-'))
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    mockClient.v2.session.events.mockRejectedValueOnce(new Error('SSE disconnected'))
+    const serverInstance = { close: vi.fn() }
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'sse-fatal-close-sid',
+      opencodeSessionId: 'ses-sse-fatal-close',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+      v2ConfigDir: configDir,
+      serverInstance,
+    })
+
+    try {
+      await vi.waitFor(() => expect(serverInstance.close).toHaveBeenCalled(), { timeout: 1_000 })
+      await vi.waitFor(() => expect(existsSync(configDir)).toBe(false), { timeout: 200 })
+      await expect(session.close()).resolves.toBeUndefined()
+    } finally {
+      rmSync(configDir, { recursive: true, force: true })
+    }
   })
 })
