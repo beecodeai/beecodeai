@@ -102,8 +102,9 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
     try {
       await transport.initialize()
       if (scanGeneration.current !== generation) return
-      if (!(await transport.isEnabled())) {
-        if (scanGeneration.current !== generation) return
+      const enabled = await transport.isEnabled()
+      if (scanGeneration.current !== generation) return
+      if (!enabled) {
         scanPhase.current = 'idle'
         setConnection('idle')
         setMessage('请先打开蓝牙以查找附近设备。')
@@ -111,13 +112,12 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         setIsScanning(false)
         return
       }
-      if (scanGeneration.current !== generation) return
-      if (
-        requiresLegacyLocation() &&
-        transport.isLocationEnabled &&
-        !(await transport.isLocationEnabled())
-      ) {
+      let locationEnabled = true
+      if (requiresLegacyLocation() && transport.isLocationEnabled) {
+        locationEnabled = await transport.isLocationEnabled()
         if (scanGeneration.current !== generation) return
+      }
+      if (!locationEnabled) {
         scanPhase.current = 'idle'
         setConnection('idle')
         setMessage('请打开位置信息以查找附近设备。')

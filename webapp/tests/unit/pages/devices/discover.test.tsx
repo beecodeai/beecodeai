@@ -383,6 +383,60 @@ describe('DeviceDiscover', () => {
     expect(transport.scan).not.toHaveBeenCalled()
   })
 
+  it('retires a deferred legacy location success when the app becomes hidden', async () => {
+    const originalUserAgent = navigator.userAgent
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android 10' })
+    renderDiscover()
+    let resolveLocation: ((value: boolean) => void) | undefined
+    ;(
+      transport as BleTransport & { isLocationEnabled?: () => Promise<boolean> }
+    ).isLocationEnabled = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveLocation = resolve
+        }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    resolveLocation?.(true)
+    await act(async () => undefined)
+
+    expect(transport.stopScan).not.toHaveBeenCalled()
+    expect(transport.scan).not.toHaveBeenCalled()
+    expect(useProvisioningStore.getState().connection).toBe('idle')
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUserAgent })
+  })
+
+  it('retires a deferred legacy location failure when the user returns', async () => {
+    const originalUserAgent = navigator.userAgent
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android 10' })
+    renderDiscover()
+    let resolveLocation: ((value: boolean) => void) | undefined
+    ;(
+      transport as BleTransport & { isLocationEnabled?: () => Promise<boolean> }
+    ).isLocationEnabled = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveLocation = resolve
+        }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+    resolveLocation?.(false)
+    await act(async () => undefined)
+
+    expect(transport.stopScan).not.toHaveBeenCalled()
+    expect(transport.scan).not.toHaveBeenCalled()
+    expect(screen.queryByText('请打开位置信息以查找附近设备。')).not.toBeInTheDocument()
+    expect(useProvisioningStore.getState().connection).toBe('idle')
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUserAgent })
+  })
+
   it('does not mix results from a prior scan into a new scan', async () => {
     renderDiscover()
     fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
