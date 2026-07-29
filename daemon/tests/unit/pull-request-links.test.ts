@@ -38,6 +38,8 @@ describe('pull request link resolution', () => {
 
 https://github.com/acme/mobile/pull/129
 
+<https://github.com/acme/mobile/pull/131>
+
 \`[not a link](https://github.com/acme/mobile/pull/130)\`
 
 [GitLab](https://gitlab.example.test/group/api/-/merge_requests/42)
