@@ -18,7 +18,7 @@ import {
 } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { createRepo, getRepo } from '../db/repos'
-import { closeSession, listSessions } from '../db/sessions'
+import { listSessions } from '../db/sessions'
 import { closeTask, createTask } from '../db/tasks'
 import { errorMessage } from '../error-utils'
 import type { RpcHandler } from '../rpc'
@@ -34,6 +34,7 @@ import {
 } from '../schemas/wire-inbound/agent'
 import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
 import { sessionFailedEmitter } from '../services/session-failure'
+import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import type { SequencedEvent } from '../session/buffer'
 import { handleCommentCreate } from './comment'
 import { registerTaskEventListener, unregisterTaskEventListener } from './ws-stream'
@@ -360,10 +361,7 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
     }
     try {
       if (sessionId) {
-        await ctx.registry.close(sessionId).catch(() => {
-          /* best-effort */
-        })
-        closeSession(db, sessionId)
+        await getTaskSessionCoordinator(ctx.registry).stopSession(sessionId, 'close')
       }
     } catch {
       /* best-effort */

@@ -73,7 +73,7 @@ export function markSessionFailed(sessionId: string, errorMessage: string): void
             created_at: Date.now(),
             content: `❌ Agent session 启动失败 (Agent: ${session.agent_id}, Provider: ${providerId})：${errorMessage}`,
           },
-          { skipReopen: true },
+          { wakeAgents: false },
         ).catch(() => {
           // best-effort, 不阻塞 session 清理
         })

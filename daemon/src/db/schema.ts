@@ -5,6 +5,7 @@
  * 时间戳存储为 integer epoch ms，不使用 drizzle 的 Date 转换。
  * JSON 数组字段（agentIds 等）存储为 JSON 字符串，手动 parse/stringify。
  */
+import { sql } from 'drizzle-orm'
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 export const agents = sqliteTable('agents', {
@@ -190,6 +191,9 @@ export const sessions = sqliteTable(
     index('idx_sessions_task_id').on(table.taskId),
     index('idx_sessions_agent_id').on(table.agentId),
     index('idx_sessions_ended_at').on(table.endedAt),
+    uniqueIndex('idx_sessions_active_unique')
+      .on(table.taskId, table.agentId)
+      .where(sql`${table.endedAt} IS NULL`),
   ],
 )
 

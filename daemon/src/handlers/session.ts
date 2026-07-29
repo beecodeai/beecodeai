@@ -15,13 +15,7 @@
 import { existsSync } from 'node:fs'
 import { parseInbound } from '../api-helpers'
 import { getDatabase } from '../db/database'
-import {
-  abandonSession,
-  closeSession,
-  getSession,
-  listSessions,
-  updateEndedReason,
-} from '../db/sessions'
+import { getSession, listSessions } from '../db/sessions'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import {
@@ -40,7 +34,7 @@ import {
   SessionMessagesEnvelopeSchema,
 } from '../schemas/wire-outbound/sessions'
 import { deriveSessionStatus, toSessionRowOut } from '../services/session-status'
-import { broadcastSessionUpdated } from './broadcast'
+import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { getGitInfo } from './git-status'
 
 // ============================================================================
@@ -172,30 +166,11 @@ export const handleSessionClose: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('SessionNotFound', 'Session 不存在')
   }
 
-  // 关闭 SDK session（如果未结束）
-  if (session.ended_at === null) {
-    try {
-      await ctx.registry.close(params.id, { closeCause: 'manual' })
-    } catch (err) {
-      console.debug('[session/close] registry.close 失败（session 可能已关闭）:', err)
-    }
-  }
-
-  // 关闭数据库记录（设置 ended_at）
-  const updated = closeSession(db, params.id)
+  const updated = await getTaskSessionCoordinator(ctx.registry).stopSession(params.id, 'close')
   if (!updated) {
     throw new RpcError('SessionUpdateFailed', '更新 Session 状态失败')
   }
-  // 仅在尚未设置原因时写 ended_reason='closed'（不覆盖已有的 'abandoned' 等值）
-  if (session.ended_reason === null) {
-    updateEndedReason(db, params.id, 'closed')
-  }
-  // 重新读取以获得 ended_reason
-  const fresh = getSession(db, params.id)!
-
-  const sessionOut = toSessionRowOut(ctx.registry, fresh)
-  broadcastSessionUpdated(sessionOut)
-  return sessionOut
+  return toSessionRowOut(ctx.registry, updated)
 }
 
 // ============================================================================
@@ -212,24 +187,12 @@ export const handleSessionAbandon: RpcHandler = async (ctx, rawParams) => {
     throw new RpcError('SessionNotFound', 'Session 不存在')
   }
 
-  // 关闭 SDK session（如果未结束）
-  if (session.ended_at === null) {
-    try {
-      await ctx.registry.close(params.id, { closeCause: 'manual' })
-    } catch (err) {
-      console.debug('[session/abandon] registry.close 失败（session 可能已关闭）:', err)
-    }
-  }
-
-  // 废弃：设 ended_at（如未设）+ ended_reason='abandoned'
-  const updated = abandonSession(db, params.id)
+  const updated = await getTaskSessionCoordinator(ctx.registry).stopSession(params.id, 'abandon')
   if (!updated) {
     throw new RpcError('SessionUpdateFailed', '更新 Session 状态失败')
   }
 
-  const sessionOut = toSessionRowOut(ctx.registry, updated)
-  broadcastSessionUpdated(sessionOut)
-  return sessionOut
+  return toSessionRowOut(ctx.registry, updated)
 }
 
 // ============================================================================

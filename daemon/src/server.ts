@@ -16,7 +16,7 @@ import { WebSocketServer } from 'ws'
 import { buildApp } from './app-builder'
 import { getAgent } from './db/agents'
 import { closeDatabase, getDatabase } from './db/database'
-import { closeSession, getSession, listUnfinishedSessions, updateEndedReason } from './db/sessions'
+import { closeSession, getSession, updateEndedReason } from './db/sessions'
 import {
   getCpuSustainedWindowMs,
   getDaemonCpuQuotaPercent,
@@ -62,9 +62,9 @@ import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
 import { setRuntimeWorkerDaemonBaseUrl } from './runtime/worker/pi-worker-runtime'
 import { renderGuardWrappers, WRAPPERS_DIR } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
-import { ensureSessionOpen } from './services/session-lifecycle'
 import { toSessionRowOut } from './services/session-status'
 import { startTaskDataCleaner, stopTaskDataCleaner } from './services/task-data-cleaner'
+import { getTaskSessionCoordinator } from './services/task-session-coordinator'
 import type { SessionRegistry } from './session/registry'
 import { initRegistry } from './session/registry-instance'
 
@@ -309,50 +309,9 @@ export class AgentServer {
     this.startResourceMonitor()
   }
 
-  /**
-   * 恢复 DB 中未结束的 session（ended_at IS NULL）。
-   *
-   * 按 (agent_id, task_id) 分组，每组只恢复最新的 session（created_at 最大）。
-   * 旧 session 不恢复（它们可能已过时）。
-   * 恢复失败只记录日志，不修改 DB。
-   */
+  /** Restore only unfinished sessions that still belong to an open task membership. */
   private async restoreUnfinishedSessions(): Promise<void> {
-    const db = getDatabase()
-    const sessions = listUnfinishedSessions(db)
-    if (sessions.length === 0) return
-
-    // 按 (agent_id, task_id) 分组，每组取最新
-    const groups = new Map<string, typeof sessions>()
-    for (const s of sessions) {
-      const key = `${s.agent_id}:${s.task_id}`
-      const group = groups.get(key)
-      if (!group) {
-        groups.set(key, [s])
-      } else {
-        // 已按 created_at DESC 排序，第一个就是最新的
-        // 但保险起见还是比较一下
-        if (s.created_at > group[0].created_at) {
-          group.unshift(s)
-        } else {
-          group.push(s)
-        }
-      }
-    }
-
-    const toRestore = [...groups.values()].map((g) => g[0])
-    console.log(`[startup] Restoring ${toRestore.length} unfinished session(s)`)
-
-    for (const session of toRestore) {
-      try {
-        await ensureSessionOpen(this.registry, session.id)
-        console.log(`[startup] Restored session ${session.id}`)
-      } catch (e) {
-        const errMsg = e instanceof Error ? e.message : String(e)
-        console.error(`[startup] Failed to restore session ${session.id}: ${errMsg}`)
-        // ensureSessionOpen 内部已调用 markSessionFailed（设置 ended_at + 清理 entry + 写 system comment）。
-        // 这里只需记录日志，不再重复处理。
-      }
-    }
+    await getTaskSessionCoordinator(this.registry).restoreUnfinishedSessions()
   }
 
   /** 停止服务器 */
@@ -540,7 +499,7 @@ export class AgentServer {
             created_at: Date.now(),
             content: msg,
           },
-          { skipReopen: true },
+          { wakeAgents: false },
         ).catch(() => {
           /* best-effort */
         })
@@ -599,7 +558,7 @@ export class AgentServer {
           created_at: Date.now(),
           content,
         },
-        { skipReopen: true },
+        { wakeAgents: false },
       ).catch(() => {
         /* best-effort */
       })

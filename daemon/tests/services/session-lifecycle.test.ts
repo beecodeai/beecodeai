@@ -149,7 +149,7 @@ describe('markSessionFailed', () => {
     expect(callArg.content).toMatch(
       /^❌ Agent session 启动失败 \(Agent: a1, Provider: provider-xyz\)：/,
     )
-    expect(callOpts).toEqual({ skipReopen: true })
+    expect(callOpts).toEqual({ wakeAgents: false })
   })
 
   it('Agent 查不到时 Provider 回退为 unknown', async () => {

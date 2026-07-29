@@ -2,19 +2,17 @@
  * SessionService — Agent 启动编排与 Session 管理
  *
  * 编排 Agent 的完整启动流程：准备 workdir → 写 system comment → 启动 → 失败处理。
- * 提供 ensureAgentSessionsStarted 供 RPC handler 和 recurring-task 共用。
+ * 保留单个既有 session 的 workdir prepare 辅助流程。
  *
  * 支持两种 Repo 类型：
  * - git: clone + init.sh 后启动 Agent
  * - local_path: 直接使用配置的固定路径，跳过 clone/init.sh
  */
 
-import type { DrizzleDb } from '../db/database'
 import type { RepoRow } from '../db/repos'
-import { broadcastSessionCreated } from '../handlers/broadcast'
 import type { SessionRegistry } from '../session/registry'
-import { ensureAgentSessionStarted, prepareAndStartAgent } from './agent-session-starter'
-import { ensureSessionOpen } from './session-lifecycle'
+import { prepareAndStartAgent } from './agent-session-starter'
+import { openSessionRuntime } from './session-lifecycle'
 
 /** prepare 阶段错误上报回调：高层模块负责写 system comment，低层不感知 */
 type PrepareErrorReporter = (taskId: string, errors: string[]) => Promise<void>
@@ -56,7 +54,7 @@ export async function startAgentAsync(
     repo,
     agentId,
     taskId,
-    ensureSessionOpen,
+    openSessionRuntime,
   )
 
   // 写 system comment（如果有错误 + 回调，失败不阻塞）
@@ -66,31 +64,5 @@ export async function startAgentAsync(
     } catch (e) {
       console.error(`[session-service] Failed to write system comment:`, e)
     }
-  }
-}
-
-/**
- * 确保 agent 列表中每个 agent 都有活跃 session 并已启动。
- *
- * 供 handleTaskReopen、handleTaskUpdateAgents、handleCommentCreate 共用。
- * 逻辑：遍历 agentIds → 查找/创建 session → 注册 placeholder → 广播 → 异步启动。
- */
-export async function ensureAgentSessionsStarted(
-  registry: SessionRegistry,
-  db: DrizzleDb,
-  taskId: string,
-  agentIds: string[],
-  opts?: { onPrepareErrors?: PrepareErrorReporter },
-): Promise<void> {
-  for (const agentId of agentIds) {
-    await ensureAgentSessionStarted(
-      registry,
-      db,
-      taskId,
-      agentId,
-      ensureSessionOpen,
-      broadcastSessionCreated,
-      { onPrepareErrors: opts?.onPrepareErrors },
-    )
   }
 }

@@ -88,7 +88,7 @@ vi.mock('../../src/services/session-status', () => ({
 }))
 
 import { RuntimeWorkerResumeInvalidError } from '../../src/runtime/worker/pi-worker-runtime'
-import { ensureSessionOpen } from '../../src/services/session-lifecycle'
+import { openSessionRuntime } from '../../src/services/session-lifecycle'
 import { SessionRegistry } from '../../src/session/registry'
 
 describe('Pi Worker resume replacement', () => {
@@ -113,7 +113,7 @@ describe('Pi Worker resume replacement', () => {
         activeRegistry.get(sessionId)!.status = 'idle'
       })
 
-    await ensureSessionOpen(registry, 'old')
+    await openSessionRuntime(registry, 'old')
 
     expect(mocks.abandonSession).toHaveBeenCalledWith(expect.anything(), 'old')
     expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
@@ -150,7 +150,7 @@ describe('Pi Worker resume replacement', () => {
         activeRegistry.get(sessionId)!.status = 'idle'
       })
 
-    await ensureSessionOpen(registry, 'old')
+    await openSessionRuntime(registry, 'old')
 
     const replacementId = mocks.createSession.mock.calls[0][1].id as string
     expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
@@ -181,7 +181,7 @@ describe('Pi Worker resume replacement', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     mocks.createRuntimeSession.mockRejectedValue(new Error('401 unauthorized provider'))
 
-    await expect(ensureSessionOpen(registry, 'old')).rejects.toThrow('401 unauthorized provider')
+    await expect(openSessionRuntime(registry, 'old')).rejects.toThrow('401 unauthorized provider')
 
     expect(mocks.abandonSession).not.toHaveBeenCalled()
     expect(mocks.createSession).not.toHaveBeenCalled()

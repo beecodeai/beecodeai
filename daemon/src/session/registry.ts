@@ -103,7 +103,7 @@ export class SessionRegistry {
    * 在 preparing/opening entry 上创建并挂载 turnQueue（唯一入口）。
    *
    * 必须紧跟 doOpen 的 listTaskEvents 同步调用：让 turnQueue 在 async 的 SDK 构建
-   * 之前就绑定到 entry，pushEventToActiveSessions 才能立即 enqueue，消除"事件落在
+   * 之前就绑定到 entry，Coordinator 才能立即 enqueue，消除"事件落在
    * listTaskEvents 快照点与 turnQueue 挂载点之间"的丢事件窗口。
    *
    * 防御（结构上保证 turnQueue 只创建一次、只挂载一次）：

@@ -1,7 +1,7 @@
 /**
  * Session 生命周期管理
  *
- * 提供 ensureSessionOpen 原语：确保 DB session 对应的 SDK session 正在运行。
+ * 提供 openSessionRuntime 原语：打开指定 DB session 对应的 SDK runtime。
  * 同时导出 markSessionFailed 和 computeSdkResume。
  */
 
@@ -52,7 +52,7 @@ import { ensureTaskSubvolume } from './task-subvolume'
  * 逻辑：registry 幂等检查 → DB 查询 → reopen（已关闭）/ open（正常）。
  * SDK spawn 失败是异步的，失败清理由 registry 的 onSessionDead 回调处理。
  */
-export async function ensureSessionOpen(
+export async function openSessionRuntime(
   registry: SessionRegistry,
   sessionId: string,
 ): Promise<void> {
@@ -275,7 +275,7 @@ async function doOpen(
 
   // ★ 早挂 turnQueue（紧跟 listTaskEvents 的同步原子段）：让 turnQueue 在后续 async
   //   SDK 构建（runtime.createSession）之前就绑定到 entry，
-  //   pushEventToActiveSessions 才能立即 enqueue，消除 opening 丢事件窗口。
+  //   Coordinator 才能立即 enqueue，消除 opening 丢事件窗口。
   const turnQueue = registry.attachTurnQueue(sessionId, initialEvents)
 
   // Runtime 路由 + resume 判断

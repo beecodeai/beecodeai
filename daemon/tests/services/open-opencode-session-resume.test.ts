@@ -174,7 +174,7 @@ vi.mock('../../src/handlers/broadcast.js', () => ({
 
 // ─── SUT ─────────────────────────────────────────────────────────────
 
-import { ensureSessionOpen } from '../../src/services/session-lifecycle'
+import { openSessionRuntime } from '../../src/services/session-lifecycle'
 import type { SessionRegistry } from '../../src/session/registry'
 import { SessionRegistry as SessionRegistryImpl } from '../../src/session/registry'
 
@@ -230,7 +230,7 @@ describe('openOpenCodeSession: canResume 信号驱动 runtimeSessionId 和持久
     mockGetSession.mockReturnValue(makeDbSession({ runtime_session_id: 'ses_old_456' }))
 
     const reg = registry()
-    await ensureSessionOpen(reg, 's-opencode')
+    await openSessionRuntime(reg, 's-opencode')
 
     // createSession 被调用，带 runtimeSessionId
     expect(mockRuntimeCreateSession).toHaveBeenCalledTimes(1)
@@ -250,7 +250,7 @@ describe('openOpenCodeSession: canResume 信号驱动 runtimeSessionId 和持久
     mockGetSession.mockReturnValue(makeDbSession({ runtime_session_id: 'ses_stale_789' }))
 
     const reg = registry()
-    await ensureSessionOpen(reg, 's-opencode')
+    await openSessionRuntime(reg, 's-opencode')
 
     // createSession 被调用，runtimeSessionId 为 undefined（走新建路径）
     expect(mockRuntimeCreateSession).toHaveBeenCalledTimes(1)

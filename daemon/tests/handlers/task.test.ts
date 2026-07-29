@@ -4,6 +4,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskRow } from '../../src/db/tasks'
 
+const sessionCoordinator = vi.hoisted(() => ({
+  onTaskEventsCommitted: vi.fn().mockResolvedValue(undefined),
+  reconcileTaskMembership: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('../../src/db/tasks.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/db/tasks.js')>()
   return {
@@ -114,6 +119,11 @@ vi.mock('../../src/services/session-status.js', () => ({
   })),
 }))
 
+vi.mock('../../src/services/task-session-coordinator.js', () => ({
+  getTaskSessionCoordinator: vi.fn(() => sessionCoordinator),
+  coordinateCommittedTaskEvents: vi.fn().mockResolvedValue(undefined),
+}))
+
 // Mock session-service 的 ensureAgentSessionsStarted
 const { mockEnsureAgentSessionsStarted } = vi.hoisted(() => ({
   mockEnsureAgentSessionsStarted: vi.fn().mockResolvedValue(undefined),
@@ -149,16 +159,10 @@ vi.mock('../../src/services/recurring-rule.js', () => ({
 
 import { getAgent } from '../../src/db/agents'
 import { getRepo } from '../../src/db/repos'
-import {
-  closeSession,
-  closeSessionIfNull,
-  listSessions,
-  listUnfinishedSessions,
-} from '../../src/db/sessions'
+import { closeSessionIfNull, listSessions, listUnfinishedSessions } from '../../src/db/sessions'
 import { getStage } from '../../src/db/stages'
 import { createTask, getTask, listTasks, updateTask } from '../../src/db/tasks'
 import {
-  broadcastSessionUpdated,
   broadcastTaskCreated,
   broadcastTaskEvent,
   broadcastTaskUpdated,
@@ -874,11 +878,9 @@ describe('handleTaskClose', () => {
       author_task_id: 'test-task-1',
       author_type: 'agent',
     })
-    // 并行调用 registry.close 关闭 session
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'task_lifecycle' })
-    // 兜底：closeSessionIfNull 被调用，但 onSessionClosed 已设置 ended_at，返回 undefined
-    expect(closeSessionIfNull).toHaveBeenCalledWith(expect.anything(), 's1')
-    expect(broadcastSessionUpdated).not.toHaveBeenCalled()
+    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledWith([
+      expect.objectContaining({ type: 'task_closed' }),
+    ])
   })
 
   it('closes DB ended_at for sessions not in registry via closeSessionIfNull fallback', async () => {
@@ -901,12 +903,9 @@ describe('handleTaskClose', () => {
       author_task_id: 'test-task-1',
       author_type: 'agent',
     })
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'task_lifecycle' })
-    expect(closeSessionIfNull).toHaveBeenCalledWith(expect.anything(), 's1')
-    // 兜底广播：session 不在 registry 中，由 closeTaskSessions 直接广播
-    expect(broadcastSessionUpdated).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 's1', status: 'ended', ended_at: 12345 }),
-    )
+    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledWith([
+      expect.objectContaining({ type: 'task_closed' }),
+    ])
   })
 })
 
@@ -1102,14 +1101,9 @@ describe('handleTaskUpdateAgents', () => {
           { action: 'assign_role', role: 'reviewer', from_agent_id: null, to_agent_id: 'a1' },
         ],
       }),
+      expect.objectContaining({ registry: expect.anything() }),
     )
-    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'repo1_1',
-      ['a1'],
-      { onPrepareErrors: expect.any(Function) },
-    )
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
   })
 
   it('only pause: pauses agent (moves to paused_agent_ids) and closes session', async () => {
@@ -1148,16 +1142,9 @@ describe('handleTaskUpdateAgents', () => {
           { action: 'pause_agent', agent_id: 'a1', from_status: 'active', to_status: 'paused' },
         ],
       }),
+      expect.objectContaining({ registry: expect.anything() }),
     )
-    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'repo1_1',
-      ['a2'],
-      { onPrepareErrors: expect.any(Function) },
-    )
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'agent_paused' })
-    expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
   })
 
   it('both add and pause: pauses agent, adds new agent', async () => {
@@ -1200,16 +1187,9 @@ describe('handleTaskUpdateAgents', () => {
           { action: 'pause_agent', agent_id: 'a1', from_status: 'active', to_status: 'paused' },
         ],
       }),
+      expect.objectContaining({ registry: expect.anything() }),
     )
-    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'repo1_1',
-      ['a2'],
-      { onPrepareErrors: expect.any(Function) },
-    )
-    expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'agent_paused' })
-    expect(closeSession).toHaveBeenCalledWith(expect.anything(), 's1')
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
   })
 
   it('resume paused agent: reopen closed session', async () => {
@@ -1257,14 +1237,9 @@ describe('handleTaskUpdateAgents', () => {
           { action: 'resume_agent', agent_id: 'a2', from_status: 'paused', to_status: 'active' },
         ],
       }),
+      expect.objectContaining({ registry: expect.anything() }),
     )
-    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'repo1_1',
-      ['a1', 'a2'],
-      { onPrepareErrors: expect.any(Function) },
-    )
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
   })
 
   it('add paused agent with only abandoned sessions → creates new session', async () => {
@@ -1304,13 +1279,7 @@ describe('handleTaskUpdateAgents', () => {
     })
 
     // 应调用 ensureAgentSessionsStarted 收敛 active Session
-    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'repo1_1',
-      ['a1', 'a2'],
-      { onPrepareErrors: expect.any(Function) },
-    )
+    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
   })
 
   it('mutual exclusion: agents_updated.add cleans up paused_agent_ids', async () => {
@@ -1531,6 +1500,7 @@ describe('task handlers 透传 author', () => {
         author_id: 'claude-dev',
         author_type: 'agent',
       }),
+      expect.objectContaining({ registry: expect.anything() }),
     )
   })
 })
@@ -1577,6 +1547,7 @@ describe('handleTaskUpdateStage', () => {
         author_id: 'boss',
         author_type: 'human',
       }),
+      expect.objectContaining({ registry: expect.anything() }),
     )
   })
 
@@ -1634,6 +1605,7 @@ describe('handleTaskUpdateStage', () => {
         old_stage: 'in-progress',
         new_stage: null,
       }),
+      expect.objectContaining({ registry: expect.anything() }),
     )
     // null stage 不需要查询 getStage
     expect(getStage).not.toHaveBeenCalled()
@@ -1669,6 +1641,7 @@ describe('handleTaskUpdateStage', () => {
         new_stage: 'review',
         content: '任务已进入 review 阶段',
       }),
+      expect.objectContaining({ registry: expect.anything() }),
     )
   })
 
@@ -1712,13 +1685,7 @@ describe('handleTaskUpdateStage', () => {
       2,
       expect.objectContaining({ type: 'agents_updated' }),
     )
-    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'repo1_1',
-      ['deploy-agent', 'monitor-agent'],
-      { onPrepareErrors: expect.any(Function) },
-    )
+    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
   })
 
   it('mentioned_agent_ids 跳过已分配的 agent', async () => {
@@ -1848,13 +1815,7 @@ describe('handleTaskUpdateStage', () => {
     expect(handleTaskEvent).toHaveBeenLastCalledWith(
       expect.objectContaining({ type: 'agents_updated' }),
     )
-    expect(mockEnsureAgentSessionsStarted).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'repo1_1',
-      ['deploy-agent'],
-      { onPrepareErrors: expect.any(Function) },
-    )
+    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
 
     warnSpy.mockRestore()
   })

@@ -11,6 +11,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskRow } from '../../src/db/tasks'
 
+const sessionCoordinator = vi.hoisted(() => ({
+  onTaskEventsCommitted: vi.fn().mockResolvedValue(undefined),
+}))
+
 // 模块级 mock
 const mockUpdate = vi.fn(() => ({
   set: () => ({ where: () => ({ run: () => ({ changes: 1 }) }) }),
@@ -35,7 +39,13 @@ vi.mock('../../src/db/schema.js', () => ({
 }))
 
 vi.mock('../../src/handlers/task-event.js', () => ({
-  handleTaskEventSync: vi.fn(),
+  handleTaskEventSync: vi.fn((event) => ({ ...event, id: 1 })),
+}))
+
+vi.mock('../../src/handlers/broadcast.js', () => ({ broadcastTaskEvent: vi.fn() }))
+
+vi.mock('../../src/services/task-session-coordinator.js', () => ({
+  getTaskSessionCoordinator: vi.fn(() => sessionCoordinator),
 }))
 
 vi.mock('../../src/services/recurring-rule.js', () => ({
@@ -56,7 +66,6 @@ import { handleTaskEventSync } from '../../src/handlers/task-event'
 import type { HandlerCtx } from '../../src/rpc'
 import { advanceAndCalcNext } from '../../src/services/recurring-rule'
 import { triggerRecurringTask } from '../../src/services/recurring-task'
-import { ensureAgentSessionsStarted } from '../../src/services/session-service'
 import type { SessionRegistry } from '../../src/session/registry'
 
 function makeCtx(registryOverrides?: Partial<SessionRegistry>): HandlerCtx {
@@ -162,18 +171,10 @@ describe('triggerRecurringTask — 空闲场景（真触发）', () => {
     ])
   })
 
-  it('异步启动 agent（ensureAgentSessionsStarted）', async () => {
+  it('commits the event batch through the session coordinator', async () => {
     vi.mocked(getTask).mockReturnValue(makeTask({ agent_ids: [] }))
     await triggerRecurringTask(makeCtx(), 'repo1_1', null, 'system', null)
-    // 等待异步任务
-    await new Promise((r) => setImmediate(r))
-    expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'repo1_1',
-      ['agent-1'],
-      expect.anything(),
-    )
+    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
   })
 
   it('调用 advanceAndCalcNext 推进 dtstart', async () => {
@@ -219,7 +220,7 @@ describe('triggerRecurringTask — 忙碌场景（有 running session）', () =>
     await triggerRecurringTask(makeBusyCtx(), 'repo1_1', null, 'system')
     await new Promise((r) => setImmediate(r))
 
-    expect(ensureAgentSessionsStarted).not.toHaveBeenCalled()
+    expect(sessionCoordinator.onTaskEventsCommitted).not.toHaveBeenCalled()
   })
 
   it('有 running session 时仍推进 next_run_at', async () => {

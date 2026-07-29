@@ -156,7 +156,7 @@ vi.mock('../../src/handlers/broadcast.js', () => ({
 
 // ─── SUT ─────────────────────────────────────────────────────────────
 
-import { ensureSessionOpen } from '../../src/services/session-lifecycle'
+import { openSessionRuntime } from '../../src/services/session-lifecycle'
 import type { SessionRegistry } from '../../src/session/registry'
 import { SessionRegistry as SessionRegistryImpl } from '../../src/session/registry'
 
@@ -212,7 +212,7 @@ describe('openCodexSession: canResume 信号驱动 runtimeSessionId 和持久化
     mockGetSession.mockReturnValue(makeDbSession({ runtime_session_id: 'thread_old_456' }))
 
     const reg = registry()
-    await ensureSessionOpen(reg, 's-codex')
+    await openSessionRuntime(reg, 's-codex')
 
     // createSession 被调用，带 runtimeSessionId
     expect(mockRuntimeCreateSession).toHaveBeenCalledTimes(1)
@@ -232,7 +232,7 @@ describe('openCodexSession: canResume 信号驱动 runtimeSessionId 和持久化
     mockGetSession.mockReturnValue(makeDbSession({ runtime_session_id: 'thread_stale_789' }))
 
     const reg = registry()
-    await ensureSessionOpen(reg, 's-codex')
+    await openSessionRuntime(reg, 's-codex')
 
     // createSession 被调用，runtimeSessionId 为 undefined（走新建路径）
     expect(mockRuntimeCreateSession).toHaveBeenCalledTimes(1)
@@ -251,7 +251,7 @@ describe('openCodexSession: canResume 信号驱动 runtimeSessionId 和持久化
     mockRuntimeCanResume.mockResolvedValue(false)
     mockGetSession.mockReturnValue(makeDbSession())
 
-    await ensureSessionOpen(registry(), 's-codex')
+    await openSessionRuntime(registry(), 's-codex')
 
     const callOpts = mockRuntimeCreateSession.mock.calls[0][0] as Record<string, unknown>
     expect(callOpts.modelProviderId).toBe('p1')

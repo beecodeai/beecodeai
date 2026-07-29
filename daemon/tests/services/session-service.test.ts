@@ -409,14 +409,16 @@ describe('ensureSessionOpen provider resolution', () => {
       listTaskEvents: vi.fn(() => []),
     }))
 
-    const { ensureSessionOpen } = await import('../../src/services/session-lifecycle')
+    const { openSessionRuntime } = await import('../../src/services/session-lifecycle')
     const fakeRegistry = {
       get: vi.fn(() => ({ status: 'preparing' }) as never),
       openSession: vi.fn(),
       registerPlaceholder: vi.fn(),
     }
 
-    await expect(ensureSessionOpen(fakeRegistry as any, 's1')).rejects.toThrow(/未配置 provider_id/)
+    await expect(openSessionRuntime(fakeRegistry as any, 's1')).rejects.toThrow(
+      /未配置 provider_id/,
+    )
   })
 
   it('throws when provider_id not found in ccc.json', async () => {
@@ -484,14 +486,14 @@ describe('ensureSessionOpen provider resolution', () => {
       }),
     }))
 
-    const { ensureSessionOpen } = await import('../../src/services/session-lifecycle')
+    const { openSessionRuntime } = await import('../../src/services/session-lifecycle')
     const fakeRegistry = {
       get: vi.fn(() => ({ status: 'preparing' }) as never),
       openSession: vi.fn(),
       registerPlaceholder: vi.fn(),
     }
 
-    await expect(ensureSessionOpen(fakeRegistry as any, 's1')).rejects.toThrow(
+    await expect(openSessionRuntime(fakeRegistry as any, 's1')).rejects.toThrow(
       /Provider "nonexistent-provider" 不存在/,
     )
   })
@@ -507,7 +509,7 @@ describe('startAgentAsync: 失败时不重复调 markSessionFailed', () => {
     mockEnsureSessionOpen.mockReset()
 
     vi.doMock('../../src/services/session-lifecycle.js', () => ({
-      ensureSessionOpen: mockEnsureSessionOpen,
+      openSessionRuntime: mockEnsureSessionOpen,
       markSessionFailed: mockMarkSessionFailed,
     }))
     vi.doMock('../../src/services/workdir.js', () => ({
@@ -524,7 +526,7 @@ describe('startAgentAsync: 失败时不重复调 markSessionFailed', () => {
       updateSessionWorkdir: vi.fn(),
       listSessions: vi.fn(() => []),
       createSession: vi.fn(),
-      getSession: vi.fn(),
+      getSession: vi.fn(() => ({ ended_at: null })),
     }))
     vi.doMock('../../src/db/agents.js', () => ({
       getAgent: vi.fn(),
@@ -594,7 +596,7 @@ describe('startAgentAsync — repo_type=test', () => {
     mockEnsureSessionOpen.mockResolvedValue(undefined)
 
     vi.doMock('../../src/services/session-lifecycle.js', () => ({
-      ensureSessionOpen: mockEnsureSessionOpen,
+      openSessionRuntime: mockEnsureSessionOpen,
       markSessionFailed: vi.fn(),
       computeSdkResume: vi.fn().mockResolvedValue(false),
       createRuntimeSession: vi.fn(),
@@ -613,7 +615,7 @@ describe('startAgentAsync — repo_type=test', () => {
       updateSessionWorkdir: vi.fn(),
       listSessions: vi.fn(() => []),
       createSession: vi.fn(),
-      getSession: vi.fn(),
+      getSession: vi.fn(() => ({ ended_at: null })),
     }))
     vi.doMock('../../src/db/agents.js', () => ({
       getAgent: vi.fn(),

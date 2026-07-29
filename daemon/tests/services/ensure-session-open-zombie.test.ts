@@ -136,7 +136,7 @@ vi.mock('../../src/handlers/broadcast', () => ({
 
 // ─── SUT ─────────────────────────────────────────────────────────────
 
-import { ensureSessionOpen } from '../../src/services/session-lifecycle'
+import { openSessionRuntime } from '../../src/services/session-lifecycle'
 import type { SessionRegistry } from '../../src/session/registry'
 import { SessionRegistry as SessionRegistryImpl } from '../../src/session/registry'
 
@@ -184,7 +184,7 @@ describe('ensureSessionOpen: zombie opening → fall-through → idle（端到�
     // openingPromise 不存在 — 模拟上一次 doOpen 失败后 finally 清空
 
     // 调用 ensureSessionOpen
-    await ensureSessionOpen(reg, 's-zombie')
+    await openSessionRuntime(reg, 's-zombie')
 
     // 验证：从僵尸 opening fall-through → 正常 open → idle
     const entry = reg.get('s-zombie')
@@ -202,7 +202,7 @@ describe('ensureSessionOpen: zombie opening → fall-through → idle（端到�
     // session 已设置 ended_at（关闭后 reopen 场景）
     mockGetSession.mockReturnValue(makeDbSession({ ended_at: 1234 }))
 
-    await ensureSessionOpen(reg, 's-zombie')
+    await openSessionRuntime(reg, 's-zombie')
 
     const entry = reg.get('s-zombie')
     expect(entry).toBeDefined()

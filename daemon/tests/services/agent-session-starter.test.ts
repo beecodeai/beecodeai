@@ -26,10 +26,13 @@ const {
   mockCollectTaskRepoIds: vi.fn(() => []),
   mockEnsureReferencedRepos: vi.fn().mockResolvedValue([]),
 }))
+const mockClaimUnfinishedSession = vi.hoisted(() => vi.fn())
 
 vi.mock('../../src/db/sessions', () => ({
   listSessions: mockListSessions,
   createSession: mockCreateSession,
+  claimUnfinishedSession: mockClaimUnfinishedSession,
+  getSession: vi.fn((_db, id) => makeSessionRow({ id })),
   updateSessionWorkdir: vi.fn(),
 }))
 vi.mock('../../src/db/database', () => ({
@@ -61,7 +64,7 @@ vi.mock('../../src/services/workdir', () => ({
   resolveSubdir: vi.fn((root) => root),
 }))
 
-import { ensureAgentSessionStarted } from '../../src/services/agent-session-starter'
+import { openAgentSessionSlot } from '../../src/services/agent-session-starter'
 import type { SessionRegistry } from '../../src/session/registry'
 import { SessionRegistry as SessionRegistryImpl } from '../../src/session/registry'
 
@@ -89,7 +92,7 @@ function makeSessionRow(overrides: Record<string, unknown> = {}) {
   }
 }
 
-describe('ensureAgentSessionStarted', () => {
+describe('openAgentSessionSlot', () => {
   let ensureOpen: ReturnType<typeof vi.fn>
   let broadcastCreated: ReturnType<typeof vi.fn>
   let reg: SessionRegistry
@@ -103,6 +106,7 @@ describe('ensureAgentSessionStarted', () => {
     mockGetAgent.mockReset()
     mockGetRepo.mockReset()
     mockCreateSession.mockReset()
+    mockClaimUnfinishedSession.mockReset()
     mockBroadcastSessionCreated.mockReset()
     mockCollectTaskCredentialIds.mockReset()
     mockMaterializeCredentials.mockReset()
@@ -132,6 +136,10 @@ describe('ensureAgentSessionStarted', () => {
       subdirectory: null,
     })
     mockCreateSession.mockReturnValue(makeSessionRow({ id: 'new-s1' }))
+    mockClaimUnfinishedSession.mockImplementation((db, data) => ({
+      session: mockCreateSession(db, data),
+      created: true,
+    }))
   })
 
   it('DB active session with registry entry → returns session, no extra action', async () => {
@@ -141,7 +149,7 @@ describe('ensureAgentSessionStarted', () => {
 
     mockListSessions.mockReturnValue([makeSessionRow({ id: 's-active' })])
 
-    const result = await ensureAgentSessionStarted(
+    const result = await openAgentSessionSlot(
       reg,
       {} as never,
       TASK_ID,
@@ -157,7 +165,7 @@ describe('ensureAgentSessionStarted', () => {
   it('DB active session without registry entry → calls ensureOpen to recover', async () => {
     mockListSessions.mockReturnValue([makeSessionRow({ id: 's-active' })])
 
-    const result = await ensureAgentSessionStarted(
+    const result = await openAgentSessionSlot(
       reg,
       {} as never,
       TASK_ID,
@@ -175,7 +183,7 @@ describe('ensureAgentSessionStarted', () => {
       makeSessionRow({ id: 's-closed', ended_at: 1000, ended_reason: 'closed' }),
     ])
 
-    const result = await ensureAgentSessionStarted(
+    const result = await openAgentSessionSlot(
       reg,
       {} as never,
       TASK_ID,
@@ -188,12 +196,34 @@ describe('ensureAgentSessionStarted', () => {
     expect(result.sessionId).toBe('s-closed')
   })
 
+  it('reuses the active winner when reopening a closed session loses the DB slot', async () => {
+    const closed = makeSessionRow({ id: 's-closed', ended_at: 1000, ended_reason: 'closed' })
+    const winner = makeSessionRow({ id: 's-winner' })
+    mockListSessions
+      .mockReturnValueOnce([closed])
+      .mockReturnValueOnce([closed])
+      .mockReturnValueOnce([winner, closed])
+    ensureOpen.mockRejectedValueOnce(new Error('UNIQUE constraint failed'))
+
+    const result = await openAgentSessionSlot(
+      reg,
+      {} as never,
+      TASK_ID,
+      AGENT_ID,
+      ensureOpen,
+      broadcastCreated,
+    )
+
+    expect(result.sessionId).toBe('s-winner')
+    expect(ensureOpen).toHaveBeenLastCalledWith(reg, 's-winner')
+  })
+
   it('all-abandoned sessions → creates new session', async () => {
     mockListSessions.mockReturnValue([
       makeSessionRow({ id: 's-abandoned', ended_at: 1000, ended_reason: 'abandoned' }),
     ])
 
-    const result = await ensureAgentSessionStarted(
+    const result = await openAgentSessionSlot(
       reg,
       {} as never,
       TASK_ID,
@@ -208,7 +238,7 @@ describe('ensureAgentSessionStarted', () => {
   })
 
   it('no session history → creates new session', async () => {
-    const result = await ensureAgentSessionStarted(
+    const result = await openAgentSessionSlot(
       reg,
       {} as never,
       TASK_ID,
@@ -229,7 +259,7 @@ describe('ensureAgentSessionStarted', () => {
 
     const onPrepareErrors = vi.fn().mockResolvedValue(undefined)
 
-    const result = await ensureAgentSessionStarted(
+    const result = await openAgentSessionSlot(
       reg,
       {} as never,
       TASK_ID,
@@ -262,7 +292,7 @@ describe('ensureAgentSessionStarted', () => {
       () => cloneDone as Promise<unknown> as Promise<never[]>,
     )
 
-    const result = await ensureAgentSessionStarted(
+    const result = await openAgentSessionSlot(
       reg,
       {} as never,
       TASK_ID,
@@ -297,7 +327,7 @@ describe('ensureAgentSessionStarted', () => {
     mockCollectTaskRepoIds.mockReturnValue(['repo-x'])
     mockEnsureReferencedRepos.mockRejectedValue(new Error('clone failed: network error'))
 
-    const result = await ensureAgentSessionStarted(
+    const result = await openAgentSessionSlot(
       reg,
       {} as never,
       TASK_ID,

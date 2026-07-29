@@ -97,6 +97,11 @@ interface CreateSessionData {
   runtime_type?: string
 }
 
+export interface SessionClaim {
+  session: SessionRow
+  created: boolean
+}
+
 export function createSession(db: DrizzleDb, data: CreateSessionData): SessionRow {
   const now = Date.now()
   db.insert(sessions)
@@ -110,6 +115,27 @@ export function createSession(db: DrizzleDb, data: CreateSessionData): SessionRo
     })
     .run()
   return getSession(db, data.id)!
+}
+
+/** Atomically claim the single unfinished session slot for a task-agent pair. */
+export function claimUnfinishedSession(db: DrizzleDb, data: CreateSessionData): SessionClaim {
+  const now = Date.now()
+  const inserted = db
+    .insert(sessions)
+    .values({
+      id: data.id,
+      taskId: data.task_id,
+      agentId: data.agent_id,
+      workdir: data.workdir,
+      runtimeType: data.runtime_type ?? 'claude',
+      createdAt: now,
+    })
+    .onConflictDoNothing()
+    .returning({ id: sessions.id })
+    .get()
+  const session = listUnfinishedSessionsByAgentTask(db, data.agent_id, data.task_id)[0]
+  if (!session) throw new Error(`Failed to claim session slot for ${data.task_id}/${data.agent_id}`)
+  return { session, created: inserted?.id === data.id }
 }
 
 export function closeSession(db: DrizzleDb, id: string): SessionRow | undefined {

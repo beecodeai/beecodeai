@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `idx_sessions_active_unique` ON `sessions` (`task_id`,`agent_id`) WHERE "sessions"."ended_at" IS NULL;

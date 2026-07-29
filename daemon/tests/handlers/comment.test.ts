@@ -6,6 +6,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const sessionCoordinator = vi.hoisted(() => ({
+  onTaskEventsCommitted: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('../../src/db/tasks.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/db/tasks.js')>()
   return {
@@ -34,6 +38,11 @@ vi.mock('../../src/handlers/task-event.js', async (importOriginal) => {
 
 vi.mock('../../src/services/task-storage-capacity.js', () => ({
   assertTaskStorageCanCreate: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('../../src/services/task-session-coordinator.js', () => ({
+  getTaskSessionCoordinator: vi.fn(() => sessionCoordinator),
+  coordinateCommittedTaskEvents: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../../src/handlers/broadcast.js', () => ({
@@ -354,14 +363,7 @@ describe('handleCommentCreate', () => {
         agent_id: 'agent-a',
       })
 
-      // Should call ensureAgentSessionsStarted
-      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
-        ctx.registry,
-        expect.anything(),
-        'repo1_1',
-        ['agent-a'],
-        { onPrepareErrors: expect.any(Function) },
-      )
+      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
     })
 
     it('does not assign already assigned agents', async () => {
@@ -409,14 +411,7 @@ describe('handleCommentCreate', () => {
         agent_id: 'agent2',
       })
 
-      // Should start agent2
-      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
-        ctx.registry,
-        expect.anything(),
-        'repo1_1',
-        expect.arrayContaining(['agent2']),
-        { onPrepareErrors: expect.any(Function) },
-      )
+      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
     })
 
     it('Boss @ paused agent with abandoned-only sessions → creates new session', async () => {
@@ -445,14 +440,7 @@ describe('handleCommentCreate', () => {
         to_status: 'active',
       })
 
-      // listSessions returns [] → closedSessions is empty → fallback to ensureAgentSessionsStarted
-      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
-        ctx.registry,
-        expect.anything(),
-        'repo1_1',
-        expect.arrayContaining(['agent-a']),
-        { onPrepareErrors: expect.any(Function) },
-      )
+      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
     })
 
     it('no mentions in content → no agents_updated event', async () => {
@@ -531,13 +519,7 @@ describe('handleCommentCreate', () => {
         action: 'assign_agent',
         agent_id: 'agent-a',
       })
-      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
-        ctx.registry,
-        expect.anything(),
-        'repo1_1',
-        ['agent-a'],
-        { onPrepareErrors: expect.any(Function) },
-      )
+      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
     })
 
     it('ignores non-existent agent with warning log', async () => {
@@ -622,13 +604,7 @@ describe('handleCommentCreate', () => {
         action: 'assign_agent',
         agent_id: 'agent-real',
       })
-      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
-        ctx.registry,
-        expect.anything(),
-        'repo1_1',
-        ['agent-real'],
-        { onPrepareErrors: expect.any(Function) },
-      )
+      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -669,15 +645,7 @@ describe('handleCommentCreate', () => {
           ],
         }),
       )
-      // Session reconciliation receives the resumed member; its concrete reopen is covered by
-      // session-service tests and stays after the transaction commit.
-      expect(ensureAgentSessionsStarted).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.anything(),
-        'repo1_1',
-        expect.arrayContaining(['agent-paused']),
-        { onPrepareErrors: expect.any(Function) },
-      )
+      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
     })
 
     it('Agent @ paused agent → does NOT wake (paused is protected)', async () => {
@@ -727,7 +695,7 @@ describe('handleCommentCreate', () => {
           changes: expect.arrayContaining([{ action: 'assign_agent', agent_id: 'agent-new' }]),
         }),
       )
-      expect(ensureAgentSessionsStarted).toHaveBeenCalled()
+      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalled()
     })
 
     it('Boss @ new agent → assigns (same as existing behavior)', async () => {
@@ -751,7 +719,7 @@ describe('handleCommentCreate', () => {
           changes: expect.arrayContaining([{ action: 'assign_agent', agent_id: 'agent-new' }]),
         }),
       )
-      expect(ensureAgentSessionsStarted).toHaveBeenCalled()
+      expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalled()
     })
   })
 })
