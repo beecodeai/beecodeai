@@ -1,22 +1,30 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { getProvisioningClient } from '@/features/provisioning/session'
+import {
+  canStartProvisioningOperation,
+  clearProvisioningClient,
+  getProvisioningClient,
+} from '@/features/provisioning/session'
+import { decodeSsidForDisplay } from '@/features/provisioning/ssid'
+import { useProvisioningStore } from '@/services/provisioning-store'
 
 export function DeviceStatus() {
   const navigate = useNavigate()
   const [status, setStatus] = useState<Record<string, unknown> | null>(null)
   const client = getProvisioningClient()
+  const foreground = useProvisioningStore((state) => state.foreground)
   useEffect(() => {
     if (!client) {
       navigate('/devices/discover', { replace: true })
       return
     }
+    if (!foreground || !canStartProvisioningOperation()) return
     void client
       .request('device.status', {})
       .then((result) => setStatus(result as Record<string, unknown>))
       .catch(() => navigate('/devices/discover', { replace: true }))
-  }, [client, navigate])
+  }, [client, foreground, navigate])
   return (
     <main className="flex flex-1 flex-col bg-background px-5 pt-8">
       <h1 className="text-xl font-semibold">设备状态</h1>
@@ -28,15 +36,50 @@ export function DeviceStatus() {
           </div>
           <div>
             <dt>当前网络</dt>
-            <dd>{String((status.wifi as { state?: string } | undefined)?.state ?? '—')}</dd>
+            <dd>{wifiName(status.wifi)}</dd>
+          </div>
+          <div>
+            <dt>IP 地址</dt>
+            <dd>{ipAddresses(status.wifi)}</dd>
+          </div>
+          <div>
+            <dt>运行时间</dt>
+            <dd>{uptime(status.uptime_seconds)}</dd>
           </div>
         </dl>
       ) : (
         <p className="mt-4 text-sm text-muted-foreground">正在获取设备状态…</p>
       )}
-      <Button className="mt-8" onClick={() => navigate('/home?tab=profile')}>
+      <Button
+        className="mt-8"
+        onClick={() => {
+          void clearProvisioningClient()
+          navigate('/home?tab=profile')
+        }}
+      >
         完成
       </Button>
     </main>
   )
+}
+
+function wifiName(value: unknown): string {
+  if (!value || typeof value !== 'object') return '—'
+  const ssid = (value as { ssid?: unknown }).ssid
+  return ssid instanceof Uint8Array ? decodeSsidForDisplay(ssid).label : '—'
+}
+
+function ipAddresses(value: unknown): string {
+  if (!value || typeof value !== 'object') return '—'
+  const addresses = (value as { ip_addresses?: unknown }).ip_addresses
+  return Array.isArray(addresses) && addresses.every((item) => typeof item === 'string')
+    ? addresses.join('、') || '—'
+    : '—'
+}
+
+function uptime(value: unknown): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—'
+  const hours = Math.floor(value / 3600)
+  const minutes = Math.floor((value % 3600) / 60)
+  return hours ? `${hours} 小时 ${minutes} 分钟` : `${minutes} 分钟`
 }

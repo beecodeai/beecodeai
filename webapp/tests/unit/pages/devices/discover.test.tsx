@@ -18,7 +18,6 @@ function createTransport(): BleTransport & {
     createBond: vi.fn().mockResolvedValue(undefined),
     disconnect: vi.fn().mockResolvedValue(undefined),
     getMtu: vi.fn().mockResolvedValue(23),
-    read: vi.fn().mockResolvedValue(new Uint8Array()),
     write: vi.fn().mockResolvedValue(undefined),
     subscribe: vi.fn().mockResolvedValue(undefined),
     unsubscribe: vi.fn().mockResolvedValue(undefined),
@@ -120,5 +119,20 @@ describe('DeviceDiscover', () => {
     view.unmount()
 
     expect(transport.stopScan).toHaveBeenCalled()
+  })
+
+  it('offers Bluetooth settings when Bluetooth is turned off', async () => {
+    renderDiscover()
+    transport.isEnabled = vi.fn().mockResolvedValue(false)
+    const bluetoothSettings = vi.fn().mockResolvedValue(undefined)
+    ;(
+      transport as BleTransport & { openBluetoothSettings?: () => Promise<void> }
+    ).openBluetoothSettings = bluetoothSettings
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+
+    await screen.findByText('请先打开蓝牙以查找附近设备。')
+    fireEvent.click(screen.getByRole('button', { name: '打开蓝牙设置' }))
+    expect(bluetoothSettings).toHaveBeenCalledTimes(1)
   })
 })

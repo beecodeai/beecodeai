@@ -10,6 +10,14 @@ export class CapacitorBleTransport implements BleTransport {
     return BleClient.isEnabled()
   }
 
+  openBluetoothSettings(): Promise<void> {
+    return BleClient.openBluetoothSettings()
+  }
+
+  openAppSettings(): Promise<void> {
+    return BleClient.openAppSettings()
+  }
+
   async scan(onDevice: (device: NearbyDevice) => void): Promise<void> {
     await BleClient.requestLEScan(
       { services: [PROVISIONING_GATT.service], allowDuplicates: true },
@@ -41,12 +49,6 @@ export class CapacitorBleTransport implements BleTransport {
 
   async getMtu(connectionId: string): Promise<number> {
     return BleClient.getMtu(connectionId)
-  }
-
-  async read(connectionId: string, characteristic: string): Promise<Uint8Array> {
-    return dataViewBytes(
-      await BleClient.read(connectionId, PROVISIONING_GATT.service, characteristic),
-    )
   }
 
   async write(connectionId: string, characteristic: string, value: Uint8Array): Promise<void> {

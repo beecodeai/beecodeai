@@ -15,6 +15,8 @@ export class ProvisioningClient {
   private reassembler = new FrameReassembler(FRAME_KIND.response)
   private retiredRequestIds = new Set<number>()
   private connected = false
+  private closed = false
+  private disconnectNotified = false
 
   constructor(transport: BleTransport, connectionId: string, onDisconnect: () => void) {
     this.transport = transport
@@ -22,19 +24,16 @@ export class ProvisioningClient {
     this.onDisconnect = onDisconnect
   }
 
-  async connectAndAdmit(): Promise<void> {
+  async connectAndAdmit(): Promise<Record<string, unknown>> {
     await this.transport.connect(this.connectionId, () => this.handleDisconnect())
+    this.ensureActive()
     this.connected = true
     await this.transport.createBond(this.connectionId)
+    this.ensureActive()
     await this.transport.subscribe(this.connectionId, PROVISIONING_GATT.response, (value) => {
       this.handleResponse(value)
     })
-    const deviceInfo = asRecord(
-      decodeCbor(await this.transport.read(this.connectionId, PROVISIONING_GATT.deviceInfo)),
-    )
-    if (deviceInfo.protocol_major !== PROTOCOL_MAJOR) throw new Error('protocol.unsupported')
-    const maxMessageLength = deviceInfo.max_message_length
-    if (maxMessageLength !== 8192) throw new Error('protocol.unsupported')
+    this.ensureActive()
     try {
       this.mtuPayloadSize = Math.max(
         20,
@@ -43,16 +42,19 @@ export class ProvisioningClient {
     } catch {
       this.mtuPayloadSize = 20
     }
+    this.ensureActive()
     const result = await this.request(
       'session.open',
       { client: 'ubuntu-setup-app', version: 1 },
       30_000,
     )
-    if (asRecord(result).accepted !== true) throw new Error('protocol.unsupported')
+    const admission = asRecord(result)
+    if (admission.accepted !== true) throw new Error('protocol.unsupported')
+    return asRecord(admission.device)
   }
 
   request(method: string, params: Record<string, CborParam>, timeoutMs = 10_000): Promise<unknown> {
-    if (!this.connected) return Promise.reject(new Error('transport.disconnected'))
+    if (!this.connected || this.closed) return Promise.reject(new Error('transport.disconnected'))
     if (this.pending) return Promise.reject(new Error('control.busy'))
     const requestId = this.nextRequestId()
     const payload = encodeCanonicalCbor({
@@ -83,9 +85,12 @@ export class ProvisioningClient {
   }
 
   async close(): Promise<void> {
+    if (this.closed) return
+    this.closed = true
     this.connected = false
     this.reassembler.reset()
     this.rejectPending(new Error('transport.disconnected'))
+    this.notifyDisconnect()
     await this.transport
       .unsubscribe(this.connectionId, PROVISIONING_GATT.response)
       .catch(() => undefined)
@@ -118,9 +123,21 @@ export class ProvisioningClient {
   }
 
   private handleDisconnect(): void {
+    if (this.closed) return
+    this.closed = true
     this.connected = false
     this.reassembler.reset()
     this.rejectPending(new Error('transport.disconnected'))
+    this.notifyDisconnect()
+  }
+
+  private ensureActive(): void {
+    if (this.closed) throw new Error('transport.disconnected')
+  }
+
+  private notifyDisconnect(): void {
+    if (this.disconnectNotified) return
+    this.disconnectNotified = true
     this.onDisconnect()
   }
 

@@ -16,16 +16,13 @@ describe('ProvisioningClient', () => {
       stopScan: vi.fn(),
       connect: vi.fn(),
       createBond: vi.fn(),
-      disconnect: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
       getMtu: vi.fn().mockResolvedValue(23),
-      read: vi
-        .fn()
-        .mockResolvedValue(encodeCanonicalCbor({ protocol_major: 1, max_message_length: 8192 })),
       write,
       subscribe: vi.fn().mockImplementation(async (_id, _characteristic, callback) => {
         onResponse = callback
       }),
-      unsubscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
     }
     const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
     const admission = client.connectAndAdmit()
@@ -34,7 +31,7 @@ describe('ProvisioningClient', () => {
       protocol_major: 1,
       request_id: 1,
       ok: true,
-      result: { accepted: true },
+      result: { accepted: true, device: { hostname: 'fixture-host' } },
     })
     for (const frame of encodeFrames({
       kind: FRAME_KIND.response,
@@ -44,11 +41,133 @@ describe('ProvisioningClient', () => {
     }))
       onResponse!(frame)
 
-    await expect(admission).resolves.toBeUndefined()
+    await expect(admission).resolves.toEqual({ hostname: 'fixture-host' })
     expect(write).toHaveBeenCalledWith(
       'ephemeral',
       PROVISIONING_GATT.request,
       expect.any(Uint8Array),
     )
   })
+
+  it('rejects a duplicate operation instead of interleaving requests', async () => {
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn(),
+      createBond: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn().mockResolvedValue(23),
+      write: vi.fn().mockResolvedValue(undefined),
+      subscribe: vi.fn().mockImplementation(async (_id, _characteristic, callback) => {
+        onResponse = callback
+      }),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+    await admission
+
+    const login = client
+      .request('auth.login', { username: 'ubuntu', password: 'secret' })
+      .catch((error: Error) => error)
+    await expect(client.request('wifi.scan', {})).rejects.toThrow('control.busy')
+
+    await client.close()
+    await expect(login).resolves.toMatchObject({ message: 'transport.disconnected' })
+  })
+
+  it('does not continue admission after the session is closed during connection', async () => {
+    let resolveConnect: (() => void) | undefined
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn().mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveConnect = resolve
+          }),
+      ),
+      createBond: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn().mockResolvedValue(23),
+      write: vi.fn().mockResolvedValue(undefined),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.connect).toHaveBeenCalled())
+    await client.close()
+    resolveConnect?.()
+
+    await expect(admission).rejects.toThrow('transport.disconnected')
+    expect(transport.createBond).not.toHaveBeenCalled()
+    expect(transport.subscribe).not.toHaveBeenCalled()
+    expect(transport.write).not.toHaveBeenCalled()
+  })
+
+  it('ends the BLE session when Wi-Fi connection does not return before its timeout', async () => {
+    vi.useFakeTimers()
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const onDisconnect = vi.fn()
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn(),
+      createBond: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn().mockResolvedValue(23),
+      write: vi.fn().mockResolvedValue(undefined),
+      subscribe: vi.fn().mockImplementation(async (_id, _characteristic, callback) => {
+        onResponse = callback
+      }),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const client = new ProvisioningClient(transport, 'ephemeral', onDisconnect)
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+    await admission
+
+    const connectWifi = client
+      .request('wifi.connect', { ssid: new Uint8Array([1]), passphrase: 'secret' }, 50_000)
+      .catch((error: Error) => error)
+    await vi.advanceTimersByTimeAsync(50_000)
+
+    await expect(connectWifi).resolves.toMatchObject({ message: 'transport.timeout' })
+    expect(transport.disconnect).toHaveBeenCalledWith('ephemeral')
+    expect(onDisconnect).toHaveBeenCalledTimes(1)
+    await expect(client.request('device.status', {})).rejects.toThrow('transport.disconnected')
+    vi.useRealTimers()
+  })
 })
+
+function respond(
+  callback: (value: Uint8Array) => void,
+  requestId: number,
+  result: Record<string, unknown>,
+): void {
+  const response = encodeCanonicalCbor({
+    protocol_major: 1,
+    request_id: requestId,
+    ok: true,
+    result,
+  })
+  for (const frame of encodeFrames({
+    kind: FRAME_KIND.response,
+    requestId,
+    payload: response,
+    maxPayloadBytes: 20,
+  }))
+    callback(frame)
+}

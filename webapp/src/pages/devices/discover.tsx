@@ -13,6 +13,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const [devices, setDevices] = useState<NearbyDevice[]>([])
   const [isScanning, setIsScanning] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const [settingsAction, setSettingsAction] = useState<'bluetooth' | 'permission' | null>(null)
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const devicesRef = useRef<NearbyDevice[]>([])
   const scanGeneration = useRef(0)
@@ -72,6 +73,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
     await stopPromise.current
     const generation = ++scanGeneration.current
     setMessage(null)
+    setSettingsAction(null)
     setConnection('discovering')
     setDevices([])
     devicesRef.current = []
@@ -82,6 +84,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         if (scanGeneration.current !== generation) return
         setConnection('idle')
         setMessage('请先打开蓝牙以查找附近设备。')
+        setSettingsAction('bluetooth')
         return
       }
       if (scanGeneration.current !== generation) return
@@ -106,7 +109,8 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
       }, 15_000)
     } catch {
       setConnection('idle')
-      setMessage('暂时无法查找设备，请检查附近设备权限后重试。')
+      setMessage('需要附近设备权限才能查找设备。')
+      setSettingsAction('permission')
       setIsScanning(false)
     }
   }
@@ -147,6 +151,24 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
           <RefreshCw size={18} /> 开始查找
         </Button>
         {message && <p className="mt-4 text-sm text-muted-foreground">{message}</p>}
+        {settingsAction === 'bluetooth' && transport.openBluetoothSettings && (
+          <Button
+            variant="outline"
+            className="mt-3"
+            onClick={() => void transport.openBluetoothSettings?.()}
+          >
+            打开蓝牙设置
+          </Button>
+        )}
+        {settingsAction === 'permission' && transport.openAppSettings && (
+          <Button
+            variant="outline"
+            className="mt-3"
+            onClick={() => void transport.openAppSettings?.()}
+          >
+            前往系统设置
+          </Button>
+        )}
         {isScanning && <p className="mt-4 text-sm text-muted-foreground">正在查找附近设备…</p>}
         <div className="mt-6 w-full max-w-sm divide-y divide-border rounded-xl border border-border text-left">
           {devices.map((device) => (

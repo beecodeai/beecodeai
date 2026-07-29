@@ -1,0 +1,94 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useProvisioningStore } from '@/services/provisioning-store'
+
+const session = vi.hoisted(() => ({
+  beginProvisioningSession: vi.fn(),
+  canStartProvisioningOperation: vi.fn(() => true),
+  clearProvisioningClient: vi.fn(),
+  getProvisioningClient: vi.fn(),
+  getProvisioningTransport: vi.fn(),
+}))
+
+vi.mock('@/features/provisioning/session', () => session)
+
+import { DeviceConnect } from '@/pages/devices/connect'
+
+function renderConnect() {
+  return render(
+    <MemoryRouter
+      initialEntries={[
+        {
+          pathname: '/devices/connect',
+          state: { device: { connectionId: 'temp', name: 'Ubuntu 设备' } },
+        },
+      ]}
+    >
+      <Routes>
+        <Route path="/devices/connect" element={<DeviceConnect />} />
+        <Route path="/devices/network" element={<p>选择网络页</p>} />
+        <Route path="/devices/discover" element={<p>发现页</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+afterEach(() => {
+  session.beginProvisioningSession.mockReset()
+  session.canStartProvisioningOperation.mockReset().mockReturnValue(true)
+  session.clearProvisioningClient.mockReset()
+  session.getProvisioningClient.mockReset()
+  session.getProvisioningTransport.mockReset()
+  useProvisioningStore.getState().reset()
+})
+
+describe('DeviceConnect', () => {
+  it('keeps credentials in the form and sends login only after admission', async () => {
+    const request = vi.fn().mockResolvedValue({ username: 'ubuntu' })
+    session.getProvisioningTransport.mockReturnValue({})
+    session.getProvisioningClient.mockReturnValue({ request })
+    session.beginProvisioningSession.mockImplementation(async () => {
+      useProvisioningStore.getState().setConnection('ready')
+      return { hostname: 'Ubuntu 设备' }
+    })
+    renderConnect()
+
+    const username = screen.getByLabelText('用户名')
+    const password = screen.getByLabelText('密码')
+    expect(username).toHaveAttribute('autocomplete', 'off')
+    expect(username).toHaveAttribute('autocapitalize', 'none')
+    expect(password).toHaveAttribute('autocomplete', 'off')
+    fireEvent.change(username, { target: { value: 'admin' } })
+    fireEvent.change(password, { target: { value: 'private-password' } })
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '登录并继续' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '登录并继续' }))
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('auth.login', {
+        username: 'admin',
+        password: 'private-password',
+      }),
+    )
+    await screen.findByText('选择网络页')
+  })
+
+  it('does not expose a raw login failure that contains credentials', async () => {
+    const request = vi.fn().mockRejectedValue(new Error('password=private-password'))
+    session.getProvisioningTransport.mockReturnValue({})
+    session.getProvisioningClient.mockReturnValue({ request })
+    session.beginProvisioningSession.mockImplementation(async () => {
+      useProvisioningStore.getState().setConnection('ready')
+      return { hostname: 'Ubuntu 设备' }
+    })
+    renderConnect()
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '登录并继续' })).toBeEnabled())
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'private-password' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录并继续' }))
+
+    await screen.findByText('登录未完成，请重试。')
+    expect(document.body.textContent).not.toContain('private-password')
+  })
+})

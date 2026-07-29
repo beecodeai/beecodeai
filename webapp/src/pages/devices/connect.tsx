@@ -4,11 +4,12 @@ import { useLocation, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { NearbyDevice } from '@/features/provisioning/ble/transport'
-import { ProvisioningClient } from '@/features/provisioning/protocol/client'
 import {
+  beginProvisioningSession,
+  canStartProvisioningOperation,
   clearProvisioningClient,
+  getProvisioningClient,
   getProvisioningTransport,
-  setProvisioningClient,
 } from '@/features/provisioning/session'
 import { useProvisioningStore } from '@/services/provisioning-store'
 
@@ -19,43 +20,43 @@ export function DeviceConnect() {
   const transport = getProvisioningTransport()
   const [username, setUsername] = useState('ubuntu')
   const [password, setPassword] = useState('ubuntu')
-  const [client, setClient] = useState<ProvisioningClient | null>(null)
   const [message, setMessage] = useState('正在建立安全连接…')
   const [loggingIn, setLoggingIn] = useState(false)
-  const setConnection = useProvisioningStore((state) => state.setConnection)
+  const connection = useProvisioningStore((state) => state.connection)
   useEffect(() => {
     if (!device || !transport) {
       navigate('/devices/discover', { replace: true })
       return
     }
-    const nextClient = new ProvisioningClient(transport, device.connectionId, () => {
-      setClient(null)
-      setMessage('连接已中断，请重新查找并登录。')
-    })
-    void nextClient
-      .connectAndAdmit()
-      .then(async () => {
-        await nextClient.request('device.info', {})
-        setProvisioningClient(nextClient)
-        setClient(nextClient)
-        setConnection('ready')
+    let mounted = true
+    void beginProvisioningSession(transport, device)
+      .then(() => {
+        if (!mounted) return
         setMessage('连接已准备好，请登录。')
       })
-      .catch(async (error) => {
-        await nextClient.close()
-        setConnection('disconnected')
+      .catch((error) => {
+        if (!mounted) return
         setMessage(
           error instanceof Error && error.message === 'protocol.unsupported'
             ? '此设备需要更新 App 或设备软件。'
             : '无法连接设备，请在系统提示中完成配对后重试。',
         )
       })
-    return undefined
-  }, [device, navigate, setConnection, transport])
+    // Changing pages must not close the session.  Only an explicit exit,
+    // disconnect, or a terminal timeout ends it in the session service.
+    return () => {
+      mounted = false
+    }
+  }, [device, navigate, transport])
   if (!device || !transport) return null
 
   const login = async () => {
+    const client = getProvisioningClient()
     if (!client || loggingIn) return
+    if (!canStartProvisioningOperation()) {
+      setMessage('请回到应用后继续设置。')
+      return
+    }
     setLoggingIn(true)
     setMessage('正在登录…')
     try {
@@ -121,7 +122,7 @@ export function DeviceConnect() {
         />
         <Button
           className="mt-8 w-full"
-          disabled={!client || loggingIn}
+          disabled={connection !== 'ready' || loggingIn}
           onClick={() => void login()}
         >
           {loggingIn ? '正在登录…' : '登录并继续'}

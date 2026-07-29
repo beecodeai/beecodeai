@@ -1,9 +1,10 @@
 import { useProvisioningStore } from '@/services/provisioning-store'
-import type { BleTransport } from './ble/transport'
-import type { ProvisioningClient } from './protocol/client'
+import type { BleTransport, NearbyDevice } from './ble/transport'
+import { ProvisioningClient } from './protocol/client'
 
 let activeClient: ProvisioningClient | null = null
 let activeTransport: BleTransport | null = null
+let sessionGeneration = 0
 
 export function setProvisioningTransport(transport: BleTransport): void {
   activeTransport = transport
@@ -21,7 +22,53 @@ export function getProvisioningClient(): ProvisioningClient | null {
   return activeClient
 }
 
+/** New BLE work is foreground-only; existing requests may finish safely. */
+export function canStartProvisioningOperation(): boolean {
+  return useProvisioningStore.getState().foreground
+}
+
+/**
+ * Starts the one in-memory provisioning session.  It deliberately belongs to
+ * the feature, rather than to a route: moving from login to network must not
+ * disconnect the device.
+ */
+export async function beginProvisioningSession(
+  transport: BleTransport,
+  device: NearbyDevice,
+): Promise<Record<string, unknown>> {
+  if (!canStartProvisioningOperation()) throw new Error('app.background')
+  await clearProvisioningClient()
+  const generation = ++sessionGeneration
+  const client = new ProvisioningClient(transport, device.connectionId, () => {
+    if (generation !== sessionGeneration) return
+    activeClient = null
+    activeTransport = null
+    useProvisioningStore.getState().reset()
+  })
+  activeTransport = transport
+  activeClient = client
+  useProvisioningStore.getState().setConnection('connecting')
+
+  try {
+    const deviceInfo = await client.connectAndAdmit()
+    if (generation !== sessionGeneration) throw new Error('transport.disconnected')
+    if (typeof deviceInfo.hostname === 'string')
+      useProvisioningStore.getState().setDeviceName(deviceInfo.hostname)
+    useProvisioningStore.getState().setConnection('ready')
+    return deviceInfo
+  } catch (error) {
+    if (generation === sessionGeneration) {
+      activeClient = null
+      activeTransport = null
+      useProvisioningStore.getState().setConnection('disconnected')
+      await client.close()
+    }
+    throw error
+  }
+}
+
 export async function clearProvisioningClient(): Promise<void> {
+  sessionGeneration += 1
   const client = activeClient
   activeClient = null
   activeTransport = null

@@ -6,6 +6,7 @@ import { STORAGE_KEYS } from '@/constants/config.js'
 import { APP_ENV } from '@/constants/env'
 import { useAppState } from '@/hooks/use-app-state.js'
 import { CapacitorBleTransport } from './features/provisioning/ble/capacitor-transport'
+import { useProvisioningLifecycle } from './features/provisioning/lifecycle'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
@@ -39,6 +40,7 @@ import { SessionDetail } from './pages/tasks/session-detail'
 
 export default function App() {
   const { status, error, retry, handleSetupComplete } = useAppState()
+  useProvisioningLifecycle()
 
   // 未配置 → 显示 Setup 界面
   if (status === 'setup') {
