@@ -196,4 +196,15 @@ describe('createOpenCodeWorkerSession', () => {
         error.errors.includes(configFailure),
     )
   })
+
+  it('cleans a partially created config directory when config creation fails', async () => {
+    const fatal = new Error('config write failed')
+    mockCreateConfig.mockImplementationOnce(() => {
+      throw fatal
+    })
+
+    await expect(createOpenCodeWorkerSession(config)).rejects.toBe(fatal)
+    expect(mockCreateServer).not.toHaveBeenCalled()
+    expect(mockCleanupConfig).toHaveBeenCalledWith('daemon-session')
+  })
 })

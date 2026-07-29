@@ -197,6 +197,45 @@ describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', ()
   })
 })
 
+describe('OpenCode V2 prompt admission failures', () => {
+  it('reports a rejected queue request as failed instead of started-turn', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    mockClient.v2.session.prompt.mockRejectedValueOnce(new Error('401 unauthorized'))
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'queue-rejected-sid',
+      opencodeSessionId: 'ses-queue-rejected',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+
+    await expect(session.prompt({ text: 'hello' })).resolves.toEqual({
+      disposition: 'failed',
+      reason: '401 unauthorized',
+    })
+  })
+
+  it('reports a rejected steer request as failed instead of steered-turn', async () => {
+    const stream = new MockSSEStream()
+    const mockClient = makeMockClient(stream)
+    const session = new OpenCodeRuntimeSession({
+      sessionId: 'steer-rejected-sid',
+      opencodeSessionId: 'ses-steer-rejected',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client: mockClient as any,
+    })
+    await expect(session.prompt({ text: 'first' })).resolves.toEqual({
+      disposition: 'started-turn',
+    })
+    mockClient.v2.session.prompt.mockRejectedValueOnce(new Error('409 conflict'))
+
+    await expect(session.prompt({ text: 'steer' })).resolves.toEqual({
+      disposition: 'failed',
+      reason: '409 conflict',
+    })
+  })
+})
+
 // ─── SSE parse 失败存储回归测试 ─────────────────────────────────
 
 describe('SSE parse 失败 → 存储为 error 包装', () => {

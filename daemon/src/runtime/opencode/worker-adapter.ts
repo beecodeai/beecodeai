@@ -22,9 +22,10 @@ export async function createOpenCodeWorkerSession(
   const providerConfig = buildOpencodeProviderFromEnv(providerID, providerEnv)
   if (!providerConfig) throw new Error(`Failed to build provider config for "${providerID}"`)
 
-  const v2ConfigDir = createV2ConfigDir(config.sessionId, [providerConfig], config.systemPrompt)
+  let v2ConfigDir: string | undefined
   let server: { url: string; close(): void } | undefined
   try {
+    v2ConfigDir = createV2ConfigDir(config.sessionId, [providerConfig], config.systemPrompt)
     server = await createPerSessionServer('opencode', [providerConfig], {
       v2ConfigDir,
       contextEnv: buildBeecodeaiContextEnv({ agentId: config.agentId, taskId: config.taskId }),
