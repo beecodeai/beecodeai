@@ -10,6 +10,11 @@ const verifyScripts = [
   'scripts/verify-pi-e2e.ts',
 ]
 
+const runtimeParameterizedScripts = [
+  'scripts/verify-pi-worker-runtime.ts',
+  'scripts/verify-pi-worker-sigkill.ts',
+]
+
 describe('Pi Worker verification scripts', () => {
   it('use the managed runtime factory rather than the removed Pi-only compatibility export', () => {
     for (const script of verifyScripts) {
@@ -18,5 +23,27 @@ describe('Pi Worker verification scripts', () => {
       expect(source, script).toContain('createRuntimeWorkerSession')
       expect(source, script).not.toContain('createPiWorkerRuntimeSession')
     }
+  })
+
+  it('allow the real cgroup and SIGKILL verifiers to exercise both managed runtimes', () => {
+    for (const script of runtimeParameterizedScripts) {
+      const source = readFileSync(`${daemonRoot}/${script}`, 'utf8')
+
+      expect(source, script).toContain('RUNTIME_WORKER_VERIFY_RUNTIME')
+    }
+  })
+
+  it('look up scopes below the ResourceGuard sessions cgroup', () => {
+    for (const script of runtimeParameterizedScripts) {
+      const source = readFileSync(`${daemonRoot}/${script}`, 'utf8')
+
+      expect(source, script).toContain("join(cgroupRoot, 'sessions', safeSessionId(sessionId))")
+    }
+  })
+
+  it("uses each runtime's actual idle process count before asserting tool descendants", () => {
+    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+
+    expect(source).toContain("runtimeType === 'pi' ? 2 : 1")
   })
 })

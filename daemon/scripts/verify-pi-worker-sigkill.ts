@@ -1,26 +1,27 @@
 /**
- * 验证 Pi Worker 在 SIGKILL 故障下的清理与 commit durability。
+ * 验证受管 Runtime Worker 在 SIGKILL 故障下的清理与 commit durability。
  *
  * 三个真实进程注入场景（reviewer 强制要求 start + running + closing 全覆盖）：
  *
  *   1. start 阶段 SIGKILL — /start 进行中杀 Worker 根进程
  *      - Worker 已 ready（回调 /api/runtimeWorker/ready），daemon 正在发 /start
- *      - Worker 在 /start 中创建了 writer-lease、正在 init Pi SDK
+ *      - Worker 在 /start 中创建了 writer-lease、正在初始化 Runtime SDK
  *      - SIGKILL → /start HTTP 失败 → factory catch → supervisor.shutdown → cleanupScope
  *      - 断言：factory reject、cgroup/port/lease 全清理
  *
  *   2. running 阶段 SIGKILL — commit 后立刻杀（原有场景）
- *      - prompt 让 Pi 输出并 commit
+ *      - prompt 让 Runtime 输出并 commit
  *      - SIGKILL → supervisor.handleUnexpectedExit → registry.failWorkerSession
  *      - 断言：commit durability（新 reader 可读）、cgroup/port/lease 全清理
  *
  *   3. closing 阶段 SIGKILL — /close 进行中杀 Worker 根进程
- *      - Worker 正在处理 /close（关 Pi session、写 terminal、释放 lease）
+ *      - Worker 正在处理 /close（关闭 Runtime session、写 terminal、释放 lease）
  *      - SIGKILL → /close HTTP 失败 → supervisor.shutdown → cleanupScope
  *      - 断言：commit durability、cgroup/port/lease 全清理
  *
  * 环境变量：
- *   PI_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
+ *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
+ *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）或 `kimicode`
  *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL 或 OPENAI_API_KEY/BASE_URL/MODEL
  *
  * Host（NoopScope）兼容：
@@ -42,9 +43,14 @@ const DAEMON_ROOT = join(__dirname, '..')
 
 // ─── 环境校验 ────────────────────────────────────────────────────────────
 
-const cgroupRoot = process.env.PI_WORKER_VERIFY_CGROUP_ROOT
-assert(cgroupRoot, 'PI_WORKER_VERIFY_CGROUP_ROOT is required')
+const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
+assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
+const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
+assert(
+  runtimeType === 'pi' || runtimeType === 'kimicode',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi or kimicode',
+)
 
 // 从 .env.acceptance 加载（如果还没加载）
 const envAcceptancePath = join(DAEMON_ROOT, '.env.acceptance')
@@ -266,7 +272,7 @@ function sleep(ms: number): Promise<void> {
 /** 创建一个场景的 per-session scope（cgroup-ready 时建真 cgroup，否则 NoopScope） */
 async function setupScope(sessionId: string): Promise<{ scope: import('../src/resources/interface').RuntimeResourceScope; cgroupPath: string }> {
   const scope = await guard.createScope(sessionId)
-  const cgroupPath = join(cgroupRoot, `session-${safeSessionId(sessionId)}`)
+  const cgroupPath = join(cgroupRoot, 'sessions', safeSessionId(sessionId))
   return { scope, cgroupPath }
 }
 
@@ -314,12 +320,13 @@ async function scenarioStartSigkill(): Promise<void> {
       scope,
       sessionId,
       taskId,
-      agentId: 'pi-sigkill-start',
+      agentId: `${runtimeType}-sigkill-start`,
       workdir,
       context: undefined,
       providerEnv,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),
+      runtimeType,
     })
 
     // 等 Worker ready（callback server 收到 /ready）
@@ -392,19 +399,20 @@ async function scenarioRunningSigkill(): Promise<void> {
       scope,
       sessionId,
       taskId,
-      agentId: 'pi-sigkill-run',
+      agentId: `${runtimeType}-sigkill-run`,
       workdir,
       context: undefined,
       providerEnv,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),
+      runtimeType,
     })
     const messageStorePath = worker.messageStorePath
     registry.openWorkerSession({
       sessionId,
       taskId,
-      agentId: 'pi-sigkill-run',
-      runtimeType: 'pi',
+      agentId: `${runtimeType}-sigkill-run`,
+      runtimeType,
       runtimeSession: worker.handle,
       messageStorePath,
     })
@@ -418,10 +426,10 @@ async function scenarioRunningSigkill(): Promise<void> {
     })
     assert(
       promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
-      `Pi rejected prompt: ${JSON.stringify(promptResult)}`,
+      `${runtimeType} rejected prompt: ${JSON.stringify(promptResult)}`,
     )
     await waitForCommitted(messageStorePath, 60_000)
-    console.log('  Pi committed first message')
+    console.log(`  ${runtimeType} committed first message`)
 
     // SIGKILL Worker 根进程
     const workerPid = findWorkerPid(sessionId, cgroupPath)
@@ -474,19 +482,20 @@ async function scenarioClosingSigkill(): Promise<void> {
       scope,
       sessionId,
       taskId,
-      agentId: 'pi-sigkill-close',
+      agentId: `${runtimeType}-sigkill-close`,
       workdir,
       context: undefined,
       providerEnv,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),
+      runtimeType,
     })
     const messageStorePath = worker.messageStorePath
     registry.openWorkerSession({
       sessionId,
       taskId,
-      agentId: 'pi-sigkill-close',
-      runtimeType: 'pi',
+      agentId: `${runtimeType}-sigkill-close`,
+      runtimeType,
       runtimeSession: worker.handle,
       messageStorePath,
     })
@@ -501,10 +510,10 @@ async function scenarioClosingSigkill(): Promise<void> {
     })
     assert(
       promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
-      `Pi rejected prompt: ${JSON.stringify(promptResult)}`,
+      `${runtimeType} rejected prompt: ${JSON.stringify(promptResult)}`,
     )
     await waitForCommitted(messageStorePath, 60_000)
-    console.log('  Pi committed first message, still generating output...')
+    console.log(`  ${runtimeType} committed first message, still generating output...`)
 
     // 等 Pi 输出累积（确认 mid-turn — committedThrough 在增长）
     await sleep(1_000)
