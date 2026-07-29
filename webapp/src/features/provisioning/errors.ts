@@ -16,6 +16,7 @@ export const PROVISIONING_ERROR = {
 
 const WIFI_TERMINAL_CODES = new Set<string>(Object.values(PROVISIONING_ERROR))
 export const ADMISSION_FAILURE_CODE = {
+  controlBusy: PROVISIONING_ERROR.controlBusy,
   protocolUnsupported: 'protocol.unsupported',
   transportDisconnected: 'transport.disconnected',
   transportPairingRequired: 'transport.pairing_required',
@@ -40,6 +41,7 @@ export function stableAdmissionFailureCode(error: unknown): AdmissionFailureCode
 }
 
 export function admissionFailureMessage(code: AdmissionFailureCode | null): string | null {
+  if (code === ADMISSION_FAILURE_CODE.controlBusy) return '设备正在被其他手机设置，请稍后重新查找。'
   if (code === ADMISSION_FAILURE_CODE.protocolUnsupported) return '此设备需要更新 App 或设备软件。'
   if (code === ADMISSION_FAILURE_CODE.transportPairingRequired)
     return '配对未完成，请在系统配对提示中确认后重新查找设备。'

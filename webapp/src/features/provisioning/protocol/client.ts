@@ -55,12 +55,16 @@ export class ProvisioningClient {
         'transport.pairing_required',
       )
       this.ensureActive()
+      // Bond leaves a short setup window for the indication subscription and
+      // MTU query.  Never spend the separate session.open reserve on either:
+      // the device's admission timer is measured from GATT connection.
+      const setupDeadline = this.setupAdmissionDeadline(deadline)
       await this.withAdmissionDeadline(
         () =>
           this.transport.subscribe(this.connectionId, PROVISIONING_GATT.response, (value) => {
             this.handleResponse(value)
           }),
-        deadline,
+        setupDeadline,
       )
       this.ensureActive()
       this.subscribed = true
@@ -71,7 +75,7 @@ export class ProvisioningClient {
             512,
             (await this.withAdmissionDeadline(
               () => this.transport.getMtu(this.connectionId),
-              deadline,
+              setupDeadline,
             )) - 3,
           ),
         )
@@ -107,6 +111,12 @@ export class ProvisioningClient {
     const timeout = remaining - POST_BOND_RESERVE_MS
     if (timeout <= 0) throw new Error('transport.timeout')
     return { timeout, deadline: now + timeout }
+  }
+
+  private setupAdmissionDeadline(deadline: number): number {
+    const setupDeadline = deadline - SESSION_OPEN_RESERVE_MS
+    this.remainingAdmissionBudget(setupDeadline)
+    return setupDeadline
   }
 
   private async withAdmissionDeadline<T>(

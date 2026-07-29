@@ -139,6 +139,101 @@ describe('ProvisioningClient', () => {
     }
   })
 
+  it('does not enter session.open when notification setup consumes its reserved window', async () => {
+    vi.useFakeTimers()
+    let now = 0
+    let resolveSubscribe: (() => void) | undefined
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn().mockImplementation(async () => {
+        now = 9_000
+      }),
+      createBond: vi.fn().mockImplementation(async () => {
+        now = 17_000
+      }),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn(),
+      write: vi.fn(),
+      subscribe: vi.fn().mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSubscribe = resolve
+          }),
+      ),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn(), () => now)
+    const admission = client.connectAndAdmit().catch((error: Error) => error)
+
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(transport.subscribe).toHaveBeenCalledTimes(1)
+      now = 19_000
+      await vi.advanceTimersByTimeAsync(2_000)
+
+      expect(transport.disconnect).toHaveBeenCalledTimes(1)
+      await expect(admission).resolves.toMatchObject({ message: 'transport.timeout' })
+      expect(transport.getMtu).not.toHaveBeenCalled()
+      expect(transport.write).not.toHaveBeenCalled()
+      resolveSubscribe?.()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(transport.write).not.toHaveBeenCalled()
+    } finally {
+      await client.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not enter session.open when MTU setup consumes its reserved window', async () => {
+    vi.useFakeTimers()
+    let now = 0
+    let resolveMtu: ((mtu: number) => void) | undefined
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn().mockImplementation(async () => {
+        now = 9_000
+      }),
+      createBond: vi.fn().mockImplementation(async () => {
+        now = 17_000
+      }),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn().mockImplementation(
+        () =>
+          new Promise<number>((resolve) => {
+            resolveMtu = resolve
+          }),
+      ),
+      write: vi.fn(),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn(), () => now)
+    const admission = client.connectAndAdmit().catch((error: Error) => error)
+
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(transport.getMtu).toHaveBeenCalledTimes(1)
+      now = 19_000
+      await vi.advanceTimersByTimeAsync(2_000)
+
+      expect(transport.disconnect).toHaveBeenCalledTimes(1)
+      await expect(admission).resolves.toMatchObject({ message: 'transport.timeout' })
+      expect(transport.write).not.toHaveBeenCalled()
+      resolveMtu?.(23)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(transport.write).not.toHaveBeenCalled()
+    } finally {
+      await client.close()
+      vi.useRealTimers()
+    }
+  })
+
   it('does not write a later session.open frame after the admission deadline closes it', async () => {
     vi.useFakeTimers()
     let resolveFirstWrite: (() => void) | undefined
