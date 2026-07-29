@@ -287,6 +287,32 @@ describe('CodexRuntime', () => {
     expect(args).toContain('model_auto_compact_token_limit=170240')
   })
 
+  it('catalog 查询失败且无显式窗口时降级为默认阈值且不中断 session', async () => {
+    mockGetCodexBundledModel.mockRejectedValueOnce(new Error('catalog command failed'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const runtime = new CodexRuntime()
+
+    try {
+      await runtime.createSession({
+        ...baseOpts,
+        providerEnv: {
+          OPENAI_API_KEY: 'test-key',
+          OPENAI_MODEL: 'gpt-5.6-terra',
+        },
+      })
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('using default context window for auto compaction'),
+        expect.any(Error),
+      )
+    } finally {
+      warn.mockRestore()
+    }
+
+    const args = mockCreateClient.mock.calls.at(-1)?.[0]?.args as string[]
+    expect(args).toContain('model_auto_compact_token_limit=170240')
+    expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(false)
+  })
+
   it('passes a smaller explicit window to a bundled model without a catalog', async () => {
     mockGetCodexBundledModel.mockResolvedValueOnce({
       slug: 'gpt-5.6-terra',
