@@ -17,6 +17,7 @@
  * ```
  */
 import { test as base, expect } from '@playwright/test'
+import { STORAGE_KEYS } from '@/constants/config'
 
 const daemonHost = process.env.PLAYWRIGHT_DAEMON_HOST
 
@@ -52,9 +53,12 @@ interface DiagnosticsFixture {
 
 export const test = base.extend<{ diagnostics: DiagnosticsFixture }>({
   page: async ({ page }, use) => {
-    await page.addInitScript((host) => {
-      localStorage.setItem('beecodeai_v4_daemon_url', host)
-    }, daemonHost)
+    await page.addInitScript(
+      ({ host, storageKey }) => {
+        localStorage.setItem(storageKey, host)
+      },
+      { host: daemonHost, storageKey: STORAGE_KEYS.DAEMON_URL },
+    )
     await use(page)
   },
   diagnostics: async ({ page }, use) => {
