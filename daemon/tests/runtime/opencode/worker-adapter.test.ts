@@ -102,11 +102,14 @@ describe('createOpenCodeWorkerSession', () => {
       baseUrl: 'http://127.0.0.1:9999',
       directory: '/workspace/a',
     })
-    expect(mockCreateSession).toHaveBeenCalledWith({
-      agent: 'beecodeai-provider-a',
-      model: { id: 'model-a', providerID: 'provider-a' },
-      location: { directory: '/workspace/a' },
-    })
+    expect(mockCreateSession).toHaveBeenCalledWith(
+      {
+        agent: 'beecodeai-provider-a',
+        model: { id: 'model-a', providerID: 'provider-a' },
+        location: { directory: '/workspace/a' },
+      },
+      { throwOnError: true },
+    )
     expect(session.runtimeSessionId).toBe('ses-new')
   })
 

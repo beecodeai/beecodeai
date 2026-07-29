@@ -64,12 +64,15 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
   protected async launchTurn(text: string): Promise<void> {
     try {
-      await this.client.v2.session.prompt({
-        sessionID: this.opencodeSessionId,
-        prompt: { text },
-        delivery: 'queue',
-        resume: true,
-      })
+      await this.client.v2.session.prompt(
+        {
+          sessionID: this.opencodeSessionId,
+          prompt: { text },
+          delivery: 'queue',
+          resume: true,
+        },
+        { throwOnError: true },
+      )
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[opencode-v2] session ${this.sessionId} launchTurn failed:`, message)
@@ -79,12 +82,15 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
   protected async steer(text: string): Promise<boolean> {
     try {
-      await this.client.v2.session.prompt({
-        sessionID: this.opencodeSessionId,
-        prompt: { text },
-        delivery: 'steer',
-        resume: true,
-      })
+      await this.client.v2.session.prompt(
+        {
+          sessionID: this.opencodeSessionId,
+          prompt: { text },
+          delivery: 'steer',
+          resume: true,
+        },
+        { throwOnError: true },
+      )
       return true
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
@@ -95,9 +101,12 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
   protected async doInterrupt(): Promise<void> {
     try {
-      await this.client.v2.session.interrupt({
-        sessionID: this.opencodeSessionId,
-      })
+      await this.client.v2.session.interrupt(
+        {
+          sessionID: this.opencodeSessionId,
+        },
+        { throwOnError: true },
+      )
     } catch {
       // best-effort
     }

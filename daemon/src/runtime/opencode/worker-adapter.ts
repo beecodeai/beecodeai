@@ -57,11 +57,14 @@ export async function createOpenCodeWorkerSession(
 
     if (!opencodeSessionId) {
       const info = resolveProviderModelInfo(providerEnv)
-      const created = await client.v2.session.create({
-        agent: getV2AgentName(providerID),
-        model: info ? { id: info.modelID, providerID } : undefined,
-        location: { directory: config.workdir },
-      })
+      const created = await client.v2.session.create(
+        {
+          agent: getV2AgentName(providerID),
+          model: info ? { id: info.modelID, providerID } : undefined,
+          location: { directory: config.workdir },
+        },
+        { throwOnError: true },
+      )
       opencodeSessionId = created.data?.data?.id
       if (!opencodeSessionId) {
         throw new Error('OpenCode V2 session.create returned no session ID')

@@ -137,7 +137,10 @@ describe('OpenCodeRuntimeSession SSE pump → LongLivedSession 完整链路', ()
 
     // 起一个 turn
     await session.prompt({ text: 'hello' })
-    expect(mockClient.v2.session.prompt).toHaveBeenCalled()
+    expect(mockClient.v2.session.prompt).toHaveBeenCalledWith(
+      expect.objectContaining({ delivery: 'queue', resume: true }),
+      { throwOnError: true },
+    )
 
     // 注入 step.ended 事件（正常终步）
     stream.push({
