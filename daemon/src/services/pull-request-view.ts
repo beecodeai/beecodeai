@@ -142,7 +142,7 @@ export class PullRequestViewService {
       updated_at: timestampValue(gitlab.updated_at),
       checks: mapGitlabPipeline(gitlab.pipeline),
       review_decision: mapGitlabReview(gitlab),
-      mergeable: mergeState === 'mergeable' ? true : mergeState ? false : null,
+      mergeable: mergeState === 'mergeable' ? true : mergeState === 'unknown' ? null : false,
       merge_state: mergeState,
       behind: nonNegativeInteger(gitlab.diverged_commits_count),
     }

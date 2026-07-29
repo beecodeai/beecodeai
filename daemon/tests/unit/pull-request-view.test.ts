@@ -109,4 +109,23 @@ describe('pull request view service', () => {
       checks: [{ name: 'Pipeline', status: 'failed', details_url: 'https://ci/pipeline' }],
     })
   })
+
+  it('keeps GitLab mergeability unknown while the platform is still checking', async () => {
+    const service = new PullRequestViewService(
+      async () =>
+        JSON.stringify({
+          state: 'opened',
+          detailed_merge_status: 'checking',
+          has_conflicts: false,
+        }),
+      () => 'glab-real',
+    )
+
+    await expect(
+      service.view('https://gitlab.example.test/group/project/-/merge_requests/42'),
+    ).resolves.toMatchObject({
+      merge_state: 'unknown',
+      mergeable: null,
+    })
+  })
 })
