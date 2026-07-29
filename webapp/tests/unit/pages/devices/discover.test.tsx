@@ -202,6 +202,96 @@ describe('DeviceDiscover', () => {
     expect(screen.queryByText('未找到设备，请靠近设备后再次查找。')).not.toBeInTheDocument()
   })
 
+  it('stops a deferred scan when the app is hidden and ignores its late result', async () => {
+    vi.useFakeTimers()
+    renderDiscover()
+    let resolveScan: (() => void) | undefined
+    let reportDevice:
+      | ((device: { connectionId: string; name: string; rssi: number | null }) => void)
+      | undefined
+    transport.scan = vi.fn(
+      (onDevice) =>
+        new Promise<void>((resolve) => {
+          reportDevice = onDevice
+          resolveScan = resolve
+        }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    await act(async () => undefined)
+
+    expect(transport.stopScan).toHaveBeenCalledTimes(1)
+    resolveScan?.()
+    await act(async () => undefined)
+    act(() => reportDevice?.({ connectionId: 'late', name: '不应出现', rssi: -45 }))
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+
+    expect(screen.queryByText('正在查找附近设备…')).not.toBeInTheDocument()
+    expect(screen.queryByText('不应出现')).not.toBeInTheDocument()
+    expect(screen.queryByText('未找到设备，请靠近设备后再次查找。')).not.toBeInTheDocument()
+  })
+
+  it('stops a deferred scan when the discovery page unmounts', async () => {
+    const view = renderDiscover()
+    transport.scan = vi.fn(() => new Promise<void>(() => undefined))
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    await act(async () => {
+      view.unmount()
+      await undefined
+    })
+
+    expect(transport.stopScan).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not let an older scan rejection overwrite a newer active scan', async () => {
+    renderDiscover()
+    let rejectFirstScan: ((error: Error) => void) | undefined
+    transport.scan = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectFirstScan = reject
+          }),
+      )
+      .mockResolvedValueOnce(undefined)
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    await act(async () => undefined)
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    rejectFirstScan?.(new Error('late scan failure'))
+    await act(async () => undefined)
+
+    expect(screen.getByText('正在查找附近设备…')).toBeInTheDocument()
+    expect(screen.queryByText('暂时无法查找设备，请稍后重试。')).not.toBeInTheDocument()
+  })
+
+  it('recovers selection when scan stop throws synchronously', async () => {
+    renderDiscover()
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    act(() => transport.onDevice?.({ connectionId: 'ephemeral', name: 'Ubuntu 设备', rssi: -45 }))
+    transport.stopScan = vi.fn(() => {
+      throw new Error('raw plugin failure')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
+
+    await screen.findByText('停止查找失败，请重试。')
+    expect(screen.getByRole('button', { name: /Ubuntu 设备/ })).not.toBeDisabled()
+    expect(screen.queryByText('/devices/connect')).not.toBeInTheDocument()
+  })
+
   it('does not mix results from a prior scan into a new scan', async () => {
     renderDiscover()
     fireEvent.click(screen.getByRole('button', { name: '开始查找' }))

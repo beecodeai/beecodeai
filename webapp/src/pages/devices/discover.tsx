@@ -9,6 +9,7 @@ import { isCapacitor } from '@/utils/platform'
 
 /** Discovery shell. Transport wiring is intentionally kept outside existing daemon state. */
 const STOP_SCAN_TIMEOUT_MS = 4_000
+type ScanPhase = 'idle' | 'starting' | 'active' | 'stopping' | 'unknown'
 
 export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const navigate = useNavigate()
@@ -22,7 +23,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const devicesRef = useRef<NearbyDevice[]>([])
   const scanGeneration = useRef(0)
-  const scanPhase = useRef<'idle' | 'active' | 'stopping' | 'unknown'>('idle')
+  const scanPhase = useRef<ScanPhase>('idle')
   const stopPromise = useRef<Promise<boolean> | null>(null)
   const setConnection = useProvisioningStore((state) => state.setConnection)
 
@@ -112,6 +113,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         setSettingsAction('location')
         return
       }
+      scanPhase.current = 'starting'
       setIsScanning(true)
       await transport.scan((device) => {
         if (scanGeneration.current !== generation) return
@@ -138,7 +140,8 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         })
       }, 15_000)
     } catch (error) {
-      if (scanGeneration.current === generation) scanPhase.current = 'idle'
+      if (scanGeneration.current !== generation) return
+      scanPhase.current = 'idle'
       setConnection('idle')
       const failure = discoveryFailure(error)
       setMessage(failure.message)
@@ -252,7 +255,7 @@ function acknowledgeStop(
   transport: BleTransport,
   generation: number,
   scanGeneration: { current: number },
-  scanPhase: { current: 'idle' | 'active' | 'stopping' | 'unknown' },
+  scanPhase: { current: ScanPhase },
 ): Promise<boolean> {
   return new Promise((resolve) => {
     let settled = false
@@ -265,10 +268,14 @@ function acknowledgeStop(
       resolve(acknowledged)
     }
     const timeout = window.setTimeout(() => finish(false), STOP_SCAN_TIMEOUT_MS)
-    void Promise.resolve(transport.stopScan()).then(
-      () => finish(true),
-      () => finish(false),
-    )
+    try {
+      void Promise.resolve(transport.stopScan()).then(
+        () => finish(true),
+        () => finish(false),
+      )
+    } catch {
+      finish(false)
+    }
   })
 }
 
