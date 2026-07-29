@@ -7,6 +7,14 @@
 
 import { z } from 'zod'
 
+const PullRequestLinkSchema = z.object({
+  href: z.string(),
+  platform: z.string(),
+  host: z.string(),
+  repository_path: z.string(),
+  number: z.number().int().positive(),
+})
+
 export const CommentRowSchema = z.object({
   id: z.number(),
   repo_id: z.string(),
@@ -15,6 +23,8 @@ export const CommentRowSchema = z.object({
   author_type: z.enum(['agent', 'human']),
   content: z.string(),
   created_at: z.number(),
+  /** Derived while reading Markdown; never stored in task_events. */
+  pull_request_links: z.array(PullRequestLinkSchema),
   old_stage: z.string().nullable().optional(),
   new_stage: z.string().nullable().optional(),
 })

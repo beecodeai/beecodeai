@@ -10,6 +10,10 @@ vi.mock('../../src/handlers/ws-stream.js', () => ({
   broadcastToTaskSubscribers: vi.fn(),
 }))
 
+vi.mock('../../src/services/pull-request-link-enrichment.js', () => ({
+  enrichTaskEventForWire: vi.fn(async (event) => ({ ...event, pull_request_links: [] })),
+}))
+
 import {
   broadcastSessionCreated,
   broadcastSessionUpdated,
@@ -20,6 +24,7 @@ import { broadcastToAll, broadcastToTaskSubscribers } from '../../src/handlers/w
 import type { TaskEvent } from '../../src/schemas/task-events'
 import type { SessionRowOut } from '../../src/schemas/wire-outbound/sessions'
 import type { TaskRowOut } from '../../src/schemas/wire-outbound/tasks'
+import { enrichTaskEventForWire } from '../../src/services/pull-request-link-enrichment'
 
 const task: TaskRowOut = {
   id: 'repo1_1',
@@ -75,7 +80,7 @@ describe('broadcast — 全局通知', () => {
 })
 
 describe('broadcast — per-task 推送', () => {
-  it('broadcastTaskEvent 调用 broadcastToTaskSubscribers 推送完整 TaskEvent', () => {
+  it('broadcastTaskEvent 推送异步 wire projection', async () => {
     const event: TaskEvent = {
       id: 42,
       task_id: 'repo1_1',
@@ -86,10 +91,15 @@ describe('broadcast — per-task 推送', () => {
       content: 'hello',
     }
     broadcastTaskEvent(event)
-    expect(broadcastToTaskSubscribers).toHaveBeenCalledWith('repo1_1', event)
+    await vi.waitFor(() => expect(broadcastToTaskSubscribers).toHaveBeenCalledTimes(1))
+    expect(enrichTaskEventForWire).toHaveBeenCalledWith(event)
+    expect(broadcastToTaskSubscribers).toHaveBeenCalledWith('repo1_1', {
+      ...event,
+      pull_request_links: [],
+    })
   })
 
-  it('broadcastTaskEvent 对所有 TaskEvent 类型都推送（不只 comment）', () => {
+  it('broadcastTaskEvent 对所有 TaskEvent 类型都推送（不只 comment）', async () => {
     const event: TaskEvent = {
       id: 1,
       task_id: 'repo1_1',
@@ -101,6 +111,43 @@ describe('broadcast — per-task 推送', () => {
       repo_id: 'repo1',
     }
     broadcastTaskEvent(event)
-    expect(broadcastToTaskSubscribers).toHaveBeenCalledWith('repo1_1', event)
+    await vi.waitFor(() => expect(broadcastToTaskSubscribers).toHaveBeenCalledTimes(1))
+    expect(broadcastToTaskSubscribers).toHaveBeenCalledWith('repo1_1', {
+      ...event,
+      pull_request_links: [],
+    })
+  })
+
+  it('serializes each task so a slower first enrichment cannot overtake it', async () => {
+    let releaseFirst: (() => void) | undefined
+    vi.mocked(enrichTaskEventForWire)
+      .mockImplementationOnce(
+        (event) =>
+          new Promise((resolve) => {
+            releaseFirst = () => resolve({ ...event, pull_request_links: [] })
+          }),
+      )
+      .mockImplementationOnce(async (event) => ({ ...event, pull_request_links: [] }))
+    const first = {
+      id: 11,
+      task_id: 'repo1_1',
+      type: 'comment' as const,
+      author_id: null,
+      author_type: 'human' as const,
+      created_at: 0,
+      content: 'first',
+    }
+    const second = { ...first, id: 12, content: 'second' }
+
+    broadcastTaskEvent(first)
+    broadcastTaskEvent(second)
+    await vi.waitFor(() => expect(enrichTaskEventForWire).toHaveBeenCalledTimes(1))
+    expect(broadcastToTaskSubscribers).not.toHaveBeenCalled()
+
+    releaseFirst!()
+    await vi.waitFor(() => expect(broadcastToTaskSubscribers).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(broadcastToTaskSubscribers).mock.calls.map(([, event]) => event.id)).toEqual([
+      11, 12,
+    ])
   })
 })

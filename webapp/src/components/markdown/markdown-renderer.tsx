@@ -1,6 +1,7 @@
 /** Stateful Markdown host used by task comments, task descriptions and chat. */
 
 import { memo, useCallback, useState } from 'react'
+import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { openAttachment, openLink } from '@/utils/open-link'
 import { AttachmentViewer } from '../chat/attachment-viewer'
 import { ImagePreviewModal } from '../chat/image-preview-modal'
@@ -15,6 +16,8 @@ interface MarkdownRendererProps {
   enableMermaid?: boolean
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
+  pullRequestLinks?: PullRequestLink[]
+  onPullRequestClick?: (link: PullRequestLink) => void
 }
 
 export const MarkdownRenderer = memo(function MarkdownRenderer({
@@ -24,6 +27,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   enableMermaid = true,
   enableImagePreview = false,
   onMentionClick,
+  pullRequestLinks,
+  onPullRequestClick,
 }: MarkdownRendererProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const [attachmentView, setAttachmentView] = useState<MarkdownAttachmentInfo | null>(null)
@@ -43,6 +48,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         onTextAttachmentClick={setAttachmentView}
         onAttachmentClick={openAttachment}
         onLinkClick={openLink}
+        pullRequestLinks={pullRequestLinks}
+        onPullRequestClick={onPullRequestClick}
       />
 
       {enableImagePreview && <ImagePreviewModal url={previewImage} onClose={handleClosePreview} />}

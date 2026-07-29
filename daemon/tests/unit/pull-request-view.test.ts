@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest'
+import { PullRequestViewService } from '../../src/services/pull-request-view.js'
+
+describe('pull request view service', () => {
+  it('maps a GitHub CLI snapshot and its base divergence to the mobile decision model', async () => {
+    const calls: Array<{ binary: string; args: string[] }> = []
+    const service = new PullRequestViewService(
+      async (binary, args) => {
+        calls.push({ binary, args })
+        if (args[1] === 'view') {
+          return JSON.stringify({
+            title: 'Add PR cards',
+            state: 'OPEN',
+            author: { login: 'code1' },
+            isDraft: false,
+            headRefName: 'feature/pr-cards',
+            headRefOid: 'deadbeef',
+            baseRefName: 'main',
+            updatedAt: '2026-07-30T01:00:00Z',
+            reviewDecision: 'APPROVED',
+            mergeable: 'MERGEABLE',
+            mergeStateStatus: 'CLEAN',
+            statusCheckRollup: [
+              {
+                name: 'unit',
+                status: 'COMPLETED',
+                conclusion: 'SUCCESS',
+                detailsUrl: 'https://ci/unit',
+              },
+              { name: 'e2e', status: 'IN_PROGRESS', conclusion: null, detailsUrl: null },
+            ],
+          })
+        }
+        return JSON.stringify({ behind_by: 7 })
+      },
+      () => 'gh-real',
+    )
+
+    await expect(service.view('https://github.com/acme/app/pull/12?tab=checks')).resolves.toEqual({
+      title: 'Add PR cards',
+      state: 'open',
+      author: 'code1',
+      is_draft: false,
+      head: { label: 'feature/pr-cards', sha: 'deadbeef' },
+      base: { label: 'main' },
+      updated_at: Date.parse('2026-07-30T01:00:00Z'),
+      checks: [
+        { name: 'unit', status: 'passed', details_url: 'https://ci/unit' },
+        { name: 'e2e', status: 'pending', details_url: null },
+      ],
+      review_decision: 'approved',
+      mergeable: true,
+      merge_state: 'mergeable',
+      behind: 7,
+    })
+    expect(calls).toEqual([
+      {
+        binary: 'gh-real',
+        args: expect.arrayContaining(['pr', 'view', 'https://github.com/acme/app/pull/12']),
+      },
+      {
+        binary: 'gh-real',
+        args: ['api', 'repos/acme/app/compare/main...feature/pr-cards'],
+      },
+    ])
+  })
+
+  it('maps GitLab conflict and diverged commits without leaking platform status values', async () => {
+    const service = new PullRequestViewService(
+      async (_binary, args) => {
+        expect(args).toEqual([
+          'mr',
+          'view',
+          '42',
+          '--repo',
+          'group/sub/project',
+          '--output',
+          'json',
+        ])
+        return JSON.stringify({
+          title: 'Fix migration',
+          state: 'opened',
+          author: { username: 'code1' },
+          draft: true,
+          source_branch: 'fix/migration',
+          sha: 'cafebabe',
+          target_branch: 'main',
+          updated_at: '2026-07-30T01:00:00Z',
+          detailed_merge_status: 'conflict',
+          has_conflicts: true,
+          diverged_commits_count: 3,
+          pipeline: { status: 'failed', web_url: 'https://ci/pipeline' },
+        })
+      },
+      () => 'glab-real',
+    )
+
+    await expect(
+      service.view('https://gitlab.example.test/group/sub/project/-/merge_requests/42'),
+    ).resolves.toMatchObject({
+      state: 'open',
+      author: 'code1',
+      is_draft: true,
+      head: { label: 'fix/migration', sha: 'cafebabe' },
+      base: { label: 'main' },
+      mergeable: false,
+      merge_state: 'conflict',
+      behind: 3,
+      checks: [{ name: 'Pipeline', status: 'failed', details_url: 'https://ci/pipeline' }],
+    })
+  })
+})

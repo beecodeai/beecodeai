@@ -40,7 +40,7 @@ import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import { normalizedSessionMessageToSequencedEvent } from '../session/normalized-message-event'
 import type { SessionEntryStatus, SessionRegistry } from '../session/registry'
 import { sequencedEventToStreamEvent } from '../stream-event-serializer'
-import { getFirstTaskEventId, listTaskEvents } from './task-event'
+import { getFirstTaskEventId, listTaskEventsForWire } from './task-event'
 
 // ─── 全局通知事件类型（v4.3） ────────────────────────────────────────
 
@@ -196,7 +196,15 @@ export function handleStreamWebSocket(
     } else if (msg.type === 'unsubscribe') {
       handleUnsubscribe(ws, msg.requestId, msg.sessionId, subscriptions)
     } else if (msg.type === 'subscribe-task') {
-      handleSubscribeTask(ws, msg.requestId, msg.taskId, msg.lastEventId ?? 0, taskSubscriptions)
+      void handleSubscribeTask(
+        ws,
+        msg.requestId,
+        msg.taskId,
+        msg.lastEventId ?? 0,
+        taskSubscriptions,
+      ).catch((err) => {
+        console.error('[stream-ws] subscribe-task handler error:', err)
+      })
     } else if (msg.type === 'unsubscribe-task') {
       handleUnsubscribeTask(ws, msg.requestId, msg.taskId, taskSubscriptions)
     } else if (msg.type === 'ping') {
@@ -410,13 +418,13 @@ function subscribedStatusFor(
 
 // ─── per-task 订阅 ──────────────────────────────────────────────────
 
-function handleSubscribeTask(
+async function handleSubscribeTask(
   ws: WebSocket,
   requestId: string,
   taskId: string,
   lastEventId: number,
   taskSubscriptions: Map<string, TaskSubscription>,
-): void {
+): Promise<void> {
   const db = getDatabase()
 
   // 1. 验证 task 存在
@@ -446,30 +454,47 @@ function handleSubscribeTask(
     }),
   )
 
-  // 4. 重放 id > lastEventId 的事件
-  const events = listTaskEvents(taskId, lastEventId)
-  for (const event of events) {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'task-event', event }))
-    }
-  }
-
-  console.log(
-    `[stream-ws] subscribe-task: requestId=${requestId} taskId=${taskId} lastEventId=${lastEventId} firstAvailableEventId=${firstAvailableEventId} replayed=${events.length}`,
-  )
-
-  // 5. 注册 listener（实时推送）— 先清理旧 listener 防止泄漏
+  // 4. Register before awaiting wire enrichment. Events committed while the
+  // replay is being enriched are buffered, then sent after the replay in ID
+  // order. This prevents a later live event overtaking an earlier replayed one.
   const existing = taskSubscriptions.get(taskId)
   if (existing) {
     unregisterTaskEventListener(taskId, existing.listener)
   }
+  const bufferedLiveEvents: TaskEvent[] = []
+  let replaying = true
   const listener: TaskEventListener = (event) => {
+    if (replaying) {
+      bufferedLiveEvents.push(event)
+      return
+    }
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'task-event', event }))
     }
   }
   registerTaskEventListener(taskId, listener)
   taskSubscriptions.set(taskId, { taskId, listener })
+
+  const events = await listTaskEventsForWire(taskId, lastEventId)
+  // The subscription may have been cancelled or replaced while enrichment ran.
+  if (taskSubscriptions.get(taskId)?.listener !== listener) return
+
+  const replayedIds = new Set(events.map((event) => event.id))
+  if (ws.readyState === WebSocket.OPEN) {
+    for (const event of events) {
+      ws.send(JSON.stringify({ type: 'task-event', event }))
+    }
+    for (const event of bufferedLiveEvents) {
+      if (!replayedIds.has(event.id)) {
+        ws.send(JSON.stringify({ type: 'task-event', event }))
+      }
+    }
+  }
+  replaying = false
+
+  console.log(
+    `[stream-ws] subscribe-task: requestId=${requestId} taskId=${taskId} lastEventId=${lastEventId} firstAvailableEventId=${firstAvailableEventId} replayed=${events.length}`,
+  )
 }
 
 function handleUnsubscribeTask(

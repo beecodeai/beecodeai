@@ -13,6 +13,7 @@
 import type { TaskEvent } from '../schemas/task-events'
 import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
 import type { TaskRowOut } from '../schemas/wire-outbound/tasks'
+import { enrichTaskEventForWire } from '../services/pull-request-link-enrichment'
 import { broadcastToAll, broadcastToTaskSubscribers } from './ws-stream'
 
 // ─── 全局通知（无需订阅） ────────────────────────────────────────────
@@ -39,6 +40,9 @@ export function broadcastSessionUpdated(session: SessionRowOut): void {
 
 // ─── per-task 推送 ──────────────────────────────────────────────────
 
+/** Keeps asynchronous link enrichment from reordering events for one task. */
+const taskBroadcastChains = new Map<string, Promise<void>>()
+
 /**
  * 推送 TaskEvent 给所有订阅了该 task 的客户端。
  *
@@ -46,5 +50,31 @@ export function broadcastSessionUpdated(session: SessionRowOut): void {
  * 所有 8 种 TaskEvent 都会通过 per-task 推送。
  */
 export function broadcastTaskEvent(event: TaskEvent): void {
-  broadcastToTaskSubscribers(event.task_id, event)
+  const previous = taskBroadcastChains.get(event.task_id) ?? Promise.resolve()
+  const current = previous
+    .catch(() => undefined)
+    .then(async () => {
+      let wireEvent: TaskEvent
+      try {
+        wireEvent = await enrichTaskEventForWire(event)
+      } catch (error) {
+        console.error(`[broadcast] Failed to enrich PR links for task ${event.task_id}:`, error)
+        wireEvent = contentEventWithoutLinks(event)
+      }
+      broadcastToTaskSubscribers(event.task_id, wireEvent)
+    })
+
+  taskBroadcastChains.set(event.task_id, current)
+  void current.finally(() => {
+    if (taskBroadcastChains.get(event.task_id) === current) {
+      taskBroadcastChains.delete(event.task_id)
+    }
+  })
+}
+
+function contentEventWithoutLinks(event: TaskEvent): TaskEvent {
+  if (event.type === 'comment' || (event.type === 'stage_changed' && event.content !== undefined)) {
+    return { ...event, pull_request_links: [] }
+  }
+  return event
 }

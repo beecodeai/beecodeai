@@ -52,6 +52,9 @@ export const Methods = {
     list: 'comment/list',
     create: 'comment/create',
   },
+  pullRequest: {
+    view: 'pull-request/view',
+  },
   session: {
     list: 'session/list',
     get: 'session/get',
@@ -100,6 +103,7 @@ export type MethodPath =
   | (typeof Methods.repo)[keyof typeof Methods.repo]
   | (typeof Methods.task)[keyof typeof Methods.task]
   | (typeof Methods.comment)[keyof typeof Methods.comment]
+  | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
   | (typeof Methods.session)[keyof typeof Methods.session]
   | (typeof Methods.collection)[keyof typeof Methods.collection]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]

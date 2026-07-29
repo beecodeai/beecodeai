@@ -29,13 +29,18 @@ vi.mock('../../src/db/tasks', () => ({
 vi.mock('../../src/handlers/task-event', () => ({
   getFirstTaskEventId: vi.fn(),
   listTaskEvents: vi.fn(),
+  listTaskEventsForWire: vi.fn(),
   handleTaskEvent: vi.fn(),
   shouldDeliverToAgent: vi.fn(),
 }))
 
 import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { getTask } from '../../src/db/tasks'
-import { getFirstTaskEventId, listTaskEvents } from '../../src/handlers/task-event'
+import {
+  getFirstTaskEventId,
+  listTaskEvents,
+  listTaskEventsForWire,
+} from '../../src/handlers/task-event'
 import { broadcastToTaskSubscribers, handleStreamWebSocket } from '../../src/handlers/ws-stream'
 import { SessionRegistry } from '../../src/session/registry'
 import type { QueryFactory } from '../../src/session/sdk-adapter'
@@ -163,6 +168,7 @@ beforeEach(() => {
   vi.mocked(getTask).mockReturnValue(undefined)
   vi.mocked(getFirstTaskEventId).mockReturnValue(0)
   vi.mocked(listTaskEvents).mockReturnValue([])
+  vi.mocked(listTaskEventsForWire).mockResolvedValue([])
 })
 
 // ─── subscribe-task 主路径 ─────────────────────────────────────────
@@ -208,7 +214,7 @@ describe('handleStreamWebSocket — subscribe-task', () => {
     })
   })
 
-  it('replays events after lastEventId', () => {
+  it('replays wire-enriched events after lastEventId', async () => {
     vi.mocked(getTask).mockReturnValue(makeTask())
     vi.mocked(getFirstTaskEventId).mockReturnValue(1)
     const events: TaskEvent[] = [
@@ -231,7 +237,7 @@ describe('handleStreamWebSocket — subscribe-task', () => {
         content: 'second',
       },
     ]
-    vi.mocked(listTaskEvents).mockReturnValue(events)
+    vi.mocked(listTaskEventsForWire).mockResolvedValue(events)
 
     const registry = setupRegistry()
     const ws = new FakeWebSocket()
@@ -243,7 +249,8 @@ describe('handleStreamWebSocket — subscribe-task', () => {
       lastEventId: 5,
     })
 
-    expect(listTaskEvents).toHaveBeenCalledWith('repo1_1', 5)
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(3))
+    expect(listTaskEventsForWire).toHaveBeenCalledWith('repo1_1', 5)
     // 0: subscribe-task-response, 1: event(id=6), 2: event(id=7)
     expect(ws.sent.length).toBe(3)
     expect((ws.sent[0] as { type: string }).type).toBe('subscribe-task-response')
@@ -251,7 +258,46 @@ describe('handleStreamWebSocket — subscribe-task', () => {
     expect((ws.sent[2] as { type: string; event: { id: number } }).event.id).toBe(7)
   })
 
-  it('pushes new TaskEvents via listener after subscribe', () => {
+  it('buffers live events until the enriched replay has been sent in ID order', async () => {
+    vi.mocked(getTask).mockReturnValue(makeTask())
+    let resolveReplay: (events: TaskEvent[]) => void
+    const replay = new Promise<TaskEvent[]>((resolve) => {
+      resolveReplay = resolve
+    })
+    vi.mocked(listTaskEventsForWire).mockReturnValue(replay)
+
+    const registry = setupRegistry()
+    const ws = new FakeWebSocket()
+    handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
+    ws.recv({ type: 'subscribe-task', requestId: 'r-buffer', taskId: 'repo1_1', lastEventId: 5 })
+
+    broadcastToTaskSubscribers('repo1_1', {
+      id: 7,
+      task_id: 'repo1_1',
+      type: 'comment',
+      author_id: null,
+      author_type: 'human',
+      created_at: 0,
+      content: 'live after replay snapshot',
+    })
+    resolveReplay!([
+      {
+        id: 6,
+        task_id: 'repo1_1',
+        type: 'comment',
+        author_id: null,
+        author_type: 'human',
+        created_at: 0,
+        content: 'replay',
+      },
+    ])
+
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(3))
+    expect((ws.sent[1] as { event: { id: number } }).event.id).toBe(6)
+    expect((ws.sent[2] as { event: { id: number } }).event.id).toBe(7)
+  })
+
+  it('pushes new TaskEvents via listener after subscribe', async () => {
     vi.mocked(getTask).mockReturnValue(makeTask())
     vi.mocked(getFirstTaskEventId).mockReturnValue(0)
     vi.mocked(listTaskEvents).mockReturnValue([])
@@ -260,6 +306,7 @@ describe('handleStreamWebSocket — subscribe-task', () => {
     const ws = new FakeWebSocket()
     handleStreamWebSocket(ws as unknown as WebSocket, makeReq(), registry)
     ws.recv({ type: 'subscribe-task', requestId: 'r1', taskId: 'repo1_1' })
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(1))
     const before = ws.sent.length
 
     const event: TaskEvent = {
@@ -337,7 +384,7 @@ describe('handleStreamWebSocket — unsubscribe-task', () => {
     expect(ws.sent.length).toBe(before) // 不再推送
   })
 
-  it('同一 WS 对同一 taskId 重复 subscribe 不累积 listener', () => {
+  it('同一 WS 对同一 taskId 重复 subscribe 不累积 listener', async () => {
     // Bug #7: 重复 subscribe 覆盖 taskSubscriptions 条目但旧 listener 残留全局 Map
     vi.mocked(getTask).mockReturnValue(makeTask())
     vi.mocked(getFirstTaskEventId).mockReturnValue(0)
@@ -349,10 +396,12 @@ describe('handleStreamWebSocket — unsubscribe-task', () => {
 
     // 第一次 subscribe
     ws.recv({ type: 'subscribe-task', requestId: 'r1', taskId: 'repo1_1' })
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(1))
     const afterFirst = ws.sent.length
 
     // 第二次 subscribe（同一 taskId，同一 WS）
     ws.recv({ type: 'subscribe-task', requestId: 'r2', taskId: 'repo1_1' })
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(2))
     // 应有两次 subscribe-task-response（无重复 listener 导致重复推送）
     const afterSecond = ws.sent.length
     expect(afterSecond).toBe(afterFirst + 1)
@@ -403,7 +452,7 @@ describe('handleStreamWebSocket — unsubscribe-task', () => {
 // ─── task-event per-task 推送隔离 ─────────────────────────────────
 
 describe('handleStreamWebSocket — per-task 推送隔离', () => {
-  it('订阅者收到 task-event，未订阅者收不到', () => {
+  it('订阅者收到 task-event，未订阅者收不到', async () => {
     vi.mocked(getTask).mockReturnValue(makeTask())
     vi.mocked(getFirstTaskEventId).mockReturnValue(0)
     vi.mocked(listTaskEvents).mockReturnValue([])
@@ -415,6 +464,7 @@ describe('handleStreamWebSocket — per-task 推送隔离', () => {
     handleStreamWebSocket(wsNoSub as unknown as WebSocket, makeReq(), registry)
 
     wsSub.recv({ type: 'subscribe-task', requestId: 'r1', taskId: 'repo1_1' })
+    await vi.waitFor(() => expect(wsSub.sent).toHaveLength(1))
 
     const beforeSub = wsSub.sent.length
     const beforeNoSub = wsNoSub.sent.length

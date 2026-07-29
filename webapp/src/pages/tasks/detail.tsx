@@ -14,13 +14,14 @@ import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
 import { CommentCard } from '@/components/tasks/comment-card'
+import { PullRequestDetailSheet } from '@/components/tasks/pull-request-detail-sheet'
 import { SystemEventCard } from '@/components/tasks/system-event-card'
 import { TaskDetailHeader } from '@/components/tasks/task-detail-header'
 import { TaskDetailSheet } from '@/components/tasks/task-detail-sheet'
 import { TaskInputBar } from '@/components/tasks/task-input-bar'
 import { Button } from '@/components/ui'
 import { PerformanceProfiler } from '@/lib/performance-profiler'
-import type { TaskEvent } from '@/lib/schemas/task-events'
+import type { PullRequestLink, TaskEvent } from '@/lib/schemas/task-events'
 import { useAgentStore } from '@/services/agent-store'
 import { useSessionStore } from '@/services/session-store'
 import { useStageStore } from '@/services/stage-store'
@@ -49,6 +50,7 @@ export function TaskDetail() {
   const { stages, fetchStages } = useStageStore()
 
   const [detailSheetOpen, setDetailSheetOpen] = useState(false)
+  const [pullRequestLink, setPullRequestLink] = useState<PullRequestLink | null>(null)
   const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   // 仅当用户自己发送评论时，才在乐观事件插入后滚动到底部一次。
@@ -258,13 +260,19 @@ export function TaskDetail() {
                     expanded={expandedComments.has(item.id)}
                     onToggleExpand={() => handleToggleCommentExpand(item.id)}
                     currentTaskId={id}
+                    onPullRequestClick={setPullRequestLink}
                   />
                 </div>
               )
             }
             return (
               <div className="px-3 py-2">
-                <SystemEventCard event={item} getAgentName={getAgentName} currentTaskId={id} />
+                <SystemEventCard
+                  event={item}
+                  getAgentName={getAgentName}
+                  currentTaskId={id}
+                  onPullRequestClick={setPullRequestLink}
+                />
               </div>
             )
           }}
@@ -299,6 +307,13 @@ export function TaskDetail() {
           open={detailSheetOpen}
           onClose={() => setDetailSheetOpen(false)}
           onMoveToPending={() => handleMoveToPending(task.agentIds, task.pausedAgentIds)}
+        />
+        <PullRequestDetailSheet
+          link={pullRequestLink}
+          open={pullRequestLink !== null}
+          onOpenChange={(open) => {
+            if (!open) setPullRequestLink(null)
+          }}
         />
       </PageLayout>
     </PerformanceProfiler>
