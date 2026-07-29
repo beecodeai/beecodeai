@@ -6,6 +6,225 @@ import { ProvisioningClient } from '@/features/provisioning/protocol/client'
 import { encodeFrames, FRAME_KIND } from '@/features/provisioning/protocol/frame'
 
 describe('ProvisioningClient', () => {
+  it('stops bonding when its reserved admission budget is exhausted', async () => {
+    vi.useFakeTimers()
+    let now = 0
+    let resolveBond: (() => void) | undefined
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn().mockImplementation(async () => {
+        now = 9_000
+      }),
+      createBond: vi.fn().mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveBond = resolve
+          }),
+      ),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn(),
+      write: vi.fn(),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const onDisconnect = vi.fn()
+    const client = new ProvisioningClient(transport, 'ephemeral', onDisconnect, () => now)
+    const admission = client.connectAndAdmit().catch((error: Error) => error)
+
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(8_000)
+
+      expect(transport.createBond).toHaveBeenCalledWith('ephemeral', { timeout: 8_000 })
+      expect(transport.disconnect).toHaveBeenCalledTimes(1)
+      expect(transport.subscribe).not.toHaveBeenCalled()
+      await expect(admission).resolves.toMatchObject({ message: 'transport.timeout' })
+      resolveBond?.()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(transport.subscribe).not.toHaveBeenCalled()
+      expect(transport.disconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      await client.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('reserves session admission time when deriving the bond timeout from the total budget', async () => {
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    let now = 0
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn().mockImplementation(async () => {
+        now = 9_000
+      }),
+      createBond: vi.fn().mockImplementation(async () => {
+        now = 14_000
+      }),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn().mockResolvedValue(23),
+      write: vi.fn().mockResolvedValue(undefined),
+      subscribe: vi.fn().mockImplementation(async (_id, _characteristic, callback) => {
+        onResponse = callback
+      }),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const onDisconnect = vi.fn()
+    const client = new ProvisioningClient(transport, 'ephemeral', onDisconnect, () => now)
+
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() =>
+      expect(transport.createBond).toHaveBeenCalledWith('ephemeral', { timeout: 8_000 }),
+    )
+    await vi.waitFor(() => expect(transport.write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+
+    await expect(admission).resolves.toEqual({ hostname: 'fixture-host' })
+  })
+
+  it('uses the actual remaining admission budget for session.open', async () => {
+    vi.useFakeTimers()
+    let now = 0
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn().mockImplementation(async () => {
+        now = 9_000
+      }),
+      createBond: vi.fn().mockImplementation(async () => {
+        now = 16_000
+      }),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn().mockImplementation(async () => {
+        now = 19_000
+        return 23
+      }),
+      write: vi.fn().mockResolvedValue(undefined),
+      subscribe: vi.fn().mockImplementation(async (_id, _characteristic, callback) => {
+        now = 18_000
+        onResponse = callback
+      }),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const onDisconnect = vi.fn()
+    const client = new ProvisioningClient(transport, 'ephemeral', onDisconnect, () => now)
+    const admission = client.connectAndAdmit().catch((error: Error) => error)
+
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(transport.createBond).toHaveBeenCalledWith('ephemeral', { timeout: 8_000 })
+      await vi.advanceTimersByTimeAsync(5_999)
+      expect(transport.disconnect).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+
+      await expect(admission).resolves.toMatchObject({ message: 'transport.timeout' })
+      expect(transport.disconnect).toHaveBeenCalledTimes(1)
+      expect(onDisconnect).toHaveBeenCalledTimes(1)
+      respond(onResponse!, 1, { accepted: true, device: { hostname: 'late-host' } })
+      expect(transport.disconnect).toHaveBeenCalledTimes(1)
+      expect(onDisconnect).toHaveBeenCalledTimes(1)
+      await expect(client.request('device.status', {})).rejects.toThrow('transport.disconnected')
+    } finally {
+      await client.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not write a later session.open frame after the admission deadline closes it', async () => {
+    vi.useFakeTimers()
+    let resolveFirstWrite: (() => void) | undefined
+    const write = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirstWrite = resolve
+        }),
+    )
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn(),
+      createBond: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn().mockResolvedValue(23),
+      write,
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const onDisconnect = vi.fn()
+    const client = new ProvisioningClient(transport, 'ephemeral', onDisconnect, () => 0)
+    const admission = client.connectAndAdmit().catch((error: Error) => error)
+
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(write).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(25_000)
+      await expect(admission).resolves.toMatchObject({ message: 'transport.timeout' })
+
+      resolveFirstWrite?.()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(write).toHaveBeenCalledTimes(1)
+      expect(transport.disconnect).toHaveBeenCalledTimes(1)
+      expect(onDisconnect).toHaveBeenCalledTimes(1)
+      await expect(client.request('device.status', {})).rejects.toThrow('transport.disconnected')
+    } finally {
+      await client.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('retires a late notification subscription after the admission deadline', async () => {
+    vi.useFakeTimers()
+    let resolveSubscribe: (() => void) | undefined
+    const onDisconnect = vi.fn()
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn(),
+      createBond: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn(),
+      write: vi.fn(),
+      subscribe: vi.fn().mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSubscribe = resolve
+          }),
+      ),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const client = new ProvisioningClient(transport, 'ephemeral', onDisconnect, () => 0)
+    const admission = client.connectAndAdmit().catch((error: Error) => error)
+
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(transport.subscribe).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(25_000)
+      await expect(admission).resolves.toMatchObject({ message: 'transport.timeout' })
+      resolveSubscribe?.()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(transport.getMtu).not.toHaveBeenCalled()
+      expect(transport.write).not.toHaveBeenCalled()
+      expect(onDisconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      await client.close()
+      vi.useRealTimers()
+    }
+  })
+
   it('sends session.open before admitting a new connection', async () => {
     let onResponse: ((value: Uint8Array) => void) | undefined
     const write = vi.fn().mockResolvedValue(undefined)
@@ -112,6 +331,76 @@ describe('ProvisioningClient', () => {
     expect(transport.createBond).not.toHaveBeenCalled()
     expect(transport.subscribe).not.toHaveBeenCalled()
     expect(transport.write).not.toHaveBeenCalled()
+  })
+
+  it('retires a late bond completion after a native disconnect', async () => {
+    let onDisconnect: (() => void) | undefined
+    let resolveBond: (() => void) | undefined
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn().mockImplementation(async (_id, callback) => {
+        onDisconnect = callback
+      }),
+      createBond: vi.fn().mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveBond = resolve
+          }),
+      ),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn(),
+      write: vi.fn(),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.createBond).toHaveBeenCalled())
+    onDisconnect?.()
+    resolveBond?.()
+
+    await expect(admission).rejects.toThrow('transport.disconnected')
+    expect(transport.subscribe).not.toHaveBeenCalled()
+    expect(transport.write).not.toHaveBeenCalled()
+  })
+
+  it('closes once and retires a late connection when the admission deadline expires', async () => {
+    vi.useFakeTimers()
+    let resolveConnect: (() => void) | undefined
+    const transport: BleTransport = {
+      initialize: vi.fn(),
+      isEnabled: vi.fn(),
+      scan: vi.fn(),
+      stopScan: vi.fn(),
+      connect: vi.fn().mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveConnect = resolve
+          }),
+      ),
+      createBond: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      getMtu: vi.fn(),
+      write: vi.fn(),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn(), () => 0)
+    const admission = client.connectAndAdmit()
+    const outcome = admission.catch((error: Error) => error)
+
+    await vi.advanceTimersByTimeAsync(25_000)
+    await expect(outcome).resolves.toMatchObject({ message: 'transport.timeout' })
+    expect(transport.disconnect).toHaveBeenCalledTimes(1)
+    resolveConnect?.()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(transport.createBond).not.toHaveBeenCalled()
+    expect(transport.disconnect).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
   })
 
   it('ends the BLE session when Wi-Fi connection does not return before its timeout', async () => {

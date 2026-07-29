@@ -117,6 +117,16 @@ describe('DeviceConnect', () => {
     consoleError.mockRestore()
   })
 
+  it('gives a stable recovery action when pairing exceeds its admission budget', async () => {
+    session.getProvisioningTransport.mockReturnValue({})
+    session.getProvisioningClient.mockReturnValue(null)
+    session.beginProvisioningSession.mockRejectedValue(new Error('transport.pairing_required'))
+    renderConnect()
+
+    await screen.findByText('配对未完成，请在系统配对提示中确认后重新选择设备。')
+    expect(document.body.textContent).not.toContain('transport.pairing_required')
+  })
+
   it('terminates the session when the connection route is left for discovery', async () => {
     session.getProvisioningTransport.mockReturnValue({})
     session.getProvisioningClient.mockReturnValue({ request: vi.fn() })

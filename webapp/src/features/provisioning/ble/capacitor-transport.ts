@@ -49,8 +49,8 @@ export class CapacitorBleTransport implements BleTransport {
     await sanitizeBleFailure('connection', () => BleClient.connect(connectionId, onDisconnect))
   }
 
-  async createBond(connectionId: string): Promise<void> {
-    await sanitizeBleFailure('pairing', () => BleClient.createBond(connectionId))
+  async createBond(connectionId: string, options?: { timeout: number }): Promise<void> {
+    await sanitizeBleFailure('pairing', () => BleClient.createBond(connectionId, options))
   }
 
   async disconnect(connectionId: string): Promise<void> {

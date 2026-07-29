@@ -4,11 +4,19 @@ import { decodeCbor, encodeCanonicalCbor } from './cbor'
 import { decodeFrame, encodeFrames, FRAME_KIND, FrameReassembler } from './frame'
 
 const PROTOCOL_MAJOR = 1
+// The device rejects session.open after 30 seconds from GATT connection. Keep
+// five seconds for scheduling and plugin latency, then reserve the last eight
+// seconds of our budget for notification setup and the admission exchange.
+const ADMISSION_DEADLINE_MS = 25_000
+const SUBSCRIBE_RESERVE_MS = 2_000
+const SESSION_OPEN_RESERVE_MS = 6_000
+const POST_BOND_RESERVE_MS = SUBSCRIBE_RESERVE_MS + SESSION_OPEN_RESERVE_MS
 
 export class ProvisioningClient {
   readonly transport: BleTransport
   readonly connectionId: string
   readonly onDisconnect: () => void
+  private readonly now: () => number
   private mtuPayloadSize = 20
   private nextRequestIdValue = 1
   private pending: PendingRequest | null = null
@@ -18,39 +26,102 @@ export class ProvisioningClient {
   private closed = false
   private disconnectNotified = false
 
-  constructor(transport: BleTransport, connectionId: string, onDisconnect: () => void) {
+  constructor(
+    transport: BleTransport,
+    connectionId: string,
+    onDisconnect: () => void,
+    now: () => number = () => performance.now(),
+  ) {
     this.transport = transport
     this.connectionId = connectionId
     this.onDisconnect = onDisconnect
+    this.now = now
   }
 
   async connectAndAdmit(): Promise<Record<string, unknown>> {
-    await this.transport.connect(this.connectionId, () => this.handleDisconnect())
-    this.ensureActive()
-    this.connected = true
-    await this.transport.createBond(this.connectionId)
-    this.ensureActive()
-    await this.transport.subscribe(this.connectionId, PROVISIONING_GATT.response, (value) => {
-      this.handleResponse(value)
-    })
-    this.ensureActive()
+    const deadline = this.now() + ADMISSION_DEADLINE_MS
     try {
-      this.mtuPayloadSize = Math.max(
-        20,
-        Math.min(512, (await this.transport.getMtu(this.connectionId)) - 3),
+      await this.withAdmissionDeadline(
+        () => this.transport.connect(this.connectionId, () => this.handleDisconnect()),
+        deadline,
       )
-    } catch {
-      this.mtuPayloadSize = 20
+      this.ensureActive()
+      this.connected = true
+      const bond = this.bondAdmissionBudget(deadline)
+      await this.withAdmissionDeadline(
+        () => this.transport.createBond(this.connectionId, { timeout: bond.timeout }),
+        bond.deadline,
+      )
+      this.ensureActive()
+      await this.withAdmissionDeadline(
+        () =>
+          this.transport.subscribe(this.connectionId, PROVISIONING_GATT.response, (value) => {
+            this.handleResponse(value)
+          }),
+        deadline,
+      )
+      this.ensureActive()
+      try {
+        this.mtuPayloadSize = Math.max(
+          20,
+          Math.min(
+            512,
+            (await this.withAdmissionDeadline(
+              () => this.transport.getMtu(this.connectionId),
+              deadline,
+            )) - 3,
+          ),
+        )
+      } catch (error) {
+        if (error instanceof Error && error.message === 'transport.timeout') throw error
+        this.mtuPayloadSize = 20
+      }
+      this.ensureActive()
+      const result = await this.request(
+        'session.open',
+        { client: 'ubuntu-setup-app', version: 1 },
+        this.remainingAdmissionBudget(deadline),
+      )
+      this.ensureActive()
+      const admission = asRecord(result)
+      if (admission.accepted !== true) throw new Error('protocol.unsupported')
+      return asRecord(admission.device)
+    } catch (error) {
+      await this.close()
+      throw error
     }
-    this.ensureActive()
-    const result = await this.request(
-      'session.open',
-      { client: 'ubuntu-setup-app', version: 1 },
-      30_000,
-    )
-    const admission = asRecord(result)
-    if (admission.accepted !== true) throw new Error('protocol.unsupported')
-    return asRecord(admission.device)
+  }
+
+  private remainingAdmissionBudget(deadline: number): number {
+    const remaining = Math.floor(deadline - this.now())
+    if (remaining <= 0) throw new Error('transport.timeout')
+    return remaining
+  }
+
+  private bondAdmissionBudget(deadline: number): { deadline: number; timeout: number } {
+    const now = this.now()
+    const remaining = Math.floor(deadline - now)
+    const timeout = remaining - POST_BOND_RESERVE_MS
+    if (timeout <= 0) throw new Error('transport.timeout')
+    return { timeout, deadline: now + timeout }
+  }
+
+  private async withAdmissionDeadline<T>(
+    operation: () => Promise<T>,
+    deadline: number,
+  ): Promise<T> {
+    const remaining = this.remainingAdmissionBudget(deadline)
+    let timer: number | undefined
+    try {
+      return await Promise.race([
+        operation(),
+        new Promise<never>((_resolve, reject) => {
+          timer = window.setTimeout(() => reject(new Error('transport.timeout')), remaining)
+        }),
+      ])
+    } finally {
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
   }
 
   request(method: string, params: Record<string, CborParam>, timeoutMs = 10_000): Promise<unknown> {
@@ -99,8 +170,11 @@ export class ProvisioningClient {
   }
 
   private async writeFrames(frames: Uint8Array[]): Promise<void> {
-    for (const frame of frames)
+    for (const frame of frames) {
+      this.ensureActive()
       await this.transport.write(this.connectionId, PROVISIONING_GATT.request, frame)
+      this.ensureActive()
+    }
   }
 
   private handleResponse(value: Uint8Array): void {

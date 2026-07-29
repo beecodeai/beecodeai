@@ -21,7 +21,7 @@ export interface BleTransport {
   scan(onDevice: (device: NearbyDevice) => void): Promise<void>
   stopScan(): Promise<void>
   connect(connectionId: string, onDisconnect: () => void): Promise<void>
-  createBond(connectionId: string): Promise<void>
+  createBond(connectionId: string, options?: { timeout: number }): Promise<void>
   disconnect(connectionId: string): Promise<void>
   getMtu(connectionId: string): Promise<number>
   write(connectionId: string, characteristic: string, value: Uint8Array): Promise<void>
