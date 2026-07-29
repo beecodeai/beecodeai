@@ -112,6 +112,7 @@ export class ProvisioningClient {
       const response = asRecord(decodeCbor(message.payload))
       if (response.protocol_major !== PROTOCOL_MAJOR || response.request_id !== message.requestId) {
         this.rejectPending(new Error('protocol.invalid_frame'))
+        void this.close()
         return
       }
       if (!this.pending || this.pending.requestId !== message.requestId) {

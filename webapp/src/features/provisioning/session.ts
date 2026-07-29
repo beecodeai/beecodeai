@@ -40,6 +40,36 @@ export function getProvisioningClient(): ProvisioningClient | null {
   return activeClient
 }
 
+/**
+ * Wi-Fi configuration is deliberately owned by the in-memory session, not a
+ * route.  A backgrounded or unmounted page therefore cannot perform a late
+ * navigation when the device finally returns its terminal result.
+ */
+export function connectProvisioningWifi(ssid: Uint8Array, passphrase: string): void {
+  const client = activeClient
+  if (!client) {
+    useProvisioningStore.getState().setPendingWifiResult('failed')
+    return
+  }
+  useProvisioningStore.getState().setWifi('connecting')
+  void client
+    .request('wifi.connect', { ssid, passphrase }, 50_000)
+    .then(() => {
+      useProvisioningStore.getState().setWifi('connected')
+      useProvisioningStore.getState().setPendingWifiResult('connected')
+    })
+    .catch((error) => {
+      useProvisioningStore.getState().setWifi('failed')
+      useProvisioningStore
+        .getState()
+        .setPendingWifiResult(
+          error instanceof Error && error.message === 'transport.disconnected'
+            ? 'disconnected'
+            : 'failed',
+        )
+    })
+}
+
 /** New BLE work is foreground-only; existing requests may finish safely. */
 export function canStartProvisioningOperation(): boolean {
   return useProvisioningStore.getState().foreground
@@ -61,7 +91,9 @@ export async function beginProvisioningSession(
     if (generation !== sessionGeneration) return
     activeClient = null
     activeTransport = null
+    activeDevice = null
     useProvisioningStore.getState().reset()
+    useProvisioningStore.getState().setConnection('disconnected')
   })
   activeTransport = transport
   activeDevice = device

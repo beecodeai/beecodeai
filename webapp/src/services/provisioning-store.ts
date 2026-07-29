@@ -14,7 +14,7 @@ interface ProvisioningState {
   deviceName: string | null
   message: string | null
   foreground: boolean
-  pendingWifiResult: 'connected' | 'failed' | null
+  pendingWifiResult: 'connected' | 'failed' | 'disconnected' | null
 }
 
 interface ProvisioningActions {
@@ -23,7 +23,7 @@ interface ProvisioningActions {
   setDeviceName: (deviceName: string | null) => void
   setMessage: (message: string | null) => void
   setForeground: (foreground: boolean) => void
-  setPendingWifiResult: (pendingWifiResult: 'connected' | 'failed' | null) => void
+  setPendingWifiResult: (pendingWifiResult: 'connected' | 'failed' | 'disconnected' | null) => void
   reset: () => void
 }
 

@@ -120,10 +120,11 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
           if (devicesRef.current.length === 0) setMessage('未找到设备，请靠近设备后再次查找。')
         })
       }, 15_000)
-    } catch {
+    } catch (error) {
       setConnection('idle')
-      setMessage('需要附近设备权限才能查找设备。')
-      setSettingsAction('permission')
+      const failure = discoveryFailure(error)
+      setMessage(failure.message)
+      setSettingsAction(failure.settingsAction)
       setIsScanning(false)
     }
   }
@@ -209,6 +210,22 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
       </section>
     </main>
   )
+}
+
+function discoveryFailure(error: unknown): {
+  message: string
+  settingsAction: 'permission' | null
+} {
+  const source = error instanceof Error ? error.message.toLowerCase() : ''
+  if (
+    source.includes('not supported') ||
+    source.includes('unsupported') ||
+    source.includes('unavailable')
+  )
+    return { message: '此手机不支持附近设备连接。', settingsAction: null }
+  if (source.includes('permission') || source.includes('denied'))
+    return { message: '需要附近设备权限才能查找设备。', settingsAction: 'permission' }
+  return { message: '暂时无法查找设备，请稍后重试。', settingsAction: null }
 }
 
 function requiresLegacyLocation(): boolean {

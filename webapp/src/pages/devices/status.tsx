@@ -18,6 +18,12 @@ export function DeviceStatus() {
   const completedAttempt = useRef(-1)
   const client = getProvisioningClient()
   const foreground = useProvisioningStore((state) => state.foreground)
+  const connection = useProvisioningStore((state) => state.connection)
+  useEffect(() => {
+    if (connection !== 'disconnected') return
+    void clearProvisioningClient()
+    navigate('/devices/discover', { replace: true })
+  }, [connection, navigate])
   useEffect(() => {
     if (!client) {
       navigate('/devices/discover', { replace: true })
@@ -34,6 +40,7 @@ export function DeviceStatus() {
       })
       .catch((error) => {
         if (error instanceof Error && error.message === 'transport.disconnected') {
+          void clearProvisioningClient()
           navigate('/devices/discover', { replace: true })
           return
         }

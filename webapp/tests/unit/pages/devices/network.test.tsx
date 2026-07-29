@@ -5,6 +5,7 @@ import { useProvisioningStore } from '@/services/provisioning-store'
 
 const session = vi.hoisted(() => ({
   canStartProvisioningOperation: vi.fn(() => true),
+  connectProvisioningWifi: vi.fn(),
   getProvisioningClient: vi.fn(),
 }))
 
@@ -26,6 +27,7 @@ function renderNetwork() {
 
 afterEach(() => {
   session.canStartProvisioningOperation.mockReset().mockReturnValue(true)
+  session.connectProvisioningWifi.mockReset()
   session.getProvisioningClient.mockReset()
   useProvisioningStore.getState().reset()
   useProvisioningStore.getState().setForeground(true)
@@ -49,12 +51,8 @@ describe('DeviceNetwork', () => {
 
   it('submits only the selected SSID bytes and typed passphrase', async () => {
     const ssid = new Uint8Array([0xff, 0x41])
-    const request = vi.fn().mockImplementation((method: string) => {
-      if (method === 'wifi.scan')
-        return Promise.resolve({
-          access_points: [{ ssid, security: 'owe', signal_percent: 70 }],
-        })
-      return Promise.resolve({ connected: true })
+    const request = vi.fn().mockResolvedValue({
+      access_points: [{ ssid, security: 'owe', signal_percent: 70 }],
     })
     session.getProvisioningClient.mockReturnValue({ request })
     renderNetwork()
@@ -66,13 +64,7 @@ describe('DeviceNetwork', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '连接网络' }))
 
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledWith(
-        'wifi.connect',
-        { ssid, passphrase: 'only-in-memory' },
-        50_000,
-      ),
-    )
-    await screen.findByText('设备状态页')
+    expect(session.connectProvisioningWifi).toHaveBeenCalledWith(ssid, 'only-in-memory')
+    expect(screen.getByPlaceholderText('网络密码（开放网络可留空）')).toHaveValue('')
   })
 })

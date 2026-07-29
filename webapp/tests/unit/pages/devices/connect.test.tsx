@@ -42,6 +42,7 @@ afterEach(() => {
   session.beginProvisioningSession.mockReset()
   session.canStartProvisioningOperation.mockReset().mockReturnValue(true)
   session.clearProvisioningClient.mockReset()
+  session.endConnectRoute.mockReset()
   session.getProvisioningClient.mockReset()
   session.getProvisioningDevice
     .mockReset()
@@ -97,5 +98,26 @@ describe('DeviceConnect', () => {
 
     await screen.findByText('登录未完成，请重试。')
     expect(document.body.textContent).not.toContain('private-password')
+  })
+
+  it('terminates the session when the connection route is left for discovery', async () => {
+    session.getProvisioningTransport.mockReturnValue({})
+    session.getProvisioningClient.mockReturnValue({ request: vi.fn() })
+    const view = renderConnect()
+
+    view.unmount()
+
+    expect(session.endConnectRoute).toHaveBeenCalledTimes(1)
+  })
+
+  it('explicitly clears the session before returning to discovery', async () => {
+    session.getProvisioningTransport.mockReturnValue({})
+    session.getProvisioningClient.mockReturnValue({ request: vi.fn() })
+    renderConnect()
+
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+
+    expect(session.clearProvisioningClient).toHaveBeenCalledTimes(1)
+    await screen.findByText('发现页')
   })
 })

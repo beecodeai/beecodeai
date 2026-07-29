@@ -150,7 +150,98 @@ describe('ProvisioningClient', () => {
     await expect(client.request('device.status', {})).rejects.toThrow('transport.disconnected')
     vi.useRealTimers()
   })
+
+  it('closes an unusable session after a partial request write fails', async () => {
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const write = vi.fn().mockResolvedValue(undefined)
+    const transport = transportFor(onResponse, write, (callback) => {
+      onResponse = callback
+    })
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+    await admission
+    write.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('link failed'))
+
+    await expect(
+      client.request('auth.login', { username: 'ubuntu', password: 'a long enough secret' }),
+    ).rejects.toThrow('transport.disconnected')
+    await vi.waitFor(() => expect(transport.disconnect).toHaveBeenCalledWith('ephemeral'))
+    await expect(client.request('wifi.scan', {})).rejects.toThrow('transport.disconnected')
+  })
+
+  it('closes an unusable session after a response belongs to another request', async () => {
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const transport = transportFor(onResponse, vi.fn().mockResolvedValue(undefined), (callback) => {
+      onResponse = callback
+    })
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+    await admission
+
+    const login = client.request('auth.login', { username: 'ubuntu', password: 'secret' })
+    respond(onResponse!, 99, { authenticated: true })
+
+    await expect(login).rejects.toThrow('protocol.invalid_frame')
+    await vi.waitFor(() => expect(transport.disconnect).toHaveBeenCalledWith('ephemeral'))
+    await expect(client.request('wifi.scan', {})).rejects.toThrow('transport.disconnected')
+  })
+
+  it('closes an unusable session after a malformed response envelope', async () => {
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const transport = transportFor(onResponse, vi.fn().mockResolvedValue(undefined), (callback) => {
+      onResponse = callback
+    })
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+    await admission
+
+    const login = client.request('auth.login', { username: 'ubuntu', password: 'secret' })
+    const malformed = encodeCanonicalCbor({
+      protocol_major: 2,
+      request_id: 2,
+      ok: true,
+      result: { authenticated: true },
+    })
+    for (const frame of encodeFrames({
+      kind: FRAME_KIND.response,
+      requestId: 2,
+      payload: malformed,
+      maxPayloadBytes: 20,
+    }))
+      onResponse!(frame)
+
+    await expect(login).rejects.toThrow('protocol.invalid_frame')
+    await vi.waitFor(() => expect(transport.disconnect).toHaveBeenCalledWith('ephemeral'))
+  })
 })
+
+function transportFor(
+  _callback: ((value: Uint8Array) => void) | undefined,
+  write: ReturnType<typeof vi.fn>,
+  subscribe: (callback: (value: Uint8Array) => void) => void,
+): BleTransport {
+  return {
+    initialize: vi.fn(),
+    isEnabled: vi.fn(),
+    scan: vi.fn(),
+    stopScan: vi.fn(),
+    connect: vi.fn(),
+    createBond: vi.fn(),
+    disconnect: vi.fn().mockResolvedValue(undefined),
+    getMtu: vi.fn().mockResolvedValue(23),
+    write,
+    subscribe: vi
+      .fn()
+      .mockImplementation(async (_id, _characteristic, callback) => subscribe(callback)),
+    unsubscribe: vi.fn().mockResolvedValue(undefined),
+  }
+}
 
 function respond(
   callback: (value: Uint8Array) => void,

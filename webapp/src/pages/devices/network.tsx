@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   canStartProvisioningOperation,
+  connectProvisioningWifi,
   getProvisioningClient,
 } from '@/features/provisioning/session'
 import { decodeSsidForDisplay } from '@/features/provisioning/ssid'
@@ -21,11 +22,12 @@ export function DeviceNetwork() {
   const [selectedSsid, setSelectedSsid] = useState<Uint8Array | null>(null)
   const [passphrase, setPassphrase] = useState('')
   const [message, setMessage] = useState('正在查找网络…')
-  const [submitting, setSubmitting] = useState(false)
   const [scanAttempt, setScanAttempt] = useState(0)
   const client = getProvisioningClient()
   const setWifi = useProvisioningStore((state) => state.setWifi)
   const foreground = useProvisioningStore((state) => state.foreground)
+  const wifi = useProvisioningStore((state) => state.wifi)
+  const connection = useProvisioningStore((state) => state.connection)
   const pendingWifiResult = useProvisioningStore((state) => state.pendingWifiResult)
   const completedScanAttempt = useRef(-1)
 
@@ -33,8 +35,15 @@ export function DeviceNetwork() {
     if (!foreground || !pendingWifiResult) return
     useProvisioningStore.getState().setPendingWifiResult(null)
     if (pendingWifiResult === 'connected') navigate('/devices/status')
-    else setMessage('网络连接未完成，请检查密码后重试。')
+    else if (pendingWifiResult === 'disconnected') navigate('/devices/discover', { replace: true })
+    else setMessage('网络连接未完成，请稍后重试。')
   }, [foreground, navigate, pendingWifiResult])
+
+  useEffect(() => {
+    if (connection !== 'disconnected') return
+    setPassphrase('')
+    navigate('/devices/discover', { replace: true })
+  }, [connection, navigate])
 
   useEffect(() => {
     if (!client) {
@@ -55,9 +64,9 @@ export function DeviceNetwork() {
         setNetworks(accessPoints)
         setMessage(accessPoints.length ? '选择要连接的网络。' : '未找到可用网络，请稍后重试。')
       })
-      .catch(() => {
+      .catch((error) => {
         setWifi('failed')
-        setMessage('暂时无法查找网络，请重试。')
+        setMessage(wifiErrorMessage(error))
       })
     setWifi('scanning')
   }, [client, foreground, navigate, scanAttempt, setWifi])
@@ -67,43 +76,22 @@ export function DeviceNetwork() {
   }
 
   const connect = async () => {
-    if (!client || !selectedSsid || submitting) return
+    if (!client || !selectedSsid || wifi === 'connecting') return
     if (!canStartProvisioningOperation()) {
       setMessage('请回到应用后继续设置。')
       return
     }
-    setSubmitting(true)
-    setWifi('connecting')
     setMessage('正在连接网络，请稍候。')
-    try {
-      await client.request(
-        'wifi.connect',
-        {
-          ssid: selectedSsid,
-          passphrase,
-        },
-        50_000,
-      )
-      setPassphrase('')
-      setWifi('connected')
-      if (useProvisioningStore.getState().foreground) navigate('/devices/status')
-      else useProvisioningStore.getState().setPendingWifiResult('connected')
-    } catch (error) {
-      setPassphrase('')
-      setWifi('failed')
-      if (!useProvisioningStore.getState().foreground)
-        useProvisioningStore.getState().setPendingWifiResult('failed')
-      setMessage(wifiErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    const submittedPassphrase = passphrase
+    setPassphrase('')
+    connectProvisioningWifi(selectedSsid, submittedPassphrase)
   }
 
   return (
     <main className="flex flex-1 flex-col bg-background px-5 pt-8">
       <h1 className="text-xl font-semibold">选择网络</h1>
       <p className="mt-2 text-sm text-muted-foreground">{message}</p>
-      {!submitting && (
+      {wifi !== 'connecting' && (
         <Button variant="outline" className="mt-3" onClick={retryScan}>
           重新查找
         </Button>
@@ -113,12 +101,18 @@ export function DeviceNetwork() {
           <button
             key={`${network.security}:${Array.from(network.ssid).join('-')}`}
             type="button"
-            className="w-full px-4 py-3 text-left"
+            aria-pressed={selectedSsid === network.ssid}
+            className={`w-full px-4 py-3 text-left ${
+              selectedSsid === network.ssid ? 'bg-muted' : ''
+            }`}
             onClick={() => {
               setSelectedSsid(network.ssid)
             }}
           >
-            {decodeSsidForDisplay(network.ssid).label}
+            <span>{decodeSsidForDisplay(network.ssid).label}</span>
+            <span className="ml-2 text-sm text-muted-foreground">
+              {network.security} · 信号 {network.signal_percent}%
+            </span>
           </button>
         ))}
       </div>
@@ -134,10 +128,10 @@ export function DeviceNetwork() {
       />
       <Button
         className="mt-6 w-full"
-        disabled={!selectedSsid || submitting}
+        disabled={!selectedSsid || wifi === 'connecting'}
         onClick={() => void connect()}
       >
-        {submitting ? '正在连接…' : '连接网络'}
+        {wifi === 'connecting' ? '正在连接…' : '连接网络'}
       </Button>
     </main>
   )
@@ -150,6 +144,7 @@ function wifiErrorMessage(error: unknown): string {
   if (code === 'wifi.not_found') return '未找到该网络，请重新查找后选择。'
   if (code === 'wifi.activation_timeout') return '连接网络超时，请检查网络后重试。'
   if (code === 'wifi.unavailable') return '设备当前无法使用无线网络，请稍后重试。'
+  if (code === 'wifi.no_default_route') return '设备尚未获得网络连接，请检查现场网络后重试。'
   if (code === 'transport.disconnected') return '连接已中断，请重新查找并登录。'
   return '网络连接未完成，请稍后重试。'
 }

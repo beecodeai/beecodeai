@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useProvisioningStore } from '@/services/provisioning-store'
@@ -14,7 +14,9 @@ vi.mock('@/features/provisioning/session', () => session)
 import { DeviceStatus } from '@/pages/devices/status'
 
 afterEach(() => {
+  session.clearProvisioningClient.mockReset()
   session.getProvisioningClient.mockReset()
+  session.preserveProvisioningSession.mockReset()
   useProvisioningStore.getState().reset()
   useProvisioningStore.getState().setForeground(true)
 })
@@ -35,5 +37,25 @@ describe('DeviceStatus', () => {
     await act(async () => useProvisioningStore.getState().setForeground(true))
     await Promise.resolve()
     expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the established session when returning to choose another network', async () => {
+    const request = vi.fn().mockResolvedValue({ hostname: 'Ubuntu' })
+    session.getProvisioningClient.mockReturnValue({ request })
+    render(
+      <MemoryRouter initialEntries={['/devices/status']}>
+        <Routes>
+          <Route path="/devices/status" element={<DeviceStatus />} />
+          <Route path="/devices/network" element={<p>选择网络页</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findByText('Ubuntu')
+
+    fireEvent.click(screen.getByRole('button', { name: '重新选择网络' }))
+
+    expect(session.preserveProvisioningSession).toHaveBeenCalledTimes(1)
+    expect(session.clearProvisioningClient).not.toHaveBeenCalled()
+    await screen.findByText('选择网络页')
   })
 })

@@ -135,4 +135,34 @@ describe('DeviceDiscover', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开蓝牙设置' }))
     expect(bluetoothSettings).toHaveBeenCalledTimes(1)
   })
+
+  it('explains an unavailable Bluetooth adapter without mislabeling it as a permission denial', async () => {
+    renderDiscover()
+    transport.initialize = vi.fn().mockRejectedValue(new Error('Bluetooth LE is not supported'))
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+
+    await screen.findByText('此手机不支持附近设备连接。')
+    expect(screen.queryByText('需要附近设备权限才能查找设备。')).not.toBeInTheDocument()
+  })
+
+  it('offers location settings when Android 11 location services are disabled', async () => {
+    const originalUserAgent = navigator.userAgent
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android 11' })
+    renderDiscover()
+    const openLocationSettings = vi.fn().mockResolvedValue(undefined)
+    ;(
+      transport as BleTransport & { isLocationEnabled?: () => Promise<boolean> }
+    ).isLocationEnabled = vi.fn().mockResolvedValue(false)
+    ;(
+      transport as BleTransport & { openLocationSettings?: () => Promise<void> }
+    ).openLocationSettings = openLocationSettings
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+
+    await screen.findByText('请打开位置信息以查找附近设备。')
+    fireEvent.click(screen.getByRole('button', { name: '打开位置信息设置' }))
+    expect(openLocationSettings).toHaveBeenCalledTimes(1)
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUserAgent })
+  })
 })
