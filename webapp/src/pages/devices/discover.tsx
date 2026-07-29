@@ -9,7 +9,7 @@ import { isCapacitor } from '@/utils/platform'
 
 /** Discovery shell. Transport wiring is intentionally kept outside existing daemon state. */
 const STOP_SCAN_TIMEOUT_MS = 4_000
-type ScanPhase = 'idle' | 'starting' | 'active' | 'stopping' | 'unknown'
+type ScanPhase = 'idle' | 'preparing' | 'starting' | 'active' | 'stopping' | 'unknown'
 
 export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const navigate = useNavigate()
@@ -29,10 +29,16 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
 
   const stopScan = useCallback((): Promise<boolean> => {
     if (stopPromise.current) return stopPromise.current
-    if (scanPhase.current === 'idle') return Promise.resolve(true)
+    const phase = scanPhase.current
     const generation = ++scanGeneration.current
     if (scanTimer.current) clearTimeout(scanTimer.current)
     scanTimer.current = null
+    setConnection('idle')
+    if (phase === 'idle' || phase === 'preparing') {
+      scanPhase.current = 'idle'
+      setIsScanning(false)
+      return Promise.resolve(true)
+    }
     scanPhase.current = 'stopping'
     setIsScanning(false)
     const stopping = acknowledgeStop(transport, generation, scanGeneration, scanPhase)
@@ -41,7 +47,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
       if (stopPromise.current === stopping) stopPromise.current = null
     })
     return stopping
-  }, [transport])
+  }, [setConnection, transport])
 
   useEffect(
     () => () => {
@@ -86,19 +92,23 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
       return
     }
     const generation = ++scanGeneration.current
+    scanPhase.current = 'preparing'
     setMessage(null)
     setSettingsAction(null)
     setConnection('discovering')
     setDevices([])
     devicesRef.current = []
+    setIsScanning(true)
     try {
       await transport.initialize()
       if (scanGeneration.current !== generation) return
       if (!(await transport.isEnabled())) {
         if (scanGeneration.current !== generation) return
+        scanPhase.current = 'idle'
         setConnection('idle')
         setMessage('请先打开蓝牙以查找附近设备。')
         setSettingsAction('bluetooth')
+        setIsScanning(false)
         return
       }
       if (scanGeneration.current !== generation) return
@@ -108,13 +118,14 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         !(await transport.isLocationEnabled())
       ) {
         if (scanGeneration.current !== generation) return
+        scanPhase.current = 'idle'
         setConnection('idle')
         setMessage('请打开位置信息以查找附近设备。')
         setSettingsAction('location')
+        setIsScanning(false)
         return
       }
       scanPhase.current = 'starting'
-      setIsScanning(true)
       await transport.scan((device) => {
         if (scanGeneration.current !== generation) return
         setDevices((current) => {

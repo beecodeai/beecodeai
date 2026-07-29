@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BleTransport } from '@/features/provisioning/ble/transport'
 import { DeviceDiscover } from '@/pages/devices/discover'
+import { useProvisioningStore } from '@/services/provisioning-store'
 import { installAppDiagnostics } from '@/utils/app-diagnostics'
 
 function createTransport(): BleTransport & {
@@ -45,6 +46,7 @@ function Location() {
 
 afterEach(() => {
   vi.useRealTimers()
+  useProvisioningStore.getState().reset()
 })
 
 describe('DeviceDiscover', () => {
@@ -274,6 +276,7 @@ describe('DeviceDiscover', () => {
 
     expect(screen.getByText('正在查找附近设备…')).toBeInTheDocument()
     expect(screen.queryByText('暂时无法查找设备，请稍后重试。')).not.toBeInTheDocument()
+    expect(useProvisioningStore.getState().connection).toBe('discovering')
   })
 
   it('recovers selection when scan stop throws synchronously', async () => {
@@ -290,6 +293,94 @@ describe('DeviceDiscover', () => {
     await screen.findByText('停止查找失败，请重试。')
     expect(screen.getByRole('button', { name: /Ubuntu 设备/ })).not.toBeDisabled()
     expect(screen.queryByText('/devices/connect')).not.toBeInTheDocument()
+  })
+
+  it('retires a deferred initialization when the app becomes hidden', async () => {
+    renderDiscover()
+    let resolveInitialize: (() => void) | undefined
+    transport.initialize = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveInitialize = resolve
+        }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    resolveInitialize?.()
+    await act(async () => undefined)
+
+    expect(transport.stopScan).not.toHaveBeenCalled()
+    expect(transport.isEnabled).not.toHaveBeenCalled()
+    expect(transport.scan).not.toHaveBeenCalled()
+    expect(useProvisioningStore.getState().connection).toBe('idle')
+  })
+
+  it('retires a deferred Bluetooth check when the app becomes hidden', async () => {
+    renderDiscover()
+    let resolveEnabled: ((value: boolean) => void) | undefined
+    transport.isEnabled = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveEnabled = resolve
+        }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    resolveEnabled?.(true)
+    await act(async () => undefined)
+
+    expect(transport.stopScan).not.toHaveBeenCalled()
+    expect(transport.scan).not.toHaveBeenCalled()
+  })
+
+  it('retires a deferred preparation when the discovery page unmounts', async () => {
+    const view = renderDiscover()
+    let resolveEnabled: ((value: boolean) => void) | undefined
+    transport.isEnabled = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveEnabled = resolve
+        }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    await act(async () => {
+      view.unmount()
+      await undefined
+    })
+    resolveEnabled?.(true)
+    await act(async () => undefined)
+
+    expect(transport.stopScan).not.toHaveBeenCalled()
+    expect(transport.scan).not.toHaveBeenCalled()
+  })
+
+  it('retires a deferred preparation when the user returns from discovery', async () => {
+    renderDiscover()
+    let resolveInitialize: (() => void) | undefined
+    transport.initialize = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveInitialize = resolve
+        }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+    resolveInitialize?.()
+    await act(async () => undefined)
+
+    expect(transport.stopScan).not.toHaveBeenCalled()
+    expect(transport.isEnabled).not.toHaveBeenCalled()
+    expect(transport.scan).not.toHaveBeenCalled()
   })
 
   it('does not mix results from a prior scan into a new scan', async () => {
