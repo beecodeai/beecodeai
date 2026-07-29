@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useProvisioningStore } from '@/services/provisioning-store'
+import { installAppDiagnostics } from '@/utils/app-diagnostics'
 
 const session = vi.hoisted(() => ({
   beginProvisioningSession: vi.fn(),
@@ -83,6 +84,11 @@ describe('DeviceConnect', () => {
   })
 
   it('does not expose a raw login failure that contains credentials', async () => {
+    const secret = 'private-password'
+    localStorage.clear()
+    installAppDiagnostics()
+    window.__APP_DIAGNOSTICS__?.clear()
+    const consoleError = vi.spyOn(console, 'error')
     const request = vi.fn().mockRejectedValue(new Error('password=private-password'))
     session.getProvisioningTransport.mockReturnValue({})
     session.getProvisioningClient.mockReturnValueOnce(null).mockReturnValue({ request })
@@ -93,11 +99,20 @@ describe('DeviceConnect', () => {
     renderConnect()
 
     await waitFor(() => expect(screen.getByRole('button', { name: '登录并继续' })).toBeEnabled())
-    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'private-password' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: secret } })
     fireEvent.click(screen.getByRole('button', { name: '登录并继续' }))
 
     await screen.findByText('登录未完成，请重试。')
-    expect(document.body.textContent).not.toContain('private-password')
+    expect(document.body.textContent).not.toContain(secret)
+    expect(JSON.stringify(window.__APP_DIAGNOSTICS__?.getErrors() ?? [])).not.toContain(secret)
+    expect(JSON.stringify(window.__APP_DIAGNOSTICS__?.getEventLog() ?? [])).not.toContain(secret)
+    expect(
+      Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+        .map((key) => (key ? localStorage.getItem(key) : ''))
+        .join(''),
+    ).not.toContain(secret)
+    expect(consoleError).not.toHaveBeenCalled()
+    consoleError.mockRestore()
   })
 
   it('terminates the session when the connection route is left for discovery', async () => {
