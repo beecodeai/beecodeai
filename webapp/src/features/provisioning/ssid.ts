@@ -1,4 +1,3 @@
-const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 export interface SsidDisplay {
@@ -16,10 +15,4 @@ export function decodeSsidForDisplay(bytes: Uint8Array): SsidDisplay {
       .toUpperCase()
     return { bytes, label: `名称无法显示 · ${suffix}` }
   }
-}
-
-export function encodeHiddenSsid(value: string): Uint8Array {
-  const bytes = encoder.encode(value)
-  if (bytes.length < 1 || bytes.length > 32) throw new Error('protocol.invalid_request')
-  return bytes
 }

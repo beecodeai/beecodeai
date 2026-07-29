@@ -5,6 +5,7 @@ import {
   canStartProvisioningOperation,
   clearProvisioningClient,
   getProvisioningClient,
+  preserveProvisioningSession,
 } from '@/features/provisioning/session'
 import { decodeSsidForDisplay } from '@/features/provisioning/ssid'
 import { useProvisioningStore } from '@/services/provisioning-store'
@@ -58,6 +59,16 @@ export function DeviceStatus() {
         }}
       >
         完成
+      </Button>
+      <Button
+        variant="outline"
+        className="mt-3"
+        onClick={() => {
+          preserveProvisioningSession()
+          navigate('/devices/network')
+        }}
+      >
+        重新选择网络
       </Button>
     </main>
   )

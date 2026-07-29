@@ -78,9 +78,10 @@ export class ProvisioningClient {
         reject(new Error('transport.timeout'))
       }, timeoutMs)
       this.pending = { requestId, resolve, reject, timer }
-      void this.writeFrames(frames).catch(() =>
-        this.rejectPending(new Error('transport.disconnected')),
-      )
+      void this.writeFrames(frames).catch(() => {
+        this.rejectPending(new Error('transport.disconnected'))
+        void this.close()
+      })
     })
   }
 
@@ -113,12 +114,17 @@ export class ProvisioningClient {
         this.rejectPending(new Error('protocol.invalid_frame'))
         return
       }
-      if (!this.pending || this.pending.requestId !== message.requestId) return
+      if (!this.pending || this.pending.requestId !== message.requestId) {
+        this.rejectPending(new Error('protocol.invalid_frame'))
+        void this.close()
+        return
+      }
       if (response.ok === true) this.resolvePending(response.result)
       else this.rejectPending(new Error(errorCode(response)))
     } catch {
       this.reassembler.reset()
       this.rejectPending(new Error('protocol.invalid_frame'))
+      void this.close()
     }
   }
 

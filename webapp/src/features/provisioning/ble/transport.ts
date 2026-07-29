@@ -16,6 +16,8 @@ export interface BleTransport {
   isEnabled(): Promise<boolean>
   openBluetoothSettings?(): Promise<void>
   openAppSettings?(): Promise<void>
+  isLocationEnabled?(): Promise<boolean>
+  openLocationSettings?(): Promise<void>
   scan(onDevice: (device: NearbyDevice) => void): Promise<void>
   stopScan(): Promise<void>
   connect(connectionId: string, onDisconnect: () => void): Promise<void>

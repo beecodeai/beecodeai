@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import type { BleTransport, NearbyDevice } from '@/features/provisioning/ble/transport'
-import { setProvisioningTransport } from '@/features/provisioning/session'
+import { setProvisioningDevice, setProvisioningTransport } from '@/features/provisioning/session'
 import { useProvisioningStore } from '@/services/provisioning-store'
 import { isCapacitor } from '@/utils/platform'
 
@@ -13,7 +13,9 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const [devices, setDevices] = useState<NearbyDevice[]>([])
   const [isScanning, setIsScanning] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  const [settingsAction, setSettingsAction] = useState<'bluetooth' | 'permission' | null>(null)
+  const [settingsAction, setSettingsAction] = useState<
+    'bluetooth' | 'permission' | 'location' | null
+  >(null)
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const devicesRef = useRef<NearbyDevice[]>([])
   const scanGeneration = useRef(0)
@@ -88,6 +90,17 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         return
       }
       if (scanGeneration.current !== generation) return
+      if (
+        requiresLegacyLocation() &&
+        transport.isLocationEnabled &&
+        !(await transport.isLocationEnabled())
+      ) {
+        if (scanGeneration.current !== generation) return
+        setConnection('idle')
+        setMessage('请打开位置信息以查找附近设备。')
+        setSettingsAction('location')
+        return
+      }
       setIsScanning(true)
       await transport.scan((device) => {
         if (scanGeneration.current !== generation) return
@@ -118,9 +131,10 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const selectDevice = async (device: NearbyDevice) => {
     await stopScan()
     setProvisioningTransport(transport)
+    setProvisioningDevice(device)
     useProvisioningStore.getState().setDeviceName(device.name)
     useProvisioningStore.getState().setConnection('connecting')
-    navigate('/devices/connect', { state: { device } })
+    navigate('/devices/connect')
   }
 
   return (
@@ -169,6 +183,15 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
             前往系统设置
           </Button>
         )}
+        {settingsAction === 'location' && transport.openLocationSettings && (
+          <Button
+            variant="outline"
+            className="mt-3"
+            onClick={() => void transport.openLocationSettings?.()}
+          >
+            打开位置信息设置
+          </Button>
+        )}
         {isScanning && <p className="mt-4 text-sm text-muted-foreground">正在查找附近设备…</p>}
         <div className="mt-6 w-full max-w-sm divide-y divide-border rounded-xl border border-border text-left">
           {devices.map((device) => (
@@ -186,6 +209,11 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
       </section>
     </main>
   )
+}
+
+function requiresLegacyLocation(): boolean {
+  const match = /Android\s+(\d+)/i.exec(navigator.userAgent)
+  return match ? Number(match[1]) <= 11 : false
 }
 
 function signalLabel(rssi: number | null): string {

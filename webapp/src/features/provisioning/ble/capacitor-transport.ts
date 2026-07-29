@@ -17,6 +17,12 @@ export class CapacitorBleTransport implements BleTransport {
   openAppSettings(): Promise<void> {
     return BleClient.openAppSettings()
   }
+  isLocationEnabled(): Promise<boolean> {
+    return BleClient.isLocationEnabled()
+  }
+  openLocationSettings(): Promise<void> {
+    return BleClient.openLocationSettings()
+  }
 
   async scan(onDevice: (device: NearbyDevice) => void): Promise<void> {
     await BleClient.requestLEScan(

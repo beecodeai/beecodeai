@@ -1,22 +1,23 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { NearbyDevice } from '@/features/provisioning/ble/transport'
 import {
   beginProvisioningSession,
   canStartProvisioningOperation,
   clearProvisioningClient,
+  endConnectRoute,
   getProvisioningClient,
+  getProvisioningDevice,
   getProvisioningTransport,
+  preserveProvisioningSession,
 } from '@/features/provisioning/session'
 import { useProvisioningStore } from '@/services/provisioning-store'
 
 export function DeviceConnect() {
   const navigate = useNavigate()
-  const state = useLocation().state as { device?: NearbyDevice } | null
-  const device = state?.device
+  const device = getProvisioningDevice()
   const transport = getProvisioningTransport()
   const [username, setUsername] = useState('ubuntu')
   const [password, setPassword] = useState('ubuntu')
@@ -26,6 +27,10 @@ export function DeviceConnect() {
   useEffect(() => {
     if (!device || !transport) {
       navigate('/devices/discover', { replace: true })
+      return
+    }
+    if (getProvisioningClient()) {
+      setMessage('连接已准备好，请登录。')
       return
     }
     let mounted = true
@@ -46,6 +51,7 @@ export function DeviceConnect() {
     // disconnect, or a terminal timeout ends it in the session service.
     return () => {
       mounted = false
+      void endConnectRoute()
     }
   }, [device, navigate, transport])
   if (!device || !transport) return null
@@ -62,6 +68,7 @@ export function DeviceConnect() {
     try {
       await client.request('auth.login', { username, password })
       setPassword('')
+      preserveProvisioningSession()
       navigate('/devices/network')
     } catch (error) {
       setPassword('')

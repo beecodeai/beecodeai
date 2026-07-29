@@ -7,8 +7,11 @@ const session = vi.hoisted(() => ({
   beginProvisioningSession: vi.fn(),
   canStartProvisioningOperation: vi.fn(() => true),
   clearProvisioningClient: vi.fn(),
+  endConnectRoute: vi.fn(),
   getProvisioningClient: vi.fn(),
+  getProvisioningDevice: vi.fn(),
   getProvisioningTransport: vi.fn(),
+  preserveProvisioningSession: vi.fn(),
 }))
 
 vi.mock('@/features/provisioning/session', () => session)
@@ -16,6 +19,7 @@ vi.mock('@/features/provisioning/session', () => session)
 import { DeviceConnect } from '@/pages/devices/connect'
 
 function renderConnect() {
+  session.getProvisioningDevice.mockReturnValue({ connectionId: 'temp', name: 'Ubuntu 设备' })
   return render(
     <MemoryRouter
       initialEntries={[
@@ -39,6 +43,9 @@ afterEach(() => {
   session.canStartProvisioningOperation.mockReset().mockReturnValue(true)
   session.clearProvisioningClient.mockReset()
   session.getProvisioningClient.mockReset()
+  session.getProvisioningDevice
+    .mockReset()
+    .mockReturnValue({ connectionId: 'temp', name: 'Ubuntu 设备' })
   session.getProvisioningTransport.mockReset()
   useProvisioningStore.getState().reset()
 })
@@ -47,7 +54,7 @@ describe('DeviceConnect', () => {
   it('keeps credentials in the form and sends login only after admission', async () => {
     const request = vi.fn().mockResolvedValue({ username: 'ubuntu' })
     session.getProvisioningTransport.mockReturnValue({})
-    session.getProvisioningClient.mockReturnValue({ request })
+    session.getProvisioningClient.mockReturnValueOnce(null).mockReturnValue({ request })
     session.beginProvisioningSession.mockImplementation(async () => {
       useProvisioningStore.getState().setConnection('ready')
       return { hostname: 'Ubuntu 设备' }
@@ -77,7 +84,7 @@ describe('DeviceConnect', () => {
   it('does not expose a raw login failure that contains credentials', async () => {
     const request = vi.fn().mockRejectedValue(new Error('password=private-password'))
     session.getProvisioningTransport.mockReturnValue({})
-    session.getProvisioningClient.mockReturnValue({ request })
+    session.getProvisioningClient.mockReturnValueOnce(null).mockReturnValue({ request })
     session.beginProvisioningSession.mockImplementation(async () => {
       useProvisioningStore.getState().setConnection('ready')
       return { hostname: 'Ubuntu 设备' }

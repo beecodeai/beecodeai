@@ -4,7 +4,9 @@ import { ProvisioningClient } from './protocol/client'
 
 let activeClient: ProvisioningClient | null = null
 let activeTransport: BleTransport | null = null
+let activeDevice: NearbyDevice | null = null
 let sessionGeneration = 0
+let preserveOnNextRouteChange = false
 
 export function setProvisioningTransport(transport: BleTransport): void {
   activeTransport = transport
@@ -12,6 +14,22 @@ export function setProvisioningTransport(transport: BleTransport): void {
 
 export function getProvisioningTransport(): BleTransport | null {
   return activeTransport
+}
+export function setProvisioningDevice(device: NearbyDevice): void {
+  activeDevice = device
+}
+export function getProvisioningDevice(): NearbyDevice | null {
+  return activeDevice
+}
+export function preserveProvisioningSession(): void {
+  preserveOnNextRouteChange = true
+}
+export async function endConnectRoute(): Promise<void> {
+  if (preserveOnNextRouteChange) {
+    preserveOnNextRouteChange = false
+    return
+  }
+  await clearProvisioningClient()
 }
 
 export function setProvisioningClient(client: ProvisioningClient): void {
@@ -46,6 +64,7 @@ export async function beginProvisioningSession(
     useProvisioningStore.getState().reset()
   })
   activeTransport = transport
+  activeDevice = device
   activeClient = client
   useProvisioningStore.getState().setConnection('connecting')
 
@@ -72,6 +91,8 @@ export async function clearProvisioningClient(): Promise<void> {
   const client = activeClient
   activeClient = null
   activeTransport = null
+  activeDevice = null
+  preserveOnNextRouteChange = false
   useProvisioningStore.getState().reset()
   await client?.close()
 }
