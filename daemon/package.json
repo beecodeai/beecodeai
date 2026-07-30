@@ -40,7 +40,8 @@
     "verify:goose-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=goose tsx scripts/verify-pi-worker-sigkill.ts",
     "verify:goose-worker-crash": "RUNTIME_WORKER_VERIFY_RUNTIME=goose RUNTIME_WORKER_VERIFY_GOOSE_CRASH=1 tsx scripts/verify-pi-worker-runtime.ts",
     "verify:goose-loopback": "tsx scripts/verify-goose-loopback.ts",
-    "verify:goose-ready-failure": "RUNTIME_WORKER_VERIFY_RUNTIME=goose RUNTIME_WORKER_VERIFY_READY_FAILURE=1 tsx scripts/verify-pi-worker-runtime.ts"
+    "verify:goose-ready-failure": "RUNTIME_WORKER_VERIFY_RUNTIME=goose RUNTIME_WORKER_VERIFY_READY_FAILURE=1 tsx scripts/verify-pi-worker-runtime.ts",
+    "verify:goose-terminal-sigkill": "tsx scripts/verify-goose-terminal-sigkill.ts"
   },
   "keywords": [
     "claude",
