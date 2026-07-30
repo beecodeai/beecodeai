@@ -145,6 +145,7 @@ async function runScenario(target: SigkillTarget): Promise<void> {
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
+      const requestStartedAt = Date.now()
       const url = req.url ?? ''
       const method = req.method ?? 'GET'
       let bodyStr = ''
@@ -214,7 +215,7 @@ async function runScenario(target: SigkillTarget): Promise<void> {
             Array.isArray(msg.content) &&
             msg.content.some((b: Record<string, unknown>) => b.type === 'tool_result'),
         )
-        providerRequests.push({ body, timestamp: Date.now() })
+        providerRequests.push({ body, timestamp: requestStartedAt })
 
         if (hasToolResult) {
           res.writeHead(200, { 'Content-Type': 'text/event-stream' })

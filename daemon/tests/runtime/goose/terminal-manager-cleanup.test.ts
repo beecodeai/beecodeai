@@ -319,4 +319,39 @@ describe('process group cleanup（真实进程）', () => {
       if (pid && processExists(pid)) process.kill(pid, 'SIGKILL')
     }
   }, 20000)
+
+  it('SIGKILL 后 waitForTerminalExit 返回 {exitCode:null, signal:SIGKILL}', async () => {
+    const directory = join(process.cwd(), 'tmp', `terminal-sigkill-exit-${randomUUID()}`)
+    await mkdir(directory, { recursive: true })
+    const marker = `sk-${randomUUID().slice(0, 8)}`
+    const manager = new TerminalManager()
+    let pid: number | undefined
+    try {
+      const { terminalId } = await manager.createTerminal({
+        sessionId: 's1',
+        command: process.execPath,
+        args: ['-e', longRunningNode(marker)],
+      })
+      pid = await waitForValue(() => findPidByCommandName(marker))
+      expect(pid).toBeDefined()
+
+      // SIGKILL the process
+      process.kill(pid!, 'SIGKILL')
+
+      // waitForTerminalExit should return signal=SIGKILL
+      const exitResult = await manager.waitForTerminalExit({ terminalId, sessionId: 's1' })
+      expect(exitResult.exitCode).toBeNull()
+      expect(exitResult.signal).toBe('SIGKILL')
+
+      // terminalOutput should also report signal=SIGKILL
+      const out = await manager.terminalOutput({ terminalId, sessionId: 's1' })
+      expect(out.exitStatus).toBeDefined()
+      expect(out.exitStatus!.exitCode).toBeNull()
+      expect(out.exitStatus!.signal).toBe('SIGKILL')
+    } finally {
+      await manager.shutdown().catch(() => undefined)
+      if (pid && processExists(pid)) process.kill(pid, 'SIGKILL')
+      await rm(directory, { recursive: true, force: true })
+    }
+  }, 10_000)
 })
