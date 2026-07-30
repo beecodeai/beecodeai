@@ -73,15 +73,6 @@ function processGroupExists(pgid: number): boolean {
   }
 }
 
-async function waitForGroupGone(pgid: number, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (!processGroupExists(pgid)) return true
-    await new Promise((r) => setTimeout(r, 100))
-  }
-  return false
-}
-
 async function waitForFile(path: string, timeoutMs: number): Promise<string> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {

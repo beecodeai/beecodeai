@@ -154,7 +154,13 @@ console.log(`[phase-1] creating session with unique word: ${uniqueWord}`)
     console.error('[phase-1] FAIL:', err)
   } finally {
     guard.unregisterScope(sessionId)
-    if (registry.get(sessionId)) { try { await registry.close(sessionId) } catch (e) { console.error("[cleanup] registry.close error:", e) } }
+    if (registry.get(sessionId)) {
+      try {
+        await registry.close(sessionId)
+      } catch (e) {
+        primaryError = primaryError ?? e
+      }
+    }
     await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
     rmSync(tempRoot, { recursive: true, force: true })
   }
@@ -283,7 +289,13 @@ if (!primaryError && runtimeSessionId) {
     console.error('[phase-2] FAIL:', err)
   } finally {
     guard.unregisterScope(sessionId)
-    if (registry.get(sessionId)) { try { await registry.close(sessionId) } catch (e) { console.error("[cleanup] registry.close error:", e) } }
+    if (registry.get(sessionId)) {
+      try {
+        await registry.close(sessionId)
+      } catch (e) {
+        primaryError = primaryError ?? e
+      }
+    }
     await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
     rmSync(tempRoot, { recursive: true, force: true })
   }

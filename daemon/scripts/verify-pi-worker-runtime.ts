@@ -206,7 +206,8 @@ try {
   })
   await worker.activate()
 
-  const idlePids = await waitForPids(cgroupPath, runtimeType === 'kimicode' ? 1 : 2, 10_000)
+  const idleMinimumPids = runtimeType === 'mimocode' ? 3 : runtimeType === 'kimicode' ? 1 : 2
+  const idlePids = await waitForPids(cgroupPath, idleMinimumPids, 10_000)
   if (runtimeType === 'goose' && verifyGooseCrash) {
     const processTree = idlePids.map((pid) => ({
       pid,
@@ -214,88 +215,6 @@ try {
       command: readCommand(pid),
     }))
     const expectedCgroup = cgroupPath.slice('/sys/fs/cgroup'.length)
-  const idleMinimumPids =
-    runtimeType === 'mimocode' ? 3 : runtimeType === 'kimicode' ? 1 : 2
-  const idlePids = await waitForPids(cgroupPath, idleMinimumPids, 10_000)
-  const promptResult = await worker.handle.prompt({
-    text: 'Use the bash tool now to run exactly: sleep 10. Do not answer before running it.',
-  })
-  assert(
-    promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
-    `${runtimeType} rejected verification prompt: ${JSON.stringify(promptResult)}`,
-  )
-  let processTree: ProcessSnapshot[]
-  try {
-    processTree = await waitForToolProcess(
-      cgroupPath,
-      runtimeType === 'mimocode' ? 4 : 3,
-      30_000,
-    )
-  } catch (error) {
-    throw new Error(
-      `${error instanceof Error ? error.message : String(error)}; durable messages: ${readDurableMessages(
-        sessionId,
-        messageStorePath,
-      )}`,
-      { cause: error },
-    )
-  }
-  const expectedCgroup = cgroupPath.slice('/sys/fs/cgroup'.length)
-  assert(
-    processTree.every((process) => process.cgroup === expectedCgroup),
-    `process escaped session cgroup: ${JSON.stringify(processTree)}`,
-  )
-  const stats = await scope.stats()
-  if (runtimeType === 'mimocode') {
-    const midTurnResult = await worker.handle.prompt({
-      text: 'MiMo mid-turn input: after the active tool is interrupted, reply with MIDTURN_OK.',
-    })
-    assert(
-      midTurnResult.disposition === 'started-turn' ||
-        midTurnResult.disposition === 'steered-turn',
-      `MiMo rejected mid-turn input: ${JSON.stringify(midTurnResult)}`,
-    )
-    await worker.handle.interrupt()
-    await waitFor(
-      () => countTurnEndedFacts(sessionId, messageStorePath) >= 2,
-      60_000,
-      'MiMo interrupted turn and queued mid-turn input completion',
-    )
-
-    const subsequentResult = await worker.handle.prompt({
-      text: 'Reply with the single token MULTITURN_OK.',
-    })
-    assert(
-      subsequentResult.disposition === 'started-turn' ||
-        subsequentResult.disposition === 'steered-turn',
-      `MiMo rejected subsequent turn: ${JSON.stringify(
-        subsequentResult,
-      )}; durable messages: ${readDurableMessages(sessionId, messageStorePath)}`,
-    )
-    await waitFor(
-      () => countTurnEndedFacts(sessionId, messageStorePath) >= 3,
-      60_000,
-      'MiMo subsequent turn completion',
-    )
-    await waitFor(
-      () => registry.get(sessionId)?.status === 'idle',
-      10_000,
-      'MiMo projector idle status',
-    )
-  } else {
-    await worker.handle.interrupt()
-  }
-  await registry.close(sessionId)
-
-  await waitFor(() => !existsSync(cgroupPath), 10_000, 'session cgroup cleanup')
-  await waitFor(
-    () => !existsSync(`${messageStorePath}.writer-lease`),
-    10_000,
-    'Worker writer lease cleanup',
-  )
-  assert(!existsSync(cgroupPath), `session cgroup remains after close: ${cgroupPath}`)
-  assert(!existsSync(`${messageStorePath}.writer-lease`), 'Worker writer lease remains after close')
-  if (runtimeType === 'opencode') {
     assert(
       processTree.every((process) => process.cgroup === expectedCgroup),
       `process escaped session cgroup: ${JSON.stringify(processTree)}`,
@@ -356,21 +275,71 @@ try {
       promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
       `${runtimeType} rejected verification prompt: ${JSON.stringify(promptResult)}`,
     )
-    const toolPids = await waitForPids(cgroupPath, 3, 30_000)
-    const processTree = toolPids.map((pid) => ({
-      pid,
-      cgroup: readCgroup(pid),
-      command: readCommand(pid),
-    }))
+    let processTree: ProcessSnapshot[]
+    try {
+      processTree = await waitForToolProcess(cgroupPath, runtimeType === 'mimocode' ? 4 : 3, 30_000)
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}; durable messages: ${readDurableMessages(
+          sessionId,
+          messageStorePath,
+        )}`,
+        { cause: error },
+      )
+    }
     const expectedCgroup = cgroupPath.slice('/sys/fs/cgroup'.length)
     assert(
       processTree.every((process) => process.cgroup === expectedCgroup),
       `process escaped session cgroup: ${JSON.stringify(processTree)}`,
     )
     const stats = await scope.stats()
-    await worker.handle.interrupt()
+    if (runtimeType === 'mimocode') {
+      const midTurnResult = await worker.handle.prompt({
+        text: 'MiMo mid-turn input: after the active tool is interrupted, reply with MIDTURN_OK.',
+      })
+      assert(
+        midTurnResult.disposition === 'started-turn' ||
+          midTurnResult.disposition === 'steered-turn',
+        `MiMo rejected mid-turn input: ${JSON.stringify(midTurnResult)}`,
+      )
+      await worker.handle.interrupt()
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 2,
+        60_000,
+        'MiMo interrupted turn and queued mid-turn input completion',
+      )
+
+      const subsequentResult = await worker.handle.prompt({
+        text: 'Reply with the single token MULTITURN_OK.',
+      })
+      assert(
+        subsequentResult.disposition === 'started-turn' ||
+          subsequentResult.disposition === 'steered-turn',
+        `MiMo rejected subsequent turn: ${JSON.stringify(
+          subsequentResult,
+        )}; durable messages: ${readDurableMessages(sessionId, messageStorePath)}`,
+      )
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 3,
+        60_000,
+        'MiMo subsequent turn completion',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'MiMo projector idle status',
+      )
+    } else {
+      await worker.handle.interrupt()
+    }
     await registry.close(sessionId)
 
+    await waitFor(() => !existsSync(cgroupPath), 10_000, 'session cgroup cleanup')
+    await waitFor(
+      () => !existsSync(`${messageStorePath}.writer-lease`),
+      10_000,
+      'Worker writer lease cleanup',
+    )
     assert(!existsSync(cgroupPath), `session cgroup remains after close: ${cgroupPath}`)
     assert(
       !existsSync(`${messageStorePath}.writer-lease`),
@@ -384,11 +353,25 @@ try {
     }
     const reader = new SessionMessageReader(sessionId, messageStorePath)
     const maxSeq = reader.maxSeq()
+    const messages = reader.listAfter(0, maxSeq)
     const normalizedTypes = reader.listNormalizedAfter(0).map((message) => message.contentType)
     reader.close()
     assert(maxSeq > 0, 'Worker wrote no durable messages')
     assert(normalizedTypes.includes('user_prompt'), 'Worker did not persist the user prompt')
     assert(normalizedTypes.includes('session_terminated'), 'Worker did not persist final terminal')
+    if (runtimeType === 'mimocode') {
+      assert.equal(
+        normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
+        3,
+        'MiMo did not persist all initial, mid-turn, and subsequent user inputs',
+      )
+      assert(
+        messages.some(
+          (message) => message.kind === 'raw' && message.contentType === 'durable_event',
+        ),
+        'MiMo did not retain raw V1 events',
+      )
+    }
 
     console.log(
       JSON.stringify({
@@ -415,45 +398,6 @@ try {
     console.log('Caught injected ready-gate assertion failure, verifying cleanup...')
   }
   if (!isInjectedFailure) throw err
-  const reader = new SessionMessageReader(sessionId, messageStorePath)
-  const maxSeq = reader.maxSeq()
-  const messages = reader.listAfter(0, maxSeq)
-  const normalizedTypes = reader.listNormalizedAfter(0).map((message) => message.contentType)
-  reader.close()
-  assert(maxSeq > 0, 'Worker wrote no durable messages')
-  assert(normalizedTypes.includes('user_prompt'), 'Worker did not persist the user prompt')
-  assert(normalizedTypes.includes('session_terminated'), 'Worker did not persist final terminal')
-  if (runtimeType === 'mimocode') {
-    assert.equal(
-      normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
-      3,
-      'MiMo did not persist all initial, mid-turn, and subsequent user inputs',
-    )
-    assert(
-      messages.some(
-        (message) => message.kind === 'raw' && message.contentType === 'durable_event',
-      ),
-      'MiMo did not retain raw V1 events',
-    )
-  }
-
-  console.log(
-    JSON.stringify({
-      ok: true,
-      runtimeType,
-      sessionId,
-      runtimeSessionId: worker.handle.runtimeSessionId,
-      idlePids,
-      processTree,
-      stats: {
-        memoryPeak: stats.memoryPeak,
-        cpuUsageUsec: stats.cpuUsageUsec,
-        pidsCurrent: stats.pidsCurrent,
-      },
-      maxSeq,
-      normalizedTypes,
-    }),
-  )
 } finally {
   // A failed pre-start assertion must not strand the ready HTTP handler.
   releaseReadyGate()
@@ -474,7 +418,14 @@ try {
       process.exitCode = 1
     }
   }
-  if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
+  if (registry.get(sessionId)) {
+    try {
+      await registry.close(sessionId)
+    } catch (error) {
+      console.error('Verifier cleanup failed:', error)
+      process.exitCode = 1
+    }
+  }
   guard.unregisterScope(sessionId)
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
 
@@ -602,20 +553,6 @@ function snapshotProcesses(path: string): ProcessSnapshot[] {
         return []
       }
     })
-}
-
-async function waitFor(
-  predicate: () => boolean,
-  timeoutMs: number,
-  label: string,
-  intervalMs = 100,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (predicate()) return
-    await new Promise((resolve) => setTimeout(resolve, intervalMs))
-  }
-  throw new Error(`timed out waiting for ${label} after ${timeoutMs}ms`)
 }
 
 function readDurableMessages(sessionId: string, storePath: string): string {

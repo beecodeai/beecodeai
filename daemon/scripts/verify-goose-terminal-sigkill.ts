@@ -100,6 +100,36 @@ async function waitForGroupGone(pgid: number, timeoutMs: number): Promise<boolea
   return false
 }
 
+async function waitForProviderToolResult(
+  requests: Array<{ body: Record<string, unknown> | null; timestamp: number }>,
+  killAt: number | undefined,
+  toolUseId: string,
+  expectedOutput: string,
+  timeoutMs: number,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const found = requests.some((request) => {
+      if (killAt === undefined || request.timestamp < killAt || !request.body) return false
+      const messages = (request.body.messages ?? []) as Array<Record<string, unknown>>
+      return messages.some((message) => {
+        if (!Array.isArray(message.content)) return false
+        return message.content.some((block: Record<string, unknown>) => {
+          if (block.type !== 'tool_result' || block.tool_use_id !== toolUseId) return false
+          const content =
+            typeof block.content === 'string' ? block.content : JSON.stringify(block.content ?? '')
+          return content.includes(expectedOutput)
+        })
+      })
+    })
+    if (found) return
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error(
+    `Timed out waiting for post-kill tool_result(${toolUseId}) containing ${expectedOutput}`,
+  )
+}
+
 async function waitForFile(path: string, timeoutMs: number): Promise<string> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -631,6 +661,8 @@ async function runScenario(target: SigkillTarget): Promise<void> {
       `Expected exactly 1 tool_use response, got ${toolUseResponseCount}`,
     )
     assert(providerRequests.length >= 1, `No conversation requests received from Goose`)
+
+    await waitForProviderToolResult(providerRequests, killAt, savedToolUseId, uniqueOutput, 10_000)
 
     // Classify post-kill requests: after SIGKILL, any conversation with
     // tool_result for our savedToolUseId is evidence Goose completed the terminal.

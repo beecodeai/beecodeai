@@ -173,11 +173,6 @@ try {
     (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
   )
 
-  for (const m of allMsgs) {
-    const c = JSON.stringify(m.content).slice(0, 200)
-  }
-  console.log()
-
   // Assertions
   assert.equal(userPrompts.length, 2, `Expected 2 user_prompts, got ${userPrompts.length}`)
   assert(turnEndeds.length >= 2, `Expected >=2 turn-ended, got ${turnEndeds.length}`)
@@ -209,7 +204,13 @@ try {
   console.error('[multi-turn] FAIL:', err)
 } finally {
   guard.unregisterScope(sessionId)
-  if (registry.get(sessionId)) { try { await registry.close(sessionId) } catch (e) { console.error("[cleanup] registry.close error:", e) } }
+  if (registry.get(sessionId)) {
+    try {
+      await registry.close(sessionId)
+    } catch (e) {
+      primaryError = primaryError ?? e
+    }
+  }
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
   rmSync(tempRoot, { recursive: true, force: true })
 }

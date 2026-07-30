@@ -585,7 +585,14 @@ try {
   }
   throw err
 } finally {
-  if (registry.get(sessionId)) { try { await registry.close(sessionId) } catch (e) { console.error('[cleanup] registry.close error:', e); process.exitCode = 1 } }
+  if (registry.get(sessionId)) {
+    try {
+      await registry.close(sessionId)
+    } catch (e) {
+      console.error('[cleanup] registry.close error:', e)
+      process.exitCode = 1
+    }
+  }
   guard.unregisterScope(sessionId)
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
   await new Promise<void>((resolve) => server.close(() => resolve()))

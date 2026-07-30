@@ -140,7 +140,7 @@ function _logAcpHandler(name: string, params: unknown): void {
   try {
     appendFileSync(
       _acpHandlerLogPath,
-      JSON.stringify({ handler: name, params, ts: Date.now() }) + '\n',
+      `${JSON.stringify({ handler: name, params, ts: Date.now() })}\n`,
     )
   } catch {
     /* best-effort, never affects production */
