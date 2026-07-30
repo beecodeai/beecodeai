@@ -63,17 +63,20 @@ describe('DeviceNetwork', () => {
   })
 
   it('does not start a second Wi-Fi scan merely because the app returns to foreground', async () => {
+    const ssid = new Uint8Array([0x41])
     const request = vi.fn().mockResolvedValue({
-      access_points: [],
+      access_points: [{ ssid, security: 'wpa2', signal_percent: 70 }],
     })
     session.getProvisioningClient.mockReturnValue({ request })
     renderNetwork()
 
     await waitFor(() => expect(request).toHaveBeenCalledWith('wifi.scan', {}))
+    await screen.findByText('选择要连接的网络。')
     await act(async () => useProvisioningStore.getState().setForeground(false))
+    await screen.findByText('请回到应用后继续设置。')
     await act(async () => useProvisioningStore.getState().setForeground(true))
 
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await screen.findByText('选择要连接的网络。')
     expect(request).toHaveBeenCalledTimes(1)
   })
 

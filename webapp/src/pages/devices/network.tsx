@@ -31,6 +31,20 @@ export function DeviceNetwork() {
   const connection = useProvisioningStore((state) => state.connection)
   const pendingWifiResult = useProvisioningStore((state) => state.pendingWifiResult)
   const completedScanAttempt = useRef(-1)
+  const foregroundMessage = useRef('正在查找网络…')
+
+  useEffect(() => {
+    if (!foreground) {
+      setMessage((current) => {
+        foregroundMessage.current = current
+        return '请回到应用后继续设置。'
+      })
+      return
+    }
+    setMessage((current) =>
+      current === '请回到应用后继续设置。' ? foregroundMessage.current : current,
+    )
+  }, [foreground])
 
   useEffect(() => {
     if (!foreground || !pendingWifiResult) return
@@ -62,10 +76,7 @@ export function DeviceNetwork() {
       navigate('/devices/discover', { replace: true })
       return
     }
-    if (!foreground) {
-      setMessage('请回到应用后继续设置。')
-      return
-    }
+    if (!foreground) return
     if (completedScanAttempt.current === scanAttempt) return
     completedScanAttempt.current = scanAttempt
     void client
