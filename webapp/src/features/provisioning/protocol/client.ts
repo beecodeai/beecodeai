@@ -24,6 +24,7 @@ export class ProvisioningClient {
   private retiredRequestIds = new Set<number>()
   private connected = false
   private subscribed = false
+  private enabledNotificationsStarted = false
   private closed = false
   private disconnectNotified = false
 
@@ -42,6 +43,17 @@ export class ProvisioningClient {
   async connectAndAdmit(): Promise<Record<string, unknown>> {
     const deadline = this.now() + ADMISSION_DEADLINE_MS
     try {
+      if (this.transport.startEnabledNotifications) {
+        this.enabledNotificationsStarted = true
+        await this.withAdmissionDeadline(
+          () =>
+            this.transport.startEnabledNotifications!((enabled) => {
+              if (!enabled) this.handleDisconnect()
+            }),
+          deadline,
+        )
+        this.ensureActive()
+      }
       await this.withAdmissionDeadline(
         () => this.transport.connect(this.connectionId, () => this.handleDisconnect()),
         deadline,
@@ -177,6 +189,7 @@ export class ProvisioningClient {
     this.reassembler.reset()
     this.rejectPending(new Error('transport.disconnected'))
     this.notifyDisconnect()
+    await this.stopEnabledNotifications()
     if (this.subscribed) {
       this.subscribed = false
       await this.transport
@@ -233,6 +246,13 @@ export class ProvisioningClient {
     this.reassembler.reset()
     this.rejectPending(new Error('transport.disconnected'))
     this.notifyDisconnect()
+    void this.stopEnabledNotifications()
+  }
+
+  private async stopEnabledNotifications(): Promise<void> {
+    if (!this.enabledNotificationsStarted) return
+    this.enabledNotificationsStarted = false
+    await this.transport.stopEnabledNotifications?.().catch(() => undefined)
   }
 
   private ensureActive(): void {

@@ -45,6 +45,16 @@ export class CapacitorBleTransport implements BleTransport {
     await sanitizeBleFailure('scan', () => BleClient.stopLEScan())
   }
 
+  async startEnabledNotifications(onEnabledChanged: (enabled: boolean) => void): Promise<void> {
+    await sanitizeBleFailure('availability', () =>
+      BleClient.startEnabledNotifications(onEnabledChanged),
+    )
+  }
+
+  async stopEnabledNotifications(): Promise<void> {
+    await sanitizeBleFailure('availability', () => BleClient.stopEnabledNotifications())
+  }
+
   async connect(connectionId: string, onDisconnect: () => void): Promise<void> {
     await sanitizeBleFailure('connection', () => BleClient.connect(connectionId, onDisconnect))
   }

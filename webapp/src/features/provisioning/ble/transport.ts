@@ -20,6 +20,8 @@ export interface BleTransport {
   openLocationSettings?(): Promise<void>
   scan(onDevice: (device: NearbyDevice) => void): Promise<void>
   stopScan(): Promise<void>
+  startEnabledNotifications?(onEnabledChanged: (enabled: boolean) => void): Promise<void>
+  stopEnabledNotifications?(): Promise<void>
   connect(connectionId: string, onDisconnect: () => void): Promise<void>
   createBond(connectionId: string, options?: { timeout: number }): Promise<void>
   disconnect(connectionId: string): Promise<void>

@@ -13,6 +13,8 @@ const ble = vi.hoisted(() => ({
     write: vi.fn(),
     startNotifications: vi.fn(),
     stopNotifications: vi.fn(),
+    startEnabledNotifications: vi.fn(),
+    stopEnabledNotifications: vi.fn(),
     openBluetoothSettings: vi.fn(),
     openAppSettings: vi.fn(),
     isLocationEnabled: vi.fn(),
@@ -60,5 +62,22 @@ describe('CapacitorBleTransport', () => {
     await expect(transport.createBond('ephemeral', { timeout: 8_000 })).rejects.toThrow(
       'transport.pairing_required',
     )
+  })
+
+  it('forwards Bluetooth adapter state notifications', async () => {
+    let pluginCallback: ((enabled: boolean) => void) | undefined
+    ble.BleClient.startEnabledNotifications.mockImplementationOnce(async (callback) => {
+      pluginCallback = callback
+    })
+    ble.BleClient.stopEnabledNotifications.mockResolvedValueOnce(undefined)
+    const onEnabledChanged = vi.fn()
+    const transport = new CapacitorBleTransport()
+
+    await transport.startEnabledNotifications(onEnabledChanged)
+    pluginCallback?.(false)
+    await transport.stopEnabledNotifications()
+
+    expect(onEnabledChanged).toHaveBeenCalledWith(false)
+    expect(ble.BleClient.stopEnabledNotifications).toHaveBeenCalledTimes(1)
   })
 })
