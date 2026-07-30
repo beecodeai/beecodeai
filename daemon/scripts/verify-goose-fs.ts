@@ -126,7 +126,7 @@ try {
     text: `Write the exact text "${uniqueWord}" to the file "${testFileName}" in the current directory, then confirm you wrote it.`,
   })
   assert(
-    prompt1.disposition === 'started-turn' || prompt1.disposition === 'steared-turn',
+    prompt1.disposition === 'started-turn' || prompt1.disposition === 'steered-turn',
     `Turn 1 rejected: ${JSON.stringify(prompt1)}`,
   )
 
@@ -176,6 +176,11 @@ try {
   const turn2Content = turn2Msgs.map((m) => JSON.stringify(m.content)).join(' ')
   const wordInTurn2 = turn2Content.includes(uniqueWord)
 
+  assert(
+    wordInTurn2,
+    `Model did not recall uniqueWord "${uniqueWord}" in turn-2 (fs read not proven)`,
+  )
+
   // Assert
   assert(fileExists, `File ${testFileName} was not written by model`)
   assert(
@@ -209,7 +214,13 @@ try {
   console.error('[fs] FAIL:', err)
 } finally {
   guard.unregisterScope(sessionId)
-  if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
+  if (registry.get(sessionId)) {
+    try {
+      await registry.close(sessionId)
+    } catch (e) {
+      console.error('[cleanup] registry.close error:', e)
+    }
+  }
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
   rmSync(tempRoot, { recursive: true, force: true })
 }

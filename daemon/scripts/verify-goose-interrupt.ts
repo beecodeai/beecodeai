@@ -1,11 +1,15 @@
 /**
  * Goose interrupt verifier
  *
- * Proves interrupt cancels an in-progress terminal tool:
+ * Tests interrupt behavior:
  *   1. Send prompt with barrier command → wait for command.pid/grandchild.pid
  *   2. Read PGID from /proc/pid/stat, verify terminal group alive
- *   3. Call interrupt → assert terminal PGID gone (tool was cancelled)
- *   4. Verify turn-ended persisted, session still usable (second prompt succeeds)
+ *   3. Call interrupt → interrupt settles; terminal group stays alive
+ *   4. Wait for turn-ended, verify session still usable (second prompt succeeds)
+ *   5. Close session → assert terminal PGID gone (close kills terminal)
+ *
+ * Observed behavior: interrupt() cancels the Goose turn but does NOT kill the
+ * terminal process group. Terminal cleanup happens at session close.
  *
  * Usage:
  *   source .env.acceptance
@@ -259,8 +263,13 @@ try {
   assert.equal(userPrompts.length, 2, `Expected 2 user_prompts, got ${userPrompts.length}`)
   assert(turnEndeds.length >= 2, `Expected >=2 turn-ended, got ${turnEndeds.length}`)
 
-  // Close
+  // Close session — this should kill the terminal group
   await registry.close(sessionId)
+
+  // Assert terminal group is now gone (close killed it)
+  const groupGoneAfterClose = !processGroupExists(commandPgid)
+  assert(groupGoneAfterClose, `Terminal PGID ${commandPgid} still alive after close`)
+
   assert(!existsSync(cgroupPath), `cgroup remains: ${cgroupPath}`)
   assert(!existsSync(`${messageStorePath}.writer-lease`), 'Writer lease remains')
 
@@ -276,6 +285,7 @@ try {
     terminalGrandchildPid: grandchildPid,
     terminalPgid: commandPgid,
     terminalGroupAliveAfterInterrupt: groupAliveAfterInterrupt,
+    terminalGroupGoneAfterClose: groupGoneAfterClose,
   })
 } catch (err) {
   primaryError = err
@@ -283,7 +293,13 @@ try {
 } finally {
   writeFileSync(releaseFile, '') // Release barrier for cleanup
   guard.unregisterScope(sessionId)
-  if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
+  if (registry.get(sessionId)) {
+    try {
+      await registry.close(sessionId)
+    } catch (e) {
+      console.error('[cleanup] registry.close error:', e)
+    }
+  }
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
   rmSync(tempRoot, { recursive: true, force: true })
 }
