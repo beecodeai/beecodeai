@@ -21,10 +21,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const DAEMON_ROOT = join(__dirname, '..')
 
 // ─── Config ──────────────────────────────────────────────────────────────
 
+const terminalSigkillTarget = process.env.RUNTIME_WORKER_VERIFY_TERMINAL_SIGKILL // 'gate' | 'command' | 'grandchild'
 const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
@@ -54,7 +54,7 @@ interface RecordedRequest {
   events: string[]
 }
 
-let savedUniqueOutput: string | null = null
+const uniqueOutput = `goose-loopback-tool-${randomUUID().slice(0, 8)}`
 let workerControlPort: number | undefined
 const recordedRequests: RecordedRequest[] = []
 let conversationCount = 0
@@ -81,6 +81,7 @@ function buildSSEEvent(event: string, data: Record<string, unknown>): string {
 const ANTHROPIC_STOP_SEQUENCE = buildSSEEvent('message_stop', { type: 'message_stop' })
 
 const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+try {
   const url = req.url ?? ''
   const method = req.method ?? 'GET'
 
@@ -154,14 +155,14 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     })
 
     if (hasToolResult) {
-      // Verify tool_result contains our unique output (any tool_result with shell output)
+      // Verify tool_result contains our unique output
       for (const msg of messages) {
         const msgContent = msg.content
         if (!Array.isArray(msgContent)) continue
         for (const block of msgContent) {
           if (block.type === 'tool_result') {
             const resultStr = JSON.stringify(block.content ?? '')
-            if (resultStr.includes('goose-loopback-tool')) {
+            if (resultStr.includes(uniqueOutput)) {
               recorded.events.push('tool_result_verified')
             }
           }
@@ -203,7 +204,6 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
 
     // Build a shell command that writes PID files and waits for release
     // Command: write own PID, spawn grandchild, write grandchild PID, wait for release
-    const uniqueOutput = `goose-loopback-tool-${randomUUID().slice(0, 8)}`
     const shellCommand = [
       `echo $$ > ${commandPidFile}`,
       `(sleep 300 & echo $! > ${grandchildPidFile})`,
@@ -213,7 +213,6 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     ].join('\n')
 
     const toolUseId = `toolu_${randomUUID().replace(/-/g, '').slice(0, 24)}`
-    savedUniqueOutput = uniqueOutput
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -253,6 +252,10 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
   // Fallback
   res.writeHead(404)
   res.end()
+} catch (handlerError) {
+  console.error('Loopback server handler error:', handlerError)
+  try { res.writeHead(500); res.end() } catch { /* ignore */ }
+}
 })
 
 // ─── Main ────────────────────────────────────────────────────────────────
@@ -263,14 +266,12 @@ const [
   { runtimeWorkerRegistry },
   { SessionMessageReader },
   { SessionRegistry },
-  { TurnQueue },
 ] = await Promise.all([
   import('../src/resources/resource-guard'),
   import('../src/runtime/worker/pi-worker-runtime'),
   import('../src/runtime/worker/runtime-worker-registry'),
   import('../src/session/message-store/sqlite-store'),
   import('../src/session/registry'),
-  import('../src/session/turn-queue'),
 ])
 
 await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -279,6 +280,7 @@ console.log(`Loopback Anthropic server on port ${loopbackPort}`)
 
 // Start a callback server for Worker → Daemon communication
 const callbackServer = createServer(async (request, response) => {
+try {
   const chunks: Buffer[] = []
   for await (const chunk of request) chunks.push(chunk)
   const body = JSON.parse(Buffer.concat(chunks).toString()) as {
@@ -294,6 +296,10 @@ const callbackServer = createServer(async (request, response) => {
   }
   response.writeHead(200)
   response.end()
+} catch (cbError) {
+  console.error('Callback server handler error:', cbError)
+  try { response.writeHead(500); response.end() } catch { /* ignore */ }
+}
 })
 await new Promise<void>((resolve) => callbackServer.listen(0, '127.0.0.1', resolve))
 const callbackPort = (callbackServer.address() as AddressInfo).port
@@ -385,8 +391,66 @@ try {
   )
   console.log(`All 3 PIDs in same scope: ${expectedCgroup}`)
 
-  // Verify marker file exists in workdir
+  // Verify marker file exists and contains our unique output
   assert(existsSync(markerFile), `Marker file not created in workdir: ${markerFile}`)
+  const markerContent = readFileSync(markerFile, 'utf8').trim()
+  assert(
+    markerContent === uniqueOutput,
+    `Marker content "${markerContent}" does not match expected "${uniqueOutput}"`,
+  )
+
+  // Terminal SIGKILL injection
+  if (terminalSigkillTarget) {
+    const targetPid = terminalSigkillTarget === 'gate' ? gatePid
+      : terminalSigkillTarget === 'command' ? Number(commandPid)
+      : Number(grandchildPid)
+    console.log(`SIGKILL ${terminalSigkillTarget} PID=${targetPid} (gate=${gatePid}, cmd=${commandPid}, gc=${grandchildPid})`)
+    // Kill the process group to ensure shell and children are terminated
+    try {
+      process.kill(-targetPid, 'SIGKILL')
+    } catch {
+      process.kill(targetPid, 'SIGKILL')
+    }
+
+    // Wait for Worker to detect the failure and clean up
+    await waitFor(() => registry.get(sessionId) === undefined, 30_000, 'Terminal SIGKILL cleanup')
+    assert(!existsSync(cgroupPath), `cgroup remains after ${terminalSigkillTarget} SIGKILL: ${cgroupPath}`)
+    if (messageStorePath) {
+      assert(!existsSync(`${messageStorePath}.writer-lease`), 'Writer lease remains')
+    }
+    const portClosed = workerControlPort ? await asyncPortClosed(workerControlPort)() : true
+    assert(portClosed, `Worker port not closed after ${terminalSigkillTarget} SIGKILL`)
+
+    // Check SQLite for dead/terminated evidence
+    if (messageStorePath) {
+      const reader = new SessionMessageReader(sessionId, messageStorePath)
+      const msgs = reader.listAfter(0, reader.maxSeq())
+      const types = reader.listNormalizedAfter(0).map((m) => m.contentType)
+      reader.close()
+      console.log(`SQLite after ${terminalSigkillTarget} SIGKILL: normalizedTypes=${JSON.stringify(types)}`)
+      assert(types.includes('session_terminated'), 'Missing session_terminated after SIGKILL')
+    }
+
+    console.log(JSON.stringify({
+      ok: true,
+      scenario: `terminal-${terminalSigkillTarget}-sigkill`,
+      targetPid,
+      processTree: [gatePid, Number(commandPid), Number(grandchildPid)].map((pid) => ({
+        pid,
+        cgroup: readCgroup(pid),
+        command: readCommand(pid),
+      })),
+      portClosed,
+      cgroupCleaned: !existsSync(cgroupPath),
+    }))
+
+    // Clean up and exit
+    guard.unregisterScope(sessionId)
+    await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    rmSync(tempRoot, { recursive: true, force: true })
+    process.exit(0)
+  }
 
   // Release the shell command
   writeFileSync(releaseFile, '')
@@ -424,23 +488,32 @@ try {
   assert(normalizedTypes.includes('user_prompt'), 'Missing user_prompt')
   assert(normalizedTypes.includes('session_terminated'), 'Missing session_terminated')
 
-  // Assert tool call evidence in raw messages
-  const toolCallRaw = messages.some(
-    (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
-      JSON.stringify(m.content).includes('tool_call'),
+  // Dump actual message shape for debugging
+  const messageSummary = messages.map((m) => ({
+    seq: m.seq,
+    kind: m.kind,
+    contentType: m.contentType,
+    sessionUpdate: (m.content as Record<string, unknown>)?.sessionUpdate ?? null,
+    normalizedType: m.kind === 'normalized' ? m.contentType : null,
+  }))
+  console.log('SQLite messages:', JSON.stringify(messageSummary, null, 2))
+
+  // Assert durable evidence based on actual Goose ACP converter output
+  // Goose ACP sends tool_call as durable_event, tool_call_update as durable_event,
+  // and turn-ended as control_fact
+  const hasToolCallEvent = messages.some(
+    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('tool_call'),
   )
-  const toolCallUpdateRaw = messages.some(
-    (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
-      JSON.stringify(m.content).includes('tool_call_update'),
-  )
-  const resultFact = messages.some(
-    (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
-      JSON.stringify(m.content).includes('result'),
+  const hasToolResultInOutput = messages.some(
+    (m) => m.kind === 'raw' &&
+      JSON.stringify(m.content).includes(uniqueOutput),
   )
   const turnEndedFact = messages.some(
     (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
       JSON.stringify(m.content).includes('turn-ended'),
   )
+  const resultNormalized = normalizedTypes.includes('result') ||
+    normalizedTypes.some((t) => t.includes('result'))
   // Verify second conversation had verified tool_result
   const secondConvVerified = recordedRequests
     .filter((r) => r.purpose === 'conversation')
@@ -449,12 +522,15 @@ try {
   // Assert key evidence
   assert(conversationCount >= 2, `Expected >=2 conversations, got ${conversationCount}`)
   assert(modelsCount >= 1, `Expected >=1 models request, got ${modelsCount}`)
-  assert(secondConvVerified, 'Second conversation did not verify tool_result with matching toolUseId')
+  assert(secondConvVerified, 'Second conversation did not verify tool_result with matching output')
   assert(turnEndedFact, 'Missing turn-ended control fact')
+  assert(hasToolCallEvent, 'Missing tool_call event in raw messages')
+  assert(hasToolResultInOutput, `Missing tool_result with unique output "${uniqueOutput}" in raw messages`)
   assert(normalizedTypes.includes('session_terminated'), 'Missing session_terminated')
 
-  // Port check
-  const finalPortClosed = workerControlPort ? await asyncPortClosed(workerControlPort)() : true
+  // Port check: must have been reported by Worker
+  assert(workerControlPort, 'Worker did not report a control port')
+  const finalPortClosed = await asyncPortClosed(workerControlPort)()
 
   console.log(
     JSON.stringify({
@@ -465,10 +541,10 @@ try {
       modelsCount,
       toolSummaryCount,
       secondConvVerified,
-      toolCallRaw,
-      toolCallUpdateRaw,
-      resultFact,
+      hasToolCallEvent,
+      hasToolResultInOutput,
       turnEndedFact,
+      resultNormalized,
       processTree,
       normalizedTypes,
       markerExists: existsSync(markerFile),
@@ -477,8 +553,8 @@ try {
     }),
   )
 } catch (err) {
-  // Ensure barrier is released even on failure
-  if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
+  // Best-effort barrier release; preserve original error
+  try { if (!existsSync(releaseFile)) writeFileSync(releaseFile, '') } catch { /* ignore */ }
   throw err
 } finally {
   if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)

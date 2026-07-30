@@ -295,8 +295,23 @@ try {
   // A failed pre-start assertion must not strand the ready HTTP handler.
   releaseReadyGate()
   if (!workerStarted && workerPromise) {
-    const pendingWorker = await workerPromise.catch(() => undefined)
-    await pendingWorker?.abort().catch(() => undefined)
+    // Await the worker promise to get the worker instance (and its messageStorePath).
+    // The /start may have failed due to our injection, but the worker object should
+    // still be available from the factory.
+    const pendingWorker = await workerPromise.catch((startErr) => {
+      // If the factory itself threw (not just /start failed), we can't get the worker.
+      // This is acceptable for non-injected failures.
+      if (!verifyReadyFailure) return undefined
+      // For injected failures, the factory should still resolve because we released
+      // the gate before throwing. If it doesn't, that's a real issue.
+      console.error('workerPromise rejected during ready-failure verification:', startErr)
+      return undefined
+    })
+    if (pendingWorker) {
+      // Capture messageStorePath before aborting
+      if (!messageStorePath) messageStorePath = pendingWorker.messageStorePath
+      await pendingWorker.abort()
+    }
   }
   if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
   guard.unregisterScope(sessionId)
@@ -304,11 +319,11 @@ try {
 
   // Post-finally verification for ready failure mode
   if (verifyReadyFailure) {
-    const portClosed = workerPort ? await asyncPortClosed(workerPort)() : true
+    assert(workerPort, 'Worker did not report a control port before failure')
+    assert(messageStorePath, 'messageStorePath was not captured from worker factory')
+    const portClosed = await asyncPortClosed(workerPort)()
     const cgroupCleaned = !existsSync(cgroupPath)
-    const leaseCleaned = messageStorePath
-      ? !existsSync(`${messageStorePath}.writer-lease`)
-      : true
+    const leaseCleaned = !existsSync(`${messageStorePath}.writer-lease`)
     console.log(JSON.stringify({
       ok: true,
       scenario: 'ready-gate-assertion-failure',
@@ -316,7 +331,8 @@ try {
       portClosed,
       cgroupCleaned,
       leaseCleaned,
-      messageStorePath: messageStorePath ?? null,
+      messageStorePath,
+      workerPort,
     }))
     assert(portClosed, 'Worker port not closed after ready failure')
     assert(cgroupCleaned, 'Session cgroup not cleaned after ready failure')
