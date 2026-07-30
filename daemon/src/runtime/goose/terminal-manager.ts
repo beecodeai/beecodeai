@@ -2,7 +2,7 @@
  * TerminalManager — ACP terminal 生命周期管理
  *
  * spawn 策略：
- * - Node gate runner 先等待 cgroup attach 闸门，再 spawn 用户命令
+ * - Node gate runner 在 Worker 已加入 session cgroup 后再 spawn 用户命令
  * - args 为空 → 完整 shell 命令 → /bin/sh -c
  * - args 非空 → 结构化 argv 直接传给 Node spawn，不经 shell 解析
  *
@@ -27,11 +27,9 @@ import type {
   WaitForTerminalExitRequest,
   WaitForTerminalExitResponse,
 } from '@agentclientprotocol/sdk'
-import type { RuntimeResourceScope } from '../../resources/interface'
 import {
   DEFAULT_OUTPUT_BYTE_LIMIT,
   KILL_GRACE_MS,
-  sleep,
   toEnvObject,
   trimToUtf8Boundary,
   waitForSpawn,
@@ -47,10 +45,18 @@ import { writeSync } from 'node:fs'
 
 const [command, ...args] = process.argv.slice(1)
 const report = (message) => writeSync(3, JSON.stringify(message) + '\\n')
+const { BEECODEAI_INTERNAL_GATE_ACK_DELAY_MS: rawAckDelayMs, ...commandEnv } = process.env
+const ackDelayMs = Number.parseInt(rawAckDelayMs ?? '0', 10)
 
 process.stdin.once('end', () => {
-  const child = spawn(command, args, { stdio: 'inherit' })
-  child.once('spawn', () => report({ type: 'spawned' }))
+  const child = spawn(command, args, { stdio: 'inherit', env: commandEnv })
+  child.once('spawn', () => {
+    if (Number.isFinite(ackDelayMs) && ackDelayMs > 0) {
+      setTimeout(() => report({ type: 'spawned' }), ackDelayMs)
+    } else {
+      report({ type: 'spawned' })
+    }
+  })
   child.once('error', (err) => {
     report({ type: 'error', code: err.code, message: err.message })
     process.exitCode = 1
@@ -79,20 +85,17 @@ interface ManagedTerminal {
   settled: boolean
 }
 
+export interface TerminalManagerOptions {
+  /** Internal real-process test seam; production sessions never delay the gate acknowledgement. */
+  gateAckDelayMs?: number
+}
+
 // ─── TerminalManager ─────────────────────────────────────────────────────
 
 export class TerminalManager {
   private readonly terminals = new Map<string, ManagedTerminal>()
-  private readonly resourceScope: RuntimeResourceScope | undefined
 
-  /**
-   * @param resourceScope 可选的 session 资源 scope。terminal 子进程由 daemon 直接
-   *   spawn（ACP client handler），父进程是 daemon 而非 goose 主进程，不会继承 goose
-   *   的 session cgroup，因此每个 terminal 都需单独 attach。未传时（Noop/未接入）不管控。
-   */
-  constructor(resourceScope?: RuntimeResourceScope) {
-    this.resourceScope = resourceScope
-  }
+  constructor(private readonly opts: TerminalManagerOptions = {}) {}
 
   async createTerminal(params: CreateTerminalRequest): Promise<CreateTerminalResponse> {
     const outputByteLimit =
@@ -101,6 +104,8 @@ export class TerminalManager {
         : DEFAULT_OUTPUT_BYTE_LIMIT
 
     const env = toEnvObject(params.env)
+    // This is an internal test-only gate control. Never inherit it from the Worker or ACP env.
+    const { BEECODEAI_INTERNAL_GATE_ACK_DELAY_MS: _externalGateAckDelay, ...gateEnv } = env
     const cwd = params.cwd ?? process.cwd()
     const terminalId = randomUUID()
 
@@ -156,7 +161,7 @@ export class TerminalManager {
       })
     }
 
-    // 所有 terminal 先由 Node gate runner 阻塞。attach 完成前，用户命令及其后代不会启动。
+    // Worker root 已在 session scope；gate runner 仅延迟命令启动并报告 exec 结果。
     const args = params.args ?? []
     const usesShell = args.length === 0
 
@@ -166,7 +171,13 @@ export class TerminalManager {
       ['--input-type=module', '--eval', GATE_RUNNER_SCRIPT, '--', ...commandArgs],
       {
         cwd,
-        env,
+        env:
+          this.opts.gateAckDelayMs && this.opts.gateAckDelayMs > 0
+            ? {
+                ...gateEnv,
+                BEECODEAI_INTERNAL_GATE_ACK_DELAY_MS: String(this.opts.gateAckDelayMs),
+              }
+            : gateEnv,
         stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
         detached: true,
       },
@@ -175,30 +186,25 @@ export class TerminalManager {
     // 安装监听器必须早于任何 await，避免快速失败时遗漏 output / exit。
     setupProcess(child, usesShell)
 
-    await waitForSpawn(child)
-
-    // P2c: terminal 子进程由 daemon 直接 spawn，不会继承 goose 主进程的 session cgroup，
-    // 必须在此单独 attach。时机：waitForSpawn 成功之后、命令 fork 出孙进程之前 —— 保证
-    // 该 terminal 的所有后代都落入 session cgroup。
-    if (this.resourceScope && child.pid != null) {
-      try {
-        await this.resourceScope.attachPid(child.pid)
-      } catch (err) {
-        // fail-closed：attach 失败必须 kill 子进程且不登记，避免逃逸管控的 terminal
-        // 长期留在 daemon cgroup。
-        try {
-          child.kill('SIGKILL')
-        } catch {
-          /* best-effort */
-        }
-        throw err
-      }
+    try {
+      await waitForSpawn(child)
+    } catch (spawnError) {
+      // Spawn failed before gate even started; kill the child process group.
+      await terminateUnregisteredTerminal(terminal)
+      throw spawnError
     }
 
     const gateResult = waitForGateResult(child.stdio[3] as Readable | null | undefined)
     // stdin 是 gate runner 的一次性闸门；用户命令继承 EOF，与原 stdin=ignore 行为一致。
     child.stdin.end('\n')
-    await gateResult
+    try {
+      await gateResult
+    } catch (gateError) {
+      // Gate ACK failed (gate runner exited before forking command, control fd error, etc.)
+      // The gate may have already forked a command that is still running in the process group.
+      await terminateUnregisteredTerminal(terminal)
+      throw gateError
+    }
     this.terminals.set(terminalId, terminal)
     return { terminalId }
   }
@@ -233,9 +239,6 @@ export class TerminalManager {
     if (!terminal) return {}
     try {
       await this.killProcess(terminal)
-      await terminal.exitPromise.catch(() => {
-        /* best-effort */
-      })
     } finally {
       terminal.output = Buffer.alloc(0)
       this.terminals.delete(params.terminalId)
@@ -245,9 +248,14 @@ export class TerminalManager {
 
   async shutdown(): Promise<void> {
     const ids = Array.from(this.terminals.keys())
-    for (const terminalId of ids) {
-      await this.releaseTerminal({ terminalId, sessionId: 'shutdown' })
-    }
+    const results = await Promise.allSettled(
+      ids.map((terminalId) => this.releaseTerminal({ terminalId, sessionId: 'shutdown' })),
+    )
+    const errors = results
+      .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+      .map((result) => result.reason)
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'Goose terminal shutdown failed')
   }
 
   // ─── private ──────────────────────────────────────────────────────────
@@ -259,16 +267,22 @@ export class TerminalManager {
   }
 
   private async killProcess(terminal: ManagedTerminal): Promise<void> {
-    this.signalProcessGroup(terminal, 'SIGTERM')
-    const exitedAfterTerm = await Promise.race([
-      terminal.exitPromise.then(() => true),
-      sleep(KILL_GRACE_MS).then(() => false),
-    ])
-    if (exitedAfterTerm) {
+    if (terminal.pid) {
+      this.signalProcessGroup(terminal, 'SIGTERM')
+      if (await waitForProcessGroupExit(terminal.pid, KILL_GRACE_MS)) return
       this.signalProcessGroup(terminal, 'SIGKILL')
+      if (!(await waitForProcessGroupExit(terminal.pid, KILL_GRACE_MS))) {
+        throw new Error(`terminal process group ${terminal.pid} did not exit after SIGKILL`)
+      }
       return
     }
+    this.signalProcessGroup(terminal, 'SIGTERM')
+    const exitedAfterTerm = await settlesWithin(terminal.exitPromise, KILL_GRACE_MS)
+    if (exitedAfterTerm) return
     this.signalProcessGroup(terminal, 'SIGKILL')
+    if (!(await settlesWithin(terminal.exitPromise, KILL_GRACE_MS))) {
+      throw new Error('terminal did not exit after SIGKILL')
+    }
   }
 
   private signalProcessGroup(terminal: ManagedTerminal, sig: NodeJS.Signals): void {
@@ -341,4 +355,74 @@ function waitForGateResult(stream: Readable | null | undefined): Promise<void> {
     stream.once('end', onEnd)
     stream.once('error', onError)
   })
+}
+async function terminateUnregisteredTerminal(terminal: ManagedTerminal): Promise<void> {
+  if (!terminal.pid) {
+    if (terminal.settled) return
+    signalProcessGroup(terminal, 'SIGTERM')
+    if (await settlesWithin(terminal.exitPromise, KILL_GRACE_MS)) return
+    signalProcessGroup(terminal, 'SIGKILL')
+    if (!(await settlesWithin(terminal.exitPromise, KILL_GRACE_MS))) {
+      throw new Error('unregistered terminal did not exit after SIGKILL')
+    }
+    return
+  }
+  signalProcessGroup(terminal, 'SIGTERM')
+  if (await waitForProcessGroupExit(terminal.pid, KILL_GRACE_MS)) return
+  signalProcessGroup(terminal, 'SIGKILL')
+  if (!(await waitForProcessGroupExit(terminal.pid, KILL_GRACE_MS))) {
+    throw new Error('unregistered terminal process group did not exit after SIGKILL')
+  }
+}
+
+async function waitForProcessGroupExit(pgid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (!processGroupExists(pgid)) return true
+    await new Promise<void>((resolve) => setTimeout(resolve, 25))
+  }
+  return !processGroupExists(pgid)
+}
+
+function processGroupExists(pgid: number): boolean {
+  try {
+    process.kill(-pgid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH'
+  }
+}
+
+function signalProcessGroup(terminal: ManagedTerminal, sig: NodeJS.Signals): void {
+  const pgid = terminal.pid
+  if (pgid) {
+    try {
+      process.kill(-pgid, sig)
+      return
+    } catch {
+      // Fall through to the direct child when the group has already exited.
+    }
+  }
+  try {
+    terminal.process.kill(sig)
+  } catch {
+    /* best effort */
+  }
+}
+
+async function settlesWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise.then(
+        () => true,
+        () => true,
+      ),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }

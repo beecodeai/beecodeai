@@ -12,7 +12,7 @@ import { dirname, isAbsolute, resolve } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import type { ReadTextFileRequest, WriteTextFileRequest } from '@agentclientprotocol/sdk'
 import * as acp from '@agentclientprotocol/sdk'
-import type { RuntimeResourceScope } from '../../resources/interface'
+import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 import { TerminalManager } from './terminal-manager'
 
 // ─── FS helpers ─────────────────────────────────────────────────────────
@@ -129,7 +129,6 @@ export interface GooseConnection {
 export async function createGooseConnection(
   config: GooseConfig,
   workdir: string,
-  resourceScope?: RuntimeResourceScope,
 ): Promise<GooseConnection> {
   // 1. spawn goose acp 子进程
   // --with-builtin developer 确保 Goose 有文件读写、shell 执行等基础工具
@@ -149,32 +148,23 @@ export async function createGooseConnection(
 
   // 收集 spawn 错误（进程不存在、启动失败等）
   const spawnErrors: Error[] = []
+  let rejectSpawnFailure!: (error: Error) => void
+  const spawnFailure = new Promise<never>((_resolve, reject) => {
+    rejectSpawnFailure = reject
+  })
   const onSpawnError = (err: Error): void => {
     spawnErrors.push(err)
+    rejectSpawnFailure(err)
   }
   const onSpawnExit = (code: number | null): void => {
     if (code !== null && code !== 0) {
-      spawnErrors.push(new Error(`goose acp exited with code ${code}`))
+      const error = new Error(`goose acp exited with code ${code}`)
+      spawnErrors.push(error)
+      rejectSpawnFailure(error)
     }
   }
   proc.on('error', onSpawnError)
   proc.on('exit', onSpawnExit)
-
-  // P2c: 把 goose ACP 主进程 attach 到 session cgroup。时机：spawn 之后、
-  // initialize/prompt 之前 —— 之后 goose 主进程 fork 的后代自动继承该 cgroup。
-  // （注意：ACP terminal 子进程由 daemon 直接 spawn，需 TerminalManager 单独 attach。）
-  if (resourceScope && proc.pid != null) {
-    try {
-      await resourceScope.attachPid(proc.pid)
-    } catch (err) {
-      // fail-closed：attach 失败不能让 goose 逃逸资源管控，kill 进程并抛错。
-      proc.off('error', onSpawnError)
-      proc.off('exit', onSpawnExit)
-      proc.kill()
-      const msg = err instanceof Error ? err.message : String(err)
-      throw new Error(`GooseRuntime: failed to attach goose acp process to resource scope: ${msg}`)
-    }
-  }
 
   try {
     // 2. ndJson stream
@@ -189,8 +179,8 @@ export async function createGooseConnection(
     // 3. session/update 回调管理
     let updateHandler: SessionUpdateHandler | null = null
 
-    // 4. terminal 管理器（透传 resourceScope：terminal 子进程需单独 attach）
-    const terminalManager = new TerminalManager(resourceScope)
+    // Worker root is already in the session cgroup, so all terminal descendants inherit it.
+    const terminalManager = new TerminalManager()
 
     // 5. 创建 ClientSideConnection
     const conn = new acp.ClientSideConnection(
@@ -248,25 +238,27 @@ export async function createGooseConnection(
       stream,
     )
 
-    // 6. initialize（race 进程错误）
+    // 6. initialize（race 进程错误 + 有界超时）
     // 如果 spawn 失败，initialize 可能在 `goose: command not found` 等场景挂起
-    const _initResult = await Promise.race([
-      conn.initialize({
-        protocolVersion: acp.PROTOCOL_VERSION,
-        clientCapabilities: {
-          fs: { readTextFile: true, writeTextFile: true },
-          terminal: true,
-        },
-      }),
-      // 超时兜底（goose 不存在或启动失败时 initialize 会一直等）
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('goose acp initialize timed out after 15s')), 15000),
-      ),
-    ])
+    await withGooseTimeout(
+      Promise.race([
+        conn.initialize({
+          protocolVersion: acp.PROTOCOL_VERSION,
+          clientCapabilities: {
+            fs: { readTextFile: true, writeTextFile: true },
+            terminal: true,
+          },
+        }),
+        spawnFailure,
+      ]),
+      'initialize',
+    )
 
     // 如果 initialize 成功了但进程已经退出，说明 initialize 之后立刻崩溃
-    if (proc.exitCode !== null && proc.exitCode !== 0) {
-      throw new Error(`goose acp exited with code ${proc.exitCode} during initialize`)
+    if (proc.exitCode != null || proc.signalCode != null) {
+      throw new Error(
+        `goose acp exited during initialize: code=${proc.exitCode ?? 'null'} signal=${proc.signalCode ?? 'null'}`,
+      )
     }
 
     // 移除临时监听器
@@ -289,7 +281,15 @@ export async function createGooseConnection(
       ? `\n  Spawn errors: ${spawnMsg}\n  Ensure 'goose' is installed (goose --version) and in PATH`
       : `\n  Ensure 'goose' is installed (goose --version) and in PATH`
 
-    proc.kill()
-    throw new Error(`GooseRuntime: failed to connect: ${baseMsg}${hint}`)
+    const primary = new Error(`GooseRuntime: failed to connect: ${baseMsg}${hint}`)
+    try {
+      await terminateGooseProcess(proc)
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [primary, cleanupError],
+        'Goose ACP connection failed and cleanup failed',
+      )
+    }
+    throw primary
   }
 }

@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const WorkerStartConfigSchema = z
   .object({
-    runtimeType: z.enum(['pi', 'kimicode', 'opencode']).default('pi'),
+    runtimeType: z.enum(['pi', 'kimicode', 'opencode', 'goose']).default('pi'),
     sessionId: z.string().min(1),
     taskId: z.string().min(1),
     agentId: z.string().min(1),

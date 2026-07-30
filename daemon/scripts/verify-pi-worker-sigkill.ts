@@ -48,8 +48,8 @@ assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 assert(
-  runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, or opencode',
+  runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode' || runtimeType === 'goose',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, or goose',
 )
 
 // 从 .env.acceptance 加载（如果还没加载）

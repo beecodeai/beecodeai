@@ -7,6 +7,10 @@ export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRun
     const { createPiWorkerSession } = await import('../pi/worker-adapter')
     return createPiWorkerSession(config)
   }
+  if (config.runtimeType === 'goose') {
+    const { createGooseWorkerSession } = await import('../goose/worker-adapter')
+    return createGooseWorkerSession(config)
+  }
   if (config.runtimeType === 'kimicode') {
     if (!config.providerEnv) throw new Error('Kimi Worker start config is missing providerEnv')
     const { createKimiWorkerSession } = await import('../kimicode/worker-adapter')
