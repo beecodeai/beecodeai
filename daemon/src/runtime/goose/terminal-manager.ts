@@ -190,7 +190,14 @@ export class TerminalManager {
       await waitForSpawn(child)
     } catch (spawnError) {
       // Spawn failed before gate even started; kill the child process group.
-      await terminateUnregisteredTerminal(terminal)
+      try {
+        await terminateUnregisteredTerminal(terminal)
+      } catch (cleanupError) {
+        throw new AggregateError(
+          [spawnError, cleanupError],
+          'Terminal spawn failed and cleanup failed',
+        )
+      }
       throw spawnError
     }
 
@@ -202,7 +209,14 @@ export class TerminalManager {
     } catch (gateError) {
       // Gate ACK failed (gate runner exited before forking command, control fd error, etc.)
       // The gate may have already forked a command that is still running in the process group.
-      await terminateUnregisteredTerminal(terminal)
+      try {
+        await terminateUnregisteredTerminal(terminal)
+      } catch (cleanupError) {
+        throw new AggregateError(
+          [gateError, cleanupError],
+          'Terminal gate failed and cleanup failed',
+        )
+      }
       throw gateError
     }
     this.terminals.set(terminalId, terminal)
