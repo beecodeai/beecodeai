@@ -6,9 +6,6 @@
  *   2. SIGKILL command (shell process)
  *   3. SIGKILL grandchild (background sleep)
  *
- * Each scenario: spawn Worker → Goose ACP → shell tool → capture PIDs →
- * SIGKILL target → verify cleanup (port/lease/cgroup/SQLite).
- *
  * Usage:
  *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service \
  *   pnpm --dir daemon run verify:goose-terminal-sigkill
@@ -59,11 +56,12 @@ function readParentPid(pid: number): number {
 }
 
 function readProcessGroup(pid: number): number {
-  // /proc/pid/stat: field 5 is pgid. comm can contain spaces/parens.
+  // /proc/pid/stat format: pid (comm) state ppid pgrp session ...
+  // After removing pid and comm, fields are: state[0], ppid[1], pgrp[2], session[3]
   const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
-  const afterComm = stat.slice(stat.lastIndexOf(')') + 2) // skip ') '
+  const afterComm = stat.slice(stat.lastIndexOf(')') + 2)
   const fields = afterComm.split(' ')
-  return Number(fields[3]) // field 5 (0-indexed after comm: state=0, ppid=1, pgrp=2 -> index 3 since we start after comm)
+  return Number(fields[2]) // pgrp is index 2 after comm
 }
 
 function processExists(pid: number): boolean {
@@ -137,8 +135,9 @@ async function runScenario(target: SigkillTarget): Promise<void> {
 
   let firstConversationDeferred: (() => void) | null = null
   let workerControlPort: number | undefined
+  let capturedPgid: number | undefined
+  let messageStorePath: string | undefined
 
-  // Loopback SSE server for this scenario
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
       const url = req.url ?? ''
@@ -251,7 +250,6 @@ async function runScenario(target: SigkillTarget): Promise<void> {
           return
         }
 
-        // First conversation: shell tool_use with barrier
         const shellCommand = [
           `echo $$ > ${commandPidFile}`,
           `(sleep 300 & echo $! > ${grandchildPidFile})`,
@@ -366,7 +364,6 @@ async function runScenario(target: SigkillTarget): Promise<void> {
   registry.registerPlaceholder(sessionId)
   registry.attachTurnQueue(sessionId, [])
 
-  let messageStorePath: string | undefined
   try {
     const worker = await createRuntimeWorkerSession({
       registry,
@@ -392,11 +389,11 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     })
     await worker.activate()
 
-    // Wait for first conversation
+    // Wait for first conversation - reject on timeout
     let firstReqTimer: ReturnType<typeof setTimeout> | undefined
-    const firstReqPromise = new Promise<void>((resolve) => {
+    const firstReqPromise = new Promise<void>((resolve, reject) => {
       firstConversationDeferred = resolve
-      firstReqTimer = setTimeout(() => resolve(), 30_000)
+      firstReqTimer = setTimeout(() => reject(new Error('First conversation timeout')), 30_000)
     }).finally(() => {
       if (firstReqTimer) clearTimeout(firstReqTimer)
     })
@@ -413,7 +410,7 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     const grandchildPid = Number(await waitForFile(grandchildPidFile, 30_000))
     const gatePid = readParentPid(commandPid)
 
-    // Read actual PGIDs and verify all three share the same process group
+    // Read actual PGIDs and verify all three share same process group
     const gatePgid = readProcessGroup(gatePid)
     const commandPgid = readProcessGroup(commandPid)
     const grandchildPgid = readProcessGroup(grandchildPid)
@@ -423,6 +420,7 @@ async function runScenario(target: SigkillTarget): Promise<void> {
       `command PGID ${commandPgid} != grandchild PGID ${grandchildPgid}`,
     )
     const pgid = gatePgid
+    capturedPgid = pgid
 
     console.log(
       `[${target}] PIDs: gate=${gatePid}, command=${commandPid}, grandchild=${grandchildPid}, pgid=${pgid}`,
@@ -439,6 +437,11 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     assert(existsSync(markerFile), 'Marker not created')
     assert(readFileSync(markerFile, 'utf8').trim() === uniqueOutput, 'Marker content mismatch')
 
+    // Save maxSeq before SIGKILL
+    const readerBefore = new SessionMessageReader(sessionId, messageStorePath)
+    const maxSeqBefore = readerBefore.maxSeq()
+    readerBefore.close()
+
     // --- SIGKILL target ---
     const targetPid =
       target === 'gate' ? gatePid : target === 'command' ? commandPid : grandchildPid
@@ -449,21 +452,41 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     const targetDead = await waitForProcessGone(targetPid, 5_000)
     assert(targetDead, `Target PID ${targetPid} still alive after SIGKILL`)
 
-    // Release barrier so remaining processes can exit and tool completes
+    // Release barrier
     if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
 
-    // Wait for process group to fully exit (all descendants)
+    // Wait for process group to fully exit
     const groupGone = await waitForGroupGone(pgid, 10_000)
     assert(groupGone, `Process group ${pgid} still has members after SIGKILL + release`)
 
-    // Close session and verify cleanup
+    // Wait for new tool_call_update after SIGKILL
+    await new Promise<void>((resolve, reject) => {
+      const deadline = Date.now() + 15_000
+      const check = () => {
+        const r = new SessionMessageReader(sessionId, messageStorePath!)
+        const newMsgs = r.listAfter(maxSeqBefore, r.maxSeq())
+        r.close()
+        const hasNewUpdate = newMsgs.some((m) => {
+          if (m.kind !== 'raw') return false
+          const c = m.content as Record<string, unknown>
+          return c.sessionUpdate === 'tool_call_update'
+        })
+        if (hasNewUpdate) return resolve()
+        if (Date.now() > deadline)
+          return reject(new Error('Timed out waiting for tool_call_update after SIGKILL'))
+        setTimeout(check, 200)
+      }
+      check()
+    })
+
+    // Close session
     await registry.close(sessionId)
 
+    // Verify cleanup
     assert(workerControlPort, 'Worker did not report control port')
     const portClosed = await portIsClosed(workerControlPort)
     assert(portClosed, `Worker port ${workerControlPort} not closed`)
     assert(!existsSync(cgroupPath), `cgroup remains: ${cgroupPath}`)
-    assert(messageStorePath, 'messageStorePath not set')
     assert(!existsSync(`${messageStorePath}.writer-lease`), 'Writer lease remains')
 
     // Check SQLite evidence
@@ -477,7 +500,6 @@ async function runScenario(target: SigkillTarget): Promise<void> {
       `Missing session_terminated: ${JSON.stringify(types)}`,
     )
 
-    // Verify tool call/update evidence
     const hasToolCall = msgs.some((m) => {
       if (m.kind !== 'raw') return false
       const c = m.content as Record<string, unknown>
@@ -491,7 +513,6 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     assert(hasToolCall, 'Missing tool_call in SQLite')
     assert(hasToolCallUpdate, 'Missing tool_call_update in SQLite')
 
-    // For grandchild scenario, command should succeed and output should be in normalized
     if (target === 'grandchild') {
       const hasOutput = msgs.some(
         (m) => m.kind === 'normalized' && JSON.stringify(m.content).includes(uniqueOutput),
@@ -504,47 +525,39 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     )
   } catch (err) {
     console.error(`[${target}] FAIL:`, err)
-    // Best-effort cleanup: release barrier, kill any remaining process group
+    throw err
+  } finally {
+    // Best-effort cleanup
     try {
       if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
     } catch {
       /* */
     }
-    // Try to kill the process group if we captured PGID
-    try {
-      const savedPgid =
-        commandPidFile && existsSync(commandPidFile)
-          ? readProcessGroup(readParentPid(Number(readFileSync(commandPidFile, 'utf8').trim())))
-          : undefined
-      if (savedPgid) {
-        try {
-          process.kill(-savedPgid, 'SIGTERM')
-        } catch {
-          /* */
-        }
-        await waitForGroupGone(savedPgid, 3_000).catch(() => undefined)
-        try {
-          process.kill(-savedPgid, 'SIGKILL')
-        } catch {
-          /* */
-        }
+    if (capturedPgid) {
+      try {
+        process.kill(-capturedPgid, 'SIGTERM')
+      } catch {
+        /* */
       }
-    } catch {
-      /* */
+      await waitForGroupGone(capturedPgid, 3_000).catch(() => undefined)
+      try {
+        process.kill(-capturedPgid, 'SIGKILL')
+      } catch {
+        /* */
+      }
+      await waitForGroupGone(capturedPgid, 2_000).catch(() => undefined)
     }
     const cleanupErrors: unknown[] = []
     if (registry.get(sessionId)) {
       await registry.close(sessionId).catch((e) => cleanupErrors.push(e))
     }
     guard.unregisterScope(sessionId)
-    if (cleanupErrors.length > 0) {
-      console.error(`[${target}] Cleanup errors:`, cleanupErrors)
-    }
-    throw err
-  } finally {
     await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
     await new Promise<void>((resolve) => server.close(() => resolve()))
     rmSync(tempRoot, { recursive: true, force: true })
+    if (cleanupErrors.length > 0) {
+      console.error(`[${target}] Cleanup errors:`, cleanupErrors)
+    }
   }
 }
 
