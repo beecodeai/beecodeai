@@ -216,6 +216,65 @@ describe('Pi Worker resume replacement', () => {
     )
   })
 
+  it('abandons a Goose not_found session and opens a fresh Goose managed Worker session', async () => {
+    mocks.runtimeType = 'goose'
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    mocks.createRuntimeSession
+      .mockRejectedValueOnce(
+        new RuntimeWorkerResumeInvalidError('not_found', 'Session not found: goose-session-id'),
+      )
+      .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
+        activeRegistry.get(sessionId)!.status = 'idle'
+      })
+
+    await openSessionRuntime(registry, 'old')
+
+    expect(mocks.abandonSession).toHaveBeenCalledWith(expect.anything(), 'old')
+    const replacementId = mocks.createSession.mock.calls[0][1].id as string
+    expect(replacementId).not.toBe('old')
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        sessionId: 'old',
+        runtimeType: 'goose',
+        isResume: true,
+        runtimeSessionId: 'pi-native-old',
+      }),
+    )
+    expect(mocks.createSession).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ runtime_type: 'goose' }),
+    )
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        sessionId: replacementId,
+        runtimeType: 'goose',
+        isResume: false,
+        runtimeSessionId: undefined,
+      }),
+    )
+  })
+
+  it('keeps Goose auth/protocol errors fatal without replacement', async () => {
+    mocks.runtimeType = 'goose'
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    mocks.createRuntimeSession.mockRejectedValue(
+      new Error('Goose ACP initialize timed out after 2000ms'),
+    )
+
+    await expect(openSessionRuntime(registry, 'old')).rejects.toThrow(
+      'Goose ACP initialize timed out',
+    )
+
+    expect(mocks.abandonSession).not.toHaveBeenCalled()
+    expect(mocks.createSession).not.toHaveBeenCalled()
+    expect(mocks.markSessionFailed).toHaveBeenCalledWith(
+      'old',
+      expect.stringContaining('initialize timed out'),
+    )
+  })
+
   it('keeps auth/provider/network failures fatal without creating a replacement', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     mocks.createRuntimeSession.mockRejectedValue(new Error('401 unauthorized provider'))

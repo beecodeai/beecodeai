@@ -367,6 +367,62 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     )
   })
 
+  it('routes Goose through the managed Worker handle without loading a local Goose runtime', async () => {
+    const workerHandle = {
+      runtimeSessionId: 'goose-worker-native',
+      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      interrupt: vi.fn(),
+      close: vi.fn(),
+      getContextUsage: vi.fn(),
+    }
+    const scope = { sessionId: 's-goose', attachPid: vi.fn(), kill: vi.fn(), close: vi.fn() }
+    mocks.createScope.mockResolvedValue(scope)
+    mocks.createRuntimeWorkerSession.mockResolvedValue({
+      handle: workerHandle,
+      messageStorePath: '/sessions/s-goose.sqlite',
+      activate: vi.fn(),
+      abort: vi.fn(),
+    })
+
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.registerPlaceholder('s-goose')
+    registry.attachTurnQueue('s-goose', [])
+    await createRuntimeSession({
+      registry,
+      sessionId: 's-goose',
+      agentId: 'a1',
+      taskId: 't1',
+      workdir: '/workdir',
+      context: undefined,
+      providerEnv: {
+        ANTHROPIC_AUTH_TOKEN: 'sk-test',
+        ANTHROPIC_MODEL: 'claude-sonnet-4-20250514',
+        ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
+      },
+      firstPromptContext: { task: { id: 't1', title: 'T' } },
+      turnQueue: new TurnQueue<QueuedTaskEvent>(),
+      runtimeType: 'goose',
+      isResume: true,
+      runtimeSessionId: 'old-goose-id',
+      db: {} as never,
+    })
+
+    // Goose must NOT go through RuntimeManager — it's a managed Worker
+    expect(mocks.getRuntime).not.toHaveBeenCalled()
+    expect(mocks.createRuntimeWorkerSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runtimeType: 'goose',
+        runtimeSessionId: 'old-goose-id',
+        scope,
+      }),
+    )
+    expect(mocks.updateRuntimeSessionId).toHaveBeenCalledWith(
+      expect.anything(),
+      's-goose',
+      'goose-worker-native',
+    )
+  })
+
   it('shuts down a started Pi Worker when daemon projection setup fails', async () => {
     const workerHandle = {
       runtimeSessionId: 'pi-worker-native',
