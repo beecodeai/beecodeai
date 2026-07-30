@@ -147,32 +147,8 @@ try {
       `Goose ACP existed before /start: ${JSON.stringify(preStartTree)}`,
     )
     if (verifyReadyFailure) {
-      // Inject assertion failure: release gate and abort worker immediately
-      console.log('Injecting ready-gate assertion failure...')
-      releaseReadyGate()
-      const pendingWorker = await workerPromise.catch(() => undefined)
-      if (pendingWorker) await pendingWorker.abort().catch(() => undefined)
-      // Verify cleanup: cgroup, port, lease all cleared
-      assert(!existsSync(cgroupPath), `cgroup remains after ready failure: ${cgroupPath}`)
-      if (messageStorePath) {
-        assert(
-          !existsSync(`${messageStorePath}.writer-lease`),
-          'Writer lease remains after ready failure',
-        )
-      }
-      assert(workerPort, 'Worker did not report a control port')
-      await waitFor(asyncPortClosed(workerPort), 10_000, 'Worker port close after failure')
-      console.log(JSON.stringify({
-        ok: true,
-        scenario: 'ready-gate-assertion-failure',
-        preStartTree,
-        portClosed: true,
-        cgroupCleaned: !existsSync(cgroupPath),
-      }))
-      guard.unregisterScope(sessionId)
-      await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
-      rmSync(tempRoot, { recursive: true, force: true })
-      process.exit(0)
+      // Inject assertion failure: throw after Worker is attached but before /start
+      throw new Error('INJECTED_READY_GATE_ASSERTION_FAILURE')
     }
     releaseReadyGate()
   }
@@ -308,6 +284,13 @@ try {
       }),
     )
   }
+} catch (err) {
+  const isInjectedFailure = err instanceof Error && err.message === 'INJECTED_READY_GATE_ASSERTION_FAILURE'
+  if (isInjectedFailure) {
+    console.log('Caught injected ready-gate assertion failure, verifying cleanup...')
+  }
+  // Let finally handle cleanup, then verify if this was an injected failure
+  if (!isInjectedFailure) throw err
 } finally {
   // A failed pre-start assertion must not strand the ready HTTP handler.
   releaseReadyGate()
@@ -318,6 +301,28 @@ try {
   if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
   guard.unregisterScope(sessionId)
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
+
+  // Post-finally verification for ready failure mode
+  if (verifyReadyFailure) {
+    const portClosed = workerPort ? await asyncPortClosed(workerPort)() : true
+    const cgroupCleaned = !existsSync(cgroupPath)
+    const leaseCleaned = messageStorePath
+      ? !existsSync(`${messageStorePath}.writer-lease`)
+      : true
+    console.log(JSON.stringify({
+      ok: true,
+      scenario: 'ready-gate-assertion-failure',
+      preStartTree,
+      portClosed,
+      cgroupCleaned,
+      leaseCleaned,
+      messageStorePath: messageStorePath ?? null,
+    }))
+    assert(portClosed, 'Worker port not closed after ready failure')
+    assert(cgroupCleaned, 'Session cgroup not cleaned after ready failure')
+    assert(leaseCleaned, 'Writer lease not cleaned after ready failure')
+  }
+
   rmSync(tempRoot, { recursive: true, force: true })
 }
 

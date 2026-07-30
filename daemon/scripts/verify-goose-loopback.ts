@@ -54,6 +54,8 @@ interface RecordedRequest {
   events: string[]
 }
 
+let savedUniqueOutput: string | null = null
+let workerControlPort: number | undefined
 const recordedRequests: RecordedRequest[] = []
 let conversationCount = 0
 let titleCount = 0
@@ -152,7 +154,19 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     })
 
     if (hasToolResult) {
-      // Second conversation: tool result → end_turn
+      // Verify tool_result contains our unique output (any tool_result with shell output)
+      for (const msg of messages) {
+        const msgContent = msg.content
+        if (!Array.isArray(msgContent)) continue
+        for (const block of msgContent) {
+          if (block.type === 'tool_result') {
+            const resultStr = JSON.stringify(block.content ?? '')
+            if (resultStr.includes('goose-loopback-tool')) {
+              recorded.events.push('tool_result_verified')
+            }
+          }
+        }
+      }
       recorded.events.push('end_turn')
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -189,14 +203,17 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
 
     // Build a shell command that writes PID files and waits for release
     // Command: write own PID, spawn grandchild, write grandchild PID, wait for release
+    const uniqueOutput = `goose-loopback-tool-${randomUUID().slice(0, 8)}`
     const shellCommand = [
       `echo $$ > ${commandPidFile}`,
       `(sleep 300 & echo $! > ${grandchildPidFile})`,
-      `echo "loopback-test" > ${markerFile}`,
+      `echo "${uniqueOutput}"`,
+      `echo "${uniqueOutput}" > ${markerFile}`,
       `while [ ! -f ${releaseFile} ]; do sleep 0.1; done`,
     ].join('\n')
 
     const toolUseId = `toolu_${randomUUID().replace(/-/g, '').slice(0, 24)}`
+    savedUniqueOutput = uniqueOutput
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -270,6 +287,7 @@ const callbackServer = createServer(async (request, response) => {
     committedThrough?: number
   }
   if (request.url === '/api/runtimeWorker/ready') {
+    workerControlPort = body.port
     runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
   } else if (request.url === '/api/runtimeWorker/messageCommitted') {
     runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
@@ -323,11 +341,14 @@ try {
   await worker.activate()
 
   // Wait for first conversation request (Goose may send models/title first)
+  let firstReqTimer: ReturnType<typeof setTimeout> | undefined
   const firstReqPromise = new Promise<RecordedRequest>((resolve) => {
     firstConversationDeferred = resolve
-    // Timeout if no conversation request arrives
-    setTimeout(() => resolve({ purpose: 'conversation', body: null, events: [] }), 30_000)
-  })
+    firstReqTimer = setTimeout(
+      () => resolve({ purpose: 'conversation', body: null, events: [] }),
+      30_000,
+    )
+  }).finally(() => { if (firstReqTimer) clearTimeout(firstReqTimer) })
 
   // Send prompt
   const promptResult = await worker.handle.prompt({ text: 'Run the loopback shell command.' })
@@ -375,15 +396,17 @@ try {
   await waitFor(() => conversationCount >= 2, 30_000, 'second conversation request')
   console.log(`Conversation requests: ${conversationCount}, Title: ${titleCount}, Models: ${modelsCount}, ToolSummary: ${toolSummaryCount}`)
 
-  // Wait for turn-ended or result in SQLite
+  // Wait for turn-ended control fact in SQLite
   await waitFor(() => {
     if (!messageStorePath) return false
     const reader = new SessionMessageReader(sessionId, messageStorePath)
-    const maxSeq = reader.maxSeq()
-    const types = reader.listNormalizedAfter(0).map((m) => m.contentType)
+    const msgs = reader.listAfter(0, reader.maxSeq())
     reader.close()
-    return maxSeq > 0 && (types.includes('session_terminated') || types.length >= 2)
-  }, 30_000, 'SQLite turn result')
+    return msgs.some(
+      (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
+        JSON.stringify(m.content).includes('turn-ended'),
+    )
+  }, 30_000, 'SQLite turn-ended control fact')
 
   // Close
   await registry.close(sessionId)
@@ -401,18 +424,37 @@ try {
   assert(normalizedTypes.includes('user_prompt'), 'Missing user_prompt')
   assert(normalizedTypes.includes('session_terminated'), 'Missing session_terminated')
 
-  // Check for tool call evidence in raw messages (may be durable_event or control_fact)
-  const hasToolCallEvidence = messages.some(
-    (m) => m.kind === 'raw' &&
-      (JSON.stringify(m.content).includes('tool_call') ||
-       JSON.stringify(m.content).includes('tool_use') ||
-       JSON.stringify(m.content).includes('toolu_')),
+  // Assert tool call evidence in raw messages
+  const toolCallRaw = messages.some(
+    (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
+      JSON.stringify(m.content).includes('tool_call'),
   )
-  const hasTerminalOutput = messages.some(
-    (m) => m.kind === 'raw' &&
-      (JSON.stringify(m.content).includes('shell') ||
-       JSON.stringify(m.content).includes('loopback')),
+  const toolCallUpdateRaw = messages.some(
+    (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
+      JSON.stringify(m.content).includes('tool_call_update'),
   )
+  const resultFact = messages.some(
+    (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
+      JSON.stringify(m.content).includes('result'),
+  )
+  const turnEndedFact = messages.some(
+    (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
+      JSON.stringify(m.content).includes('turn-ended'),
+  )
+  // Verify second conversation had verified tool_result
+  const secondConvVerified = recordedRequests
+    .filter((r) => r.purpose === 'conversation')
+    .some((r) => r.events.includes('tool_result_verified'))
+
+  // Assert key evidence
+  assert(conversationCount >= 2, `Expected >=2 conversations, got ${conversationCount}`)
+  assert(modelsCount >= 1, `Expected >=1 models request, got ${modelsCount}`)
+  assert(secondConvVerified, 'Second conversation did not verify tool_result with matching toolUseId')
+  assert(turnEndedFact, 'Missing turn-ended control fact')
+  assert(normalizedTypes.includes('session_terminated'), 'Missing session_terminated')
+
+  // Port check
+  const finalPortClosed = workerControlPort ? await asyncPortClosed(workerControlPort)() : true
 
   console.log(
     JSON.stringify({
@@ -422,13 +464,22 @@ try {
       titleCount,
       modelsCount,
       toolSummaryCount,
+      secondConvVerified,
+      toolCallRaw,
+      toolCallUpdateRaw,
+      resultFact,
+      turnEndedFact,
       processTree,
       normalizedTypes,
-      hasToolCallEvidence,
-      hasTerminalOutput,
       markerExists: existsSync(markerFile),
+      portClosed: finalPortClosed,
+      workerControlPort: workerControlPort ?? null,
     }),
   )
+} catch (err) {
+  // Ensure barrier is released even on failure
+  if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
+  throw err
 } finally {
   if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
   guard.unregisterScope(sessionId)
@@ -488,4 +539,15 @@ async function waitFor(
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
   throw new Error(`Timed out waiting for ${label} after ${timeoutMs}ms`)
+}
+
+function asyncPortClosed(port: number): () => Promise<boolean> {
+  return async () => {
+    try {
+      await fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' })
+      return false
+    } catch {
+      return true
+    }
+  }
 }
