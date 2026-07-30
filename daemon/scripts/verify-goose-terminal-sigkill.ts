@@ -138,6 +138,8 @@ async function runScenario(target: SigkillTarget): Promise<void> {
   let capturedPgid: number | undefined
   const providerRequests: Array<{ body: Record<string, unknown> | null; timestamp: number }> = []
   let savedToolUseId: string | undefined
+  let toolUseResponseCount = 0
+  let killAt: number | undefined
   let primaryError: unknown
   let messageStorePath: string | undefined
 
@@ -254,54 +256,104 @@ async function runScenario(target: SigkillTarget): Promise<void> {
           return
         }
 
-        const shellCommand = [
-          `echo $$ > ${commandPidFile}`,
-          `(sleep 300 & echo $! > ${grandchildPidFile})`,
-          `echo "${uniqueOutput}"`,
-          `echo "${uniqueOutput}" > ${markerFile}`,
-          `while [ ! -f ${releaseFile} ]; do sleep 0.1; done`,
-        ].join('\n')
+        // State machine: only send tool_use ONCE for the first tool-calling request.
+        // Requests without `tools` (title/summary) always get end_turn.
+        // Only requests with `tools` in the body are eligible for tool_use.
+        const hasTools = Array.isArray(body?.tools) && (body.tools as unknown[]).length > 0
+        if (hasTools && toolUseResponseCount === 0) {
+          const shellCommand = [
+            `echo $$ > ${commandPidFile}`,
+            `(sleep 300 & echo $! > ${grandchildPidFile})`,
+            `echo "${uniqueOutput}"`,
+            `echo "${uniqueOutput}" > ${markerFile}`,
+            `while [ ! -f ${releaseFile} ]; do sleep 0.1; done`,
+          ].join('\n')
 
-        const toolUseId = `toolu_${randomUUID().replace(/-/g, '').slice(0, 24)}`
-        savedToolUseId = toolUseId
-        res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-        res.write(
-          buildSSE('message_start', {
-            type: 'message_start',
-            message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', content: [] },
-          }),
-        )
-        res.write(
-          buildSSE('content_block_start', {
-            type: 'content_block_start',
-            index: 0,
-            content_block: { type: 'tool_use', id: toolUseId, name: 'shell', input: {} },
-          }),
-        )
-        res.write(
-          buildSSE('content_block_delta', {
-            type: 'content_block_delta',
-            index: 0,
-            delta: {
-              type: 'input_json_delta',
-              partial_json: JSON.stringify({ command: shellCommand }),
-            },
-          }),
-        )
-        res.write(buildSSE('content_block_stop', { type: 'content_block_stop', index: 0 }))
-        res.write(
-          buildSSE('message_delta', {
-            type: 'message_delta',
-            delta: { stop_reason: 'tool_use' },
-            usage: { output_tokens: 50 },
-          }),
-        )
-        res.write(buildSSE('message_stop', { type: 'message_stop' }))
-        res.end()
+          const toolUseId = `toolu_${randomUUID().replace(/-/g, '').slice(0, 24)}`
+          savedToolUseId = toolUseId
+          toolUseResponseCount++
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+          res.write(
+            buildSSE('message_start', {
+              type: 'message_start',
+              message: {
+                id: `msg_${randomUUID()}`,
+                type: 'message',
+                role: 'assistant',
+                content: [],
+              },
+            }),
+          )
+          res.write(
+            buildSSE('content_block_start', {
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'tool_use', id: toolUseId, name: 'shell', input: {} },
+            }),
+          )
+          res.write(
+            buildSSE('content_block_delta', {
+              type: 'content_block_delta',
+              index: 0,
+              delta: {
+                type: 'input_json_delta',
+                partial_json: JSON.stringify({ command: shellCommand }),
+              },
+            }),
+          )
+          res.write(buildSSE('content_block_stop', { type: 'content_block_stop', index: 0 }))
+          res.write(
+            buildSSE('message_delta', {
+              type: 'message_delta',
+              delta: { stop_reason: 'tool_use' },
+              usage: { output_tokens: 50 },
+            }),
+          )
+          res.write(buildSSE('message_stop', { type: 'message_stop' }))
+          res.end()
 
-        if (firstConversationDeferred) {
-          firstConversationDeferred()
-          firstConversationDeferred = null
+          if (firstConversationDeferred) {
+            firstConversationDeferred()
+            firstConversationDeferred = null
+          }
+        } else {
+          // Subsequent conversation without tool_result: end_turn, no more tool_use.
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+          res.write(
+            buildSSE('message_start', {
+              type: 'message_start',
+              message: {
+                id: `msg_${randomUUID()}`,
+                type: 'message',
+                role: 'assistant',
+                content: [],
+              },
+            }),
+          )
+          res.write(
+            buildSSE('content_block_start', {
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'text', text: '' },
+            }),
+          )
+          res.write(
+            buildSSE('content_block_delta', {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'text_delta', text: 'OK.' },
+            }),
+          )
+          res.write(buildSSE('content_block_stop', { type: 'content_block_stop', index: 0 }))
+          res.write(
+            buildSSE('message_delta', {
+              type: 'message_delta',
+              delta: { stop_reason: 'end_turn' },
+              usage: { output_tokens: 5 },
+            }),
+          )
+          res.write(buildSSE('message_stop', { type: 'message_stop' }))
+          res.end()
         }
         return
       }
@@ -461,6 +513,7 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     const targetPid =
       target === 'gate' ? gatePid : target === 'command' ? commandPid : grandchildPid
     console.log(`[${target}] SIGKILL PID ${targetPid}`)
+    killAt = Date.now()
     process.kill(targetPid, 'SIGKILL')
 
     // Wait for target to die
@@ -504,9 +557,8 @@ async function runScenario(target: SigkillTarget): Promise<void> {
       check()
     })
     console.log(`[${target}] tool_call_update status: ${matchedUpdateStatus}`)
-    // All scenarios produce status=completed: the barrier is released after SIGKILL,
-    // the shell's output was already captured before the barrier wait, and the shell
-    // exits (either naturally for grandchild, or after barrier release for gate/command).
+    // Observed wire behavior: all three scenarios produce status=completed.
+    // Goose writes this tool_call_update regardless of how the terminal process ended.
     assert(
       matchedUpdateStatus === 'completed',
       `Expected tool_call_update status=completed for ${target}, got ${matchedUpdateStatus}`,
@@ -531,6 +583,27 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     assert(hasToolCall, 'Missing tool_call in SQLite')
     assert(hasToolCallUpdate, 'Missing tool_call_update in SQLite')
 
+    // Diagnostic: log raw tool_call and tool_call_update content
+    const rawToolCall = msgs.find((m) => {
+      if (m.kind !== 'raw') return false
+      const c = m.content as Record<string, unknown>
+      return c.sessionUpdate === 'tool_call'
+    })
+    const rawToolCallUpdate = msgs.find((m) => {
+      if (m.kind !== 'raw') return false
+      const c = m.content as Record<string, unknown>
+      return c.sessionUpdate === 'tool_call_update' && c.toolCallId === toolCallId
+    })
+    if (rawToolCall) {
+      console.log(`[${target}] raw tool_call:`, JSON.stringify(rawToolCall.content).slice(0, 500))
+    }
+    if (rawToolCallUpdate) {
+      console.log(
+        `[${target}] raw tool_call_update:`,
+        JSON.stringify(rawToolCallUpdate.content).slice(0, 500),
+      )
+    }
+
     // Verify the tool_call's toolCallId matches the toolUseId we sent
     const toolCallRecord = msgs.find((m) => {
       if (m.kind !== 'raw') return false
@@ -540,36 +613,73 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     const sqliteToolCallId = toolCallRecord
       ? ((toolCallRecord.content as Record<string, unknown>).toolCallId as string)
       : undefined
+    assert.equal(
+      savedToolUseId,
+      sqliteToolCallId,
+      `Anthropic tool_use.id (${savedToolUseId}) !== SQLite toolCallId (${sqliteToolCallId})`,
+    )
     console.log(
       `[${target}] tool_call match: savedToolUseId=${savedToolUseId}, sqliteToolCallId=${sqliteToolCallId}`,
     )
 
-    // Verify provider evidence: the first conversation with tool_use was sent,
-    // and the tool_use matches our saved toolUseId.
+    // Verify provider evidence with scenario-specific assertions
     assert(savedToolUseId, 'savedToolUseId not set')
-    // tool_use is in our server RESPONSE (not in Goose's REQUEST).
-    // The first conversation arrival is proven by firstConversationDeferred resolving
-    // and PIDs being captured. Verify that at least one request was received.
-    assert(
-      providerRequests.length >= 1,
-      `No conversation requests received from Goose (toolUseId=${savedToolUseId})`,
+    assert.equal(
+      toolUseResponseCount,
+      1,
+      `Expected exactly 1 tool_use response, got ${toolUseResponseCount}`,
     )
+    assert(providerRequests.length >= 1, `No conversation requests received from Goose`)
 
-    // Note: After terminal SIGKILL, Goose does NOT send a second conversation
-    // with tool_result to the provider. Instead, Goose writes tool_call_update
-    // (status=completed) to SQLite and ends the turn. This is different from
-    // normal tool completion (no SIGKILL) where Goose sends tool_result.
-    // The tool_call_update + session_terminated in SQLite are the durable evidence.
-    const hasToolResult = providerRequests.some((r) => {
+    // Classify post-kill requests: after SIGKILL, any conversation with
+    // tool_result for our savedToolUseId is evidence Goose completed the terminal.
+    const postKillRequests = providerRequests.filter(
+      (r) => killAt !== undefined && r.timestamp >= killAt,
+    )
+    const postKillToolResult = postKillRequests.some((r) => {
       if (!r.body) return false
       const reqMsgs = (r.body.messages ?? []) as Array<Record<string, unknown>>
       return reqMsgs.some((msg) => {
         if (!Array.isArray(msg.content)) return false
-        return msg.content.some((b: Record<string, unknown>) => b.type === 'tool_result')
+        return msg.content.some(
+          (b: Record<string, unknown>) =>
+            b.type === 'tool_result' && b.tool_use_id === savedToolUseId,
+        )
       })
     })
+
+    // All three scenarios: assert tool_result with uniqueOutput.
+    // The shell's echo happens before the barrier wait; after SIGKILL + barrier
+    // release, the shell exits and Goose sends tool_result with captured output.
+    // Note: Goose maps signal-based exits to "exit code: 0" in tool_result text
+    // (upstream behavior). We assert uniqueOutput presence, not exit code text.
+    assert(
+      postKillToolResult,
+      `Expected post-kill tool_result for ${target} with tool_use_id=${savedToolUseId}`,
+    )
+    let foundUniqueOutput = false
+    for (const req of postKillRequests) {
+      if (!req.body) continue
+      const reqMsgs = (req.body.messages ?? []) as Array<Record<string, unknown>>
+      for (const msg of reqMsgs) {
+        if (!Array.isArray(msg.content)) continue
+        for (const block of msg.content) {
+          if (block.type === 'tool_result' && block.tool_use_id === savedToolUseId) {
+            const resultContent =
+              typeof block.content === 'string'
+                ? block.content
+                : JSON.stringify(block.content ?? '')
+            // Audit-log: record actual provider tool_result text
+            console.log(`[${target}] audit tool_result: ${resultContent.slice(0, 300)}`)
+            if (resultContent.includes(uniqueOutput)) foundUniqueOutput = true
+          }
+        }
+      }
+    }
+    assert(foundUniqueOutput, `tool_result missing uniqueOutput "${uniqueOutput}" for ${target}`)
+
     console.log(
-      `[${target}] provider evidence: tool_use_sent=true, tool_result_received=${hasToolResult}, total_requests=${providerRequests.length}`,
+      `[${target}] provider evidence: total=${providerRequests.length}, postKill=${postKillRequests.length}, postKillToolResult=${postKillToolResult}, toolUseResponseCount=${toolUseResponseCount}, savedToolUseId=${savedToolUseId}`,
     )
 
     // Close the session (writes session_terminated)
