@@ -4,15 +4,49 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const DAEMON_ROOT = join(__dirname, '..')
+
+// 与 acceptance:test 一致，从本地受忽略的凭据文件加载；显式环境优先。
+const envAcceptancePath = join(DAEMON_ROOT, '.env.acceptance')
+if (existsSync(envAcceptancePath)) {
+  for (const line of readFileSync(envAcceptancePath, 'utf-8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eq = trimmed.indexOf('=')
+    if (eq < 0) continue
+    const key = trimmed.slice(0, eq).trim()
+    const value = trimmed.slice(eq + 1).trim()
+    if (!process.env[key]) process.env[key] = value
+  }
+}
+
+if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
+  process.env.OPENAI_BASE_URL =
+    process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
+  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
+}
+if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_BASE_URL =
+    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
+  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+}
 
 const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 assert(
-  runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'goose',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, or goose',
+  runtimeType === 'pi' ||
+    runtimeType === 'kimicode' ||
+    runtimeType === 'opencode' ||
+    runtimeType === 'goose',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, or goose',
 )
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
 const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
@@ -37,6 +71,9 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
+if (runtimeType === 'opencode') {
+  providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
+}
 assert(
   providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
   'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required',
@@ -150,6 +187,7 @@ try {
     )
     if (verifyReadyFailure) {
       // Inject assertion failure: throw after Worker is attached but before /start
+      releaseReadyGate()
       throw new Error('INJECTED_READY_GATE_ASSERTION_FAILURE')
     }
     releaseReadyGate()
@@ -167,8 +205,12 @@ try {
   })
   await worker.activate()
 
+  const idlePids = await waitForPids(
+    cgroupPath,
+    runtimeType === 'pi' || runtimeType === 'goose' ? 2 : 1,
+    10_000,
+  )
   if (runtimeType === 'goose' && verifyGooseCrash) {
-    const idlePids = await waitForPids(cgroupPath, 2, 10_000)
     const processTree = idlePids.map((pid) => ({
       pid,
       cgroup: readCgroup(pid),
@@ -228,11 +270,6 @@ try {
       }),
     )
   } else {
-    const idlePids = await waitForPids(
-      cgroupPath,
-      runtimeType === 'pi' || runtimeType === 'goose' ? 2 : 1,
-      10_000,
-    )
     const promptResult = await worker.handle.prompt({
       text: 'Use the bash tool now to run exactly: sleep 10. Do not answer before running it.',
     })
@@ -260,6 +297,12 @@ try {
       !existsSync(`${messageStorePath}.writer-lease`),
       'Worker writer lease remains after close',
     )
+    if (runtimeType === 'opencode') {
+      assert(
+        !existsSync(join(tempRoot, 'opencode-v2-configs', sessionId)),
+        'OpenCode V2 config dir remains after close',
+      )
+    }
     const reader = new SessionMessageReader(sessionId, messageStorePath)
     const maxSeq = reader.maxSeq()
     const normalizedTypes = reader.listNormalizedAfter(0).map((message) => message.contentType)
@@ -292,26 +335,13 @@ try {
   if (isInjectedFailure) {
     console.log('Caught injected ready-gate assertion failure, verifying cleanup...')
   }
-  // Let finally handle cleanup, then verify if this was an injected failure
   if (!isInjectedFailure) throw err
 } finally {
   // A failed pre-start assertion must not strand the ready HTTP handler.
   releaseReadyGate()
   if (!workerStarted && workerPromise) {
-    // Await the worker promise to get the worker instance (and its messageStorePath).
-    // The /start may have failed due to our injection, but the worker object should
-    // still be available from the factory.
-    const pendingWorker = await workerPromise.catch((startErr) => {
-      // If the factory itself threw (not just /start failed), we can't get the worker.
-      // This is acceptable for non-injected failures.
-      if (!verifyReadyFailure) return undefined
-      // For injected failures, the factory should still resolve because we released
-      // the gate before throwing. If it doesn't, that's a real issue.
-      console.error('workerPromise rejected during ready-failure verification:', startErr)
-      return undefined
-    })
+    const pendingWorker = await workerPromise.catch(() => undefined)
     if (pendingWorker) {
-      // Capture messageStorePath before aborting
       if (!messageStorePath) messageStorePath = pendingWorker.messageStorePath
       await pendingWorker.abort()
     }
@@ -322,17 +352,49 @@ try {
 
   // Post-finally verification for ready failure mode
   if (verifyReadyFailure) {
+    let readyFailureOk = true
+    const errors: string[] = []
+    if (!workerPort) {
+      readyFailureOk = false
+      errors.push('Worker did not report a control port')
+    }
+    if (!messageStorePath) {
+      readyFailureOk = false
+      errors.push('messageStorePath not captured')
+    }
+    let portClosed = true
+    if (workerPort) {
+      try {
+        await fetch(`http://127.0.0.1:${workerPort}/input`, { method: 'POST' })
+        portClosed = false
+      } catch {
+        portClosed = true
+      }
+    } else {
+      portClosed = false
+    }
+    if (!portClosed) {
+      readyFailureOk = false
+      errors.push(`Worker port ${workerPort} not closed`)
+    }
+    const cgroupCleaned = !existsSync(cgroupPath)
+    if (!cgroupCleaned) {
+      readyFailureOk = false
+      errors.push(`cgroup remains: ${cgroupPath}`)
+    }
+    const leaseCleaned = messageStorePath ? !existsSync(`${messageStorePath}.writer-lease`) : false
+    if (!leaseCleaned) {
+      readyFailureOk = false
+      errors.push('Writer lease remains')
+    }
     assert(workerPort, 'Worker did not report a control port before failure')
     assert(messageStorePath, 'messageStorePath was not captured from worker factory')
-    const portClosed = await asyncPortClosed(workerPort)()
-    const cgroupCleaned = !existsSync(cgroupPath)
-    const leaseCleaned = !existsSync(`${messageStorePath}.writer-lease`)
     assert(portClosed, 'Worker port not closed after ready failure')
     assert(cgroupCleaned, 'Session cgroup not cleaned after ready failure')
     assert(leaseCleaned, 'Writer lease not cleaned after ready failure')
     console.log(
       JSON.stringify({
-        ok: true,
+        ok: readyFailureOk,
         scenario: 'ready-gate-assertion-failure',
         preStartTree,
         portClosed,
@@ -340,11 +402,25 @@ try {
         leaseCleaned,
         messageStorePath,
         workerPort,
+        errors: errors.length > 0 ? errors : undefined,
       }),
     )
   }
 
   rmSync(tempRoot, { recursive: true, force: true })
+}
+
+async function waitFor(
+  predicate: () => boolean | Promise<boolean>,
+  timeoutMs: number,
+  label: string,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error(`timed out waiting for ${label} after ${timeoutMs}ms`)
 }
 
 async function waitForPids(path: string, minimum: number, timeoutMs: number): Promise<number[]> {
@@ -361,17 +437,15 @@ async function waitForPids(path: string, minimum: number, timeoutMs: number): Pr
   throw new Error(`timed out waiting for ${minimum} processes in ${path}`)
 }
 
-async function waitFor(
-  predicate: () => boolean | Promise<boolean>,
-  timeoutMs: number,
-  label: string,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (await predicate()) return
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-  throw new Error(`timed out waiting for ${label} after ${timeoutMs}ms`)
+function readCgroup(pid: number): string {
+  const line = readFileSync(`/proc/${pid}/cgroup`, 'utf8')
+    .split('\n')
+    .find((value) => value.startsWith('0::'))
+  return line?.slice(3).trim() ?? ''
+}
+
+function readCommand(pid: number): string {
+  return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim()
 }
 
 function asyncPortClosed(port: number): () => Promise<boolean> {
@@ -383,15 +457,4 @@ function asyncPortClosed(port: number): () => Promise<boolean> {
       return true
     }
   }
-}
-
-function readCgroup(pid: number): string {
-  const line = readFileSync(`/proc/${pid}/cgroup`, 'utf8')
-    .split('\n')
-    .find((value) => value.startsWith('0::'))
-  return line?.slice(3).trim() ?? ''
-}
-
-function readCommand(pid: number): string {
-  return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim()
 }

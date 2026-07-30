@@ -503,13 +503,15 @@ try {
   // Goose ACP sends tool_call as durable_event with sessionUpdate='tool_call',
   // tool_call_update as durable_event with sessionUpdate='tool_call_update' (status=completed),
   // and turn-ended as control_fact. Shell output appears in sdk_message normalized.
+  // tool_call can appear as durable_event or aggregated_text
   const hasToolCallEvent = messages.some((m) => {
-    if (m.kind !== 'raw' || m.contentType !== 'durable_event') return false
+    if (m.kind !== 'raw') return false
     const c = m.content as Record<string, unknown>
     return c.sessionUpdate === 'tool_call'
   })
+  // tool_call_update can appear as durable_event or aggregated_text
   const hasToolCallUpdateCompleted = messages.some((m) => {
-    if (m.kind !== 'raw' || m.contentType !== 'durable_event') return false
+    if (m.kind !== 'raw') return false
     const c = m.content as Record<string, unknown>
     return c.sessionUpdate === 'tool_call_update' && c.status === 'completed'
   })
