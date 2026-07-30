@@ -135,22 +135,26 @@ console.log(`[phase-1] creating session with unique word: ${uniqueWord}`)
     await waitForTurnEnded(sessionId, messageStorePath, 60_000)
     console.log('[phase-1] turn-ended detected')
 
-    // Close session
+    // Close session and verify cleanup
     await registry.close(sessionId)
     console.log('[phase-1] session closed')
+
+    const cp1 = cgroupPath(sessionId, cgroupRoot)
+    assert(!existsSync(cp1), `Phase-1 cgroup remains: ${cp1}`)
+    assert(!existsSync(`${messageStorePath}.writer-lease`), 'Phase-1 writer lease remains')
 
     // Verify SQLite has the prompt
     const reader = new SessionMessageReader(sessionId, messageStorePath)
     const types = reader.listNormalizedAfter(0).map((m) => m.contentType)
     reader.close()
-    assert(types.includes('user_prompt'), 'Phase 1 missing user_prompt')
+    assert(types.includes('user_prompt'), 'Phase-1 missing user_prompt')
   } catch (err) {
     primaryError = err
     console.error('[phase-1] FAIL:', err)
   } finally {
     guard.unregisterScope(sessionId)
     if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
-    callbackServer.close()
+    await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
     rmSync(tempRoot, { recursive: true, force: true })
   }
 }
@@ -250,6 +254,20 @@ if (!primaryError && runtimeSessionId) {
       .join(' ')
     const wordRecalled = allContent.includes(uniqueWord)
 
+    assert(wordRecalled, `Model did not recall uniqueWord "${uniqueWord}" in phase-2`)
+    assert.equal(
+      worker.handle.runtimeSessionId,
+      runtimeSessionId,
+      'runtimeSessionId mismatch after resume',
+    )
+
+    // Close session
+    await registry.close(sessionId)
+
+    const cp = cgroupPath(sessionId, cgroupRoot)
+    assert(!existsSync(cp), `cgroup remains: ${cp}`)
+    assert(!existsSync(`${messageStorePath}.writer-lease`), 'Writer lease remains')
+
     console.log(
       JSON.stringify({
         ok: true,
@@ -261,20 +279,13 @@ if (!primaryError && runtimeSessionId) {
         uniqueWord,
       }),
     )
-
-    await registry.close(sessionId)
-    assert(!existsSync(cgroupPath(sessionId, cgroupRoot)), 'cgroup remains')
-    assert(
-      !existsSync(`${messageStorePath}.writer-lease`),
-      'Writer lease remains',
-    )
   } catch (err) {
     primaryError = err
     console.error('[phase-2] FAIL:', err)
   } finally {
     guard.unregisterScope(sessionId)
     if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
-    callbackServer.close()
+    await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
     rmSync(tempRoot, { recursive: true, force: true })
   }
 }
@@ -285,15 +296,18 @@ function cgroupPath(sessionId: string, root: string): string {
   return join(root, 'sessions', sessionId.replace(/[^a-zA-Z0-9._-]/g, '_'))
 }
 
-async function waitForTurnEnded(sid: string, messageStorePath: string, timeoutMs: number): Promise<void> {
+async function waitForTurnEnded(
+  sid: string,
+  messageStorePath: string,
+  timeoutMs: number,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     const reader = new SessionMessageReader(sid, messageStorePath)
     const msgs = reader.listAfter(0, reader.maxSeq())
     reader.close()
     const turnEndeds = msgs.filter(
-      (m) =>
-        m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
+      (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
     )
     if (turnEndeds.length > 0) return
     await new Promise((r) => setTimeout(r, 1000))

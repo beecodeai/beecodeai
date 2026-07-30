@@ -48,10 +48,7 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
-assert(
-  providerEnv.ANTHROPIC_AUTH_TOKEN,
-  'ANTHROPIC_AUTH_TOKEN required (source .env.acceptance)',
-)
+assert(providerEnv.ANTHROPIC_AUTH_TOKEN, 'ANTHROPIC_AUTH_TOKEN required (source .env.acceptance)')
 
 const tempRoot = mkdtempSync(join(process.cwd(), 'tmp', 'goose-multi-turn-'))
 const workdir = join(tempRoot, 'workdir')
@@ -69,9 +66,7 @@ const callbackServer = createServer(async (req, res) => {
       port?: number
       committedThrough?: number
     }
-    const { runtimeWorkerRegistry } = await import(
-      '../src/runtime/worker/runtime-worker-registry'
-    )
+    const { runtimeWorkerRegistry } = await import('../src/runtime/worker/runtime-worker-registry')
     if (req.url === '/api/runtimeWorker/ready') {
       runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
     } else if (req.url === '/api/runtimeWorker/messageCommitted') {
@@ -91,11 +86,7 @@ setRuntimeWorkerDaemonBaseUrl(`http://127.0.0.1:${callbackPort}`)
 const guard = new ResourceGuard(cgroupRoot)
 const sessionId = `multi-turn-${randomUUID().slice(0, 8)}`
 const scope = await guard.createScope(sessionId)
-const cgroupPath = join(
-  cgroupRoot,
-  'sessions',
-  sessionId.replace(/[^a-zA-Z0-9._-]/g, '_'),
-)
+const cgroupPath = join(cgroupRoot, 'sessions', sessionId.replace(/[^a-zA-Z0-9._-]/g, '_'))
 
 const registry = new SessionRegistry({ idleTimeoutMs: 0 })
 registry.registerPlaceholder(sessionId)
@@ -157,19 +148,49 @@ try {
   console.log('[turn-2] turn-ended detected')
 
   // --- Verify SQLite ---
-  const reader = new SessionMessageReader(sessionId, messageStorePath)
-  const maxSeq = reader.maxSeq()
-  const normalizedTypes = reader.listNormalizedAfter(0).map((m) => m.contentType)
-  const msgs = reader.listAfter(0, maxSeq)
-  reader.close()
+  // Record turn-1 boundary: first turn-ended seq
+  const reader1 = new SessionMessageReader(sessionId, messageStorePath)
+  const turn1Msgs = reader1.listAfter(0, reader1.maxSeq())
+  reader1.close()
+  const turn1Endeds = turn1Msgs.filter(
+    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
+  )
+  const turn1Boundary = turn1Endeds.length > 0 ? turn1Endeds[0].seq : 0
+
+  // Check turn-2 content AFTER turn-1 boundary for uniqueWord
+  const reader2 = new SessionMessageReader(sessionId, messageStorePath)
+  const turn2Msgs = reader2.listAfter(turn1Boundary, reader2.maxSeq())
+  const allMsgs = reader2.listAfter(0, reader2.maxSeq())
+  const normalizedTypes = reader2.listNormalizedAfter(0).map((m) => m.contentType)
+  reader2.close()
+
+  const turn2Content = turn2Msgs.map((m) => JSON.stringify(m.content)).join(' ')
+  const wordRecalledInTurn2 = turn2Content.includes(uniqueWord)
 
   const userPrompts = normalizedTypes.filter((t) => t === 'user_prompt')
-  const sdkMessages = normalizedTypes.filter((t) => t === 'sdk_message')
-  const turnEndeds = msgs.filter(
-    (m) =>
-      m.kind === 'raw' &&
-      JSON.stringify(m.content).includes('turn-ended'),
+  const turnEndeds = allMsgs.filter(
+    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
   )
+
+  for (const m of allMsgs) {
+    const c = JSON.stringify(m.content).slice(0, 200)
+  }
+  console.log()
+
+  // Assertions
+  assert.equal(userPrompts.length, 2, `Expected 2 user_prompts, got ${userPrompts.length}`)
+  assert(turnEndeds.length >= 2, `Expected >=2 turn-ended, got ${turnEndeds.length}`)
+  assert(
+    wordRecalledInTurn2,
+    `Turn 2 response does not contain uniqueWord "${uniqueWord}" (context lost)`,
+  )
+
+  // Close session
+  await registry.close(sessionId)
+
+  // Verify cleanup
+  assert(!existsSync(cgroupPath), `cgroup remains: ${cgroupPath}`)
+  assert(!existsSync(`${messageStorePath}.writer-lease`), 'Writer lease remains')
 
   console.log(
     JSON.stringify({
@@ -177,24 +198,12 @@ try {
       scenario: 'goose-multi-turn',
       sessionId,
       runtimeSessionId: worker.handle.runtimeSessionId,
-      maxSeq,
+      maxSeq: allMsgs.length,
       userPromptCount: userPrompts.length,
-      sdkMessageCount: sdkMessages.length,
       turnEndedCount: turnEndeds.length,
-      normalizedTypes,
+      wordRecalledInTurn2,
       uniqueWord,
-      cgroupExists: existsSync(cgroupPath),
     }),
-  )
-
-  // Close
-  await registry.close(sessionId)
-
-  // Verify cleanup
-  assert(!existsSync(cgroupPath), `cgroup remains: ${cgroupPath}`)
-  assert(
-    !existsSync(`${messageStorePath}.writer-lease`),
-    'Writer lease remains',
   )
 } catch (err) {
   primaryError = err
@@ -202,7 +211,7 @@ try {
 } finally {
   guard.unregisterScope(sessionId)
   if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
-  callbackServer.close()
+  await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
   rmSync(tempRoot, { recursive: true, force: true })
 }
 
@@ -221,9 +230,7 @@ async function waitForTurnEnded(
     const msgs = reader.listAfter(0, reader.maxSeq())
     reader.close()
     const turnEndeds = msgs.filter(
-      (m) =>
-        m.kind === 'raw' &&
-        JSON.stringify(m.content).includes('turn-ended'),
+      (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('turn-ended'),
     )
     if (turnEndeds.length >= minCount) return
     await new Promise((r) => setTimeout(r, 1000))
