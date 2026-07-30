@@ -48,7 +48,7 @@ export class ProvisioningClient {
         await this.withAdmissionDeadline(
           () =>
             this.transport.startEnabledNotifications!((enabled) => {
-              if (!enabled) this.handleDisconnect()
+              this.handleAdapterState(enabled)
             }),
           deadline,
         )
@@ -245,6 +245,21 @@ export class ProvisioningClient {
     this.connected = false
     this.reassembler.reset()
     this.rejectPending(new Error('transport.disconnected'))
+    this.notifyDisconnect()
+    void this.stopEnabledNotifications()
+  }
+
+  private handleAdapterState(enabled: boolean): void {
+    if (enabled || this.closed) return
+    this.closed = true
+    this.connected = false
+    this.subscribed = false
+    this.reassembler.reset()
+    this.rejectPending(new Error('transport.disconnected'))
+    // Android may tear down its Bluetooth service without delivering the GATT
+    // disconnect callback. Start native cleanup immediately, before the
+    // adapter finishes turning off, so the plugin cannot retain a stale GATT.
+    void this.transport.disconnect(this.connectionId).catch(() => undefined)
     this.notifyDisconnect()
     void this.stopEnabledNotifications()
   }

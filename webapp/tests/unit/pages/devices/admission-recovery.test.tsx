@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BleTransport } from '@/features/provisioning/ble/transport'
@@ -140,11 +140,13 @@ describe('admission failure recovery', () => {
     )
 
     await waitFor(() => expect(startEnabledNotifications).toHaveBeenCalledTimes(1))
-    onEnabledChanged?.(false)
+    act(() => onEnabledChanged?.(false))
 
     await screen.findByText('发现页')
     expect(useProvisioningStore.getState().connection).toBe('disconnected')
     expect(stopEnabledNotifications).toHaveBeenCalledTimes(1)
+    expect(transport.unsubscribe).not.toHaveBeenCalled()
+    expect(transport.disconnect).toHaveBeenCalledWith('ephemeral')
   })
 })
 
