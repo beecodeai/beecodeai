@@ -510,6 +510,8 @@ try {
     return c.sessionUpdate === 'tool_call'
   })
   // tool_call_update can appear as durable_event or aggregated_text
+  // Note: tool_call_update only contains toolCallId/status, not the output itself.
+  // The output is verified separately via hasShellOutputInNormalized.
   const hasToolCallUpdateCompleted = messages.some((m) => {
     if (m.kind !== 'raw') return false
     const c = m.content as Record<string, unknown>

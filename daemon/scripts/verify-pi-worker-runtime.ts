@@ -205,11 +205,7 @@ try {
   })
   await worker.activate()
 
-  const idlePids = await waitForPids(
-    cgroupPath,
-    runtimeType === 'pi' || runtimeType === 'goose' ? 2 : 1,
-    10_000,
-  )
+  const idlePids = await waitForPids(cgroupPath, runtimeType === 'kimicode' ? 1 : 2, 10_000)
   if (runtimeType === 'goose' && verifyGooseCrash) {
     const processTree = idlePids.map((pid) => ({
       pid,
@@ -340,10 +336,20 @@ try {
   // A failed pre-start assertion must not strand the ready HTTP handler.
   releaseReadyGate()
   if (!workerStarted && workerPromise) {
-    const pendingWorker = await workerPromise.catch(() => undefined)
+    let factoryError: unknown
+    const pendingWorker = await workerPromise.catch((err) => {
+      factoryError = err
+      return undefined
+    })
     if (pendingWorker) {
       if (!messageStorePath) messageStorePath = pendingWorker.messageStorePath
       await pendingWorker.abort()
+    }
+    // Propagate factory error so verifier fails non-zero
+    if (factoryError && verifyReadyFailure) {
+      const msg = factoryError instanceof Error ? factoryError.message : String(factoryError)
+      console.error(`Factory error during ready-failure verification: ${msg}`)
+      process.exitCode = 1
     }
   }
   if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
