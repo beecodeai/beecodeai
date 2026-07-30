@@ -15,6 +15,12 @@ const worker = createWorkerServer({
   sessionId,
   daemonBaseUrl,
   loadSession: loadWorkerSession,
+  // MiMo V1 can retain transport handles after its explicit close barrier. The
+  // Worker is its ownership boundary, so terminate only that isolated runtime
+  // after the control server and durable cleanup have completed.
+  onClosed: (runtimeType) => {
+    if (runtimeType === 'mimocode') process.exit(0)
+  },
 })
 
 await worker.listen()

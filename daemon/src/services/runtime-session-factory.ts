@@ -62,7 +62,12 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
 
   const resourceGuard = getResourceGuard()
 
-  if (runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode') {
+  if (
+    runtimeType === 'pi' ||
+    runtimeType === 'kimicode' ||
+    runtimeType === 'opencode' ||
+    runtimeType === 'mimocode'
+  ) {
     const resourceScope = await resourceGuard.createScope(sessionId)
     let worker: Awaited<ReturnType<typeof createRuntimeWorkerSession>> | undefined
     try {
@@ -267,7 +272,13 @@ export async function computeSdkResume(
   taskId?: string,
 ): Promise<boolean> {
   if (!runtimeSessionId) return false
-  if (runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode') return true
+  if (
+    runtimeType === 'pi' ||
+    runtimeType === 'kimicode' ||
+    runtimeType === 'opencode' ||
+    runtimeType === 'mimocode'
+  )
+    return true
   const runtime = getRuntimeManager().getRuntime(runtimeType)
   return runtime?.canResume ? runtime.canResume(runtimeSessionId, workdir, taskId) : false
 }

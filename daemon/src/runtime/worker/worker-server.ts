@@ -15,6 +15,8 @@ export interface WorkerServerOptions {
   daemonBaseUrl: string
   loadSession(config: WorkerStartConfig): Promise<IRuntimeSession>
   fetchImpl?: typeof fetch
+  /** Final process-boundary hook after every control-server shutdown path has completed. */
+  onClosed?(runtimeType: WorkerStartConfig['runtimeType'] | undefined): void
 }
 
 export interface WorkerServerHandle {
@@ -32,6 +34,7 @@ const MAX_BODY_BYTES = 8 * 1024 * 1024
 export function createWorkerServer(options: WorkerServerOptions): WorkerServerHandle {
   const fetchImpl = options.fetchImpl ?? fetch
   let active: ActiveWorkerSession | undefined
+  let startedRuntimeType: WorkerStartConfig['runtimeType'] | undefined
   let fatalError: unknown
   let closeStarted = false
 
@@ -40,7 +43,16 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
     })
   })
-  const closed = new Promise<void>((resolve) => server.once('close', resolve))
+  const closed = new Promise<void>((resolve, reject) =>
+    server.once('close', () => {
+      try {
+        options.onClosed?.(startedRuntimeType)
+        resolve()
+      } catch (error) {
+        reject(error)
+      }
+    }),
+  )
 
   async function dispatch(request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (request.method !== 'POST' || !request.url) {
@@ -53,6 +65,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
     if (path === '/start') {
       if (active) throw new Error('worker session already started')
       const config = WorkerStartConfigSchema.parse(await readJson(request))
+      startedRuntimeType = config.runtimeType
       if (config.sessionId !== options.sessionId) {
         throw new Error(`worker session mismatch: ${config.sessionId}`)
       }
@@ -148,9 +161,14 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       }
       EmptyWorkerControlSchema.parse(await readJson(request))
       closeStarted = true
-      const result = await active.session.close()
-      sendJson(response, 200, result)
-      setImmediate(() => server.close())
+      try {
+        const result = await active.session.close()
+        sendJson(response, 200, result)
+      } catch (error) {
+        sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+      } finally {
+        setImmediate(() => server.close())
+      }
       return
     }
     sendJson(response, 404, { error: `unknown worker path: ${path}` })

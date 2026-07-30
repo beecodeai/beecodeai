@@ -21,7 +21,7 @@
  *
  * 环境变量：
  *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
- *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode` 或 `opencode`
+ *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode` 或 `mimocode`
  *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL 或 OPENAI_API_KEY/BASE_URL/MODEL
  *
  * Host（NoopScope）兼容：
@@ -31,7 +31,7 @@
  */
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -48,8 +48,11 @@ assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 assert(
-  runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, or opencode',
+  runtimeType === 'pi' ||
+    runtimeType === 'kimicode' ||
+    runtimeType === 'opencode' ||
+    runtimeType === 'mimocode',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, or mimocode',
 )
 
 // 从 .env.acceptance 加载（如果还没加载）
@@ -87,7 +90,7 @@ const providerEnv = Object.fromEntries(
       (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
   ),
 ) as Record<string, string>
-if (runtimeType === 'opencode') {
+if (runtimeType === 'opencode' || runtimeType === 'mimocode') {
   providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
 }
 assert(
@@ -221,31 +224,47 @@ function findWorkerPid(sessionId: string, cgroupPath: string): number | undefine
   return findWorkerPidBySessionId(sessionId)
 }
 
-/** OpenCode-specific running fault: kill serve only, leaving the Worker to observe its SSE failure. */
-function findOpenCodeServePid(sessionId: string, cgroupPath: string): number | undefined {
-  const configDir = join(tempRoot, 'opencode-v2-configs', sessionId)
-  const pids = cgroupReady
-    ? (() => {
-        const procsFile = join(cgroupPath, 'cgroup.procs')
-        return existsSync(procsFile)
-          ? readFileSync(procsFile, 'utf8').trim().split(/\s+/).filter(Boolean).map(Number)
-          : []
-      })()
-    : readdirSync('/proc')
-        .filter((entry) => /^\d+$/.test(entry))
-        .map(Number)
+/** OpenCode-family running fault: kill serve only, leaving the Worker to observe transport death. */
+function findManagedServePid(sessionId: string, cgroupPath: string): number | undefined {
+  const workerPid = findWorkerPid(sessionId, cgroupPath)
+  const pids = cgroupReady ? readCgroupPids(cgroupPath) : workerPid ? descendantPids(workerPid) : []
+  const serveCommand = runtimeType === 'mimocode' ? 'mimo' : 'opencode'
   for (const pid of pids) {
     try {
       const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
-      if (!cmd.includes('opencode') || !cmd.includes('serve')) continue
-      if (cgroupReady) return pid
-      const environment = readFileSync(`/proc/${pid}/environ`, 'utf8')
-      if (environment.includes(`OPENCODE_CONFIG_DIR=${configDir}\0`)) return pid
+      if (cmd.includes(serveCommand) && cmd.includes('serve')) return pid
     } catch {
       // process may have exited
     }
   }
   return undefined
+}
+
+function readCgroupPids(cgroupPath: string): number[] {
+  const procsFile = join(cgroupPath, 'cgroup.procs')
+  return existsSync(procsFile)
+    ? readFileSync(procsFile, 'utf8').trim().split(/\s+/).filter(Boolean).map(Number)
+    : []
+}
+
+function descendantPids(rootPid: number): number[] {
+  const descendants: number[] = []
+  const pending = [rootPid]
+  while (pending.length > 0) {
+    const parent = pending.shift()!
+    try {
+      const children = readFileSync(`/proc/${parent}/task/${parent}/children`, 'utf8')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(Number)
+      descendants.push(...children)
+      pending.push(...children)
+    } catch {
+      // process may have exited
+    }
+  }
+  return descendants
 }
 
 async function waitFor(
@@ -316,6 +335,7 @@ async function assertWorkerCleanedUp(
 ): Promise<void> {
   // cgroup 路径不存在（仅 cgroup-ready 时断言）
   if (cgroupReady) {
+    await waitFor(() => !existsSync(cgroupPath), 10_000, `session cgroup cleanup: ${cgroupPath}`)
     assert(!existsSync(cgroupPath), `session cgroup remains: ${cgroupPath}`)
   }
   // Worker 端口已死
@@ -325,6 +345,7 @@ async function assertWorkerCleanedUp(
   }
   // writer-lease 不存在（daemon cleanupScope → cleanStaleLease 保证）
   const leasePath = `${storePath}.writer-lease`
+  await waitFor(() => !existsSync(leasePath), 10_000, `writer lease cleanup: ${leasePath}`)
   assert(!existsSync(leasePath), `writer lease remains: ${leasePath}`)
   if (runtimeType === 'opencode') {
     const configDir = join(tempRoot, 'opencode-v2-configs', sessionId)
@@ -462,24 +483,27 @@ async function scenarioRunningSigkill(): Promise<void> {
     await waitForCommitted(messageStorePath, 60_000)
     console.log(`  ${runtimeType} committed first message`)
 
-    // OpenCode has a second process boundary: kill serve itself and require its SSE failure
-    // to terminate the Worker. Other runtimes kill the Worker root directly.
-    const targetPid =
-      runtimeType === 'opencode'
-        ? findOpenCodeServePid(sessionId, cgroupPath)
-        : findWorkerPid(sessionId, cgroupPath)
+    // OpenCode-family runtimes have a second process boundary: kill serve itself and require
+    // the adapter to persist a fatal result/terminal. Other runtimes kill the Worker root.
+    const hasManagedServe = runtimeType === 'opencode' || runtimeType === 'mimocode'
+    const targetPid = hasManagedServe
+      ? findManagedServePid(sessionId, cgroupPath)
+      : findWorkerPid(sessionId, cgroupPath)
     assert(
       targetPid,
-      runtimeType === 'opencode' ? 'opencode serve PID not found' : 'worker root PID not found',
+      hasManagedServe ? `${runtimeType} serve PID not found` : 'worker root PID not found',
     )
     const targetCommand = readFileSync(`/proc/${targetPid}/cmdline`, 'utf8').replaceAll('\0', ' ')
     assert(
-      runtimeType !== 'opencode' ||
-        (targetCommand.includes('opencode') && targetCommand.includes('serve')),
+      !hasManagedServe ||
+        (targetCommand.includes('serve') &&
+          (runtimeType === 'mimocode'
+            ? targetCommand.includes('mimo')
+            : targetCommand.includes('opencode'))),
       `refusing to SIGKILL non-serve PID ${targetPid}: ${targetCommand}`,
     )
     console.log(
-      `  SIGKILL ${runtimeType === 'opencode' ? 'opencode serve' : 'worker'} pid=${targetPid}: ${targetCommand}`,
+      `  SIGKILL ${hasManagedServe ? `${runtimeType} serve` : 'worker'} pid=${targetPid}: ${targetCommand}`,
     )
     process.kill(targetPid, 'SIGKILL')
 

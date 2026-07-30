@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
-const { mockPi, mockKimi, mockOpenCode } = vi.hoisted(() => ({
+const { mockPi, mockKimi, mockOpenCode, mockMimo } = vi.hoisted(() => ({
   mockPi: vi.fn(),
   mockKimi: vi.fn(),
   mockOpenCode: vi.fn(),
+  mockMimo: vi.fn(),
 }))
 
 vi.mock('../../../src/runtime/pi/worker-adapter.js', () => ({
@@ -15,6 +16,9 @@ vi.mock('../../../src/runtime/kimicode/worker-adapter.js', () => ({
 }))
 vi.mock('../../../src/runtime/opencode/worker-adapter.js', () => ({
   createOpenCodeWorkerSession: (...args: unknown[]) => mockOpenCode(...args),
+}))
+vi.mock('../../../src/runtime/mimo/worker-adapter.js', () => ({
+  createMimoWorkerSession: (...args: unknown[]) => mockMimo(...args),
 }))
 
 import { loadWorkerSession } from '../../../src/runtime/worker/worker-entry-adapter'
@@ -39,6 +43,19 @@ describe('loadWorkerSession', () => {
 
     await expect(loadWorkerSession(config)).resolves.toBe(session)
     expect(mockOpenCode).toHaveBeenCalledWith(config)
+    expect(mockPi).not.toHaveBeenCalled()
+    expect(mockKimi).not.toHaveBeenCalled()
+    expect(mockMimo).not.toHaveBeenCalled()
+  })
+
+  it('routes MiMo exclusively to the V1 Worker adapter', async () => {
+    const mimoConfig: WorkerStartConfig = { ...config, runtimeType: 'mimocode' }
+    const session = { runtimeSessionId: 'ses-mimo' }
+    mockMimo.mockResolvedValue(session)
+
+    await expect(loadWorkerSession(mimoConfig)).resolves.toBe(session)
+    expect(mockMimo).toHaveBeenCalledWith(mimoConfig)
+    expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
   })

@@ -42,7 +42,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   providerEnv: Record<string, string>
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
-  runtimeType?: 'pi' | 'kimicode' | 'opencode'
+  runtimeType?: 'pi' | 'kimicode' | 'opencode' | 'mimocode'
 }
 
 export async function createRuntimeWorkerSession(
@@ -62,7 +62,7 @@ export async function createRuntimeWorkerSession(
       ? createPiStartConfig(options, messageStorePath)
       : runtimeType === 'kimicode'
         ? createKimiStartConfig(options, messageStorePath)
-        : createOpenCodeStartConfig(options, messageStorePath)
+        : createOpenCodeFamilyStartConfig(options, messageStorePath)
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
@@ -210,12 +210,12 @@ function createKimiStartConfig(
   }
 }
 
-function createOpenCodeStartConfig(
+function createOpenCodeFamilyStartConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
 ): WorkerStartConfig {
   return {
-    runtimeType: 'opencode',
+    runtimeType: options.runtimeType === 'mimocode' ? 'mimocode' : 'opencode',
     sessionId: options.sessionId,
     taskId: options.taskId,
     agentId: options.agentId,
