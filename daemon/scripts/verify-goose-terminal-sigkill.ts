@@ -58,6 +58,14 @@ function readParentPid(pid: number): number {
   return Number(ppidLine.split('\t')[1])
 }
 
+function readProcessGroup(pid: number): number {
+  // /proc/pid/stat: field 5 is pgid. comm can contain spaces/parens.
+  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+  const afterComm = stat.slice(stat.lastIndexOf(')') + 2) // skip ') '
+  const fields = afterComm.split(' ')
+  return Number(fields[3]) // field 5 (0-indexed after comm: state=0, ppid=1, pgrp=2 -> index 3 since we start after comm)
+}
+
 function processExists(pid: number): boolean {
   try {
     process.kill(pid, 0)
@@ -404,10 +412,20 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     const commandPid = Number(await waitForFile(commandPidFile, 30_000))
     const grandchildPid = Number(await waitForFile(grandchildPidFile, 30_000))
     const gatePid = readParentPid(commandPid)
-    const commandPgid = gatePid // gate runner creates the process group
+
+    // Read actual PGIDs and verify all three share the same process group
+    const gatePgid = readProcessGroup(gatePid)
+    const commandPgid = readProcessGroup(commandPid)
+    const grandchildPgid = readProcessGroup(grandchildPid)
+    assert(gatePgid === commandPgid, `gate PGID ${gatePgid} != command PGID ${commandPgid}`)
+    assert(
+      commandPgid === grandchildPgid,
+      `command PGID ${commandPgid} != grandchild PGID ${grandchildPgid}`,
+    )
+    const pgid = gatePgid
 
     console.log(
-      `[${target}] PIDs: gate=${gatePid}, command=${commandPid}, grandchild=${grandchildPid}, pgid=${commandPgid}`,
+      `[${target}] PIDs: gate=${gatePid}, command=${commandPid}, grandchild=${grandchildPid}, pgid=${pgid}`,
     )
 
     // Verify all in same cgroup
@@ -431,12 +449,12 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     const targetDead = await waitForProcessGone(targetPid, 5_000)
     assert(targetDead, `Target PID ${targetPid} still alive after SIGKILL`)
 
-    // Release barrier so remaining processes can exit
+    // Release barrier so remaining processes can exit and tool completes
     if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
 
     // Wait for process group to fully exit (all descendants)
-    const groupGone = await waitForGroupGone(commandPgid, 10_000)
-    assert(groupGone, `Process group ${commandPgid} still has members after SIGKILL + release`)
+    const groupGone = await waitForGroupGone(pgid, 10_000)
+    assert(groupGone, `Process group ${pgid} still has members after SIGKILL + release`)
 
     // Close session and verify cleanup
     await registry.close(sessionId)
@@ -450,7 +468,7 @@ async function runScenario(target: SigkillTarget): Promise<void> {
 
     // Check SQLite evidence
     const reader = new SessionMessageReader(sessionId, messageStorePath)
-
+    const msgs = reader.listAfter(0, reader.maxSeq())
     const types = reader.listNormalizedAfter(0).map((m) => m.contentType)
     reader.close()
 
@@ -459,17 +477,71 @@ async function runScenario(target: SigkillTarget): Promise<void> {
       `Missing session_terminated: ${JSON.stringify(types)}`,
     )
 
+    // Verify tool call/update evidence
+    const hasToolCall = msgs.some((m) => {
+      if (m.kind !== 'raw') return false
+      const c = m.content as Record<string, unknown>
+      return c.sessionUpdate === 'tool_call'
+    })
+    const hasToolCallUpdate = msgs.some((m) => {
+      if (m.kind !== 'raw') return false
+      const c = m.content as Record<string, unknown>
+      return c.sessionUpdate === 'tool_call_update'
+    })
+    assert(hasToolCall, 'Missing tool_call in SQLite')
+    assert(hasToolCallUpdate, 'Missing tool_call_update in SQLite')
+
+    // For grandchild scenario, command should succeed and output should be in normalized
+    if (target === 'grandchild') {
+      const hasOutput = msgs.some(
+        (m) => m.kind === 'normalized' && JSON.stringify(m.content).includes(uniqueOutput),
+      )
+      assert(hasOutput, `Missing uniqueOutput "${uniqueOutput}" in normalized messages`)
+    }
+
     console.log(
-      `[${target}] PASS: portClosed=${portClosed}, cgroupCleaned=true, leaseCleaned=true, session_terminated=true`,
+      `[${target}] PASS: portClosed=${portClosed}, cgroupCleaned=true, leaseCleaned=true, session_terminated=true, toolCall=${hasToolCall}, toolCallUpdate=${hasToolCallUpdate}`,
     )
   } catch (err) {
     console.error(`[${target}] FAIL:`, err)
-    // Best-effort cleanup
-    if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
-    if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
+    // Best-effort cleanup: release barrier, kill any remaining process group
+    try {
+      if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
+    } catch {
+      /* */
+    }
+    // Try to kill the process group if we captured PGID
+    try {
+      const savedPgid =
+        commandPidFile && existsSync(commandPidFile)
+          ? readProcessGroup(readParentPid(Number(readFileSync(commandPidFile, 'utf8').trim())))
+          : undefined
+      if (savedPgid) {
+        try {
+          process.kill(-savedPgid, 'SIGTERM')
+        } catch {
+          /* */
+        }
+        await waitForGroupGone(savedPgid, 3_000).catch(() => undefined)
+        try {
+          process.kill(-savedPgid, 'SIGKILL')
+        } catch {
+          /* */
+        }
+      }
+    } catch {
+      /* */
+    }
+    const cleanupErrors: unknown[] = []
+    if (registry.get(sessionId)) {
+      await registry.close(sessionId).catch((e) => cleanupErrors.push(e))
+    }
+    guard.unregisterScope(sessionId)
+    if (cleanupErrors.length > 0) {
+      console.error(`[${target}] Cleanup errors:`, cleanupErrors)
+    }
     throw err
   } finally {
-    guard.unregisterScope(sessionId)
     await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
     await new Promise<void>((resolve) => server.close(() => resolve()))
     rmSync(tempRoot, { recursive: true, force: true })
