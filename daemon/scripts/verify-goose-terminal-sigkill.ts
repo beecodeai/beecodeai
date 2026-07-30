@@ -136,6 +136,7 @@ async function runScenario(target: SigkillTarget): Promise<void> {
   let firstConversationDeferred: (() => void) | null = null
   let workerControlPort: number | undefined
   let capturedPgid: number | undefined
+  let primaryError: unknown
   let messageStorePath: string | undefined
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -539,9 +540,10 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     console.log(
       `[${target}] PASS: portClosed=${portClosed}, cgroupCleaned=true, leaseCleaned=true, session_terminated=true, toolCall=${hasToolCall}, toolCallUpdate=${hasToolCallUpdate}`,
     )
-  } catch (primaryError) {
-    console.error(`[${target}] FAIL:`, primaryError)
-    // Collect cleanup errors and aggregate with primary
+  } catch (err) {
+    primaryError = err
+    console.error(`[${target}] FAIL:`, err)
+  } finally {
     const cleanupErrors: unknown[] = []
     try {
       if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
@@ -573,24 +575,30 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
     await new Promise<void>((resolve) => server.close(() => resolve()))
     rmSync(tempRoot, { recursive: true, force: true })
-    if (cleanupErrors.length > 0) {
-      throw new AggregateError(
-        [primaryError, ...cleanupErrors],
-        `[${target}] Primary + cleanup errors`,
-      )
+    if (primaryError || cleanupErrors.length > 0) {
+      const allErrors = primaryError ? [primaryError, ...cleanupErrors] : cleanupErrors
+      const msg = allErrors.map((e) => (e instanceof Error ? e.message : String(e))).join('; ')
+      console.error(`[${target}] Final errors:`, msg)
+      scenarioErrors.set(target, msg)
     }
-    throw primaryError
   }
 }
 
 // Run all three scenarios
 const targets: SigkillTarget[] = ['gate', 'command', 'grandchild']
 const results: Array<{ target: SigkillTarget; ok: boolean; error?: string }> = []
+const scenarioErrors = new Map<string, string>()
 
 for (const target of targets) {
   try {
+    scenarioErrors.delete(target)
     await runScenario(target)
-    results.push({ target, ok: true })
+    const cleanupErr = scenarioErrors.get(target)
+    if (cleanupErr) {
+      results.push({ target, ok: false, error: cleanupErr })
+    } else {
+      results.push({ target, ok: true })
+    }
   } catch (err) {
     results.push({ target, ok: false, error: err instanceof Error ? err.message : String(err) })
   }
