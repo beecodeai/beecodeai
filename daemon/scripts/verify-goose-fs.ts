@@ -69,9 +69,7 @@ const callbackServer = createServer(async (req, res) => {
       port?: number
       committedThrough?: number
     }
-    const { runtimeWorkerRegistry } = await import(
-      '../src/runtime/worker/runtime-worker-registry'
-    )
+    const { runtimeWorkerRegistry } = await import('../src/runtime/worker/runtime-worker-registry')
     if (req.url === '/api/runtimeWorker/ready') {
       runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
     } else if (req.url === '/api/runtimeWorker/messageCommitted') {
