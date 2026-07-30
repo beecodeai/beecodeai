@@ -93,6 +93,7 @@ registry.registerPlaceholder(sessionId)
 registry.attachTurnQueue(sessionId, [])
 
 let primaryError: unknown
+let resultJson: string | undefined
 
 try {
   const worker = await createRuntimeWorkerSession({
@@ -192,19 +193,17 @@ try {
   assert(!existsSync(cgroupPath), `cgroup remains: ${cgroupPath}`)
   assert(!existsSync(`${messageStorePath}.writer-lease`), 'Writer lease remains')
 
-  console.log(
-    JSON.stringify({
-      ok: true,
-      scenario: 'goose-multi-turn',
-      sessionId,
-      runtimeSessionId: worker.handle.runtimeSessionId,
-      maxSeq: allMsgs.length,
-      userPromptCount: userPrompts.length,
-      turnEndedCount: turnEndeds.length,
-      wordRecalledInTurn2,
-      uniqueWord,
-    }),
-  )
+  resultJson = JSON.stringify({
+    ok: true,
+    scenario: 'goose-multi-turn',
+    sessionId,
+    runtimeSessionId: worker.handle.runtimeSessionId,
+    maxSeq: allMsgs.length,
+    userPromptCount: userPrompts.length,
+    turnEndedCount: turnEndeds.length,
+    wordRecalledInTurn2,
+    uniqueWord,
+  })
 } catch (err) {
   primaryError = err
   console.error('[multi-turn] FAIL:', err)
@@ -215,6 +214,9 @@ try {
   rmSync(tempRoot, { recursive: true, force: true })
 }
 
+if (resultJson && !primaryError) {
+  console.log(resultJson)
+}
 if (primaryError) process.exitCode = 1
 
 // --- Helpers ---

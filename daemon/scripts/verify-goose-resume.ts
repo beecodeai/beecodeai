@@ -1,7 +1,7 @@
 /**
  * Goose restart resume verifier
  *
- * Tests session persistence across Worker lifecycle:
+ * Tests ACP session/load across Worker lifecycle (not Daemon process restart):
  *   1. Create Goose session, send prompt with unique word, wait for turn-ended, close
  *   2. Create NEW Worker with same runtimeSessionId (resume), ask to recall the word
  *   3. Verify model recalls the word → proves ACP session/load restored context
@@ -50,6 +50,7 @@ assert(providerEnv.ANTHROPIC_AUTH_TOKEN, 'ANTHROPIC_AUTH_TOKEN required')
 
 const uniqueWord = `CHERRY-${randomUUID().slice(0, 8)}`
 let primaryError: unknown
+let resultJson: string | undefined
 let runtimeSessionId: string | undefined
 
 // --- Phase 1: create session, send prompt, close ---
@@ -268,17 +269,15 @@ if (!primaryError && runtimeSessionId) {
     assert(!existsSync(cp), `cgroup remains: ${cp}`)
     assert(!existsSync(`${messageStorePath}.writer-lease`), 'Writer lease remains')
 
-    console.log(
-      JSON.stringify({
-        ok: true,
-        scenario: 'goose-resume',
-        runtimeSessionId,
-        resumedSessionId: worker.handle.runtimeSessionId,
-        maxSeq,
-        wordRecalled,
-        uniqueWord,
-      }),
-    )
+    resultJson = JSON.stringify({
+      ok: true,
+      scenario: 'goose-resume',
+      runtimeSessionId,
+      resumedSessionId: worker.handle.runtimeSessionId,
+      maxSeq,
+      wordRecalled,
+      uniqueWord,
+    })
   } catch (err) {
     primaryError = err
     console.error('[phase-2] FAIL:', err)
@@ -290,6 +289,9 @@ if (!primaryError && runtimeSessionId) {
   }
 }
 
+if (resultJson && !primaryError) {
+  console.log(resultJson)
+}
 if (primaryError) process.exitCode = 1
 
 function cgroupPath(sessionId: string, root: string): string {
