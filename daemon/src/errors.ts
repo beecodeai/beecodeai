@@ -72,6 +72,10 @@ export const ErrorCode = {
   AgentPaused: 'AgentPaused',
   MentionQueryNotSupported: 'MentionQueryNotSupported',
 
+  // Pull requests
+  UnsupportedPullRequestPlatform: 'UnsupportedPullRequestPlatform',
+  PullRequestViewFailed: 'PullRequestViewFailed',
+
   // 权限
   PermissionDenied: 'PermissionDenied',
 } as const
@@ -133,6 +137,8 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   InvalidRoleAssignment: 400,
   AgentPaused: 409,
   MentionQueryNotSupported: 400,
+  UnsupportedPullRequestPlatform: 400,
+  PullRequestViewFailed: 500,
   InvalidFileType: 400,
   ConfigInvalid: 400,
   ConfigNotFound: 404,

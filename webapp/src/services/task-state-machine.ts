@@ -5,7 +5,6 @@
  * 状态机从事件重建 Task 状态。
  */
 
-import { resolveTaskAgentRoles } from '@/services/task-agent-roles.js'
 import type {
   AgentsUpdatedEvent,
   StageChangedEvent,
@@ -15,6 +14,7 @@ import type {
   TasksLinkedEvent,
   TaskTriggeredEvent,
 } from '../lib/schemas/task-events'
+import { resolveTaskAgentRoles } from './task-agent-roles.js'
 
 type EventHandler = (event: TaskEvent, task: TaskConfig) => TaskConfig
 

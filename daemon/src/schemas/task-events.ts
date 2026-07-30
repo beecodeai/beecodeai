@@ -5,6 +5,8 @@
  * 事件存储在 task_events 表，实时投影到 tasks 表。
  */
 
+import type { PullRequestLink } from './pull-request'
+
 export type TaskEvent =
   | TaskCreatedEvent
   | AgentsUpdatedEvent
@@ -90,6 +92,8 @@ export interface CommentEvent {
   created_at: number
   // 操作数
   content: string
+  /** Web-only projection from explicit Markdown PR/MR links; never persisted. */
+  pull_request_links?: PullRequestLink[]
 }
 
 export interface TasksLinkedEvent {
@@ -117,6 +121,8 @@ export interface StageChangedEvent {
   new_stage: string | null
   /** 阶段自动评论（合并自 stage auto_comment → comment 事件，避免拆分为两个事件） */
   content?: string
+  /** Web-only projection present when this stage event has comment content. */
+  pull_request_links?: PullRequestLink[]
   /** 自动分配的 agent（合并自 mentioned_agent_ids → agents_updated 事件，避免拆分为两个事件） */
   add_agents?: string[]
 }

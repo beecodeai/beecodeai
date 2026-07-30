@@ -9,6 +9,7 @@ import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
+import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
 import {
   buildAttachmentUrl,
@@ -45,6 +46,8 @@ interface MarkdownContentProps {
   onTextAttachmentClick?: (attachment: MarkdownAttachmentInfo) => void
   onAttachmentClick?: (url: string) => void
   onLinkClick?: (url: string) => void
+  pullRequestLinks?: PullRequestLink[]
+  onPullRequestClick?: (link: PullRequestLink) => void
 }
 
 /** Repair an unfinished fenced block while assistant content is streaming. */
@@ -72,6 +75,8 @@ export const MarkdownContent = memo(function MarkdownContent({
   onTextAttachmentClick,
   onAttachmentClick,
   onLinkClick,
+  pullRequestLinks = [],
+  onPullRequestClick,
 }: MarkdownContentProps) {
   const displayContent = isStreaming ? repairMarkdown(content) : content
 
@@ -148,6 +153,27 @@ export const MarkdownContent = memo(function MarkdownContent({
           >
             {props.children}
           </a>
+        )
+      }
+
+      const pullRequest = pullRequestLinks.find((link) => link.href === href)
+      if (pullRequest) {
+        const marker = pullRequest.platform === 'gitlab' ? '!' : '#'
+        const platform =
+          pullRequest.platform === 'github'
+            ? 'GitHub'
+            : pullRequest.platform === 'gitlab'
+              ? 'GitLab'
+              : pullRequest.platform
+        return (
+          <button
+            type="button"
+            onClick={() => onPullRequestClick?.(pullRequest)}
+            className="not-prose inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-left text-sm font-medium text-foreground hover:bg-muted active:scale-[0.99]"
+          >
+            <span className="truncate">{`${platform} · ${pullRequest.repository_path} ${marker}${pullRequest.number}`}</span>
+            <span aria-hidden="true">›</span>
+          </button>
         )
       }
 

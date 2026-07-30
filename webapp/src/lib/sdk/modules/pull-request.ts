@@ -1,0 +1,15 @@
+import type { PullRequestSnapshot } from '../../schemas/pull-request.js'
+import type { HttpClient } from '../http-transport.js'
+
+/** Explicit URL-only API; the daemon is authoritative for every URL parse. */
+export class PullRequestModule {
+  readonly #http: HttpClient
+
+  constructor(http: HttpClient) {
+    this.#http = http
+  }
+
+  view(params: { url: string }): Promise<PullRequestSnapshot> {
+    return this.#http.post('pull-request/view', params)
+  }
+}

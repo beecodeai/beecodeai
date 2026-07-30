@@ -20,7 +20,7 @@ import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { calculateNextRunAt } from '../services/recurring-rule'
 import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
-import { handleTaskEventSync, listTaskEvents } from './task-event'
+import { handleTaskEventSync, listTaskEventsForWire } from './task-event'
 import { computeInitialNextRunAt } from './task-recurring'
 
 export const handleTaskList: RpcHandler = async (_ctx, rawParams) => {
@@ -112,7 +112,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
  */
 export const handleTaskGetEvents: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('task/getEvents', TaskGetEventsParamsSchema, rawParams)
-  return listTaskEvents(params.task_id, params.after_id)
+  return listTaskEventsForWire(params.task_id, params.after_id)
 }
 
 export const handleTaskUpdate: RpcHandler = async (_ctx, rawParams) => {

@@ -23,7 +23,13 @@ import type { SessionRegistry } from '../session/registry'
 import { broadcastTaskEvent } from './broadcast'
 import { applyEventToTask, type TaskProjectionState } from './task-event-projection'
 
-export { getFirstTaskEventId, listCommentEvents, listTaskEvents } from './task-event-query'
+export {
+  getFirstTaskEventId,
+  listCommentEvents,
+  listCommentEventsForWire,
+  listTaskEvents,
+  listTaskEventsForWire,
+} from './task-event-query'
 
 /**
  * 同步处理 Task 事件：写入事件表 + 投影到 tasks 表 + 双写 push 到各 session
