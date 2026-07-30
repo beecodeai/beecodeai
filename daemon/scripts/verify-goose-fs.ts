@@ -53,6 +53,14 @@ assert(filteredEnv.ANTHROPIC_AUTH_TOKEN, 'ANTHROPIC_AUTH_TOKEN required')
 
 const uniqueWord = `ORCHID-${randomUUID().slice(0, 8)}`
 const testFileName = `test-${randomUUID().slice(0, 8)}.txt`
+// Set up ACP handler log for capturing readTextFile/writeTextFile invocations
+const acpHandlerLogPath = join(
+  process.cwd(),
+  'tmp',
+  `goose-fs-acp-log-${randomUUID().slice(0, 8)}.jsonl`,
+)
+process.env.BEECODEAI_ACP_HANDLER_LOG = acpHandlerLogPath
+
 const tempRoot = mkdtempSync(join(process.cwd(), 'tmp', 'goose-fs-'))
 const workdir = join(tempRoot, 'workdir')
 mkdirSync(workdir, { recursive: true })
@@ -181,6 +189,28 @@ try {
     `Model did not recall uniqueWord "${uniqueWord}" in turn-2 (fs read not proven)`,
   )
 
+  // Verify ACP readTextFile/writeTextFile handler invocations
+  let writeTextFileInvoked = false
+  let readTextFileInvoked = false
+  if (existsSync(acpHandlerLogPath)) {
+    const logContent = readFileSync(acpHandlerLogPath, 'utf8')
+    for (const line of logContent.split('\n')) {
+      if (!line.trim()) continue
+      try {
+        const entry = JSON.parse(line)
+        if (entry.handler === 'writeTextFile') writeTextFileInvoked = true
+        if (entry.handler === 'readTextFile') readTextFileInvoked = true
+      } catch {
+        /* skip malformed lines */
+      }
+    }
+  }
+  assert(writeTextFileInvoked, 'ACP writeTextFile handler was not invoked')
+  assert(readTextFileInvoked, 'ACP readTextFile handler was not invoked')
+  console.log(
+    `[fs] ACP handlers: writeTextFile=${writeTextFileInvoked}, readTextFile=${readTextFileInvoked}`,
+  )
+
   // Assert
   assert(fileExists, `File ${testFileName} was not written by model`)
   assert(
@@ -218,11 +248,16 @@ try {
     try {
       await registry.close(sessionId)
     } catch (e) {
-      console.error('[cleanup] registry.close error:', e)
+      primaryError = primaryError ?? e
     }
   }
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
   rmSync(tempRoot, { recursive: true, force: true })
+  try {
+    rmSync(acpHandlerLogPath, { force: true })
+  } catch {
+    /* */
+  }
 }
 
 if (resultJson && !primaryError) {

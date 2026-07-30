@@ -297,7 +297,7 @@ try {
     try {
       await registry.close(sessionId)
     } catch (e) {
-      console.error('[cleanup] registry.close error:', e)
+      primaryError = primaryError ?? e
     }
   }
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))

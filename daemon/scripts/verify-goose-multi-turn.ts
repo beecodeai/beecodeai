@@ -209,7 +209,7 @@ try {
   console.error('[multi-turn] FAIL:', err)
 } finally {
   guard.unregisterScope(sessionId)
-  if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
+  if (registry.get(sessionId)) { try { await registry.close(sessionId) } catch (e) { console.error("[cleanup] registry.close error:", e) } }
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
   rmSync(tempRoot, { recursive: true, force: true })
 }

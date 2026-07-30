@@ -7,6 +7,7 @@
 
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve } from 'node:path'
 import { Readable, Writable } from 'node:stream'
@@ -126,6 +127,21 @@ export interface GooseConnection {
  * spawn goose acp 子进程 → ndJsonStream → ClientSideConnection →
  * 注册 client handlers（permission/fs/sessionUpdate）→ initialize
  */
+
+// Test-only: log ACP handler invocations to a file when BEECODEAI_ACP_HANDLER_LOG is set.
+// Does not change production behavior — only writes to the log file in test environments.
+const _acpHandlerLogPath = process.env.BEECODEAI_ACP_HANDLER_LOG
+function _logAcpHandler(name: string, params: unknown): void {
+  if (!_acpHandlerLogPath) return
+  try {
+    appendFileSync(
+      _acpHandlerLogPath,
+      JSON.stringify({ handler: name, params, ts: Date.now() }) + '\n',
+    )
+  } catch {
+    /* best-effort, never affects production */
+  }
+}
 export async function createGooseConnection(
   config: GooseConfig,
   workdir: string,
@@ -214,9 +230,11 @@ export async function createGooseConnection(
               }
         },
         writeTextFile(params) {
+          _logAcpHandler('writeTextFile', params)
           return handleWriteTextFile(params, workdir)
         },
         readTextFile(params) {
+          _logAcpHandler('readTextFile', params)
           return handleReadTextFile(params, workdir)
         },
         createTerminal(params) {
