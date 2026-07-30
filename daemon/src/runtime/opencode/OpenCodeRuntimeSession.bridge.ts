@@ -186,6 +186,8 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                     if (rm.type === 'text' || rm.type === 'thinking') pendingParts.delete(partId)
                     yield wo(e, toSDKMessage(rm))
                   }
+                } else {
+                  yield { raw: e, normalized: [], rawContentType: 'durable_event' }
                 }
                 break
               }
@@ -254,6 +256,9 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 break
               }
               case 'session.status':
+                yield { raw: e, normalized: [], rawContentType: 'durable_event' }
+                break
+              default:
                 yield { raw: e, normalized: [], rawContentType: 'durable_event' }
                 break
             }

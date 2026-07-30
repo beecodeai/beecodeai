@@ -7,10 +7,18 @@
  * 输入通过 prompt() push（V1 新版 API），不再通过构造参数传递。
  */
 
-import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OpenCodeRuntimeSession } from '../../src/runtime/opencode/OpenCodeRuntimeSession.bridge'
+import { WorkerSession } from '../../src/runtime/worker/worker-session'
 import type { AgentContext } from '../../src/services/system-prompt'
 import { buildSystemPrompt } from '../../src/services/system-prompt'
+import {
+  SessionMessageReader,
+  SessionMessageWriter,
+} from '../../src/session/message-store/sqlite-store'
 
 /** 最小化 mock：使 messages() 走完一轮即结束 */
 function mockClient(opts?: {
@@ -580,5 +588,79 @@ describe('OpenCodeRuntimeSession legacy bridge — managed server lifecycle', ()
     await interrupt
 
     expect(internal._currentStream).toBe(replacementStream)
+  })
+})
+
+describe('OpenCodeRuntimeSession legacy bridge — unknown raw durability', () => {
+  const tempDirs: string[] = []
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('persists unknown typed and malformed known V1 events without extra turn terminals', async () => {
+    const unknownEvent = {
+      type: 'mimo.future.event',
+      properties: { sessionID: 'ses_test', payload: { future: true } },
+    }
+    const malformedKnownEvent = {
+      type: 'message.part.updated',
+      properties: { sessionID: 'ses_test', unexpected: { preserved: true } },
+    }
+    const { client } = mockClient({
+      streamEvents: [
+        unknownEvent,
+        malformedKnownEvent,
+        { type: 'session.idle', properties: { sessionID: 'ses_test' } },
+      ],
+    })
+    const runtime = new OpenCodeRuntimeSession({
+      sessionId: 's_unknown_raw',
+      opencodeSessionId: 'ses_test',
+      client: client as never,
+    })
+    const dir = mkdtempSync(join(tmpdir(), 'mimo-unknown-raw-'))
+    tempDirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    const notifyCommitted = vi.fn().mockResolvedValue(undefined)
+    const worker = new WorkerSession({
+      session: runtime,
+      runtimeType: 'mimocode',
+      writer: new SessionMessageWriter('s_unknown_raw', storePath),
+      notifyCommitted,
+    })
+    worker.startOutputConsumer()
+
+    await worker.input({ text: 'exercise unknown raw preservation' })
+    await vi.waitFor(() => expect(notifyCommitted).toHaveBeenCalledTimes(5))
+    await worker.close()
+
+    const reader = new SessionMessageReader('s_unknown_raw', storePath)
+    const messages = reader.listAfter(0, reader.maxSeq())
+    reader.close()
+    const durableEvents = messages.filter(
+      (message) => message.kind === 'raw' && message.contentType === 'durable_event',
+    )
+    expect(durableEvents.map((message) => message.content)).toEqual([
+      unknownEvent,
+      malformedKnownEvent,
+      { type: 'session.idle', properties: { sessionID: 'ses_test' } },
+    ])
+    expect(
+      messages.filter(
+        (message) =>
+          message.kind === 'normalized' &&
+          message.contentType === 'sdk_message' &&
+          (message.content as { type?: unknown }).type === 'result',
+      ),
+    ).toHaveLength(1)
+    expect(
+      messages.filter(
+        (message) =>
+          message.kind === 'raw' &&
+          message.contentType === 'control_fact' &&
+          (message.content as { type?: unknown }).type === 'turn-ended',
+      ),
+    ).toHaveLength(1)
   })
 })
