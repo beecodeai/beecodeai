@@ -356,4 +356,32 @@ describe('WorkerSession', () => {
     await expect(closing).rejects.toBe(cleanupError)
     expect(writer.close).toHaveBeenCalledOnce()
   })
+
+  it('closes the writer when both closed and failure terminal persistence fail', async () => {
+    const diskError = new Error('terminal disk write failed')
+    const writer = {
+      append: vi.fn(() => {
+        throw diskError
+      }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: {
+        runtimeSessionId: 'mimo-1',
+        close: vi.fn().mockResolvedValue(undefined),
+      } as never,
+      runtimeType: 'mimocode',
+      writer: writer as never,
+      notifyCommitted: vi.fn(),
+    })
+
+    await expect(worker.close()).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof AggregateError &&
+        error.errors.length === 2 &&
+        error.errors.every((item) => item === diskError),
+    )
+    expect(writer.append).toHaveBeenCalledTimes(2)
+    expect(writer.close).toHaveBeenCalledOnce()
+  })
 })

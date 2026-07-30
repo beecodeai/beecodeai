@@ -161,9 +161,14 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       }
       EmptyWorkerControlSchema.parse(await readJson(request))
       closeStarted = true
-      const result = await active.session.close()
-      sendJson(response, 200, result)
-      setImmediate(() => server.close())
+      try {
+        const result = await active.session.close()
+        sendJson(response, 200, result)
+      } catch (error) {
+        sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+      } finally {
+        setImmediate(() => server.close())
+      }
       return
     }
     sendJson(response, 404, { error: `unknown worker path: ${path}` })
