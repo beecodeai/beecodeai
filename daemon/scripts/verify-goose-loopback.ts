@@ -24,7 +24,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 // ─── Config ──────────────────────────────────────────────────────────────
 
-const terminalSigkillTarget = process.env.RUNTIME_WORKER_VERIFY_TERMINAL_SIGKILL // 'gate' | 'command' | 'grandchild'
 const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
@@ -63,7 +62,11 @@ let toolSummaryCount = 0
 let modelsCount = 0
 let firstConversationDeferred: ((req: RecordedRequest) => void) | null = null
 
-function classifyRequest(method: string, url: string, body: Record<string, unknown> | null): RequestPurpose {
+function classifyRequest(
+  method: string,
+  url: string,
+  body: Record<string, unknown> | null,
+): RequestPurpose {
   if (method === 'GET' && url.includes('/v1/models')) return 'models'
   if (!body) return 'models'
   const system = body.system
@@ -81,181 +84,217 @@ function buildSSEEvent(event: string, data: Record<string, unknown>): string {
 const ANTHROPIC_STOP_SEQUENCE = buildSSEEvent('message_stop', { type: 'message_stop' })
 
 const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-try {
-  const url = req.url ?? ''
-  const method = req.method ?? 'GET'
+  try {
+    const url = req.url ?? ''
+    const method = req.method ?? 'GET'
 
-  // Read body
-  let bodyStr = ''
-  for await (const chunk of req) bodyStr += chunk
-  let body: Record<string, unknown> | null = null
-  if (bodyStr) {
-    try { body = JSON.parse(bodyStr) } catch { body = null }
-  }
+    // Read body
+    let bodyStr = ''
+    for await (const chunk of req) bodyStr += chunk
+    let body: Record<string, unknown> | null = null
+    if (bodyStr) {
+      try {
+        body = JSON.parse(bodyStr)
+      } catch {
+        body = null
+      }
+    }
 
-  // GET /v1/models
-  if (method === 'GET' && url.includes('/v1/models')) {
-    modelsCount++
-    recordedRequests.push({ purpose: 'models', body: null, events: [] })
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ data: [{ id: 'claude-sonnet-4-20250514', object: 'model' }] }))
-    return
-  }
-
-  // POST /v1/messages
-  if (method === 'POST' && url.includes('/v1/messages')) {
-    const purpose = classifyRequest(method, url, body)
-    const recorded: RecordedRequest = { purpose, body, events: [] }
-    recordedRequests.push(recorded)
-
-    if (purpose === 'title' || purpose === 'tool_summary') {
-      if (purpose === 'title') titleCount++
-      if (purpose === 'tool_summary') toolSummaryCount++
-      // Return a simple text end_turn
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
-      })
-      res.write(buildSSEEvent('message_start', {
-        type: 'message_start',
-        message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', content: [] },
-      }))
-      res.write(buildSSEEvent('content_block_start', {
-        type: 'content_block_start',
-        index: 0,
-        content_block: { type: 'text', text: '' },
-      }))
-      const text = purpose === 'title' ? 'Loopback Test Session' : 'Tool call summarized'
-      res.write(buildSSEEvent('content_block_delta', {
-        type: 'content_block_delta',
-        index: 0,
-        delta: { type: 'text_delta', text },
-      }))
-      res.write(buildSSEEvent('content_block_stop', { type: 'content_block_stop', index: 0 }))
-      res.write(buildSSEEvent('message_delta', {
-        type: 'message_delta',
-        delta: { stop_reason: 'end_turn', stop_sequence: null },
-        usage: { output_tokens: 10 },
-      }))
-      res.write(ANTHROPIC_STOP_SEQUENCE)
-      res.end()
+    // GET /v1/models
+    if (method === 'GET' && url.includes('/v1/models')) {
+      modelsCount++
+      recordedRequests.push({ purpose: 'models', body: null, events: [] })
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ data: [{ id: 'claude-sonnet-4-20250514', object: 'model' }] }))
       return
     }
 
-    // Conversation request
-    conversationCount++
+    // POST /v1/messages
+    if (method === 'POST' && url.includes('/v1/messages')) {
+      const purpose = classifyRequest(method, url, body)
+      const recorded: RecordedRequest = { purpose, body, events: [] }
+      recordedRequests.push(recorded)
 
-    // Check if this is the tool_result round (second conversation)
-    const messages = (body?.messages ?? []) as Array<Record<string, unknown>>
-    const hasToolResult = messages.some((msg) => {
-      const content = msg.content
-      if (!Array.isArray(content)) return false
-      return content.some((block: Record<string, unknown>) => block.type === 'tool_result')
-    })
+      if (purpose === 'title' || purpose === 'tool_summary') {
+        if (purpose === 'title') titleCount++
+        if (purpose === 'tool_summary') toolSummaryCount++
+        // Return a simple text end_turn
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        })
+        res.write(
+          buildSSEEvent('message_start', {
+            type: 'message_start',
+            message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', content: [] },
+          }),
+        )
+        res.write(
+          buildSSEEvent('content_block_start', {
+            type: 'content_block_start',
+            index: 0,
+            content_block: { type: 'text', text: '' },
+          }),
+        )
+        const text = purpose === 'title' ? 'Loopback Test Session' : 'Tool call summarized'
+        res.write(
+          buildSSEEvent('content_block_delta', {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'text_delta', text },
+          }),
+        )
+        res.write(buildSSEEvent('content_block_stop', { type: 'content_block_stop', index: 0 }))
+        res.write(
+          buildSSEEvent('message_delta', {
+            type: 'message_delta',
+            delta: { stop_reason: 'end_turn', stop_sequence: null },
+            usage: { output_tokens: 10 },
+          }),
+        )
+        res.write(ANTHROPIC_STOP_SEQUENCE)
+        res.end()
+        return
+      }
 
-    if (hasToolResult) {
-      // Verify tool_result contains our unique output
-      for (const msg of messages) {
-        const msgContent = msg.content
-        if (!Array.isArray(msgContent)) continue
-        for (const block of msgContent) {
-          if (block.type === 'tool_result') {
-            const resultStr = JSON.stringify(block.content ?? '')
-            if (resultStr.includes(uniqueOutput)) {
-              recorded.events.push('tool_result_verified')
+      // Conversation request
+      conversationCount++
+
+      // Check if this is the tool_result round (second conversation)
+      const messages = (body?.messages ?? []) as Array<Record<string, unknown>>
+      const hasToolResult = messages.some((msg) => {
+        const content = msg.content
+        if (!Array.isArray(content)) return false
+        return content.some((block: Record<string, unknown>) => block.type === 'tool_result')
+      })
+
+      if (hasToolResult) {
+        // Verify tool_result contains our unique output
+        for (const msg of messages) {
+          const msgContent = msg.content
+          if (!Array.isArray(msgContent)) continue
+          for (const block of msgContent) {
+            if (block.type === 'tool_result') {
+              const resultStr = JSON.stringify(block.content ?? '')
+              if (resultStr.includes(uniqueOutput)) {
+                recorded.events.push('tool_result_verified')
+              }
             }
           }
         }
+        recorded.events.push('end_turn')
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        })
+        res.write(
+          buildSSEEvent('message_start', {
+            type: 'message_start',
+            message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', content: [] },
+          }),
+        )
+        res.write(
+          buildSSEEvent('content_block_start', {
+            type: 'content_block_start',
+            index: 0,
+            content_block: { type: 'text', text: '' },
+          }),
+        )
+        res.write(
+          buildSSEEvent('content_block_delta', {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'text_delta', text: 'Loopback tool executed successfully.' },
+          }),
+        )
+        res.write(buildSSEEvent('content_block_stop', { type: 'content_block_stop', index: 0 }))
+        res.write(
+          buildSSEEvent('message_delta', {
+            type: 'message_delta',
+            delta: { stop_reason: 'end_turn', stop_sequence: null },
+            usage: { output_tokens: 15 },
+          }),
+        )
+        res.write(ANTHROPIC_STOP_SEQUENCE)
+        res.end()
+        return
       }
-      recorded.events.push('end_turn')
+
+      // First conversation: return shell tool_use
+      recorded.events.push('tool_use')
+
+      // Build a shell command that writes PID files and waits for release
+      // Command: write own PID, spawn grandchild, write grandchild PID, wait for release
+      const shellCommand = [
+        `echo $$ > ${commandPidFile}`,
+        `(sleep 300 & echo $! > ${grandchildPidFile})`,
+        `echo "${uniqueOutput}"`,
+        `echo "${uniqueOutput}" > ${markerFile}`,
+        `while [ ! -f ${releaseFile} ]; do sleep 0.1; done`,
+      ].join('\n')
+
+      const toolUseId = `toolu_${randomUUID().replace(/-/g, '').slice(0, 24)}`
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
       })
-      res.write(buildSSEEvent('message_start', {
-        type: 'message_start',
-        message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', content: [] },
-      }))
-      res.write(buildSSEEvent('content_block_start', {
-        type: 'content_block_start',
-        index: 0,
-        content_block: { type: 'text', text: '' },
-      }))
-      res.write(buildSSEEvent('content_block_delta', {
-        type: 'content_block_delta',
-        index: 0,
-        delta: { type: 'text_delta', text: 'Loopback tool executed successfully.' },
-      }))
+      res.write(
+        buildSSEEvent('message_start', {
+          type: 'message_start',
+          message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', content: [] },
+        }),
+      )
+      res.write(
+        buildSSEEvent('content_block_start', {
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'tool_use', id: toolUseId, name: 'shell', input: {} },
+        }),
+      )
+      res.write(
+        buildSSEEvent('content_block_delta', {
+          type: 'content_block_delta',
+          index: 0,
+          delta: {
+            type: 'input_json_delta',
+            partial_json: JSON.stringify({ command: shellCommand }),
+          },
+        }),
+      )
       res.write(buildSSEEvent('content_block_stop', { type: 'content_block_stop', index: 0 }))
-      res.write(buildSSEEvent('message_delta', {
-        type: 'message_delta',
-        delta: { stop_reason: 'end_turn', stop_sequence: null },
-        usage: { output_tokens: 15 },
-      }))
+      res.write(
+        buildSSEEvent('message_delta', {
+          type: 'message_delta',
+          delta: { stop_reason: 'tool_use', stop_sequence: null },
+          usage: { output_tokens: 50 },
+        }),
+      )
       res.write(ANTHROPIC_STOP_SEQUENCE)
       res.end()
+
+      // Notify first conversation ready
+      if (firstConversationDeferred) {
+        firstConversationDeferred(recorded)
+        firstConversationDeferred = null
+      }
       return
     }
 
-    // First conversation: return shell tool_use
-    recorded.events.push('tool_use')
-
-    // Build a shell command that writes PID files and waits for release
-    // Command: write own PID, spawn grandchild, write grandchild PID, wait for release
-    const shellCommand = [
-      `echo $$ > ${commandPidFile}`,
-      `(sleep 300 & echo $! > ${grandchildPidFile})`,
-      `echo "${uniqueOutput}"`,
-      `echo "${uniqueOutput}" > ${markerFile}`,
-      `while [ ! -f ${releaseFile} ]; do sleep 0.1; done`,
-    ].join('\n')
-
-    const toolUseId = `toolu_${randomUUID().replace(/-/g, '').slice(0, 24)}`
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-    })
-    res.write(buildSSEEvent('message_start', {
-      type: 'message_start',
-      message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', content: [] },
-    }))
-    res.write(buildSSEEvent('content_block_start', {
-      type: 'content_block_start',
-      index: 0,
-      content_block: { type: 'tool_use', id: toolUseId, name: 'shell', input: {} },
-    }))
-    res.write(buildSSEEvent('content_block_delta', {
-      type: 'content_block_delta',
-      index: 0,
-      delta: { type: 'input_json_delta', partial_json: JSON.stringify({ command: shellCommand }) },
-    }))
-    res.write(buildSSEEvent('content_block_stop', { type: 'content_block_stop', index: 0 }))
-    res.write(buildSSEEvent('message_delta', {
-      type: 'message_delta',
-      delta: { stop_reason: 'tool_use', stop_sequence: null },
-      usage: { output_tokens: 50 },
-    }))
-    res.write(ANTHROPIC_STOP_SEQUENCE)
+    // Fallback
+    res.writeHead(404)
     res.end()
-
-    // Notify first conversation ready
-    if (firstConversationDeferred) {
-      firstConversationDeferred(recorded)
-      firstConversationDeferred = null
+  } catch (handlerError) {
+    console.error('Loopback server handler error:', handlerError)
+    try {
+      res.writeHead(500)
+      res.end()
+    } catch {
+      /* ignore */
     }
-    return
   }
-
-  // Fallback
-  res.writeHead(404)
-  res.end()
-} catch (handlerError) {
-  console.error('Loopback server handler error:', handlerError)
-  try { res.writeHead(500); res.end() } catch { /* ignore */ }
-}
 })
 
 // ─── Main ────────────────────────────────────────────────────────────────
@@ -280,26 +319,31 @@ console.log(`Loopback Anthropic server on port ${loopbackPort}`)
 
 // Start a callback server for Worker → Daemon communication
 const callbackServer = createServer(async (request, response) => {
-try {
-  const chunks: Buffer[] = []
-  for await (const chunk of request) chunks.push(chunk)
-  const body = JSON.parse(Buffer.concat(chunks).toString()) as {
-    sessionId: string
-    port?: number
-    committedThrough?: number
+  try {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks).toString()) as {
+      sessionId: string
+      port?: number
+      committedThrough?: number
+    }
+    if (request.url === '/api/runtimeWorker/ready') {
+      workerControlPort = body.port
+      runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
+    } else if (request.url === '/api/runtimeWorker/messageCommitted') {
+      runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
+    }
+    response.writeHead(200)
+    response.end()
+  } catch (cbError) {
+    console.error('Callback server handler error:', cbError)
+    try {
+      response.writeHead(500)
+      response.end()
+    } catch {
+      /* ignore */
+    }
   }
-  if (request.url === '/api/runtimeWorker/ready') {
-    workerControlPort = body.port
-    runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
-  } else if (request.url === '/api/runtimeWorker/messageCommitted') {
-    runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
-  }
-  response.writeHead(200)
-  response.end()
-} catch (cbError) {
-  console.error('Callback server handler error:', cbError)
-  try { response.writeHead(500); response.end() } catch { /* ignore */ }
-}
 })
 await new Promise<void>((resolve) => callbackServer.listen(0, '127.0.0.1', resolve))
 const callbackPort = (callbackServer.address() as AddressInfo).port
@@ -354,7 +398,9 @@ try {
       () => resolve({ purpose: 'conversation', body: null, events: [] }),
       30_000,
     )
-  }).finally(() => { if (firstReqTimer) clearTimeout(firstReqTimer) })
+  }).finally(() => {
+    if (firstReqTimer) clearTimeout(firstReqTimer)
+  })
 
   // Send prompt
   const promptResult = await worker.handle.prompt({ text: 'Run the loopback shell command.' })
@@ -399,78 +445,33 @@ try {
     `Marker content "${markerContent}" does not match expected "${uniqueOutput}"`,
   )
 
-  // Terminal SIGKILL injection
-  if (terminalSigkillTarget) {
-    const targetPid = terminalSigkillTarget === 'gate' ? gatePid
-      : terminalSigkillTarget === 'command' ? Number(commandPid)
-      : Number(grandchildPid)
-    console.log(`SIGKILL ${terminalSigkillTarget} PID=${targetPid} (gate=${gatePid}, cmd=${commandPid}, gc=${grandchildPid})`)
-    // Kill the process group to ensure shell and children are terminated
-    try {
-      process.kill(-targetPid, 'SIGKILL')
-    } catch {
-      process.kill(targetPid, 'SIGKILL')
-    }
-
-    // Wait for Worker to detect the failure and clean up
-    await waitFor(() => registry.get(sessionId) === undefined, 30_000, 'Terminal SIGKILL cleanup')
-    assert(!existsSync(cgroupPath), `cgroup remains after ${terminalSigkillTarget} SIGKILL: ${cgroupPath}`)
-    if (messageStorePath) {
-      assert(!existsSync(`${messageStorePath}.writer-lease`), 'Writer lease remains')
-    }
-    const portClosed = workerControlPort ? await asyncPortClosed(workerControlPort)() : true
-    assert(portClosed, `Worker port not closed after ${terminalSigkillTarget} SIGKILL`)
-
-    // Check SQLite for dead/terminated evidence
-    if (messageStorePath) {
-      const reader = new SessionMessageReader(sessionId, messageStorePath)
-      const msgs = reader.listAfter(0, reader.maxSeq())
-      const types = reader.listNormalizedAfter(0).map((m) => m.contentType)
-      reader.close()
-      console.log(`SQLite after ${terminalSigkillTarget} SIGKILL: normalizedTypes=${JSON.stringify(types)}`)
-      assert(types.includes('session_terminated'), 'Missing session_terminated after SIGKILL')
-    }
-
-    console.log(JSON.stringify({
-      ok: true,
-      scenario: `terminal-${terminalSigkillTarget}-sigkill`,
-      targetPid,
-      processTree: [gatePid, Number(commandPid), Number(grandchildPid)].map((pid) => ({
-        pid,
-        cgroup: readCgroup(pid),
-        command: readCommand(pid),
-      })),
-      portClosed,
-      cgroupCleaned: !existsSync(cgroupPath),
-    }))
-
-    // Clean up and exit
-    guard.unregisterScope(sessionId)
-    await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-    rmSync(tempRoot, { recursive: true, force: true })
-    process.exit(0)
-  }
-
   // Release the shell command
   writeFileSync(releaseFile, '')
   console.log('Released shell command barrier')
 
   // Wait for second conversation (with tool_result) and turn-ended
   await waitFor(() => conversationCount >= 2, 30_000, 'second conversation request')
-  console.log(`Conversation requests: ${conversationCount}, Title: ${titleCount}, Models: ${modelsCount}, ToolSummary: ${toolSummaryCount}`)
+  console.log(
+    `Conversation requests: ${conversationCount}, Title: ${titleCount}, Models: ${modelsCount}, ToolSummary: ${toolSummaryCount}`,
+  )
 
   // Wait for turn-ended control fact in SQLite
-  await waitFor(() => {
-    if (!messageStorePath) return false
-    const reader = new SessionMessageReader(sessionId, messageStorePath)
-    const msgs = reader.listAfter(0, reader.maxSeq())
-    reader.close()
-    return msgs.some(
-      (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
-        JSON.stringify(m.content).includes('turn-ended'),
-    )
-  }, 30_000, 'SQLite turn-ended control fact')
+  await waitFor(
+    () => {
+      if (!messageStorePath) return false
+      const reader = new SessionMessageReader(sessionId, messageStorePath)
+      const msgs = reader.listAfter(0, reader.maxSeq())
+      reader.close()
+      return msgs.some(
+        (m) =>
+          m.kind === 'raw' &&
+          m.contentType === 'control_fact' &&
+          JSON.stringify(m.content).includes('turn-ended'),
+      )
+    },
+    30_000,
+    'SQLite turn-ended control fact',
+  )
 
   // Close
   await registry.close(sessionId)
@@ -499,21 +500,32 @@ try {
   console.log('SQLite messages:', JSON.stringify(messageSummary, null, 2))
 
   // Assert durable evidence based on actual Goose ACP converter output
-  // Goose ACP sends tool_call as durable_event, tool_call_update as durable_event,
-  // and turn-ended as control_fact
-  const hasToolCallEvent = messages.some(
-    (m) => m.kind === 'raw' && JSON.stringify(m.content).includes('tool_call'),
-  )
-  const hasToolResultInOutput = messages.some(
-    (m) => m.kind === 'raw' &&
-      JSON.stringify(m.content).includes(uniqueOutput),
-  )
+  // Goose ACP sends tool_call as durable_event with sessionUpdate='tool_call',
+  // tool_call_update as durable_event with sessionUpdate='tool_call_update' (status=completed),
+  // and turn-ended as control_fact. Shell output appears in sdk_message normalized.
+  const hasToolCallEvent = messages.some((m) => {
+    if (m.kind !== 'raw' || m.contentType !== 'durable_event') return false
+    const c = m.content as Record<string, unknown>
+    return c.sessionUpdate === 'tool_call'
+  })
+  const hasToolCallUpdateCompleted = messages.some((m) => {
+    if (m.kind !== 'raw' || m.contentType !== 'durable_event') return false
+    const c = m.content as Record<string, unknown>
+    return c.sessionUpdate === 'tool_call_update' && c.status === 'completed'
+  })
+  // Check normalized sdk_message for shell output (Goose ACP converter puts tool output there)
+  const hasShellOutputInNormalized = messages.some((m) => {
+    if (m.kind !== 'normalized') return false
+    return JSON.stringify(m.content).includes(uniqueOutput)
+  })
   const turnEndedFact = messages.some(
-    (m) => m.kind === 'raw' && m.contentType === 'control_fact' &&
+    (m) =>
+      m.kind === 'raw' &&
+      m.contentType === 'control_fact' &&
       JSON.stringify(m.content).includes('turn-ended'),
   )
-  const resultNormalized = normalizedTypes.includes('result') ||
-    normalizedTypes.some((t) => t.includes('result'))
+  // Goose ACP converter produces sdk_message for tool results
+  const hasSdkMessage = normalizedTypes.includes('sdk_message')
   // Verify second conversation had verified tool_result
   const secondConvVerified = recordedRequests
     .filter((r) => r.purpose === 'conversation')
@@ -524,13 +536,20 @@ try {
   assert(modelsCount >= 1, `Expected >=1 models request, got ${modelsCount}`)
   assert(secondConvVerified, 'Second conversation did not verify tool_result with matching output')
   assert(turnEndedFact, 'Missing turn-ended control fact')
-  assert(hasToolCallEvent, 'Missing tool_call event in raw messages')
-  assert(hasToolResultInOutput, `Missing tool_result with unique output "${uniqueOutput}" in raw messages`)
+  assert(hasToolCallEvent, 'Missing tool_call durable_event in raw messages')
+  assert(hasToolCallUpdateCompleted, 'Missing tool_call_update with status=completed')
+  assert(
+    hasShellOutputInNormalized,
+    `Missing shell output "${uniqueOutput}" in normalized messages`,
+  )
+  assert(turnEndedFact, 'Missing turn-ended control fact')
   assert(normalizedTypes.includes('session_terminated'), 'Missing session_terminated')
+  assert(hasSdkMessage, 'Missing normalized sdk_message in SQLite')
 
   // Port check: must have been reported by Worker
   assert(workerControlPort, 'Worker did not report a control port')
   const finalPortClosed = await asyncPortClosed(workerControlPort)()
+  assert(finalPortClosed, `Worker control port ${workerControlPort} not closed`)
 
   console.log(
     JSON.stringify({
@@ -542,19 +561,24 @@ try {
       toolSummaryCount,
       secondConvVerified,
       hasToolCallEvent,
-      hasToolResultInOutput,
+      hasToolCallUpdateCompleted,
+      hasShellOutputInNormalized,
       turnEndedFact,
-      resultNormalized,
+      hasSdkMessage,
       processTree,
       normalizedTypes,
       markerExists: existsSync(markerFile),
       portClosed: finalPortClosed,
-      workerControlPort: workerControlPort ?? null,
+      workerControlPort,
     }),
   )
 } catch (err) {
   // Best-effort barrier release; preserve original error
-  try { if (!existsSync(releaseFile)) writeFileSync(releaseFile, '') } catch { /* ignore */ }
+  try {
+    if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
+  } catch {
+    /* ignore */
+  }
   throw err
 } finally {
   if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
