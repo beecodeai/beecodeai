@@ -97,7 +97,7 @@ import {
 } from '../src/db/sessions'
 import { broadcastSessionUpdated } from '../src/handlers/broadcast'
 import { handleTaskEvent } from '../src/handlers/task-event'
-import { resetRuntimeManager } from '../src/runtime/manager'
+import { getRuntimeManager, resetRuntimeManager } from '../src/runtime/manager'
 import { AgentServer } from '../src/server'
 import { getRegistry, resetRegistry } from '../src/session/registry-instance'
 
@@ -141,6 +141,15 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
 
     await server.stop()
+  })
+
+  it('registers mimocode as managed metadata without a daemon-local runtime implementation', () => {
+    resetRuntimeManager()
+
+    new AgentServer({ port: 19626 })
+
+    expect(getRuntimeManager().listRegistered()).toContain('mimocode')
+    expect(getRuntimeManager().getRuntime('mimocode')).toBeUndefined()
   })
 
   it('delegates when unfinished sessions exist', async () => {

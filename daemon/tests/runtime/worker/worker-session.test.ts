@@ -302,4 +302,86 @@ describe('WorkerSession', () => {
     expect(writer.append).toHaveBeenCalledOnce()
     expect(writer.close).toHaveBeenCalledOnce()
   })
+
+  it('drains the output consumer before closing the writer when runtime close fails', async () => {
+    let releaseOutput!: () => void
+    let releaseNotify!: () => void
+    const outputReady = new Promise<void>((resolve) => {
+      releaseOutput = resolve
+    })
+    const notifyBlocked = new Promise<void>((resolve) => {
+      releaseNotify = resolve
+    })
+    async function* messages() {
+      await outputReady
+      yield { raw: { type: 'late' }, rawContentType: 'durable_event' as const, normalized: [] }
+    }
+    const cleanupError = new Error('mimo server close failed')
+    const writer = {
+      append: vi.fn().mockReturnValue({ committedThrough: 1 }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: {
+        runtimeSessionId: 'mimo-1',
+        messages,
+        close: vi.fn(async () => {
+          releaseOutput()
+          await Promise.resolve()
+          throw cleanupError
+        }),
+      } as never,
+      runtimeType: 'mimocode',
+      writer: writer as never,
+      notifyCommitted: vi.fn(() => notifyBlocked),
+    })
+    worker.startOutputConsumer()
+
+    const closing = worker.close()
+    const closeOutcome = closing.then(
+      () => 'resolved' as const,
+      () => 'rejected' as const,
+    )
+    await vi.waitFor(() => expect(writer.append).toHaveBeenCalledOnce())
+
+    await expect(
+      Promise.race([
+        closeOutcome,
+        new Promise<'pending'>((resolve) => setImmediate(() => resolve('pending'))),
+      ]),
+    ).resolves.toBe('pending')
+    expect(writer.close).not.toHaveBeenCalled()
+
+    releaseNotify()
+    await expect(closing).rejects.toBe(cleanupError)
+    expect(writer.close).toHaveBeenCalledOnce()
+  })
+
+  it('closes the writer when both closed and failure terminal persistence fail', async () => {
+    const diskError = new Error('terminal disk write failed')
+    const writer = {
+      append: vi.fn(() => {
+        throw diskError
+      }),
+      close: vi.fn(),
+    }
+    const worker = new WorkerSession({
+      session: {
+        runtimeSessionId: 'mimo-1',
+        close: vi.fn().mockResolvedValue(undefined),
+      } as never,
+      runtimeType: 'mimocode',
+      writer: writer as never,
+      notifyCommitted: vi.fn(),
+    })
+
+    await expect(worker.close()).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof AggregateError &&
+        error.errors.length === 2 &&
+        error.errors.every((item) => item === diskError),
+    )
+    expect(writer.append).toHaveBeenCalledTimes(2)
+    expect(writer.close).toHaveBeenCalledOnce()
+  })
 })

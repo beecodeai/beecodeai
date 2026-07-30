@@ -8,7 +8,9 @@ import { and, asc, eq, gt, isNotNull, min, or } from 'drizzle-orm'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { taskEvents, tasks } from '../db/schema'
+import type { PullRequestLink } from '../schemas/pull-request'
 import type { TaskEvent } from '../schemas/task-events'
+import { enrichTaskEventsForWire } from '../services/pull-request-link-enrichment'
 
 /**
  * 获取 Task 的事件列表
@@ -36,6 +38,14 @@ export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
   return events
     .filter((row) => row.type !== 'title_changed') // 历史 title_changed 不再展示
     .map((row) => toTaskEventResponse(row, repoId))
+}
+
+/** Mobile wire projection. Keeps storage/session callers on raw TaskEvents. */
+export async function listTaskEventsForWire(
+  taskId: string,
+  afterId?: number,
+): Promise<TaskEvent[]> {
+  return enrichTaskEventsForWire(listTaskEvents(taskId, afterId))
 }
 
 /**
@@ -83,11 +93,52 @@ export function listCommentEvents(
     repo_id: repoId,
     task_id: event.taskId,
     author_id: event.authorId,
-    // comment 表语义：author_type 仅 'agent' | 'human'（system 类型由 daemon 内部事件用，
-    // 不通过 comment 表暴露，但若历史数据出现 system 也降级为 'human' 兜底）
+    // comment/list keeps its existing public author model. P2 will make
+    // daemon-authored merge audits explicitly visible as system comments.
     author_type: event.authorType === 'agent' ? 'agent' : 'human',
     content: event.content ?? '',
     created_at: event.createdAt,
+  }))
+}
+
+/** Comment-list wire projection, including derived PR links. */
+export async function listCommentEventsForWire(
+  db: DrizzleDb,
+  taskId: string,
+  afterId?: number,
+): Promise<
+  Array<{
+    id: number
+    repo_id: string
+    task_id: string
+    author_id: string | null
+    author_type: 'agent' | 'human'
+    content: string
+    created_at: number
+    pull_request_links: PullRequestLink[]
+  }>
+> {
+  const comments = listCommentEvents(db, taskId, afterId)
+  const linksByContent = await Promise.all(
+    comments.map(async (comment) => {
+      const [event] = await enrichTaskEventsForWire([
+        {
+          id: comment.id,
+          task_id: comment.task_id,
+          type: 'comment',
+          author_id: comment.author_id,
+          author_type: comment.author_type,
+          author_task_id: null,
+          created_at: comment.created_at,
+          content: comment.content,
+        },
+      ])
+      return event.type === 'comment' ? (event.pull_request_links ?? []) : []
+    }),
+  )
+  return comments.map((comment, index) => ({
+    ...comment,
+    pull_request_links: linksByContent[index],
   }))
 }
 

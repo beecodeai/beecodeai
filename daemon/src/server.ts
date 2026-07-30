@@ -55,7 +55,7 @@ import { CodexRuntime } from './runtime/codex/CodexRuntime'
 import { getGooseVersion } from './runtime/goose/config'
 import { getKimiVersion } from './runtime/kimicode/version'
 import { getRuntimeManager } from './runtime/manager'
-import { MimoRuntime } from './runtime/mimo/MimoRuntime'
+import { getMimoVersion } from './runtime/mimo/version'
 import { getOpenCodeVersion } from './runtime/opencode/version'
 import { getPiVersion } from './runtime/pi/config'
 import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
@@ -187,10 +187,10 @@ export class AgentServer {
       console.warn('[server] Failed to register managed goose runtime:', e)
     }
     try {
-      getRuntimeManager().register(new MimoRuntime())
-      console.log('[server] Registered MimoRuntime to RuntimeManager')
+      getRuntimeManager().registerManaged('mimocode', getMimoVersion)
+      console.log('[server] Registered managed MiMo Code runtime metadata')
     } catch (e) {
-      console.warn('[server] Failed to register MimoRuntime:', e)
+      console.warn('[server] Failed to register managed MiMo Code runtime metadata:', e)
     }
     try {
       getRuntimeManager().register(new QwenCodeRuntime())

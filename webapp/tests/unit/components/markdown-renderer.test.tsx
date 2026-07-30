@@ -233,6 +233,42 @@ describe('MarkdownRenderer', () => {
   })
 
   describe('链接渲染', () => {
+    it('renders a supported PR link as a compact card and returns its exact link identity', () => {
+      const onPullRequestClick = vi.fn()
+      const href = 'https://github.com/acme/app/pull/42?tab=files'
+      const link = {
+        href,
+        platform: 'github',
+        host: 'github.com',
+        repository_path: 'acme/app',
+        number: 42,
+      }
+      render(
+        <MarkdownRenderer
+          content={`[Fix login](${href})`}
+          pullRequestLinks={[link]}
+          onPullRequestClick={onPullRequestClick}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'GitHub · acme/app #42' }))
+      expect(onPullRequestClick).toHaveBeenCalledWith(link)
+      expect(mockOpenLink).not.toHaveBeenCalled()
+    })
+
+    it('keeps an unmatched PR-shaped link as an ordinary link', () => {
+      render(
+        <MarkdownRenderer
+          content="[PR](https://github.com/acme/app/pull/42)"
+          pullRequestLinks={[]}
+        />,
+      )
+      expect(screen.getByRole('link', { name: 'PR' })).toHaveAttribute(
+        'href',
+        'https://github.com/acme/app/pull/42',
+      )
+    })
+
     it('链接使用 openLink 工具函数处理点击', () => {
       render(<MarkdownRenderer content="[链接](https://example.com)" />)
       const link = screen.getByText('链接')

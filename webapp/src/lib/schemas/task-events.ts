@@ -15,6 +15,14 @@ export type TaskEvent =
   | TasksLinkedEvent
   | TaskTriggeredEvent
 
+export interface PullRequestLink {
+  href: string
+  platform: string
+  host: string
+  repository_path: string
+  number: number
+}
+
 export interface TaskCreatedEvent {
   id: number
   task_id: string
@@ -83,6 +91,8 @@ export interface StageChangedEvent {
   new_stage: string | null
   /** 阶段自动评论（合并自 stage auto_comment → comment 事件） */
   content?: string
+  /** Derived from explicit Markdown links by the daemon; never persisted locally. */
+  pull_request_links?: PullRequestLink[]
   /** 自动分配的 agent（合并自 mentioned_agent_ids → agents_updated 事件） */
   add_agents?: string[]
 }
@@ -115,6 +125,8 @@ export interface CommentEvent {
   created_at: number
   // 操作数
   content: string
+  /** Derived from explicit Markdown links by the daemon; never persisted locally. */
+  pull_request_links?: PullRequestLink[]
   /** 乐观更新状态，undefined 表示已确认（服务端事件） */
   optimisticStatus?: 'pending' | 'failed'
   /** 乐观更新唯一标识，用于匹配服务端返回的真实事件 */

@@ -16,6 +16,11 @@ export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRun
     const { createKimiWorkerSession } = await import('../kimicode/worker-adapter')
     return createKimiWorkerSession({ ...config, providerEnv: config.providerEnv })
   }
+  if (config.runtimeType === 'mimocode') {
+    if (!config.providerEnv) throw new Error('MiMo Worker start config is missing providerEnv')
+    const { createMimoWorkerSession } = await import('../mimo/worker-adapter')
+    return createMimoWorkerSession(config)
+  }
   if (!config.providerEnv) throw new Error('OpenCode Worker start config is missing providerEnv')
   const { createOpenCodeWorkerSession } = await import('../opencode/worker-adapter')
   return createOpenCodeWorkerSession(config)

@@ -18,6 +18,7 @@ export class WorkerSession {
   private consumerDone: Promise<void> | undefined
   private committedThrough = 0
   private closing = false
+  private closePromise: Promise<{ committedThrough: number }> | undefined
   private failurePromise: Promise<{ committedThrough: number }> | undefined
 
   constructor(options: WorkerSessionOptions) {
@@ -58,61 +59,83 @@ export class WorkerSession {
   }
 
   async close(): Promise<{ committedThrough: number }> {
-    if (this.closing) {
-      if (this.consumerDone) await this.consumerDone
-      return { committedThrough: this.committedThrough }
-    }
+    if (this.failurePromise) return this.failurePromise
+    if (!this.closePromise) this.closePromise = this.performClose()
+    return this.closePromise
+  }
+
+  private async performClose(): Promise<{ committedThrough: number }> {
     this.closing = true
-    let failure: unknown
+    const errors: unknown[] = []
     try {
       await this.session.close()
+    } catch (error) {
+      errors.push(error)
+    }
+    try {
       if (this.consumerDone) await this.consumerDone
-      const timestamp = Date.now()
-      const result = this.writer.append(
-        {
-          runtimeType: this.runtimeType,
-          kind: 'raw',
-          contentType: 'control_fact',
-          refSeq: null,
-          content: JSON.stringify({ type: 'session-terminal', reason: 'closed' }),
-          createdAt: timestamp,
-        },
-        [
+    } catch (error) {
+      errors.push(error)
+    }
+    if (errors.length === 0) {
+      try {
+        const timestamp = Date.now()
+        const result = this.writer.append(
           {
             runtimeType: this.runtimeType,
-            kind: 'normalized',
-            contentType: 'session_terminated',
+            kind: 'raw',
+            contentType: 'control_fact',
             refSeq: null,
-            content: JSON.stringify({ reason: 'closed' }),
+            content: JSON.stringify({ type: 'session-terminal', reason: 'closed' }),
             createdAt: timestamp,
           },
-        ],
-      )
-      this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
-    } catch (error) {
-      failure = error
+          [
+            {
+              runtimeType: this.runtimeType,
+              kind: 'normalized',
+              contentType: 'session_terminated',
+              refSeq: null,
+              content: JSON.stringify({ reason: 'closed' }),
+              createdAt: timestamp,
+            },
+          ],
+        )
+        this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    if (errors.length > 0) {
+      const closeFailure = errors.length === 1 ? errors[0] : { errors: [...errors] }
+      try {
+        await this.appendFailureTerminal(
+          closeFailure,
+          'RUNTIME_WORKER_CLOSE_FAILED',
+          `runtime close failed: ${errors.map((error) => this.errorMessage(error)).join('; ')}`,
+        )
+      } catch (persistError) {
+        errors.push(persistError)
+      }
     }
 
     try {
       this.writer.close()
     } catch (closeError) {
-      if (failure !== undefined) {
-        throw new AggregateError([failure, closeError], 'worker session close failed')
-      }
-      throw closeError
+      errors.push(closeError)
     }
-    if (failure !== undefined) throw failure
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'worker session close failed')
     return { committedThrough: this.committedThrough }
   }
 
   async fail(error: unknown): Promise<{ committedThrough: number }> {
+    if (this.closePromise) return this.closePromise
     if (!this.failurePromise) this.failurePromise = this.performFail(error)
     return this.failurePromise
   }
 
   private async performFail(error: unknown): Promise<{ committedThrough: number }> {
     this.closing = true
-    const message = error instanceof Error ? error.message : String(error)
     const errors: unknown[] = []
     try {
       await this.session.close()
@@ -120,39 +143,11 @@ export class WorkerSession {
       errors.push(closeError)
     }
     try {
-      const timestamp = Date.now()
-      const result = this.writer.append(
-        {
-          runtimeType: this.runtimeType,
-          kind: 'raw',
-          contentType: 'control_fact',
-          refSeq: null,
-          content: JSON.stringify({
-            type: 'session-terminal',
-            reason: 'dead',
-            code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
-            message,
-            cause: JSON.parse(serializeRawForStore(error)),
-          }),
-          createdAt: timestamp,
-        },
-        [
-          {
-            runtimeType: this.runtimeType,
-            kind: 'normalized',
-            contentType: 'session_terminated',
-            refSeq: null,
-            content: JSON.stringify({
-              reason: 'dead',
-              code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
-              message,
-            }),
-            createdAt: timestamp,
-          },
-        ],
+      await this.appendFailureTerminal(
+        error,
+        'RUNTIME_WORKER_EVENT_STREAM_FAILED',
+        this.errorMessage(error),
       )
-      this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
-      await this.notifyCommitted(this.committedThrough)
     } catch (persistError) {
       errors.push(persistError)
     }
@@ -164,6 +159,46 @@ export class WorkerSession {
     if (errors.length === 1) throw errors[0]
     if (errors.length > 1) throw new AggregateError(errors, 'worker session failure cleanup failed')
     return { committedThrough: this.committedThrough }
+  }
+
+  private async appendFailureTerminal(
+    error: unknown,
+    code: 'RUNTIME_WORKER_CLOSE_FAILED' | 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
+    message: string,
+  ): Promise<void> {
+    const timestamp = Date.now()
+    const result = this.writer.append(
+      {
+        runtimeType: this.runtimeType,
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'session-terminal',
+          reason: 'dead',
+          code,
+          message,
+          cause: JSON.parse(serializeRawForStore(error)),
+        }),
+        createdAt: timestamp,
+      },
+      [
+        {
+          runtimeType: this.runtimeType,
+          kind: 'normalized',
+          contentType: 'session_terminated',
+          refSeq: null,
+          content: JSON.stringify({ reason: 'dead', code, message }),
+          createdAt: timestamp,
+        },
+      ],
+    )
+    this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
+    await this.notifyCommitted(this.committedThrough)
+  }
+
+  private errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
   }
 
   private async consumeOutputs(): Promise<void> {

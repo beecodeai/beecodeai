@@ -135,6 +135,8 @@ export interface CreatePerSessionServerOptions {
   v2ConfigDir?: string
   /** 额外注入到 server 进程的环境变量（如 BEECODEAI_TASK_DIR 等 task context env）。 */
   contextEnv?: Record<string, string>
+  /** V1 server 的访问根目录；MiMo 会拒绝根目录之外的 session directory。 */
+  cwd?: string
 }
 
 export async function createPerSessionServer(
@@ -327,6 +329,8 @@ export async function createPerSessionServer(
   console.log(`[opencode-server] Starting "${serveCommand}" per-session via custom spawn...`)
 
   const proc: ChildProcess = spawn(cfg.spawnCmd, args, {
+    ...(options.cwd ? { cwd: options.cwd } : {}),
+    detached: true,
     env,
     stdio: 'pipe',
   })
@@ -336,7 +340,7 @@ export async function createPerSessionServer(
   if (options.onSpawn) {
     if (spawnPid === undefined) {
       try {
-        proc.kill('SIGKILL')
+        killCustomServerProcessGroup(proc, 'SIGKILL')
       } catch {
         /* already dead */
       }
@@ -400,7 +404,7 @@ export async function createPerSessionServer(
       if (settled) return
       cleanup()
       try {
-        proc.kill('SIGKILL')
+        killCustomServerProcessGroup(proc, 'SIGKILL')
       } catch {
         /* already dead */
       }
@@ -430,7 +434,7 @@ export async function createPerSessionServer(
                 pid: proc.pid,
                 close() {
                   try {
-                    proc.kill('SIGTERM')
+                    killCustomServerProcessGroup(proc, 'SIGTERM')
                   } catch {
                     /* already dead */
                   }
@@ -463,7 +467,7 @@ export async function createPerSessionServer(
       cleanup()
       // 进程非正常退出时 kill 防止残留
       try {
-        proc.kill('SIGKILL')
+        killCustomServerProcessGroup(proc, 'SIGKILL')
       } catch {
         // already dead
       }
@@ -480,7 +484,7 @@ export async function createPerSessionServer(
     const onError = (err: Error) => {
       cleanup()
       try {
-        proc.kill('SIGKILL')
+        killCustomServerProcessGroup(proc, 'SIGKILL')
       } catch {
         // already dead
       }
@@ -494,7 +498,7 @@ export async function createPerSessionServer(
       cleanup()
       // 超时时 kill 进程防止泄漏
       try {
-        proc.kill('SIGKILL')
+        killCustomServerProcessGroup(proc, 'SIGKILL')
       } catch {
         // already dead
       }
@@ -565,6 +569,15 @@ async function waitForHealth(url: string, timeoutMs: number): Promise<boolean> {
     await new Promise((r) => setTimeout(r, 200))
   }
   return false
+}
+
+/** MiMo's launcher execs a child binary; signal the detached group so no server child is orphaned. */
+function killCustomServerProcessGroup(proc: ChildProcess, signal: NodeJS.Signals): void {
+  if (proc.pid === undefined) {
+    proc.kill(signal)
+    return
+  }
+  process.kill(-proc.pid, signal)
 }
 
 function buildConfig(providers: OpencodeProviderConfig[]): Record<string, unknown> {

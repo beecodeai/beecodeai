@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -38,6 +38,49 @@ function makeSession(): IRuntimeSession {
 }
 
 describe('managed Pi Worker HTTP server', () => {
+  it('signals the process boundary after fatal output cleanup closes the control server', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'worker-server-fatal-close-'))
+    dirs.push(dir)
+    const onClosed = vi.fn()
+    const session = makeSession()
+    session.messages = async function* () {
+      yield* [] as RuntimeOutput[]
+      throw new Error('runtime event stream failed')
+    }
+    const worker = createWorkerServer({
+      sessionId: 's1',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      loadSession: vi.fn().mockResolvedValue(session),
+      onClosed,
+    })
+    const port = await worker.listen()
+
+    const response = await fetch(`http://127.0.0.1:${port}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        runtimeType: 'mimocode',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        workdir: dir,
+        messageStorePath: join(dir, 'messages.sqlite'),
+        sessionDir: join(dir, 'pi'),
+        provider: 'openai',
+        modelId: 'model',
+        runtimeEnv: {},
+        providerEnv: { OPENCODE_PROVIDER_ID: 'test-provider' },
+      }),
+    })
+    expect(response.status).toBe(200)
+
+    await worker.closed
+    expect(session.close).toHaveBeenCalledOnce()
+    expect(onClosed).toHaveBeenCalledOnce()
+    expect(onClosed).toHaveBeenCalledWith('mimocode')
+  })
+
   it('loads Pi only on start and serves the full control lifecycle on a random loopback port', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pi-worker-server-'))
     dirs.push(dir)
@@ -308,5 +351,106 @@ describe('managed Pi Worker HTTP server', () => {
 
     expect(registry.get('s1')).toBeUndefined()
     expect(onSessionClosed).toHaveBeenCalledOnce()
+  })
+
+  it('projects a dead terminal and closes the server when runtime close fails', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mimo-worker-close-failure-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    const committedWatermarks: number[] = []
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/messageCommitted')) {
+        const body = JSON.parse(String(init?.body)) as {
+          sessionId: string
+          committedThrough: number
+        }
+        committedWatermarks.push(body.committedThrough)
+        registry.projectWorkerMessages(body.sessionId, body.committedThrough)
+      }
+      return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as unknown as typeof fetch
+    const closeError = new Error('mimo close exploded')
+    const runtime: IRuntimeSession = {
+      sessionId: 's1',
+      runtimeSessionId: 'mimo-native-1',
+      prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+      close: vi.fn().mockRejectedValue(closeError),
+      async *messages(): AsyncIterable<RuntimeOutput> {
+        yield* [] as RuntimeOutput[]
+      },
+    }
+    const onClosed = vi.fn()
+    const worker = createWorkerServer({
+      sessionId: 's1',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl,
+      loadSession: vi.fn().mockResolvedValue(runtime),
+      onClosed,
+    })
+    const port = await worker.listen()
+    const client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
+    const start = (await client.request('/start', {
+      runtimeType: 'mimocode',
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      workdir: dir,
+      messageStorePath: storePath,
+      runtimeEnv: {},
+      providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
+    })) as { status: 'started'; runtimeSessionId: string }
+    const handle = new WorkerRuntimeSessionHandle(start.runtimeSessionId, (path, body) =>
+      client.request(path, body),
+    )
+    registry.registerPlaceholder('s1')
+    registry.attachTurnQueue('s1', [])
+    registry.openWorkerSession({
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      runtimeType: 'mimocode',
+      runtimeSession: handle,
+      messageStorePath: storePath,
+    })
+
+    await expect(registry.close('s1')).rejects.toThrow('mimo close exploded')
+    await worker.closed
+
+    const reader = new SessionMessageReader('s1', storePath)
+    const maxSeq = reader.maxSeq()
+    const messages = reader.listAfter(0, maxSeq)
+    reader.close()
+    expect(committedWatermarks.at(-1)).toBe(maxSeq)
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        kind: 'raw',
+        contentType: 'control_fact',
+        content: expect.objectContaining({
+          type: 'session-terminal',
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_CLOSE_FAILED',
+          message: expect.stringContaining('mimo close exploded'),
+          cause: expect.objectContaining({ message: 'mimo close exploded' }),
+        }),
+      }),
+    )
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        kind: 'normalized',
+        contentType: 'session_terminated',
+        content: expect.objectContaining({
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_CLOSE_FAILED',
+        }),
+      }),
+    )
+    expect(registry.get('s1')).toBeUndefined()
+    expect(existsSync(`${storePath}.writer-lease`)).toBe(false)
+    expect(onClosed).toHaveBeenCalledWith('mimocode')
+    await expect(
+      fetch(`http://127.0.0.1:${port}/contextUsage`, { method: 'POST' }),
+    ).rejects.toThrow()
   })
 })

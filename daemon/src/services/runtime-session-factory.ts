@@ -66,6 +66,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     runtimeType === 'pi' ||
     runtimeType === 'kimicode' ||
     runtimeType === 'opencode' ||
+    runtimeType === 'mimocode' ||
     runtimeType === 'goose'
   ) {
     const resourceScope = await resourceGuard.createScope(sessionId)
@@ -276,6 +277,7 @@ export async function computeSdkResume(
     runtimeType === 'pi' ||
     runtimeType === 'kimicode' ||
     runtimeType === 'opencode' ||
+    runtimeType === 'mimocode' ||
     runtimeType === 'goose'
   )
     return true

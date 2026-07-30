@@ -248,6 +248,7 @@ describe('CommentRowSchema', () => {
       author_type: 'human',
       content: 'Hello world',
       created_at: 1700000000000,
+      pull_request_links: [],
     })
     expect(result.success).toBe(true)
   })
@@ -261,8 +262,40 @@ describe('CommentRowSchema', () => {
       author_type: 'agent',
       content: 'Working on it',
       created_at: 1700000000000,
+      pull_request_links: [],
     })
     expect(result.success).toBe(true)
+  })
+
+  it('returns derived pull request links on every comment row', () => {
+    const result = CommentRowSchema.safeParse({
+      id: 100003,
+      repo_id: 'repo1',
+      task_id: 'repo1_1',
+      author_id: 'agent1',
+      author_type: 'agent',
+      content: '[PR](https://github.com/acme/app/pull/12)',
+      created_at: 1700000000000,
+      pull_request_links: [
+        {
+          href: 'https://github.com/acme/app/pull/12',
+          platform: 'github',
+          host: 'github.com',
+          repository_path: 'acme/app',
+          number: 12,
+        },
+      ],
+    })
+    expect(result.success).toBe(true)
+    expect(result.data?.pull_request_links).toEqual([
+      {
+        href: 'https://github.com/acme/app/pull/12',
+        platform: 'github',
+        host: 'github.com',
+        repository_path: 'acme/app',
+        number: 12,
+      },
+    ])
   })
 
   it('rejects invalid author_type', () => {

@@ -19,7 +19,7 @@ import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { useClipboard } from '@/hooks/use-clipboard'
-import type { CommentEvent } from '@/lib/schemas/task-events.js'
+import type { CommentEvent, PullRequestLink } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { formatDateTime } from '@/utils/time-format.js'
 
@@ -37,6 +37,7 @@ interface CommentCardProps {
   onToggleExpand?: () => void
   /** 当前查看的任务 ID，用于判断是否显示跨任务标签 */
   currentTaskId?: string
+  onPullRequestClick?: (link: PullRequestLink) => void
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -47,6 +48,7 @@ export const CommentCard = memo(function CommentCard({
   expanded = true,
   onToggleExpand,
   currentTaskId,
+  onPullRequestClick,
 }: CommentCardProps) {
   const navigate = useNavigate()
   const isHuman = comment.author_type === 'human'
@@ -151,6 +153,8 @@ export const CommentCard = memo(function CommentCard({
               className="text-[16px] leading-relaxed"
               enableImagePreview={true}
               onMentionClick={onMentionClick}
+              pullRequestLinks={comment.pull_request_links}
+              onPullRequestClick={onPullRequestClick}
             />
 
             {/* 渐变遮罩（仅 Agent 长评论折叠态） */}

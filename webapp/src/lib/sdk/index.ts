@@ -15,6 +15,7 @@ export type { AgentModule, SelfTestResult } from './modules/agent.js'
 export type { CommentModule } from './modules/comment.js'
 export type { DaemonModule } from './modules/daemon.js'
 export type { ModelProviderModule } from './modules/provider.js'
+export type { PullRequestModule } from './modules/pull-request.js'
 export type { RepoModule } from './modules/repo.js'
 export type { RuntimeModule } from './modules/runtime.js'
 export type { SessionModule } from './modules/session.js'
@@ -125,3 +126,4 @@ export type {
   UpdateRepoParams,
   UpdateTaskParams,
 } from '../schemas/index.js'
+export type { PullRequestSnapshot } from '../schemas/pull-request.js'

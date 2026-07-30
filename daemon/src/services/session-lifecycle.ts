@@ -337,6 +337,7 @@ async function doOpen(
       (runtimeType !== 'pi' &&
         runtimeType !== 'kimicode' &&
         runtimeType !== 'opencode' &&
+        runtimeType !== 'mimocode' &&
         runtimeType !== 'goose')
     ) {
       throw error

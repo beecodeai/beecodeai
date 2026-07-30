@@ -26,7 +26,11 @@ export interface LegacySessionInit {
   agentName?: string
   modelConfig?: { providerID: string; modelID: string }
   agentContext?: AgentContext
-  serverInstance?: { close(): void } | null
+  systemPrompt?: string
+  serverInstance?: {
+    close(): void
+    onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
+  } | null
 }
 
 export class OpenCodeRuntimeSession implements IRuntimeSession {
@@ -40,13 +44,24 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   private readonly agentName?: string
   private readonly modelConfig?: { providerID: string; modelID: string }
   private readonly systemPrompt?: string
-  private readonly serverInstance?: { close(): void } | null
+  private readonly serverInstance?: LegacySessionInit['serverInstance']
   readonly #inputQueue = new InputInbox<SDKUserMessage>()
 
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _currentStream: AsyncGenerator<unknown> | null = null
   private _interrupted = false
+  private _closing = false
+  private _closePromise: Promise<void> | null = null
+  private _removeServerExitListener: (() => void) | null = null
+  private _serverExitError: Error | null = null
+  private _serverExitOutputEmitted = false
+  private readonly _serverExitFailure: Promise<never>
+  private _rejectServerExit!: (error: Error) => void
+  private _stopCurrentStream: ((error: Error) => void) | null = null
+  private _resolveInterruptObserved: (() => void) | null = null
+  private readonly _closingStreamError = new Error('MiMo session closing')
+  private _deathError: Error | null = null
 
   constructor(init: LegacySessionInit) {
     this.sessionId = init.sessionId
@@ -55,8 +70,17 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
     this.client = init.client
     this.agentName = init.agentName
     this.modelConfig = init.modelConfig
-    this.systemPrompt = init.agentContext ? buildSystemPrompt(init.agentContext) : undefined
+    this.systemPrompt =
+      init.systemPrompt ?? (init.agentContext ? buildSystemPrompt(init.agentContext) : undefined)
     this.serverInstance = init.serverInstance
+    this._serverExitFailure = new Promise<never>((_resolve, reject) => {
+      this._rejectServerExit = reject
+    })
+    void this._serverExitFailure.catch(() => undefined)
+    this._removeServerExitListener =
+      this.serverInstance?.onExit?.((code, signal) => {
+        this.handleUnexpectedServerExit(code, signal)
+      }) ?? null
   }
 
   get status(): SessionStatus {
@@ -67,6 +91,12 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   }
 
   async prompt(input: RuntimeInput): Promise<PromptResult> {
+    if (this._closing || this._status === 'dead') {
+      return {
+        disposition: 'dropped',
+        reason: this._status === 'dead' ? 'session-dead' : 'session-closing',
+      }
+    }
     await this.#inputQueue.push({
       type: 'user',
       message: { role: 'user', content: input.text },
@@ -78,6 +108,10 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
   async *messages(): AsyncGenerator<import('../interface').RuntimeOutput> {
     try {
       for await (const userMsg of this.#inputQueue) {
+        if (this._serverExitError) {
+          yield this.serverExitOutput()
+          throw this._serverExitError
+        }
         const text = extractTextContent(userMsg)
         if (!text) continue
         this._status = 'turn-running'
@@ -85,6 +119,12 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
 
         const { stream } = await this.client.event.subscribe()
         this._currentStream = stream as AsyncGenerator<unknown>
+        let rejectStreamStop!: (error: Error) => void
+        const streamStop = new Promise<never>((_resolve, reject) => {
+          rejectStreamStop = reject
+        })
+        void streamStop.catch(() => undefined)
+        this._stopCurrentStream = rejectStreamStop
 
         const promptBody: Record<string, unknown> = { parts: [{ type: 'text', text }] }
         if (this.agentName) promptBody.agent = this.agentName
@@ -102,7 +142,14 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         let hasReceivedParts = false
 
         try {
-          for await (const event of stream) {
+          while (true) {
+            const next = await Promise.race([
+              this._currentStream.next(),
+              this._serverExitFailure,
+              streamStop,
+            ])
+            if (next.done) break
+            const event = next.value
             const e = event as { type?: string; properties?: Record<string, unknown> }
             if (!e.type) {
               // events without type: raw-only, don't skip
@@ -139,6 +186,8 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                     if (rm.type === 'text' || rm.type === 'thinking') pendingParts.delete(partId)
                     yield wo(e, toSDKMessage(rm))
                   }
+                } else {
+                  yield { raw: e, normalized: [], rawContentType: 'durable_event' }
                 }
                 break
               }
@@ -158,6 +207,16 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                 break
               }
               case 'session.error': {
+                if (this._interrupted) {
+                  this.markInterruptObserved()
+                  yield {
+                    raw: { type: 'interrupted' },
+                    normalized: [toSDKMessage({ type: 'interrupted' })],
+                    rawContentType: 'durable_event',
+                  }
+                  hasResult = true
+                  break
+                }
                 const errMsg =
                   messageError || (props?.error as { message?: string })?.message || 'Session error'
                 console.error(`[opencode-runtime] session ${this.sessionId} error: ${errMsg}`)
@@ -166,9 +225,20 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
                   hasResult = true
                 }
                 this._status = 'dead'
+                this._deathError = new Error(errMsg)
                 break
               }
               case 'session.idle': {
+                if (this._interrupted) {
+                  this.markInterruptObserved()
+                  yield {
+                    raw: { type: 'interrupted' },
+                    normalized: [toSDKMessage({ type: 'interrupted' })],
+                    rawContentType: 'durable_event',
+                  }
+                  hasResult = true
+                  break
+                }
                 for (const [, p] of pendingParts)
                   yield wo(e, toSDKMessage({ type: p.type, content: p.content }))
                 pendingParts.clear()
@@ -188,12 +258,21 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
               case 'session.status':
                 yield { raw: e, normalized: [], rawContentType: 'durable_event' }
                 break
+              default:
+                yield { raw: e, normalized: [], rawContentType: 'durable_event' }
+                break
             }
             if (hasResult) break
           }
         } catch (err) {
+          if (err === this._serverExitError) {
+            yield this.serverExitOutput()
+            throw err
+          }
+          if (err === this._closingStreamError) return
           if (!hasResult) {
             if (this._interrupted) {
+              this.markInterruptObserved()
               yield {
                 raw: { type: 'interrupted' },
                 normalized: [toSDKMessage({ type: 'interrupted' })],
@@ -223,6 +302,11 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
           }
         }
         this._currentStream = null
+        this._stopCurrentStream = null
+        if (this._deathError) {
+          this.#inputQueue.close()
+          throw this._deathError
+        }
         if (!hasResult && this._interrupted) {
           yield {
             raw: { type: 'interrupted' },
@@ -233,55 +317,141 @@ export class OpenCodeRuntimeSession implements IRuntimeSession {
         this._interrupted = false
         if (this._status === 'turn-running') this._status = 'idle'
       }
+      if (this._serverExitError) {
+        yield this.serverExitOutput()
+        throw this._serverExitError
+      }
     } finally {
       this.#inputQueue.close()
-      if (this.serverInstance) {
-        try {
-          this.serverInstance.close()
-        } catch {
-          /* ignore */
-        }
-      }
+      this._currentStream = null
+      this._stopCurrentStream = null
     }
   }
 
   async interrupt(): Promise<void> {
     if (this._status !== 'turn-running') return
     this._interrupted = true
+    const interruptObserved = new Promise<void>((resolve) => {
+      this._resolveInterruptObserved = resolve
+    })
+    const interruptedStream = this._currentStream
     try {
       await this.client.session.abort({ path: { id: this.opencodeSessionId } })
     } catch {
       /* ignore */
     }
-    if (this._currentStream) {
+    const observed = await waitForPromise(interruptObserved, 5_000)
+    if (interruptedStream) {
+      if (!observed && this._currentStream === interruptedStream) {
+        this._stopCurrentStream?.(new Error('MiMo turn interrupted'))
+      }
       try {
-        await this._currentStream.return(undefined)
+        await waitForStreamReturn(interruptedStream, 'MiMo V1 interrupt stream close timed out')
       } catch {
         /* ignore */
       }
-      this._currentStream = null
+      if (this._currentStream === interruptedStream) this._currentStream = null
     }
   }
 
+  private markInterruptObserved(): void {
+    this._resolveInterruptObserved?.()
+    this._resolveInterruptObserved = null
+  }
+
   async close(): Promise<void> {
-    if (this._status === 'dead') return
-    this._status = 'closing'
+    if (!this._closePromise) this._closePromise = this.performClose()
+    return this._closePromise
+  }
+
+  private async performClose(): Promise<void> {
+    this._closing = true
+    if (this._status !== 'dead') this._status = 'closing'
+    const errors: unknown[] = []
+    this._removeServerExitListener?.()
+    this._removeServerExitListener = null
     this.#inputQueue.close()
-    if (this._currentStream) {
+    const stream = this._currentStream
+    if (stream) {
+      this._stopCurrentStream?.(this._closingStreamError)
       try {
-        await this._currentStream.return(undefined)
-      } catch {
-        /* ignore */
+        await waitForStreamReturn(stream, 'MiMo V1 stream close timed out')
+      } catch (error) {
+        errors.push(error)
       }
       this._currentStream = null
+      this._stopCurrentStream = null
     }
     if (this.serverInstance) {
       try {
         this.serverInstance.close()
-      } catch {
-        /* ignore */
+      } catch (error) {
+        errors.push(error)
       }
     }
+    this._status = 'dead'
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'MiMo V1 close cleanup failed')
+  }
+
+  private handleUnexpectedServerExit(code: number | null, signal: NodeJS.Signals | null): void {
+    if (this._closing || this._status === 'closing' || this._serverExitError) return
+    const detail = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
+    const error = new Error(`MiMo server exited unexpectedly (${detail})`)
+    Object.assign(error, { code, signal })
+    this._serverExitError = error
+    this._status = 'dead'
+    this.#inputQueue.close()
+    this._rejectServerExit(error)
+  }
+
+  private serverExitOutput(): import('../interface').RuntimeOutput {
+    if (this._serverExitOutputEmitted || !this._serverExitError) {
+      throw this._serverExitError ?? new Error('MiMo server exited unexpectedly')
+    }
+    this._serverExitOutputEmitted = true
+    const detail = this._serverExitError as Error & {
+      code?: number | null
+      signal?: NodeJS.Signals | null
+    }
+    return {
+      raw: { error: detail.message, code: detail.code ?? null, signal: detail.signal ?? null },
+      normalized: [
+        toSDKMessage({ type: 'result', status: 'error', text: detail.message } as never),
+      ],
+      rawContentType: 'error',
+    }
+  }
+}
+
+async function waitForStreamReturn(
+  stream: AsyncGenerator<unknown>,
+  timeoutMessage: string,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      stream.return(undefined).then(() => undefined),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(timeoutMessage)), 5_000)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+async function waitForPromise(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise.then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }
 

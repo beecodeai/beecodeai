@@ -10,7 +10,7 @@
 
 import { memo, useMemo } from 'react'
 import { CommentCard } from '@/components/tasks/comment-card.js'
-import type { CommentEvent, TaskEvent } from '@/lib/schemas/task-events.js'
+import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
 import { useStageStore } from '@/services/stage-store.js'
 import { formatDateTime } from '@/utils/time-format.js'
 
@@ -21,6 +21,7 @@ interface SystemEventCardProps {
   getStageName?: (id: string) => string
   /** 当前查看的任务 ID，传递给 CommentCard 用于跨任务标签 */
   currentTaskId?: string
+  onPullRequestClick?: (link: PullRequestLink) => void
 }
 
 /**
@@ -97,6 +98,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   getAgentName,
   getStageName: getStageNameProp,
   currentTaskId,
+  onPullRequestClick,
 }: SystemEventCardProps) {
   // 订阅 stages 变化，构建 stage 名称解析器
   const stages = useStageStore((s) => s.stages)
@@ -124,6 +126,7 @@ export const SystemEventCard = memo(function SystemEventCard({
         author_task_id: (event as { author_task_id?: string | null }).author_task_id,
         created_at: event.created_at,
         content,
+        pull_request_links: event.type === 'stage_changed' ? event.pull_request_links : undefined,
       }
     : null
 
@@ -137,7 +140,11 @@ export const SystemEventCard = memo(function SystemEventCard({
       </div>
       {contentAsComment && (
         <div className="w-full mt-1">
-          <CommentCard comment={contentAsComment} currentTaskId={currentTaskId} />
+          <CommentCard
+            comment={contentAsComment}
+            currentTaskId={currentTaskId}
+            onPullRequestClick={onPullRequestClick}
+          />
         </div>
       )}
     </div>

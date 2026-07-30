@@ -41,7 +41,7 @@ import {
   extractMentionLinks,
 } from '../utils/markdown-mentions'
 import { broadcastTaskEvent } from './broadcast'
-import { handleTaskEvent, handleTaskEventSync, listCommentEvents } from './task-event'
+import { handleTaskEvent, handleTaskEventSync, listCommentEventsForWire } from './task-event'
 
 export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('comment/list', CommentListParamsSchema, rawParams)
@@ -52,7 +52,7 @@ export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
     throw new RpcError('TaskNotFound', '任务 不存在')
   }
 
-  return listCommentEvents(db, params.task_id, params.after_id).map((c) =>
+  return (await listCommentEventsForWire(db, params.task_id, params.after_id)).map((c) =>
     CommentRowSchema.parse(c),
   )
 }

@@ -15,6 +15,7 @@ import { CommentModule } from './modules/comment.js'
 import { CredentialModule } from './modules/credential.js'
 import { DaemonModule } from './modules/daemon.js'
 import { ModelProviderModule } from './modules/provider.js'
+import { PullRequestModule } from './modules/pull-request.js'
 import { RepoModule } from './modules/repo.js'
 import { RuntimeModule } from './modules/runtime.js'
 import { SessionModule } from './modules/session.js'
@@ -67,6 +68,7 @@ export class SdkClient {
   readonly stage: StageModule
   readonly upload: UploadModule
   readonly credential: CredentialModule
+  readonly pullRequest: PullRequestModule
 
   constructor(config: SdkClientConfig) {
     this.#logger = config.logger ?? new ConsoleLogger()
@@ -98,6 +100,7 @@ export class SdkClient {
     this.stage = new StageModule(http)
     this.upload = new UploadModule(http)
     this.credential = new CredentialModule(http)
+    this.pullRequest = new PullRequestModule(http)
   }
 
   // ─── 连接管理 ──────────────────────────────────────────────────────
