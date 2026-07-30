@@ -437,10 +437,20 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     assert(existsSync(markerFile), 'Marker not created')
     assert(readFileSync(markerFile, 'utf8').trim() === uniqueOutput, 'Marker content mismatch')
 
-    // Save maxSeq before SIGKILL
+    // Save maxSeq and toolCallId before SIGKILL
     const readerBefore = new SessionMessageReader(sessionId, messageStorePath)
     const maxSeqBefore = readerBefore.maxSeq()
+    const msgsBefore = readerBefore.listAfter(0, readerBefore.maxSeq())
     readerBefore.close()
+    const toolCallMsg = msgsBefore.find((m) => {
+      if (m.kind !== 'raw') return false
+      const c = m.content as Record<string, unknown>
+      return c.sessionUpdate === 'tool_call'
+    })
+    const toolCallId = toolCallMsg
+      ? ((toolCallMsg.content as Record<string, unknown>).toolCallId as string)
+      : undefined
+    assert(toolCallId, 'No tool_call found before SIGKILL')
 
     // --- SIGKILL target ---
     const targetPid =
@@ -459,21 +469,27 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     const groupGone = await waitForGroupGone(pgid, 10_000)
     assert(groupGone, `Process group ${pgid} still has members after SIGKILL + release`)
 
-    // Wait for new tool_call_update after SIGKILL
+    // Wait for completed/failed tool_call_update matching our toolCallId
     await new Promise<void>((resolve, reject) => {
       const deadline = Date.now() + 15_000
       const check = () => {
         const r = new SessionMessageReader(sessionId, messageStorePath!)
         const newMsgs = r.listAfter(maxSeqBefore, r.maxSeq())
         r.close()
-        const hasNewUpdate = newMsgs.some((m) => {
+        const matchingUpdate = newMsgs.find((m) => {
           if (m.kind !== 'raw') return false
           const c = m.content as Record<string, unknown>
-          return c.sessionUpdate === 'tool_call_update'
+          return (
+            c.sessionUpdate === 'tool_call_update' &&
+            c.toolCallId === toolCallId &&
+            (c.status === 'completed' || c.status === 'failed')
+          )
         })
-        if (hasNewUpdate) return resolve()
+        if (matchingUpdate) return resolve()
         if (Date.now() > deadline)
-          return reject(new Error('Timed out waiting for tool_call_update after SIGKILL'))
+          return reject(
+            new Error(`Timed out waiting for tool_call_update(${toolCallId}) completed/failed`),
+          )
         setTimeout(check, 200)
       }
       check()
@@ -523,11 +539,10 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     console.log(
       `[${target}] PASS: portClosed=${portClosed}, cgroupCleaned=true, leaseCleaned=true, session_terminated=true, toolCall=${hasToolCall}, toolCallUpdate=${hasToolCallUpdate}`,
     )
-  } catch (err) {
-    console.error(`[${target}] FAIL:`, err)
-    throw err
-  } finally {
-    // Best-effort cleanup
+  } catch (primaryError) {
+    console.error(`[${target}] FAIL:`, primaryError)
+    // Collect cleanup errors and aggregate with primary
+    const cleanupErrors: unknown[] = []
     try {
       if (!existsSync(releaseFile)) writeFileSync(releaseFile, '')
     } catch {
@@ -539,15 +554,18 @@ async function runScenario(target: SigkillTarget): Promise<void> {
       } catch {
         /* */
       }
-      await waitForGroupGone(capturedPgid, 3_000).catch(() => undefined)
+      if (!(await waitForGroupGone(capturedPgid, 3_000))) {
+        cleanupErrors.push(new Error(`Process group ${capturedPgid} alive after SIGTERM`))
+      }
       try {
         process.kill(-capturedPgid, 'SIGKILL')
       } catch {
         /* */
       }
-      await waitForGroupGone(capturedPgid, 2_000).catch(() => undefined)
+      if (!(await waitForGroupGone(capturedPgid, 2_000))) {
+        cleanupErrors.push(new Error(`Process group ${capturedPgid} alive after SIGKILL`))
+      }
     }
-    const cleanupErrors: unknown[] = []
     if (registry.get(sessionId)) {
       await registry.close(sessionId).catch((e) => cleanupErrors.push(e))
     }
@@ -556,8 +574,12 @@ async function runScenario(target: SigkillTarget): Promise<void> {
     await new Promise<void>((resolve) => server.close(() => resolve()))
     rmSync(tempRoot, { recursive: true, force: true })
     if (cleanupErrors.length > 0) {
-      console.error(`[${target}] Cleanup errors:`, cleanupErrors)
+      throw new AggregateError(
+        [primaryError, ...cleanupErrors],
+        `[${target}] Primary + cleanup errors`,
+      )
     }
+    throw primaryError
   }
 }
 
