@@ -128,9 +128,13 @@ export interface GooseConnection {
  * 注册 client handlers（permission/fs/sessionUpdate）→ initialize
  */
 
-// Test-only: log ACP handler invocations to a file when BEECODEAI_ACP_HANDLER_LOG is set.
+// Test-only: log ACP handler invocations to a file.
+// Guarded by BEECODEAI_INTERNAL_TEST_MODE to prevent accidental production activation.
 // Does not change production behavior — only writes to the log file in test environments.
-const _acpHandlerLogPath = process.env.BEECODEAI_ACP_HANDLER_LOG
+const _acpHandlerLogPath =
+  process.env.BEECODEAI_INTERNAL_TEST_MODE === '1'
+    ? process.env.BEECODEAI_ACP_HANDLER_LOG
+    : undefined
 function _logAcpHandler(name: string, params: unknown): void {
   if (!_acpHandlerLogPath) return
   try {

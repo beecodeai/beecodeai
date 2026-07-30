@@ -59,6 +59,7 @@ const acpHandlerLogPath = join(
   'tmp',
   `goose-fs-acp-log-${randomUUID().slice(0, 8)}.jsonl`,
 )
+process.env.BEECODEAI_INTERNAL_TEST_MODE = '1'
 process.env.BEECODEAI_ACP_HANDLER_LOG = acpHandlerLogPath
 
 const tempRoot = mkdtempSync(join(process.cwd(), 'tmp', 'goose-fs-'))
