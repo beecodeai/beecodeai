@@ -15,11 +15,12 @@ assert(
   'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, or goose',
 )
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
+const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
 
 // Goose creates ACP sessions and applies the system prompt locally; the child
 // crash verifier intentionally never prompts a model, so a sentinel provider
 // envelope is sufficient on hosts without acceptance credentials.
-if (runtimeType === 'goose' && verifyGooseCrash && !process.env.OPENAI_API_KEY) {
+if (runtimeType === 'goose' && (verifyGooseCrash || verifyReadyFailure) && !process.env.OPENAI_API_KEY) {
   process.env.OPENAI_API_KEY = 'goose-worker-verifier-no-model-call'
   process.env.OPENAI_BASE_URL = 'http://127.0.0.1:9'
   process.env.OPENAI_MODEL = 'gpt-4o-mini[128k]'
@@ -60,7 +61,7 @@ const [
   import('../src/resources/utils'),
 ])
 
-const pauseReadyBeforeStart = runtimeType === 'goose' && verifyGooseCrash
+const pauseReadyBeforeStart = (runtimeType === 'goose' && verifyGooseCrash) || verifyReadyFailure
 let releaseReadyGate!: () => void
 let readyGateReleased = false
 const readyGate = new Promise<void>((resolve) => {
@@ -145,6 +146,34 @@ try {
       preStartTree.every(({ command }) => !command.includes('goose acp')),
       `Goose ACP existed before /start: ${JSON.stringify(preStartTree)}`,
     )
+    if (verifyReadyFailure) {
+      // Inject assertion failure: release gate and abort worker immediately
+      console.log('Injecting ready-gate assertion failure...')
+      releaseReadyGate()
+      const pendingWorker = await workerPromise.catch(() => undefined)
+      if (pendingWorker) await pendingWorker.abort().catch(() => undefined)
+      // Verify cleanup: cgroup, port, lease all cleared
+      assert(!existsSync(cgroupPath), `cgroup remains after ready failure: ${cgroupPath}`)
+      if (messageStorePath) {
+        assert(
+          !existsSync(`${messageStorePath}.writer-lease`),
+          'Writer lease remains after ready failure',
+        )
+      }
+      assert(workerPort, 'Worker did not report a control port')
+      await waitFor(asyncPortClosed(workerPort), 10_000, 'Worker port close after failure')
+      console.log(JSON.stringify({
+        ok: true,
+        scenario: 'ready-gate-assertion-failure',
+        preStartTree,
+        portClosed: true,
+        cgroupCleaned: !existsSync(cgroupPath),
+      }))
+      guard.unregisterScope(sessionId)
+      await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
+      rmSync(tempRoot, { recursive: true, force: true })
+      process.exit(0)
+    }
     releaseReadyGate()
   }
   const worker = await workerPromise
