@@ -2,6 +2,7 @@ import {
   AlertCircle,
   Check,
   ChevronRight,
+  Copy,
   KeyRound,
   MonitorCog,
   RefreshCw,
@@ -18,6 +19,7 @@ import {
   getProvisioningClient,
 } from '@/features/provisioning/session'
 import { decodeSsidForDisplay } from '@/features/provisioning/ssid'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { useProvisioningStore } from '@/services/provisioning-store'
 
 export function DeviceStatus() {
@@ -72,6 +74,7 @@ export function DeviceStatus() {
   }, [client, foreground, navigate, statusAttempt])
 
   const modelSummary = [deviceInfo?.vendor, deviceInfo?.model].filter(Boolean).join(' · ')
+  const connectedWifi = wifiName(status?.wifi)
 
   return (
     <main className="flex flex-1 flex-col bg-background">
@@ -98,9 +101,27 @@ export function DeviceStatus() {
             {deviceInfo?.hostname ?? String(status?.hostname ?? 'Ubuntu 设备')}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{modelSummary || 'Ubuntu 设备'}</p>
-          <p className="mt-3 text-sm text-muted-foreground">
-            {statusPending ? '正在读取设备状态…' : `当前网络：${wifiName(status?.wifi)}`}
-          </p>
+          <div className="mt-4 flex items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
+            <span className="rounded-lg bg-primary/10 p-2 text-primary">
+              {statusPending || status === null ? (
+                <RefreshCw aria-hidden="true" className="animate-spin" size={18} />
+              ) : (
+                <Wifi aria-hidden="true" size={18} />
+              )}
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">
+                {statusPending || status === null
+                  ? '正在读取 Wi-Fi 状态…'
+                  : connectedWifi
+                    ? 'Wi-Fi 已连接'
+                    : '尚未连接 Wi-Fi'}
+              </p>
+              {connectedWifi && (
+                <p className="mt-0.5 truncate text-sm text-muted-foreground">{connectedWifi}</p>
+              )}
+            </div>
+          </div>
         </section>
 
         {statusError && (
@@ -199,6 +220,7 @@ export function DeviceSystemInfo() {
   const foreground = useProvisioningStore((state) => state.foreground)
   const connection = useProvisioningStore((state) => state.connection)
   const deviceInfo = useProvisioningStore((state) => state.deviceInfo)
+  const { copy, copied } = useClipboard()
 
   useEffect(() => {
     if (connection !== 'disconnected') return
@@ -277,7 +299,23 @@ export function DeviceSystemInfo() {
             <span>{errorMessage}</span>
           </div>
         )}
-        {systemInfo && <SystemInfoDetails value={systemInfo} />}
+        {systemInfo && (
+          <>
+            <Button
+              variant="outline"
+              className="mt-4 w-full gap-2"
+              onClick={() => void copy(serializeSystemInfo(systemInfo))}
+            >
+              {copied ? (
+                <Check aria-hidden="true" size={16} />
+              ) : (
+                <Copy aria-hidden="true" size={16} />
+              )}
+              {copied ? '已复制' : '复制原始 JSON'}
+            </Button>
+            <SystemInfoDetails value={systemInfo} />
+          </>
+        )}
       </div>
     </main>
   )
@@ -579,10 +617,18 @@ function fieldLabel(key: string): string {
   return labels[key] ?? key.replaceAll('_', ' ')
 }
 
-function wifiName(value: unknown): string {
-  if (!value || typeof value !== 'object') return '—'
+function wifiName(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return null
   const ssid = (value as { ssid?: unknown }).ssid
-  return ssid instanceof Uint8Array ? decodeSsidForDisplay(ssid).label : '—'
+  return ssid instanceof Uint8Array ? decodeSsidForDisplay(ssid).label : null
+}
+
+function serializeSystemInfo(value: Record<string, unknown>): string {
+  return JSON.stringify(
+    value,
+    (_key, entry) => (entry instanceof Uint8Array ? Array.from(entry) : entry),
+    2,
+  )
 }
 
 function uptime(value: unknown): string {

@@ -24,7 +24,10 @@ describe('DeviceSetup', () => {
   it('presents Wi-Fi, system information, and password management as sibling actions', async () => {
     const request = vi.fn().mockResolvedValue({
       hostname: 'ubuntu-provisioned',
-      wifi: { ssid: new TextEncoder().encode('Office'), ip_addresses: ['192.0.2.78'] },
+      wifi: {
+        ssid: new Uint8Array([79, 102, 102, 105, 99, 101]),
+        ip_addresses: ['192.0.2.78'],
+      },
       uptime_seconds: 120,
     })
     session.getProvisioningClient.mockReturnValue({ request })
@@ -50,6 +53,8 @@ describe('DeviceSetup', () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith('device.status', {}))
     expect(screen.getByRole('heading', { name: '设备设置' })).toBeInTheDocument()
     expect(screen.getByText('Bee Computer · Mini UBT')).toBeInTheDocument()
+    expect(await screen.findByText('Wi-Fi 已连接')).toBeInTheDocument()
+    expect(screen.getByText('Office')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /配置 Wi-Fi/ }))
     await screen.findByText('Wi-Fi 配置页')

@@ -9,13 +9,22 @@ const session = vi.hoisted(() => ({
   clearProvisioningClient: vi.fn(),
   getProvisioningClient: vi.fn(),
 }))
+const clipboard = vi.hoisted(() => ({
+  copy: vi.fn().mockResolvedValue(undefined),
+  copied: false,
+}))
 
 vi.mock('@/features/provisioning/session', () => session)
+vi.mock('@/hooks/use-clipboard', () => ({
+  useClipboard: () => clipboard,
+}))
 
 afterEach(() => {
   session.canStartProvisioningOperation.mockReset().mockReturnValue(true)
   session.clearProvisioningClient.mockReset()
   session.getProvisioningClient.mockReset()
+  clipboard.copy.mockReset().mockResolvedValue(undefined)
+  clipboard.copied = false
   useProvisioningStore.getState().reset()
   useProvisioningStore.getState().setForeground(true)
 })
@@ -63,6 +72,30 @@ describe('DeviceSystemInfo', () => {
     for (const value of ['1.2.3', '6.17.0-generic', 'Example CPU', '8', '16 GB', 'active']) {
       expect(screen.getAllByText(value).length).toBeGreaterThan(0)
     }
+  })
+
+  it('copies the complete raw response as readable JSON', async () => {
+    const result = {
+      schema_version: 1,
+      network: { primary: { ssid: new Uint8Array([79, 102, 102, 105, 99, 101]) } },
+    }
+    session.getProvisioningClient.mockReturnValue({ request: vi.fn().mockResolvedValue(result) })
+    renderSystemInfo()
+
+    fireEvent.click(screen.getByRole('button', { name: '获取完整设备信息' }))
+    const copyButton = await screen.findByRole('button', { name: '复制原始 JSON' })
+    fireEvent.click(copyButton)
+
+    expect(clipboard.copy).toHaveBeenCalledWith(
+      JSON.stringify(
+        {
+          schema_version: 1,
+          network: { primary: { ssid: [79, 102, 102, 105, 99, 101] } },
+        },
+        null,
+        2,
+      ),
+    )
   })
 
   it('returns to setup without closing the authenticated BLE session', () => {

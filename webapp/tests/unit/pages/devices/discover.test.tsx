@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BleTransport } from '@/features/provisioning/ble/transport'
-import { beginProvisioningSession } from '@/features/provisioning/session'
+import { beginProvisioningSession, clearProvisioningClient } from '@/features/provisioning/session'
 import { DeviceDiscover } from '@/pages/devices/discover'
 import { useProvisioningStore } from '@/services/provisioning-store'
 import { installAppDiagnostics } from '@/utils/app-diagnostics'
@@ -45,8 +45,9 @@ function Location() {
   return <p>{useLocation().pathname}</p>
 }
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers()
+  await clearProvisioningClient()
   useProvisioningStore.getState().reset()
 })
 
@@ -130,7 +131,7 @@ describe('DeviceDiscover', () => {
     expect(screen.queryByText('不应出现')).not.toBeInTheDocument()
   })
 
-  it('stops scanning before navigating to the selected device', async () => {
+  it('stops scanning before opening connection admission for the selected device', async () => {
     renderDiscover()
     fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
     await act(async () => undefined)
@@ -139,7 +140,8 @@ describe('DeviceDiscover', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ })))
 
     expect(transport.stopScan).toHaveBeenCalled()
-    expect(screen.getByText('/devices/connect')).toBeInTheDocument()
+    expect(screen.getByText('正在连接 Ubuntu 设备')).toBeInTheDocument()
+    expect(screen.queryByText('/devices/connect')).not.toBeInTheDocument()
   })
 
   it('keeps the user in discovery when scan stop does not acknowledge before selecting', async () => {
@@ -153,18 +155,18 @@ describe('DeviceDiscover', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
     await act(async () => vi.advanceTimersByTimeAsync(4_000))
 
-    expect(screen.getByText('停止查找失败，请重试。')).toBeInTheDocument()
+    expect(screen.getByText('暂时无法停止设备查找，请重试。')).toBeInTheDocument()
     expect(screen.queryByText('/devices/connect')).not.toBeInTheDocument()
     expect(transport.stopScan).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
+    fireEvent.click(screen.getByRole('button', { name: '重试连接' }))
     await act(async () => vi.advanceTimersByTimeAsync(4_000))
 
     expect(screen.queryByText('/devices/connect')).not.toBeInTheDocument()
     expect(transport.stopScan).toHaveBeenCalledTimes(2)
   })
 
-  it('does not start a new scan while a timed-out stop remains unconfirmed', async () => {
+  it('does not start admission while a timed-out stop remains unconfirmed', async () => {
     vi.useFakeTimers()
     renderDiscover()
     let resolveSecondStop: (() => void) | undefined
@@ -183,14 +185,15 @@ describe('DeviceDiscover', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
     await act(async () => vi.advanceTimersByTimeAsync(4_000))
 
-    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    fireEvent.click(screen.getByRole('button', { name: '重试连接' }))
     await act(async () => undefined)
 
     expect(transport.scan).toHaveBeenCalledTimes(1)
     expect(transport.stopScan).toHaveBeenCalledTimes(2)
+    expect(transport.connect).not.toHaveBeenCalled()
     resolveSecondStop?.()
     await act(async () => undefined)
-    expect(transport.scan).toHaveBeenCalledTimes(2)
+    expect(transport.connect).toHaveBeenCalledTimes(1)
   })
 
   it('does not let a late acknowledgement from an older stop unblock a newer stop', async () => {
@@ -213,7 +216,7 @@ describe('DeviceDiscover', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
     await act(async () => vi.advanceTimersByTimeAsync(4_000))
 
-    fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
+    fireEvent.click(screen.getByRole('button', { name: '重试连接' }))
     resolveFirstStop?.()
     await act(async () => undefined)
 
@@ -334,8 +337,9 @@ describe('DeviceDiscover', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Ubuntu 设备/ }))
 
-    await screen.findByText('停止查找失败，请重试。')
-    expect(screen.getByRole('button', { name: /Ubuntu 设备/ })).not.toBeDisabled()
+    await screen.findByText('暂时无法停止设备查找，请重试。')
+    expect(screen.getByRole('button', { name: '重试连接' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '选择其他设备' })).toBeEnabled()
     expect(screen.queryByText('/devices/connect')).not.toBeInTheDocument()
   })
 

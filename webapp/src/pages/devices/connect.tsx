@@ -24,8 +24,11 @@ export function DeviceConnect() {
   const location = useLocation()
   const device = getProvisioningDevice()
   const transport = getProvisioningTransport()
+  const passwordChanged = Boolean(
+    (location.state as { passwordChanged?: boolean } | null)?.passwordChanged,
+  )
   const [username, setUsername] = useState('ubuntu')
-  const [password, setPassword] = useState('')
+  const [password, setPassword] = useState(passwordChanged ? '' : 'ubuntu')
   const [message, setMessage] = useState('正在建立安全连接…')
   const [loggingIn, setLoggingIn] = useState(false)
   const [admissionDeviceInfo, setAdmissionDeviceInfo] = useState<Record<string, unknown> | null>(
@@ -38,11 +41,7 @@ export function DeviceConnect() {
     if (!device || !transport) {
       navigate('/devices/discover', { replace: true })
     } else if (getProvisioningClient()) {
-      setMessage(
-        (location.state as { passwordChanged?: boolean } | null)?.passwordChanged
-          ? '密码已修改，请使用新密码重新登录。'
-          : '连接已准备好，请登录。',
-      )
+      setMessage(passwordChanged ? '密码已修改，请使用新密码重新登录。' : '连接已准备好，请登录。')
     } else {
       // Strict Mode probes effects by mounting and immediately cleaning up.
       // Defer admission one microtask so the probe cannot create and tear down
@@ -69,7 +68,7 @@ export function DeviceConnect() {
       mounted = false
       void endConnectRoute()
     }
-  }, [device, location.state, navigate, transport])
+  }, [device, navigate, passwordChanged, transport])
   if (!device || !transport) return null
   const deviceInfo = admissionDeviceInfo ?? storedDeviceInfo
 

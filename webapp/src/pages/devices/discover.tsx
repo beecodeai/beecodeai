@@ -1,17 +1,35 @@
-import { Bluetooth, RefreshCw } from 'lucide-react'
+import { AlertCircle, Bluetooth, LoaderCircle, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ProvisioningHeader } from '@/components/provisioning-header'
 import { Button } from '@/components/ui/button'
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer'
 import type { BleTransport, NearbyDevice } from '@/features/provisioning/ble/transport'
-import { admissionFailureMessage } from '@/features/provisioning/errors'
-import { setProvisioningDevice, setProvisioningTransport } from '@/features/provisioning/session'
+import { admissionFailureMessage, stableAdmissionFailureCode } from '@/features/provisioning/errors'
+import {
+  beginProvisioningSession,
+  clearProvisioningClient,
+  setProvisioningDevice,
+  setProvisioningTransport,
+} from '@/features/provisioning/session'
 import { useProvisioningStore } from '@/services/provisioning-store'
 import { isCapacitor } from '@/utils/platform'
 
 /** Discovery shell. Transport wiring is intentionally kept outside existing daemon state. */
 const STOP_SCAN_TIMEOUT_MS = 4_000
 type ScanPhase = 'idle' | 'preparing' | 'starting' | 'active' | 'stopping' | 'unknown'
+interface ConnectionSheetState {
+  device: NearbyDevice
+  phase: 'connecting' | 'failed'
+  message: string
+  needsScanStop: boolean
+}
 
 export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const navigate = useNavigate()
@@ -22,6 +40,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
   const [settingsAction, setSettingsAction] = useState<
     'bluetooth' | 'permission' | 'location' | null
   >(null)
+  const [connectionSheet, setConnectionSheet] = useState<ConnectionSheetState | null>(null)
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const devicesRef = useRef<NearbyDevice[]>([])
   const scanGeneration = useRef(0)
@@ -36,7 +55,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
     const generation = ++scanGeneration.current
     if (scanTimer.current) clearTimeout(scanTimer.current)
     scanTimer.current = null
-    setConnection('idle')
+    if (useProvisioningStore.getState().connection === 'discovering') setConnection('idle')
     if (phase === 'idle' || phase === 'preparing') {
       scanPhase.current = 'idle'
       setIsScanning(false)
@@ -165,21 +184,60 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
     }
   }
 
-  const selectDevice = async (device: NearbyDevice) => {
+  const connectDevice = async (device: NearbyDevice, needsScanStop: boolean) => {
     if (isSelecting) return
     setIsSelecting(true)
     useProvisioningStore.getState().setAdmissionFailure(null)
-    const stopped = await stopScan()
-    if (!stopped) {
-      setMessage('停止查找失败，请重试。')
-      setIsSelecting(false)
-      return
+    setConnectionSheet({
+      device,
+      phase: 'connecting',
+      message: needsScanStop ? '正在准备连接…' : '正在建立安全连接，请保持靠近设备。',
+      needsScanStop,
+    })
+    if (needsScanStop) {
+      const stopped = await stopScan()
+      if (!stopped) {
+        setConnectionSheet({
+          device,
+          phase: 'failed',
+          message: '暂时无法停止设备查找，请重试。',
+          needsScanStop: true,
+        })
+        setIsSelecting(false)
+        return
+      }
     }
     setProvisioningTransport(transport)
     setProvisioningDevice(device)
     useProvisioningStore.getState().setDeviceName(device.name)
     useProvisioningStore.getState().setConnection('connecting')
-    navigate('/devices/connect')
+    setConnectionSheet({
+      device,
+      phase: 'connecting',
+      message: '正在建立安全连接，请保持靠近设备。',
+      needsScanStop: false,
+    })
+    try {
+      await beginProvisioningSession(transport, device)
+      navigate('/devices/connect')
+    } catch (error) {
+      setConnectionSheet({
+        device,
+        phase: 'failed',
+        message: connectionFailureMessage(error),
+        needsScanStop: false,
+      })
+      setIsSelecting(false)
+    }
+  }
+
+  const chooseAnotherDevice = async () => {
+    if (connectionSheet?.phase === 'connecting') return
+    await clearProvisioningClient()
+    useProvisioningStore.getState().setAdmissionFailure(null)
+    useProvisioningStore.getState().setConnection('idle')
+    setConnectionSheet(null)
+    setIsSelecting(false)
   }
 
   const openSettings = (open: (() => Promise<void>) | undefined) => {
@@ -191,7 +249,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
     <main className="flex flex-1 flex-col bg-background">
       <ProvisioningHeader
         title="添加设备"
-        backDisabled={isSelecting}
+        backDisabled={isSelecting || connectionSheet?.phase === 'connecting'}
         onBack={() => {
           void stopScan()
           navigate('/home?tab=profile')
@@ -258,7 +316,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
                   type="button"
                   className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left active:bg-muted"
                   disabled={isSelecting}
-                  onClick={() => void selectDevice(device)}
+                  onClick={() => void connectDevice(device, true)}
                 >
                   <span className="min-w-0 break-words text-[16px]">{device.name}</span>
                   <span className="shrink-0 text-sm text-muted-foreground">
@@ -270,8 +328,72 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
           </ul>
         )}
       </section>
+      <Drawer
+        open={connectionSheet !== null}
+        onOpenChange={(open) => {
+          if (!open && connectionSheet?.phase === 'failed') void chooseAnotherDevice()
+        }}
+      >
+        <DrawerContent>
+          <DrawerHeader className="pb-3 text-center">
+            <div
+              className={`mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full ${
+                connectionSheet?.phase === 'failed'
+                  ? 'bg-destructive/10 text-destructive'
+                  : 'bg-primary/10 text-primary'
+              }`}
+            >
+              {connectionSheet?.phase === 'failed' ? (
+                <AlertCircle aria-hidden="true" size={26} />
+              ) : (
+                <LoaderCircle aria-hidden="true" className="animate-spin" size={26} />
+              )}
+            </div>
+            <DrawerTitle>
+              {connectionSheet?.phase === 'failed'
+                ? '连接未完成'
+                : `正在连接 ${connectionSheet?.device.name ?? 'Ubuntu 设备'}`}
+            </DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              {connectionSheet?.message}
+            </DrawerDescription>
+            {connectionSheet?.device.rssi != null && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                当前{signalLabel(connectionSheet.device.rssi)}，连接时请保持手机靠近设备。
+              </p>
+            )}
+          </DrawerHeader>
+          {connectionSheet?.phase === 'failed' && (
+            <div className="space-y-3 px-5 pb-6 pt-2">
+              <Button
+                className="w-full"
+                onClick={() =>
+                  void connectDevice(connectionSheet.device, connectionSheet.needsScanStop)
+                }
+              >
+                重试连接
+              </Button>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => void chooseAnotherDevice()}
+              >
+                选择其他设备
+              </Button>
+            </div>
+          )}
+        </DrawerContent>
+      </Drawer>
     </main>
   )
+}
+
+function connectionFailureMessage(error: unknown): string {
+  const code = stableAdmissionFailureCode(error)
+  if (code === 'transport.pairing_required') return '配对未完成，请在系统配对提示中确认后重试。'
+  if (code === 'transport.timeout') return '连接超时，请靠近设备后重试。'
+  if (code === 'transport.disconnected') return '连接已断开，请靠近设备后重试。'
+  return admissionFailureMessage(code) ?? '暂时无法连接设备，请重试。'
 }
 
 function acknowledgeStop(

@@ -20,14 +20,14 @@ vi.mock('@/features/provisioning/session', () => session)
 
 import { DeviceConnect } from '@/pages/devices/connect'
 
-function renderConnect() {
+function renderConnect(state: { passwordChanged?: boolean } = {}) {
   session.getProvisioningDevice.mockReturnValue({ connectionId: 'temp', name: 'Ubuntu 设备' })
   return render(
     <MemoryRouter
       initialEntries={[
         {
           pathname: '/devices/connect',
-          state: { device: { connectionId: 'temp', name: 'Ubuntu 设备' } },
+          state,
         },
       ]}
     >
@@ -102,6 +102,16 @@ describe('DeviceConnect', () => {
     expect(session.beginProvisioningSession).not.toHaveBeenCalled()
   })
 
+  it('does not restore the old default after the user changes the device password', () => {
+    session.getProvisioningTransport.mockReturnValue({})
+    session.getProvisioningClient.mockReturnValue({ request: vi.fn() })
+
+    renderConnect({ passwordChanged: true })
+
+    expect(screen.getByLabelText('密码')).toHaveValue('')
+    expect(screen.getByText('密码已修改，请使用新密码重新登录。')).toBeInTheDocument()
+  })
+
   it('keeps credentials in the form and sends login only after admission', async () => {
     const request = vi.fn().mockResolvedValue({ username: 'ubuntu' })
     session.getProvisioningTransport.mockReturnValue({})
@@ -115,7 +125,7 @@ describe('DeviceConnect', () => {
     const username = screen.getByLabelText('用户名')
     const password = screen.getByLabelText('密码')
     expect(username).toHaveValue('ubuntu')
-    expect(password).toHaveValue('')
+    expect(password).toHaveValue('ubuntu')
     expect(username).toHaveAttribute('autocomplete', 'off')
     expect(username).toHaveAttribute('autocapitalize', 'none')
     expect(password).toHaveAttribute('autocomplete', 'off')
