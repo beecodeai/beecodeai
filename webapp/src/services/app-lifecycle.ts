@@ -10,7 +10,7 @@
  * 内部保证只注册一次 listener（模块级 _initialized 标志）。
  *
  * 网络恢复监听：
- *   - Capacitor 环境：监听原生 networkStatusChange，并保留 online 事件兜底
+ *   - Capacitor 环境：优先监听原生 networkStatusChange，注册失败时保留 online 兜底
  *   - 纯 Web 环境：监听 online 事件
  *
  * 前台恢复监听（按环境区分）：
@@ -118,6 +118,10 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
       }
     })
     _networkListenerHandle = await _networkListenerPromise
+    if (_onlineHandler) {
+      window.removeEventListener('online', _onlineHandler)
+      _onlineHandler = null
+    }
   } catch (err) {
     _networkListenerPromise = null
     _networkListenerHandle = null

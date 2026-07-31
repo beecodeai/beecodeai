@@ -210,6 +210,15 @@ describe('AppLifecycle — Capacitor 环境', () => {
     expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(1)
   })
 
+  it('原生网络监听注册成功后移除 online 兜底以避免重复恢复', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('online', expect.any(Function))
+  })
+
   it('disposeAppLifecycle 清除所有监听器', async () => {
     const { initAppLifecycle, disposeAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
