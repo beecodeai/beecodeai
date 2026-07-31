@@ -38,6 +38,7 @@ const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
 const DEFAULT_RECURRING_SCHEDULER_INTERVAL_MS = 30_000
 const DEFAULT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024
 const DEFAULT_UPLOAD_TTL_MS = 24 * 60 * 60_000
+const DEFAULT_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000
 
 /** 读取整数环境变量；非整数或 < min 时回退 fallback */
 function readInt(name: string, fallback: number, min: number): number {
@@ -110,6 +111,11 @@ export function getUploadMaxBytes(): number {
 /** 未被任务正文或评论引用的附件保留期；0 表示禁用回收。 */
 export function getUploadTtlMs(): number {
   return readInt('BEECODEAI_UPLOAD_TTL_MS', DEFAULT_UPLOAD_TTL_MS, 0)
+}
+
+/** 附件上传客户端超时；默认 10 分钟。 */
+export function getUploadTimeoutMs(): number {
+  return readInt('BEECODEAI_UPLOAD_TIMEOUT_MS', DEFAULT_UPLOAD_TIMEOUT_MS, 1)
 }
 
 // ─── 会话参数 ──────────────────────────────────────────────────────

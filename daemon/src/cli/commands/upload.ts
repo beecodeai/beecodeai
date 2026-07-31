@@ -9,6 +9,7 @@ import { stat } from 'node:fs/promises'
 import { request } from 'node:http'
 import { basename, extname } from 'node:path'
 import type { Command } from 'commander'
+import { getUploadTimeoutMs } from '../../env-config'
 import { output, resolveDaemonPort, withErrorHandling } from '../shared'
 
 const MIME_MAP: Record<string, string> = {
@@ -105,9 +106,12 @@ async function doUpload(filePath: string): Promise<void> {
     req.write(preamble)
     let sent = 0
     const stream = createReadStream(filePath)
-    req.setTimeout(600_000, () => {
+    const timeoutMs = getUploadTimeoutMs()
+    req.setTimeout(timeoutMs, () => {
       stream.destroy()
-      req.destroy(new Error('Upload timeout after 600000ms [Timeout]'))
+      req.destroy(
+        new UploadCommandError(`上传超时（${timeoutMs}ms），请检查网络后重试`, 'Timeout', 408),
+      )
     })
     stream.on('data', (chunk: string | Buffer) => {
       sent += Buffer.byteLength(chunk)

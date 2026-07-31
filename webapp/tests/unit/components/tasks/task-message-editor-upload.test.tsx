@@ -128,4 +128,52 @@ describe('TaskMessageEditor upload retry', () => {
 
     await screen.findByText('1 KB')
   })
+
+  it('does not create a base64 preview for a large image', async () => {
+    const file = new File(['image'], 'large.png', { type: 'image/png' })
+    Object.defineProperty(file, 'size', { value: 9 * 1024 * 1024 })
+    const reader = vi.spyOn(FileReader.prototype, 'readAsDataURL')
+    upload.mockResolvedValue({ path: '20260731/large.png', size: file.size })
+    renderEditor()
+
+    choose([file])
+
+    await waitFor(() => expect(attachmentsChanged).toHaveBeenCalled())
+    expect(reader).not.toHaveBeenCalled()
+    reader.mockRestore()
+  })
+
+  it('allows only one failed-upload retry batch at a time', async () => {
+    const first = new File(['a'], 'first.bin')
+    const second = new File(['b'], 'second.bin')
+    const retry = deferred<{ path: string }>()
+    upload
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => retry.promise)
+    renderEditor()
+
+    choose([first, second])
+    await screen.findByTitle('重试 first.bin')
+    fireEvent.click(screen.getByTitle('重试 first.bin'))
+    fireEvent.click(screen.getByTitle('重试 second.bin'))
+
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(3))
+    retry.resolve({ path: '20260731/first.bin' })
+  })
+
+  it('shows uploaded and total bytes while a file is in progress', async () => {
+    const pending = deferred<{ path: string }>()
+    const file = new File([new Uint8Array(2 * 1024 * 1024)], 'progress.bin')
+    upload.mockImplementationOnce((_file, progress) => {
+      progress(1024 * 1024, file.size)
+      return pending.promise
+    })
+    renderEditor()
+
+    choose([file])
+
+    await screen.findByText('1.0 MB/2.0 MB')
+    pending.resolve({ path: '20260731/progress.bin', size: file.size })
+  })
 })

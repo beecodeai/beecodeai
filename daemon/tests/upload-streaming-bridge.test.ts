@@ -74,8 +74,10 @@ describe('upload streaming bridge', () => {
     // Node may concatenate the tiny JSON response internally. The upload body
     // itself must never be combined into one buffer.
     expect(
-      concat.mock.calls.some(([chunks]) =>
-        (chunks as Uint8Array[]).some((chunk) => chunk.byteLength >= 12 * MEBIBYTE),
+      concat.mock.calls.some(
+        ([chunks]) =>
+          (chunks as Uint8Array[]).reduce((total, chunk) => total + chunk.byteLength, 0) >=
+          12 * MEBIBYTE,
       ),
     ).toBe(false)
   })

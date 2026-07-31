@@ -73,13 +73,16 @@ describe('runUploadCleanup', () => {
     expect(existsSync(unreferenced)).toBe(false)
   })
 
-  it('never deletes an in-progress uploading file even when it is older than the TTL', async () => {
+  it('removes a stale interrupted uploading file after the TTL', async () => {
     const uploading = await oldUpload('interrupted.uploading')
+    const fresh = join(dir, 'uploads', '20260731', 'active.uploading')
+    writeFileSync(fresh, 'active')
     const { runUploadCleanup } = await import('../../src/services/upload-cleaner.js')
 
     await runUploadCleanup(NOW)
 
-    expect(existsSync(uploading)).toBe(true)
+    expect(existsSync(uploading)).toBe(false)
+    expect(existsSync(fresh)).toBe(true)
   })
 
   it('fails closed with zero deletion when reference-set construction fails', async () => {

@@ -44,6 +44,8 @@ interface FailedUploadAttachment {
   file: File
 }
 
+const MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
+
 function formatUploadBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -108,6 +110,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const editorRef = useRef<MentionEditorRef>(null)
     const attachmentsRef = useRef(attachments)
     const nextUploadIdRef = useRef(0)
+    const retryingRef = useRef(false)
 
     // Keep ref in sync
     attachmentsRef.current = attachments
@@ -175,7 +178,10 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           id: nextUploadIdRef.current++,
           name: file.name,
           previewData: '',
-          type: file.type.startsWith('image/') ? ('image' as const) : ('file' as const),
+          type:
+            file.type.startsWith('image/') && file.size <= MAX_IMAGE_PREVIEW_BYTES
+              ? ('image' as const)
+              : ('file' as const),
           size: file.size,
           loaded: 0,
         }))
@@ -251,8 +257,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const retryUpload = useCallback(
       async (failed: FailedUploadAttachment) => {
+        if (retryingRef.current) return
+        retryingRef.current = true
         setFailedUploads((current) => current.filter((item) => item.id !== failed.id))
-        await uploadFiles([failed.file])
+        try {
+          await uploadFiles([failed.file])
+        } finally {
+          retryingRef.current = false
+        }
       },
       [uploadFiles],
     )
@@ -542,6 +554,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 key={failed.id}
                 type="button"
                 onClick={() => void retryUpload(failed)}
+                disabled={actionDisabled}
                 className="relative shrink-0 w-16 h-16 rounded-xl border border-red-300 bg-red-50 text-[10px] text-red-700 flex flex-col items-center justify-center gap-1"
                 title={`重试 ${failed.file.name}`}
               >

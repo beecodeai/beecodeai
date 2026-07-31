@@ -55,9 +55,6 @@ export async function runUploadCleanup(now: number): Promise<void> {
       continue
     }
     for (const name of names) {
-      // Interrupted request cleanup owns these temporary files.  A TTL sweep
-      // must never race it or turn an active upload into a final deletion.
-      if (name.endsWith('.uploading')) continue
       const relativePath = `${date}/${name}`
       if (referenced.has(relativePath)) continue
       const path = join(root, date, name)
