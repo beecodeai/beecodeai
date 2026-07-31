@@ -39,6 +39,11 @@ interface UploadingAttachment {
   loaded: number
 }
 
+function formatUploadBytes(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 function readImagePreview(file: File): Promise<string> {
   return new Promise((resolve) => {
     const reader = new FileReader()
@@ -504,7 +509,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                     <Loader2 size={20} className="text-white animate-spin" />
                   </div>
                   <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] text-center">
-                    {Math.floor((att.loaded / Math.max(att.size, 1)) * 100)}%
+                    {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
                   </span>
                 </div>
               ),
