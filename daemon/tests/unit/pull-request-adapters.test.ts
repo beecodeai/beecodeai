@@ -201,7 +201,9 @@ describe('pull request adapter registry', () => {
       resolveBinary: () => '/opt/bin/mcporter',
       command: async (binary, args) => {
         calls.push({ binary, args })
-        return { ...success, stdout: '"Operation completed successfully"' }
+        return jsonSuccess({
+          content: [{ type: 'text', text: 'Operation completed successfully' }],
+        })
       },
     })
 
