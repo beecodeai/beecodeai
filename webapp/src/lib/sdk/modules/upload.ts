@@ -13,6 +13,8 @@ import type { HttpClient } from '../http-transport'
 
 export interface UploadResult {
   path: string
+  size: number
+  max_bytes: number
 }
 
 export class UploadModule {
@@ -37,6 +39,6 @@ export class UploadModule {
     // 上传超时比普通 RPC 长（大文件需要更多时间）
     return onProgress
       ? this.#http.postFormWithProgress<UploadResult>('upload', formData, onProgress)
-      : this.#http.postForm<UploadResult>('upload', formData, 120_000)
+      : this.#http.postForm<UploadResult>('upload', formData, 600_000)
   }
 }

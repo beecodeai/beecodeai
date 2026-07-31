@@ -218,6 +218,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 name: file.name,
                 previewData: resolvedPreviewData,
                 type: pendingAttachment.type,
+                size: result.size ?? file.size,
               }
               const nextAttachments = [...attachmentsRef.current, completedAttachment]
               attachmentsRef.current = nextAttachments
@@ -482,6 +483,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                     <span className="text-[10px] text-[#666] leading-tight px-1 text-center truncate w-full">
                       {truncateName(att.name)}
                     </span>
+                    {att.size !== undefined && (
+                      <span className="text-[9px] text-[#888]">{formatUploadBytes(att.size)}</span>
+                    )}
                   </div>
                   <button
                     type="button"
