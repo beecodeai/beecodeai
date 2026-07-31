@@ -62,7 +62,7 @@ export function listCommentEvents(
   repo_id: string
   task_id: string
   author_id: string | null
-  author_type: 'agent' | 'human'
+  author_type: 'agent' | 'human' | 'system'
   content: string
   created_at: number
 }> {
@@ -93,9 +93,8 @@ export function listCommentEvents(
     repo_id: repoId,
     task_id: event.taskId,
     author_id: event.authorId,
-    // comment/list keeps its existing public author model. P2 will make
-    // daemon-authored merge audits explicitly visible as system comments.
-    author_type: event.authorType === 'agent' ? 'agent' : 'human',
+    author_type:
+      event.authorType === 'agent' || event.authorType === 'system' ? event.authorType : 'human',
     content: event.content ?? '',
     created_at: event.createdAt,
   }))
@@ -112,7 +111,7 @@ export async function listCommentEventsForWire(
     repo_id: string
     task_id: string
     author_id: string | null
-    author_type: 'agent' | 'human'
+    author_type: 'agent' | 'human' | 'system'
     content: string
     created_at: number
     pull_request_links: PullRequestLink[]

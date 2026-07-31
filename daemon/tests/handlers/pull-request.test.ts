@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const view = vi.hoisted(() => vi.fn())
+const merge = vi.hoisted(() => vi.fn())
 
 vi.mock('../../src/services/pull-request-view.js', () => ({
   PullRequestViewService: class {
@@ -10,7 +11,30 @@ vi.mock('../../src/services/pull-request-view.js', () => ({
   PullRequestCliUnavailableError: class PullRequestCliUnavailableError extends Error {},
 }))
 
-import { handlePullRequestView } from '../../src/handlers/pull-request.js'
+vi.mock('../../src/services/pull-request-merge.js', () => ({
+  PullRequestMergeService: class {
+    merge = merge
+  },
+  UnsupportedPullRequestMergeUrlError: class UnsupportedPullRequestMergeUrlError extends Error {},
+  PullRequestPostViewError: class PullRequestPostViewError extends Error {
+    cli_succeeded: boolean
+    diagnostic: string
+    constructor(cliSucceeded: boolean, diagnostic: string) {
+      super(diagnostic)
+      this.cli_succeeded = cliSucceeded
+      this.diagnostic = diagnostic
+    }
+  },
+}))
+
+vi.mock('../../src/db/tasks.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/tasks.js')>()
+  return { ...actual, getTask: vi.fn() }
+})
+
+import { getTask } from '../../src/db/tasks.js'
+import { handlePullRequestMerge, handlePullRequestView } from '../../src/handlers/pull-request.js'
+import { Methods } from '../../src/protocol.js'
 import type { HandlerCtx } from '../../src/rpc.js'
 import type { SessionRegistry } from '../../src/session/registry.js'
 
@@ -51,5 +75,93 @@ describe('pull-request/view', () => {
       code: 'UnsupportedPullRequestPlatform',
     })
     expect(view).not.toHaveBeenCalled()
+  })
+})
+
+describe('pull-request/merge', () => {
+  it('exposes the merge RPC method name', () => {
+    expect(Methods.pullRequest.merge).toBe('pull-request/merge')
+  })
+
+  it('returns the structured merge outcome for one explicit task and URL', async () => {
+    vi.mocked(getTask).mockReturnValue({ id: 'repo_1', stage: 'reviewing' } as never)
+    merge.mockResolvedValue({
+      outcome: 'merged',
+      cli_succeeded: true,
+      snapshot: {
+        title: 'PR cards',
+        state: 'merged',
+        author: 'code1',
+        is_draft: false,
+        head: { label: 'feature/pr', sha: 'abc' },
+        base: { label: 'main' },
+        updated_at: 1,
+        checks: [],
+        review_decision: 'approved',
+        mergeable: false,
+        merge_state: 'blocked',
+        behind: 0,
+      },
+      diagnostic: null,
+    })
+
+    await expect(
+      handlePullRequestMerge(ctx, {
+        task_id: 'repo_1',
+        url: 'https://github.com/acme/app/pull/12?tab=checks',
+        author_type: 'human',
+      }),
+    ).resolves.toMatchObject({ outcome: 'merged', cli_succeeded: true })
+    expect(merge).toHaveBeenCalledWith('repo_1', 'https://github.com/acme/app/pull/12?tab=checks')
+  })
+
+  it('rejects a missing task before starting a merge attempt', async () => {
+    vi.mocked(getTask).mockReturnValue(undefined)
+
+    await expect(
+      handlePullRequestMerge(ctx, {
+        task_id: 'missing',
+        url: 'https://github.com/acme/app/pull/12',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'TaskNotFound' })
+    expect(merge).not.toHaveBeenCalled()
+  })
+
+  it('rejects agent author_type and unsupported URLs before starting a merge attempt', async () => {
+    vi.mocked(getTask).mockReturnValue({ id: 'repo_1' } as never)
+
+    await expect(
+      handlePullRequestMerge(ctx, {
+        task_id: 'repo_1',
+        url: 'https://github.com/acme/app/pull/12',
+        author_type: 'agent',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+    await expect(
+      handlePullRequestMerge(ctx, {
+        task_id: 'repo_1',
+        url: 'https://example.test/pr/12',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'UnsupportedPullRequestPlatform' })
+    expect(merge).not.toHaveBeenCalled()
+  })
+
+  it('maps post-view failures to PullRequestAuditFailed with bounded outcome data', async () => {
+    const { PullRequestPostViewError } = await import('../../src/services/pull-request-merge.js')
+    vi.mocked(getTask).mockReturnValue({ id: 'repo_1' } as never)
+    merge.mockRejectedValue(new PullRequestPostViewError(true, 'refresh unavailable'))
+
+    await expect(
+      handlePullRequestMerge(ctx, {
+        task_id: 'repo_1',
+        url: 'https://github.com/acme/app/pull/12',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({
+      code: 'PullRequestAuditFailed',
+      data: { cli_succeeded: true, diagnostic: 'refresh unavailable' },
+    })
   })
 })

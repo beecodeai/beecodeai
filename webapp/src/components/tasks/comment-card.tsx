@@ -52,13 +52,19 @@ export const CommentCard = memo(function CommentCard({
 }: CommentCardProps) {
   const navigate = useNavigate()
   const isHuman = comment.author_type === 'human'
-  const authorName = isHuman ? 'Boss' : (agentDisplayName ?? comment.author_id ?? 'Agent')
+  const isAgent = comment.author_type === 'agent'
+  const isSystem = comment.author_type === 'system'
+  const authorName = isHuman
+    ? 'Boss'
+    : isSystem
+      ? '系统'
+      : (agentDisplayName ?? comment.author_id ?? 'Agent')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
 
   // 跨任务标签：仅 agent 评论且 author_task_id 不同于当前任务时才显示
   const showCrossTaskTag =
-    !isHuman && comment.author_task_id && currentTaskId && comment.author_task_id !== currentTaskId
+    isAgent && comment.author_task_id && currentTaskId && comment.author_task_id !== currentTaskId
 
   // 测量内容实际高度，判断是否需要折叠
   // 使用 scrollHeight 而非 contentRect.height，避免 max-height 导致的循环：
@@ -69,7 +75,7 @@ export const CommentCard = memo(function CommentCard({
   // useLayoutEffect: 在浏览器 paint 前同步测量，避免首次渲染闪烁长内容再折叠
   useLayoutEffect(() => {
     const el = contentRef.current
-    if (!el || isHuman) return
+    if (!el || !isAgent) return
 
     // 首次同步测量
     const threshold = window.innerHeight * 1.6
@@ -84,7 +90,7 @@ export const CommentCard = memo(function CommentCard({
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [isHuman])
+  }, [isAgent])
 
   const isCollapsed = isLong && !expanded
 
@@ -139,13 +145,15 @@ export const CommentCard = memo(function CommentCard({
             'w-full rounded-2xl break-words overflow-hidden min-w-0',
             isHuman
               ? 'bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5'
-              : 'bg-white text-foreground rounded-tl-md',
+              : isSystem
+                ? 'bg-slate-50 text-foreground border border-slate-200 px-4 py-2.5'
+                : 'bg-white text-foreground rounded-tl-md',
           )}
         >
           {/* 内容区域：Agent 长评论折叠时限制高度，展开后全高度页面滚动 */}
           <div
-            ref={isHuman ? undefined : contentRef}
-            className={cn('relative', !isHuman && 'px-4 py-2.5', isCollapsed && 'overflow-hidden')}
+            ref={isAgent ? contentRef : undefined}
+            className={cn('relative', isAgent && 'px-4 py-2.5', isCollapsed && 'overflow-hidden')}
             style={isCollapsed ? { maxHeight: LONG_COMMENT_MAX_HEIGHT } : undefined}
           >
             <MarkdownRenderer
@@ -164,7 +172,7 @@ export const CommentCard = memo(function CommentCard({
           </div>
 
           {/* 展开/收起按钮（仅 Agent 长评论） */}
-          {isLong && !isHuman && (
+          {isLong && isAgent && (
             <button
               type="button"
               onClick={handleExpandToggle}

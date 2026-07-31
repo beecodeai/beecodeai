@@ -165,8 +165,8 @@ interface CommentResponse {
   id: number           // AUTOINCREMENT from 100001
   repo_id: string
   task_id: string
-  author_id: string | null  // agent 时为 slug，human 时为 null
-  author_type: 'agent' | 'human'
+  author_id: string | null  // agent 时为 slug，human/system 时为 null
+  author_type: 'agent' | 'human' | 'system' // system 仅 daemon 出站
   content: string
   created_at: number
 }
@@ -178,6 +178,20 @@ interface CreateCommentParams {
   content: string
 }
 ```
+
+---
+
+## Pull Request API
+
+### POST /api/pull-request/view
+请求: `{ url: string }`
+响应: 平台无关的实时 `PullRequestSnapshot`
+
+### POST /api/pull-request/merge
+请求: `{ task_id: string; url: string; author_type: 'human' }`
+响应: `{ outcome: 'merged' | 'not_merged'; cli_succeeded: boolean; snapshot: PullRequestSnapshot; diagnostic: string | null }`
+
+daemon 会重新严格解析 URL，通过注册的平台 adapter 执行一次合并，并以随后刷新得到的实时 snapshot 判定结果。每次已开始执行 CLI 的尝试都会追加一条 `author_type=system` 审计评论；该操作不改变 Task stage。
 
 ---
 

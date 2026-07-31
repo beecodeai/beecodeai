@@ -126,4 +126,4 @@ export type {
   UpdateRepoParams,
   UpdateTaskParams,
 } from '../schemas/index.js'
-export type { PullRequestSnapshot } from '../schemas/pull-request.js'
+export type { PullRequestMergeResult, PullRequestSnapshot } from '../schemas/pull-request.js'

@@ -46,7 +46,7 @@ import {
   handleModelProviderSync,
   handleModelProviderUpdate,
 } from './handlers/model-provider'
-import { handlePullRequestView } from './handlers/pull-request'
+import { handlePullRequestMerge, handlePullRequestView } from './handlers/pull-request'
 import {
   handleRepoCreate,
   handleRepoDelete,
@@ -103,6 +103,7 @@ export function createRouter(): Router {
 
   // pull request
   router.register(Methods.pullRequest.view, handlePullRequestView)
+  router.register(Methods.pullRequest.merge, handlePullRequestMerge)
 
   // model-provider CRUD + sync
   router.register(Methods.modelProvider.list, handleModelProviderList)
