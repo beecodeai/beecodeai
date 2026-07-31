@@ -233,6 +233,22 @@ describe('MarkdownRenderer', () => {
   })
 
   describe('链接渲染', () => {
+    it('不将裸 URL 自动渲染为链接', () => {
+      const url = 'https://example.com/docs'
+      render(<MarkdownRenderer content={url} />)
+
+      expect(screen.getByText(url)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: url })).not.toBeInTheDocument()
+    })
+
+    it('不将裸邮箱自动渲染为链接', () => {
+      const email = 'hello@example.com'
+      render(<MarkdownRenderer content={email} />)
+
+      expect(screen.getByText(email)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: email })).not.toBeInTheDocument()
+    })
+
     it('renders a supported PR link as a compact card and returns its exact link identity', () => {
       const onPullRequestClick = vi.fn()
       const href = 'https://github.com/acme/app/pull/42?tab=files'
@@ -346,6 +362,27 @@ describe('MarkdownRenderer', () => {
       link.dispatchEvent(clickEvent)
 
       expect(mockOpenLink).toHaveBeenCalledWith('mailto:test@example.com')
+    })
+  })
+
+  describe('GFM 扩展', () => {
+    it('保留删除线渲染', () => {
+      render(<MarkdownRenderer content="~~已完成~~" />)
+
+      expect(screen.getByText('已完成').tagName).toBe('DEL')
+    })
+
+    it('保留任务列表渲染', () => {
+      render(<MarkdownRenderer content="- [x] 已完成" />)
+
+      expect(screen.getByRole('checkbox')).toBeChecked()
+    })
+
+    it('保留脚注渲染', () => {
+      render(<MarkdownRenderer content={'说明[^1]\n\n[^1]: 脚注内容'} />)
+
+      expect(screen.getByText('脚注内容')).toBeInTheDocument()
+      expect(document.querySelector('[data-footnote-ref]')).toBeInTheDocument()
     })
   })
 
