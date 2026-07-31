@@ -41,6 +41,17 @@ const MIME_MAP: Record<string, string> = {
   tar: 'application/x-tar',
 }
 
+class UploadCommandError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly status: number,
+    readonly max_bytes?: number,
+  ) {
+    super(message)
+  }
+}
+
 /** 上传文件的通用实现 */
 async function doUpload(filePath: string): Promise<void> {
   const fileName = basename(filePath)
@@ -73,9 +84,12 @@ async function doUpload(filePath: string): Promise<void> {
           if ((response.statusCode ?? 500) >= 400) {
             try {
               reject(
-                new Error(
+                new UploadCommandError(
                   (JSON.parse(text) as { message?: string }).message ??
                     `HTTP ${response.statusCode}`,
+                  (JSON.parse(text) as { code?: string }).code ?? 'HttpError',
+                  response.statusCode ?? 500,
+                  (JSON.parse(text) as { max_bytes?: number }).max_bytes,
                 ),
               )
             } catch {
@@ -91,9 +105,9 @@ async function doUpload(filePath: string): Promise<void> {
     req.write(preamble)
     let sent = 0
     const stream = createReadStream(filePath)
-    req.setTimeout(120_000, () => {
+    req.setTimeout(600_000, () => {
       stream.destroy()
-      req.destroy(new Error('Upload timeout after 120000ms [Timeout]'))
+      req.destroy(new Error('Upload timeout after 600000ms [Timeout]'))
     })
     stream.on('data', (chunk: string | Buffer) => {
       sent += Buffer.byteLength(chunk)
