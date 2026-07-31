@@ -34,7 +34,12 @@ function writeNodeJson(
   requestId: string,
 ): void {
   if (res.destroyed || res.headersSent || res.writableEnded) return
-  res.writeHead(status, { 'Content-Type': 'application/json', 'X-Request-Id': requestId })
+  res.writeHead(status, {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'X-Request-Id',
+    'Content-Type': 'application/json',
+    'X-Request-Id': requestId,
+  })
   res.end(JSON.stringify(body))
 }
 
