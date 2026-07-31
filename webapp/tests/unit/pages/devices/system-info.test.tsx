@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DeviceSystemInfo } from '@/pages/devices/status'
 import { useProvisioningStore } from '@/services/provisioning-store'
@@ -10,7 +11,7 @@ const session = vi.hoisted(() => ({
   getProvisioningClient: vi.fn(),
 }))
 const clipboard = vi.hoisted(() => ({
-  copy: vi.fn().mockResolvedValue(undefined),
+  copy: vi.fn().mockResolvedValue(true),
   copied: false,
 }))
 
@@ -18,13 +19,18 @@ vi.mock('@/features/provisioning/session', () => session)
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => clipboard,
 }))
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
 
 afterEach(() => {
   session.canStartProvisioningOperation.mockReset().mockReturnValue(true)
   session.clearProvisioningClient.mockReset()
   session.getProvisioningClient.mockReset()
-  clipboard.copy.mockReset().mockResolvedValue(undefined)
+  clipboard.copy.mockReset().mockResolvedValue(true)
   clipboard.copied = false
+  vi.mocked(toast.success).mockReset()
+  vi.mocked(toast.error).mockReset()
   useProvisioningStore.getState().reset()
   useProvisioningStore.getState().setForeground(true)
 })
@@ -86,16 +92,45 @@ describe('DeviceSystemInfo', () => {
     const copyButton = await screen.findByRole('button', { name: '复制原始 JSON' })
     fireEvent.click(copyButton)
 
-    expect(clipboard.copy).toHaveBeenCalledWith(
-      JSON.stringify(
-        {
-          schema_version: 1,
-          network: { primary: { ssid: [79, 102, 102, 105, 99, 101] } },
-        },
-        null,
-        2,
+    await waitFor(() =>
+      expect(clipboard.copy).toHaveBeenCalledWith(
+        JSON.stringify(
+          {
+            schema_version: 1,
+            network: { primary: { ssid: [79, 102, 102, 105, 99, 101] } },
+          },
+          null,
+          2,
+        ),
       ),
     )
+    expect(toast.success).toHaveBeenCalledWith('设备信息 JSON 已复制')
+  })
+
+  it('does not show success feedback when copying fails', async () => {
+    clipboard.copy.mockResolvedValue(false)
+    session.getProvisioningClient.mockReturnValue({
+      request: vi.fn().mockResolvedValue({ schema_version: 1 }),
+    })
+    renderSystemInfo()
+
+    fireEvent.click(screen.getByRole('button', { name: '获取完整设备信息' }))
+    fireEvent.click(await screen.findByRole('button', { name: '复制原始 JSON' }))
+
+    await waitFor(() => expect(clipboard.copy).toHaveBeenCalled())
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('keeps the page and information body shrinkable so complete details can scroll', () => {
+    session.getProvisioningClient.mockReturnValue({ request: vi.fn() })
+    renderSystemInfo()
+
+    const fetchButton = screen.getByRole('button', { name: '获取完整设备信息' })
+    const scrollBody = fetchButton.parentElement
+    const page = scrollBody?.parentElement
+
+    expect(page).toHaveClass('min-h-0')
+    expect(scrollBody).toHaveClass('min-h-0', 'overflow-y-auto')
   })
 
   it('returns to setup without closing the authenticated BLE session', () => {

@@ -79,11 +79,13 @@ describe('useClipboard', () => {
   describe('Web 桌面端（isCapacitor = false）', () => {
     it('复制成功后设置 copied 为 true', async () => {
       const { result } = renderClipboardHook()
+      let copiedSuccessfully: boolean | undefined
 
       await act(async () => {
-        await result.current.copy('hello web')
+        copiedSuccessfully = await result.current.copy('hello web')
       })
 
+      expect(copiedSuccessfully).toBe(true)
       expect(result.current.copied).toBe(true)
       expect(mockCopyToClipboard).toHaveBeenCalledWith('hello web')
     })
@@ -106,11 +108,13 @@ describe('useClipboard', () => {
       mockCopyToClipboard.mockResolvedValue(false)
 
       const { result } = renderClipboardHook()
+      let copiedSuccessfully: boolean | undefined
 
       await act(async () => {
-        await result.current.copy('fail')
+        copiedSuccessfully = await result.current.copy('fail')
       })
 
+      expect(copiedSuccessfully).toBe(false)
       expect(result.current.copied).toBe(false)
       expect(toast.error).toHaveBeenCalledWith('复制失败')
     })

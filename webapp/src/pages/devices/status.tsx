@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { ProvisioningDeviceSummary } from '@/components/provisioning-device-summary'
 import { ProvisioningHeader } from '@/components/provisioning-header'
 import { Button } from '@/components/ui/button'
@@ -254,14 +255,20 @@ export function DeviceSystemInfo() {
     }
   }
 
+  const copySystemInfo = async () => {
+    if (!systemInfo) return
+    const success = await copy(serializeSystemInfo(systemInfo))
+    if (success) toast.success('设备信息 JSON 已复制')
+  }
+
   return (
-    <main className="flex flex-1 flex-col bg-background">
+    <main className="flex min-h-0 flex-1 flex-col bg-background">
       <ProvisioningHeader
         title="设备信息"
         backDisabled={pending}
         onBack={() => navigate('/devices/setup')}
       />
-      <div className="flex-1 overflow-y-auto px-5 pb-8 pt-6">
+      <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5 pb-8 pt-6">
         <section className="rounded-2xl border border-border bg-muted/25 p-4">
           <ProvisioningDeviceSummary deviceInfo={deviceInfo} />
         </section>
@@ -294,7 +301,7 @@ export function DeviceSystemInfo() {
             <Button
               variant="outline"
               className="mt-4 w-full gap-2"
-              onClick={() => void copy(serializeSystemInfo(systemInfo))}
+              onClick={() => void copySystemInfo()}
             >
               {copied ? (
                 <Check aria-hidden="true" size={16} />
