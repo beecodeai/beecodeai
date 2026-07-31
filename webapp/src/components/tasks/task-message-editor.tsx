@@ -35,6 +35,8 @@ interface UploadingAttachment {
   name: string
   previewData: string
   type: 'image' | 'file'
+  size: number
+  loaded: number
 }
 
 function readImagePreview(file: File): Promise<string> {
@@ -163,6 +165,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           name: file.name,
           previewData: '',
           type: file.type.startsWith('image/') ? ('image' as const) : ('file' as const),
+          size: file.size,
+          loaded: 0,
         }))
         const baseAttachments = attachmentsRef.current
         const completedAttachments: TaskDraftAttachment[] = []
@@ -189,7 +193,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 : Promise.resolve('')
             try {
               const [result, resolvedPreviewData] = await Promise.all([
-                client.upload.upload(file),
+                client.upload.upload(file, (loaded) => {
+                  setUploadingAttachments((current) =>
+                    current.map((attachment) =>
+                      attachment.id === pendingAttachment.id
+                        ? { ...attachment, loaded }
+                        : attachment,
+                    ),
+                  )
+                }),
                 previewData,
               ])
               completedAttachments.push({
@@ -491,6 +503,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   <div className="absolute inset-0 rounded-xl bg-black/20 flex items-center justify-center">
                     <Loader2 size={20} className="text-white animate-spin" />
                   </div>
+                  <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] text-center">
+                    {Math.floor((att.loaded / Math.max(att.size, 1)) * 100)}%
+                  </span>
                 </div>
               ),
             )}

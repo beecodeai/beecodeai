@@ -27,11 +27,16 @@ export class UploadModule {
    * @param file 要上传的文件
    * @returns 上传结果，包含相对路径
    */
-  async upload(file: File): Promise<UploadResult> {
+  async upload(
+    file: File,
+    onProgress?: (loaded: number, total: number) => void,
+  ): Promise<UploadResult> {
     const formData = new FormData()
     formData.append('file', file)
 
     // 上传超时比普通 RPC 长（大文件需要更多时间）
-    return this.#http.postForm<UploadResult>('upload', formData, 120_000)
+    return onProgress
+      ? this.#http.postFormWithProgress<UploadResult>('upload', formData, onProgress)
+      : this.#http.postForm<UploadResult>('upload', formData, 120_000)
   }
 }
