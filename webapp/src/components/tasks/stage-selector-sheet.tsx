@@ -44,12 +44,12 @@ export function StageSelectorSheet({
 
   return (
     <Drawer open={open} onOpenChange={(v) => !v && onClose()}>
-      <DrawerContent className="min-h-[30vh] max-h-[60vh]">
+      <DrawerContent>
         <DrawerHeader className="pb-2">
           <DrawerTitle className="text-center">选择阶段</DrawerTitle>
         </DrawerHeader>
 
-        <div className="flex-1 overflow-auto px-4 pb-6">
+        <div className="min-h-0 flex-1 overflow-auto px-4 pb-6">
           {sortedStages.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 gap-2 text-muted-foreground">
               <p className="text-sm">还没有阶段</p>

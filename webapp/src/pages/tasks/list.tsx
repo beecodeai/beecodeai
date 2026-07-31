@@ -305,7 +305,7 @@ ${errorDetail || '无详细信息'}`
               <DrawerContent>
                 <DrawerTitle className="sr-only">切换清单</DrawerTitle>
                 <DrawerDescription className="sr-only">选择一个清单查看对应任务</DrawerDescription>
-                <div className="overflow-auto min-h-[50vh] max-h-[60vh]">
+                <div className="min-h-0 flex-1 overflow-auto">
                   {collections.map((collection) => {
                     const count = getCollectionTaskCount(collection.id, tasks)
                     const isActive = collection.id === activeCollectionId

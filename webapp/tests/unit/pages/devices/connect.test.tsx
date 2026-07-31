@@ -70,10 +70,8 @@ describe('DeviceConnect', () => {
     })
     renderConnect()
 
-    expect(await screen.findAllByText('ubuntu-provisioned')).toHaveLength(2)
-    expect(screen.getByText('Bee Computer')).toBeInTheDocument()
-    expect(screen.getByText('Mini UBT')).toBeInTheDocument()
-    expect(screen.getByText('Ubuntu 26.04')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'ubuntu-provisioned' })).toBeInTheDocument()
+    expect(screen.getByText('Mini UBT · Bee Computer · Ubuntu 26.04')).toBeInTheDocument()
 
     const password = screen.getByLabelText('密码')
     expect(password).toHaveAttribute('type', 'password')
@@ -96,9 +94,8 @@ describe('DeviceConnect', () => {
 
     renderConnect()
 
-    expect(screen.getAllByText('stored-host')).toHaveLength(2)
-    expect(screen.getByText('Stored Vendor')).toBeInTheDocument()
-    expect(screen.getByText('Stored Model')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'stored-host' })).toBeInTheDocument()
+    expect(screen.getByText('Stored Model · Stored Vendor · Ubuntu 26.04')).toBeInTheDocument()
     expect(session.beginProvisioningSession).not.toHaveBeenCalled()
   })
 

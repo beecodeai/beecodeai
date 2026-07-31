@@ -1,6 +1,6 @@
-import { Monitor } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { ProvisioningDeviceSummary } from '@/components/provisioning-device-summary'
 import { ProvisioningHeader } from '@/components/provisioning-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,7 +16,6 @@ import {
   getProvisioningTransport,
   preserveProvisioningSession,
 } from '@/features/provisioning/session'
-import type { ProvisioningDeviceInfo } from '@/services/provisioning-store'
 import { useProvisioningStore } from '@/services/provisioning-store'
 
 export function DeviceConnect() {
@@ -108,39 +107,9 @@ export function DeviceConnect() {
         }}
       />
       <section className="px-5 pb-8 pt-6">
-        <h2 className="text-xl font-semibold">
-          {deviceInfoValue(deviceInfo, 'hostname') ?? device.name}
-        </h2>
+        <ProvisioningDeviceSummary deviceInfo={deviceInfo} fallbackHostname={device.name} />
         <p className="mt-2 text-sm text-muted-foreground">{message}</p>
-        {deviceInfo && (
-          <div className="mt-5 rounded-xl border border-border bg-muted/25 px-4 py-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <Monitor aria-hidden="true" size={17} className="text-primary" />
-              Ubuntu 设备信息
-            </div>
-            <dl className="mt-3 grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">主机名</dt>
-              <dd className="break-all text-right">
-                {deviceInfoValue(deviceInfo, 'hostname') ?? '—'}
-              </dd>
-              <dt className="text-muted-foreground">厂商</dt>
-              <dd className="break-words text-right">
-                {deviceInfoValue(deviceInfo, 'vendor') ?? '—'}
-              </dd>
-              <dt className="text-muted-foreground">型号</dt>
-              <dd className="break-words text-right">
-                {deviceInfoValue(deviceInfo, 'model') ?? '—'}
-              </dd>
-              <dt className="text-muted-foreground">系统</dt>
-              <dd className="break-words text-right">
-                {[deviceInfoValue(deviceInfo, 'os_name'), deviceInfoValue(deviceInfo, 'os_version')]
-                  .filter(Boolean)
-                  .join(' ') || '—'}
-              </dd>
-            </dl>
-          </div>
-        )}
-        <label className="mt-6 block text-sm font-medium" htmlFor="device-username">
+        <label className="mt-7 block text-sm font-medium" htmlFor="device-username">
           用户名
         </label>
         <Input
@@ -170,12 +139,4 @@ export function DeviceConnect() {
       </section>
     </main>
   )
-}
-
-function deviceInfoValue(
-  value: Record<string, unknown> | ProvisioningDeviceInfo | null,
-  key: keyof ProvisioningDeviceInfo,
-): string | null {
-  const field = value?.[key]
-  return typeof field === 'string' && field ? field : null
 }

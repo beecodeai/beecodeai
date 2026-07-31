@@ -213,7 +213,7 @@ export function DeviceNetwork() {
         </Button>
       </div>
       <Drawer open={networkSheetOpen} onOpenChange={setNetworkSheetOpen}>
-        <DrawerContent className="max-h-[78vh]">
+        <DrawerContent>
           <DrawerHeader className="text-center">
             <DrawerTitle>选择 Wi-Fi 网络</DrawerTitle>
             <DrawerDescription className="mt-2">
@@ -233,7 +233,7 @@ export function DeviceNetwork() {
               重新搜索网络
             </Button>
           </DrawerHeader>
-          <div className="mt-3 flex-1 overflow-y-auto border-t border-border pb-4">
+          <div className="mt-3 min-h-0 flex-1 overflow-y-auto border-t border-border pb-4">
             {networks.length === 0 && (
               <div className="px-6 py-10 text-center text-sm text-muted-foreground">
                 {wifi === 'scanning' ? '正在搜索附近网络…' : '暂未找到网络，请重新搜索。'}

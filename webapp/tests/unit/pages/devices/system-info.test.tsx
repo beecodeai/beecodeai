@@ -62,8 +62,8 @@ describe('DeviceSystemInfo', () => {
     renderSystemInfo()
 
     expect(screen.getByRole('heading', { name: '设备信息' })).toBeInTheDocument()
-    expect(screen.getByText('ubuntu-provisioned')).toBeInTheDocument()
-    expect(screen.getByText('Ubuntu 26.04')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'ubuntu-provisioned' })).toBeInTheDocument()
+    expect(screen.getByText('Mini UBT · Bee Computer · Ubuntu 26.04')).toBeInTheDocument()
     expect(request).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: '获取完整设备信息' }))

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { ProvisioningDeviceSummary } from '@/components/provisioning-device-summary'
 import { ProvisioningHeader } from '@/components/provisioning-header'
 import { Button } from '@/components/ui/button'
 import { PasswordInput } from '@/components/ui/password-input'
@@ -73,7 +74,6 @@ export function DeviceStatus() {
       .finally(() => setStatusPending(false))
   }, [client, foreground, navigate, statusAttempt])
 
-  const modelSummary = [deviceInfo?.vendor, deviceInfo?.model].filter(Boolean).join(' · ')
   const connectedWifi = wifiName(status?.wifi)
 
   return (
@@ -97,10 +97,10 @@ export function DeviceStatus() {
           </div>
         )}
         <section className="rounded-2xl border border-border bg-muted/25 p-4">
-          <p className="text-lg font-semibold">
-            {deviceInfo?.hostname ?? String(status?.hostname ?? 'Ubuntu 设备')}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">{modelSummary || 'Ubuntu 设备'}</p>
+          <ProvisioningDeviceSummary
+            deviceInfo={deviceInfo}
+            fallbackHostname={String(status?.hostname ?? 'Ubuntu 设备')}
+          />
           <div className="mt-4 flex items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
             <span className="rounded-lg bg-primary/10 p-2 text-primary">
               {statusPending || status === null ? (
@@ -263,17 +263,7 @@ export function DeviceSystemInfo() {
       />
       <div className="flex-1 overflow-y-auto px-5 pb-8 pt-6">
         <section className="rounded-2xl border border-border bg-muted/25 p-4">
-          <h2 className="text-lg font-semibold">{deviceInfo?.hostname ?? 'Ubuntu 设备'}</h2>
-          <dl className="mt-4 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-            <dt className="text-muted-foreground">厂商</dt>
-            <dd className="break-words text-right">{deviceInfo?.vendor ?? '—'}</dd>
-            <dt className="text-muted-foreground">型号</dt>
-            <dd className="break-words text-right">{deviceInfo?.model ?? '—'}</dd>
-            <dt className="text-muted-foreground">系统</dt>
-            <dd className="break-words text-right">
-              {[deviceInfo?.os_name, deviceInfo?.os_version].filter(Boolean).join(' ') || '—'}
-            </dd>
-          </dl>
+          <ProvisioningDeviceSummary deviceInfo={deviceInfo} />
         </section>
 
         <Button

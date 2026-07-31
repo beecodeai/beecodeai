@@ -52,7 +52,8 @@ describe('DeviceSetup', () => {
 
     await waitFor(() => expect(request).toHaveBeenCalledWith('device.status', {}))
     expect(screen.getByRole('heading', { name: '设备设置' })).toBeInTheDocument()
-    expect(screen.getByText('Bee Computer · Mini UBT')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'ubuntu-provisioned' })).toBeInTheDocument()
+    expect(screen.getByText('Mini UBT · Bee Computer · Ubuntu 26.04')).toBeInTheDocument()
     expect(await screen.findByText('Wi-Fi 已连接')).toBeInTheDocument()
     expect(screen.getByText('Office')).toBeInTheDocument()
 
