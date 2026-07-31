@@ -54,6 +54,7 @@ export const Methods = {
   },
   pullRequest: {
     view: 'pull-request/view',
+    merge: 'pull-request/merge',
   },
   session: {
     list: 'session/list',

@@ -4,6 +4,7 @@
  * 验证 RepoRowSchema、TaskRowSchema、CommentRowSchema 的运行时校验。
  */
 import { describe, expect, it } from 'vitest'
+import { CommentCreateParamsSchema } from '../../src/schemas/wire-inbound/comment'
 import { RepoCreateParamsSchema, RepoUpdateParamsSchema } from '../../src/schemas/wire-inbound/repo'
 import { CommentRowSchema } from '../../src/schemas/wire-outbound/comments'
 import { RepoRowSchema } from '../../src/schemas/wire-outbound/repos'
@@ -265,6 +266,30 @@ describe('CommentRowSchema', () => {
       pull_request_links: [],
     })
     expect(result.success).toBe(true)
+  })
+
+  it('parses daemon-authored system comments on outbound rows', () => {
+    const result = CommentRowSchema.safeParse({
+      id: 100003,
+      repo_id: 'repo1',
+      task_id: 'repo1_1',
+      author_id: null,
+      author_type: 'system',
+      content: 'PR merge audit',
+      created_at: 1700000000000,
+      pull_request_links: [],
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('continues to reject forged system comments on inbound create', () => {
+    expect(
+      CommentCreateParamsSchema.safeParse({
+        task_id: 'repo1_1',
+        author_type: 'system',
+        content: 'forged audit',
+      }).success,
+    ).toBe(false)
   })
 
   it('returns derived pull request links on every comment row', () => {

@@ -1,0 +1,117 @@
+import type { PullRequestAdapterRegistry, PullRequestSnapshot } from './pull-request-adapters'
+
+export interface PullRequestMergeResult {
+  outcome: 'merged' | 'not_merged'
+  cli_succeeded: boolean
+  snapshot: PullRequestSnapshot
+  diagnostic: string | null
+}
+
+type AuditWriter = (taskId: string, content: string) => Promise<void>
+
+export class PullRequestMergeService {
+  constructor(
+    private readonly dependencies: {
+      registry: PullRequestAdapterRegistry
+      writeAudit: AuditWriter
+      now?: () => number
+    },
+  ) {}
+
+  async merge(taskId: string, url: string): Promise<PullRequestMergeResult> {
+    const resolved = this.dependencies.registry.resolve(url)
+    if (!resolved) throw new UnsupportedPullRequestMergeUrlError()
+
+    const attemptedAt = (this.dependencies.now ?? Date.now)()
+    const execution = await resolved.adapter.merge(resolved.ref)
+    let snapshot: PullRequestSnapshot
+    try {
+      snapshot = await resolved.adapter.view(resolved.ref)
+    } catch (error) {
+      const refreshDiagnostic = limitedDiagnostic(error)
+      await this.dependencies.writeAudit(
+        taskId,
+        formatAudit({
+          canonicalUrl: resolved.ref.canonical_url,
+          platform: resolved.ref.platform,
+          attemptedAt,
+          cliSucceeded: execution.succeeded,
+          exitCode: execution.exit_code,
+          diagnostic: execution.diagnostic,
+          refreshState: 'failed',
+          refreshDiagnostic,
+        }),
+      )
+      throw new PullRequestPostViewError(execution.succeeded, refreshDiagnostic)
+    }
+    const result: PullRequestMergeResult = {
+      outcome: execution.succeeded && snapshot.state === 'merged' ? 'merged' : 'not_merged',
+      cli_succeeded: execution.succeeded,
+      snapshot,
+      diagnostic: execution.diagnostic,
+    }
+    await this.dependencies.writeAudit(
+      taskId,
+      formatAudit({
+        canonicalUrl: resolved.ref.canonical_url,
+        platform: resolved.ref.platform,
+        attemptedAt,
+        cliSucceeded: execution.succeeded,
+        exitCode: execution.exit_code,
+        diagnostic: execution.diagnostic,
+        refreshState: snapshot.state,
+      }),
+    )
+    return result
+  }
+}
+
+export class UnsupportedPullRequestMergeUrlError extends Error {}
+export class PullRequestPostViewError extends Error {
+  constructor(
+    public readonly cli_succeeded: boolean,
+    public readonly diagnostic: string,
+  ) {
+    super(`合并尝试后无法刷新平台状态：${diagnostic}`)
+  }
+}
+
+function formatAudit(input: {
+  canonicalUrl: string
+  platform: string
+  attemptedAt: number
+  cliSucceeded: boolean
+  exitCode: number | null
+  diagnostic: string | null
+  refreshState: PullRequestSnapshot['state'] | 'failed'
+  refreshDiagnostic?: string
+}): string {
+  const cli = input.cliSucceeded
+    ? '成功（exit 0）'
+    : `失败（exit ${input.exitCode === null ? 'unknown' : input.exitCode}）`
+  return [
+    '### PR/MR 合并审计',
+    '',
+    `- URL：${input.canonicalUrl}`,
+    `- 平台：${input.platform}`,
+    `- 操作时间：${new Date(input.attemptedAt).toISOString()}`,
+    `- CLI 结果：${cli}`,
+    `- 刷新状态：${input.refreshState === 'failed' ? '失败' : (input.refreshState ?? 'unknown')}`,
+    ...(input.refreshDiagnostic ? [`- 刷新诊断：${input.refreshDiagnostic}`] : []),
+    ...(input.diagnostic ? [`- 诊断：${input.diagnostic}`] : []),
+  ].join('\n')
+}
+
+function limitedDiagnostic(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  return (
+    message
+      .replace(
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI CSI prefix is ESC.
+        /\x1B(?:[@-_][0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\x1B\\))/g,
+        '',
+      )
+      .trim()
+      .slice(0, 500) || '平台状态刷新失败'
+  )
+}

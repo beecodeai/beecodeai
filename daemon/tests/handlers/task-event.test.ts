@@ -415,6 +415,36 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
     expect(comments).toHaveLength(0)
   })
 
+  it('preserves system author_type for daemon-authored audit comments', async () => {
+    const { db, task } = setupTask()
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'stage_changed',
+      author_id: null,
+      author_type: 'human',
+      author_task_id: null,
+      created_at: Date.now() - 1,
+      old_stage: null,
+      new_stage: 'reviewing',
+    })
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'comment',
+      author_id: null,
+      author_type: 'system',
+      author_task_id: null,
+      created_at: Date.now(),
+      content: 'PR merge audit',
+    })
+
+    expect(taskEventModule.listCommentEvents(db, task.id)).toMatchObject([
+      { author_type: 'system', content: 'PR merge audit' },
+    ])
+    expect(taskDbModule.getTask(db, task.id)?.stage).toBe('reviewing')
+  })
+
   it('task_created 无 description 不返回', async () => {
     const { db, task } = setupTask()
 

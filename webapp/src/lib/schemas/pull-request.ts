@@ -20,3 +20,10 @@ export interface PullRequestSnapshot {
   merge_state: 'mergeable' | 'blocked' | 'conflict' | 'unstable' | 'unknown' | null
   behind: number | null
 }
+
+export interface PullRequestMergeResult {
+  outcome: 'merged' | 'not_merged'
+  cli_succeeded: boolean
+  snapshot: PullRequestSnapshot
+  diagnostic: string | null
+}

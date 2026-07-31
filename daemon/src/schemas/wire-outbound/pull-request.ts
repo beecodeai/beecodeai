@@ -25,4 +25,12 @@ export const PullRequestSnapshotSchema = z.object({
   behind: z.number().int().nonnegative().nullable(),
 })
 
+export const PullRequestMergeResultSchema = z.object({
+  outcome: z.enum(['merged', 'not_merged']),
+  cli_succeeded: z.boolean(),
+  snapshot: PullRequestSnapshotSchema,
+  diagnostic: z.string().nullable(),
+})
+
 export type PullRequestSnapshotOut = z.infer<typeof PullRequestSnapshotSchema>
+export type PullRequestMergeResultOut = z.infer<typeof PullRequestMergeResultSchema>

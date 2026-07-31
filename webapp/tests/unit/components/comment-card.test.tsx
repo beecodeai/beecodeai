@@ -32,6 +32,17 @@ const agentComment: CommentEvent = {
   created_at: '2026-06-17T00:00:01Z',
 }
 
+const systemComment: CommentEvent = {
+  type: 'comment',
+  id: 'c-3',
+  task_id: 'i-1',
+  author_id: null,
+  author_type: 'system',
+  content: 'PR 合并审计内容',
+  created_at: '2026-06-17T00:00:02Z',
+  author_task_id: 'other-task',
+}
+
 /**
  * 从文本元素向上查找包含指定 class 的祖先元素
  */
@@ -68,6 +79,21 @@ describe('CommentCard', () => {
     expect(bubble).not.toBeNull()
     expect(bubble).not.toHaveClass('border')
     expect(bubble).not.toHaveClass('border-border')
+  })
+
+  it('system 评论明确显示为系统并使用独立的中性样式', () => {
+    render(
+      <MemoryRouter>
+        <CommentCard comment={systemComment} currentTaskId="i-1" />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('系统')).toBeInTheDocument()
+    const bubble = findAncestorWithClass(screen.getByText('PR 合并审计内容'), 'bg-slate-50')
+    expect(bubble).not.toBeNull()
+    expect(bubble).toHaveClass('border-slate-200')
+    expect(screen.queryByText(/^via #/)).toBeNull()
+    expect(screen.queryByText('展开全文')).toBeNull()
   })
 
   // ---- 跨任务标签回归测试 ----

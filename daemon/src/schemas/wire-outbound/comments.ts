@@ -20,7 +20,7 @@ export const CommentRowSchema = z.object({
   repo_id: z.string(),
   task_id: z.string(),
   author_id: z.string().nullable(),
-  author_type: z.enum(['agent', 'human']),
+  author_type: z.enum(['agent', 'human', 'system']),
   content: z.string(),
   created_at: z.number(),
   /** Derived while reading Markdown; never stored in task_events. */

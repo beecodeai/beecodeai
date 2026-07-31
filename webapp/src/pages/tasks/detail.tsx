@@ -309,8 +309,11 @@ export function TaskDetail() {
           onMoveToPending={() => handleMoveToPending(task.agentIds, task.pausedAgentIds)}
         />
         <PullRequestDetailSheet
+          taskId={id!}
+          executorAgentId={task.executorAgentId}
           link={pullRequestLink}
           open={pullRequestLink !== null}
+          onAgentAction={handleSendAndScroll}
           onOpenChange={(open) => {
             if (!open) setPullRequestLink(null)
           }}

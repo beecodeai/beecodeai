@@ -1,4 +1,4 @@
-import type { PullRequestSnapshot } from '../../schemas/pull-request.js'
+import type { PullRequestMergeResult, PullRequestSnapshot } from '../../schemas/pull-request.js'
 import type { HttpClient } from '../http-transport.js'
 
 /** Explicit URL-only API; the daemon is authoritative for every URL parse. */
@@ -11,5 +11,13 @@ export class PullRequestModule {
 
   view(params: { url: string }): Promise<PullRequestSnapshot> {
     return this.#http.post('pull-request/view', params)
+  }
+
+  merge(params: {
+    task_id: string
+    url: string
+    author_type: 'human'
+  }): Promise<PullRequestMergeResult> {
+    return this.#http.post('pull-request/merge', params)
   }
 }
