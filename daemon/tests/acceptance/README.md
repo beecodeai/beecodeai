@@ -51,6 +51,44 @@ Playwright。浏览器通过真实 HTTP 与 WebSocket 连接随机端口上的 d
 UI E2E 不调用 LLM，因此不需要 API Key。`npm run acceptance:test` 仍会调用各 runtime，
 需要 `.env.acceptance` 中的真实 API Key。
 
+## PR/MR 查看与合并验收
+
+PR/MR 状态不缓存；每次打开或手动刷新都由 daemon 直接查询平台。执行合并后，
+daemon 会立即再查一次，只有 post-view 明确返回 `merged` 才视为成功。
+
+### 工具与认证
+
+daemon 必须在自己的运行用户下找到真实二进制文件，不能使用 shell wrapper 代替验收。
+
+| 平台 | 必需工具 | 认证与自检 |
+|---|---|---|
+| GitHub | `gh` | `gh auth status --hostname github.com` |
+| GitLab | `glab` | `GITLAB_HOST=<host> glab auth status --hostname <host>` |
+| Gitee | `mcporter` + 名为 `gitee` 的 MCP | `mcporter auth gitee`，然后 `mcporter list gitee --schema` |
+
+记录 daemon 实际使用的绝对路径：
+
+```bash
+type -a gh
+type -a glab
+type -a mcporter
+```
+
+### 安全测试对象
+
+- 三个平台分别准备独立私有测试仓库与可丢弃 PR/MR，不对生产仓库做失败/冲突测试。
+- 成功对象：head 可直接合并；失败对象用分支保护或冲突制造，不修改真实业务数据。
+- 每次点击合并前记录 Task stage；成功后确认只新增一条 system 成功评论且 stage 不变。
+- 失败或 post-view 无法确认时不应新增 system 成功评论；UI 必须显示 CLI 事实和平台事实。
+
+### 手机检查清单
+
+1. 用 `npm run acceptance:server` 启动隔离环境，在 360px 和 390px 宽度分别截图。
+2. 长 repository path 只截断 repo，平台和 PR/MR 编号始终可见，整个组件可点且有完整无障碍名称。
+3. merged/closed 详情不出现 behind、mergeability、冲突或操作；open 详情按身份、决策、风险、操作排列。
+4. 手动刷新期间不清空旧内容且不能重复提交；失败后明确标记 stale。
+5. 合并按钮不再弹出二次确认；请求期间禁用，返回后以 post-view snapshot 更新页面。
+
 ## 目录结构
 
 ```
