@@ -8,7 +8,6 @@
 import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
-import remarkGfm from 'remark-gfm'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
 import {
@@ -22,6 +21,7 @@ import { isTextPreviewable } from '@/utils/file-type'
 import { CodeBlock } from './code-block'
 import { InlineCode } from './inline-code'
 import { MermaidBlock } from './mermaid-block'
+import { remarkGfmWithoutAutolinks } from './remark-gfm-without-autolinks'
 
 export interface MentionInfo {
   type: 'agent' | 'task' | 'credential' | 'repo'
@@ -278,7 +278,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       )}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks]}
+        remarkPlugins={[remarkGfmWithoutAutolinks, remarkBreaks]}
         components={components}
         urlTransform={transformMarkdownUrl}
       >
