@@ -37,12 +37,6 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   if (requested.length === 0) {
     throw new RpcError('InvalidParams', 'add / pause / remove 不能同时为空')
   }
-  if (usesChanges && params.changes?.some((change) => change.action === 'assign_role')) {
-    if (params.author_type !== 'human') {
-      throw new RpcError('PermissionDenied', '只有 Boss 可以分配职责')
-    }
-  }
-
   for (const agentId of requestedAgentIds(requested)) {
     if (!getAgent(db, agentId)) throw new RpcError('AgentNotFound', `Agent "${agentId}" 不存在`)
   }

@@ -182,12 +182,12 @@ ${subdirLine}`
 
 ### 任务管理
 
-- \`beecodeai task get --id <task-id> --json\` — 获取任务详情（含 stage、agent_ids 等）
+- \`beecodeai task get --id <task-id> [--json]\` — 获取任务详情（含成员状态和职责）
 - \`beecodeai task list [--status open|closed] [--repo-id <repo>] --json\` — 列出任务
 - \`beecodeai task create --repo-id <id> --title "标题" [--description "描述"]\` — 创建子任务（长描述使用 \`--description-file\`）
 - \`beecodeai task update --id <task-id> --title "新标题"\` — 更新任务标题
 - \`beecodeai task update-stage --id <task-id> --stage <stage>\` — 更新阶段
-- \`beecodeai task update-agents --id <task-id> --add agent1,agent2\` — 添加协作 Agent
+- \`beecodeai task update-agents --help\` — 管理已有 Agent 的暂停、恢复、职责和移除
 - \`beecodeai task close --id <task-id>\` — 关闭任务
 - \`beecodeai task reopen --id <task-id>\` — 重新打开任务
 - \`beecodeai task link --id <task-id> --related-id <related>\` — 关联任务
@@ -446,7 +446,7 @@ MDEOF
 当你收到 @ 你的指令时，应该理解这是在指定你执行任务。
 当你看到 @ 其他 Agent 的指令时，不应该抢话，让被 @ 的 Agent 处理。
 若 @ 你的内容没有具体行动请求或问题，仅为感谢/知会/确认，无需回复
-**注意**：待命状态（paused）的 Agent 只有 Boss 能唤醒，Agent 之间的 @ 不会唤醒待命的同事。
+**注意**：Agent 之间的 @ 不会唤醒待命成员；需要恢复待命 Agent 时，使用 \`beecodeai task update-agents --help\` 查看任务管理命令。
 
 ## Agent 协作
 

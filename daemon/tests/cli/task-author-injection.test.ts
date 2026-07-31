@@ -135,15 +135,92 @@ describe('task CLI author 注入', () => {
     })
   })
 
-  it('task update-agents 注入 author', async () => {
-    await runTaskCommand(['update-agents', '--id', 'i1', '--add', 'a1'])
+  it('task update-agents 将组合参数转换为原子 changes 并注入 author', async () => {
+    await runTaskCommand([
+      'update-agents',
+      '--id',
+      'i1',
+      '--resume',
+      'a1,a2',
+      '--pause',
+      'a3',
+      '--executor',
+      'a1',
+      '--reviewer',
+      'a2',
+      '--remove',
+      'a4,a5',
+    ])
     expect(apiCall).toHaveBeenCalledWith('task/updateAgents', {
       id: 'i1',
-      add: ['a1'],
+      changes: [
+        { action: 'resume_agent', agent_id: 'a1' },
+        { action: 'resume_agent', agent_id: 'a2' },
+        { action: 'assign_role', role: 'executor', to_agent_id: 'a1' },
+        { action: 'assign_role', role: 'reviewer', to_agent_id: 'a2' },
+        { action: 'pause_agent', agent_id: 'a3' },
+        { action: 'remove_agent', agent_id: 'a4' },
+        { action: 'remove_agent', agent_id: 'a5' },
+      ],
       author_id: 'claude-dev',
       author_type: 'agent',
       author_task_id: 'test-task-ctx',
     })
+  })
+
+  it('task update-agents 不再提供新增成员的 --add 选项', () => {
+    const program = new Command()
+    registerTaskCommands(program)
+    const taskCommand = program.commands.find((command) => command.name() === 'task')
+    const updateAgents = taskCommand?.commands.find((command) => command.name() === 'update-agents')
+
+    expect(updateAgents?.options.map((option) => option.long)).not.toContain('--add')
+    expect(updateAgents?.options.map((option) => option.long)).toEqual(
+      expect.arrayContaining(['--pause', '--resume', '--executor', '--reviewer', '--remove']),
+    )
+  })
+
+  it('task update-agents 在调用 API 前拒绝同一 Agent 的冲突成员动作', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit')
+    }) as never)
+
+    await expect(
+      runTaskCommand(['update-agents', '--id', 'i1', '--pause', 'a1', '--resume', 'a1']),
+    ).rejects.toThrow('exit')
+    expect(apiCall).not.toHaveBeenCalled()
+    exit.mockRestore()
+  })
+
+  it.each([
+    ['没有变更选项', ['update-agents', '--id', 'i1']],
+    ['CSV 包含空 AgentID', ['update-agents', '--id', 'i1', '--pause', 'a1,,a2']],
+    ['同一选项包含重复 AgentID', ['update-agents', '--id', 'i1', '--remove', 'a1,a1']],
+  ])('task update-agents 在调用 API 前拒绝%s', async (_name, args) => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit')
+    }) as never)
+
+    await expect(runTaskCommand(args)).rejects.toThrow('exit')
+    expect(apiCall).not.toHaveBeenCalled()
+    exit.mockRestore()
+  })
+
+  it('task update-agents help 说明唯一新增入口、组合事务和完整选项', () => {
+    const program = new Command()
+    registerTaskCommands(program)
+    const taskCommand = program.commands.find((command) => command.name() === 'task')
+    const updateAgents = taskCommand?.commands.find((command) => command.name() === 'update-agents')
+    let help = ''
+    updateAgents?.configureOutput({ writeOut: (text) => (help += text) })
+    updateAgents?.outputHelp()
+
+    expect(help).toContain('新增或分配 Agent 请在目标任务评论中 mention')
+    expect(help).toContain('同一个原子 changes 事务')
+    for (const option of ['--pause', '--resume', '--executor', '--reviewer', '--remove']) {
+      expect(help).toContain(option)
+    }
+    expect(help).not.toContain('--add')
   })
 
   it('task link 注入 author', async () => {

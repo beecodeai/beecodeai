@@ -171,6 +171,9 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('beecodeai task get')
       expect(result).toContain('beecodeai task update-stage')
+      expect(result).toContain('beecodeai task update-agents --help')
+      expect(result).not.toContain('beecodeai task update-agents --id <task-id> --add')
+      expect(result).toContain('Agent 之间的 @ 不会唤醒待命成员')
     })
 
     it('包含评论命令', () => {
