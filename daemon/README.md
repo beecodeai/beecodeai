@@ -210,6 +210,16 @@ daemon 启动时检测到旧版数据库（有 `agents` 表）会自动把当前
 | `BEECODEAI_TASK_DATA_CLEANUP_INTERVAL_MS` | 1 小时 | 清理器扫描间隔 |
 | `BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED` | `true` | 默认将新 Task 根建为 Btrfs 子卷，并以 `sudo -n btrfs` 快速 TTL 删除；设为其他值可关闭；需 `/home` 为 Btrfs 且 daemon 用户可无交互 sudo |
 
+## 附件上传
+
+`beecodeai upload --file <path> --json` 支持单文件最大 **200 MiB**。上传使用 multipart 流式写盘，CLI 在交互终端显示字节进度；普通 API 与 WebSocket 请求仍维持 10 MiB 上限。
+
+| 环境变量 | 默认 | 说明 |
+|---|---:|---|
+| `BEECODEAI_UPLOAD_MAX_BYTES` | `209715200` | 单个附件上限（字节）；超过上限返回 `PayloadTooLarge` 和 `max_bytes`，在重试前调整文件或服务配置。 |
+
+文件会先写入临时路径，成功后原子提交；连接中断、解析失败或超限时临时文件会被删除。附件服务面向可访问本机/LAN daemon 的受信任客户端，并不提供独立的用户级 ACL。
+
 
 ## 资源管控
 
