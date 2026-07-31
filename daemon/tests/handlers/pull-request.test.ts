@@ -19,10 +19,19 @@ vi.mock('../../src/services/pull-request-merge.js', () => ({
   PullRequestPostViewError: class PullRequestPostViewError extends Error {
     cli_succeeded: boolean
     diagnostic: string
-    constructor(cliSucceeded: boolean, diagnostic: string) {
+    cli_diagnostic: string | null
+    cli_failure_reason: string | null
+    constructor(
+      cliSucceeded: boolean,
+      diagnostic: string,
+      cliDiagnostic: string | null,
+      cliFailureReason: string | null,
+    ) {
       super(diagnostic)
       this.cli_succeeded = cliSucceeded
       this.diagnostic = diagnostic
+      this.cli_diagnostic = cliDiagnostic
+      this.cli_failure_reason = cliFailureReason
     }
   },
 }))
@@ -76,6 +85,20 @@ describe('pull-request/view', () => {
     })
     expect(view).not.toHaveBeenCalled()
   })
+
+  it('returns platform and actionable reason when the required binary is unavailable', async () => {
+    const { PullRequestCliUnavailableError } = await import(
+      '../../src/services/pull-request-adapters.js'
+    )
+    view.mockRejectedValue(new PullRequestCliUnavailableError('gitee'))
+
+    await expect(
+      handlePullRequestView(ctx, { url: 'https://gitee.com/acme/app/pulls/12' }),
+    ).rejects.toMatchObject({
+      code: 'PullRequestViewFailed',
+      data: { platform: 'gitee', reason: 'not_installed' },
+    })
+  })
 })
 
 describe('pull-request/merge', () => {
@@ -88,6 +111,7 @@ describe('pull-request/merge', () => {
     merge.mockResolvedValue({
       outcome: 'merged',
       cli_succeeded: true,
+      cli_failure_reason: null,
       snapshot: {
         title: 'PR cards',
         state: 'merged',
@@ -148,10 +172,17 @@ describe('pull-request/merge', () => {
     expect(merge).not.toHaveBeenCalled()
   })
 
-  it('maps post-view failures to PullRequestAuditFailed with bounded outcome data', async () => {
+  it('reports an unconfirmed platform state with both command and refresh facts', async () => {
     const { PullRequestPostViewError } = await import('../../src/services/pull-request-merge.js')
     vi.mocked(getTask).mockReturnValue({ id: 'repo_1' } as never)
-    merge.mockRejectedValue(new PullRequestPostViewError(true, 'refresh unavailable'))
+    merge.mockRejectedValue(
+      new PullRequestPostViewError(
+        false,
+        'refresh unavailable',
+        'merge command timed out',
+        'timeout',
+      ),
+    )
 
     await expect(
       handlePullRequestMerge(ctx, {
@@ -160,8 +191,14 @@ describe('pull-request/merge', () => {
         author_type: 'human',
       }),
     ).rejects.toMatchObject({
-      code: 'PullRequestAuditFailed',
-      data: { cli_succeeded: true, diagnostic: 'refresh unavailable' },
+      code: 'PullRequestMergeFailed',
+      data: {
+        phase: 'post_view',
+        cli_succeeded: false,
+        cli_diagnostic: 'merge command timed out',
+        cli_failure_reason: 'timeout',
+        diagnostic: 'refresh unavailable',
+      },
     })
   })
 })

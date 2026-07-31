@@ -24,6 +24,14 @@ export interface PullRequestSnapshot {
 export interface PullRequestMergeResult {
   outcome: 'merged' | 'not_merged'
   cli_succeeded: boolean
+  cli_failure_reason:
+    | 'unauthenticated'
+    | 'timeout'
+    | 'unavailable'
+    | 'rejected'
+    | 'invalid_output'
+    | 'unknown'
+    | null
   snapshot: PullRequestSnapshot
   diagnostic: string | null
 }

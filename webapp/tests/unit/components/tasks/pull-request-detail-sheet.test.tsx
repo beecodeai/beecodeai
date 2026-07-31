@@ -38,6 +38,32 @@ describe('PullRequestDetailSheet', () => {
     expect(screen.getByRole('button', { name: /GitHub · acme\/app #42/ })).toBeInTheDocument()
   })
 
+  it('explains an unavailable Gitee login while keeping the platform link accessible', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockRejectedValue(
+          new SdkError('读取平台状态失败', 500, 'PullRequestViewFailed', {
+            platform: 'gitee',
+            reason: 'unauthenticated',
+            diagnostic: 'token expired',
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet({
+      href: 'https://gitee.com/acme/app/pulls/42',
+      platform: 'gitee',
+      host: 'gitee.com',
+      repository_path: 'acme/app',
+      number: 42,
+    })
+
+    expect(await screen.findByText('Gitee 尚未登录')).toBeInTheDocument()
+    expect(screen.getByText(/请在 daemon 所在设备完成 Gitee MCP 登录/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gitee · acme\/app #42/ })).toBeInTheDocument()
+  })
+
   it.each([
     ['clean mergeable', snapshot(), ['merge']],
     ['behind mergeable', snapshot({ behind: 3 }), ['merge', 'update']],
@@ -49,8 +75,10 @@ describe('PullRequestDetailSheet', () => {
     ['conflict', snapshot({ mergeable: false, merge_state: 'conflict' }), ['resolve_conflict']],
     ['blocked', snapshot({ mergeable: false, merge_state: 'blocked' }), ['handle']],
     ['unknown', snapshot({ mergeable: null, merge_state: 'unknown' }), ['handle']],
-    ['missing behind', snapshot({ behind: null }), ['handle']],
+    ['missing behind', snapshot({ behind: null }), ['merge']],
     ['missing merge state', snapshot({ merge_state: null }), ['handle']],
+    ['unknown state', snapshot({ state: null }), ['handle']],
+    ['draft', snapshot({ is_draft: true }), ['handle']],
     ['merged', snapshot({ state: 'merged' }), []],
     ['closed', snapshot({ state: 'closed' }), []],
   ])('derives %s actions only from the refreshed snapshot', (_name, current, expected) => {
@@ -98,11 +126,12 @@ describe('PullRequestDetailSheet', () => {
     ).toContain('失败 CI：unit、lint')
   })
 
-  it('confirms one merge submission, prevents duplicates, and renders the refreshed outcome', async () => {
+  it('submits one merge directly, prevents duplicates, and renders the returned outcome', async () => {
     const current = snapshot()
     const merge = vi.fn().mockResolvedValue({
       outcome: 'merged',
       cli_succeeded: true,
+      cli_failure_reason: null,
       snapshot: { ...current, state: 'merged' },
       diagnostic: null,
     })
@@ -125,10 +154,9 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: '合并 PR' }))
-    const confirm = screen.getByRole('button', { name: '确认合并' })
-    fireEvent.click(confirm)
-    fireEvent.click(confirm)
+    const mergeButton = await screen.findByRole('button', { name: '合并 PR' })
+    fireEvent.click(mergeButton)
+    fireEvent.click(mergeButton)
 
     await waitFor(() => expect(merge).toHaveBeenCalledTimes(1))
     expect(merge).toHaveBeenCalledWith({
@@ -137,6 +165,7 @@ describe('PullRequestDetailSheet', () => {
       author_type: 'human',
     })
     expect(await screen.findByText('平台已确认合并')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '确认合并 PR/MR' })).not.toBeInTheDocument()
   })
 
   it('renders a structured not_merged result and its CLI diagnostic', async () => {
@@ -147,6 +176,7 @@ describe('PullRequestDetailSheet', () => {
         merge: vi.fn().mockResolvedValue({
           outcome: 'not_merged',
           cli_succeeded: false,
+          cli_failure_reason: 'rejected',
           snapshot: current,
           diagnostic: 'branch protection blocked the merge',
         }),
@@ -155,10 +185,11 @@ describe('PullRequestDetailSheet', () => {
     renderSheet()
 
     fireEvent.click(await screen.findByRole('button', { name: '合并 PR' }))
-    fireEvent.click(screen.getByRole('button', { name: '确认合并' }))
 
     expect(await screen.findByText('平台未确认合并')).toBeInTheDocument()
     expect(screen.getByText('CLI 执行失败')).toBeInTheDocument()
+    expect(screen.getByText('平台拒绝了本次合并')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('查看技术诊断'))
     expect(screen.getByText('branch protection blocked the merge')).toBeInTheDocument()
   })
 
@@ -167,8 +198,10 @@ describe('PullRequestDetailSheet', () => {
       pullRequest: {
         view: vi.fn().mockResolvedValue(snapshot()),
         merge: vi.fn().mockRejectedValue(
-          new SdkError('刷新失败', 500, 'PullRequestAuditFailed', {
+          new SdkError('刷新失败', 500, 'PullRequestMergeFailed', {
+            phase: 'post_view',
             cli_succeeded: true,
+            cli_failure_reason: null,
             diagnostic: 'platform unavailable',
           }),
         ),
@@ -177,10 +210,60 @@ describe('PullRequestDetailSheet', () => {
     renderSheet()
 
     fireEvent.click(await screen.findByRole('button', { name: '合并 PR' }))
-    fireEvent.click(screen.getByRole('button', { name: '确认合并' }))
 
     expect(await screen.findByText(/CLI 已执行成功，但平台状态刷新失败/)).toBeInTheDocument()
     expect(screen.getByText(/platform unavailable/)).toBeInTheDocument()
+  })
+
+  it('keeps terminal details compact even when stale decision fields conflict', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            state: 'merged',
+            mergeable: null,
+            merge_state: 'unknown',
+            behind: 9,
+            checks: [{ name: 'build', status: 'failed', details_url: null }],
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText('已合并')).toBeInTheDocument()
+    expect(screen.queryByText('合并状态未知')).not.toBeInTheDocument()
+    expect(screen.queryByText(/落后 base/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '合并 PR' })).not.toBeInTheDocument()
+    expect(screen.queryByText('build')).not.toBeInTheDocument()
+  })
+
+  it('refreshes manually, prevents duplicate refreshes, and keeps a stale snapshot on failure', async () => {
+    let rejectRefresh: ((reason: Error) => void) | undefined
+    const view = vi
+      .fn()
+      .mockResolvedValueOnce(snapshot({ title: 'Readable snapshot' }))
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectRefresh = reject
+          }),
+      )
+    client.current = { pullRequest: { view, merge: vi.fn() } }
+    renderSheet()
+
+    expect(await screen.findByText('Readable snapshot')).toBeInTheDocument()
+    const refresh = screen.getByRole('button', { name: '刷新平台状态' })
+    fireEvent.click(refresh)
+    fireEvent.click(refresh)
+    expect(view).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Readable snapshot')).toBeInTheDocument()
+
+    rejectRefresh?.(new Error('network unavailable'))
+    expect(await screen.findByText('刷新失败，当前显示的是上次结果')).toBeInTheDocument()
+    expect(screen.getByText(/network unavailable/)).toBeInTheDocument()
+    expect(screen.getByText('Readable snapshot')).toBeInTheDocument()
   })
 
   it('creates an executor comment from an actionable behind state', async () => {
@@ -243,19 +326,21 @@ describe('PullRequestDetailSheet', () => {
   })
 })
 
-function renderSheet() {
+function renderSheet(
+  link = {
+    href: 'https://github.com/acme/app/pull/42',
+    platform: 'github',
+    host: 'github.com',
+    repository_path: 'acme/app',
+    number: 42,
+  },
+) {
   return render(
     <PullRequestDetailSheet
       taskId="repo_1"
       executorAgentId="example"
       onAgentAction={vi.fn()}
-      link={{
-        href: 'https://github.com/acme/app/pull/42',
-        platform: 'github',
-        host: 'github.com',
-        repository_path: 'acme/app',
-        number: 42,
-      }}
+      link={link}
       open
       onOpenChange={vi.fn()}
     />,

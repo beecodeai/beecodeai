@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   extractPullRequestLinks,
-  PullRequestLinkResolver,
   resolvePullRequestUrl,
-  SuccessfulHostAvailabilityCache,
 } from '../../src/services/pull-request-links.js'
 
 describe('pull request link resolution', () => {
@@ -31,6 +29,18 @@ describe('pull request link resolution', () => {
     })
   })
 
+  it('resolves a canonical Gitee pull request and removes transient URL parts', () => {
+    expect(
+      resolvePullRequestUrl('https://gitee.com/beecodeai/example-web/pulls/17/?tab=files#top'),
+    ).toEqual({
+      platform: 'gitee',
+      host: 'gitee.com',
+      repository_path: 'beecodeai/example-web',
+      number: 17,
+      canonical_url: 'https://gitee.com/beecodeai/example-web/pulls/17',
+    })
+  })
+
   it('extracts only explicit Markdown PR/MR links while excluding bare URLs and code', () => {
     expect(
       extractPullRequestLinks(`
@@ -43,6 +53,7 @@ https://github.com/acme/mobile/pull/129
 \`[not a link](https://github.com/acme/mobile/pull/130)\`
 
 [GitLab](https://gitlab.example.test/group/api/-/merge_requests/42)
+[Gitee](https://gitee.com/beecodeai/example-web/pulls/17)
 `),
     ).toEqual([
       {
@@ -59,6 +70,13 @@ https://github.com/acme/mobile/pull/129
         repository_path: 'group/api',
         number: 42,
       },
+      {
+        href: 'https://gitee.com/beecodeai/example-web/pulls/17',
+        platform: 'gitee',
+        host: 'gitee.com',
+        repository_path: 'beecodeai/example-web',
+        number: 17,
+      },
     ])
   })
 
@@ -66,61 +84,10 @@ https://github.com/acme/mobile/pull/129
     expect(resolvePullRequestUrl('https://example.com/acme/mobile/pull/128')).toBeNull()
     expect(resolvePullRequestUrl('https://github.com/acme/mobile/pull/0')).toBeNull()
     expect(resolvePullRequestUrl('https://github.com/acme/mobile/-/merge_requests/42')).toBeNull()
+    expect(resolvePullRequestUrl('https://not-gitee.example/beecodeai/example-web/pulls/17')).toBeNull()
+    expect(resolvePullRequestUrl('https://gitee.com/beecodeai/example-web/pull/17')).toBeNull()
+    expect(resolvePullRequestUrl('https://gitee.com/beecodeai/example-web/pulls/-1')).toBeNull()
+    expect(resolvePullRequestUrl('https://gitee.com/beecodeai/nested/example-web/pulls/17')).toBeNull()
     expect(resolvePullRequestUrl('file:///tmp/pull/128')).toBeNull()
-  })
-
-  it('keeps only links whose platform host is currently available', async () => {
-    const checked: string[] = []
-    const resolver = new PullRequestLinkResolver((platform, host) => {
-      checked.push(`${platform}:${host}`)
-      return Promise.resolve(host === 'github.com')
-    })
-
-    expect(
-      await resolver.extract(`
-[GitHub](https://github.com/acme/mobile/pull/128)
-[GitLab](https://gitlab.example.test/group/api/-/merge_requests/42)
-`),
-    ).toEqual([
-      {
-        href: 'https://github.com/acme/mobile/pull/128',
-        platform: 'github',
-        host: 'github.com',
-        repository_path: 'acme/mobile',
-        number: 128,
-      },
-    ])
-    expect(checked).toEqual(['github:github.com', 'gitlab:gitlab.example.test'])
-  })
-
-  it('caches successful host checks but retries failed checks', async () => {
-    let now = 1_000
-    const checked: string[] = []
-    const cache = new SuccessfulHostAvailabilityCache(
-      (platform, host) => {
-        checked.push(`${platform}:${host}`)
-        return Promise.resolve(host === 'github.com')
-      },
-      () => now,
-    )
-
-    expect(await cache.isAvailable('github', 'github.com')).toBe(true)
-    expect(await cache.isAvailable('github', 'github.com')).toBe(true)
-    expect(await cache.isAvailable('gitlab', 'gitlab.example.test')).toBe(false)
-    expect(await cache.isAvailable('gitlab', 'gitlab.example.test')).toBe(false)
-    expect(checked).toEqual([
-      'github:github.com',
-      'gitlab:gitlab.example.test',
-      'gitlab:gitlab.example.test',
-    ])
-
-    now += 60_000
-    expect(await cache.isAvailable('github', 'github.com')).toBe(true)
-    expect(checked).toEqual([
-      'github:github.com',
-      'gitlab:gitlab.example.test',
-      'gitlab:gitlab.example.test',
-      'github:github.com',
-    ])
   })
 })

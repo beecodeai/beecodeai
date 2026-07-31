@@ -1,6 +1,7 @@
 import {
   type PullRequestCommand as AdapterCommand,
   createPullRequestAdapterRegistry,
+  type PullRequestCliTool,
   PullRequestCliUnavailableError,
   type PullRequestSnapshot,
   runPullRequestCommand,
@@ -20,7 +21,7 @@ export type PullRequestCommand = (
   options?: { env?: NodeJS.ProcessEnv },
 ) => Promise<string>
 
-type ResolveBinary = (tool: 'gh' | 'glab') => string | null
+type ResolveBinary = (tool: PullRequestCliTool) => string | null
 
 /** Resolves one explicit URL through the platform registry and returns current platform truth. */
 export class PullRequestViewService {

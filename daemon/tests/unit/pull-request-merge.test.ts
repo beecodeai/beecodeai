@@ -49,6 +49,7 @@ describe('pull request merge service', () => {
     ).resolves.toEqual({
       outcome: 'merged',
       cli_succeeded: true,
+      cli_failure_reason: null,
       snapshot: mergedSnapshot,
       diagnostic: null,
     })
@@ -60,7 +61,7 @@ describe('pull request merge service', () => {
     expect(writeAudit.mock.calls[0][1]).toContain('刷新状态：merged')
   })
 
-  it('returns not_merged when CLI fails but the refreshed snapshot is available', async () => {
+  it('returns not_merged and writes no system comment when refreshed state is open', async () => {
     const writeAudit = vi.fn().mockResolvedValue(undefined)
     const openSnapshot = { ...mergedSnapshot, state: 'open' as const, mergeable: true }
     const adapter: PullRequestPlatformAdapter = {
@@ -71,6 +72,7 @@ describe('pull request merge service', () => {
         stdout: '',
         stderr: 'branch protection blocked the merge',
         diagnostic: 'branch protection blocked the merge',
+        failure_reason: 'rejected',
       }),
       view: vi.fn().mockResolvedValue(openSnapshot),
     }
@@ -84,15 +86,15 @@ describe('pull request merge service', () => {
     ).resolves.toEqual({
       outcome: 'not_merged',
       cli_succeeded: false,
+      cli_failure_reason: 'rejected',
       snapshot: openSnapshot,
       diagnostic: 'branch protection blocked the merge',
     })
-    expect(writeAudit).toHaveBeenCalledTimes(1)
-    expect(writeAudit.mock.calls[0][1]).toContain('CLI 结果：失败（exit 1）')
-    expect(writeAudit.mock.calls[0][1]).toContain('刷新状态：open')
+    expect(writeAudit).not.toHaveBeenCalled()
   })
 
-  it('does not attribute an already-merged refreshed state to a failed CLI attempt', async () => {
+  it('reports platform-confirmed merged while preserving a failed CLI result', async () => {
+    const writeAudit = vi.fn().mockResolvedValue(undefined)
     const adapter: PullRequestPlatformAdapter = {
       platform: 'github',
       merge: vi.fn().mockResolvedValue({
@@ -101,20 +103,30 @@ describe('pull request merge service', () => {
         stdout: '',
         stderr: 'merge command failed',
         diagnostic: 'merge command failed',
+        failure_reason: 'rejected',
       }),
       view: vi.fn().mockResolvedValue(mergedSnapshot),
     }
     const service = new PullRequestMergeService({
       registry: new PullRequestAdapterRegistry([adapter]),
-      writeAudit: vi.fn().mockResolvedValue(undefined),
+      writeAudit,
     })
 
     await expect(
       service.merge('repo_1', 'https://github.com/acme/mobile/pull/42'),
-    ).resolves.toMatchObject({ outcome: 'not_merged', cli_succeeded: false })
+    ).resolves.toEqual({
+      outcome: 'merged',
+      cli_succeeded: false,
+      cli_failure_reason: 'rejected',
+      snapshot: mergedSnapshot,
+      diagnostic: 'merge command failed',
+    })
+    expect(writeAudit).toHaveBeenCalledTimes(1)
+    expect(writeAudit.mock.calls[0][1]).toContain('CLI 结果：失败（exit 1）')
+    expect(writeAudit.mock.calls[0][1]).toContain('刷新状态：merged')
   })
 
-  it('audits a successful CLI execution before surfacing a post-view failure', async () => {
+  it('writes no system comment before surfacing a post-view failure', async () => {
     const writeAudit = vi.fn().mockResolvedValue(undefined)
     const adapter: PullRequestPlatformAdapter = {
       platform: 'github',
@@ -134,12 +146,12 @@ describe('pull request merge service', () => {
     expect(error).toMatchObject({
       cli_succeeded: true,
       diagnostic: 'platform unavailable',
+      cli_diagnostic: null,
     })
-    expect(writeAudit).toHaveBeenCalledTimes(1)
-    expect(writeAudit.mock.calls[0][1]).toContain('刷新状态：失败')
+    expect(writeAudit).not.toHaveBeenCalled()
   })
 
-  it('audits both failures and preserves cli_succeeded=false when merge and post-view fail', async () => {
+  it('writes no system comment and preserves both diagnostics when merge and post-view fail', async () => {
     const writeAudit = vi.fn().mockResolvedValue(undefined)
     const adapter: PullRequestPlatformAdapter = {
       platform: 'github',
@@ -161,10 +173,12 @@ describe('pull request merge service', () => {
       .merge('repo_1', 'https://github.com/acme/mobile/pull/42')
       .catch((caught) => caught)
 
-    expect(error).toMatchObject({ cli_succeeded: false, diagnostic: 'refresh unavailable' })
-    expect(writeAudit).toHaveBeenCalledTimes(1)
-    expect(writeAudit.mock.calls[0][1]).toContain('CLI 结果：失败（exit 1）')
-    expect(writeAudit.mock.calls[0][1]).toContain('诊断：merge rejected')
+    expect(error).toMatchObject({
+      cli_succeeded: false,
+      diagnostic: 'refresh unavailable',
+      cli_diagnostic: 'merge rejected',
+    })
+    expect(writeAudit).not.toHaveBeenCalled()
   })
 })
 

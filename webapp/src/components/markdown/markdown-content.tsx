@@ -164,15 +164,28 @@ export const MarkdownContent = memo(function MarkdownContent({
             ? 'GitHub'
             : pullRequest.platform === 'gitlab'
               ? 'GitLab'
-              : pullRequest.platform
+              : pullRequest.platform === 'gitee'
+                ? 'Gitee'
+                : pullRequest.platform
+        const kind = pullRequest.platform === 'gitlab' ? 'MR' : 'PR'
         return (
           <button
             type="button"
             onClick={() => onPullRequestClick?.(pullRequest)}
-            className="not-prose inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-left text-sm font-medium text-foreground hover:bg-muted active:scale-[0.99]"
+            aria-label={`${platform} ${kind} ${pullRequest.repository_path} ${marker}${pullRequest.number}`}
+            className="not-prose inline-flex max-w-full items-center gap-1.5 rounded-md bg-muted/55 px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted active:scale-[0.99]"
           >
-            <span className="truncate">{`${platform} · ${pullRequest.repository_path} ${marker}${pullRequest.number}`}</span>
-            <span aria-hidden="true">›</span>
+            <span className="shrink-0 font-semibold">{`${platform} ${kind}`}</span>
+            <span
+              className="min-w-0 truncate text-muted-foreground"
+              title={pullRequest.repository_path}
+            >
+              {pullRequest.repository_path}
+            </span>
+            <span className="shrink-0 font-medium">{`${marker}${pullRequest.number}`}</span>
+            <span className="shrink-0" aria-hidden="true">
+              ›
+            </span>
           </button>
         )
       }

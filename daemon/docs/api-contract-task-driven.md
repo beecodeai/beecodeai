@@ -189,9 +189,9 @@ interface CreateCommentParams {
 
 ### POST /api/pull-request/merge
 请求: `{ task_id: string; url: string; author_type: 'human' }`
-响应: `{ outcome: 'merged' | 'not_merged'; cli_succeeded: boolean; snapshot: PullRequestSnapshot; diagnostic: string | null }`
+响应: `{ outcome: 'merged' | 'not_merged'; cli_succeeded: boolean; cli_failure_reason: PullRequestFailureReason | null; snapshot: PullRequestSnapshot; diagnostic: string | null }`
 
-daemon 会重新严格解析 URL，通过注册的平台 adapter 执行一次合并，并以随后刷新得到的实时 snapshot 判定结果。每次已开始执行 CLI 的尝试都会追加一条 `author_type=system` 审计评论；该操作不改变 Task stage。
+daemon 会重新严格解析 URL，通过注册的平台 adapter 执行一次合并，并以随后刷新得到的实时 snapshot 作为唯一成功判定：post-view 为 `merged` 即返回 `merged`，否则返回 `not_merged`。CLI 结果与有限诊断作为独立事实返回。只有 post-view 明确为 `merged` 时追加一条 `author_type=system` 成功评论；该操作不改变 Task stage。
 
 ---
 

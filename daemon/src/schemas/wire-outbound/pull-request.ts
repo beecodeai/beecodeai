@@ -28,6 +28,9 @@ export const PullRequestSnapshotSchema = z.object({
 export const PullRequestMergeResultSchema = z.object({
   outcome: z.enum(['merged', 'not_merged']),
   cli_succeeded: z.boolean(),
+  cli_failure_reason: z
+    .enum(['unauthenticated', 'timeout', 'unavailable', 'rejected', 'invalid_output', 'unknown'])
+    .nullable(),
   snapshot: PullRequestSnapshotSchema,
   diagnostic: z.string().nullable(),
 })

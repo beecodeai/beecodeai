@@ -30,6 +30,13 @@ export type PullRequestCheckStatus =
   | 'unknown'
 
 export type PullRequestMergeState = 'mergeable' | 'blocked' | 'conflict' | 'unstable' | 'unknown'
+export type PullRequestFailureReason =
+  | 'unauthenticated'
+  | 'timeout'
+  | 'unavailable'
+  | 'rejected'
+  | 'invalid_output'
+  | 'unknown'
 
 export interface PullRequestSnapshot {
   title: string | null
@@ -46,7 +53,7 @@ export interface PullRequestSnapshot {
   behind: number | null
 }
 
-export type PullRequestCliTool = 'gh' | 'glab'
+export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter'
 
 export interface PullRequestCommandResult {
   succeeded: boolean
@@ -56,6 +63,7 @@ export interface PullRequestCommandResult {
   stdout: string
   stderr: string
   diagnostic: string | null
+  failure_reason?: PullRequestFailureReason | null
 }
 
 export type PullRequestCommand = (
@@ -118,6 +126,7 @@ export async function runPullRequestCommand(
       stdout,
       stderr,
       diagnostic: diagnostic || '平台 CLI 执行失败',
+      failure_reason: classifyFailure(diagnostic, failure.killed),
     }
   }
 }
@@ -143,6 +152,7 @@ export function createPullRequestAdapterRegistry(
   return new PullRequestAdapterRegistry([
     new GithubPullRequestAdapter(dependencies),
     new GitlabPullRequestAdapter(dependencies),
+    new GiteePullRequestAdapter(dependencies),
   ])
 }
 
@@ -262,6 +272,104 @@ class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
   }
 }
 
+class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
+  readonly platform = 'gitee' as const
+
+  constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
+
+  async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
+    const binary = this.requireBinary()
+    const identity = giteeIdentity(ref)
+    const detail = parseGiteeCommandJson(
+      await this.dependencies.command(
+        binary,
+        mcporterArgs('gitee.get_pull_detail', { ...identity, number: ref.number }),
+      ),
+    )
+    const headValue = objectValue(detail.head)
+    const baseValue = objectValue(detail.base)
+    const headLabel = stringValue(headValue?.label) ?? stringValue(headValue?.ref)
+    const baseLabel = stringValue(baseValue?.label) ?? stringValue(baseValue?.ref)
+    const headSha = stringValue(headValue?.sha)
+    const baseSha = stringValue(baseValue?.sha)
+    const conflict = booleanValue(detail.is_conflict)
+    let behind: number | null = null
+    if (headSha && baseSha) {
+      try {
+        const comparison = parseGiteeCommandJson(
+          await this.dependencies.command(
+            binary,
+            mcporterArgs('gitee.compare_branches_tags', {
+              ...identity,
+              base: headSha,
+              head: baseSha,
+            }),
+          ),
+        )
+        if (comparison.truncated === false && Array.isArray(comparison.commits)) {
+          behind = comparison.commits.length
+        }
+      } catch {
+        // Divergence is optional; the primary PR snapshot remains usable.
+      }
+    }
+    return {
+      title: stringValue(detail.title),
+      state: mapState(detail.state),
+      author: objectString(detail.user, 'login') ?? objectString(detail.user, 'name'),
+      is_draft: booleanValue(detail.draft),
+      head: headLabel ? { label: headLabel, sha: headSha } : null,
+      base: baseLabel ? { label: baseLabel } : null,
+      updated_at: timestampValue(detail.updated_at),
+      checks: null,
+      review_decision: null,
+      mergeable: conflict === null ? null : !conflict,
+      merge_state: conflict === null ? null : conflict ? 'conflict' : 'mergeable',
+      behind,
+    }
+  }
+
+  async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    const result = await this.dependencies.command(
+      this.requireBinary(),
+      mcporterArgs('gitee.merge_pull', {
+        ...giteeIdentity(ref),
+        number: ref.number,
+        merge_method: 'merge',
+        prune_source_branch: false,
+        close_related_issue: false,
+      }),
+    )
+    if (!result.succeeded) return result
+    try {
+      const parsed = JSON.parse(result.raw_stdout ?? result.stdout) as unknown
+      const envelope = objectValue(parsed)
+      const error = stringValue(envelope?.error)
+      return error
+        ? {
+            ...result,
+            succeeded: false,
+            diagnostic: error,
+            failure_reason: classifyFailure(error, false),
+          }
+        : result
+    } catch {
+      return {
+        ...result,
+        succeeded: false,
+        diagnostic: '平台 CLI 返回了非法 JSON',
+        failure_reason: 'invalid_output',
+      }
+    }
+  }
+
+  private requireBinary(): string {
+    const binary = this.dependencies.resolveBinary('mcporter')
+    if (!binary) throw new PullRequestCliUnavailableError(this.platform)
+    return binary
+  }
+}
+
 function normalizeOutput(value: unknown): string {
   return normalizeRawOutput(value).slice(0, OUTPUT_LIMIT)
 }
@@ -279,23 +387,58 @@ function normalizeRawOutput(value: unknown): string {
 
 function parseCommandJson(result: PullRequestCommandResult): Record<string, unknown> {
   if (!result.succeeded) {
-    throw new PullRequestCommandError(result.diagnostic ?? '平台 CLI 执行失败')
+    throw new PullRequestCommandError(
+      result.diagnostic ?? '平台 CLI 执行失败',
+      result.failure_reason ?? 'unknown',
+    )
   }
   let parsed: unknown
   try {
     parsed = JSON.parse(result.raw_stdout ?? result.stdout)
   } catch {
-    throw new PullRequestCommandError('平台 CLI 返回了非法 JSON')
+    throw new PullRequestCommandError('平台 CLI 返回了非法 JSON', 'invalid_output')
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new PullRequestCommandError('平台 CLI 返回了非对象 JSON')
+    throw new PullRequestCommandError('平台 CLI 返回了非对象 JSON', 'invalid_output')
   }
   return parsed as Record<string, unknown>
 }
 
-export class PullRequestCommandError extends Error {}
+function classifyFailure(
+  diagnostic: string,
+  killed: boolean | undefined,
+): PullRequestFailureReason {
+  if (killed || /timed?\s*out|超时/i.test(diagnostic)) return 'timeout'
+  if (
+    /auth|login|credential|token|unauthorized|forbidden|401|403|未认证|未登录/i.test(diagnostic)
+  ) {
+    return 'unauthenticated'
+  }
+  if (
+    /network|connection|unreachable|unavailable|dns|econn|502|503|504|网络|不可达/i.test(diagnostic)
+  ) {
+    return 'unavailable'
+  }
+  return diagnostic ? 'rejected' : 'unknown'
+}
+
+function parseGiteeCommandJson(result: PullRequestCommandResult): Record<string, unknown> {
+  const parsed = parseCommandJson(result)
+  const error = stringValue(parsed.error)
+  if (error) throw new PullRequestCommandError(error, classifyFailure(error, false))
+  return parsed
+}
+
+export class PullRequestCommandError extends Error {
+  constructor(
+    message: string,
+    public readonly reason: PullRequestFailureReason,
+  ) {
+    super(message)
+  }
+}
 export class PullRequestCliUnavailableError extends Error {
-  constructor(platform: ResolvedPullRequestUrl['platform']) {
+  constructor(public readonly platform: ResolvedPullRequestUrl['platform']) {
     super(`${platform} CLI is unavailable`)
   }
 }
@@ -316,6 +459,24 @@ function objectString(value: unknown, key: string): string | null {
   return value && typeof value === 'object'
     ? stringValue((value as Record<string, unknown>)[key])
     : null
+}
+
+function objectValue(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function giteeIdentity(ref: ResolvedPullRequestUrl): { owner: string; repo: string } {
+  const [owner, repo] = ref.repository_path.split('/')
+  if (!owner || !repo) {
+    throw new PullRequestCommandError('无效的 Gitee 仓库路径', 'invalid_output')
+  }
+  return { owner, repo }
+}
+
+function mcporterArgs(tool: string, args: Record<string, unknown>): string[] {
+  return ['call', tool, '--args', JSON.stringify(args), '--output', 'json']
 }
 
 function timestampValue(value: unknown): number | null {

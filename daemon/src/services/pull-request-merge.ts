@@ -1,8 +1,13 @@
-import type { PullRequestAdapterRegistry, PullRequestSnapshot } from './pull-request-adapters'
+import type {
+  PullRequestAdapterRegistry,
+  PullRequestFailureReason,
+  PullRequestSnapshot,
+} from './pull-request-adapters'
 
 export interface PullRequestMergeResult {
   outcome: 'merged' | 'not_merged'
   cli_succeeded: boolean
+  cli_failure_reason: PullRequestFailureReason | null
   snapshot: PullRequestSnapshot
   diagnostic: string | null
 }
@@ -29,6 +34,21 @@ export class PullRequestMergeService {
       snapshot = await resolved.adapter.view(resolved.ref)
     } catch (error) {
       const refreshDiagnostic = limitedDiagnostic(error)
+      throw new PullRequestPostViewError(
+        execution.succeeded,
+        refreshDiagnostic,
+        execution.diagnostic,
+        execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
+      )
+    }
+    const result: PullRequestMergeResult = {
+      outcome: snapshot.state === 'merged' ? 'merged' : 'not_merged',
+      cli_succeeded: execution.succeeded,
+      cli_failure_reason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
+      snapshot,
+      diagnostic: execution.diagnostic,
+    }
+    if (result.outcome === 'merged') {
       await this.dependencies.writeAudit(
         taskId,
         formatAudit({
@@ -38,30 +58,10 @@ export class PullRequestMergeService {
           cliSucceeded: execution.succeeded,
           exitCode: execution.exit_code,
           diagnostic: execution.diagnostic,
-          refreshState: 'failed',
-          refreshDiagnostic,
+          refreshState: snapshot.state,
         }),
       )
-      throw new PullRequestPostViewError(execution.succeeded, refreshDiagnostic)
     }
-    const result: PullRequestMergeResult = {
-      outcome: execution.succeeded && snapshot.state === 'merged' ? 'merged' : 'not_merged',
-      cli_succeeded: execution.succeeded,
-      snapshot,
-      diagnostic: execution.diagnostic,
-    }
-    await this.dependencies.writeAudit(
-      taskId,
-      formatAudit({
-        canonicalUrl: resolved.ref.canonical_url,
-        platform: resolved.ref.platform,
-        attemptedAt,
-        cliSucceeded: execution.succeeded,
-        exitCode: execution.exit_code,
-        diagnostic: execution.diagnostic,
-        refreshState: snapshot.state,
-      }),
-    )
     return result
   }
 }
@@ -71,6 +71,8 @@ export class PullRequestPostViewError extends Error {
   constructor(
     public readonly cli_succeeded: boolean,
     public readonly diagnostic: string,
+    public readonly cli_diagnostic: string | null,
+    public readonly cli_failure_reason: PullRequestFailureReason | null,
   ) {
     super(`合并尝试后无法刷新平台状态：${diagnostic}`)
   }
@@ -90,7 +92,7 @@ function formatAudit(input: {
     ? '成功（exit 0）'
     : `失败（exit ${input.exitCode === null ? 'unknown' : input.exitCode}）`
   return [
-    '### PR/MR 合并审计',
+    '### PR/MR 合并成功',
     '',
     `- URL：${input.canonicalUrl}`,
     `- 平台：${input.platform}`,
