@@ -1,8 +1,13 @@
-import type { PullRequestAdapterRegistry, PullRequestSnapshot } from './pull-request-adapters'
+import type {
+  PullRequestAdapterRegistry,
+  PullRequestFailureReason,
+  PullRequestSnapshot,
+} from './pull-request-adapters'
 
 export interface PullRequestMergeResult {
   outcome: 'merged' | 'not_merged'
   cli_succeeded: boolean
+  cli_failure_reason: PullRequestFailureReason | null
   snapshot: PullRequestSnapshot
   diagnostic: string | null
 }
@@ -33,11 +38,13 @@ export class PullRequestMergeService {
         execution.succeeded,
         refreshDiagnostic,
         execution.diagnostic,
+        execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
       )
     }
     const result: PullRequestMergeResult = {
       outcome: snapshot.state === 'merged' ? 'merged' : 'not_merged',
       cli_succeeded: execution.succeeded,
+      cli_failure_reason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
       snapshot,
       diagnostic: execution.diagnostic,
     }
@@ -65,6 +72,7 @@ export class PullRequestPostViewError extends Error {
     public readonly cli_succeeded: boolean,
     public readonly diagnostic: string,
     public readonly cli_diagnostic: string | null,
+    public readonly cli_failure_reason: PullRequestFailureReason | null,
   ) {
     super(`合并尝试后无法刷新平台状态：${diagnostic}`)
   }

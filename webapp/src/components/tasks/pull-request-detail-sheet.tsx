@@ -1,13 +1,15 @@
-import { CheckCircle2, CircleAlert, CircleX, Clock3, ExternalLink, Loader2 } from 'lucide-react'
+import {
+  CheckCircle2,
+  CircleAlert,
+  CircleX,
+  Clock3,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Drawer,
   DrawerContent,
   DrawerDescription,
@@ -33,17 +35,23 @@ interface PullRequestDetailSheetProps {
   onOpenChange: (open: boolean) => void
 }
 
+interface PullRequestErrorPresentation {
+  title: string
+  guidance: string | null
+  diagnostic: string | null
+}
+
 export type PullRequestAction = 'merge' | 'update' | 'fix_ci' | 'resolve_conflict' | 'handle'
 
 export function getPullRequestActions(snapshot: PullRequestSnapshot): PullRequestAction[] {
   if (snapshot.state === 'merged' || snapshot.state === 'closed') return []
+  if (snapshot.state !== 'open' || snapshot.is_draft) return ['handle']
   if (snapshot.merge_state === 'conflict') return ['resolve_conflict']
   if (
     snapshot.merge_state === 'blocked' ||
     snapshot.merge_state === 'unknown' ||
     snapshot.merge_state === null ||
-    snapshot.mergeable !== true ||
-    snapshot.behind === null
+    snapshot.mergeable !== true
   ) {
     return ['handle']
   }
@@ -105,6 +113,78 @@ function extractCliSucceeded(data: unknown): boolean | null {
   return typeof cliSucceeded === 'boolean' ? cliSucceeded : null
 }
 
+function extractCliDiagnostic(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null
+  const diagnostic = (data as { cli_diagnostic?: unknown }).cli_diagnostic
+  return typeof diagnostic === 'string' && diagnostic.length > 0 ? diagnostic : null
+}
+
+function platformName(value: unknown): string {
+  return value === 'github'
+    ? 'GitHub'
+    : value === 'gitlab'
+      ? 'GitLab'
+      : value === 'gitee'
+        ? 'Gitee'
+        : '平台'
+}
+
+function formatPullRequestError(error: unknown): PullRequestErrorPresentation {
+  if (!isSdkError(error) || !error.data || typeof error.data !== 'object') {
+    return {
+      title: error instanceof Error ? error.message : '读取 PR/MR 失败',
+      guidance: null,
+      diagnostic: null,
+    }
+  }
+  const data = error.data as { platform?: unknown; reason?: unknown; diagnostic?: unknown }
+  const platform = platformName(data.platform)
+  const diagnostic = typeof data.diagnostic === 'string' ? data.diagnostic : null
+  if (data.reason === 'not_installed') {
+    const tool =
+      data.platform === 'github'
+        ? 'gh'
+        : data.platform === 'gitlab'
+          ? 'glab'
+          : 'mcporter 与 Gitee MCP'
+    return {
+      title: `${platform} 工具未安装`,
+      guidance: `请在 daemon 所在设备安装 ${tool}。`,
+      diagnostic,
+    }
+  }
+  if (data.reason === 'unauthenticated') {
+    const login =
+      data.platform === 'gitee' ? 'Gitee MCP' : data.platform === 'github' ? 'gh' : 'glab'
+    return {
+      title: `${platform} 尚未登录`,
+      guidance: `请在 daemon 所在设备完成 ${login} 登录。`,
+      diagnostic,
+    }
+  }
+  if (data.reason === 'timeout')
+    return { title: `${platform} 请求超时`, guidance: '请稍后刷新重试。', diagnostic }
+  if (data.reason === 'unavailable')
+    return { title: `${platform} 暂时无法访问`, guidance: '请检查 daemon 网络后重试。', diagnostic }
+  if (data.reason === 'invalid_output')
+    return {
+      title: `${platform} 返回了无法识别的结果`,
+      guidance: '请升级平台工具后重试。',
+      diagnostic,
+    }
+  return { title: error.message, guidance: null, diagnostic }
+}
+
+function mergeFailureText(reason: PullRequestMergeResult['cli_failure_reason']): string | null {
+  if (reason === 'unauthenticated') return '平台登录已失效，请在 daemon 所在设备重新登录'
+  if (reason === 'timeout') return '平台命令执行超时'
+  if (reason === 'unavailable') return '平台暂时无法访问'
+  if (reason === 'invalid_output') return '平台工具返回了无法识别的结果'
+  if (reason === 'rejected') return '平台拒绝了本次合并'
+  if (reason === 'unknown') return '平台命令执行失败'
+  return null
+}
+
 const stateText: Record<NonNullable<PullRequestSnapshot['state']>, string> = {
   open: '进行中',
   closed: '已关闭',
@@ -129,42 +209,55 @@ export function PullRequestDetailSheet({
 }: PullRequestDetailSheetProps) {
   const [snapshot, setSnapshot] = useState<PullRequestSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [error, setError] = useState<PullRequestErrorPresentation | null>(null)
   const [merging, setMerging] = useState(false)
   const [mergeResult, setMergeResult] = useState<PullRequestMergeResult | null>(null)
   const [mergeError, setMergeError] = useState<string | null>(null)
   const [agentSubmitting, setAgentSubmitting] = useState(false)
   const [agentMessage, setAgentMessage] = useState<string | null>(null)
+  const [stale, setStale] = useState(false)
   const mergingRef = useRef(false)
+  const loadingRef = useRef(false)
+  const hasSnapshotRef = useRef(false)
 
   const load = useCallback(async () => {
-    if (!link) return
+    if (!link || loadingRef.current) return
     const client = getClient()
     if (!client) {
-      setError('未连接 daemon')
+      setError({ title: '未连接 daemon', guidance: '请先恢复 daemon 连接。', diagnostic: null })
       return
     }
+    loadingRef.current = true
     setLoading(true)
     setError(null)
-    setMergeResult(null)
-    setMergeError(null)
     try {
-      setSnapshot(await client.pullRequest.view({ url: link.href }))
+      const next = await client.pullRequest.view({ url: link.href })
+      hasSnapshotRef.current = true
+      setSnapshot(next)
+      setStale(false)
     } catch (err) {
-      setSnapshot(null)
-      setError(err instanceof Error ? err.message : '读取 PR/MR 失败')
+      if (hasSnapshotRef.current) setStale(true)
+      setError(formatPullRequestError(err))
     } finally {
+      loadingRef.current = false
       setLoading(false)
     }
   }, [link])
 
   useEffect(() => {
-    if (open && link) void load()
+    if (open && link) {
+      hasSnapshotRef.current = false
+      setSnapshot(null)
+      setStale(false)
+      setMergeResult(null)
+      setMergeError(null)
+      void load()
+    }
     if (!open) {
+      hasSnapshotRef.current = false
       setSnapshot(null)
       setError(null)
-      setConfirmOpen(false)
+      setStale(false)
       setMergeResult(null)
       setMergeError(null)
       setAgentMessage(null)
@@ -188,14 +281,22 @@ export function PullRequestDetailSheet({
         author_type: 'human',
       })
       setSnapshot(result.snapshot)
+      hasSnapshotRef.current = true
+      setStale(false)
       setMergeResult(result)
-      setConfirmOpen(false)
     } catch (caught) {
-      if (isSdkError(caught) && caught.code === 'PullRequestAuditFailed') {
+      if (
+        isSdkError(caught) &&
+        caught.code === 'PullRequestMergeFailed' &&
+        caught.data &&
+        typeof caught.data === 'object' &&
+        (caught.data as { phase?: unknown }).phase === 'post_view'
+      ) {
         const cliSucceeded = extractCliSucceeded(caught.data)
         const diagnostic = extractMergeDiagnostic(caught.data) ?? caught.message
+        const cliDiagnostic = extractCliDiagnostic(caught.data)
         setMergeError(
-          `CLI ${cliSucceeded === true ? '已执行成功' : cliSucceeded === false ? '执行失败' : '结果未知'}，但平台状态刷新失败：${diagnostic}`,
+          `CLI ${cliSucceeded === true ? '已执行成功' : cliSucceeded === false ? `执行失败${cliDiagnostic ? `（${cliDiagnostic}）` : ''}` : '结果未知'}，但平台状态刷新失败：${diagnostic}`,
         )
       } else {
         setMergeError(
@@ -206,7 +307,6 @@ export function PullRequestDetailSheet({
               : '合并 PR/MR 失败',
         )
       }
-      setConfirmOpen(false)
     } finally {
       mergingRef.current = false
       setMerging(false)
@@ -240,20 +340,36 @@ export function PullRequestDetailSheet({
             <button
               type="button"
               onClick={() => link && void openLink(link.href)}
-              className="inline-flex items-center gap-1 text-left hover:text-primary"
+              aria-label={link ? `${formatLinkIdentity(link)} 在浏览器打开` : undefined}
+              className="flex w-full min-w-0 items-center gap-1.5 text-left hover:text-primary"
             >
-              {link && formatLinkIdentity(link)}{' '}
-              <ExternalLink className="size-4" aria-label="在浏览器打开" />
+              {link && (
+                <>
+                  <span className="shrink-0">{platformLabel(link.platform)}</span>
+                  <span className="min-w-0 truncate text-muted-foreground">
+                    {link.repository_path}
+                  </span>
+                  <span className="shrink-0">{`${link.platform === 'gitlab' ? '!' : '#'}${link.number}`}</span>
+                </>
+              )}
+              <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
             </button>
           </DrawerTitle>
           <DrawerDescription className="sr-only">PR/MR 实时状态与操作</DrawerDescription>
         </DrawerHeader>
 
         <div className="min-h-48 overflow-y-auto px-4 pb-5">
-          {loading && <LoadingState />}
-          {error && (
+          {loading && !snapshot && <LoadingState />}
+          {error && !snapshot && (
             <div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-              <p className="text-destructive">{error}</p>
+              <p className="font-medium text-destructive">{error.title}</p>
+              {error.guidance && <p className="text-muted-foreground">{error.guidance}</p>}
+              {error.diagnostic && (
+                <details className="text-xs text-muted-foreground">
+                  <summary>查看技术诊断</summary>
+                  <p className="mt-1 break-words font-mono">{error.diagnostic}</p>
+                </details>
+              )}
               <Button size="sm" variant="outline" onClick={() => void load()}>
                 重试
               </Button>
@@ -261,13 +377,47 @@ export function PullRequestDetailSheet({
           )}
           {snapshot && (
             <>
+              <div className="mb-4 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span className="min-w-0 truncate">
+                  {stale
+                    ? '当前显示的是上次结果'
+                    : snapshot.updated_at === null
+                      ? '平台未提供更新时间'
+                      : `平台更新 ${new Date(snapshot.updated_at).toLocaleString()}`}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0"
+                  disabled={loading}
+                  aria-label="刷新平台状态"
+                  onClick={() => void load()}
+                >
+                  <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+                  刷新
+                </Button>
+              </div>
+              {stale && error && (
+                <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                  <p className="font-medium">刷新失败，当前显示的是上次结果</p>
+                  <p className="mt-1 break-words">{error.title}</p>
+                  {error.guidance && <p className="mt-1 break-words">{error.guidance}</p>}
+                  {error.diagnostic && (
+                    <details className="mt-2 text-xs">
+                      <summary>查看技术诊断</summary>
+                      <p className="mt-1 break-words font-mono">{error.diagnostic}</p>
+                    </details>
+                  )}
+                </div>
+              )}
               <SnapshotView snapshot={snapshot} />
               <ActionPanel
                 actions={getPullRequestActions(snapshot)}
                 executorAgentId={executorAgentId}
                 merging={merging}
                 agentSubmitting={agentSubmitting}
-                onMerge={() => setConfirmOpen(true)}
+                onMerge={() => void submitMerge()}
                 onAgentAction={(action) => void requestAgentAction(action)}
               />
             </>
@@ -284,7 +434,15 @@ export function PullRequestDetailSheet({
                 {mergeResult.outcome === 'merged' ? '平台已确认合并' : '平台未确认合并'}
               </p>
               <p>CLI {mergeResult.cli_succeeded ? '执行成功' : '执行失败'}</p>
-              {mergeResult.diagnostic && <p className="mt-1">{mergeResult.diagnostic}</p>}
+              {mergeFailureText(mergeResult.cli_failure_reason) && (
+                <p className="mt-1">{mergeFailureText(mergeResult.cli_failure_reason)}</p>
+              )}
+              {mergeResult.diagnostic && (
+                <details className="mt-2 text-xs">
+                  <summary>查看技术诊断</summary>
+                  <p className="mt-1 break-words font-mono">{mergeResult.diagnostic}</p>
+                </details>
+              )}
             </div>
           )}
           {mergeError && (
@@ -295,30 +453,6 @@ export function PullRequestDetailSheet({
           {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
         </div>
       </DrawerContent>
-
-      <Dialog open={confirmOpen} onOpenChange={(next) => !merging && setConfirmOpen(next)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>确认合并 PR/MR</DialogTitle>
-            <DialogDescription>
-              将合并 {link ? formatLinkIdentity(link) : ''}
-              {snapshot?.head && snapshot.base
-                ? `（${snapshot.head.label} → ${snapshot.base.label}）`
-                : ''}
-              。此操作不会改变任务阶段。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" disabled={merging} onClick={() => setConfirmOpen(false)}>
-              取消
-            </Button>
-            <Button disabled={merging} onClick={() => void submitMerge()}>
-              {merging && <Loader2 className="mr-2 size-4 animate-spin" />}
-              确认合并
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </Drawer>
   )
 }
@@ -350,7 +484,8 @@ function ActionPanel({
       {actions.map((action) =>
         action === 'merge' ? (
           <Button key={action} className="w-full" disabled={merging} onClick={onMerge}>
-            合并 PR
+            {merging && <Loader2 className="mr-2 size-4 animate-spin" />}
+            {merging ? '正在合并并确认平台状态…' : '合并 PR'}
           </Button>
         ) : (
           <Button
@@ -372,10 +507,16 @@ function ActionPanel({
 }
 
 function formatLinkIdentity(link: PullRequestLink): string {
-  const platform =
-    link.platform === 'github' ? 'GitHub' : link.platform === 'gitlab' ? 'GitLab' : link.platform
+  const platform = platformLabel(link.platform)
   const marker = link.platform === 'gitlab' ? '!' : '#'
   return `${platform} · ${link.repository_path} ${marker}${link.number}`
+}
+
+function platformLabel(platform: string): string {
+  if (platform === 'github') return 'GitHub'
+  if (platform === 'gitlab') return 'GitLab'
+  if (platform === 'gitee') return 'Gitee'
+  return platform
 }
 
 function LoadingState() {
@@ -388,77 +529,109 @@ function LoadingState() {
 
 function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
   const state = snapshot.state ? stateText[snapshot.state] : '平台未提供状态'
+  const terminal = snapshot.state === 'merged' || snapshot.state === 'closed'
   const mergeState = snapshot.merge_state ? mergeStateText[snapshot.merge_state] : null
   return (
-    <div className="space-y-5 text-sm">
+    <div className="min-w-0 space-y-5 text-sm">
       <section className="space-y-1">
         <div className="flex items-center gap-2 text-muted-foreground">
           <span>{state}</span>
           {snapshot.is_draft && <span className="rounded bg-muted px-1.5 py-0.5">Draft</span>}
         </div>
-        <h2 className="text-base font-semibold">{snapshot.title ?? '平台未提供标题'}</h2>
+        <h2 className="break-words text-base font-semibold">
+          {snapshot.title ?? '平台未提供标题'}
+        </h2>
         <p className="text-muted-foreground">
           {snapshot.author ? `@${snapshot.author}` : '作者未知'}
         </p>
       </section>
 
-      <section className="rounded-lg border p-3">
-        <div className="flex items-center gap-2 font-medium">
-          <MergeIcon state={snapshot.merge_state} />
-          {mergeState ?? '合并状态未提供'}
-        </div>
-        {snapshot.behind !== null && snapshot.behind > 0 && (
-          <p className="mt-2 text-amber-700 dark:text-amber-400">
-            落后 base {snapshot.behind} commits
+      {terminal ? (
+        <section className="space-y-2 rounded-lg border p-3">
+          <p className="font-medium">
+            {snapshot.state === 'merged' ? '合并已完成' : '该 PR/MR 已关闭'}
           </p>
-        )}
-        {snapshot.head && snapshot.base && (
-          <p className="mt-2 text-muted-foreground">
-            {snapshot.head.label} → {snapshot.base.label}
-            {snapshot.head.sha && (
-              <span className="ml-2 font-mono text-xs">{snapshot.head.sha.slice(0, 8)}</span>
+          <BranchSummary snapshot={snapshot} />
+          <TerminalCheckSummary checks={snapshot.checks} />
+        </section>
+      ) : (
+        <>
+          <section className="rounded-lg border p-3">
+            <div className="flex items-center gap-2 font-medium">
+              <MergeIcon state={snapshot.merge_state} />
+              {mergeState ?? '合并状态未提供'}
+            </div>
+            {snapshot.behind !== null && snapshot.behind > 0 && (
+              <p className="mt-2 text-amber-700 dark:text-amber-400">
+                落后 base {snapshot.behind} commits
+              </p>
             )}
-          </p>
-        )}
-      </section>
+            {snapshot.behind === null && (
+              <p className="mt-2 text-amber-700 dark:text-amber-400">平台未能确认与 base 的差异</p>
+            )}
+            <BranchSummary snapshot={snapshot} />
+          </section>
 
-      <section className="space-y-2">
-        <h3 className="font-medium">CI 检查</h3>
-        {snapshot.checks === null && <p className="text-muted-foreground">平台未提供检查信息</p>}
-        {snapshot.checks?.length === 0 && <p className="text-muted-foreground">暂无 CI 检查</p>}
-        {snapshot.checks?.map((check) => (
-          <a
-            key={`${check.name}:${check.details_url ?? ''}`}
-            href={check.details_url ?? undefined}
-            onClick={(event) => {
-              if (!check.details_url) return
-              event.preventDefault()
-              void openLink(check.details_url)
-            }}
-            className="flex items-center gap-2 text-foreground"
-          >
-            <CheckIcon status={check.status} />
-            <span>{check.name}</span>
-          </a>
-        ))}
-      </section>
+          <section className="min-w-0 space-y-2">
+            <h3 className="font-medium">CI 检查</h3>
+            {snapshot.checks === null && (
+              <p className="text-muted-foreground">平台未提供检查信息</p>
+            )}
+            {snapshot.checks?.length === 0 && <p className="text-muted-foreground">暂无 CI 检查</p>}
+            {snapshot.checks?.map((check) => (
+              <a
+                key={`${check.name}:${check.details_url ?? ''}`}
+                href={check.details_url ?? undefined}
+                onClick={(event) => {
+                  if (!check.details_url) return
+                  event.preventDefault()
+                  void openLink(check.details_url)
+                }}
+                className="flex min-w-0 items-start gap-2 text-foreground"
+              >
+                <CheckIcon status={check.status} />
+                <span className="min-w-0 break-words">{check.name}</span>
+              </a>
+            ))}
+          </section>
 
-      <section className="grid grid-cols-2 gap-3 border-t pt-4 text-muted-foreground">
-        <div>
-          <p className="text-xs">审查</p>
-          <p className="text-foreground">{snapshot.review_decision ?? '平台未提供'}</p>
-        </div>
-        <div>
-          <p className="text-xs">更新时间</p>
-          <p className="text-foreground">
-            {snapshot.updated_at === null
-              ? '平台未提供'
-              : new Date(snapshot.updated_at).toLocaleString()}
-          </p>
-        </div>
-      </section>
+          <section className="border-t pt-4 text-muted-foreground">
+            <p className="text-xs">审查</p>
+            <p className="break-words text-foreground">
+              {snapshot.review_decision ?? '平台未提供'}
+            </p>
+          </section>
+        </>
+      )}
     </div>
   )
+}
+
+function BranchSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
+  if (!snapshot.head || !snapshot.base) return null
+  return (
+    <div className="mt-2 min-w-0 text-muted-foreground">
+      <p className="break-words">
+        {snapshot.head.label} → {snapshot.base.label}
+      </p>
+      {snapshot.head.sha && (
+        <p className="mt-1 truncate font-mono text-xs" title={snapshot.head.sha}>
+          {snapshot.head.sha}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function TerminalCheckSummary({ checks }: { checks: PullRequestSnapshot['checks'] }) {
+  if (!checks || checks.length === 0) return null
+  const failed = checks.filter(
+    (check) => check.status === 'failed' || check.status === 'cancelled',
+  ).length
+  const pending = checks.filter((check) => check.status === 'pending').length
+  if (failed > 0) return <p className="text-amber-700 dark:text-amber-400">CI 有 {failed} 项异常</p>
+  if (pending > 0) return <p className="text-muted-foreground">CI 有 {pending} 项未完成</p>
+  return <p className="text-muted-foreground">CI 已通过</p>
 }
 
 function MergeIcon({ state }: { state: PullRequestSnapshot['merge_state'] }) {

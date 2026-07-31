@@ -239,6 +239,7 @@ describe('pull request adapter registry', () => {
       succeeded: false,
       exit_code: 0,
       diagnostic: '401 Unauthorized',
+      failure_reason: 'unauthenticated',
     })
   })
 })
@@ -267,6 +268,20 @@ describe('pull request command execution', () => {
       stdout: '',
       stderr: 'merge denied',
       diagnostic: 'merge denied',
+      failure_reason: 'rejected',
+    })
+  })
+
+  it('classifies an authentication failure for user-facing guidance', async () => {
+    const result = await runPullRequestCommand(process.execPath, [
+      '-e',
+      "process.stderr.write('authentication required: run auth login'); process.exit(1)",
+    ])
+
+    expect(result).toMatchObject({
+      succeeded: false,
+      failure_reason: 'unauthenticated',
+      diagnostic: 'authentication required: run auth login',
     })
   })
 

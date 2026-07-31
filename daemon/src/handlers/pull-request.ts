@@ -13,6 +13,7 @@ import {
 import {
   createPullRequestAdapterRegistry,
   PullRequestCliUnavailableError,
+  PullRequestCommandError,
   runPullRequestCommand,
 } from '../services/pull-request-adapters'
 import { resolvePullRequestUrl } from '../services/pull-request-links'
@@ -51,7 +52,8 @@ const pullRequestMergeService = new PullRequestMergeService({
 /** Reads a current platform snapshot for one explicit, URL-derived PR/MR. */
 export const handlePullRequestView: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('pull-request/view', PullRequestViewParamsSchema, rawParams)
-  if (!resolvePullRequestUrl(params.url)) {
+  const ref = resolvePullRequestUrl(params.url)
+  if (!ref) {
     throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
   }
   try {
@@ -61,7 +63,17 @@ export const handlePullRequestView: RpcHandler = async (_ctx, rawParams) => {
       throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
     }
     if (error instanceof PullRequestCliUnavailableError) {
-      throw new RpcError(ErrorCode.PullRequestViewFailed, '平台 CLI 不可用')
+      throw new RpcError(ErrorCode.PullRequestViewFailed, '平台工具未安装', {
+        platform: error.platform,
+        reason: 'not_installed',
+      })
+    }
+    if (error instanceof PullRequestCommandError) {
+      throw new RpcError(ErrorCode.PullRequestViewFailed, '读取平台状态失败', {
+        platform: ref.platform,
+        reason: error.reason,
+        diagnostic: error.message,
+      })
     }
     throw new RpcError(
       ErrorCode.PullRequestViewFailed,
@@ -88,13 +100,17 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
       throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
     }
     if (error instanceof PullRequestCliUnavailableError) {
-      throw new RpcError(ErrorCode.PullRequestMergeFailed, '平台 CLI 不可用')
+      throw new RpcError(ErrorCode.PullRequestMergeFailed, '平台工具未安装', {
+        platform: error.platform,
+        reason: 'not_installed',
+      })
     }
     if (error instanceof PullRequestPostViewError) {
       throw new RpcError(ErrorCode.PullRequestMergeFailed, error.message, {
         phase: 'post_view',
         cli_succeeded: error.cli_succeeded,
         cli_diagnostic: error.cli_diagnostic,
+        cli_failure_reason: error.cli_failure_reason,
         diagnostic: error.diagnostic,
       })
     }

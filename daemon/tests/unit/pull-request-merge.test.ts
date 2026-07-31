@@ -49,6 +49,7 @@ describe('pull request merge service', () => {
     ).resolves.toEqual({
       outcome: 'merged',
       cli_succeeded: true,
+      cli_failure_reason: null,
       snapshot: mergedSnapshot,
       diagnostic: null,
     })
@@ -71,6 +72,7 @@ describe('pull request merge service', () => {
         stdout: '',
         stderr: 'branch protection blocked the merge',
         diagnostic: 'branch protection blocked the merge',
+        failure_reason: 'rejected',
       }),
       view: vi.fn().mockResolvedValue(openSnapshot),
     }
@@ -84,6 +86,7 @@ describe('pull request merge service', () => {
     ).resolves.toEqual({
       outcome: 'not_merged',
       cli_succeeded: false,
+      cli_failure_reason: 'rejected',
       snapshot: openSnapshot,
       diagnostic: 'branch protection blocked the merge',
     })
@@ -100,6 +103,7 @@ describe('pull request merge service', () => {
         stdout: '',
         stderr: 'merge command failed',
         diagnostic: 'merge command failed',
+        failure_reason: 'rejected',
       }),
       view: vi.fn().mockResolvedValue(mergedSnapshot),
     }
@@ -113,6 +117,7 @@ describe('pull request merge service', () => {
     ).resolves.toEqual({
       outcome: 'merged',
       cli_succeeded: false,
+      cli_failure_reason: 'rejected',
       snapshot: mergedSnapshot,
       diagnostic: 'merge command failed',
     })

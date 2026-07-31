@@ -251,9 +251,39 @@ describe('MarkdownRenderer', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'GitHub · acme/app #42' }))
+      fireEvent.click(screen.getByRole('button', { name: 'GitHub PR acme/app #42' }))
       expect(onPullRequestClick).toHaveBeenCalledWith(link)
       expect(mockOpenLink).not.toHaveBeenCalled()
+    })
+
+    it('keeps platform and number visible while only the long repository path truncates', () => {
+      const href = 'https://gitee.com/acme/a-very-long-mobile-repository-name/pulls/987'
+      render(
+        <MarkdownRenderer
+          content={`[Gitee PR](${href})`}
+          pullRequestLinks={[
+            {
+              href,
+              platform: 'gitee',
+              host: 'gitee.com',
+              repository_path: 'acme/a-very-long-mobile-repository-name',
+              number: 987,
+            },
+          ]}
+          onPullRequestClick={vi.fn()}
+        />,
+      )
+
+      const button = screen.getByRole('button', {
+        name: 'Gitee PR acme/a-very-long-mobile-repository-name #987',
+      })
+      expect(button).toHaveClass('max-w-full')
+      expect(screen.getByText('Gitee PR')).toHaveClass('shrink-0')
+      expect(screen.getByText('acme/a-very-long-mobile-repository-name')).toHaveClass(
+        'min-w-0',
+        'truncate',
+      )
+      expect(screen.getByText('#987')).toHaveClass('shrink-0')
     })
 
     it('keeps an unmatched PR-shaped link as an ordinary link', () => {

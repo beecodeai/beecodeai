@@ -30,6 +30,13 @@ export type PullRequestCheckStatus =
   | 'unknown'
 
 export type PullRequestMergeState = 'mergeable' | 'blocked' | 'conflict' | 'unstable' | 'unknown'
+export type PullRequestFailureReason =
+  | 'unauthenticated'
+  | 'timeout'
+  | 'unavailable'
+  | 'rejected'
+  | 'invalid_output'
+  | 'unknown'
 
 export interface PullRequestSnapshot {
   title: string | null
@@ -56,6 +63,7 @@ export interface PullRequestCommandResult {
   stdout: string
   stderr: string
   diagnostic: string | null
+  failure_reason?: PullRequestFailureReason | null
 }
 
 export type PullRequestCommand = (
@@ -118,6 +126,7 @@ export async function runPullRequestCommand(
       stdout,
       stderr,
       diagnostic: diagnostic || '平台 CLI 执行失败',
+      failure_reason: classifyFailure(diagnostic, failure.killed),
     }
   }
 }
@@ -336,9 +345,21 @@ class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
       const parsed = JSON.parse(result.raw_stdout ?? result.stdout) as unknown
       const envelope = objectValue(parsed)
       const error = stringValue(envelope?.error)
-      return error ? { ...result, succeeded: false, diagnostic: error } : result
+      return error
+        ? {
+            ...result,
+            succeeded: false,
+            diagnostic: error,
+            failure_reason: classifyFailure(error, false),
+          }
+        : result
     } catch {
-      return { ...result, succeeded: false, diagnostic: '平台 CLI 返回了非法 JSON' }
+      return {
+        ...result,
+        succeeded: false,
+        diagnostic: '平台 CLI 返回了非法 JSON',
+        failure_reason: 'invalid_output',
+      }
     }
   }
 
@@ -366,30 +387,58 @@ function normalizeRawOutput(value: unknown): string {
 
 function parseCommandJson(result: PullRequestCommandResult): Record<string, unknown> {
   if (!result.succeeded) {
-    throw new PullRequestCommandError(result.diagnostic ?? '平台 CLI 执行失败')
+    throw new PullRequestCommandError(
+      result.diagnostic ?? '平台 CLI 执行失败',
+      result.failure_reason ?? 'unknown',
+    )
   }
   let parsed: unknown
   try {
     parsed = JSON.parse(result.raw_stdout ?? result.stdout)
   } catch {
-    throw new PullRequestCommandError('平台 CLI 返回了非法 JSON')
+    throw new PullRequestCommandError('平台 CLI 返回了非法 JSON', 'invalid_output')
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new PullRequestCommandError('平台 CLI 返回了非对象 JSON')
+    throw new PullRequestCommandError('平台 CLI 返回了非对象 JSON', 'invalid_output')
   }
   return parsed as Record<string, unknown>
+}
+
+function classifyFailure(
+  diagnostic: string,
+  killed: boolean | undefined,
+): PullRequestFailureReason {
+  if (killed || /timed?\s*out|超时/i.test(diagnostic)) return 'timeout'
+  if (
+    /auth|login|credential|token|unauthorized|forbidden|401|403|未认证|未登录/i.test(diagnostic)
+  ) {
+    return 'unauthenticated'
+  }
+  if (
+    /network|connection|unreachable|unavailable|dns|econn|502|503|504|网络|不可达/i.test(diagnostic)
+  ) {
+    return 'unavailable'
+  }
+  return diagnostic ? 'rejected' : 'unknown'
 }
 
 function parseGiteeCommandJson(result: PullRequestCommandResult): Record<string, unknown> {
   const parsed = parseCommandJson(result)
   const error = stringValue(parsed.error)
-  if (error) throw new PullRequestCommandError(error)
+  if (error) throw new PullRequestCommandError(error, classifyFailure(error, false))
   return parsed
 }
 
-export class PullRequestCommandError extends Error {}
+export class PullRequestCommandError extends Error {
+  constructor(
+    message: string,
+    public readonly reason: PullRequestFailureReason,
+  ) {
+    super(message)
+  }
+}
 export class PullRequestCliUnavailableError extends Error {
-  constructor(platform: ResolvedPullRequestUrl['platform']) {
+  constructor(public readonly platform: ResolvedPullRequestUrl['platform']) {
     super(`${platform} CLI is unavailable`)
   }
 }
@@ -420,7 +469,9 @@ function objectValue(value: unknown): Record<string, unknown> | null {
 
 function giteeIdentity(ref: ResolvedPullRequestUrl): { owner: string; repo: string } {
   const [owner, repo] = ref.repository_path.split('/')
-  if (!owner || !repo) throw new PullRequestCommandError('无效的 Gitee 仓库路径')
+  if (!owner || !repo) {
+    throw new PullRequestCommandError('无效的 Gitee 仓库路径', 'invalid_output')
+  }
   return { owner, repo }
 }
 
