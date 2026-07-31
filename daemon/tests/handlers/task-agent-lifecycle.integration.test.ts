@@ -12,6 +12,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
   let database: typeof import('../../src/db/database.js')
   let taskDb: typeof import('../../src/db/tasks.js')
   let agents: typeof import('../../src/db/agents.js')
+  let modelProviders: typeof import('../../src/db/model-providers.js')
   let repos: typeof import('../../src/db/repos.js')
   let events: typeof import('../../src/handlers/task-event.js')
   let lifecycle: typeof import('../../src/handlers/task-agents.js')
@@ -31,6 +32,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     database = await import('../../src/db/database.js')
     taskDb = await import('../../src/db/tasks.js')
     agents = await import('../../src/db/agents.js')
+    modelProviders = await import('../../src/db/model-providers.js')
     repos = await import('../../src/db/repos.js')
     events = await import('../../src/handlers/task-event.js')
     lifecycle = await import('../../src/handlers/task-agents.js')
@@ -263,7 +265,50 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     expect(registry.registerPlaceholder).not.toHaveBeenCalled()
   })
 
-  it('rejects unauthorized, duplicate, and non-member role assignments atomically', async () => {
+  it('allows an Agent to assign a task role', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
+    for (const id of ['alpha', 'beta']) agents.createAgent(db, { id, runtime_type: 'test' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Agent role assignment' })
+    const ctx = {
+      registry: { get: () => undefined, close: vi.fn(), registerPlaceholder: vi.fn() },
+      requestId: 'integration',
+    } as any
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    const result = await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'beta' }],
+      author_id: 'alpha',
+      author_type: 'agent',
+      author_task_id: task.id,
+    })
+
+    expect(result).toMatchObject({ executor_agent_id: 'beta', reviewer_agent_id: 'beta' })
+    expect(events.listTaskEvents(task.id).at(-1)).toMatchObject({
+      type: 'agents_updated',
+      author_id: 'alpha',
+      author_type: 'agent',
+      changes: [
+        {
+          action: 'assign_role',
+          role: 'executor',
+          from_agent_id: 'alpha',
+          to_agent_id: 'beta',
+        },
+      ],
+    })
+  })
+
+  it('rejects duplicate and non-member role assignments atomically', async () => {
     const db = database.getDatabase()
     repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
     for (const id of ['alpha', 'beta', 'gamma'])
@@ -285,15 +330,6 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     const snapshotBefore = taskDb.getTask(db, task.id)
     const eventCountBefore = events.listTaskEvents(task.id).length
 
-    await expect(
-      lifecycle.handleTaskUpdateAgents(ctx, {
-        id: task.id,
-        changes: [{ action: 'assign_role', role: 'executor', to_agent_id: 'beta' }],
-        author_id: 'alpha',
-        author_type: 'agent',
-        author_task_id: task.id,
-      }),
-    ).rejects.toMatchObject({ code: 'PermissionDenied' })
     await expect(
       lifecycle.handleTaskUpdateAgents(ctx, {
         id: task.id,
@@ -773,6 +809,121 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       author_type: 'human',
     })
     expect(events.listTaskEvents(task.id)).toHaveLength(beforeRetry)
+  })
+
+  it('lets an Agent atomically resume a member, hand off both roles, and remove old members', async () => {
+    const db = database.getDatabase()
+    repos.createRepo(db, { id: 'repo', repo_type: 'test' })
+    modelProviders.createModelProvider(db, 'test-provider')
+    for (const id of ['alpha', 'beta', 'gamma'])
+      agents.createAgent(db, { id, runtime_type: 'claude', provider_id: 'test-provider' })
+    const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Atomic CLI handoff' })
+    const createSession = vi.fn(
+      async (options: { agentId: string; runtimeSessionId?: string }) => ({
+        sessionId: options.runtimeSessionId ?? `runtime-${options.agentId}`,
+        runtimeSessionId: options.runtimeSessionId ?? `runtime-${options.agentId}`,
+        prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+        messages: async function* () {
+          await new Promise(() => {})
+        },
+        interrupt: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn().mockResolvedValue(undefined),
+      }),
+    )
+    const manager = new runtimeManager.RuntimeManager()
+    manager.register({
+      id: 'claude',
+      name: 'Test Claude',
+      capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
+      canResume: vi.fn().mockResolvedValue(true),
+      createSession,
+    } as any)
+    runtimeManager.setRuntimeManager(manager)
+    const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
+    const ctx = { registry, requestId: 'integration' } as any
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'assign_agent', agent_id: 'alpha' },
+        { action: 'assign_agent', agent_id: 'beta' },
+        { action: 'assign_agent', agent_id: 'gamma' },
+      ],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    await vi.waitFor(() => {
+      expect(
+        sessionDb
+          .listSessions(db, { taskId: task.id })
+          .filter(
+            (session) =>
+              session.ended_at === null &&
+              session.runtime_session_id !== null &&
+              registry.get(session.id),
+          ),
+      ).toHaveLength(3)
+    })
+    await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [{ action: 'pause_agent', agent_id: 'gamma' }],
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    const pausedGammaSession = sessionDb.listSessions(db, {
+      taskId: task.id,
+      agentId: 'gamma',
+    })[0]
+    expect(pausedGammaSession.ended_at).not.toBeNull()
+    expect(pausedGammaSession.runtime_session_id).toBe('runtime-gamma')
+    const eventCountBefore = events.listTaskEvents(task.id).length
+
+    const result = await lifecycle.handleTaskUpdateAgents(ctx, {
+      id: task.id,
+      changes: [
+        { action: 'resume_agent', agent_id: 'gamma' },
+        { action: 'assign_role', role: 'executor', to_agent_id: 'gamma' },
+        { action: 'assign_role', role: 'reviewer', to_agent_id: 'gamma' },
+        { action: 'remove_agent', agent_id: 'alpha' },
+        { action: 'remove_agent', agent_id: 'beta' },
+      ],
+      author_id: 'alpha',
+      author_type: 'agent',
+      author_task_id: task.id,
+    })
+
+    expect(result).toMatchObject({
+      agent_ids: ['gamma'],
+      paused_agent_ids: [],
+      executor_agent_id: 'gamma',
+      reviewer_agent_id: 'gamma',
+    })
+    const resumedGammaSessions = sessionDb
+      .listSessions(db, { taskId: task.id, agentId: 'gamma' })
+      .filter((session) => session.ended_at === null)
+    expect(resumedGammaSessions).toHaveLength(1)
+    expect(resumedGammaSessions[0].id).toBe(pausedGammaSession.id)
+    expect(registry.get(pausedGammaSession.id)).toBeDefined()
+    expect(createSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'gamma',
+        isResume: true,
+        runtimeSessionId: 'runtime-gamma',
+      }),
+    )
+    expect(events.listTaskEvents(task.id)).toHaveLength(eventCountBefore + 1)
+    expect(events.listTaskEvents(task.id).at(-1)).toMatchObject({
+      type: 'agents_updated',
+      author_id: 'alpha',
+      author_type: 'agent',
+      author_task_id: task.id,
+      changes: [
+        { action: 'resume_agent', agent_id: 'gamma' },
+        { action: 'assign_role', role: 'executor', from_agent_id: 'alpha', to_agent_id: 'gamma' },
+        { action: 'assign_role', role: 'reviewer', from_agent_id: 'beta', to_agent_id: 'gamma' },
+        { action: 'remove_agent', agent_id: 'alpha' },
+        { action: 'remove_agent', agent_id: 'beta' },
+      ],
+    })
   })
 
   it('does not enqueue a handoff event to the removed agent session', async () => {

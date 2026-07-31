@@ -7,7 +7,8 @@
  * beecodeai task update --id <id> [--title <title>]
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
- * beecodeai task update-agents --id <id> [--add <a1,a2>] [--remove <a3,a4>]
+ * beecodeai task update-agents --id <id> [--pause <a1>] [--resume <a2>]
+ *   [--executor <a2>] [--reviewer <a3>] [--remove <a4,a5>]
  * beecodeai task update-stage --id <id> --stage <stage-id>
  * beecodeai task link --id <id> --related-id <related>
  * beecodeai task events --id <id> [--after-id <id>]
@@ -36,10 +37,16 @@ const TASK_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
   { header: 'TITLE', key: 'title' },
   { header: 'STATUS', key: 'status' },
+  { header: 'STAGE', key: 'stage' },
   {
-    header: 'AGENTS',
+    header: 'ACTIVE',
     key: 'agent_ids',
-    format: (v: unknown) => (Array.isArray(v) ? v.join(', ') : '-'),
+    format: (v: unknown) => (Array.isArray(v) ? String(v.length) : '0'),
+  },
+  {
+    header: 'PAUSED',
+    key: 'paused_agent_ids',
+    format: (v: unknown) => (Array.isArray(v) ? String(v.length) : '0'),
   },
   { header: 'UPDATED', key: 'updated_at', format: (v: unknown) => formatTimestamp(v) },
 ]
@@ -50,12 +57,73 @@ const TASK_DETAIL_FIELDS: [string, string][] = [
   ['title', '标题'],
   ['status', '状态'],
   ['stage', '阶段'],
-  ['agent_ids', 'Agent'],
   ['last_event_id', '最后事件ID'],
   ['created_at', '创建时间'],
   ['updated_at', '更新时间'],
   ['closed_at', '关闭时间'],
 ]
+
+const TASK_AGENT_COLUMNS = [
+  { header: 'AgentID', key: 'agent_id' },
+  { header: '状态', key: 'status' },
+  { header: '角色', key: 'roles' },
+]
+
+export function formatTaskDetail(task: Record<string, unknown>): void {
+  formatDetail(task, TASK_DETAIL_FIELDS)
+  console.log('')
+  formatTaskAgents(task)
+}
+
+function formatTaskAgents(task: Record<string, unknown>): void {
+  const active = Array.isArray(task.agent_ids) ? task.agent_ids.filter(isString) : []
+  const paused = Array.isArray(task.paused_agent_ids) ? task.paused_agent_ids.filter(isString) : []
+  const executor = typeof task.executor_agent_id === 'string' ? task.executor_agent_id : null
+  const reviewer = typeof task.reviewer_agent_id === 'string' ? task.reviewer_agent_id : null
+  const memberIds = new Set([...active, ...paused])
+  const invalidRoleAgentIds = [...new Set([executor, reviewer].filter(isString))].filter(
+    (agentId) => !memberIds.has(agentId),
+  )
+  const rows = [
+    ...active.map((agentId) => taskAgentRow(agentId, '在岗', executor, reviewer)),
+    ...paused.map((agentId) => taskAgentRow(agentId, '待命', executor, reviewer)),
+    ...invalidRoleAgentIds.map((agentId) =>
+      taskAgentRow(agentId, '异常（非成员）', executor, reviewer),
+    ),
+  ]
+
+  if (rows.length === 0) {
+    console.log('AgentID  状态  角色')
+    console.log('(无成员)')
+    return
+  }
+  formatTable(rows, TASK_AGENT_COLUMNS)
+}
+
+function taskAgentRow(
+  agentId: string,
+  status: '在岗' | '待命' | '异常（非成员）',
+  executor: string | null,
+  reviewer: string | null,
+): Record<string, unknown> {
+  const roles: string[] = []
+  if (agentId === executor) roles.push('执行者')
+  if (agentId === reviewer) roles.push('审查者')
+  return { agent_id: agentId, status, roles: roles.join('+') || '-' }
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === 'string'
+}
+
+function parseAgentList(value: string | undefined): string[] {
+  if (!value) return []
+  const agentIds = value.split(',').map((agentId) => agentId.trim())
+  if (agentIds.some((agentId) => agentId.length === 0)) {
+    throw new Error('AgentID 不能为空')
+  }
+  return agentIds
+}
 
 const EVENT_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
@@ -105,7 +173,7 @@ export function registerTaskCommands(program: Command): void {
           }
           const result = await apiCall('task/create', params)
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+            formatTaskDetail(data as Record<string, unknown>)
           })
         },
       ),
@@ -138,7 +206,7 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string }) => {
         const result = await apiCall('task/get', { id: opts.id })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          formatTaskDetail(data as Record<string, unknown>)
         })
       }),
     )
@@ -157,7 +225,7 @@ export function registerTaskCommands(program: Command): void {
         }
         const result = await apiCall('task/close', params)
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          formatTaskDetail(data as Record<string, unknown>)
         })
       }),
     )
@@ -189,7 +257,7 @@ export function registerTaskCommands(program: Command): void {
           if (description !== undefined) params.description = description
           const result = await apiCall('task/update', params)
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+            formatTaskDetail(data as Record<string, unknown>)
           })
         },
       ),
@@ -204,39 +272,103 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string }) => {
         const result = await apiCall('task/reopen', { id: opts.id, ...author() })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          formatTaskDetail(data as Record<string, unknown>)
         })
       }),
     )
 
   // task update-agents
-  task
+  const updateAgents = task
     .command('update-agents')
-    .description('更新 Agent 分配（新增/暂停/移除）')
+    .description('管理已有 Agent 的状态、职责和成员关系')
     .requiredOption('--id <id>', '任务 ID')
-    .option('--add <agents>', '添加/恢复的 Agent（逗号分隔）')
-    .option('--pause <agents>', '暂停的 Agent（逗号分隔）')
-    .option('--remove <agents>', '彻底移除的 Agent（逗号分隔）')
+    .option('--pause <agents>', '暂停在岗 Agent（逗号分隔）')
+    .option('--resume <agents>', '恢复待命 Agent（逗号分隔）')
+    .option('--executor <agent>', '设置执行者')
+    .option('--reviewer <agent>', '设置审查者')
+    .option('--remove <agents>', '移除成员（逗号分隔）')
     .action(
       withErrorHandling(
-        async (opts: { id: string; add?: string; pause?: string; remove?: string }) => {
-          const params: Record<string, unknown> = { id: opts.id, ...author() }
-          if (opts.add) {
-            params.add = opts.add.split(',').map((a: string) => a.trim())
+        async (opts: {
+          id: string
+          pause?: string
+          resume?: string
+          executor?: string
+          reviewer?: string
+          remove?: string
+        }) => {
+          const resumeAgentIds = parseAgentList(opts.resume)
+          const pauseAgentIds = parseAgentList(opts.pause)
+          const removeAgentIds = parseAgentList(opts.remove)
+          validateMembershipActions({
+            resume: resumeAgentIds,
+            pause: pauseAgentIds,
+            remove: removeAgentIds,
+          })
+          const changes = [
+            ...resumeAgentIds.map((agent_id) => ({
+              action: 'resume_agent' as const,
+              agent_id,
+            })),
+            ...(opts.executor
+              ? [
+                  {
+                    action: 'assign_role' as const,
+                    role: 'executor' as const,
+                    to_agent_id: opts.executor,
+                  },
+                ]
+              : []),
+            ...(opts.reviewer
+              ? [
+                  {
+                    action: 'assign_role' as const,
+                    role: 'reviewer' as const,
+                    to_agent_id: opts.reviewer,
+                  },
+                ]
+              : []),
+            ...pauseAgentIds.map((agent_id) => ({
+              action: 'pause_agent' as const,
+              agent_id,
+            })),
+            ...removeAgentIds.map((agent_id) => ({
+              action: 'remove_agent' as const,
+              agent_id,
+            })),
+          ]
+          if (changes.length === 0) {
+            throw new Error('至少指定一个 --pause / --resume / --executor / --reviewer / --remove')
           }
-          if (opts.pause) {
-            params.pause = opts.pause.split(',').map((a: string) => a.trim())
-          }
-          if (opts.remove) {
-            params.remove = opts.remove.split(',').map((a: string) => a.trim())
-          }
-          const result = await apiCall('task/updateAgents', params)
+          const result = await apiCall('task/updateAgents', {
+            id: opts.id,
+            changes,
+            ...author(),
+          })
           output(result, (data) => {
-            formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+            formatTaskDetail(data as Record<string, unknown>)
           })
         },
       ),
     )
+
+  updateAgents.addHelpText(
+    'after',
+    `\n说明：
+  - 新增或分配 Agent 请在目标任务评论中 mention 该 Agent。
+  - 所有选项可组合，并作为同一个原子 changes 事务提交。
+  - 职责目标必须是本次变更完成后的任务成员。
+  - 移除执行者或审查者时，必须在同一命令中完成职责交接。
+  - 暂停和恢复只改变运行状态，不改变职责。
+  - 已关闭任务必须先 reopen。
+  - 同一 Agent 不能在一次命令中同时 pause、resume 或 remove。
+
+示例：
+  beecodeai task update-agents --id T --pause code1
+  beecodeai task update-agents --id T --resume code1
+  beecodeai task update-agents --id T --executor code1 --reviewer review1
+  beecodeai task update-agents --id T --resume code1 --executor code1 --reviewer code1 --remove old-a,old-b`,
+  )
 
   // task update-stage
   task
@@ -257,7 +389,7 @@ export function registerTaskCommands(program: Command): void {
         }
         const result = await apiCall('task/updateStage', params)
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          formatTaskDetail(data as Record<string, unknown>)
         })
       }),
     )
@@ -276,7 +408,7 @@ export function registerTaskCommands(program: Command): void {
           ...author(),
         })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          formatTaskDetail(data as Record<string, unknown>)
         })
       }),
     )
@@ -295,7 +427,7 @@ export function registerTaskCommands(program: Command): void {
           ...author(),
         })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          formatTaskDetail(data as Record<string, unknown>)
         })
       }),
     )
@@ -336,8 +468,21 @@ export function registerTaskCommands(program: Command): void {
       withErrorHandling(async (opts: { id: string }) => {
         const result = await apiCall('task/trigger', { id: opts.id, ...author() })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, TASK_DETAIL_FIELDS)
+          formatTaskDetail(data as Record<string, unknown>)
         })
       }),
     )
+}
+
+function validateMembershipActions(actions: Record<string, string[]>): void {
+  const actionByAgent = new Map<string, string>()
+  for (const [action, agentIds] of Object.entries(actions)) {
+    for (const agentId of agentIds) {
+      const previousAction = actionByAgent.get(agentId)
+      if (previousAction) {
+        throw new Error(`Agent ${agentId} 不能同时执行 ${previousAction} 和 ${action}`)
+      }
+      actionByAgent.set(agentId, action)
+    }
+  }
 }
