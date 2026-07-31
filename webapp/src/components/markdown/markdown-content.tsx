@@ -5,6 +5,7 @@
  * task comments, chat messages and Markdown attachments cannot drift apart.
  */
 
+import { GitPullRequest } from 'lucide-react'
 import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
@@ -173,19 +174,16 @@ export const MarkdownContent = memo(function MarkdownContent({
             type="button"
             onClick={() => onPullRequestClick?.(pullRequest)}
             aria-label={`${platform} ${kind} ${pullRequest.repository_path} ${marker}${pullRequest.number}`}
-            className="not-prose inline-flex max-w-full items-center gap-1.5 rounded-md bg-muted/55 px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted active:scale-[0.99]"
+            className="not-prose inline-flex max-w-full items-center gap-1.5 text-left text-sm font-medium text-primary hover:underline active:opacity-75"
           >
-            <span className="shrink-0 font-semibold">{`${platform} ${kind}`}</span>
-            <span
-              className="min-w-0 truncate text-muted-foreground"
-              title={pullRequest.repository_path}
-            >
+            <GitPullRequest className="size-4 shrink-0" aria-hidden="true" />
+            <span className="shrink-0">{`${platform} ${kind}`}</span>
+            <span aria-hidden="true">·</span>
+            <span className="min-w-0 truncate" title={pullRequest.repository_path}>
               {pullRequest.repository_path}
             </span>
-            <span className="shrink-0 font-medium">{`${marker}${pullRequest.number}`}</span>
-            <span className="shrink-0" aria-hidden="true">
-              ›
-            </span>
+            <span aria-hidden="true">·</span>
+            <span className="shrink-0">{`${marker}${pullRequest.number}`}</span>
           </button>
         )
       }

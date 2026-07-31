@@ -44,14 +44,17 @@ describe('pull request view service', () => {
       head: { label: 'feature/pr-cards', sha: 'deadbeef' },
       base: { label: 'main' },
       updated_at: Date.parse('2026-07-30T01:00:00Z'),
-      checks: [
-        { name: 'unit', status: 'passed', details_url: 'https://ci/unit' },
-        { name: 'e2e', status: 'pending', details_url: null },
-      ],
-      review_decision: 'approved',
       mergeable: true,
       merge_state: 'mergeable',
-      behind: 7,
+      merge_conditions: [
+        {
+          level: 'warning',
+          text: '源分支落后 main 7 个提交',
+          action: 'update',
+        },
+        { level: 'pending', text: 'CI 有 1 项运行中' },
+        { level: 'success', text: '审查已通过' },
+      ],
     })
     expect(calls).toEqual([
       {
@@ -105,8 +108,25 @@ describe('pull request view service', () => {
       base: { label: 'main' },
       mergeable: false,
       merge_state: 'conflict',
-      behind: 3,
-      checks: [{ name: 'Pipeline', status: 'failed', details_url: 'https://ci/pipeline' }],
+      merge_conditions: [
+        {
+          level: 'blocking',
+          text: '源分支与目标分支存在冲突',
+          action: 'resolve_conflict',
+        },
+        { level: 'blocking', text: '该 MR 仍是草稿', action: 'handle' },
+        {
+          level: 'blocking',
+          text: 'Pipeline 失败',
+          url: 'https://ci/pipeline',
+          action: 'fix_ci',
+        },
+        {
+          level: 'blocking',
+          text: '源分支落后 main 3 个提交',
+          action: 'update',
+        },
+      ],
     })
   })
 
@@ -114,9 +134,17 @@ describe('pull request view service', () => {
     const service = new PullRequestViewService(
       async () =>
         JSON.stringify({
+          title: 'Checking mergeability',
           state: 'opened',
+          author: { username: 'code1' },
+          draft: false,
+          source_branch: 'feature',
+          sha: 'cafebabe',
+          target_branch: 'main',
+          updated_at: '2026-07-30T01:00:00Z',
           detailed_merge_status: 'checking',
           has_conflicts: false,
+          diverged_commits_count: 0,
         }),
       () => 'glab-real',
     )
@@ -124,8 +152,9 @@ describe('pull request view service', () => {
     await expect(
       service.view('https://gitlab.example.test/group/project/-/merge_requests/42'),
     ).resolves.toMatchObject({
-      merge_state: 'unknown',
-      mergeable: null,
+      merge_state: 'checking',
+      mergeable: false,
+      merge_conditions: [{ level: 'pending', text: '平台正在检查是否可合并' }],
     })
   })
 })

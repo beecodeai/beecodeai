@@ -1,24 +1,29 @@
-export type PullRequestCheckStatus =
-  | 'pending'
-  | 'passed'
-  | 'failed'
-  | 'cancelled'
-  | 'skipped'
+export type PullRequestMergeState =
+  | 'mergeable'
+  | 'checking'
+  | 'blocked'
+  | 'conflict'
   | 'unknown'
+  | 'terminal'
+
+export interface PullRequestMergeCondition {
+  level: 'success' | 'pending' | 'warning' | 'blocking'
+  text: string
+  url?: string
+  action?: 'update' | 'fix_ci' | 'resolve_conflict' | 'handle'
+}
 
 export interface PullRequestSnapshot {
-  title: string | null
-  state: 'open' | 'closed' | 'merged' | null
+  title: string
+  state: 'open' | 'closed' | 'merged'
   author: string | null
-  is_draft: boolean | null
-  head: { label: string; sha: string | null } | null
-  base: { label: string } | null
-  updated_at: number | null
-  checks: Array<{ name: string; status: PullRequestCheckStatus; details_url: string | null }> | null
-  review_decision: string | null
-  mergeable: boolean | null
-  merge_state: 'mergeable' | 'blocked' | 'conflict' | 'unstable' | 'unknown' | null
-  behind: number | null
+  is_draft: boolean
+  head: { label: string; sha: string }
+  base: { label: string }
+  updated_at: number
+  mergeable: boolean
+  merge_state: PullRequestMergeState
+  merge_conditions: PullRequestMergeCondition[]
 }
 
 export interface PullRequestMergeResult {

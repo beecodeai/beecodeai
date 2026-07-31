@@ -29,7 +29,22 @@ export type PullRequestCheckStatus =
   | 'skipped'
   | 'unknown'
 
-export type PullRequestMergeState = 'mergeable' | 'blocked' | 'conflict' | 'unstable' | 'unknown'
+export type PullRequestMergeState =
+  | 'mergeable'
+  | 'checking'
+  | 'blocked'
+  | 'conflict'
+  | 'unknown'
+  | 'terminal'
+export type PullRequestConditionLevel = 'success' | 'pending' | 'warning' | 'blocking'
+export type PullRequestAgentAction = 'update' | 'fix_ci' | 'resolve_conflict' | 'handle'
+
+export interface PullRequestMergeCondition {
+  level: PullRequestConditionLevel
+  text: string
+  url?: string
+  action?: PullRequestAgentAction
+}
 export type PullRequestFailureReason =
   | 'unauthenticated'
   | 'timeout'
@@ -39,18 +54,16 @@ export type PullRequestFailureReason =
   | 'unknown'
 
 export interface PullRequestSnapshot {
-  title: string | null
-  state: 'open' | 'closed' | 'merged' | null
+  title: string
+  state: 'open' | 'closed' | 'merged'
   author: string | null
-  is_draft: boolean | null
-  head: { label: string; sha: string | null } | null
-  base: { label: string } | null
-  updated_at: number | null
-  checks: Array<{ name: string; status: PullRequestCheckStatus; details_url: string | null }> | null
-  review_decision: string | null
-  mergeable: boolean | null
-  merge_state: PullRequestMergeState | null
-  behind: number | null
+  is_draft: boolean
+  head: { label: string; sha: string }
+  base: { label: string }
+  updated_at: number
+  mergeable: boolean
+  merge_state: PullRequestMergeState
+  merge_conditions: PullRequestMergeCondition[]
 }
 
 export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter'
@@ -171,35 +184,45 @@ class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
       GITHUB_VIEW_FIELDS,
     ])
     const github = parseCommandJson(viewResult)
-    const head = stringValue(github.headRefName)
-    const base = stringValue(github.baseRefName)
+    const title = requiredString(github.title, 'GitHub title')
+    const state = requiredState(github.state, 'GitHub state')
+    const isDraft = requiredBoolean(github.isDraft, 'GitHub isDraft')
+    const head = requiredString(github.headRefName, 'GitHub headRefName')
+    const headSha = requiredString(github.headRefOid, 'GitHub headRefOid')
+    const base = requiredString(github.baseRefName, 'GitHub baseRefName')
+    const updatedAt = requiredTimestamp(github.updatedAt, 'GitHub updatedAt')
     let behind: number | null = null
-    if (head && base) {
-      try {
-        const comparison = parseCommandJson(
-          await this.dependencies.command(binary, [
-            'api',
-            `repos/${ref.repository_path}/compare/${base}...${head}`,
-          ]),
-        )
-        behind = nonNegativeInteger(comparison.behind_by)
-      } catch {
-        // Divergence is optional; the primary PR snapshot remains usable.
-      }
+    try {
+      const comparison = parseCommandJson(
+        await this.dependencies.command(binary, [
+          'api',
+          `repos/${ref.repository_path}/compare/${base}...${head}`,
+        ]),
+      )
+      behind = nonNegativeInteger(comparison.behind_by)
+    } catch {
+      // Divergence is optional; the primary PR snapshot remains usable.
     }
+    const decision = githubDecision(github.mergeable, github.mergeStateStatus, state, isDraft)
     return {
-      title: stringValue(github.title),
-      state: mapState(github.state),
+      title,
+      state,
       author: objectString(github.author, 'login'),
-      is_draft: booleanValue(github.isDraft),
-      head: head ? { label: head, sha: stringValue(github.headRefOid) } : null,
-      base: base ? { label: base } : null,
-      updated_at: timestampValue(github.updatedAt),
-      checks: mapGithubChecks(github.statusCheckRollup),
-      review_decision: normalizeText(github.reviewDecision),
-      mergeable: mapGithubMergeable(github.mergeable),
-      merge_state: mapGithubMergeState(github.mergeStateStatus),
-      behind,
+      is_draft: isDraft,
+      head: { label: head, sha: headSha },
+      base: { label: base },
+      updated_at: updatedAt,
+      mergeable: decision.mergeable,
+      merge_state: decision.mergeState,
+      merge_conditions: githubMergeConditions({
+        github,
+        state,
+        isDraft,
+        base,
+        behind,
+        mergeable: decision.mergeable,
+        mergeState: decision.mergeState,
+      }),
     }
   }
 
@@ -229,22 +252,36 @@ class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } },
       ),
     )
-    const mergeState = mapGitlabMergeState(gitlab.detailed_merge_status, gitlab.has_conflicts)
-    const sourceBranch = stringValue(gitlab.source_branch)
-    const targetBranch = stringValue(gitlab.target_branch)
+    const title = requiredString(gitlab.title, 'GitLab title')
+    const state = requiredState(gitlab.state, 'GitLab state')
+    const isDraft = requiredBoolean(gitlab.draft, 'GitLab draft')
+    const sourceBranch = requiredString(gitlab.source_branch, 'GitLab source_branch')
+    const sourceSha = requiredString(gitlab.sha, 'GitLab sha')
+    const targetBranch = requiredString(gitlab.target_branch, 'GitLab target_branch')
+    const updatedAt = requiredTimestamp(gitlab.updated_at, 'GitLab updated_at')
+    const hasConflicts = requiredBoolean(gitlab.has_conflicts, 'GitLab has_conflicts')
+    const decision = gitlabDecision(gitlab.detailed_merge_status, hasConflicts, state, isDraft)
+    const behind = nonNegativeInteger(gitlab.diverged_commits_count)
     return {
-      title: stringValue(gitlab.title),
-      state: mapState(gitlab.state),
+      title,
+      state,
       author: objectString(gitlab.author, 'username') ?? objectString(gitlab.author, 'name'),
-      is_draft: booleanValue(gitlab.draft),
-      head: sourceBranch ? { label: sourceBranch, sha: stringValue(gitlab.sha) } : null,
-      base: targetBranch ? { label: targetBranch } : null,
-      updated_at: timestampValue(gitlab.updated_at),
-      checks: mapGitlabPipeline(gitlab.pipeline),
-      review_decision: mapGitlabReview(gitlab),
-      mergeable: mergeState === 'mergeable' ? true : mergeState === 'unknown' ? null : false,
-      merge_state: mergeState,
-      behind: nonNegativeInteger(gitlab.diverged_commits_count),
+      is_draft: isDraft,
+      head: { label: sourceBranch, sha: sourceSha },
+      base: { label: targetBranch },
+      updated_at: updatedAt,
+      mergeable: decision.mergeState === 'mergeable',
+      merge_state: decision.mergeState,
+      merge_conditions: gitlabMergeConditions({
+        gitlab,
+        state,
+        isDraft,
+        hasConflicts,
+        targetBranch,
+        behind,
+        mergeState: decision.mergeState,
+        status: decision.status,
+      }),
     }
   }
 
@@ -288,11 +325,21 @@ class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
     )
     const headValue = objectValue(detail.head)
     const baseValue = objectValue(detail.base)
-    const headLabel = stringValue(headValue?.label) ?? stringValue(headValue?.ref)
-    const baseLabel = stringValue(baseValue?.label) ?? stringValue(baseValue?.ref)
-    const headSha = stringValue(headValue?.sha)
-    const baseSha = stringValue(baseValue?.sha)
-    const conflict = booleanValue(detail.is_conflict)
+    const title = requiredString(detail.title, 'Gitee title')
+    const state = requiredState(detail.state, 'Gitee state')
+    const isDraft = requiredBoolean(detail.draft, 'Gitee draft')
+    const headLabel =
+      stringValue(headValue?.label) ??
+      stringValue(headValue?.ref) ??
+      invalidRequiredField('Gitee head.label')
+    const baseLabel =
+      stringValue(baseValue?.label) ??
+      stringValue(baseValue?.ref) ??
+      invalidRequiredField('Gitee base.label')
+    const headSha = requiredString(headValue?.sha, 'Gitee head.sha')
+    const baseSha = requiredString(baseValue?.sha, 'Gitee base.sha')
+    const updatedAt = requiredTimestamp(detail.updated_at, 'Gitee updated_at')
+    const conflict = requiredBoolean(detail.is_conflict, 'Gitee is_conflict')
     let behind: number | null = null
     if (headSha && baseSha) {
       try {
@@ -313,19 +360,31 @@ class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
         // Divergence is optional; the primary PR snapshot remains usable.
       }
     }
+    const mergeState: PullRequestMergeState =
+      state === 'merged' || state === 'closed'
+        ? 'terminal'
+        : conflict
+          ? 'conflict'
+          : isDraft
+            ? 'blocked'
+            : 'mergeable'
     return {
-      title: stringValue(detail.title),
-      state: mapState(detail.state),
+      title,
+      state,
       author: objectString(detail.user, 'login') ?? objectString(detail.user, 'name'),
-      is_draft: booleanValue(detail.draft),
-      head: headLabel ? { label: headLabel, sha: headSha } : null,
-      base: baseLabel ? { label: baseLabel } : null,
-      updated_at: timestampValue(detail.updated_at),
-      checks: null,
-      review_decision: null,
-      mergeable: conflict === null ? null : !conflict,
-      merge_state: conflict === null ? null : conflict ? 'conflict' : 'mergeable',
-      behind,
+      is_draft: isDraft,
+      head: { label: headLabel, sha: headSha },
+      base: { label: baseLabel },
+      updated_at: updatedAt,
+      mergeable: mergeState === 'mergeable',
+      merge_state: mergeState,
+      merge_conditions: giteeMergeConditions({
+        state,
+        isDraft,
+        conflict,
+        targetBranch: baseLabel,
+        behind,
+      }),
     }
   }
 
@@ -491,7 +550,312 @@ function normalizeText(value: unknown): string | null {
   return string ? string.toLowerCase() : null
 }
 
-function mapState(value: unknown): PullRequestSnapshot['state'] {
+function invalidRequiredField(field: string): never {
+  throw new PullRequestCommandError(`平台返回缺少或包含无效字段：${field}`, 'invalid_output')
+}
+
+function requiredString(value: unknown, field: string): string {
+  return stringValue(value) ?? invalidRequiredField(field)
+}
+
+function requiredBoolean(value: unknown, field: string): boolean {
+  return booleanValue(value) ?? invalidRequiredField(field)
+}
+
+function requiredTimestamp(value: unknown, field: string): number {
+  return timestampValue(value) ?? invalidRequiredField(field)
+}
+
+function requiredState(value: unknown, field: string): PullRequestSnapshot['state'] {
+  return mapState(value) ?? invalidRequiredField(field)
+}
+
+function githubDecision(
+  mergeableValue: unknown,
+  mergeStateValue: unknown,
+  state: PullRequestSnapshot['state'],
+  isDraft: boolean,
+): { mergeable: boolean; mergeState: PullRequestMergeState } {
+  if (state === 'merged' || state === 'closed') {
+    return { mergeable: false, mergeState: 'terminal' }
+  }
+  if (isDraft) return { mergeable: false, mergeState: 'blocked' }
+
+  const rawMergeable = normalizeText(mergeableValue)
+  const rawState = normalizeText(mergeStateValue)
+  if (rawMergeable === 'conflicting' || rawState === 'dirty') {
+    return { mergeable: false, mergeState: 'conflict' }
+  }
+  if (rawMergeable === 'unknown') return { mergeable: false, mergeState: 'checking' }
+  if (rawMergeable !== 'mergeable') invalidRequiredField('GitHub mergeable')
+
+  if (rawState === 'clean' || rawState === 'has_hooks' || rawState === 'unstable') {
+    return { mergeable: true, mergeState: 'mergeable' }
+  }
+  if (rawState === 'blocked' || rawState === 'behind' || rawState === 'draft') {
+    return { mergeable: false, mergeState: 'blocked' }
+  }
+  if (rawState === 'unknown') return { mergeable: false, mergeState: 'unknown' }
+  invalidRequiredField('GitHub mergeStateStatus')
+}
+
+function githubMergeConditions(input: {
+  github: Record<string, unknown>
+  state: PullRequestSnapshot['state']
+  isDraft: boolean
+  base: string
+  behind: number | null
+  mergeable: boolean
+  mergeState: PullRequestMergeState
+}): PullRequestMergeCondition[] {
+  if (input.state === 'merged' || input.state === 'closed') return []
+
+  const conditions: PullRequestMergeCondition[] = []
+  if (input.mergeState === 'checking') {
+    conditions.push({ level: 'pending', text: '平台正在检查是否可合并' })
+  } else if (input.mergeState === 'conflict') {
+    conditions.push({
+      level: 'blocking',
+      text: '源分支与目标分支存在冲突',
+      action: 'resolve_conflict',
+    })
+  } else if (input.isDraft) {
+    conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
+  } else if (input.mergeState === 'blocked') {
+    const rawState = normalizeText(input.github.mergeStateStatus)
+    if (rawState === 'behind' && (!input.behind || input.behind === 0)) {
+      conditions.push({ level: 'blocking', text: '源分支需要更新', action: 'update' })
+    } else if (rawState === 'draft') {
+      conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
+    } else if (rawState !== 'behind') {
+      conditions.push({ level: 'blocking', text: '仓库规则阻止合并', action: 'handle' })
+    }
+  }
+
+  if (input.behind !== null && input.behind > 0) {
+    conditions.push({
+      level: input.mergeable ? 'warning' : 'blocking',
+      text: `源分支落后 ${input.base} ${input.behind} 个提交`,
+      action: 'update',
+    })
+  }
+
+  conditions.push(...githubCheckConditions(input.github.statusCheckRollup, input.mergeable))
+
+  const review = normalizeText(input.github.reviewDecision)
+  if (review === 'approved') {
+    conditions.push({ level: 'success', text: '审查已通过' })
+  } else if (review === 'changes_requested') {
+    conditions.push({
+      level: input.mergeable ? 'warning' : 'blocking',
+      text: '审查者要求修改',
+      action: 'handle',
+    })
+  } else if (review === 'review_required') {
+    conditions.push({
+      level: input.mergeable ? 'warning' : 'blocking',
+      text: '尚未获得必要审批',
+      action: 'handle',
+    })
+  }
+
+  return sortMergeConditions(conditions)
+}
+
+function githubCheckConditions(value: unknown, mergeable: boolean): PullRequestMergeCondition[] {
+  const checks = mapGithubChecks(value)
+  if (!checks || checks.length === 0) return []
+  const failed = checks.filter((check) => check.status === 'failed' || check.status === 'cancelled')
+  if (failed.length > 0) {
+    const names = failed.map((check) => check.name).join('、')
+    const url = failed.length === 1 ? failed[0].details_url : null
+    return [
+      {
+        level: mergeable ? 'warning' : 'blocking',
+        text: `CI 有 ${failed.length} 项失败：${names}`,
+        ...(url ? { url } : {}),
+        action: 'fix_ci',
+      },
+    ]
+  }
+  const pending = checks.filter((check) => check.status === 'pending')
+  if (pending.length > 0) {
+    return [{ level: 'pending', text: `CI 有 ${pending.length} 项运行中` }]
+  }
+  const unknown = checks.filter((check) => check.status === 'unknown')
+  if (unknown.length > 0) {
+    return [{ level: 'warning', text: `CI 有 ${unknown.length} 项状态未知` }]
+  }
+  return [{ level: 'success', text: 'CI 已通过' }]
+}
+
+function gitlabDecision(
+  statusValue: unknown,
+  hasConflicts: boolean,
+  state: PullRequestSnapshot['state'],
+  isDraft: boolean,
+): { mergeState: PullRequestMergeState; status: string | null } {
+  const status = normalizeText(statusValue)
+  if (state === 'merged' || state === 'closed') return { mergeState: 'terminal', status }
+  if (hasConflicts || status === 'conflict') return { mergeState: 'conflict', status }
+  if (isDraft) return { mergeState: 'blocked', status }
+
+  switch (status) {
+    case 'mergeable':
+      return { mergeState: 'mergeable', status }
+    case 'checking':
+    case 'unchecked':
+    case 'preparing':
+    case 'approvals_syncing':
+      return { mergeState: 'checking', status }
+    case 'blocked':
+    case 'not_approved':
+    case 'requested_changes':
+    case 'discussions_not_resolved':
+    case 'security_policy_violations':
+    case 'status_checks_must_pass':
+    case 'ci_must_pass':
+    case 'need_rebase':
+    case 'not_open':
+    case 'jira_association_missing':
+      return { mergeState: 'blocked', status }
+    default:
+      return { mergeState: 'unknown', status }
+  }
+}
+
+function gitlabMergeConditions(input: {
+  gitlab: Record<string, unknown>
+  state: PullRequestSnapshot['state']
+  isDraft: boolean
+  hasConflicts: boolean
+  targetBranch: string
+  behind: number | null
+  mergeState: PullRequestMergeState
+  status: string | null
+}): PullRequestMergeCondition[] {
+  if (input.state === 'merged' || input.state === 'closed') return []
+
+  const conditions: PullRequestMergeCondition[] = []
+  if (input.mergeState === 'checking') {
+    conditions.push({ level: 'pending', text: '平台正在检查是否可合并' })
+  } else if (input.hasConflicts || input.mergeState === 'conflict') {
+    conditions.push({
+      level: 'blocking',
+      text: '源分支与目标分支存在冲突',
+      action: 'resolve_conflict',
+    })
+  }
+
+  if (input.isDraft) {
+    conditions.push({ level: 'blocking', text: '该 MR 仍是草稿', action: 'handle' })
+  } else if (input.mergeState === 'blocked') {
+    conditions.push(gitlabBlockingCondition(input.status))
+  } else if (input.mergeState === 'unknown') {
+    conditions.push({ level: 'warning', text: '平台未能确认是否可合并' })
+  }
+
+  const pipeline = objectValue(input.gitlab.pipeline)
+  if (pipeline) {
+    const pipelineStatus = mapCheckStatus(pipeline.status, pipeline.status)
+    const url = stringValue(pipeline.web_url)
+    if (pipelineStatus === 'failed' || pipelineStatus === 'cancelled') {
+      conditions.push({
+        level: input.mergeState === 'mergeable' ? 'warning' : 'blocking',
+        text: pipelineStatus === 'cancelled' ? 'Pipeline 已取消' : 'Pipeline 失败',
+        ...(url ? { url } : {}),
+        action: 'fix_ci',
+      })
+    } else if (pipelineStatus === 'pending') {
+      conditions.push({ level: 'pending', text: 'Pipeline 正在运行', ...(url ? { url } : {}) })
+    } else if (pipelineStatus === 'passed') {
+      conditions.push({ level: 'success', text: 'Pipeline 已通过', ...(url ? { url } : {}) })
+    } else if (pipelineStatus === 'unknown') {
+      conditions.push({ level: 'warning', text: 'Pipeline 状态未知', ...(url ? { url } : {}) })
+    }
+  }
+
+  if (input.behind !== null && input.behind > 0) {
+    conditions.push({
+      level: input.mergeState === 'mergeable' ? 'warning' : 'blocking',
+      text: `源分支落后 ${input.targetBranch} ${input.behind} 个提交`,
+      action: 'update',
+    })
+  }
+
+  if (Array.isArray(input.gitlab.approved_by) && input.gitlab.approved_by.length > 0) {
+    conditions.push({ level: 'success', text: '审查已通过' })
+  }
+
+  return sortMergeConditions(conditions)
+}
+
+function gitlabBlockingCondition(status: string | null): PullRequestMergeCondition {
+  switch (status) {
+    case 'not_approved':
+      return { level: 'blocking', text: '尚未获得必要审批', action: 'handle' }
+    case 'requested_changes':
+      return { level: 'blocking', text: '审查者要求修改', action: 'handle' }
+    case 'discussions_not_resolved':
+      return { level: 'blocking', text: '仍有未解决的讨论', action: 'handle' }
+    case 'security_policy_violations':
+      return { level: 'blocking', text: '未满足安全策略', action: 'handle' }
+    case 'status_checks_must_pass':
+    case 'ci_must_pass':
+      return { level: 'blocking', text: '必须先通过状态检查', action: 'fix_ci' }
+    case 'need_rebase':
+      return { level: 'blocking', text: '源分支需要变基', action: 'update' }
+    case 'jira_association_missing':
+      return { level: 'blocking', text: '缺少必要的 Jira 关联', action: 'handle' }
+    case 'not_open':
+      return { level: 'blocking', text: '该 MR 当前不可合并', action: 'handle' }
+    default:
+      return { level: 'blocking', text: '仓库规则阻止合并', action: 'handle' }
+  }
+}
+
+function giteeMergeConditions(input: {
+  state: PullRequestSnapshot['state']
+  isDraft: boolean
+  conflict: boolean
+  targetBranch: string
+  behind: number | null
+}): PullRequestMergeCondition[] {
+  if (input.state === 'merged' || input.state === 'closed') return []
+
+  const conditions: PullRequestMergeCondition[] = []
+  if (input.conflict) {
+    conditions.push({
+      level: 'blocking',
+      text: '源分支与目标分支存在冲突',
+      action: 'resolve_conflict',
+    })
+  }
+  if (input.isDraft) {
+    conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
+  }
+  if (input.behind !== null && input.behind > 0) {
+    conditions.push({
+      level: input.conflict || input.isDraft ? 'blocking' : 'warning',
+      text: `源分支落后 ${input.targetBranch} ${input.behind} 个提交`,
+      action: 'update',
+    })
+  }
+  conditions.push({ level: 'warning', text: '平台未提供审批和 CI 信息' })
+  return sortMergeConditions(conditions)
+}
+
+function sortMergeConditions(conditions: PullRequestMergeCondition[]): PullRequestMergeCondition[] {
+  const weight: Record<PullRequestConditionLevel, number> = {
+    blocking: 0,
+    warning: 1,
+    pending: 2,
+    success: 3,
+  }
+  return conditions.sort((left, right) => weight[left.level] - weight[right.level])
+}
+
+function mapState(value: unknown): PullRequestSnapshot['state'] | null {
   switch (normalizeText(value)) {
     case 'open':
     case 'opened':
@@ -505,58 +869,11 @@ function mapState(value: unknown): PullRequestSnapshot['state'] {
   }
 }
 
-function mapGithubMergeable(value: unknown): boolean | null {
-  switch (normalizeText(value)) {
-    case 'mergeable':
-      return true
-    case 'conflicting':
-      return false
-    default:
-      return null
-  }
-}
-
-function mapGithubMergeState(value: unknown): PullRequestMergeState | null {
-  switch (normalizeText(value)) {
-    case 'clean':
-      return 'mergeable'
-    case 'dirty':
-      return 'conflict'
-    case 'blocked':
-    case 'behind':
-      return 'blocked'
-    case 'unstable':
-      return 'unstable'
-    case 'unknown':
-      return 'unknown'
-    default:
-      return null
-  }
-}
-
-function mapGitlabMergeState(status: unknown, hasConflicts: unknown): PullRequestMergeState | null {
-  if (hasConflicts === true) return 'conflict'
-  switch (normalizeText(status)) {
-    case 'mergeable':
-      return 'mergeable'
-    case 'conflict':
-      return 'conflict'
-    case 'blocked':
-    case 'not_approved':
-    case 'not_open':
-      return 'blocked'
-    case 'checking':
-    case 'unchecked':
-      return 'unknown'
-    case 'ci_must_pass':
-    case 'discussions_not_resolved':
-      return 'unstable'
-    default:
-      return normalizeText(status) ? 'unknown' : null
-  }
-}
-
-function mapGithubChecks(value: unknown): PullRequestSnapshot['checks'] {
+function mapGithubChecks(value: unknown): Array<{
+  name: string
+  status: PullRequestCheckStatus
+  details_url: string | null
+}> | null {
   if (!Array.isArray(value)) return null
   return value.map((check) => {
     const row = check && typeof check === 'object' ? (check as Record<string, unknown>) : {}
@@ -566,18 +883,6 @@ function mapGithubChecks(value: unknown): PullRequestSnapshot['checks'] {
       details_url: stringValue(row.detailsUrl),
     }
   })
-}
-
-function mapGitlabPipeline(value: unknown): PullRequestSnapshot['checks'] {
-  if (!value || typeof value !== 'object') return null
-  const pipeline = value as Record<string, unknown>
-  return [
-    {
-      name: 'Pipeline',
-      status: mapCheckStatus(pipeline.status, pipeline.status),
-      details_url: stringValue(pipeline.web_url),
-    },
-  ]
 }
 
 function mapCheckStatus(status: unknown, conclusion: unknown): PullRequestCheckStatus {
@@ -590,9 +895,4 @@ function mapCheckStatus(status: unknown, conclusion: unknown): PullRequestCheckS
     return 'pending'
   }
   return 'unknown'
-}
-
-function mapGitlabReview(value: Record<string, unknown>): string | null {
-  const approvedBy = value.approved_by
-  return Array.isArray(approvedBy) && approvedBy.length > 0 ? 'approved' : null
 }

@@ -4,6 +4,7 @@ import {
   CircleX,
   Clock3,
   ExternalLink,
+  GitPullRequest,
   Loader2,
   RefreshCw,
 } from 'lucide-react'
@@ -17,7 +18,7 @@ import {
   DrawerTitle,
 } from '@/components/ui'
 import type {
-  PullRequestCheckStatus,
+  PullRequestMergeCondition,
   PullRequestMergeResult,
   PullRequestSnapshot,
 } from '@/lib/schemas/pull-request'
@@ -44,24 +45,11 @@ interface PullRequestErrorPresentation {
 export type PullRequestAction = 'merge' | 'update' | 'fix_ci' | 'resolve_conflict' | 'handle'
 
 export function getPullRequestActions(snapshot: PullRequestSnapshot): PullRequestAction[] {
-  if (snapshot.state === 'merged' || snapshot.state === 'closed') return []
-  if (snapshot.state !== 'open' || snapshot.is_draft) return ['handle']
-  if (snapshot.merge_state === 'conflict') return ['resolve_conflict']
-  if (
-    snapshot.merge_state === 'blocked' ||
-    snapshot.merge_state === 'unknown' ||
-    snapshot.merge_state === null ||
-    snapshot.mergeable !== true
-  ) {
-    return ['handle']
+  if (snapshot.state !== 'open' || snapshot.merge_state === 'terminal') return []
+  const actions: PullRequestAction[] = snapshot.mergeable ? ['merge'] : []
+  for (const condition of snapshot.merge_conditions) {
+    if (condition.action && !actions.includes(condition.action)) actions.push(condition.action)
   }
-
-  const actions: PullRequestAction[] = ['merge']
-  if ((snapshot.behind ?? 0) > 0) actions.push('update')
-  const hasCiFailure =
-    snapshot.merge_state === 'unstable' ||
-    snapshot.checks?.some((check) => check.status === 'failed' || check.status === 'cancelled')
-  if (hasCiFailure) actions.push('fix_ci')
   return actions
 }
 
@@ -72,21 +60,12 @@ export function buildPullRequestAgentPrompt(
   executorAgentId: string,
 ): string {
   const mention = `[@${executorAgentId}](mention://agent/${executorAgentId})`
-  const url = canonicalLinkUrl(link)
-  if (action === 'update') {
-    return `${mention} 请更新 ${url}；当前落后 base ${snapshot.behind ?? 'unknown'} commits。请 rebase 目标分支、解决可能的冲突并更新 PR/MR。`
-  }
-  if (action === 'fix_ci') {
-    const failedChecks =
-      snapshot.checks
-        ?.filter((check) => check.status === 'failed' || check.status === 'cancelled')
-        .map((check) => check.name) ?? []
-    return `${mention} 请修复 ${url} 的 CI；失败 CI：${failedChecks.length > 0 ? failedChecks.join('、') : '平台仅报告 CI 异常，未提供具体检查名'}。请定位根因、修复并更新 PR/MR。`
-  }
-  if (action === 'resolve_conflict') {
-    return `${mention} 请解决 ${url} 的合并冲突；平台实时状态为 conflict。请基于目标分支 rebase、解决冲突并更新 PR/MR。`
-  }
-  return `${mention} 请处理 ${url} 的合并阻塞；平台实时状态为 ${snapshot.merge_state ?? 'unknown'}，mergeable=${snapshot.mergeable === null ? 'unknown' : String(snapshot.mergeable)}。请查明原因并更新 PR/MR。`
+  const details = snapshot.merge_conditions
+    .filter((condition) => condition.action === action)
+    .map((condition) => condition.text)
+    .join('；')
+  const fallback = `平台状态为 ${snapshot.merge_state}`
+  return `${mention} 请处理 ${canonicalLinkUrl(link)}：${details || fallback}。请定位原因、完成处理并更新 PR/MR。`
 }
 
 function canonicalLinkUrl(link: PullRequestLink): string {
@@ -109,8 +88,8 @@ function extractMergeDiagnostic(data: unknown): string | null {
 
 function extractCliSucceeded(data: unknown): boolean | null {
   if (!data || typeof data !== 'object') return null
-  const cliSucceeded = (data as { cli_succeeded?: unknown }).cli_succeeded
-  return typeof cliSucceeded === 'boolean' ? cliSucceeded : null
+  const succeeded = (data as { cli_succeeded?: unknown }).cli_succeeded
+  return typeof succeeded === 'boolean' ? succeeded : null
 }
 
 function extractCliDiagnostic(data: unknown): string | null {
@@ -120,13 +99,10 @@ function extractCliDiagnostic(data: unknown): string | null {
 }
 
 function platformName(value: unknown): string {
-  return value === 'github'
-    ? 'GitHub'
-    : value === 'gitlab'
-      ? 'GitLab'
-      : value === 'gitee'
-        ? 'Gitee'
-        : '平台'
+  if (value === 'github') return 'GitHub'
+  if (value === 'gitlab') return 'GitLab'
+  if (value === 'gitee') return 'Gitee'
+  return '平台'
 }
 
 function formatPullRequestError(error: unknown): PullRequestErrorPresentation {
@@ -166,12 +142,13 @@ function formatPullRequestError(error: unknown): PullRequestErrorPresentation {
     return { title: `${platform} 请求超时`, guidance: '请稍后刷新重试。', diagnostic }
   if (data.reason === 'unavailable')
     return { title: `${platform} 暂时无法访问`, guidance: '请检查 daemon 网络后重试。', diagnostic }
-  if (data.reason === 'invalid_output')
+  if (data.reason === 'invalid_output') {
     return {
       title: `${platform} 返回了无法识别的结果`,
       guidance: '请升级平台工具后重试。',
       diagnostic,
     }
+  }
   return { title: error.message, guidance: null, diagnostic }
 }
 
@@ -185,20 +162,6 @@ function mergeFailureText(reason: PullRequestMergeResult['cli_failure_reason']):
   return null
 }
 
-const stateText: Record<NonNullable<PullRequestSnapshot['state']>, string> = {
-  open: '进行中',
-  closed: '已关闭',
-  merged: '已合并',
-}
-
-const mergeStateText: Record<NonNullable<PullRequestSnapshot['merge_state']>, string> = {
-  mergeable: '可合并',
-  blocked: '被规则阻止',
-  conflict: '存在冲突',
-  unstable: 'CI 未通过',
-  unknown: '合并状态未知',
-}
-
 export function PullRequestDetailSheet({
   taskId,
   executorAgentId,
@@ -210,12 +173,13 @@ export function PullRequestDetailSheet({
   const [snapshot, setSnapshot] = useState<PullRequestSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<PullRequestErrorPresentation | null>(null)
+  const [stale, setStale] = useState(false)
   const [merging, setMerging] = useState(false)
   const [mergeResult, setMergeResult] = useState<PullRequestMergeResult | null>(null)
   const [mergeError, setMergeError] = useState<string | null>(null)
+  const [pendingConfirmation, setPendingConfirmation] = useState(false)
   const [agentSubmitting, setAgentSubmitting] = useState(false)
   const [agentMessage, setAgentMessage] = useState<string | null>(null)
-  const [stale, setStale] = useState(false)
   const mergingRef = useRef(false)
   const loadingRef = useRef(false)
   const hasSnapshotRef = useRef(false)
@@ -235,9 +199,10 @@ export function PullRequestDetailSheet({
       hasSnapshotRef.current = true
       setSnapshot(next)
       setStale(false)
-    } catch (err) {
+      setPendingConfirmation(false)
+    } catch (caught) {
       if (hasSnapshotRef.current) setStale(true)
-      setError(formatPullRequestError(err))
+      setError(formatPullRequestError(caught))
     } finally {
       loadingRef.current = false
       setLoading(false)
@@ -251,6 +216,7 @@ export function PullRequestDetailSheet({
       setStale(false)
       setMergeResult(null)
       setMergeError(null)
+      setPendingConfirmation(false)
       void load()
     }
     if (!open) {
@@ -260,12 +226,13 @@ export function PullRequestDetailSheet({
       setStale(false)
       setMergeResult(null)
       setMergeError(null)
+      setPendingConfirmation(false)
       setAgentMessage(null)
     }
   }, [open, link, load])
 
   const submitMerge = useCallback(async () => {
-    if (!link || mergingRef.current) return
+    if (!link || mergingRef.current || pendingConfirmation || stale) return
     const client = getClient()
     if (!client) {
       setMergeError('未连接 daemon')
@@ -295,6 +262,7 @@ export function PullRequestDetailSheet({
         const cliSucceeded = extractCliSucceeded(caught.data)
         const diagnostic = extractMergeDiagnostic(caught.data) ?? caught.message
         const cliDiagnostic = extractCliDiagnostic(caught.data)
+        if (cliSucceeded) setPendingConfirmation(true)
         setMergeError(
           `CLI ${cliSucceeded === true ? '已执行成功' : cliSucceeded === false ? `执行失败${cliDiagnostic ? `（${cliDiagnostic}）` : ''}` : '结果未知'}，但平台状态刷新失败：${diagnostic}`,
         )
@@ -311,7 +279,7 @@ export function PullRequestDetailSheet({
       mergingRef.current = false
       setMerging(false)
     }
-  }, [link, taskId])
+  }, [link, pendingConfirmation, stale, taskId])
 
   const requestAgentAction = useCallback(
     async (action: Exclude<PullRequestAction, 'merge'>) => {
@@ -332,126 +300,77 @@ export function PullRequestDetailSheet({
     [agentSubmitting, executorAgentId, link, onAgentAction, snapshot],
   )
 
+  const actions = snapshot && !pendingConfirmation ? getPullRequestActions(snapshot) : []
+  const kind = link?.platform === 'gitlab' ? 'MR' : 'PR'
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent>
         <DrawerHeader className="space-y-1 text-left">
-          <DrawerTitle>
-            <button
-              type="button"
-              onClick={() => link && void openLink(link.href)}
-              aria-label={link ? `${formatLinkIdentity(link)} 在浏览器打开` : undefined}
-              className="flex w-full min-w-0 items-center gap-1.5 text-left hover:text-primary"
-            >
-              {link && (
-                <>
-                  <span className="shrink-0">{platformLabel(link.platform)}</span>
-                  <span className="min-w-0 truncate text-muted-foreground">
-                    {link.repository_path}
-                  </span>
-                  <span className="shrink-0">{`${link.platform === 'gitlab' ? '!' : '#'}${link.number}`}</span>
-                </>
-              )}
-              <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
-            </button>
-          </DrawerTitle>
+          <div className="flex items-center gap-2">
+            <DrawerTitle className="min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => link && void openLink(link.href)}
+                aria-label={link ? `${formatLinkIdentity(link)} 在浏览器打开` : undefined}
+                className="flex w-full min-w-0 items-center gap-1.5 text-left text-primary hover:underline"
+              >
+                <GitPullRequest className="size-4 shrink-0" aria-hidden="true" />
+                {link && <span className="truncate">{formatLinkIdentity(link)}</span>}
+                <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+              </button>
+            </DrawerTitle>
+            {snapshot && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={loading}
+                aria-label="刷新平台状态"
+                onClick={() => void load()}
+              >
+                <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+              </Button>
+            )}
+          </div>
           <DrawerDescription className="sr-only">PR/MR 实时状态与操作</DrawerDescription>
         </DrawerHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
           {loading && !snapshot && <LoadingState />}
-          {error && !snapshot && (
-            <div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-              <p className="font-medium text-destructive">{error.title}</p>
-              {error.guidance && <p className="text-muted-foreground">{error.guidance}</p>}
-              {error.diagnostic && (
-                <details className="text-xs text-muted-foreground">
-                  <summary>查看技术诊断</summary>
-                  <p className="mt-1 break-words font-mono">{error.diagnostic}</p>
-                </details>
-              )}
-              <Button size="sm" variant="outline" onClick={() => void load()}>
-                重试
-              </Button>
-            </div>
-          )}
+          {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
           {snapshot && (
             <>
-              <div className="mb-4 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                <span className="min-w-0 truncate">
-                  {stale
-                    ? '当前显示的是上次结果'
-                    : snapshot.updated_at === null
-                      ? '平台未提供更新时间'
-                      : `平台更新 ${new Date(snapshot.updated_at).toLocaleString()}`}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="shrink-0"
-                  disabled={loading}
-                  aria-label="刷新平台状态"
-                  onClick={() => void load()}
-                >
-                  <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
-                  刷新
-                </Button>
-              </div>
-              {stale && error && (
-                <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-                  <p className="font-medium">刷新失败，当前显示的是上次结果</p>
-                  <p className="mt-1 break-words">{error.title}</p>
-                  {error.guidance && <p className="mt-1 break-words">{error.guidance}</p>}
-                  {error.diagnostic && (
-                    <details className="mt-2 text-xs">
-                      <summary>查看技术诊断</summary>
-                      <p className="mt-1 break-words font-mono">{error.diagnostic}</p>
-                    </details>
-                  )}
-                </div>
-              )}
+              {stale && error && <StaleNotice error={error} />}
               <SnapshotView snapshot={snapshot} />
-              <ActionPanel
-                actions={getPullRequestActions(snapshot)}
-                executorAgentId={executorAgentId}
-                merging={merging}
-                agentSubmitting={agentSubmitting}
-                onMerge={() => void submitMerge()}
-                onAgentAction={(action) => void requestAgentAction(action)}
-              />
             </>
           )}
-          {mergeResult && (
-            <div
-              className={
-                mergeResult.outcome === 'merged'
-                  ? 'mt-4 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800'
-                  : 'mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'
-              }
-            >
-              <p className="font-medium">
-                {mergeResult.outcome === 'merged' ? '平台已确认合并' : '平台未确认合并'}
-              </p>
-              <p>CLI {mergeResult.cli_succeeded ? '执行成功' : '执行失败'}</p>
-              {mergeFailureText(mergeResult.cli_failure_reason) && (
-                <p className="mt-1">{mergeFailureText(mergeResult.cli_failure_reason)}</p>
-              )}
-              {mergeResult.diagnostic && (
-                <details className="mt-2 text-xs">
-                  <summary>查看技术诊断</summary>
-                  <p className="mt-1 break-words font-mono">{mergeResult.diagnostic}</p>
-                </details>
-              )}
-            </div>
-          )}
+          {mergeResult && <MergeResultNotice result={mergeResult} />}
           {mergeError && (
-            <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-              合并结果：{mergeError}
+            <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
+              <p className="font-medium">
+                {pendingConfirmation ? '合并结果待平台确认' : '合并未完成'}
+              </p>
+              <p className="mt-1">{mergeError}</p>
             </div>
           )}
           {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
         </div>
+
+        <ActionPanel
+          actions={actions}
+          kind={kind}
+          warningMerge={Boolean(
+            snapshot?.merge_conditions.some(
+              (condition) => condition.level === 'warning' || condition.level === 'pending',
+            ),
+          )}
+          mergeDisabled={merging || stale}
+          executorAgentId={executorAgentId}
+          merging={merging}
+          agentSubmitting={agentSubmitting}
+          onMerge={() => void submitMerge()}
+          onAgentAction={(action) => void requestAgentAction(action)}
+        />
       </DrawerContent>
     </Drawer>
   )
@@ -459,6 +378,9 @@ export function PullRequestDetailSheet({
 
 function ActionPanel({
   actions,
+  kind,
+  warningMerge,
+  mergeDisabled,
   executorAgentId,
   merging,
   agentSubmitting,
@@ -466,6 +388,9 @@ function ActionPanel({
   onAgentAction,
 }: {
   actions: PullRequestAction[]
+  kind: 'PR' | 'MR'
+  warningMerge: boolean
+  mergeDisabled: boolean
   executorAgentId: string | null
   merging: boolean
   agentSubmitting: boolean
@@ -474,18 +399,33 @@ function ActionPanel({
 }) {
   if (actions.length === 0) return null
   const labels: Record<Exclude<PullRequestAction, 'merge'>, string> = {
-    update: '让 Agent 更新 PR',
+    update: `让 Agent 更新 ${kind}`,
     fix_ci: '让 Agent 修复 CI',
     resolve_conflict: '让 Agent 解决冲突',
     handle: '让 Agent 处理',
   }
   return (
-    <section className="mt-5 space-y-2 border-t pt-4">
+    <section className="shrink-0 space-y-2 border-t bg-background px-4 py-3">
       {actions.map((action) =>
         action === 'merge' ? (
-          <Button key={action} className="w-full" disabled={merging} onClick={onMerge}>
-            {merging && <Loader2 className="mr-2 size-4 animate-spin" />}
-            {merging ? '正在合并并确认平台状态…' : '合并 PR'}
+          <Button
+            key={action}
+            className={
+              warningMerge ? 'w-full bg-amber-500 text-white hover:bg-amber-600' : 'w-full'
+            }
+            disabled={mergeDisabled}
+            onClick={onMerge}
+          >
+            {merging ? (
+              <Loader2 className="mr-2 size-4 animate-spin" />
+            ) : warningMerge ? (
+              <CircleAlert className="mr-2 size-4" />
+            ) : null}
+            {merging
+              ? '正在合并并确认平台状态…'
+              : warningMerge
+                ? `仍然合并 ${kind}`
+                : `合并 ${kind}`}
           </Button>
         ) : (
           <Button
@@ -506,17 +446,173 @@ function ActionPanel({
   )
 }
 
-function formatLinkIdentity(link: PullRequestLink): string {
-  const platform = platformLabel(link.platform)
-  const marker = link.platform === 'gitlab' ? '!' : '#'
-  return `${platform} · ${link.repository_path} ${marker}${link.number}`
+function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
+  const terminal = snapshot.state === 'merged' || snapshot.state === 'closed'
+  return (
+    <div className="min-w-0 space-y-4 text-sm">
+      <section className="space-y-2">
+        <div className="flex items-center gap-2">
+          <StateBadge snapshot={snapshot} />
+          {snapshot.is_draft && <span className="text-xs text-muted-foreground">Draft</span>}
+        </div>
+        <h2 className="break-words text-lg font-semibold leading-snug">{snapshot.title}</h2>
+        <BranchSummary snapshot={snapshot} />
+        <p className="text-xs text-muted-foreground">
+          {snapshot.author ? `@${snapshot.author} · ` : ''}
+          {new Date(snapshot.updated_at).toLocaleString()}
+        </p>
+      </section>
+
+      {!terminal && (
+        <section className="space-y-3 border-t pt-4">
+          <div className="flex items-center gap-2 font-medium">
+            <MergeStateIcon state={snapshot.merge_state} />
+            <span>{mergeStateText(snapshot.merge_state)}</span>
+          </div>
+          {snapshot.merge_conditions.length > 0 && (
+            <ul className="space-y-2">
+              {snapshot.merge_conditions.map((condition) => (
+                <ConditionRow
+                  key={`${condition.level}:${condition.text}:${condition.url ?? ''}:${condition.action ?? ''}`}
+                  condition={condition}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
+  )
 }
 
-function platformLabel(platform: string): string {
-  if (platform === 'github') return 'GitHub'
-  if (platform === 'gitlab') return 'GitLab'
-  if (platform === 'gitee') return 'Gitee'
-  return platform
+function StateBadge({ snapshot }: { snapshot: PullRequestSnapshot }) {
+  if (snapshot.state === 'merged')
+    return <span className="font-medium text-violet-600">已合并</span>
+  if (snapshot.state === 'closed')
+    return <span className="font-medium text-muted-foreground">已关闭</span>
+  return <span className="font-medium text-emerald-600">进行中</span>
+}
+
+function BranchSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
+  return (
+    <div role="group" className="flex min-w-0 items-baseline gap-1.5 text-sm" aria-label="分支信息">
+      <span className="shrink-0 font-semibold">{snapshot.base.label}</span>
+      <span className="shrink-0 text-muted-foreground">←</span>
+      <span className="min-w-0 truncate text-muted-foreground" title={snapshot.head.label}>
+        {snapshot.head.label}
+      </span>
+      <span className="shrink-0 text-muted-foreground">·</span>
+      <span className="shrink-0 font-mono text-xs text-muted-foreground" title={snapshot.head.sha}>
+        {snapshot.head.sha.slice(0, 7)}
+      </span>
+    </div>
+  )
+}
+
+function ConditionRow({ condition }: { condition: PullRequestMergeCondition }) {
+  const content = (
+    <>
+      <ConditionIcon level={condition.level} />
+      <span className="min-w-0 break-words">{condition.text}</span>
+    </>
+  )
+  return (
+    <li>
+      {condition.url ? (
+        <a
+          href={condition.url}
+          onClick={(event) => {
+            event.preventDefault()
+            void openLink(condition.url as string)
+          }}
+          className="flex items-start gap-2 text-foreground hover:text-primary"
+        >
+          {content}
+        </a>
+      ) : (
+        <div className="flex items-start gap-2">{content}</div>
+      )}
+    </li>
+  )
+}
+
+function mergeStateText(state: PullRequestSnapshot['merge_state']): string {
+  if (state === 'mergeable') return '可以合并'
+  if (state === 'checking') return '正在检查是否可合并'
+  if (state === 'blocked') return '暂不可合并'
+  if (state === 'conflict') return '存在合并冲突'
+  if (state === 'terminal') return '已结束'
+  return '状态未知'
+}
+
+function MergeStateIcon({ state }: { state: PullRequestSnapshot['merge_state'] }) {
+  if (state === 'mergeable') return <CheckCircle2 className="size-4 text-emerald-600" />
+  if (state === 'checking') return <Loader2 className="size-4 animate-spin text-muted-foreground" />
+  if (state === 'blocked' || state === 'conflict')
+    return <CircleAlert className="size-4 text-amber-600" />
+  return <CircleX className="size-4 text-muted-foreground" />
+}
+
+function ConditionIcon({ level }: { level: PullRequestMergeCondition['level'] }) {
+  if (level === 'success')
+    return <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+  if (level === 'pending')
+    return <Clock3 className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+  if (level === 'warning') return <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+  return <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" />
+}
+
+function InitialError({
+  error,
+  onRetry,
+}: {
+  error: PullRequestErrorPresentation
+  onRetry: () => void
+}) {
+  return (
+    <div className="space-y-3 border-t border-destructive/25 pt-4 text-sm">
+      <p className="font-medium text-destructive">{error.title}</p>
+      {error.guidance && <p className="text-muted-foreground">{error.guidance}</p>}
+      {error.diagnostic && <Diagnostic text={error.diagnostic} />}
+      <Button size="sm" variant="outline" onClick={onRetry}>
+        重试
+      </Button>
+    </div>
+  )
+}
+
+function StaleNotice({ error }: { error: PullRequestErrorPresentation }) {
+  return (
+    <div className="mb-4 border-b border-amber-300 pb-3 text-sm text-amber-800 dark:text-amber-300">
+      <p className="font-medium">刷新失败，当前显示的是上次结果</p>
+      <p className="mt-1">{error.title}</p>
+      {error.guidance && <p className="mt-1">{error.guidance}</p>}
+      {error.diagnostic && <Diagnostic text={error.diagnostic} />}
+    </div>
+  )
+}
+
+function MergeResultNotice({ result }: { result: PullRequestMergeResult }) {
+  const merged = result.outcome === 'merged'
+  return (
+    <div className={`mt-4 border-t pt-3 text-sm ${merged ? 'text-emerald-700' : 'text-amber-800'}`}>
+      <p className="font-medium">{merged ? '平台已确认合并' : '平台未确认合并'}</p>
+      <p>CLI {result.cli_succeeded ? '执行成功' : '执行失败'}</p>
+      {mergeFailureText(result.cli_failure_reason) && (
+        <p className="mt-1">{mergeFailureText(result.cli_failure_reason)}</p>
+      )}
+      {result.diagnostic && <Diagnostic text={result.diagnostic} />}
+    </div>
+  )
+}
+
+function Diagnostic({ text }: { text: string }) {
+  return (
+    <details className="mt-2 text-xs text-muted-foreground">
+      <summary>查看技术诊断</summary>
+      <p className="mt-1 break-words font-mono">{text}</p>
+    </details>
+  )
 }
 
 function LoadingState() {
@@ -527,125 +623,8 @@ function LoadingState() {
   )
 }
 
-function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
-  const state = snapshot.state ? stateText[snapshot.state] : '平台未提供状态'
-  const terminal = snapshot.state === 'merged' || snapshot.state === 'closed'
-  const mergeState = snapshot.merge_state ? mergeStateText[snapshot.merge_state] : null
-  return (
-    <div className="min-w-0 space-y-5 text-sm">
-      <section className="space-y-1">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <span>{state}</span>
-          {snapshot.is_draft && <span className="rounded bg-muted px-1.5 py-0.5">Draft</span>}
-        </div>
-        <h2 className="break-words text-base font-semibold">
-          {snapshot.title ?? '平台未提供标题'}
-        </h2>
-        <p className="text-muted-foreground">
-          {snapshot.author ? `@${snapshot.author}` : '作者未知'}
-        </p>
-      </section>
-
-      {terminal ? (
-        <section className="space-y-2 rounded-lg border p-3">
-          <p className="font-medium">
-            {snapshot.state === 'merged' ? '合并已完成' : '该 PR/MR 已关闭'}
-          </p>
-          <BranchSummary snapshot={snapshot} />
-          <TerminalCheckSummary checks={snapshot.checks} />
-        </section>
-      ) : (
-        <>
-          <section className="rounded-lg border p-3">
-            <div className="flex items-center gap-2 font-medium">
-              <MergeIcon state={snapshot.merge_state} />
-              {mergeState ?? '合并状态未提供'}
-            </div>
-            {snapshot.behind !== null && snapshot.behind > 0 && (
-              <p className="mt-2 text-amber-700 dark:text-amber-400">
-                落后 base {snapshot.behind} commits
-              </p>
-            )}
-            {snapshot.behind === null && (
-              <p className="mt-2 text-amber-700 dark:text-amber-400">平台未能确认与 base 的差异</p>
-            )}
-            <BranchSummary snapshot={snapshot} />
-          </section>
-
-          <section className="min-w-0 space-y-2">
-            <h3 className="font-medium">CI 检查</h3>
-            {snapshot.checks === null && (
-              <p className="text-muted-foreground">平台未提供检查信息</p>
-            )}
-            {snapshot.checks?.length === 0 && <p className="text-muted-foreground">暂无 CI 检查</p>}
-            {snapshot.checks?.map((check) => (
-              <a
-                key={`${check.name}:${check.details_url ?? ''}`}
-                href={check.details_url ?? undefined}
-                onClick={(event) => {
-                  if (!check.details_url) return
-                  event.preventDefault()
-                  void openLink(check.details_url)
-                }}
-                className="flex min-w-0 items-start gap-2 text-foreground"
-              >
-                <CheckIcon status={check.status} />
-                <span className="min-w-0 break-words">{check.name}</span>
-              </a>
-            ))}
-          </section>
-
-          <section className="border-t pt-4 text-muted-foreground">
-            <p className="text-xs">审查</p>
-            <p className="break-words text-foreground">
-              {snapshot.review_decision ?? '平台未提供'}
-            </p>
-          </section>
-        </>
-      )}
-    </div>
-  )
-}
-
-function BranchSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
-  if (!snapshot.head || !snapshot.base) return null
-  return (
-    <div className="mt-2 min-w-0 text-muted-foreground">
-      <p className="break-words">
-        {snapshot.head.label} → {snapshot.base.label}
-      </p>
-      {snapshot.head.sha && (
-        <p className="mt-1 truncate font-mono text-xs" title={snapshot.head.sha}>
-          {snapshot.head.sha}
-        </p>
-      )}
-    </div>
-  )
-}
-
-function TerminalCheckSummary({ checks }: { checks: PullRequestSnapshot['checks'] }) {
-  if (!checks || checks.length === 0) return null
-  const failed = checks.filter(
-    (check) => check.status === 'failed' || check.status === 'cancelled',
-  ).length
-  const pending = checks.filter((check) => check.status === 'pending').length
-  if (failed > 0) return <p className="text-amber-700 dark:text-amber-400">CI 有 {failed} 项异常</p>
-  if (pending > 0) return <p className="text-muted-foreground">CI 有 {pending} 项未完成</p>
-  return <p className="text-muted-foreground">CI 已通过</p>
-}
-
-function MergeIcon({ state }: { state: PullRequestSnapshot['merge_state'] }) {
-  if (state === 'mergeable') return <CheckCircle2 className="size-4 text-emerald-600" />
-  if (state === 'conflict' || state === 'blocked' || state === 'unstable') {
-    return <CircleAlert className="size-4 text-amber-600" />
-  }
-  return <CircleX className="size-4 text-muted-foreground" />
-}
-
-function CheckIcon({ status }: { status: PullRequestCheckStatus }) {
-  if (status === 'passed') return <CheckCircle2 className="size-4 text-emerald-600" />
-  if (status === 'pending') return <Clock3 className="size-4 text-amber-600" />
-  if (status === 'failed' || status === 'cancelled')
-    return <CircleX className="size-4 text-destructive" />
-  return <CircleAlert className="size-4 text-muted-foreground" />
+function formatLinkIdentity(link: PullRequestLink): string {
+  const platform = platformName(link.platform)
+  const marker = link.platform === 'gitlab' ? '!' : '#'
+  return `${platform} · ${link.repository_path} ${marker}${link.number}`
 }

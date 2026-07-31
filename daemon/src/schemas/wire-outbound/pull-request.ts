@@ -1,29 +1,54 @@
 import { z } from 'zod'
 
-const CheckStatusSchema = z.enum(['pending', 'passed', 'failed', 'cancelled', 'skipped', 'unknown'])
-
-export const PullRequestSnapshotSchema = z.object({
-  title: z.string().nullable(),
-  state: z.enum(['open', 'closed', 'merged']).nullable(),
-  author: z.string().nullable(),
-  is_draft: z.boolean().nullable(),
-  head: z.object({ label: z.string(), sha: z.string().nullable() }).nullable(),
-  base: z.object({ label: z.string() }).nullable(),
-  updated_at: z.number().int().nullable(),
-  checks: z
-    .array(
-      z.object({
-        name: z.string(),
-        status: CheckStatusSchema,
-        details_url: z.string().url().nullable(),
-      }),
-    )
-    .nullable(),
-  review_decision: z.string().nullable(),
-  mergeable: z.boolean().nullable(),
-  merge_state: z.enum(['mergeable', 'blocked', 'conflict', 'unstable', 'unknown']).nullable(),
-  behind: z.number().int().nonnegative().nullable(),
+const MergeConditionSchema = z.object({
+  level: z.enum(['success', 'pending', 'warning', 'blocking']),
+  text: z.string().min(1),
+  url: z.string().url().optional(),
+  action: z.enum(['update', 'fix_ci', 'resolve_conflict', 'handle']).optional(),
 })
+
+export const PullRequestSnapshotSchema = z
+  .object({
+    title: z.string().min(1),
+    state: z.enum(['open', 'closed', 'merged']),
+    author: z.string().nullable(),
+    is_draft: z.boolean(),
+    head: z.object({ label: z.string().min(1), sha: z.string().min(1) }),
+    base: z.object({ label: z.string().min(1) }),
+    updated_at: z.number().int(),
+    mergeable: z.boolean(),
+    merge_state: z.enum(['mergeable', 'checking', 'blocked', 'conflict', 'unknown', 'terminal']),
+    merge_conditions: z.array(MergeConditionSchema),
+  })
+  .superRefine((snapshot, ctx) => {
+    const mergeAllowed = snapshot.state === 'open' && snapshot.merge_state === 'mergeable'
+    if (snapshot.mergeable !== mergeAllowed) {
+      ctx.addIssue({ code: 'custom', path: ['mergeable'], message: '与 state/merge_state 不一致' })
+    }
+    if (
+      snapshot.merge_state === 'mergeable' &&
+      snapshot.merge_conditions.some((c) => c.level === 'blocking')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['merge_conditions'],
+        message: '可合并状态不能包含阻塞条件',
+      })
+    }
+    if (
+      (snapshot.merge_state === 'blocked' || snapshot.merge_state === 'conflict') &&
+      !snapshot.merge_conditions.some((condition) => condition.level === 'blocking')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['merge_conditions'],
+        message: '阻塞状态必须包含阻塞条件',
+      })
+    }
+    if (snapshot.merge_state === 'terminal' && snapshot.merge_conditions.length > 0) {
+      ctx.addIssue({ code: 'custom', path: ['merge_conditions'], message: '终态不能包含合并条件' })
+    }
+  })
 
 export const PullRequestMergeResultSchema = z.object({
   outcome: z.enum(['merged', 'not_merged']),

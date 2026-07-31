@@ -64,16 +64,14 @@ describe('pull-request/view', () => {
       head: { label: 'feature/pr', sha: 'abc' },
       base: { label: 'main' },
       updated_at: 1,
-      checks: [],
-      review_decision: 'approved',
       mergeable: true,
       merge_state: 'mergeable',
-      behind: 0,
+      merge_conditions: [{ level: 'success', text: '审查已通过' }],
     })
 
     await expect(
       handlePullRequestView(ctx, { url: 'https://github.com/acme/app/pull/12?tab=checks' }),
-    ).resolves.toMatchObject({ title: 'PR cards', state: 'open', behind: 0 })
+    ).resolves.toMatchObject({ title: 'PR cards', state: 'open', mergeable: true })
     expect(view).toHaveBeenCalledWith('https://github.com/acme/app/pull/12?tab=checks')
   })
 
@@ -120,11 +118,9 @@ describe('pull-request/merge', () => {
         head: { label: 'feature/pr', sha: 'abc' },
         base: { label: 'main' },
         updated_at: 1,
-        checks: [],
-        review_decision: 'approved',
         mergeable: false,
-        merge_state: 'blocked',
-        behind: 0,
+        merge_state: 'terminal',
+        merge_conditions: [],
       },
       diagnostic: null,
     })
