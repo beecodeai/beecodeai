@@ -77,7 +77,7 @@ export function TaskDetailSheet({
 
   return (
     <Drawer open={open} onOpenChange={(v) => !v && onClose()}>
-      <DrawerContent className="min-h-[50vh] max-h-[85vh]">
+      <DrawerContent>
         <DrawerHeader className="pb-2 relative">
           <DrawerTitle className="text-center">任务详情</DrawerTitle>
           <button
@@ -90,7 +90,7 @@ export function TaskDetailSheet({
           </button>
         </DrawerHeader>
 
-        <div className="flex-1 overflow-auto px-4 py-4 space-y-5">
+        <div className="min-h-0 flex-1 overflow-auto px-4 py-4 space-y-5">
           {/* 标题 */}
           <div>
             <p className="text-[16px] text-slate-900 leading-snug font-medium">{task.title}</p>

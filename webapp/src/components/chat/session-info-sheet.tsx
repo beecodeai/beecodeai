@@ -61,12 +61,12 @@ export function SessionInfoSheet({
         if (!v) onClose()
       }}
     >
-      <DrawerContent className="max-h-[80vh]">
+      <DrawerContent>
         <DrawerHeader>
           <DrawerTitle className="text-center">会话详情</DrawerTitle>
         </DrawerHeader>
 
-        <div className="flex-1 overflow-auto px-4 pb-6">
+        <div className="min-h-0 flex-1 overflow-auto px-4 pb-6">
           {/* Basic Info */}
           <div className="divide-y divide-border">
             {taskTitle && <InfoRow label="任务标题" value={taskTitle} multiline />}

@@ -1,9 +1,12 @@
+import { useMemo } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { ErrorScreen } from '@/components/error-screen.js'
 import { LoadingScreen } from '@/components/loading-screen.js'
 import { STORAGE_KEYS } from '@/constants/config.js'
 import { APP_ENV } from '@/constants/env'
 import { useAppState } from '@/hooks/use-app-state.js'
+import { CapacitorBleTransport } from './features/provisioning/ble/capacitor-transport'
+import { useProvisioningLifecycle } from './features/provisioning/lifecycle'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
@@ -14,6 +17,10 @@ import { CredentialCreate } from './pages/credentials/create'
 import { CredentialList } from './pages/credentials/list'
 import { DaemonPage } from './pages/daemon'
 import { DebugTailwind } from './pages/debug-tailwind'
+import { DeviceConnect } from './pages/devices/connect'
+import { DeviceDiscover } from './pages/devices/discover'
+import { DeviceNetwork } from './pages/devices/network'
+import { DeviceSecurity, DeviceStatus, DeviceSystemInfo } from './pages/devices/status'
 import { Layout } from './pages/layout'
 import { Models } from './pages/models'
 import { ProviderCreate } from './pages/providers/create'
@@ -33,6 +40,7 @@ import { SessionDetail } from './pages/tasks/session-detail'
 
 export default function App() {
   const { status, error, retry, handleSetupComplete } = useAppState()
+  useProvisioningLifecycle()
 
   // 未配置 → 显示 Setup 界面
   if (status === 'setup') {
@@ -91,10 +99,22 @@ export default function App() {
           <Route path="/credentials" element={<CredentialList />} />
           <Route path="/credentials/create" element={<CredentialCreate />} />
           <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
+          <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
+          <Route path="/devices/connect" element={<DeviceConnect />} />
+          <Route path="/devices/setup" element={<DeviceStatus />} />
+          <Route path="/devices/network" element={<DeviceNetwork />} />
+          <Route path="/devices/system-info" element={<DeviceSystemInfo />} />
+          <Route path="/devices/security" element={<DeviceSecurity />} />
+          <Route path="/devices/status" element={<Navigate to="/devices/setup" replace />} />
           {APP_ENV !== 'prod' && <Route path="/debug" element={<DebugTailwind />} />}
         </Route>
         <Route path="*" element={<Navigate to="/home" replace />} />
       </Routes>
     </BrowserRouter>
   )
+}
+
+function DeviceDiscoverRoute() {
+  const transport = useMemo(() => new CapacitorBleTransport(), [])
+  return <DeviceDiscover transport={transport} />
 }

@@ -29,15 +29,14 @@ const DrawerContent = React.forwardRef<
       ref={ref}
       className={cn(
         'fixed inset-x-0 bottom-0 z-50 mt-24 flex flex-col rounded-t-xl border border-border bg-background',
-        'max-h-[96%]',
+        'min-h-[30vh] max-h-[70vh]',
         className,
       )}
       style={{
         ...style,
-        paddingBottom:
-          style?.paddingBottom != null
-            ? `calc(max(var(--safe-area-bottom), 0px) + ${typeof style.paddingBottom === 'number' ? `${style.paddingBottom}px` : style.paddingBottom})`
-            : 'max(var(--safe-area-bottom), 0px)',
+        paddingBottom: safeAreaPadding('bottom', style?.paddingBottom),
+        paddingLeft: safeAreaPadding('left', style?.paddingLeft),
+        paddingRight: safeAreaPadding('right', style?.paddingRight),
       }}
       {...props}
     >
@@ -47,6 +46,15 @@ const DrawerContent = React.forwardRef<
   </DrawerPortal>
 ))
 DrawerContent.displayName = 'DrawerContent'
+
+function safeAreaPadding(
+  edge: 'bottom' | 'left' | 'right',
+  value: React.CSSProperties['paddingBottom'],
+): string {
+  const safeArea = `max(var(--safe-area-${edge}), 0px)`
+  if (value == null) return safeArea
+  return `calc(${safeArea} + ${typeof value === 'number' ? `${value}px` : value})`
+}
 
 function DrawerHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('px-4 pt-4 text-center sm:text-left', className)} {...props} />

@@ -57,7 +57,7 @@ export function RRuleBuilder({ open, initialValue, onClose, onConfirm }: RRuleBu
 
   return (
     <Drawer open={open} onOpenChange={(v) => !v && onClose()}>
-      <DrawerContent className="max-h-[92vh]">
+      <DrawerContent>
         {/* 标题栏 */}
         <DrawerHeader className="pb-2 flex items-center justify-between">
           <button
@@ -79,7 +79,7 @@ export function RRuleBuilder({ open, initialValue, onClose, onConfirm }: RRuleBu
         </DrawerHeader>
 
         {/* 可滚动内容区 */}
-        <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-2.5">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 space-y-2.5">
           <FreqCard
             draft={draft}
             onSwitchFreq={(fk) => setDraft(switchFreq(draft, fk))}

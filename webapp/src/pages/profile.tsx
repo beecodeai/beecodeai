@@ -6,6 +6,7 @@
 
 import {
   ArrowRight,
+  Bluetooth,
   Bot,
   Cpu,
   FolderOpen,
@@ -174,6 +175,7 @@ export function Profile() {
           </div>
           <ArrowRight size={18} className="text-muted-foreground/50" />
         </div>
+        <ListItem icon={Bluetooth} label="添加设备" onClick={() => navigate('/devices/discover')} />
       </div>
 
       {/* 底部安全区域 */}

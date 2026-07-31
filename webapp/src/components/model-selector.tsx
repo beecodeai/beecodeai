@@ -213,7 +213,7 @@ export function ModelSelectField({
           )}
 
           {/* 列表区域 */}
-          <div className="overflow-auto flex-1">
+          <div className="min-h-0 flex-1 overflow-auto">
             {drawerTab === 'provider' || !showTabs ? (
               providers.length === 0 ? (
                 <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
@@ -257,9 +257,6 @@ export function ModelSelectField({
               </div>
             )}
           </div>
-
-          {/* 安全区 */}
-          <div style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }} />
         </DrawerContent>
       </Drawer>
     </>

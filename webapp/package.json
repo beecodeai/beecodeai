@@ -21,6 +21,7 @@
     "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg"
   },
   "dependencies": {
+    "@capacitor-community/bluetooth-le": "^8.2.0",
     "@capacitor-community/safe-area": "^8.0.1",
     "@capacitor/android": "^8.3.4",
     "@capacitor/app": "^8.1.0",
@@ -41,10 +42,12 @@
     "@tiptap/react": "^3.27.0",
     "@tiptap/starter-kit": "^3.27.0",
     "@tiptap/suggestion": "^3.27.0",
+    "cbor-x": "^1.6.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "copy-to-clipboard": "^4.0.2",
     "date-fns": "^4.4.0",
+    "fflate": "^0.8.3",
     "immer": "^11.1.8",
     "lucide-react": "^0.511.0",
     "mermaid": "^11.15.0",

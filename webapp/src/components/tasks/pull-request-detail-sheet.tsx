@@ -334,7 +334,7 @@ export function PullRequestDetailSheet({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-h-[92%]">
+      <DrawerContent>
         <DrawerHeader className="space-y-1 text-left">
           <DrawerTitle>
             <button
@@ -358,7 +358,7 @@ export function PullRequestDetailSheet({
           <DrawerDescription className="sr-only">PR/MR 实时状态与操作</DrawerDescription>
         </DrawerHeader>
 
-        <div className="min-h-48 overflow-y-auto px-4 pb-5">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
           {loading && !snapshot && <LoadingState />}
           {error && !snapshot && (
             <div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">

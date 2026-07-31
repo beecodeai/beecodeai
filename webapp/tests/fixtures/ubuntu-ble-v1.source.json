@@ -1,0 +1,7 @@
+{
+  "repository": "beecodeai/ubuntu-auto-installer",
+  "commit": "488781d6a68650419f17c1dc9bf8ce812f806785",
+  "blob": "5e4ba27ba97af44a202be5400995d1271c82bc05",
+  "source_path": "tests/fixtures/ble-v1.json",
+  "sha256": "01dae107ae7073deca01391cfb132787b497de4e3b40215d84c52dc80ff70c69"
+}
