@@ -33,7 +33,7 @@ function writeNodeJson(
   body: Record<string, unknown>,
   requestId: string,
 ): void {
-  if (res.headersSent || res.writableEnded) return
+  if (res.destroyed || res.headersSent || res.writableEnded) return
   res.writeHead(status, { 'Content-Type': 'application/json', 'X-Request-Id': requestId })
   res.end(JSON.stringify(body))
 }
@@ -192,6 +192,7 @@ export async function handleStreamUpload(
     }
 
     const fail = async (error: unknown) => {
+      if (settled) return
       const message = error instanceof Error ? error.message : 'Upload failed'
       console.error(`[upload] failed rid=${requestId}: ${message}`)
       await finish(500, { code: 'InternalError', message: '附件上传失败，请重试' })
@@ -273,10 +274,12 @@ export async function handleStreamUpload(
       }
     })
     req.on('aborted', () => {
+      // Settle first: destroy() synchronously emits parser/write-stream errors.
+      // Those errors are expected after a client abort and must not become 500s.
+      void finish(499, { code: 'ClientClosedRequest', message: '客户端中断上传' })
       req.unpipe(parser)
       parser.destroy()
       output?.destroy()
-      void finish(499, { code: 'ClientClosedRequest', message: '客户端中断上传' })
     })
     req.pipe(parser)
   })
