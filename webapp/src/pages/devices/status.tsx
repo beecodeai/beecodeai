@@ -1,15 +1,16 @@
-import { AlertCircle, KeyRound, MonitorCog, RefreshCw } from 'lucide-react'
+import {
+  AlertCircle,
+  Check,
+  ChevronRight,
+  KeyRound,
+  MonitorCog,
+  RefreshCw,
+  Wifi,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { ProvisioningHeader } from '@/components/provisioning-header'
 import { Button } from '@/components/ui/button'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer'
 import { PasswordInput } from '@/components/ui/password-input'
 import {
   canStartProvisioningOperation,
@@ -21,24 +22,21 @@ import { useProvisioningStore } from '@/services/provisioning-store'
 
 export function DeviceStatus() {
   const navigate = useNavigate()
+  const storeMessage = useProvisioningStore((state) => state.message)
+  const [feedbackMessage] = useState(storeMessage)
   const [status, setStatus] = useState<Record<string, unknown> | null>(null)
-  const [message, setMessage] = useState('正在获取设备状态…')
-  const [attempt, setAttempt] = useState(0)
   const [statusPending, setStatusPending] = useState(false)
-  const [systemInfo, setSystemInfo] = useState<Record<string, unknown> | null>(null)
-  const [systemInfoPending, setSystemInfoPending] = useState(false)
-  const [systemInfoError, setSystemInfoError] = useState<string | null>(null)
-  const [passwordSheetOpen, setPasswordSheetOpen] = useState(false)
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [passwordError, setPasswordError] = useState<string | null>(null)
-  const [passwordChanging, setPasswordChanging] = useState(false)
-  const completedAttempt = useRef(-1)
+  const [statusError, setStatusError] = useState(false)
+  const [statusAttempt, setStatusAttempt] = useState(0)
+  const completedStatusAttempt = useRef(-1)
   const client = getProvisioningClient()
   const foreground = useProvisioningStore((state) => state.foreground)
   const connection = useProvisioningStore((state) => state.connection)
-  const operationPending = statusPending || systemInfoPending || passwordChanging
+  const deviceInfo = useProvisioningStore((state) => state.deviceInfo)
+
+  useEffect(() => {
+    if (feedbackMessage) useProvisioningStore.getState().setMessage(null)
+  }, [feedbackMessage])
 
   useEffect(() => {
     if (connection !== 'disconnected') return
@@ -52,14 +50,15 @@ export function DeviceStatus() {
       return
     }
     if (!foreground || !canStartProvisioningOperation()) return
-    if (completedAttempt.current === attempt) return
-    completedAttempt.current = attempt
+    if (completedStatusAttempt.current === statusAttempt) return
+    completedStatusAttempt.current = statusAttempt
     setStatusPending(true)
+    setStatusError(false)
     void client
       .request('device.status', {})
       .then((result) => {
         setStatus(result as Record<string, unknown>)
-        setMessage('')
+        setStatusError(false)
       })
       .catch((error) => {
         if (error instanceof Error && error.message === 'transport.disconnected') {
@@ -67,15 +66,154 @@ export function DeviceStatus() {
           navigate('/devices/discover', { replace: true })
           return
         }
-        setMessage('暂时无法获取设备状态，请重试。')
+        setStatusError(true)
       })
       .finally(() => setStatusPending(false))
-  }, [attempt, client, foreground, navigate])
+  }, [client, foreground, navigate, statusAttempt])
+
+  const modelSummary = [deviceInfo?.vendor, deviceInfo?.model].filter(Boolean).join(' · ')
+
+  return (
+    <main className="flex flex-1 flex-col bg-background">
+      <ProvisioningHeader
+        title="设备设置"
+        backDisabled={statusPending}
+        onBack={() => {
+          void clearProvisioningClient()
+          navigate('/devices/discover')
+        }}
+      />
+      <div className="flex-1 overflow-y-auto px-5 pb-8 pt-6">
+        {feedbackMessage && (
+          <div
+            role="status"
+            className="mb-4 flex items-start gap-3 rounded-xl border border-primary/25 bg-primary/10 px-4 py-3 text-sm text-foreground"
+          >
+            <Check aria-hidden="true" className="mt-0.5 shrink-0 text-primary" size={18} />
+            <p className="leading-5">{feedbackMessage}</p>
+          </div>
+        )}
+        <section className="rounded-2xl border border-border bg-muted/25 p-4">
+          <p className="text-lg font-semibold">
+            {deviceInfo?.hostname ?? String(status?.hostname ?? 'Ubuntu 设备')}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{modelSummary || 'Ubuntu 设备'}</p>
+          <p className="mt-3 text-sm text-muted-foreground">
+            {statusPending ? '正在读取设备状态…' : `当前网络：${wifiName(status?.wifi)}`}
+          </p>
+        </section>
+
+        {statusError && (
+          <div
+            role="alert"
+            className="mt-4 flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            <AlertCircle aria-hidden="true" className="shrink-0" size={18} />
+            <p className="min-w-0 flex-1 leading-5">暂时无法获取设备状态，请重试。</p>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0 text-destructive"
+              onClick={() => setStatusAttempt((value) => value + 1)}
+            >
+              重试
+            </Button>
+          </div>
+        )}
+
+        <div className="mt-6 space-y-3">
+          <SetupAction
+            icon={<Wifi aria-hidden="true" size={20} />}
+            title="配置 Wi-Fi"
+            description="选择网络并连接设备"
+            disabled={statusPending}
+            onClick={() => navigate('/devices/network')}
+          />
+          <SetupAction
+            icon={<MonitorCog aria-hidden="true" size={20} />}
+            title="设备信息"
+            description="查看完整硬件和系统信息"
+            disabled={statusPending}
+            onClick={() => navigate('/devices/system-info')}
+          />
+          <SetupAction
+            icon={<KeyRound aria-hidden="true" size={20} />}
+            title="安全设置"
+            description="修改 Ubuntu 登录密码"
+            disabled={statusPending}
+            onClick={() => navigate('/devices/security')}
+          />
+        </div>
+
+        <Button
+          className="mt-8 w-full"
+          disabled={statusPending}
+          onClick={() => {
+            void clearProvisioningClient()
+            navigate('/home?tab=profile')
+          }}
+        >
+          完成
+        </Button>
+      </div>
+    </main>
+  )
+}
+
+function SetupAction({
+  icon,
+  title,
+  description,
+  disabled,
+  onClick,
+}: {
+  icon: React.ReactNode
+  title: string
+  description: string
+  disabled: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="flex w-full items-center gap-3 rounded-xl border border-border bg-background px-4 py-4 text-left disabled:opacity-50"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span className="rounded-lg bg-primary/10 p-2 text-primary">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{title}</span>
+        <span className="mt-1 block text-sm text-muted-foreground">{description}</span>
+      </span>
+      <ChevronRight aria-hidden="true" className="text-muted-foreground" size={20} />
+    </button>
+  )
+}
+
+export function DeviceSystemInfo() {
+  const navigate = useNavigate()
+  const [systemInfo, setSystemInfo] = useState<Record<string, unknown> | null>(null)
+  const [pending, setPending] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const client = getProvisioningClient()
+  const foreground = useProvisioningStore((state) => state.foreground)
+  const connection = useProvisioningStore((state) => state.connection)
+  const deviceInfo = useProvisioningStore((state) => state.deviceInfo)
+
+  useEffect(() => {
+    if (connection !== 'disconnected') return
+    void clearProvisioningClient()
+    navigate('/devices/discover', { replace: true })
+  }, [connection, navigate])
+
+  useEffect(() => {
+    if (!client) navigate('/devices/discover', { replace: true })
+  }, [client, navigate])
 
   const fetchSystemInfo = async () => {
-    if (!client || operationPending || !canStartProvisioningOperation()) return
-    setSystemInfoPending(true)
-    setSystemInfoError(null)
+    if (!client || pending || !foreground || !canStartProvisioningOperation()) return
+    setPending(true)
+    setErrorMessage(null)
     try {
       const result = await client.request('device.system_info', {})
       if (!result || typeof result !== 'object' || result instanceof Uint8Array) {
@@ -88,46 +226,117 @@ export function DeviceStatus() {
         navigate('/devices/discover', { replace: true })
         return
       }
-      setSystemInfoError('暂时无法获取完整设备信息，请重试。')
+      setErrorMessage('暂时无法获取完整设备信息，请重试。')
     } finally {
-      setSystemInfoPending(false)
+      setPending(false)
     }
   }
 
-  const resetPasswordForm = () => {
+  return (
+    <main className="flex flex-1 flex-col bg-background">
+      <ProvisioningHeader
+        title="设备信息"
+        backDisabled={pending}
+        onBack={() => navigate('/devices/setup')}
+      />
+      <div className="flex-1 overflow-y-auto px-5 pb-8 pt-6">
+        <section className="rounded-2xl border border-border bg-muted/25 p-4">
+          <h2 className="text-lg font-semibold">{deviceInfo?.hostname ?? 'Ubuntu 设备'}</h2>
+          <dl className="mt-4 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+            <dt className="text-muted-foreground">厂商</dt>
+            <dd className="break-words text-right">{deviceInfo?.vendor ?? '—'}</dd>
+            <dt className="text-muted-foreground">型号</dt>
+            <dd className="break-words text-right">{deviceInfo?.model ?? '—'}</dd>
+            <dt className="text-muted-foreground">系统</dt>
+            <dd className="break-words text-right">
+              {[deviceInfo?.os_name, deviceInfo?.os_version].filter(Boolean).join(' ') || '—'}
+            </dd>
+          </dl>
+        </section>
+
+        <Button
+          variant="outline"
+          className="mt-5 w-full gap-2"
+          disabled={pending || !foreground}
+          onClick={() => void fetchSystemInfo()}
+        >
+          {pending ? (
+            <RefreshCw aria-hidden="true" className="animate-spin" size={16} />
+          ) : (
+            <MonitorCog aria-hidden="true" size={16} />
+          )}
+          {systemInfo ? '刷新完整设备信息' : '获取完整设备信息'}
+        </Button>
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            <AlertCircle aria-hidden="true" className="mt-0.5 shrink-0" size={17} />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+        {systemInfo && <SystemInfoDetails value={systemInfo} />}
+      </div>
+    </main>
+  )
+}
+
+export function DeviceSecurity() {
+  const navigate = useNavigate()
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const client = getProvisioningClient()
+  const foreground = useProvisioningStore((state) => state.foreground)
+  const connection = useProvisioningStore((state) => state.connection)
+
+  useEffect(() => {
+    if (connection !== 'disconnected') return
+    void clearProvisioningClient()
+    navigate('/devices/discover', { replace: true })
+  }, [connection, navigate])
+
+  useEffect(() => {
+    if (!client) navigate('/devices/discover', { replace: true })
+  }, [client, navigate])
+
+  const clearPasswords = () => {
     setCurrentPassword('')
     setNewPassword('')
     setConfirmPassword('')
-    setPasswordError(null)
   }
 
   const changePassword = async () => {
-    if (!client || passwordChanging || operationPending) return
-    if (newPassword !== confirmPassword) {
-      setPasswordError('两次输入的新密码不一致。')
-      return
-    }
+    if (!client || pending) return
     if (!currentPassword || !newPassword) {
-      setPasswordError('请填写当前密码和新密码。')
+      setErrorMessage('请填写当前密码和新密码。')
       return
     }
-    if (!canStartProvisioningOperation()) {
-      setPasswordError('请回到应用后继续设置。')
+    if (newPassword !== confirmPassword) {
+      setErrorMessage('两次输入的新密码不一致。')
       return
     }
-    setPasswordChanging(true)
-    setPasswordError(null)
+    if (!foreground || !canStartProvisioningOperation()) {
+      setErrorMessage('请回到应用后继续设置。')
+      return
+    }
+    setPending(true)
+    setErrorMessage(null)
     try {
       await client.request('auth.change_password', {
         current_password: currentPassword,
         new_password: newPassword,
       })
-      resetPasswordForm()
-      setPasswordSheetOpen(false)
+      clearPasswords()
       navigate('/devices/connect', { state: { passwordChanged: true } })
     } catch (error) {
+      clearPasswords()
       const code = error instanceof Error ? error.message : ''
-      setPasswordError(
+      setErrorMessage(
         code === 'auth.failed'
           ? '当前密码不正确。'
           : code === 'auth.password_rejected'
@@ -137,188 +346,76 @@ export function DeviceStatus() {
               : '密码修改未完成，请重试。',
       )
     } finally {
-      setPasswordChanging(false)
+      setPending(false)
     }
   }
 
   return (
-    <main className="flex flex-1 flex-col bg-background px-5 pb-8 pt-8">
-      <h1 className="text-xl font-semibold">设备状态</h1>
-      {status ? (
-        <dl className="mt-5 divide-y divide-border overflow-hidden rounded-xl border border-border">
-          <StatusRow label="设备名称" value={String(status.hostname ?? '—')} />
-          <StatusRow label="当前网络" value={wifiName(status.wifi)} />
-          <div className="px-4 py-3">
-            <dt className="text-sm text-muted-foreground">IP 地址</dt>
-            <dd className="mt-1 space-y-1">
-              {ipAddresses(status.wifi).map((address) => (
-                <span className="block break-all" key={address}>
-                  {address}
-                </span>
-              ))}
-            </dd>
-          </div>
-          <StatusRow label="运行时间" value={uptime(status.uptime_seconds)} />
-        </dl>
-      ) : (
-        <p className="mt-4 text-sm text-muted-foreground">{message}</p>
-      )}
-
-      <section className="mt-6 rounded-xl border border-border p-4">
-        <h2 className="font-semibold">完整设备信息</h2>
-        <p className="mt-1 text-sm leading-5 text-muted-foreground">
-          按需读取硬件、系统和连接信息。
-        </p>
-        <Button
-          variant="outline"
-          className="mt-4 w-full gap-2"
-          disabled={operationPending}
-          onClick={() => void fetchSystemInfo()}
-        >
-          {systemInfoPending ? (
-            <RefreshCw aria-hidden="true" className="animate-spin" size={16} />
-          ) : (
-            <MonitorCog aria-hidden="true" size={16} />
-          )}
-          {systemInfo ? '刷新完整设备信息' : '获取完整设备信息'}
-        </Button>
-        {systemInfoError && (
-          <div
-            role="alert"
-            className="mt-3 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          >
-            <AlertCircle aria-hidden="true" className="mt-0.5 shrink-0" size={17} />
-            {systemInfoError}
-          </div>
-        )}
-        {systemInfo && <SystemInfoDetails value={systemInfo} />}
-      </section>
-
-      <section className="mt-6 rounded-xl border border-border p-4">
-        <div className="flex items-start gap-3">
-          <div className="rounded-lg bg-muted p-2 text-foreground">
-            <KeyRound aria-hidden="true" size={20} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h2 className="font-semibold">安全设置</h2>
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
-              修改当前 Ubuntu 用户的登录密码。
-            </p>
+    <main className="flex flex-1 flex-col bg-background">
+      <ProvisioningHeader
+        title="安全设置"
+        backDisabled={pending}
+        onBack={() => navigate('/devices/setup')}
+      />
+      <div className="flex-1 overflow-y-auto px-5 pb-8 pt-6">
+        <div className="rounded-2xl border border-border bg-muted/25 p-4">
+          <div className="flex items-start gap-3">
+            <span className="rounded-xl bg-primary/10 p-2.5 text-primary">
+              <KeyRound aria-hidden="true" size={21} />
+            </span>
+            <div>
+              <h2 className="font-semibold">修改 Ubuntu 登录密码</h2>
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                修改成功后认证会失效，需要使用新密码重新登录。
+              </p>
+            </div>
           </div>
         </div>
-        <Button
-          variant="outline"
-          className="mt-4 w-full"
-          disabled={operationPending}
-          onClick={() => setPasswordSheetOpen(true)}
-        >
-          修改登录密码
-        </Button>
-      </section>
 
-      {!status && (
-        <Button
-          variant="outline"
+        <PasswordInput
+          id="current-password"
           className="mt-6"
-          disabled={operationPending}
-          onClick={() => setAttempt((value) => value + 1)}
+          label="当前密码"
+          value={currentPassword}
+          onChange={(value) => {
+            setCurrentPassword(value)
+            setErrorMessage(null)
+          }}
+          disabled={pending}
+        />
+        <PasswordInput
+          id="new-password"
+          className="mt-5"
+          label="新密码"
+          value={newPassword}
+          onChange={(value) => {
+            setNewPassword(value)
+            setErrorMessage(null)
+          }}
+          disabled={pending}
+        />
+        <PasswordInput
+          id="confirm-password"
+          className="mt-5"
+          label="确认新密码"
+          value={confirmPassword}
+          onChange={(value) => {
+            setConfirmPassword(value)
+            setErrorMessage(null)
+          }}
+          error={errorMessage ?? undefined}
+          disabled={pending}
+        />
+
+        <Button
+          className="mt-7 w-full"
+          disabled={pending || !foreground}
+          onClick={() => void changePassword()}
         >
-          重试
+          {pending ? '正在修改…' : '确认修改'}
         </Button>
-      )}
-      <Button
-        variant="outline"
-        className="mt-4"
-        disabled={operationPending}
-        onClick={() => navigate('/devices/network')}
-      >
-        重新选择网络
-      </Button>
-      <Button
-        className="mt-3"
-        disabled={operationPending}
-        onClick={() => {
-          void clearProvisioningClient()
-          navigate('/home?tab=profile')
-        }}
-      >
-        完成
-      </Button>
-
-      <Drawer
-        open={passwordSheetOpen}
-        onOpenChange={(open) => {
-          if (passwordChanging) return
-          setPasswordSheetOpen(open)
-          if (!open) resetPasswordForm()
-        }}
-      >
-        <DrawerContent className="max-h-[90vh]">
-          <DrawerHeader>
-            <DrawerTitle className="text-center">修改登录密码</DrawerTitle>
-            <DrawerDescription className="mt-2 text-center">
-              修改成功后，需要使用新密码重新登录设备。
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="overflow-y-auto px-5 pb-2 pt-4">
-            <PasswordInput
-              id="current-password"
-              label="当前密码"
-              value={currentPassword}
-              onChange={setCurrentPassword}
-              disabled={passwordChanging}
-            />
-            <PasswordInput
-              id="new-password"
-              className="mt-4"
-              label="新密码"
-              value={newPassword}
-              onChange={(value) => {
-                setNewPassword(value)
-                setPasswordError(null)
-              }}
-              disabled={passwordChanging}
-            />
-            <PasswordInput
-              id="confirm-password"
-              className="mt-4"
-              label="确认新密码"
-              value={confirmPassword}
-              onChange={(value) => {
-                setConfirmPassword(value)
-                setPasswordError(null)
-              }}
-              error={passwordError ?? undefined}
-              disabled={passwordChanging}
-            />
-          </div>
-          <DrawerFooter>
-            <Button disabled={passwordChanging} onClick={() => void changePassword()}>
-              {passwordChanging ? '正在修改…' : '确认修改'}
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={passwordChanging}
-              onClick={() => {
-                resetPasswordForm()
-                setPasswordSheetOpen(false)
-              }}
-            >
-              取消
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+      </div>
     </main>
-  )
-}
-
-function StatusRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="px-4 py-3">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="mt-1 break-words">{value}</dd>
-    </div>
   )
 }
 
@@ -486,16 +583,6 @@ function wifiName(value: unknown): string {
   if (!value || typeof value !== 'object') return '—'
   const ssid = (value as { ssid?: unknown }).ssid
   return ssid instanceof Uint8Array ? decodeSsidForDisplay(ssid).label : '—'
-}
-
-function ipAddresses(value: unknown): string[] {
-  if (!value || typeof value !== 'object') return ['—']
-  const addresses = (value as { ip_addresses?: unknown }).ip_addresses
-  return Array.isArray(addresses) && addresses.every((item) => typeof item === 'string')
-    ? addresses.length > 0
-      ? addresses
-      : ['—']
-    : ['—']
 }
 
 function uptime(value: unknown): string {

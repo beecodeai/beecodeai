@@ -19,7 +19,7 @@ function renderNetwork() {
     <MemoryRouter initialEntries={['/devices/network']}>
       <Routes>
         <Route path="/devices/network" element={<DeviceNetwork />} />
-        <Route path="/devices/status" element={<p>设备状态页</p>} />
+        <Route path="/devices/setup" element={<p>设备设置首页</p>} />
         <Route path="/devices/discover" element={<p>发现页</p>} />
       </Routes>
     </MemoryRouter>,
@@ -58,8 +58,103 @@ describe('DeviceNetwork', () => {
     renderNetwork()
     await waitFor(() => expect(request).toHaveBeenCalledWith('wifi.scan', {}))
 
-    expect(screen.getByRole('button', { name: '重新查找' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '重新搜索网络' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '连接网络' })).toBeDisabled()
+  })
+
+  it('places network refresh inside the Wi-Fi bottom sheet instead of the page', async () => {
+    const request = vi.fn().mockResolvedValue({
+      access_points: [
+        { ssid: new TextEncoder().encode('Office'), security: 'wpa2_personal', signal_percent: 70 },
+      ],
+    })
+    session.getProvisioningClient.mockReturnValue({ request })
+    renderNetwork()
+
+    const selector = await screen.findByRole('button', { name: '选择 Wi-Fi 网络' })
+    expect(screen.queryByRole('button', { name: '重新搜索网络' })).not.toBeInTheDocument()
+
+    fireEvent.click(selector)
+    fireEvent.click(screen.getByRole('button', { name: '重新搜索网络' }))
+
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('dialog', { name: '选择 Wi-Fi 网络' })).toBeInTheDocument()
+  })
+
+  it('can reopen the Wi-Fi sheet and rescan after an empty result', async () => {
+    const request = vi.fn().mockResolvedValue({ access_points: [] })
+    session.getProvisioningClient.mockReturnValue({ request })
+    renderNetwork()
+
+    await screen.findByText('未找到可用网络，请稍后重试。')
+    fireEvent.click(screen.getByRole('button', { name: '选择 Wi-Fi 网络' }))
+
+    expect(screen.getByText('暂未找到网络，请重新搜索。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重新搜索网络' }))
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  })
+
+  it('keeps the selected SSID across refresh when the network is still present', async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({
+        access_points: [
+          {
+            ssid: new TextEncoder().encode('Office'),
+            security: 'wpa2_personal',
+            signal_percent: 70,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        access_points: [
+          {
+            ssid: new TextEncoder().encode('Office'),
+            security: 'wpa2_personal',
+            signal_percent: 65,
+          },
+        ],
+      })
+    session.getProvisioningClient.mockReturnValue({ request })
+    renderNetwork()
+
+    fireEvent.click(await screen.findByRole('button', { name: '选择 Wi-Fi 网络' }))
+    fireEvent.click(screen.getByRole('button', { name: /Office，WPA2/ }))
+    fireEvent.click(screen.getByRole('button', { name: /已选择 Office/, hidden: true }))
+    fireEvent.click(screen.getByRole('button', { name: '重新搜索网络' }))
+
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('button', { name: /Office，WPA2 个人，信号 65%/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: '连接网络', hidden: true })).toBeEnabled()
+  })
+
+  it('clears the selected SSID after refresh when the network disappeared', async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({
+        access_points: [
+          {
+            ssid: new TextEncoder().encode('Office'),
+            security: 'wpa2_personal',
+            signal_percent: 70,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ access_points: [] })
+    session.getProvisioningClient.mockReturnValue({ request })
+    renderNetwork()
+
+    fireEvent.click(await screen.findByRole('button', { name: '选择 Wi-Fi 网络' }))
+    fireEvent.click(screen.getByRole('button', { name: /Office，WPA2/ }))
+    fireEvent.click(screen.getByRole('button', { name: /已选择 Office/, hidden: true }))
+    fireEvent.click(screen.getByRole('button', { name: '重新搜索网络' }))
+
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('暂未找到网络，请重新搜索。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '连接网络', hidden: true })).toBeDisabled()
   })
 
   it('does not start a second Wi-Fi scan merely because the app returns to foreground', async () => {
@@ -184,5 +279,31 @@ describe('DeviceNetwork', () => {
     const error = await screen.findByRole('alert')
     expect(error).toHaveTextContent('网络密码不正确，请重新输入。')
     expect(error).toHaveClass('border-destructive/30')
+  })
+
+  it('returns to the setup home after Wi-Fi connects successfully', async () => {
+    session.getProvisioningClient.mockReturnValue({
+      request: vi.fn().mockResolvedValue({ access_points: [] }),
+    })
+    renderNetwork()
+    await screen.findByText('未找到可用网络，请稍后重试。')
+
+    act(() =>
+      useProvisioningStore.getState().setPendingWifiResult({ status: 'connected', code: null }),
+    )
+
+    await screen.findByText('设备设置首页')
+  })
+
+  it('uses the shared back navigation and preserves the authenticated session', async () => {
+    session.getProvisioningClient.mockReturnValue({
+      request: vi.fn().mockResolvedValue({ access_points: [] }),
+    })
+    renderNetwork()
+    await screen.findByText('未找到可用网络，请稍后重试。')
+
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+
+    await screen.findByText('设备设置首页')
   })
 })

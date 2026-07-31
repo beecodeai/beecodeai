@@ -1,6 +1,7 @@
-import { Bluetooth, ChevronLeft, RefreshCw } from 'lucide-react'
+import { Bluetooth, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { ProvisioningHeader } from '@/components/provisioning-header'
 import { Button } from '@/components/ui/button'
 import type { BleTransport, NearbyDevice } from '@/features/provisioning/ble/transport'
 import { admissionFailureMessage } from '@/features/provisioning/errors'
@@ -188,20 +189,14 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
 
   return (
     <main className="flex flex-1 flex-col bg-background">
-      <header className="flex items-center gap-3 px-4 py-3 border-b border-border">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="返回"
-          onClick={() => {
-            void stopScan()
-            navigate('/home?tab=profile')
-          }}
-        >
-          <ChevronLeft size={22} />
-        </Button>
-        <h1 className="text-[17px] font-semibold">添加设备</h1>
-      </header>
+      <ProvisioningHeader
+        title="添加设备"
+        backDisabled={isSelecting}
+        onBack={() => {
+          void stopScan()
+          navigate('/home?tab=profile')
+        }}
+      />
       <section className="flex flex-1 flex-col items-center px-6 pt-14 text-center">
         <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">
           <Bluetooth size={30} />

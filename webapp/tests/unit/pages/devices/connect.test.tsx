@@ -33,7 +33,7 @@ function renderConnect() {
     >
       <Routes>
         <Route path="/devices/connect" element={<DeviceConnect />} />
-        <Route path="/devices/network" element={<p>选择网络页</p>} />
+        <Route path="/devices/setup" element={<p>设备设置首页</p>} />
         <Route path="/devices/discover" element={<p>发现页</p>} />
       </Routes>
     </MemoryRouter>,
@@ -131,7 +131,7 @@ describe('DeviceConnect', () => {
         password: 'private-password',
       }),
     )
-    await screen.findByText('选择网络页')
+    await screen.findByText('设备设置首页')
   })
 
   it('does not expose a raw login failure that contains credentials', async () => {

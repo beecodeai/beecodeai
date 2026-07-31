@@ -1,6 +1,7 @@
-import { ChevronLeft, Monitor } from 'lucide-react'
+import { Monitor } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { ProvisioningHeader } from '@/components/provisioning-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
@@ -85,7 +86,7 @@ export function DeviceConnect() {
       await client.request('auth.login', { username, password })
       setPassword('')
       preserveProvisioningSession()
-      navigate('/devices/network')
+      navigate('/devices/setup')
     } catch (error) {
       setPassword('')
       setMessage(
@@ -99,20 +100,14 @@ export function DeviceConnect() {
   }
   return (
     <main className="flex flex-1 flex-col bg-background">
-      <header className="flex items-center gap-3 border-b border-border px-4 py-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="返回"
-          onClick={() => {
-            void clearProvisioningClient()
-            navigate('/devices/discover')
-          }}
-        >
-          <ChevronLeft size={22} />
-        </Button>
-        <h1 className="text-[17px] font-semibold">连接设备</h1>
-      </header>
+      <ProvisioningHeader
+        title="连接设备"
+        backDisabled={loggingIn}
+        onBack={() => {
+          void clearProvisioningClient()
+          navigate('/devices/discover')
+        }}
+      />
       <section className="px-5 pb-8 pt-6">
         <h2 className="text-xl font-semibold">
           {deviceInfoValue(deviceInfo, 'hostname') ?? device.name}

@@ -1,0 +1,110 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DeviceSystemInfo } from '@/pages/devices/status'
+import { useProvisioningStore } from '@/services/provisioning-store'
+
+const session = vi.hoisted(() => ({
+  canStartProvisioningOperation: vi.fn(() => true),
+  clearProvisioningClient: vi.fn(),
+  getProvisioningClient: vi.fn(),
+}))
+
+vi.mock('@/features/provisioning/session', () => session)
+
+afterEach(() => {
+  session.canStartProvisioningOperation.mockReset().mockReturnValue(true)
+  session.clearProvisioningClient.mockReset()
+  session.getProvisioningClient.mockReset()
+  useProvisioningStore.getState().reset()
+  useProvisioningStore.getState().setForeground(true)
+})
+
+function renderSystemInfo() {
+  return render(
+    <MemoryRouter initialEntries={['/devices/system-info']}>
+      <Routes>
+        <Route path="/devices/system-info" element={<DeviceSystemInfo />} />
+        <Route path="/devices/setup" element={<p>设备设置首页</p>} />
+        <Route path="/devices/discover" element={<p>发现页</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('DeviceSystemInfo', () => {
+  it('is available before Wi-Fi and fetches complete information only when requested', async () => {
+    const request = vi.fn().mockResolvedValue({
+      schema_version: 1,
+      device: { vendor: 'Bee Computer', model: 'Mini UBT', bios_version: '1.2.3' },
+      system: { os_name: 'Ubuntu', os_version: '26.04', kernel: '6.17.0-generic' },
+      cpu: { model: 'Example CPU', logical_cores: 8 },
+      memory: { total_bytes: 17179869184 },
+      access: { ssh: 'active' },
+    })
+    session.getProvisioningClient.mockReturnValue({ request })
+    useProvisioningStore.getState().setDeviceInfo({
+      hostname: 'ubuntu-provisioned',
+      vendor: 'Bee Computer',
+      model: 'Mini UBT',
+      os_name: 'Ubuntu',
+      os_version: '26.04',
+    })
+    renderSystemInfo()
+
+    expect(screen.getByRole('heading', { name: '设备信息' })).toBeInTheDocument()
+    expect(screen.getByText('ubuntu-provisioned')).toBeInTheDocument()
+    expect(screen.getByText('Ubuntu 26.04')).toBeInTheDocument()
+    expect(request).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '获取完整设备信息' }))
+
+    await waitFor(() => expect(request).toHaveBeenCalledWith('device.system_info', {}))
+    for (const value of ['1.2.3', '6.17.0-generic', 'Example CPU', '8', '16 GB', 'active']) {
+      expect(screen.getAllByText(value).length).toBeGreaterThan(0)
+    }
+  })
+
+  it('returns to setup without closing the authenticated BLE session', () => {
+    session.getProvisioningClient.mockReturnValue({ request: vi.fn() })
+    renderSystemInfo()
+
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+
+    expect(session.clearProvisioningClient).not.toHaveBeenCalled()
+    expect(screen.getByText('设备设置首页')).toBeInTheDocument()
+  })
+
+  it('shows a retryable error and returns to discovery after a real disconnect', async () => {
+    const request = vi.fn().mockRejectedValue(new Error('system.internal'))
+    session.getProvisioningClient.mockReturnValue({ request })
+    renderSystemInfo()
+
+    fireEvent.click(screen.getByRole('button', { name: '获取完整设备信息' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('暂时无法获取完整设备信息，请重试。')
+
+    act(() => useProvisioningStore.getState().setConnection('disconnected'))
+    await screen.findByText('发现页')
+  })
+
+  it('does not expose raw device errors and blocks duplicate requests while loading', async () => {
+    let rejectRequest: ((error: Error) => void) | undefined
+    const request = vi.fn().mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectRequest = reject
+      }),
+    )
+    session.getProvisioningClient.mockReturnValue({ request })
+    renderSystemInfo()
+
+    const button = screen.getByRole('button', { name: '获取完整设备信息' })
+    fireEvent.click(button)
+    expect(screen.getByRole('button', { name: '获取完整设备信息' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '获取完整设备信息' }))
+    expect(request).toHaveBeenCalledTimes(1)
+
+    rejectRequest?.(new Error('system.internal payload=private-value'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('暂时无法获取完整设备信息，请重试。')
+    expect(document.body.textContent).not.toContain('private-value')
+  })
+})

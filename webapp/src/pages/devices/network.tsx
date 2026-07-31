@@ -1,6 +1,7 @@
-import { AlertCircle, Check, ChevronDown, Wifi } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, RefreshCw, Wifi } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { ProvisioningHeader } from '@/components/provisioning-header'
 import { Button } from '@/components/ui/button'
 import {
   Drawer,
@@ -23,6 +24,12 @@ interface WifiAccessPoint {
   ssid: Uint8Array
   security: string
   signal_percent: number
+}
+
+function ssidEquals(left: Uint8Array, right: Uint8Array): boolean {
+  return (
+    left.byteLength === right.byteLength && left.every((value, index) => value === right[index])
+  )
 }
 
 export function DeviceNetwork() {
@@ -60,8 +67,10 @@ export function DeviceNetwork() {
   useEffect(() => {
     if (!foreground || !pendingWifiResult) return
     useProvisioningStore.getState().setPendingWifiResult(null)
-    if (pendingWifiResult.status === 'connected') navigate('/devices/status')
-    else if (pendingWifiResult.status === 'disconnected')
+    if (pendingWifiResult.status === 'connected') {
+      useProvisioningStore.getState().setMessage('Wi-Fi 已连接')
+      navigate('/devices/setup')
+    } else if (pendingWifiResult.status === 'disconnected')
       navigate('/devices/discover', { replace: true })
     else {
       setMessage(wifiErrorMessage(pendingWifiResult.code))
@@ -99,6 +108,12 @@ export function DeviceNetwork() {
         setWifi('idle')
         const accessPoints = (result as { access_points?: WifiAccessPoint[] }).access_points ?? []
         setNetworks(accessPoints)
+        setSelectedSsid((current) => {
+          if (!current) return null
+          return (
+            accessPoints.find((accessPoint) => ssidEquals(accessPoint.ssid, current))?.ssid ?? null
+          )
+        })
         setMessageIsError(false)
         setMessage(accessPoints.length ? '选择要连接的网络。' : '未找到可用网络，请稍后重试。')
       })
@@ -111,13 +126,13 @@ export function DeviceNetwork() {
   }, [client, foreground, navigate, scanAttempt, setWifi])
 
   const retryScan = () => {
-    setSelectedSsid(null)
     setMessageIsError(false)
+    setMessage('正在重新搜索网络…')
     setScanAttempt((value) => value + 1)
   }
 
   const connect = async () => {
-    if (!client || !selectedSsid || wifi === 'connecting') return
+    if (!client || !selectedNetwork || wifi === 'connecting') return
     if (!canStartProvisioningOperation()) {
       setMessage('请回到应用后继续设置。')
       return
@@ -126,87 +141,108 @@ export function DeviceNetwork() {
     setMessageIsError(false)
     const submittedPassphrase = passphrase
     setPassphrase('')
-    connectProvisioningWifi(selectedSsid, submittedPassphrase)
+    connectProvisioningWifi(selectedNetwork.ssid, submittedPassphrase)
   }
 
-  const selectedNetwork = networks.find((network) => network.ssid === selectedSsid) ?? null
+  const selectedNetwork = selectedSsid
+    ? (networks.find((network) => ssidEquals(network.ssid, selectedSsid)) ?? null)
+    : null
 
   return (
-    <main className="flex flex-1 flex-col bg-background px-5 pt-8">
-      <h1 className="text-xl font-semibold">选择网络</h1>
-      {messageIsError ? (
-        <div
-          role="alert"
-          className="mt-4 flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          <AlertCircle aria-hidden="true" className="mt-0.5 shrink-0" size={18} />
-          <p className="leading-5">{message}</p>
-        </div>
-      ) : (
-        <p className="mt-2 text-sm text-muted-foreground">{message}</p>
-      )}
-      {wifi !== 'connecting' && (
-        <Button
-          variant="outline"
-          className="mt-3"
-          disabled={wifi === 'scanning'}
-          onClick={retryScan}
-        >
-          重新查找
-        </Button>
-      )}
-      <button
-        type="button"
-        aria-label={
-          selectedNetwork
-            ? `已选择 ${decodeSsidForDisplay(selectedNetwork.ssid).label}`
-            : '选择 Wi-Fi 网络'
-        }
-        disabled={networks.length === 0 || wifi === 'scanning' || wifi === 'connecting'}
-        className="mt-5 flex min-h-16 w-full items-center gap-3 rounded-xl border border-input bg-background px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-        onClick={() => setNetworkSheetOpen(true)}
-      >
-        <Wifi aria-hidden="true" className="shrink-0 text-primary" size={21} />
-        <span className="min-w-0 flex-1">
-          <span className="block text-xs text-muted-foreground">Wi-Fi 网络</span>
-          <span className="mt-0.5 block break-words font-medium">
-            {selectedNetwork ? decodeSsidForDisplay(selectedNetwork.ssid).label : '选择 Wi-Fi 网络'}
-          </span>
-          {selectedNetwork && (
-            <span className="mt-0.5 block text-sm text-muted-foreground">
-              {wifiSecurityLabel(selectedNetwork.security)} · 信号 {selectedNetwork.signal_percent}%
-            </span>
-          )}
-        </span>
-        <ChevronDown aria-hidden="true" className="shrink-0 text-muted-foreground" size={20} />
-      </button>
-      <PasswordInput
-        id="wifi-passphrase"
-        className="mt-5"
-        label="网络密码"
-        placeholder="网络密码（开放网络可留空）"
-        value={passphrase}
-        onChange={setPassphrase}
-        disabled={wifi === 'connecting'}
+    <main className="flex flex-1 flex-col bg-background">
+      <ProvisioningHeader
+        title="配置 Wi-Fi"
+        backDisabled={wifi === 'connecting'}
+        onBack={() => navigate('/devices/setup')}
       />
-      <Button
-        className="mt-6 w-full"
-        disabled={!selectedSsid || wifi === 'connecting' || wifi === 'scanning'}
-        onClick={() => void connect()}
-      >
-        {wifi === 'connecting' ? '正在连接…' : '连接网络'}
-      </Button>
+      <div className="flex-1 overflow-y-auto px-5 pb-8 pt-6">
+        {messageIsError ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            <AlertCircle aria-hidden="true" className="mt-0.5 shrink-0" size={18} />
+            <p className="leading-5">{message}</p>
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">{message}</p>
+        )}
+        <button
+          type="button"
+          aria-label={
+            selectedNetwork
+              ? `已选择 ${decodeSsidForDisplay(selectedNetwork.ssid).label}`
+              : '选择 Wi-Fi 网络'
+          }
+          disabled={wifi === 'scanning' || wifi === 'connecting'}
+          className="mt-5 flex min-h-16 w-full items-center gap-3 rounded-xl border border-input bg-background px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          onClick={() => setNetworkSheetOpen(true)}
+        >
+          <Wifi aria-hidden="true" className="shrink-0 text-primary" size={21} />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs text-muted-foreground">Wi-Fi 网络</span>
+            <span className="mt-0.5 block break-words font-medium">
+              {selectedNetwork
+                ? decodeSsidForDisplay(selectedNetwork.ssid).label
+                : '选择 Wi-Fi 网络'}
+            </span>
+            {selectedNetwork && (
+              <span className="mt-0.5 block text-sm text-muted-foreground">
+                {wifiSecurityLabel(selectedNetwork.security)} · 信号{' '}
+                {selectedNetwork.signal_percent}%
+              </span>
+            )}
+          </span>
+          <ChevronDown aria-hidden="true" className="shrink-0 text-muted-foreground" size={20} />
+        </button>
+        <PasswordInput
+          id="wifi-passphrase"
+          className="mt-5"
+          label="网络密码"
+          placeholder="网络密码（开放网络可留空）"
+          value={passphrase}
+          onChange={setPassphrase}
+          disabled={wifi === 'connecting'}
+        />
+        <Button
+          className="mt-6 w-full"
+          disabled={!selectedNetwork || wifi === 'connecting' || wifi === 'scanning'}
+          onClick={() => void connect()}
+        >
+          {wifi === 'connecting' ? '正在连接…' : '连接网络'}
+        </Button>
+      </div>
       <Drawer open={networkSheetOpen} onOpenChange={setNetworkSheetOpen}>
         <DrawerContent className="max-h-[78vh]">
-          <DrawerHeader>
-            <DrawerTitle className="text-center">选择 Wi-Fi 网络</DrawerTitle>
-            <DrawerDescription className="mt-2 text-center">选择一个附近的网络</DrawerDescription>
+          <DrawerHeader className="text-center">
+            <DrawerTitle>选择 Wi-Fi 网络</DrawerTitle>
+            <DrawerDescription className="mt-2">
+              {wifi === 'scanning' ? '正在搜索附近网络…' : '选择一个附近的网络'}
+            </DrawerDescription>
+            <Button
+              variant="outline"
+              className="mt-4 w-full gap-2"
+              disabled={wifi === 'scanning' || wifi === 'connecting'}
+              onClick={retryScan}
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={wifi === 'scanning' ? 'animate-spin' : undefined}
+                size={14}
+              />
+              重新搜索网络
+            </Button>
           </DrawerHeader>
           <div className="mt-3 flex-1 overflow-y-auto border-t border-border pb-4">
+            {networks.length === 0 && (
+              <div className="px-6 py-10 text-center text-sm text-muted-foreground">
+                {wifi === 'scanning' ? '正在搜索附近网络…' : '暂未找到网络，请重新搜索。'}
+              </div>
+            )}
             {networks.map((network) => {
               const ssidLabel = decodeSsidForDisplay(network.ssid).label
               const securityLabel = wifiSecurityLabel(network.security)
-              const selected = selectedSsid === network.ssid
+              const selected = selectedSsid ? ssidEquals(selectedSsid, network.ssid) : false
               return (
                 <button
                   key={`${network.security}:${Array.from(network.ssid).join('-')}`}

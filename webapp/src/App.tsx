@@ -20,7 +20,7 @@ import { DebugTailwind } from './pages/debug-tailwind'
 import { DeviceConnect } from './pages/devices/connect'
 import { DeviceDiscover } from './pages/devices/discover'
 import { DeviceNetwork } from './pages/devices/network'
-import { DeviceStatus } from './pages/devices/status'
+import { DeviceSecurity, DeviceStatus, DeviceSystemInfo } from './pages/devices/status'
 import { Layout } from './pages/layout'
 import { Models } from './pages/models'
 import { ProviderCreate } from './pages/providers/create'
@@ -101,8 +101,11 @@ export default function App() {
           <Route path="/credentials/:id/edit" element={<CredentialCreate />} />
           <Route path="/devices/discover" element={<DeviceDiscoverRoute />} />
           <Route path="/devices/connect" element={<DeviceConnect />} />
+          <Route path="/devices/setup" element={<DeviceStatus />} />
           <Route path="/devices/network" element={<DeviceNetwork />} />
-          <Route path="/devices/status" element={<DeviceStatus />} />
+          <Route path="/devices/system-info" element={<DeviceSystemInfo />} />
+          <Route path="/devices/security" element={<DeviceSecurity />} />
+          <Route path="/devices/status" element={<Navigate to="/devices/setup" replace />} />
           {APP_ENV !== 'prod' && <Route path="/debug" element={<DebugTailwind />} />}
         </Route>
         <Route path="*" element={<Navigate to="/home" replace />} />
