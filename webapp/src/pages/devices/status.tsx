@@ -10,7 +10,6 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import { ProvisioningDeviceSummary } from '@/components/provisioning-device-summary'
 import { ProvisioningHeader } from '@/components/provisioning-header'
 import { Button } from '@/components/ui/button'
@@ -255,14 +254,8 @@ export function DeviceSystemInfo() {
     }
   }
 
-  const copySystemInfo = async () => {
-    if (!systemInfo) return
-    const success = await copy(serializeSystemInfo(systemInfo))
-    if (success) toast.success('设备信息 JSON 已复制')
-  }
-
   return (
-    <main className="flex min-h-0 flex-1 flex-col bg-background">
+    <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
       <ProvisioningHeader
         title="设备信息"
         backDisabled={pending}
@@ -301,7 +294,7 @@ export function DeviceSystemInfo() {
             <Button
               variant="outline"
               className="mt-4 w-full gap-2"
-              onClick={() => void copySystemInfo()}
+              onClick={() => void copy(serializeSystemInfo(systemInfo))}
             >
               {copied ? (
                 <Check aria-hidden="true" size={16} />
@@ -533,6 +526,13 @@ function byteValue(path: string, value: Uint8Array): string {
 function formatInfoValue(path: string, value: unknown): string {
   if (value == null) return '—'
   if (typeof value === 'boolean') return value ? '是' : '否'
+  if (typeof value === 'bigint') {
+    if (path.endsWith('_bytes_per_second')) return `${formatBytes(value)}/秒`
+    if (path.endsWith('_bytes')) return formatBytes(value)
+    if (path.endsWith('_percent')) return `${value}%`
+    if (path.endsWith('uptime_seconds')) return uptime(value)
+    return value.toString()
+  }
   if (typeof value === 'number') {
     if (path.endsWith('_bytes_per_second')) return `${formatBytes(value)}/秒`
     if (path.endsWith('_bytes')) return formatBytes(value)
@@ -543,7 +543,8 @@ function formatInfoValue(path: string, value: unknown): string {
   return String(value)
 }
 
-function formatBytes(value: number): string {
+function formatBytes(value: number | bigint): string {
+  if (typeof value === 'bigint') return formatBigIntBytes(value)
   if (!Number.isFinite(value) || value < 0) return '—'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   let amount = value
@@ -554,6 +555,23 @@ function formatBytes(value: number): string {
   }
   const digits = amount >= 10 || Number.isInteger(amount) ? 0 : 1
   return `${amount.toFixed(digits)} ${units[unit]}`
+}
+
+function formatBigIntBytes(value: bigint): string {
+  if (value < 0n) return '—'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let divisor = 1n
+  let unit = 0
+  while (value >= divisor * 1024n && unit < units.length - 1) {
+    divisor *= 1024n
+    unit += 1
+  }
+  const whole = value / divisor
+  const remainder = value % divisor
+  if (whole >= 10n || remainder === 0n) return `${whole} ${units[unit]}`
+  const tenths = (remainder * 10n + divisor / 2n) / divisor
+  if (tenths === 10n) return `${whole + 1n} ${units[unit]}`
+  return `${whole}.${tenths} ${units[unit]}`
 }
 
 function fieldLabel(key: string): string {
@@ -623,13 +641,25 @@ function wifiName(value: unknown): string | null {
 function serializeSystemInfo(value: Record<string, unknown>): string {
   return JSON.stringify(
     value,
-    (_key, entry) => (entry instanceof Uint8Array ? Array.from(entry) : entry),
+    (_key, entry) => {
+      if (typeof entry === 'bigint') return entry.toString()
+      if (entry instanceof Uint8Array) return Array.from(entry)
+      return entry
+    },
     2,
   )
 }
 
-function uptime(value: unknown): string {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—'
+function uptime(value: number | bigint): string {
+  if (typeof value === 'bigint') {
+    if (value < 0n) return '—'
+    const days = value / 86_400n
+    const hours = (value % 86_400n) / 3600n
+    const minutes = (value % 3600n) / 60n
+    if (days) return `${days} 天 ${hours} 小时`
+    return hours ? `${hours} 小时 ${minutes} 分钟` : `${minutes} 分钟`
+  }
+  if (!Number.isFinite(value) || value < 0) return '—'
   const days = Math.floor(value / 86_400)
   const hours = Math.floor((value % 86_400) / 3600)
   const minutes = Math.floor((value % 3600) / 60)

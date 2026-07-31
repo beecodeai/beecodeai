@@ -3,6 +3,10 @@ import { decodeCbor, encodeCanonicalCbor, fromHex } from '@/features/provisionin
 import fixture from '../../fixtures/ubuntu-ble-v1.json'
 
 describe('Ubuntu BLE canonical CBOR fixture', () => {
+  it('preserves a CBOR uint64 as bigint without losing precision', () => {
+    expect(decodeCbor(fromHex('1b0000000400000000'))).toBe(17179869184n)
+  })
+
   it.each(fixture.cases)('re-encodes the canonical $method request byte-for-byte', (testCase) => {
     const request = decodeCbor(fromHex(testCase.request_cbor_hex))
 

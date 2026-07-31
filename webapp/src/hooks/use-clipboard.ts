@@ -19,7 +19,7 @@ import { isCapacitor } from '@/utils/platform'
 const COPIED_DURATION = 1500
 
 export function useClipboard(): {
-  copy: (text: string) => Promise<boolean>
+  copy: (text: string) => Promise<void>
   copied: boolean
 } {
   const [copied, setCopied] = useState(false)
@@ -69,11 +69,9 @@ export function useClipboard(): {
           if (mountedRef.current) setCopied(false)
         }, COPIED_DURATION)
       }
-      return true
     } catch (e) {
       console.warn('[useClipboard] copy failed:', e)
       toast.error('复制失败')
-      return false
     }
   }, [])
 

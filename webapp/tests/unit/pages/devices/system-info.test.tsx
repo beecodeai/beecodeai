@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DeviceSystemInfo } from '@/pages/devices/status'
 import { useProvisioningStore } from '@/services/provisioning-store'
@@ -11,7 +10,7 @@ const session = vi.hoisted(() => ({
   getProvisioningClient: vi.fn(),
 }))
 const clipboard = vi.hoisted(() => ({
-  copy: vi.fn().mockResolvedValue(true),
+  copy: vi.fn().mockResolvedValue(undefined),
   copied: false,
 }))
 
@@ -19,18 +18,12 @@ vi.mock('@/features/provisioning/session', () => session)
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => clipboard,
 }))
-vi.mock('sonner', () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}))
-
 afterEach(() => {
   session.canStartProvisioningOperation.mockReset().mockReturnValue(true)
   session.clearProvisioningClient.mockReset()
   session.getProvisioningClient.mockReset()
-  clipboard.copy.mockReset().mockResolvedValue(true)
+  clipboard.copy.mockReset().mockResolvedValue(undefined)
   clipboard.copied = false
-  vi.mocked(toast.success).mockReset()
-  vi.mocked(toast.error).mockReset()
   useProvisioningStore.getState().reset()
   useProvisioningStore.getState().setForeground(true)
 })
@@ -54,7 +47,7 @@ describe('DeviceSystemInfo', () => {
       device: { vendor: 'Bee Computer', model: 'Mini UBT', bios_version: '1.2.3' },
       system: { os_name: 'Ubuntu', os_version: '26.04', kernel: '6.17.0-generic' },
       cpu: { model: 'Example CPU', logical_cores: 8 },
-      memory: { total_bytes: 17179869184 },
+      memory: { total_bytes: 17179869184n },
       access: { ssh: 'active' },
     })
     session.getProvisioningClient.mockReturnValue({ request })
@@ -83,6 +76,7 @@ describe('DeviceSystemInfo', () => {
   it('copies the complete raw response as readable JSON', async () => {
     const result = {
       schema_version: 1,
+      memory: { total_bytes: 17179869184n },
       network: { primary: { ssid: new Uint8Array([79, 102, 102, 105, 99, 101]) } },
     }
     session.getProvisioningClient.mockReturnValue({ request: vi.fn().mockResolvedValue(result) })
@@ -97,6 +91,7 @@ describe('DeviceSystemInfo', () => {
         JSON.stringify(
           {
             schema_version: 1,
+            memory: { total_bytes: '17179869184' },
             network: { primary: { ssid: [79, 102, 102, 105, 99, 101] } },
           },
           null,
@@ -104,21 +99,6 @@ describe('DeviceSystemInfo', () => {
         ),
       ),
     )
-    expect(toast.success).toHaveBeenCalledWith('设备信息 JSON 已复制')
-  })
-
-  it('does not show success feedback when copying fails', async () => {
-    clipboard.copy.mockResolvedValue(false)
-    session.getProvisioningClient.mockReturnValue({
-      request: vi.fn().mockResolvedValue({ schema_version: 1 }),
-    })
-    renderSystemInfo()
-
-    fireEvent.click(screen.getByRole('button', { name: '获取完整设备信息' }))
-    fireEvent.click(await screen.findByRole('button', { name: '复制原始 JSON' }))
-
-    await waitFor(() => expect(clipboard.copy).toHaveBeenCalled())
-    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it('keeps the page and information body shrinkable so complete details can scroll', () => {
@@ -129,7 +109,7 @@ describe('DeviceSystemInfo', () => {
     const scrollBody = fetchButton.parentElement
     const page = scrollBody?.parentElement
 
-    expect(page).toHaveClass('min-h-0')
+    expect(page).toHaveClass('h-full', 'min-h-0')
     expect(scrollBody).toHaveClass('min-h-0', 'overflow-y-auto')
   })
 
