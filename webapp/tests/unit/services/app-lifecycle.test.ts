@@ -25,6 +25,17 @@ vi.mock('@capacitor/app', () => ({
   },
 }))
 
+// Mock Capacitor Network 插件。Android WebView 的 window online 事件在部分
+// 真机上不会随 Wi-Fi 恢复触发，因此原生环境必须监听 networkStatusChange。
+const mockNetworkAddListener = vi.fn()
+const mockNetworkListenerHandle = { remove: vi.fn() }
+mockNetworkAddListener.mockResolvedValue(mockNetworkListenerHandle)
+vi.mock('@capacitor/network', () => ({
+  Network: {
+    addListener: mockNetworkAddListener,
+  },
+}))
+
 // ─── Capacitor 环境测试 ────────────────────────────────────────────────
 
 describe('AppLifecycle — Capacitor 环境', () => {
@@ -37,6 +48,8 @@ describe('AppLifecycle — Capacitor 环境', () => {
     removeEventListenerSpy = vi.spyOn(window, 'removeEventListener')
     mockAppAddListener.mockClear()
     mockListenerHandle.remove.mockClear()
+    mockNetworkAddListener.mockClear()
+    mockNetworkListenerHandle.remove.mockClear()
     vi.resetModules()
   })
 
@@ -182,6 +195,21 @@ describe('AppLifecycle — Capacitor 环境', () => {
     expect(callbacks.onNetworkRecovery).toHaveBeenCalled()
   })
 
+  it('原生网络恢复时通过 networkStatusChange 触发 onNetworkRecovery', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    expect(mockNetworkAddListener).toHaveBeenCalledWith('networkStatusChange', expect.any(Function))
+    const networkStatusChangeHandler = mockNetworkAddListener.mock.calls[0][1]
+
+    networkStatusChangeHandler({ connected: false, connectionType: 'none' })
+    networkStatusChangeHandler({ connected: true, connectionType: 'wifi' })
+
+    expect(callbacks.onNetworkRecovery).toHaveBeenCalledTimes(1)
+  })
+
   it('disposeAppLifecycle 清除所有监听器', async () => {
     const { initAppLifecycle, disposeAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
@@ -190,6 +218,7 @@ describe('AppLifecycle — Capacitor 环境', () => {
     disposeAppLifecycle()
 
     expect(mockListenerHandle.remove).toHaveBeenCalled()
+    expect(mockNetworkListenerHandle.remove).toHaveBeenCalled()
     expect(removeEventListenerSpy).toHaveBeenCalledWith('online', expect.any(Function))
   })
 })
