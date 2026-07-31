@@ -19,10 +19,12 @@ vi.mock('../../src/services/pull-request-merge.js', () => ({
   PullRequestPostViewError: class PullRequestPostViewError extends Error {
     cli_succeeded: boolean
     diagnostic: string
-    constructor(cliSucceeded: boolean, diagnostic: string) {
+    cli_diagnostic: string | null
+    constructor(cliSucceeded: boolean, diagnostic: string, cliDiagnostic: string | null) {
       super(diagnostic)
       this.cli_succeeded = cliSucceeded
       this.diagnostic = diagnostic
+      this.cli_diagnostic = cliDiagnostic
     }
   },
 }))
@@ -148,10 +150,12 @@ describe('pull-request/merge', () => {
     expect(merge).not.toHaveBeenCalled()
   })
 
-  it('maps post-view failures to PullRequestAuditFailed with bounded outcome data', async () => {
+  it('reports an unconfirmed platform state with both command and refresh facts', async () => {
     const { PullRequestPostViewError } = await import('../../src/services/pull-request-merge.js')
     vi.mocked(getTask).mockReturnValue({ id: 'repo_1' } as never)
-    merge.mockRejectedValue(new PullRequestPostViewError(true, 'refresh unavailable'))
+    merge.mockRejectedValue(
+      new PullRequestPostViewError(false, 'refresh unavailable', 'merge command timed out'),
+    )
 
     await expect(
       handlePullRequestMerge(ctx, {
@@ -160,8 +164,13 @@ describe('pull-request/merge', () => {
         author_type: 'human',
       }),
     ).rejects.toMatchObject({
-      code: 'PullRequestAuditFailed',
-      data: { cli_succeeded: true, diagnostic: 'refresh unavailable' },
+      code: 'PullRequestMergeFailed',
+      data: {
+        phase: 'post_view',
+        cli_succeeded: false,
+        cli_diagnostic: 'merge command timed out',
+        diagnostic: 'refresh unavailable',
+      },
     })
   })
 })

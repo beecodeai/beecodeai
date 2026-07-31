@@ -70,7 +70,7 @@ export const handlePullRequestView: RpcHandler = async (_ctx, rawParams) => {
   }
 }
 
-/** Executes one explicit URL-derived merge attempt and records its immutable system audit. */
+/** Executes one explicit URL-derived merge attempt and records a system comment on confirmed success. */
 export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('pull-request/merge', PullRequestMergeParamsSchema, rawParams)
   const task = getTask(getDatabase(), params.task_id)
@@ -91,8 +91,10 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
       throw new RpcError(ErrorCode.PullRequestMergeFailed, '平台 CLI 不可用')
     }
     if (error instanceof PullRequestPostViewError) {
-      throw new RpcError(ErrorCode.PullRequestAuditFailed, error.message, {
+      throw new RpcError(ErrorCode.PullRequestMergeFailed, error.message, {
+        phase: 'post_view',
         cli_succeeded: error.cli_succeeded,
+        cli_diagnostic: error.cli_diagnostic,
         diagnostic: error.diagnostic,
       })
     }

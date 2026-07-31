@@ -108,6 +108,139 @@ describe('pull request adapter registry', () => {
       },
     })
   })
+
+  it('maps Gitee detail and reverse comparison into a platform-neutral snapshot', async () => {
+    const calls: Array<{ binary: string; args: string[] }> = []
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: (tool) => (tool === 'mcporter' ? '/opt/bin/mcporter' : null),
+      command: async (binary, args) => {
+        calls.push({ binary, args })
+        if (args[1] === 'gitee.get_pull_detail') {
+          return jsonSuccess({
+            title: 'Gitee adapter',
+            state: 'open',
+            user: { login: 'gitee-user' },
+            draft: false,
+            head: { label: 'feature/gitee', sha: 'head-sha' },
+            base: { label: 'main', sha: 'base-sha' },
+            updated_at: '2026-07-31T08:00:00+08:00',
+            is_conflict: false,
+            can_merge_check: false,
+          })
+        }
+        return jsonSuccess({ commits: [{ sha: '1' }, { sha: '2' }], truncated: false })
+      },
+    })
+
+    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toEqual({
+      title: 'Gitee adapter',
+      state: 'open',
+      author: 'gitee-user',
+      is_draft: false,
+      head: { label: 'feature/gitee', sha: 'head-sha' },
+      base: { label: 'main' },
+      updated_at: Date.parse('2026-07-31T08:00:00+08:00'),
+      checks: null,
+      review_decision: null,
+      mergeable: true,
+      merge_state: 'mergeable',
+      behind: 2,
+    })
+    expect(calls).toEqual([
+      {
+        binary: '/opt/bin/mcporter',
+        args: [
+          'call',
+          'gitee.get_pull_detail',
+          '--args',
+          '{"owner":"acme","repo":"mobile","number":42}',
+          '--output',
+          'json',
+        ],
+      },
+      {
+        binary: '/opt/bin/mcporter',
+        args: [
+          'call',
+          'gitee.compare_branches_tags',
+          '--args',
+          '{"owner":"acme","repo":"mobile","base":"head-sha","head":"base-sha"}',
+          '--output',
+          'json',
+        ],
+      },
+    ])
+  })
+
+  it('maps Gitee conflicts and treats truncated comparison as unknown behind', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => '/opt/bin/mcporter',
+      command: async (_binary, args) =>
+        args[1] === 'gitee.get_pull_detail'
+          ? jsonSuccess({
+              state: 'open',
+              head: { label: 'feature', sha: 'head' },
+              base: { label: 'main', sha: 'base' },
+              is_conflict: true,
+            })
+          : jsonSuccess({ commits: [{ sha: '1' }], truncated: true }),
+    })
+
+    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      mergeable: false,
+      merge_state: 'conflict',
+      behind: null,
+    })
+  })
+
+  it('uses fixed Gitee merge arguments derived only from the canonical ref', async () => {
+    const calls: Array<{ binary: string; args: string[] }> = []
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => '/opt/bin/mcporter',
+      command: async (binary, args) => {
+        calls.push({ binary, args })
+        return { ...success, stdout: '"Operation completed successfully"' }
+      },
+    })
+
+    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42?tab=files#top')
+    await expect(resolved?.adapter.merge(resolved.ref)).resolves.toMatchObject({ succeeded: true })
+    expect(calls).toEqual([
+      {
+        binary: '/opt/bin/mcporter',
+        args: [
+          'call',
+          'gitee.merge_pull',
+          '--args',
+          '{"owner":"acme","repo":"mobile","number":42,"merge_method":"merge","prune_source_branch":false,"close_related_issue":false}',
+          '--output',
+          'json',
+        ],
+      },
+    ])
+  })
+
+  it('detects a Gitee MCP error envelope even when mcporter exits zero', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => '/opt/bin/mcporter',
+      command: async () =>
+        jsonSuccess({
+          server: 'gitee',
+          tool: 'merge_pull',
+          error: '401 Unauthorized',
+          issue: { kind: 'http', statusCode: 401, rawMessage: 'token expired' },
+        }),
+    })
+
+    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    await expect(resolved?.adapter.merge(resolved.ref)).resolves.toMatchObject({
+      succeeded: false,
+      exit_code: 0,
+      diagnostic: '401 Unauthorized',
+    })
+  })
 })
 
 describe('pull request command execution', () => {
@@ -149,3 +282,8 @@ describe('pull request command execution', () => {
     expect(JSON.parse(result.raw_stdout ?? '')).toMatchObject({ state: 'OPEN' })
   })
 })
+
+function jsonSuccess(value: unknown): PullRequestCommandResult {
+  const json = JSON.stringify(value)
+  return { ...success, raw_stdout: json, stdout: json }
+}
