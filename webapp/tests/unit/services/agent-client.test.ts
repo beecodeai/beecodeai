@@ -2,22 +2,22 @@
  * Agent Client 单元测试
  *
  * 测试意图：验证 agent-client 在网络恢复时的行为：
- * - 网络恢复时调用 resetReconnect()
- * - 网络恢复时调用 forceReconnect() 绕过 _connecting 守卫
+ * - 前台恢复和网络恢复直接委托 SdkClient.reconnectNow()
+ * - agent-client 不维护第二套连接 Promise 或重连锁
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Mock SdkClient
-const mockResetReconnect = vi.fn()
 const mockConnect = vi.fn()
 const mockClose = vi.fn()
+const mockReconnectNow = vi.fn()
 
 vi.mock('@/lib/sdk/client', () => ({
   createClient: vi.fn(() => {
     let _status = 'disconnected'
     return {
-      resetReconnect: mockResetReconnect,
+      reconnectNow: mockReconnectNow,
       connect: mockConnect,
       close: mockClose,
       get status() {
@@ -64,12 +64,13 @@ vi.mock('@/services/reconnect-handler', () => ({
 describe('AgentClient — 网络恢复', () => {
   beforeEach(() => {
     vi.resetModules()
-    mockResetReconnect.mockClear()
     mockConnect.mockClear()
     mockClose.mockClear()
+    mockReconnectNow.mockClear()
     mockInitAppLifecycle.mockClear()
     mockConnect.mockResolvedValue(undefined)
     mockClose.mockResolvedValue(undefined)
+    mockReconnectNow.mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -86,7 +87,7 @@ describe('AgentClient — 网络恢复', () => {
     expect(callbacks.onNetworkRecovery).toBeDefined()
   })
 
-  it('网络恢复时调用 resetReconnect', async () => {
+  it('网络恢复时调用 reconnectNow(online)', async () => {
     const { initClient } = await import('@/services/agent-client.js')
 
     initClient('localhost:9999')
@@ -97,64 +98,47 @@ describe('AgentClient — 网络恢复', () => {
     // 模拟网络恢复
     await callbacks.onNetworkRecovery()
 
-    expect(mockResetReconnect).toHaveBeenCalled()
+    expect(mockReconnectNow).toHaveBeenCalledWith('online')
   })
 
-  it('网络恢复时调用 forceReconnect 绕过 _connecting 守卫', async () => {
+  it('前台恢复时调用 reconnectNow(foreground)', async () => {
     const { initClient } = await import('@/services/agent-client.js')
 
     initClient('localhost:9999')
 
-    // 获取 onNetworkRecovery 回调
+    // 获取 onForeground 回调
     const callbacks = mockInitAppLifecycle.mock.calls[0][0]
 
-    // 模拟网络恢复
-    await callbacks.onNetworkRecovery()
+    await callbacks.onForeground()
 
-    // 应该调用 connect（因为 status 是 disconnected）
-    expect(mockConnect).toHaveBeenCalled()
+    expect(mockReconnectNow).toHaveBeenCalledWith('foreground')
+    expect(mockConnect).not.toHaveBeenCalled()
   })
 
-  it('onForeground + onNetworkRecovery 并发触发时 connect 只调用一次', async () => {
-    // Bug #5: forceReconnect 竞态 — 两个回调并发触发导致两个 WebSocket 连接
-    const { initClient, getClient } = await import('@/services/agent-client.js')
+  it('前台和网络事件只委托 transport，不在 service 层 close/connect', async () => {
+    const { initClient } = await import('@/services/agent-client.js')
 
     initClient('localhost:9999')
-    // 设置为 connected 状态，让两个 forceReconnect 都走 close+connect 路径
-    const client = getClient()
-    if (client) (client as any).status = 'connected'
-
     const callbacks = mockInitAppLifecycle.mock.calls[0][0]
 
-    // 并发触发两个回调（模拟 App 从后台恢复 + 网络恢复同时发生）
-    mockConnect.mockClear()
-    mockClose.mockClear()
     await Promise.all([callbacks.onForeground(), callbacks.onNetworkRecovery()])
 
-    // _reconnecting guard 保证 connect 只调用一次
-    expect(mockConnect).toHaveBeenCalledTimes(1)
-    // close 也至多一次（第一次 close 后 status 变为非 connected）
+    expect(mockReconnectNow).toHaveBeenCalledTimes(2)
+    expect(mockClose).not.toHaveBeenCalled()
+    expect(mockConnect).not.toHaveBeenCalled()
   })
 
-  it('网络恢复时如果已连接，先断开再重连', async () => {
-    const { initClient, getClient } = await import('@/services/agent-client.js')
+  it('生命周期监听首次注册失败后再次 initClient 会重试', async () => {
+    mockInitAppLifecycle
+      .mockRejectedValueOnce(new Error('plugin unavailable'))
+      .mockResolvedValueOnce(undefined)
+    const { initClient } = await import('@/services/agent-client.js')
 
     initClient('localhost:9999')
+    await Promise.resolve()
+    await Promise.resolve()
+    initClient('localhost:9999')
 
-    // 设置 status 为 connected
-    const client = getClient()
-    if (client) {
-      ;(client as any).status = 'connected'
-    }
-
-    // 获取 onNetworkRecovery 回调
-    const callbacks = mockInitAppLifecycle.mock.calls[0][0]
-
-    // 模拟网络恢复
-    await callbacks.onNetworkRecovery()
-
-    // 应该先调用 close，再调用 connect
-    expect(mockClose).toHaveBeenCalled()
-    expect(mockConnect).toHaveBeenCalled()
+    expect(mockInitAppLifecycle).toHaveBeenCalledTimes(2)
   })
 })

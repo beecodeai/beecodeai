@@ -55,6 +55,21 @@ describe('AppLifecycle — Capacitor 环境', () => {
     expect(mockAppAddListener).toHaveBeenCalledWith('appStateChange', expect.any(Function))
   })
 
+  it('appStateChange 注册同步失败后下一次初始化会重试', async () => {
+    mockAppAddListener
+      .mockImplementationOnce(() => {
+        throw new Error('plugin unavailable')
+      })
+      .mockResolvedValueOnce(mockListenerHandle)
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await expect(initAppLifecycle(callbacks)).rejects.toThrow('plugin unavailable')
+    await initAppLifecycle(callbacks)
+
+    expect(mockAppAddListener).toHaveBeenCalledTimes(2)
+  })
+
   it('注册 online 事件监听器（Capacitor 环境也注册）', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }

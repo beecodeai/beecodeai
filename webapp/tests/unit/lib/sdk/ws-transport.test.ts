@@ -34,6 +34,7 @@ const READY_CLOSED = 3
 
 class MockWebSocket {
   static instances: MockWebSocket[] = []
+  static constructError: Error | null = null
   static CONNECTING = READY_CONNECTING
   static OPEN = READY_OPEN
   static CLOSING = READY_CLOSING
@@ -49,6 +50,11 @@ class MockWebSocket {
   closeCalls: { code?: number; reason?: string }[] = []
 
   constructor(url: string) {
+    if (MockWebSocket.constructError) {
+      const error = MockWebSocket.constructError
+      MockWebSocket.constructError = null
+      throw error
+    }
     this.url = url
     MockWebSocket.instances.push(this)
   }
@@ -58,6 +64,9 @@ class MockWebSocket {
   }
 
   close(code?: number, reason?: string): void {
+    if (code !== undefined && code !== 1000 && (code < 3000 || code > 4999)) {
+      throw new DOMException('invalid code', 'InvalidAccessError')
+    }
     this.closeCalls.push({ code, reason })
     this.readyState = READY_CLOSED
   }
@@ -108,6 +117,7 @@ function sentJson(ws: MockWebSocket): Array<Record<string, unknown>> {
 
 beforeEach(() => {
   MockWebSocket.instances = []
+  MockWebSocket.constructError = null
   vi.stubGlobal('WebSocket', MockWebSocket)
 })
 
@@ -174,6 +184,50 @@ describe('WsTransport — 连接生命周期', () => {
     const { t } = await connected()
     await t.connect()
     expect(MockWebSocket.instances).toHaveLength(1)
+  })
+
+  it('握手超过 connectTimeoutMs 后结束本次 attempt 并进入自动重连', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const t = new WsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: true, baseDelayMs: 100 },
+      connectTimeoutMs: 8000,
+    })
+
+    const promise = t.connect()
+    const rejection = expect(promise).rejects.toMatchObject({ code: 'Timeout' })
+    expect(t.status).toBe('connecting')
+
+    await vi.advanceTimersByTimeAsync(7999)
+    expect(t.status).toBe('connecting')
+
+    await vi.advanceTimersByTimeAsync(1)
+    await rejection
+    expect(t.status).toBe('reconnecting')
+
+    await vi.advanceTimersByTimeAsync(100)
+    expect(MockWebSocket.instances).toHaveLength(2)
+  })
+
+  it('握手阶段 onclose 失败后进入退避重连，而不是停在 disconnected', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const t = new WsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: true, baseDelayMs: 100 },
+    })
+
+    const initial = t.connect()
+    MockWebSocket.instances[0].closeEvent(1006, 'handshake failed')
+
+    await expect(initial).rejects.toMatchObject({ code: 'NetworkError' })
+    expect(t.status).toBe('reconnecting')
+
+    await vi.advanceTimersByTimeAsync(100)
+    expect(MockWebSocket.instances).toHaveLength(2)
   })
 })
 
@@ -324,7 +378,7 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
     expect(ws.sent).toHaveLength(2)
   })
 
-  it('readyState 为 CONNECTING 时 wsCall 入 pendingCalls（重连竞态场景）', async () => {
+  it('onopen 回调到达但 readyState 不是 OPEN 时不发布 connected', async () => {
     const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: false } })
     const p = t.connect()
     const ws = MockWebSocket.instances[0]
@@ -333,20 +387,48 @@ describe('WsTransport — pendingCalls 排队 / flush', () => {
     // 这种情况下 isConnected() 应该返回 false
     ws.readyState = READY_CONNECTING
     ws.onopen?.(new Event('open'))
-    await p
+    expect(t.status).toBe('connecting')
 
-    // 验证 status 已变为 connected
-    expect(t.status).toBe('connected')
-
-    // 由于 readyState 不是 OPEN，subscribe 应该入 pendingCalls
+    // subscribe 应该入 pendingCalls
     const _subscribePromise = t.subscribe('s1')
-    expect(ws.sent).toHaveLength(0) // 没有发送任何消息
+    expect(ws.sent).toHaveLength(0)
 
-    // 设置 readyState 为 OPEN，验证新的 wsCall 会直接发送
-    ws.readyState = READY_OPEN
+    // 真正 OPEN 后才发布 connected 并 drain pending
+    ws.open()
+    await p
+    expect(t.status).toBe('connected')
+    expect(ws.sent).toHaveLength(1)
+    expect(JSON.parse(ws.sent[0])).toMatchObject({ type: 'subscribe', sessionId: 's1' })
+
     const _subscribePromise2 = t.subscribe('s2')
-    expect(ws.sent).toHaveLength(1) // 只有 s2 被发送
-    expect(JSON.parse(ws.sent[0])).toMatchObject({ type: 'subscribe', sessionId: 's2' })
+    expect(ws.sent).toHaveLength(2)
+    expect(JSON.parse(ws.sent[1])).toMatchObject({ type: 'subscribe', sessionId: 's2' })
+  })
+
+  it('连接换代时保留 pending RPC，并在新 generation 连接后发送', async () => {
+    const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: true } })
+    const initial = t.connect()
+    const pending = t.subscribe('s-pending')
+
+    const recovery = t.reconnectNow('foreground')
+    const recoveryWs = MockWebSocket.instances[1]
+    expect(recoveryWs.sent).toHaveLength(0)
+
+    recoveryWs.open()
+    await Promise.all([initial, recovery])
+
+    expect(sentJson(recoveryWs)).toEqual([
+      expect.objectContaining({ type: 'subscribe', sessionId: 's-pending' }),
+    ])
+
+    const frame = sentJson(recoveryWs)[0]
+    recoveryWs.message({
+      type: 'subscribe-response',
+      requestId: frame.requestId,
+      ok: true,
+      result: { status: 'idle' },
+    })
+    await expect(pending).resolves.toEqual({ status: 'idle' })
   })
 })
 
@@ -535,6 +617,97 @@ describe('WsTransport — 消息分发', () => {
 })
 
 describe('WsTransport — 重连', () => {
+  it('reconnectNow() 作废挂起的旧握手并立即创建 recovery attempt', async () => {
+    vi.useFakeTimers()
+    const t = new WsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: true, baseDelayMs: 100 },
+      connectTimeoutMs: 8000,
+    })
+
+    const original = t.connect()
+    const originalResult = original.catch((error: unknown) => error)
+    const ws1 = MockWebSocket.instances[0]
+    expect(t.status).toBe('connecting')
+
+    const recovery = t.reconnectNow('foreground')
+    expect(MockWebSocket.instances).toHaveLength(2)
+    expect(ws1.closeCalls).toHaveLength(1)
+    expect(t.status).toBe('reconnecting')
+
+    const ws2 = MockWebSocket.instances[1]
+    ws2.open()
+
+    await expect(recovery).resolves.toBeUndefined()
+    await expect(originalResult).resolves.toBeUndefined()
+    expect(t.status).toBe('connected')
+  })
+
+  it('supersession 跟随的新 attempt 真实失败时向原调用者暴露 NetworkError', async () => {
+    const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: true } })
+    const initial = t.connect()
+    const recovery = t.reconnectNow('foreground')
+
+    MockWebSocket.instances[1].closeEvent(1006, 'recovery handshake failed')
+
+    await expect(initial).rejects.toMatchObject({ code: 'NetworkError' })
+    await expect(recovery).rejects.toMatchObject({ code: 'NetworkError' })
+    expect(t.status).toBe('reconnecting')
+  })
+
+  it('recovery WebSocket 构造失败时不得残留假 connected，并继续退避重试', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const { t } = await connected({ reconnect: { enabled: true, baseDelayMs: 100 } })
+    MockWebSocket.constructError = new DOMException('constructor failed', 'SecurityError')
+
+    const recovery = t.reconnectNow('foreground')
+
+    await expect(recovery).rejects.toMatchObject({ code: 'NetworkError' })
+    expect(t.status).toBe('reconnecting')
+
+    await vi.advanceTimersByTimeAsync(100)
+    expect(MockWebSocket.instances).toHaveLength(2)
+  })
+
+  it('foreground 与 online 并发恢复复用同一个 recovery attempt', async () => {
+    const { t } = await connected({ reconnect: { enabled: true } })
+    const states: ConnectionStatus[] = []
+    t.onStatus((status) => states.push(status))
+
+    const foreground = t.reconnectNow('foreground')
+    const online = t.reconnectNow('online')
+
+    expect(MockWebSocket.instances).toHaveLength(2)
+    const recoveryWs = MockWebSocket.instances[1]
+    recoveryWs.open()
+
+    await expect(Promise.all([foreground, online])).resolves.toEqual([undefined, undefined])
+    expect(t.status).toBe('connected')
+    expect(states).toEqual(['reconnecting', 'connected'])
+  })
+
+  it('旧 generation 迟到的 onopen 不能发布 connected 或影响新握手', async () => {
+    const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: true } })
+    const original = t.connect()
+    void original.catch(() => undefined)
+    const ws1 = MockWebSocket.instances[0]
+    const staleOpen = ws1.onopen
+
+    const recovery = t.reconnectNow('foreground')
+    const ws2 = MockWebSocket.instances[1]
+
+    ws1.readyState = READY_OPEN
+    staleOpen?.(new Event('open'))
+    expect(t.status).toBe('reconnecting')
+    expect(ws2.readyState).toBe(READY_CONNECTING)
+
+    ws2.open()
+    await recovery
+    expect(t.status).toBe('connected')
+  })
+
   it('断开后按指数退避调度重连，attempts 归零', async () => {
     vi.useFakeTimers()
     // Mock Math.random 稳定 jitter（factor=1.0），保证 delay 精确等于退避计算值
@@ -571,6 +744,27 @@ describe('WsTransport — 重连', () => {
     expect(MockWebSocket.instances).toHaveLength(3)
   })
 
+  it('退避期间手动 connect 成功后旧 reconnect timer 不得再创建 socket', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const { t, ws: ws1 } = await connected({
+      reconnect: { enabled: true, baseDelayMs: 100 },
+      connectTimeoutMs: 8000,
+    })
+
+    ws1.closeEvent(1006, 'lost')
+    expect(t.status).toBe('reconnecting')
+
+    const manual = t.connect()
+    const ws2 = MockWebSocket.instances[1]
+    ws2.open()
+    await manual
+
+    await vi.advanceTimersByTimeAsync(100)
+    expect(MockWebSocket.instances).toHaveLength(2)
+    expect(t.status).toBe('connected')
+  })
+
   it('reconnect.enabled=false 时关闭不重连', async () => {
     vi.useFakeTimers()
     const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: false } })
@@ -600,72 +794,6 @@ describe('WsTransport — 重连', () => {
     await t.disconnect()
     await vi.advanceTimersByTimeAsync(5000)
     expect(MockWebSocket.instances).toHaveLength(1)
-  })
-})
-
-describe('WsTransport — resetReconnect', () => {
-  it('清除重连定时器并重置 attempts，下次断开仍从 baseDelay 开始', async () => {
-    vi.useFakeTimers()
-    vi.spyOn(Math, 'random').mockReturnValue(0.5)
-    const t = new WsTransport({
-      url: URL,
-      logger: makeLogger(),
-      reconnect: { enabled: true, baseDelayMs: 100, maxDelayMs: 10_000 },
-      heartbeat: { intervalMs: 1_000_000 },
-    })
-
-    const p = t.connect()
-    const ws1 = MockWebSocket.instances[0]
-    ws1.open()
-    await p
-
-    // 断开 → 进入 reconnecting
-    ws1.closeEvent(1006, 'lost')
-    expect(t.status).toBe('reconnecting')
-
-    // 第 1 次重连成功
-    await vi.advanceTimersByTimeAsync(100)
-    const ws2 = MockWebSocket.instances[1]
-    ws2.open()
-    await flushMicrotasks()
-
-    // 再断开 → 进入 reconnecting（此时 attempts=0 → delay=100）
-    ws2.closeEvent(1006, 'lost again')
-    expect(t.status).toBe('reconnecting')
-
-    // 推进一小段时间但不到 100ms，确认定时器还在
-    await vi.advanceTimersByTimeAsync(50)
-    expect(MockWebSocket.instances).toHaveLength(2)
-
-    // 调用 resetReconnect：清除定时器 + 归零 attempts
-    t.resetReconnect()
-
-    // 手动调 connect() 模拟前台恢复
-    const p2 = t.connect()
-    const ws3 = MockWebSocket.instances[2]
-    ws3.open()
-    await p2
-    expect(t.status).toBe('connected')
-    expect(MockWebSocket.instances).toHaveLength(3)
-
-    // 验证 attempts 归零：再断开，delay 仍是 baseDelay(100ms) 而非累积值
-    ws3.closeEvent(1006, 'lost third')
-    await vi.advanceTimersByTimeAsync(100)
-    expect(MockWebSocket.instances).toHaveLength(4)
-  })
-
-  it('已连接时调用 resetReconnect 无副作用', async () => {
-    const { t } = await connected({ reconnect: { enabled: true, baseDelayMs: 100 } })
-    expect(t.status).toBe('connected')
-    t.resetReconnect()
-    expect(t.status).toBe('connected')
-  })
-
-  it('断开状态（reconnect=false）调用 resetReconnect 无副作用', () => {
-    const t = new WsTransport({ url: URL, logger: makeLogger(), reconnect: { enabled: false } })
-    expect(t.status).toBe('disconnected')
-    t.resetReconnect()
-    expect(t.status).toBe('disconnected')
   })
 })
 
@@ -737,6 +865,7 @@ describe('WsTransport — pong 超时检测', () => {
     // 推进 1ms，pong 超时（5000ms），关闭连接并触发重连
     await vi.advanceTimersByTimeAsync(1)
     expect(t.status).toBe('reconnecting')
+    expect(ws.closeCalls[0]).toMatchObject({ code: 4002, reason: 'Pong timeout' })
     expect(logger.warn).toHaveBeenCalledWith(
       'Pong timeout, closing connection',
       expect.objectContaining({ pongTimeoutMs: 5000 }),
@@ -765,6 +894,33 @@ describe('WsTransport — pong 超时检测', () => {
     // 推进时间超过 pong 超时，不应关闭连接
     await vi.advanceTimersByTimeAsync(6000)
     expect(t.status).toBe('connected')
+  })
+
+  it('旧 generation 的 pong timeout 到期时不得关闭 recovery socket', async () => {
+    vi.useFakeTimers()
+    const t = new WsTransport({
+      url: URL,
+      logger: makeLogger(),
+      reconnect: { enabled: true, baseDelayMs: 100 },
+      heartbeat: { intervalMs: 10_000, pongTimeoutMs: 5000 },
+    })
+    const initial = t.connect()
+    const oldWs = MockWebSocket.instances[0]
+    oldWs.open()
+    await initial
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(sentJson(oldWs)).toEqual([{ type: 'ping' }])
+
+    const recovery = t.reconnectNow('foreground')
+    const recoveryWs = MockWebSocket.instances[1]
+    recoveryWs.open()
+    await recovery
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(t.status).toBe('connected')
+    expect(recoveryWs.readyState).toBe(READY_OPEN)
+    expect(recoveryWs.closeCalls).toHaveLength(0)
   })
 
   it('pongTimeoutMs=0 时不启用 pong 超时检测', async () => {

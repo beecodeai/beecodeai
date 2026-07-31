@@ -80,8 +80,6 @@ export function clearDaemonUrl(): void {
 
 let _client: SdkClient | null = null
 let _currentUrl: string | null = null
-let _connecting: Promise<void> | null = null
-let _reconnecting = false
 let _lifecycleInitialized = false
 const _globalListeners = new Set<(status: ConnectionStatus) => void>()
 
@@ -99,6 +97,28 @@ function _forwarder(status: ConnectionStatus): void {
   }
 }
 
+function ensureLifecycleInitialized(): void {
+  if (_lifecycleInitialized) return
+  _lifecycleInitialized = true
+  initAppLifecycle({
+    onForeground: () => {
+      if (!_client) return
+      _client.reconnectNow('foreground').catch((e) => {
+        console.warn('[AgentClient] foreground reconnect failed:', e)
+      })
+    },
+    onNetworkRecovery: () => {
+      if (!_client) return
+      _client.reconnectNow('online').catch((e) => {
+        console.warn('[AgentClient] network recovery reconnect failed:', e)
+      })
+    },
+  }).catch((err) => {
+    _lifecycleInitialized = false
+    console.warn('[AgentClient] initAppLifecycle failed:', err)
+  })
+}
+
 // ---------------------------------------------------------------------------
 // initClient(host) — 创建 client，不连接 WS
 // ---------------------------------------------------------------------------
@@ -111,6 +131,7 @@ export function initClient(host: string): void {
   const url = `http://${host}`
 
   if (url === _currentUrl && _client) {
+    ensureLifecycleInitialized()
     return
   }
 
@@ -125,7 +146,6 @@ export function initClient(host: string): void {
   _client = createClient({ url })
   _client.onStatus(_forwarder)
   _currentUrl = url
-  _connecting = null
 
   // 初始化三类事件监听器（v4.3 三类事件模型）
   initGlobalEvents(_client) // 全局通知：task.created / session.created / session.updated
@@ -135,30 +155,7 @@ export function initClient(host: string): void {
   // 注册重连处理器（WS 重连后自动重新订阅所有 task/session）
   initReconnectHandler(_client)
 
-  // 注册 APP 前台恢复监听（仅一次，纯 Web 环境会静默跳过）
-  if (!_lifecycleInitialized) {
-    _lifecycleInitialized = true
-    initAppLifecycle({
-      onForeground: () => {
-        if (!_client) return
-        // 重置退避计数器，让重连从 1s 重新开始
-        _client.resetReconnect()
-        forceReconnect().catch((e) => {
-          console.warn('[AgentClient] foreground reconnect failed:', e)
-        })
-      },
-      onNetworkRecovery: () => {
-        if (!_client) return
-        // 网络恢复时：重置退避计数器 + 强制重连（绕过 _connecting 守卫）
-        _client.resetReconnect()
-        forceReconnect().catch((e) => {
-          console.warn('[AgentClient] network recovery reconnect failed:', e)
-        })
-      },
-    }).catch((err) => {
-      console.warn('[AgentClient] initAppLifecycle failed:', err)
-    })
-  }
+  ensureLifecycleInitialized()
 }
 
 // ---------------------------------------------------------------------------
@@ -173,51 +170,7 @@ export function initClient(host: string): void {
 export async function ensureConnected(): Promise<void> {
   if (!_client) throw new Error('未初始化，请先连接 daemon')
   if (_client.status === 'connected') return
-  if (_connecting) return _connecting
-
-  _connecting = _client.connect()
-  try {
-    await _connecting
-  } finally {
-    _connecting = null
-  }
-}
-
-/**
- * 强制重新建立 WebSocket 连接。
- *
- * 与 ensureConnected() 不同，本函数会放弃旧的 _connecting Promise，
- * 直接创建新的连接尝试。用于网络恢复等场景，避免复用可能即将超时的旧 Promise。
- */
-async function forceReconnect(): Promise<void> {
-  if (!_client) throw new Error('未初始化，请先连接 daemon')
-
-  // 防重入：onForeground 和 onNetworkRecovery 可能并发触发
-  if (_reconnecting) return
-  _reconnecting = true
-
-  try {
-    // 放弃旧的 _connecting Promise（如果存在）
-    if (_connecting) {
-      console.debug('[AgentClient] forceReconnect: abandoning old _connecting promise')
-      _connecting = null
-    }
-
-    // 如果已连接，先断开再重连
-    if (_client.status === 'connected') {
-      await _client.close()
-    }
-
-    // 创建新的连接
-    _connecting = _client.connect()
-    try {
-      await _connecting
-    } finally {
-      _connecting = null
-    }
-  } finally {
-    _reconnecting = false
-  }
+  await _client.connect()
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +187,6 @@ export async function disconnect(): Promise<void> {
     _client = null
   }
   _currentUrl = null
-  _connecting = null
 }
 
 // ---------------------------------------------------------------------------

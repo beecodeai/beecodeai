@@ -73,30 +73,34 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
     return
   }
 
-  // Capacitor 环境：监听 AppState 变化
-  const { App } = await import('@capacitor/app')
+  try {
+    // Capacitor 环境：监听 AppState 变化
+    const { App } = await import('@capacitor/app')
 
-  _listenerPromise = App.addListener('appStateChange', ({ isActive }) => {
-    const wasActive = _lastActive
-    _lastActive = isActive
+    _listenerPromise = App.addListener('appStateChange', ({ isActive }) => {
+      const wasActive = _lastActive
+      _lastActive = isActive
 
-    if (isActive && !wasActive) {
-      try {
-        callbacks.onForeground?.()
-      } catch (err) {
-        console.warn('[AppLifecycle] onForeground callback error:', err)
+      if (isActive && !wasActive) {
+        try {
+          callbacks.onForeground?.()
+        } catch (err) {
+          console.warn('[AppLifecycle] onForeground callback error:', err)
+        }
       }
+    })
+    _listenerHandle = await _listenerPromise
+  } catch (err) {
+    if (_onlineHandler) {
+      window.removeEventListener('online', _onlineHandler)
+      _onlineHandler = null
     }
-  })
-
-  _listenerPromise
-    .then((handle) => {
-      _listenerHandle = handle
-    })
-    .catch((err) => {
-      console.warn('[AppLifecycle] failed to register appStateChange listener:', err)
-      _initialized = false
-    })
+    _listenerPromise = null
+    _listenerHandle = null
+    _initialized = false
+    console.warn('[AppLifecycle] failed to register appStateChange listener:', err)
+    throw err
+  }
 }
 
 /** 清理 listener（用于测试或 HMR）。 */
