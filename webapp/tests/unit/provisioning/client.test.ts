@@ -1,7 +1,8 @@
+import { gzipSync } from 'fflate'
 import { describe, expect, it, vi } from 'vitest'
 import type { BleTransport } from '@/features/provisioning/ble/transport'
 import { PROVISIONING_GATT } from '@/features/provisioning/ble/transport'
-import { encodeCanonicalCbor } from '@/features/provisioning/protocol/cbor'
+import { decodeCbor, encodeCanonicalCbor } from '@/features/provisioning/protocol/cbor'
 import { ProvisioningClient } from '@/features/provisioning/protocol/client'
 import { encodeFrames, FRAME_KIND } from '@/features/provisioning/protocol/frame'
 
@@ -397,6 +398,75 @@ describe('ProvisioningClient', () => {
     await expect(login).resolves.toMatchObject({ message: 'transport.disconnected' })
   })
 
+  it('decodes a gzip CBOR response before resolving device.system_info', async () => {
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const transport = transportFor(onResponse, vi.fn().mockResolvedValue(undefined), (callback) => {
+      onResponse = callback
+    })
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+    await admission
+
+    const systemInfo = client.request('device.system_info', {})
+    const compressed = Uint8Array.from([
+      31, 139, 8, 0, 0, 0, 0, 0, 0, 3, 91, 148, 86, 92, 89, 92, 146, 154, 187, 48, 43, 191, 56, 190,
+      44, 181, 168, 56, 51, 63, 47, 213, 200, 76, 207, 192, 36, 175, 56, 57, 35, 53, 55, 17, 38,
+      200, 8, 0, 177, 82, 96, 128, 42, 0, 0, 0,
+    ])
+    respondEnvelope(onResponse!, 2, { encoding: 'gzip', result: compressed })
+
+    await expect(systemInfo).resolves.toEqual({
+      schema_version: 1,
+      system: { os_version: '26.04' },
+    })
+    expect(() => decodeCbor(compressed)).toThrow('protocol.invalid_frame')
+  })
+
+  it('accepts complete system information larger than the BLE message limit after decompression', async () => {
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const transport = transportFor(onResponse, vi.fn().mockResolvedValue(undefined), (callback) => {
+      onResponse = callback
+    })
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+    await admission
+
+    const systemInfo = client.request('device.system_info', {})
+    const result = { system: { diagnostics: 'x'.repeat(4_096) } }
+    respondEnvelope(onResponse!, 2, {
+      encoding: 'gzip',
+      result: gzipSync(encodeCanonicalCbor(result)),
+    })
+
+    await expect(systemInfo).resolves.toEqual(result)
+  })
+
+  it('closes the protocol session when gzip output exceeds the bounded system-info limit', async () => {
+    let onResponse: ((value: Uint8Array) => void) | undefined
+    const transport = transportFor(onResponse, vi.fn().mockResolvedValue(undefined), (callback) => {
+      onResponse = callback
+    })
+    const client = new ProvisioningClient(transport, 'ephemeral', vi.fn())
+    const admission = client.connectAndAdmit()
+    await vi.waitFor(() => expect(transport.write).toHaveBeenCalled())
+    respond(onResponse!, 1, { accepted: true, device: { hostname: 'fixture-host' } })
+    await admission
+
+    const systemInfo = client.request('device.system_info', {})
+    respondEnvelope(onResponse!, 2, {
+      encoding: 'gzip',
+      result: gzipSync(encodeCanonicalCbor({ oversized: 'x'.repeat(70_000) })),
+    })
+
+    await expect(systemInfo).rejects.toThrow('protocol.invalid_frame')
+    await vi.waitFor(() => expect(transport.disconnect).toHaveBeenCalledWith('ephemeral'))
+    await expect(client.request('device.status', {})).rejects.toThrow('transport.disconnected')
+  })
+
   it('does not continue admission after the session is closed during connection', async () => {
     let resolveConnect: (() => void) | undefined
     const transport: BleTransport = {
@@ -670,6 +740,26 @@ function respond(
     request_id: requestId,
     ok: true,
     result,
+  })
+  for (const frame of encodeFrames({
+    kind: FRAME_KIND.response,
+    requestId,
+    payload: response,
+    maxPayloadBytes: 20,
+  }))
+    callback(frame)
+}
+
+function respondEnvelope(
+  callback: (value: Uint8Array) => void,
+  requestId: number,
+  fields: Record<string, unknown>,
+): void {
+  const response = encodeCanonicalCbor({
+    protocol_major: 1,
+    request_id: requestId,
+    ok: true,
+    ...fields,
   })
   for (const frame of encodeFrames({
     kind: FRAME_KIND.response,

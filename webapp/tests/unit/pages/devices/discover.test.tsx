@@ -51,6 +51,19 @@ afterEach(() => {
 })
 
 describe('DeviceDiscover', () => {
+  it('keeps the empty device list hidden and spaces the scan button content', async () => {
+    renderDiscover()
+
+    expect(screen.queryByRole('list', { name: '附近设备' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开始查找' })).toHaveClass('gap-2')
+
+    fireEvent.click(screen.getByRole('button', { name: '开始查找' }))
+    await act(async () => undefined)
+    act(() => transport.onDevice?.({ connectionId: 'ephemeral', name: 'Ubuntu 设备', rssi: -45 }))
+
+    expect(screen.getByRole('list', { name: '附近设备' })).toBeInTheDocument()
+  })
+
   it('shows a recoverable pairing result after real admission cleanup returns to discovery', async () => {
     transport = createTransport()
     transport.createBond = vi.fn().mockRejectedValue(new Error('transport.pairing_required'))

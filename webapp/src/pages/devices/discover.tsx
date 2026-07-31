@@ -211,7 +211,7 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
           请靠近需要设置的 Ubuntu 设备，然后开始查找。
         </p>
         <Button
-          className="mt-7 w-full max-w-sm"
+          className="mt-7 w-full max-w-sm gap-2"
           disabled={isScanning || isSelecting}
           onClick={startScan}
         >
@@ -252,20 +252,28 @@ export function DeviceDiscover({ transport }: { transport: BleTransport }) {
         )}
         {isScanning && <p className="mt-4 text-sm text-muted-foreground">正在查找附近设备…</p>}
         {isSelecting && <p className="mt-4 text-sm text-muted-foreground">正在准备连接设备…</p>}
-        <div className="mt-6 w-full max-w-sm divide-y divide-border rounded-xl border border-border text-left">
-          {devices.map((device) => (
-            <button
-              type="button"
-              key={device.connectionId}
-              className="flex w-full items-center justify-between px-4 py-3 text-left active:bg-muted"
-              disabled={isSelecting}
-              onClick={() => void selectDevice(device)}
-            >
-              <span className="text-[16px]">{device.name}</span>
-              <span className="text-sm text-muted-foreground">{signalLabel(device.rssi)}</span>
-            </button>
-          ))}
-        </div>
+        {devices.length > 0 && (
+          <ul
+            aria-label="附近设备"
+            className="mt-6 w-full max-w-sm divide-y divide-border overflow-hidden rounded-xl border border-border text-left"
+          >
+            {devices.map((device) => (
+              <li key={device.connectionId}>
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left active:bg-muted"
+                  disabled={isSelecting}
+                  onClick={() => void selectDevice(device)}
+                >
+                  <span className="min-w-0 break-words text-[16px]">{device.name}</span>
+                  <span className="shrink-0 text-sm text-muted-foreground">
+                    {signalLabel(device.rssi)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </main>
   )

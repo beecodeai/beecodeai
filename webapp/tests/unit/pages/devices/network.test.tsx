@@ -88,15 +88,45 @@ describe('DeviceNetwork', () => {
     session.getProvisioningClient.mockReturnValue({ request })
     renderNetwork()
 
-    await screen.findByRole('button', { name: /名称无法显示/ })
+    await screen.findByRole('button', { name: '选择 Wi-Fi 网络' })
+    fireEvent.click(screen.getByRole('button', { name: '选择 Wi-Fi 网络' }))
     fireEvent.click(screen.getByRole('button', { name: /名称无法显示/ }))
     fireEvent.change(screen.getByPlaceholderText('网络密码（开放网络可留空）'), {
       target: { value: 'only-in-memory' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '连接网络' }))
+    fireEvent.click(screen.getByRole('button', { name: '连接网络', hidden: true }))
 
     expect(session.connectProvisioningWifi).toHaveBeenCalledWith(ssid, 'only-in-memory')
     expect(screen.getByPlaceholderText('网络密码（开放网络可留空）')).toHaveValue('')
+  })
+
+  it('selects a network from a bottom sheet with readable security details', async () => {
+    const ssid = new TextEncoder().encode('Office Wi-Fi')
+    const request = vi.fn().mockResolvedValue({
+      access_points: [{ ssid, security: 'wpa2_personal', signal_percent: 70 }],
+    })
+    session.getProvisioningClient.mockReturnValue({ request })
+    renderNetwork()
+
+    const selector = await screen.findByRole('button', { name: '选择 Wi-Fi 网络' })
+    expect(screen.queryByRole('button', { name: /Office Wi-Fi，WPA2/ })).not.toBeInTheDocument()
+
+    fireEvent.click(selector)
+    expect(screen.getByRole('dialog', { name: '选择 Wi-Fi 网络' })).toBeInTheDocument()
+    const network = screen.getByRole('button', {
+      name: 'Office Wi-Fi，WPA2 个人，信号 70%',
+    })
+    expect(document.body.textContent).not.toContain('wpa2_personal')
+
+    fireEvent.click(network)
+
+    expect(screen.getByRole('dialog', { hidden: true })).toHaveAttribute('data-state', 'closed')
+    expect(
+      screen.getByRole('button', { name: /已选择 Office Wi-Fi/, hidden: true }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('WPA2 个人 · 信号 70%', { selector: '[aria-hidden="true"] *' }),
+    ).toBeInTheDocument()
   })
 
   it('keeps the network screen active while the device is applying Wi-Fi settings', async () => {
@@ -111,10 +141,13 @@ describe('DeviceNetwork', () => {
     const historyGo = vi.spyOn(window.history, 'go').mockImplementation(() => undefined)
     renderNetwork()
 
-    await screen.findByRole('button', { name: /A.*wpa2/ })
-    fireEvent.click(screen.getByRole('button', { name: /A.*wpa2/ }))
-    fireEvent.click(screen.getByRole('button', { name: '连接网络' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: '正在连接…' })).toBeDisabled())
+    await screen.findByRole('button', { name: '选择 Wi-Fi 网络' })
+    fireEvent.click(screen.getByRole('button', { name: '选择 Wi-Fi 网络' }))
+    fireEvent.click(screen.getByRole('button', { name: /A/ }))
+    fireEvent.click(screen.getByRole('button', { name: '连接网络', hidden: true }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '正在连接…', hidden: true })).toBeDisabled(),
+    )
 
     act(() => window.dispatchEvent(new PopStateEvent('popstate')))
 
@@ -148,6 +181,8 @@ describe('DeviceNetwork', () => {
     })
     act(() => useProvisioningStore.getState().setForeground(true))
 
-    await screen.findByText('网络密码不正确，请重新输入。')
+    const error = await screen.findByRole('alert')
+    expect(error).toHaveTextContent('网络密码不正确，请重新输入。')
+    expect(error).toHaveClass('border-destructive/30')
   })
 })

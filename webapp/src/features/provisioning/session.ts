@@ -1,3 +1,4 @@
+import type { ProvisioningDeviceInfo } from '@/services/provisioning-store'
 import { useProvisioningStore } from '@/services/provisioning-store'
 import type { BleTransport, NearbyDevice } from './ble/transport'
 import { PROVISIONING_ERROR, stableAdmissionFailureCode, stableWifiTerminalCode } from './errors'
@@ -119,6 +120,7 @@ export function beginProvisioningSession(
       const deviceInfo = await client.connectAndAdmit()
       if (generation !== sessionGeneration) throw new Error('transport.disconnected')
       admitting = false
+      useProvisioningStore.getState().setDeviceInfo(normalizeDeviceInfo(deviceInfo))
       if (typeof deviceInfo.hostname === 'string')
         useProvisioningStore.getState().setDeviceName(deviceInfo.hostname)
       useProvisioningStore.getState().setConnection('ready')
@@ -147,6 +149,17 @@ export function beginProvisioningSession(
     })
     .catch(() => undefined)
   return session
+}
+
+function normalizeDeviceInfo(value: Record<string, unknown>): ProvisioningDeviceInfo {
+  const text = (field: string) => (typeof value[field] === 'string' ? value[field] : null)
+  return {
+    hostname: text('hostname'),
+    vendor: text('vendor'),
+    model: text('model'),
+    os_name: text('os_name'),
+    os_version: text('os_version'),
+  }
 }
 
 export async function clearProvisioningClient(): Promise<void> {

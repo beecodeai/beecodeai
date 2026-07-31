@@ -1,3 +1,4 @@
+import { Gunzip } from 'fflate'
 import type { BleTransport } from '../ble/transport'
 import { PROVISIONING_GATT } from '../ble/transport'
 import { decodeCbor, encodeCanonicalCbor } from './cbor'
@@ -11,6 +12,7 @@ const ADMISSION_DEADLINE_MS = 25_000
 const SUBSCRIBE_RESERVE_MS = 2_000
 const SESSION_OPEN_RESERVE_MS = 6_000
 const POST_BOND_RESERVE_MS = SUBSCRIBE_RESERVE_MS + SESSION_OPEN_RESERVE_MS
+const MAX_SYSTEM_INFO_BYTES = 64 * 1_024
 
 export class ProvisioningClient {
   readonly transport: BleTransport
@@ -226,7 +228,7 @@ export class ProvisioningClient {
       }
       if (response.ok === true) {
         if (!Object.hasOwn(response, 'result')) throw new Error('protocol.invalid_frame')
-        this.resolvePending(response.result)
+        this.resolvePending(decodeResponseResult(response))
       } else if (response.ok === false) {
         this.rejectPending(new Error(errorCode(response)))
       } else {
@@ -302,6 +304,32 @@ export class ProvisioningClient {
     this.pending = null
     pending.reject(error)
   }
+}
+
+function decodeResponseResult(response: Record<string, unknown>): unknown {
+  if (!Object.hasOwn(response, 'encoding')) return response.result
+  if (response.encoding !== 'gzip' || !(response.result instanceof Uint8Array)) {
+    throw new Error('protocol.invalid_frame')
+  }
+  const chunks: Uint8Array[] = []
+  let length = 0
+  const gunzip = new Gunzip((chunk) => {
+    length += chunk.byteLength
+    if (length > MAX_SYSTEM_INFO_BYTES) throw new Error('protocol.invalid_frame')
+    chunks.push(chunk)
+  })
+  try {
+    gunzip.push(response.result, true)
+  } catch {
+    throw new Error('protocol.invalid_frame')
+  }
+  const decoded = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    decoded.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return decodeCbor(decoded)
 }
 
 type CborParam =

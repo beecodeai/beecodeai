@@ -55,6 +55,53 @@ afterEach(() => {
 })
 
 describe('DeviceConnect', () => {
+  it('shows the Ubuntu summary returned by session.open and toggles password visibility', async () => {
+    session.getProvisioningTransport.mockReturnValue({})
+    session.getProvisioningClient.mockReturnValue(null)
+    session.beginProvisioningSession.mockImplementation(async () => {
+      useProvisioningStore.getState().setConnection('ready')
+      return {
+        hostname: 'ubuntu-provisioned',
+        vendor: 'Bee Computer',
+        model: 'Mini UBT',
+        os_name: 'Ubuntu',
+        os_version: '26.04',
+      }
+    })
+    renderConnect()
+
+    expect(await screen.findAllByText('ubuntu-provisioned')).toHaveLength(2)
+    expect(screen.getByText('Bee Computer')).toBeInTheDocument()
+    expect(screen.getByText('Mini UBT')).toBeInTheDocument()
+    expect(screen.getByText('Ubuntu 26.04')).toBeInTheDocument()
+
+    const password = screen.getByLabelText('密码')
+    expect(password).toHaveAttribute('type', 'password')
+    fireEvent.click(screen.getByRole('button', { name: '显示密码' }))
+    expect(password).toHaveAttribute('type', 'text')
+    fireEvent.click(screen.getByRole('button', { name: '隐藏密码' }))
+    expect(password).toHaveAttribute('type', 'password')
+  })
+
+  it('shows the stored session.open summary when returning to the existing session', () => {
+    session.getProvisioningTransport.mockReturnValue({})
+    session.getProvisioningClient.mockReturnValue({ request: vi.fn() })
+    useProvisioningStore.getState().setDeviceInfo({
+      hostname: 'stored-host',
+      vendor: 'Stored Vendor',
+      model: 'Stored Model',
+      os_name: 'Ubuntu',
+      os_version: '26.04',
+    })
+
+    renderConnect()
+
+    expect(screen.getAllByText('stored-host')).toHaveLength(2)
+    expect(screen.getByText('Stored Vendor')).toBeInTheDocument()
+    expect(screen.getByText('Stored Model')).toBeInTheDocument()
+    expect(session.beginProvisioningSession).not.toHaveBeenCalled()
+  })
+
   it('keeps credentials in the form and sends login only after admission', async () => {
     const request = vi.fn().mockResolvedValue({ username: 'ubuntu' })
     session.getProvisioningTransport.mockReturnValue({})
@@ -67,6 +114,8 @@ describe('DeviceConnect', () => {
 
     const username = screen.getByLabelText('用户名')
     const password = screen.getByLabelText('密码')
+    expect(username).toHaveValue('ubuntu')
+    expect(password).toHaveValue('')
     expect(username).toHaveAttribute('autocomplete', 'off')
     expect(username).toHaveAttribute('autocapitalize', 'none')
     expect(password).toHaveAttribute('autocomplete', 'off')
