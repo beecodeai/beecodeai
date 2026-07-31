@@ -22,6 +22,7 @@ import { SessionModule } from './modules/session.js'
 import { StageModule } from './modules/stage.js'
 import { TaskModule } from './modules/task.js'
 import { UploadModule } from './modules/upload.js'
+import type { ReconnectReason } from './ws-transport.js'
 import { WsTransport } from './ws-transport.js'
 
 // ─── Config ────────────────────────────────────────────────────────────
@@ -31,6 +32,7 @@ export interface SdkClientConfig {
   logger?: Logger
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
   heartbeat?: { intervalMs?: number }
+  connectTimeoutMs?: number
   requestTimeoutMs?: number
 }
 
@@ -86,6 +88,7 @@ export class SdkClient {
       logger: this.#logger,
       reconnect: config.reconnect,
       heartbeat: config.heartbeat,
+      connectTimeoutMs: config.connectTimeoutMs,
     })
 
     this.daemon = new DaemonModule(http)
@@ -117,6 +120,10 @@ export class SdkClient {
     await this.#ws.disconnect()
   }
 
+  async reconnectNow(reason: ReconnectReason): Promise<void> {
+    await this.#ws.reconnectNow(reason)
+  }
+
   onStatus(cb: (status: ConnectionStatus) => void): () => void {
     return this.#ws.onStatus(cb)
   }
@@ -143,11 +150,6 @@ export class SdkClient {
    */
   onGlobalEvent(cb: (event: GlobalStreamEvent) => void): () => void {
     return this.#ws.onGlobalEvent(cb)
-  }
-
-  /** 重置重连退避状态。APP 从后台恢复时调用，避免延续后台累积的高退避值。 */
-  resetReconnect(): void {
-    this.#ws.resetReconnect()
   }
 
   /**

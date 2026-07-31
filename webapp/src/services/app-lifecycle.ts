@@ -9,8 +9,9 @@
  *
  * 内部保证只注册一次 listener（模块级 _initialized 标志）。
  *
- * 网络恢复监听（两个环境都注册）：
- *   - 监听 online 事件（网络恢复时触发 onNetworkRecovery）
+ * 网络恢复监听：
+ *   - Capacitor 环境：优先监听原生 networkStatusChange，注册失败时保留 online 兜底
+ *   - 纯 Web 环境：监听 online 事件
  *
  * 前台恢复监听（按环境区分）：
  *   - Capacitor 环境：监听 AppState 变化
@@ -23,6 +24,8 @@ import { isCapacitor } from '@/utils/platform'
 let _initialized = false
 let _listenerHandle: PluginListenerHandle | null = null
 let _listenerPromise: Promise<PluginListenerHandle> | null = null
+let _networkListenerHandle: PluginListenerHandle | null = null
+let _networkListenerPromise: Promise<PluginListenerHandle> | null = null
 
 /** 上一次已知的 isActive 状态。模块加载时假设前台（true）。 */
 let _lastActive = true
@@ -73,30 +76,57 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
     return
   }
 
-  // Capacitor 环境：监听 AppState 变化
-  const { App } = await import('@capacitor/app')
+  try {
+    // Capacitor 环境：监听 AppState 变化
+    const { App } = await import('@capacitor/app')
 
-  _listenerPromise = App.addListener('appStateChange', ({ isActive }) => {
-    const wasActive = _lastActive
-    _lastActive = isActive
+    _listenerPromise = App.addListener('appStateChange', ({ isActive }) => {
+      const wasActive = _lastActive
+      _lastActive = isActive
 
-    if (isActive && !wasActive) {
-      try {
-        callbacks.onForeground?.()
-      } catch (err) {
-        console.warn('[AppLifecycle] onForeground callback error:', err)
+      if (isActive && !wasActive) {
+        try {
+          callbacks.onForeground?.()
+        } catch (err) {
+          console.warn('[AppLifecycle] onForeground callback error:', err)
+        }
       }
+    })
+    _listenerHandle = await _listenerPromise
+  } catch (err) {
+    if (_onlineHandler) {
+      window.removeEventListener('online', _onlineHandler)
+      _onlineHandler = null
     }
-  })
+    _listenerPromise = null
+    _listenerHandle = null
+    _initialized = false
+    console.warn('[AppLifecycle] failed to register appStateChange listener:', err)
+    throw err
+  }
 
-  _listenerPromise
-    .then((handle) => {
-      _listenerHandle = handle
+  try {
+    // Android WebView 在部分真机上切换 Wi-Fi 时不会派发 window online，
+    // 使用原生 Network 插件作为 Capacitor 环境的可靠网络状态来源。
+    const { Network } = await import('@capacitor/network')
+    _networkListenerPromise = Network.addListener('networkStatusChange', ({ connected }) => {
+      if (!connected) return
+      try {
+        callbacks.onNetworkRecovery?.()
+      } catch (err) {
+        console.warn('[AppLifecycle] onNetworkRecovery callback error:', err)
+      }
     })
-    .catch((err) => {
-      console.warn('[AppLifecycle] failed to register appStateChange listener:', err)
-      _initialized = false
-    })
+    _networkListenerHandle = await _networkListenerPromise
+    if (_onlineHandler) {
+      window.removeEventListener('online', _onlineHandler)
+      _onlineHandler = null
+    }
+  } catch (err) {
+    _networkListenerPromise = null
+    _networkListenerHandle = null
+    console.warn('[AppLifecycle] failed to register networkStatusChange listener:', err)
+  }
 }
 
 /** 清理 listener（用于测试或 HMR）。 */
@@ -114,6 +144,19 @@ export function disposeAppLifecycle(): void {
   }
   _listenerHandle = null
   _listenerPromise = null
+
+  // 清理 Capacitor 网络监听器
+  if (_networkListenerHandle) {
+    _networkListenerHandle.remove()
+  } else if (_networkListenerPromise) {
+    _networkListenerPromise
+      .then((h) => h.remove())
+      .catch(() => {
+        /* ignore cleanup error */
+      })
+  }
+  _networkListenerHandle = null
+  _networkListenerPromise = null
 
   // 清理 Web 环境事件监听器
   if (_visibilitychangeHandler) {

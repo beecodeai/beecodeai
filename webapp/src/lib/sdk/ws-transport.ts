@@ -32,6 +32,7 @@ import { WsRpc } from './ws-rpc.js'
 export interface WsTransportConfig {
   url: string
   logger: Logger
+  connectTimeoutMs?: number
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
   heartbeat?: { intervalMs?: number; pongTimeoutMs?: number }
 }
@@ -52,27 +53,62 @@ type StatusCallback = (status: ConnectionStatus) => void
 type EventCallback = (event: StreamEvent) => void
 type TaskEventCallback = (event: Record<string, unknown>) => void
 type GlobalEventCallback = (event: GlobalStreamEvent) => void
+export type ReconnectReason = 'foreground' | 'online'
+type ConnectionOrigin = 'initial' | 'retry' | ReconnectReason
+
+class ConnectionSupersededError extends Error {
+  replacement: Promise<void> | null = null
+
+  constructor() {
+    super('Connection attempt superseded')
+    this.name = 'ConnectionSupersededError'
+  }
+}
+
+interface ConnectionGeneration {
+  id: number
+  origin: ConnectionOrigin
+  phase: 'connecting' | 'connected'
+  ws: WebSocket
+  startedAt: number
+  connectTimer: ReturnType<typeof setTimeout> | null
+  promise: Promise<void>
+  resolve: () => void
+  reject: (error: Error) => void
+  settled: boolean
+}
+
+interface TerminateOptions {
+  retry: boolean
+  rejectPending?: boolean
+  closeCode?: number
+  closeReason?: string
+  closeSocket?: boolean
+}
 
 const DEFAULT_BASE_DELAY_MS = 1000
 const DEFAULT_MAX_DELAY_MS = 30_000
+const DEFAULT_CONNECT_TIMEOUT_MS = 8_000
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000
 const DEFAULT_PONG_TIMEOUT_MS = 10_000
 
 export class WsTransport {
-  private ws: WebSocket | null = null
   private _status: ConnectionStatus = 'disconnected'
   private statusCallbacks = new Set<StatusCallback>()
   private eventCallbacks = new Set<EventCallback>()
   private taskEventCallbacks = new Set<TaskEventCallback>()
   private globalEventCallbacks = new Set<GlobalEventCallback>()
-  private _connectReject: ((err: Error) => void) | null = null
-  private connectPromise: Promise<void> | null = null
+  private activeGeneration: ConnectionGeneration | null = null
+  private nextGenerationId = 0
+  private hasConnectedOnce = false
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private reconnectTimerToken = 0
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private pongTimeoutTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectAttempt = 0
   private readonly rpc: WsRpc
   private readonly reconnectCfg: { enabled: boolean; baseDelayMs: number; maxDelayMs: number }
+  private readonly connectTimeoutMs: number
   private readonly heartbeatMs: number
   private readonly pongTimeoutMs: number
   private readonly url: string
@@ -86,6 +122,7 @@ export class WsTransport {
       baseDelayMs: config.reconnect?.baseDelayMs ?? DEFAULT_BASE_DELAY_MS,
       maxDelayMs: config.reconnect?.maxDelayMs ?? DEFAULT_MAX_DELAY_MS,
     }
+    this.connectTimeoutMs = config.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS
     this.heartbeatMs = config.heartbeat?.intervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS
     this.pongTimeoutMs = config.heartbeat?.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS
 
@@ -99,10 +136,16 @@ export class WsTransport {
 
     this.rpc = new WsRpc({
       logger: this.logger,
-      isConnected: () =>
-        this._status === 'connected' && this.ws !== null && this.ws.readyState === WebSocket.OPEN,
+      isConnected: () => {
+        const generation = this.activeGeneration
+        return (
+          this._status === 'connected' &&
+          generation?.phase === 'connected' &&
+          generation.ws.readyState === WebSocket.OPEN
+        )
+      },
       send: (frame) => {
-        this.ws!.send(JSON.stringify(frame))
+        this.activeGeneration!.ws.send(JSON.stringify(frame))
       },
     })
   }
@@ -147,109 +190,243 @@ export class WsTransport {
 
   connect(): Promise<void> {
     if (this._status === 'connected') return Promise.resolve()
-    if (this._status === 'connecting' && this.connectPromise) return this.connectPromise
-
-    // 清理旧 WebSocket：防止旧回调干扰新连接
-    if (this.ws) {
-      const oldWs = this.ws
-      this.ws = null
-      oldWs.onopen = null
-      oldWs.onclose = null
-      oldWs.onerror = null
-      oldWs.onmessage = null
-      if (oldWs.readyState === WebSocket.OPEN || oldWs.readyState === WebSocket.CONNECTING) {
-        oldWs.close(1000, 'Replaced by new connection')
-      }
-      if (this._connectReject) {
-        this._connectReject(new SdkError('Replaced by new connection', 0, 'NetworkError'))
-        this._connectReject = null
-        this.connectPromise = null
-      }
+    if (this.activeGeneration?.phase === 'connecting') {
+      return this.followSuperseded(this.activeGeneration.promise)
     }
-
-    this.setStatus('connecting')
-    this.connectPromise = new Promise<void>((resolve, reject) => {
-      this._connectReject = reject
-      const ws = new WebSocket(this.url)
-      this.ws = ws
-
-      ws.onopen = () => {
-        // stale 检查：旧 WebSocket 的 onopen 不应影响新连接
-        if (this.ws !== ws) return
-        if (this._status !== 'connecting') return
-        this.setStatus('connected')
-        this._connectReject = null
-        this.connectPromise = null
-        this.reconnectAttempt = 0
-        this.logger.info('WS connected', { url: this.url })
-        this.startHeartbeat()
-        this.rpc.drainPendingCalls()
-        resolve()
-      }
-
-      ws.onmessage = (ev: MessageEvent) => {
-        this.handleMessage(ev.data as string)
-      }
-
-      ws.onerror = () => {
-        // stale 检查：旧 WebSocket 的 onerror 不应影响新连接
-        if (this.ws !== ws) return
-        this.logger.debug('WS error', { url: this.url })
-        // 不清除 connectPromise — 由 onclose 统一处理
-      }
-
-      ws.onclose = (ev: CloseEvent) => {
-        // stale 检查：旧 WebSocket 的 onclose 不应影响新连接
-        if (this.ws !== ws) return
-        this.stopHeartbeat()
-        this.logger.info('WS closed', { code: ev.code, reason: ev.reason })
-        if (this._connectReject) {
-          this._connectReject(new SdkError(`Failed to connect: ${this.url}`, 0, 'NetworkError'))
-          this._connectReject = null
-          this.connectPromise = null
-          this.setStatus('disconnected')
-          this.rpc.rejectAllInflight(new SdkError('WS closed during connect', 0, 'NetworkError'))
-          return
-        }
-        // 已连过的连接断开：拒绝 inflight，等待重连
-        this.rpc.rejectAllInflight(new SdkError('WS disconnected', 0, 'NetworkError'))
-        if (this.reconnectCfg.enabled) {
-          this.scheduleReconnect()
-        } else {
-          this.setStatus('disconnected')
-        }
-      }
-    })
-
-    return this.connectPromise
+    this.clearReconnect()
+    const origin: ConnectionOrigin = this.hasConnectedOnce ? 'retry' : 'initial'
+    return this.followSuperseded(this.startGenerationSafely(origin))
   }
 
-  /** 重置重连退避状态（清除定时器 + 计数器归零）。前台恢复时调用。 */
-  resetReconnect(): void {
+  reconnectNow(reason: ReconnectReason): Promise<void> {
+    const current = this.activeGeneration
+    if (current?.phase === 'connecting' && this.isRecoveryOrigin(current.origin)) {
+      return this.followSuperseded(current.promise)
+    }
     this.clearReconnect()
+    let supersededError: ConnectionSupersededError | null = null
+    if (current) {
+      supersededError = new ConnectionSupersededError()
+      this.terminateGeneration(current.id, supersededError, {
+        retry: false,
+        closeCode: 4001,
+        closeReason: 'Connection superseded',
+      })
+    }
+    const replacement = this.startGenerationSafely(reason)
+    if (supersededError) supersededError.replacement = replacement
+    return this.followSuperseded(replacement)
   }
 
   disconnect(): Promise<void> {
     this.logger.info('WS disconnecting')
-    if (this._connectReject) {
-      this._connectReject(new SdkError('Closed by client', 0, 'NetworkError'))
-      this._connectReject = null
-      this.connectPromise = null
-    }
-    this.setStatus('disconnected')
     this.clearReconnect()
-    this.stopHeartbeat()
-    this.rpc.rejectAllPending(new SdkError('Closed by client', 0, 'NetworkError'))
-    this.rpc.rejectAllInflight(new SdkError('Closed by client', 0, 'NetworkError'))
-    if (this.ws) {
-      const ws = this.ws
-      this.ws = null
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-        ws.onclose = null
-        ws.close(1000, 'Client disconnect')
-      }
+    const error = new SdkError('Closed by client', 0, 'NetworkError')
+    if (this.activeGeneration) {
+      this.terminateGeneration(this.activeGeneration.id, error, {
+        retry: false,
+        rejectPending: true,
+        closeCode: 1000,
+        closeReason: 'Client disconnect',
+      })
+    } else {
+      this.stopHeartbeat()
+      this.rpc.rejectAllPending(error)
+      this.rpc.rejectAllInflight(error)
+      this.setStatus('disconnected')
     }
     return Promise.resolve()
+  }
+
+  private startGeneration(origin: ConnectionOrigin): ConnectionGeneration {
+    const id = ++this.nextGenerationId
+    const ws = new WebSocket(this.url)
+    let resolvePromise!: () => void
+    let rejectPromise!: (error: Error) => void
+    const promise = new Promise<void>((resolve, reject) => {
+      resolvePromise = resolve
+      rejectPromise = reject
+    })
+    const generation: ConnectionGeneration = {
+      id,
+      origin,
+      phase: 'connecting',
+      ws,
+      startedAt: Date.now(),
+      connectTimer: null,
+      promise,
+      resolve: resolvePromise,
+      reject: rejectPromise,
+      settled: false,
+    }
+    this.activeGeneration = generation
+    this.setStatus(origin === 'initial' ? 'connecting' : 'reconnecting')
+    this.logger.info('WS attempt started', { attemptId: id, origin, url: this.url })
+
+    generation.connectTimer = setTimeout(() => {
+      if (!this.isActiveGeneration(id)) return
+      const error = new SdkError(
+        `WS connect timed out after ${this.connectTimeoutMs}ms`,
+        0,
+        'Timeout',
+      )
+      this.logger.warn('WS attempt timed out', {
+        attemptId: id,
+        origin,
+        timeoutMs: this.connectTimeoutMs,
+      })
+      this.terminateGeneration(id, error, {
+        retry: true,
+        closeCode: 4000,
+        closeReason: 'Connect timeout',
+      })
+    }, this.connectTimeoutMs)
+
+    ws.onopen = () => {
+      if (
+        !this.isActiveGeneration(id) ||
+        generation.phase !== 'connecting' ||
+        ws.readyState !== WebSocket.OPEN
+      ) {
+        return
+      }
+      this.clearGenerationConnectTimer(generation)
+      generation.phase = 'connected'
+      generation.settled = true
+      this.hasConnectedOnce = true
+      this.reconnectAttempt = 0
+      this.setStatus('connected')
+      this.logger.info('WS attempt connected', {
+        attemptId: id,
+        origin,
+        durationMs: Date.now() - generation.startedAt,
+        url: this.url,
+      })
+      this.startHeartbeat(id)
+      this.rpc.drainPendingCalls()
+      generation.resolve()
+    }
+
+    ws.onmessage = (ev: MessageEvent) => {
+      if (!this.isActiveGeneration(id)) return
+      this.handleMessage(ev.data as string, id)
+    }
+
+    ws.onerror = () => {
+      if (!this.isActiveGeneration(id)) return
+      this.logger.debug('WS error', { attemptId: id, origin, url: this.url })
+    }
+
+    ws.onclose = (ev: CloseEvent) => {
+      if (!this.isActiveGeneration(id)) return
+      const error = new SdkError(
+        generation.phase === 'connecting' ? `Failed to connect: ${this.url}` : 'WS disconnected',
+        0,
+        'NetworkError',
+      )
+      this.logger.info('WS closed', {
+        attemptId: id,
+        origin,
+        code: ev.code,
+        reason: ev.reason,
+      })
+      this.terminateGeneration(id, error, { retry: true, closeSocket: false })
+    }
+
+    return generation
+  }
+
+  private startGenerationSafely(origin: ConnectionOrigin): Promise<void> {
+    try {
+      return this.startGeneration(origin).promise
+    } catch (cause) {
+      const error = new SdkError(
+        `Failed to create WebSocket: ${cause instanceof Error ? cause.message : String(cause)}`,
+        0,
+        'NetworkError',
+      )
+      this.logger.warn('WS attempt creation failed', { origin, error: error.message })
+      if (this.reconnectCfg.enabled) {
+        this.scheduleReconnect()
+      } else {
+        this.setStatus('disconnected')
+      }
+      return Promise.reject(error)
+    }
+  }
+
+  private followSuperseded(promise: Promise<void>): Promise<void> {
+    return promise.catch((error: unknown) => {
+      if (!(error instanceof ConnectionSupersededError)) throw error
+      if (error.replacement) return this.followSuperseded(error.replacement)
+      if (this._status === 'connected') return
+      const current = this.activeGeneration
+      if (!current) throw error
+      return this.followSuperseded(current.promise)
+    })
+  }
+
+  private terminateGeneration(generationId: number, error: Error, options: TerminateOptions): void {
+    const generation = this.activeGeneration
+    if (!generation || generation.id !== generationId) return
+
+    this.clearGenerationConnectTimer(generation)
+    this.stopHeartbeat(generationId)
+    this.activeGeneration = null
+    generation.ws.onopen = null
+    generation.ws.onclose = null
+    generation.ws.onerror = null
+    generation.ws.onmessage = null
+
+    try {
+      if (
+        options.closeSocket !== false &&
+        (generation.ws.readyState === WebSocket.OPEN ||
+          generation.ws.readyState === WebSocket.CONNECTING)
+      ) {
+        generation.ws.close(options.closeCode, options.closeReason)
+      }
+    } catch (closeError) {
+      this.logger.warn('WS close failed', {
+        attemptId: generationId,
+        error: closeError instanceof Error ? closeError.message : String(closeError),
+      })
+    } finally {
+      if (!generation.settled) {
+        generation.settled = true
+        generation.reject(error)
+      }
+      this.rpc.rejectAllInflight(error)
+      if (options.rejectPending) this.rpc.rejectAllPending(error)
+
+      this.logger.info('WS generation terminated', {
+        attemptId: generationId,
+        origin: generation.origin,
+        reason: error.message,
+        retry: options.retry && this.reconnectCfg.enabled,
+      })
+
+      if (options.retry && this.reconnectCfg.enabled) {
+        this.scheduleReconnect()
+      } else if (!(error instanceof ConnectionSupersededError)) {
+        this.setStatus('disconnected')
+      }
+    }
+  }
+
+  private isActiveGeneration(id: number): boolean {
+    return this.activeGeneration?.id === id
+  }
+
+  private isRecoveryOrigin(origin: ConnectionOrigin): origin is ReconnectReason {
+    return origin === 'foreground' || origin === 'online'
+  }
+
+  private clearGenerationConnectTimer(generation: ConnectionGeneration): void {
+    if (generation.connectTimer) {
+      clearTimeout(generation.connectTimer)
+      generation.connectTimer = null
+    }
   }
 
   // ─── RPC 调用 ──────────────────────────────────────────────────────
@@ -298,7 +475,7 @@ export class WsTransport {
 
   // ─── 消息分发 ──────────────────────────────────────────────────────
 
-  private handleMessage(raw: string): void {
+  private handleMessage(raw: string, generationId: number): void {
     this.logger.trace('WS recv', { len: raw.length })
     let msg: Record<string, unknown>
     try {
@@ -309,7 +486,7 @@ export class WsTransport {
     }
     const type = msg.type as string
     if (type === 'pong') {
-      this.clearPongTimeout()
+      this.clearPongTimeout(generationId)
       return
     }
     if (type === 'global-event') {
@@ -372,26 +549,29 @@ export class WsTransport {
     if (this.reconnectTimer) return
     this.setStatus('reconnecting')
     this.reconnectAttempt++
+    const token = ++this.reconnectTimerToken
     const base = Math.min(
       this.reconnectCfg.baseDelayMs * 2 ** (this.reconnectAttempt - 1),
       this.reconnectCfg.maxDelayMs,
     )
     // 加 ±20% jitter 避免 thundering herd
     const delay = base * (0.8 + Math.random() * 0.4)
-    this.logger.info('Scheduling reconnect', { attempt: this.reconnectAttempt, delayMs: delay })
+    this.logger.info('Scheduling reconnect', {
+      attempt: this.reconnectAttempt,
+      delayMs: delay,
+      token,
+    })
     this.reconnectTimer = setTimeout(() => {
+      if (token !== this.reconnectTimerToken) return
       this.reconnectTimer = null
-      this.connect().catch((err: Error) => {
+      this.followSuperseded(this.startGenerationSafely('retry')).catch((err: Error) => {
         this.logger.warn('Reconnect failed', { error: err.message })
-        // 重连失败后继续调度下一次重连
-        if (this.reconnectCfg.enabled) {
-          this.scheduleReconnect()
-        }
       })
     }, delay)
   }
 
   private clearReconnect(): void {
+    this.reconnectTimerToken++
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
@@ -399,63 +579,67 @@ export class WsTransport {
     this.reconnectAttempt = 0
   }
 
-  private startHeartbeat(): void {
-    if (this.heartbeatTimer) return
+  private startHeartbeat(generationId: number): void {
+    this.stopHeartbeat()
     this.heartbeatTimer = setInterval(() => {
-      if (this._status !== 'connected' || !this.ws) return
-      this.ws.send(JSON.stringify({ type: 'ping' }))
-      // 启动 pong 超时计时器
-      this.startPongTimeout()
+      const generation = this.activeGeneration
+      if (
+        generation?.id !== generationId ||
+        generation.phase !== 'connected' ||
+        generation.ws.readyState !== WebSocket.OPEN
+      ) {
+        return
+      }
+      try {
+        generation.ws.send(JSON.stringify({ type: 'ping' }))
+        this.startPongTimeout(generationId)
+      } catch (error) {
+        this.terminateGeneration(
+          generationId,
+          error instanceof Error ? error : new SdkError(String(error), 0, 'NetworkError'),
+          { retry: true, closeCode: 4002, closeReason: 'Heartbeat send failed' },
+        )
+      }
     }, this.heartbeatMs)
   }
 
-  private stopHeartbeat(): void {
+  private stopHeartbeat(generationId?: number): void {
+    if (generationId !== undefined && !this.isActiveGeneration(generationId)) return
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer)
       this.heartbeatTimer = null
     }
-    this.clearPongTimeout()
+    this.clearPongTimeout(generationId)
   }
 
   /**
    * 启动 pong 超时计时器。
    * 如果在 pongTimeoutMs 内没有收到 pong，主动关闭连接并触发重连。
    */
-  private startPongTimeout(): void {
+  private startPongTimeout(generationId: number): void {
     this.clearPongTimeout()
     if (this.pongTimeoutMs <= 0) return
 
     this.pongTimeoutTimer = setTimeout(() => {
       this.pongTimeoutTimer = null
-      if (this._status !== 'connected' || !this.ws) return
+      const generation = this.activeGeneration
+      if (generation?.id !== generationId || generation.phase !== 'connected') return
 
       this.logger.warn('Pong timeout, closing connection', {
+        attemptId: generationId,
         pongTimeoutMs: this.pongTimeoutMs,
       })
-
-      // 主动关闭连接，触发 onclose → scheduleReconnect
-      const ws = this.ws
-      this.ws = null
-      ws.onclose = null
-      ws.onerror = null
-      ws.onmessage = null
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-        ws.close(1006, 'Pong timeout')
-      }
-
-      // 手动触发断连逻辑（因为 onclose 被置空了）
-      this.stopHeartbeat()
-      this.rpc.rejectAllInflight(new SdkError('Pong timeout', 0, 'NetworkError'))
-      if (this.reconnectCfg.enabled) {
-        this.scheduleReconnect()
-      } else {
-        this.setStatus('disconnected')
-      }
+      this.terminateGeneration(generationId, new SdkError('Pong timeout', 0, 'NetworkError'), {
+        retry: true,
+        closeCode: 4002,
+        closeReason: 'Pong timeout',
+      })
     }, this.pongTimeoutMs)
   }
 
   /** 清除 pong 超时计时器。收到 pong 时调用。 */
-  private clearPongTimeout(): void {
+  private clearPongTimeout(generationId?: number): void {
+    if (generationId !== undefined && !this.isActiveGeneration(generationId)) return
     if (this.pongTimeoutTimer) {
       clearTimeout(this.pongTimeoutTimer)
       this.pongTimeoutTimer = null
