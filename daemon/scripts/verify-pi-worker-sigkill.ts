@@ -21,7 +21,7 @@
  *
  * 环境变量：
  *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
- *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode` 或 `mimocode`
+ *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode`、`mimocode`、`goose` 或 `qwencode`
  *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL 或 OPENAI_API_KEY/BASE_URL/MODEL
  *
  * Host（NoopScope）兼容：
@@ -48,13 +48,13 @@ assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
 assert(
-  runtimeType === 'pi' || runtimeType === 'kimicode' || runtimeType === 'opencode' || runtimeType === 'goose',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, or goose',
   runtimeType === 'pi' ||
     runtimeType === 'kimicode' ||
     runtimeType === 'opencode' ||
-    runtimeType === 'mimocode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, or mimocode',
+    runtimeType === 'mimocode' ||
+    runtimeType === 'goose' ||
+    runtimeType === 'qwencode',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, or qwencode',
 )
 
 // 从 .env.acceptance 加载（如果还没加载）
@@ -83,6 +83,56 @@ if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKE
   process.env.ANTHROPIC_BASE_URL =
     process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
   process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+}
+
+let qwenLoopbackServer: ReturnType<typeof createServer> | undefined
+let qwenLoopbackRuntimeDir: string | undefined
+if (runtimeType === 'qwencode') {
+  qwenLoopbackRuntimeDir = mkdtempSync(join(tmpdir(), 'qwencode-sigkill-runtime-'))
+  process.env.QWEN_RUNTIME_DIR = qwenLoopbackRuntimeDir
+  qwenLoopbackServer = createServer(async (request, response) => {
+    for await (const _chunk of request) {
+      // Drain the request before responding.
+    }
+    if (request.method !== 'POST' || !request.url?.includes('/chat/completions')) {
+      response.writeHead(404)
+      response.end('not found')
+      return
+    }
+    const created = Math.floor(Date.now() / 1000)
+    response.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache',
+    })
+    response.write(
+      `data: ${JSON.stringify({
+        id: `chatcmpl-${randomUUID()}`,
+        object: 'chat.completion.chunk',
+        created,
+        model: 'qwen-sigkill-loopback',
+        choices: [{ index: 0, delta: { role: 'assistant', content: 'OK' }, finish_reason: null }],
+      })}\n\n`,
+    )
+    response.write(
+      `data: ${JSON.stringify({
+        id: `chatcmpl-${randomUUID()}`,
+        object: 'chat.completion.chunk',
+        created,
+        model: 'qwen-sigkill-loopback',
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 },
+      })}\n\n`,
+    )
+    response.end('data: [DONE]\n\n')
+  })
+  await new Promise<void>((resolve) => qwenLoopbackServer!.listen(0, '127.0.0.1', resolve))
+  const qwenLoopbackPort = (qwenLoopbackServer.address() as AddressInfo).port
+  process.env.OPENAI_API_KEY = 'qwen-sigkill-loopback-key'
+  process.env.OPENAI_BASE_URL = `http://127.0.0.1:${qwenLoopbackPort}/v1`
+  process.env.OPENAI_MODEL = 'qwen-sigkill-loopback[128k]'
+  delete process.env.ANTHROPIC_AUTH_TOKEN
+  delete process.env.ANTHROPIC_BASE_URL
+  delete process.env.ANTHROPIC_MODEL
 }
 
 const providerEnv = Object.fromEntries(
@@ -318,6 +368,10 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms))
 }
 
+function verifierSessionId(prefix: string): string {
+  return runtimeType === 'qwencode' ? randomUUID() : `${prefix}-${randomUUID()}`
+}
+
 /** 创建一个场景的 per-session scope（cgroup-ready 时建真 cgroup，否则 NoopScope） */
 async function setupScope(sessionId: string): Promise<{
   scope: import('../src/resources/interface').RuntimeResourceScope
@@ -358,7 +412,7 @@ async function assertWorkerCleanedUp(
 // ─── 场景 1: start 阶段 SIGKILL ──────────────────────────────────────────
 
 async function scenarioStartSigkill(): Promise<void> {
-  const sessionId = `sigkill-start-${randomUUID()}`
+  const sessionId = verifierSessionId('sigkill-start')
   const taskId = `sigkill-start-task-${process.pid}`
   const workdir = join(tempRoot, 'start', sessionId)
   mkdirSync(workdir, { recursive: true })
@@ -436,7 +490,7 @@ async function scenarioStartSigkill(): Promise<void> {
 // ─── 场景 2: running 阶段 SIGKILL（原有） ────────────────────────────────
 
 async function scenarioRunningSigkill(): Promise<void> {
-  const sessionId = `sigkill-run-${randomUUID()}`
+  const sessionId = verifierSessionId('sigkill-run')
   const taskId = `sigkill-run-task-${process.pid}`
   const workdir = join(tempRoot, 'run', sessionId)
   mkdirSync(workdir, { recursive: true })
@@ -509,11 +563,10 @@ async function scenarioRunningSigkill(): Promise<void> {
     )
     process.kill(targetPid, 'SIGKILL')
 
-    // Worker persist 的 dead terminal 会被 projector 先消费并移除 registry entry。
-    // 这条路径不会再经过 supervisor 的 onUnexpectedExit callback，因此以 durable
-    // terminal fact（而非 deadSessions side-channel）作为 server-SIGKILL 的事实证据。
+    // 杀 serve 时，仍存活的 Worker 写 dead terminal 并由 projector 移除 registry entry。
+    // 杀 Worker 根时，supervisor 直接 fail session；Worker 已死，不能要求它再落 terminal。
     await waitForSessionDead(sessionId, 30_000)
-    console.log('  ✓ dead terminal projected and session removed')
+    console.log(`  ✓ session removed after ${hasManagedServe ? 'dead terminal' : 'worker exit'}`)
 
     // commit durability：新 readonly reader 读已提交消息
     const reader = new SessionMessageReader(sessionId, messageStorePath)
@@ -530,7 +583,7 @@ async function scenarioRunningSigkill(): Promise<void> {
     reader.close()
     assert(maxSeq > 0, 'no durable messages after SIGKILL')
     assert(normalizedTypes.includes('user_prompt'), 'user_prompt not durable after SIGKILL')
-    assert(terminal, 'server SIGKILL did not persist a dead session terminal')
+    if (hasManagedServe) assert(terminal, 'server SIGKILL did not persist a dead session terminal')
     console.log(`  ✓ commit durability verified (maxSeq=${maxSeq})`)
 
     // 清理断言
@@ -547,7 +600,7 @@ async function scenarioRunningSigkill(): Promise<void> {
 // ─── 场景 3: closing 阶段 SIGKILL ────────────────────────────────────────
 
 async function scenarioClosingSigkill(): Promise<void> {
-  const sessionId = `sigkill-close-${randomUUID()}`
+  const sessionId = verifierSessionId('sigkill-close')
   const taskId = `sigkill-close-task-${process.pid}`
   const workdir = join(tempRoot, 'close', sessionId)
   mkdirSync(workdir, { recursive: true })
@@ -683,6 +736,10 @@ try {
   await runScenario('closing-sigkill', scenarioClosingSigkill)
 } finally {
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
+  if (qwenLoopbackServer) {
+    await new Promise<void>((resolve) => qwenLoopbackServer!.close(() => resolve()))
+  }
+  if (qwenLoopbackRuntimeDir) rmSync(qwenLoopbackRuntimeDir, { recursive: true, force: true })
   rmSync(tempRoot, { recursive: true, force: true })
 }
 

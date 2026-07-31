@@ -31,6 +31,7 @@ describe('Pi Worker verification scripts', () => {
 
       expect(source, script).toContain('RUNTIME_WORKER_VERIFY_RUNTIME')
       expect(source, script).toContain("runtimeType === 'mimocode'")
+      expect(source, script).toContain("runtimeType === 'qwencode'")
     }
   })
 
@@ -99,5 +100,21 @@ describe('Pi Worker verification scripts', () => {
     expect(source).toContain("reason === 'not_found'")
     expect(source).not.toContain('registry.entries()')
     expect(source).toContain('activeWorkerSessionIds')
+  })
+
+  it('provides Qwen managed runtime and SIGKILL verification commands', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-sigkill.ts`, 'utf8')
+
+    expect(pkg.scripts['verify:qwencode-worker-runtime']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=qwencode',
+    )
+    expect(pkg.scripts['verify:qwencode-worker-sigkill']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=qwencode',
+    )
+    expect(source).toContain("runtimeType === 'qwencode' ? randomUUID()")
+    expect(source).toContain('if (hasManagedServe) assert(terminal')
   })
 })
