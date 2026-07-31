@@ -83,6 +83,38 @@ describe('pull request adapter registry', () => {
     })
   })
 
+  it('preserves an unrecognized GitHub merge state in the invalid output diagnostic', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => '/usr/bin/gh',
+      command: async (_binary, args) =>
+        args[1] === 'view'
+          ? {
+              ...success,
+              stdout: JSON.stringify({
+                title: 'Future GitHub state',
+                state: 'OPEN',
+                author: { login: 'code1' },
+                isDraft: false,
+                headRefName: 'feature',
+                headRefOid: 'abc1234',
+                baseRefName: 'main',
+                updatedAt: '2026-07-31T00:00:00Z',
+                reviewDecision: '',
+                mergeable: 'MERGEABLE',
+                mergeStateStatus: 'FUTURE_STATUS',
+                statusCheckRollup: [],
+              }),
+            }
+          : { ...success, stdout: JSON.stringify({ behind_by: 0 }) },
+    })
+
+    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    await expect(resolved?.adapter.view(resolved.ref)).rejects.toMatchObject({
+      reason: 'invalid_output',
+      message: expect.stringContaining('FUTURE_STATUS'),
+    })
+  })
+
   it('keeps GitHub BEHIND actionable when the optional compare request fails', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => '/usr/bin/gh',
@@ -230,6 +262,41 @@ describe('pull request adapter registry', () => {
       mergeable: false,
       merge_state: 'blocked',
       merge_conditions: [{ level: 'blocking', text: '尚未获得必要审批', action: 'handle' }],
+    })
+  })
+
+  it('preserves an unrecognized GitLab merge state in the warning condition', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => '/usr/bin/glab',
+      command: async () => ({
+        ...success,
+        stdout: JSON.stringify({
+          title: 'Future GitLab state',
+          state: 'opened',
+          author: { username: 'code1' },
+          draft: false,
+          source_branch: 'feature',
+          sha: 'abc1234',
+          target_branch: 'main',
+          updated_at: '2026-07-31T00:00:00Z',
+          detailed_merge_status: 'future_platform_state',
+          has_conflicts: false,
+          diverged_commits_count: 0,
+          pipeline: null,
+        }),
+      }),
+    })
+
+    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+      mergeable: false,
+      merge_state: 'unknown',
+      merge_conditions: [
+        {
+          level: 'warning',
+          text: '平台返回未识别的合并状态：future_platform_state',
+        },
+      ],
     })
   })
 

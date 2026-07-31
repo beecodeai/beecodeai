@@ -1,0 +1,119 @@
+import { CheckCircle2, CircleAlert, CircleX, Clock3, Loader2 } from 'lucide-react'
+import type { PullRequestMergeCondition, PullRequestSnapshot } from '@/lib/schemas/pull-request'
+import { openLink } from '@/utils/open-link'
+
+export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
+  const terminal = snapshot.state === 'merged' || snapshot.state === 'closed'
+  return (
+    <div className="min-w-0 space-y-4 text-sm">
+      <section className="space-y-2">
+        <div className="flex items-center gap-2">
+          <StateBadge snapshot={snapshot} />
+          {snapshot.is_draft && <span className="text-xs text-muted-foreground">Draft</span>}
+        </div>
+        <h2 className="break-words text-lg font-semibold leading-snug">{snapshot.title}</h2>
+        <BranchSummary snapshot={snapshot} />
+        <p className="text-xs text-muted-foreground">
+          {snapshot.author ? `@${snapshot.author} · ` : ''}
+          {new Date(snapshot.updated_at).toLocaleString()}
+        </p>
+      </section>
+
+      {!terminal && (
+        <section className="space-y-3 border-t pt-4">
+          <div className="flex items-center gap-2 font-medium">
+            <MergeStateIcon state={snapshot.merge_state} />
+            <span>{mergeStateText(snapshot.merge_state)}</span>
+          </div>
+          {snapshot.merge_conditions.length > 0 && (
+            <ul className="space-y-2">
+              {snapshot.merge_conditions.map((condition) => (
+                <ConditionRow
+                  key={`${condition.level}:${condition.text}:${condition.url ?? ''}:${condition.action ?? ''}`}
+                  condition={condition}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function StateBadge({ snapshot }: { snapshot: PullRequestSnapshot }) {
+  if (snapshot.state === 'merged')
+    return <span className="font-medium text-violet-600">已合并</span>
+  if (snapshot.state === 'closed')
+    return <span className="font-medium text-muted-foreground">已关闭</span>
+  return <span className="font-medium text-emerald-600">进行中</span>
+}
+
+function BranchSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
+  return (
+    <div role="group" className="flex min-w-0 items-baseline gap-1.5 text-sm" aria-label="分支信息">
+      <span className="shrink-0 font-semibold">{snapshot.base.label}</span>
+      <span className="shrink-0 text-muted-foreground">←</span>
+      <span className="min-w-0 truncate text-muted-foreground" title={snapshot.head.label}>
+        {snapshot.head.label}
+      </span>
+      <span className="shrink-0 text-muted-foreground">·</span>
+      <span className="shrink-0 font-mono text-xs text-muted-foreground" title={snapshot.head.sha}>
+        {snapshot.head.sha.slice(0, 7)}
+      </span>
+    </div>
+  )
+}
+
+function ConditionRow({ condition }: { condition: PullRequestMergeCondition }) {
+  const content = (
+    <>
+      <ConditionIcon level={condition.level} />
+      <span className="min-w-0 break-words">{condition.text}</span>
+    </>
+  )
+  return (
+    <li>
+      {condition.url ? (
+        <a
+          href={condition.url}
+          onClick={(event) => {
+            event.preventDefault()
+            void openLink(condition.url as string)
+          }}
+          className="flex items-start gap-2 text-foreground hover:text-primary"
+        >
+          {content}
+        </a>
+      ) : (
+        <div className="flex items-start gap-2">{content}</div>
+      )}
+    </li>
+  )
+}
+
+function mergeStateText(state: PullRequestSnapshot['merge_state']): string {
+  if (state === 'mergeable') return '可以合并'
+  if (state === 'checking') return '正在检查是否可合并'
+  if (state === 'blocked') return '暂不可合并'
+  if (state === 'conflict') return '存在合并冲突'
+  if (state === 'terminal') return '已结束'
+  return '状态未知'
+}
+
+function MergeStateIcon({ state }: { state: PullRequestSnapshot['merge_state'] }) {
+  if (state === 'mergeable') return <CheckCircle2 className="size-4 text-emerald-600" />
+  if (state === 'checking') return <Loader2 className="size-4 animate-spin text-muted-foreground" />
+  if (state === 'blocked' || state === 'conflict')
+    return <CircleAlert className="size-4 text-amber-600" />
+  return <CircleX className="size-4 text-muted-foreground" />
+}
+
+function ConditionIcon({ level }: { level: PullRequestMergeCondition['level'] }) {
+  if (level === 'success')
+    return <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+  if (level === 'pending')
+    return <Clock3 className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+  if (level === 'warning') return <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+  return <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" />
+}
