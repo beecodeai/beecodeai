@@ -179,8 +179,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           size: file.size,
           loaded: 0,
         }))
-        const baseAttachments = attachmentsRef.current
-        const completedAttachments: TaskDraftAttachment[] = []
         const failedNames: string[] = []
 
         setUploadingAttachments(pendingAttachments)
@@ -215,13 +213,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 }),
                 previewData,
               ])
-              completedAttachments.push({
+              const completedAttachment: TaskDraftAttachment = {
                 path: result.path,
                 name: file.name,
                 previewData: resolvedPreviewData,
                 type: pendingAttachment.type,
-              })
-              onAttachmentsChange([...baseAttachments, ...completedAttachments])
+              }
+              const nextAttachments = [...attachmentsRef.current, completedAttachment]
+              attachmentsRef.current = nextAttachments
+              onAttachmentsChange(nextAttachments)
               setUploadingAttachments((current) =>
                 current.filter((attachment) => attachment.id !== pendingAttachment.id),
               )
