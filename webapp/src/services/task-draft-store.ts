@@ -19,6 +19,8 @@ export interface TaskDraftAttachment {
   previewData: string
   /** 附件类型：图片或普通文件 */
   type: 'image' | 'file'
+  /** 服务端确认的字节数；旧草稿可能没有此字段。 */
+  size?: number
 }
 
 export interface TaskDraftData {

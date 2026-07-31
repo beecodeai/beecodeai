@@ -157,4 +157,45 @@ export class HttpClient {
       throw new SdkError(err instanceof Error ? err.message : String(err), 0, 'NetworkError')
     }
   }
+
+  async postFormWithProgress<T = unknown>(
+    method: string,
+    formData: FormData,
+    onProgress: (loaded: number, total: number) => void,
+  ): Promise<T> {
+    const url = `${this.#baseUrl}/api/${method}`
+    const requestId = generateRequestId()
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', url)
+      xhr.timeout = 600_000
+      xhr.setRequestHeader('X-Request-Id', requestId)
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress(event.loaded, event.total)
+      }
+      xhr.onerror = () => reject(new SdkError('Upload network error', 0, 'NetworkError'))
+      xhr.ontimeout = () => reject(new SdkError(`Upload timeout: ${url}`, 408, 'Timeout'))
+      xhr.onload = () => {
+        let body: unknown
+        try {
+          body = xhr.responseText ? JSON.parse(xhr.responseText) : undefined
+        } catch {
+          body = xhr.responseText
+        }
+        if (xhr.status < 200 || xhr.status >= 300) {
+          const error = body as { code?: string; message?: string }
+          reject(
+            new SdkError(
+              error.message ?? `HTTP ${xhr.status}`,
+              xhr.status,
+              error.code ?? 'HttpError',
+            ),
+          )
+          return
+        }
+        resolve(body as T)
+      }
+      xhr.send(formData)
+    })
+  }
 }

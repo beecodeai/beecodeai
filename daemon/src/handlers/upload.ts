@@ -11,11 +11,37 @@
  * 存储路径: ~/.beecodeai/uploads/{yyyymmdd}/{uuidv7}.{ext}
  */
 
-import { mkdir, writeFile } from 'node:fs/promises'
+import { createWriteStream } from 'node:fs'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, join } from 'node:path'
+import Busboy from 'busboy'
 import type { Context as HonoContext } from 'hono'
 import { v7 as uuidv7 } from 'uuid'
-import { getBeecodeaiDir } from '../env-config'
+import { getBeecodeaiDir, getUploadMaxBytes } from '../env-config'
+
+const MEBIBYTE = 1024 * 1024
+const MAX_MULTIPART_OVERHEAD_BYTES = 64 * 1024
+
+function maxSizeMessage(maxBytes: number): string {
+  return `附件超过 ${Math.ceil(maxBytes / MEBIBYTE)} MiB 上限；请减小文件或设置 BEECODEAI_UPLOAD_MAX_BYTES 后重试`
+}
+
+function writeNodeJson(
+  res: ServerResponse,
+  status: number,
+  body: Record<string, unknown>,
+  requestId: string,
+): void {
+  if (res.destroyed || res.headersSent || res.writableEnded) return
+  res.writeHead(status, {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'X-Request-Id',
+    'Content-Type': 'application/json',
+    'X-Request-Id': requestId,
+  })
+  res.end(JSON.stringify(body))
+}
 
 /** 获取今天的日期目录名 (yyyymmdd) */
 function getTodayDir(): string {
@@ -104,4 +130,162 @@ export async function handleUpload(c: HonoContext): Promise<Response> {
     console.error(`[upload] error: ${message}`)
     return Response.json({ code: 'InternalError', message }, { status: 500 })
   }
+}
+
+/**
+ * Node HTTP 专用的 multipart 流式上传。
+ *
+ * `http-bridge` 的普通 RPC 路径会聚合 request body（上限 10 MiB）；上传必须在
+ * 聚合前处理，避免大文件在内存中出现完整副本。文件先写入临时路径，只有 parser
+ * 完整结束且写入成功后才原子 rename 到可引用路径。
+ */
+export async function handleStreamUpload(
+  req: IncomingMessage,
+  res: ServerResponse,
+  requestId: string,
+): Promise<void> {
+  const maxBytes = getUploadMaxBytes()
+  const declaredLength = Number(req.headers['content-length'])
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes + MAX_MULTIPART_OVERHEAD_BYTES) {
+    req.resume()
+    writeNodeJson(
+      res,
+      413,
+      { code: 'PayloadTooLarge', message: maxSizeMessage(maxBytes), max_bytes: maxBytes },
+      requestId,
+    )
+    return
+  }
+
+  const contentType = req.headers['content-type']
+  if (!contentType?.toLowerCase().startsWith('multipart/form-data')) {
+    req.resume()
+    writeNodeJson(
+      res,
+      400,
+      { code: 'InvalidParams', message: 'Content-Type 必须为 multipart/form-data' },
+      requestId,
+    )
+    return
+  }
+
+  const todayDir = getTodayDir()
+  const uploadDir = join(getBeecodeaiDir(), 'uploads', todayDir)
+  await mkdir(uploadDir, { recursive: true })
+
+  let fileSeen = false
+  let tooLarge = false
+  let tempPath: string | undefined
+  let finalPath: string | undefined
+  let relativePath: string | undefined
+  let bytesWritten = 0
+  let writeFinished: Promise<void> | undefined
+  let output: ReturnType<typeof createWriteStream> | undefined
+
+  const cleanup = async () => {
+    if (tempPath) await rm(tempPath, { force: true }).catch(() => undefined)
+  }
+
+  await new Promise<void>((resolve) => {
+    let settled = false
+    const finish = async (status: number, body: Record<string, unknown>) => {
+      if (settled) return
+      settled = true
+      if (status !== 200) await cleanup()
+      writeNodeJson(res, status, body, requestId)
+      resolve()
+    }
+
+    const fail = async (error: unknown) => {
+      if (settled) return
+      const message = error instanceof Error ? error.message : 'Upload failed'
+      console.error(`[upload] failed rid=${requestId}: ${message}`)
+      await finish(500, { code: 'InternalError', message: '附件上传失败，请重试' })
+    }
+
+    let parser: Busboy.Busboy
+    try {
+      parser = Busboy({
+        headers: req.headers,
+        limits: { files: 1, fileSize: maxBytes, fields: 1, fieldSize: 64 * 1024 },
+      })
+    } catch {
+      void finish(400, { code: 'InvalidParams', message: '无效的 multipart 请求' })
+      return
+    }
+
+    parser.on('file', (fieldname, file, info) => {
+      if (fieldname !== 'file' || fileSeen) {
+        file.resume()
+        return
+      }
+      fileSeen = true
+      const ext = getExtFromName(info.filename)
+      const finalExt = ext !== 'bin' ? ext : getExtFromMime(info.mimeType)
+      const filename = `${uuidv7()}.${finalExt}`
+      relativePath = `${todayDir}/${filename}`
+      finalPath = join(uploadDir, filename)
+      tempPath = `${finalPath}.uploading`
+
+      const fileOutput = createWriteStream(tempPath, { flags: 'wx' })
+      output = fileOutput
+      fileOutput.on('error', (error) => void fail(error))
+      writeFinished = new Promise<void>((resolveWrite, rejectWrite) => {
+        fileOutput.once('finish', resolveWrite)
+        fileOutput.once('error', rejectWrite)
+      })
+      file.on('data', (chunk: Buffer) => {
+        bytesWritten += chunk.length
+      })
+      file.on('limit', () => {
+        tooLarge = true
+      })
+      file.on('error', (error) => void fail(error))
+      file.pipe(fileOutput)
+    })
+    parser.on('filesLimit', () => {
+      void finish(400, { code: 'InvalidParams', message: '只能上传一个文件' })
+    })
+    parser.on('fieldsLimit', () => {
+      void finish(400, { code: 'InvalidParams', message: '上传表单字段过多' })
+    })
+    parser.on('error', (error) => void fail(error))
+    parser.on('close', async () => {
+      if (settled) return
+      if (!fileSeen) {
+        await finish(400, { code: 'InvalidParams', message: '缺少 file 参数' })
+        return
+      }
+      if (tooLarge) {
+        await finish(413, {
+          code: 'PayloadTooLarge',
+          message: maxSizeMessage(maxBytes),
+          max_bytes: maxBytes,
+        })
+        return
+      }
+      if (!tempPath || !finalPath || !relativePath) {
+        await finish(500, { code: 'InternalError', message: '附件上传状态异常' })
+        return
+      }
+      try {
+        await writeFinished
+        await rename(tempPath, finalPath)
+        tempPath = undefined
+        console.log(`[upload] saved: ${relativePath} (${bytesWritten} bytes)`)
+        await finish(200, { path: relativePath, size: bytesWritten, max_bytes: maxBytes })
+      } catch (error) {
+        await fail(error)
+      }
+    })
+    req.on('aborted', () => {
+      // Settle first: destroy() synchronously emits parser/write-stream errors.
+      // Those errors are expected after a client abort and must not become 500s.
+      void finish(499, { code: 'ClientClosedRequest', message: '客户端中断上传' })
+      req.unpipe(parser)
+      parser.destroy()
+      output?.destroy()
+    })
+    req.pipe(parser)
+  })
 }

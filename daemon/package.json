@@ -77,6 +77,7 @@
     "@qwen-code/sdk": "^0.1.7",
     "@tencent-ai/agent-sdk": "^0.3.206",
     "better-sqlite3": "^12.9.0",
+    "busboy": "^1.6.0",
     "codex-app-server-client": "^0.1.5",
     "commander": "^15.0.0",
     "drizzle-orm": "^0.45.2",
@@ -94,6 +95,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.4.16",
     "@types/better-sqlite3": "^7.6.13",
+    "@types/busboy": "^1.5.4",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^22.15.0",
     "@types/rrule": "^2.1.7",

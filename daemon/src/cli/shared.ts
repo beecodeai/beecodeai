@@ -205,7 +205,24 @@ export function withErrorHandling<T extends (...args: never[]) => Promise<void>>
     try {
       await action(...args)
     } catch (err) {
-      console.error('错误:', err instanceof Error ? err.message : err)
+      if (getGlobalOpts().json) {
+        const detail = err as {
+          message?: string
+          code?: string
+          status?: number
+          max_bytes?: number
+        }
+        console.error(
+          JSON.stringify({
+            code: detail.code ?? 'InternalError',
+            message: detail.message ?? String(err),
+            status: detail.status,
+            max_bytes: detail.max_bytes,
+          }),
+        )
+      } else {
+        console.error('错误:', err instanceof Error ? err.message : err)
+      }
       process.exit(1)
     }
   }
