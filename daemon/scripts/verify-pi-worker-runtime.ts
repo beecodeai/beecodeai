@@ -46,8 +46,9 @@ assert(
     runtimeType === 'kimicode' ||
     runtimeType === 'opencode' ||
     runtimeType === 'mimocode' ||
-    runtimeType === 'goose',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, or goose',
+    runtimeType === 'goose' ||
+    runtimeType === 'qwencode',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, or qwencode',
 )
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
 const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'

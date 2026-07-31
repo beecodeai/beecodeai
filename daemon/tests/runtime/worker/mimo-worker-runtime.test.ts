@@ -86,4 +86,45 @@ describe('createRuntimeWorkerSession MiMo routing', () => {
     )
     expect(worker.handle.runtimeSessionId).toBe('mimo-native')
   })
+
+  it('sends Qwen provider and resume state through /start', async () => {
+    mocks.request.mockResolvedValueOnce({ status: 'started', runtimeSessionId: 'qwen-native' })
+
+    const worker = await createRuntimeWorkerSession({
+      registry: {
+        failWorkerSession: vi.fn(),
+        projectWorkerMessages: vi.fn(),
+      } as never,
+      scope: {
+        sessionId: 'daemon-session',
+        attachPid: vi.fn(),
+        waitUntilEmpty: vi.fn(),
+        kill: vi.fn(),
+        close: vi.fn(),
+      },
+      sessionId: 'daemon-session',
+      taskId: 'task-a',
+      agentId: 'agent-a',
+      workdir: '/workspace/a',
+      context: undefined,
+      providerEnv: {
+        OPENAI_API_KEY: 'key-a',
+        OPENAI_BASE_URL: 'https://provider-a.example/v1',
+        OPENAI_MODEL: 'model-a',
+      },
+      runtimeSessionId: 'qwen-old',
+      runtimeType: 'qwencode' as never,
+    })
+
+    expect(mocks.request).toHaveBeenCalledWith(
+      '/start',
+      expect.objectContaining({
+        runtimeType: 'qwencode',
+        runtimeSessionId: 'qwen-old',
+        providerEnv: expect.objectContaining({ OPENAI_API_KEY: 'key-a' }),
+      }),
+      expect.any(AbortSignal),
+    )
+    expect(worker.handle.runtimeSessionId).toBe('qwen-native')
+  })
 })

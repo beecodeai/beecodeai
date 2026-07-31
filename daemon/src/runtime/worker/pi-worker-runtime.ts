@@ -42,7 +42,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   providerEnv: Record<string, string>
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
-  runtimeType?: 'pi' | 'kimicode' | 'opencode' | 'mimocode' | 'goose'
+  runtimeType?: 'pi' | 'kimicode' | 'opencode' | 'mimocode' | 'goose' | 'qwencode'
 }
 
 export async function createRuntimeWorkerSession(
@@ -64,7 +64,9 @@ export async function createRuntimeWorkerSession(
         ? createKimiStartConfig(options, messageStorePath)
         : runtimeType === 'goose'
           ? createGooseStartConfig(options, messageStorePath)
-          : createOpenCodeFamilyStartConfig(options, messageStorePath)
+          : runtimeType === 'qwencode'
+            ? createQwenStartConfig(options, messageStorePath)
+            : createOpenCodeFamilyStartConfig(options, messageStorePath)
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
@@ -218,6 +220,24 @@ function createGooseStartConfig(
 ): WorkerStartConfig {
   return {
     runtimeType: 'goose',
+    sessionId: options.sessionId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    workdir: options.workdir,
+    messageStorePath,
+    runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    providerEnv: options.providerEnv,
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
+  }
+}
+
+function createQwenStartConfig(
+  options: CreateRuntimeWorkerSessionOptions,
+  messageStorePath: string,
+): WorkerStartConfig {
+  return {
+    runtimeType: 'qwencode',
     sessionId: options.sessionId,
     taskId: options.taskId,
     agentId: options.agentId,

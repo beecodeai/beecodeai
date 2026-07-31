@@ -67,12 +67,18 @@ describe('InputInbox', () => {
   it('close() 后 push 返回 false', async () => {
     const inbox = new InputInbox<number>()
     inbox.close()
-    await inbox.push(99)
+    await expect(inbox.push(99)).resolves.toBe(false)
 
     const items: number[] = []
     for await (const v of inbox) items.push(v)
 
     expect(items).toEqual([])
+  })
+
+  it('push 成功入队时返回 true', async () => {
+    const inbox = new InputInbox<number>()
+
+    await expect(inbox.push(99)).resolves.toBe(true)
   })
 
   it('isClosed 反映关闭状态', () => {

@@ -58,7 +58,7 @@ import { getRuntimeManager } from './runtime/manager'
 import { getMimoVersion } from './runtime/mimo/version'
 import { getOpenCodeVersion } from './runtime/opencode/version'
 import { getPiVersion } from './runtime/pi/config'
-import { QwenCodeRuntime } from './runtime/qwencode/QwenCodeRuntime'
+import { getQwenVersion } from './runtime/qwencode/version'
 import { setRuntimeWorkerDaemonBaseUrl } from './runtime/worker/pi-worker-runtime'
 import { renderGuardWrappers, WRAPPERS_DIR } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
@@ -194,10 +194,10 @@ export class AgentServer {
       console.warn('[server] Failed to register managed MiMo Code runtime metadata:', e)
     }
     try {
-      getRuntimeManager().register(new QwenCodeRuntime())
-      console.log('[server] Registered QwenCodeRuntime to RuntimeManager')
+      getRuntimeManager().registerManaged('qwencode', getQwenVersion)
+      console.log('[server] Registered managed Qwen Code runtime metadata')
     } catch (e) {
-      console.warn('[server] Failed to register QwenCodeRuntime:', e)
+      console.warn('[server] Failed to register managed Qwen Code runtime metadata:', e)
     }
     try {
       getRuntimeManager().registerManaged('kimicode', getKimiVersion)

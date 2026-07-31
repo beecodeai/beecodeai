@@ -41,9 +41,45 @@ describe('QwenCodeRuntimeSession', () => {
     const { query } = makeMockQuery()
     const session = new QwenCodeRuntimeSession({
       sessionId: 'ses-001',
+      runtimeSessionId: 'qwen-native-001',
       query: query as never,
     })
     expect(session.sessionId).toBe('ses-001')
+    expect(session.runtimeSessionId).toBe('qwen-native-001')
+  })
+
+  it('prompt 使用真实 Qwen session ID', async () => {
+    const { query } = makeMockQuery()
+    const push = vi.fn().mockResolvedValue(true)
+    const session = new QwenCodeRuntimeSession({
+      sessionId: 'ses-001',
+      runtimeSessionId: 'qwen-native-001',
+      query: query as never,
+      inbox: { push, close: vi.fn() } as never,
+    })
+
+    await session.prompt({ text: 'hello' })
+
+    expect(push).toHaveBeenCalledWith({
+      type: 'user',
+      session_id: 'qwen-native-001',
+      message: { role: 'user', content: 'hello' },
+      parent_tool_use_id: null,
+    })
+  })
+
+  it('prompt 在 inbox 关闭竞态中不误报 accepted', async () => {
+    const { query } = makeMockQuery()
+    const session = new QwenCodeRuntimeSession({
+      sessionId: 'ses-001',
+      query: query as never,
+      inbox: { push: vi.fn().mockResolvedValue(false), close: vi.fn() } as never,
+    })
+
+    await expect(session.prompt({ text: 'late' })).resolves.toEqual({
+      disposition: 'dropped',
+      reason: 'session-closing',
+    })
   })
 
   describe('messages', () => {
@@ -72,6 +108,24 @@ describe('QwenCodeRuntimeSession', () => {
       expect((results[0] as { type: string }).type).toBe('system')
       expect((results[1] as { type: string }).type).toBe('assistant')
       expect((results[2] as { type: string }).type).toBe('result')
+    })
+
+    it.each([
+      'thinking_tokens',
+      'task_started',
+      'task_notification',
+    ])('keeps system/%s in raw audit data but excludes it from normalized messages', async (subtype) => {
+      const message = { type: 'system', subtype, session_id: 's1' }
+      const { query } = makeMockQuery([message])
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 'ses-001',
+        query: query as never,
+      })
+
+      const outputs = []
+      for await (const output of session.messages()) outputs.push(output)
+
+      expect(outputs).toEqual([{ raw: message, normalized: [], rawContentType: 'sdk_message' }])
     })
 
     it('空消息流正常结束', async () => {
@@ -127,6 +181,33 @@ describe('QwenCodeRuntimeSession', () => {
 
       await session.close()
       expect(close).toHaveBeenCalled()
+    })
+
+    it('propagates Query close failures instead of reporting a false clean close', async () => {
+      const { query, close } = makeMockQuery()
+      close.mockRejectedValue(new Error('CLI did not close'))
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 'ses-001',
+        query: query as never,
+      })
+
+      await expect(session.close()).rejects.toThrow('CLI did not close')
+    })
+
+    it('concurrent close callers observe the same cleanup failure', async () => {
+      const { query, close } = makeMockQuery()
+      close.mockRejectedValue(new Error('CLI did not close'))
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 'ses-001',
+        query: query as never,
+      })
+
+      const first = session.close()
+      const second = session.close()
+
+      await expect(first).rejects.toThrow('CLI did not close')
+      await expect(second).rejects.toThrow('CLI did not close')
+      expect(close).toHaveBeenCalledOnce()
     })
   })
 

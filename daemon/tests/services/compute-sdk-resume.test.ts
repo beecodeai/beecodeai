@@ -99,4 +99,13 @@ describe('computeSdkResume', () => {
     expect(mockGetRuntime).not.toHaveBeenCalled()
     expect(mockCanResume).not.toHaveBeenCalled()
   })
+
+  it('Qwen trusts the persisted ID and defers real --resume validation to its Worker', async () => {
+    await expect(
+      computeSdkResume('11111111-1111-4111-8111-111111111111', '/work', 'qwencode', 'task-1'),
+    ).resolves.toBe(true)
+
+    expect(mockGetRuntime).not.toHaveBeenCalled()
+    expect(mockCanResume).not.toHaveBeenCalled()
+  })
 })

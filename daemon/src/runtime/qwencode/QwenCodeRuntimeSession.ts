@@ -19,6 +19,7 @@ import { InputInbox } from '../shared/input-inbox'
 /** QwenCodeRuntimeSession 初始化参数 */
 export interface QwenCodeSessionInit {
   sessionId: string
+  runtimeSessionId?: string
   query: Query
   inbox?: InputInbox<QwenSDKUserMessage>
 }
@@ -30,10 +31,11 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   private readonly inbox: InputInbox<QwenSDKUserMessage>
   private _closing = false
   private _dead = false
+  private closePromise: Promise<void> | undefined
 
   constructor(init: QwenCodeSessionInit) {
     this.sessionId = init.sessionId
-    this.runtimeSessionId = init.sessionId
+    this.runtimeSessionId = init.runtimeSessionId ?? init.sessionId
     this.query = init.query
     this.inbox = init.inbox ?? new InputInbox<QwenSDKUserMessage>()
   }
@@ -48,11 +50,16 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
       return { disposition: 'dropped', reason: 'session-closing' }
     }
 
-    await this.inbox.push({
+    const accepted = await this.inbox.push({
       type: 'user',
+      session_id: this.runtimeSessionId,
       message: { role: 'user', content: input.text },
       parent_tool_use_id: null,
-    } as unknown as QwenSDKUserMessage)
+    } as QwenSDKUserMessage)
+
+    if (!accepted) {
+      return { disposition: 'dropped', reason: 'session-closing' }
+    }
 
     return { disposition: 'started-turn' }
   }
@@ -98,15 +105,13 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
     }
   }
 
-  async close(): Promise<void> {
-    if (this._closing) return
-    this._closing = true
-    this.inbox.close()
-    try {
-      await this.query.close()
-    } catch {
-      // ignore
+  close(): Promise<void> {
+    if (!this.closePromise) {
+      this._closing = true
+      this.inbox.close()
+      this.closePromise = Promise.resolve().then(() => this.query.close())
     }
+    return this.closePromise
   }
 
   /** 获取当前上下文窗口用量 */

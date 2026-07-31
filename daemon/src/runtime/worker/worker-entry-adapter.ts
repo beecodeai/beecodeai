@@ -21,6 +21,11 @@ export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRun
     const { createMimoWorkerSession } = await import('../mimo/worker-adapter')
     return createMimoWorkerSession(config)
   }
+  if (config.runtimeType === 'qwencode') {
+    if (!config.providerEnv) throw new Error('Qwen Worker start config is missing providerEnv')
+    const { createQwenWorkerSession } = await import('../qwencode/worker-adapter')
+    return createQwenWorkerSession(config)
+  }
   if (!config.providerEnv) throw new Error('OpenCode Worker start config is missing providerEnv')
   const { createOpenCodeWorkerSession } = await import('../opencode/worker-adapter')
   return createOpenCodeWorkerSession(config)
