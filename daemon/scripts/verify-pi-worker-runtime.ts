@@ -45,9 +45,25 @@ assert(
   runtimeType === 'pi' ||
     runtimeType === 'kimicode' ||
     runtimeType === 'opencode' ||
-    runtimeType === 'mimocode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, or mimocode',
+    runtimeType === 'mimocode' ||
+    runtimeType === 'goose',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, or goose',
 )
+const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
+const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
+
+// Goose creates ACP sessions and applies the system prompt locally; the child
+// crash verifier intentionally never prompts a model, so a sentinel provider
+// envelope is sufficient on hosts without acceptance credentials.
+if (
+  runtimeType === 'goose' &&
+  (verifyGooseCrash || verifyReadyFailure) &&
+  !process.env.OPENAI_API_KEY
+) {
+  process.env.OPENAI_API_KEY = 'goose-worker-verifier-no-model-call'
+  process.env.OPENAI_BASE_URL = 'http://127.0.0.1:9'
+  process.env.OPENAI_MODEL = 'gpt-4o-mini[128k]'
+}
 
 const providerEnv = Object.fromEntries(
   Object.entries(process.env).filter(
@@ -87,6 +103,17 @@ const [
   import('../src/resources/utils'),
 ])
 
+const pauseReadyBeforeStart = (runtimeType === 'goose' && verifyGooseCrash) || verifyReadyFailure
+let releaseReadyGate!: () => void
+let readyGateReleased = false
+const readyGate = new Promise<void>((resolve) => {
+  releaseReadyGate = () => {
+    if (readyGateReleased) return
+    readyGateReleased = true
+    resolve()
+  }
+})
+let workerPort: number | undefined
 const callbackServer = createServer(async (request, response) => {
   try {
     const chunks: Buffer[] = []
@@ -97,6 +124,8 @@ const callbackServer = createServer(async (request, response) => {
       committedThrough?: number
     }
     if (request.url === '/api/runtimeWorker/ready') {
+      workerPort = body.port
+      if (pauseReadyBeforeStart) await readyGate
       runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
     } else if (request.url === '/api/runtimeWorker/messageCommitted') {
       runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
@@ -125,8 +154,11 @@ assert.equal(guard.fallbackReason, 'cgroup-ready', `cgroup unavailable: ${guard.
 const cgroupPath = join(cgroupRoot, 'sessions', safeSessionId(sessionId))
 
 let messageStorePath: string | undefined
+let preStartTree: Array<{ pid: number; cgroup: string; command: string }> = []
+let workerPromise: Promise<Awaited<ReturnType<typeof createRuntimeWorkerSession>>> | undefined
+let workerStarted = false
 try {
-  const worker = await createRuntimeWorkerSession({
+  workerPromise = createRuntimeWorkerSession({
     registry,
     scope,
     sessionId,
@@ -139,6 +171,30 @@ try {
     onScopeCleanup: (id) => guard.unregisterScope(id),
     runtimeType,
   })
+  if (pauseReadyBeforeStart) {
+    await waitFor(() => workerPort !== undefined, 10_000, 'Worker ready callback before /start')
+    preStartTree = (await waitForPids(cgroupPath, 1, 10_000)).map((pid) => ({
+      pid,
+      cgroup: readCgroup(pid),
+      command: readCommand(pid),
+    }))
+    assert(
+      preStartTree.some(({ command }) => command.includes('worker-entry')),
+      `Worker root missing before /start: ${JSON.stringify(preStartTree)}`,
+    )
+    assert(
+      preStartTree.every(({ command }) => !command.includes('goose acp')),
+      `Goose ACP existed before /start: ${JSON.stringify(preStartTree)}`,
+    )
+    if (verifyReadyFailure) {
+      // Inject assertion failure: throw after Worker is attached but before /start
+      releaseReadyGate()
+      throw new Error('INJECTED_READY_GATE_ASSERTION_FAILURE')
+    }
+    releaseReadyGate()
+  }
+  const worker = await workerPromise
+  workerStarted = true
   messageStorePath = worker.messageStorePath
   registry.openWorkerSession({
     sessionId,
@@ -150,137 +206,300 @@ try {
   })
   await worker.activate()
 
-  const idleMinimumPids =
-    runtimeType === 'mimocode' ? 3 : runtimeType === 'kimicode' ? 1 : 2
+  const idleMinimumPids = runtimeType === 'mimocode' ? 3 : runtimeType === 'kimicode' ? 1 : 2
   const idlePids = await waitForPids(cgroupPath, idleMinimumPids, 10_000)
-  const promptResult = await worker.handle.prompt({
-    text: 'Use the bash tool now to run exactly: sleep 10. Do not answer before running it.',
-  })
-  assert(
-    promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
-    `${runtimeType} rejected verification prompt: ${JSON.stringify(promptResult)}`,
-  )
-  let processTree: ProcessSnapshot[]
-  try {
-    processTree = await waitForToolProcess(
-      cgroupPath,
-      runtimeType === 'mimocode' ? 4 : 3,
-      30_000,
-    )
-  } catch (error) {
-    throw new Error(
-      `${error instanceof Error ? error.message : String(error)}; durable messages: ${readDurableMessages(
-        sessionId,
-        messageStorePath,
-      )}`,
-      { cause: error },
-    )
-  }
-  const expectedCgroup = cgroupPath.slice('/sys/fs/cgroup'.length)
-  assert(
-    processTree.every((process) => process.cgroup === expectedCgroup),
-    `process escaped session cgroup: ${JSON.stringify(processTree)}`,
-  )
-  const stats = await scope.stats()
-  if (runtimeType === 'mimocode') {
-    const midTurnResult = await worker.handle.prompt({
-      text: 'MiMo mid-turn input: after the active tool is interrupted, reply with MIDTURN_OK.',
-    })
+  if (runtimeType === 'goose' && verifyGooseCrash) {
+    const processTree = idlePids.map((pid) => ({
+      pid,
+      cgroup: readCgroup(pid),
+      command: readCommand(pid),
+    }))
+    const expectedCgroup = cgroupPath.slice('/sys/fs/cgroup'.length)
     assert(
-      midTurnResult.disposition === 'started-turn' ||
-        midTurnResult.disposition === 'steered-turn',
-      `MiMo rejected mid-turn input: ${JSON.stringify(midTurnResult)}`,
+      processTree.every((process) => process.cgroup === expectedCgroup),
+      `process escaped session cgroup: ${JSON.stringify(processTree)}`,
     )
-    await worker.handle.interrupt()
-    await waitFor(
-      () => countTurnEndedFacts(sessionId, messageStorePath) >= 2,
-      60_000,
-      'MiMo interrupted turn and queued mid-turn input completion',
-    )
+    const goosePid = processTree.find(
+      ({ command }) => command.includes('goose') && command.includes('acp'),
+    )?.pid
+    assert(goosePid, `Goose ACP child PID not found: ${JSON.stringify(processTree)}`)
+    console.log(`SIGKILL Goose ACP child pid=${goosePid}`)
+    process.kill(goosePid, 'SIGKILL')
 
-    const subsequentResult = await worker.handle.prompt({
-      text: 'Reply with the single token MULTITURN_OK.',
-    })
+    await waitFor(() => registry.get(sessionId) === undefined, 30_000, 'Goose crash cleanup')
+    assert(!existsSync(cgroupPath), `session cgroup remains after Goose SIGKILL: ${cgroupPath}`)
+    assert(!existsSync(`${messageStorePath}.writer-lease`), 'Worker writer lease remains')
+    assert(workerPort, 'Worker did not report a control port')
+    await waitFor(asyncPortClosed(workerPort), 10_000, 'Worker control port close')
+    const reader = new SessionMessageReader(sessionId, messageStorePath)
+    const messages = reader.listAfter(0, reader.maxSeq())
+    const normalizedTypes = reader.listNormalizedAfter(0).map((message) => message.contentType)
+    reader.close()
     assert(
-      subsequentResult.disposition === 'started-turn' ||
-        subsequentResult.disposition === 'steered-turn',
-      `MiMo rejected subsequent turn: ${JSON.stringify(
-        subsequentResult,
-      )}; durable messages: ${readDurableMessages(sessionId, messageStorePath)}`,
+      normalizedTypes.includes('session_terminated'),
+      `Goose SIGKILL did not persist dead terminal: ${JSON.stringify(normalizedTypes)}`,
     )
-    await waitFor(
-      () => countTurnEndedFacts(sessionId, messageStorePath) >= 3,
-      60_000,
-      'MiMo subsequent turn completion',
+    const rawProcessDied = messages.some(
+      (message) =>
+        message.kind === 'raw' &&
+        message.contentType === 'error' &&
+        JSON.stringify(message.content).includes('process_died'),
     )
-    await waitFor(
-      () => registry.get(sessionId)?.status === 'idle',
-      10_000,
-      'MiMo projector idle status',
+    const deadControlFact = messages.some(
+      (message) =>
+        message.kind === 'raw' &&
+        message.contentType === 'control_fact' &&
+        JSON.stringify(message.content).includes('"session-terminal"') &&
+        JSON.stringify(message.content).includes('"dead"'),
+    )
+    assert(rawProcessDied, 'Goose SIGKILL did not persist raw process_died output')
+    assert(deadControlFact, 'Goose SIGKILL did not persist dead control fact')
+    console.log(
+      JSON.stringify({
+        ok: true,
+        runtimeType,
+        scenario: 'goose-acp-child-sigkill',
+        goosePid,
+        preStartTree,
+        processTree,
+        normalizedTypes,
+        rawProcessDied,
+        deadControlFact,
+      }),
     )
   } else {
-    await worker.handle.interrupt()
-  }
-  await registry.close(sessionId)
-
-  await waitFor(() => !existsSync(cgroupPath), 10_000, 'session cgroup cleanup')
-  await waitFor(
-    () => !existsSync(`${messageStorePath}.writer-lease`),
-    10_000,
-    'Worker writer lease cleanup',
-  )
-  assert(!existsSync(cgroupPath), `session cgroup remains after close: ${cgroupPath}`)
-  assert(!existsSync(`${messageStorePath}.writer-lease`), 'Worker writer lease remains after close')
-  if (runtimeType === 'opencode') {
+    const promptResult = await worker.handle.prompt({
+      text: 'Use the bash tool now to run exactly: sleep 10. Do not answer before running it.',
+    })
     assert(
-      !existsSync(join(tempRoot, 'opencode-v2-configs', sessionId)),
-      'OpenCode V2 config dir remains after close',
+      promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
+      `${runtimeType} rejected verification prompt: ${JSON.stringify(promptResult)}`,
     )
-  }
-  const reader = new SessionMessageReader(sessionId, messageStorePath)
-  const maxSeq = reader.maxSeq()
-  const messages = reader.listAfter(0, maxSeq)
-  const normalizedTypes = reader.listNormalizedAfter(0).map((message) => message.contentType)
-  reader.close()
-  assert(maxSeq > 0, 'Worker wrote no durable messages')
-  assert(normalizedTypes.includes('user_prompt'), 'Worker did not persist the user prompt')
-  assert(normalizedTypes.includes('session_terminated'), 'Worker did not persist final terminal')
-  if (runtimeType === 'mimocode') {
-    assert.equal(
-      normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
-      3,
-      'MiMo did not persist all initial, mid-turn, and subsequent user inputs',
-    )
+    let processTree: ProcessSnapshot[]
+    try {
+      processTree = await waitForToolProcess(cgroupPath, runtimeType === 'mimocode' ? 4 : 3, 30_000)
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}; durable messages: ${readDurableMessages(
+          sessionId,
+          messageStorePath,
+        )}`,
+        { cause: error },
+      )
+    }
+    const expectedCgroup = cgroupPath.slice('/sys/fs/cgroup'.length)
     assert(
-      messages.some(
-        (message) => message.kind === 'raw' && message.contentType === 'durable_event',
-      ),
-      'MiMo did not retain raw V1 events',
+      processTree.every((process) => process.cgroup === expectedCgroup),
+      `process escaped session cgroup: ${JSON.stringify(processTree)}`,
+    )
+    const stats = await scope.stats()
+    if (runtimeType === 'mimocode') {
+      const midTurnResult = await worker.handle.prompt({
+        text: 'MiMo mid-turn input: after the active tool is interrupted, reply with MIDTURN_OK.',
+      })
+      assert(
+        midTurnResult.disposition === 'started-turn' ||
+          midTurnResult.disposition === 'steered-turn',
+        `MiMo rejected mid-turn input: ${JSON.stringify(midTurnResult)}`,
+      )
+      await worker.handle.interrupt()
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 2,
+        60_000,
+        'MiMo interrupted turn and queued mid-turn input completion',
+      )
+
+      const subsequentResult = await worker.handle.prompt({
+        text: 'Reply with the single token MULTITURN_OK.',
+      })
+      assert(
+        subsequentResult.disposition === 'started-turn' ||
+          subsequentResult.disposition === 'steered-turn',
+        `MiMo rejected subsequent turn: ${JSON.stringify(
+          subsequentResult,
+        )}; durable messages: ${readDurableMessages(sessionId, messageStorePath)}`,
+      )
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 3,
+        60_000,
+        'MiMo subsequent turn completion',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'MiMo projector idle status',
+      )
+    } else {
+      await worker.handle.interrupt()
+    }
+    await registry.close(sessionId)
+
+    await waitFor(() => !existsSync(cgroupPath), 10_000, 'session cgroup cleanup')
+    await waitFor(
+      () => !existsSync(`${messageStorePath}.writer-lease`),
+      10_000,
+      'Worker writer lease cleanup',
+    )
+    assert(!existsSync(cgroupPath), `session cgroup remains after close: ${cgroupPath}`)
+    assert(
+      !existsSync(`${messageStorePath}.writer-lease`),
+      'Worker writer lease remains after close',
+    )
+    if (runtimeType === 'opencode') {
+      assert(
+        !existsSync(join(tempRoot, 'opencode-v2-configs', sessionId)),
+        'OpenCode V2 config dir remains after close',
+      )
+    }
+    const reader = new SessionMessageReader(sessionId, messageStorePath)
+    const maxSeq = reader.maxSeq()
+    const messages = reader.listAfter(0, maxSeq)
+    const normalizedTypes = reader.listNormalizedAfter(0).map((message) => message.contentType)
+    reader.close()
+    assert(maxSeq > 0, 'Worker wrote no durable messages')
+    assert(normalizedTypes.includes('user_prompt'), 'Worker did not persist the user prompt')
+    assert(normalizedTypes.includes('session_terminated'), 'Worker did not persist final terminal')
+    if (runtimeType === 'mimocode') {
+      assert.equal(
+        normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
+        3,
+        'MiMo did not persist all initial, mid-turn, and subsequent user inputs',
+      )
+      assert(
+        messages.some(
+          (message) => message.kind === 'raw' && message.contentType === 'durable_event',
+        ),
+        'MiMo did not retain raw V1 events',
+      )
+    }
+
+    console.log(
+      JSON.stringify({
+        ok: true,
+        runtimeType,
+        sessionId,
+        runtimeSessionId: worker.handle.runtimeSessionId,
+        idlePids,
+        processTree,
+        stats: {
+          memoryPeak: stats.memoryPeak,
+          cpuUsageUsec: stats.cpuUsageUsec,
+          pidsCurrent: stats.pidsCurrent,
+        },
+        maxSeq,
+        normalizedTypes,
+      }),
     )
   }
-
-  console.log(
-    JSON.stringify({
-      ok: true,
-      runtimeType,
-      sessionId,
-      runtimeSessionId: worker.handle.runtimeSessionId,
-      idlePids,
-      processTree,
-      stats: {
-        memoryPeak: stats.memoryPeak,
-        cpuUsageUsec: stats.cpuUsageUsec,
-        pidsCurrent: stats.pidsCurrent,
-      },
-      maxSeq,
-      normalizedTypes,
-    }),
-  )
+} catch (err) {
+  const isInjectedFailure =
+    err instanceof Error && err.message === 'INJECTED_READY_GATE_ASSERTION_FAILURE'
+  if (isInjectedFailure) {
+    console.log('Caught injected ready-gate assertion failure, verifying cleanup...')
+  }
+  if (!isInjectedFailure) throw err
 } finally {
-  if (registry.get(sessionId)) await registry.close(sessionId).catch(() => undefined)
+  // A failed pre-start assertion must not strand the ready HTTP handler.
+  releaseReadyGate()
+  if (!workerStarted && workerPromise) {
+    let factoryError: unknown
+    const pendingWorker = await workerPromise.catch((err) => {
+      factoryError = err
+      return undefined
+    })
+    if (pendingWorker) {
+      if (!messageStorePath) messageStorePath = pendingWorker.messageStorePath
+      await pendingWorker.abort()
+    }
+    // Propagate factory error so verifier fails non-zero
+    if (factoryError && verifyReadyFailure) {
+      const msg = factoryError instanceof Error ? factoryError.message : String(factoryError)
+      console.error(`Factory error during ready-failure verification: ${msg}`)
+      process.exitCode = 1
+    }
+  }
+  if (registry.get(sessionId)) {
+    try {
+      await registry.close(sessionId)
+    } catch (error) {
+      console.error('Verifier cleanup failed:', error)
+      process.exitCode = 1
+    }
+  }
   guard.unregisterScope(sessionId)
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
+
+  // Post-finally verification for ready failure mode
+  if (verifyReadyFailure) {
+    let readyFailureOk = true
+    const errors: string[] = []
+    if (!workerPort) {
+      readyFailureOk = false
+      errors.push('Worker did not report a control port')
+    }
+    if (!messageStorePath) {
+      readyFailureOk = false
+      errors.push('messageStorePath not captured')
+    }
+    let portClosed = true
+    if (workerPort) {
+      try {
+        await fetch(`http://127.0.0.1:${workerPort}/input`, { method: 'POST' })
+        portClosed = false
+      } catch {
+        portClosed = true
+      }
+    } else {
+      portClosed = false
+    }
+    if (!portClosed) {
+      readyFailureOk = false
+      errors.push(`Worker port ${workerPort} not closed`)
+    }
+    const cgroupCleaned = !existsSync(cgroupPath)
+    if (!cgroupCleaned) {
+      readyFailureOk = false
+      errors.push(`cgroup remains: ${cgroupPath}`)
+    }
+    const leaseCleaned = messageStorePath ? !existsSync(`${messageStorePath}.writer-lease`) : false
+    if (!leaseCleaned) {
+      readyFailureOk = false
+      errors.push('Writer lease remains')
+    }
+    assert(workerPort, 'Worker did not report a control port before failure')
+    assert(messageStorePath, 'messageStorePath was not captured from worker factory')
+    assert(portClosed, 'Worker port not closed after ready failure')
+    assert(cgroupCleaned, 'Session cgroup not cleaned after ready failure')
+    assert(leaseCleaned, 'Writer lease not cleaned after ready failure')
+    console.log(
+      JSON.stringify({
+        ok: readyFailureOk,
+        scenario: 'ready-gate-assertion-failure',
+        preStartTree,
+        portClosed,
+        cgroupCleaned,
+        leaseCleaned,
+        messageStorePath,
+        workerPort,
+        errors: errors.length > 0 ? errors : undefined,
+      }),
+    )
+  }
+
   rmSync(tempRoot, { recursive: true, force: true })
+}
+
+async function waitFor(
+  predicate: () => boolean | Promise<boolean>,
+  timeoutMs: number,
+  label: string,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error(`timed out waiting for ${label} after ${timeoutMs}ms`)
 }
 
 async function waitForPids(path: string, minimum: number, timeoutMs: number): Promise<number[]> {
@@ -336,20 +555,6 @@ function snapshotProcesses(path: string): ProcessSnapshot[] {
     })
 }
 
-async function waitFor(
-  predicate: () => boolean,
-  timeoutMs: number,
-  label: string,
-  intervalMs = 100,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (predicate()) return
-    await new Promise((resolve) => setTimeout(resolve, intervalMs))
-  }
-  throw new Error(`timed out waiting for ${label} after ${timeoutMs}ms`)
-}
-
 function readDurableMessages(sessionId: string, storePath: string): string {
   if (!existsSync(storePath)) return 'message store not created'
   const reader = new SessionMessageReader(sessionId, storePath)
@@ -383,4 +588,15 @@ function readCgroup(pid: number): string {
 
 function readCommand(pid: number): string {
   return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim()
+}
+
+function asyncPortClosed(port: number): () => Promise<boolean> {
+  return async () => {
+    try {
+      await fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' })
+      return false
+    } catch {
+      return true
+    }
+  }
 }

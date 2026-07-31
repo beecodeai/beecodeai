@@ -42,7 +42,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   providerEnv: Record<string, string>
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
-  runtimeType?: 'pi' | 'kimicode' | 'opencode' | 'mimocode'
+  runtimeType?: 'pi' | 'kimicode' | 'opencode' | 'mimocode' | 'goose'
 }
 
 export async function createRuntimeWorkerSession(
@@ -62,7 +62,9 @@ export async function createRuntimeWorkerSession(
       ? createPiStartConfig(options, messageStorePath)
       : runtimeType === 'kimicode'
         ? createKimiStartConfig(options, messageStorePath)
-        : createOpenCodeFamilyStartConfig(options, messageStorePath)
+        : runtimeType === 'goose'
+          ? createGooseStartConfig(options, messageStorePath)
+          : createOpenCodeFamilyStartConfig(options, messageStorePath)
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
@@ -210,6 +212,24 @@ function createKimiStartConfig(
   }
 }
 
+function createGooseStartConfig(
+  options: CreateRuntimeWorkerSessionOptions,
+  messageStorePath: string,
+): WorkerStartConfig {
+  return {
+    runtimeType: 'goose',
+    sessionId: options.sessionId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    workdir: options.workdir,
+    messageStorePath,
+    runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    providerEnv: options.providerEnv,
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
+  }
+}
+
 function createOpenCodeFamilyStartConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
@@ -246,6 +266,7 @@ export function cleanStaleLease(messageStorePath: string, sessionId: string): vo
 
 /** 回收 Worker 无法自行清理的 session 私有 scratch artifacts。 */
 function cleanRuntimeWorkerArtifacts(runtimeType: string, sessionId: string): void {
+  if (runtimeType === 'goose') return
   if (runtimeType !== 'opencode') return
   rmSync(join(getBeecodeaiDir(), 'opencode-v2-configs', sessionId), {
     recursive: true,

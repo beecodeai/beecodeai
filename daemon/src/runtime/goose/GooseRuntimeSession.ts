@@ -15,6 +15,12 @@ import { InputInbox } from '../shared/input-inbox'
 import { toSDKMessage } from '../types'
 import { ChunkAggregator } from './chunk-aggregator'
 import type { SessionUpdateHandler } from './client-connection'
+import {
+  GOOSE_PROCESS_SIGNAL_GRACE_MS,
+  GooseRequestTimeoutError,
+  terminateGooseProcess,
+  withGooseTimeout,
+} from './process-cleanup'
 import type { TerminalManager } from './terminal-manager'
 
 export interface GooseSessionInit {
@@ -38,6 +44,9 @@ export class GooseRuntimeSession implements IRuntimeSession {
 
   private _status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private _interrupted = false
+  private closeRequested = false
+  private closePromise: Promise<void> | undefined
+  private cleanupPromise: Promise<void> | undefined
 
   constructor(init: GooseSessionInit) {
     this.sessionId = init.sessionId
@@ -51,11 +60,19 @@ export class GooseRuntimeSession implements IRuntimeSession {
   }
 
   async prompt(input: RuntimeInput): Promise<PromptResult> {
-    await this.#inputQueue.push({
+    if (this._status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
+    if (this._status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
+    const accepted = await this.#inputQueue.push({
       type: 'user',
       message: { role: 'user', content: input.text },
       parent_tool_use_id: null,
     } as unknown as SDKUserMessage)
+    if (!accepted) {
+      return {
+        disposition: 'dropped',
+        reason: this.currentDropReason(),
+      }
+    }
     return { disposition: 'started-turn' }
   }
 
@@ -230,42 +247,92 @@ export class GooseRuntimeSession implements IRuntimeSession {
       if (this._status === 'dead') {
         const terminatedMsg = toSDKMessage({ type: 'terminated', reason: 'process_died' })
         yield { raw: terminatedMsg, normalized: [terminatedMsg], rawContentType: 'error' }
+        if (!this.closeRequested) {
+          throw new Error('Goose ACP process terminated unexpectedly')
+        }
       }
     } finally {
       this.proc.off('exit', onProcError)
       this.proc.off('error', onProcError)
-      this._cleanup()
+      if (!this.closeRequested) await this._cleanup()
     }
   }
 
   async interrupt(): Promise<void> {
     if (this._status !== 'turn-running') return
     this._interrupted = true
-    this.conn.cancel({ sessionId: this.extSessionId })
+    try {
+      await withGooseTimeout(this.conn.cancel({ sessionId: this.extSessionId }), 'session/cancel')
+    } catch (error) {
+      if (!(error instanceof GooseRequestTimeoutError)) throw error
+      // Cancel timeout is fail-closed: terminate the session so pending requests
+      // drain via process death, and the output consumer enters fatal cleanup.
+      try {
+        await this._cleanup()
+      } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'Goose cancel timed out and cleanup failed')
+      }
+      throw error
+    }
   }
 
   async close(): Promise<void> {
-    if (this._status === 'dead') return
-    this._status = 'closing'
-    this.#inputQueue.close()
-    try {
-      await this.conn.closeSession({ sessionId: this.extSessionId })
-    } catch {
-      /* ignore */
-    }
-    this._cleanup()
+    if (!this.closePromise) this.closePromise = this.performClose()
+    return this.closePromise
   }
 
-  private _cleanup(): void {
-    if (this._status === 'dead') return
+  private async performClose(): Promise<void> {
+    if (this._status === 'dead') {
+      await this._cleanup()
+      return
+    }
+    this.closeRequested = true
+    this._status = 'closing'
+    this.#inputQueue.close()
+    const errors: unknown[] = []
+    try {
+      await withGooseTimeout(
+        this.conn.closeSession({ sessionId: this.extSessionId }),
+        'session/close',
+      )
+    } catch (error) {
+      errors.push(error)
+    }
+    try {
+      await this._cleanup()
+    } catch (error) {
+      if (error instanceof AggregateError) errors.push(...error.errors)
+      else errors.push(error)
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'Goose session close failed')
+  }
+
+  private _cleanup(): Promise<void> {
+    if (!this.cleanupPromise) this.cleanupPromise = this.performCleanup()
+    return this.cleanupPromise
+  }
+
+  private async performCleanup(): Promise<void> {
     this._status = 'dead'
     this.#inputQueue.close()
-    void this.terminalManager.shutdown()
+    const errors: unknown[] = []
     try {
-      this.proc.kill()
-    } catch {
-      /* ignore */
+      await this.terminalManager.shutdown()
+    } catch (error) {
+      errors.push(error)
     }
+    try {
+      await terminateGooseProcess(this.proc, GOOSE_PROCESS_SIGNAL_GRACE_MS)
+    } catch (error) {
+      errors.push(error)
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'Goose session cleanup failed')
+  }
+
+  private currentDropReason(): 'session-closing' | 'session-dead' {
+    return this._status === 'dead' ? 'session-dead' : 'session-closing'
   }
 }
 

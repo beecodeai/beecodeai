@@ -38,7 +38,17 @@
     "acceptance:test": "node tests/acceptance/run-acceptance.mjs --mode=test",
     "acceptance:server": "node tests/acceptance/run-acceptance.mjs --mode=server",
     "acceptance:webapp-e2e": "node tests/acceptance/run-acceptance.mjs --mode=webapp-e2e",
-    "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg"
+    "postinstall": "ln -sf ../../.husky/pre-commit ../.git/hooks/pre-commit && ln -sf ../../.husky/commit-msg ../.git/hooks/commit-msg",
+    "verify:goose-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=goose tsx scripts/verify-pi-worker-runtime.ts",
+    "verify:goose-worker-sigkill": "RUNTIME_WORKER_VERIFY_RUNTIME=goose tsx scripts/verify-pi-worker-sigkill.ts",
+    "verify:goose-worker-crash": "RUNTIME_WORKER_VERIFY_RUNTIME=goose RUNTIME_WORKER_VERIFY_GOOSE_CRASH=1 tsx scripts/verify-pi-worker-runtime.ts",
+    "verify:goose-loopback": "tsx scripts/verify-goose-loopback.ts",
+    "verify:goose-multi-turn": "tsx scripts/verify-goose-multi-turn.ts",
+    "verify:goose-resume": "tsx scripts/verify-goose-resume.ts",
+    "verify:goose-interrupt": "tsx scripts/verify-goose-interrupt.ts",
+    "verify:goose-fs": "tsx scripts/verify-goose-fs.ts",
+    "verify:goose-ready-failure": "RUNTIME_WORKER_VERIFY_RUNTIME=goose RUNTIME_WORKER_VERIFY_READY_FAILURE=1 tsx scripts/verify-pi-worker-runtime.ts",
+    "verify:goose-terminal-sigkill": "tsx scripts/verify-goose-terminal-sigkill.ts"
   },
   "keywords": [
     "claude",

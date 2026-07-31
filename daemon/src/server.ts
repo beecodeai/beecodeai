@@ -52,7 +52,7 @@ import { makeHandlerCtx } from './rpc'
 import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
 import { CodeBuddyRuntime } from './runtime/codebuddy/CodeBuddyRuntime'
 import { CodexRuntime } from './runtime/codex/CodexRuntime'
-import { GooseRuntime } from './runtime/goose/GooseRuntime'
+import { getGooseVersion } from './runtime/goose/config'
 import { getKimiVersion } from './runtime/kimicode/version'
 import { getRuntimeManager } from './runtime/manager'
 import { getMimoVersion } from './runtime/mimo/version'
@@ -181,10 +181,10 @@ export class AgentServer {
       console.warn('[server] Failed to register CodeBuddyRuntime:', e)
     }
     try {
-      getRuntimeManager().register(new GooseRuntime())
-      console.log('[server] Registered GooseRuntime to RuntimeManager')
+      getRuntimeManager().registerManaged('goose', getGooseVersion)
+      console.log('[server] Registered managed goose runtime')
     } catch (e) {
-      console.warn('[server] Failed to register GooseRuntime:', e)
+      console.warn('[server] Failed to register managed goose runtime:', e)
     }
     try {
       getRuntimeManager().registerManaged('mimocode', getMimoVersion)

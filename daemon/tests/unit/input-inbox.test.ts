@@ -61,10 +61,10 @@ describe('InputInbox', () => {
     inbox.close()
 
     const result = await pushPromise // should not block
-    expect(result).toBeUndefined()
+    expect(result).toBe(false)
   })
 
-  it('close() 后 push 无操作', async () => {
+  it('close() 后 push 返回 false', async () => {
     const inbox = new InputInbox<number>()
     inbox.close()
     await inbox.push(99)

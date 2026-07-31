@@ -19,14 +19,14 @@ export class InputInbox<T> {
     this.cap = cap
   }
 
-  /** 写入一条消息。满则 await 直到有空间（防御性背压）。 */
-  async push(item: T): Promise<void> {
+  /** 写入一条消息。满则 await 直到有空间（防御性背压）。返回是否已接收。 */
+  async push(item: T): Promise<boolean> {
     while (this.queue.length >= this.cap && !this.closed) {
       await new Promise<void>((r) => {
         this.pushWaiters.push(r)
       })
     }
-    if (this.closed) return
+    if (this.closed) return false
 
     if (this.pullWaiter) {
       const w = this.pullWaiter
@@ -35,6 +35,7 @@ export class InputInbox<T> {
     } else {
       this.queue.push(item)
     }
+    return true
   }
 
   /** 关闭 inbox。push 侧 waiting 全部释放，iterator 收到 done。 */

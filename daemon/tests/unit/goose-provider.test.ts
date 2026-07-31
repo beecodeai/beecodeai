@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mapProviderEnv } from '../../src/runtime/goose/GooseRuntime'
+import { mapGooseProviderEnv as mapProviderEnv } from '../../src/runtime/goose/config'
 
 describe('mapProviderEnv', () => {
   // ─── Anthropic path ─────────────────────────────────────────────────

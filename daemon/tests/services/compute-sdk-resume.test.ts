@@ -90,4 +90,13 @@ describe('computeSdkResume', () => {
     expect(mockGetRuntime).not.toHaveBeenCalled()
     expect(mockCanResume).not.toHaveBeenCalled()
   })
+
+  it('Goose trusts the persisted runtime session ID (managed Worker handles session/load)', async () => {
+    mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
+
+    await expect(computeSdkResume('goose-existing', '/work', 'goose', 'task-1')).resolves.toBe(true)
+
+    expect(mockGetRuntime).not.toHaveBeenCalled()
+    expect(mockCanResume).not.toHaveBeenCalled()
+  })
 })
