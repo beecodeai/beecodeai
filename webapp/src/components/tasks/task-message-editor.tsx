@@ -12,7 +12,7 @@
  * - children slot 用于右侧操作按钮（如 Send）
  */
 
-import { ImagePlus, KeyRound, Library, Loader2, Paperclip, X } from 'lucide-react'
+import { ImagePlus, KeyRound, Library, Loader2, Paperclip, RefreshCw, X } from 'lucide-react'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
@@ -37,6 +37,11 @@ interface UploadingAttachment {
   type: 'image' | 'file'
   size: number
   loaded: number
+}
+
+interface FailedUploadAttachment {
+  id: number
+  file: File
 }
 
 function formatUploadBytes(bytes: number): string {
@@ -109,6 +114,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const [uploading, setUploading] = useState(false)
     const [uploadingAttachments, setUploadingAttachments] = useState<UploadingAttachment[]>([])
+    const [failedUploads, setFailedUploads] = useState<FailedUploadAttachment[]>([])
 
     // Wrap setUploading to also notify parent
     const setUploadingState = useCallback(
@@ -222,6 +228,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             } catch (err) {
               console.error('[TaskMessageEditor] Upload failed:', err)
               failedNames.push(file.name)
+              setFailedUploads((current) => [...current, { id: pendingAttachment.id, file }])
               setUploadingAttachments((current) =>
                 current.filter((attachment) => attachment.id !== pendingAttachment.id),
               )
@@ -239,6 +246,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         setUploadingState(false)
       },
       [onAttachmentsChange, setUploadingState],
+    )
+
+    const retryUpload = useCallback(
+      async (failed: FailedUploadAttachment) => {
+        setFailedUploads((current) => current.filter((item) => item.id !== failed.id))
+        await uploadFiles([failed.file])
+      },
+      [uploadFiles],
     )
 
     const handlePickImage = useCallback(() => {
@@ -399,7 +414,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     // ── Rendering ──
 
-    const hasAttachments = attachments.length > 0 || uploadingAttachments.length > 0
+    const hasAttachments =
+      attachments.length > 0 || uploadingAttachments.length > 0 || failedUploads.length > 0
     const actionDisabled = disabled || uploading
 
     return (
@@ -493,6 +509,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   <div className="absolute inset-0 rounded-xl bg-black/35 flex items-center justify-center">
                     <Loader2 size={20} className="text-white animate-spin" />
                   </div>
+                  <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] text-center">
+                    {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
+                  </span>
                 </div>
               ) : (
                 <div key={att.id} className="relative shrink-0">
@@ -514,6 +533,18 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 </div>
               ),
             )}
+            {failedUploads.map((failed) => (
+              <button
+                key={failed.id}
+                type="button"
+                onClick={() => void retryUpload(failed)}
+                className="relative shrink-0 w-16 h-16 rounded-xl border border-red-300 bg-red-50 text-[10px] text-red-700 flex flex-col items-center justify-center gap-1"
+                title={`重试 ${failed.file.name}`}
+              >
+                <RefreshCw size={16} />
+                <span className="truncate w-full px-1">重试</span>
+              </button>
+            ))}
           </div>
         )}
 
