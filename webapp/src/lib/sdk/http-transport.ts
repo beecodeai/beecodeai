@@ -168,6 +168,7 @@ export class HttpClient {
     return new Promise<T>((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       xhr.open('POST', url)
+      xhr.timeout = 120_000
       xhr.setRequestHeader('X-Request-Id', requestId)
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) onProgress(event.loaded, event.total)

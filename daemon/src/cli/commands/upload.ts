@@ -91,6 +91,10 @@ async function doUpload(filePath: string): Promise<void> {
     req.write(preamble)
     let sent = 0
     const stream = createReadStream(filePath)
+    req.setTimeout(120_000, () => {
+      stream.destroy()
+      req.destroy(new Error('Upload timeout after 120000ms [Timeout]'))
+    })
     stream.on('data', (chunk: string | Buffer) => {
       sent += Buffer.byteLength(chunk)
       if (process.stderr.isTTY)

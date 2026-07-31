@@ -175,6 +175,7 @@ export async function handleStreamUpload(
   let relativePath: string | undefined
   let bytesWritten = 0
   let writeFinished: Promise<void> | undefined
+  let output: ReturnType<typeof createWriteStream> | undefined
 
   const cleanup = async () => {
     if (tempPath) await rm(tempPath, { force: true }).catch(() => undefined)
@@ -220,11 +221,12 @@ export async function handleStreamUpload(
       finalPath = join(uploadDir, filename)
       tempPath = `${finalPath}.uploading`
 
-      const output = createWriteStream(tempPath, { flags: 'wx' })
-      output.on('error', (error) => void fail(error))
+      const fileOutput = createWriteStream(tempPath, { flags: 'wx' })
+      output = fileOutput
+      fileOutput.on('error', (error) => void fail(error))
       writeFinished = new Promise<void>((resolveWrite, rejectWrite) => {
-        output.once('finish', resolveWrite)
-        output.once('error', rejectWrite)
+        fileOutput.once('finish', resolveWrite)
+        fileOutput.once('error', rejectWrite)
       })
       file.on('data', (chunk: Buffer) => {
         bytesWritten += chunk.length
@@ -233,7 +235,7 @@ export async function handleStreamUpload(
         tooLarge = true
       })
       file.on('error', (error) => void fail(error))
-      file.pipe(output)
+      file.pipe(fileOutput)
     })
     parser.on('filesLimit', () => {
       void finish(400, { code: 'InvalidParams', message: '只能上传一个文件' })
@@ -271,7 +273,10 @@ export async function handleStreamUpload(
       }
     })
     req.on('aborted', () => {
-      void cleanup()
+      req.unpipe(parser)
+      parser.destroy()
+      output?.destroy()
+      void finish(499, { code: 'ClientClosedRequest', message: '客户端中断上传' })
     })
     req.pipe(parser)
   })
