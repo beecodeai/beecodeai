@@ -1,17 +1,15 @@
-import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { promisify } from 'node:util'
 
-const execFileAsync = promisify(execFile)
-
-/** Reads the bundled Qwen CLI version without loading the SDK implementation. */
+/** Reads Qwen SDK package metadata without loading the SDK or spawning its bundled CLI. */
 export async function getQwenVersion(): Promise<string | undefined> {
   try {
     const sdkRequire = createRequire(import.meta.url)
     const pkgPath = sdkRequire.resolve('@qwen-code/sdk/package.json')
-    const cliPath = `${pkgPath.replace(/\/package\.json$/, '')}/dist/cli/cli.js`
-    const { stdout } = await execFileAsync(process.execPath, [cliPath, '--version'])
-    return stdout.trim() || undefined
+    const metadata = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: unknown }
+    return typeof metadata.version === 'string' && metadata.version.length > 0
+      ? metadata.version
+      : undefined
   } catch {
     return undefined
   }
