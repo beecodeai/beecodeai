@@ -7,11 +7,15 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
   return (
     <div className="min-w-0 space-y-4 text-sm">
       <section className="space-y-2">
-        <div className="flex items-center gap-2">
-          <StateBadge snapshot={snapshot} />
-          {snapshot.is_draft && <span className="text-xs text-muted-foreground">Draft</span>}
+        <div className="flex items-start gap-2">
+          <h2 className="min-w-0 flex-1 break-words text-lg font-semibold leading-snug">
+            {snapshot.title}
+          </h2>
+          <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+            <StateBadge snapshot={snapshot} />
+            {snapshot.is_draft && <span className="text-xs text-muted-foreground">Draft</span>}
+          </div>
         </div>
-        <h2 className="break-words text-lg font-semibold leading-snug">{snapshot.title}</h2>
         <BranchSummary snapshot={snapshot} />
         <p className="text-xs text-muted-foreground">
           {snapshot.author ? `@${snapshot.author} · ` : ''}
@@ -43,10 +47,10 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
 
 function StateBadge({ snapshot }: { snapshot: PullRequestSnapshot }) {
   if (snapshot.state === 'merged')
-    return <span className="font-medium text-violet-600">已合并</span>
+    return <span className="shrink-0 font-medium text-violet-600">已合并</span>
   if (snapshot.state === 'closed')
-    return <span className="font-medium text-muted-foreground">已关闭</span>
-  return <span className="font-medium text-emerald-600">进行中</span>
+    return <span className="shrink-0 font-medium text-muted-foreground">已关闭</span>
+  return <span className="shrink-0 font-medium text-emerald-600">进行中</span>
 }
 
 function BranchSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
@@ -68,7 +72,7 @@ function BranchSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
 function ConditionRow({ condition }: { condition: PullRequestMergeCondition }) {
   const content = (
     <>
-      <ConditionIcon level={condition.level} />
+      <ConditionIcon condition={condition} />
       <span className="min-w-0 break-words">{condition.text}</span>
     </>
   )
@@ -109,11 +113,17 @@ function MergeStateIcon({ state }: { state: PullRequestSnapshot['merge_state'] }
   return <CircleX className="size-4 text-muted-foreground" />
 }
 
-function ConditionIcon({ level }: { level: PullRequestMergeCondition['level'] }) {
+function ConditionIcon({ condition }: { condition: PullRequestMergeCondition }) {
+  const { level } = condition
   if (level === 'success')
     return <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
   if (level === 'pending')
     return <Clock3 className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-  if (level === 'warning') return <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+  if (level === 'warning')
+    return (
+      <CircleAlert
+        className={`mt-0.5 size-4 shrink-0 ${condition.action === 'update' ? 'text-muted-foreground' : 'text-amber-600'}`}
+      />
+    )
   return <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" />
 }

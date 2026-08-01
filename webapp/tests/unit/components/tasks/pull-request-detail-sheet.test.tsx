@@ -174,13 +174,17 @@ describe('PullRequestDetailSheet', () => {
     const title = await screen.findByText(
       'A complete pull request title that must remain visible without truncation',
     )
-    expect(title).toHaveClass('break-words')
+    expect(title).toHaveClass('break-words', 'flex-1')
+    expect(title.parentElement).toHaveTextContent(
+      'A complete pull request title that must remain visible without truncation进行中',
+    )
+    expect(screen.getByText('进行中')).toHaveClass('shrink-0')
     expect(screen.getByLabelText('分支信息')).toHaveTextContent(
       'develop←feature/a-very-long-source-branch·774fdce',
     )
   })
 
-  it('uses an amber warning merge action while merge remains allowed', async () => {
+  it('uses an amber warning merge action without changing the merge label', async () => {
     client.current = {
       pullRequest: {
         view: vi.fn().mockResolvedValue(
@@ -195,7 +199,28 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet()
 
-    expect(await screen.findByRole('button', { name: '仍然合并 PR' })).toHaveClass('bg-amber-500')
+    expect(await screen.findByRole('button', { name: '合并 PR' })).toHaveClass('bg-amber-500')
+  })
+
+  it('treats a behind-source update as informational instead of elevating the merge action', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            merge_conditions: [
+              { level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' },
+            ],
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByRole('button', { name: '合并 PR' })).not.toHaveClass('bg-amber-500')
+    expect(screen.getByText('源分支落后 main 3 个提交').previousElementSibling).toHaveClass(
+      'text-muted-foreground',
+    )
   })
 
   it('shows checking as temporary and offers refresh instead of merge or agent actions', async () => {

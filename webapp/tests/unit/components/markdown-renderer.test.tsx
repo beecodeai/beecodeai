@@ -277,7 +277,7 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenLink).not.toHaveBeenCalled()
     })
 
-    it('keeps platform and number visible while only the long repository path truncates', () => {
+    it('wraps a long repository path while keeping the PR number complete and prominent', () => {
       const href = 'https://gitee.com/acme/a-very-long-mobile-repository-name/pulls/987'
       render(
         <MarkdownRenderer
@@ -298,13 +298,13 @@ describe('MarkdownRenderer', () => {
       const button = screen.getByRole('button', {
         name: 'Gitee PR acme/a-very-long-mobile-repository-name #987',
       })
-      expect(button).toHaveClass('max-w-full')
+      expect(button).toHaveClass('max-w-full', 'items-start')
       expect(screen.getByText('Gitee PR')).toHaveClass('shrink-0')
-      expect(screen.getByText('acme/a-very-long-mobile-repository-name')).toHaveClass(
-        'min-w-0',
-        'truncate',
-      )
-      expect(screen.getByText('#987')).toHaveClass('shrink-0')
+      const repository = screen.getByText('acme/a-very-long-mobile-repository-name')
+      expect(repository.parentElement).toHaveClass('flex-wrap')
+      expect(repository).toHaveClass('min-w-0', 'break-all')
+      expect(repository).not.toHaveClass('truncate')
+      expect(screen.getByText('#987')).toHaveClass('shrink-0', 'font-semibold')
     })
 
     it('keeps an unmatched PR-shaped link as an ordinary link', () => {

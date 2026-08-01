@@ -228,7 +228,9 @@ export function PullRequestDetailSheet({
           kind={kind}
           warningMerge={Boolean(
             snapshot?.merge_conditions.some(
-              (condition) => condition.level === 'warning' || condition.level === 'pending',
+              (condition) =>
+                condition.action !== 'update' &&
+                (condition.level === 'warning' || condition.level === 'pending'),
             ),
           )}
           mergeDisabled={merging || stale}

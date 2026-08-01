@@ -174,16 +174,18 @@ export const MarkdownContent = memo(function MarkdownContent({
             type="button"
             onClick={() => onPullRequestClick?.(pullRequest)}
             aria-label={`${platform} ${kind} ${pullRequest.repository_path} ${marker}${pullRequest.number}`}
-            className="not-prose inline-flex max-w-full items-center gap-1.5 text-left text-sm font-medium text-primary hover:underline active:opacity-75"
+            className="not-prose inline-flex max-w-full items-start gap-1.5 text-left text-sm font-medium text-primary hover:underline active:opacity-75"
           >
-            <GitPullRequest className="size-4 shrink-0" aria-hidden="true" />
-            <span className="shrink-0">{`${platform} ${kind}`}</span>
-            <span aria-hidden="true">·</span>
-            <span className="min-w-0 truncate" title={pullRequest.repository_path}>
-              {pullRequest.repository_path}
+            <GitPullRequest className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span className="shrink-0">{`${platform} ${kind}`}</span>
+              <span aria-hidden="true">·</span>
+              <span className="min-w-0 break-all" title={pullRequest.repository_path}>
+                {pullRequest.repository_path}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0 font-semibold">{`${marker}${pullRequest.number}`}</span>
             </span>
-            <span aria-hidden="true">·</span>
-            <span className="shrink-0">{`${marker}${pullRequest.number}`}</span>
           </button>
         )
       }

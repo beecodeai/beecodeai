@@ -75,11 +75,7 @@ export function ActionPanel({
             ) : warningMerge ? (
               <CircleAlert className="mr-2 size-4" />
             ) : null}
-            {merging
-              ? '正在合并并确认平台状态…'
-              : warningMerge
-                ? `仍然合并 ${kind}`
-                : `合并 ${kind}`}
+            {merging ? '正在合并并确认平台状态…' : `合并 ${kind}`}
           </Button>
         ) : (
           <Button
