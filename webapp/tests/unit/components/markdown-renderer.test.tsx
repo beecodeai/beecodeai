@@ -270,6 +270,9 @@ describe('MarkdownRenderer', () => {
       const button = screen.getByRole('button', { name: 'GitHub PR acme/app 42' })
       expect(button).toHaveClass('text-primary', 'font-medium')
       expect(button).not.toHaveTextContent('#')
+      expect(button).not.toHaveTextContent('GitHub PR')
+      expect(screen.getByText('42')).toHaveClass('shrink-0', 'font-semibold')
+      expect(screen.getByText('42').parentElement?.firstElementChild).toBe(screen.getByText('42'))
       expect(button).not.toHaveClass('bg-muted/55', 'rounded-md')
       expect(button.querySelector('svg')).toBeInTheDocument()
       expect(button).not.toHaveTextContent('›')
@@ -300,7 +303,8 @@ describe('MarkdownRenderer', () => {
         name: 'Gitee PR acme/a-very-long-mobile-repository-name 987',
       })
       expect(button).toHaveClass('max-w-full', 'items-start')
-      expect(screen.getByText('Gitee PR')).toHaveClass('shrink-0')
+      expect(button).not.toHaveTextContent('Gitee PR')
+      expect(screen.getByText('987').parentElement?.firstElementChild).toBe(screen.getByText('987'))
       const repository = screen.getByText('acme/a-very-long-mobile-repository-name')
       expect(repository.parentElement).toHaveClass('flex-wrap')
       expect(repository).toHaveClass('min-w-0', 'break-all')
@@ -330,6 +334,8 @@ describe('MarkdownRenderer', () => {
       const button = screen.getByRole('button', { name: 'GitLab MR acme/app 17' })
       expect(button).toHaveTextContent('17')
       expect(button).not.toHaveTextContent('!')
+      expect(button).not.toHaveTextContent('GitLab MR')
+      expect(screen.getByText('17').parentElement?.firstElementChild).toBe(screen.getByText('17'))
     })
 
     it('keeps an unmatched PR-shaped link as an ordinary link', () => {

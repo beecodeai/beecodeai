@@ -177,13 +177,11 @@ export const MarkdownContent = memo(function MarkdownContent({
           >
             <GitPullRequest className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <span className="shrink-0">{`${platform} ${kind}`}</span>
+              <span className="shrink-0 font-semibold">{pullRequest.number}</span>
               <span aria-hidden="true">·</span>
               <span className="min-w-0 break-all" title={pullRequest.repository_path}>
                 {pullRequest.repository_path}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="shrink-0 font-semibold">{pullRequest.number}</span>
             </span>
           </button>
         )
