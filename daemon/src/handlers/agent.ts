@@ -278,13 +278,14 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
       registerTaskEventListener(task!.id, taskListener)
     })
 
-    // 6. 触发：@Agent + 发评论（handleCommentCreate 内部自动分配 Agent + 启动 Session）
+    // 6. 触发：@Agent + 发评论，再显式等待自检所需的 Session 就绪
     try {
       await handleCommentCreate(ctx, {
         task_id: task!.id,
         content: `[@${agent.id}](mention://agent/${agent.id}) 请评论回复"收到"`,
         author_type: 'human',
       })
+      await getTaskSessionCoordinator(ctx.registry).ensureAgentSessionReady(task!.id, agent.id)
     } catch (e) {
       settle({
         ok: false,
@@ -297,7 +298,7 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
       }
     }
 
-    // 7. 找到 session entry，注册 buffer 监听（handleCommentCreate 返回后 entry 已存在）
+    // 7. 找到 session entry，注册 buffer 监听
     const sessions = listSessions(db, { taskId: task!.id, agentId: agent.id })
     const session = sessions.find((s) => s.ended_at === null)
     if (session) {

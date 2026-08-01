@@ -6,9 +6,8 @@
  * - 其它异常由 app-builder dispatcher 兜底转 InternalError（含日志）
  *
  * 投递机制：
- * - Comment 作为 TaskEvent 由 handleTaskEvent 处理
- * - handleTaskEvent 内部双写（写表 + push 到各 session TurnQueue）
- * - 所以这里只需调 handleTaskEvent，不再需要手动投递
+ * - Comment 先持久化并广播，再异步触发 session 投递与生命周期收敛
+ * - HTTP 响应不等待 Agent Session 冷启动
  *
  * 引用提取：
  * - mentioned_agent_ids 由后端从 content 中自动提取（mention://agent/ 链接）
@@ -32,6 +31,7 @@ import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
 import { type PlannedAgentUpdate, planAgentChanges } from '../services/task-agent-changes'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
+import type { SessionRegistry } from '../session/registry'
 import { filterExistingAgents } from '../utils/agent-validators'
 import {
   extractMentionedAgentIds,
@@ -55,6 +55,19 @@ export const handleCommentList: RpcHandler = async (_ctx, rawParams) => {
   return (await listCommentEventsForWire(db, params.task_id, params.after_id)).map((c) =>
     CommentRowSchema.parse(c),
   )
+}
+
+function coordinateCommentEvents(registry: SessionRegistry, events: TaskEvent[]): void {
+  const sessionSync = getTaskSessionCoordinator(registry).onTaskEventsCommitted(events)
+  for (const event of events) broadcastTaskEvent(event)
+  void sessionSync.catch((error) => {
+    console.error(
+      `[comment] Failed to coordinate committed events ` +
+        `(task_ids=${[...new Set(events.map((event) => event.task_id))].join(',')}, ` +
+        `event_types=${events.map((event) => event.type).join(',')}):`,
+      error,
+    )
+  })
 }
 
 export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
@@ -192,13 +205,11 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       return [committedMain, agentsEvent]
     })
     mainEventId = eventsToBroadcast[0].id
-    const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(
-      eventsToBroadcast,
-    )
-    for (const event of eventsToBroadcast) broadcastTaskEvent(event)
-    await sessionSync
+    coordinateCommentEvents(ctx.registry, eventsToBroadcast)
   } else {
-    mainEventId = (await handleTaskEvent(mainEvent)).id
+    const committedMain = handleTaskEventSync(mainEvent)
+    mainEventId = committedMain.id
+    coordinateCommentEvents(ctx.registry, [committedMain])
   }
 
   // ─── 处理任务引用：自动创建 tasks_linked 事件 ───

@@ -41,6 +41,10 @@ vi.mock('../../src/services/task-storage-capacity.js', () => ({
   assertTaskStorageCanCreate: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('../../src/services/system-comment.js', () => ({
+  writeSystemComment: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('../../src/services/task-session-coordinator.js', () => ({
   getTaskSessionCoordinator: vi.fn(() => sessionCoordinator),
   coordinateCommittedTaskEvents: vi.fn().mockResolvedValue(undefined),
@@ -95,6 +99,7 @@ import {
   listCommentEventsForWire,
 } from '../../src/handlers/task-event'
 import type { HandlerCtx } from '../../src/rpc'
+import { writeSystemComment } from '../../src/services/system-comment'
 import type { SessionRegistry } from '../../src/session/registry'
 
 function makeCtx(): HandlerCtx {
@@ -122,6 +127,7 @@ function makeComment(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  sessionCoordinator.onTaskEventsCommitted.mockResolvedValue(undefined)
 })
 
 describe('handleCommentList', () => {
@@ -177,6 +183,92 @@ describe('handleCommentList', () => {
 })
 
 describe('handleCommentCreate', () => {
+  it('returns without waiting for session startup for an ordinary comment', async () => {
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      status: 'open',
+      agent_ids: ['agent-a'],
+      paused_agent_ids: [],
+    } as any)
+    let releaseSessionSync!: () => void
+    const sessionSync = new Promise<void>((resolve) => {
+      releaseSessionSync = resolve
+    })
+    sessionCoordinator.onTaskEventsCommitted.mockReturnValueOnce(sessionSync)
+
+    const request = handleCommentCreate(makeCtx(), {
+      task_id: 'repo1_1',
+      author_type: 'human',
+      content: 'Hello',
+    })
+    const outcome = await Promise.race([
+      request.then(() => 'resolved'),
+      new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 10)),
+    ])
+    releaseSessionSync()
+
+    expect(outcome).toBe('resolved')
+    await request
+  })
+
+  it('returns without waiting for session startup when the comment also assigns an agent', async () => {
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      status: 'open',
+      agent_ids: [],
+      paused_agent_ids: [],
+    } as any)
+    let releaseSessionSync!: () => void
+    sessionCoordinator.onTaskEventsCommitted.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        releaseSessionSync = resolve
+      }),
+    )
+
+    const request = handleCommentCreate(makeCtx(), {
+      task_id: 'repo1_1',
+      author_type: 'human',
+      content: '[@agent-a](mention://agent/agent-a) please check',
+    })
+    const outcome = await Promise.race([
+      request.then(() => 'resolved'),
+      new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 10)),
+    ])
+    releaseSessionSync()
+
+    expect(outcome).toBe('resolved')
+    await request
+  })
+
+  it('logs a background session coordination failure without rejecting the comment response', async () => {
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      status: 'open',
+      agent_ids: ['agent-a'],
+      paused_agent_ids: [],
+    } as any)
+    sessionCoordinator.onTaskEventsCommitted.mockRejectedValueOnce(new Error('startup failed'))
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await expect(
+      handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: 'Hello',
+      }),
+    ).resolves.toMatchObject({ task_id: 'repo1_1', content: 'Hello' })
+
+    expect(consoleError).toHaveBeenCalledWith(
+      '[comment] Failed to coordinate committed events (task_ids=repo1_1, event_types=comment):',
+      expect.any(Error),
+    )
+    expect(writeSystemComment).not.toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
   it('does not broadcast or reconcile when the member event transaction fails', async () => {
     vi.mocked(getTask).mockReturnValue({
       id: 'repo1_1',
@@ -232,7 +324,7 @@ describe('handleCommentCreate', () => {
     expect(broadcastTaskEvent).not.toHaveBeenCalled()
   })
 
-  it('stores closed-task mentions without assigning, resuming, or waking agents', async () => {
+  it('stores closed-task mentions without assigning or resuming agents', async () => {
     vi.mocked(getTask).mockReturnValue({
       id: 'repo1_1',
       repo_id: 'repo1',
@@ -257,8 +349,9 @@ describe('handleCommentCreate', () => {
     })
     expect(handleTaskEvent).toHaveBeenCalledTimes(1)
     expect(handleTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'comment' }))
-    expect(handleTaskEventSync).not.toHaveBeenCalled()
-    expect(broadcastTaskEvent).not.toHaveBeenCalled()
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
+    expect(broadcastTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'comment' }))
+    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
   })
 
   it('task not found → TaskNotFound', async () => {

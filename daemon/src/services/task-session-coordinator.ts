@@ -83,6 +83,11 @@ export class TaskSessionCoordinator {
     await Promise.all([...activeAgentIds].map((agentId) => this.wakeAgentSession(taskId, agentId)))
   }
 
+  /** Ensure one active task-agent slot has a ready Session. */
+  ensureAgentSessionReady(taskId: string, agentId: string): Promise<void> {
+    return this.wakeAgentSession(taskId, agentId)
+  }
+
   async stopSession(
     sessionId: string,
     intent: 'close' | 'abandon',

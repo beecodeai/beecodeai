@@ -505,6 +505,13 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       content: '[@alpha](mention://agent/alpha) resume',
     })
 
+    await vi.waitFor(() => {
+      expect(
+        sessionDb
+          .listSessions(db, { taskId: task.id, agentId: 'alpha' })
+          .filter((session) => session.id !== 'abandoned-alpha'),
+      ).toHaveLength(1)
+    })
     const replacements = sessionDb
       .listSessions(db, { taskId: task.id, agentId: 'alpha' })
       .filter((session) => session.id !== 'abandoned-alpha')
@@ -706,11 +713,13 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       }),
     ])
 
-    expect(
-      sessionDb
-        .listSessions(db, { taskId: task.id, agentId: 'alpha' })
-        .filter((session) => session.ended_at === null),
-    ).toHaveLength(1)
+    await vi.waitFor(() => {
+      expect(
+        sessionDb
+          .listSessions(db, { taskId: task.id, agentId: 'alpha' })
+          .filter((session) => session.ended_at === null),
+      ).toHaveLength(1)
+    })
   })
 
   it('enforces one unfinished session per task-agent slot', () => {

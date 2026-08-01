@@ -6,6 +6,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentRow } from '../../src/db/agents'
 
+const ensureAgentSessionReady = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+
 vi.mock('../../src/db/agents.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/db/agents.js')>()
   return {
@@ -48,6 +50,7 @@ vi.mock('../../src/handlers/ws-stream.js', () => ({
 
 vi.mock('../../src/services/task-session-coordinator.js', () => ({
   getTaskSessionCoordinator: vi.fn((registry) => ({
+    ensureAgentSessionReady,
     stopSession: vi.fn((sessionId: string) => registry.close(sessionId)),
   })),
 }))
@@ -271,6 +274,7 @@ describe('handleAgentSelfTest', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    ensureAgentSessionReady.mockResolvedValue(undefined)
     // 清理 emitter 监听器，防止测试间泄漏
     sessionFailedEmitter.removeAllListeners()
 
@@ -347,6 +351,42 @@ describe('handleAgentSelfTest', () => {
   })
 
   describe('success path', () => {
+    it('waits for the target agent session before looking it up', async () => {
+      let capturedListener: ((event: unknown) => void) | undefined
+      let releaseSessionReady!: () => void
+      ensureAgentSessionReady.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          releaseSessionReady = resolve
+        }),
+      )
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        capturedListener = listener as (event: unknown) => void
+      })
+
+      const resultPromise = handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      await vi.waitFor(() => expect(ensureAgentSessionReady).toHaveBeenCalledWith('t1', 'a1'))
+      expect(listSessions).not.toHaveBeenCalled()
+
+      releaseSessionReady()
+      setTimeout(() => {
+        capturedListener?.({
+          id: 2,
+          type: 'comment',
+          author_type: 'agent',
+          author_id: 'a1',
+          task_id: 't1',
+          content: '收到',
+          created_at: Date.now(),
+        })
+      }, 0)
+
+      await expect(resultPromise).resolves.toMatchObject({ ok: true, agent_comment: '收到' })
+      expect(listSessions).toHaveBeenCalledWith(expect.anything(), {
+        taskId: 't1',
+        agentId: 'a1',
+      })
+    })
+
     it('agent comment → ok=true', async () => {
       // 捕获 task listener
       let capturedListener: ((event: unknown) => void) | undefined
