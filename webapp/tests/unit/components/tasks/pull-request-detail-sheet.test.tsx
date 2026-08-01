@@ -35,7 +35,9 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: /GitHub · acme\/app #42/ })).toBeInTheDocument()
+    const link = screen.getByRole('button', { name: /GitHub · acme\/app · PR 42/ })
+    expect(link).toBeInTheDocument()
+    expect(link).not.toHaveTextContent('#')
   })
 
   it('explains an unavailable Gitee login while keeping the platform link accessible', async () => {
@@ -61,7 +63,7 @@ describe('PullRequestDetailSheet', () => {
 
     expect(await screen.findByText('Gitee 尚未登录')).toBeInTheDocument()
     expect(screen.getByText(/请在 daemon 所在设备完成 Gitee MCP 登录/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Gitee · acme\/app #42/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gitee · acme\/app · PR 42/ })).toBeInTheDocument()
   })
 
   it.each([
@@ -202,6 +204,22 @@ describe('PullRequestDetailSheet', () => {
     expect(await screen.findByRole('button', { name: '合并 PR' })).toHaveClass('bg-amber-500')
   })
 
+  it('uses whitespace instead of default black divider lines', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(snapshot()),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    const mergeState = await screen.findByText('可以合并')
+    expect(mergeState.closest('section')).not.toHaveClass('border-t')
+    expect(screen.getByRole('button', { name: '合并 PR' }).closest('section')).not.toHaveClass(
+      'border-t',
+    )
+  })
+
   it('treats a behind-source update as informational instead of elevating the merge action', async () => {
     client.current = {
       pullRequest: {
@@ -288,7 +306,9 @@ describe('PullRequestDetailSheet', () => {
       url: 'https://github.com/acme/app/pull/42',
       author_type: 'human',
     })
-    expect(await screen.findByText('平台已确认合并')).toBeInTheDocument()
+    const mergeResult = await screen.findByText('平台已确认合并')
+    expect(mergeResult).toBeInTheDocument()
+    expect(mergeResult.parentElement).not.toHaveClass('border-t')
     expect(screen.queryByRole('dialog', { name: '确认合并 PR/MR' })).not.toBeInTheDocument()
   })
 

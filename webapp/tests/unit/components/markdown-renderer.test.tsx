@@ -267,8 +267,9 @@ describe('MarkdownRenderer', () => {
         />,
       )
 
-      const button = screen.getByRole('button', { name: 'GitHub PR acme/app #42' })
+      const button = screen.getByRole('button', { name: 'GitHub PR acme/app 42' })
       expect(button).toHaveClass('text-primary', 'font-medium')
+      expect(button).not.toHaveTextContent('#')
       expect(button).not.toHaveClass('bg-muted/55', 'rounded-md')
       expect(button.querySelector('svg')).toBeInTheDocument()
       expect(button).not.toHaveTextContent('›')
@@ -296,7 +297,7 @@ describe('MarkdownRenderer', () => {
       )
 
       const button = screen.getByRole('button', {
-        name: 'Gitee PR acme/a-very-long-mobile-repository-name #987',
+        name: 'Gitee PR acme/a-very-long-mobile-repository-name 987',
       })
       expect(button).toHaveClass('max-w-full', 'items-start')
       expect(screen.getByText('Gitee PR')).toHaveClass('shrink-0')
@@ -304,7 +305,31 @@ describe('MarkdownRenderer', () => {
       expect(repository.parentElement).toHaveClass('flex-wrap')
       expect(repository).toHaveClass('min-w-0', 'break-all')
       expect(repository).not.toHaveClass('truncate')
-      expect(screen.getByText('#987')).toHaveClass('shrink-0', 'font-semibold')
+      expect(screen.getByText('987')).toHaveClass('shrink-0', 'font-semibold')
+      expect(button).not.toHaveTextContent('#')
+    })
+
+    it('shows a GitLab MR number without its platform marker', () => {
+      const href = 'https://gitlab.com/acme/app/-/merge_requests/17'
+      render(
+        <MarkdownRenderer
+          content={`[GitLab MR](${href})`}
+          pullRequestLinks={[
+            {
+              href,
+              platform: 'gitlab',
+              host: 'gitlab.com',
+              repository_path: 'acme/app',
+              number: 17,
+            },
+          ]}
+          onPullRequestClick={vi.fn()}
+        />,
+      )
+
+      const button = screen.getByRole('button', { name: 'GitLab MR acme/app 17' })
+      expect(button).toHaveTextContent('17')
+      expect(button).not.toHaveTextContent('!')
     })
 
     it('keeps an unmatched PR-shaped link as an ordinary link', () => {

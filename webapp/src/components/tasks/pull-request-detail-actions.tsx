@@ -59,7 +59,7 @@ export function ActionPanel({
     handle: '让 Agent 处理',
   }
   return (
-    <section className="shrink-0 space-y-2 border-t bg-background px-4 py-3">
+    <section className="shrink-0 space-y-2 bg-background px-4 py-3">
       {actions.map((action) =>
         action === 'merge' ? (
           <Button

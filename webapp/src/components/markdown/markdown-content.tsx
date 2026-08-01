@@ -159,7 +159,6 @@ export const MarkdownContent = memo(function MarkdownContent({
 
       const pullRequest = pullRequestLinks.find((link) => link.href === href)
       if (pullRequest) {
-        const marker = pullRequest.platform === 'gitlab' ? '!' : '#'
         const platform =
           pullRequest.platform === 'github'
             ? 'GitHub'
@@ -173,7 +172,7 @@ export const MarkdownContent = memo(function MarkdownContent({
           <button
             type="button"
             onClick={() => onPullRequestClick?.(pullRequest)}
-            aria-label={`${platform} ${kind} ${pullRequest.repository_path} ${marker}${pullRequest.number}`}
+            aria-label={`${platform} ${kind} ${pullRequest.repository_path} ${pullRequest.number}`}
             className="not-prose inline-flex max-w-full items-start gap-1.5 text-left text-sm font-medium text-primary hover:underline active:opacity-75"
           >
             <GitPullRequest className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -184,7 +183,7 @@ export const MarkdownContent = memo(function MarkdownContent({
                 {pullRequest.repository_path}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="shrink-0 font-semibold">{`${marker}${pullRequest.number}`}</span>
+              <span className="shrink-0 font-semibold">{pullRequest.number}</span>
             </span>
           </button>
         )

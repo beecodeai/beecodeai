@@ -106,6 +106,6 @@ export function mergeFailureText(
 
 export function formatLinkIdentity(link: PullRequestLink): string {
   const platform = platformName(link.platform)
-  const marker = link.platform === 'gitlab' ? '!' : '#'
-  return `${platform} · ${link.repository_path} ${marker}${link.number}`
+  const kind = link.platform === 'gitlab' ? 'MR' : 'PR'
+  return `${platform} · ${link.repository_path} · ${kind} ${link.number}`
 }

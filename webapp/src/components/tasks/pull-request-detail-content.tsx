@@ -24,7 +24,7 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
       </section>
 
       {!terminal && (
-        <section className="space-y-3 border-t pt-4">
+        <section className="space-y-3 pt-2">
           <div className="flex items-center gap-2 font-medium">
             <MergeStateIcon state={snapshot.merge_state} />
             <span>{mergeStateText(snapshot.merge_state)}</span>
