@@ -1,0 +1,229 @@
+import type {
+  PullRequestAdapterDependencies,
+  PullRequestCliTool,
+  PullRequestCommandResult,
+  PullRequestMergeCondition,
+  PullRequestMergeState,
+  PullRequestPlatformAdapter,
+  PullRequestSnapshot,
+} from './pull-request-adapter-types'
+import { PullRequestCliUnavailableError } from './pull-request-adapter-types'
+import {
+  mapCheckStatus,
+  nonNegativeInteger,
+  normalizeText,
+  objectString,
+  objectValue,
+  parseCommandJson,
+  requiredBoolean,
+  requiredState,
+  requiredString,
+  requiredTimestamp,
+  sortMergeConditions,
+  stringValue,
+} from './pull-request-adapter-utils'
+import type { ResolvedPullRequestUrl } from './pull-request-links'
+
+export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
+  readonly platform = 'gitlab' as const
+  constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
+
+  async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
+    const binary = this.requireBinary('glab')
+    const gitlab = parseCommandJson(
+      await this.dependencies.command(
+        binary,
+        ['mr', 'view', String(ref.number), '--repo', ref.repository_path, '--output', 'json'],
+        { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } },
+      ),
+    )
+    const title = requiredString(gitlab.title, 'GitLab title')
+    const state = requiredState(gitlab.state, 'GitLab state')
+    const isDraft = requiredBoolean(gitlab.draft, 'GitLab draft')
+    const sourceBranch = requiredString(gitlab.source_branch, 'GitLab source_branch')
+    const sourceSha = requiredString(gitlab.sha, 'GitLab sha')
+    const targetBranch = requiredString(gitlab.target_branch, 'GitLab target_branch')
+    const updatedAt = requiredTimestamp(gitlab.updated_at, 'GitLab updated_at')
+    const hasConflicts = requiredBoolean(gitlab.has_conflicts, 'GitLab has_conflicts')
+    const decision = gitlabDecision(gitlab.detailed_merge_status, hasConflicts, state, isDraft)
+    const behind = nonNegativeInteger(gitlab.diverged_commits_count)
+    return {
+      title,
+      state,
+      author: objectString(gitlab.author, 'username') ?? objectString(gitlab.author, 'name'),
+      is_draft: isDraft,
+      head: { label: sourceBranch, sha: sourceSha },
+      base: { label: targetBranch },
+      updated_at: updatedAt,
+      mergeable: decision.mergeState === 'mergeable',
+      merge_state: decision.mergeState,
+      merge_conditions: gitlabMergeConditions({
+        gitlab,
+        state,
+        isDraft,
+        hasConflicts,
+        targetBranch,
+        behind,
+        mergeState: decision.mergeState,
+        status: decision.status,
+      }),
+    }
+  }
+
+  async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    return this.dependencies.command(
+      this.requireBinary('glab'),
+      [
+        'mr',
+        'merge',
+        String(ref.number),
+        '--repo',
+        ref.repository_path,
+        '--yes',
+        '--auto-merge=false',
+      ],
+      { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } },
+    )
+  }
+
+  private requireBinary(tool: PullRequestCliTool): string {
+    const binary = this.dependencies.resolveBinary(tool)
+    if (!binary) throw new PullRequestCliUnavailableError(this.platform)
+    return binary
+  }
+}
+
+function gitlabDecision(
+  statusValue: unknown,
+  hasConflicts: boolean,
+  state: PullRequestSnapshot['state'],
+  isDraft: boolean,
+): { mergeState: PullRequestMergeState; status: string | null } {
+  const status = stringValue(statusValue)
+  const normalized = normalizeText(statusValue)
+  if (state !== 'open') return { mergeState: 'terminal', status }
+  if (hasConflicts || normalized === 'conflict') return { mergeState: 'conflict', status }
+  if (isDraft) return { mergeState: 'blocked', status }
+  switch (normalized) {
+    case 'mergeable':
+      return { mergeState: 'mergeable', status }
+    case 'checking':
+    case 'unchecked':
+    case 'preparing':
+    case 'approvals_syncing':
+      return { mergeState: 'checking', status }
+    case 'blocked':
+    case 'not_approved':
+    case 'requested_changes':
+    case 'discussions_not_resolved':
+    case 'security_policy_violations':
+    case 'status_checks_must_pass':
+    case 'ci_must_pass':
+    case 'need_rebase':
+    case 'not_open':
+    case 'jira_association_missing':
+      return { mergeState: 'blocked', status }
+    default:
+      return { mergeState: 'unknown', status }
+  }
+}
+
+function gitlabMergeConditions(input: {
+  gitlab: Record<string, unknown>
+  state: PullRequestSnapshot['state']
+  isDraft: boolean
+  hasConflicts: boolean
+  targetBranch: string
+  behind: number | null
+  mergeState: PullRequestMergeState
+  status: string | null
+}): PullRequestMergeCondition[] {
+  if (input.state !== 'open') return []
+  const conditions: PullRequestMergeCondition[] = []
+  if (input.mergeState === 'checking') {
+    conditions.push({ level: 'pending', text: '平台正在检查是否可合并' })
+  } else if (input.hasConflicts || input.mergeState === 'conflict') {
+    conditions.push({
+      level: 'blocking',
+      text: '源分支与目标分支存在冲突',
+      action: 'resolve_conflict',
+    })
+  }
+
+  if (input.isDraft) {
+    conditions.push({ level: 'blocking', text: '该 MR 仍是草稿', action: 'handle' })
+  } else if (input.mergeState === 'blocked') {
+    conditions.push(gitlabBlockingCondition(input.status))
+  } else if (input.mergeState === 'unknown') {
+    conditions.push({
+      level: 'warning',
+      text: input.status ? `平台返回未识别的合并状态：${input.status}` : '平台未提供合并状态',
+    })
+  }
+
+  addPipelineCondition(conditions, input.gitlab.pipeline, input.mergeState)
+  if (input.behind !== null && input.behind > 0) {
+    conditions.push({
+      level: input.mergeState === 'mergeable' ? 'warning' : 'blocking',
+      text: `源分支落后 ${input.targetBranch} ${input.behind} 个提交`,
+      action: 'update',
+    })
+  }
+  if (
+    input.mergeState === 'mergeable' &&
+    Array.isArray(input.gitlab.approved_by) &&
+    input.gitlab.approved_by.length > 0
+  ) {
+    conditions.push({ level: 'success', text: '审查已通过' })
+  }
+  return sortMergeConditions(conditions)
+}
+
+function addPipelineCondition(
+  conditions: PullRequestMergeCondition[],
+  value: unknown,
+  mergeState: PullRequestMergeState,
+): void {
+  const pipeline = objectValue(value)
+  if (!pipeline) return
+  const status = mapCheckStatus(pipeline.status, pipeline.status)
+  const url = stringValue(pipeline.web_url)
+  if (status === 'failed' || status === 'cancelled') {
+    conditions.push({
+      level: mergeState === 'mergeable' ? 'warning' : 'blocking',
+      text: status === 'cancelled' ? 'Pipeline 已取消' : 'Pipeline 失败',
+      ...(url ? { url } : {}),
+      action: 'fix_ci',
+    })
+  } else if (status === 'pending') {
+    conditions.push({ level: 'pending', text: 'Pipeline 正在运行', ...(url ? { url } : {}) })
+  } else if (status === 'passed') {
+    conditions.push({ level: 'success', text: 'Pipeline 已通过', ...(url ? { url } : {}) })
+  } else if (status === 'unknown') {
+    conditions.push({ level: 'warning', text: 'Pipeline 状态未知', ...(url ? { url } : {}) })
+  }
+}
+
+function gitlabBlockingCondition(status: string | null): PullRequestMergeCondition {
+  switch (normalizeText(status)) {
+    case 'not_approved':
+      return { level: 'blocking', text: '尚未获得必要审批', action: 'handle' }
+    case 'requested_changes':
+      return { level: 'blocking', text: '审查者要求修改', action: 'handle' }
+    case 'discussions_not_resolved':
+      return { level: 'blocking', text: '仍有未解决的讨论', action: 'handle' }
+    case 'security_policy_violations':
+      return { level: 'blocking', text: '未满足安全策略', action: 'handle' }
+    case 'status_checks_must_pass':
+    case 'ci_must_pass':
+      return { level: 'blocking', text: '必须先通过状态检查', action: 'fix_ci' }
+    case 'need_rebase':
+      return { level: 'blocking', text: '源分支需要变基', action: 'update' }
+    case 'jira_association_missing':
+      return { level: 'blocking', text: '缺少必要的 Jira 关联', action: 'handle' }
+    case 'not_open':
+      return { level: 'blocking', text: '该 MR 当前不可合并', action: 'handle' }
+    default:
+      return { level: 'blocking', text: '仓库规则阻止合并', action: 'handle' }
+  }
+}

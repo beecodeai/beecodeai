@@ -249,7 +249,7 @@ describe('MarkdownRenderer', () => {
       expect(screen.queryByRole('link', { name: email })).not.toBeInTheDocument()
     })
 
-    it('renders a supported PR link as a compact card and returns its exact link identity', () => {
+    it('renders a supported PR link as a blue icon link and returns its exact identity', () => {
       const onPullRequestClick = vi.fn()
       const href = 'https://github.com/acme/app/pull/42?tab=files'
       const link = {
@@ -267,12 +267,21 @@ describe('MarkdownRenderer', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'GitHub PR acme/app #42' }))
+      const button = screen.getByRole('button', { name: 'GitHub PR acme/app 42' })
+      expect(button).toHaveClass('text-primary', 'font-medium')
+      expect(button).not.toHaveTextContent('#')
+      expect(button).not.toHaveTextContent('GitHub PR')
+      expect(screen.getByText('42')).toHaveClass('shrink-0', 'font-semibold')
+      expect(screen.getByText('42').parentElement?.firstElementChild).toBe(screen.getByText('42'))
+      expect(button).not.toHaveClass('bg-muted/55', 'rounded-md')
+      expect(button.querySelector('svg')).toBeInTheDocument()
+      expect(button).not.toHaveTextContent('›')
+      fireEvent.click(button)
       expect(onPullRequestClick).toHaveBeenCalledWith(link)
       expect(mockOpenLink).not.toHaveBeenCalled()
     })
 
-    it('keeps platform and number visible while only the long repository path truncates', () => {
+    it('wraps a long repository path while keeping the PR number complete and prominent', () => {
       const href = 'https://gitee.com/acme/a-very-long-mobile-repository-name/pulls/987'
       render(
         <MarkdownRenderer
@@ -291,15 +300,42 @@ describe('MarkdownRenderer', () => {
       )
 
       const button = screen.getByRole('button', {
-        name: 'Gitee PR acme/a-very-long-mobile-repository-name #987',
+        name: 'Gitee PR acme/a-very-long-mobile-repository-name 987',
       })
-      expect(button).toHaveClass('max-w-full')
-      expect(screen.getByText('Gitee PR')).toHaveClass('shrink-0')
-      expect(screen.getByText('acme/a-very-long-mobile-repository-name')).toHaveClass(
-        'min-w-0',
-        'truncate',
+      expect(button).toHaveClass('max-w-full', 'items-start')
+      expect(button).not.toHaveTextContent('Gitee PR')
+      expect(screen.getByText('987').parentElement?.firstElementChild).toBe(screen.getByText('987'))
+      const repository = screen.getByText('acme/a-very-long-mobile-repository-name')
+      expect(repository.parentElement).toHaveClass('flex-wrap')
+      expect(repository).toHaveClass('min-w-0', 'break-all')
+      expect(repository).not.toHaveClass('truncate')
+      expect(screen.getByText('987')).toHaveClass('shrink-0', 'font-semibold')
+      expect(button).not.toHaveTextContent('#')
+    })
+
+    it('shows a GitLab MR number without its platform marker', () => {
+      const href = 'https://gitlab.com/acme/app/-/merge_requests/17'
+      render(
+        <MarkdownRenderer
+          content={`[GitLab MR](${href})`}
+          pullRequestLinks={[
+            {
+              href,
+              platform: 'gitlab',
+              host: 'gitlab.com',
+              repository_path: 'acme/app',
+              number: 17,
+            },
+          ]}
+          onPullRequestClick={vi.fn()}
+        />,
       )
-      expect(screen.getByText('#987')).toHaveClass('shrink-0')
+
+      const button = screen.getByRole('button', { name: 'GitLab MR acme/app 17' })
+      expect(button).toHaveTextContent('17')
+      expect(button).not.toHaveTextContent('!')
+      expect(button).not.toHaveTextContent('GitLab MR')
+      expect(screen.getByText('17').parentElement?.firstElementChild).toBe(screen.getByText('17'))
     })
 
     it('keeps an unmatched PR-shaped link as an ordinary link', () => {

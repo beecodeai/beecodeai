@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildPullRequestAgentPrompt,
@@ -17,17 +17,17 @@ const client = vi.hoisted(() => ({
 vi.mock('@/services/agent-client', () => ({ getClient: () => client.current }))
 
 describe('PullRequestDetailSheet', () => {
-  it('identifies the exact clicked pull request in its browser link', () => {
+  it('keeps the number visible while truncating a long repository in the compact Sheet header', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
         executorAgentId="example"
         onAgentAction={vi.fn()}
         link={{
-          href: 'https://github.com/acme/app/pull/42?tab=checks',
+          href: 'https://github.com/acme/a-very-long-repository-name/pull/42?tab=checks',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repository_path: 'acme/a-very-long-repository-name',
           number: 42,
         }}
         open
@@ -35,7 +35,19 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: /GitHub · acme\/app #42/ })).toBeInTheDocument()
+    const link = screen.getByRole('button', {
+      name: /GitHub · acme\/a-very-long-repository-name · PR 42/,
+    })
+    expect(link).toBeInTheDocument()
+    expect(link).not.toHaveTextContent('#')
+    expect(link).not.toHaveTextContent('GitHub')
+    const number = within(link).getByText('42')
+    const repository = within(link).getByText('acme/a-very-long-repository-name')
+    expect(number).toHaveClass('shrink-0', 'font-semibold')
+    expect(number.parentElement?.firstElementChild).toBe(number)
+    expect(link).toHaveClass('items-center')
+    expect(repository).toHaveClass('min-w-0', 'truncate')
+    expect(repository).not.toHaveClass('break-all')
   })
 
   it('explains an unavailable Gitee login while keeping the platform link accessible', async () => {
@@ -61,26 +73,49 @@ describe('PullRequestDetailSheet', () => {
 
     expect(await screen.findByText('Gitee 尚未登录')).toBeInTheDocument()
     expect(screen.getByText(/请在 daemon 所在设备完成 Gitee MCP 登录/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Gitee · acme\/app #42/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gitee · acme\/app · PR 42/ })).toBeInTheDocument()
   })
 
   it.each([
     ['clean mergeable', snapshot(), ['merge']],
-    ['behind mergeable', snapshot({ behind: 3 }), ['merge', 'update']],
+    [
+      'warning mergeable',
+      snapshot({
+        merge_conditions: [
+          { level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' },
+        ],
+      }),
+      ['merge', 'update'],
+    ],
     [
       'failed CI mergeable',
-      snapshot({ checks: [{ name: 'unit', status: 'failed', details_url: null }] }),
+      snapshot({
+        merge_conditions: [{ level: 'warning', text: 'CI 有 1 项失败：unit', action: 'fix_ci' }],
+      }),
       ['merge', 'fix_ci'],
     ],
-    ['conflict', snapshot({ mergeable: false, merge_state: 'conflict' }), ['resolve_conflict']],
-    ['blocked', snapshot({ mergeable: false, merge_state: 'blocked' }), ['handle']],
-    ['unknown', snapshot({ mergeable: null, merge_state: 'unknown' }), ['handle']],
-    ['missing behind', snapshot({ behind: null }), ['merge']],
-    ['missing merge state', snapshot({ merge_state: null }), ['handle']],
-    ['unknown state', snapshot({ state: null }), ['handle']],
-    ['draft', snapshot({ is_draft: true }), ['handle']],
-    ['merged', snapshot({ state: 'merged' }), []],
-    ['closed', snapshot({ state: 'closed' }), []],
+    [
+      'conflict',
+      snapshot({
+        mergeable: false,
+        merge_state: 'conflict',
+        merge_conditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
+      }),
+      ['resolve_conflict'],
+    ],
+    [
+      'blocked',
+      snapshot({
+        mergeable: false,
+        merge_state: 'blocked',
+        merge_conditions: [{ level: 'blocking', text: '需要审批', action: 'handle' }],
+      }),
+      ['handle'],
+    ],
+    ['checking', snapshot({ mergeable: false, merge_state: 'checking' }), []],
+    ['unknown', snapshot({ mergeable: false, merge_state: 'unknown' }), []],
+    ['merged', snapshot({ state: 'merged', mergeable: false, merge_state: 'terminal' }), []],
+    ['closed', snapshot({ state: 'closed', mergeable: false, merge_state: 'terminal' }), []],
   ])('derives %s actions only from the refreshed snapshot', (_name, current, expected) => {
     expect(getPullRequestActions(current)).toEqual(expected)
   })
@@ -96,11 +131,15 @@ describe('PullRequestDetailSheet', () => {
           repository_path: 'acme/app',
           number: 42,
         },
-        snapshot({ behind: 3 }),
+        snapshot({
+          merge_conditions: [
+            { level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' },
+          ],
+        }),
         'example',
       ),
     ).toContain(
-      '[@example](mention://agent/example) 请更新 https://github.com/acme/app/pull/42；当前落后 base 3 commits',
+      '[@example](mention://agent/example) 请处理 https://github.com/acme/app/pull/42：源分支落后 main 3 个提交',
     )
   })
 
@@ -116,14 +155,121 @@ describe('PullRequestDetailSheet', () => {
           number: 42,
         },
         snapshot({
-          checks: [
-            { name: 'unit', status: 'failed', details_url: null },
-            { name: 'lint', status: 'cancelled', details_url: null },
+          merge_conditions: [
+            {
+              level: 'blocking',
+              text: 'CI 有 2 项失败：unit、lint',
+              action: 'fix_ci',
+            },
           ],
         }),
         'example',
       ),
-    ).toContain('失败 CI：unit、lint')
+    ).toContain('CI 有 2 项失败：unit、lint')
+  })
+
+  it('keeps the full title and target-first branch summary readable', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            title: 'A complete pull request title that must remain visible without truncation',
+            head: { label: 'feature/a-very-long-source-branch', sha: '774fdce9988' },
+            base: { label: 'develop' },
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    const title = await screen.findByText(
+      'A complete pull request title that must remain visible without truncation',
+    )
+    expect(title).toHaveClass('break-words', 'flex-1')
+    expect(title.parentElement).toHaveTextContent(
+      'A complete pull request title that must remain visible without truncation进行中',
+    )
+    expect(screen.getByText('进行中')).toHaveClass('shrink-0')
+    expect(screen.getByLabelText('分支信息')).toHaveTextContent(
+      'develop←feature/a-very-long-source-branch·774fdce',
+    )
+  })
+
+  it('uses an amber warning merge action without changing the merge label', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            merge_conditions: [
+              { level: 'warning', text: 'CI 有 1 项失败：unit', action: 'fix_ci' },
+            ],
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByRole('button', { name: '合并 PR' })).toHaveClass('bg-amber-500')
+  })
+
+  it('uses whitespace instead of default black divider lines', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(snapshot()),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    const mergeState = await screen.findByText('可以合并')
+    expect(mergeState.closest('section')).not.toHaveClass('border-t')
+    expect(screen.getByRole('button', { name: '合并 PR' }).closest('section')).not.toHaveClass(
+      'border-t',
+    )
+  })
+
+  it('treats a behind-source update as informational instead of elevating the merge action', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            merge_conditions: [
+              { level: 'warning', text: '源分支落后 main 3 个提交', action: 'update' },
+            ],
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByRole('button', { name: '合并 PR' })).not.toHaveClass('bg-amber-500')
+    expect(screen.getByText('源分支落后 main 3 个提交').previousElementSibling).toHaveClass(
+      'text-muted-foreground',
+    )
+  })
+
+  it('shows checking as temporary and offers refresh instead of merge or agent actions', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            mergeable: false,
+            merge_state: 'checking',
+            merge_conditions: [{ level: 'pending', text: '平台正在检查是否可合并' }],
+          }),
+        ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet()
+
+    expect(await screen.findByText('正在检查是否可合并')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '刷新平台状态' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /合并 PR/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /让 Agent/ })).not.toBeInTheDocument()
   })
 
   it('submits one merge directly, prevents duplicates, and renders the returned outcome', async () => {
@@ -132,7 +278,13 @@ describe('PullRequestDetailSheet', () => {
       outcome: 'merged',
       cli_succeeded: true,
       cli_failure_reason: null,
-      snapshot: { ...current, state: 'merged' },
+      snapshot: {
+        ...current,
+        state: 'merged',
+        mergeable: false,
+        merge_state: 'terminal',
+        merge_conditions: [],
+      },
       diagnostic: null,
     })
     client.current = { pullRequest: { view: vi.fn().mockResolvedValue(current), merge } }
@@ -164,7 +316,9 @@ describe('PullRequestDetailSheet', () => {
       url: 'https://github.com/acme/app/pull/42',
       author_type: 'human',
     })
-    expect(await screen.findByText('平台已确认合并')).toBeInTheDocument()
+    const mergeResult = await screen.findByText('平台已确认合并')
+    expect(mergeResult).toBeInTheDocument()
+    expect(mergeResult.parentElement).not.toHaveClass('border-t')
     expect(screen.queryByRole('dialog', { name: '确认合并 PR/MR' })).not.toBeInTheDocument()
   })
 
@@ -213,6 +367,9 @@ describe('PullRequestDetailSheet', () => {
 
     expect(await screen.findByText(/CLI 已执行成功，但平台状态刷新失败/)).toBeInTheDocument()
     expect(screen.getByText(/platform unavailable/)).toBeInTheDocument()
+    expect(screen.getByText('合并结果待平台确认')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '合并 PR' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '刷新平台状态' })).toBeInTheDocument()
   })
 
   it('keeps terminal details compact even when stale decision fields conflict', async () => {
@@ -221,10 +378,9 @@ describe('PullRequestDetailSheet', () => {
         view: vi.fn().mockResolvedValue(
           snapshot({
             state: 'merged',
-            mergeable: null,
-            merge_state: 'unknown',
-            behind: 9,
-            checks: [{ name: 'build', status: 'failed', details_url: null }],
+            mergeable: false,
+            merge_state: 'terminal',
+            merge_conditions: [],
           }),
         ),
         merge: vi.fn(),
@@ -233,10 +389,8 @@ describe('PullRequestDetailSheet', () => {
     renderSheet()
 
     expect(await screen.findByText('已合并')).toBeInTheDocument()
-    expect(screen.queryByText('合并状态未知')).not.toBeInTheDocument()
-    expect(screen.queryByText(/落后 base/)).not.toBeInTheDocument()
+    expect(screen.queryByText('状态未知')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '合并 PR' })).not.toBeInTheDocument()
-    expect(screen.queryByText('build')).not.toBeInTheDocument()
   })
 
   it('refreshes manually, prevents duplicate refreshes, and keeps a stale snapshot on failure', async () => {
@@ -270,7 +424,13 @@ describe('PullRequestDetailSheet', () => {
     const onAgentAction = vi.fn().mockResolvedValue(true)
     client.current = {
       pullRequest: {
-        view: vi.fn().mockResolvedValue(snapshot({ behind: 2 })),
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            merge_conditions: [
+              { level: 'warning', text: '源分支落后 main 2 个提交', action: 'update' },
+            ],
+          }),
+        ),
         merge: vi.fn(),
       },
     }
@@ -294,13 +454,19 @@ describe('PullRequestDetailSheet', () => {
     fireEvent.click(await screen.findByRole('button', { name: '让 Agent 更新 PR' }))
     await waitFor(() => expect(onAgentAction).toHaveBeenCalledTimes(1))
     expect(onAgentAction.mock.calls[0][0]).toContain('mention://agent/example')
-    expect(onAgentAction.mock.calls[0][0]).toContain('当前落后 base 2 commits')
+    expect(onAgentAction.mock.calls[0][0]).toContain('源分支落后 main 2 个提交')
   })
 
   it('does not guess an Agent when the task has no executor', async () => {
     client.current = {
       pullRequest: {
-        view: vi.fn().mockResolvedValue(snapshot({ mergeable: false, merge_state: 'conflict' })),
+        view: vi.fn().mockResolvedValue(
+          snapshot({
+            mergeable: false,
+            merge_state: 'conflict',
+            merge_conditions: [{ level: 'blocking', text: '存在冲突', action: 'resolve_conflict' }],
+          }),
+        ),
         merge: vi.fn(),
       },
     }
@@ -356,11 +522,9 @@ function snapshot(overrides: Partial<PullRequestSnapshot> = {}): PullRequestSnap
     head: { label: 'feature', sha: 'abc' },
     base: { label: 'main' },
     updated_at: 1,
-    checks: [],
-    review_decision: 'approved',
     mergeable: true,
     merge_state: 'mergeable',
-    behind: 0,
+    merge_conditions: [{ level: 'success', text: '审查已通过' }],
     ...overrides,
   }
 }

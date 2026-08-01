@@ -17,11 +17,9 @@ const mergedSnapshot: PullRequestSnapshot = {
   head: { label: 'feature', sha: 'abc123' },
   base: { label: 'main' },
   updated_at: 1,
-  checks: [],
-  review_decision: 'approved',
   mergeable: false,
-  merge_state: 'blocked',
-  behind: 0,
+  merge_state: 'terminal',
+  merge_conditions: [],
 }
 
 describe('pull request merge service', () => {
@@ -63,7 +61,12 @@ describe('pull request merge service', () => {
 
   it('returns not_merged and writes no system comment when refreshed state is open', async () => {
     const writeAudit = vi.fn().mockResolvedValue(undefined)
-    const openSnapshot = { ...mergedSnapshot, state: 'open' as const, mergeable: true }
+    const openSnapshot = {
+      ...mergedSnapshot,
+      state: 'open' as const,
+      mergeable: true,
+      merge_state: 'mergeable' as const,
+    }
     const adapter: PullRequestPlatformAdapter = {
       platform: 'github',
       merge: vi.fn().mockResolvedValue({
