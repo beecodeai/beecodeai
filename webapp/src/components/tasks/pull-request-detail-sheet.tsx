@@ -182,7 +182,15 @@ export function PullRequestDetailSheet({
                 className="flex w-full min-w-0 items-center gap-1.5 text-left text-primary hover:underline"
               >
                 <GitPullRequest className="size-4 shrink-0" aria-hidden="true" />
-                {link && <span className="truncate">{formatLinkIdentity(link)}</span>}
+                {link && (
+                  <span className="flex min-w-0 flex-1 items-baseline gap-x-1.5">
+                    <span className="shrink-0 font-semibold">{link.number}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="min-w-0 truncate" title={link.repository_path}>
+                      {link.repository_path}
+                    </span>
+                  </span>
+                )}
                 <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
               </button>
             </DrawerTitle>

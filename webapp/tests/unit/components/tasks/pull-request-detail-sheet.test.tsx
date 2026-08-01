@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildPullRequestAgentPrompt,
@@ -17,17 +17,17 @@ const client = vi.hoisted(() => ({
 vi.mock('@/services/agent-client', () => ({ getClient: () => client.current }))
 
 describe('PullRequestDetailSheet', () => {
-  it('identifies the exact clicked pull request in its browser link', () => {
+  it('keeps the number visible while truncating a long repository in the compact Sheet header', () => {
     render(
       <PullRequestDetailSheet
         taskId="repo_1"
         executorAgentId="example"
         onAgentAction={vi.fn()}
         link={{
-          href: 'https://github.com/acme/app/pull/42?tab=checks',
+          href: 'https://github.com/acme/a-very-long-repository-name/pull/42?tab=checks',
           platform: 'github',
           host: 'github.com',
-          repository_path: 'acme/app',
+          repository_path: 'acme/a-very-long-repository-name',
           number: 42,
         }}
         open
@@ -35,9 +35,19 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    const link = screen.getByRole('button', { name: /GitHub · acme\/app · PR 42/ })
+    const link = screen.getByRole('button', {
+      name: /GitHub · acme\/a-very-long-repository-name · PR 42/,
+    })
     expect(link).toBeInTheDocument()
     expect(link).not.toHaveTextContent('#')
+    expect(link).not.toHaveTextContent('GitHub')
+    const number = within(link).getByText('42')
+    const repository = within(link).getByText('acme/a-very-long-repository-name')
+    expect(number).toHaveClass('shrink-0', 'font-semibold')
+    expect(number.parentElement?.firstElementChild).toBe(number)
+    expect(link).toHaveClass('items-center')
+    expect(repository).toHaveClass('min-w-0', 'truncate')
+    expect(repository).not.toHaveClass('break-all')
   })
 
   it('explains an unavailable Gitee login while keeping the platform link accessible', async () => {
