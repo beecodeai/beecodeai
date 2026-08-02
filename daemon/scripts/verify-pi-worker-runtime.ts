@@ -47,8 +47,9 @@ assert(
     runtimeType === 'opencode' ||
     runtimeType === 'mimocode' ||
     runtimeType === 'goose' ||
-    runtimeType === 'qwencode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, or qwencode',
+    runtimeType === 'qwencode' ||
+    runtimeType === 'codebuddy',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, or codebuddy',
 )
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
 const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
@@ -77,8 +78,8 @@ if (runtimeType === 'opencode' || runtimeType === 'mimocode') {
   providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
 }
 assert(
-  providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
-  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required',
+  runtimeType === 'codebuddy' || providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
+  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required unless CodeBuddy uses its builtin login',
 )
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'pi-worker-runtime-'))
@@ -207,7 +208,12 @@ try {
   })
   await worker.activate()
 
-  const idleMinimumPids = runtimeType === 'mimocode' ? 3 : runtimeType === 'kimicode' ? 1 : 2
+  const idleMinimumPids =
+    runtimeType === 'mimocode'
+      ? 3
+      : runtimeType === 'kimicode' || runtimeType === 'codebuddy'
+        ? 1
+        : 2
   const idlePids = await waitForPids(cgroupPath, idleMinimumPids, 10_000)
   if (runtimeType === 'goose' && verifyGooseCrash) {
     const processTree = idlePids.map((pid) => ({
