@@ -101,7 +101,7 @@ describe('ClaudeRuntimeSession', () => {
 
   // ── messages() _status 管理 ────────────────────────────────────────
 
-  it('messages() 流过消息时 _status 应变为 turn-running', async () => {
+  it('SDK output without an accepted prompt must not infer a running turn', async () => {
     mockMessages = [makeAssistantMsg('hello')]
     const session = makeSession()
 
@@ -109,18 +109,37 @@ describe('ClaudeRuntimeSession', () => {
     const { value } = await gen.next()
 
     expect(value).toBeDefined()
-    expect(session.status).toBe('turn-running')
+    expect(session.status).toBe('idle')
   })
 
   it('messages() 收到 result 后 _status 应恢复 idle', async () => {
     mockMessages = [makeAssistantMsg('hello'), makeResultMsg('success')]
     const session = makeSession()
+    await session.prompt({ text: 'start turn' })
 
     const gen = session.messages()
     await gen.next() // assistant
     expect(session.status).toBe('turn-running')
     await gen.next() // result
     expect(session.status).toBe('idle')
+  })
+
+  it('unknown SDK metadata after result must not reopen the turn', async () => {
+    mockMessages = [
+      makeResultMsg('success'),
+      { type: 'system', subtype: 'future_post_turn_metadata' } as SDKMessage,
+    ]
+    const session = makeSession()
+    await session.prompt({ text: 'start turn' })
+    const gen = session.messages()
+
+    await gen.next()
+    await gen.next()
+    expect(session.status).toBe('idle')
+    await session.close()
+
+    expect(session.status).toBe('closing')
+    expect(mockQueryReturn).toHaveBeenCalledOnce()
   })
 
   it('messages() 多 turn 应正确流转 status', async () => {
@@ -131,12 +150,14 @@ describe('ClaudeRuntimeSession', () => {
       makeResultMsg('success'),
     ]
     const session = makeSession()
+    await session.prompt({ text: 'start turn 1' })
 
     const gen = session.messages()
     await gen.next() // t1 assistant → turn-running
     expect(session.status).toBe('turn-running')
     await gen.next() // t1 result → idle
     expect(session.status).toBe('idle')
+    await session.prompt({ text: 'start turn 2' })
     await gen.next() // t2 assistant → turn-running
     expect(session.status).toBe('turn-running')
     await gen.next() // t2 result → idle
@@ -155,6 +176,7 @@ describe('ClaudeRuntimeSession', () => {
     // 用一个无限等待的消息，让 query 不会自然结束
     mockMessages = [makeAssistantMsg('processing')]
     const session = makeSession()
+    await session.prompt({ text: 'start turn' })
 
     const gen = session.messages()
     await gen.next() // 触发 turn-running
@@ -220,6 +242,33 @@ describe('ClaudeRuntimeSession', () => {
     expect(mockQueryReturn).toHaveBeenCalledOnce()
   })
 
+  it('close() releases an idle Query instead of waiting for the CLI to exit on stdin EOF', async () => {
+    const session = makeSession()
+
+    await Promise.all([session.close(), session.close()])
+
+    expect(mockQueryReturn).toHaveBeenCalledOnce()
+    expect(session.status).toBe('closing')
+  })
+
+  it('close() interrupts an active turn and releases the Query only after its result is yielded', async () => {
+    mockMessages = [makeAssistantMsg('processing'), makeResultMsg('error')]
+    const session = makeSession()
+    await session.prompt({ text: 'start turn' })
+    const gen = session.messages()
+    await gen.next()
+
+    await session.close()
+
+    expect(mockInterrupt).toHaveBeenCalledOnce()
+    expect(mockQueryReturn).not.toHaveBeenCalled()
+    const result = await gen.next()
+    expect((result.value?.raw as { type?: string }).type).toBe('result')
+    expect(mockQueryReturn).not.toHaveBeenCalled()
+    await gen.next()
+    expect(mockQueryReturn).toHaveBeenCalled()
+  })
+
   it('preserves the stream failure as primary when Query cleanup also fails', async () => {
     const streamError = new Error('Claude output stream failed')
     const cleanupError = new Error('Claude Query cleanup failed')
@@ -239,6 +288,22 @@ describe('ClaudeRuntimeSession', () => {
 
     expect(error).toBeInstanceOf(AggregateError)
     expect((error as AggregateError).errors).toEqual([streamError, cleanupError])
+  })
+
+  it('does not promote the SDK duplicate post-result exit error to a close failure', async () => {
+    mockMessages = [makeResultMsg('error')]
+    mockQueryReturn.mockRejectedValue(
+      new Error('Claude Code returned an error result: interrupted while closing the session'),
+    )
+    const session = makeSession()
+    await session.prompt({ text: 'start turn' })
+    await session.close()
+
+    const outputs = []
+    for await (const output of session.messages()) outputs.push(output)
+
+    expect(outputs).toHaveLength(1)
+    expect(mockQueryReturn).toHaveBeenCalledOnce()
   })
 
   // ── 空 thinking 过滤 ──────────────────────────────────────────────

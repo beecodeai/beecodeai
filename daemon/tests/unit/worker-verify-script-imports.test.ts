@@ -159,5 +159,38 @@ describe('Pi Worker verification scripts', () => {
     expect(pkg.scripts['verify:claude-worker-sigkill']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=claude',
     )
+    expect(pkg.scripts['verify:claude-worker-resume']).toBe(
+      'tsx scripts/verify-claude-worker-resume.ts',
+    )
+  })
+
+  it('keeps Claude multi-turn steering and context usage in the real runtime verifier', () => {
+    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+
+    expect(source).toContain("runtimeType === 'claude'")
+    expect(source).toContain('CLAUDE_MIDTURN_OK')
+    expect(source).toContain('Claude context usage must be available')
+    expect(source).toContain('claude-mcp-server.mjs')
+    expect(source).toContain('general-purpose subagent')
+  })
+
+  it('provides a real concurrent Claude session isolation verifier', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const source = readFileSync(`${daemonRoot}/scripts/verify-claude-worker-isolation.ts`, 'utf8')
+    const fixture = readFileSync(`${daemonRoot}/scripts/fixtures/claude-mcp-server.mjs`, 'utf8')
+
+    expect(pkg.scripts['verify:claude-worker-isolation']).toBe(
+      'tsx scripts/verify-claude-worker-isolation.ts',
+    )
+    expect(source).toContain('Promise.all')
+    expect(source).toContain('CLAUDE_SESSION_MARKER')
+    expect(fixture).toContain('BEECODEAI_AGENT_ID')
+    expect(fixture).toContain('BEECODEAI_TASK_ID')
+    expect(source).toContain('PATH')
+    expect(source).toContain('workdir')
+    expect(source).toContain('activeWorkerSessionIds')
+    expect(fixture).toContain("name: 'session_probe'")
   })
 })

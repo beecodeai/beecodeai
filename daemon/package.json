@@ -24,6 +24,8 @@
     "verify:codebuddy-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=codebuddy tsx scripts/verify-pi-worker-runtime.ts",
     "verify:codebuddy-worker-failure": "RUNTIME_WORKER_VERIFY_RUNTIME=codebuddy RUNTIME_WORKER_VERIFY_POST_START_FAILURE=1 tsx scripts/verify-pi-worker-runtime.ts",
     "verify:claude-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=claude tsx scripts/verify-pi-worker-runtime.ts",
+    "verify:claude-worker-isolation": "tsx scripts/verify-claude-worker-isolation.ts",
+    "verify:claude-worker-resume": "tsx scripts/verify-claude-worker-resume.ts",
     "verify:mimo-worker-resume": "tsx scripts/verify-mimo-worker-resume.ts",
     "verify:pi-worker-resume": "tsx scripts/verify-pi-worker-resume.ts",
     "verify:pi-worker-sigkill": "tsx scripts/verify-pi-worker-sigkill.ts",

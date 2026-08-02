@@ -119,6 +119,41 @@ describe('createClaudeWorkerSession', () => {
     expect(mocks.capturedOptions?.spawnClaudeCodeProcess).toBeUndefined()
   })
 
+  it('wires the image-read guard into the Worker Query hooks', async () => {
+    await createClaudeWorkerSession(
+      config({
+        providerEnv: {
+          ANTHROPIC_BASE_URL: 'https://provider-a.test',
+          ANTHROPIC_AUTH_TOKEN: 'session-token-a',
+          ANTHROPIC_MODEL: 'deepseek-v4-pro[1m]',
+        },
+      }),
+    )
+
+    const matcher = mocks.capturedOptions?.hooks?.PreToolUse?.[0]
+    expect(matcher?.matcher).toBe('Read')
+    const result = await matcher!.hooks[0](
+      {
+        hook_event_name: 'PreToolUse',
+        session_id: 'daemon-session',
+        transcript_path: '/tmp/transcript.jsonl',
+        cwd: '/workspace/a',
+        permission_mode: 'bypassPermissions',
+        tool_name: 'Read',
+        tool_input: { file_path: '/workspace/a/blocked.png' },
+      },
+      'tool-use-id',
+      { signal: new AbortController().signal },
+    )
+
+    expect(result).toMatchObject({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+      },
+    })
+  })
+
   it.each([
     ['not_found', 'No conversation found with session ID: runtime-old'],
     ['corrupt', 'Session runtime-old is corrupt'],

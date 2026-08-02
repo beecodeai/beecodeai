@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -93,6 +93,19 @@ const sessionId = runtimeType === 'claude' ? randomUUID() : `verify-${randomUUID
 const taskId = `verify-task-${process.pid}`
 const workdir = join(tempRoot, 'workdir')
 mkdirSync(workdir, { recursive: true })
+if (runtimeType === 'claude') {
+  writeFileSync(
+    join(workdir, '.mcp.json'),
+    JSON.stringify({
+      mcpServers: {
+        beecode_verifier: {
+          command: process.execPath,
+          args: [join(DAEMON_ROOT, 'scripts', 'fixtures', 'claude-mcp-server.mjs')],
+        },
+      },
+    }),
+  )
+}
 
 const [
   { ResourceGuard },
@@ -289,7 +302,10 @@ try {
     )
   } else {
     const promptResult = await worker.handle.prompt({
-      text: 'Use the bash tool now to run exactly: sleep 10. Do not answer before running it.',
+      text:
+        runtimeType === 'claude'
+          ? 'Use the mcp__beecode_verifier__managed_sleep tool now with seconds=10. Do not answer before running it.'
+          : 'Use the bash tool now to run exactly: sleep 10. Do not answer before running it.',
     })
     assert(
       promptResult.disposition === 'started-turn' || promptResult.disposition === 'steered-turn',
@@ -313,6 +329,12 @@ try {
       `process escaped session cgroup: ${JSON.stringify(processTree)}`,
     )
     const stats = await scope.stats()
+    if (runtimeType === 'claude') {
+      assert(
+        processTree.some(({ command }) => command.includes('claude-mcp-server.mjs')),
+        `Claude MCP server missing from cgroup process tree: ${JSON.stringify(processTree)}`,
+      )
+    }
     if (runtimeType === 'mimocode') {
       const midTurnResult = await worker.handle.prompt({
         text: 'MiMo mid-turn input: after the active tool is interrupted, reply with MIDTURN_OK.',
@@ -349,6 +371,57 @@ try {
         10_000,
         'MiMo projector idle status',
       )
+    } else if (runtimeType === 'claude') {
+      const midTurnResult = await worker.handle.prompt({
+        text: 'Claude mid-turn input: after the active tool is interrupted, reply with the single token CLAUDE_MIDTURN_OK.',
+      })
+      assert.equal(
+        midTurnResult.disposition,
+        'steered-turn',
+        `Claude did not accept the active-turn steer: ${JSON.stringify(midTurnResult)}`,
+      )
+      await worker.handle.interrupt()
+      await waitFor(
+        () => storedMessagesContain(sessionId, messageStorePath, 'CLAUDE_MIDTURN_OK'),
+        60_000,
+        'Claude interrupted turn and mid-turn steer completion',
+      )
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 2,
+        10_000,
+        'Claude interrupted and steered turn facts',
+      )
+
+      const contextUsage = await worker.handle.getContextUsage()
+      assert.equal(
+        contextUsage.status,
+        'available',
+        `Claude context usage must be available: ${JSON.stringify(contextUsage)}`,
+      )
+
+      const subsequentResult = await worker.handle.prompt({
+        text: 'Use the Agent tool with a general-purpose subagent. Ask it to use Bash to print CLAUDE_MULTITURN_OK, then reply with that single token.',
+      })
+      assert.equal(
+        subsequentResult.disposition,
+        'started-turn',
+        `Claude did not start the subsequent turn: ${JSON.stringify(subsequentResult)}`,
+      )
+      await waitFor(
+        () => storedMessagesContain(sessionId, messageStorePath, 'CLAUDE_MULTITURN_OK'),
+        60_000,
+        'Claude subsequent turn completion',
+      )
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath) >= 3,
+        10_000,
+        'Claude subsequent turn fact',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'Claude projector idle status',
+      )
     } else {
       await worker.handle.interrupt()
     }
@@ -380,17 +453,25 @@ try {
     assert(maxSeq > 0, 'Worker wrote no durable messages')
     assert(normalizedTypes.includes('user_prompt'), 'Worker did not persist the user prompt')
     assert(normalizedTypes.includes('session_terminated'), 'Worker did not persist final terminal')
-    if (runtimeType === 'mimocode') {
+    if (runtimeType === 'mimocode' || runtimeType === 'claude') {
       assert.equal(
         normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
         3,
-        'MiMo did not persist all initial, mid-turn, and subsequent user inputs',
+        `${runtimeType} did not persist all initial, mid-turn, and subsequent user inputs`,
       )
+    }
+    if (runtimeType === 'mimocode') {
       assert(
         messages.some(
           (message) => message.kind === 'raw' && message.contentType === 'durable_event',
         ),
         'MiMo did not retain raw V1 events',
+      )
+    }
+    if (runtimeType === 'claude') {
+      assert(
+        JSON.stringify(messages).includes('"name":"Agent"'),
+        'Claude did not retain the Agent subagent tool call',
       )
     }
 
@@ -610,6 +691,16 @@ function countTurnEndedFacts(sessionId: string, storePath: string): number {
       const content = message.content as { type?: unknown }
       return content?.type === 'turn-ended'
     }).length
+  } finally {
+    reader.close()
+  }
+}
+
+function storedMessagesContain(sessionId: string, storePath: string, text: string): boolean {
+  if (!existsSync(storePath)) return false
+  const reader = new SessionMessageReader(sessionId, storePath)
+  try {
+    return JSON.stringify(reader.listAfter(0, reader.maxSeq())).includes(text)
   } finally {
     reader.close()
   }
