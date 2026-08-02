@@ -8,6 +8,7 @@ import { buildRuntimeEnv } from '../../services/runtime-env'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { taskSessionsDir } from '../../services/task-paths'
 import type { SessionRegistry } from '../../session/registry'
+import { stripCodeBuddyProviderEnv } from '../codebuddy/shared'
 import { piSessionDir, resolvePiModel } from '../pi/config'
 import { RuntimeWorkerSupervisor } from './pi-worker-supervisor'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
@@ -42,7 +43,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   providerEnv: Record<string, string>
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
-  runtimeType?: 'pi' | 'kimicode' | 'opencode' | 'mimocode' | 'goose' | 'qwencode'
+  runtimeType?: 'pi' | 'kimicode' | 'opencode' | 'mimocode' | 'goose' | 'qwencode' | 'codebuddy'
 }
 
 export async function createRuntimeWorkerSession(
@@ -66,7 +67,10 @@ export async function createRuntimeWorkerSession(
           ? createGooseStartConfig(options, messageStorePath)
           : runtimeType === 'qwencode'
             ? createQwenStartConfig(options, messageStorePath)
-            : createOpenCodeFamilyStartConfig(options, messageStorePath)
+            : runtimeType === 'codebuddy'
+              ? createCodeBuddyStartConfig(options, messageStorePath)
+              : createOpenCodeFamilyStartConfig(options, messageStorePath)
+  const workerEnv = runtimeType === 'codebuddy' ? startConfig.runtimeEnv : undefined
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
@@ -97,7 +101,11 @@ export async function createRuntimeWorkerSession(
           '--daemon-url',
           daemonCallbackBaseUrl!,
         ],
-        { stdio: ['ignore', 'inherit', 'inherit'], detached: false },
+        {
+          stdio: ['ignore', 'inherit', 'inherit'],
+          detached: false,
+          ...(workerEnv ? { env: workerEnv } : {}),
+        },
       )
     },
   })
@@ -244,6 +252,26 @@ function createQwenStartConfig(
     workdir: options.workdir,
     messageStorePath,
     runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    providerEnv: options.providerEnv,
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
+  }
+}
+
+function createCodeBuddyStartConfig(
+  options: CreateRuntimeWorkerSessionOptions,
+  messageStorePath: string,
+): WorkerStartConfig {
+  return {
+    runtimeType: 'codebuddy',
+    sessionId: options.sessionId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    workdir: options.workdir,
+    messageStorePath,
+    runtimeEnv: stripCodeBuddyProviderEnv(
+      buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    ),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),

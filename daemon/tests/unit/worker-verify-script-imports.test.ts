@@ -25,13 +25,14 @@ describe('Pi Worker verification scripts', () => {
     }
   })
 
-  it('allow the real cgroup and SIGKILL verifiers to exercise both managed runtimes', () => {
+  it('allow the real cgroup and SIGKILL verifiers to exercise CodeBuddy and the other managed runtimes', () => {
     for (const script of runtimeParameterizedScripts) {
       const source = readFileSync(`${daemonRoot}/${script}`, 'utf8')
 
       expect(source, script).toContain('RUNTIME_WORKER_VERIFY_RUNTIME')
       expect(source, script).toContain("runtimeType === 'mimocode'")
       expect(source, script).toContain("runtimeType === 'qwencode'")
+      expect(source, script).toContain("runtimeType === 'codebuddy'")
     }
   })
 
@@ -46,10 +47,24 @@ describe('Pi Worker verification scripts', () => {
   it("uses each runtime's actual idle process count before asserting tool descendants", () => {
     const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
 
-    expect(source).toContain("runtimeType === 'mimocode' ? 3")
+    expect(source).toMatch(/runtimeType === 'mimocode'\s*\?\s*3/)
     expect(source).toContain("runtimeType === 'mimocode' ? 4 : 3")
     expect(source).toContain("command.includes('sleep 10')")
     expect(source).toContain('await waitFor(() => !existsSync(cgroupPath)')
+  })
+
+  it('aborts a started Worker when verifier assertions release its registry entry', () => {
+    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+
+    expect(pkg.scripts['verify:codebuddy-worker-failure']).toContain(
+      'RUNTIME_WORKER_VERIFY_POST_START_FAILURE=1',
+    )
+    expect(source).toContain('registry.failWorkerSession(sessionId')
+    expect(source).toContain('if (workerStarted && worker && !workerClosed)')
+    expect(source).toContain('await worker.abort()')
   })
 
   it('covers MiMo mid-turn input, subsequent turns, raw durability, and projector status', () => {
@@ -116,5 +131,18 @@ describe('Pi Worker verification scripts', () => {
     )
     expect(source).toContain("runtimeType === 'qwencode' ? randomUUID()")
     expect(source).toContain('if (hasManagedServe) assert(terminal')
+  })
+
+  it('provides CodeBuddy managed runtime and SIGKILL verification commands', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+
+    expect(pkg.scripts['verify:codebuddy-worker-runtime']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=codebuddy',
+    )
+    expect(pkg.scripts['verify:codebuddy-worker-sigkill']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=codebuddy',
+    )
   })
 })

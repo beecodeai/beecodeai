@@ -47,11 +47,13 @@ assert(
     runtimeType === 'opencode' ||
     runtimeType === 'mimocode' ||
     runtimeType === 'goose' ||
-    runtimeType === 'qwencode',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, or qwencode',
+    runtimeType === 'qwencode' ||
+    runtimeType === 'codebuddy',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, or codebuddy',
 )
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
 const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
+const verifyPostStartFailure = process.env.RUNTIME_WORKER_VERIFY_POST_START_FAILURE === '1'
 
 // Goose creates ACP sessions and applies the system prompt locally; the child
 // crash verifier intentionally never prompts a model, so a sentinel provider
@@ -77,8 +79,8 @@ if (runtimeType === 'opencode' || runtimeType === 'mimocode') {
   providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
 }
 assert(
-  providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
-  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required',
+  runtimeType === 'codebuddy' || providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
+  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required unless CodeBuddy uses its builtin login',
 )
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'pi-worker-runtime-'))
@@ -157,7 +159,9 @@ const cgroupPath = join(cgroupRoot, 'sessions', safeSessionId(sessionId))
 let messageStorePath: string | undefined
 let preStartTree: Array<{ pid: number; cgroup: string; command: string }> = []
 let workerPromise: Promise<Awaited<ReturnType<typeof createRuntimeWorkerSession>>> | undefined
+let worker: Awaited<ReturnType<typeof createRuntimeWorkerSession>> | undefined
 let workerStarted = false
+let workerClosed = false
 try {
   workerPromise = createRuntimeWorkerSession({
     registry,
@@ -194,7 +198,7 @@ try {
     }
     releaseReadyGate()
   }
-  const worker = await workerPromise
+  worker = await workerPromise
   workerStarted = true
   messageStorePath = worker.messageStorePath
   registry.openWorkerSession({
@@ -206,8 +210,19 @@ try {
     messageStorePath,
   })
   await worker.activate()
+  if (verifyPostStartFailure) {
+    // Match a Worker terminal path: registry cleanup can release the handle before
+    // an unrelated verifier assertion unwinds to finally.
+    registry.failWorkerSession(sessionId, new Error('INJECTED_POST_START_WORKER_FAILURE'))
+    throw new Error('INJECTED_POST_START_ASSERTION_FAILURE')
+  }
 
-  const idleMinimumPids = runtimeType === 'mimocode' ? 3 : runtimeType === 'kimicode' ? 1 : 2
+  const idleMinimumPids =
+    runtimeType === 'mimocode'
+      ? 3
+      : runtimeType === 'kimicode' || runtimeType === 'codebuddy'
+        ? 1
+        : 2
   const idlePids = await waitForPids(cgroupPath, idleMinimumPids, 10_000)
   if (runtimeType === 'goose' && verifyGooseCrash) {
     const processTree = idlePids.map((pid) => ({
@@ -334,6 +349,7 @@ try {
       await worker.handle.interrupt()
     }
     await registry.close(sessionId)
+    workerClosed = true
 
     await waitFor(() => !existsSync(cgroupPath), 10_000, 'session cgroup cleanup')
     await waitFor(
@@ -394,9 +410,12 @@ try {
   }
 } catch (err) {
   const isInjectedFailure =
-    err instanceof Error && err.message === 'INJECTED_READY_GATE_ASSERTION_FAILURE'
+    err instanceof Error &&
+    (err.message === 'INJECTED_READY_GATE_ASSERTION_FAILURE' ||
+      err.message === 'INJECTED_POST_START_ASSERTION_FAILURE')
   if (isInjectedFailure) {
-    console.log('Caught injected ready-gate assertion failure, verifying cleanup...')
+    console.log('Caught injected verifier assertion failure, verifying cleanup...')
+    process.exitCode = 1
   }
   if (!isInjectedFailure) throw err
 } finally {
@@ -422,8 +441,18 @@ try {
   if (registry.get(sessionId)) {
     try {
       await registry.close(sessionId)
+      workerClosed = true
     } catch (error) {
       console.error('Verifier cleanup failed:', error)
+      process.exitCode = 1
+    }
+  }
+  if (workerStarted && worker && !workerClosed) {
+    try {
+      await worker.abort()
+      workerClosed = true
+    } catch (error) {
+      console.error('Verifier Worker abort failed:', error)
       process.exitCode = 1
     }
   }
@@ -431,7 +460,7 @@ try {
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
 
   // Post-finally verification for ready failure mode
-  if (verifyReadyFailure) {
+  if (verifyReadyFailure || verifyPostStartFailure) {
     let readyFailureOk = true
     const errors: string[] = []
     if (!workerPort) {
@@ -475,7 +504,9 @@ try {
     console.log(
       JSON.stringify({
         ok: readyFailureOk,
-        scenario: 'ready-gate-assertion-failure',
+        scenario: verifyPostStartFailure
+          ? 'post-start-assertion-failure'
+          : 'ready-gate-assertion-failure',
         preStartTree,
         portClosed,
         cgroupCleaned,

@@ -89,4 +89,42 @@ describe('runtime session factory Qwen routing', () => {
     )
     expect(mocks.getRuntime).not.toHaveBeenCalled()
   })
+
+  it('opens codebuddy through the managed Worker path instead of loading a daemon-local SDK', async () => {
+    const registry = {
+      openWorkerSession: vi.fn(),
+      setPromptDriver: vi.fn(),
+      markSessionFailed: vi.fn(),
+    }
+
+    await createRuntimeSession({
+      registry: registry as never,
+      sessionId: 'daemon-session',
+      agentId: 'agent-a',
+      taskId: 'task-a',
+      workdir: '/workspace/a',
+      context: undefined,
+      providerEnv: { CODEBUDDY_API_KEY: 'key-a', CODEBUDDY_BASE_URL: 'https://provider-a.test' },
+      firstPromptContext: {
+        task: {} as never,
+        repoCredentialIds: [],
+        taskCredentialIds: [],
+        taskReferencedRepoIds: [],
+        isResume: true,
+      },
+      turnQueue: {} as never,
+      runtimeType: 'codebuddy',
+      isResume: true,
+      runtimeSessionId: 'codebuddy-old',
+      db: {} as never,
+    })
+
+    expect(mocks.createWorker).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeType: 'codebuddy', runtimeSessionId: 'codebuddy-old' }),
+    )
+    expect(registry.openWorkerSession).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeType: 'codebuddy', runtimeSession: workerHandle }),
+    )
+    expect(mocks.getRuntime).not.toHaveBeenCalled()
+  })
 })
