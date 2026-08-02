@@ -260,6 +260,13 @@
       "when": 1785663819110,
       "tag": "0036_aberrant_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1785674383617,
+      "tag": "0037_vengeful_silver_fox",
+      "breakpoints": true
     }
   ]
 }

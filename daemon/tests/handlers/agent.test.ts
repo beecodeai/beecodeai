@@ -3,6 +3,8 @@
  *
  * Mock db 模块以避免依赖真实数据库。
  */
+
+import { mkdirSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentRow } from '../../src/db/agents'
 
@@ -55,6 +57,10 @@ vi.mock('../../src/services/task-session-coordinator.js', () => ({
   })),
 }))
 
+vi.mock('../../src/services/message-delivery.js', () => ({
+  runMessageDeliveryScript: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('node:fs', async () => {
   const actual = await vi.importActual<typeof import('node:fs')>('node:fs')
   return {
@@ -74,11 +80,13 @@ import {
   handleAgentGet,
   handleAgentList,
   handleAgentSelfTest,
+  handleAgentTestMessageDelivery,
   handleAgentUpdate,
 } from '../../src/handlers/agent'
 import { handleCommentCreate } from '../../src/handlers/comment'
 import { registerTaskEventListener } from '../../src/handlers/ws-stream'
 import type { HandlerCtx } from '../../src/rpc'
+import { runMessageDeliveryScript } from '../../src/services/message-delivery'
 import { sessionFailedEmitter } from '../../src/services/session-failure'
 import type { SessionRegistry } from '../../src/session/registry'
 
@@ -98,8 +106,11 @@ function makeAgent(overrides: Partial<AgentRow> = {}): AgentRow {
     id: 'a1',
     display_name: 'A1',
     provider_id: 'p',
+    builtin_model: '',
     description: '',
     runtime_type: 'claude',
+    message_delivery_mode: null,
+    message_delivery_script: null,
     order: null,
     created_at: 0,
     updated_at: 0,
@@ -171,6 +182,55 @@ describe('handleAgentCreate', () => {
     }
     expect(r.id).toBe('a1')
   })
+
+  it('creates an external delivery agent with a non-empty message script', async () => {
+    vi.mocked(createAgent).mockReturnValue(
+      makeAgent({
+        id: 'external-reviewer',
+        provider_id: '',
+        runtime_type: '',
+        message_delivery_mode: 'external',
+        message_delivery_script: 'await fetch("https://example.com")',
+      }),
+    )
+
+    await handleAgentCreate(makeCtx(), {
+      id: 'external-reviewer',
+      message_delivery_mode: 'external',
+      message_delivery_script: 'await fetch("https://example.com")',
+    })
+
+    expect(createAgent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        id: 'external-reviewer',
+        provider_id: '',
+        builtin_model: '',
+        runtime_type: '',
+        message_delivery_mode: 'external',
+        message_delivery_script: 'await fetch("https://example.com")',
+      }),
+    )
+    expect(mkdirSync).not.toHaveBeenCalled()
+  })
+
+  it('rejects external delivery agents without a message script', async () => {
+    await expect(
+      handleAgentCreate(makeCtx(), {
+        id: 'external-reviewer',
+        message_delivery_mode: 'external',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
+
+  it('rejects a message script without external delivery mode', async () => {
+    await expect(
+      handleAgentCreate(makeCtx(), {
+        id: 'local-agent',
+        message_delivery_script: 'await fetch("https://example.com")',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
 })
 
 describe('handleAgentUpdate', () => {
@@ -202,6 +262,45 @@ describe('handleAgentUpdate', () => {
     }
     expect(r.display_name).toBe('New')
   })
+
+  it('updates the delivery script for an external agent', async () => {
+    vi.mocked(getAgent).mockReturnValue(
+      makeAgent({
+        id: 'external-reviewer',
+        message_delivery_mode: 'external',
+        message_delivery_script: 'old script',
+      }),
+    )
+    vi.mocked(updateAgent).mockReturnValue(
+      makeAgent({
+        id: 'external-reviewer',
+        message_delivery_mode: 'external',
+        message_delivery_script: 'new script',
+      }),
+    )
+
+    await handleAgentUpdate(makeCtx(), {
+      id: 'external-reviewer',
+      message_delivery_script: 'new script',
+    })
+
+    expect(updateAgent).toHaveBeenCalledWith(
+      expect.anything(),
+      'external-reviewer',
+      expect.objectContaining({ message_delivery_script: 'new script' }),
+    )
+  })
+
+  it('rejects delivery script updates for a local agent', async () => {
+    vi.mocked(getAgent).mockReturnValue(makeAgent({ id: 'local-agent' }))
+
+    await expect(
+      handleAgentUpdate(makeCtx(), {
+        id: 'local-agent',
+        message_delivery_script: 'new script',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
 })
 
 describe('handleAgentDelete', () => {
@@ -227,6 +326,48 @@ describe('handleAgentDelete', () => {
     vi.mocked(deleteAgent).mockReturnValue(true)
     const r = await handleAgentDelete(makeCtx(), { id: 'a1' })
     expect(r).toEqual({ deleted: true })
+  })
+})
+
+describe('handleAgentTestMessageDelivery', () => {
+  it('rejects an empty script', async () => {
+    await expect(
+      handleAgentTestMessageDelivery(makeCtx(), { message_delivery_script: '   ' }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
+
+  it('runs the script with a complete test message', async () => {
+    const result = await handleAgentTestMessageDelivery(makeCtx(), {
+      message_delivery_script: 'if (!message.id) throw new Error("missing")',
+    })
+
+    expect(runMessageDeliveryScript).toHaveBeenCalledWith(
+      'if (!message.id) throw new Error("missing")',
+      expect.objectContaining({
+        id: expect.any(Number),
+        content: expect.any(String),
+        createdAt: expect.any(String),
+        taskId: expect.any(String),
+        taskTitle: expect.any(String),
+        repoId: expect.any(String),
+        authorId: expect.any(String),
+      }),
+    )
+    expect(result).toMatchObject({ ok: true, duration_ms: expect.any(Number) })
+  })
+
+  it('returns the script failure for display', async () => {
+    vi.mocked(runMessageDeliveryScript).mockRejectedValueOnce(new Error('webhook failed'))
+
+    const result = await handleAgentTestMessageDelivery(makeCtx(), {
+      message_delivery_script: 'throw new Error("webhook failed")',
+    })
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: 'webhook failed',
+      duration_ms: expect.any(Number),
+    })
   })
 })
 

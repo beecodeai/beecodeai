@@ -1,14 +1,8 @@
-/**
- * Agent Create Page
- *
- * 表单页风格：Header + 表单区域 + 底部保存按钮，使用 shadcn Input。
- * 支持自配模型 / 内置模型 Tab 切换（仅 CodeBuddy 等 Runtime 支持）。
- */
-
-import { ChevronRight, Loader2 } from 'lucide-react'
+import { ChevronRight, FlaskConical, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { MessageDeliveryScriptField } from '@/components/agents/message-delivery-script-field'
 import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
@@ -32,7 +26,10 @@ export function AgentCreate() {
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
   const [runtimeType, setRuntimeType] = useState('claude')
+  const [agentKind, setAgentKind] = useState<'local' | 'external'>('local')
+  const [messageDeliveryScript, setMessageDeliveryScript] = useState('')
   const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
 
   const [showRuntimePicker, setShowRuntimePicker] = useState(false)
@@ -102,7 +99,11 @@ export function AgentCreate() {
       setError('该 ID 已存在')
       return
     }
-    if (modelValue.type === 'provider' && !modelValue.providerId) {
+    if (agentKind === 'external' && !messageDeliveryScript.trim()) {
+      setError('请填写消息发送脚本')
+      return
+    }
+    if (agentKind === 'local' && modelValue.type === 'provider' && !modelValue.providerId) {
       setError('请选择模型')
       return
     }
@@ -112,9 +113,13 @@ export function AgentCreate() {
       await addAgent({
         id: slug,
         description: description || undefined,
-        providerId: modelValue.type === 'provider' ? modelValue.providerId : '',
-        builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
-        runtimeType,
+        providerId:
+          agentKind === 'local' && modelValue.type === 'provider' ? modelValue.providerId : '',
+        builtinModel:
+          agentKind === 'local' && modelValue.type === 'builtin' ? modelValue.builtinModel : '',
+        runtimeType: agentKind === 'local' ? runtimeType : undefined,
+        messageDeliveryMode: agentKind === 'external' ? 'external' : null,
+        messageDeliveryScript: agentKind === 'external' ? messageDeliveryScript : null,
       })
       toast.success('Agent 已创建')
       navigate(`/agents/${slug}`, { replace: true })
@@ -125,11 +130,35 @@ export function AgentCreate() {
     }
   }
 
+  async function handleTestDelivery() {
+    if (!messageDeliveryScript.trim()) {
+      setError('请填写消息发送脚本')
+      return
+    }
+    setTesting(true)
+    setError('')
+    try {
+      const client = getClient()
+      if (!client) throw new Error('未连接 daemon')
+      const result = await client.agent.testMessageDelivery({ script: messageDeliveryScript })
+      if (!result.ok) throw new Error(result.error || '测试发送失败')
+      toast.success(`测试发送成功 (${(result.duration_ms / 1000).toFixed(1)}s)`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '测试发送失败')
+    } finally {
+      setTesting(false)
+    }
+  }
+
   const canSave =
     slug &&
     !validateSlug(slug, 'ID') &&
     !slugDuplicate &&
-    (modelValue.type === 'provider' ? !!modelValue.providerId : true) &&
+    (agentKind === 'external'
+      ? !!messageDeliveryScript.trim()
+      : modelValue.type === 'provider'
+        ? !!modelValue.providerId
+        : true) &&
     !saving
 
   return (
@@ -159,30 +188,61 @@ export function AgentCreate() {
             />
           </FormField>
 
-          <FormField label="Runtime">
-            <button
-              type="button"
-              onClick={() => setShowRuntimePicker(true)}
-              className={cn(
-                'w-full flex items-center justify-between py-2.5 text-sm',
-                runtimeType ? 'text-foreground' : 'text-muted-foreground',
-              )}
-            >
-              <span>{runtimeLabelMap[runtimeType] || '选择 Runtime'}</span>
-              <ChevronRight size={16} className="text-muted-foreground" />
-            </button>
+          <FormField label="类型" required>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant={agentKind === 'local' ? 'primary' : 'outline'}
+                onClick={() => setAgentKind('local')}
+              >
+                本地 Agent
+              </Button>
+              <Button
+                type="button"
+                variant={agentKind === 'external' ? 'primary' : 'outline'}
+                onClick={() => setAgentKind('external')}
+              >
+                外部 Agent
+              </Button>
+            </div>
           </FormField>
 
+          {agentKind === 'local' && (
+            <FormField label="Runtime">
+              <button
+                type="button"
+                onClick={() => setShowRuntimePicker(true)}
+                className={cn(
+                  'w-full flex items-center justify-between py-2.5 text-sm',
+                  runtimeType ? 'text-foreground' : 'text-muted-foreground',
+                )}
+              >
+                <span>{runtimeLabelMap[runtimeType] || '选择 Runtime'}</span>
+                <ChevronRight size={16} className="text-muted-foreground" />
+              </button>
+            </FormField>
+          )}
+
           {/* ── 模型选择 ── */}
-          <FormField label="模型" required>
-            <ModelSelectField
-              value={modelValue}
-              onChange={handleModelChange}
-              providers={providers}
-              builtinModels={builtinModelsInfo}
-              loading={loadingBuiltinModels}
+          {agentKind === 'local' && (
+            <FormField label="模型" required>
+              <ModelSelectField
+                value={modelValue}
+                onChange={handleModelChange}
+                providers={providers}
+                builtinModels={builtinModelsInfo}
+                loading={loadingBuiltinModels}
+              />
+            </FormField>
+          )}
+
+          {agentKind === 'external' && (
+            <MessageDeliveryScriptField
+              value={messageDeliveryScript}
+              onChange={setMessageDeliveryScript}
+              showPlaceholder
             />
-          </FormField>
+          )}
         </div>
       </div>
 
@@ -192,6 +252,22 @@ export function AgentCreate() {
             <span className="shrink-0 mt-0.5">⚠</span>
             <span>{error}</span>
           </div>
+        )}
+        {agentKind === 'external' && (
+          <Button
+            variant="outline"
+            size="lg"
+            className="mb-2 w-full"
+            onClick={handleTestDelivery}
+            disabled={testing || saving || !messageDeliveryScript.trim()}
+          >
+            {testing ? (
+              <Loader2 size={16} className="mr-1.5 animate-spin" />
+            ) : (
+              <FlaskConical size={16} className="mr-1.5" />
+            )}
+            {testing ? '测试中...' : '测试发送'}
+          </Button>
         )}
         <Button
           variant="primary"

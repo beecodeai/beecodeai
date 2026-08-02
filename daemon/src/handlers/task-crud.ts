@@ -2,6 +2,7 @@
  * Task CRUD — list / get / getEvents / create / update
  */
 import { parseInbound } from '../api-helpers'
+import { getAgent } from '../db/agents'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { getRepo } from '../db/repos'
@@ -22,6 +23,15 @@ import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils
 import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
 import { handleTaskEventSync, listTaskEventsForWire } from './task-event'
 import { computeInitialNextRunAt } from './task-recurring'
+
+function assertRecurringAgentsAreExecutable(db: DrizzleDb, agentIds: string[]): void {
+  for (const agentId of agentIds) {
+    const agent = getAgent(db, agentId)
+    if (agent?.message_delivery_mode === 'external') {
+      throw new RpcError('InvalidParams', `外部 Agent "${agentId}" 不能执行重复任务`)
+    }
+  }
+}
 
 export const handleTaskList: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('task/list', TaskListParamsSchema, rawParams)
@@ -57,6 +67,7 @@ export const handleTaskCreate: RpcHandler = async (_ctx, rawParams) => {
   if (!repo) {
     throw new RpcError('RepoNotFound', `Repo "${params.repo_id}" 不存在`)
   }
+  assertRecurringAgentsAreExecutable(db, params.recurring_agent_ids ?? [])
 
   const createdAt = Date.now()
   const eventsToBroadcast: TaskEvent[] = []
@@ -122,6 +133,11 @@ export const handleTaskUpdate: RpcHandler = async (_ctx, rawParams) => {
   const task = getTask(db, params.id)
   if (!task) {
     throw new RpcError('TaskNotFound', '任务 不存在')
+  }
+  if (params.recurring_agent_ids !== undefined) {
+    assertRecurringAgentsAreExecutable(db, params.recurring_agent_ids)
+  } else if (params.is_recurring === true && !task.is_recurring) {
+    assertRecurringAgentsAreExecutable(db, task.recurring_agent_ids)
   }
 
   // title 和 description：直接 DB 更新，不走事件溯源，不通知 Agent

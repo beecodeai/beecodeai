@@ -4,6 +4,7 @@
  * 包含内部 helper 函数：buildCloseEvent
  */
 import { parseInbound } from '../api-helpers'
+import { listAgentsByIds } from '../db/agents'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { getStage } from '../db/stages'
@@ -18,10 +19,12 @@ import {
   TaskUpdateStageParamsSchema,
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
+import { deliverMessageToExternalAgents } from '../services/message-delivery'
 import { planAgentChanges, type RequestedTaskAgentChange } from '../services/task-agent-changes'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { filterExistingAgents } from '../utils/agent-validators'
+import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
 import { handleTaskEvent, handleTaskEventSync } from './task-event'
 import { createNextRecurringInstance } from './task-recurring'
@@ -234,12 +237,30 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
 
   const createdAt = Date.now()
 
-  // 1. 发射 stage_changed 事件（auto_comment + mentioned_agent_ids 嵌入同一事件）
-  const mentionedAgents = stageRow
-    ? filterExistingAgents(db, stageRow.mentioned_agent_ids, 'task-lifecycle')
-    : []
+  // 确定 content：优先使用 params.comment，其次使用 stage 的 auto_comment
+  const content = params.comment ?? stageRow?.auto_comment
+
+  // 1. 发射 stage_changed 事件（显式评论和 auto_comment 中的 mention 都参与路由）
+  const mentionedAgentIds = filterExistingAgents(
+    db,
+    [
+      ...new Set([
+        ...(stageRow?.mentioned_agent_ids ?? []),
+        ...(content ? extractMentionedAgentIds(content) : []),
+      ]),
+    ],
+    'task-lifecycle',
+  )
+  const mentionedAgents = listAgentsByIds(db, mentionedAgentIds)
+  const externalMentionedAgents = mentionedAgents.filter(
+    (agent) => agent.message_delivery_mode === 'external',
+  )
+  const externalAgents = externalMentionedAgents.filter((agent) =>
+    Boolean(agent.message_delivery_script),
+  )
+  const externalAgentIds = new Set(externalMentionedAgents.map((agent) => agent.id))
   const agentChanges: RequestedTaskAgentChange[] = []
-  for (const agent_id of mentionedAgents) {
+  for (const agent_id of mentionedAgentIds.filter((id) => !externalAgentIds.has(id))) {
     if (task.agent_ids.includes(agent_id)) continue
     agentChanges.push(
       task.paused_agent_ids.includes(agent_id)
@@ -247,9 +268,6 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
         : { action: 'assign_agent', agent_id },
     )
   }
-
-  // 确定 content：优先使用 params.comment，其次使用 stage 的 auto_comment
-  const content = params.comment ?? stageRow?.auto_comment
 
   const event: TaskEvent = {
     id: 0,
@@ -264,6 +282,7 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     ...(content ? { content } : {}),
   }
   const plan = agentChanges.length > 0 ? planAgentChanges(task, agentChanges) : undefined
+  let committedStageEvent: TaskEvent
   if (plan && plan.changes.length > 0) {
     if (plan.changes.some((change) => change.action === 'assign_agent')) {
       await assertTaskStorageCanCreate(db, params.id)
@@ -289,10 +308,26 @@ export const handleTaskUpdateStage: RpcHandler = async (ctx, rawParams) => {
     const sessionSync = getTaskSessionCoordinator(ctx.registry).onTaskEventsCommitted(
       eventsToBroadcast,
     )
+    committedStageEvent = eventsToBroadcast[0]
     for (const committedEvent of eventsToBroadcast) broadcastTaskEvent(committedEvent)
     await sessionSync
   } else {
-    await handleTaskEvent(event, { registry: ctx.registry })
+    committedStageEvent = await handleTaskEvent(event, { registry: ctx.registry })
+  }
+
+  if (content && externalAgents.length > 0) {
+    deliverMessageToExternalAgents(
+      {
+        id: committedStageEvent.id,
+        task_id: committedStageEvent.task_id,
+        author_id: committedStageEvent.author_id,
+        created_at: committedStageEvent.created_at,
+        content,
+      },
+      task,
+      externalAgents,
+      'task-lifecycle',
+    )
   }
 
   const updatedTask = getTask(db, params.id)

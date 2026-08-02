@@ -30,9 +30,11 @@ import {
   AgentGetParamsSchema,
   AgentListParamsSchema,
   AgentSelfTestParamsSchema,
+  AgentTestMessageDeliveryParamsSchema,
   AgentUpdateParamsSchema,
 } from '../schemas/wire-inbound/agent'
 import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
+import { runMessageDeliveryScript } from '../services/message-delivery'
 import { sessionFailedEmitter } from '../services/session-failure'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import type { SequencedEvent } from '../session/buffer'
@@ -55,34 +57,48 @@ export const handleAgentGet: RpcHandler = async (_ctx, rawParams) => {
 
 export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('agent/create', AgentCreateParamsSchema, rawParams)
-  const { id, display_name, provider_id, builtin_model, description, runtime_type, order } = params
+  const {
+    id,
+    display_name,
+    provider_id,
+    builtin_model,
+    description,
+    runtime_type,
+    message_delivery_mode,
+    message_delivery_script,
+    order,
+  } = params
 
   const slugErr = validateSlug(id)
   if (slugErr) {
     throw new RpcError('InvalidParams', slugErr)
   }
 
+  const isExternal = message_delivery_mode === 'external'
+
   // provider_id 和 builtin_model 互斥校验
-  if (provider_id && builtin_model) {
+  if (!isExternal && provider_id && builtin_model) {
     throw new RpcError('InvalidParams', 'provider_id 和 builtin_model 不能同时设置')
   }
 
   const dir = beeDir(id)
-  mkdirSync(dir, { recursive: true })
+  if (!isExternal) mkdirSync(dir, { recursive: true })
 
   try {
     return createAgent(getDatabase(), {
       id,
       display_name,
-      provider_id,
-      builtin_model,
+      provider_id: isExternal ? '' : provider_id,
+      builtin_model: isExternal ? '' : builtin_model,
       description,
-      runtime_type,
+      runtime_type: isExternal ? '' : runtime_type,
+      message_delivery_mode: message_delivery_mode ?? null,
+      message_delivery_script: isExternal ? message_delivery_script?.trim() : null,
       order,
     })
   } catch (e: unknown) {
     try {
-      rmSync(dir, { recursive: true, force: true })
+      if (!isExternal) rmSync(dir, { recursive: true, force: true })
     } catch {
       /* best-effort */
     }
@@ -96,6 +112,17 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
 
 export const handleAgentUpdate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('agent/update', AgentUpdateParamsSchema, rawParams)
+
+  if (params.message_delivery_script !== undefined) {
+    const existing = getAgent(getDatabase(), params.id)
+    if (!existing) throw new RpcError('AgentNotFound', 'Agent 不存在')
+    if (existing.message_delivery_mode !== 'external') {
+      throw new RpcError('InvalidParams', '只有外部 Agent 可以配置消息投递脚本')
+    }
+    if (!params.message_delivery_script.trim()) {
+      throw new RpcError('InvalidParams', '外部 Agent 必须填写消息投递脚本')
+    }
+  }
 
   // provider_id 和 builtin_model 互斥校验（合并当前值后检查）
   if (params.provider_id !== undefined || params.builtin_model !== undefined) {
@@ -115,6 +142,9 @@ export const handleAgentUpdate: RpcHandler = async (_ctx, rawParams) => {
   if (params.provider_id !== undefined) cleanUpdates.provider_id = params.provider_id
   if (params.builtin_model !== undefined) cleanUpdates.builtin_model = params.builtin_model
   if (params.description !== undefined) cleanUpdates.description = params.description
+  if (params.message_delivery_script !== undefined) {
+    cleanUpdates.message_delivery_script = params.message_delivery_script.trim()
+  }
   if (params.order !== undefined) cleanUpdates.order = params.order
   if (Object.keys(cleanUpdates).length === 0) {
     throw new RpcError('InvalidParams', '请求体为空')
@@ -145,6 +175,33 @@ export const handleAgentDelete: RpcHandler = async (_ctx, rawParams) => {
     // best-effort
   }
   return AckDeletedSchema.parse({ deleted: true })
+}
+
+export const handleAgentTestMessageDelivery: RpcHandler = async (_ctx, rawParams) => {
+  const params = parseInbound(
+    'agent/testMessageDelivery',
+    AgentTestMessageDeliveryParamsSchema,
+    rawParams,
+  )
+  const startedAt = Date.now()
+  try {
+    await runMessageDeliveryScript(params.message_delivery_script, {
+      id: startedAt,
+      content: '这是一条 BeeCodeAI 外部 Agent 测试消息。',
+      createdAt: new Date(startedAt).toISOString(),
+      taskId: 'beecodeai-test_1',
+      taskTitle: '外部 Agent 消息投递测试',
+      repoId: 'beecodeai-test',
+      authorId: 'boss',
+    })
+    return { ok: true, duration_ms: Date.now() - startedAt }
+  } catch (error) {
+    return {
+      ok: false,
+      error: errorMessage(error),
+      duration_ms: Date.now() - startedAt,
+    }
+  }
 }
 
 // ─── Self-Test ──────────────────────────────────────────────────────────

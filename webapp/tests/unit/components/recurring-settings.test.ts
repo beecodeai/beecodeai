@@ -7,9 +7,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_RECURRING_STATE,
+  getExecutableAgents,
   type RecurringFormState,
   validateRecurringState,
 } from '@/components/tasks/recurring-settings.js'
+import type { AgentConfig } from '@/services/agent-store.js'
 
 describe('validateRecurringState', () => {
   it('不重复时无错误', () => {
@@ -81,5 +83,32 @@ describe('DEFAULT_RECURRING_STATE', () => {
       draft: { kind: 'manual' },
       recurringAgentId: null,
     })
+  })
+})
+
+describe('getExecutableAgents', () => {
+  it('keeps local Agents and excludes external message recipients', () => {
+    const base = {
+      providerId: '',
+      builtinModel: '',
+      description: '',
+      runtimeType: 'claude',
+      messageDeliveryScript: null,
+      order: null,
+      createdAt: 0,
+      updatedAt: 0,
+    }
+    const agents: AgentConfig[] = [
+      { ...base, id: 'local', messageDeliveryMode: null },
+      {
+        ...base,
+        id: 'external',
+        runtimeType: '',
+        messageDeliveryMode: 'external',
+        messageDeliveryScript: 'await fetch("https://example.com")',
+      },
+    ]
+
+    expect(getExecutableAgents(agents).map((agent) => agent.id)).toEqual(['local'])
   })
 })

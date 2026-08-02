@@ -16,6 +16,7 @@
 
 import { eq } from 'drizzle-orm'
 import { parseInbound } from '../api-helpers'
+import { listAgentsByIds } from '../db/agents'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
@@ -27,6 +28,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/wire-inbound/comment'
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
 import { materializeCredentials } from '../services/credential-materializer'
+import { deliverMessageToExternalAgents } from '../services/message-delivery'
 import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
 import { type PlannedAgentUpdate, planAgentChanges } from '../services/task-agent-changes'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
@@ -105,6 +107,15 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
   const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
   const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds, 'comment')
+  const mentionedAgents = listAgentsByIds(db, mentionedAgentIds)
+  const externalMentionedAgents = mentionedAgents.filter(
+    (agent) => agent.message_delivery_mode === 'external',
+  )
+  const externalAgents = externalMentionedAgents.filter((agent) =>
+    Boolean(agent.message_delivery_script),
+  )
+  const externalAgentIds = new Set(externalMentionedAgents.map((agent) => agent.id))
+  const localMentionedAgentIds = mentionedAgentIds.filter((id) => !externalAgentIds.has(id))
   const mentionedTaskIds = extractMentionedTaskIds(params.content)
   const mentionedCredentialIds = extractMentionedCredentialIds(params.content)
 
@@ -140,11 +151,23 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   }
   if (task.status !== 'closed') {
     if (isStageSwitch && stageRow) {
-      for (const agentId of filterExistingAgents(db, stageRow.mentioned_agent_ids, 'comment')) {
+      const existingStageAgentIds = filterExistingAgents(
+        db,
+        stageRow.mentioned_agent_ids,
+        'comment',
+      )
+      const externalStageAgentIds = new Set(
+        listAgentsByIds(db, existingStageAgentIds)
+          .filter((agent) => agent.message_delivery_mode === 'external')
+          .map((agent) => agent.id),
+      )
+      for (const agentId of existingStageAgentIds.filter((id) => !externalStageAgentIds.has(id))) {
         addOrResume(agentId, true)
       }
     }
-    for (const agentId of mentionedAgentIds) addOrResume(agentId, params.author_type === 'human')
+    for (const agentId of localMentionedAgentIds) {
+      addOrResume(agentId, params.author_type === 'human')
+    }
   }
 
   let plan: PlannedAgentUpdate | undefined
@@ -181,7 +204,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
           content: params.content,
         }
 
-  let mainEventId: number
+  let committedMainEvent: TaskEvent
   if (plan && plan.changes.length > 0) {
     if (plan.changes.some((change) => change.action === 'assign_agent')) {
       await assertTaskStorageCanCreate(db, params.task_id)
@@ -204,12 +227,27 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       )
       return [committedMain, agentsEvent]
     })
-    mainEventId = eventsToBroadcast[0].id
+    committedMainEvent = eventsToBroadcast[0]
     coordinateCommentEvents(ctx.registry, eventsToBroadcast)
   } else {
     const committedMain = handleTaskEventSync(mainEvent)
-    mainEventId = committedMain.id
+    committedMainEvent = committedMain
     coordinateCommentEvents(ctx.registry, [committedMain])
+  }
+
+  if (externalAgents.length > 0) {
+    deliverMessageToExternalAgents(
+      {
+        id: committedMainEvent.id,
+        task_id: committedMainEvent.task_id,
+        author_id: committedMainEvent.author_id,
+        created_at: committedMainEvent.created_at,
+        content: params.content,
+      },
+      task,
+      externalAgents,
+      'comment',
+    )
   }
 
   // ─── 处理任务引用：自动创建 tasks_linked 事件 ───
@@ -247,7 +285,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
 
   // 返回 Comment 响应（id 来自主事件）
   return {
-    id: mainEventId,
+    id: committedMainEvent.id,
     repo_id: task.repo_id,
     task_id: params.task_id,
     author_id: params.author_id ?? null,

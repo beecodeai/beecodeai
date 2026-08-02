@@ -12,6 +12,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskRow } from '../../src/db/tasks'
 
+vi.mock('../../src/db/agents.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/db/agents.js')>()
+  return {
+    ...actual,
+    getAgent: vi.fn((_db, id: string) => ({
+      id,
+      display_name: id,
+      provider_id: '',
+      builtin_model: '',
+      description: '',
+      runtime_type: 'claude',
+      message_delivery_mode: null,
+      message_delivery_script: null,
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    })),
+  }
+})
+
 vi.mock('../../src/db/tasks.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/db/tasks.js')>()
   return {

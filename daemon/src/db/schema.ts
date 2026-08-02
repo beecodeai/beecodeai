@@ -18,6 +18,10 @@ export const agents = sqliteTable('agents', {
   runtimeType: text('runtime_type').notNull().default('claude'),
   /** Runtime 内置模型名称，空字符串表示使用默认模型或不使用内置模型 */
   builtinModel: text('builtin_model').notNull().default(''),
+  /** NULL 表示本地 Runtime 投递；'external' 表示执行外部消息投递脚本 */
+  messageDeliveryMode: text('message_delivery_mode'),
+  /** 外部 Agent 的受信任 JavaScript 消息投递脚本 */
+  messageDeliveryScript: text('message_delivery_script'),
   /** 排序序号，null 排最后。值越小越靠前 */
   order: integer('order'),
   createdAt: integer('created_at').notNull(),

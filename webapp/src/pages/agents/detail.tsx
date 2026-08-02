@@ -1,32 +1,16 @@
-/**
- * Agent Detail/Edit Page
- *
- * 表单页风格：Header + 表单区域 + 底部保存按钮，使用 shadcn Input。
- * 支持自配模型 / 内置模型 Tab 切换（仅 CodeBuddy 等 Runtime 支持）。
- */
-
-import { CheckCircle, FlaskConical, Loader2, Save, Trash2, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
+import { AgentDetailActions } from '@/components/agents/agent-detail-actions'
+import { AgentTestResultDrawer } from '@/components/agents/agent-test-result-drawer'
+import { MessageDeliveryScriptField } from '@/components/agents/message-delivery-script-field'
 import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
-import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerHeader,
-  DrawerTitle,
-  FormField,
-  Input,
-  Textarea,
-} from '@/components/ui'
+import { Button, FormField, Input, Textarea } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
-import type { SelfTestResult } from '@/lib/sdk/index.js'
+import type { MessageDeliveryTestResult, SelfTestResult } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useDaemonStore } from '@/services/daemon-store'
@@ -47,16 +31,19 @@ export function AgentDetail() {
   )
 
   const agent = agents.find((a) => a.id === id)
+  const external = agent?.messageDeliveryMode === 'external'
 
   const [description, setDescription] = useState(() => agent?.description ?? '')
   const [providerId, setProviderId] = useState(() => agent?.providerId ?? '')
   const [builtinModel, setBuiltinModel] = useState(() => agent?.builtinModel ?? '')
   const [order, setOrder] = useState(() => (agent?.order != null ? String(agent.order) : ''))
+  const [messageDeliveryScript, setMessageDeliveryScript] = useState(
+    () => agent?.messageDeliveryScript ?? '',
+  )
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
 
-  // 模型选择值（type 决定当前选中的是内置还是自配）
   const [modelValue, setModelValue] = useState<ModelSelectValue>(() => ({
     type: agent?.providerId
       ? 'provider'
@@ -69,15 +56,13 @@ export function AgentDetail() {
     builtinModel: agent?.builtinModel ?? '',
   }))
 
-  // 内置模型相关状态
   const [builtinModelsInfo, setBuiltinModelsInfo] = useState<RuntimeListModelsResponse | null>(null)
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
-
-  // ── self-test ───────────────────────────────────────────────────────────
-
   const [testing, setTesting] = useState(false)
   const [testDrawerOpen, setTestDrawerOpen] = useState(false)
-  const [testResult, setTestResult] = useState<SelfTestResult | null>(null)
+  const [testResult, setTestResult] = useState<SelfTestResult | MessageDeliveryTestResult | null>(
+    null,
+  )
 
   useEffect(() => {
     fetchAgents()
@@ -86,7 +71,6 @@ export function AgentDetail() {
     }
   }, [fetchAgents, providers.length, fetchProviders])
 
-  /** 查询内置模型列表 */
   const fetchBuiltinModels = useCallback(async (rt: string) => {
     setLoadingBuiltinModels(true)
     try {
@@ -101,13 +85,13 @@ export function AgentDetail() {
     }
   }, [])
 
-  /** Agent 数据就绪后：初始化字段 + 内置模型信息 */
   useEffect(() => {
     if (!agent) return
     setDescription(agent.description ?? '')
     setProviderId(agent.providerId ?? '')
     setBuiltinModel(agent.builtinModel ?? '')
     setOrder(agent.order != null ? String(agent.order) : '')
+    setMessageDeliveryScript(agent.messageDeliveryScript ?? '')
     setModelValue({
       type: agent.providerId
         ? 'provider'
@@ -120,8 +104,8 @@ export function AgentDetail() {
       builtinModel: agent.builtinModel ?? '',
     })
 
-    fetchBuiltinModels(agent.runtimeType)
-  }, [agent, fetchBuiltinModels, isBuiltinRuntime])
+    if (!external) fetchBuiltinModels(agent.runtimeType)
+  }, [agent, external, fetchBuiltinModels, isBuiltinRuntime])
 
   if (!agent) {
     return (
@@ -150,8 +134,13 @@ export function AgentDetail() {
       const orderValue = order.trim() ? Number(order) : null
       await updateAgent(id!, {
         description,
-        providerId: modelValue.type === 'provider' ? modelValue.providerId || undefined : '',
-        builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
+        providerId:
+          !external && modelValue.type === 'provider'
+            ? modelValue.providerId || undefined
+            : undefined,
+        builtinModel:
+          !external && modelValue.type === 'builtin' ? modelValue.builtinModel : undefined,
+        messageDeliveryScript: external ? messageDeliveryScript : undefined,
         order: orderValue,
       })
       toast.success('保存成功')
@@ -180,7 +169,7 @@ export function AgentDetail() {
     }
   }
 
-  async function handleSelfTest() {
+  async function handleTest() {
     setTesting(true)
     setError('')
     try {
@@ -189,16 +178,20 @@ export function AgentDetail() {
         setError('未连接 daemon')
         return
       }
-      const result = await client.agent.selfTest({ id: id! })
+      const result = external
+        ? await client.agent.testMessageDelivery({ script: messageDeliveryScript })
+        : await client.agent.selfTest({ id: id! })
       setTestResult(result)
       setTestDrawerOpen(true)
       if (result.ok) {
-        toast.success(`自检通过 (${(result.duration_ms / 1000).toFixed(1)}s)`)
+        toast.success(
+          `${external ? '测试发送成功' : '自检通过'} (${(result.duration_ms / 1000).toFixed(1)}s)`,
+        )
       } else {
-        toast.error('自检未通过')
+        toast.error(external ? '测试发送失败' : '自检未通过')
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : '自检失败')
+      setError(e instanceof Error ? e.message : external ? '测试发送失败' : '自检失败')
     } finally {
       setTesting(false)
     }
@@ -208,30 +201,38 @@ export function AgentDetail() {
     description !== agent.description ||
     providerId !== agent.providerId ||
     builtinModel !== (agent.builtinModel ?? '') ||
+    messageDeliveryScript !== (agent.messageDeliveryScript ?? '') ||
     order !== (agent.order != null ? String(agent.order) : '')
 
-  const canSelfTest =
-    !!agent.providerId || (!agent.providerId && isBuiltinRuntime(agent.runtimeType))
+  const canTest = external
+    ? !!messageDeliveryScript.trim()
+    : !!agent.providerId || (!agent.providerId && isBuiltinRuntime(agent.runtimeType))
 
   return (
     <PageLayout>
       <PageHeader title={agent.id} backButton />
-
-      {/* Form */}
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
           <FormField label="ID">
             <Input type="text" value={agent.id} readOnly className="bg-muted/30" />
           </FormField>
 
-          <FormField label="Runtime">
-            <Input
-              type="text"
-              value={getRuntimeLabel(agent.runtimeType, runtimeInfos)}
-              readOnly
-              className="bg-muted/30"
-            />
-          </FormField>
+          {!external && (
+            <FormField label="Runtime">
+              <Input
+                type="text"
+                value={getRuntimeLabel(agent.runtimeType, runtimeInfos)}
+                readOnly
+                className="bg-muted/30"
+              />
+            </FormField>
+          )}
+
+          {external && (
+            <FormField label="类型">
+              <Input type="text" value="外部 Agent" readOnly className="bg-muted/30" />
+            </FormField>
+          )}
 
           <FormField label="描述">
             <Textarea
@@ -254,105 +255,46 @@ export function AgentDetail() {
             <p className="text-xs text-muted-foreground">数字越小越靠前，留空排在最后</p>
           </FormField>
 
-          {/* ── 模型选择 ── */}
-          <FormField label="模型">
-            <ModelSelectField
-              value={modelValue}
-              onChange={handleModelChange}
-              providers={providers}
-              builtinModels={builtinModelsInfo}
-              loading={loadingBuiltinModels}
+          {!external && (
+            <FormField label="模型">
+              <ModelSelectField
+                value={modelValue}
+                onChange={handleModelChange}
+                providers={providers}
+                builtinModels={builtinModelsInfo}
+                loading={loadingBuiltinModels}
+              />
+            </FormField>
+          )}
+
+          {external && (
+            <MessageDeliveryScriptField
+              value={messageDeliveryScript}
+              onChange={setMessageDeliveryScript}
             />
-          </FormField>
+          )}
         </div>
       </div>
 
-      <PageFooter className="space-y-2">
-        {error && (
-          <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-destructive/10 text-destructive text-sm">
-            <span className="shrink-0 mt-0.5">⚠</span>
-            <span>{error}</span>
-          </div>
-        )}
-        <Button
-          variant="primary"
-          size="lg"
-          className="w-full"
-          onClick={handleSave}
-          disabled={!hasChanges || saving}
-        >
-          {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
-          <Save size={16} className="mr-1.5" />
-          保存
-        </Button>
-        <Button
-          variant="outline"
-          size="lg"
-          className="w-full"
-          onClick={handleSelfTest}
-          disabled={testing || deleting || saving || !canSelfTest}
-        >
-          {testing && <Loader2 size={16} className="animate-spin mr-1.5" />}
-          {!testing && <FlaskConical size={16} className="mr-1.5" />}
-          {testing ? '自检中...' : '自检'}
-        </Button>
-        <Button
-          variant="outline"
-          size="lg"
-          className="w-full border-destructive/30 text-destructive"
-          onClick={handleDelete}
-          disabled={deleting}
-        >
-          {deleting && <Loader2 size={16} className="animate-spin mr-1.5" />}
-          <Trash2 size={16} className="mr-1.5" />
-          删除 Agent
-        </Button>
-      </PageFooter>
+      <AgentDetailActions
+        error={error}
+        external={external}
+        saving={saving}
+        deleting={deleting}
+        testing={testing}
+        hasChanges={hasChanges}
+        canTest={canTest}
+        onSave={handleSave}
+        onTest={handleTest}
+        onDelete={handleDelete}
+      />
 
-      {/* ── 自检结果（底部抽屉）─────────────────────────────────────── */}
-      <Drawer open={testDrawerOpen} onOpenChange={setTestDrawerOpen}>
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>自检结果</DrawerTitle>
-          </DrawerHeader>
-          {testResult && (
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
-              {/* 状态 */}
-              <div className="flex items-center gap-2">
-                {testResult.ok ? (
-                  <CheckCircle size={20} className="text-green-500" />
-                ) : (
-                  <XCircle size={20} className="text-destructive" />
-                )}
-                <span
-                  className={
-                    testResult.ok ? 'text-green-600 font-medium' : 'text-destructive font-medium'
-                  }
-                >
-                  {testResult.ok ? '自检通过' : '自检失败'}
-                </span>
-                <span className="text-sm text-muted-foreground">
-                  ({(testResult.duration_ms / 1000).toFixed(1)}s)
-                </span>
-              </div>
-
-              {/* Agent 回复 — 无论成功失败都展示（可能有部分输出的调试信息） */}
-              {testResult.agent_comment && (
-                <div className="rounded-lg border border-border bg-muted/30 p-3 max-h-80 overflow-auto">
-                  <MarkdownRenderer content={testResult.agent_comment} />
-                </div>
-              )}
-
-              {/* 错误信息 */}
-              {testResult.error && (
-                <div className="rounded-lg bg-destructive/10 text-destructive text-sm p-3">
-                  {testResult.error}
-                </div>
-              )}
-            </div>
-          )}
-        </DrawerContent>
-      </Drawer>
+      <AgentTestResultDrawer
+        external={external}
+        open={testDrawerOpen}
+        onOpenChange={setTestDrawerOpen}
+        result={testResult}
+      />
     </PageLayout>
   )
 }

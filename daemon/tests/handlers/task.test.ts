@@ -124,6 +124,15 @@ vi.mock('../../src/services/task-session-coordinator.js', () => ({
   coordinateCommittedTaskEvents: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('../../src/services/message-delivery.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/message-delivery.js')>()
+  return {
+    ...actual,
+    deliverMessageToExternalAgents: vi.fn(),
+    runMessageDeliveryScript: vi.fn().mockResolvedValue(undefined),
+  }
+})
+
 // Mock recurring-rule 的 calculateNextRunAt
 const { mockCalculateNextRunAt } = vi.hoisted(() => ({
   mockCalculateNextRunAt: vi.fn((_rule: string, _dtstart: number, _now: number) => 9999999999),
@@ -156,6 +165,10 @@ import {
 } from '../../src/handlers/task'
 import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from '../../src/handlers/task-event'
 import type { HandlerCtx } from '../../src/rpc'
+import {
+  deliverMessageToExternalAgents,
+  runMessageDeliveryScript,
+} from '../../src/services/message-delivery'
 import type { SessionRegistry } from '../../src/session/registry'
 
 function makeCtx(): HandlerCtx {
@@ -221,6 +234,20 @@ function makeSession(
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(getAgent).mockImplementation((_db, id: string) => ({
+    id,
+    display_name: id,
+    provider_id: '',
+    builtin_model: '',
+    description: '',
+    runtime_type: 'claude',
+    message_delivery_mode: null,
+    message_delivery_script: null,
+    order: null,
+    created_at: 0,
+    updated_at: 0,
+  }))
+  vi.mocked(runMessageDeliveryScript).mockResolvedValue(undefined)
 })
 
 describe('handleTaskList', () => {
@@ -401,6 +428,34 @@ describe('handleTaskCreate', () => {
       author_type: 'human',
     })
     expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects an external Agent as a recurring executor', async () => {
+    vi.mocked(getRepo).mockReturnValue({ id: 'repo1' } as any)
+    vi.mocked(getAgent).mockReturnValueOnce({
+      id: 'external',
+      display_name: 'external',
+      provider_id: '',
+      builtin_model: '',
+      description: '',
+      runtime_type: '',
+      message_delivery_mode: 'external',
+      message_delivery_script: 'await fetch("https://example.com")',
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    })
+
+    await expect(
+      handleTaskCreate(makeCtx(), {
+        repo_id: 'repo1',
+        title: 'Recurring',
+        is_recurring: true,
+        recurring_agent_ids: ['external'],
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
 })
 
@@ -660,6 +715,32 @@ describe('handleTaskUpdate — recurring 字段', () => {
     )
     // agent_ids 变更不触发 next_run_at 重算
     expect(mockCalculateNextRunAt).not.toHaveBeenCalled()
+  })
+
+  it('拒绝将外部 Agent 配置为重复任务执行 Agent', async () => {
+    vi.mocked(getTask).mockReturnValue(makeTask({ is_recurring: true }))
+    vi.mocked(getAgent).mockReturnValueOnce({
+      id: 'external',
+      display_name: 'external',
+      provider_id: '',
+      builtin_model: '',
+      description: '',
+      runtime_type: '',
+      message_delivery_mode: 'external',
+      message_delivery_script: 'await fetch("https://example.com")',
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    })
+
+    await expect(
+      handleTaskUpdate(makeCtx(), {
+        id: 'repo1_1',
+        recurring_agent_ids: ['external'],
+        author_id: 'boss',
+        author_type: 'human',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
 
   it('is_recurring=true 但未提供 recurring_agent_ids → 默认空数组（手动触发模式）', async () => {
@@ -1076,6 +1157,33 @@ describe('handleTaskUpdateAgents', () => {
       expect.objectContaining({ registry: expect.anything() }),
     )
     expect(handleTaskEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects assigning an external delivery agent as a task member', async () => {
+    vi.mocked(getTask).mockReturnValue(makeTask())
+    vi.mocked(getAgent).mockReturnValue({
+      id: 'external-reviewer',
+      display_name: 'External reviewer',
+      provider_id: '',
+      builtin_model: '',
+      description: '',
+      runtime_type: '',
+      message_delivery_mode: 'external',
+      message_delivery_script: 'await fetch("https://example.com")',
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    })
+
+    await expect(
+      handleTaskUpdateAgents(makeCtx(), {
+        id: 'repo1_1',
+        add: ['external-reviewer'],
+        author_id: 'claude-dev',
+        author_task_id: 'test-task-1',
+        author_type: 'agent',
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
 
   it('only pause: pauses agent (moves to paused_agent_ids) and closes session', async () => {
@@ -1723,6 +1831,100 @@ describe('handleTaskUpdateStage', () => {
         type: 'stage_changed',
         content: '进入 QA 阶段',
       }),
+    )
+  })
+
+  it('delivers a stage message to an external agent without assigning it', async () => {
+    const taskInitial = makeTask({ stage: null, agent_ids: [] })
+    const taskUpdated = makeTask({ stage: 'review', agent_ids: [] })
+    vi.mocked(getTask).mockReturnValue(taskUpdated).mockReturnValueOnce(taskInitial)
+    vi.mocked(getAgent).mockImplementation((_db, id: string) => ({
+      id,
+      display_name: id,
+      provider_id: '',
+      builtin_model: '',
+      description: '',
+      runtime_type: '',
+      message_delivery_mode: 'external',
+      message_delivery_script: 'await fetch("https://example.com")',
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    }))
+    vi.mocked(handleTaskEvent).mockImplementationOnce(async (event) => ({ ...event, id: 9 }))
+    vi.mocked(getStage).mockReturnValue({
+      id: 'review',
+      auto_comment: '[@external](mention://agent/external-reviewer) review this',
+      mentioned_agent_ids: ['external-reviewer'],
+      created_at: 0,
+      updated_at: 0,
+    })
+
+    await handleTaskUpdateStage(makeCtx(), {
+      id: 'repo1_1',
+      stage: 'review',
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(handleTaskEventSync).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'agents_updated' }),
+      expect.anything(),
+    )
+    expect(deliverMessageToExternalAgents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 9,
+        content: '[@external](mention://agent/external-reviewer) review this',
+        task_id: 'repo1_1',
+      }),
+      expect.objectContaining({ id: 'repo1_1' }),
+      [expect.objectContaining({ id: 'external-reviewer' })],
+      'task-lifecycle',
+    )
+  })
+
+  it('routes an explicit stage comment mention to an external Agent', async () => {
+    const taskInitial = makeTask({ stage: null, agent_ids: [] })
+    const taskUpdated = makeTask({ stage: 'review', agent_ids: [] })
+    vi.mocked(getTask).mockReturnValue(taskUpdated).mockReturnValueOnce(taskInitial)
+    vi.mocked(getAgent).mockImplementation((_db, id: string) => ({
+      id,
+      display_name: id,
+      provider_id: '',
+      builtin_model: '',
+      description: '',
+      runtime_type: '',
+      message_delivery_mode: 'external',
+      message_delivery_script: 'await fetch("https://example.com")',
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    }))
+    vi.mocked(handleTaskEvent).mockImplementationOnce(async (event) => ({ ...event, id: 10 }))
+    vi.mocked(getStage).mockReturnValue({
+      id: 'review',
+      auto_comment: null,
+      mentioned_agent_ids: [],
+      created_at: 0,
+      updated_at: 0,
+    })
+
+    await handleTaskUpdateStage(makeCtx(), {
+      id: 'repo1_1',
+      stage: 'review',
+      comment: '[@external](mention://agent/external-reviewer) review this',
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(deliverMessageToExternalAgents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 10,
+        content: '[@external](mention://agent/external-reviewer) review this',
+      }),
+      expect.objectContaining({ id: 'repo1_1' }),
+      [expect.objectContaining({ id: 'external-reviewer' })],
+      'task-lifecycle',
     )
   })
 

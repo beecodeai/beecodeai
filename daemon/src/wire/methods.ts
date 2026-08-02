@@ -26,6 +26,7 @@ export const Methods = {
     update: 'agent/update',
     delete: 'agent/delete',
     selfTest: 'agent/selfTest',
+    testMessageDelivery: 'agent/testMessageDelivery',
   },
   repo: {
     list: 'repo/list',

@@ -3,7 +3,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer.js'
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils.js'
-import type { AgentConfig } from '@/services/agent-store.js'
+import { type AgentConfig, isExternalAgent } from '@/services/agent-store.js'
 
 type ActionKind = 'executor' | 'reviewer' | 'status'
 
@@ -103,6 +103,10 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           {orderedAgents.map((agent) => {
             const isMember = members.has(agent.id)
+            const isExternal = isExternalAgent(agent)
+            const metadata = isExternal
+              ? '外部 Agent'
+              : [agent.providerId, agent.builtinModel].filter(Boolean).join(' · ')
             const paused = task.pausedAgentIds.includes(agent.id)
             const executor = task.executorAgentId === agent.id
             const reviewer = task.reviewerAgentId === agent.id
@@ -128,13 +132,13 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                   <p className="truncate text-[17px] font-medium leading-6 text-slate-900">
                     {agent.id}
                   </p>
-                  {(agent.providerId || agent.builtinModel) && (
+                  {metadata && (
                     <p className="mt-0.5 truncate text-[13px] leading-5 text-slate-400">
-                      {[agent.providerId, agent.builtinModel].filter(Boolean).join(' · ')}
+                      {metadata}
                     </p>
                   )}
                 </button>
-                {isMember && (
+                {isMember && !isExternal && (
                   <>
                     <button
                       type="button"
