@@ -166,15 +166,16 @@ export function formatTaskEvent(
 ): string {
   const time = formatTime(event.created_at)
   const author = formatAuthor(event, selfAgentId)
+  const id = escapeAttr(String(event.id))
 
   switch (event.type) {
     case 'task_created': {
-      return `<task-created author="${author}" title="${escapeAttr(event.title)}" repo="${escapeAttr(event.repo_id)}" time="${escapeAttr(time)}" />`
+      return `<task-created id="${id}" author="${author}" title="${escapeAttr(event.title)}" repo="${escapeAttr(event.repo_id)}" time="${escapeAttr(time)}" />`
     }
 
     case 'agents_updated': {
       if ('changes' in event) {
-        const attrs: string[] = [`author="${author}"`]
+        const attrs: string[] = [`id="${id}"`, `author="${author}"`]
         const added: string[] = []
         const paused: string[] = []
         const resumed: string[] = []
@@ -205,7 +206,7 @@ export function formatTaskEvent(
       const added = event.added || []
       const paused = event.paused || []
       const removed = event.removed || []
-      const attrs: string[] = [`author="${author}"`]
+      const attrs: string[] = [`id="${id}"`, `author="${author}"`]
       if (added.length > 0) attrs.push(`added="${formatAgentIds(added, selfAgentId)}"`)
       if (paused.length > 0) attrs.push(`paused="${formatAgentIds(paused, selfAgentId)}"`)
       if (removed.length > 0) attrs.push(`removed="${formatAgentIds(removed, selfAgentId)}"`)
@@ -214,10 +215,10 @@ export function formatTaskEvent(
     }
 
     case 'task_closed':
-      return `<task-closed author="${author}" time="${escapeAttr(time)}" />`
+      return `<task-closed id="${id}" author="${author}" time="${escapeAttr(time)}" />`
 
     case 'task_reopened':
-      return `<task-reopened author="${author}" time="${escapeAttr(time)}" />`
+      return `<task-reopened id="${id}" author="${author}" time="${escapeAttr(time)}" />`
 
     case 'comment': {
       const content = event.content || ''
@@ -227,18 +228,18 @@ export function formatTaskEvent(
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
       if (event.author_type === 'human') {
-        return `<boss-comment author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</boss-comment>${pathsNode}${mentionTargetsNode}`
+        return `<boss-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</boss-comment>${pathsNode}${mentionTargetsNode}`
       }
       if (event.author_type === 'system') {
-        return `<system-notification author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
+        return `<system-notification id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
       }
       // author_type === 'agent'：live 自己评论已被 shouldFilterSelfEcho 过滤，
       // history 回放的自己评论作为上下文保留（正常渲染为 agent-comment）
-      return `<agent-comment author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</agent-comment>${pathsNode}${mentionTargetsNode}`
+      return `<agent-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</agent-comment>${pathsNode}${mentionTargetsNode}`
     }
 
     case 'tasks_linked':
-      return `<tasks-linked author="${author}" related="${escapeAttr(event.related_task_id)}" time="${escapeAttr(time)}" />`
+      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(event.related_task_id)}" time="${escapeAttr(time)}" />`
 
     case 'stage_changed': {
       // null 表示未设置阶段，格式化时显示为"(无)"
@@ -246,6 +247,7 @@ export function formatTaskEvent(
       const newStage = event.new_stage ?? '(无)'
       const authorTaskAttr = formatAuthorTaskAttr(event)
       const attrs = [
+        `id="${id}"`,
         `author="${author}"`,
         `old="${escapeAttr(oldStage)}"`,
         `new="${escapeAttr(newStage)}"`,
@@ -262,10 +264,10 @@ export function formatTaskEvent(
     }
 
     case 'task_triggered':
-      return `<task-triggered author="${author}" time="${escapeAttr(time)}" />`
+      return `<task-triggered id="${id}" author="${author}" time="${escapeAttr(time)}" />`
 
     default:
-      return `<unknown-event author="${author}" type="${escapeAttr((event as { type: string }).type)}" time="${escapeAttr(time)}" />`
+      return `<unknown-event id="${id}" author="${author}" type="${escapeAttr((event as { type: string }).type)}" time="${escapeAttr(time)}" />`
   }
 }
 

@@ -30,6 +30,65 @@ function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }):
 }
 
 describe('formatTaskEvent — XML 格式化', () => {
+  it('事件根节点包含 TaskEvent.id', () => {
+    const event = makeEvent({
+      id: 123,
+      type: 'comment',
+      author_id: 'boss',
+      author_type: 'human',
+      content: '带消息 ID 的评论',
+    })
+    expect(formatTaskEvent(event, 'agent-a')).toContain('<boss-comment id="123" author="boss"')
+  })
+
+  it('所有事件类型的根节点都透传各自的 TaskEvent.id', () => {
+    const events: Array<{ event: TaskEvent; tag: string }> = [
+      {
+        event: makeEvent({ type: 'task_created', title: '任务', repo_id: 'repo' }),
+        tag: 'task-created',
+      },
+      {
+        event: makeEvent({
+          type: 'agents_updated',
+          changes: [{ action: 'assign_agent', agent_id: 'agent-a' }],
+        }),
+        tag: 'agents-updated',
+      },
+      { event: makeEvent({ type: 'task_closed' }), tag: 'task-closed' },
+      { event: makeEvent({ type: 'task_reopened' }), tag: 'task-reopened' },
+      { event: makeEvent({ type: 'comment', content: '评论' }), tag: 'boss-comment' },
+      {
+        event: makeEvent({ type: 'comment', author_type: 'system', content: '通知' }),
+        tag: 'system-notification',
+      },
+      {
+        event: makeEvent({
+          type: 'comment',
+          author_type: 'agent',
+          author_id: 'agent-b',
+          content: '回复',
+        }),
+        tag: 'agent-comment',
+      },
+      {
+        event: makeEvent({ type: 'tasks_linked', related_task_id: 'repo_2' }),
+        tag: 'tasks-linked',
+      },
+      {
+        event: makeEvent({ type: 'stage_changed', old_stage: null, new_stage: 'review' }),
+        tag: 'stage-changed',
+      },
+      { event: makeEvent({ type: 'task_triggered' }), tag: 'task-triggered' },
+      { event: makeEvent({ type: 'unknown_type' as TaskEvent['type'] }), tag: 'unknown-event' },
+    ]
+
+    events.forEach(({ event, tag }, index) => {
+      const id = 100 + index
+      const out = formatTaskEvent({ ...event, id }, 'agent-a')
+      expect(out).toContain(`<${tag} id="${id}"`)
+    })
+  })
+
   describe('task_created', () => {
     it('输出 <task-created> 自闭合标签 + 属性', () => {
       const event = makeEvent({
@@ -40,7 +99,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<task-created author="boss" title="简单介绍一下当前项目" repo="beecodeai-daemon" time="${BASE_TIME_STR}" />`,
+        `<task-created id="1" author="boss" title="简单介绍一下当前项目" repo="beecodeai-daemon" time="${BASE_TIME_STR}" />`,
       )
     })
 
@@ -75,7 +134,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<task-created author="boss" title="新任务" repo="repo1" time="${BASE_TIME_STR}" />`,
+        `<task-created id="1" author="boss" title="新任务" repo="repo1" time="${BASE_TIME_STR}" />`,
       )
     })
   })
@@ -102,7 +161,9 @@ describe('formatTaskEvent — XML 格式化', () => {
         removed: [],
       })
       const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toBe(`<agents-updated author="boss" added="agent-b" time="${BASE_TIME_STR}" />`)
+      expect(out).toBe(
+        `<agents-updated id="1" author="boss" added="agent-b" time="${BASE_TIME_STR}" />`,
+      )
     })
 
     it('自己在 added 中 → 保留 id + "(你)" 后缀', () => {
@@ -160,13 +221,13 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('task_closed 输出自闭合标签 + time 属性', () => {
       const event = makeEvent({ type: 'task_closed', author_id: 'boss' })
       const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toBe(`<task-closed author="boss" time="${BASE_TIME_STR}" />`)
+      expect(out).toBe(`<task-closed id="1" author="boss" time="${BASE_TIME_STR}" />`)
     })
 
     it('task_reopened 输出自闭合标签 + time 属性', () => {
       const event = makeEvent({ type: 'task_reopened', author_id: 'boss' })
       const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toBe(`<task-reopened author="boss" time="${BASE_TIME_STR}" />`)
+      expect(out).toBe(`<task-reopened id="1" author="boss" time="${BASE_TIME_STR}" />`)
     })
   })
 
@@ -179,7 +240,9 @@ describe('formatTaskEvent — XML 格式化', () => {
         related_task_id: 'repo1_2',
       })
       const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toBe(`<tasks-linked author="system" related="repo1_2" time="${BASE_TIME_STR}" />`)
+      expect(out).toBe(
+        `<tasks-linked id="1" author="system" related="repo1_2" time="${BASE_TIME_STR}" />`,
+      )
     })
   })
 
@@ -193,7 +256,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<boss-comment author="boss" time="${BASE_TIME_STR}"><![CDATA[简单讲讲]]></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<boss-comment id="1" author="boss" time="${BASE_TIME_STR}"><![CDATA[简单讲讲]]></boss-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -206,7 +269,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<system-notification author="system" time="${BASE_TIME_STR}"><![CDATA[系统通知内容]]></system-notification>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<system-notification id="1" author="system" time="${BASE_TIME_STR}"><![CDATA[系统通知内容]]></system-notification>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -219,7 +282,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<agent-comment author="agent-b" time="${BASE_TIME_STR}"><![CDATA[我处理一下]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="agent-b" time="${BASE_TIME_STR}"><![CDATA[我处理一下]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -232,7 +295,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<agent-comment author="agent-a(你)" time="${BASE_TIME_STR}"><![CDATA[我来处理]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="agent-a(你)" time="${BASE_TIME_STR}"><![CDATA[我来处理]]></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -352,13 +415,15 @@ describe('formatTaskEvent — XML 格式化', () => {
       author_type: 'system',
     })
     const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toBe(`<task-triggered author="system" time="${BASE_TIME_STR}" />`)
+    expect(out).toBe(`<task-triggered id="1" author="system" time="${BASE_TIME_STR}" />`)
   })
 
   it('未知事件类型 → 输出 <unknown-event> 标签', () => {
     const event = makeEvent({ type: 'unknown_type' as TaskEvent['type'] })
     const out = formatTaskEvent(event, 'agent-a')
-    expect(out).toBe(`<unknown-event author="boss" type="unknown_type" time="${BASE_TIME_STR}" />`)
+    expect(out).toBe(
+      `<unknown-event id="1" author="boss" type="unknown_type" time="${BASE_TIME_STR}" />`,
+    )
   })
 
   describe('attachment:// 路径映射（原文不污染，路径放独立节点）', () => {
@@ -600,7 +665,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<stage-changed author="boss" old="(无)" new="in-progress" time="${BASE_TIME_STR}" />`,
+        `<stage-changed id="1" author="boss" old="(无)" new="in-progress" time="${BASE_TIME_STR}" />`,
       )
     })
 
@@ -614,7 +679,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<stage-changed author="boss" old="(无)" new="review" time="${BASE_TIME_STR}"><![CDATA[任务已进入 review 阶段]]></stage-changed>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<stage-changed id="1" author="boss" old="(无)" new="review" time="${BASE_TIME_STR}"><![CDATA[任务已进入 review 阶段]]></stage-changed>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -658,7 +723,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 'agent-a')
       expect(out).toBe(
-        `<stage-changed author="boss" old="(无)" new="deploy" time="${BASE_TIME_STR}" added="deploy-agent, monitor-agent" />`,
+        `<stage-changed id="1" author="boss" old="(无)" new="deploy" time="${BASE_TIME_STR}" added="deploy-agent, monitor-agent" />`,
       )
     })
 
