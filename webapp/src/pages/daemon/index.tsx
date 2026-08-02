@@ -321,7 +321,7 @@ export function DaemonPage() {
   )
 }
 
-function ThermalSection({ sensors }: { sensors: ThermalSensor[] }) {
+export function ThermalSection({ sensors }: { sensors: ThermalSensor[] }) {
   return (
     <>
       <div className="border-b border-border px-4 py-3">
@@ -340,8 +340,8 @@ function ThermalSection({ sensors }: { sensors: ThermalSensor[] }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] text-foreground">{thermalLabel(sensor)}</p>
                 <p className="text-xs text-muted-foreground">
-                  预警 {formatTemperature(sensor.warning_millicelsius)} · 高温{' '}
-                  {formatTemperature(sensor.critical_millicelsius)}
+                  {sensor.error ??
+                    `预警 ${formatTemperature(sensor.warning_millicelsius)} · 高温 ${formatTemperature(sensor.critical_millicelsius)}`}
                 </p>
               </div>
               <span className={`shrink-0 font-mono text-sm ${thermalColor(sensor.status)}`}>
@@ -355,13 +355,13 @@ function ThermalSection({ sensors }: { sensors: ThermalSensor[] }) {
   )
 }
 
-function cpuTemperatureSummary(sensors: ThermalSensor[]): string {
+export function cpuTemperatureSummary(sensors: ThermalSensor[]): string {
   const sensor = sensors.find((entry) => entry.category === 'cpu')
   if (!sensor) return '设备未提供'
   return `${formatTemperature(sensor.input_millicelsius)} · ${thermalStatusLabel(sensor.status)}`
 }
 
-function thermalLabel(sensor: ThermalSensor): string {
+export function thermalLabel(sensor: ThermalSensor): string {
   const category = {
     cpu: 'CPU',
     'gpu-edge': 'GPU',
@@ -377,12 +377,14 @@ function thermalLabel(sensor: ThermalSensor): string {
 }
 
 function thermalStatusLabel(status: ThermalSensor['status']): string {
+  if (status === 'unknown') return '读取失败'
   if (status === 'critical') return '高温'
   if (status === 'warning') return '预警'
   return '正常'
 }
 
 function thermalColor(status: ThermalSensor['status']): string {
+  if (status === 'unknown') return 'text-muted-foreground'
   if (status === 'critical') return 'text-destructive'
   if (status === 'warning') return 'text-yellow-600'
   return 'text-emerald-600'

@@ -104,6 +104,16 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   if (r.disk.status === 'warning') {
     return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
   }
+  const cpu = r.thermal.sensors.find((sensor) => sensor.category === 'cpu')
+  if (cpu?.status === 'critical') {
+    return {
+      level: 'critical',
+      text: `CPU 温度过高（${formatTemperature(cpu.input_millicelsius)}）`,
+    }
+  }
+  if (cpu?.status === 'warning') {
+    return { level: 'busy', text: `CPU 温度偏高（${formatTemperature(cpu.input_millicelsius)}）` }
+  }
   if (r.isolation === 'noop') {
     return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离' }
   }

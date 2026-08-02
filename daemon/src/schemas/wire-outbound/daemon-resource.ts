@@ -108,7 +108,7 @@ const ThermalSensorSchema = z.object({
   input_millicelsius: z.number().int().nullable(),
   warning_millicelsius: z.number().int().positive(),
   critical_millicelsius: z.number().int().positive(),
-  status: z.enum(['normal', 'warning', 'critical']),
+  status: z.enum(['normal', 'warning', 'critical', 'unknown']),
   hardware: z.object({
     max_millicelsius: z.number().int().nullable(),
     critical_millicelsius: z.number().int().nullable(),

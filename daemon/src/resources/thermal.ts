@@ -15,7 +15,7 @@ export type ThermalCategory =
   | 'board'
   | 'peripheral'
 
-export type ThermalStatus = 'normal' | 'warning' | 'critical'
+export type ThermalStatus = 'normal' | 'warning' | 'critical' | 'unknown'
 
 export interface ThermalFileSystem {
   readdir(path: string): Promise<string[]>
@@ -94,6 +94,7 @@ async function collectHwmonSensors(fileSystem: ThermalFileSystem): Promise<Therm
       const channel = inputName.slice(0, -'_input'.length)
       const input = await optionalTemperature(fileSystem, `${path}/${inputName}`)
       const label = (await optionalText(fileSystem, `${path}/${channel}_label`)) ?? channel
+      if (driver.toLowerCase() === 'nvme' && label.toLowerCase() !== 'composite') continue
       const sensor = createSensor({
         source: 'hwmon',
         driver,
@@ -211,7 +212,8 @@ function classifyStatus(
   input: number | null,
   limits: { warning: number; critical: number },
 ): ThermalStatus {
-  if (input === null || input < limits.warning) return 'normal'
+  if (input === null) return 'unknown'
+  if (input < limits.warning) return 'normal'
   return input >= limits.critical ? 'critical' : 'warning'
 }
 

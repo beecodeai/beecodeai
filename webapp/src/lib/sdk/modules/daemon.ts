@@ -62,7 +62,7 @@ export interface ThermalSensor {
   input_millicelsius: number | null
   warning_millicelsius: number
   critical_millicelsius: number
-  status: 'normal' | 'warning' | 'critical'
+  status: 'normal' | 'warning' | 'critical' | 'unknown'
   hardware: {
     max_millicelsius: number | null
     critical_millicelsius: number | null

@@ -50,6 +50,7 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
       available_bytes: 80,
       used_percent: 20,
     },
+    thermal: { sensors: [] },
     active_session_count: 0,
     sessions: [],
     ...over,
@@ -125,6 +126,57 @@ describe('deriveHealth', () => {
     const h = deriveHealth(makeResource({ active_session_count: 3 }))
     expect(h.level).toBe('ok')
     expect(h.text).toContain('3')
+  })
+
+  it('CPU 温度高温会使健康横幅变为 critical', () => {
+    const h = deriveHealth(
+      makeResource({
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 90000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'critical',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+      }),
+    )
+    expect(h).toEqual({ level: 'critical', text: 'CPU 温度过高（90.0°C）' })
+  })
+
+  it('CPU 温度预警会使健康横幅变为 busy', () => {
+    const h = deriveHealth(
+      makeResource({
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 80000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'warning',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+      }),
+    )
+
+    expect(h).toEqual({ level: 'busy', text: 'CPU 温度偏高（80.0°C）' })
   })
 })
 
