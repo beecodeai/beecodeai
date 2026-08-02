@@ -13,6 +13,7 @@ import {
   formatBps,
   formatBytes,
   formatCores,
+  formatTemperature,
   sortSessions,
 } from '@/pages/daemon/resource-format'
 
@@ -163,6 +164,11 @@ describe('formatters', () => {
 
   it('formatCores', () => {
     expect(formatCores(5.6)).toBe('5.6')
+  })
+
+  it('formats millidegree readings as Celsius with one decimal place', () => {
+    expect(formatTemperature(41125)).toBe('41.1°C')
+    expect(formatTemperature(null)).toBe('不可读取')
   })
 
   it('formatBps', () => {

@@ -20,6 +20,7 @@ import { readHeavyWorkloadStats } from '../resources/heavy-stats'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { getResourceMonitor } from '../resources/resource-monitor-singleton'
 import { computeCpuMax, getSystemInfo } from '../resources/system-info'
+import { collectThermalSensors } from '../resources/thermal'
 import type { RpcHandler } from '../rpc'
 import type { DaemonResourceOut, HeavyWorkloadOut } from '../schemas/wire-outbound/daemon-resource'
 import { DaemonResourceSchema } from '../schemas/wire-outbound/daemon-resource'
@@ -54,6 +55,8 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
       error: error.message,
     }
   }
+
+  const thermal = { sensors: await collectThermalSensors() }
 
   const sysInfo = await getSystemInfo()
   const daemonCpuQuota = getDaemonCpuQuotaPercent()
@@ -190,6 +193,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
       },
     },
     disk,
+    thermal,
     active_session_count: snapshots.activeSessionCount,
     sessions,
     heavy_workloads: heavyWorkloads,

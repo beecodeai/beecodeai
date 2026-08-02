@@ -69,6 +69,12 @@ export function psiLabel(level: PsiLevel): string {
   return '正常'
 }
 
+/** 内核 hwmon 统一以毫摄氏度返回。 */
+export function formatTemperature(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '不可读取'
+  return `${(value / 1000).toFixed(1)}°C`
+}
+
 // ── 健康分档 ─────────────────────────────────────────────────────────
 
 export type HealthLevel = 'ok' | 'busy' | 'critical' | 'degraded'
