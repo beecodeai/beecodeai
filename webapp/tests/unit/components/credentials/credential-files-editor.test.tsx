@@ -4,6 +4,7 @@
  * 覆盖：新建文本文件、上传（utf8/base64 自动判断）、眼睛显隐、删除/撤销、编码切换。
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { toast } from 'sonner'
 import { describe, expect, it, vi } from 'vitest'
 import {
   type CredentialFileEditorItem,
@@ -11,6 +12,10 @@ import {
   createNewFileEditor,
   fileToEditor,
 } from '../../../../src/components/credentials/credential-files-editor'
+
+vi.mock('sonner', () => ({
+  toast: { error: vi.fn() },
+}))
 
 function makeItem(overrides: Partial<CredentialFileEditorItem> = {}): CredentialFileEditorItem {
   return {
@@ -135,6 +140,46 @@ describe('CredentialFilesEditor', () => {
     const toUtf8 = onChange.mock.calls.at(-1)![0] as CredentialFileEditorItem[]
     expect(toUtf8[0].contentEncoding).toBe('utf8')
     expect(toUtf8[0].content).toBe('hi')
+  })
+
+  it('上传超过 100 KiB 的文件被拒绝，state 不变', async () => {
+    const onChange = vi.fn()
+    const { container } = render(<CredentialFilesEditor files={[]} onChange={onChange} />)
+    const file = new File([new Uint8Array(100 * 1024 + 1)], 'big.bin')
+    const input = container.querySelector('input[type=file]') as HTMLInputElement
+    Object.defineProperty(input, 'files', { value: [file], configurable: true })
+    fireEvent.change(input)
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('上传导致文件数超过 32 被拒绝，state 不变', async () => {
+    const onChange = vi.fn()
+    const existing = Array.from({ length: 32 }, (_, i) =>
+      makeItem({ key: `k${i}`, name: `f${i}.txt`, content: 'x' }),
+    )
+    const { container } = render(<CredentialFilesEditor files={existing} onChange={onChange} />)
+    const file = new File(['new'], 'newfile.txt')
+    const input = container.querySelector('input[type=file]') as HTMLInputElement
+    Object.defineProperty(input, 'files', { value: [file], configurable: true })
+    fireEvent.change(input)
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('切换非法 Base64 为文本时提示错误，不修改 state 也不抛异常', () => {
+    const onChange = vi.fn()
+    render(
+      <CredentialFilesEditor
+        files={[makeItem({ contentEncoding: 'base64', content: '###非法###' })]}
+        onChange={onChange}
+      />,
+    )
+    expect(() => fireEvent.click(screen.getByText('Base64'))).not.toThrow()
+    expect(toast.error).toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
   })
 })
 

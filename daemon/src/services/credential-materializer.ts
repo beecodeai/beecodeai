@@ -20,11 +20,14 @@ import { randomUUID } from 'node:crypto'
 import {
   chmodSync,
   closeSync,
+  existsSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   renameSync,
+  rmdirSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -58,6 +61,35 @@ function ensureSecureDir(dir: string): void {
   }
   if ((st.mode & 0o777) !== 0o700) {
     chmodSync(dir, 0o700)
+  }
+}
+
+/**
+ * 同步文件目录到当前 DB 快照：删除不在 keepNames 中的普通文件。
+ *
+ * 物化是"反映当前 DB 快照"的幂等动作：磁盘上遗留的旧名称（更新/删除/改名后残留）必须清除，
+ * 否则旧 secret 会继续可见。遇到 symlink 或非普通文件直接失败（fail-closed），不跟随不删除。
+ */
+function syncFileDir(fileDir: string, keepNames: Set<string>): void {
+  let names: string[]
+  try {
+    names = readdirSync(fileDir)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw err
+  }
+  for (const name of names) {
+    const path = join(fileDir, name)
+    const st = lstatSync(path)
+    if (st.isSymbolicLink()) {
+      throw new Error(`[credential-materializer] 拒绝 symlink: ${path}`)
+    }
+    if (!st.isFile()) {
+      throw new Error(`[credential-materializer] 非普通文件: ${path}`)
+    }
+    if (!keepNames.has(name)) {
+      unlinkSync(path)
+    }
   }
 }
 
@@ -135,10 +167,11 @@ export async function materializeCredential(
   writeFileAtomicSecure(credsDir, `${credentialId}.env`, Buffer.from(ds.env_text, 'utf8'))
   paths.push(envPath)
 
-  // 文件集合
+  // 文件集合：先同步目录到当前 DB 快照（清除磁盘上已移除的旧名称），再写入当前文件
+  const fileDir = taskCredentialDir(taskId, credentialId)
   if (files.length > 0) {
-    const fileDir = taskCredentialDir(taskId, credentialId)
     ensureSecureDir(fileDir)
+    syncFileDir(fileDir, new Set(files.map((f) => f.name)))
     for (const file of files) {
       const nameErr = validateCredentialFilename(file.name)
       if (nameErr) {
@@ -156,6 +189,15 @@ export async function materializeCredential(
       }
       writeFileAtomicSecure(fileDir, file.name, bytes)
       paths.push(join(fileDir, file.name))
+    }
+  } else if (existsSync(fileDir)) {
+    // 快照为空：清空子目录中所有旧文件并删除目录，确保旧 secret 不再暴露
+    ensureSecureDir(fileDir)
+    syncFileDir(fileDir, new Set())
+    try {
+      rmdirSync(fileDir)
+    } catch {
+      // 目录删除失败不阻塞物化（内容已清空，不暴露 secret）
     }
   }
 

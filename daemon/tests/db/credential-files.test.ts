@@ -92,6 +92,38 @@ describe('credential files CRUD', () => {
     expect('content' in metas[0]).toBe(false)
   })
 
+  it('listCredentialFileMeta 查询不读取 content（SQL 列投影验证）', () => {
+    const db = dbModule.getDatabase()
+    dsModule.createCredential(db, {
+      id: 'meta-proj',
+      files: [
+        { name: 'sa.json', content: 'secret-body', contentEncoding: 'utf8', sizeBytes: 11 },
+        {
+          name: 'bin.dat',
+          content: Buffer.from('secret-bytes').toString('base64'),
+          contentEncoding: 'base64',
+          sizeBytes: 12,
+        },
+      ],
+    })
+
+    const sqls: string[] = []
+    const client = db.$client as unknown as { prepare: (sql: string) => unknown }
+    const origPrepare = client.prepare.bind(client)
+    client.prepare = ((sql: string) => {
+      sqls.push(sql)
+      return origPrepare(sql)
+    }) as typeof client.prepare
+
+    const metas = dsModule.listCredentialFileMeta(db, 'meta-proj')
+    expect(metas).toHaveLength(2)
+
+    const selectSql = sqls.find((s) => /^\s*select/i.test(s))
+    expect(selectSql).toBeDefined()
+    // SELECT 不得读取 "content" 列（元数据查询不读取 secret；"content_encoding" 不是 secret）
+    expect(selectSql!.toLowerCase()).not.toContain('"content"')
+  })
+
   it('replaceCredentialFiles 按 name 快照替换：新增、更新、删除', () => {
     const db = dbModule.getDatabase()
     dsModule.createCredential(db, {

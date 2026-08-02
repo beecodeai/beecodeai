@@ -13,7 +13,13 @@ import { Eye, EyeOff, FilePlus2, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { toast } from 'sonner'
 import { Button, Input, Textarea } from '@/components/ui'
-import { base64ToBytes, bytesToBase64, tryDecodeUtf8 } from '@/utils/credential-files'
+import {
+  base64ToBytes,
+  bytesToBase64,
+  MAX_CREDENTIAL_FILE_BYTES,
+  MAX_CREDENTIAL_FILES,
+  tryDecodeUtf8,
+} from '@/utils/credential-files'
 
 export interface CredentialFileEditorItem {
   /** 本地唯一 key（编辑用；不提交给后端） */
@@ -79,7 +85,14 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
       })
     } else {
       // base64 → 文本：解码后必须仍是合法 UTF-8 才允许切换
-      const text = tryDecodeUtf8(base64ToBytes(f.content.replace(/\s+/g, '')))
+      let bytes: Uint8Array
+      try {
+        bytes = base64ToBytes(f.content.replace(/\s+/g, ''))
+      } catch {
+        toast.error('Base64 格式无效，无法切换为文本模式')
+        return
+      }
+      const text = tryDecodeUtf8(bytes)
       if (text === null) {
         toast.error('该内容不是有效 UTF-8 文本，无法切换为文本模式')
         return
@@ -91,8 +104,25 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files
     if (!list || list.length === 0) return
-    const items = await Promise.all(Array.from(list).map(fileToEditor))
+    // 逐文件读取：先做资源边界检查（大小），再读入内存
+    const items: CredentialFileEditorItem[] = []
+    for (const file of Array.from(list)) {
+      if (file.size > MAX_CREDENTIAL_FILE_BYTES) {
+        toast.error(`文件 ${file.name} 超过 100 KiB 上限`)
+        continue
+      }
+      items.push(await fileToEditor(file))
+    }
     e.target.value = ''
+    if (items.length === 0) return
+    // 数量边界：加入后唯一文件数不得超过 32；超限整体拒绝，不修改 state
+    const existingNames = new Set(files.filter((f) => !f.deleted).map((f) => f.name))
+    const finalNames = new Set(existingNames)
+    for (const item of items) finalNames.add(item.name)
+    if (finalNames.size > MAX_CREDENTIAL_FILES) {
+      toast.error(`文件数量超过 ${MAX_CREDENTIAL_FILES} 个上限`)
+      return
+    }
     // 同名替换现有项（含已标记删除的项）
     onChange([...files.filter((f) => !items.some((i) => i.name === f.name)), ...items])
   }

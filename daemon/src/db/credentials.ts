@@ -71,7 +71,7 @@ function toFileRow(row: CredentialFileDbRow): CredentialFileRow {
   }
 }
 
-function toFileMeta(row: CredentialFileDbRow): CredentialFileMeta {
+function toFileMeta(row: Omit<CredentialFileDbRow, 'content'>): CredentialFileMeta {
   return {
     id: row.id,
     credential_id: row.credentialId,
@@ -161,12 +161,21 @@ export function listCredentialFiles(db: DrizzleDb, credentialId: string): Creden
 
 /** 该 Credential 的文件元数据（不含 content），供公开 API 使用 */
 export function listCredentialFileMeta(db: DrizzleDb, credentialId: string): CredentialFileMeta[] {
+  // 显式列投影：不读取 content（secret），避免 list/prompt 把敏感内容读入内存
   const rows = db
-    .select()
+    .select({
+      id: credentialFiles.id,
+      credentialId: credentialFiles.credentialId,
+      name: credentialFiles.name,
+      contentEncoding: credentialFiles.contentEncoding,
+      sizeBytes: credentialFiles.sizeBytes,
+      createdAt: credentialFiles.createdAt,
+      updatedAt: credentialFiles.updatedAt,
+    })
     .from(credentialFiles)
     .where(eq(credentialFiles.credentialId, credentialId))
     .orderBy(credentialFiles.name)
-    .all() as CredentialFileDbRow[]
+    .all() as unknown as Array<Omit<CredentialFileDbRow, 'content'>>
   return rows.map(toFileMeta)
 }
 

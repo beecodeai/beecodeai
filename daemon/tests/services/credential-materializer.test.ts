@@ -5,7 +5,16 @@
  * 重新物化原子覆盖、不存在 credential 跳过、非法文件名防御拒绝。
  * 使用纯 fixture，不包含真实 secret。
  */
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import {
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -169,6 +178,72 @@ describe('credential-materializer', () => {
     raw.run('bad-file', '../escape.txt', 'x', 'utf8', 1, 1, 1)
 
     await expect(materializer.materializeCredential(db, taskId, 'bad-file')).rejects.toThrow()
+  })
+
+  it('update 替换文件后重新物化删除旧文件', async () => {
+    const db = dbModule.getDatabase()
+    const taskId = 'task-sync-1'
+    dsModule.createCredential(db, {
+      id: 'sync',
+      files: [
+        { name: 'old.txt', content: 'old', contentEncoding: 'utf8', sizeBytes: 3 },
+        { name: 'keep.txt', content: 'keep', contentEncoding: 'utf8', sizeBytes: 4 },
+      ],
+    })
+    await materializer.materializeCredential(db, taskId, 'sync')
+    expect(readFileSync(join(paths.taskCredentialDir(taskId, 'sync'), 'old.txt'), 'utf8')).toBe(
+      'old',
+    )
+
+    // 快照替换：old 移除、new 新增、keep 保留
+    dsModule.updateCredential(db, 'sync', {
+      files: [
+        { name: 'keep.txt', content: 'keep', contentEncoding: 'utf8', sizeBytes: 4 },
+        { name: 'new.txt', content: 'new', contentEncoding: 'utf8', sizeBytes: 3 },
+      ],
+    })
+    await materializer.materializeCredential(db, taskId, 'sync')
+
+    const dir = paths.taskCredentialDir(taskId, 'sync')
+    expect(() => readFileSync(join(dir, 'old.txt'))).toThrow()
+    expect(readFileSync(join(dir, 'keep.txt'), 'utf8')).toBe('keep')
+    expect(readFileSync(join(dir, 'new.txt'), 'utf8')).toBe('new')
+  })
+
+  it('update files=[] 后重新物化清空旧文件目录', async () => {
+    const db = dbModule.getDatabase()
+    const taskId = 'task-sync-2'
+    dsModule.createCredential(db, {
+      id: 'clear-sync',
+      files: [{ name: 'secret.txt', content: 'x', contentEncoding: 'utf8', sizeBytes: 1 }],
+    })
+    await materializer.materializeCredential(db, taskId, 'clear-sync')
+    const dir = paths.taskCredentialDir(taskId, 'clear-sync')
+    expect(readFileSync(join(dir, 'secret.txt'), 'utf8')).toBe('x')
+
+    dsModule.updateCredential(db, 'clear-sync', { files: [] })
+    await materializer.materializeCredential(db, taskId, 'clear-sync')
+
+    // 旧 secret 不再暴露：子目录内容被清空（目录本身删除或为空）
+    const entries = readdirSafe(dir)
+    expect(entries).toEqual([])
+  })
+
+  it('物化时拒绝子目录中的 symlink（不跟随不删除）', async () => {
+    const db = dbModule.getDatabase()
+    const taskId = 'task-sync-3'
+    dsModule.createCredential(db, {
+      id: 'symlink-sync',
+      files: [{ name: 'a.txt', content: 'a', contentEncoding: 'utf8', sizeBytes: 1 }],
+    })
+    await materializer.materializeCredential(db, taskId, 'symlink-sync')
+
+    // 攻击者把目录内容换成 symlink（指向外部敏感文件）
+    const dir = paths.taskCredentialDir(taskId, 'symlink-sync')
+    unlinkSync(join(dir, 'a.txt'))
+    symlinkSync('/etc/hostname', join(dir, 'a.txt'))
+
+    await expect(materializer.materializeCredential(db, taskId, 'symlink-sync')).rejects.toThrow()
   })
 })
 

@@ -123,10 +123,11 @@ export function CredentialCreate() {
     setError('')
     setSaving(true)
     try {
+      // 统一保存：提交完整表单状态，空字符串即清空（不传 undefined 以免"不修改"语义）
       const base = {
         name: name.trim(),
-        description: description.trim() || undefined,
-        instructions: instructions || undefined,
+        description: description.trim(),
+        instructions,
         env_text: envText,
         files: toSubmit(),
       }
