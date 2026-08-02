@@ -29,12 +29,17 @@ vi.mock('@/lib/shiki', () => ({
 
 const mockOpenAttachment = openAttachment as unknown as ReturnType<typeof vi.fn>
 const mockOpenLinkInBrowser = openLinkInBrowser as unknown as ReturnType<typeof vi.fn>
-const { mockRenderMermaid } = vi.hoisted(() => ({
+const { mockCopy, mockRenderMermaid } = vi.hoisted(() => ({
+  mockCopy: vi.fn(),
   mockRenderMermaid: vi.fn(),
 }))
 
 vi.mock('@/lib/mermaid', () => ({
   renderMermaid: (...args: unknown[]) => mockRenderMermaid(...args),
+}))
+
+vi.mock('@/hooks/use-clipboard', () => ({
+  useClipboard: () => ({ copy: mockCopy, copied: false }),
 }))
 
 describe('MarkdownContent', () => {
@@ -95,6 +100,7 @@ describe('AttachmentViewer menu buttons', () => {
   beforeEach(() => {
     mockOpenAttachment.mockClear()
     mockOpenLinkInBrowser.mockClear()
+    mockCopy.mockClear()
     mockRenderMermaid.mockReset()
     mockRenderMermaid.mockResolvedValue('<svg data-testid="mermaid-diagram"></svg>')
     globalThis.fetch = vi.fn().mockResolvedValue({
@@ -105,8 +111,8 @@ describe('AttachmentViewer menu buttons', () => {
     })
   })
 
-  async function renderAndLoad() {
-    render(<AttachmentViewer url={testUrl} filename="test.txt" onClose={vi.fn()} />)
+  async function renderAndLoad({ url = testUrl, filename = 'test.txt' } = {}) {
+    render(<AttachmentViewer url={url} filename={filename} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.queryByText('加载中...')).not.toBeInTheDocument()
     })
@@ -127,6 +133,18 @@ describe('AttachmentViewer menu buttons', () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('下载文件'))
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(`${testUrl}&download=1`)
+  })
+
+  it('复制链接 → 剪贴板写入 Markdown 链接', async () => {
+    await renderAndLoad()
+    fireEvent.click(screen.getByText('复制链接'))
+    expect(mockCopy).toHaveBeenCalledWith(`[test.txt](${testUrl})`)
+  })
+
+  it('复制链接 → 转义 Markdown 链接文本中的方括号', async () => {
+    await renderAndLoad({ filename: 'release [candidate].txt' })
+    fireEvent.click(screen.getByText('复制链接'))
+    expect(mockCopy).toHaveBeenCalledWith(`[release \\[candidate\\].txt](${testUrl})`)
   })
 
   it('Markdown 附件渲染 Mermaid SVG', async () => {

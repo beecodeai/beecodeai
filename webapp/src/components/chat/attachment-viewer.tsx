@@ -11,8 +11,9 @@
 
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import { ArrowLeft, Download, ExternalLink, MoreHorizontal } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Download, ExternalLink, MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { getPreviewType, type PreviewType } from '@/utils/file-type'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
@@ -113,6 +114,11 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
 }
 
+/** Escape text used as a Markdown link label. */
+function escapeMarkdownLinkText(text: string): string {
+  return text.replace(/([\\[\]])/g, '\\$1')
+}
+
 function openNestedAttachment(attachment: MarkdownAttachmentInfo) {
   openAttachment(attachment.url)
 }
@@ -123,6 +129,7 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
   const [fileSize, setFileSize] = useState(0)
   const [viewRaw, setViewRaw] = useState(false)
   const hasPushedState = useRef(false)
+  const { copy, copied } = useClipboard()
 
   const previewType: PreviewType = getPreviewType(typeFilename ?? filename)
 
@@ -375,6 +382,20 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
                 >
                   <Download size={16} className="text-slate-400 shrink-0" />
                   <span>下载文件</span>
+                </button>
+
+                {/* 复制 Markdown 链接 */}
+                <button
+                  type="button"
+                  onClick={() => copy(`[${escapeMarkdownLinkText(filename)}](${url})`)}
+                  className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
+                >
+                  {copied ? (
+                    <Check size={16} className="text-slate-400 shrink-0" />
+                  ) : (
+                    <Copy size={16} className="text-slate-400 shrink-0" />
+                  )}
+                  <span>{copied ? '已复制' : '复制链接'}</span>
                 </button>
               </PopoverPrimitive.Content>
             </PopoverPrimitive.Root>
