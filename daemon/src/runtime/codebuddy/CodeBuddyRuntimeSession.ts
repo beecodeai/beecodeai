@@ -12,13 +12,12 @@
  * 对比 ClaudeRuntimeSession（单持久 query + prompt=inbox）：
  * - 相同点：mid-turn 注入均通过 SDK streamInput 原生支持。
  * - 不同点：CodeBuddy 每轮新建 query（新 CLI 进程），故 system/init 每轮
- *   都会产出，需要 dedup；cgroup PID 每轮重新 attach（cgroup.procs 写入，
- *   子进程继承，符合预期）。
+ *   都会产出，需要 dedup；Worker 根进程已在 session cgroup 内，CLI 与工具
+ *   后代在创建时自然继承该 scope，无需读取私有 PID 或逐轮 attach。
  */
 
 import type { Options, Query, UserMessage } from '@tencent-ai/agent-sdk'
 import { query as sdkQuery } from '@tencent-ai/agent-sdk'
-import type { RuntimeResourceScope } from '../../resources/interface'
 import { InputInbox } from '../shared/input-inbox'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
@@ -37,14 +36,6 @@ export interface CodeBuddySessionInit {
   codebuddySessionId: string
   /** 首轮模式：resume（恢复已有 session）/ new（新建） */
   initialMode: 'resume' | 'new'
-  /** 资源管控 scope（框架注入，用于 attach CLI 进程 PID） */
-  resourceScope?: RuntimeResourceScope
-  /**
-   * fallback 到新 session 后，把真实生效的 CodeBuddy session id 持久化到
-   * DB（runtime_session_id）。调用方注入（最佳努力，失败不影响本次 turn）。
-   * 不传则在 fallback 后仅更新内存中的 codebuddySessionId。
-   */
-  persistSessionId?: (codebuddySessionId: string) => void | Promise<void>
 }
 
 type TurnMode = 'new' | 'resume'
@@ -54,16 +45,12 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   get runtimeSessionId(): string {
     return this.codebuddySessionId
   }
-  /** CodeBuddy 服务端 session ID，供调用方持久化到 runtime_session_id。
-   *  fallback 到新 session 后可被更新为真实生效的 id。 */
+  /** CodeBuddy 服务端 session ID，由 Worker /start 同步交给 Daemon 持久化。 */
   codebuddySessionId: string
   private readonly baseOptions: Options
-  private readonly resourceScope?: RuntimeResourceScope
-  private readonly persistSessionId?: (codebuddySessionId: string) => void | Promise<void>
 
   private currentMode: TurnMode
   private resumeId: string
-  private fallbackTried = false
 
   private activeQuery: Query | null = null
   private inbox: InputInbox<UserMessage> | null = null
@@ -75,8 +62,6 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     this.sessionId = init.sessionId
     this.baseOptions = init.baseOptions
     this.codebuddySessionId = init.codebuddySessionId
-    this.resourceScope = init.resourceScope
-    this.persistSessionId = init.persistSessionId
     this.currentMode = init.initialMode
     this.resumeId = init.codebuddySessionId
   }
@@ -84,74 +69,16 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   // ─── 原语 1: launchTurn（起一个新轮）─────────────────────────────
 
   protected async launchTurn(text: string): Promise<void> {
-    let query = this.createQuery(text)
+    const query = this.createQuery(text)
     this.activeQuery = query
     this.inbox = new InputInbox<UserMessage>()
 
-    try {
-      // 等待 CLI 就绪（spawn + initialize）→ PID 可用，fail-closed attach
-      await query.connect()
-    } catch (err) {
-      // resume 失败（本地历史被清理/换机器/配置变更）→ fallback 新建，保活
-      if (this.currentMode === 'resume' && !this.fallbackTried) {
-        this.fallbackTried = true
-        console.warn(
-          `[codebuddy] resume failed for session ${this.sessionId}, falling back to new session: ${String(err)}`,
-        )
-        // 先关闭失败的旧 query：SDK 仅在迭代 finally 调私有 cleanup() 才释放
-        // session lock / 关闭 transport；此处迭代未启动，必须手动 closeQuery，
-        // 否则残留 CLI 子进程 + session lock（下次 resume 报 "already in use"）。
-        await this.closeQuery(query)
-        this.currentMode = 'new'
-        query = this.createQuery(text)
-        this.activeQuery = query
-        await query.connect()
-      } else {
-        throw err
-      }
-    }
+    await query.connect()
 
-    // fail-closed PID attach（每轮新进程，各自挂入 cgroup）
-    if (this.resourceScope) {
-      const pid = this.getPid(query)
-      if (pid !== undefined) {
-        try {
-          await this.resourceScope.attachPid(pid)
-        } catch (attachErr: unknown) {
-          console.error(
-            `[codebuddy] attachPid failed for session ${this.sessionId} (pid=${pid}): ${String(attachErr)}, failing closed`,
-          )
-          // fail-closed：必须真正关闭 CLI（而非仅 interrupt），否则未挂入 cgroup 的
-          // 子进程泄漏。
-          await this.closeQuery(query)
-          throw attachErr
-        }
-      } else {
-        console.error(
-          `[codebuddy] PID not available for session ${this.sessionId}, cgroup attach impossible, failing closed`,
-        )
-        await this.closeQuery(query)
-        throw new Error('cgroup attach failed: CLI process PID not available')
-      }
-    }
-
-    // 记录真实生效的 CodeBuddy session id，供后续轮 resume 与调用方持久化：
-    // - new / fallback 新建路径：CLI 用 options.sessionId = this.sessionId
-    // - resume 路径（未 fallback）：CLI 用 options.resume = 初始 resumeId
+    // `/start` 已完成 resume preflight；每轮沿同一真实 ID resume。
     const activeId = this.currentMode === 'new' ? this.sessionId : this.resumeId
     this.resumeId = activeId
-    if (this.codebuddySessionId !== activeId) {
-      // fallback 后 active session id 变化 → 同步暴露字段并持久化到 DB，
-      // 避免下一轮重复 resume 已失效的旧 runtimeSessionId，且 DB runtime_session_id 保持一致
-      this.codebuddySessionId = activeId
-      try {
-        await this.persistSessionId?.(activeId)
-      } catch (persistErr) {
-        console.error(
-          `[codebuddy] failed to persist fallback session id ${activeId} for ${this.sessionId}: ${String(persistErr)}`,
-        )
-      }
-    }
+    this.codebuddySessionId = activeId
     this.currentMode = 'resume'
 
     // 启动后台输入流（mid-turn 注入通道）与输出消费循环。
@@ -210,6 +137,10 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     }
   }
 
+  protected override propagateCloseErrors(): boolean {
+    return true
+  }
+
   // ─── 原语 4: doClose ────────────────────────────────────────────
 
   protected async doClose(): Promise<void> {
@@ -218,13 +149,9 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     } catch {
       /* best-effort */
     }
-    // 真正关闭 active query（closeQuery: return + 私有 cleanup 释放 lock / 关闭 transport），
-    // 否则 CLI 子进程与 session lock 泄漏。
-    try {
-      await this.closeQuery(this.activeQuery)
-    } catch {
-      /* best-effort */
-    }
+    // 真正关闭 active query（return + 私有 cleanup 释放 lock / 关闭 transport）。
+    // 关闭失败必须返回给 Worker /close，不能把 session lock 泄漏伪装成成功关闭。
+    await this.closeQuery(this.activeQuery)
   }
 
   // ─── 输出消费循环 ───────────────────────────────────────────────
@@ -323,12 +250,6 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     }
   }
 
-  /** 从 query 的 transport 取 CLI 进程 PID（私有字段，无公共 API） */
-  private getPid(query: Query): number | undefined {
-    const transport = (query as unknown as { transport?: { process?: { pid?: number } } }).transport
-    return transport?.process?.pid
-  }
-
   /**
    * 真正关闭一个 CodeBuddy V1 Query / CLI 子进程。
    *
@@ -349,11 +270,12 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       cleanup?: () => void | Promise<void>
       transport?: { close?: () => void | Promise<void> }
     }
-    // 1) 优雅中断（best-effort）
+    const errors: unknown[] = []
+    // 1) 优雅中断
     try {
       await q.return?.()
-    } catch {
-      /* best-effort */
+    } catch (error) {
+      errors.push(error)
     }
     // 2) 真正释放资源：优先私有 cleanup()（同时释放 session lock + 关闭 transport）
     try {
@@ -362,13 +284,16 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       } else {
         await q.transport?.close?.()
       }
-    } catch {
+    } catch (error) {
+      errors.push(error)
       // 兜底：cleanup 抛错时仍尝试直接关闭 transport
       try {
         await q.transport?.close?.()
-      } catch {
-        /* best-effort */
+      } catch (transportError) {
+        errors.push(transportError)
       }
     }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'CodeBuddy Query cleanup failed')
   }
 }

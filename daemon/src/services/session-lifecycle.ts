@@ -339,7 +339,8 @@ async function doOpen(
         runtimeType !== 'opencode' &&
         runtimeType !== 'mimocode' &&
         runtimeType !== 'goose' &&
-        runtimeType !== 'qwencode')
+        runtimeType !== 'qwencode' &&
+        runtimeType !== 'codebuddy')
     ) {
       throw error
     }

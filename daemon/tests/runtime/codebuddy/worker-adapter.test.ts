@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
 const { mockQuery } = vi.hoisted(() => ({ mockQuery: vi.fn() }))
@@ -39,6 +39,8 @@ function queryStub() {
 }
 
 describe('createCodeBuddyWorkerSession', () => {
+  beforeEach(() => vi.clearAllMocks())
+
   it('keeps self-configured provider credentials and session identity inside the Worker Query options', async () => {
     mockQuery.mockReturnValue(queryStub())
 
@@ -78,6 +80,71 @@ describe('createCodeBuddyWorkerSession', () => {
     await session.close()
   })
 
+  it('keeps builtin login sessions free of provider settings and credentials', async () => {
+    mockQuery.mockReturnValue(queryStub())
+
+    const session = await createCodeBuddyWorkerSession({
+      ...config,
+      providerEnv: { CODEBUDDY_MODEL: 'builtin-model' },
+    })
+    await session.prompt({ text: 'builtin hello' })
+
+    const options = mockQuery.mock.calls[0][0].options as {
+      extraArgs?: unknown
+      env: Record<string, string>
+    }
+    expect(options.extraArgs).toBeUndefined()
+    expect(options.env).not.toHaveProperty('CODEBUDDY_API_KEY')
+    expect(options.env).not.toHaveProperty('CODEBUDDY_BASE_URL')
+    await session.close()
+  })
+
+  it('does not leak PATH, identity, or provider settings between Worker sessions', async () => {
+    mockQuery.mockReturnValue(queryStub())
+    const sessionA = await createCodeBuddyWorkerSession(config)
+    await sessionA.prompt({ text: 'a' })
+    const sessionB = await createCodeBuddyWorkerSession({
+      ...config,
+      sessionId: 'codebuddy-daemon-id-b',
+      taskId: 'task-b',
+      agentId: 'agent-b',
+      runtimeEnv: {
+        PATH: '/managed/bin-b',
+        BEECODEAI_AGENT_ID: 'agent-b',
+        BEECODEAI_TASK_ID: 'task-b',
+      },
+      providerEnv: {
+        CODEBUDDY_API_KEY: 'key-b',
+        CODEBUDDY_BASE_URL: 'https://provider-b.test/v1',
+        CODEBUDDY_MODEL: 'model-b',
+      },
+    })
+    await sessionB.prompt({ text: 'b' })
+
+    const optionsA = mockQuery.mock.calls[0][0].options as {
+      env: Record<string, string>
+      extraArgs: { settings: string }
+    }
+    const optionsB = mockQuery.mock.calls[1][0].options as {
+      env: Record<string, string>
+      extraArgs: { settings: string }
+    }
+    expect(optionsA.env.PATH).toBe('/managed/bin')
+    expect(optionsA.env.BEECODEAI_AGENT_ID).toBe('agent-a')
+    expect(JSON.parse(optionsA.extraArgs.settings).env).toMatchObject({
+      CODEBUDDY_API_KEY: 'key-a',
+      CODEBUDDY_BASE_URL: 'https://provider-a.test/v1',
+    })
+    expect(optionsB.env.PATH).toBe('/managed/bin-b')
+    expect(optionsB.env.BEECODEAI_AGENT_ID).toBe('agent-b')
+    expect(JSON.parse(optionsB.extraArgs.settings).env).toMatchObject({
+      CODEBUDDY_API_KEY: 'key-b',
+      CODEBUDDY_BASE_URL: 'https://provider-b.test/v1',
+    })
+    await sessionA.close()
+    await sessionB.close()
+  })
+
   it('uses the persisted runtime session ID for the first resumed turn', async () => {
     mockQuery.mockReturnValue(queryStub())
 
@@ -94,5 +161,33 @@ describe('createCodeBuddyWorkerSession', () => {
     )
     expect(session.runtimeSessionId).toBe('codebuddy-native-id')
     await session.close()
+  })
+
+  it('does not replace a resumed session after an authentication failure', async () => {
+    mockQuery.mockReturnValue({
+      ...queryStub(),
+      connect: vi.fn().mockRejectedValue(new Error('authentication failed')),
+    })
+
+    await expect(
+      createCodeBuddyWorkerSession({ ...config, runtimeSessionId: 'codebuddy-native-id' }),
+    ).rejects.toThrow('authentication failed')
+    expect(mockQuery).toHaveBeenCalledOnce()
+  })
+
+  it('keeps an otherwise invalid resume fatal when preflight cleanup fails', async () => {
+    const query = {
+      ...queryStub(),
+      connect: vi.fn().mockRejectedValue(new Error('Session codebuddy-native-id not found')),
+      cleanup: vi.fn().mockRejectedValue(new Error('session lock cleanup failed')),
+    }
+    mockQuery.mockReturnValue(query)
+
+    await expect(
+      createCodeBuddyWorkerSession({ ...config, runtimeSessionId: 'codebuddy-native-id' }),
+    ).rejects.toThrow('CodeBuddy resume preflight cleanup failed')
+    expect(query.return).toHaveBeenCalledOnce()
+    expect(query.cleanup).toHaveBeenCalledOnce()
+    expect(mockQuery).toHaveBeenCalledOnce()
   })
 })

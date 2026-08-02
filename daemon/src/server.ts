@@ -179,7 +179,7 @@ export class AgentServer {
       getRuntimeManager().registerManaged('codebuddy', getCodeBuddyVersion)
       console.log('[server] Registered managed CodeBuddy runtime metadata')
     } catch (e) {
-      console.warn('[server] Failed to register CodeBuddyRuntime:', e)
+      console.warn('[server] Failed to register managed CodeBuddy runtime metadata:', e)
     }
     try {
       getRuntimeManager().registerManaged('goose', getGooseVersion)
