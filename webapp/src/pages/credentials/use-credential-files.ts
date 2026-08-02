@@ -29,13 +29,11 @@ export function useCredentialFiles() {
     )
   }, [])
 
-  const reset = useCallback(() => setFiles([]), [])
-
   /** 构建提交用的完整文件快照（不含已标记删除项） */
   const toSubmit = () => buildFilesPayload(files.filter((f) => !f.deleted))
 
   /** 保存前校验，通过返回 null，否则返回错误说明 */
   const validate = (): string | null => validateFilesForSubmit(files.filter((f) => !f.deleted))
 
-  return { files, setFiles, loadFromDetail, reset, toSubmit, validate }
+  return { files, setFiles, loadFromDetail, toSubmit, validate }
 }
