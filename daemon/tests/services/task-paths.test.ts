@@ -47,6 +47,18 @@ describe('task-paths 正向构造', () => {
     expect(paths.taskCredentialEnv('t1', 'ds1')).toBe(`${dir}/tasks/t1/credentials/ds1.env`)
   })
 
+  it('taskCredentialDir 返回 tasks/{taskId}/credentials/{id}', async () => {
+    const { paths, dir } = await load()
+    expect(paths.taskCredentialDir('t1', 'ds1')).toBe(`${dir}/tasks/t1/credentials/ds1`)
+  })
+
+  it('taskCredentialFile 返回 tasks/{taskId}/credentials/{id}/{filename}', async () => {
+    const { paths, dir } = await load()
+    expect(paths.taskCredentialFile('t1', 'ds1', 'sa.json')).toBe(
+      `${dir}/tasks/t1/credentials/ds1/sa.json`,
+    )
+  })
+
   it('taskReferencedReposDir 返回 tasks/{taskId}/referenced-repos', async () => {
     const { paths, dir } = await load()
     expect(paths.taskReferencedReposDir('t1')).toBe(`${dir}/tasks/t1/referenced-repos`)
@@ -81,6 +93,14 @@ describe('task-paths 安全闸门（非法 id 抛错）', () => {
     for (const id of bad) {
       expect(() => paths.taskCredentialEnv(id, 'ds1')).toThrow()
       expect(() => paths.taskCredentialEnv('t1', id)).toThrow()
+    }
+  })
+
+  it('taskCredentialDir 拒绝非法 id', async () => {
+    const { paths } = await load()
+    for (const id of bad) {
+      expect(() => paths.taskCredentialDir(id, 'ds1')).toThrow()
+      expect(() => paths.taskCredentialDir('t1', id)).toThrow()
     }
   })
 

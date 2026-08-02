@@ -230,6 +230,16 @@ export function buildApp(deps: AppDeps): Hono {
   return app
 }
 
+/**
+ * 请求/响应 body 含 secret 的 credential 方法：日志只统计字节数，不输出 body 内容。
+ * list/delete 响应为公开元数据，可正常记录。
+ */
+const CREDENTIAL_NO_BODY_LOG_METHODS: ReadonlySet<string> = new Set([
+  'credential/get',
+  'credential/create',
+  'credential/update',
+])
+
 async function dispatchRpc(
   c: HonoContext,
   registry: SessionRegistry,
@@ -242,6 +252,7 @@ async function dispatchRpc(
   const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
   const path = new URL(c.req.url).pathname
   const clientIp = getClientIp(c.req.raw)
+  const redactBody = CREDENTIAL_NO_BODY_LOG_METHODS.has(method)
 
   let body: unknown
   try {
@@ -249,12 +260,12 @@ async function dispatchRpc(
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Parse error'
     const errBody = buildErrorBody('ParseError', message)
-    logHttpIn(requestId, c.req.method, path, null, clientIp)
-    logHttpOut(requestId, 400, Date.now() - start, errBody)
+    logHttpIn(requestId, c.req.method, path, null, clientIp, redactBody)
+    logHttpOut(requestId, 400, Date.now() - start, errBody, undefined, redactBody)
     return Response.json(errBody, { status: 400, headers: { 'X-Request-Id': requestId } })
   }
 
-  logHttpIn(requestId, c.req.method, path, body, clientIp)
+  logHttpIn(requestId, c.req.method, path, body, clientIp, redactBody)
 
   const params = (body ?? {}) as Record<string, unknown>
   const ctx = makeHandlerCtx(registry, requestId)
@@ -262,19 +273,26 @@ async function dispatchRpc(
   try {
     const result = await router.dispatch(ctx, method, params)
     const respBody = result ?? null
-    logHttpOut(requestId, 200, Date.now() - start, respBody)
+    logHttpOut(requestId, 200, Date.now() - start, respBody, undefined, redactBody)
     return Response.json(respBody, { status: 200, headers: { 'X-Request-Id': requestId } })
   } catch (err) {
     if (err instanceof RpcError) {
       const status = errorCodeToHttpStatus(err.code)
       const errBody = buildErrorBody(err.code, err.message, err.data)
-      logHttpOut(requestId, status, Date.now() - start, errBody)
+      logHttpOut(requestId, status, Date.now() - start, errBody, undefined, redactBody)
       return Response.json(errBody, { status, headers: { 'X-Request-Id': requestId } })
     }
     const message = errorMessage(err)
     console.error(`[rpc] handler error: method=${method} rid=${requestId}`)
     const errBody = buildErrorBody('InternalError', message)
-    logHttpOut(requestId, 500, Date.now() - start, errBody, err instanceof Error ? err : undefined)
+    logHttpOut(
+      requestId,
+      500,
+      Date.now() - start,
+      errBody,
+      err instanceof Error ? err : undefined,
+      redactBody,
+    )
     return Response.json(errBody, { status: 500, headers: { 'X-Request-Id': requestId } })
   }
 }

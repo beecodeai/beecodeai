@@ -1,0 +1,200 @@
+/**
+ * Credential 文件编辑器 — 凭据文件集合的编辑 UI
+ *
+ * 交互：
+ * - 新建文本文件 / 上传文件（上传自动判断 utf8/base64，可手动切换）
+ * - 内容默认折叠，眼睛按钮显示/隐藏
+ * - 删除先标记为"将删除"，可撤销；最终保存时排除
+ * - 上传同名文件替换现有项
+ *
+ * 安全边界：只编辑本地 state，不直接请求内容；内容随页面统一保存提交。
+ */
+import { Eye, EyeOff, FilePlus2, RotateCcw, Trash2, Upload } from 'lucide-react'
+import { useRef } from 'react'
+import { toast } from 'sonner'
+import { Button, Input, Textarea } from '@/components/ui'
+import { base64ToBytes, bytesToBase64, tryDecodeUtf8 } from '@/utils/credential-files'
+
+export interface CredentialFileEditorItem {
+  /** 本地唯一 key（编辑用；不提交给后端） */
+  key: string
+  /** 已有文件的数据库 id（仅展示/定位，不参与写接口） */
+  id?: number
+  name: string
+  contentEncoding: 'utf8' | 'base64'
+  content: string
+  revealed: boolean
+  deleted: boolean
+  isNew: boolean
+}
+
+interface CredentialFilesEditorProps {
+  files: CredentialFileEditorItem[]
+  onChange: (files: CredentialFileEditorItem[]) => void
+}
+
+/** 新建一个空文本文件编辑项 */
+export function createNewFileEditor(): CredentialFileEditorItem {
+  return {
+    key: crypto.randomUUID(),
+    name: '',
+    contentEncoding: 'utf8',
+    content: '',
+    revealed: true,
+    deleted: false,
+    isNew: true,
+  }
+}
+
+/** 从上传文件生成编辑项：UTF-8 可严格解码→文本模式，否则→Base64 模式 */
+export async function fileToEditor(file: File): Promise<CredentialFileEditorItem> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const text = tryDecodeUtf8(bytes)
+  return {
+    key: crypto.randomUUID(),
+    name: file.name,
+    contentEncoding: text !== null ? 'utf8' : 'base64',
+    content: text ?? bytesToBase64(bytes),
+    revealed: true,
+    deleted: false,
+    isNew: true,
+  }
+}
+
+export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditorProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const updateFile = (key: string, patch: Partial<CredentialFileEditorItem>) => {
+    onChange(files.map((f) => (f.key === key ? { ...f, ...patch } : f)))
+  }
+
+  const toggleEncoding = (key: string) => {
+    const f = files.find((x) => x.key === key)
+    if (!f) return
+    if (f.contentEncoding === 'utf8') {
+      // 文本 → base64：编码为原始字节的规范 base64
+      updateFile(key, {
+        contentEncoding: 'base64',
+        content: bytesToBase64(new TextEncoder().encode(f.content)),
+      })
+    } else {
+      // base64 → 文本：解码后必须仍是合法 UTF-8 才允许切换
+      const text = tryDecodeUtf8(base64ToBytes(f.content.replace(/\s+/g, '')))
+      if (text === null) {
+        toast.error('该内容不是有效 UTF-8 文本，无法切换为文本模式')
+        return
+      }
+      updateFile(key, { contentEncoding: 'utf8', content: text })
+    }
+  }
+
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const list = e.target.files
+    if (!list || list.length === 0) return
+    const items = await Promise.all(Array.from(list).map(fileToEditor))
+    e.target.value = ''
+    // 同名替换现有项（含已标记删除的项）
+    onChange([...files.filter((f) => !items.some((i) => i.name === f.name)), ...items])
+  }
+
+  const visible = files.filter((f) => !f.deleted)
+  const deleted = files.filter((f) => f.deleted)
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChange([...files, createNewFileEditor()])}
+        >
+          <FilePlus2 size={14} className="mr-1.5" />
+          新建文本文件
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <Upload size={14} className="mr-1.5" />
+          上传文件
+        </Button>
+        <input type="file" multiple hidden ref={fileInputRef} onChange={handleUpload} />
+      </div>
+
+      {visible.map((f) => (
+        <div key={f.key} className="rounded-lg border border-border p-2 flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <Input
+              type="text"
+              value={f.name}
+              onChange={(e) => updateFile(f.key, { name: e.target.value })}
+              placeholder="文件名（如 sa.json）"
+              className="h-8 font-mono text-sm flex-1"
+              autoComplete="off"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => toggleEncoding(f.key)}
+              title="切换内容编码"
+            >
+              {f.contentEncoding === 'utf8' ? '文本' : 'Base64'}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => updateFile(f.key, { revealed: !f.revealed })}
+              title={f.revealed ? '隐藏内容' : '显示内容'}
+            >
+              {f.revealed ? <EyeOff size={14} /> : <Eye size={14} />}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => updateFile(f.key, { deleted: true })}
+              title="删除"
+            >
+              <Trash2 size={14} />
+            </Button>
+          </div>
+          {f.revealed && (
+            <Textarea
+              value={f.content}
+              onChange={(e) => updateFile(f.key, { content: e.target.value })}
+              className="h-40 font-mono text-xs resize-none"
+              placeholder={
+                f.contentEncoding === 'utf8'
+                  ? '直接输入文本内容（按 UTF-8 保存）'
+                  : '粘贴 Base64 内容（提交时自动去除空白）'
+              }
+            />
+          )}
+        </div>
+      ))}
+
+      {deleted.map((f) => (
+        <div
+          key={f.key}
+          className="rounded-lg border border-dashed border-border p-2 flex items-center gap-2 text-muted-foreground"
+        >
+          <span className="flex-1 truncate text-sm line-through">{f.name || '未命名文件'}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => updateFile(f.key, { deleted: false })}
+          >
+            <RotateCcw size={14} className="mr-1.5" />
+            撤销
+          </Button>
+        </div>
+      ))}
+    </div>
+  )
+}

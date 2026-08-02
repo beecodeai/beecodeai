@@ -11,7 +11,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CredentialRow } from '../../src/db/credentials'
 
-const { getCredential } = vi.hoisted(() => ({ getCredential: vi.fn() }))
+const { getCredential, listCredentialFileMeta } = vi.hoisted(() => ({
+  getCredential: vi.fn(),
+  listCredentialFileMeta: vi.fn(),
+}))
 
 const fakeDb = {}
 
@@ -21,7 +24,7 @@ vi.mock('../../src/db/database.js', () => ({
 
 vi.mock('../../src/db/credentials.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/db/credentials.js')>()
-  return { ...actual, getCredential }
+  return { ...actual, getCredential, listCredentialFileMeta }
 })
 
 import type { TaskEvent } from '../../src/schemas/task-events'
@@ -143,5 +146,102 @@ describe('formatCredentialContext — env-file 路径契约', () => {
     expect(output).not.toContain('禁止运行 env/printenv 命令。')
     expect(output).not.toContain('禁止将密钥写入代码、文件、日志或评论。')
     expect(output).not.toContain('Next/Vite/Django')
+  })
+})
+
+describe('formatCredentialContext — 文件集合路径契约', () => {
+  // 稳定路径占位符：避免在字符串字面量中裸写 ${} 触发 lint，用变量拼接
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
+  const taskDir = '${BEECODEAI_TASK_DIR}'
+
+  it('env 与 files 同时列出，files 路径用稳定相对路径且不含内容', () => {
+    const output = formatCredentialContext({
+      id: 'vertex',
+      name: 'Vertex',
+      instructions: '读文件',
+      env_text: 'API_ENDPOINT=http://x',
+      taskId: 'task-abc',
+      files: [{ name: 'service-account.json' }, { name: 'ca.pem' }],
+    })
+
+    const expectedEnvFile = `<env-file>${taskDir}/credentials/vertex.env</env-file>`
+    const expectedSaFile = `<file name="service-account.json" path="${taskDir}/credentials/vertex/service-account.json"/>`
+    const expectedCaFile = `<file name="ca.pem" path="${taskDir}/credentials/vertex/ca.pem"/>`
+    expect(output).toContain(expectedEnvFile)
+    expect(output).toContain(expectedSaFile)
+    expect(output).toContain(expectedCaFile)
+    // 不含绝对 task 路径、不含文件内容
+    expect(output).not.toContain('/tasks/task-abc/')
+    expect(output).not.toContain('service-account内容')
+    // 明确提示直接读文件不要 source
+    expect(output).toContain('直接读取上述文件路径')
+    // 有文件时不再建议 cp .env.local
+    expect(output).not.toContain(`cp ${taskDir}/credentials/vertex.env .env.local`)
+  })
+
+  it('buildFirstPrompt 注入带 files 的 credential 节点', () => {
+    getCredential.mockImplementation((_db: unknown, id: string): CredentialRow | undefined => {
+      if (id === 'ds-files') {
+        return {
+          id: 'ds-files',
+          name: '文件凭据',
+          description: '',
+          instructions: 'i',
+          env_text: '',
+          created_at: 0,
+          updated_at: 0,
+        }
+      }
+      return undefined
+    })
+    listCredentialFileMeta.mockImplementation(() => [
+      {
+        id: 1,
+        credential_id: 'ds-files',
+        name: 'sa.json',
+        content_encoding: 'utf8' as const,
+        size_bytes: 7,
+        created_at: 0,
+        updated_at: 0,
+      },
+    ])
+
+    const prompt = buildFirstPrompt([] as TaskEvent[], 'agent1', {
+      task: { id: 'task1', title: '任务' },
+      taskCredentialIds: ['ds-files'],
+    })
+
+    expect(prompt).toContain('<task-credentials>')
+    const expectedDsFile = `<file name="sa.json" path="${taskDir}/credentials/ds-files/sa.json"/>`
+    expect(prompt).toContain(expectedDsFile)
+    expect(prompt).not.toContain('文件内容泄露')
+  })
+
+  it('listCredentialFileMeta 失败时降级为无 files 节点，不破坏提示', () => {
+    getCredential.mockImplementation((_db: unknown, id: string): CredentialRow | undefined => {
+      if (id === 'ds-err') {
+        return {
+          id: 'ds-err',
+          name: '错误凭据',
+          description: '',
+          instructions: 'i',
+          env_text: 'A=B',
+          created_at: 0,
+          updated_at: 0,
+        }
+      }
+      return undefined
+    })
+    listCredentialFileMeta.mockImplementation(() => {
+      throw new Error('db broken')
+    })
+
+    const prompt = buildFirstPrompt([] as TaskEvent[], 'agent1', {
+      task: { id: 'task1', title: '任务' },
+      taskCredentialIds: ['ds-err'],
+    })
+
+    expect(prompt).toContain('<credential id="ds-err"')
+    expect(prompt).not.toContain('<files>')
   })
 })

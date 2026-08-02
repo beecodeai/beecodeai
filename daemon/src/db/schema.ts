@@ -209,6 +209,32 @@ export const credentials = sqliteTable('credentials', {
   updatedAt: integer('updated_at').notNull(),
 })
 
+/**
+ * Credential 文件集合 — 一个 Credential 的从属文件
+ *
+ * - name 是 Credential 内文件的业务身份（唯一），物化后为任务目录中的实际文件名
+ * - content 统一 TEXT：contentEncoding='utf8' 存普通文本；'base64' 存规范 RFC 4648 Base64
+ * - sizeBytes 由服务端按最终物化字节计算，客户端传入值不可信
+ * - 不使用物理外键（项目规范），删除 Credential 时由服务层同事务显式删除子行
+ */
+export const credentialFiles = sqliteTable(
+  'credential_files',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    credentialId: text('credential_id').notNull(),
+    name: text('name').notNull(),
+    content: text('content').notNull(),
+    contentEncoding: text('content_encoding').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_credential_files_credential_id_name').on(table.credentialId, table.name),
+    index('idx_credential_files_credential_id').on(table.credentialId),
+  ],
+)
+
 export const modelProviders = sqliteTable('model_providers', {
   id: text('id').primaryKey(),
   /** JSON 字符串，存储 env 配置（ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL 等） */

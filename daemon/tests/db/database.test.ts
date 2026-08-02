@@ -77,12 +77,13 @@ describe('database initialization', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('新库：从空文件初始化，建出全部 9 张业务表', () => {
+  it('新库：从空文件初始化，建出全部 10 张业务表', () => {
     const db = databaseModule.getDatabase()
     const sqlite = db.$client as unknown as Database.Database
     expect(readTableNames(sqlite)).toEqual([
       'agents',
       'collections',
+      'credential_files',
       'credentials',
       'model_providers',
       'repos',
@@ -158,6 +159,54 @@ describe('database initialization', () => {
     expect(sqlite.prepare('SELECT credential_ids FROM tasks WHERE id = ?').get('erp_1')).toEqual({
       credential_ids: '["erp-prod"]',
     })
+    sqlite.close()
+  })
+
+  it('0036 增加 credential_files 表且不触碰已有 credentials.env_text', () => {
+    // 应用 0036 之前的全部迁移，模拟生产旧库（credentials 表经 0028 创建、0032 重命名而来）
+    const sqlite = new Database(':memory:')
+    const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8'))
+    const tags = journal.entries.map((e: { tag: string }) => e.tag)
+    for (const tag of tags.slice(0, -1)) {
+      sqlite.exec(readMigrationSql(tag))
+    }
+    // 插入带明文的旧 env credential
+    sqlite
+      .prepare(
+        "INSERT INTO credentials (id, name, description, instructions, env_text, created_at, updated_at) VALUES ('legacy', '旧凭据', '', '', 'SECRET_ENV_VALUE', 1, 1)",
+      )
+      .run()
+
+    // 应用 0036 迁移
+    sqlite.exec(readMigrationSql('0036_aberrant_avengers'))
+
+    // credential_files 表创建且索引存在
+    expect(readTableNames(sqlite)).toContain('credential_files')
+    const indexes = sqlite
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='credential_files' ORDER BY name",
+      )
+      .all() as Array<{ name: string }>
+    expect(indexes.map((i) => i.name)).toEqual([
+      'idx_credential_files_credential_id',
+      'idx_credential_files_credential_id_name',
+    ])
+
+    // 已有 env_text 明文不被迁移触碰
+    expect(sqlite.prepare('SELECT env_text FROM credentials WHERE id = ?').get('legacy')).toEqual({
+      env_text: 'SECRET_ENV_VALUE',
+    })
+
+    // 新表可正常插入与查询
+    sqlite
+      .prepare(
+        'INSERT INTO credential_files (credential_id, name, content, content_encoding, size_bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy', 'sa.json', '{"a":1}', 'utf8', 7, 1, 1)
+    expect(
+      sqlite.prepare('SELECT name FROM credential_files WHERE credential_id = ?').all('legacy'),
+    ).toEqual([{ name: 'sa.json' }])
+
     sqlite.close()
   })
 

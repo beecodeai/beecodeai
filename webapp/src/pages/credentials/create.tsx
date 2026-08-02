@@ -2,20 +2,25 @@
  * Credential Create/Edit Page — 创建/编辑凭据
  *
  * 表单页风格：Header + 表单区域 + 底部保存按钮。
- * 支持 create 和 edit 两种模式。
+ * 支持 create 和 edit 两种模式；编辑模式 get 返回完整内容（env_text + 文件 content），
+ * 内容默认折叠隐藏，统一保存提交完整快照。
  */
 
 import { Loader2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { CredentialFilesEditor } from '@/components/credentials/credential-files-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, FormField, Input, Textarea } from '@/components/ui'
-import type { CredentialResponse } from '@/lib/sdk/modules/credential.js'
-import { getClient } from '@/services/agent-client.js'
+import type { CredentialDetail } from '@/lib/sdk/modules/credential.js'
+import { getClient } from '@/services/agent-client'
 import { validateSlug } from '@/utils/validation'
+import { useCredentialFiles } from './use-credential-files'
+
+const ENV_TEXT_MAX_BYTES = 100 * 1024
 
 export function CredentialCreate() {
   const { id } = useParams<{ id?: string }>()
@@ -31,6 +36,13 @@ export function CredentialCreate() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [existingIds, setExistingIds] = useState<string[]>([])
+  const {
+    files,
+    setFiles,
+    loadFromDetail,
+    toSubmit,
+    validate: validateFiles,
+  } = useCredentialFiles()
 
   // Fetch existing credentials to validate duplicate ID on create
   useEffect(() => {
@@ -54,12 +66,13 @@ export function CredentialCreate() {
     setSaving(true)
     client.credential
       .get({ id })
-      .then((ds: CredentialResponse) => {
+      .then((ds: CredentialDetail) => {
         setSlug(ds.id)
         setName(ds.name)
         setDescription(ds.description || '')
         setInstructions(ds.instructions || '')
         setEnvText(ds.env_text || '')
+        loadFromDetail(ds)
       })
       .catch((e: Error) => {
         setError(e.message || '加载凭据失败')
@@ -67,7 +80,7 @@ export function CredentialCreate() {
       .finally(() => {
         setSaving(false)
       })
-  }, [isEdit, id])
+  }, [isEdit, id, loadFromDetail])
 
   const slugError = slug && !isEdit ? validateSlug(slug, '凭据 ID') : null
   const slugDuplicate = !isEdit && existingIds.includes(slug)
@@ -96,26 +109,32 @@ export function CredentialCreate() {
       return
     }
 
+    if (new TextEncoder().encode(envText).length > ENV_TEXT_MAX_BYTES) {
+      setError('环境变量超过 100 KiB 上限')
+      return
+    }
+
+    const filesErr = validateFiles()
+    if (filesErr) {
+      setError(filesErr)
+      return
+    }
+
     setError('')
     setSaving(true)
     try {
+      const base = {
+        name: name.trim(),
+        description: description.trim() || undefined,
+        instructions: instructions || undefined,
+        env_text: envText,
+        files: toSubmit(),
+      }
       if (isEdit && id) {
-        await client.credential.update({
-          id,
-          name: name.trim(),
-          description: description.trim() || undefined,
-          instructions: instructions || undefined,
-          env_text: envText || undefined,
-        })
+        await client.credential.update({ id, ...base })
         toast.success('凭据已更新')
       } else {
-        await client.credential.create({
-          id: slug,
-          name: name.trim(),
-          description: description.trim() || undefined,
-          instructions: instructions || undefined,
-          env_text: envText || undefined,
-        })
+        await client.credential.create({ id: slug, ...base })
         toast.success('凭据已创建')
       }
       navigate(-1)
@@ -215,7 +234,7 @@ export function CredentialCreate() {
             </p>
           </FormField>
 
-          <FormField label="访问配置">
+          <FormField label="环境变量">
             <Textarea
               value={envText}
               onChange={(e) => setEnvText(e.target.value)}
@@ -228,7 +247,15 @@ export function CredentialCreate() {
               disabled={saving}
             />
             <p className="text-xs text-muted-foreground mt-1">
-              每行一项，写成 名称=内容，可含地址、账号、密码、API Key 等。
+              每行一项，写成 名称=内容，可含地址、账号、密码、API Key 等（最大 100 KiB）。
+            </p>
+          </FormField>
+
+          <FormField label="凭据文件">
+            <CredentialFilesEditor files={files} onChange={setFiles} />
+            <p className="text-xs text-muted-foreground mt-2">
+              单文件最大 100 KiB，最多 32 个文件。文本可直接编辑；Base64 表示二进制文件的原始字节。
+              内容默认隐藏，点眼睛查看。
             </p>
           </FormField>
         </div>

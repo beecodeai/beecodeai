@@ -272,6 +272,105 @@ interface SessionStatusChangedEvent {
 
 ---
 
+## Credential API
+
+一个 Credential 可同时包含环境变量（`env_text`）与多个文件（`files`），文件是具名、可独立编辑的文本或 Base64 二进制。
+
+### POST /api/credential/list
+请求: `{}`
+响应: `CredentialSummary[]`（不含 env_text 与文件 content）
+
+### POST /api/credential/get
+请求: `{ id: string }`
+响应: `CredentialDetail`（完整内容：env_text + 所有文件 content，编辑页使用）
+
+### POST /api/credential/create
+请求: `CreateCredentialParams`
+响应: `CredentialSummary`
+
+### POST /api/credential/update
+请求: `UpdateCredentialParams`
+响应: `CredentialSummary`
+
+### POST /api/credential/delete
+请求: `{ id: string }`
+响应: `{ deleted: true }`
+
+### 类型定义
+
+```ts
+// 文件公开元数据（不含内容）
+interface CredentialFileMeta {
+  id: number
+  name: string
+  content_encoding: 'utf8' | 'base64'
+  size_bytes: number
+  created_at: number
+  updated_at: number
+}
+
+// list / create / update 返回（不含 env_text 与文件内容）
+interface CredentialSummary {
+  id: string
+  name: string
+  description: string
+  instructions: string
+  env_configured: boolean
+  files: CredentialFileMeta[]
+  created_at: number
+  updated_at: number
+}
+
+// get 返回（含 env_text 与文件 content，编辑页使用）
+interface CredentialDetail {
+  id: string
+  name: string
+  description: string
+  instructions: string
+  env_text: string
+  files: Array<CredentialFileMeta & { content: string }>
+  created_at: number
+  updated_at: number
+}
+
+interface CreateCredentialParams {
+  id: string
+  name?: string
+  description?: string
+  instructions?: string
+  env_text?: string
+  files?: CredentialFileWrite[]
+}
+
+interface UpdateCredentialParams {
+  id: string
+  name?: string
+  description?: string
+  instructions?: string
+  env_text?: string
+  /** 省略=文件不变；[]=清空；非空=完整文件快照 */
+  files?: CredentialFileWrite[]
+}
+
+interface CredentialFileWrite {
+  name: string
+  content: string
+  content_encoding: 'utf8' | 'base64'
+}
+```
+
+### 安全契约
+
+- `list` / `create` / `update` 不返回 env_text 与文件 content；完整内容仅在 `get` 返回（编辑页使用）
+- 写接口 files 不传 id / size_bytes（size_bytes 由服务端计算）；文件按 name 快照替换
+- env_text 与单文件均 ≤ 100 KiB（100\*1024 bytes），单个 Credential ≤ 32 文件
+- Base64：客户端提交前全局去除空白；服务端 `Buffer.from(content,'base64')` 重编码相等校验，通过则原样存储
+- 文件名：1-128 ASCII，`[A-Za-z0-9][A-Za-z0-9._-]*`，拒绝路径分隔符、`.`/`..`、控制字符与重复名
+- 任务内物化路径：`${BEECODEAI_TASK_DIR}/credentials/{credentialId}.env` 与 `${BEECODEAI_TASK_DIR}/credentials/{credentialId}/{filename}`（0700 目录、0600 文件、原子写入）
+- 错误只返回字段/类别，不含内容片段
+
+---
+
 ## 错误码
 
 ```
@@ -283,4 +382,6 @@ RepoExists
 SessionNotFound
 SessionExists
 AgentNotAssigned
+CredentialNotFound
+CredentialExists
 ```

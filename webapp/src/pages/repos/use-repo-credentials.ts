@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from 'react'
 import type { PickerItem } from '@/components/picker-modal'
-import type { CredentialResponse } from '@/lib/sdk/modules/credential.js'
+import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
 
 export interface SelectedCredential {
@@ -18,7 +18,7 @@ export interface SelectedCredential {
 
 export function useRepoCredentials(initialIds: string[] = []) {
   const [credentialIds, setCredentialIds] = useState<string[]>(initialIds)
-  const [credentials, setCredentials] = useState<CredentialResponse[]>([])
+  const [credentials, setCredentials] = useState<CredentialSummary[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
 
   useEffect(() => {

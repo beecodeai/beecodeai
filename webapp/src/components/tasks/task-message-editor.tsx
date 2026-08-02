@@ -19,7 +19,7 @@ import { MentionEditor, type MentionEditorRef } from '@/components/mention-edito
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
 import type { RepoListResponse } from '@/lib/schemas/repos-rest.js'
-import type { CredentialResponse } from '@/lib/sdk/modules/credential.js'
+import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
@@ -128,7 +128,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       [onUploadingChange],
     )
     const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
-    const [credentials, setCredentials] = useState<CredentialResponse[]>([])
+    const [credentials, setCredentials] = useState<CredentialSummary[]>([])
 
     // ── Drag state ──
     const [isDragging, setIsDragging] = useState(false)
