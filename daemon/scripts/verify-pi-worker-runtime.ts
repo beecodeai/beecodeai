@@ -53,6 +53,7 @@ assert(
 )
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
 const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
+const verifyPostStartFailure = process.env.RUNTIME_WORKER_VERIFY_POST_START_FAILURE === '1'
 
 // Goose creates ACP sessions and applies the system prompt locally; the child
 // crash verifier intentionally never prompts a model, so a sentinel provider
@@ -209,6 +210,12 @@ try {
     messageStorePath,
   })
   await worker.activate()
+  if (verifyPostStartFailure) {
+    // Match a Worker terminal path: registry cleanup can release the handle before
+    // an unrelated verifier assertion unwinds to finally.
+    registry.failWorkerSession(sessionId, new Error('INJECTED_POST_START_WORKER_FAILURE'))
+    throw new Error('INJECTED_POST_START_ASSERTION_FAILURE')
+  }
 
   const idleMinimumPids =
     runtimeType === 'mimocode'
@@ -403,9 +410,12 @@ try {
   }
 } catch (err) {
   const isInjectedFailure =
-    err instanceof Error && err.message === 'INJECTED_READY_GATE_ASSERTION_FAILURE'
+    err instanceof Error &&
+    (err.message === 'INJECTED_READY_GATE_ASSERTION_FAILURE' ||
+      err.message === 'INJECTED_POST_START_ASSERTION_FAILURE')
   if (isInjectedFailure) {
-    console.log('Caught injected ready-gate assertion failure, verifying cleanup...')
+    console.log('Caught injected verifier assertion failure, verifying cleanup...')
+    process.exitCode = 1
   }
   if (!isInjectedFailure) throw err
 } finally {
@@ -450,7 +460,7 @@ try {
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
 
   // Post-finally verification for ready failure mode
-  if (verifyReadyFailure) {
+  if (verifyReadyFailure || verifyPostStartFailure) {
     let readyFailureOk = true
     const errors: string[] = []
     if (!workerPort) {
@@ -494,7 +504,9 @@ try {
     console.log(
       JSON.stringify({
         ok: readyFailureOk,
-        scenario: 'ready-gate-assertion-failure',
+        scenario: verifyPostStartFailure
+          ? 'post-start-assertion-failure'
+          : 'ready-gate-assertion-failure',
         preStartTree,
         portClosed,
         cgroupCleaned,

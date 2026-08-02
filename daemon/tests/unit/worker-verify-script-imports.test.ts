@@ -55,7 +55,14 @@ describe('Pi Worker verification scripts', () => {
 
   it('aborts a started Worker when verifier assertions release its registry entry', () => {
     const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
 
+    expect(pkg.scripts['verify:codebuddy-worker-failure']).toContain(
+      'RUNTIME_WORKER_VERIFY_POST_START_FAILURE=1',
+    )
+    expect(source).toContain('registry.failWorkerSession(sessionId')
     expect(source).toContain('if (workerStarted && worker && !workerClosed)')
     expect(source).toContain('await worker.abort()')
   })
