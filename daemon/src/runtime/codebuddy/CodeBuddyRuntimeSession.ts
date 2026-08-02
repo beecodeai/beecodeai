@@ -100,7 +100,6 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         rawContentType: 'error',
       })
       this.markDead(`streamInput failed: ${String(streamErr)}`)
-      void this.closeQuery(query)
     })
     void this.drainQuery(query)
   }
@@ -225,9 +224,6 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
           rawContentType: 'error',
         })
         this.markDead(errMsg)
-        // 迭代抛错 → SDK 的 finally 本应 cleanup，但保险起见显式关闭 CLI，
-        // 避免子进程 / session lock 泄漏。
-        void this.closeQuery(query)
       }
     } finally {
       // 轮结束 → streamInput 的 inbox 关闭，避免悬挂的 reader
