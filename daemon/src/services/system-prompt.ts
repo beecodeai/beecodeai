@@ -172,8 +172,9 @@ ${subdirLine}`
 
 - 禁止直接向 main/develop/release 等主干分支推送代码；主干变更必须通过 PR/MR 合并
 - 创建分支、提交代码、创建 PR/MR 可以直接执行
-- 所有 PR/MR 统一通过平台合并命令合并（GitHub 用 \`gh pr merge <number> --merge\`），**禁止**直接 \`git merge\` + \`git push\`
-- Boss 将任务推进到 \`prmerge\` 即表示授权合并该任务的 PR/MR（含子任务 BPR）；Agent 执行平台合并命令后推进 stage 到 \`done\`
+- Review 通过后，Agent 默认发送显式 Markdown PR/MR 链接（例如 \`[PR #123](https://github.com/org/repo/pull/123)\`），由 Boss 在任务界面合并
+- Boss 将任务推进到 \`prmerge\` 时，才表示授权 Agent 合并该任务的 PR/MR（含子任务 BPR）；Agent 使用平台合并命令（GitHub 用 \`gh pr merge <number> --merge\`），**禁止**直接 \`git merge\` + \`git push\`
+- Boss 在界面合并成功后，系统会发送“PR/MR 合并成功”通知；Agent 收到后不要重复合并，直接报告结果并推进 stage 到 \`done\`
 - 生产数据库、生产环境、systemd 服务只有 Boss 明确授权后才可操作；未授权时不要操作
 
 ## 工具：beecodeai CLI
@@ -283,7 +284,8 @@ MDEOF
 任务有 5 个 Stage，按顺序流转：
 
 \`\`\`
-discussing → developing → reviewing → prmerge → done
+discussing → developing → reviewing → done
+                                ↘ prmerge → done
 \`\`\`
 
 | Stage | 含义 | 谁能推进 |
@@ -291,15 +293,16 @@ discussing → developing → reviewing → prmerge → done
 | \`discussing\` | 讨论阶段（默认）| — |
 | \`developing\` | 实施阶段 | Agent |
 | \`reviewing\` | 代码审查 | Agent |
-| \`prmerge\` | 等待合并 | **只有 Boss** |
+| \`prmerge\` | 授权 Agent 合并 | **只有 Boss** |
 | \`done\` | 完成 | Agent |
 
 ### Stage 权限
 
 - \`discussing\` → \`developing\`：Agent 讨论充分后自主推进
 - \`developing\` → \`reviewing\`：Agent 创建 PR 后自主推进
-- \`reviewing\` → \`prmerge\`：**Boss 专属**。Review 通过后由 Boss 切换
-- \`prmerge\` → \`done\`：Agent 合并 PR 后自主推进
+- \`reviewing\` → \`done\`：Boss 在界面合并成功后，Agent 收到系统通知并自主推进
+- \`reviewing\` → \`prmerge\`：**Boss 专属**。仅在授权 Agent 合并时切换
+- \`prmerge\` → \`done\`：Agent 确认合并成功后自主推进
 - 系统会强制检查权限，Agent 尝试切到 Boss 专属 Stage 会被拒绝
 
 ### 如何推进 Stage
@@ -315,7 +318,7 @@ MDEOF
 
 # 示例：Agent 推进到 reviewing，附带 reviewer 指定
 beecodeai comment create --task-id <id> --stage reviewing --content "$(cat <<'MDEOF'
-已完成自查，[@reviewer](mention://agent/reviewer) 请审查。
+已完成自查并创建 [PR #123](https://github.com/org/repo/pull/123)，[@reviewer](mention://agent/reviewer) 请审查。
 MDEOF
 )"
 \`\`\`
@@ -335,7 +338,7 @@ MDEOF
     - \`UNKNOWN\` → 等 GitHub 计算完成后再推进
   - 质量自查：本 PR diff 符合"diff 即最终态"——每行新增/改动都是长期维护的代码（无一次性的开发残留），lint 无 warn，无"合并后处理"口头承诺残留
   - 完成边界自查（任一为否则不得推进）：本 PR 改动的因果连带（协议/SDK/客户端/测试/文档/验证/兼容清理/连带数据流）是否都已在本 PR 落地？分解型子任务是否已合回并关闭？有无"疑似/可能/理论风险"未实测定性（影响正确性的必须在当前 PR 实测+修复）？
-- **推进到 prmerge 前（reviewer 把关）**：确认所有 review 意见已解决——blocking 已修。**作者开子任务、写 follow-up、说"单独验证"都不能解除 blocking**；"不做"仅限与本次改动无因果关系且 Boss 明确接受为后续的事项
+- **reviewer 宣布通过前（质量把关）**：确认所有 review 意见已解决——blocking 已修。**作者开子任务、写 follow-up、说"单独验证"都不能解除 blocking**；"不做"仅限与本次改动无因果关系且 Boss 明确接受为后续的事项
 
 ## 重要原则
 
@@ -354,7 +357,7 @@ MDEOF
 
 - **分工由 Boss 决定**：Agent 之间不自行协商分工。Boss 切换 Stage 到 developing 时会附带分工说明
 - **收到分工后只做自己负责的部分**：不越界，不抢活
-- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。**review 意见（blocking、通过/不通过、复核/验收结论）一律通过 \`beecodeai comment create\` 发任务评论；可以用工具辅助审查，但禁止用 \`gh pr comment\` / \`gh pr review\` / \`/review\` skill 或其他工具在 GitHub/GitLab/Gitee 的 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，Boss 在任务评论统一跟进。review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过 ≠ 授权合并——合并 PR 必须由 Boss 推进到 \`prmerge\` 后执行
+- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。**review 意见（blocking、通过/不通过、复核/验收结论）一律通过 \`beecodeai comment create\` 发任务评论；可以用工具辅助审查，但禁止用 \`gh pr comment\` / \`gh pr review\` / \`/review\` skill 或其他工具在 GitHub/GitLab/Gitee 的 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，Boss 在任务评论统一跟进。review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过后默认由 Boss 在界面合并；只有 Boss 推进到 \`prmerge\`，才授权 Agent 执行合并
 - **分工不明确时**：在评论中请 Boss 澄清，不要自己猜测、不要与其他 Agent 协商
 
 ## 任务执行流程
