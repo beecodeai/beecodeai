@@ -1,5 +1,5 @@
 /**
- * App 生命周期监听 — Capacitor AppState 感知 + Web 环境兜底
+ * App 生命周期监听 — Capacitor resume 感知 + Web 环境兜底
  *
  * 监听 Android 前后台切换，在 APP 回到前台时触发回调。
  * 用于前台恢复 WebSocket 连接。
@@ -14,7 +14,7 @@
  *   - 纯 Web 环境：监听 online 事件
  *
  * 前台恢复监听（按环境区分）：
- *   - Capacitor 环境：监听 AppState 变化
+ *   - Capacitor 环境：监听 Activity resume（覆盖仅 pause/resume 的锁屏场景）
  *   - 纯 Web 环境：监听 visibilitychange 事件
  */
 
@@ -26,9 +26,6 @@ let _listenerHandle: PluginListenerHandle | null = null
 let _listenerPromise: Promise<PluginListenerHandle> | null = null
 let _networkListenerHandle: PluginListenerHandle | null = null
 let _networkListenerPromise: Promise<PluginListenerHandle> | null = null
-
-/** 上一次已知的 isActive 状态。模块加载时假设前台（true）。 */
-let _lastActive = true
 
 /** 事件监听器引用，用于清理。 */
 let _visibilitychangeHandler: (() => void) | null = null
@@ -77,19 +74,15 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
   }
 
   try {
-    // Capacitor 环境：监听 AppState 变化
+    // Android 的 appStateChange(false) 绑定 onStop，锁屏可能只经历 onPause/onResume。
+    // resume 直接绑定 onResume，并由 Capacitor 保证仅在至少一次 pause 后触发。
     const { App } = await import('@capacitor/app')
 
-    _listenerPromise = App.addListener('appStateChange', ({ isActive }) => {
-      const wasActive = _lastActive
-      _lastActive = isActive
-
-      if (isActive && !wasActive) {
-        try {
-          callbacks.onForeground?.()
-        } catch (err) {
-          console.warn('[AppLifecycle] onForeground callback error:', err)
-        }
+    _listenerPromise = App.addListener('resume', () => {
+      try {
+        callbacks.onForeground?.()
+      } catch (err) {
+        console.warn('[AppLifecycle] onForeground callback error:', err)
       }
     })
     _listenerHandle = await _listenerPromise
@@ -101,7 +94,7 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
     _listenerPromise = null
     _listenerHandle = null
     _initialized = false
-    console.warn('[AppLifecycle] failed to register appStateChange listener:', err)
+    console.warn('[AppLifecycle] failed to register resume listener:', err)
     throw err
   }
 
@@ -169,10 +162,4 @@ export function disposeAppLifecycle(): void {
   }
 
   _initialized = false
-  _lastActive = true
-}
-
-/** 获取当前前台/后台状态（仅在 Capacitor 环境下有意义）。 */
-export function isLastActive(): boolean {
-  return _lastActive
 }

@@ -200,8 +200,12 @@ export class WsTransport {
 
   reconnectNow(reason: ReconnectReason): Promise<void> {
     const current = this.activeGeneration
-    if (current?.phase === 'connecting' && this.isRecoveryOrigin(current.origin)) {
-      return this.followSuperseded(current.promise)
+    if (current?.phase === 'connecting') {
+      const sameReason = current.origin === reason
+      const onlineAlreadyConnecting = current.origin === 'online' && reason === 'foreground'
+      if (sameReason || onlineAlreadyConnecting) {
+        return this.followSuperseded(current.promise)
+      }
     }
     this.clearReconnect()
     let supersededError: ConnectionSupersededError | null = null
@@ -416,10 +420,6 @@ export class WsTransport {
 
   private isActiveGeneration(id: number): boolean {
     return this.activeGeneration?.id === id
-  }
-
-  private isRecoveryOrigin(origin: ConnectionOrigin): origin is ReconnectReason {
-    return origin === 'foreground' || origin === 'online'
   }
 
   private clearGenerationConnectTimer(generation: ConnectionGeneration): void {
