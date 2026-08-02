@@ -21,13 +21,17 @@ export interface CodeBuddyEnv {
  * A self-configured provider travels through the session-private settings payload instead.
  */
 export function stripCodeBuddyProviderEnv(env: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(env).filter(
-      ([key]) =>
-        !/^(?:ANTHROPIC|CODEBUDDY|OPENAI)_/.test(key) &&
-        !/(?:^|_)(?:API_KEY|AUTH_TOKEN|BASE_URL|ENDPOINT|MODEL(?:_|$))/.test(key),
-    ),
-  )
+  const providerKeys = new Set([
+    'CODEBUDDY_API_KEY',
+    'CODEBUDDY_BASE_URL',
+    'CODEBUDDY_MODEL',
+    'OPENAI_API_KEY',
+    'OPENAI_BASE_URL',
+    'OPENAI_MODEL',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_BASE_URL',
+  ])
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !providerKeys.has(key)))
 }
 
 /**

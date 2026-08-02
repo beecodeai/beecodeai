@@ -56,6 +56,12 @@ const providerKeys = [
   'OPENAI_BASE_URL',
   'OPENAI_MODEL',
 ] as const
+const toolEnv = {
+  MCP_SERVER_API_KEY: 'mcp-tool-key',
+  INTERNAL_TOOL_ENDPOINT: 'http://tool.internal',
+  CUSTOM_MODEL_CONFIG: 'tool-model-config',
+  CODEBUDDY_INTERNET_ENVIRONMENT: 'intranet',
+} as const
 
 describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
   beforeEach(() => {
@@ -65,7 +71,9 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
   })
 
   it('keeps host provider values out of the CodeBuddy Worker while preserving the private start payload', async () => {
-    const original = new Map(providerKeys.map((key) => [key, process.env[key]]))
+    const original = new Map(
+      [...providerKeys, ...Object.keys(toolEnv)].map((key) => [key, process.env[key]]),
+    )
     Object.assign(process.env, {
       CODEBUDDY_API_KEY: 'daemon-codebuddy-key',
       CODEBUDDY_BASE_URL: 'https://daemon-codebuddy.test/v1',
@@ -73,6 +81,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       OPENAI_API_KEY: 'daemon-openai-key',
       OPENAI_BASE_URL: 'https://daemon-openai.test/v1',
       OPENAI_MODEL: 'daemon-openai-model',
+      ...toolEnv,
     })
     try {
       await createRuntimeWorkerSession({
@@ -114,6 +123,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         BEECODEAI_AGENT_ID: 'agent-a',
         BEECODEAI_TASK_ID: 'task-a',
         PATH: expect.any(String),
+        ...toolEnv,
       })
       for (const key of providerKeys) expect(startConfig.runtimeEnv).not.toHaveProperty(key)
 
@@ -124,6 +134,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         BEECODEAI_AGENT_ID: 'agent-a',
         BEECODEAI_TASK_ID: 'task-a',
         PATH: expect.any(String),
+        ...toolEnv,
       })
       for (const key of providerKeys) expect(workerEnv).not.toHaveProperty(key)
     } finally {
