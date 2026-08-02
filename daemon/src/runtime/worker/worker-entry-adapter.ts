@@ -26,6 +26,11 @@ export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRun
     const { createQwenWorkerSession } = await import('../qwencode/worker-adapter')
     return createQwenWorkerSession(config)
   }
+  if (config.runtimeType === 'codebuddy') {
+    if (!config.providerEnv) throw new Error('CodeBuddy Worker start config is missing providerEnv')
+    const { createCodeBuddyWorkerSession } = await import('../codebuddy/worker-adapter')
+    return createCodeBuddyWorkerSession(config)
+  }
   if (!config.providerEnv) throw new Error('OpenCode Worker start config is missing providerEnv')
   const { createOpenCodeWorkerSession } = await import('../opencode/worker-adapter')
   return createOpenCodeWorkerSession(config)

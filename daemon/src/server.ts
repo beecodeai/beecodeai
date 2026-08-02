@@ -50,7 +50,7 @@ import type { Router } from './router'
 import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
 import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
-import { CodeBuddyRuntime } from './runtime/codebuddy/CodeBuddyRuntime'
+import { getCodeBuddyVersion } from './runtime/codebuddy/version'
 import { CodexRuntime } from './runtime/codex/CodexRuntime'
 import { getGooseVersion } from './runtime/goose/config'
 import { getKimiVersion } from './runtime/kimicode/version'
@@ -176,8 +176,8 @@ export class AgentServer {
       console.warn('[server] Failed to register managed OpenCode runtime metadata:', e)
     }
     try {
-      getRuntimeManager().register(new CodeBuddyRuntime())
-      console.log('[server] Registered CodeBuddyRuntime to RuntimeManager')
+      getRuntimeManager().registerManaged('codebuddy', getCodeBuddyVersion)
+      console.log('[server] Registered managed CodeBuddy runtime metadata')
     } catch (e) {
       console.warn('[server] Failed to register CodeBuddyRuntime:', e)
     }

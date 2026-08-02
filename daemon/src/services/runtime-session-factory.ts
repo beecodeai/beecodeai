@@ -68,7 +68,8 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     runtimeType === 'opencode' ||
     runtimeType === 'mimocode' ||
     runtimeType === 'goose' ||
-    runtimeType === 'qwencode'
+    runtimeType === 'qwencode' ||
+    runtimeType === 'codebuddy'
   ) {
     const resourceScope = await resourceGuard.createScope(sessionId)
     let worker: Awaited<ReturnType<typeof createRuntimeWorkerSession>> | undefined
@@ -280,7 +281,8 @@ export async function computeSdkResume(
     runtimeType === 'opencode' ||
     runtimeType === 'mimocode' ||
     runtimeType === 'goose' ||
-    runtimeType === 'qwencode'
+    runtimeType === 'qwencode' ||
+    runtimeType === 'codebuddy'
   )
     return true
   const runtime = getRuntimeManager().getRuntime(runtimeType)

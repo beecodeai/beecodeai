@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
-const { mockPi, mockKimi, mockOpenCode, mockMimo, mockQwen } = vi.hoisted(() => ({
+const { mockPi, mockKimi, mockOpenCode, mockMimo, mockQwen, mockCodeBuddy } = vi.hoisted(() => ({
   mockPi: vi.fn(),
   mockKimi: vi.fn(),
   mockOpenCode: vi.fn(),
   mockMimo: vi.fn(),
   mockQwen: vi.fn(),
+  mockCodeBuddy: vi.fn(),
 }))
 
 vi.mock('../../../src/runtime/pi/worker-adapter.js', () => ({
@@ -23,6 +24,9 @@ vi.mock('../../../src/runtime/mimo/worker-adapter.js', () => ({
 }))
 vi.mock('../../../src/runtime/qwencode/worker-adapter.js', () => ({
   createQwenWorkerSession: (...args: unknown[]) => mockQwen(...args),
+}))
+vi.mock('../../../src/runtime/codebuddy/worker-adapter.js', () => ({
+  createCodeBuddyWorkerSession: (...args: unknown[]) => mockCodeBuddy(...args),
 }))
 
 import { loadWorkerSession } from '../../../src/runtime/worker/worker-entry-adapter'
@@ -73,6 +77,20 @@ describe('loadWorkerSession', () => {
     expect(mockQwen).toHaveBeenCalledWith(qwenConfig)
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()
+    expect(mockPi).not.toHaveBeenCalled()
+    expect(mockKimi).not.toHaveBeenCalled()
+  })
+
+  it('routes CodeBuddy exclusively to its Worker adapter', async () => {
+    const codebuddyConfig = { ...config, runtimeType: 'codebuddy' } as WorkerStartConfig
+    const session = { runtimeSessionId: 'codebuddy-native-id' }
+    mockCodeBuddy.mockResolvedValue(session)
+
+    await expect(loadWorkerSession(codebuddyConfig)).resolves.toBe(session)
+    expect(mockCodeBuddy).toHaveBeenCalledWith(codebuddyConfig)
+    expect(mockOpenCode).not.toHaveBeenCalled()
+    expect(mockMimo).not.toHaveBeenCalled()
+    expect(mockQwen).not.toHaveBeenCalled()
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
   })

@@ -1064,12 +1064,13 @@ describe('task agent lifecycle (real SQLite integration)', () => {
   it('keeps assignment roles and records startup failure through the real session path', async () => {
     const db = database.getDatabase()
     repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
-    agents.createAgent(db, { id: 'alpha', runtime_type: 'codebuddy' })
+    modelProviders.createModelProvider(db, 'test-provider')
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'claude', provider_id: 'test-provider' })
     const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Start failure' })
     const manager = new runtimeManager.RuntimeManager()
     manager.register({
-      id: 'codebuddy',
-      name: 'Failing CodeBuddy',
+      id: 'claude',
+      name: 'Failing test runtime',
       capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
       createSession: vi.fn().mockRejectedValue(new Error('runtime spawn exploded')),
     } as any)
@@ -1107,8 +1108,8 @@ describe('task agent lifecycle (real SQLite integration)', () => {
 
     const successfulManager = new runtimeManager.RuntimeManager()
     successfulManager.register({
-      id: 'codebuddy',
-      name: 'Recovered CodeBuddy',
+      id: 'claude',
+      name: 'Recovered test runtime',
       capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
       createSession: vi.fn().mockResolvedValue({
         sessionId: 'runtime-alpha',
