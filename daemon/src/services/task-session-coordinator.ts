@@ -1,4 +1,6 @@
 /** Single owner for task-driven session delivery and lifecycle convergence. */
+
+import { getAgent } from '../db/agents'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import {
@@ -184,6 +186,7 @@ export class TaskSessionCoordinator {
     const db = getDatabase()
     const task = getTask(db, taskId)
     if (task?.status !== 'open' || !task.agent_ids.includes(agentId)) return
+    if (getAgent(db, agentId)?.message_delivery_mode === 'external') return
 
     await openAgentSessionSlot(
       this.registry,

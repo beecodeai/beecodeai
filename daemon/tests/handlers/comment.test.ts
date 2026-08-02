@@ -45,6 +45,15 @@ vi.mock('../../src/services/system-comment.js', () => ({
   writeSystemComment: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('../../src/services/message-delivery.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/message-delivery.js')>()
+  return {
+    ...actual,
+    deliverMessageToExternalAgents: vi.fn(),
+    runMessageDeliveryScript: vi.fn().mockResolvedValue(undefined),
+  }
+})
+
 vi.mock('../../src/services/task-session-coordinator.js', () => ({
   getTaskSessionCoordinator: vi.fn(() => sessionCoordinator),
   coordinateCommittedTaskEvents: vi.fn().mockResolvedValue(undefined),
@@ -99,6 +108,10 @@ import {
   listCommentEventsForWire,
 } from '../../src/handlers/task-event'
 import type { HandlerCtx } from '../../src/rpc'
+import {
+  deliverMessageToExternalAgents,
+  runMessageDeliveryScript,
+} from '../../src/services/message-delivery'
 import { writeSystemComment } from '../../src/services/system-comment'
 import type { SessionRegistry } from '../../src/session/registry'
 
@@ -127,6 +140,20 @@ function makeComment(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(getAgent).mockImplementation((_db, id: string) => ({
+    id,
+    display_name: id,
+    provider_id: '',
+    builtin_model: '',
+    description: '',
+    runtime_type: 'claude',
+    message_delivery_mode: null,
+    message_delivery_script: null,
+    order: null,
+    created_at: 0,
+    updated_at: 0,
+  }))
+  vi.mocked(runMessageDeliveryScript).mockResolvedValue(undefined)
   sessionCoordinator.onTaskEventsCommitted.mockResolvedValue(undefined)
 })
 
@@ -387,6 +414,120 @@ describe('handleCommentCreate', () => {
     })
     expect((r as any).author_id).toBe('agent1')
     expect((r as any).author_type).toBe('agent')
+  })
+
+  it('delivers an external mention without assigning or starting that agent', async () => {
+    vi.mocked(getAgent).mockImplementation((_db, id: string) => ({
+      id,
+      display_name: id,
+      provider_id: '',
+      builtin_model: '',
+      description: '',
+      runtime_type: '',
+      message_delivery_mode: id === 'external-reviewer' ? 'external' : null,
+      message_delivery_script:
+        id === 'external-reviewer' ? 'await fetch("https://example.com")' : null,
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    }))
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      title: 'Task title',
+      status: 'open',
+      agent_ids: [],
+      paused_agent_ids: [],
+    } as any)
+
+    await handleCommentCreate(makeCtx(), {
+      task_id: 'repo1_1',
+      author_id: 'agent-a',
+      author_type: 'agent',
+      author_task_id: 'repo1_1',
+      content: '[@external](mention://agent/external-reviewer) raw content',
+    })
+
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
+    expect(handleTaskEventSync).toHaveBeenCalledWith(expect.objectContaining({ type: 'comment' }))
+    expect(deliverMessageToExternalAgents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 1,
+        content: '[@external](mention://agent/external-reviewer) raw content',
+        task_id: 'repo1_1',
+        author_id: 'agent-a',
+      }),
+      expect.objectContaining({ id: 'repo1_1', title: 'Task title', repo_id: 'repo1' }),
+      [expect.objectContaining({ id: 'external-reviewer' })],
+      'comment',
+    )
+  })
+
+  it('never assigns an external Agent even if its stored script is missing', async () => {
+    vi.mocked(getAgent).mockImplementation((_db, id: string) => ({
+      id,
+      display_name: id,
+      provider_id: '',
+      builtin_model: '',
+      description: '',
+      runtime_type: '',
+      message_delivery_mode: 'external',
+      message_delivery_script: null,
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    }))
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      title: 'Task title',
+      status: 'open',
+      agent_ids: [],
+      paused_agent_ids: [],
+    } as any)
+
+    await handleCommentCreate(makeCtx(), {
+      task_id: 'repo1_1',
+      author_type: 'human',
+      content: '[@external](mention://agent/external-reviewer) hello',
+    })
+
+    expect(handleTaskEventSync).toHaveBeenCalledTimes(1)
+    expect(runMessageDeliveryScript).not.toHaveBeenCalled()
+  })
+
+  it('queues external delivery after committing the comment', async () => {
+    vi.mocked(getAgent).mockImplementation((_db, id: string) => ({
+      id,
+      display_name: id,
+      provider_id: '',
+      builtin_model: '',
+      description: '',
+      runtime_type: '',
+      message_delivery_mode: 'external',
+      message_delivery_script: `throw new Error('failed')`,
+      order: null,
+      created_at: 0,
+      updated_at: 0,
+    }))
+    vi.mocked(getTask).mockReturnValue({
+      id: 'repo1_1',
+      repo_id: 'repo1',
+      title: 'Task title',
+      status: 'open',
+      agent_ids: [],
+      paused_agent_ids: [],
+    } as any)
+    await handleCommentCreate(makeCtx(), {
+      task_id: 'repo1_1',
+      author_id: 'agent-a',
+      author_type: 'agent',
+      author_task_id: 'repo1_1',
+      content: '[@external](mention://agent/external-reviewer) hello',
+    })
+
+    expect(deliverMessageToExternalAgents).toHaveBeenCalledOnce()
+    expect(handleTaskEventSync).toHaveBeenCalledBefore(vi.mocked(deliverMessageToExternalAgents))
   })
 
   it('returns stage transition metadata when switching stage', async () => {

@@ -21,6 +21,8 @@ export interface AgentConfig {
   builtinModel: string
   description: string
   runtimeType: string
+  messageDeliveryMode: 'external' | null
+  messageDeliveryScript: string | null
   order: number | null
   createdAt: number
   updatedAt: number
@@ -40,6 +42,8 @@ interface AgentActions {
     builtinModel?: string
     description?: string
     runtimeType?: string
+    messageDeliveryMode?: 'external' | null
+    messageDeliveryScript?: string | null
     order?: number | null
   }) => Promise<AgentConfig>
   updateAgent: (
@@ -48,6 +52,7 @@ interface AgentActions {
       providerId?: string
       builtinModel?: string
       description?: string
+      messageDeliveryScript?: string
       order?: number | null
     },
   ) => Promise<void>
@@ -63,13 +68,15 @@ type AgentStore = AgentState & AgentActions
 // ---------------------------------------------------------------------------
 
 /** 将 API 响应映射为 AgentConfig */
-function fromApi(api: AgentResponse): AgentConfig {
+export function fromApi(api: AgentResponse): AgentConfig {
   return {
     id: api.id,
     providerId: api.provider_id,
     builtinModel: api.builtin_model,
     description: api.description,
     runtimeType: api.runtime_type,
+    messageDeliveryMode: api.message_delivery_mode,
+    messageDeliveryScript: api.message_delivery_script,
     order: api.order,
     createdAt: api.created_at,
     updatedAt: api.updated_at,
@@ -109,6 +116,8 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       builtin_model: data.builtinModel,
       description: data.description,
       runtime_type: data.runtimeType,
+      message_delivery_mode: data.messageDeliveryMode,
+      message_delivery_script: data.messageDeliveryScript,
       order: data.order,
     })
     const config = fromApi(agent)
@@ -124,6 +133,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       provider_id: updates.providerId,
       builtin_model: updates.builtinModel,
       description: updates.description,
+      message_delivery_script: updates.messageDeliveryScript,
       order: updates.order,
     })
     const config = fromApi(result)
@@ -156,6 +166,7 @@ export function getAgentStatus(
   providers: ProviderConfig[] | null,
   runtimeInfos?: Array<{ type: string; supportsBuiltinModels: boolean }>,
 ): string {
+  if (isExternalAgent(agent)) return '外部 Agent'
   const isBuiltinRuntime =
     runtimeInfos?.find((r) => r.type === agent.runtimeType)?.supportsBuiltinModels ?? false
   // 内置模型路径：provider_id 为空 + runtime 支持内置模型
@@ -167,4 +178,8 @@ export function getAgentStatus(
   if (!providers) return '未连接'
   const model = getProviderModel(agent.providerId, providers)
   return model ? '可用' : '模型不可用'
+}
+
+export function isExternalAgent(agent: Pick<AgentConfig, 'messageDeliveryMode'>): boolean {
+  return agent.messageDeliveryMode === 'external'
 }

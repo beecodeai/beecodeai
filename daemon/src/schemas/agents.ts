@@ -61,6 +61,8 @@ export interface AgentResponse {
   builtin_model: string
   description: string
   runtime_type: string
+  message_delivery_mode: 'external' | null
+  message_delivery_script: string | null
   order: number | null
   deleted_at: number | null
   created_at: number
@@ -74,6 +76,8 @@ export interface CreateAgentParams {
   builtin_model?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type?: string
+  message_delivery_mode?: 'external' | null
+  message_delivery_script?: string | null
   order?: number | null
 }
 
@@ -81,5 +85,6 @@ export interface UpdateAgentParams {
   display_name?: string
   provider_id?: string
   builtin_model?: string
+  message_delivery_script?: string
   order?: number | null
 }

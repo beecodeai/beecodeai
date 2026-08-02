@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
-import { getAgentStatus, useAgentStore } from '@/services/agent-store'
+import { getAgentStatus, isExternalAgent, useAgentStore } from '@/services/agent-store'
 import { useDaemonStore } from '@/services/daemon-store'
 import { useProviderStore } from '@/services/provider-store'
 
@@ -104,9 +104,15 @@ export function AgentsList() {
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                      {getRuntimeLabel(agent.runtimeType, runtimeInfos)} ·{' '}
-                      {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
-                      {formatDate(agent.updatedAt)}
+                      {isExternalAgent(agent) ? (
+                        <>外部 Agent · {formatDate(agent.updatedAt)}</>
+                      ) : (
+                        <>
+                          {getRuntimeLabel(agent.runtimeType, runtimeInfos)} ·{' '}
+                          {agent.providerId ? `${status} · ${agent.providerId}` : status} ·{' '}
+                          {formatDate(agent.updatedAt)}
+                        </>
+                      )}
                     </div>
                   </div>
 

@@ -14,7 +14,7 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RRuleBuilder } from '@/components/tasks/rrule-builder'
 import { createDefaultDraft, draftToPreview, type RRuleDraft } from '@/lib/rrule-draft'
 import { cn } from '@/lib/utils'
-import type { AgentConfig } from '@/services/agent-store'
+import { type AgentConfig, isExternalAgent } from '@/services/agent-store'
 
 // ─── Types ─────────────────────────────────────────────────────────
 
@@ -51,6 +51,10 @@ export const DEFAULT_RECURRING_STATE: RecurringFormState = {
   recurringAgentId: null,
 }
 
+export function getExecutableAgents(agents: AgentConfig[]): AgentConfig[] {
+  return agents.filter((agent) => !isExternalAgent(agent))
+}
+
 // ─── Component ─────────────────────────────────────────────────────
 
 export function RecurringSettings({
@@ -61,12 +65,13 @@ export function RecurringSettings({
 }: RecurringSettingsProps) {
   const [agentSheetOpen, setAgentSheetOpen] = useState(false)
   const [builderOpen, setBuilderOpen] = useState(false)
+  const executableAgents = getExecutableAgents(agents)
 
   const update = (patch: Partial<RecurringFormState>) => {
     onChange({ ...state, ...patch })
   }
 
-  const selectedAgent = agents.find((a) => a.id === state.recurringAgentId)
+  const selectedAgent = executableAgents.find((a) => a.id === state.recurringAgentId)
   const draftForBuilder = state.triggerMode === 'scheduled' ? state.draft : null
   const preview = draftToPreview(state.draft)
 
@@ -179,7 +184,9 @@ export function RecurringSettings({
       <PickerModal
         visible={agentSheetOpen}
         title="选择默认执行 Agent"
-        items={agents.map((a): PickerItem => ({ id: a.id, label: a.id, subtitle: a.providerId }))}
+        items={executableAgents.map(
+          (a): PickerItem => ({ id: a.id, label: a.id, subtitle: a.providerId }),
+        )}
         selectedId={state.recurringAgentId}
         onSelect={(item) => update({ recurringAgentId: item.id })}
         onClose={() => setAgentSheetOpen(false)}

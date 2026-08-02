@@ -167,7 +167,9 @@ describe('database initialization', () => {
     const sqlite = new Database(':memory:')
     const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8'))
     const tags = journal.entries.map((e: { tag: string }) => e.tag)
-    for (const tag of tags.slice(0, -1)) {
+    const migrationIndex = tags.indexOf('0036_aberrant_avengers')
+    expect(migrationIndex).toBeGreaterThan(0)
+    for (const tag of tags.slice(0, migrationIndex)) {
       sqlite.exec(readMigrationSql(tag))
     }
     // 插入带明文的旧 env credential

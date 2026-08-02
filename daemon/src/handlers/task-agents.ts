@@ -40,6 +40,17 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   for (const agentId of requestedAgentIds(requested)) {
     if (!getAgent(db, agentId)) throw new RpcError('AgentNotFound', `Agent "${agentId}" 不存在`)
   }
+  for (const change of requested) {
+    const agentId = 'agent_id' in change ? change.agent_id : change.to_agent_id
+    const agent = getAgent(db, agentId)!
+    const makesExecutableMember =
+      change.action === 'assign_agent' ||
+      change.action === 'resume_agent' ||
+      change.action === 'assign_role'
+    if (makesExecutableMember && agent.message_delivery_mode === 'external') {
+      throw new RpcError('InvalidParams', `外部 Agent "${agentId}" 不能成为任务执行成员`)
+    }
+  }
 
   let plan: PlannedAgentUpdate
   try {

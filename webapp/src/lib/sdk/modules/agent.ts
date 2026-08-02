@@ -22,6 +22,12 @@ export interface SelfTestResult {
   session_id?: string
 }
 
+export interface MessageDeliveryTestResult {
+  ok: boolean
+  error?: string
+  duration_ms: number
+}
+
 // ---------------------------------------------------------------------------
 // AgentModule
 // ---------------------------------------------------------------------------
@@ -52,5 +58,13 @@ export class AgentModule {
   /** 发送一条测试消息给 Agent，验证其能否正常工作 */
   selfTest(params: { id: string }): Promise<SelfTestResult> {
     return this.#http.post('agent/selfTest', { agent_id: params.id }, 60_000)
+  }
+
+  testMessageDelivery(params: { script: string }): Promise<MessageDeliveryTestResult> {
+    return this.#http.post(
+      'agent/testMessageDelivery',
+      { message_delivery_script: params.script },
+      35_000,
+    )
   }
 }

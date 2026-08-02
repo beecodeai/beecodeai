@@ -20,6 +20,8 @@ export interface AgentRow {
   description: string
   /** Runtime 类型: 'claude' | 'codex' | 'opencode' | 'codebuddy' | 'acp' */
   runtime_type: string
+  message_delivery_mode: 'external' | null
+  message_delivery_script: string | null
   order: number | null
   created_at: number
   updated_at: number
@@ -33,6 +35,8 @@ function toAgentRow(row: {
   builtinModel: string
   description: string
   runtimeType: string
+  messageDeliveryMode: string | null
+  messageDeliveryScript: string | null
   order: number | null
   createdAt: number
   updatedAt: number
@@ -44,6 +48,8 @@ function toAgentRow(row: {
     builtin_model: row.builtinModel,
     description: row.description,
     runtime_type: row.runtimeType,
+    message_delivery_mode: row.messageDeliveryMode === 'external' ? 'external' : null,
+    message_delivery_script: row.messageDeliveryScript,
     order: row.order,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -108,6 +114,8 @@ interface CreateAgentData {
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type?: string
+  message_delivery_mode?: 'external' | null
+  message_delivery_script?: string | null
   order?: number | null
 }
 
@@ -121,6 +129,8 @@ export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
       builtinModel: data.builtin_model ?? '',
       description: data.description ?? '',
       runtimeType: data.runtime_type ?? 'claude',
+      messageDeliveryMode: data.message_delivery_mode ?? null,
+      messageDeliveryScript: data.message_delivery_script ?? null,
       order: data.order ?? null,
       createdAt: now,
       updatedAt: now,
@@ -135,6 +145,7 @@ interface UpdateAgentData {
   provider_id?: string
   builtin_model?: string
   description?: string
+  message_delivery_script?: string
   order?: number | null
 }
 
@@ -153,6 +164,9 @@ export function updateAgent(
   if (data.provider_id !== undefined) sets.providerId = data.provider_id
   if (data.builtin_model !== undefined) sets.builtinModel = data.builtin_model
   if (data.description !== undefined) sets.description = data.description
+  if (data.message_delivery_script !== undefined) {
+    sets.messageDeliveryScript = data.message_delivery_script
+  }
   if (data.order !== undefined) sets.order = data.order
 
   db.update(agents).set(sets).where(eq(agents.id, id)).run()
