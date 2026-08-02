@@ -8,6 +8,7 @@ import { buildRuntimeEnv } from '../../services/runtime-env'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { taskSessionsDir } from '../../services/task-paths'
 import type { SessionRegistry } from '../../session/registry'
+import { stripCodeBuddyProviderEnv } from '../codebuddy/shared'
 import { piSessionDir, resolvePiModel } from '../pi/config'
 import { RuntimeWorkerSupervisor } from './pi-worker-supervisor'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
@@ -69,6 +70,7 @@ export async function createRuntimeWorkerSession(
             : runtimeType === 'codebuddy'
               ? createCodeBuddyStartConfig(options, messageStorePath)
               : createOpenCodeFamilyStartConfig(options, messageStorePath)
+  const workerEnv = runtimeType === 'codebuddy' ? startConfig.runtimeEnv : undefined
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
@@ -99,7 +101,11 @@ export async function createRuntimeWorkerSession(
           '--daemon-url',
           daemonCallbackBaseUrl!,
         ],
-        { stdio: ['ignore', 'inherit', 'inherit'], detached: false },
+        {
+          stdio: ['ignore', 'inherit', 'inherit'],
+          detached: false,
+          ...(workerEnv ? { env: workerEnv } : {}),
+        },
       )
     },
   })
@@ -263,7 +269,9 @@ function createCodeBuddyStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
-    runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    runtimeEnv: stripCodeBuddyProviderEnv(
+      buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    ),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),

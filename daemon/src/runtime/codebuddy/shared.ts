@@ -17,6 +17,20 @@ export interface CodeBuddyEnv {
 }
 
 /**
+ * Removes provider configuration from the environment inherited by a CodeBuddy Worker.
+ * A self-configured provider travels through the session-private settings payload instead.
+ */
+export function stripCodeBuddyProviderEnv(env: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).filter(
+      ([key]) =>
+        !/^(?:ANTHROPIC|CODEBUDDY|OPENAI)_/.test(key) &&
+        !/(?:^|_)(?:API_KEY|AUTH_TOKEN|BASE_URL|ENDPOINT|MODEL(?:_|$))/.test(key),
+    ),
+  )
+}
+
+/**
  * 从 provider env 解析 CodeBuddy 所需的环境变量。
  *
  * 优先级：CODEBUDDY_* > OPENAI_*。ANTHROPIC_* 只用于错误诊断，不做 fallback。

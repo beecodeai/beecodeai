@@ -85,6 +85,15 @@ describe('createCodeBuddyWorkerSession', () => {
 
     const session = await createCodeBuddyWorkerSession({
       ...config,
+      runtimeEnv: {
+        ...config.runtimeEnv,
+        CODEBUDDY_API_KEY: 'daemon-codebuddy-key',
+        CODEBUDDY_BASE_URL: 'https://daemon-codebuddy.test/v1',
+        CODEBUDDY_MODEL: 'daemon-codebuddy-model',
+        OPENAI_API_KEY: 'daemon-openai-key',
+        OPENAI_BASE_URL: 'https://daemon-openai.test/v1',
+        OPENAI_MODEL: 'daemon-openai-model',
+      },
       providerEnv: { CODEBUDDY_MODEL: 'builtin-model' },
     })
     await session.prompt({ text: 'builtin hello' })
@@ -94,8 +103,16 @@ describe('createCodeBuddyWorkerSession', () => {
       env: Record<string, string>
     }
     expect(options.extraArgs).toBeUndefined()
-    expect(options.env).not.toHaveProperty('CODEBUDDY_API_KEY')
-    expect(options.env).not.toHaveProperty('CODEBUDDY_BASE_URL')
+    for (const key of [
+      'CODEBUDDY_API_KEY',
+      'CODEBUDDY_BASE_URL',
+      'CODEBUDDY_MODEL',
+      'OPENAI_API_KEY',
+      'OPENAI_BASE_URL',
+      'OPENAI_MODEL',
+    ]) {
+      expect(options.env).not.toHaveProperty(key)
+    }
     await session.close()
   })
 
@@ -112,6 +129,8 @@ describe('createCodeBuddyWorkerSession', () => {
         PATH: '/managed/bin-b',
         BEECODEAI_AGENT_ID: 'agent-b',
         BEECODEAI_TASK_ID: 'task-b',
+        OPENAI_API_KEY: 'daemon-openai-key',
+        OPENAI_BASE_URL: 'https://daemon-openai.test/v1',
       },
       providerEnv: {
         CODEBUDDY_API_KEY: 'key-b',
@@ -141,6 +160,10 @@ describe('createCodeBuddyWorkerSession', () => {
       CODEBUDDY_API_KEY: 'key-b',
       CODEBUDDY_BASE_URL: 'https://provider-b.test/v1',
     })
+    expect(optionsB.env).not.toHaveProperty('OPENAI_API_KEY')
+    expect(optionsB.env).not.toHaveProperty('OPENAI_BASE_URL')
+    expect(JSON.parse(optionsB.extraArgs.settings).env).not.toHaveProperty('OPENAI_API_KEY')
+    expect(JSON.parse(optionsB.extraArgs.settings).env).not.toHaveProperty('OPENAI_BASE_URL')
     await sessionA.close()
     await sessionB.close()
   })

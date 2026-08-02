@@ -8,7 +8,7 @@ import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-path'
 import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
-import { resolveCodeBuddyEnv } from './shared'
+import { resolveCodeBuddyEnv, stripCodeBuddyProviderEnv } from './shared'
 
 const CODEBUDDY_DISABLED_TOOLS = [
   'EnterPlanMode',
@@ -36,7 +36,7 @@ export async function createCodeBuddyWorkerSession(
   const { apiKey, baseUrl, cleanModel } = resolveCodeBuddyEnv(providerEnv)
   const isBuiltin = !apiKey && !baseUrl
   const runtimeEnv = {
-    ...config.runtimeEnv,
+    ...stripCodeBuddyProviderEnv(config.runtimeEnv),
     PATH: config.runtimeEnv.PATH || prependBinDir(),
     WORKBUDDY_EXTRA_PATHS: config.runtimeEnv.WORKBUDDY_EXTRA_PATHS || prependBinDir(''),
     ...buildBeecodeaiContextEnv({ agentId: config.agentId, taskId: config.taskId }),
