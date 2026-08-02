@@ -5,38 +5,21 @@
  * 先写失败测试（红），再实现最小修复（绿）。
  */
 
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClaudeRuntimeSession } from '../../../src/runtime/claude/ClaudeRuntimeSession'
+import { InputInbox } from '../../../src/runtime/shared/input-inbox'
 
 // ─── mock SDK query ────────────────────────────────────────────────────
 
 /** 共享 interrupt mock（每个测试重置） */
 const mockInterrupt = vi.fn<[], Promise<void>>().mockResolvedValue(undefined)
 const mockGetContextUsage = vi.fn()
+const mockQueryReturn = vi.fn().mockResolvedValue({ done: true, value: undefined })
 
 /** 共享消息数组 — 测试通过 push 控制 query 产出 */
 let mockMessages: SDKMessage[] = []
-
-// 导入的是 query as sdkQuery，需要 mock 整个模块
-vi.mock('@anthropic-ai/claude-agent-sdk', () => {
-  return {
-    query: vi.fn(() => {
-      const msgs = [...mockMessages] // 快照当前消息
-      // 创建真正的 AsyncGenerator 再 Object.assign 扩展方法
-      // 这样 for await 能直接消费（AsyncGenerator 自身即 AsyncIterable）
-      const gen = (async function* () {
-        for (const msg of msgs) {
-          yield msg
-        }
-      })()
-      return Object.assign(gen, {
-        interrupt: mockInterrupt,
-        getContextUsage: mockGetContextUsage,
-      })
-    }),
-  }
-})
+let mockStreamError: Error | undefined
 
 // ─── helpers ───────────────────────────────────────────────────────────
 
@@ -78,13 +61,23 @@ function makeResultMsg(subtype: 'success' | 'error' = 'success'): SDKMessage {
 }
 
 function makeSession(): ClaudeRuntimeSession {
+  const msgs = [...mockMessages]
+  const query = Object.assign(
+    (async function* () {
+      for (const msg of msgs) yield msg
+      if (mockStreamError) throw mockStreamError
+    })(),
+    {
+      interrupt: mockInterrupt,
+      getContextUsage: mockGetContextUsage,
+      return: mockQueryReturn,
+    },
+  ) as unknown as Query
   return new ClaudeRuntimeSession({
     sessionId: 'test-session',
     runtimeSessionId: 'test-session',
-    options: {} as never,
-    input: (async function* () {
-      yield { type: 'user', message: { role: 'user', content: 'hello' } } as SDKMessage
-    })(),
+    query,
+    inbox: new InputInbox<SDKUserMessage>(),
   })
 }
 
@@ -95,6 +88,8 @@ describe('ClaudeRuntimeSession', () => {
     mockMessages = []
     mockInterrupt.mockReset().mockResolvedValue(undefined)
     mockGetContextUsage.mockReset()
+    mockQueryReturn.mockReset().mockResolvedValue({ done: true, value: undefined })
+    mockStreamError = undefined
   })
 
   // ── status 初始值 ──────────────────────────────────────────────────
@@ -106,7 +101,7 @@ describe('ClaudeRuntimeSession', () => {
 
   // ── messages() _status 管理 ────────────────────────────────────────
 
-  it('messages() 流过消息时 _status 应变为 turn-running', async () => {
+  it('SDK output without an accepted prompt must not infer a running turn', async () => {
     mockMessages = [makeAssistantMsg('hello')]
     const session = makeSession()
 
@@ -114,18 +109,37 @@ describe('ClaudeRuntimeSession', () => {
     const { value } = await gen.next()
 
     expect(value).toBeDefined()
-    expect(session.status).toBe('turn-running')
+    expect(session.status).toBe('idle')
   })
 
   it('messages() 收到 result 后 _status 应恢复 idle', async () => {
     mockMessages = [makeAssistantMsg('hello'), makeResultMsg('success')]
     const session = makeSession()
+    await session.prompt({ text: 'start turn' })
 
     const gen = session.messages()
     await gen.next() // assistant
     expect(session.status).toBe('turn-running')
     await gen.next() // result
     expect(session.status).toBe('idle')
+  })
+
+  it('unknown SDK metadata after result must not reopen the turn', async () => {
+    mockMessages = [
+      makeResultMsg('success'),
+      { type: 'system', subtype: 'future_post_turn_metadata' } as SDKMessage,
+    ]
+    const session = makeSession()
+    await session.prompt({ text: 'start turn' })
+    const gen = session.messages()
+
+    await gen.next()
+    await gen.next()
+    expect(session.status).toBe('idle')
+    await session.close()
+
+    expect(session.status).toBe('closing')
+    expect(mockQueryReturn).toHaveBeenCalledOnce()
   })
 
   it('messages() 多 turn 应正确流转 status', async () => {
@@ -136,12 +150,14 @@ describe('ClaudeRuntimeSession', () => {
       makeResultMsg('success'),
     ]
     const session = makeSession()
+    await session.prompt({ text: 'start turn 1' })
 
     const gen = session.messages()
     await gen.next() // t1 assistant → turn-running
     expect(session.status).toBe('turn-running')
     await gen.next() // t1 result → idle
     expect(session.status).toBe('idle')
+    await session.prompt({ text: 'start turn 2' })
     await gen.next() // t2 assistant → turn-running
     expect(session.status).toBe('turn-running')
     await gen.next() // t2 result → idle
@@ -160,6 +176,7 @@ describe('ClaudeRuntimeSession', () => {
     // 用一个无限等待的消息，让 query 不会自然结束
     mockMessages = [makeAssistantMsg('processing')]
     const session = makeSession()
+    await session.prompt({ text: 'start turn' })
 
     const gen = session.messages()
     await gen.next() // 触发 turn-running
@@ -212,6 +229,81 @@ describe('ClaudeRuntimeSession', () => {
       reason: 'no_data',
       message: 'Claude Code SDK getContextUsage() 调用失败。',
     })
+  })
+
+  it('messages() drains the SDK stream before releasing the persistent Query', async () => {
+    mockMessages = [makeAssistantMsg('final'), makeResultMsg('success')]
+    const session = makeSession()
+
+    const outputs = []
+    for await (const output of session.messages()) outputs.push(output)
+
+    expect(outputs).toHaveLength(2)
+    expect(mockQueryReturn).toHaveBeenCalledOnce()
+  })
+
+  it('close() releases an idle Query instead of waiting for the CLI to exit on stdin EOF', async () => {
+    const session = makeSession()
+
+    await Promise.all([session.close(), session.close()])
+
+    expect(mockQueryReturn).toHaveBeenCalledOnce()
+    expect(session.status).toBe('closing')
+  })
+
+  it('close() interrupts an active turn and releases the Query only after its result is yielded', async () => {
+    mockMessages = [makeAssistantMsg('processing'), makeResultMsg('error')]
+    const session = makeSession()
+    await session.prompt({ text: 'start turn' })
+    const gen = session.messages()
+    await gen.next()
+
+    await session.close()
+
+    expect(mockInterrupt).toHaveBeenCalledOnce()
+    expect(mockQueryReturn).not.toHaveBeenCalled()
+    const result = await gen.next()
+    expect((result.value?.raw as { type?: string }).type).toBe('result')
+    expect(mockQueryReturn).not.toHaveBeenCalled()
+    await gen.next()
+    expect(mockQueryReturn).toHaveBeenCalled()
+  })
+
+  it('preserves the stream failure as primary when Query cleanup also fails', async () => {
+    const streamError = new Error('Claude output stream failed')
+    const cleanupError = new Error('Claude Query cleanup failed')
+    mockStreamError = streamError
+    mockQueryReturn.mockRejectedValue(cleanupError)
+    const session = makeSession()
+
+    const error = await (async () => {
+      try {
+        for await (const _output of session.messages()) {
+          // drain
+        }
+      } catch (caught) {
+        return caught
+      }
+    })()
+
+    expect(error).toBeInstanceOf(AggregateError)
+    expect((error as AggregateError).errors).toEqual([streamError, cleanupError])
+  })
+
+  it('does not promote the SDK duplicate post-result exit error to a close failure', async () => {
+    mockMessages = [makeResultMsg('error')]
+    mockQueryReturn.mockRejectedValue(
+      new Error('Claude Code returned an error result: interrupted while closing the session'),
+    )
+    const session = makeSession()
+    await session.prompt({ text: 'start turn' })
+    await session.close()
+
+    const outputs = []
+    for await (const output of session.messages()) outputs.push(output)
+
+    expect(outputs).toHaveLength(1)
+    expect(mockQueryReturn).toHaveBeenCalledOnce()
   })
 
   // ── 空 thinking 过滤 ──────────────────────────────────────────────

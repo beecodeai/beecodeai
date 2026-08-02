@@ -21,7 +21,7 @@
  *
  * 环境变量：
  *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
- *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode`、`mimocode`、`goose`、`qwencode` 或 `codebuddy`
+ *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode`、`mimocode`、`goose`、`qwencode`、`codebuddy` 或 `claude`
  *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL 或 OPENAI_API_KEY/BASE_URL/MODEL
  *
  * Host（NoopScope）兼容：
@@ -54,8 +54,9 @@ assert(
     runtimeType === 'mimocode' ||
     runtimeType === 'goose' ||
     runtimeType === 'qwencode' ||
-    runtimeType === 'codebuddy',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, or codebuddy',
+    runtimeType === 'codebuddy' ||
+    runtimeType === 'claude',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, or claude',
 )
 
 // 从 .env.acceptance 加载（如果还没加载）
@@ -147,8 +148,11 @@ if (runtimeType === 'opencode' || runtimeType === 'mimocode') {
   providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
 }
 assert(
-  runtimeType === 'codebuddy' || providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
-  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required unless CodeBuddy uses its builtin login',
+  runtimeType === 'codebuddy' ||
+    runtimeType === 'claude' ||
+    providerEnv.OPENAI_API_KEY ||
+    providerEnv.ANTHROPIC_AUTH_TOKEN,
+  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required unless the runtime supports builtin login',
 )
 
 // ─── 共享 setup ──────────────────────────────────────────────────────────
@@ -370,7 +374,9 @@ function sleep(ms: number): Promise<void> {
 }
 
 function verifierSessionId(prefix: string): string {
-  return runtimeType === 'qwencode' ? randomUUID() : `${prefix}-${randomUUID()}`
+  return runtimeType === 'qwencode' || runtimeType === 'claude'
+    ? randomUUID()
+    : `${prefix}-${randomUUID()}`
 }
 
 /** 创建一个场景的 per-session scope（cgroup-ready 时建真 cgroup，否则 NoopScope） */

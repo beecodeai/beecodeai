@@ -8,6 +8,7 @@ import { buildRuntimeEnv } from '../../services/runtime-env'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { taskSessionsDir } from '../../services/task-paths'
 import type { SessionRegistry } from '../../session/registry'
+import { stripClaudeProviderEnv } from '../claude/shared'
 import { stripCodeBuddyProviderEnv } from '../codebuddy/shared'
 import { piSessionDir, resolvePiModel } from '../pi/config'
 import { RuntimeWorkerSupervisor } from './pi-worker-supervisor'
@@ -43,7 +44,15 @@ export interface CreateRuntimeWorkerSessionOptions {
   providerEnv: Record<string, string>
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
-  runtimeType?: 'pi' | 'kimicode' | 'opencode' | 'mimocode' | 'goose' | 'qwencode' | 'codebuddy'
+  runtimeType?:
+    | 'pi'
+    | 'kimicode'
+    | 'opencode'
+    | 'mimocode'
+    | 'goose'
+    | 'qwencode'
+    | 'codebuddy'
+    | 'claude'
 }
 
 export async function createRuntimeWorkerSession(
@@ -69,8 +78,11 @@ export async function createRuntimeWorkerSession(
             ? createQwenStartConfig(options, messageStorePath)
             : runtimeType === 'codebuddy'
               ? createCodeBuddyStartConfig(options, messageStorePath)
-              : createOpenCodeFamilyStartConfig(options, messageStorePath)
-  const workerEnv = runtimeType === 'codebuddy' ? startConfig.runtimeEnv : undefined
+              : runtimeType === 'claude'
+                ? createClaudeStartConfig(options, messageStorePath)
+                : createOpenCodeFamilyStartConfig(options, messageStorePath)
+  const workerEnv =
+    runtimeType === 'codebuddy' || runtimeType === 'claude' ? startConfig.runtimeEnv : undefined
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
@@ -270,6 +282,26 @@ function createCodeBuddyStartConfig(
     workdir: options.workdir,
     messageStorePath,
     runtimeEnv: stripCodeBuddyProviderEnv(
+      buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    ),
+    providerEnv: options.providerEnv,
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
+  }
+}
+
+function createClaudeStartConfig(
+  options: CreateRuntimeWorkerSessionOptions,
+  messageStorePath: string,
+): WorkerStartConfig {
+  return {
+    runtimeType: 'claude',
+    sessionId: options.sessionId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    workdir: options.workdir,
+    messageStorePath,
+    runtimeEnv: stripClaudeProviderEnv(
       buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
     ),
     providerEnv: options.providerEnv,

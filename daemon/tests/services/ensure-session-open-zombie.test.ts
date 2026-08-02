@@ -9,13 +9,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // ─── hoisted mocks ───────────────────────────────────────────────────
 
-const { mockGetSession, mockCloseSession, mockGetLastConsumedEventId, mockUpdateConsumedEventId } =
-  vi.hoisted(() => ({
-    mockGetSession: vi.fn(),
-    mockCloseSession: vi.fn(),
-    mockGetLastConsumedEventId: vi.fn(() => 0),
-    mockUpdateConsumedEventId: vi.fn(),
-  }))
+const {
+  mockGetSession,
+  mockCloseSession,
+  mockGetLastConsumedEventId,
+  mockUpdateConsumedEventId,
+  mockCreateRuntimeWorkerSession,
+} = vi.hoisted(() => ({
+  mockGetSession: vi.fn(),
+  mockCloseSession: vi.fn(),
+  mockGetLastConsumedEventId: vi.fn(() => 0),
+  mockUpdateConsumedEventId: vi.fn(),
+  mockCreateRuntimeWorkerSession: vi.fn(),
+}))
 
 // DB sessions
 vi.mock('../../src/db/sessions', () => ({
@@ -28,6 +34,20 @@ vi.mock('../../src/db/sessions', () => ({
 }))
 
 vi.mock('../../src/db/database', () => ({ getDatabase: vi.fn(() => ({})) }))
+vi.mock('../../src/runtime/worker/pi-worker-runtime', () => ({
+  createRuntimeWorkerSession: mockCreateRuntimeWorkerSession,
+}))
+vi.mock('../../src/session/message-store/sqlite-store', () => ({
+  SessionMessageReader: class {
+    maxSeq(): number {
+      return 0
+    }
+    listAfter(): never[] {
+      return []
+    }
+    close(): void {}
+  },
+}))
 
 // DB agents
 vi.mock('../../src/db/agents', () => ({
@@ -168,10 +188,24 @@ describe('openSessionRuntime: zombie opening → fall-through → idle（端到�
     // 默认：session 未关闭（ended_at=null），走第四层正常 open 路径
     mockGetSession.mockReturnValue(makeDbSession({ ended_at: null }))
     mockCloseSession.mockReturnValue(undefined)
+    mockCreateRuntimeWorkerSession.mockResolvedValue({
+      handle: {
+        runtimeSessionId: 's-zombie',
+        prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+        interrupt: vi.fn(),
+        close: vi.fn(),
+        getContextUsage: vi.fn(),
+      },
+      messageStorePath: '/tmp/s-zombie.sqlite',
+      activate: vi.fn(),
+      abort: vi.fn(),
+    })
   })
 
-  afterEach(async () => {
-    await registry().close('s-zombie')
+  afterEach(() => {
+    if (registry().get('s-zombie')) {
+      registry().failWorkerSession('s-zombie', new Error('test cleanup'))
+    }
   })
 
   it('僵尸 opening（openingPromise=undefined）→ fall-through → idle', async () => {

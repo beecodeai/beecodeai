@@ -2,7 +2,8 @@
  * computeSdkResume 单元测试
  *
  * 验证 computeSdkResume 委托给 RuntimeManager 中已注册的 runtime.canResume()：
- *  - Codex/Claude/OpenCode: 均委托给对应 runtime.canResume()
+ *  - Codex: 委托给 runtime.canResume()
+ *  - managed Worker runtimes: 信任持久化 ID，在 Worker /start 内严格验证
  *  - 未注册或无 canResume 方法: fallback false
  */
 
@@ -30,22 +31,22 @@ describe('computeSdkResume', () => {
     vi.clearAllMocks()
   })
 
-  // ─── 通用委托路径（Codex / OpenCode / Claude 共享）───
+  // ─── daemon-local 委托路径 ───
 
-  it.each(['codex', 'claude'])('%s: 委托给 runtime.canResume → true', async (rt) => {
+  it('codex: 委托给 runtime.canResume → true', async () => {
     mockCanResume.mockResolvedValue(true)
     mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
 
-    const result = await computeSdkResume('runtime-1', '/work', rt, 'task-1')
+    const result = await computeSdkResume('runtime-1', '/work', 'codex', 'task-1')
     expect(result).toBe(true)
     expect(mockCanResume).toHaveBeenCalledWith('runtime-1', '/work', 'task-1')
   })
 
-  it.each(['codex', 'claude'])('%s: 委托给 runtime.canResume → false', async (rt) => {
+  it('codex: 委托给 runtime.canResume → false', async () => {
     mockCanResume.mockResolvedValue(false)
     mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
 
-    const result = await computeSdkResume('runtime-1', '/work', rt, 'task-1')
+    const result = await computeSdkResume('runtime-1', '/work', 'codex', 'task-1')
     expect(result).toBe(false)
   })
 
@@ -86,6 +87,17 @@ describe('computeSdkResume', () => {
     await expect(
       computeSdkResume('opencode-existing', '/work', 'opencode', 'task-1'),
     ).resolves.toBe(true)
+
+    expect(mockGetRuntime).not.toHaveBeenCalled()
+    expect(mockCanResume).not.toHaveBeenCalled()
+  })
+
+  it('Claude trusts the persisted ID and defers strict resume validation to its Worker', async () => {
+    mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
+
+    await expect(computeSdkResume('claude-existing', '/work', 'claude', 'task-1')).resolves.toBe(
+      true,
+    )
 
     expect(mockGetRuntime).not.toHaveBeenCalled()
     expect(mockCanResume).not.toHaveBeenCalled()

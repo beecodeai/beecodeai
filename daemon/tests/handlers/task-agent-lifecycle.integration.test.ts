@@ -825,7 +825,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     repos.createRepo(db, { id: 'repo', repo_type: 'test' })
     modelProviders.createModelProvider(db, 'test-provider')
     for (const id of ['alpha', 'beta', 'gamma'])
-      agents.createAgent(db, { id, runtime_type: 'claude', provider_id: 'test-provider' })
+      agents.createAgent(db, { id, runtime_type: 'codex', provider_id: 'test-provider' })
     const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Atomic CLI handoff' })
     const createSession = vi.fn(
       async (options: { agentId: string; runtimeSessionId?: string }) => ({
@@ -841,8 +841,8 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     )
     const manager = new runtimeManager.RuntimeManager()
     manager.register({
-      id: 'claude',
-      name: 'Test Claude',
+      id: 'codex',
+      name: 'Test Codex',
       capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
       canResume: vi.fn().mockResolvedValue(true),
       createSession,
@@ -1065,11 +1065,11 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     const db = database.getDatabase()
     repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
     modelProviders.createModelProvider(db, 'test-provider')
-    agents.createAgent(db, { id: 'alpha', runtime_type: 'claude', provider_id: 'test-provider' })
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'codex', provider_id: 'test-provider' })
     const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Start failure' })
     const manager = new runtimeManager.RuntimeManager()
     manager.register({
-      id: 'claude',
+      id: 'codex',
       name: 'Failing test runtime',
       capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
       createSession: vi.fn().mockRejectedValue(new Error('runtime spawn exploded')),
@@ -1108,7 +1108,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
 
     const successfulManager = new runtimeManager.RuntimeManager()
     successfulManager.register({
-      id: 'claude',
+      id: 'codex',
       name: 'Recovered test runtime',
       capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
       createSession: vi.fn().mockResolvedValue({

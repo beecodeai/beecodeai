@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
-const { mockPi, mockKimi, mockOpenCode, mockMimo, mockQwen, mockCodeBuddy } = vi.hoisted(() => ({
-  mockPi: vi.fn(),
-  mockKimi: vi.fn(),
-  mockOpenCode: vi.fn(),
-  mockMimo: vi.fn(),
-  mockQwen: vi.fn(),
-  mockCodeBuddy: vi.fn(),
-}))
+const { mockPi, mockKimi, mockOpenCode, mockMimo, mockQwen, mockCodeBuddy, mockClaude } =
+  vi.hoisted(() => ({
+    mockPi: vi.fn(),
+    mockKimi: vi.fn(),
+    mockOpenCode: vi.fn(),
+    mockMimo: vi.fn(),
+    mockQwen: vi.fn(),
+    mockCodeBuddy: vi.fn(),
+    mockClaude: vi.fn(),
+  }))
 
 vi.mock('../../../src/runtime/pi/worker-adapter.js', () => ({
   createPiWorkerSession: (...args: unknown[]) => mockPi(...args),
@@ -27,6 +29,9 @@ vi.mock('../../../src/runtime/qwencode/worker-adapter.js', () => ({
 }))
 vi.mock('../../../src/runtime/codebuddy/worker-adapter.js', () => ({
   createCodeBuddyWorkerSession: (...args: unknown[]) => mockCodeBuddy(...args),
+}))
+vi.mock('../../../src/runtime/claude/worker-adapter.js', () => ({
+  createClaudeWorkerSession: (...args: unknown[]) => mockClaude(...args),
 }))
 
 import { loadWorkerSession } from '../../../src/runtime/worker/worker-entry-adapter'
@@ -91,6 +96,21 @@ describe('loadWorkerSession', () => {
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()
     expect(mockQwen).not.toHaveBeenCalled()
+    expect(mockPi).not.toHaveBeenCalled()
+    expect(mockKimi).not.toHaveBeenCalled()
+  })
+
+  it('routes Claude exclusively to its Worker adapter', async () => {
+    const claudeConfig = { ...config, runtimeType: 'claude' } as WorkerStartConfig
+    const session = { runtimeSessionId: 'claude-native-id' }
+    mockClaude.mockResolvedValue(session)
+
+    await expect(loadWorkerSession(claudeConfig)).resolves.toBe(session)
+    expect(mockClaude).toHaveBeenCalledWith(claudeConfig)
+    expect(mockOpenCode).not.toHaveBeenCalled()
+    expect(mockMimo).not.toHaveBeenCalled()
+    expect(mockQwen).not.toHaveBeenCalled()
+    expect(mockCodeBuddy).not.toHaveBeenCalled()
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
   })

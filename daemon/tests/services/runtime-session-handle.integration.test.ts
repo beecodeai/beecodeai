@@ -119,10 +119,8 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     })
   })
 
-  it.each([
-    'claude',
-    'codex',
-  ])('%s keeps control on the Handle while local output remains in the Runtime session', async (runtimeType) => {
+  it('codex keeps control on the Handle while local output remains in the Runtime session', async () => {
+    const runtimeType = 'codex'
     let releaseOutput!: () => void
     const outputReady = new Promise<void>((resolve) => {
       releaseOutput = resolve
@@ -200,10 +198,13 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     expect(scope.close).toHaveBeenCalledOnce()
   })
 
-  it('routes Pi through the managed Worker handle without daemon-side prompt writes', async () => {
+  it.each([
+    'pi',
+    'claude',
+  ])('routes %s through the managed Worker handle without daemon-side prompt writes', async (runtimeType) => {
     const prompt = vi.fn().mockResolvedValue({ disposition: 'started-turn' })
     const workerHandle = {
-      runtimeSessionId: 'pi-worker-native',
+      runtimeSessionId: `${runtimeType}-worker-native`,
       prompt,
       interrupt: vi.fn(),
       close: vi.fn(),
@@ -212,7 +213,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     const activate = vi.fn()
     const abort = vi.fn()
     const scope = {
-      sessionId: 's-pi',
+      sessionId: `s-${runtimeType}`,
       attachPid: vi.fn(),
       kill: vi.fn(),
       close: vi.fn(),
@@ -221,7 +222,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     mocks.createScope.mockResolvedValue(scope)
     mocks.createRuntimeWorkerSession.mockResolvedValue({
       handle: workerHandle,
-      messageStorePath: '/sessions/s-pi.sqlite',
+      messageStorePath: `/sessions/s-${runtimeType}.sqlite`,
       activate,
       abort,
     })
@@ -229,11 +230,11 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
 
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const turnQueue = new TurnQueue<QueuedTaskEvent>()
-    registry.registerPlaceholder('s-pi')
-    registry.attachTurnQueue('s-pi', [])
+    registry.registerPlaceholder(`s-${runtimeType}`)
+    registry.attachTurnQueue(`s-${runtimeType}`, [])
     await createRuntimeSession({
       registry,
-      sessionId: 's-pi',
+      sessionId: `s-${runtimeType}`,
       agentId: 'a1',
       taskId: 't1',
       workdir: '/workdir',
@@ -241,7 +242,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
       providerEnv: { OPENAI_API_KEY: 'key', OPENAI_MODEL: 'model', OPENAI_BASE_URL: 'url' },
       firstPromptContext: { task: { id: 't1', title: 'T' } },
       turnQueue,
-      runtimeType: 'pi',
+      runtimeType,
       isResume: false,
       runtimeSessionId: undefined,
       db: {} as never,
@@ -251,14 +252,14 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     expect(commit).toHaveBeenCalledOnce()
     expect(mocks.createSession).not.toHaveBeenCalled()
     expect(mocks.createRuntimeWorkerSession).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionId: 's-pi', scope, registry }),
+      expect.objectContaining({ sessionId: `s-${runtimeType}`, runtimeType, scope, registry }),
     )
     expect(mocks.storeAppend).not.toHaveBeenCalled()
-    expect(registry.get('s-pi')?.messageWriter).toBeUndefined()
+    expect(registry.get(`s-${runtimeType}`)?.messageWriter).toBeUndefined()
     expect(mocks.updateRuntimeSessionId).toHaveBeenCalledWith(
       expect.anything(),
-      's-pi',
-      'pi-worker-native',
+      `s-${runtimeType}`,
+      `${runtimeType}-worker-native`,
     )
     expect(activate).toHaveBeenCalledOnce()
     expect(abort).not.toHaveBeenCalled()
