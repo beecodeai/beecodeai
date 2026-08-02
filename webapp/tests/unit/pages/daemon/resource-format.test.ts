@@ -13,6 +13,7 @@ import {
   formatBps,
   formatBytes,
   formatCores,
+  formatTemperature,
   sortSessions,
 } from '@/pages/daemon/resource-format'
 
@@ -49,6 +50,7 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
       available_bytes: 80,
       used_percent: 20,
     },
+    thermal: { sensors: [] },
     active_session_count: 0,
     sessions: [],
     ...over,
@@ -125,6 +127,169 @@ describe('deriveHealth', () => {
     expect(h.level).toBe('ok')
     expect(h.text).toContain('3')
   })
+
+  it('CPU 温度高温会使健康横幅变为 critical', () => {
+    const h = deriveHealth(
+      makeResource({
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 90000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'critical',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+      }),
+    )
+    expect(h).toEqual({ level: 'critical', text: 'CPU 温度过高（90.0°C）' })
+  })
+
+  it('CPU 温度预警会使健康横幅变为 busy', () => {
+    const h = deriveHealth(
+      makeResource({
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 80000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'warning',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+      }),
+    )
+
+    expect(h).toEqual({ level: 'busy', text: 'CPU 温度偏高（80.0°C）' })
+  })
+
+  it('CPU 温度预警不会掩盖被熔断会话的 critical 状态', () => {
+    const h = deriveHealth(
+      makeResource({
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 85000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'warning',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+        sessions: [makeSession({ breaker: { state: 'interrupted', dimension: 'cpu', since: 1 } })],
+      }),
+    )
+
+    expect(h).toEqual({ level: 'critical', text: '1 个会话正被系统压制' })
+  })
+
+  it('未启用 cgroup 隔离时 CPU 高温仍会显示 critical', () => {
+    const h = deriveHealth(
+      makeResource({
+        isolation: 'noop',
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 90000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'critical',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+      }),
+    )
+
+    expect(h).toEqual({ level: 'critical', text: 'CPU 温度过高（90.0°C）' })
+  })
+
+  it('磁盘空间预警不会掩盖 CPU 高温的 critical 状态', () => {
+    const h = deriveHealth(
+      makeResource({
+        disk: {
+          status: 'warning',
+          path: '/data/tasks',
+          total_bytes: 100,
+          available_bytes: 15,
+          used_bytes: 85,
+          warning_percent: 80,
+          block_percent: 95,
+          used_percent: 85,
+        },
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 90000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'critical',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+      }),
+    )
+
+    expect(h).toEqual({ level: 'critical', text: 'CPU 温度过高（90.0°C）' })
+  })
+
+  it('磁盘空间预警不会掩盖被熔断会话的 critical 状态', () => {
+    const h = deriveHealth(
+      makeResource({
+        disk: {
+          status: 'warning',
+          path: '/data/tasks',
+          total_bytes: 100,
+          available_bytes: 15,
+          used_bytes: 85,
+          warning_percent: 80,
+          block_percent: 95,
+          used_percent: 85,
+        },
+        sessions: [
+          makeSession({ breaker: { state: 'interrupted', dimension: 'memory', since: 1 } }),
+        ],
+      }),
+    )
+
+    expect(h).toEqual({ level: 'critical', text: '1 个会话正被系统压制' })
+  })
 })
 
 describe('sortSessions', () => {
@@ -163,6 +328,11 @@ describe('formatters', () => {
 
   it('formatCores', () => {
     expect(formatCores(5.6)).toBe('5.6')
+  })
+
+  it('formats millidegree readings as Celsius with one decimal place', () => {
+    expect(formatTemperature(41125)).toBe('41.1°C')
+    expect(formatTemperature(null)).toBe('不可读取')
   })
 
   it('formatBps', () => {

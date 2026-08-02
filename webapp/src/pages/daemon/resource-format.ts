@@ -69,6 +69,12 @@ export function psiLabel(level: PsiLevel): string {
   return '正常'
 }
 
+/** 内核 hwmon 统一以毫摄氏度返回。 */
+export function formatTemperature(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '不可读取'
+  return `${(value / 1000).toFixed(1)}°C`
+}
+
 // ── 健康分档 ─────────────────────────────────────────────────────────
 
 export type HealthLevel = 'ok' | 'busy' | 'critical' | 'degraded'
@@ -95,13 +101,6 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   if (r.disk.status === 'critical') {
     return { level: 'critical', text: `磁盘空间不足（已使用 ${r.disk.used_percent}%）` }
   }
-  if (r.disk.status === 'warning') {
-    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
-  }
-  if (r.isolation === 'noop') {
-    return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离' }
-  }
-
   const interrupted = r.sessions.filter((s) => s.breaker.state === 'interrupted').length
   const memCritical = r.guard.psi.memory === 'critical'
   const ioCritical = r.guard.psi.io === 'critical'
@@ -114,9 +113,27 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     return { level: 'critical', text: parts.join(' · ') }
   }
 
+  const cpu = r.thermal.sensors.find((sensor) => sensor.category === 'cpu')
+  if (cpu?.status === 'critical') {
+    return {
+      level: 'critical',
+      text: `CPU 温度过高（${formatTemperature(cpu.input_millicelsius)}）`,
+    }
+  }
+  if (r.disk.status === 'warning') {
+    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
+  }
+  if (cpu?.status === 'warning') {
+    return { level: 'busy', text: `CPU 温度偏高（${formatTemperature(cpu.input_millicelsius)}）` }
+  }
+
   const psiWarn = r.guard.psi.memory === 'warning' || r.guard.psi.io === 'warning'
   if (psiWarn || r.sessions.some(nearCpuLimit)) {
     return { level: 'busy', text: '资源紧张' }
+  }
+
+  if (r.isolation === 'noop') {
+    return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离' }
   }
 
   return { level: 'ok', text: `运行正常 · 隔离生效 · ${r.active_session_count} 个会话` }

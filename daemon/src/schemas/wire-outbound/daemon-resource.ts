@@ -89,6 +89,34 @@ const HeavyWorkloadSchema = z.object({
   }),
 })
 
+const ThermalSensorSchema = z.object({
+  id: z.string(),
+  category: z.enum([
+    'cpu',
+    'gpu-edge',
+    'gpu-hotspot',
+    'nvme',
+    'memory',
+    'ethernet',
+    'wifi',
+    'board',
+    'peripheral',
+  ]),
+  source: z.enum(['hwmon', 'thermal-zone']),
+  driver: z.string(),
+  label: z.string(),
+  input_millicelsius: z.number().int().nullable(),
+  warning_millicelsius: z.number().int().positive(),
+  critical_millicelsius: z.number().int().positive(),
+  status: z.enum(['normal', 'warning', 'critical', 'unknown']),
+  hardware: z.object({
+    max_millicelsius: z.number().int().nullable(),
+    critical_millicelsius: z.number().int().nullable(),
+    alarm: z.boolean().nullable(),
+  }),
+  error: z.string().nullable(),
+})
+
 export const DaemonResourceSchema = z.object({
   isolation: z.enum(['cgroup', 'noop']),
   fallback_reason: z.string().nullable(),
@@ -104,6 +132,9 @@ export const DaemonResourceSchema = z.object({
     }),
   }),
   disk: DiskCapacitySchema,
+  thermal: z.object({
+    sensors: z.array(ThermalSensorSchema),
+  }),
   active_session_count: z.number(),
   sessions: z.array(SessionResourceSchema),
   heavy_workloads: z.array(HeavyWorkloadSchema),

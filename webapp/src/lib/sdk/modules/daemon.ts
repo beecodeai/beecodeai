@@ -42,6 +42,35 @@ export type IsolationStatus = 'cgroup' | 'noop'
 /** 会话熔断状态：normal=正常，interrupted=正被系统压制（interrupt/grace 中） */
 export type BreakerState = 'normal' | 'interrupted'
 
+export type ThermalCategory =
+  | 'cpu'
+  | 'gpu-edge'
+  | 'gpu-hotspot'
+  | 'nvme'
+  | 'memory'
+  | 'ethernet'
+  | 'wifi'
+  | 'board'
+  | 'peripheral'
+
+export interface ThermalSensor {
+  id: string
+  category: ThermalCategory
+  source: 'hwmon' | 'thermal-zone'
+  driver: string
+  label: string
+  input_millicelsius: number | null
+  warning_millicelsius: number
+  critical_millicelsius: number
+  status: 'normal' | 'warning' | 'critical' | 'unknown'
+  hardware: {
+    max_millicelsius: number | null
+    critical_millicelsius: number | null
+    alarm: boolean | null
+  }
+  error: string | null
+}
+
 export interface DaemonResourceSession {
   session_id: string
   task_id: string
@@ -141,6 +170,9 @@ export interface DaemonResource {
     }
   }
   disk: DiskCapacity
+  thermal: {
+    sensors: ThermalSensor[]
+  }
   active_session_count: number
   sessions: DaemonResourceSession[]
   /** Heavy workload 资源状态 */
