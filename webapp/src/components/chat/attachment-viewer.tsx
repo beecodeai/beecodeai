@@ -27,6 +27,8 @@ const MAX_PREVIEW_SIZE = 100 * 1024
 const FETCH_TIMEOUT_MS = 5_000
 
 interface AttachmentViewerProps {
+  /** 原始 attachment:// 引用，用于复制 Markdown 引用 */
+  attachmentSrc: string
   /** 文件完整 HTTP URL（已解析 attachment:// → http://） */
   url: string
   /** 展示用文件名（来自链接文本，可能不含正确扩展名） */
@@ -123,13 +125,20 @@ function openNestedAttachment(attachment: MarkdownAttachmentInfo) {
   openAttachment(attachment.url)
 }
 
-export function AttachmentViewer({ url, filename, typeFilename, onClose }: AttachmentViewerProps) {
+export function AttachmentViewer({
+  attachmentSrc,
+  url,
+  filename,
+  typeFilename,
+  onClose,
+}: AttachmentViewerProps) {
   const [loading, setLoading] = useState(true)
   const [content, setContent] = useState<string | null>(null)
   const [fileSize, setFileSize] = useState(0)
   const [viewRaw, setViewRaw] = useState(false)
   const hasPushedState = useRef(false)
-  const { copy, copied } = useClipboard()
+  const { copy: copyLink, copied: copiedLink } = useClipboard()
+  const { copy: copyReference, copied: copiedReference } = useClipboard()
 
   const previewType: PreviewType = getPreviewType(typeFilename ?? filename)
 
@@ -384,18 +393,34 @@ export function AttachmentViewer({ url, filename, typeFilename, onClose }: Attac
                   <span>下载文件</span>
                 </button>
 
-                {/* 复制 Markdown 链接 */}
+                {/* 复制 HTTP 链接 */}
                 <button
                   type="button"
-                  onClick={() => copy(`[${escapeMarkdownLinkText(filename)}](${url})`)}
+                  onClick={() => copyLink(url)}
                   className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
                 >
-                  {copied ? (
+                  {copiedLink ? (
                     <Check size={16} className="text-slate-400 shrink-0" />
                   ) : (
                     <Copy size={16} className="text-slate-400 shrink-0" />
                   )}
-                  <span>{copied ? '已复制' : '复制链接'}</span>
+                  <span>{copiedLink ? '已复制' : '复制链接'}</span>
+                </button>
+
+                {/* 复制 attachment Markdown 引用 */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyReference(`[${escapeMarkdownLinkText(filename)}](${attachmentSrc})`)
+                  }
+                  className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-md text-sm text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all"
+                >
+                  {copiedReference ? (
+                    <Check size={16} className="text-slate-400 shrink-0" />
+                  ) : (
+                    <Copy size={16} className="text-slate-400 shrink-0" />
+                  )}
+                  <span>{copiedReference ? '已复制' : '复制引用'}</span>
                 </button>
               </PopoverPrimitive.Content>
             </PopoverPrimitive.Root>

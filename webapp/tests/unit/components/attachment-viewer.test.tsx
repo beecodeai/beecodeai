@@ -92,10 +92,29 @@ describe('MarkdownContent', () => {
     expect(href).toContain('?name=')
     expect(href).toContain('.txt')
   })
+
+  it('文本附件预览保留原始 attachment 引用', () => {
+    const onTextAttachmentClick = vi.fn()
+    render(
+      <MarkdownContent
+        content="[笔记.txt](attachment://20260715/uuid.txt)"
+        onTextAttachmentClick={onTextAttachmentClick}
+      />,
+    )
+
+    fireEvent.click(screen.getByText('笔记.txt'))
+    expect(onTextAttachmentClick).toHaveBeenCalledWith({
+      url: 'http://localhost:9628/uploads/20260715/uuid.txt?name=%E7%AC%94%E8%AE%B0.txt',
+      filename: '笔记.txt',
+      typeFilename: 'uuid.txt',
+      attachmentSrc: 'attachment://20260715/uuid.txt',
+    })
+  })
 })
 
 describe('AttachmentViewer menu buttons', () => {
   const testUrl = 'http://localhost:9628/uploads/20260715/uuid.txt?name=test.txt'
+  const testAttachmentSrc = 'attachment://20260715/uuid.txt'
 
   beforeEach(() => {
     mockOpenAttachment.mockClear()
@@ -111,8 +130,19 @@ describe('AttachmentViewer menu buttons', () => {
     })
   })
 
-  async function renderAndLoad({ url = testUrl, filename = 'test.txt' } = {}) {
-    render(<AttachmentViewer url={url} filename={filename} onClose={vi.fn()} />)
+  async function renderAndLoad({
+    url = testUrl,
+    filename = 'test.txt',
+    attachmentSrc = testAttachmentSrc,
+  } = {}) {
+    render(
+      <AttachmentViewer
+        url={url}
+        filename={filename}
+        attachmentSrc={attachmentSrc}
+        onClose={vi.fn()}
+      />,
+    )
     await waitFor(() => {
       expect(screen.queryByText('加载中...')).not.toBeInTheDocument()
     })
@@ -135,16 +165,18 @@ describe('AttachmentViewer menu buttons', () => {
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(`${testUrl}&download=1`)
   })
 
-  it('复制链接 → 剪贴板写入 Markdown 链接', async () => {
+  it('复制链接 → 剪贴板写入完整 HTTP URL', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('复制链接'))
-    expect(mockCopy).toHaveBeenCalledWith(`[test.txt](${testUrl})`)
+    expect(mockCopy).toHaveBeenCalledWith(testUrl)
   })
 
-  it('复制链接 → 转义 Markdown 链接文本中的方括号', async () => {
+  it('复制引用 → 剪贴板写入 attachment Markdown 链接', async () => {
     await renderAndLoad({ filename: 'release [candidate].txt' })
-    fireEvent.click(screen.getByText('复制链接'))
-    expect(mockCopy).toHaveBeenCalledWith(`[release \\[candidate\\].txt](${testUrl})`)
+    fireEvent.click(screen.getByText('复制引用'))
+    expect(mockCopy).toHaveBeenCalledWith(
+      '[release \\[candidate\\].txt](attachment://20260715/uuid.txt)',
+    )
   })
 
   it('Markdown 附件渲染 Mermaid SVG', async () => {
@@ -159,6 +191,7 @@ describe('AttachmentViewer menu buttons', () => {
       <AttachmentViewer
         url="http://localhost:9628/uploads/diagram.md"
         filename="diagram.md"
+        attachmentSrc="attachment://20260715/diagram.md"
         onClose={vi.fn()}
       />,
     )

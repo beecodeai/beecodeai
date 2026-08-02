@@ -59,6 +59,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           url={attachmentView.url}
           filename={attachmentView.filename}
           typeFilename={attachmentView.typeFilename}
+          attachmentSrc={attachmentView.attachmentSrc}
           onClose={handleCloseAttachmentView}
         />
       )}
