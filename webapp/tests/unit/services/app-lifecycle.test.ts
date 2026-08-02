@@ -2,7 +2,7 @@
  * App 生命周期监听单元测试
  *
  * 测试意图：验证 app-lifecycle 在不同环境下的行为：
- * - Capacitor 环境：监听 AppState 变化 + online 事件
+ * - Capacitor 环境：监听 Activity resume + online 事件
  * - 纯 Web 环境：监听 visibilitychange 和 online 事件
  * - 网络恢复时触发 onNetworkRecovery 回调
  */
@@ -59,16 +59,30 @@ describe('AppLifecycle — Capacitor 环境', () => {
     vi.restoreAllMocks()
   })
 
-  it('注册 appStateChange 监听器', async () => {
+  it('注册 resume 监听器', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
 
     await initAppLifecycle(callbacks)
 
-    expect(mockAppAddListener).toHaveBeenCalledWith('appStateChange', expect.any(Function))
+    expect(mockAppAddListener).toHaveBeenCalledWith('resume', expect.any(Function))
   })
 
-  it('appStateChange 注册同步失败后下一次初始化会重试', async () => {
+  it('Activity 仅经历 pause/resume 时也触发 onForeground', async () => {
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    expect(mockAppAddListener).toHaveBeenCalledWith('resume', expect.any(Function))
+    const resumeHandler = mockAppAddListener.mock.calls.find((call) => call[0] === 'resume')?.[1]
+
+    resumeHandler?.()
+
+    expect(callbacks.onForeground).toHaveBeenCalledTimes(1)
+  })
+
+  it('resume 注册同步失败后下一次初始化会重试', async () => {
     mockAppAddListener
       .mockImplementationOnce(() => {
         throw new Error('plugin unavailable')
@@ -92,66 +106,47 @@ describe('AppLifecycle — Capacitor 环境', () => {
     expect(addEventListenerSpy).toHaveBeenCalledWith('online', expect.any(Function))
   })
 
-  it('从后台恢复时触发 onForeground 回调', async () => {
+  it('resume 时触发 onForeground 回调', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
 
     await initAppLifecycle(callbacks)
 
-    // 获取 appStateChange 回调
-    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
-
-    // 模拟前台→后台→前台
-    appStateChangeHandler({ isActive: false })
-    appStateChangeHandler({ isActive: true })
+    const resumeHandler = mockAppAddListener.mock.calls[0][1]
+    resumeHandler()
 
     expect(callbacks.onForeground).toHaveBeenCalled()
   })
 
-  it('前台→前台不触发 onForeground 回调', async () => {
+  it('注册监听器本身不触发 onForeground 回调', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
 
     await initAppLifecycle(callbacks)
-
-    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
-
-    // 初始状态是前台（true），再次前台不应触发
-    appStateChangeHandler({ isActive: true })
 
     expect(callbacks.onForeground).not.toHaveBeenCalled()
   })
 
-  it('前台→后台不触发 onForeground 回调', async () => {
+  it('不依赖 appStateChange 监听器', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
 
     await initAppLifecycle(callbacks)
 
-    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
-
-    // 前台→后台
-    appStateChangeHandler({ isActive: false })
-
-    expect(callbacks.onForeground).not.toHaveBeenCalled()
+    expect(mockAppAddListener).not.toHaveBeenCalledWith('appStateChange', expect.any(Function))
   })
 
-  it('多次前后台切换正确触发回调', async () => {
+  it('多次 resume 正确触发回调', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
 
     await initAppLifecycle(callbacks)
 
-    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
-
-    // 前台→后台→前台
-    appStateChangeHandler({ isActive: false })
-    appStateChangeHandler({ isActive: true })
+    const resumeHandler = mockAppAddListener.mock.calls[0][1]
+    resumeHandler()
     expect(callbacks.onForeground).toHaveBeenCalledTimes(1)
 
-    // 再次后台→前台
-    appStateChangeHandler({ isActive: false })
-    appStateChangeHandler({ isActive: true })
+    resumeHandler()
     expect(callbacks.onForeground).toHaveBeenCalledTimes(2)
   })
 
@@ -166,15 +161,9 @@ describe('AppLifecycle — Capacitor 环境', () => {
 
     await initAppLifecycle(callbacks)
 
-    const appStateChangeHandler = mockAppAddListener.mock.calls[0][1]
-
-    // 第一次抛错
-    appStateChangeHandler({ isActive: false })
-    appStateChangeHandler({ isActive: true })
-
-    // 第二次仍能触发
-    appStateChangeHandler({ isActive: false })
-    appStateChangeHandler({ isActive: true })
+    const resumeHandler = mockAppAddListener.mock.calls[0][1]
+    resumeHandler()
+    resumeHandler()
 
     expect(callbacks.onForeground).toHaveBeenCalledTimes(2)
   })
