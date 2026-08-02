@@ -30,6 +30,7 @@ export interface MentionInfo {
 }
 
 export interface MarkdownAttachmentInfo {
+  attachmentSrc: string
   url: string
   filename: string
   typeFilename: string
@@ -141,7 +142,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
           if (isTextPreviewable(typeFilename) && onTextAttachmentClick) {
-            onTextAttachmentClick({ url, filename, typeFilename })
+            onTextAttachmentClick({ attachmentSrc: href, url, filename, typeFilename })
             return
           }
           onAttachmentClick?.(url)
