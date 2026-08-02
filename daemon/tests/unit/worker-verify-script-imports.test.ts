@@ -53,6 +53,13 @@ describe('Pi Worker verification scripts', () => {
     expect(source).toContain('await waitFor(() => !existsSync(cgroupPath)')
   })
 
+  it('aborts a started Worker when verifier assertions release its registry entry', () => {
+    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+
+    expect(source).toContain('if (workerStarted && worker && !workerClosed)')
+    expect(source).toContain('await worker.abort()')
+  })
+
   it('covers MiMo mid-turn input, subsequent turns, raw durability, and projector status', () => {
     const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
 

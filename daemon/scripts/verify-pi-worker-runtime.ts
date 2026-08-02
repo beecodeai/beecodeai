@@ -158,7 +158,9 @@ const cgroupPath = join(cgroupRoot, 'sessions', safeSessionId(sessionId))
 let messageStorePath: string | undefined
 let preStartTree: Array<{ pid: number; cgroup: string; command: string }> = []
 let workerPromise: Promise<Awaited<ReturnType<typeof createRuntimeWorkerSession>>> | undefined
+let worker: Awaited<ReturnType<typeof createRuntimeWorkerSession>> | undefined
 let workerStarted = false
+let workerClosed = false
 try {
   workerPromise = createRuntimeWorkerSession({
     registry,
@@ -195,7 +197,7 @@ try {
     }
     releaseReadyGate()
   }
-  const worker = await workerPromise
+  worker = await workerPromise
   workerStarted = true
   messageStorePath = worker.messageStorePath
   registry.openWorkerSession({
@@ -340,6 +342,7 @@ try {
       await worker.handle.interrupt()
     }
     await registry.close(sessionId)
+    workerClosed = true
 
     await waitFor(() => !existsSync(cgroupPath), 10_000, 'session cgroup cleanup')
     await waitFor(
@@ -428,8 +431,18 @@ try {
   if (registry.get(sessionId)) {
     try {
       await registry.close(sessionId)
+      workerClosed = true
     } catch (error) {
       console.error('Verifier cleanup failed:', error)
+      process.exitCode = 1
+    }
+  }
+  if (workerStarted && worker && !workerClosed) {
+    try {
+      await worker.abort()
+      workerClosed = true
+    } catch (error) {
+      console.error('Verifier Worker abort failed:', error)
       process.exitCode = 1
     }
   }
