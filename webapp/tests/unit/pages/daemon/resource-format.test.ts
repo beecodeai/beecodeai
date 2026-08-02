@@ -178,6 +178,33 @@ describe('deriveHealth', () => {
 
     expect(h).toEqual({ level: 'busy', text: 'CPU 温度偏高（80.0°C）' })
   })
+
+  it('CPU 温度预警不会掩盖被熔断会话的 critical 状态', () => {
+    const h = deriveHealth(
+      makeResource({
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 85000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'warning',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+        sessions: [makeSession({ breaker: { state: 'interrupted', dimension: 'cpu', since: 1 } })],
+      }),
+    )
+
+    expect(h).toEqual({ level: 'critical', text: '1 个会话正被系统压制' })
+  })
 })
 
 describe('sortSessions', () => {
