@@ -205,6 +205,91 @@ describe('deriveHealth', () => {
 
     expect(h).toEqual({ level: 'critical', text: '1 个会话正被系统压制' })
   })
+
+  it('未启用 cgroup 隔离时 CPU 高温仍会显示 critical', () => {
+    const h = deriveHealth(
+      makeResource({
+        isolation: 'noop',
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 90000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'critical',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+      }),
+    )
+
+    expect(h).toEqual({ level: 'critical', text: 'CPU 温度过高（90.0°C）' })
+  })
+
+  it('磁盘空间预警不会掩盖 CPU 高温的 critical 状态', () => {
+    const h = deriveHealth(
+      makeResource({
+        disk: {
+          status: 'warning',
+          path: '/data/tasks',
+          total_bytes: 100,
+          available_bytes: 15,
+          used_bytes: 85,
+          warning_percent: 80,
+          block_percent: 95,
+          used_percent: 85,
+        },
+        thermal: {
+          sensors: [
+            {
+              id: 'cpu.package',
+              category: 'cpu',
+              source: 'hwmon',
+              driver: 'k10temp',
+              label: 'Tctl',
+              input_millicelsius: 90000,
+              warning_millicelsius: 80000,
+              critical_millicelsius: 90000,
+              status: 'critical',
+              hardware: { max_millicelsius: null, critical_millicelsius: null, alarm: null },
+              error: null,
+            },
+          ],
+        },
+      }),
+    )
+
+    expect(h).toEqual({ level: 'critical', text: 'CPU 温度过高（90.0°C）' })
+  })
+
+  it('磁盘空间预警不会掩盖被熔断会话的 critical 状态', () => {
+    const h = deriveHealth(
+      makeResource({
+        disk: {
+          status: 'warning',
+          path: '/data/tasks',
+          total_bytes: 100,
+          available_bytes: 15,
+          used_bytes: 85,
+          warning_percent: 80,
+          block_percent: 95,
+          used_percent: 85,
+        },
+        sessions: [
+          makeSession({ breaker: { state: 'interrupted', dimension: 'memory', since: 1 } }),
+        ],
+      }),
+    )
+
+    expect(h).toEqual({ level: 'critical', text: '1 个会话正被系统压制' })
+  })
 })
 
 describe('sortSessions', () => {

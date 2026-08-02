@@ -101,13 +101,6 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   if (r.disk.status === 'critical') {
     return { level: 'critical', text: `磁盘空间不足（已使用 ${r.disk.used_percent}%）` }
   }
-  if (r.disk.status === 'warning') {
-    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
-  }
-  if (r.isolation === 'noop') {
-    return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离' }
-  }
-
   const interrupted = r.sessions.filter((s) => s.breaker.state === 'interrupted').length
   const memCritical = r.guard.psi.memory === 'critical'
   const ioCritical = r.guard.psi.io === 'critical'
@@ -127,6 +120,9 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
       text: `CPU 温度过高（${formatTemperature(cpu.input_millicelsius)}）`,
     }
   }
+  if (r.disk.status === 'warning') {
+    return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
+  }
   if (cpu?.status === 'warning') {
     return { level: 'busy', text: `CPU 温度偏高（${formatTemperature(cpu.input_millicelsius)}）` }
   }
@@ -134,6 +130,10 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   const psiWarn = r.guard.psi.memory === 'warning' || r.guard.psi.io === 'warning'
   if (psiWarn || r.sessions.some(nearCpuLimit)) {
     return { level: 'busy', text: '资源紧张' }
+  }
+
+  if (r.isolation === 'noop') {
+    return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离' }
   }
 
   return { level: 'ok', text: `运行正常 · 隔离生效 · ${r.active_session_count} 个会话` }
