@@ -15,11 +15,37 @@ interface CcusageRunnerOptions {
   cliPath?: string
   execute?: ExecuteCommand
   timeoutMs?: number
+  spawnCommand?: SpawnCommand
 }
+
+interface SpawnedCommand {
+  stdout: NodeJS.ReadableStream
+  stderr: NodeJS.ReadableStream
+  kill(signal?: NodeJS.Signals): boolean
+  on(event: 'error', listener: (error: Error) => void): unknown
+  on(
+    event: 'close',
+    listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+  ): unknown
+}
+
+type SpawnCommand = (
+  command: string,
+  args: string[],
+  options: { shell: false; stdio: ['ignore', 'pipe', 'pipe'] },
+) => SpawnedCommand
 
 export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCommandRunner {
   const cliPath = options.cliPath ?? resolveCcusageCliPath()
-  const execute = options.execute ?? executeCommand
+  const execute =
+    options.execute ??
+    ((command, args, commandTimeoutMs) =>
+      executeCommand(
+        command,
+        args,
+        commandTimeoutMs,
+        options.spawnCommand ?? (spawn as SpawnCommand),
+      ))
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
   return async (source, report, range) => {
@@ -50,9 +76,14 @@ export function resolveCcusageCliPath(): string {
   return join(dirname(require.resolve('ccusage/package.json')), 'src', 'cli.js')
 }
 
-function executeCommand(command: string, args: string[], timeoutMs: number): Promise<string> {
+function executeCommand(
+  command: string,
+  args: string[],
+  timeoutMs: number,
+  spawnCommand: SpawnCommand,
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const child = spawnCommand(command, args, {
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
     })

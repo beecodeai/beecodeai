@@ -89,4 +89,28 @@ describe('usage/generate handler', () => {
     ])
     expect(generateReport).toHaveBeenCalledTimes(1)
   })
+
+  it('rejects a different date range while generation is in progress', async () => {
+    let resolveReport!: (value: typeof emptyReport) => void
+    const pending = new Promise<typeof emptyReport>((resolve) => {
+      resolveReport = resolve
+    })
+    const generateReport = vi.fn(() => pending)
+    const handler = createUsageGenerateHandler({
+      getDatabase: () => ({}) as never,
+      listSessions: () => [] as never,
+      listTasks: () => [] as never,
+      listAgents: () => [] as never,
+      generateReport: generateReport as never,
+      runCommand: vi.fn() as never,
+    })
+
+    const first = handler(ctx, { days: 7 })
+    await expect(handler(ctx, { days: 14 })).rejects.toMatchObject({
+      code: 'UsageGenerationInProgress',
+    })
+    resolveReport(emptyReport)
+    await expect(first).resolves.toEqual(emptyReport)
+    expect(generateReport).toHaveBeenCalledTimes(1)
+  })
 })

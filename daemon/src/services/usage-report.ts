@@ -1,136 +1,24 @@
-import { z } from 'zod'
 import type { AgentRow } from '../db/agents'
 import type { SessionRow } from '../db/sessions'
 import type { TaskRow } from '../db/tasks'
+import {
+  ClaudeDailySchema,
+  CodexDailySchema,
+  SessionReportSchema,
+  type TokenFieldsInput,
+} from './usage-report-schemas'
+import type {
+  GenerateUsageDependencies,
+  GenerateUsageParams,
+  TokenUsage,
+  UsageModelRow,
+  UsageReport,
+  UsageSource,
+  UsageSourceReport,
+  UsageTaskRow,
+} from './usage-report-types'
 
-export type UsageSource = 'claude' | 'codex'
-export type UsageReportKind = 'daily' | 'session'
-
-export type UsageCommandRunner = (
-  source: UsageSource,
-  report: UsageReportKind,
-  range: { since: string; until: string; timezone: string },
-) => Promise<unknown>
-
-export interface TokenUsage {
-  input_tokens: number
-  output_tokens: number
-  cache_read_tokens: number
-  cache_creation_tokens: number
-  total_tokens: number
-  cache_hit_rate: number | null
-}
-
-export interface UsageDailyRow extends TokenUsage {
-  date: string
-}
-
-export interface UsageModelRow extends TokenUsage {
-  model: string
-}
-
-export type UsageSourceReport =
-  | {
-      source: UsageSource
-      status: 'ok'
-      totals: TokenUsage
-      daily: UsageDailyRow[]
-      models: UsageModelRow[]
-    }
-  | { source: UsageSource; status: 'error'; error: string }
-
-export interface UsageTaskRow extends TokenUsage {
-  task_id: string
-  task_title: string
-  agent_id: string
-  agent_display_name: string
-  runtime_type: string
-  session_count: number
-}
-
-export interface UsageReport {
-  generated_at: number
-  duration_ms: number
-  since: string
-  until: string
-  timezone: string
-  ccusage_version: string
-  sources: UsageSourceReport[]
-  task_usage: UsageTaskRow[]
-  attribution: {
-    matched_sessions: number
-    total_sessions: number
-    matched_tokens: number
-    total_session_tokens: number
-    session_token_coverage: number | null
-  }
-}
-
-export interface GenerateUsageParams {
-  days: 7 | 14 | 30
-  timezone: string
-  now?: Date
-}
-
-export interface GenerateUsageDependencies {
-  runCommand: UsageCommandRunner
-  sessions: SessionRow[]
-  tasks: TaskRow[]
-  agents: AgentRow[]
-  ccusageVersion?: string
-}
-
-const TokenFieldsSchema = z.object({
-  inputTokens: z.number().nonnegative(),
-  outputTokens: z.number().nonnegative(),
-  cacheReadTokens: z.number().nonnegative(),
-  cacheCreationTokens: z.number().nonnegative(),
-  totalTokens: z.number().nonnegative(),
-})
-
-const ClaudeModelSchema = z.object({
-  modelName: z.string().min(1),
-  inputTokens: z.number().nonnegative(),
-  outputTokens: z.number().nonnegative(),
-  cacheReadTokens: z.number().nonnegative(),
-  cacheCreationTokens: z.number().nonnegative(),
-})
-
-const ClaudeDailySchema = z.object({
-  daily: z.array(
-    TokenFieldsSchema.extend({
-      date: z.string().min(1),
-      modelBreakdowns: z.array(ClaudeModelSchema).default([]),
-    }),
-  ),
-  totals: TokenFieldsSchema.nullable(),
-})
-
-const CodexModelSchema = TokenFieldsSchema.extend({
-  reasoningOutputTokens: z.number().nonnegative().optional(),
-  isFallback: z.boolean().optional(),
-})
-
-const CodexDailySchema = z.object({
-  daily: z.array(
-    TokenFieldsSchema.extend({
-      date: z.string().min(1),
-      models: z.record(z.string(), CodexModelSchema).default({}),
-    }),
-  ),
-  totals: TokenFieldsSchema.extend({
-    reasoningOutputTokens: z.number().nonnegative().optional(),
-  }).nullable(),
-})
-
-const SessionRowSchema = TokenFieldsSchema.extend({
-  sessionId: z.string().min(1),
-})
-
-const SessionReportSchema = z.object({
-  sessions: z.array(SessionRowSchema),
-  totals: TokenFieldsSchema.nullable(),
-})
+export type * from './usage-report-types'
 
 interface NormalizedSession extends TokenUsage {
   source: UsageSource
@@ -251,7 +139,7 @@ function normalizeSource(
   }
 }
 
-function toTokenUsage(raw: z.infer<typeof TokenFieldsSchema>): TokenUsage {
+function toTokenUsage(raw: TokenFieldsInput): TokenUsage {
   const inputTotal = raw.inputTokens + raw.cacheReadTokens
   return {
     input_tokens: raw.inputTokens,
