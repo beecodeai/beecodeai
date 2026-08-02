@@ -90,6 +90,7 @@ import {
   handleTaskUpdateAgents,
   handleTaskUpdateStage,
 } from './handlers/task'
+import { handleUsageGenerate } from './handlers/usage'
 import { Methods } from './protocol'
 import { Router } from './router'
 
@@ -159,6 +160,9 @@ export function createRouter(): Router {
 
   // runtime
   router.register(Methods.runtime.listModels, handleRuntimeListModels)
+
+  // usage — manual local Claude/Codex report
+  router.register(Methods.usage.generate, handleUsageGenerate)
 
   // managed runtime Worker → Daemon callbacks
   router.register(Methods.runtimeWorker.ready, handleRuntimeWorkerReady)
