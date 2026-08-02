@@ -181,6 +181,45 @@ describe('CredentialFilesEditor', () => {
     expect(toast.error).toHaveBeenCalled()
     expect(onChange).not.toHaveBeenCalled()
   })
+
+  it('唯一文件数超 32 时在读取前拒绝（arrayBuffer 未被调用）', async () => {
+    const arrayBufferSpy = vi.spyOn(File.prototype, 'arrayBuffer')
+    const onChange = vi.fn()
+    const existing = Array.from({ length: 31 }, (_, i) =>
+      makeItem({ key: `k${i}`, name: `f${i}.txt`, content: 'x' }),
+    )
+    const { container } = render(<CredentialFilesEditor files={existing} onChange={onChange} />)
+    const fileA = new File(['a'], 'new-a.txt')
+    const fileB = new File(['b'], 'new-b.txt')
+    const input = container.querySelector('input[type=file]') as HTMLInputElement
+    Object.defineProperty(input, 'files', { value: [fileA, fileB], configurable: true })
+    fireEvent.change(input)
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(onChange).not.toHaveBeenCalled()
+    expect(arrayBufferSpy).not.toHaveBeenCalled()
+    arrayBufferSpy.mockRestore()
+  })
+
+  it('大量同名输入去重后只保留一个编辑项，且只读取一次', async () => {
+    const arrayBufferSpy = vi.spyOn(File.prototype, 'arrayBuffer')
+    const onChange = vi.fn()
+    const { container } = render(<CredentialFilesEditor files={[]} onChange={onChange} />)
+    const f1 = new File(['v1'], 'dup.txt')
+    const f2 = new File(['v2'], 'dup.txt')
+    const f3 = new File(['v3'], 'dup.txt')
+    const input = container.querySelector('input[type=file]') as HTMLInputElement
+    Object.defineProperty(input, 'files', { value: [f1, f2, f3], configurable: true })
+    fireEvent.change(input)
+
+    await waitFor(() => expect(onChange).toHaveBeenCalled())
+    const next = onChange.mock.calls[0][0] as CredentialFileEditorItem[]
+    expect(next).toHaveLength(1)
+    expect(next[0].name).toBe('dup.txt')
+    expect(next[0].content).toBe('v3')
+    expect(arrayBufferSpy).toHaveBeenCalledTimes(1)
+    arrayBufferSpy.mockRestore()
+  })
 })
 
 describe('fileToEditor', () => {
@@ -193,6 +232,11 @@ describe('fileToEditor', () => {
     const item = await fileToEditor(new File(['配置内容'], 'conf.txt'))
     expect(item.contentEncoding).toBe('utf8')
     expect(item.content).toBe('配置内容')
+  })
+
+  it('fileToEditor 自身拒绝超过 100 KiB 的文件（防御未来调用方绕过）', async () => {
+    const file = new File([new Uint8Array(100 * 1024 + 1)], 'big.bin')
+    await expect(fileToEditor(file)).rejects.toThrow()
   })
 })
 

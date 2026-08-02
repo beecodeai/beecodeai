@@ -54,6 +54,10 @@ export function createNewFileEditor(): CredentialFileEditorItem {
 
 /** 从上传文件生成编辑项：UTF-8 可严格解码→文本模式，否则→Base64 模式 */
 export async function fileToEditor(file: File): Promise<CredentialFileEditorItem> {
+  // 资源边界防御：任何调用方在读取前都必须通过大小检查
+  if (file.size > MAX_CREDENTIAL_FILE_BYTES) {
+    throw new Error(`文件 ${file.name} 超过 100 KiB 上限`)
+  }
   const bytes = new Uint8Array(await file.arrayBuffer())
   const text = tryDecodeUtf8(bytes)
   return {
@@ -104,25 +108,36 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files
     if (!list || list.length === 0) return
-    // 逐文件读取：先做资源边界检查（大小），再读入内存
-    const items: CredentialFileEditorItem[] = []
+    e.target.value = ''
+
+    // 读取前完成候选集合：过滤超限、按文件名去重（同名取最后一个）。
+    // 绝不在 arrayBuffer 之前累积大量文件内容，超限/超数整体拒绝。
+    const candidates: File[] = []
     for (const file of Array.from(list)) {
       if (file.size > MAX_CREDENTIAL_FILE_BYTES) {
         toast.error(`文件 ${file.name} 超过 100 KiB 上限`)
         continue
       }
-      items.push(await fileToEditor(file))
+      const idx = candidates.findIndex((f) => f.name === file.name)
+      if (idx >= 0) candidates.splice(idx, 1)
+      candidates.push(file)
     }
-    e.target.value = ''
-    if (items.length === 0) return
-    // 数量边界：加入后唯一文件数不得超过 32；超限整体拒绝，不修改 state
-    const existingNames = new Set(files.filter((f) => !f.deleted).map((f) => f.name))
-    const finalNames = new Set(existingNames)
-    for (const item of items) finalNames.add(item.name)
+    if (candidates.length === 0) return
+
+    // 数量边界：候选唯一名 + 当前未删除名超过 32 时在读取前拒绝
+    const finalNames = new Set(files.filter((f) => !f.deleted).map((f) => f.name))
+    for (const file of candidates) finalNames.add(file.name)
     if (finalNames.size > MAX_CREDENTIAL_FILES) {
       toast.error(`文件数量超过 ${MAX_CREDENTIAL_FILES} 个上限`)
       return
     }
+
+    // 通过后才逐个读取内容
+    const items: CredentialFileEditorItem[] = []
+    for (const file of candidates) {
+      items.push(await fileToEditor(file))
+    }
+
     // 同名替换现有项（含已标记删除的项）
     onChange([...files.filter((f) => !items.some((i) => i.name === f.name)), ...items])
   }
