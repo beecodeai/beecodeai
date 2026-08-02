@@ -26,6 +26,7 @@ export type {
   TaskUpdateAgentsParams,
   TaskUpdateStageParams,
 } from './modules/task.js'
+export type { UsageModule, UsageReport } from './modules/usage.js'
 
 // ─── 错误类型 ──────────────────────────────────────────────────────────
 

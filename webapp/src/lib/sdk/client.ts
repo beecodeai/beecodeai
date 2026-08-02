@@ -22,6 +22,7 @@ import { SessionModule } from './modules/session.js'
 import { StageModule } from './modules/stage.js'
 import { TaskModule } from './modules/task.js'
 import { UploadModule } from './modules/upload.js'
+import { UsageModule } from './modules/usage.js'
 import type { ReconnectReason } from './ws-transport.js'
 import { WsTransport } from './ws-transport.js'
 
@@ -71,6 +72,7 @@ export class SdkClient {
   readonly upload: UploadModule
   readonly credential: CredentialModule
   readonly pullRequest: PullRequestModule
+  readonly usage: UsageModule
 
   constructor(config: SdkClientConfig) {
     this.#logger = config.logger ?? new ConsoleLogger()
@@ -104,6 +106,7 @@ export class SdkClient {
     this.upload = new UploadModule(http)
     this.credential = new CredentialModule(http)
     this.pullRequest = new PullRequestModule(http)
+    this.usage = new UsageModule(http)
   }
 
   // ─── 连接管理 ──────────────────────────────────────────────────────

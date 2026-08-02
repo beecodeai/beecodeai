@@ -76,6 +76,9 @@ export const Methods = {
   runtime: {
     listModels: 'runtime/listModels',
   },
+  usage: {
+    generate: 'usage/generate',
+  },
   runtimeWorker: {
     ready: 'runtimeWorker/ready',
     messageCommitted: 'runtimeWorker/messageCommitted',
@@ -108,6 +111,7 @@ export type MethodPath =
   | (typeof Methods.session)[keyof typeof Methods.session]
   | (typeof Methods.collection)[keyof typeof Methods.collection]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
+  | (typeof Methods.usage)[keyof typeof Methods.usage]
   | (typeof Methods.runtimeWorker)[keyof typeof Methods.runtimeWorker]
   | (typeof Methods.stage)[keyof typeof Methods.stage]
   | (typeof Methods.credential)[keyof typeof Methods.credential]

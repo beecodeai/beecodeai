@@ -43,6 +43,7 @@ export const ErrorCode = {
   SessionCompleted: 'SessionCompleted',
   SessionNotActive: 'SessionNotActive',
   SessionUpdateFailed: 'SessionUpdateFailed',
+  UsageGenerationInProgress: 'UsageGenerationInProgress',
   QueryNotFound: 'QueryNotFound',
   CallbackNotFound: 'CallbackNotFound',
   StreamNotFound: 'StreamNotFound',
@@ -149,6 +150,7 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   CallbackTimeout: 504,
   PermissionDenied: 403,
   SessionUpdateFailed: 500,
+  UsageGenerationInProgress: 409,
   InternalError: 500,
 }
 

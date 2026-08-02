@@ -37,6 +37,7 @@ import { TaskCreate } from './pages/tasks/create'
 import { TaskDetail } from './pages/tasks/detail'
 import { TaskEdit } from './pages/tasks/edit'
 import { SessionDetail } from './pages/tasks/session-detail'
+import { UsagePage } from './pages/usage'
 
 export default function App() {
   const { status, error, retry, handleSetupComplete } = useAppState()
@@ -96,6 +97,7 @@ export default function App() {
           <Route path="/models/create" element={<ProviderCreate />} />
           <Route path="/models/:id/edit" element={<ProviderEdit />} />
           <Route path="/daemon" element={<DaemonPage />} />
+          <Route path="/usage" element={<UsagePage />} />
           <Route path="/credentials" element={<CredentialList />} />
           <Route path="/credentials/create" element={<CredentialCreate />} />
           <Route path="/credentials/:id/edit" element={<CredentialCreate />} />

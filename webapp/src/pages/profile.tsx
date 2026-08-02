@@ -6,6 +6,7 @@
 
 import {
   ArrowRight,
+  BarChart3,
   Bluetooth,
   Bot,
   Cpu,
@@ -150,6 +151,7 @@ export function Profile() {
         <ListItem icon={Key} label="凭据" onClick={() => navigate('/credentials')} />
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
         <ListItem icon={Server} label="系统" onClick={() => navigate('/daemon')} />
+        <ListItem icon={BarChart3} label="用量分析" onClick={() => navigate('/usage')} />
       </div>
 
       {/* 分隔间隙 */}
