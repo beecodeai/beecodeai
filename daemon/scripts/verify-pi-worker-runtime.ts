@@ -48,8 +48,9 @@ assert(
     runtimeType === 'mimocode' ||
     runtimeType === 'goose' ||
     runtimeType === 'qwencode' ||
-    runtimeType === 'codebuddy',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, or codebuddy',
+    runtimeType === 'codebuddy' ||
+    runtimeType === 'claude',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, or claude',
 )
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
 const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
@@ -79,13 +80,16 @@ if (runtimeType === 'opencode' || runtimeType === 'mimocode') {
   providerEnv.OPENCODE_PROVIDER_ID = process.env.OPENCODE_PROVIDER_ID ?? 'acceptance-provider'
 }
 assert(
-  runtimeType === 'codebuddy' || providerEnv.OPENAI_API_KEY || providerEnv.ANTHROPIC_AUTH_TOKEN,
-  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required unless CodeBuddy uses its builtin login',
+  runtimeType === 'codebuddy' ||
+    runtimeType === 'claude' ||
+    providerEnv.OPENAI_API_KEY ||
+    providerEnv.ANTHROPIC_AUTH_TOKEN,
+  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required unless the runtime supports builtin login',
 )
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'pi-worker-runtime-'))
 process.env.BEECODEAI_DIR = tempRoot
-const sessionId = `verify-${randomUUID()}`
+const sessionId = runtimeType === 'claude' ? randomUUID() : `verify-${randomUUID()}`
 const taskId = `verify-task-${process.pid}`
 const workdir = join(tempRoot, 'workdir')
 mkdirSync(workdir, { recursive: true })

@@ -5,38 +5,21 @@
  * 先写失败测试（红），再实现最小修复（绿）。
  */
 
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClaudeRuntimeSession } from '../../../src/runtime/claude/ClaudeRuntimeSession'
+import { InputInbox } from '../../../src/runtime/shared/input-inbox'
 
 // ─── mock SDK query ────────────────────────────────────────────────────
 
 /** 共享 interrupt mock（每个测试重置） */
 const mockInterrupt = vi.fn<[], Promise<void>>().mockResolvedValue(undefined)
 const mockGetContextUsage = vi.fn()
+const mockQueryReturn = vi.fn().mockResolvedValue({ done: true, value: undefined })
 
 /** 共享消息数组 — 测试通过 push 控制 query 产出 */
 let mockMessages: SDKMessage[] = []
-
-// 导入的是 query as sdkQuery，需要 mock 整个模块
-vi.mock('@anthropic-ai/claude-agent-sdk', () => {
-  return {
-    query: vi.fn(() => {
-      const msgs = [...mockMessages] // 快照当前消息
-      // 创建真正的 AsyncGenerator 再 Object.assign 扩展方法
-      // 这样 for await 能直接消费（AsyncGenerator 自身即 AsyncIterable）
-      const gen = (async function* () {
-        for (const msg of msgs) {
-          yield msg
-        }
-      })()
-      return Object.assign(gen, {
-        interrupt: mockInterrupt,
-        getContextUsage: mockGetContextUsage,
-      })
-    }),
-  }
-})
+let mockStreamError: Error | undefined
 
 // ─── helpers ───────────────────────────────────────────────────────────
 
@@ -78,13 +61,23 @@ function makeResultMsg(subtype: 'success' | 'error' = 'success'): SDKMessage {
 }
 
 function makeSession(): ClaudeRuntimeSession {
+  const msgs = [...mockMessages]
+  const query = Object.assign(
+    (async function* () {
+      for (const msg of msgs) yield msg
+      if (mockStreamError) throw mockStreamError
+    })(),
+    {
+      interrupt: mockInterrupt,
+      getContextUsage: mockGetContextUsage,
+      return: mockQueryReturn,
+    },
+  ) as unknown as Query
   return new ClaudeRuntimeSession({
     sessionId: 'test-session',
     runtimeSessionId: 'test-session',
-    options: {} as never,
-    input: (async function* () {
-      yield { type: 'user', message: { role: 'user', content: 'hello' } } as SDKMessage
-    })(),
+    query,
+    inbox: new InputInbox<SDKUserMessage>(),
   })
 }
 
@@ -95,6 +88,8 @@ describe('ClaudeRuntimeSession', () => {
     mockMessages = []
     mockInterrupt.mockReset().mockResolvedValue(undefined)
     mockGetContextUsage.mockReset()
+    mockQueryReturn.mockReset().mockResolvedValue({ done: true, value: undefined })
+    mockStreamError = undefined
   })
 
   // ── status 初始值 ──────────────────────────────────────────────────
@@ -212,6 +207,38 @@ describe('ClaudeRuntimeSession', () => {
       reason: 'no_data',
       message: 'Claude Code SDK getContextUsage() 调用失败。',
     })
+  })
+
+  it('messages() drains the SDK stream before releasing the persistent Query', async () => {
+    mockMessages = [makeAssistantMsg('final'), makeResultMsg('success')]
+    const session = makeSession()
+
+    const outputs = []
+    for await (const output of session.messages()) outputs.push(output)
+
+    expect(outputs).toHaveLength(2)
+    expect(mockQueryReturn).toHaveBeenCalledOnce()
+  })
+
+  it('preserves the stream failure as primary when Query cleanup also fails', async () => {
+    const streamError = new Error('Claude output stream failed')
+    const cleanupError = new Error('Claude Query cleanup failed')
+    mockStreamError = streamError
+    mockQueryReturn.mockRejectedValue(cleanupError)
+    const session = makeSession()
+
+    const error = await (async () => {
+      try {
+        for await (const _output of session.messages()) {
+          // drain
+        }
+      } catch (caught) {
+        return caught
+      }
+    })()
+
+    expect(error).toBeInstanceOf(AggregateError)
+    expect((error as AggregateError).errors).toEqual([streamError, cleanupError])
   })
 
   // ── 空 thinking 过滤 ──────────────────────────────────────────────

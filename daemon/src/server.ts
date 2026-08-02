@@ -49,7 +49,7 @@ import { StallDetector } from './resources/stall-detector'
 import type { Router } from './router'
 import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
-import { ClaudeRuntime } from './runtime/claude/ClaudeRuntime'
+import { getClaudeVersion } from './runtime/claude/version'
 import { getCodeBuddyVersion } from './runtime/codebuddy/version'
 import { CodexRuntime } from './runtime/codex/CodexRuntime'
 import { getGooseVersion } from './runtime/goose/config'
@@ -156,12 +156,12 @@ export class AgentServer {
     this.registry = initRegistry(registryOpts)
     this.router = createRouter()
 
-    // 注册 daemon-local Runtime 单例到 RuntimeManager。
+    // 注册 Runtime 元数据或 daemon-local Runtime 单例到 RuntimeManager。
     try {
-      getRuntimeManager().register(new ClaudeRuntime())
-      console.log('[server] Registered ClaudeRuntime to RuntimeManager')
+      getRuntimeManager().registerManaged('claude', getClaudeVersion)
+      console.log('[server] Registered managed Claude runtime metadata')
     } catch (e) {
-      console.warn('[server] Failed to register ClaudeRuntime:', e)
+      console.warn('[server] Failed to register managed Claude runtime metadata:', e)
     }
     try {
       getRuntimeManager().register(new CodexRuntime())

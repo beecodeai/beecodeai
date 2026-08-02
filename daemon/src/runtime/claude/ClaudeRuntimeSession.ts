@@ -6,8 +6,7 @@
  * prompt() 往 inbox push 即可，mid-turn 注入由 SDK 原生 stdin 常开保证。
  */
 
-import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk'
+import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type {
   IRuntimeSession,
@@ -15,20 +14,21 @@ import type {
   RuntimeContextUsageResult,
   RuntimeInput,
 } from '../interface'
-import { InputInbox } from '../shared/input-inbox'
+import type { InputInbox } from '../shared/input-inbox'
 
 /** ClaudeRuntimeSession 初始化参数 */
 export interface ClaudeSessionInit {
   sessionId: string
   runtimeSessionId: string
-  options: Options
+  query: Query
+  inbox: InputInbox<SDKUserMessage>
 }
 
 export class ClaudeRuntimeSession implements IRuntimeSession {
   readonly sessionId: string
   readonly runtimeSessionId: string
   private readonly query: Query
-  private readonly inbox = new InputInbox<SDKUserMessage>()
+  private readonly inbox: InputInbox<SDKUserMessage>
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _closing = false
@@ -36,11 +36,8 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   constructor(init: ClaudeSessionInit) {
     this.sessionId = init.sessionId
     this.runtimeSessionId = init.runtimeSessionId
-    // SDK 的 streamInput 从 inbox drain（替���外部 AsyncIterable）
-    this.query = sdkQuery({
-      prompt: this.inbox,
-      options: init.options,
-    })
+    this.query = init.query
+    this.inbox = init.inbox
   }
 
   get status(): SessionStatus {
@@ -81,6 +78,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   // ─── IRuntimeSession: messages() ─────────────────────────────────
 
   async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
+    let streamError: unknown
     try {
       for await (const msg of this.query) {
         const m = msg as { type: string; subtype?: string }
@@ -155,8 +153,11 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
 
         yield { raw: msg, normalized: [msg], rawContentType: 'sdk_message' }
       }
+    } catch (error) {
+      streamError = error
+      throw error
     } finally {
-      // stream 结束
+      await closeClaudeQuery(this.query, streamError)
     }
   }
 
@@ -206,5 +207,19 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
         message: 'Claude Code SDK getContextUsage() 调用失败。',
       }
     }
+  }
+}
+
+async function closeClaudeQuery(query: Query, streamError: unknown): Promise<void> {
+  try {
+    await query.return(undefined)
+  } catch (cleanupError) {
+    if (streamError !== undefined) {
+      throw new AggregateError(
+        [streamError, cleanupError],
+        'Claude output stream and Query cleanup failed',
+      )
+    }
+    throw cleanupError
   }
 }

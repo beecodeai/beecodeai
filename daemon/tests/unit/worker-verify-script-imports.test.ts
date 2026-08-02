@@ -33,6 +33,7 @@ describe('Pi Worker verification scripts', () => {
       expect(source, script).toContain("runtimeType === 'mimocode'")
       expect(source, script).toContain("runtimeType === 'qwencode'")
       expect(source, script).toContain("runtimeType === 'codebuddy'")
+      expect(source, script).toContain("runtimeType === 'claude'")
     }
   })
 
@@ -129,7 +130,8 @@ describe('Pi Worker verification scripts', () => {
     expect(pkg.scripts['verify:qwencode-worker-sigkill']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=qwencode',
     )
-    expect(source).toContain("runtimeType === 'qwencode' ? randomUUID()")
+    expect(source).toContain("runtimeType === 'qwencode' || runtimeType === 'claude'")
+    expect(source).toContain('? randomUUID()')
     expect(source).toContain('if (hasManagedServe) assert(terminal')
   })
 
@@ -143,6 +145,19 @@ describe('Pi Worker verification scripts', () => {
     )
     expect(pkg.scripts['verify:codebuddy-worker-sigkill']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=codebuddy',
+    )
+  })
+
+  it('provides Claude managed runtime and SIGKILL verification commands', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+
+    expect(pkg.scripts['verify:claude-worker-runtime']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=claude',
+    )
+    expect(pkg.scripts['verify:claude-worker-sigkill']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=claude',
     )
   })
 })
