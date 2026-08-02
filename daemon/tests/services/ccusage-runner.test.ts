@@ -78,6 +78,23 @@ describe('createCcusageRunner', () => {
     ).rejects.toThrow('ccusage codex session returned invalid JSON')
   })
 
+  it('includes the selected end date in Claude session reports', async () => {
+    const execute = vi.fn(async () => '{"sessions":[],"totals":null}')
+    const runner = createCcusageRunner({ cliPath: '/ccusage/cli.js', execute })
+
+    await runner('claude', 'session', {
+      since: '2026-07-27',
+      until: '2026-08-02',
+      timezone: 'Asia/Shanghai',
+    })
+
+    expect(execute).toHaveBeenCalledWith(
+      process.execPath,
+      expect.arrayContaining(['--until', '2026-08-03']),
+      15_000,
+    )
+  })
+
   it('terminates ccusage and reports a timeout', async () => {
     vi.useFakeTimers()
     const process = createChildProcess()

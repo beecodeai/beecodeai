@@ -49,6 +49,8 @@ export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCo
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
   return async (source, report, range) => {
+    const until =
+      source === 'claude' && report === 'session' ? nextCalendarDay(range.until) : range.until
     const args = [
       cliPath,
       source,
@@ -56,7 +58,7 @@ export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCo
       '--since',
       range.since,
       '--until',
-      range.until,
+      until,
       '--timezone',
       range.timezone,
       '--offline',
@@ -70,6 +72,12 @@ export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCo
       throw new Error(`ccusage ${source} ${report} returned invalid JSON`, { cause: error })
     }
   }
+}
+
+function nextCalendarDay(date: string): string {
+  const value = new Date(`${date}T00:00:00.000Z`)
+  value.setUTCDate(value.getUTCDate() + 1)
+  return value.toISOString().slice(0, 10)
 }
 
 export function resolveCcusageCliPath(): string {

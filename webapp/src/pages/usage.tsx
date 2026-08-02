@@ -1,5 +1,5 @@
-import { AlertCircle, BarChart3, ChevronRight, Loader2, RefreshCw } from 'lucide-react'
-import { useMemo } from 'react'
+import { AlertCircle, ChevronRight, Loader2, RefreshCw } from 'lucide-react'
+import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -17,6 +17,7 @@ export function UsagePage() {
   const loading = useUsageStore((state) => state.loading)
   const error = useUsageStore((state) => state.error)
   const refresh = useUsageStore((state) => state.refresh)
+  const isGenerating = loading || (!report && !error)
   const daily = useMemo(() => combineDailyUsage(report?.sources ?? []), [report])
   const models = useMemo(
     () =>
@@ -28,19 +29,28 @@ export function UsagePage() {
     [report],
   )
 
+  useEffect(() => {
+    if (!report && !loading && !error) void refresh(days)
+  }, [days, error, loading, refresh, report])
+
   return (
     <PageLayout className="bg-muted/30">
       <PageHeader
         title="用量分析"
         backButton
         rightAction={
-          <Button size="sm" variant="ghost" disabled={loading} onClick={() => void refresh(days)}>
-            {loading ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={isGenerating}
+            onClick={() => void refresh(days)}
+          >
+            {isGenerating ? (
               <Loader2 size={15} className="mr-1.5 animate-spin" />
             ) : (
               <RefreshCw size={15} className="mr-1.5" />
             )}
-            {report ? '刷新' : '生成'}
+            {report ? '刷新' : isGenerating ? '生成中' : '生成'}
           </Button>
         }
       />
@@ -69,21 +79,7 @@ export function UsagePage() {
           </p>
         </div>
 
-        {!report && !loading && !error && (
-          <div className="flex min-h-[55vh] flex-col items-center justify-center gap-3 px-8 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted">
-              <BarChart3 size={30} className="text-muted-foreground/50" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-foreground">生成本机用量报告</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                选择统计范围后点击右上角生成。通常数秒内完成，期间页面不会被阻塞。
-              </p>
-            </div>
-          </div>
-        )}
-
-        {!report && loading && <FirstLoadSkeleton />}
+        {!report && !error && <FirstLoadSkeleton />}
 
         {error && (
           <div className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
@@ -103,7 +99,7 @@ export function UsagePage() {
             </div>
 
             <SectionTitle title="来源概览" />
-            <div className="grid grid-cols-2 gap-3 px-4 pb-4">
+            <div className="grid grid-cols-2 gap-3 px-4 py-3">
               {report.sources.map((source) => (
                 <SourceCard key={source.source} source={source} />
               ))}
@@ -219,7 +215,7 @@ function SourceCard({ source }: { source: UsageSourceReport }) {
       <p className="mt-2 text-xs text-muted-foreground">
         缓存命中 {formatPercent(source.totals.cache_hit_rate)}
       </p>
-      <p className="mt-0.5 text-[11px] text-muted-foreground/70">
+      <p className="mt-1 text-[11px] text-muted-foreground/70">
         输入 {formatTokens(source.totals.input_tokens)} · 输出{' '}
         {formatTokens(source.totals.output_tokens)}
       </p>
