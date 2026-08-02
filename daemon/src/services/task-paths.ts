@@ -83,6 +83,18 @@ export function taskCredentialEnv(taskId: string, credentialId: string): string 
   return join(taskCredentialsDir(taskId), `${credentialId}.env`)
 }
 
+/** 单个凭据文件集合目录：{beecodeaiDir}/tasks/{taskId}/credentials/{id} */
+export function taskCredentialDir(taskId: string, credentialId: string): string {
+  assertSafeId(taskId, 'taskId')
+  assertSafeId(credentialId, 'credentialId')
+  return join(taskCredentialsDir(taskId), credentialId)
+}
+
+/** 单个凭据文件：{beecodeaiDir}/tasks/{taskId}/credentials/{id}/{filename} */
+export function taskCredentialFile(taskId: string, credentialId: string, filename: string): string {
+  return join(taskCredentialDir(taskId, credentialId), filename)
+}
+
 /** 引用代码库目录：{beecodeaiDir}/tasks/{taskId}/referenced-repos */
 export function taskReferencedReposDir(taskId: string): string {
   assertSafeId(taskId, 'taskId')

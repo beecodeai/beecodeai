@@ -11,12 +11,12 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
-import type { CredentialResponse } from '@/lib/sdk/modules/credential.js'
+import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client.js'
 
 export function CredentialList() {
   const navigate = useNavigate()
-  const [credentials, setCredentials] = useState<CredentialResponse[]>([])
+  const [credentials, setCredentials] = useState<CredentialSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 

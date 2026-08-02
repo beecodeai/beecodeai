@@ -25,8 +25,21 @@ function redactBody(body: unknown): unknown {
   )
 }
 
-function safeBodyPreview(body: unknown): { bytes: number; preview: string } {
+function safeBodyPreview(body: unknown, redact: boolean): { bytes: number; preview: string } {
   if (body == null) return { bytes: 0, preview: '' }
+  if (redact) {
+    // 只统计字节数，完全不输出内容（credential get/create/update 的请求与响应含 secret）
+    let bytes = 0
+    if (typeof body === 'string') bytes = Buffer.byteLength(body, 'utf8')
+    else {
+      try {
+        bytes = Buffer.byteLength(JSON.stringify(body), 'utf8')
+      } catch {
+        bytes = 0
+      }
+    }
+    return { bytes, preview: '' }
+  }
   let str: string
   if (typeof body === 'string') str = body
   else {
@@ -45,8 +58,9 @@ export function logHttpIn(
   path: string,
   body: unknown,
   clientIp: string | undefined,
+  redact = false,
 ): void {
-  const { bytes, preview } = safeBodyPreview(body)
+  const { bytes, preview } = safeBodyPreview(body, redact)
   const ip = clientIp ?? '-'
   console.log(
     `[INFO] rid=${requestId} http=in method=${method} path=${path} bodyBytes=${bytes} client=${ip}${
@@ -61,8 +75,9 @@ export function logHttpOut(
   durationMs: number,
   body: unknown,
   err?: Error,
+  redact = false,
 ): void {
-  const { bytes, preview } = safeBodyPreview(body)
+  const { bytes, preview } = safeBodyPreview(body, redact)
   const level = status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO'
   const stream: 'log' | 'warn' | 'error' =
     level === 'ERROR' ? 'error' : level === 'WARN' ? 'warn' : 'log'
