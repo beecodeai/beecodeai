@@ -3,6 +3,25 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SessionMessageWriter } from '../../src/session/message-store/sqlite-store'
+
+const workerMocks = vi.hoisted(() => ({
+  createRuntimeWorkerSession: vi.fn(),
+}))
+
+vi.mock('../../src/runtime/worker/pi-worker-runtime', () => ({
+  RuntimeWorkerResumeInvalidError: class RuntimeWorkerResumeInvalidError extends Error {
+    constructor(
+      readonly reason: 'not_found' | 'corrupt' | 'incompatible',
+      message: string,
+    ) {
+      super(message)
+      this.name = 'RuntimeWorkerResumeInvalidError'
+    }
+  },
+  createRuntimeWorkerSession: (...args: unknown[]) =>
+    workerMocks.createRuntimeWorkerSession(...args),
+}))
 
 const DB_PATH_ENV = 'BEECODEAI_DB_PATH'
 
@@ -22,7 +41,6 @@ describe('task agent lifecycle (real SQLite integration)', () => {
   let formatter: typeof import('../../src/services/event-formatter.js')
   let sessionDb: typeof import('../../src/db/sessions.js')
   let registryInstance: typeof import('../../src/session/registry-instance.js')
-  let runtimeManager: typeof import('../../src/runtime/manager.js')
 
   beforeEach(async () => {
     vi.resetModules()
@@ -42,16 +60,16 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     formatter = await import('../../src/services/event-formatter.js')
     sessionDb = await import('../../src/db/sessions.js')
     registryInstance = await import('../../src/session/registry-instance.js')
-    runtimeManager = await import('../../src/runtime/manager.js')
   })
 
   afterEach(() => {
     registryInstance.resetRegistry()
-    runtimeManager.resetRuntimeManager()
     database.closeDatabase()
     if (previousDbPath === undefined) delete process.env[DB_PATH_ENV]
     else process.env[DB_PATH_ENV] = previousDbPath
     rmSync(dir, { recursive: true, force: true })
+    vi.restoreAllMocks()
+    workerMocks.createRuntimeWorkerSession.mockReset()
   })
 
   it('0 → 1 → 2 members persists roles and replayable canonical changes', async () => {
@@ -839,15 +857,18 @@ describe('task agent lifecycle (real SQLite integration)', () => {
         close: vi.fn().mockResolvedValue(undefined),
       }),
     )
-    const manager = new runtimeManager.RuntimeManager()
-    manager.register({
-      id: 'codex',
-      name: 'Test Codex',
-      capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
-      canResume: vi.fn().mockResolvedValue(true),
-      createSession,
-    } as any)
-    runtimeManager.setRuntimeManager(manager)
+    workerMocks.createRuntimeWorkerSession.mockImplementation(
+      async (options: { agentId: string; sessionId: string; runtimeSessionId?: string }) => {
+        const messageStorePath = join(dir, `${options.sessionId}.sqlite`)
+        new SessionMessageWriter(options.sessionId, messageStorePath).close()
+        return {
+          handle: await createSession(options),
+          messageStorePath,
+          activate: vi.fn().mockResolvedValue(undefined),
+          abort: vi.fn().mockResolvedValue(undefined),
+        }
+      },
+    )
     const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
     const ctx = { registry, requestId: 'integration' } as any
     await lifecycle.handleTaskUpdateAgents(ctx, {
@@ -1067,14 +1088,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     modelProviders.createModelProvider(db, 'test-provider')
     agents.createAgent(db, { id: 'alpha', runtime_type: 'codex', provider_id: 'test-provider' })
     const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Start failure' })
-    const manager = new runtimeManager.RuntimeManager()
-    manager.register({
-      id: 'codex',
-      name: 'Failing test runtime',
-      capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
-      createSession: vi.fn().mockRejectedValue(new Error('runtime spawn exploded')),
-    } as any)
-    runtimeManager.setRuntimeManager(manager)
+    workerMocks.createRuntimeWorkerSession.mockRejectedValue(new Error('runtime spawn exploded'))
     const registry = registryInstance.initRegistry({ idleTimeoutMs: 0 })
 
     await lifecycle.handleTaskUpdateAgents({ registry, requestId: 'integration' } as any, {
@@ -1106,23 +1120,23 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       ended_reason: 'failed',
     })
 
-    const successfulManager = new runtimeManager.RuntimeManager()
-    successfulManager.register({
-      id: 'codex',
-      name: 'Recovered test runtime',
-      capabilities: { processIsolation: 'unsupported', hardKill: false, resourceStats: false },
-      createSession: vi.fn().mockResolvedValue({
-        sessionId: 'runtime-alpha',
-        runtimeSessionId: 'runtime-alpha',
-        prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
-        messages: async function* () {
-          await new Promise(() => {})
-        },
-        interrupt: vi.fn().mockResolvedValue(undefined),
-        close: vi.fn().mockResolvedValue(undefined),
-      }),
-    } as any)
-    runtimeManager.setRuntimeManager(successfulManager)
+    workerMocks.createRuntimeWorkerSession.mockImplementation(
+      async (options: { sessionId: string }) => {
+        const messageStorePath = join(dir, `${options.sessionId}.sqlite`)
+        new SessionMessageWriter(options.sessionId, messageStorePath).close()
+        return {
+          handle: {
+            runtimeSessionId: 'runtime-alpha',
+            prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+            interrupt: vi.fn().mockResolvedValue(undefined),
+            close: vi.fn().mockResolvedValue(undefined),
+          },
+          messageStorePath,
+          activate: vi.fn().mockResolvedValue(undefined),
+          abort: vi.fn().mockResolvedValue(undefined),
+        }
+      },
+    )
     const eventCountBeforeRetry = events.listTaskEvents(task.id).length
 
     await lifecycle.handleTaskUpdateAgents({ registry, requestId: 'integration' } as any, {

@@ -21,7 +21,7 @@
  *
  * 环境变量：
  *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
- *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode`、`mimocode`、`goose`、`qwencode`、`codebuddy` 或 `claude`
+ *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode`、`mimocode`、`goose`、`qwencode`、`codebuddy`、`claude` 或 `codex`
  *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL 或 OPENAI_API_KEY/BASE_URL/MODEL
  *
  * Host（NoopScope）兼容：
@@ -55,8 +55,9 @@ assert(
     runtimeType === 'goose' ||
     runtimeType === 'qwencode' ||
     runtimeType === 'codebuddy' ||
-    runtimeType === 'claude',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, or claude',
+    runtimeType === 'claude' ||
+    runtimeType === 'codex',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, claude, or codex',
 )
 
 // 从 .env.acceptance 加载（如果还没加载）
@@ -443,6 +444,7 @@ async function scenarioStartSigkill(): Promise<void> {
       workdir,
       context: undefined,
       providerEnv,
+      modelProviderId: runtimeType === 'codex' ? 'acceptance-provider' : undefined,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),
       runtimeType,
@@ -518,6 +520,7 @@ async function scenarioRunningSigkill(): Promise<void> {
       workdir,
       context: undefined,
       providerEnv,
+      modelProviderId: runtimeType === 'codex' ? 'acceptance-provider' : undefined,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),
       runtimeType,
@@ -628,6 +631,7 @@ async function scenarioClosingSigkill(): Promise<void> {
       workdir,
       context: undefined,
       providerEnv,
+      modelProviderId: runtimeType === 'codex' ? 'acceptance-provider' : undefined,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),
       runtimeType,

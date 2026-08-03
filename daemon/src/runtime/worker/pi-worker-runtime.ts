@@ -10,6 +10,7 @@ import { taskSessionsDir } from '../../services/task-paths'
 import type { SessionRegistry } from '../../session/registry'
 import { stripClaudeProviderEnv } from '../claude/shared'
 import { stripCodeBuddyProviderEnv } from '../codebuddy/shared'
+import { stripCodexProviderEnv } from '../codex/shared'
 import { piSessionDir, resolvePiModel } from '../pi/config'
 import { RuntimeWorkerSupervisor } from './pi-worker-supervisor'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
@@ -42,6 +43,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   workdir: string
   context: AgentContext | undefined
   providerEnv: Record<string, string>
+  modelProviderId?: string
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
   runtimeType?:
@@ -53,6 +55,7 @@ export interface CreateRuntimeWorkerSessionOptions {
     | 'qwencode'
     | 'codebuddy'
     | 'claude'
+    | 'codex'
 }
 
 export async function createRuntimeWorkerSession(
@@ -80,9 +83,13 @@ export async function createRuntimeWorkerSession(
               ? createCodeBuddyStartConfig(options, messageStorePath)
               : runtimeType === 'claude'
                 ? createClaudeStartConfig(options, messageStorePath)
-                : createOpenCodeFamilyStartConfig(options, messageStorePath)
+                : runtimeType === 'codex'
+                  ? createCodexStartConfig(options, messageStorePath)
+                  : createOpenCodeFamilyStartConfig(options, messageStorePath)
   const workerEnv =
-    runtimeType === 'codebuddy' || runtimeType === 'claude' ? startConfig.runtimeEnv : undefined
+    runtimeType === 'codebuddy' || runtimeType === 'claude' || runtimeType === 'codex'
+      ? startConfig.runtimeEnv
+      : undefined
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
@@ -305,6 +312,27 @@ function createClaudeStartConfig(
       buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
     ),
     providerEnv: options.providerEnv,
+    ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
+    ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
+  }
+}
+
+function createCodexStartConfig(
+  options: CreateRuntimeWorkerSessionOptions,
+  messageStorePath: string,
+): WorkerStartConfig {
+  return {
+    runtimeType: 'codex',
+    sessionId: options.sessionId,
+    taskId: options.taskId,
+    agentId: options.agentId,
+    workdir: options.workdir,
+    messageStorePath,
+    runtimeEnv: stripCodexProviderEnv(
+      buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
+    ),
+    providerEnv: options.providerEnv,
+    ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
   }

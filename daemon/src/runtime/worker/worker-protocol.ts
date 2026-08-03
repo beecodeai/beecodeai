@@ -3,7 +3,17 @@ import { z } from 'zod'
 export const WorkerStartConfigSchema = z
   .object({
     runtimeType: z
-      .enum(['pi', 'kimicode', 'opencode', 'mimocode', 'goose', 'qwencode', 'codebuddy', 'claude'])
+      .enum([
+        'pi',
+        'kimicode',
+        'opencode',
+        'mimocode',
+        'goose',
+        'qwencode',
+        'codebuddy',
+        'claude',
+        'codex',
+      ])
       .default('pi'),
     sessionId: z.string().min(1),
     taskId: z.string().min(1),
@@ -15,6 +25,7 @@ export const WorkerStartConfigSchema = z
     modelId: z.string().min(1).optional(),
     runtimeEnv: z.record(z.string(), z.string()),
     providerEnv: z.record(z.string(), z.string()).optional(),
+    modelProviderId: z.string().min(1).optional(),
     systemPrompt: z.string().optional(),
     runtimeSessionId: z.string().min(1).optional(),
   })

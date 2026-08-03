@@ -341,7 +341,8 @@ async function doOpen(
         runtimeType !== 'goose' &&
         runtimeType !== 'qwencode' &&
         runtimeType !== 'codebuddy' &&
-        runtimeType !== 'claude')
+        runtimeType !== 'claude' &&
+        runtimeType !== 'codex')
     ) {
       throw error
     }

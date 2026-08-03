@@ -882,6 +882,42 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     ])
   })
 
+  it('close: drains app-server terminal notifications emitted before client.close settles', async () => {
+    const { notificationListeners, turnStart, clientClose, mock } = makeMockClient()
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+    clientClose.mockImplementationOnce(async () => {
+      fireNotification(notificationListeners, 'turn/completed', {
+        threadId: 'thread-1',
+        turn: { id: 'turn-1', status: 'interrupted', error: null },
+      })
+    })
+    const session = new CodexRuntimeSession({
+      sessionId: 'test-close-drain',
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+    await session.prompt({ text: 'task 1' })
+
+    await session.close()
+
+    const messages = []
+    for await (const message of session.messages()) messages.push(message)
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        raw: expect.objectContaining({ method: 'turn/completed' }),
+        normalized: [
+          expect.objectContaining({
+            type: 'result',
+            subtype: 'success',
+            terminal_reason: 'aborted_streaming',
+          }),
+        ],
+      }),
+    )
+  })
+
   // ── 场景 7: turn failed → 保活，下一轮可继续 ─────────────────────
   it('turn failed: keeps the client open and accepts the next turn', async () => {
     const { listeners, turnStart, clientClose, mock } = makeMockClient()

@@ -70,7 +70,8 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     runtimeType === 'goose' ||
     runtimeType === 'qwencode' ||
     runtimeType === 'codebuddy' ||
-    runtimeType === 'claude'
+    runtimeType === 'claude' ||
+    runtimeType === 'codex'
   ) {
     const resourceScope = await resourceGuard.createScope(sessionId)
     let worker: Awaited<ReturnType<typeof createRuntimeWorkerSession>> | undefined
@@ -84,6 +85,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
         workdir,
         context,
         providerEnv,
+        modelProviderId,
         runtimeSessionId,
         runtimeType,
         onScopeCleanup: (sid) => resourceGuard.unregisterScope(sid),
@@ -284,7 +286,8 @@ export async function computeSdkResume(
     runtimeType === 'goose' ||
     runtimeType === 'qwencode' ||
     runtimeType === 'codebuddy' ||
-    runtimeType === 'claude'
+    runtimeType === 'claude' ||
+    runtimeType === 'codex'
   )
     return true
   const runtime = getRuntimeManager().getRuntime(runtimeType)

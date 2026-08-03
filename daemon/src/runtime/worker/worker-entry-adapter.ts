@@ -36,6 +36,11 @@ export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRun
     const { createClaudeWorkerSession } = await import('../claude/worker-adapter')
     return createClaudeWorkerSession(config)
   }
+  if (config.runtimeType === 'codex') {
+    if (!config.providerEnv) throw new Error('Codex Worker start config is missing providerEnv')
+    const { createCodexWorkerSession } = await import('../codex/worker-adapter')
+    return createCodexWorkerSession(config)
+  }
   if (!config.providerEnv) throw new Error('OpenCode Worker start config is missing providerEnv')
   const { createOpenCodeWorkerSession } = await import('../opencode/worker-adapter')
   return createOpenCodeWorkerSession(config)

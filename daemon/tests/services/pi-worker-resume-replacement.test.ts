@@ -393,6 +393,60 @@ describe('Pi Worker resume replacement', () => {
     )
   })
 
+  it('abandons an explicitly missing Codex rollout and opens a fresh managed Worker session', async () => {
+    mocks.runtimeType = 'codex'
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    mocks.createRuntimeSession
+      .mockRejectedValueOnce(
+        new RuntimeWorkerResumeInvalidError('not_found', 'missing Codex rollout'),
+      )
+      .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
+        activeRegistry.get(sessionId)!.status = 'idle'
+      })
+
+    await openSessionRuntime(registry, 'old')
+
+    const replacementId = mocks.createSession.mock.calls[0][1].id as string
+    expect(mocks.abandonSession).toHaveBeenCalledWith(expect.anything(), 'old')
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        sessionId: 'old',
+        runtimeType: 'codex',
+        isResume: true,
+        runtimeSessionId: 'pi-native-old',
+      }),
+    )
+    expect(mocks.createSession).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ runtime_type: 'codex' }),
+    )
+    expect(mocks.createRuntimeSession).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        sessionId: replacementId,
+        runtimeType: 'codex',
+        isResume: false,
+        runtimeSessionId: undefined,
+      }),
+    )
+  })
+
+  it('keeps Codex auth/provider/network failures fatal without replacing history', async () => {
+    mocks.runtimeType = 'codex'
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    mocks.createRuntimeSession.mockRejectedValue(new Error('Codex app-server 401 unauthorized'))
+
+    await expect(openSessionRuntime(registry, 'old')).rejects.toThrow('401 unauthorized')
+
+    expect(mocks.abandonSession).not.toHaveBeenCalled()
+    expect(mocks.createSession).not.toHaveBeenCalled()
+    expect(mocks.markSessionFailed).toHaveBeenCalledWith(
+      'old',
+      expect.stringContaining('401 unauthorized'),
+    )
+  })
+
   it('keeps auth/provider/network failures fatal without creating a replacement', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     mocks.createRuntimeSession.mockRejectedValue(new Error('401 unauthorized provider'))

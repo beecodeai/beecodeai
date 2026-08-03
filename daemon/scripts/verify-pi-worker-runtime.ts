@@ -49,8 +49,9 @@ assert(
     runtimeType === 'goose' ||
     runtimeType === 'qwencode' ||
     runtimeType === 'codebuddy' ||
-    runtimeType === 'claude',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, or claude',
+    runtimeType === 'claude' ||
+    runtimeType === 'codex',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, claude, or codex',
 )
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
 const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
@@ -189,6 +190,7 @@ try {
     workdir,
     context: undefined,
     providerEnv,
+    modelProviderId: runtimeType === 'codex' ? 'acceptance-provider' : undefined,
     runtimeSessionId: undefined,
     onScopeCleanup: (id) => guard.unregisterScope(id),
     runtimeType,
