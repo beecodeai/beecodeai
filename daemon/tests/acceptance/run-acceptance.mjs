@@ -270,6 +270,7 @@ async function main() {
       `NO_PROXY=127.0.0.1,localhost`,
       `no_proxy=127.0.0.1,localhost`,
       `BEECODEAI_RECURRING_SCHEDULER_ENABLED=0`,
+      `BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED=0`,
     ].join(' ')
 
     const daemonCmd = `${daemonEnvVars} npx tsx src/cli/index.ts daemon run --port ${daemonPort} 2>&1 | tee ${daemonLogPath}`

@@ -680,7 +680,25 @@ describe('task agent lifecycle (real SQLite integration)', () => {
   it('keeps one unfinished slot across concurrent resume comments', async () => {
     const db = database.getDatabase()
     repos.createRepo(db, { id: 'repo', repo_type: 'test' })
-    agents.createAgent(db, { id: 'alpha', runtime_type: 'test' })
+    modelProviders.createModelProvider(db, 'test-provider')
+    agents.createAgent(db, { id: 'alpha', runtime_type: 'codex', provider_id: 'test-provider' })
+    workerMocks.createRuntimeWorkerSession.mockImplementation(
+      async (options: { sessionId: string }) => {
+        const messageStorePath = join(dir, `${options.sessionId}.sqlite`)
+        new SessionMessageWriter(options.sessionId, messageStorePath).close()
+        return {
+          handle: {
+            runtimeSessionId: 'runtime-alpha',
+            prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
+            interrupt: vi.fn().mockResolvedValue(undefined),
+            close: vi.fn().mockResolvedValue(undefined),
+          },
+          messageStorePath,
+          activate: vi.fn().mockResolvedValue(undefined),
+          abort: vi.fn().mockResolvedValue(undefined),
+        }
+      },
+    )
     const task = taskDb.createTask(db, { repo_id: 'repo', title: 'Concurrent comments' })
     events.handleTaskEventSync({
       id: 0,
