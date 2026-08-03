@@ -10,6 +10,7 @@ import {
   PullRequestMergeResultSchema,
   PullRequestSnapshotSchema,
 } from '../schemas/wire-outbound/pull-request'
+import { isMainBranchRefspec } from '../services/command-guard-git'
 import {
   createPullRequestAdapterRegistry,
   PullRequestCliUnavailableError,
@@ -91,11 +92,39 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
     throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
   }
 
+  if (params.author_type === 'agent') {
+    if (params.author_task_id !== params.task_id) {
+      throw new RpcError(ErrorCode.PermissionDenied, '只能合并当前 Task 的 PR/MR')
+    }
+    if (task.status !== 'open') {
+      throw new RpcError(ErrorCode.TaskClosed, '任务已关闭，不能执行合并')
+    }
+    if (!task.agent_ids.includes(params.author_id)) {
+      throw new RpcError(ErrorCode.PermissionDenied, '只有当前在岗 Agent 可以执行合并')
+    }
+    if (task.executor_agent_id !== params.author_id) {
+      throw new RpcError(ErrorCode.PermissionDenied, '只有当前 Task 的 executor 可以执行合并')
+    }
+  }
+
   try {
-    return PullRequestMergeResultSchema.parse(
-      await pullRequestMergeService.merge(params.task_id, params.url),
-    )
+    const authorize =
+      params.author_type === 'agent'
+        ? (snapshot: { base: { label: string } }) => {
+            if (isMainBranchRefspec(snapshot.base.label) && task.stage !== 'prmerge') {
+              throw new RpcError(
+                ErrorCode.PermissionDenied,
+                `目标分支 ${snapshot.base.label} 仅允许在 prmerge 阶段合并`,
+              )
+            }
+          }
+        : undefined
+    const result = authorize
+      ? await pullRequestMergeService.merge(params.task_id, params.url, authorize)
+      : await pullRequestMergeService.merge(params.task_id, params.url)
+    return PullRequestMergeResultSchema.parse(result)
   } catch (error) {
+    if (error instanceof RpcError) throw error
     if (error instanceof UnsupportedPullRequestMergeUrlError) {
       throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
     }

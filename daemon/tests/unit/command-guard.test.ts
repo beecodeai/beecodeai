@@ -22,6 +22,10 @@ describe('checkArgv — git push 静态判定（不触发解析）', () => {
     expect(spy).not.toHaveBeenCalled() // 静态命中主干，不查 git
   })
 
+  it('push origin developer 作为主干分支拦截', () => {
+    expect(checkArgv('git', ['push', 'origin', 'developer']).danger).toBe(true)
+  })
+
   it('push origin HEAD:main / +main 拦截', () => {
     expect(checkArgv('git', ['push', 'origin', 'HEAD:main']).danger).toBe(true)
     expect(checkArgv('git', ['push', 'origin', '+main']).danger).toBe(true)
@@ -147,6 +151,7 @@ describe('checkArgv — gh pr merge', () => {
     const r = checkArgv('gh', ['pr', 'merge'])
     expect(r.danger).toBe(true)
     expect(r.needsStageAuth).toBe(true)
+    expect(r.reason).toContain('beecodeai pr merge --url <url>')
   })
 
   it('缩写 m/me/mer/merg 全部拦截', () => {

@@ -8,7 +8,7 @@
  * - deny  → stderr 输出拦截原因，exit 126
  * - guard 自身错误 → stderr 输出诊断，exit 127
  *
- * stage 查询走 daemon API（apiCall），task id 用 getAuthorTaskId（env→CWD 兜底）。
+ * merge 授权查询走 daemon API（apiCall），task/agent id 用 env→CWD 兜底。
  * 当前分支解析用真实 git 绝对路径（resolveRealBin），避免命中 wrapper 递归。
  */
 
@@ -17,7 +17,7 @@ import { Command } from 'commander'
 import type { GuardTool } from '../../services/command-guard'
 import { runGuard } from '../../services/command-guard-runner'
 import { resolveRealBin } from '../../services/real-bin'
-import { apiCall, getAuthorTaskId } from '../shared'
+import { apiCall, getAgentId, getAuthorTaskId } from '../shared'
 
 const GUARD_TOOLS: ReadonlySet<string> = new Set(['git', 'gh', 'glab', 'mcporter'])
 
@@ -93,13 +93,24 @@ export function resolvePushTargets(opts: {
   return null
 }
 
-/** 查当前 task 的 stage；无 task / API 失败 → null（fail-closed 由 runGuard 处理） */
-async function fetchStage(): Promise<string | null> {
+/** 查当前 task/agent 的直接 merge 授权上下文；失败 → null（fail-closed）。 */
+async function fetchMergeAuthorization() {
   const id = getAuthorTaskId()
   if (!id) return null
   try {
-    const task = (await apiCall('task/get', { id })) as { stage?: string | null }
-    return task?.stage ?? null
+    const task = (await apiCall('task/get', { id })) as {
+      stage?: string | null
+      status?: string
+      agent_ids?: string[]
+      executor_agent_id?: string | null
+    }
+    return {
+      stage: task.stage ?? null,
+      taskStatus: task.status ?? 'unknown',
+      agentId: getAgentId(),
+      activeAgentIds: Array.isArray(task.agent_ids) ? task.agent_ids : [],
+      executorAgentId: task.executor_agent_id ?? null,
+    }
   } catch {
     return null
   }
@@ -120,7 +131,7 @@ export function registerInternalCommands(program: Command): void {
 
       const outcome = await runGuard(tool as GuardTool, argv, {
         resolvePushTargets,
-        getStage: fetchStage,
+        getMergeAuthorization: fetchMergeAuthorization,
         resolveBin: (t) => resolveRealBin(t),
       })
 

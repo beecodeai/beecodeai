@@ -52,7 +52,12 @@ const ctx: HandlerCtx = {
   requestId: 'test-request-id',
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  view.mockReset()
+  merge.mockReset()
+  vi.mocked(getTask).mockReset()
+})
 
 describe('pull-request/view', () => {
   it('returns the real-time snapshot for the submitted URL', async () => {
@@ -100,6 +105,22 @@ describe('pull-request/view', () => {
 })
 
 describe('pull-request/merge', () => {
+  const agentParams = {
+    task_id: 'repo_1',
+    url: 'https://github.com/acme/app/pull/12',
+    author_id: 'code1',
+    author_type: 'agent' as const,
+    author_task_id: 'repo_1',
+  }
+
+  const activeTask = {
+    id: 'repo_1',
+    status: 'open',
+    stage: 'developing',
+    agent_ids: ['code1', 'review1'],
+    executor_agent_id: 'code1',
+  }
+
   it('exposes the merge RPC method name', () => {
     expect(Methods.pullRequest.merge).toBe('pull-request/merge')
   })
@@ -148,16 +169,9 @@ describe('pull-request/merge', () => {
     expect(merge).not.toHaveBeenCalled()
   })
 
-  it('rejects agent author_type and unsupported URLs before starting a merge attempt', async () => {
+  it('rejects unsupported URLs before starting a merge attempt', async () => {
     vi.mocked(getTask).mockReturnValue({ id: 'repo_1' } as never)
 
-    await expect(
-      handlePullRequestMerge(ctx, {
-        task_id: 'repo_1',
-        url: 'https://github.com/acme/app/pull/12',
-        author_type: 'agent',
-      }),
-    ).rejects.toMatchObject({ code: 'InvalidParams' })
     await expect(
       handlePullRequestMerge(ctx, {
         task_id: 'repo_1',
@@ -166,6 +180,104 @@ describe('pull-request/merge', () => {
       }),
     ).rejects.toMatchObject({ code: 'UnsupportedPullRequestPlatform' })
     expect(merge).not.toHaveBeenCalled()
+  })
+
+  it('requires an agent merge to originate from the same task context', async () => {
+    vi.mocked(getTask).mockReturnValue(activeTask as never)
+
+    await expect(
+      handlePullRequestMerge(ctx, { ...agentParams, author_task_id: 'repo_other' }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+    expect(merge).not.toHaveBeenCalled()
+  })
+
+  it('requires the task to be open and the agent to be active', async () => {
+    vi.mocked(getTask).mockReturnValue({ ...activeTask, status: 'closed' } as never)
+    await expect(handlePullRequestMerge(ctx, agentParams)).rejects.toMatchObject({
+      code: 'TaskClosed',
+    })
+
+    vi.mocked(getTask).mockReturnValue({ ...activeTask, agent_ids: ['review1'] } as never)
+    await expect(handlePullRequestMerge(ctx, agentParams)).rejects.toMatchObject({
+      code: 'PermissionDenied',
+    })
+    expect(merge).not.toHaveBeenCalled()
+  })
+
+  it('allows only the executor agent to merge', async () => {
+    vi.mocked(getTask).mockReturnValue({ ...activeTask, executor_agent_id: 'review1' } as never)
+
+    await expect(handlePullRequestMerge(ctx, agentParams)).rejects.toMatchObject({
+      code: 'PermissionDenied',
+    })
+    expect(merge).not.toHaveBeenCalled()
+  })
+
+  it('requires prmerge for an executor merging into a protected branch', async () => {
+    vi.mocked(getTask).mockReturnValue(activeTask as never)
+    merge.mockImplementation(async (_taskId, _url, authorize) => {
+      await authorize({ base: { label: 'main' } })
+    })
+
+    await expect(handlePullRequestMerge(ctx, agentParams)).rejects.toMatchObject({
+      code: 'PermissionDenied',
+    })
+  })
+
+  it('allows the executor to merge a protected branch in prmerge', async () => {
+    vi.mocked(getTask).mockReturnValue({ ...activeTask, stage: 'prmerge' } as never)
+    const result = {
+      outcome: 'merged',
+      cli_succeeded: true,
+      cli_failure_reason: null,
+      snapshot: {
+        title: 'PR cards',
+        state: 'merged',
+        author: 'code1',
+        is_draft: false,
+        head: { label: 'feature/pr', sha: 'abc' },
+        base: { label: 'developer' },
+        updated_at: 1,
+        mergeable: false,
+        merge_state: 'terminal',
+        merge_conditions: [],
+      },
+      diagnostic: null,
+    }
+    merge.mockImplementation(async (_taskId, _url, authorize) => {
+      await authorize(result.snapshot)
+      return result
+    })
+
+    await expect(handlePullRequestMerge(ctx, agentParams)).resolves.toEqual(result)
+  })
+
+  it('allows the executor to merge a non-protected target branch in any stage', async () => {
+    vi.mocked(getTask).mockReturnValue(activeTask as never)
+    const result = {
+      outcome: 'merged',
+      cli_succeeded: true,
+      cli_failure_reason: null,
+      snapshot: {
+        title: 'BPR',
+        state: 'merged',
+        author: 'code1',
+        is_draft: false,
+        head: { label: 'child', sha: 'abc' },
+        base: { label: 'task/parent' },
+        updated_at: 1,
+        mergeable: false,
+        merge_state: 'terminal',
+        merge_conditions: [],
+      },
+      diagnostic: null,
+    }
+    merge.mockImplementation(async (_taskId, _url, authorize) => {
+      await authorize(result.snapshot)
+      return result
+    })
+
+    await expect(handlePullRequestMerge(ctx, agentParams)).resolves.toEqual(result)
   })
 
   it('reports an unconfirmed platform state with both command and refresh facts', async () => {

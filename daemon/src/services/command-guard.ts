@@ -55,11 +55,11 @@ export interface CheckDeps {
 /** merge 类拦截原因文案 */
 export const GUARD_REASONS = {
   mergeGh:
-    '禁止在未授权时通过 gh pr merge 合并 PR。当前 stage 不是 prmerge，需 Boss 审核后将 stage 切换到 prmerge。',
+    '非 prmerge 阶段禁止直接通过 gh pr merge 合并 PR；请改用 beecodeai pr merge --url <url>，由系统按目标分支检查权限。',
   mergeGlab:
-    '禁止在未授权时通过 glab mr merge 合并 MR。当前 stage 不是 prmerge，需 Boss 审核后将 stage 切换到 prmerge。',
+    '非 prmerge 阶段禁止直接通过 glab mr merge 合并 MR；请改用 beecodeai pr merge --url <url>，由系统按目标分支检查权限。',
   mergeGitee:
-    '禁止在未授权时通过 gitee merge_pull 合并 PR。当前 stage 不是 prmerge，需 Boss 审核后将 stage 切换到 prmerge。',
+    '非 prmerge 阶段禁止直接通过 gitee merge_pull 合并 PR；请改用 beecodeai pr merge --url <url>，由系统按目标分支检查权限。',
 } as const
 
 function safe(): DangerResult {

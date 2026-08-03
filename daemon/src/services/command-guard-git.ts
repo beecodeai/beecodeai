@@ -20,6 +20,7 @@ export const GIT_MAIN_BRANCHES: ReadonlySet<string> = new Set([
   'main',
   'master',
   'develop',
+  'developer',
   'release',
   'releases',
   'prod',

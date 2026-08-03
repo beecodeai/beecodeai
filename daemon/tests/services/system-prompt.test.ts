@@ -73,19 +73,51 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('PR/MR 合并')
     })
 
-    it('所有 PR/MR 统一通过平台合并命令，禁止 git merge + push', () => {
+    it('Review 通过后默认发送 Markdown PR 链接并由 Boss 在界面合并', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('平台合并命令合并')
+      expect(result).toContain('Review 通过后')
+      expect(result).toContain('[PR #123](https://github.com/org/repo/pull/123)')
+      expect(result).toContain('由 Boss 在任务界面合并')
+    })
+
+    it('Agent 统一用 beecodeai pr merge，主干需 prmerge 且只有 executor 可执行', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
+      expect(result).toContain('只有当前任务的 executor')
+      expect(result).toContain('目标是主干分支')
+      expect(result).toContain('`prmerge`')
       expect(result).toContain('禁止')
       expect(result).toContain('git merge')
       expect(result).toContain('git push')
     })
 
-    it('prmerge 阶段即 Boss 授权合并 PR/MR（含子任务 BPR）', () => {
+    it('非主干 BPR 允许 executor 在任意阶段通过受控命令合并', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('授权合并该任务的 PR/MR')
-      expect(result).toContain('子任务 BPR')
-      expect(result).toContain('gh pr merge')
+      expect(result).toContain('非主干目标分支')
+      expect(result).toContain('任意 Stage')
+      expect(result).toContain('beecodeai pr merge')
+    })
+
+    it('文档化 pr view 和 pr merge CLI', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('beecodeai pr view --url <PR/MR URL>')
+      expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
+    })
+
+    it('所有 PR/MR 操作提示统一使用 beecodeai CLI，不出现平台原生命令', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).not.toContain('gh pr')
+      expect(result).not.toContain('glab mr')
+      expect(result).not.toContain('merge_pull')
+      expect(result).toContain('beecodeai pr view --url <PR/MR URL>')
+      expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
+    })
+
+    it('界面合并成功后 Agent 不重复合并并推进 done', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('PR/MR 合并成功')
+      expect(result).toContain('不要重复合并')
+      expect(result).toContain('推进 stage 到 `done`')
     })
 
     it('生产操作需 Boss 明确授权', () => {
@@ -250,18 +282,18 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('不动手改')
     })
 
-    it('B2: 明确 review 通过不等于授权合并', () => {
+    it('B2: review 通过默认由 Boss 合并，prmerge 才授权 Agent', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('review 通过')
-      expect(result).toContain('授权合并')
-      expect(result).toContain('推进到 `prmerge` 后执行')
+      expect(result).toContain('默认由 Boss 在界面合并')
+      expect(result).toContain('主干 PR/MR')
+      expect(result).toContain('`prmerge`')
     })
 
-    it('B2: review 意见走任务评论，禁止 gh pr comment/review', () => {
+    it('B2: review 意见走任务评论，禁止在平台 PR/MR 评论区发布', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('只在任务评论里指出')
-      expect(result).toContain('gh pr comment')
-      expect(result).toContain('gh pr review')
+      expect(result).toContain('禁止使用各平台的 PR/MR 评论或 Review 功能')
       expect(result).toContain('可以用工具辅助审查')
       expect(result).toContain('复核/验收结论')
       expect(result).toContain('PR 评论不在任务上下文')
@@ -300,12 +332,23 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('推进到 reviewing 前')
       expect(result).toContain('质量自查')
+      expect(result).toContain('beecodeai pr view --url <PR/MR URL>')
+      expect(result).toContain('merge_state=conflict/blocked')
+      expect(result).toContain('merge_state=checking/unknown')
     })
 
-    it('Stage gate：prmerge 前 reviewer 把关', () => {
+    it('Stage gate：reviewer 宣布通过前把关', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('推进到 prmerge 前')
-      expect(result).toContain('reviewer 把关')
+      expect(result).toContain('reviewer 宣布通过前')
+      expect(result).toContain('质量把关')
+    })
+
+    it('保留 Stage 顺序标题，并将 prmerge 表达为可选授权路径', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('任务有 5 个 Stage，按顺序流转：')
+      expect(result).toContain('discussing → developing → reviewing → done')
+      expect(result).toContain('↘ prmerge → done')
+      expect(result).toContain('仅在授权 executor 合并主干 PR/MR 时切换')
     })
   })
 
