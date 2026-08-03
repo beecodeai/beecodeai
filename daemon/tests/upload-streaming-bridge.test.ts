@@ -183,10 +183,14 @@ describe('upload streaming bridge', () => {
     )
     req.write(Buffer.alloc(8 * 1024))
     await received
-    await new Promise((resolve) => setTimeout(resolve, 25))
+    const uploadRoot = join(testDir, 'uploads')
+    await vi.waitFor(async () => {
+      const dates = await readdir(uploadRoot)
+      const files = await Promise.all(dates.map((date) => readdir(join(uploadRoot, date))))
+      expect(files.flat().some((name) => name.endsWith('.uploading'))).toBe(true)
+    })
     req.destroy()
     await vi.waitFor(() => expect(settled).toHaveLength(1))
-    const uploadRoot = join(testDir, 'uploads')
     const dates = await readdir(uploadRoot)
     const files = await Promise.all(dates.map((date) => readdir(join(uploadRoot, date))))
 
