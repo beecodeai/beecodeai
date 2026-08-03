@@ -21,7 +21,7 @@
  *
  * 环境变量：
  *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
- *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode`、`mimocode`、`goose`、`qwencode`、`codebuddy` 或 `claude`
+ *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode`、`mimocode`、`goose`、`qwencode`、`codebuddy`、`claude` 或 `codex`
  *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL 或 OPENAI_API_KEY/BASE_URL/MODEL
  *
  * Host（NoopScope）兼容：
@@ -55,8 +55,9 @@ assert(
     runtimeType === 'goose' ||
     runtimeType === 'qwencode' ||
     runtimeType === 'codebuddy' ||
-    runtimeType === 'claude',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, or claude',
+    runtimeType === 'claude' ||
+    runtimeType === 'codex',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, claude, or codex',
 )
 
 // 从 .env.acceptance 加载（如果还没加载）
@@ -74,7 +75,18 @@ if (existsSync(envAcceptancePath)) {
 }
 
 // 把 ACCEPTANCE_* 映射为 provider env 变量名（与 seed.ts 默认值一致）
-if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+if (
+  runtimeType === 'codex' &&
+  process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY &&
+  !process.env.OPENAI_API_KEY
+) {
+  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
+  process.env.OPENAI_BASE_URL =
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL ||
+    'https://token-plan-cn.xiaomimimo.com/v1'
+  process.env.OPENAI_MODEL =
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
+} else if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
   process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
   process.env.OPENAI_BASE_URL =
     process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
@@ -443,6 +455,7 @@ async function scenarioStartSigkill(): Promise<void> {
       workdir,
       context: undefined,
       providerEnv,
+      modelProviderId: runtimeType === 'codex' ? 'acceptance-provider' : undefined,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),
       runtimeType,
@@ -518,6 +531,7 @@ async function scenarioRunningSigkill(): Promise<void> {
       workdir,
       context: undefined,
       providerEnv,
+      modelProviderId: runtimeType === 'codex' ? 'acceptance-provider' : undefined,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),
       runtimeType,
@@ -628,6 +642,7 @@ async function scenarioClosingSigkill(): Promise<void> {
       workdir,
       context: undefined,
       providerEnv,
+      modelProviderId: runtimeType === 'codex' ? 'acceptance-provider' : undefined,
       runtimeSessionId: undefined,
       onScopeCleanup: (id) => guard.unregisterScope(id),
       runtimeType,

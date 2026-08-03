@@ -271,14 +271,19 @@ export class CodexRuntimeSession extends TurnOrientedSession {
   }
 
   protected async doClose(): Promise<void> {
-    this.#dead = true
     this.#rejectTurnStartedWaiter(new Error('Codex session closed before turn/started'))
-    this.#unhandledCommandsByTurn.clear()
     this.#flushPendingNotifications()
     try {
       await this.#client.close()
     } catch {
       /* best-effort */
+    } finally {
+      // Keep accepting notifications emitted by app-server while close() drains
+      // its stdio transport. WorkerSession waits for messages() before closing
+      // the writer, so everything observed before client.close() settles stays
+      // behind the final committed-watermark barrier.
+      this.#dead = true
+      this.#unhandledCommandsByTurn.clear()
     }
   }
 

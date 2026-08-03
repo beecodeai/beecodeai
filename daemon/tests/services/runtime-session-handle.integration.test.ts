@@ -3,7 +3,6 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { IRuntimeSession, RuntimeOutput } from '../../src/runtime/interface'
 import { createRuntimeSession } from '../../src/services/runtime-session-factory'
 import { SessionRegistry } from '../../src/session/registry'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
@@ -119,88 +118,10 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     })
   })
 
-  it('codex keeps control on the Handle while local output remains in the Runtime session', async () => {
-    const runtimeType = 'codex'
-    let releaseOutput!: () => void
-    const outputReady = new Promise<void>((resolve) => {
-      releaseOutput = resolve
-    })
-    const interrupt = vi.fn(async () => {})
-    const close = vi.fn(async () => {})
-    const runtimeSession: IRuntimeSession = {
-      sessionId: `sdk-${runtimeType}`,
-      runtimeSessionId: `native-${runtimeType}`,
-      prompt: vi.fn(async () => ({ disposition: 'started-turn' as const })),
-      async *messages(): AsyncIterable<RuntimeOutput> {
-        await outputReady
-        yield {
-          raw: { type: 'result', subtype: 'success', is_error: false },
-          normalized: [{ type: 'result', subtype: 'success', is_error: false } as unknown as never],
-          rawContentType: 'result',
-        }
-      },
-      interrupt,
-      close,
-    }
-    const scope = {
-      sessionId: `s-${runtimeType}`,
-      kill: vi.fn(async () => {}),
-      waitUntilEmpty: vi.fn(async () => true),
-      close: vi.fn(async () => {}),
-    }
-    const firstCommit = vi.fn()
-    const secondCommit = vi.fn()
-    mocks.createSession.mockResolvedValue(runtimeSession)
-    mocks.createScope.mockResolvedValue(scope)
-    mocks.consumeEvents.mockReturnValue(eventStream([firstCommit, secondCommit]))
-
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    const turnQueue = new TurnQueue<QueuedTaskEvent>()
-    await createRuntimeSession({
-      registry,
-      sessionId: `s-${runtimeType}`,
-      agentId: 'a1',
-      taskId: 't1',
-      workdir: '/workdir',
-      context: undefined,
-      providerEnv: {},
-      firstPromptContext: { task: { id: 't1', title: 'T' } },
-      turnQueue,
-      runtimeType,
-      isResume: false,
-      runtimeSessionId: undefined,
-      db: {} as never,
-    })
-
-    await vi.waitFor(() => expect(runtimeSession.prompt).toHaveBeenCalledTimes(2))
-    expect(runtimeSession.prompt).toHaveBeenNthCalledWith(1, { text: 'hello 1' })
-    expect(runtimeSession.prompt).toHaveBeenNthCalledWith(2, { text: 'hello 2' })
-    const entry = registry.get(`s-${runtimeType}`)!
-    expect(entry.session.runtimeSessionId).toBe(`native-${runtimeType}`)
-    expect(entry.session).not.toHaveProperty('messages')
-    expect(mocks.updateRuntimeSessionId).toHaveBeenCalledWith(
-      expect.anything(),
-      `s-${runtimeType}`,
-      `native-${runtimeType}`,
-    )
-    expect(firstCommit).toHaveBeenCalledOnce()
-    expect(secondCommit).toHaveBeenCalledOnce()
-
-    releaseOutput()
-    await vi.waitFor(() => expect(mocks.storeAppend).toHaveBeenCalled())
-
-    await registry.interrupt(`s-${runtimeType}`)
-    await expect(registry.close(`s-${runtimeType}`)).resolves.toBe('drained')
-    expect(interrupt).toHaveBeenCalledOnce()
-    expect(close).toHaveBeenCalledOnce()
-    expect(scope.waitUntilEmpty).toHaveBeenCalledWith(3_000)
-    expect(scope.kill).not.toHaveBeenCalled()
-    expect(scope.close).toHaveBeenCalledOnce()
-  })
-
   it.each([
     'pi',
     'claude',
+    'codex',
   ])('routes %s through the managed Worker handle without daemon-side prompt writes', async (runtimeType) => {
     const prompt = vi.fn().mockResolvedValue({ disposition: 'started-turn' })
     const workerHandle = {
@@ -240,6 +161,7 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
       workdir: '/workdir',
       context: undefined,
       providerEnv: { OPENAI_API_KEY: 'key', OPENAI_MODEL: 'model', OPENAI_BASE_URL: 'url' },
+      modelProviderId: 'provider-codex',
       firstPromptContext: { task: { id: 't1', title: 'T' } },
       turnQueue,
       runtimeType,
@@ -252,7 +174,13 @@ describe('RuntimeSessionHandle local factory → registry integration', () => {
     expect(commit).toHaveBeenCalledOnce()
     expect(mocks.createSession).not.toHaveBeenCalled()
     expect(mocks.createRuntimeWorkerSession).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionId: `s-${runtimeType}`, runtimeType, scope, registry }),
+      expect.objectContaining({
+        sessionId: `s-${runtimeType}`,
+        runtimeType,
+        scope,
+        registry,
+        modelProviderId: 'provider-codex',
+      }),
     )
     expect(mocks.storeAppend).not.toHaveBeenCalled()
     expect(registry.get(`s-${runtimeType}`)?.messageWriter).toBeUndefined()

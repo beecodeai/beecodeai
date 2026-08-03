@@ -133,10 +133,3 @@ export function isMissingCodexRolloutError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return /no rollout found for thread id/i.test(message)
 }
-
-export class CodexResumeRolloutNotFoundError extends Error {
-  constructor(threadId: string, options: ErrorOptions) {
-    super(`CodexRuntime: cannot resume thread ${threadId}: rollout is unavailable`, options)
-    this.name = 'CodexResumeRolloutNotFoundError'
-  }
-}

@@ -1,0 +1,324 @@
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Writable } from 'node:stream'
+import { getBeecodeaiDir } from '../../env-config'
+import type { IRuntimeSession } from '../interface'
+import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
+import { CodexRuntimeSession } from './CodexRuntimeSession'
+import {
+  buildCodexArgs,
+  buildThreadResumeParams,
+  buildThreadStartParams,
+  isMissingCodexRolloutError,
+  parseCodexConfig,
+} from './config'
+import { type CodexModelCatalogEntry, getCodexBundledModel } from './model-catalog'
+import {
+  type CodexServerRequest,
+  type CodexServerRequestEvent,
+  rejectServerRequest,
+} from './server-request'
+import { stripCodexProviderEnv } from './shared'
+
+const AUTO_COMPACT_EFFECTIVE_RATIO_PERCENT = 70
+const DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW = 256_000
+const DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT = 95
+
+export async function createCodexWorkerSession(
+  workerConfig: WorkerStartConfig,
+): Promise<IRuntimeSession> {
+  const providerEnv = workerConfig.providerEnv
+  if (!providerEnv) throw new Error('Codex Worker start config is missing providerEnv')
+  const config = parseCodexConfig(providerEnv)
+  const env = { ...stripCodexProviderEnv(workerConfig.runtimeEnv), CODEX_API_KEY: config.apiKey }
+
+  let catalogPath: string | undefined
+  let modelContextWindow: number | undefined
+  let bundledModel: CodexModelCatalogEntry | undefined
+  let bundledCatalogLoaded = false
+  if (config.model) {
+    try {
+      bundledModel = await getCodexBundledModel(config.model)
+      bundledCatalogLoaded = true
+    } catch (error) {
+      if (config.catalogWindow) {
+        throw new Error(
+          `CodexRuntime: failed to load bundled catalog for provider ${workerConfig.modelProviderId ?? '(missing)'}, model ${config.model}, requested context window ${config.catalogWindow}`,
+          { cause: error },
+        )
+      }
+      console.warn(
+        `CodexRuntime: failed to load bundled catalog for model ${config.model}; using default context window for auto compaction`,
+        error,
+      )
+    }
+  }
+  if (config.model && config.catalogWindow) {
+    if (!bundledModel) {
+      catalogPath = generateModelCatalog(
+        workerConfig.modelProviderId,
+        config.model,
+        config.catalogWindow,
+      )
+    } else {
+      const maxContextWindow = positiveInteger(bundledModel.max_context_window)
+      if (!maxContextWindow) {
+        throw new Error(
+          `CodexRuntime: bundled catalog entry ${config.model} has no positive max_context_window`,
+        )
+      }
+      if (config.catalogWindow <= maxContextWindow) {
+        modelContextWindow = config.catalogWindow
+      } else {
+        catalogPath = generateModelCatalog(
+          workerConfig.modelProviderId,
+          config.model,
+          config.catalogWindow,
+          bundledModel,
+        )
+      }
+    }
+  } else if (config.model && bundledCatalogLoaded && !bundledModel) {
+    catalogPath = generateModelCatalog(
+      workerConfig.modelProviderId,
+      config.model,
+      DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW,
+    )
+  }
+
+  const args = buildCodexArgs({
+    appServerProviderId: 'beecodeai',
+    baseUrl: config.baseUrl,
+    model: config.model,
+    catalogPath,
+    modelContextWindow,
+    modelAutoCompactTokenLimit: resolveAutoCompactTokenLimit({
+      explicitContextWindow: config.catalogWindow,
+      bundledModel,
+    }),
+  })
+
+  const pendingStderr: string[] = []
+  let stderrHandler: ((line: string) => void) | undefined
+  const stderr = new Writable({
+    write(chunk, _encoding, callback): void {
+      const text = String(chunk).replace(/\n$/, '')
+      for (const line of text.split('\n')) {
+        if (!line) continue
+        console.error(`[codex:stderr session=${workerConfig.sessionId}] ${line}`)
+        if (stderrHandler) stderrHandler(line)
+        else pendingStderr.push(line)
+      }
+      callback()
+    },
+  })
+
+  const { createClient } = await import('codex-app-server-client')
+  const client = await createClient({
+    clientInfo: { name: 'beecodeai-worker', version: '0.1.0' },
+    cwd: workerConfig.workdir,
+    env,
+    args,
+    capabilities: { experimentalApi: true },
+    stderr,
+  })
+
+  const pendingServerRequestEvents: CodexServerRequestEvent[] = []
+  let serverRequestEventHandler: ((event: CodexServerRequestEvent) => void) | undefined
+  const emitServerRequestEvent = (event: CodexServerRequestEvent): void => {
+    if (serverRequestEventHandler) serverRequestEventHandler(event)
+    else pendingServerRequestEvents.push(event)
+  }
+  const unsubscribeRequest = client.onRequest((request) => {
+    void rejectServerRequest(
+      request as unknown as CodexServerRequest,
+      emitServerRequestEvent,
+    ).catch((error) => {
+      console.error(
+        `[codex-runtime] session ${workerConfig.sessionId} could not answer app-server request ${request.method}:`,
+        error,
+      )
+    })
+  })
+
+  const pendingNotifications: Array<{ method?: string; params?: unknown }> = []
+  let notificationHandler:
+    | ((notification: { method?: string; params?: unknown }) => void)
+    | undefined
+  const unsubscribe = client.onNotification((notification) => {
+    if (notificationHandler) notificationHandler(notification)
+    else pendingNotifications.push(notification)
+  }) as unknown as (() => void) | undefined
+
+  let threadId: string
+  try {
+    if (workerConfig.runtimeSessionId) {
+      await client.thread.resume(
+        buildThreadResumeParams({
+          threadId: workerConfig.runtimeSessionId,
+          workdir: workerConfig.workdir,
+          model: config.model,
+        }),
+      )
+      threadId = workerConfig.runtimeSessionId
+    } else {
+      const result = await client.thread.start(
+        buildThreadStartParams({
+          workdir: workerConfig.workdir,
+          model: config.model,
+          developerInstructions: workerConfig.systemPrompt,
+        }),
+      )
+      threadId = result.thread.id
+    }
+  } catch (error) {
+    if (typeof unsubscribe === 'function') unsubscribe()
+    if (typeof unsubscribeRequest === 'function') unsubscribeRequest()
+    const cleanupErrors: unknown[] = []
+    try {
+      await client.close()
+    } catch (cleanupError) {
+      cleanupErrors.push(cleanupError)
+    }
+    if (cleanupErrors.length > 0) {
+      throw new AggregateError([error, ...cleanupErrors], 'Codex Worker startup cleanup failed')
+    }
+    const reason = workerConfig.runtimeSessionId
+      ? classifyResumeInvalid(error, workerConfig.runtimeSessionId)
+      : undefined
+    if (reason) {
+      throw new RuntimeWorkerResumeInvalidError(
+        reason,
+        `Codex thread ${workerConfig.runtimeSessionId} is ${reason}`,
+        error,
+      )
+    }
+    throw error
+  }
+
+  return new CodexRuntimeSession({
+    sessionId: workerConfig.sessionId,
+    client,
+    threadId,
+    model: config.model ?? 'codex',
+    effort: config.effort,
+    pendingNotifications,
+    pendingServerRequestEvents,
+    installNotificationHandler: (handler) => {
+      notificationHandler = handler
+    },
+    installServerRequestEventHandler: (handler) => {
+      serverRequestEventHandler = handler
+    },
+    pendingStderr,
+    installStderrHandler: (handler) => {
+      stderrHandler = handler
+    },
+  })
+}
+
+function classifyResumeInvalid(
+  error: unknown,
+  threadId: string,
+): 'not_found' | 'corrupt' | 'incompatible' | undefined {
+  if (isMissingCodexRolloutError(error)) return 'not_found'
+  const message = error instanceof Error ? error.message : String(error)
+  const escaped = escapeRegExp(threadId)
+  if (new RegExp(`(?:thread|rollout)\\s+${escaped}.*corrupt`, 'i').test(message)) return 'corrupt'
+  if (new RegExp(`(?:thread|rollout)\\s+${escaped}.*incompatible`, 'i').test(message)) {
+    return 'incompatible'
+  }
+  return undefined
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+function effectiveContextWindowPercent(model?: CodexModelCatalogEntry): number {
+  const percent = positiveInteger(model?.effective_context_window_percent)
+  return percent && percent <= 100 ? percent : DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT
+}
+
+function resolveAutoCompactTokenLimit({
+  explicitContextWindow,
+  bundledModel,
+}: {
+  explicitContextWindow?: number
+  bundledModel?: CodexModelCatalogEntry
+}): number {
+  const contextWindow =
+    explicitContextWindow ??
+    positiveInteger(bundledModel?.context_window) ??
+    positiveInteger(bundledModel?.max_context_window) ??
+    DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW
+  return Math.floor(
+    (contextWindow *
+      effectiveContextWindowPercent(bundledModel) *
+      AUTO_COMPACT_EFFECTIVE_RATIO_PERCENT) /
+      10_000,
+  )
+}
+
+function generateModelCatalog(
+  modelProviderId: string | undefined,
+  model: string,
+  contextWindow: number,
+  bundledModel?: CodexModelCatalogEntry,
+): string {
+  if (!modelProviderId) {
+    throw new Error('CodexRuntime: modelProviderId is required when configuring a model catalog')
+  }
+  const dir = join(getBeecodeaiDir(), 'codex-catalogs')
+  mkdirSync(dir, { recursive: true })
+  const catalog = {
+    models: bundledModel
+      ? [
+          {
+            ...structuredClone(bundledModel),
+            context_window: contextWindow,
+            max_context_window: contextWindow,
+          },
+        ]
+      : [
+          {
+            slug: model,
+            display_name: model,
+            description: `${model} (beecodeai)`,
+            default_reasoning_level: 'high',
+            supported_reasoning_levels: [
+              { effort: 'none', description: 'Disable Thinking' },
+              { effort: 'high', description: 'Enabled Thinking' },
+            ],
+            shell_type: 'shell_command',
+            visibility: 'list',
+            supported_in_api: true,
+            priority: 0,
+            base_instructions:
+              'You are a coding assistant. Use tools to read, write, edit files and run commands.',
+            supports_reasoning_summaries: true,
+            default_reasoning_summary: 'none',
+            support_verbosity: false,
+            truncation_policy: { mode: 'bytes', limit: 10000 },
+            supports_parallel_tool_calls: false,
+            supports_image_detail_original: false,
+            context_window: contextWindow,
+            max_context_window: contextWindow,
+            effective_context_window_percent: 95,
+            experimental_supported_tools: [],
+            input_modalities: ['text'],
+            supports_search_tool: false,
+          },
+        ],
+  }
+  const providerKey = Buffer.from(modelProviderId, 'utf8').toString('base64url')
+  const path = join(dir, `provider-${providerKey}.json`)
+  const tempPath = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
+  writeFileSync(tempPath, JSON.stringify(catalog))
+  renameSync(tempPath, path)
+  return path
+}

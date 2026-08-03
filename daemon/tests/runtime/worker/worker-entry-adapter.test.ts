@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
-const { mockPi, mockKimi, mockOpenCode, mockMimo, mockQwen, mockCodeBuddy, mockClaude } =
+const { mockPi, mockKimi, mockOpenCode, mockMimo, mockQwen, mockCodeBuddy, mockClaude, mockCodex } =
   vi.hoisted(() => ({
     mockPi: vi.fn(),
     mockKimi: vi.fn(),
@@ -10,6 +10,7 @@ const { mockPi, mockKimi, mockOpenCode, mockMimo, mockQwen, mockCodeBuddy, mockC
     mockQwen: vi.fn(),
     mockCodeBuddy: vi.fn(),
     mockClaude: vi.fn(),
+    mockCodex: vi.fn(),
   }))
 
 vi.mock('../../../src/runtime/pi/worker-adapter.js', () => ({
@@ -32,6 +33,9 @@ vi.mock('../../../src/runtime/codebuddy/worker-adapter.js', () => ({
 }))
 vi.mock('../../../src/runtime/claude/worker-adapter.js', () => ({
   createClaudeWorkerSession: (...args: unknown[]) => mockClaude(...args),
+}))
+vi.mock('../../../src/runtime/codex/worker-adapter.js', () => ({
+  createCodexWorkerSession: (...args: unknown[]) => mockCodex(...args),
 }))
 
 import { loadWorkerSession } from '../../../src/runtime/worker/worker-entry-adapter'
@@ -107,6 +111,26 @@ describe('loadWorkerSession', () => {
 
     await expect(loadWorkerSession(claudeConfig)).resolves.toBe(session)
     expect(mockClaude).toHaveBeenCalledWith(claudeConfig)
+    expect(mockOpenCode).not.toHaveBeenCalled()
+    expect(mockMimo).not.toHaveBeenCalled()
+    expect(mockQwen).not.toHaveBeenCalled()
+    expect(mockCodeBuddy).not.toHaveBeenCalled()
+    expect(mockPi).not.toHaveBeenCalled()
+    expect(mockKimi).not.toHaveBeenCalled()
+  })
+
+  it('routes Codex exclusively to its Worker adapter', async () => {
+    const codexConfig = {
+      ...config,
+      runtimeType: 'codex',
+      modelProviderId: 'provider-codex',
+    } as WorkerStartConfig
+    const session = { runtimeSessionId: 'codex-thread-id' }
+    mockCodex.mockResolvedValue(session)
+
+    await expect(loadWorkerSession(codexConfig)).resolves.toBe(session)
+    expect(mockCodex).toHaveBeenCalledWith(codexConfig)
+    expect(mockClaude).not.toHaveBeenCalled()
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()
     expect(mockQwen).not.toHaveBeenCalled()

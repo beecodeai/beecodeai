@@ -2,8 +2,7 @@
  * computeSdkResume 单元测试
  *
  * 验证 computeSdkResume 委托给 RuntimeManager 中已注册的 runtime.canResume()：
- *  - Codex: 委托给 runtime.canResume()
- *  - managed Worker runtimes: 信任持久化 ID，在 Worker /start 内严格验证
+ *  - managed Worker runtimes (including Codex): 信任持久化 ID，在 Worker /start 内严格验证
  *  - 未注册或无 canResume 方法: fallback false
  */
 
@@ -29,39 +28,6 @@ import { computeSdkResume } from '../../src/services/session-lifecycle'
 describe('computeSdkResume', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-  })
-
-  // ─── daemon-local 委托路径 ───
-
-  it('codex: 委托给 runtime.canResume → true', async () => {
-    mockCanResume.mockResolvedValue(true)
-    mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
-
-    const result = await computeSdkResume('runtime-1', '/work', 'codex', 'task-1')
-    expect(result).toBe(true)
-    expect(mockCanResume).toHaveBeenCalledWith('runtime-1', '/work', 'task-1')
-  })
-
-  it('codex: 委托给 runtime.canResume → false', async () => {
-    mockCanResume.mockResolvedValue(false)
-    mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
-
-    const result = await computeSdkResume('runtime-1', '/work', 'codex', 'task-1')
-    expect(result).toBe(false)
-  })
-
-  it('runtime 未注册 → fallback false', async () => {
-    mockGetRuntime.mockReturnValue(undefined)
-
-    const result = await computeSdkResume('runtime-1', '/work', 'codex')
-    expect(result).toBe(false)
-  })
-
-  it('runtime 无 canResume 方法 → fallback false', async () => {
-    mockGetRuntime.mockReturnValue({}) // no canResume
-
-    const result = await computeSdkResume('runtime-1', '/work', 'codex')
-    expect(result).toBe(false)
   })
 
   it('DB 中没有 runtime session ID → 不调用 runtime，走新建路径', async () => {
@@ -98,6 +64,15 @@ describe('computeSdkResume', () => {
     await expect(computeSdkResume('claude-existing', '/work', 'claude', 'task-1')).resolves.toBe(
       true,
     )
+
+    expect(mockGetRuntime).not.toHaveBeenCalled()
+    expect(mockCanResume).not.toHaveBeenCalled()
+  })
+
+  it('Codex trusts the persisted thread ID without starting a probe app-server', async () => {
+    mockGetRuntime.mockReturnValue({ canResume: mockCanResume })
+
+    await expect(computeSdkResume('codex-thread', '/work', 'codex', 'task-1')).resolves.toBe(true)
 
     expect(mockGetRuntime).not.toHaveBeenCalled()
     expect(mockCanResume).not.toHaveBeenCalled()

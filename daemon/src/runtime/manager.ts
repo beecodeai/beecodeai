@@ -2,12 +2,12 @@
  * RuntimeManager — 多 Runtime 注册与路由
  *
  * 职责：
- * - 注册 IRuntime 实现（Claude、Codex 等）
+ * - 注册 daemon-local IRuntime 实现和 managed Worker runtime 元数据
  * - 按 runtime_type 路由到对应 IRuntime
  * - 提供受支持的 runtime type 列表（前端下拉选项用）
  *
- * CodexRuntime 需要 onThreadReady 回调（线程安全持久化），不在 Manager 中注册单例，
- * 由 session-lifecycle 按需创建。Manager 提供类型校验和列出支持类型的能力。
+ * Session 执行位于 Worker 的 runtime 只在这里注册元数据和版本查询，Daemon
+ * 不加载它们的客户端或持有子进程。
  */
 
 import type { IRuntime } from './interface'
@@ -84,9 +84,8 @@ export class RuntimeManager {
   /**
    * 注册 Runtime 实例。
    *
-   * ClaudeRuntime 等无状态 Runtime 在 daemon 启动时注册为单例。
-   * CodexRuntime 等需要按 session 创建的回调型 Runtime，由调用方
-   * 直接 new 实例，不经过 register()。
+   * 仅 daemon-local Runtime 在 daemon 启动时注册实例；managed Worker
+   * Runtime 使用 registerManaged()。
    */
   register(runtime: IRuntime): void {
     if (this.runtimes.has(runtime.id) || this.managedRuntimes.has(runtime.id)) {
@@ -104,7 +103,7 @@ export class RuntimeManager {
     this.managedRuntimes.set(type, getVersion)
   }
 
-  /** 按类型获取已注册的 Runtime 实例（可能不存在 — Codex 等按需创建） */
+  /** 按类型获取已注册的 daemon-local Runtime 实例。 */
   getRuntime(type: string): IRuntime | undefined {
     return this.runtimes.get(type)
   }

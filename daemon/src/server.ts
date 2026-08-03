@@ -51,7 +51,7 @@ import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
 import { getClaudeVersion } from './runtime/claude/version'
 import { getCodeBuddyVersion } from './runtime/codebuddy/version'
-import { CodexRuntime } from './runtime/codex/CodexRuntime'
+import { getCodexVersion } from './runtime/codex/version'
 import { getGooseVersion } from './runtime/goose/config'
 import { getKimiVersion } from './runtime/kimicode/version'
 import { getRuntimeManager } from './runtime/manager'
@@ -164,10 +164,10 @@ export class AgentServer {
       console.warn('[server] Failed to register managed Claude runtime metadata:', e)
     }
     try {
-      getRuntimeManager().register(new CodexRuntime())
-      console.log('[server] Registered CodexRuntime to RuntimeManager')
+      getRuntimeManager().registerManaged('codex', getCodexVersion)
+      console.log('[server] Registered managed Codex runtime metadata')
     } catch (e) {
-      console.warn('[server] Failed to register CodexRuntime:', e)
+      console.warn('[server] Failed to register managed Codex runtime metadata:', e)
     }
     try {
       getRuntimeManager().registerManaged('opencode', getOpenCodeVersion)

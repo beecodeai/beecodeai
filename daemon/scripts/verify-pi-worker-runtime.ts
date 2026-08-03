@@ -24,19 +24,6 @@ if (existsSync(envAcceptancePath)) {
   }
 }
 
-if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
-  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
-  process.env.OPENAI_BASE_URL =
-    process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
-  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
-}
-if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-  process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
-  process.env.ANTHROPIC_BASE_URL =
-    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
-  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
-}
-
 const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
@@ -49,9 +36,31 @@ assert(
     runtimeType === 'goose' ||
     runtimeType === 'qwencode' ||
     runtimeType === 'codebuddy' ||
-    runtimeType === 'claude',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, or claude',
+    runtimeType === 'claude' ||
+    runtimeType === 'codex',
+  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, claude, or codex',
 )
+if (runtimeType === 'codex') {
+  if (process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY && !process.env.OPENAI_API_KEY) {
+    process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
+    process.env.OPENAI_BASE_URL =
+      process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL ||
+      'https://token-plan-cn.xiaomimimo.com/v1'
+    process.env.OPENAI_MODEL =
+      process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
+  }
+} else if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
+  process.env.OPENAI_BASE_URL =
+    process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
+  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
+}
+if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_BASE_URL =
+    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
+  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+}
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
 const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
 const verifyPostStartFailure = process.env.RUNTIME_WORKER_VERIFY_POST_START_FAILURE === '1'
@@ -189,6 +198,7 @@ try {
     workdir,
     context: undefined,
     providerEnv,
+    modelProviderId: runtimeType === 'codex' ? 'acceptance-provider' : undefined,
     runtimeSessionId: undefined,
     onScopeCleanup: (id) => guard.unregisterScope(id),
     runtimeType,
@@ -313,7 +323,12 @@ try {
     )
     let processTree: ProcessSnapshot[]
     try {
-      processTree = await waitForToolProcess(cgroupPath, runtimeType === 'mimocode' ? 4 : 3, 30_000)
+      processTree = await waitForToolProcess(
+        cgroupPath,
+        runtimeType === 'mimocode' ? 4 : 3,
+        'sleep 10',
+        30_000,
+      )
     } catch (error) {
       throw new Error(
         `${error instanceof Error ? error.message : String(error)}; durable messages: ${readDurableMessages(
@@ -422,6 +437,89 @@ try {
         10_000,
         'Claude projector idle status',
       )
+    } else if (runtimeType === 'codex') {
+      const midTurnResult = await worker.handle.prompt({
+        text: 'Codex mid-turn input: after interruption, continue with the next instruction.',
+      })
+      assert.equal(
+        midTurnResult.disposition,
+        'steered-turn',
+        `Codex did not accept the active-turn steer: ${JSON.stringify(midTurnResult)}`,
+      )
+      await worker.handle.interrupt()
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath!) >= 1,
+        30_000,
+        'Codex interrupted turn fact',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'Codex projector idle after interrupt',
+      )
+
+      const subsequentResult = await worker.handle.prompt({
+        text: [
+          'Use the bash tool exactly three separate times, sequentially.',
+          'First run: printf CODEX_CHECKPOINT_ONE.',
+          'Second run: printf CODEX_CHECKPOINT_TWO.',
+          'Third run: printf CODEX_CHECKPOINT_THREE.',
+          'After all three tool calls finish, reply with the single token CODEX_MULTITURN_OK.',
+        ].join(' '),
+      })
+      assert.equal(
+        subsequentResult.disposition,
+        'started-turn',
+        `Codex did not start the subsequent turn: ${JSON.stringify(subsequentResult)}`,
+      )
+      await waitFor(
+        () => storedCodexAssistantContains(sessionId, messageStorePath!, 'CODEX_MULTITURN_OK'),
+        60_000,
+        'Codex subsequent turn completion',
+      )
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath!) >= 2,
+        60_000,
+        'Codex interrupted and completed turn facts',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'Codex projector idle after subsequent turn',
+      )
+      const checkpointCompletions = countCodexCheckpointCompletions(sessionId, messageStorePath)
+      const turnCompletionsBeforeClose = countCodexRawMethod(
+        sessionId,
+        messageStorePath,
+        'turn/completed',
+      )
+      assert.equal(
+        checkpointCompletions,
+        3,
+        `Codex did not retain all three completed checkpoint commands: ${readDurableMessages(sessionId, messageStorePath)}`,
+      )
+      assert.equal(
+        turnCompletionsBeforeClose,
+        2,
+        'Codex emitted more than one turn terminal for the three checkpoint tool calls',
+      )
+
+      const contextUsage = await worker.handle.getContextUsage()
+      assert.equal(
+        contextUsage.status,
+        'available',
+        `Codex context usage must be available after a completed turn: ${JSON.stringify(contextUsage)}`,
+      )
+
+      const activeCloseResult = await worker.handle.prompt({
+        text: 'Use the bash tool now to run exactly: sleep 30. Do not answer before running it.',
+      })
+      assert.equal(
+        activeCloseResult.disposition,
+        'started-turn',
+        `Codex did not start the active-close turn: ${JSON.stringify(activeCloseResult)}`,
+      )
+      await waitForToolProcess(cgroupPath, 3, 'sleep 30', 30_000)
     } else {
       await worker.handle.interrupt()
     }
@@ -458,6 +556,23 @@ try {
         normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
         3,
         `${runtimeType} did not persist all initial, mid-turn, and subsequent user inputs`,
+      )
+    }
+    if (runtimeType === 'codex') {
+      assert.equal(
+        normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
+        4,
+        'Codex did not persist the initial, steered, subsequent, and active-close user inputs',
+      )
+      assert(
+        messages.some(
+          (message) =>
+            message.kind === 'raw' &&
+            message.contentType === 'control_fact' &&
+            JSON.stringify(message.content).includes('"session-terminal"') &&
+            JSON.stringify(message.content).includes('"closed"'),
+        ),
+        'Codex active close did not persist the final closed terminal',
       )
     }
     if (runtimeType === 'mimocode') {
@@ -642,16 +757,19 @@ interface ProcessSnapshot {
 async function waitForToolProcess(
   path: string,
   minimum: number,
+  commandNeedle: string,
   timeoutMs: number,
 ): Promise<ProcessSnapshot[]> {
   let latest: ProcessSnapshot[] = []
   await waitFor(
     () => {
       latest = snapshotProcesses(path)
-      return latest.length >= minimum && latest.some(({ command }) => command.includes('sleep 10'))
+      return (
+        latest.length >= minimum && latest.some(({ command }) => command.includes(commandNeedle))
+      )
     },
     timeoutMs,
-    `bash tool process in ${path}; latest process tree: ${JSON.stringify(latest)}`,
+    `${commandNeedle} tool process in ${path}; latest process tree: ${JSON.stringify(latest)}`,
   )
   return latest
 }
@@ -696,11 +814,68 @@ function countTurnEndedFacts(sessionId: string, storePath: string): number {
   }
 }
 
+function countCodexRawMethod(sessionId: string, storePath: string, method: string): number {
+  if (!existsSync(storePath)) return 0
+  const reader = new SessionMessageReader(sessionId, storePath)
+  try {
+    return reader.listAfter(0, reader.maxSeq()).filter((message) => {
+      if (message.kind !== 'raw') return false
+      const content = message.content as { method?: unknown }
+      return content?.method === method
+    }).length
+  } finally {
+    reader.close()
+  }
+}
+
+function countCodexCheckpointCompletions(sessionId: string, storePath: string): number {
+  if (!existsSync(storePath)) return 0
+  const reader = new SessionMessageReader(sessionId, storePath)
+  try {
+    return reader.listAfter(0, reader.maxSeq()).filter((message) => {
+      if (message.kind !== 'raw' || message.contentType !== 'thread_item') return false
+      const content = message.content as {
+        method?: unknown
+        params?: { item?: { type?: unknown; command?: unknown } }
+      }
+      return (
+        content?.method === 'item/completed' &&
+        content.params?.item?.type === 'commandExecution' &&
+        typeof content.params.item.command === 'string' &&
+        content.params.item.command.includes('CODEX_CHECKPOINT_')
+      )
+    }).length
+  } finally {
+    reader.close()
+  }
+}
+
 function storedMessagesContain(sessionId: string, storePath: string, text: string): boolean {
   if (!existsSync(storePath)) return false
   const reader = new SessionMessageReader(sessionId, storePath)
   try {
     return JSON.stringify(reader.listAfter(0, reader.maxSeq())).includes(text)
+  } finally {
+    reader.close()
+  }
+}
+
+function storedCodexAssistantContains(sessionId: string, storePath: string, text: string): boolean {
+  if (!existsSync(storePath)) return false
+  const reader = new SessionMessageReader(sessionId, storePath)
+  try {
+    return reader.listAfter(0, reader.maxSeq()).some((message) => {
+      if (message.kind !== 'raw' || message.contentType !== 'thread_item') return false
+      const content = message.content as {
+        method?: unknown
+        params?: { item?: { type?: unknown } }
+      }
+      return (
+        content?.method === 'item/completed' &&
+        content.params?.item?.type === 'agentMessage' &&
+        JSON.stringify(content.params.item).includes(text)
+      )
+    })
   } finally {
     reader.close()
   }

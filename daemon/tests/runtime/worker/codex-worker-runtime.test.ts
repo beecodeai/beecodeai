@@ -1,0 +1,133 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  spawn: vi.fn(() => ({})),
+  supervisorOptions: undefined as unknown,
+}))
+
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawn: mocks.spawn,
+}))
+vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
+  taskSessionsDir: () => '/sessions/task-a',
+}))
+vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
+  runtimeWorkerRegistry: { register: vi.fn(), unregister: vi.fn() },
+}))
+vi.mock('../../../src/runtime/worker/worker-http-client.js', () => ({
+  WorkerHttpClient: class {
+    request = mocks.request
+  },
+}))
+vi.mock('../../../src/runtime/worker/pi-worker-supervisor.js', () => ({
+  RuntimeWorkerSupervisor: class {
+    readonly controlSignal = new AbortController().signal
+    constructor(options: unknown) {
+      mocks.supervisorOptions = options
+    }
+    async startWhenReady(onStart: (port: number) => Promise<unknown>): Promise<unknown> {
+      return onStart(4321)
+    }
+    async activate(): Promise<void> {}
+    async shutdown<T>(close: () => Promise<T>): Promise<T> {
+      return close()
+    }
+    getCleanupOutcome(): undefined {
+      return undefined
+    }
+  },
+}))
+
+import {
+  createRuntimeWorkerSession,
+  setRuntimeWorkerDaemonBaseUrl,
+} from '../../../src/runtime/worker/pi-worker-runtime'
+
+describe('createRuntimeWorkerSession Codex environment isolation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
+    mocks.request.mockResolvedValue({ status: 'started', runtimeSessionId: 'codex-thread' })
+  })
+
+  it('passes provider config only in the private start payload and sanitizes the Worker root', async () => {
+    const originalApiKey = process.env.OPENAI_API_KEY
+    const originalBaseUrl = process.env.OPENAI_BASE_URL
+    const originalModel = process.env.OPENAI_MODEL
+    const originalToolSecret = process.env.MCP_TOOL_SECRET
+    process.env.OPENAI_API_KEY = 'outer-provider-key'
+    process.env.OPENAI_BASE_URL = 'https://outer-provider.test/v1'
+    process.env.OPENAI_MODEL = 'outer-model'
+    process.env.MCP_TOOL_SECRET = 'tool-secret-a'
+    try {
+      await createRuntimeWorkerSession({
+        registry: {
+          failWorkerSession: vi.fn(),
+          projectWorkerMessages: vi.fn(),
+        } as never,
+        scope: {
+          sessionId: 'daemon-session',
+          attachPid: vi.fn(),
+          waitUntilEmpty: vi.fn(),
+          kill: vi.fn(),
+          close: vi.fn(),
+        },
+        sessionId: 'daemon-session',
+        taskId: 'task-a',
+        agentId: 'agent-a',
+        workdir: '/workspace/a',
+        context: undefined,
+        providerEnv: {
+          OPENAI_API_KEY: 'session-provider-key',
+          OPENAI_BASE_URL: 'https://session-provider.test/v1',
+          OPENAI_MODEL: 'session-model[128k]',
+        },
+        modelProviderId: 'provider-a',
+        runtimeSessionId: 'thread-old',
+        runtimeType: 'codex',
+      })
+
+      const startConfig = mocks.request.mock.calls[0][1] as {
+        runtimeType: string
+        runtimeSessionId: string
+        modelProviderId: string
+        runtimeEnv: Record<string, string>
+        providerEnv: Record<string, string>
+      }
+      expect(startConfig).toMatchObject({
+        runtimeType: 'codex',
+        runtimeSessionId: 'thread-old',
+        modelProviderId: 'provider-a',
+        providerEnv: {
+          OPENAI_API_KEY: 'session-provider-key',
+          OPENAI_BASE_URL: 'https://session-provider.test/v1',
+          OPENAI_MODEL: 'session-model[128k]',
+        },
+      })
+      expect(startConfig.runtimeEnv).toMatchObject({
+        BEECODEAI_AGENT_ID: 'agent-a',
+        BEECODEAI_TASK_ID: 'task-a',
+        MCP_TOOL_SECRET: 'tool-secret-a',
+      })
+      expect(startConfig.runtimeEnv).not.toHaveProperty('OPENAI_API_KEY')
+      expect(startConfig.runtimeEnv).not.toHaveProperty('OPENAI_BASE_URL')
+      expect(startConfig.runtimeEnv).not.toHaveProperty('OPENAI_MODEL')
+
+      const supervisorOptions = mocks.supervisorOptions as { spawn(): unknown }
+      supervisorOptions.spawn()
+      expect(mocks.spawn.mock.calls[0][2].env).toEqual(startConfig.runtimeEnv)
+    } finally {
+      if (originalApiKey === undefined) delete process.env.OPENAI_API_KEY
+      else process.env.OPENAI_API_KEY = originalApiKey
+      if (originalBaseUrl === undefined) delete process.env.OPENAI_BASE_URL
+      else process.env.OPENAI_BASE_URL = originalBaseUrl
+      if (originalModel === undefined) delete process.env.OPENAI_MODEL
+      else process.env.OPENAI_MODEL = originalModel
+      if (originalToolSecret === undefined) delete process.env.MCP_TOOL_SECRET
+      else process.env.MCP_TOOL_SECRET = originalToolSecret
+    }
+  })
+})
