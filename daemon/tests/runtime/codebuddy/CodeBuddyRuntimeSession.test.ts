@@ -339,6 +339,24 @@ describe('CodeBuddyRuntimeSession V1 — 多轮与 mid-turn 注入', () => {
     expect(activeQ.transport.close).toHaveBeenCalled()
   })
 
+  it('does not interrupt the active query twice after graceful turn interruption', async () => {
+    mockConfig = { messages: [{ type: 'assistant', message: { role: 'assistant', content: [] } }] }
+    const session = makeSession({})
+    const drained = drainMessages(session)
+    await session.prompt({ text: 'turn 1' })
+    await tick()
+
+    await session.interrupt()
+    await tick()
+    await session.close()
+    await drained
+
+    const activeQ = mockQuery.mock.results[0].value as FakeQuery
+    expect(activeQ.interrupt).toHaveBeenCalledOnce()
+    expect(activeQ.return).not.toHaveBeenCalled()
+    expect(activeQ.cleanup).toHaveBeenCalledOnce()
+  })
+
   it('session.close() exposes cleanup failure so the Worker can fail the close lifecycle', async () => {
     mockConfig = {
       messages: [{ type: 'assistant', message: { role: 'assistant', content: [] } }],

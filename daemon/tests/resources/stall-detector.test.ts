@@ -156,6 +156,17 @@ function makeTestConfig(overrides: Partial<StallDetectorConfig> = {}): StallDete
 // ─── Tests ─────────────────────────────────────────────────────────
 
 describe('StallDetector', () => {
+  it('joins an in-flight registry close instead of dropping the stalled cleanup', async () => {
+    const registry = makeFakeRegistry() as any
+    registry.registerEntry('s1')
+    registry.get('s1').status = 'closing'
+    const detector = new StallDetector(registry, null, makeTestConfig())
+
+    await (detector as any).executeKill('s1', 'quiet-hot')
+
+    expect(registry.closed).toContain('s1')
+  })
+
   it('reports an unknown cleanup outcome when registry close fails after shutdown', async () => {
     const registry = makeFakeRegistry() as any
     registry.registerEntry('s1')

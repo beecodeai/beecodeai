@@ -33,6 +33,26 @@ export const WorkerStartConfigSchema = z
 
 export const WorkerInputSchema = z.object({ text: z.string() }).strict()
 export const EmptyWorkerControlSchema = z.union([z.null(), z.object({}).strict()])
+export const WorkerCloseSchema = z
+  .union([
+    z.null(),
+    z
+      .object({
+        closeInfo: z
+          .object({
+            closeCause: z.string(),
+            status: z.string(),
+            lastActiveAt: z.number(),
+            lastTurnAt: z.number().optional(),
+            lastRuntimeOutputAt: z.number(),
+          })
+          .strict()
+          .optional(),
+        details: z.record(z.string(), z.unknown()).optional(),
+      })
+      .strict(),
+  ])
+  .transform((value) => value ?? {})
 
 export type WorkerStartConfig = z.infer<typeof WorkerStartConfigSchema>
 

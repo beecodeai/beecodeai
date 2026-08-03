@@ -323,11 +323,8 @@ export class AgentServer {
     stopTaskDataCleaner()
     stopUploadCleaner()
     this.coordinator?.stop()
-    try {
-      await this.registry.closeAll({ closeCause: 'daemon_shutdown' })
-    } catch (error) {
-      console.error('[server] failed to close all sessions during shutdown:', error)
-    }
+    // systemd owns the daemon cgroup and reclaims managed Workers on restart.
+    // Do not write durable Session terminals here: unfinished DB rows are resumable.
     closeDatabase()
     return new Promise((resolve, reject) => {
       for (const ws of this.streamWss.clients) {

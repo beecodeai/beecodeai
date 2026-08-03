@@ -160,7 +160,9 @@ export async function createRuntimeWorkerSession(
       }
       try {
         await supervisor.shutdown(async () => {
-          const result = (await activeClient.request('/close')) as { committedThrough: number }
+          const result = (await activeClient.request(path, body)) as {
+            committedThrough: number
+          }
           options.registry.projectWorkerMessages(options.sessionId, result.committedThrough)
           return result
         })

@@ -5,6 +5,7 @@ import { CommittedWatermarkNotifier } from './committed-watermark-notifier'
 import {
   EmptyWorkerControlSchema,
   RuntimeWorkerResumeInvalidError,
+  WorkerCloseSchema,
   WorkerInputSchema,
   type WorkerStartConfig,
   WorkerStartConfigSchema,
@@ -159,10 +160,10 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         sendJson(response, 409, { error: 'worker close already started' })
         return
       }
-      EmptyWorkerControlSchema.parse(await readJson(request))
+      const closeOptions = WorkerCloseSchema.parse(await readJson(request))
       closeStarted = true
       try {
-        const result = await active.session.close()
+        const result = await active.session.close(closeOptions)
         sendJson(response, 200, result)
       } catch (error) {
         sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })

@@ -61,6 +61,8 @@ export interface SessionEntry {
   status: SessionEntryStatus
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */
   openingPromise?: Promise<void>
+  /** First close owns the durable cause and cleanup; concurrent callers share this promise. */
+  closePromise?: Promise<import('../resources/interface').ScopeCleanupOutcome | undefined>
   /** 最近一次 turn 开始的时间戳 */
   lastTurnAt?: number
   /** 最近一次成功提交 RuntimeOutput raw 的时间戳（运行态活动水位） */

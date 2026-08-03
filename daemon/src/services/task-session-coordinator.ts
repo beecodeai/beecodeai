@@ -5,7 +5,6 @@ import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import {
   abandonSession,
-  closeSession,
   closeSessionIfNull,
   getSession,
   listSessions,
@@ -97,16 +96,29 @@ export class TaskSessionCoordinator {
     const db = getDatabase()
     const session = getSession(db, sessionId)
     if (!session) return undefined
-    if (session.ended_at === null) await this.closeRuntime(session, 'manual')
-
-    const updated =
-      intent === 'abandon' ? abandonSession(db, sessionId) : closeSession(db, sessionId)
-    if (!updated) return undefined
-    if (intent === 'close' && updated.ended_reason === null) {
-      updateEndedReason(db, sessionId, 'closed')
+    if (session.ended_at === null) {
+      await this.registry.close(session.id, { closeCause: 'manual' })
     }
-    const fresh = getSession(db, sessionId)!
-    broadcastSessionUpdated(toSessionRowOut(this.registry, fresh))
+
+    if (intent === 'abandon') {
+      const abandoned = abandonSession(db, sessionId)
+      if (!abandoned) return undefined
+      broadcastSessionUpdated(toSessionRowOut(this.registry, abandoned))
+      return abandoned
+    }
+
+    const closed = closeSessionIfNull(db, sessionId)
+    let fresh = closed ?? getSession(db, sessionId)
+    if (!fresh || fresh.ended_at === null) return undefined
+    let reasonChanged = false
+    if (fresh.ended_reason === null) {
+      updateEndedReason(db, sessionId, 'closed')
+      fresh = getSession(db, sessionId) ?? { ...fresh, ended_reason: 'closed' }
+      reasonChanged = true
+    }
+    if (closed || reasonChanged) {
+      broadcastSessionUpdated(toSessionRowOut(this.registry, fresh))
+    }
     return fresh
   }
 
@@ -252,9 +264,10 @@ export class TaskSessionCoordinator {
     try {
       await this.registry.close(session.id, { closeCause })
     } catch (error) {
-      await writeSystemComment(session.task_id, [
-        `关闭 Agent ${session.agent_id} 的 Session ${session.id} 失败：${String(error)}`,
-      ])
+      console.error(
+        `[task-session-coordinator] failed to close session ${session.id} ` +
+          `for ${closeCause}: ${error instanceof Error ? error.message : String(error)}`,
+      )
     }
   }
 }

@@ -248,9 +248,13 @@ export class SessionRegistry {
 
   /** Reconcile every durable row before exposing an unexpected managed Worker death. */
   failWorkerSession(sessionId: string, error: unknown): void {
+    this.failWorkerSessionWithCode(sessionId, error, 'RUNTIME_WORKER_EXITED')
+  }
+
+  private failWorkerSessionWithCode(sessionId: string, error: unknown, code: string): void {
     const message = this.releaseFailedWorkerSession(sessionId, error)
     if (message !== undefined) {
-      this.onSessionDead?.(sessionId, { code: 'RUNTIME_WORKER_EXITED', message })
+      this.onSessionDead?.(sessionId, { code, message })
     }
   }
 
@@ -269,7 +273,7 @@ export class SessionRegistry {
         projectionError instanceof Error ? projectionError.message : String(projectionError)
       }`
     }
-    if (!this.entries.has(sessionId)) return undefined
+    if (!this.entries.has(sessionId)) return message
 
     entry.buffer.markCompleted()
     this.idleTimers.cancel(sessionId)
@@ -361,12 +365,23 @@ export class SessionRegistry {
     return true
   }
 
-  async close(
+  close(
     sessionId: string,
     terminalDetails: Record<string, unknown> & { closeCause?: SessionCloseCause } = {},
   ): Promise<ScopeCleanupOutcome | undefined> {
     const entry = this.entries.get(sessionId)
-    if (!entry) return undefined
+    if (!entry) return Promise.resolve(undefined)
+    if (!entry.closePromise) {
+      entry.closePromise = this.performClose(entry, sessionId, terminalDetails)
+    }
+    return entry.closePromise
+  }
+
+  private async performClose(
+    entry: SessionEntry,
+    sessionId: string,
+    terminalDetails: Record<string, unknown> & { closeCause?: SessionCloseCause },
+  ): Promise<ScopeCleanupOutcome | undefined> {
     if (entry.status === 'preparing' || entry.status === 'opening') {
       console.log(
         `[session-registry] closing ${entry.status} session ${sessionId} (SDK not yet started)`,
@@ -387,7 +402,7 @@ export class SessionRegistry {
     let cleanupOutcome: ScopeCleanupOutcome | undefined
     if (entry.session) {
       try {
-        await entry.session.close()
+        await entry.session.close({ closeInfo, details: terminalDetails })
         cleanupOutcome = entry.session.getCleanupOutcome?.()
       } catch (error) {
         runtimeCloseError = error
@@ -396,7 +411,7 @@ export class SessionRegistry {
 
     if (this.isManagedWorker(entry) && !entry.messageWriter) {
       if (runtimeCloseError !== undefined) {
-        this.failProjection(entry, runtimeCloseError)
+        this.failWorkerSessionWithCode(sessionId, runtimeCloseError, 'RUNTIME_WORKER_CLOSE_FAILED')
         throw runtimeCloseError
       }
       if (this.entries.has(sessionId)) {
