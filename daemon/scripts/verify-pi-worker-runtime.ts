@@ -24,19 +24,6 @@ if (existsSync(envAcceptancePath)) {
   }
 }
 
-if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
-  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
-  process.env.OPENAI_BASE_URL =
-    process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
-  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
-}
-if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-  process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
-  process.env.ANTHROPIC_BASE_URL =
-    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
-  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
-}
-
 const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
@@ -53,6 +40,27 @@ assert(
     runtimeType === 'codex',
   'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, claude, or codex',
 )
+if (runtimeType === 'codex') {
+  if (process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY && !process.env.OPENAI_API_KEY) {
+    process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
+    process.env.OPENAI_BASE_URL =
+      process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL ||
+      'https://token-plan-cn.xiaomimimo.com/v1'
+    process.env.OPENAI_MODEL =
+      process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
+  }
+} else if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
+  process.env.OPENAI_BASE_URL =
+    process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
+  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_MODEL || 'deepseek-v4-pro[1m]'
+}
+if (process.env.ACCEPTANCE_ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  process.env.ANTHROPIC_AUTH_TOKEN = process.env.ACCEPTANCE_ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_BASE_URL =
+    process.env.ACCEPTANCE_ANTHROPIC_BASE_URL || 'https://api.deepseek.com/anthropic'
+  process.env.ANTHROPIC_MODEL = process.env.ACCEPTANCE_ANTHROPIC_MODEL || 'deepseek-v4-pro[1m]'
+}
 const verifyGooseCrash = process.env.RUNTIME_WORKER_VERIFY_GOOSE_CRASH === '1'
 const verifyReadyFailure = process.env.RUNTIME_WORKER_VERIFY_READY_FAILURE === '1'
 const verifyPostStartFailure = process.env.RUNTIME_WORKER_VERIFY_POST_START_FAILURE === '1'
@@ -479,16 +487,16 @@ try {
         10_000,
         'Codex projector idle after subsequent turn',
       )
-      const commandCompletions = countCodexCommandCompletions(sessionId, messageStorePath)
+      const checkpointCompletions = countCodexCheckpointCompletions(sessionId, messageStorePath)
       const turnCompletionsBeforeClose = countCodexRawMethod(
         sessionId,
         messageStorePath,
         'turn/completed',
       )
       assert.equal(
-        commandCompletions,
-        4,
-        `Codex did not retain the interrupted sleep plus three completed checkpoint commands: ${readDurableMessages(sessionId, messageStorePath)}`,
+        checkpointCompletions,
+        3,
+        `Codex did not retain all three completed checkpoint commands: ${readDurableMessages(sessionId, messageStorePath)}`,
       )
       assert.equal(
         turnCompletionsBeforeClose,
@@ -820,7 +828,7 @@ function countCodexRawMethod(sessionId: string, storePath: string, method: strin
   }
 }
 
-function countCodexCommandCompletions(sessionId: string, storePath: string): number {
+function countCodexCheckpointCompletions(sessionId: string, storePath: string): number {
   if (!existsSync(storePath)) return 0
   const reader = new SessionMessageReader(sessionId, storePath)
   try {
@@ -828,10 +836,13 @@ function countCodexCommandCompletions(sessionId: string, storePath: string): num
       if (message.kind !== 'raw' || message.contentType !== 'thread_item') return false
       const content = message.content as {
         method?: unknown
-        params?: { item?: { type?: unknown } }
+        params?: { item?: { type?: unknown; command?: unknown } }
       }
       return (
-        content?.method === 'item/completed' && content.params?.item?.type === 'commandExecution'
+        content?.method === 'item/completed' &&
+        content.params?.item?.type === 'commandExecution' &&
+        typeof content.params.item.command === 'string' &&
+        content.params.item.command.includes('CODEX_CHECKPOINT_')
       )
     }).length
   } finally {

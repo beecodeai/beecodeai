@@ -5,8 +5,31 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { IRuntimeSession } from '../src/runtime/interface'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const envAcceptancePath = join(__dirname, '..', '.env.acceptance')
+if (existsSync(envAcceptancePath)) {
+  for (const line of readFileSync(envAcceptancePath, 'utf-8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eq = trimmed.indexOf('=')
+    if (eq < 0) continue
+    const key = trimmed.slice(0, eq).trim()
+    const value = trimmed.slice(eq + 1).trim()
+    if (!process.env[key]) process.env[key] = value
+  }
+}
+if (process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY && !process.env.OPENAI_API_KEY) {
+  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
+  process.env.OPENAI_BASE_URL =
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL ||
+    'https://token-plan-cn.xiaomimimo.com/v1'
+  process.env.OPENAI_MODEL =
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
+}
 
 const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
@@ -192,15 +215,13 @@ async function runWorkerTurn(
     `Codex Worker rejected prompt: ${JSON.stringify(result)}`,
   )
   await waitFor(
-    () =>
-      storedWorkerAssistantContains(worker.daemonSessionId, worker.messageStorePath, expectedText),
-    90_000,
-    `Worker assistant output containing ${expectedText}`,
-  )
-  await waitFor(
     () => countWorkerTurnEnded(worker.daemonSessionId, worker.messageStorePath) >= 1,
-    30_000,
+    90_000,
     'Worker turn terminal',
+  )
+  assert(
+    storedWorkerAssistantContains(worker.daemonSessionId, worker.messageStorePath, expectedText),
+    `Worker assistant output did not contain ${expectedText}: ${readWorkerMessages(worker.daemonSessionId, worker.messageStorePath)}`,
   )
 }
 
@@ -263,7 +284,7 @@ try {
   const workerCreated = await openWorker()
   await runWorkerTurn(
     workerCreated,
-    `Remember this exact token for the next turn and reply with only it: ${workerToken}`,
+    `For this test, the project codename is ${workerToken}. Reply with the project codename only.`,
     workerToken,
   )
   assert(
@@ -291,14 +312,14 @@ try {
     await runLocalTurn(
       client,
       workerCreated.runtimeSessionId,
-      'What exact token did I ask you to remember? Reply with only that token.',
+      'What project codename was stated earlier in this conversation? Reply with it only.',
       workerToken,
     )
   })
   const restartedWorker = await openWorker(workerCreated.runtimeSessionId)
   await runWorkerTurn(
     restartedWorker,
-    'After the daemon-side session restarted, what exact token do you remember? Reply with only it.',
+    'After the daemon-side session restarted, what project codename was stated earlier? Reply with it only.',
     workerToken,
   )
   await closeWorker(restartedWorker.daemonSessionId)
@@ -312,7 +333,7 @@ try {
     await runLocalTurn(
       client,
       created.thread.id,
-      `Remember this exact token for the next turn and reply with only it: ${localToken}`,
+      `For this test, the project codename is ${localToken}. Reply with the project codename only.`,
       localToken,
     )
     return created.thread.id
@@ -321,7 +342,7 @@ try {
   assert.equal(workerResumed.runtimeSessionId, localCreated, 'local-to-worker resume mismatch')
   await runWorkerTurn(
     workerResumed,
-    'What exact token did I ask you to remember? Reply with only that token.',
+    'What project codename was stated earlier in this conversation? Reply with it only.',
     localToken,
   )
   await closeWorker(workerResumed.daemonSessionId)
@@ -337,7 +358,7 @@ try {
       ],
       workerProcessTree: workerCreated.commands,
       runtimeSessionIds: [workerCreated.runtimeSessionId, localCreated],
-      contextTokens: [workerToken, localToken],
+      contextMarkers: [workerToken, localToken],
     }),
   )
 } finally {
@@ -381,6 +402,16 @@ function storedWorkerAssistantContains(
         JSON.stringify(content.params.item).includes(text)
       )
     })
+  } finally {
+    reader.close()
+  }
+}
+
+function readWorkerMessages(sessionId: string, storePath: string): string {
+  if (!existsSync(storePath)) return 'message store not created'
+  const reader = new SessionMessageReader(sessionId, storePath)
+  try {
+    return JSON.stringify(reader.listAfter(0, reader.maxSeq()))
   } finally {
     reader.close()
   }

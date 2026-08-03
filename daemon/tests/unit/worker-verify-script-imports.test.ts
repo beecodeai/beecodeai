@@ -180,6 +180,7 @@ describe('Pi Worker verification scripts', () => {
       scripts: Record<string, string>
     }
     const runtime = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+    const sigkill = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-sigkill.ts`, 'utf8')
     const resume = readFileSync(`${daemonRoot}/scripts/verify-codex-worker-resume.ts`, 'utf8')
 
     expect(pkg.scripts['verify:codex-worker-runtime']).toContain(
@@ -193,8 +194,16 @@ describe('Pi Worker verification scripts', () => {
     )
     expect(runtime).toContain('Codex mid-turn input')
     expect(runtime).toContain('CODEX_CHECKPOINT_THREE')
+    expect(runtime).toContain('countCodexCheckpointCompletions')
+    expect(runtime).not.toContain('interrupted sleep plus three completed checkpoint commands')
     expect(runtime).toContain('Codex context usage must be available')
     expect(runtime).toContain('Codex active close did not persist the final closed terminal')
+    expect(runtime).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
+    expect(sigkill).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
+    expect(resume).toContain('ACCEPTANCE_OPENAI_RESPONSE_API_KEY')
+    expect(resume).toContain('readWorkerMessages')
+    expect(resume).toContain('project codename')
+    expect(resume).not.toContain('Remember this exact token')
     expect(resume).toContain('real-not-found-classification')
     expect(resume).toContain('worker-to-worker-restart')
     expect(resume).toContain('worker-to-local')

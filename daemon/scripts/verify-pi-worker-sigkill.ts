@@ -75,7 +75,18 @@ if (existsSync(envAcceptancePath)) {
 }
 
 // 把 ACCEPTANCE_* 映射为 provider env 变量名（与 seed.ts 默认值一致）
-if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
+if (
+  runtimeType === 'codex' &&
+  process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY &&
+  !process.env.OPENAI_API_KEY
+) {
+  process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
+  process.env.OPENAI_BASE_URL =
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL ||
+    'https://token-plan-cn.xiaomimimo.com/v1'
+  process.env.OPENAI_MODEL =
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
+} else if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
   process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
   process.env.OPENAI_BASE_URL =
     process.env.ACCEPTANCE_OPENAI_BASE_URL || 'https://api.deepseek.com/v1'
