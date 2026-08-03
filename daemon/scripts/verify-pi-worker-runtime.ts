@@ -315,7 +315,12 @@ try {
     )
     let processTree: ProcessSnapshot[]
     try {
-      processTree = await waitForToolProcess(cgroupPath, runtimeType === 'mimocode' ? 4 : 3, 30_000)
+      processTree = await waitForToolProcess(
+        cgroupPath,
+        runtimeType === 'mimocode' ? 4 : 3,
+        'sleep 10',
+        30_000,
+      )
     } catch (error) {
       throw new Error(
         `${error instanceof Error ? error.message : String(error)}; durable messages: ${readDurableMessages(
@@ -424,6 +429,89 @@ try {
         10_000,
         'Claude projector idle status',
       )
+    } else if (runtimeType === 'codex') {
+      const midTurnResult = await worker.handle.prompt({
+        text: 'Codex mid-turn input: after interruption, continue with the next instruction.',
+      })
+      assert.equal(
+        midTurnResult.disposition,
+        'steered-turn',
+        `Codex did not accept the active-turn steer: ${JSON.stringify(midTurnResult)}`,
+      )
+      await worker.handle.interrupt()
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath!) >= 1,
+        30_000,
+        'Codex interrupted turn fact',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'Codex projector idle after interrupt',
+      )
+
+      const subsequentResult = await worker.handle.prompt({
+        text: [
+          'Use the bash tool exactly three separate times, sequentially.',
+          'First run: printf CODEX_CHECKPOINT_ONE.',
+          'Second run: printf CODEX_CHECKPOINT_TWO.',
+          'Third run: printf CODEX_CHECKPOINT_THREE.',
+          'After all three tool calls finish, reply with the single token CODEX_MULTITURN_OK.',
+        ].join(' '),
+      })
+      assert.equal(
+        subsequentResult.disposition,
+        'started-turn',
+        `Codex did not start the subsequent turn: ${JSON.stringify(subsequentResult)}`,
+      )
+      await waitFor(
+        () => storedCodexAssistantContains(sessionId, messageStorePath!, 'CODEX_MULTITURN_OK'),
+        60_000,
+        'Codex subsequent turn completion',
+      )
+      await waitFor(
+        () => countTurnEndedFacts(sessionId, messageStorePath!) >= 2,
+        60_000,
+        'Codex interrupted and completed turn facts',
+      )
+      await waitFor(
+        () => registry.get(sessionId)?.status === 'idle',
+        10_000,
+        'Codex projector idle after subsequent turn',
+      )
+      const commandCompletions = countCodexCommandCompletions(sessionId, messageStorePath)
+      const turnCompletionsBeforeClose = countCodexRawMethod(
+        sessionId,
+        messageStorePath,
+        'turn/completed',
+      )
+      assert.equal(
+        commandCompletions,
+        4,
+        `Codex did not retain the interrupted sleep plus three completed checkpoint commands: ${readDurableMessages(sessionId, messageStorePath)}`,
+      )
+      assert.equal(
+        turnCompletionsBeforeClose,
+        2,
+        'Codex emitted more than one turn terminal for the three checkpoint tool calls',
+      )
+
+      const contextUsage = await worker.handle.getContextUsage()
+      assert.equal(
+        contextUsage.status,
+        'available',
+        `Codex context usage must be available after a completed turn: ${JSON.stringify(contextUsage)}`,
+      )
+
+      const activeCloseResult = await worker.handle.prompt({
+        text: 'Use the bash tool now to run exactly: sleep 30. Do not answer before running it.',
+      })
+      assert.equal(
+        activeCloseResult.disposition,
+        'started-turn',
+        `Codex did not start the active-close turn: ${JSON.stringify(activeCloseResult)}`,
+      )
+      await waitForToolProcess(cgroupPath, 3, 'sleep 30', 30_000)
     } else {
       await worker.handle.interrupt()
     }
@@ -460,6 +548,23 @@ try {
         normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
         3,
         `${runtimeType} did not persist all initial, mid-turn, and subsequent user inputs`,
+      )
+    }
+    if (runtimeType === 'codex') {
+      assert.equal(
+        normalizedTypes.filter((contentType) => contentType === 'user_prompt').length,
+        4,
+        'Codex did not persist the initial, steered, subsequent, and active-close user inputs',
+      )
+      assert(
+        messages.some(
+          (message) =>
+            message.kind === 'raw' &&
+            message.contentType === 'control_fact' &&
+            JSON.stringify(message.content).includes('"session-terminal"') &&
+            JSON.stringify(message.content).includes('"closed"'),
+        ),
+        'Codex active close did not persist the final closed terminal',
       )
     }
     if (runtimeType === 'mimocode') {
@@ -644,16 +749,19 @@ interface ProcessSnapshot {
 async function waitForToolProcess(
   path: string,
   minimum: number,
+  commandNeedle: string,
   timeoutMs: number,
 ): Promise<ProcessSnapshot[]> {
   let latest: ProcessSnapshot[] = []
   await waitFor(
     () => {
       latest = snapshotProcesses(path)
-      return latest.length >= minimum && latest.some(({ command }) => command.includes('sleep 10'))
+      return (
+        latest.length >= minimum && latest.some(({ command }) => command.includes(commandNeedle))
+      )
     },
     timeoutMs,
-    `bash tool process in ${path}; latest process tree: ${JSON.stringify(latest)}`,
+    `${commandNeedle} tool process in ${path}; latest process tree: ${JSON.stringify(latest)}`,
   )
   return latest
 }
@@ -698,11 +806,65 @@ function countTurnEndedFacts(sessionId: string, storePath: string): number {
   }
 }
 
+function countCodexRawMethod(sessionId: string, storePath: string, method: string): number {
+  if (!existsSync(storePath)) return 0
+  const reader = new SessionMessageReader(sessionId, storePath)
+  try {
+    return reader.listAfter(0, reader.maxSeq()).filter((message) => {
+      if (message.kind !== 'raw') return false
+      const content = message.content as { method?: unknown }
+      return content?.method === method
+    }).length
+  } finally {
+    reader.close()
+  }
+}
+
+function countCodexCommandCompletions(sessionId: string, storePath: string): number {
+  if (!existsSync(storePath)) return 0
+  const reader = new SessionMessageReader(sessionId, storePath)
+  try {
+    return reader.listAfter(0, reader.maxSeq()).filter((message) => {
+      if (message.kind !== 'raw' || message.contentType !== 'thread_item') return false
+      const content = message.content as {
+        method?: unknown
+        params?: { item?: { type?: unknown } }
+      }
+      return (
+        content?.method === 'item/completed' && content.params?.item?.type === 'commandExecution'
+      )
+    }).length
+  } finally {
+    reader.close()
+  }
+}
+
 function storedMessagesContain(sessionId: string, storePath: string, text: string): boolean {
   if (!existsSync(storePath)) return false
   const reader = new SessionMessageReader(sessionId, storePath)
   try {
     return JSON.stringify(reader.listAfter(0, reader.maxSeq())).includes(text)
+  } finally {
+    reader.close()
+  }
+}
+
+function storedCodexAssistantContains(sessionId: string, storePath: string, text: string): boolean {
+  if (!existsSync(storePath)) return false
+  const reader = new SessionMessageReader(sessionId, storePath)
+  try {
+    return reader.listAfter(0, reader.maxSeq()).some((message) => {
+      if (message.kind !== 'raw' || message.contentType !== 'thread_item') return false
+      const content = message.content as {
+        method?: unknown
+        params?: { item?: { type?: unknown } }
+      }
+      return (
+        content?.method === 'item/completed' &&
+        content.params?.item?.type === 'agentMessage' &&
+        JSON.stringify(content.params.item).includes(text)
+      )
+    })
   } finally {
     reader.close()
   }

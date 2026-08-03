@@ -50,7 +50,8 @@ describe('Pi Worker verification scripts', () => {
 
     expect(source).toMatch(/runtimeType === 'mimocode'\s*\?\s*3/)
     expect(source).toContain("runtimeType === 'mimocode' ? 4 : 3")
-    expect(source).toContain("command.includes('sleep 10')")
+    expect(source).toMatch(/waitForToolProcess\([\s\S]*?'sleep 10'/)
+    expect(source).toContain('command.includes(commandNeedle)')
     expect(source).toContain('await waitFor(() => !existsSync(cgroupPath)')
   })
 
@@ -172,6 +173,33 @@ describe('Pi Worker verification scripts', () => {
     expect(source).toContain('Claude context usage must be available')
     expect(source).toContain('claude-mcp-server.mjs')
     expect(source).toContain('general-purpose subagent')
+  })
+
+  it('keeps Codex multi-turn, checkpoint, active-close, and resume compatibility in real verifiers', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const runtime = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+    const resume = readFileSync(`${daemonRoot}/scripts/verify-codex-worker-resume.ts`, 'utf8')
+
+    expect(pkg.scripts['verify:codex-worker-runtime']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=codex',
+    )
+    expect(pkg.scripts['verify:codex-worker-sigkill']).toContain(
+      'RUNTIME_WORKER_VERIFY_RUNTIME=codex',
+    )
+    expect(pkg.scripts['verify:codex-worker-resume']).toBe(
+      'tsx scripts/verify-codex-worker-resume.ts',
+    )
+    expect(runtime).toContain('Codex mid-turn input')
+    expect(runtime).toContain('CODEX_CHECKPOINT_THREE')
+    expect(runtime).toContain('Codex context usage must be available')
+    expect(runtime).toContain('Codex active close did not persist the final closed terminal')
+    expect(resume).toContain('real-not-found-classification')
+    expect(resume).toContain('worker-to-worker-restart')
+    expect(resume).toContain('worker-to-local')
+    expect(resume).toContain('local-to-worker')
+    expect(resume).toContain("reason === 'not_found'")
   })
 
   it('provides a real concurrent Claude session isolation verifier', () => {

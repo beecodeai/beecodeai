@@ -27,6 +27,7 @@
     "verify:codex-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=codex tsx scripts/verify-pi-worker-runtime.ts",
     "verify:claude-worker-isolation": "tsx scripts/verify-claude-worker-isolation.ts",
     "verify:claude-worker-resume": "tsx scripts/verify-claude-worker-resume.ts",
+    "verify:codex-worker-resume": "tsx scripts/verify-codex-worker-resume.ts",
     "verify:mimo-worker-resume": "tsx scripts/verify-mimo-worker-resume.ts",
     "verify:pi-worker-resume": "tsx scripts/verify-pi-worker-resume.ts",
     "verify:pi-worker-sigkill": "tsx scripts/verify-pi-worker-sigkill.ts",
