@@ -12,6 +12,7 @@ daemon 通过 Linux cgroup v2 对每个 Agent Session 进行资源隔离（CPU/�
 | **自动熔断** | 3s 采样 → 检测异常 → interrupt → grace → kill |
 | **熔断维度** | CPU（持续满载+限流）、内存（sessions PSI 超阈值）、IO（sessions PSI 超阈值）、pids（接近上限） |
 | **API 可观测** | `daemon/resource` 查看全局 + per-session 资源状态 |
+| **存储保护** | 实时读取普通磁盘容量和 BTRFS Metadata runway；确认 critical 时阻止新增高写入目录 |
 | **前端管理** | 手机端「系统」页查看/手动关闭 session |
 | **heavy workload** | `beecodeai heavy <name> -- <cmd>` 在独立 cgroup 中执行重负载命令，跳过 session 限额 |
 
@@ -119,7 +120,13 @@ per-session 限额以 daemon 总限额为基数计算。
 POST /api/daemon/resource
 ```
 
-返回全局隔离状态、sessions 聚合 PSI、daemon 限额、所有活跃 session 的资源指标（CPU 核数/内存/IO/进程数/熔断状态）。
+返回全局隔离状态、sessions 聚合 PSI、daemon 限额、存储健康和所有活跃 session 的资源指标（CPU 核数/内存/IO/进程数/熔断状态）。存储信息在请求时实时读取，不做后台采样：
+
+- 普通容量：已用 `>=80%` 为 warning，`>=95%` 为 critical。
+- BTRFS Metadata runway：`<8 chunks` 为 warning，`<4 chunks` 为 critical。runway 是“当前已分配 Metadata 区可继续使用的 chunk 数 + 设备未分配空间还能扩出的 Metadata chunk 数”；单设备、单 metadata profile 时计算，其他布局返回 unavailable。
+- 子卷统计：只展示文件系统总数、Task 树数量、Task 内嵌套数量、关闭超过 TTL 仍残留的 Task 数量，不参与写入闸门。
+
+普通容量或 Metadata runway 确认为 critical 时，新增 workdir、引用仓库和 Task 存储会被阻止；warning 仅提示。BTRFS 采集失败、非 BTRFS 或不支持的多设备布局会 fail-open，不会因监控不可用而停止业务。系统不会自动执行 `balance`、`scrub` 或删除异常子卷。
 
 ### `session/close` — 关闭 session（优雅 + 强制释放）
 

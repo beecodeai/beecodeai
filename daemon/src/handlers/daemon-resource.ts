@@ -4,17 +4,21 @@
  * POST /api/daemon/resource — 查询 daemon 资源状态（全局 + per-session）
  */
 
+import { parseInbound } from '../api-helpers'
 import { getAgent } from '../db/agents'
 import { getDatabase } from '../db/database'
 import { listUnfinishedSessions } from '../db/sessions'
-import { getTask } from '../db/tasks'
+import { getTask, listExpiredClosedTaskIds } from '../db/tasks'
 import {
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
   getIdleTimeoutMs,
   getSessionMemoryMaxOfDaemonPercent,
+  getTaskDataTtlMs,
 } from '../env-config'
+import { getBtrfsHealthService } from '../resources/btrfs-health'
+import { getBtrfsSubvolumeInventoryService } from '../resources/btrfs-subvolumes'
 import { DiskCapacityUnavailableError, getDiskCapacityService } from '../resources/disk-capacity'
 import { readHeavyWorkloadStats } from '../resources/heavy-stats'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
@@ -22,6 +26,7 @@ import { getResourceMonitor } from '../resources/resource-monitor-singleton'
 import { computeCpuMax, getSystemInfo } from '../resources/system-info'
 import { collectThermalSensors } from '../resources/thermal'
 import type { RpcHandler } from '../rpc'
+import { DaemonResourceParamsSchema } from '../schemas/wire-inbound/daemon'
 import type { DaemonResourceOut, HeavyWorkloadOut } from '../schemas/wire-outbound/daemon-resource'
 import { DaemonResourceSchema } from '../schemas/wire-outbound/daemon-resource'
 
@@ -34,7 +39,9 @@ function mapPsiLevel(level: string): 'ok' | 'warning' | 'critical' {
 
 export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonResourceOut> = async (
   ctx,
+  rawParams,
 ) => {
+  const params = parseInbound('daemon/resource', DaemonResourceParamsSchema, rawParams)
   const resourceGuard = getResourceGuard()
   const resourceMonitor = getResourceMonitor()
   const capabilities = resourceGuard.getCapabilities()
@@ -58,6 +65,24 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
 
   const thermal = { sensors: await collectThermalSensors() }
 
+  const db = getDatabase()
+  let btrfs: DaemonResourceOut['btrfs'] = {
+    health: { status: 'unavailable', path: '', error: 'BTRFS query not requested' },
+    subvolumes: { status: 'unavailable', error: 'BTRFS query not requested' },
+  }
+  if (params.include_btrfs) {
+    const health = await getBtrfsHealthService().read()
+    const taskDataTtlMs = getTaskDataTtlMs()
+    const expiredClosedTaskIds = new Set(
+      taskDataTtlMs > 0 ? listExpiredClosedTaskIds(db, Date.now() - taskDataTtlMs) : [],
+    )
+    const subvolumes =
+      health.status === 'not_btrfs'
+        ? { status: 'unavailable' as const, error: 'Task storage is not on BTRFS' }
+        : await getBtrfsSubvolumeInventoryService().read(expiredClosedTaskIds)
+    btrfs = { health, subvolumes }
+  }
+
   const sysInfo = await getSystemInfo()
   const daemonCpuQuota = getDaemonCpuQuotaPercent()
   const daemonMemHigh = getDaemonMemoryHighPercent()
@@ -73,7 +98,6 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   const rawReason = resourceGuard.fallbackReason
   const fallbackReason: string | null = rawReason && rawReason !== 'cgroup-ready' ? rawReason : null
 
-  const db = getDatabase()
   const unfinishedSessions = listUnfinishedSessions(db)
 
   // per-session memory max (same formula as ResourceGuard.writeDefaultLimits)
@@ -193,6 +217,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
       },
     },
     disk,
+    btrfs,
     thermal,
     active_session_count: snapshots.activeSessionCount,
     sessions,

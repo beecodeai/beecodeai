@@ -13,7 +13,12 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as schema from '../../src/db/schema'
-import { closeTask, createTask, listExpiredClosedTasks } from '../../src/db/tasks'
+import {
+  closeTask,
+  createTask,
+  listExpiredClosedTaskIds,
+  listExpiredClosedTasks,
+} from '../../src/db/tasks'
 
 const MIGRATIONS_DIR = join(process.cwd(), 'drizzle')
 
@@ -54,6 +59,7 @@ describe('listExpiredClosedTasks', () => {
 
     const expired = listExpiredClosedTasks(db, 2000)
     expect(expired.map((x) => x.id)).toEqual([t.id])
+    expect(listExpiredClosedTaskIds(db, 2000)).toEqual([t.id])
   })
 
   it('不返回 closed_at > cutoff 的任务（未过期）', () => {

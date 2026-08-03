@@ -151,6 +151,32 @@ export type DiskCapacity =
     }
   | { status: 'unavailable'; path: string; error: string }
 
+export type BtrfsHealth =
+  | {
+      status: 'ok' | 'warning' | 'critical'
+      path: string
+      metadata_runway: {
+        chunks: number
+        current_chunks: number
+        expandable_chunks: number
+        chunk_size_bytes: number
+        warning_chunks: number
+        critical_chunks: number
+      }
+    }
+  | { status: 'not_btrfs'; path: string }
+  | { status: 'unavailable'; path: string; error: string }
+
+export type BtrfsSubvolumes =
+  | {
+      status: 'ok'
+      total: number
+      task: number
+      nested: number
+      expired_closed: number
+    }
+  | { status: 'unavailable'; error: string }
+
 export interface DaemonResource {
   /** 全局隔离是否生效 */
   isolation: IsolationStatus
@@ -170,6 +196,10 @@ export interface DaemonResource {
     }
   }
   disk: DiskCapacity
+  btrfs: {
+    health: BtrfsHealth
+    subvolumes: BtrfsSubvolumes
+  }
   thermal: {
     sensors: ThermalSensor[]
   }
@@ -195,7 +225,9 @@ export class DaemonModule {
   }
 
   /** cgroup 资源管控快照（全局 + 各活跃会话） */
-  resource(): Promise<DaemonResource> {
-    return this.#http.post<DaemonResource>('daemon/resource')
+  resource(options: { includeBtrfs?: boolean } = {}): Promise<DaemonResource> {
+    return this.#http.post<DaemonResource>('daemon/resource', {
+      include_btrfs: options.includeBtrfs ?? false,
+    })
   }
 }

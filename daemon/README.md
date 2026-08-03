@@ -208,7 +208,7 @@ daemon 启动时检测到旧版数据库（有 `agents` 表）会自动把当前
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
-| `BEECODEAI_TASK_DATA_TTL_MS` | 30 天 | closed task 数据保留时长；`0` = 禁用清理 |
+| `BEECODEAI_TASK_DATA_TTL_MS` | 3 天 | closed task 数据保留时长；`0` = 禁用清理 |
 | `BEECODEAI_TASK_DATA_CLEANUP_INTERVAL_MS` | 1 小时 | 清理器扫描间隔 |
 | `BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED` | `true` | 默认将新 Task 根建为 Btrfs 子卷，并以 `sudo -n btrfs` 快速 TTL 删除；设为其他值可关闭；需 `/home` 为 Btrfs 且 daemon 用户可无交互 sudo |
 
@@ -235,7 +235,9 @@ daemon 通过 Linux cgroup v2 对每个 Agent Session 进行 CPU/内存/IO/进�
 | 查看资源状态 | `POST /api/daemon/resource` 或 前端「系统」页 |
 | 手动关闭 session | 前端 ✕ 按钮（优雅关 + `cgroup.kill` 硬杀释放） |
 | 禁用所有管控 | `BEECODEAI_DISABLE_RESOURCE_GUARD=1` |
-| 调整限额/阈值 | 环境变量（全部已 env 化） |
+| 调整 cgroup 限额/阈值 | 环境变量 |
+
+资源快照同时返回普通磁盘容量、BTRFS Metadata runway（固定阈值：`<8 chunks` 预警、`<4 chunks` 阻断）和子卷数量。查询按需执行且有短超时，不会自动运行 balance/scrub；BTRFS 采集不可用时不会阻断业务。已关闭 Task 的数据默认保留 3 天。
 
 ### 熔断行为
 

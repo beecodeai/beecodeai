@@ -3,6 +3,7 @@ import { statfs as nodeStatfs } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { getDiskCapacityThresholds } from '../env-config'
 import { tasksRoot } from '../services/task-paths'
+import { getBtrfsHealthService } from './btrfs-health'
 
 export type DiskCapacityStatus = 'ok' | 'warning' | 'critical' | 'unavailable'
 
@@ -30,6 +31,7 @@ export interface DiskCapacityServiceOptions {
   dirname: (path: string) => string
   statfs: (path: string) => Promise<StatfsResult>
   thresholds: DiskCapacityThresholds
+  assertAdditionalCanCreate?: () => Promise<unknown>
 }
 
 export class DiskSpaceInsufficientError extends Error {
@@ -103,6 +105,7 @@ export function createDiskCapacityService(
     async assertCanCreate(): Promise<DiskCapacity> {
       const capacity = await read()
       if (capacity.status === 'critical') throw new DiskSpaceInsufficientError(capacity)
+      await options.assertAdditionalCanCreate?.()
       return capacity
     },
   }
@@ -118,6 +121,7 @@ export function createDefaultDiskCapacityService(
     dirname,
     statfs: (path) => nodeStatfs(path, { bigint: true }) as Promise<StatfsResult>,
     thresholds,
+    assertAdditionalCanCreate: () => getBtrfsHealthService().assertCanCreate(),
   })
 }
 

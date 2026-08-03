@@ -51,6 +51,24 @@ export function humanizeDaemonResource(data: DaemonResourceOut): void {
       `磁盘: ${data.disk.status} ${data.disk.used_percent}% · ${formatMemBytes(data.disk.available_bytes)} 可用 / ${formatMemBytes(data.disk.total_bytes)} 总量`,
     )
   }
+  if (data.btrfs.health.status === 'not_btrfs') {
+    console.log('BTRFS 元数据: not_btrfs')
+  } else if (data.btrfs.health.status === 'unavailable') {
+    console.log(`BTRFS 元数据: unavailable (${data.btrfs.health.error})`)
+  } else {
+    const runway = data.btrfs.health.metadata_runway
+    console.log(
+      `BTRFS 元数据: ${data.btrfs.health.status} ${runway.chunks.toFixed(1)} chunks (当前 ${runway.current_chunks.toFixed(1)} + 可扩 ${runway.expandable_chunks})`,
+    )
+  }
+  if (data.btrfs.subvolumes.status === 'unavailable') {
+    console.log(`BTRFS 子卷: unavailable (${data.btrfs.subvolumes.error})`)
+  } else {
+    const subvolumes = data.btrfs.subvolumes
+    console.log(
+      `BTRFS 子卷: 总计 ${subvolumes.total}, Task 树 ${subvolumes.task}, 嵌套 ${subvolumes.nested}, 过期残留 ${subvolumes.expired_closed}`,
+    )
+  }
   console.log(
     `限额: CPU=${data.guard.limits.cpu_cores}核, 内存=${formatMemBytes(data.guard.limits.memory_high_bytes)}(high) / ${formatMemBytes(data.guard.limits.memory_max_bytes)}(max)`,
   )
@@ -103,7 +121,7 @@ export function registerDaemonResourceCommand(daemon: Command): void {
     .description('查看 daemon 资源状态（CPU/内存/IO/PIDs/熔断）')
     .action(
       withErrorHandling(async () => {
-        const result = await apiCall('daemon/resource', {})
+        const result = await apiCall('daemon/resource', { include_btrfs: true })
         output(result, (data) => {
           humanizeDaemonResource(data as DaemonResourceOut)
         })

@@ -5,7 +5,13 @@
  * 健康分档、排序、颜色、格式化。组件只消费，不含逻辑。
  */
 
-import type { DaemonResource, DaemonResourceSession, PsiLevel } from '@/lib/sdk/modules/daemon'
+import type {
+  BtrfsHealth,
+  BtrfsSubvolumes,
+  DaemonResource,
+  DaemonResourceSession,
+  PsiLevel,
+} from '@/lib/sdk/modules/daemon'
 
 const GB = 1024 * 1024 * 1024
 const MB = 1024 * 1024
@@ -75,6 +81,19 @@ export function formatTemperature(value: number | null): string {
   return `${(value / 1000).toFixed(1)}°C`
 }
 
+export function btrfsHealthSummary(health: BtrfsHealth): string {
+  if (health.status === 'not_btrfs') return '非 BTRFS'
+  if (health.status === 'unavailable') return `不可读取：${health.error}`
+  const status = health.status === 'ok' ? '正常' : health.status === 'warning' ? '预警' : '危险'
+  const runway = health.metadata_runway
+  return `${runway.chunks.toFixed(1)} chunks · 当前 ${runway.current_chunks.toFixed(1)} + 可扩 ${runway.expandable_chunks} · ${status}`
+}
+
+export function btrfsSubvolumeSummary(subvolumes: BtrfsSubvolumes): string {
+  if (subvolumes.status === 'unavailable') return `不可读取：${subvolumes.error}`
+  return `总计 ${subvolumes.total} · Task 树 ${subvolumes.task} · 嵌套 ${subvolumes.nested} · 过期残留 ${subvolumes.expired_closed}`
+}
+
 // ── 健康分档 ─────────────────────────────────────────────────────────
 
 export type HealthLevel = 'ok' | 'busy' | 'critical' | 'degraded'
@@ -101,6 +120,12 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   if (r.disk.status === 'critical') {
     return { level: 'critical', text: `磁盘空间不足（已使用 ${r.disk.used_percent}%）` }
   }
+  if (r.btrfs.health.status === 'critical') {
+    return {
+      level: 'critical',
+      text: `BTRFS 元数据安全余量不足（${r.btrfs.health.metadata_runway.chunks.toFixed(1)} chunks）`,
+    }
+  }
   const interrupted = r.sessions.filter((s) => s.breaker.state === 'interrupted').length
   const memCritical = r.guard.psi.memory === 'critical'
   const ioCritical = r.guard.psi.io === 'critical'
@@ -123,6 +148,12 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   if (r.disk.status === 'warning') {
     return { level: 'busy', text: `磁盘空间紧张（已使用 ${r.disk.used_percent}%）` }
   }
+  if (r.btrfs.health.status === 'warning') {
+    return {
+      level: 'busy',
+      text: `BTRFS 元数据安全余量偏低（${r.btrfs.health.metadata_runway.chunks.toFixed(1)} chunks）`,
+    }
+  }
   if (cpu?.status === 'warning') {
     return { level: 'busy', text: `CPU 温度偏高（${formatTemperature(cpu.input_millicelsius)}）` }
   }
@@ -130,6 +161,16 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   const psiWarn = r.guard.psi.memory === 'warning' || r.guard.psi.io === 'warning'
   if (psiWarn || r.sessions.some(nearCpuLimit)) {
     return { level: 'busy', text: '资源紧张' }
+  }
+
+  if (
+    r.btrfs.subvolumes.status === 'ok' &&
+    (r.btrfs.subvolumes.nested > 0 || r.btrfs.subvolumes.expired_closed > 0)
+  ) {
+    return {
+      level: 'busy',
+      text: `Task 子卷生命周期异常（嵌套 ${r.btrfs.subvolumes.nested} · 过期残留 ${r.btrfs.subvolumes.expired_closed}）`,
+    }
   }
 
   if (r.isolation === 'noop') {
