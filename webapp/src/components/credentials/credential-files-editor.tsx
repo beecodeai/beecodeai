@@ -12,6 +12,7 @@
 import { Eye, EyeOff, FilePlus2, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { toast } from 'sonner'
+import { v4 as uuidv4 } from 'uuid'
 import { Button, Input, Textarea } from '@/components/ui'
 import {
   base64ToBytes,
@@ -42,7 +43,7 @@ interface CredentialFilesEditorProps {
 /** 新建一个空文本文件编辑项 */
 export function createNewFileEditor(): CredentialFileEditorItem {
   return {
-    key: crypto.randomUUID(),
+    key: uuidv4(),
     name: '',
     contentEncoding: 'utf8',
     content: '',
@@ -61,7 +62,7 @@ export async function fileToEditor(file: File): Promise<CredentialFileEditorItem
   const bytes = new Uint8Array(await file.arrayBuffer())
   const text = tryDecodeUtf8(bytes)
   return {
-    key: crypto.randomUUID(),
+    key: uuidv4(),
     name: file.name,
     contentEncoding: text !== null ? 'utf8' : 'base64',
     content: text ?? bytesToBase64(bytes),

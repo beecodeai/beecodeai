@@ -4,6 +4,7 @@
  * 绕过状态机，直接监听 SDK 事件流，记录 Skill 工具调用和图片相关的所有原始消息。
  * 用于诊断哪些消息被错误地处理为用户消息。
  */
+import { v4 as uuidv4 } from 'uuid'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createClient } from '@/lib/sdk/client.js'
 
@@ -149,7 +150,7 @@ async function captureEventsForPrompt(
   prompt: string,
   testLabel: string,
 ): Promise<RawEventRecord[]> {
-  const sessionId = crypto.randomUUID()
+  const sessionId = uuidv4()
   const options = {
     cwd: workDir,
     includePartialMessages: true,
