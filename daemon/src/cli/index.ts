@@ -21,6 +21,7 @@ import { registerDaemonCommands } from './commands/daemon'
 import { registerHeavyCommands } from './commands/heavy'
 import { registerInternalCommands } from './commands/internal'
 import { registerModelProviderCommands } from './commands/model-provider'
+import { registerPullRequestCommands } from './commands/pr'
 import { registerRepoCommands } from './commands/repo'
 import { registerRuntimeCommands } from './commands/runtime'
 import { registerSessionCommands } from './commands/session'
@@ -41,6 +42,7 @@ registerDaemonCommands(program)
 registerRepoCommands(program)
 registerTaskCommands(program)
 registerCommentCommands(program)
+registerPullRequestCommands(program)
 registerAgentCommands(program)
 registerStageCommands(program)
 registerSessionCommands(program)

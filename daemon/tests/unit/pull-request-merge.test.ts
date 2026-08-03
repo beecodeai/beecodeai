@@ -23,6 +23,57 @@ const mergedSnapshot: PullRequestSnapshot = {
 }
 
 describe('pull request merge service', () => {
+  it('authorizes from a pre-merge snapshot before invoking the platform merge command', async () => {
+    const calls: string[] = []
+    const adapter: PullRequestPlatformAdapter = {
+      platform: 'github',
+      view: vi.fn().mockImplementation(async () => {
+        calls.push('view')
+        return mergedSnapshot
+      }),
+      merge: vi.fn().mockImplementation(async () => {
+        calls.push('merge')
+        return {
+          succeeded: true,
+          exit_code: 0,
+          stdout: 'merged',
+          stderr: '',
+          diagnostic: null,
+        }
+      }),
+    }
+    const service = new PullRequestMergeService({
+      registry: new PullRequestAdapterRegistry([adapter]),
+      writeAudit: vi.fn(),
+    })
+    const authorize = vi.fn().mockImplementation(async () => calls.push('authorize'))
+
+    await service.merge('repo_1', 'https://github.com/acme/mobile/pull/42', authorize)
+
+    expect(authorize).toHaveBeenCalledWith(mergedSnapshot)
+    expect(calls).toEqual(['view', 'authorize', 'merge', 'view'])
+  })
+
+  it('does not invoke the platform merge command when pre-merge authorization fails', async () => {
+    const adapter: PullRequestPlatformAdapter = {
+      platform: 'github',
+      view: vi.fn().mockResolvedValue(mergedSnapshot),
+      merge: vi.fn(),
+    }
+    const service = new PullRequestMergeService({
+      registry: new PullRequestAdapterRegistry([adapter]),
+      writeAudit: vi.fn(),
+    })
+    const denied = new Error('not authorized')
+
+    await expect(
+      service.merge('repo_1', 'https://github.com/acme/mobile/pull/42', async () => {
+        throw denied
+      }),
+    ).rejects.toBe(denied)
+    expect(adapter.merge).not.toHaveBeenCalled()
+  })
+
   it('reports merged only from the refreshed snapshot and writes one system audit', async () => {
     const writeAudit = vi.fn().mockResolvedValue(undefined)
     const adapter: PullRequestPlatformAdapter = {

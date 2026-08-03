@@ -13,6 +13,7 @@ export interface PullRequestMergeResult {
 }
 
 type AuditWriter = (taskId: string, content: string) => Promise<void>
+type MergeAuthorizer = (snapshot: PullRequestSnapshot) => Promise<void> | void
 
 export class PullRequestMergeService {
   constructor(
@@ -23,11 +24,18 @@ export class PullRequestMergeService {
     },
   ) {}
 
-  async merge(taskId: string, url: string): Promise<PullRequestMergeResult> {
+  async merge(
+    taskId: string,
+    url: string,
+    authorize?: MergeAuthorizer,
+  ): Promise<PullRequestMergeResult> {
     const resolved = this.dependencies.registry.resolve(url)
     if (!resolved) throw new UnsupportedPullRequestMergeUrlError()
 
     const attemptedAt = (this.dependencies.now ?? Date.now)()
+    if (authorize) {
+      await authorize(await resolved.adapter.view(resolved.ref))
+    }
     const execution = await resolved.adapter.merge(resolved.ref)
     let snapshot: PullRequestSnapshot
     try {

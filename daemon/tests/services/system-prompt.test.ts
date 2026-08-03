@@ -80,13 +80,28 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('由 Boss 在任务界面合并')
     })
 
-    it('prmerge 才授权 Agent 使用平台命令合并，禁止 git merge + push', () => {
+    it('Agent 统一用 beecodeai pr merge，主干需 prmerge 且只有 executor 可执行', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('才表示授权 Agent 合并')
-      expect(result).toContain('平台合并命令')
+      expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
+      expect(result).toContain('只有当前任务的 executor')
+      expect(result).toContain('目标是主干分支')
+      expect(result).toContain('`prmerge`')
       expect(result).toContain('禁止')
       expect(result).toContain('git merge')
       expect(result).toContain('git push')
+    })
+
+    it('非主干 BPR 允许 executor 在任意阶段通过受控命令合并', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('非主干目标分支')
+      expect(result).toContain('任意 Stage')
+      expect(result).toContain('beecodeai pr merge')
+    })
+
+    it('文档化 pr view 和 pr merge CLI', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('beecodeai pr view --url <PR/MR URL>')
+      expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
     })
 
     it('界面合并成功后 Agent 不重复合并并推进 done', () => {
@@ -262,7 +277,8 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('review 通过')
       expect(result).toContain('默认由 Boss 在界面合并')
-      expect(result).toContain('只有 Boss 推进到 `prmerge`')
+      expect(result).toContain('主干 PR/MR')
+      expect(result).toContain('`prmerge`')
     })
 
     it('B2: review 意见走任务评论，禁止 gh pr comment/review', () => {
@@ -321,7 +337,7 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('任务有 5 个 Stage，按顺序流转：')
       expect(result).toContain('discussing → developing → reviewing → done')
       expect(result).toContain('↘ prmerge → done')
-      expect(result).toContain('仅在授权 Agent 合并时切换')
+      expect(result).toContain('仅在授权 executor 合并主干 PR/MR 时切换')
     })
   })
 
