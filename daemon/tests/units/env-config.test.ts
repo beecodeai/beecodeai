@@ -13,6 +13,7 @@ import {
   DEPLOY_PORT,
   getIdleTimeoutMs,
   getRecurringSchedulerIntervalMs,
+  getTaskDataTtlMs,
   isRecurringSchedulerEnabled,
   isTaskBtrfsSubvolumesEnabled,
   isWorkdirCacheEnabled,
@@ -37,6 +38,7 @@ afterEach(() => {
   delete process.env.BEECODEAI_RECURRING_SCHEDULER_ENABLED
   delete process.env.BEECODEAI_RECURRING_SCHEDULER_INTERVAL_MS
   delete process.env.BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED
+  delete process.env.BEECODEAI_TASK_DATA_TTL_MS
   delete process.env.BEECODEAI_WORKDIR_CACHE_ENABLED
 })
 
@@ -179,6 +181,14 @@ describe('isTaskBtrfsSubvolumesEnabled', () => {
     })
     withEnv('BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED', 'false', () => {
       expect(isTaskBtrfsSubvolumesEnabled()).toBe(false)
+    })
+  })
+})
+
+describe('getTaskDataTtlMs', () => {
+  it('defaults closed Task data retention to 3 days', () => {
+    withEnv('BEECODEAI_TASK_DATA_TTL_MS', undefined, () => {
+      expect(getTaskDataTtlMs()).toBe(3 * 24 * 60 * 60_000)
     })
   })
 })
