@@ -6,6 +6,7 @@
  * - 校验：数量上限、文件名安全、重复名、单文件 100 KiB
  */
 import { useCallback, useState } from 'react'
+import { v4 as uuidv4 } from 'uuid'
 import type { CredentialFileEditorItem } from '@/components/credentials/credential-files-editor'
 import type { CredentialDetail } from '@/lib/sdk/modules/credential.js'
 import { buildFilesPayload, validateFilesForSubmit } from '@/utils/credential-files'
@@ -17,7 +18,7 @@ export function useCredentialFiles() {
   const loadFromDetail = useCallback((detail: CredentialDetail) => {
     setFiles(
       detail.files.map((f) => ({
-        key: crypto.randomUUID(),
+        key: uuidv4(),
         id: f.id,
         name: f.name,
         contentEncoding: f.content_encoding,

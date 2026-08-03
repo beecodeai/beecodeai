@@ -12,6 +12,7 @@
  *   session/list 解析的真实 transcript id（见 resolveTranscriptId）。
  */
 
+import { v4 as uuidv4 } from 'uuid'
 import type { StreamEvent } from '../../src/lib/schemas/index.js'
 import { createClient } from '../../src/lib/sdk/client.js'
 import type { SessionMessagesEnvelope } from '../../src/lib/sdk/modules/session.js'
@@ -79,7 +80,7 @@ async function test02_newQuery(
   providerEnv: Record<string, string>,
 ) {
   log('TC-SDK-02', '新建 query（v4.2 open + sendPrompt）')
-  const sessionId = crypto.randomUUID()
+  const sessionId = uuidv4()
   const marker = `sdk-e2e-02-${Date.now()}`
   const options = buildTestOptions(workDir, providerEnv)
 
@@ -200,7 +201,7 @@ async function test07_toolCallAndResult(
   providerEnv: Record<string, string>,
 ) {
   log('TC-SDK-07', '工具调用与 tool_result（v4.2）')
-  const sessionId = crypto.randomUUID()
+  const sessionId = uuidv4()
   const options = buildTestOptions(workDir, providerEnv)
 
   // v4.2: open + sendPrompt
@@ -299,7 +300,7 @@ async function test12_persistenceGranularity(
   providerEnv: Record<string, string>,
 ) {
   log('TC-SDK-12', '多轮对话的持久化粒度（v4.2）')
-  const sessionId = crypto.randomUUID()
+  const sessionId = uuidv4()
   const marker = `sdk-e2e-12-${Date.now()}`
   const options = buildTestOptions(workDir, providerEnv)
 

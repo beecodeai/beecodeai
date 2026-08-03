@@ -4,10 +4,44 @@
  * 覆盖：加载已有文件（默认折叠）、提交快照过滤删除项并归一化 base64、保存前校验。
  */
 import { act, renderHook } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { useCredentialFiles } from '../../../../src/pages/credentials/use-credential-files'
 
 describe('useCredentialFiles', () => {
+  it('缺少 crypto.randomUUID 时仍能加载已有文件', () => {
+    const nativeCrypto = globalThis.crypto
+    vi.stubGlobal('crypto', { getRandomValues: nativeCrypto.getRandomValues.bind(nativeCrypto) })
+    const { result } = renderHook(() => useCredentialFiles())
+
+    try {
+      act(() => {
+        result.current.loadFromDetail({
+          id: 'c1',
+          name: 'n',
+          description: '',
+          instructions: '',
+          env_text: '',
+          created_at: '',
+          updated_at: '',
+          files: [
+            {
+              id: 1,
+              name: 'config.json',
+              content_encoding: 'utf8',
+              content: '{}',
+            },
+          ],
+        })
+      })
+
+      expect(result.current.files[0]?.key).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('初始文件为空', () => {
     const { result } = renderHook(() => useCredentialFiles())
     expect(result.current.files).toEqual([])
