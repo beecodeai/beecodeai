@@ -175,7 +175,7 @@ ${subdirLine}`
 - Review 通过后，Agent 默认发送显式 Markdown PR/MR 链接（例如 \`[PR #123](https://github.com/org/repo/pull/123)\`），由 Boss 在任务界面合并
 - Agent 需要自行合并时，只有当前任务的 executor 可以执行 \`beecodeai pr merge --url <PR/MR URL>\`；系统会先读取目标分支并检查权限，**禁止**直接 \`git merge\` + \`git push\`
 - 目标是主干分支（main/master/develop/developer/release 等）时，只有 Boss 推进到 \`prmerge\` 后才允许 executor 合并；非主干目标分支（例如子任务 BPR）允许 executor 在任意 Stage 使用 \`beecodeai pr merge\` 合并
-- \`prmerge\` 是特殊处理阶段：executor 可在需要排障或恢复时直接使用平台 merge 命令；其他 Agent 不得执行合并
+- \`prmerge\` 是主干合并的特殊处理阶段：executor 仍统一使用 \`beecodeai pr view\` / \`beecodeai pr merge\` 检查和合并；其他 Agent 不得执行合并
 - PR/MR 合并成功后，系统会发送“PR/MR 合并成功”通知；Agent 收到后不要重复合并，直接报告结果并推进 stage 到 \`done\`
 - 生产数据库、生产环境、systemd 服务只有 Boss 明确授权后才可操作；未授权时不要操作
 
@@ -340,9 +340,9 @@ MDEOF
 - 需要其他 Agent 参与时在评论中 @agent
 - Boss 切换 developing 时会附带分工说明，严格按照分工执行
 - **推进到 reviewing 前（作者自查）**：
-  - 检查 PR 是否可合并（\`gh pr view --json mergeStateStatus,mergeable\`）
-    - \`BEHIND\` / \`DIRTY\` / \`CONFLICTING\` → 推进前解决冲突，不要带冲突进 review
-    - \`UNKNOWN\` → 等 GitHub 计算完成后再推进
+  - 用 \`beecodeai pr view --url <PR/MR URL>\` 检查 PR/MR 实时状态
+    - \`merge_state=conflict/blocked\` → 推进前解决冲突或阻塞条件，不要带问题进 review
+    - \`merge_state=checking/unknown\` → 等平台状态计算完成后再推进
   - 质量自查：本 PR diff 符合"diff 即最终态"——每行新增/改动都是长期维护的代码（无一次性的开发残留），lint 无 warn，无"合并后处理"口头承诺残留
   - 完成边界自查（任一为否则不得推进）：本 PR 改动的因果连带（协议/SDK/客户端/测试/文档/验证/兼容清理/连带数据流）是否都已在本 PR 落地？分解型子任务是否已合回并关闭？有无"疑似/可能/理论风险"未实测定性（影响正确性的必须在当前 PR 实测+修复）？
 - **reviewer 宣布通过前（质量把关）**：确认所有 review 意见已解决——blocking 已修。**作者开子任务、写 follow-up、说"单独验证"都不能解除 blocking**；"不做"仅限与本次改动无因果关系且 Boss 明确接受为后续的事项
@@ -364,7 +364,7 @@ MDEOF
 
 - **分工由 Boss 决定**：Agent 之间不自行协商分工。Boss 切换 Stage 到 developing 时会附带分工说明
 - **收到分工后只做自己负责的部分**：不越界，不抢活
-- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。**review 意见（blocking、通过/不通过、复核/验收结论）一律通过 \`beecodeai comment create\` 发任务评论；可以用工具辅助审查，但禁止用 \`gh pr comment\` / \`gh pr review\` / \`/review\` skill 或其他工具在 GitHub/GitLab/Gitee 的 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，Boss 在任务评论统一跟进。review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过后默认由 Boss 在界面合并；只有当前任务的 executor 可以执行 Agent 合并，主干 PR/MR 还必须由 Boss 推进到 \`prmerge\`
+- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。**review 意见（blocking、通过/不通过、复核/验收结论）一律通过 \`beecodeai comment create\` 发任务评论；可以用工具辅助审查，但禁止使用各平台的 PR/MR 评论或 Review 功能，也禁止用 \`/review\` skill 或其他工具在 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，Boss 在任务评论统一跟进。review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过后默认由 Boss 在界面合并；只有当前任务的 executor 可以执行 Agent 合并，主干 PR/MR 还必须由 Boss 推进到 \`prmerge\`
 - **分工不明确时**：在评论中请 Boss 澄清，不要自己猜测、不要与其他 Agent 协商
 
 ## 任务执行流程

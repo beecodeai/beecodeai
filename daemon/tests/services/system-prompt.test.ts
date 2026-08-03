@@ -104,6 +104,15 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
     })
 
+    it('所有 PR/MR 操作提示统一使用 beecodeai CLI，不出现平台原生命令', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).not.toContain('gh pr')
+      expect(result).not.toContain('glab mr')
+      expect(result).not.toContain('merge_pull')
+      expect(result).toContain('beecodeai pr view --url <PR/MR URL>')
+      expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
+    })
+
     it('界面合并成功后 Agent 不重复合并并推进 done', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('PR/MR 合并成功')
@@ -281,11 +290,10 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('`prmerge`')
     })
 
-    it('B2: review 意见走任务评论，禁止 gh pr comment/review', () => {
+    it('B2: review 意见走任务评论，禁止在平台 PR/MR 评论区发布', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('只在任务评论里指出')
-      expect(result).toContain('gh pr comment')
-      expect(result).toContain('gh pr review')
+      expect(result).toContain('禁止使用各平台的 PR/MR 评论或 Review 功能')
       expect(result).toContain('可以用工具辅助审查')
       expect(result).toContain('复核/验收结论')
       expect(result).toContain('PR 评论不在任务上下文')
@@ -324,6 +332,9 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('推进到 reviewing 前')
       expect(result).toContain('质量自查')
+      expect(result).toContain('beecodeai pr view --url <PR/MR URL>')
+      expect(result).toContain('merge_state=conflict/blocked')
+      expect(result).toContain('merge_state=checking/unknown')
     })
 
     it('Stage gate：reviewer 宣布通过前把关', () => {
