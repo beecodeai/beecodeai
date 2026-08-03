@@ -279,12 +279,32 @@ export async function handleStreamUpload(
       }
     })
     req.on('aborted', () => {
-      // Settle first: destroy() synchronously emits parser/write-stream errors.
-      // Those errors are expected after a client abort and must not become 500s.
-      void finish(499, { code: 'ClientClosedRequest', message: '客户端中断上传' })
-      req.unpipe(parser)
-      parser.destroy()
-      output?.destroy()
+      void (async () => {
+        if (settled) return
+        // Mark settled before destroy(): parser/write-stream errors caused by an
+        // abort are expected and must not become a 500 response.
+        settled = true
+        const activeOutput = output
+        const outputClosed =
+          activeOutput && !activeOutput.closed
+            ? new Promise<void>((resolveClose) => activeOutput.once('close', resolveClose))
+            : undefined
+        // An aborted stream rejects the normal success-path completion promise.
+        // It is intentionally not awaited on this path, so consume that rejection.
+        void writeFinished?.catch(() => undefined)
+        req.unpipe(parser)
+        parser.destroy()
+        activeOutput?.destroy()
+        await outputClosed
+        await cleanup()
+        writeNodeJson(
+          res,
+          499,
+          { code: 'ClientClosedRequest', message: '客户端中断上传' },
+          requestId,
+        )
+        resolve()
+      })()
     })
     req.pipe(parser)
   })
