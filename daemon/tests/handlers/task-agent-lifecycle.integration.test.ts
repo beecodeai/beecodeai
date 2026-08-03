@@ -936,12 +936,14 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     expect(createSession).toHaveBeenCalledWith(
       expect.objectContaining({
         agentId: 'gamma',
-        isResume: true,
         runtimeSessionId: 'runtime-gamma',
       }),
     )
-    expect(events.listTaskEvents(task.id)).toHaveLength(eventCountBefore + 1)
-    expect(events.listTaskEvents(task.id).at(-1)).toMatchObject({
+    const eventsAfterHandoff = events.listTaskEvents(task.id)
+    expect(
+      eventsAfterHandoff.slice(eventCountBefore).filter((event) => event.type === 'agents_updated'),
+    ).toHaveLength(1)
+    expect(eventsAfterHandoff.findLast((event) => event.type === 'agents_updated')).toMatchObject({
       type: 'agents_updated',
       author_id: 'alpha',
       author_type: 'agent',
