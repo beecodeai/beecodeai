@@ -11,6 +11,7 @@
 import { memo, useMemo } from 'react'
 import { CommentCard } from '@/components/tasks/comment-card.js'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
+import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
 import { useStageStore } from '@/services/stage-store.js'
 import { formatDateTime } from '@/utils/time-format.js'
 
@@ -22,6 +23,7 @@ interface SystemEventCardProps {
   /** 当前查看的任务 ID，传递给 CommentCard 用于跨任务标签 */
   currentTaskId?: string
   onPullRequestClick?: (link: PullRequestLink) => void
+  pullRequestStates?: PullRequestProjectionState
 }
 
 /**
@@ -99,6 +101,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   getStageName: getStageNameProp,
   currentTaskId,
   onPullRequestClick,
+  pullRequestStates,
 }: SystemEventCardProps) {
   // 订阅 stages 变化，构建 stage 名称解析器
   const stages = useStageStore((s) => s.stages)
@@ -144,6 +147,7 @@ export const SystemEventCard = memo(function SystemEventCard({
             comment={contentAsComment}
             currentTaskId={currentTaskId}
             onPullRequestClick={onPullRequestClick}
+            pullRequestStates={pullRequestStates}
           />
         </div>
       )}

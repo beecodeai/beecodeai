@@ -77,7 +77,7 @@ describe('database initialization', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('新库：从空文件初始化，建出全部 10 张业务表', () => {
+  it('新库：从空文件初始化，建出全部 11 张业务表', () => {
     const db = databaseModule.getDatabase()
     const sqlite = db.$client as unknown as Database.Database
     expect(readTableNames(sqlite)).toEqual([
@@ -86,11 +86,59 @@ describe('database initialization', () => {
       'credential_files',
       'credentials',
       'model_providers',
+      'pull_requests',
       'repos',
       'sessions',
       'stages',
       'task_events',
       'tasks',
+    ])
+  })
+
+  it('pull_requests 使用数字主键并以 canonical_url 作唯一身份', () => {
+    const db = databaseModule.getDatabase()
+    const sqlite = db.$client as unknown as Database.Database
+    const columns = sqlite.prepare('PRAGMA table_info(pull_requests)').all() as Array<{
+      name: string
+      type: string
+      notnull: number
+      pk: number
+    }>
+
+    expect(columns.map((column) => column.name)).toEqual([
+      'id',
+      'canonical_url',
+      'platform',
+      'host',
+      'repository_path',
+      'number',
+      'title',
+      'state',
+      'author',
+      'is_draft',
+      'head_label',
+      'base_label',
+      'merge_state',
+      'platform_updated_at',
+      'created_at',
+      'last_refreshed_at',
+    ])
+    expect(columns.find((column) => column.name === 'id')).toMatchObject({
+      type: 'INTEGER',
+      pk: 1,
+    })
+    expect(columns.find((column) => column.name === 'author')?.notnull).toBe(0)
+
+    const indexes = sqlite
+      .prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='pull_requests'",
+      )
+      .all() as Array<{ name: string; sql: string }>
+    expect(indexes).toEqual([
+      expect.objectContaining({
+        name: 'idx_pull_requests_canonical_url',
+        sql: expect.stringContaining('UNIQUE INDEX'),
+      }),
     ])
   })
 

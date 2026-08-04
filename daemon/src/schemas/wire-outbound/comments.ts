@@ -7,13 +7,24 @@
 
 import { z } from 'zod'
 
-const PullRequestLinkSchema = z.object({
-  href: z.string(),
-  platform: z.string(),
-  host: z.string(),
-  repository_path: z.string(),
-  number: z.number().int().positive(),
-})
+const PullRequestLinkSchema = z
+  .object({
+    href: z.string(),
+    platform: z.string(),
+    host: z.string(),
+    repository_path: z.string(),
+    number: z.number().int().positive(),
+    state: z.enum(['open', 'closed', 'merged']).optional(),
+    last_refreshed_at: z.number().int().optional(),
+  })
+  .superRefine((link, ctx) => {
+    if ((link.state === undefined) !== (link.last_refreshed_at === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'state 与 last_refreshed_at 必须同时存在或同时缺省',
+      })
+    }
+  })
 
 export const CommentRowSchema = z.object({
   id: z.number(),

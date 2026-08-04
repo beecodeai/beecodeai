@@ -21,6 +21,7 @@ import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdo
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { CommentEvent, PullRequestLink } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
+import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
 import { openLink } from '@/utils/open-link'
 import { formatDateTime } from '@/utils/time-format.js'
 
@@ -39,6 +40,7 @@ interface CommentCardProps {
   /** 当前查看的任务 ID，用于判断是否显示跨任务标签 */
   currentTaskId?: string
   onPullRequestClick?: (link: PullRequestLink) => void
+  pullRequestStates?: PullRequestProjectionState
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -50,6 +52,7 @@ export const CommentCard = memo(function CommentCard({
   onToggleExpand,
   currentTaskId,
   onPullRequestClick,
+  pullRequestStates,
 }: CommentCardProps) {
   const navigate = useNavigate()
   const isHuman = comment.author_type === 'human'
@@ -167,6 +170,7 @@ export const CommentCard = memo(function CommentCard({
                 enableImagePreview={true}
                 onMentionClick={onMentionClick}
                 pullRequestLinks={comment.pull_request_links}
+                pullRequestStates={pullRequestStates}
                 onPullRequestClick={onPullRequestClick}
               />
             )}

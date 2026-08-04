@@ -21,6 +21,8 @@ export interface PullRequestLink {
   host: string
   repository_path: string
   number: number
+  state?: 'open' | 'closed' | 'merged'
+  last_refreshed_at?: number
 }
 
 export interface TaskCreatedEvent {

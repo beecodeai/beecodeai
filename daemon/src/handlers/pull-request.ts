@@ -1,5 +1,6 @@
 import { parseInbound } from '../api-helpers'
 import { getDatabase } from '../db/database'
+import { upsertPullRequestSnapshot } from '../db/pull-requests'
 import { getTask } from '../db/tasks'
 import { ErrorCode, RpcError, type RpcHandler } from '../rpc'
 import {
@@ -58,7 +59,9 @@ export const handlePullRequestView: RpcHandler = async (_ctx, rawParams) => {
     throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
   }
   try {
-    return PullRequestSnapshotSchema.parse(await pullRequestViewService.view(params.url))
+    const snapshot = PullRequestSnapshotSchema.parse(await pullRequestViewService.view(params.url))
+    upsertPullRequestSnapshot(getDatabase(), ref, snapshot, Date.now())
+    return snapshot
   } catch (error) {
     if (error instanceof UnsupportedPullRequestUrlError) {
       throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
@@ -88,7 +91,8 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('pull-request/merge', PullRequestMergeParamsSchema, rawParams)
   const task = getTask(getDatabase(), params.task_id)
   if (!task) throw new RpcError(ErrorCode.TaskNotFound, '任务不存在')
-  if (!resolvePullRequestUrl(params.url)) {
+  const ref = resolvePullRequestUrl(params.url)
+  if (!ref) {
     throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
   }
 
@@ -122,7 +126,9 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
     const result = authorize
       ? await pullRequestMergeService.merge(params.task_id, params.url, authorize)
       : await pullRequestMergeService.merge(params.task_id, params.url)
-    return PullRequestMergeResultSchema.parse(result)
+    const parsed = PullRequestMergeResultSchema.parse(result)
+    upsertPullRequestSnapshot(getDatabase(), ref, parsed.snapshot, Date.now())
+    return parsed
   } catch (error) {
     if (error instanceof RpcError) throw error
     if (error instanceof UnsupportedPullRequestMergeUrlError) {

@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const view = vi.hoisted(() => vi.fn())
 const merge = vi.hoisted(() => vi.fn())
+const upsertPullRequestSnapshot = vi.hoisted(() => vi.fn())
+
+vi.mock('../../src/db/pull-requests.js', () => ({ upsertPullRequestSnapshot }))
 
 vi.mock('../../src/services/pull-request-view.js', () => ({
   PullRequestViewService: class {
@@ -56,12 +59,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   view.mockReset()
   merge.mockReset()
+  upsertPullRequestSnapshot.mockReset()
   vi.mocked(getTask).mockReset()
 })
 
 describe('pull-request/view', () => {
   it('returns the real-time snapshot for the submitted URL', async () => {
-    view.mockResolvedValue({
+    const snapshot = {
       title: 'PR cards',
       state: 'open',
       author: 'code1',
@@ -72,12 +76,31 @@ describe('pull-request/view', () => {
       mergeable: true,
       merge_state: 'mergeable',
       merge_conditions: [{ level: 'success', text: '审查已通过' }],
-    })
+    }
+    view.mockResolvedValue(snapshot)
 
     await expect(
       handlePullRequestView(ctx, { url: 'https://github.com/acme/app/pull/12?tab=checks' }),
     ).resolves.toMatchObject({ title: 'PR cards', state: 'open', mergeable: true })
     expect(view).toHaveBeenCalledWith('https://github.com/acme/app/pull/12?tab=checks')
+    expect(upsertPullRequestSnapshot).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        canonical_url: 'https://github.com/acme/app/pull/12',
+        number: 12,
+      }),
+      snapshot,
+      expect.any(Number),
+    )
+  })
+
+  it('does not persist a platform response that fails outbound validation', async () => {
+    view.mockResolvedValue({ title: '', state: 'open' })
+
+    await expect(
+      handlePullRequestView(ctx, { url: 'https://github.com/acme/app/pull/12' }),
+    ).rejects.toBeDefined()
+    expect(upsertPullRequestSnapshot).not.toHaveBeenCalled()
   })
 
   it('rejects unsupported URLs before running a platform CLI', async () => {
@@ -154,6 +177,12 @@ describe('pull-request/merge', () => {
       }),
     ).resolves.toMatchObject({ outcome: 'merged', cli_succeeded: true })
     expect(merge).toHaveBeenCalledWith('repo_1', 'https://github.com/acme/app/pull/12?tab=checks')
+    expect(upsertPullRequestSnapshot).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ canonical_url: 'https://github.com/acme/app/pull/12' }),
+      expect.objectContaining({ state: 'merged', merge_state: 'terminal' }),
+      expect.any(Number),
+    )
   })
 
   it('rejects a missing task before starting a merge attempt', async () => {

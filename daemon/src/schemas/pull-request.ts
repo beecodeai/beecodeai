@@ -15,4 +15,8 @@ export interface PullRequestLink {
   repository_path: string
   /** Platform-local positive PR/MR number. */
   number: number
+  /** Last successfully recorded lifecycle state; absent until the first successful view. */
+  state?: 'open' | 'closed' | 'merged'
+  /** Local time of the last successful platform view; omitted together with state. */
+  last_refreshed_at?: number
 }

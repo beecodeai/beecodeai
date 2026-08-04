@@ -16,6 +16,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
+import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
 // Mock getDaemonUrl
 vi.mock('@/services/agent-client.js', () => ({
@@ -336,6 +337,65 @@ describe('MarkdownRenderer', () => {
       expect(button).not.toHaveTextContent('!')
       expect(button).not.toHaveTextContent('GitLab MR')
       expect(screen.getByText('17').parentElement?.firstElementChild).toBe(screen.getByText('17'))
+    })
+
+    it.each([
+      ['open', 'Open', 'text-emerald-600'],
+      ['merged', '已合并', 'text-violet-600'],
+      ['closed', '已关闭', 'text-muted-foreground'],
+    ] as const)('renders recorded %s state immediately after the PR number', (state, label, color) => {
+      const href = 'https://github.com/acme/app/pull/42'
+      render(
+        <MarkdownRenderer
+          content={`[PR](${href})`}
+          pullRequestLinks={[
+            {
+              href,
+              platform: 'github',
+              host: 'github.com',
+              repository_path: 'acme/app',
+              number: 42,
+              state,
+              last_refreshed_at: 1_700_000_000_000,
+            },
+          ]}
+          onPullRequestClick={vi.fn()}
+        />,
+      )
+
+      const number = screen.getByText('42')
+      const status = screen.getByText(label)
+      expect(status).toHaveClass(color)
+      expect(number.nextElementSibling).toBe(status)
+      expect(status.nextElementSibling).toHaveTextContent('·')
+    })
+
+    it('derives status from the independent PR projection without changing the event link', () => {
+      const href = 'https://github.com/acme/app/pull/42?tab=checks'
+      const link = {
+        href,
+        platform: 'github',
+        host: 'github.com',
+        repository_path: 'acme/app',
+        number: 42,
+      } as const
+
+      render(
+        <MarkdownRenderer
+          content={`[PR](${href})`}
+          pullRequestLinks={[link]}
+          pullRequestStates={{
+            [pullRequestProjectionKey(link)]: {
+              state: 'merged',
+              last_refreshed_at: 1_700_000_000_000,
+            },
+          }}
+          onPullRequestClick={vi.fn()}
+        />,
+      )
+
+      expect(screen.getByText('已合并')).toBeInTheDocument()
+      expect(link).not.toHaveProperty('state')
     })
 
     it('keeps an unmatched PR-shaped link as an ordinary link', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events.js'
 import { enrichTaskEventsForWire } from '../../src/services/pull-request-link-enrichment.js'
 
@@ -26,18 +26,21 @@ describe('pull request link wire enrichment', () => {
       },
     ]
 
-    const result = await enrichTaskEventsForWire(events, async (content) =>
-      content.includes('github.com')
-        ? [
-            {
-              href: 'https://github.com/acme/app/pull/12',
-              platform: 'github',
-              host: 'github.com',
-              repository_path: 'acme/app',
-              number: 12,
-            },
-          ]
-        : [],
+    const result = await enrichTaskEventsForWire(
+      events,
+      async (content) =>
+        content.includes('github.com')
+          ? [
+              {
+                href: 'https://github.com/acme/app/pull/12',
+                platform: 'github',
+                host: 'github.com',
+                repository_path: 'acme/app',
+                number: 12,
+              },
+            ]
+          : [],
+      () => [],
     )
 
     expect(result.map((event) => event.id)).toEqual([1, 2])
@@ -69,8 +72,82 @@ describe('pull request link wire enrichment', () => {
       content: '请审查。',
     }
 
-    const [result] = await enrichTaskEventsForWire([event], async () => [])
+    const [result] = await enrichTaskEventsForWire(
+      [event],
+      async () => [],
+      () => [],
+    )
 
     expect(result).toMatchObject({ pull_request_links: [] })
+  })
+
+  it('adds stored state and refresh time by canonical URL without contacting a platform', async () => {
+    const lookup = vi.fn().mockReturnValue([
+      {
+        canonical_url: 'https://github.com/acme/app/pull/12',
+        state: 'merged',
+        last_refreshed_at: 2_000,
+      },
+    ])
+    const event: TaskEvent = {
+      id: 4,
+      task_id: 'repo_1',
+      type: 'comment',
+      author_id: 'agent',
+      author_type: 'agent',
+      author_task_id: 'repo_1',
+      created_at: 4,
+      content: '[PR](https://github.com/acme/app/pull/12?tab=checks#top)',
+    }
+
+    const [result] = await enrichTaskEventsForWire([event], undefined, lookup)
+
+    expect(lookup).toHaveBeenCalledWith(['https://github.com/acme/app/pull/12'])
+    expect(result).toMatchObject({
+      pull_request_links: [
+        {
+          href: 'https://github.com/acme/app/pull/12?tab=checks#top',
+          state: 'merged',
+          last_refreshed_at: 2_000,
+        },
+      ],
+    })
+  })
+
+  it('omits both cached fields when the PR has never been viewed', async () => {
+    const event: TaskEvent = {
+      id: 5,
+      task_id: 'repo_1',
+      type: 'comment',
+      author_id: 'agent',
+      author_type: 'agent',
+      author_task_id: 'repo_1',
+      created_at: 5,
+      content: '[PR](https://github.com/acme/app/pull/12)',
+    }
+
+    const [result] = await enrichTaskEventsForWire([event], undefined, () => [])
+    const link = result.type === 'comment' ? result.pull_request_links?.[0] : undefined
+
+    expect(link).not.toHaveProperty('state')
+    expect(link).not.toHaveProperty('last_refreshed_at')
+  })
+
+  it('does not query the database when content has no PR links', async () => {
+    const lookup = vi.fn().mockReturnValue([])
+    const event: TaskEvent = {
+      id: 6,
+      task_id: 'repo_1',
+      type: 'comment',
+      author_id: 'agent',
+      author_type: 'agent',
+      author_task_id: 'repo_1',
+      created_at: 6,
+      content: '普通评论',
+    }
+
+    await enrichTaskEventsForWire([event], undefined, lookup)
+
+    expect(lookup).not.toHaveBeenCalled()
   })
 })

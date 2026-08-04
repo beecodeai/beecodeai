@@ -46,6 +46,11 @@ interface PullRequestDetailSheetProps {
   taskId: string
   executorAgentId: string | null
   onAgentAction: (content: string) => Promise<boolean>
+  onSnapshotLoaded?: (
+    link: PullRequestLink,
+    snapshot: PullRequestSnapshot,
+    refreshedAt: number,
+  ) => void
   link: PullRequestLink | null
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -55,6 +60,7 @@ export function PullRequestDetailSheet({
   taskId,
   executorAgentId,
   onAgentAction,
+  onSnapshotLoaded,
   link,
   open,
   onOpenChange,
@@ -72,6 +78,11 @@ export function PullRequestDetailSheet({
   const mergingRef = useRef(false)
   const loadingRef = useRef(false)
   const hasSnapshotRef = useRef(false)
+  const onSnapshotLoadedRef = useRef(onSnapshotLoaded)
+
+  useEffect(() => {
+    onSnapshotLoadedRef.current = onSnapshotLoaded
+  }, [onSnapshotLoaded])
 
   const load = useCallback(async () => {
     if (!link || loadingRef.current) return
@@ -85,8 +96,10 @@ export function PullRequestDetailSheet({
     setError(null)
     try {
       const next = await client.pullRequest.view({ url: link.href })
+      const refreshedAt = Date.now()
       hasSnapshotRef.current = true
       setSnapshot(next)
+      onSnapshotLoadedRef.current?.(link, next, refreshedAt)
       setStale(false)
       setPendingConfirmation(false)
     } catch (caught) {
@@ -137,6 +150,7 @@ export function PullRequestDetailSheet({
         author_type: 'human',
       })
       setSnapshot(result.snapshot)
+      onSnapshotLoadedRef.current?.(link, result.snapshot, Date.now())
       hasSnapshotRef.current = true
       setStale(false)
       setMergeResult(result)
