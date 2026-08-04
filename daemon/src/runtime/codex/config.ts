@@ -114,11 +114,14 @@ export function buildThreadResumeParams({
   threadId,
   workdir,
   model,
+  developerInstructions,
 }: {
   threadId: string
   workdir: string
   model?: string
+  developerInstructions?: string
 }) {
+  const prompt = developerInstructions?.trim()
   return {
     threadId,
     cwd: workdir,
@@ -126,6 +129,7 @@ export function buildThreadResumeParams({
     sandbox: 'danger-full-access' as const,
     persistExtendedHistory: false,
     ...(model ? { model } : {}),
+    ...(prompt ? { developerInstructions: prompt } : {}),
   }
 }
 

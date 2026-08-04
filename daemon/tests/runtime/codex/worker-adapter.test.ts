@@ -288,6 +288,33 @@ describe('createCodexWorkerSession', () => {
     expect(mocks.close).toHaveBeenCalledOnce()
   })
 
+  it('passes the session system prompt when resuming a thread', async () => {
+    await createCodexWorkerSession(
+      config({ runtimeSessionId: 'thread-existing', systemPrompt: 'current session instructions' }),
+    )
+
+    expect(mocks.threadResume).toHaveBeenCalledWith({
+      threadId: 'thread-existing',
+      cwd: '/workspace/a',
+      approvalPolicy: 'never',
+      sandbox: 'danger-full-access',
+      persistExtendedHistory: false,
+      model: 'external-model',
+      developerInstructions: 'current session instructions',
+    })
+  })
+
+  it.each([
+    undefined,
+    '  ',
+  ])('does not send empty developer instructions when resuming a thread', async (systemPrompt) => {
+    await createCodexWorkerSession(config({ runtimeSessionId: 'thread-existing', systemPrompt }))
+
+    expect(mocks.threadResume).toHaveBeenCalledWith(
+      expect.not.objectContaining({ developerInstructions: expect.anything() }),
+    )
+  })
+
   it.each([
     ['thread thread-existing is corrupt', 'corrupt'],
     ['rollout thread-existing is incompatible with this app-server', 'incompatible'],

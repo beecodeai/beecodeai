@@ -65,9 +65,14 @@ describe('Codex runtime configuration', () => {
     ).not.toHaveProperty('developerInstructions')
   })
 
-  it('preserves BeeCodeAI execution settings when resuming a thread', () => {
+  it('builds resume params with non-empty developer instructions and BeeCodeAI execution settings', () => {
     expect(
-      buildThreadResumeParams({ threadId: 'thread-1', workdir: '/work', model: 'gpt' }),
+      buildThreadResumeParams({
+        threadId: 'thread-1',
+        workdir: '/work',
+        model: 'gpt',
+        developerInstructions: 'resume prompt',
+      }),
     ).toEqual({
       threadId: 'thread-1',
       cwd: '/work',
@@ -75,7 +80,18 @@ describe('Codex runtime configuration', () => {
       sandbox: 'danger-full-access',
       model: 'gpt',
       persistExtendedHistory: false,
+      developerInstructions: 'resume prompt',
     })
+    expect(buildThreadResumeParams({ threadId: 'thread-1', workdir: '/work' })).not.toHaveProperty(
+      'developerInstructions',
+    )
+    expect(
+      buildThreadResumeParams({
+        threadId: 'thread-1',
+        workdir: '/work',
+        developerInstructions: '  ',
+      }),
+    ).not.toHaveProperty('developerInstructions')
   })
 
   it('recognizes missing-rollout resume errors without matching unrelated errors', () => {
