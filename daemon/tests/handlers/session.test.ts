@@ -15,6 +15,7 @@ vi.mock('../../src/db/sessions', () => ({
   listSessions: vi.fn(),
   getSession: vi.fn(),
   closeSession: vi.fn(),
+  closeSessionIfNull: vi.fn(),
   abandonSession: vi.fn(),
   updateEndedReason: vi.fn(),
 }))
@@ -40,6 +41,7 @@ vi.mock('../../src/services/session-status', () => ({
 import {
   abandonSession,
   closeSession,
+  closeSessionIfNull,
   getSession,
   listSessions,
   updateEndedReason,
@@ -318,14 +320,14 @@ describe('handleSessionClose', () => {
     const closedSession = { ...fakeSession, ended_at: Date.now() }
     ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
     ;(ctx.registry.close as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
-    ;(closeSession as ReturnType<typeof vi.fn>).mockReturnValue(closedSession)
+    ;(closeSessionIfNull as ReturnType<typeof vi.fn>).mockReturnValue(closedSession)
     const outRow = { ...closedSession, status: 'ended' }
     vi.mocked(toSessionRowOut).mockReturnValue(outRow as never)
 
     const r = await handleSessionClose(ctx, { id: 's1' })
 
     expect(ctx.registry.close).toHaveBeenCalledWith('s1', { closeCause: 'manual' })
-    expect(closeSession).toHaveBeenCalledWith(mockDb, 's1')
+    expect(closeSessionIfNull).toHaveBeenCalledWith(mockDb, 's1')
     expect(r).toHaveProperty('status', 'ended')
   })
 
@@ -334,14 +336,14 @@ describe('handleSessionClose', () => {
     const endedAt = Date.now()
     const fakeSession = createFakeSession({ ended_at: endedAt })
     ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
-    ;(closeSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
+    ;(closeSessionIfNull as ReturnType<typeof vi.fn>).mockReturnValue(undefined)
     const outRow = { ...fakeSession, status: 'ended' }
     vi.mocked(toSessionRowOut).mockReturnValue(outRow as never)
 
     await handleSessionClose(ctx, { id: 's1' })
 
     expect(ctx.registry.close).not.toHaveBeenCalled()
-    expect(closeSession).toHaveBeenCalledWith(mockDb, 's1')
+    expect(closeSessionIfNull).toHaveBeenCalledWith(mockDb, 's1')
   })
 
   it('should throw SessionUpdateFailed when closeSession returns undefined', async () => {
@@ -349,11 +351,42 @@ describe('handleSessionClose', () => {
     const fakeSession = createFakeSession({ ended_at: null })
     ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
     ;(ctx.registry.close as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
-    ;(closeSession as ReturnType<typeof vi.fn>).mockReturnValue(undefined)
+    ;(closeSessionIfNull as ReturnType<typeof vi.fn>).mockReturnValue(undefined)
 
     await expect(handleSessionClose(ctx, { id: 's1' })).rejects.toMatchObject({
       code: 'SessionUpdateFailed',
     })
+  })
+
+  it('returns a runtime close failure to manual and CLI callers without marking DB closed', async () => {
+    const ctx = createMockContext()
+    const fakeSession = createFakeSession({ ended_at: null })
+    ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
+    ;(ctx.registry.close as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error('worker close failed'),
+    )
+
+    await expect(handleSessionClose(ctx, { id: 's1' })).rejects.toThrow('worker close failed')
+    expect(closeSession).not.toHaveBeenCalled()
+  })
+
+  it('does not rewrite ended_at when the registry close callback already closed the DB row', async () => {
+    const ctx = createMockContext()
+    const active = createFakeSession({ ended_at: null })
+    const ended = { ...active, ended_at: 123, ended_reason: 'closed' }
+    ;(getSession as ReturnType<typeof vi.fn>)
+      .mockReturnValueOnce(active)
+      .mockReturnValueOnce(active)
+      .mockReturnValueOnce(ended)
+    ;(ctx.registry.close as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
+    ;(closeSessionIfNull as ReturnType<typeof vi.fn>).mockReturnValue(undefined)
+    vi.mocked(toSessionRowOut).mockReturnValue({ ...ended, status: 'ended' } as never)
+
+    await expect(handleSessionClose(ctx, { id: 's1' })).resolves.toMatchObject({
+      ended_at: 123,
+    })
+    expect(closeSession).not.toHaveBeenCalled()
+    expect(closeSessionIfNull).toHaveBeenCalledWith(mockDb, 's1')
   })
 
   it('should NOT overwrite ended_reason when session is already abandoned', async () => {
@@ -362,7 +395,7 @@ describe('handleSessionClose', () => {
     const closedSession = { ...fakeSession, ended_at: Date.now() }
     ;(getSession as ReturnType<typeof vi.fn>).mockReturnValue(fakeSession)
     ;(ctx.registry.close as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
-    ;(closeSession as ReturnType<typeof vi.fn>).mockReturnValue(closedSession)
+    ;(closeSessionIfNull as ReturnType<typeof vi.fn>).mockReturnValue(closedSession)
     // getSession 在 handleSessionClose 中被调用两次：一次检查存在，一次取 fresh
     // 需要先返回 fakeSession（检查），再返回 finalRow（fresh）
     const finalRow = { ...closedSession, ended_reason: 'abandoned' }

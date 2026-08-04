@@ -3,6 +3,7 @@ import type {
   PromptResult,
   RuntimeContextUsageResult,
   RuntimeInput,
+  RuntimeSessionCloseContext,
   RuntimeSessionHandle,
 } from '../interface'
 import type { WorkerControlPath } from './worker-http-client'
@@ -29,8 +30,8 @@ export class WorkerRuntimeSessionHandle implements RuntimeSessionHandle {
     return (await this.request('/contextUsage')) as RuntimeContextUsageResult
   }
 
-  async close(): Promise<void> {
-    await this.request('/close')
+  async close(context?: RuntimeSessionCloseContext): Promise<void> {
+    await this.request('/close', context)
   }
 
   getCleanupOutcome(): ScopeCleanupOutcome | undefined {

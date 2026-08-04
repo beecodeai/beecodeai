@@ -197,11 +197,7 @@ function startDriver(
   void driverHandle.done.catch(async (err) => {
     const message = err instanceof Error ? err.message : String(err)
     console.error(`[prompt-driver] session ${sessionId} driver fatal: ${message}`)
-    try {
-      await registry.close(sessionId)
-    } catch {
-      // best-effort after a driver fatal error
-    }
+    registry.markSessionFailed(sessionId, `driver fatal: ${message}`, err)
   })
 }
 

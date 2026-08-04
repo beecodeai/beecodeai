@@ -189,6 +189,34 @@ describe('SessionRegistry (Route S)', () => {
     expect(registry.activeCount).toBe(0)
   })
 
+  it('coalesces concurrent close calls into one runtime close and one callback', async () => {
+    let releaseClose!: () => void
+    const runtimeClose = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseClose = resolve
+        }),
+    )
+    const onSessionClosed = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed })
+    registry.openSession({
+      sessionId: 's1',
+      runtimeSession: makeMockRuntimeSession({ close: runtimeClose }),
+    })
+
+    const first = registry.close('s1', { closeCause: 'task_lifecycle' })
+    const second = registry.close('s1', { closeCause: 'resource_killed', dimension: 'memory' })
+    expect(runtimeClose).toHaveBeenCalledOnce()
+
+    releaseClose()
+    await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined])
+    expect(onSessionClosed).toHaveBeenCalledOnce()
+    expect(onSessionClosed).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({ closeCause: 'task_lifecycle' }),
+    )
+  })
+
   it('close on unknown session is a no-op', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     await expect(registry.close('unknown')).resolves.toBeUndefined()

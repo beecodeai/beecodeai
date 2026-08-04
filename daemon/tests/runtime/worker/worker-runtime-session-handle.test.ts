@@ -40,4 +40,23 @@ describe('WorkerRuntimeSessionHandle', () => {
 
     expect(handle.getCleanupOutcome()).toBe('hard-kill-succeeded')
   })
+
+  it('forwards close context to the Worker terminal writer', async () => {
+    const request = vi.fn().mockResolvedValue(null)
+    const handle = new WorkerRuntimeSessionHandle('pi-native-id', request)
+    const context = {
+      closeInfo: {
+        closeCause: 'resource_killed' as const,
+        status: 'turn-running' as const,
+        lastActiveAt: 40,
+        lastTurnAt: 30,
+        lastRuntimeOutputAt: 20,
+      },
+      details: { dimension: 'memory' },
+    }
+
+    await handle.close(context)
+
+    expect(request).toHaveBeenCalledWith('/close', context)
+  })
 })

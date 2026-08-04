@@ -1072,7 +1072,6 @@ export class ResourceMonitor {
     metrics: Record<string, number | string>,
     sustainedMs: number,
   ): Promise<void> {
-    if (!this.registry.beginClose(sessionId)) return
     const runtimeType = this.callbacks.getRuntimeType?.(sessionId) ?? 'unknown'
     const entry = this.registry.get(sessionId)
     let cleanupOutcome: AuditInfo['cleanupOutcome']

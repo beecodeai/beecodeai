@@ -55,6 +55,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   private activeQuery: Query | null = null
   private inbox: InputInbox<UserMessage> | null = null
   private _interrupted = false
+  private activeQueryInterrupted = false
   private initYielded = false
 
   constructor(init: CodeBuddySessionInit) {
@@ -71,6 +72,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   protected async launchTurn(text: string): Promise<void> {
     const query = this.createQuery(text)
     this.activeQuery = query
+    this.activeQueryInterrupted = false
     this.inbox = new InputInbox<UserMessage>()
 
     await query.connect()
@@ -129,6 +131,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
 
   protected async doInterrupt(): Promise<void> {
     this._interrupted = true
+    this.activeQueryInterrupted = true
     try {
       await this.activeQuery?.interrupt()
     } catch {
@@ -268,10 +271,12 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     }
     const errors: unknown[] = []
     // 1) 优雅中断
-    try {
-      await q.return?.()
-    } catch (error) {
-      errors.push(error)
+    if (!this.activeQueryInterrupted) {
+      try {
+        await q.return?.()
+      } catch (error) {
+        errors.push(error)
+      }
     }
     // 2) 真正释放资源：优先私有 cleanup()（同时释放 session lock + 关闭 transport）
     try {

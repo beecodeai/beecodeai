@@ -324,7 +324,6 @@ export class StallDetector {
     const entry = this.registry.get(sessionId)
     const lastRuntimeOutputAt = entry?.lastRuntimeOutputAt ?? 0
     const outputAgeMs = lastRuntimeOutputAt > 0 ? Date.now() - lastRuntimeOutputAt : -1
-    if (!this.registry.beginClose(sessionId)) return
     let cleanupOutcome: 'drained' | 'hard-kill-succeeded' | 'hard-kill-failed' | undefined
     try {
       cleanupOutcome = await this.registry.close(sessionId, {

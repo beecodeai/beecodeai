@@ -195,6 +195,17 @@ describe('computeIoRate', () => {
 })
 
 describe('ResourceMonitor', () => {
+  it('joins an in-flight registry close instead of dropping the resource-kill audit', async () => {
+    const registry = makeFakeRegistry() as any
+    registry.registerEntry('session-closing')
+    registry.get('session-closing').status = 'closing'
+    const monitor = new ResourceMonitor(makeFakeGuard([]), registry, {}, { onLog: () => {} })
+
+    await (monitor as any).doKill('session-closing', 'memory', { memoryCurrent: 10 }, 5000)
+
+    expect(registry.closed).toContain('session-closing')
+  })
+
   describe('CPU circuit breaker', () => {
     it('does not treat a raw-only runtime output as CPU output-stalled', async () => {
       const events: CircuitBreakerEvent[] = []

@@ -1018,7 +1018,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
     )
   })
 
-  it('keeps the handoff fact and records a system comment when session close fails', async () => {
+  it('keeps the handoff fact and does not wake the Agent with a technical close error', async () => {
     const db = database.getDatabase()
     repos.createRepo(db, { id: 'repo', repo_type: 'local_path', local_path: dir })
     for (const id of ['alpha', 'beta']) agents.createAgent(db, { id, runtime_type: 'test' })
@@ -1075,13 +1075,11 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       reviewer_agent_id: 'beta',
     })
     expect(sessionDb.getSession(db, 'session-alpha')?.ended_at).not.toBeNull()
-    expect(events.listTaskEvents(task.id)).toContainEqual(
-      expect.objectContaining({
-        type: 'comment',
-        author_type: 'system',
-        content: expect.stringContaining('close exploded'),
-      }),
-    )
+    expect(
+      events
+        .listTaskEvents(task.id)
+        .filter((event) => event.type === 'comment' && event.author_type === 'system'),
+    ).toEqual([])
   })
 
   it('keeps assignment roles and records startup failure through the real session path', async () => {

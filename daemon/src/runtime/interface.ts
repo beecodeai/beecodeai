@@ -124,6 +124,17 @@ export type PromptResult =
   | { disposition: 'dropped'; reason: 'session-closing' | 'session-dead' }
   | { disposition: 'failed'; reason: string }
 
+export interface RuntimeSessionCloseContext {
+  closeInfo?: {
+    closeCause: string
+    status: string
+    lastActiveAt: number
+    lastTurnAt?: number
+    lastRuntimeOutputAt: number
+  }
+  details?: Record<string, unknown>
+}
+
 /**
  * Daemon 编排 Runtime Session 所需的最小控制面。
  *
@@ -135,7 +146,7 @@ export interface RuntimeSessionHandle {
   readonly runtimeSessionId: string
   prompt(input: RuntimeInput): Promise<PromptResult>
   interrupt(): Promise<void>
-  close(): Promise<void>
+  close(context?: RuntimeSessionCloseContext): Promise<void>
   /** cgroup cleanup outcome, when this runtime is resource-scoped. */
   getCleanupOutcome?(): ScopeCleanupOutcome | undefined
   getContextUsage?(): Promise<RuntimeContextUsageResult>

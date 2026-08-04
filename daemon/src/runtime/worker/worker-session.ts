@@ -1,6 +1,12 @@
 import { serializeRawForStore } from '../../session/message-store/schema'
 import type { SessionMessageWriter } from '../../session/message-store/sqlite-store'
-import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
+import type {
+  IRuntimeSession,
+  PromptResult,
+  RuntimeInput,
+  RuntimeOutput,
+  RuntimeSessionCloseContext,
+} from '../interface'
 
 export interface WorkerSessionOptions {
   session: IRuntimeSession
@@ -18,6 +24,9 @@ export class WorkerSession {
   private consumerDone: Promise<void> | undefined
   private committedThrough = 0
   private closing = false
+  private activeTurn = false
+  private readonly inFlightInputs = new Set<Promise<PromptResult>>()
+  private readonly turnTerminalWaiters = new Set<() => void>()
   private closePromise: Promise<{ committedThrough: number }> | undefined
   private failurePromise: Promise<{ committedThrough: number }> | undefined
 
@@ -28,8 +37,17 @@ export class WorkerSession {
     this.notifyCommitted = options.notifyCommitted
   }
 
-  async input(input: RuntimeInput): Promise<PromptResult> {
-    if (this.closing) return { disposition: 'dropped', reason: 'session-closing' }
+  input(input: RuntimeInput): Promise<PromptResult> {
+    if (this.closing) {
+      return Promise.resolve({ disposition: 'dropped', reason: 'session-closing' })
+    }
+    const pending = this.performInput(input)
+    this.inFlightInputs.add(pending)
+    void pending.finally(() => this.inFlightInputs.delete(pending)).catch(() => undefined)
+    return pending
+  }
+
+  private async performInput(input: RuntimeInput): Promise<PromptResult> {
     const result = this.writer.append(
       {
         runtimeType: this.runtimeType,
@@ -50,7 +68,11 @@ export class WorkerSession {
     )
     this.committedThrough = Math.max(this.committedThrough, result.committedThrough)
     await this.notifyCommitted(result.committedThrough)
-    return this.session.prompt(input)
+    const acceptance = await this.session.prompt(input)
+    if (acceptance.disposition === 'started-turn' || acceptance.disposition === 'steered-turn') {
+      this.activeTurn = true
+    }
+    return acceptance
   }
 
   startOutputConsumer(): Promise<void> {
@@ -58,15 +80,29 @@ export class WorkerSession {
     return this.consumerDone
   }
 
-  async close(): Promise<{ committedThrough: number }> {
+  async close(options: RuntimeSessionCloseContext = {}): Promise<{ committedThrough: number }> {
     if (this.failurePromise) return this.failurePromise
-    if (!this.closePromise) this.closePromise = this.performClose()
+    if (!this.closePromise) this.closePromise = this.performClose(options)
     return this.closePromise
   }
 
-  private async performClose(): Promise<{ committedThrough: number }> {
+  private async performClose(
+    options: RuntimeSessionCloseContext,
+  ): Promise<{ committedThrough: number }> {
     this.closing = true
     const errors: unknown[] = []
+    if (this.inFlightInputs.size > 0) {
+      await Promise.allSettled([...this.inFlightInputs])
+    }
+    if (this.activeTurn) {
+      const turnTerminal = this.waitForTurnTerminal()
+      try {
+        await this.session.interrupt()
+        await turnTerminal
+      } catch (error) {
+        errors.push(error)
+      }
+    }
     try {
       await this.session.close()
     } catch (error) {
@@ -86,7 +122,12 @@ export class WorkerSession {
             kind: 'raw',
             contentType: 'control_fact',
             refSeq: null,
-            content: JSON.stringify({ type: 'session-terminal', reason: 'closed' }),
+            content: JSON.stringify({
+              type: 'session-terminal',
+              reason: 'closed',
+              ...(options.closeInfo ? { closeInfo: options.closeInfo } : {}),
+              ...(options.details ? { details: options.details } : {}),
+            }),
             createdAt: timestamp,
           },
           [
@@ -262,8 +303,20 @@ export class WorkerSession {
       )
       this.committedThrough = Math.max(this.committedThrough, committed.committedThrough)
       await this.notifyCommitted(committed.committedThrough)
+      this.finishActiveTurn()
       return
     }
+  }
+
+  private waitForTurnTerminal(): Promise<void> {
+    if (!this.activeTurn) return Promise.resolve()
+    return new Promise<void>((resolve) => this.turnTerminalWaiters.add(resolve))
+  }
+
+  private finishActiveTurn(): void {
+    this.activeTurn = false
+    for (const resolve of this.turnTerminalWaiters) resolve()
+    this.turnTerminalWaiters.clear()
   }
 
   private resultErrorMessage(message: { result?: unknown; errors?: unknown }): string | undefined {

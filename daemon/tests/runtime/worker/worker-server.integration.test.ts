@@ -18,15 +18,32 @@ afterEach(() => {
 
 function makeSession(): IRuntimeSession {
   let close!: () => void
+  let interrupt!: () => void
   const closed = new Promise<void>((resolve) => (close = resolve))
+  const interrupted = new Promise<void>((resolve) => (interrupt = resolve))
+  let activeTurn = false
   return {
     sessionId: 's1',
     runtimeSessionId: 'pi-native-1',
-    prompt: vi.fn().mockResolvedValue({ disposition: 'started-turn' }),
-    interrupt: vi.fn().mockResolvedValue(undefined),
+    prompt: vi.fn(async () => {
+      activeTurn = true
+      return { disposition: 'started-turn' }
+    }),
+    interrupt: vi.fn(async () => interrupt()),
     close: vi.fn(async () => close()),
     async *messages(): AsyncIterable<RuntimeOutput> {
-      yield* [] as RuntimeOutput[]
+      const signal = await Promise.race([
+        interrupted.then(() => 'interrupted' as const),
+        closed.then(() => 'closed' as const),
+      ])
+      if (signal === 'interrupted' && activeTurn) {
+        activeTurn = false
+        yield {
+          raw: { type: 'turn/interrupted' },
+          normalized: [{ type: 'result', subtype: 'success', is_error: false }],
+          rawContentType: 'durable_event',
+        }
+      }
       await closed
     },
     getContextUsage: vi.fn().mockResolvedValue({
@@ -151,7 +168,20 @@ describe('managed Pi Worker HTTP server', () => {
     const interruptResponse = await fetch(`${baseUrl}/interrupt`, { method: 'POST' })
     await expect(interruptResponse.json()).resolves.toBeNull()
 
-    const closeResponse = await fetch(`${baseUrl}/close`, { method: 'POST' })
+    const closeResponse = await fetch(`${baseUrl}/close`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        closeInfo: {
+          closeCause: 'manual',
+          status: 'turn-running',
+          lastActiveAt: 4,
+          lastTurnAt: 3,
+          lastRuntimeOutputAt: 2,
+        },
+        details: { source: 'cli' },
+      }),
+    })
     const closeResult = (await closeResponse.json()) as { committedThrough: number }
     expect(closeResult.committedThrough).toBeGreaterThan(0)
     await worker.closed
@@ -160,11 +190,33 @@ describe('managed Pi Worker HTTP server', () => {
     expect(reader.maxSeq()).toBe(closeResult.committedThrough)
     expect(reader.listNormalizedAfter(0).map((row) => row.contentType)).toEqual([
       'user_prompt',
+      'sdk_message',
       'session_terminated',
     ])
+    expect(
+      reader
+        .listAfter(0, reader.maxSeq())
+        .find(
+          (row) =>
+            row.kind === 'raw' &&
+            row.contentType === 'control_fact' &&
+            row.content.type === 'session-terminal',
+        )?.content,
+    ).toEqual({
+      type: 'session-terminal',
+      reason: 'closed',
+      closeInfo: {
+        closeCause: 'manual',
+        status: 'turn-running',
+        lastActiveAt: 4,
+        lastTurnAt: 3,
+        lastRuntimeOutputAt: 2,
+      },
+      details: { source: 'cli' },
+    })
     reader.close()
     expect(callbacks.filter((callback) => callback.path.endsWith('/messageCommitted')).length).toBe(
-      1,
+      3,
     )
   })
 
@@ -327,7 +379,7 @@ describe('managed Pi Worker HTTP server', () => {
     })) as { status: 'started'; runtimeSessionId: string }
     const handle = new WorkerRuntimeSessionHandle(start.runtimeSessionId, async (path, body) => {
       if (path !== '/close') return client.request(path, body)
-      const result = (await client.request('/close')) as { committedThrough: number }
+      const result = (await client.request('/close', body)) as { committedThrough: number }
       expect(registry.get('s1')).toBeDefined()
       registry.projectWorkerMessages('s1', result.committedThrough)
       return null
@@ -358,7 +410,9 @@ describe('managed Pi Worker HTTP server', () => {
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
     const committedWatermarks: number[] = []
-    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const onSessionDead = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
+    let deliverCommitNotification = true
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname.endsWith('/messageCommitted')) {
@@ -367,7 +421,9 @@ describe('managed Pi Worker HTTP server', () => {
           committedThrough: number
         }
         committedWatermarks.push(body.committedThrough)
-        registry.projectWorkerMessages(body.sessionId, body.committedThrough)
+        if (deliverCommitNotification) {
+          registry.projectWorkerMessages(body.sessionId, body.committedThrough)
+        }
       }
       return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } })
     }) as unknown as typeof fetch
@@ -414,6 +470,9 @@ describe('managed Pi Worker HTTP server', () => {
       runtimeSession: handle,
       messageStorePath: storePath,
     })
+    const projected: unknown[] = []
+    registry.get('s1')!.buffer.addListener((event) => projected.push(event.event))
+    deliverCommitNotification = false
 
     await expect(registry.close('s1')).rejects.toThrow('mimo close exploded')
     await worker.closed
@@ -436,6 +495,14 @@ describe('managed Pi Worker HTTP server', () => {
         }),
       }),
     )
+    expect(projected).toContainEqual(
+      expect.objectContaining({
+        kind: 'terminal',
+        reason: 'dead',
+        error: expect.objectContaining({ code: 'RUNTIME_WORKER_CLOSE_FAILED' }),
+      }),
+    )
+    expect(onSessionDead).toHaveBeenCalledOnce()
     expect(messages).toContainEqual(
       expect.objectContaining({
         kind: 'normalized',
