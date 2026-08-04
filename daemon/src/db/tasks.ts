@@ -316,6 +316,16 @@ export function listExpiredClosedTasks(db: DrizzleDb, cutoff: number): TaskRow[]
   return rows.map(toTaskRow)
 }
 
+/** 资源页仅需过期 Task ID，避免读取并反序列化完整 Task 行。 */
+export function listExpiredClosedTaskIds(db: DrizzleDb, cutoff: number): string[] {
+  return db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.status, 'closed'), isNotNull(tasks.closedAt), lte(tasks.closedAt, cutoff)))
+    .all()
+    .map((row) => row.id)
+}
+
 /**
  * 直接更新 next_run_at 字段（调度器兜底用：triggerRecurringTask 失败时调用，
  * 避免 next_run_at 一直是过去时间导致死循环）。

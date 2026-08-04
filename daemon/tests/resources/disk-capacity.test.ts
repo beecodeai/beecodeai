@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createDiskCapacityService,
   DiskCapacityUnavailableError,
@@ -73,5 +73,21 @@ describe('DiskCapacityService', () => {
 
     await service.read()
     expect(sampled).toEqual(['/data'])
+  })
+
+  it('runs the Btrfs metadata guard after ordinary capacity passes', async () => {
+    const metadataError = new Error('metadata critical')
+    const assertAdditionalCanCreate = vi.fn().mockRejectedValue(metadataError)
+    const service = createDiskCapacityService({
+      targetPath: '/data/tasks',
+      exists: () => true,
+      dirname: () => '/',
+      statfs: async () => ({ blocks: 100n, bavail: 50n, bsize: 1n }),
+      thresholds: { warningPercent: 80, blockPercent: 95 },
+      assertAdditionalCanCreate,
+    })
+
+    await expect(service.assertCanCreate()).rejects.toBe(metadataError)
+    expect(assertAdditionalCanCreate).toHaveBeenCalledOnce()
   })
 })

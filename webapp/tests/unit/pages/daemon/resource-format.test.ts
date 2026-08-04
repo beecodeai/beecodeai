@@ -8,6 +8,8 @@
 import { describe, expect, it } from 'vitest'
 import type { DaemonResource, DaemonResourceSession } from '@/lib/sdk/modules/daemon'
 import {
+  btrfsHealthSummary,
+  btrfsSubvolumeSummary,
   deriveHealth,
   formatAgo,
   formatBps,
@@ -16,6 +18,44 @@ import {
   formatTemperature,
   sortSessions,
 } from '@/pages/daemon/resource-format'
+
+describe('BTRFS 展示摘要', () => {
+  it('显示 metadata runway 及当前/可扩 chunk', () => {
+    expect(
+      btrfsHealthSummary({
+        status: 'warning',
+        path: '/data/tasks',
+        metadata_runway: {
+          chunks: 7.567,
+          current_chunks: 5.567,
+          expandable_chunks: 2,
+          chunk_size_bytes: 1024 ** 3,
+          warning_chunks: 8,
+          critical_chunks: 4,
+        },
+      }),
+    ).toBe('预警 · 7.6 chunks · 当前 5.6 + 可扩 2')
+  })
+
+  it('非 BTRFS 和采集失败显示明确的灰态文本', () => {
+    expect(btrfsHealthSummary({ status: 'not_btrfs', path: '/data/tasks' })).toBe('非 BTRFS')
+    expect(
+      btrfsHealthSummary({ status: 'unavailable', path: '/data/tasks', error: 'timeout' }),
+    ).toBe('不可读取：timeout')
+  })
+
+  it('显示总数、Task、嵌套和过期残留子卷数', () => {
+    expect(
+      btrfsSubvolumeSummary({
+        status: 'ok',
+        total: 168,
+        task: 140,
+        nested: 3,
+        expired_closed: 2,
+      }),
+    ).toBe('总计 168 · Task 树 140 · 嵌套 3 · 过期残留 2')
+  })
+})
 
 function makeSession(over: Partial<DaemonResourceSession> = {}): DaemonResourceSession {
   return {
@@ -48,7 +88,25 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
       path: '/data/tasks',
       total_bytes: 100,
       available_bytes: 80,
+      used_bytes: 20,
+      warning_percent: 80,
+      block_percent: 95,
       used_percent: 20,
+    },
+    btrfs: {
+      health: {
+        status: 'ok',
+        path: '/data/tasks',
+        metadata_runway: {
+          chunks: 26,
+          current_chunks: 16,
+          expandable_chunks: 10,
+          chunk_size_bytes: 1024 ** 3,
+          warning_chunks: 8,
+          critical_chunks: 4,
+        },
+      },
+      subvolumes: { status: 'ok', total: 168, task: 140, nested: 0, expired_closed: 0 },
     },
     thermal: { sensors: [] },
     active_session_count: 0,
@@ -120,6 +178,67 @@ describe('deriveHealth', () => {
     )
     expect(h.level).toBe('critical')
     expect(h.text).toContain('磁盘')
+  })
+
+  it('Metadata runway critical → critical', () => {
+    const resource = makeResource()
+    const h = deriveHealth(
+      makeResource({
+        btrfs: {
+          ...resource.btrfs,
+          health: {
+            status: 'critical',
+            path: '/data/tasks',
+            metadata_runway: {
+              chunks: 3.567,
+              current_chunks: 3.567,
+              expandable_chunks: 0,
+              chunk_size_bytes: 1024 ** 3,
+              warning_chunks: 8,
+              critical_chunks: 4,
+            },
+          },
+        },
+      }),
+    )
+    expect(h).toEqual({ level: 'critical', text: 'BTRFS 元数据安全余量不足（3.6 chunks）' })
+  })
+
+  it('Metadata runway warning → busy', () => {
+    const resource = makeResource()
+    const h = deriveHealth(
+      makeResource({
+        btrfs: {
+          ...resource.btrfs,
+          health: {
+            status: 'warning',
+            path: '/data/tasks',
+            metadata_runway: {
+              chunks: 7.5,
+              current_chunks: 5.5,
+              expandable_chunks: 2,
+              chunk_size_bytes: 1024 ** 3,
+              warning_chunks: 8,
+              critical_chunks: 4,
+            },
+          },
+        },
+      }),
+    )
+    expect(h).toEqual({ level: 'busy', text: 'BTRFS 元数据安全余量偏低（7.5 chunks）' })
+  })
+
+  it('嵌套或过期 Task 子卷只产生 lifecycle warning', () => {
+    const resource = makeResource()
+    const h = deriveHealth(
+      makeResource({
+        btrfs: {
+          ...resource.btrfs,
+          subvolumes: { status: 'ok', total: 168, task: 140, nested: 3, expired_closed: 2 },
+        },
+      }),
+    )
+    expect(h).toEqual({ level: 'busy', text: 'Task 子卷生命周期异常（嵌套 3 · 过期残留 2）' })
   })
 
   it('一切正常 → ok', () => {

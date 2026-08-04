@@ -33,6 +33,8 @@ import { useDaemonStore } from '@/services/daemon-store'
 import { HeavyResourceRow } from './heavy-resource-row'
 import { HealthBanner, InfoRow, PsiPill } from './overview'
 import {
+  btrfsHealthSummary,
+  btrfsSubvolumeSummary,
   deriveHealth,
   formatAgo,
   formatBytes,
@@ -61,7 +63,7 @@ export function DaemonPage() {
       setError('未连接 daemon')
       return
     }
-    setResource(await client.daemon.resource())
+    setResource(await client.daemon.resource({ includeBtrfs: true }))
     setFetchedAt(Date.now())
   }, [])
 
@@ -177,6 +179,16 @@ export function DaemonPage() {
                     ? `不可读取：${resource.disk.error}`
                     : `${resource.disk.used_percent}% 已用 · 可用 ${formatBytes(resource.disk.available_bytes)}`
                 }
+              />
+              <InfoRow
+                icon={Gauge}
+                label="BTRFS 元数据"
+                value={btrfsHealthSummary(resource.btrfs.health)}
+              />
+              <InfoRow
+                icon={Layers}
+                label="BTRFS 子卷"
+                value={btrfsSubvolumeSummary(resource.btrfs.subvolumes)}
               />
               <InfoRow
                 icon={Thermometer}

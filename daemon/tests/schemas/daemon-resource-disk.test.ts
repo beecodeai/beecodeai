@@ -14,12 +14,45 @@ const base = {
   heavy_workloads: [],
 }
 
+const btrfs = {
+  health: {
+    status: 'warning',
+    path: '/data/tasks',
+    metadata_runway: {
+      chunks: 7.5,
+      current_chunks: 5.5,
+      expandable_chunks: 2,
+      chunk_size_bytes: 1_073_741_824,
+      warning_chunks: 8,
+      critical_chunks: 4,
+    },
+  },
+  subvolumes: {
+    status: 'ok',
+    total: 168,
+    task: 140,
+    nested: 36,
+    expired_closed: 4,
+  },
+}
+
 describe('DaemonResourceSchema disk capacity', () => {
+  it('preserves compact Btrfs runway and subvolume status', () => {
+    expect(
+      DaemonResourceSchema.parse({
+        ...base,
+        disk: { status: 'unavailable', path: '/data/tasks', error: 'permission denied' },
+        btrfs,
+      }).btrfs,
+    ).toEqual(btrfs)
+  })
+
   it('exposes an unavailable disk state without fabricated capacity numbers', () => {
     expect(
       DaemonResourceSchema.parse({
         ...base,
         disk: { status: 'unavailable', path: '/data/tasks', error: 'permission denied' },
+        btrfs,
       }).disk,
     ).toEqual({ status: 'unavailable', path: '/data/tasks', error: 'permission denied' })
   })
@@ -28,6 +61,7 @@ describe('DaemonResourceSchema disk capacity', () => {
     const result = DaemonResourceSchema.parse({
       ...base,
       disk: { status: 'unavailable', path: '/data/tasks', error: 'permission denied' },
+      btrfs,
       thermal: {
         sensors: [
           {

@@ -224,3 +224,88 @@ describe('enabled Btrfs cleanup', () => {
     log.mockRestore()
   })
 })
+
+describe('Btrfs cleanup batching', () => {
+  beforeEach(() => {
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    vi.doUnmock('../../src/db/database.js')
+    vi.doUnmock('../../src/db/tasks.js')
+    vi.doUnmock('../../src/env-config.js')
+    vi.doUnmock('../../src/services/task-subvolume.js')
+    vi.restoreAllMocks()
+  })
+
+  it('runs at most one global recovery sync for multiple missing task roots', async () => {
+    const deleteTaskStorage = vi.fn().mockResolvedValue({
+      kind: 'missing',
+      synced: false,
+      elapsedMs: 1,
+    })
+    const syncTaskStorageDeletions = vi.fn().mockResolvedValue(undefined)
+    vi.doMock('../../src/db/database.js', () => ({ getDatabase: () => ({}) }))
+    vi.doMock('../../src/db/tasks.js', () => ({
+      listExpiredClosedTasks: () => [{ id: 'repo_1' }, { id: 'repo_2' }],
+    }))
+    vi.doMock('../../src/env-config.js', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/env-config.js')>()),
+      getTaskDataTtlMs: () => 1_000,
+      isTaskBtrfsSubvolumesEnabled: () => true,
+    }))
+    vi.doMock('../../src/services/task-subvolume.js', () => ({
+      deleteTaskStorage,
+      syncTaskStorageDeletions,
+    }))
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+
+    const { runOnce } = await import('../../src/services/task-data-cleaner.js')
+    await runOnce(10_000)
+
+    expect(deleteTaskStorage).toHaveBeenNthCalledWith(1, 'repo_1', { sync: false })
+    expect(deleteTaskStorage).toHaveBeenNthCalledWith(2, 'repo_2', { sync: false })
+    expect(syncTaskStorageDeletions).toHaveBeenCalledOnce()
+    expect(syncTaskStorageDeletions).toHaveBeenCalledWith()
+  })
+
+  it('batches known subvolume ids into one targeted sync', async () => {
+    const deleteTaskStorage = vi
+      .fn()
+      .mockResolvedValueOnce({
+        kind: 'subvolume',
+        subvolumeId: 11,
+        committed: true,
+        synced: false,
+        elapsedMs: 1,
+      })
+      .mockResolvedValueOnce({
+        kind: 'subvolume',
+        subvolumeId: 22,
+        committed: true,
+        synced: false,
+        elapsedMs: 1,
+      })
+    const syncTaskStorageDeletions = vi.fn().mockResolvedValue(undefined)
+    vi.doMock('../../src/db/database.js', () => ({ getDatabase: () => ({}) }))
+    vi.doMock('../../src/db/tasks.js', () => ({
+      listExpiredClosedTasks: () => [{ id: 'repo_1' }, { id: 'repo_2' }],
+    }))
+    vi.doMock('../../src/env-config.js', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/env-config.js')>()),
+      getTaskDataTtlMs: () => 1_000,
+      isTaskBtrfsSubvolumesEnabled: () => true,
+    }))
+    vi.doMock('../../src/services/task-subvolume.js', () => ({
+      deleteTaskStorage,
+      syncTaskStorageDeletions,
+    }))
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+
+    const { runOnce } = await import('../../src/services/task-data-cleaner.js')
+    await runOnce(10_000)
+
+    expect(syncTaskStorageDeletions).toHaveBeenCalledOnce()
+    expect(syncTaskStorageDeletions).toHaveBeenCalledWith([11, 22])
+  })
+})

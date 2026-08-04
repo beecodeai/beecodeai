@@ -68,6 +68,34 @@ const DiskCapacitySchema = z.discriminatedUnion('status', [
   }),
 ])
 
+const BtrfsHealthSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.enum(['ok', 'warning', 'critical']),
+    path: z.string(),
+    metadata_runway: z.object({
+      chunks: z.number().nonnegative(),
+      current_chunks: z.number().nonnegative(),
+      expandable_chunks: z.number().int().nonnegative(),
+      chunk_size_bytes: z.number().positive(),
+      warning_chunks: z.number().positive(),
+      critical_chunks: z.number().positive(),
+    }),
+  }),
+  z.object({ status: z.literal('not_btrfs'), path: z.string() }),
+  z.object({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
+])
+
+const BtrfsSubvolumeSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('ok'),
+    total: z.number().int().nonnegative(),
+    task: z.number().int().nonnegative(),
+    nested: z.number().int().nonnegative(),
+    expired_closed: z.number().int().nonnegative(),
+  }),
+  z.object({ status: z.literal('unavailable'), error: z.string() }),
+])
+
 const HeavyWorkloadSchema = z.object({
   name: z.string(),
   alive: z.boolean(),
@@ -132,6 +160,10 @@ export const DaemonResourceSchema = z.object({
     }),
   }),
   disk: DiskCapacitySchema,
+  btrfs: z.object({
+    health: BtrfsHealthSchema,
+    subvolumes: BtrfsSubvolumeSchema,
+  }),
   thermal: z.object({
     sensors: z.array(ThermalSensorSchema),
   }),

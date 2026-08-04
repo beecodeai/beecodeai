@@ -1,13 +1,11 @@
-/** Btrfs Task 子卷操作：唯一的 sudo btrfs 调用入口。 */
+/** Btrfs Task 子卷生命周期操作。 */
 
-import { execFile } from 'node:child_process'
 import { lstat as defaultLstat, mkdir as defaultMkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { isTaskBtrfsSubvolumesEnabled } from '../env-config'
+import { runSudo } from './btrfs-command'
 import { tasksRoot } from './task-paths'
 
-const execFileAsync = promisify(execFile)
 type LstatResult = { isDirectory(): boolean; isSymbolicLink(): boolean }
 type OwnerLstatResult = LstatResult & { uid: number; gid: number }
 
@@ -26,7 +24,8 @@ export type TaskStorageDeleteResult = TaskStorage & {
 export interface TaskSubvolumeService {
   ensure(taskId: string): Promise<TaskStorage>
   inspect(taskId: string): Promise<TaskStorage>
-  delete(taskId: string): Promise<TaskStorageDeleteResult>
+  delete(taskId: string, options?: { sync?: boolean }): Promise<TaskStorageDeleteResult>
+  sync(subvolumeIds?: number[]): Promise<void>
 }
 
 export interface TaskSubvolumeServiceOptions {
@@ -82,10 +81,7 @@ function currentProcessOwner(): { uid: number; gid: number } {
 }
 
 async function defaultRun(args: string[]): Promise<{ stdout: string; stderr: string }> {
-  const result = await execFileAsync('/usr/bin/sudo', args, {
-    env: { LC_ALL: 'C', PATH: '/usr/sbin:/usr/bin:/sbin:/bin' },
-  })
-  return { stdout: result.stdout, stderr: result.stderr }
+  return runSudo(args)
 }
 
 export function createTaskSubvolumeService(
@@ -171,37 +167,45 @@ export function createTaskSubvolumeService(
     return created
   }
 
-  async function deleteTask(taskId: string): Promise<TaskStorageDeleteResult> {
-    const startedAt = Date.now()
-    const current = await inspect(taskId)
-    if (current.kind === 'missing') {
-      // delete 已移除目录但进程在 targeted sync 前重启时，ID 已不可再取得。
-      // 无 ID sync 会等待当前文件系统全部挂起的子卷删除，完成恢复验证。
-      await run(['-n', '/usr/bin/btrfs', 'subvolume', 'sync', options.tasksRoot])
-      return { kind: 'missing', synced: true, elapsedMs: Date.now() - startedAt }
-    }
-    if (current.kind !== 'subvolume') return { ...current, elapsedMs: Date.now() - startedAt }
-
-    const path = target(taskId)
-    await run(['-n', '/usr/bin/btrfs', 'subvolume', 'delete', '--commit-after', path])
+  async function sync(subvolumeIds?: number[]): Promise<void> {
     await run([
       '-n',
       '/usr/bin/btrfs',
       'subvolume',
       'sync',
       options.tasksRoot,
-      String(current.subvolumeId),
+      ...(subvolumeIds ?? []).map(String),
     ])
+  }
+
+  async function deleteTask(
+    taskId: string,
+    deleteOptions?: { sync?: boolean },
+  ): Promise<TaskStorageDeleteResult> {
+    const startedAt = Date.now()
+    const shouldSync = deleteOptions?.sync !== false
+    const current = await inspect(taskId)
+    if (current.kind === 'missing') {
+      // delete 已移除目录但进程在 targeted sync 前重启时，ID 已不可再取得。
+      // 无 ID sync 会等待当前文件系统全部挂起的子卷删除，完成恢复验证。
+      if (shouldSync) await sync()
+      return { kind: 'missing', synced: shouldSync, elapsedMs: Date.now() - startedAt }
+    }
+    if (current.kind !== 'subvolume') return { ...current, elapsedMs: Date.now() - startedAt }
+
+    const path = target(taskId)
+    await run(['-n', '/usr/bin/btrfs', 'subvolume', 'delete', '--commit-after', path])
+    if (shouldSync) await sync([current.subvolumeId])
     return {
       kind: 'subvolume',
       subvolumeId: current.subvolumeId,
       committed: true,
-      synced: true,
+      synced: shouldSync,
       elapsedMs: Date.now() - startedAt,
     }
   }
 
-  return { ensure, inspect, delete: deleteTask }
+  return { ensure, inspect, delete: deleteTask, sync }
 }
 
 let defaultService: TaskSubvolumeService | undefined
@@ -222,6 +226,13 @@ export function inspectTaskStorage(taskId: string): Promise<TaskStorage> {
   return getDefaultService().inspect(taskId)
 }
 
-export function deleteTaskStorage(taskId: string): Promise<TaskStorageDeleteResult> {
-  return getDefaultService().delete(taskId)
+export function deleteTaskStorage(
+  taskId: string,
+  options?: { sync?: boolean },
+): Promise<TaskStorageDeleteResult> {
+  return getDefaultService().delete(taskId, options)
+}
+
+export function syncTaskStorageDeletions(subvolumeIds?: number[]): Promise<void> {
+  return getDefaultService().sync(subvolumeIds)
 }

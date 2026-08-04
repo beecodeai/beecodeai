@@ -57,6 +57,28 @@ function makeResourceFixture(overrides?: Partial<Record<string, unknown>>) {
       warning_percent: 80,
       block_percent: 95,
     },
+    btrfs: {
+      health: {
+        status: 'warning' as const,
+        path: '/data/tasks',
+        metadata_runway: {
+          chunks: 7.5,
+          current_chunks: 5.5,
+          expandable_chunks: 2,
+          chunk_size_bytes: 1024 ** 3,
+          warning_chunks: 8,
+          critical_chunks: 4,
+        },
+      },
+      subvolumes: {
+        status: 'ok' as const,
+        total: 168,
+        task: 140,
+        nested: 3,
+        expired_closed: 2,
+      },
+    },
+    thermal: { sensors: [] },
     active_session_count: 1,
     sessions: [
       {
@@ -152,12 +174,12 @@ describe('daemon resource 命令注册', () => {
     expect(resourceCmd?.description()).toContain('资源')
   })
 
-  it('daemon resource 调用 apiCall daemon/resource 无参', async () => {
+  it('daemon resource 显式请求 BTRFS 实时信息', async () => {
     const daemonCmd = program.commands.find((c) => c.name() === 'daemon')!
     const resourceCmd = daemonCmd.commands.find((c) => c.name() === 'resource')!
     await resourceCmd?.parseAsync(['node', 'test'])
 
-    expect(mockApiCall).toHaveBeenCalledWith('daemon/resource', {})
+    expect(mockApiCall).toHaveBeenCalledWith('daemon/resource', { include_btrfs: true })
   })
 })
 
@@ -225,6 +247,41 @@ describe('humanizeDaemonResource 输出', () => {
     const calls = consoleLogSpy.mock.calls.map((c) => c.join(' '))
     expect(calls.some((l) => l.includes('隔离模式: cgroup'))).toBe(true)
     expect(calls.some((l) => l.includes('PSI 健康: memory=ok, io=ok'))).toBe(true)
+  })
+
+  it('全局概览显示 BTRFS metadata runway 和子卷统计', () => {
+    const fixture = makeResourceFixture()
+    humanizeDaemonResource({
+      ...fixture,
+      btrfs: {
+        ...fixture.btrfs,
+        health: {
+          ...fixture.btrfs.health,
+          metadata_runway: {
+            ...fixture.btrfs.health.metadata_runway,
+            chunks: 7.567,
+            current_chunks: 5.567,
+          },
+        },
+      },
+    })
+    const output = consoleLogSpy.mock.calls.flat().join('\n')
+    expect(output).toContain('BTRFS 元数据: warning 7.6 chunks (当前 5.6 + 可扩 2)')
+    expect(output).toContain('BTRFS 子卷: 总计 168, Task 树 140, 嵌套 3, 过期残留 2')
+  })
+
+  it('BTRFS 不可读取时输出 unavailable 而不抛错', () => {
+    const fixture = makeResourceFixture()
+    humanizeDaemonResource({
+      ...fixture,
+      btrfs: {
+        health: { status: 'unavailable', path: '/data/tasks', error: 'timeout' },
+        subvolumes: { status: 'unavailable', error: 'permission denied' },
+      },
+    })
+    const output = consoleLogSpy.mock.calls.flat().join('\n')
+    expect(output).toContain('BTRFS 元数据: unavailable (timeout)')
+    expect(output).toContain('BTRFS 子卷: unavailable (permission denied)')
   })
 
   it('活跃 Session=0 时显示 (无)', () => {

@@ -147,7 +147,7 @@ export function getRecurringSchedulerIntervalMs(): number {
 
 // ─── Task 数据 TTL 清理 ──────────────────────────────────────────
 
-const DEFAULT_TASK_DATA_TTL_MS = 30 * 24 * 60 * 60_000
+const DEFAULT_TASK_DATA_TTL_MS = 3 * 24 * 60 * 60_000
 const DEFAULT_TASK_DATA_CLEANUP_INTERVAL_MS = 60 * 60_000
 
 /**

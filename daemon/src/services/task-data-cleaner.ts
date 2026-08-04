@@ -13,7 +13,7 @@
  * - 单个 task 删除失败只记日志，不阻断其他 task。
  *
  * 配置：
- * - BEECODEAI_TASK_DATA_TTL_MS（默认 30 天，0=禁用）
+ * - BEECODEAI_TASK_DATA_TTL_MS（默认 3 天，0=禁用）
  * - BEECODEAI_TASK_DATA_CLEANUP_INTERVAL_MS（默认 1 小时）
  *
  * 生命周期：startTaskDataCleaner / stopTaskDataCleaner（幂等）。默认随 server 启动
@@ -25,7 +25,11 @@ import { getDatabase } from '../db/database'
 import { listExpiredClosedTasks } from '../db/tasks'
 import { getTaskDataTtlMs, isTaskBtrfsSubvolumesEnabled } from '../env-config'
 import { taskRoot, tasksRoot } from './task-paths'
-import { deleteTaskStorage } from './task-subvolume'
+import {
+  deleteTaskStorage,
+  syncTaskStorageDeletions,
+  type TaskStorageDeleteResult,
+} from './task-subvolume'
 
 let timer: ReturnType<typeof setInterval> | null = null
 let tickRunning = false
@@ -45,14 +49,19 @@ export function safeTaskDataDir(taskId: string): string {
 }
 
 /** 删除单个 task 的数据目录（经安全校验）。异步删除，避免大 workdir 阻塞主线程。 */
-export async function deleteTaskData(taskId: string): Promise<void> {
+export async function deleteTaskData(
+  taskId: string,
+  options?: { deferSubvolumeSync?: boolean },
+): Promise<TaskStorageDeleteResult | undefined> {
   const path = safeTaskDataDir(taskId)
   if (!isTaskBtrfsSubvolumesEnabled()) {
     await rm(path, { recursive: true, force: true })
-    return
+    return undefined
   }
 
-  const result = await deleteTaskStorage(taskId)
+  const result = options?.deferSubvolumeSync
+    ? await deleteTaskStorage(taskId, { sync: false })
+    : await deleteTaskStorage(taskId)
   if (result.kind === 'legacy') {
     await rm(path, { recursive: true, force: true })
   }
@@ -63,7 +72,9 @@ export async function deleteTaskData(taskId: string): Promise<void> {
         result.kind === 'legacy'
           ? 'legacy-delete'
           : result.kind === 'missing'
-            ? 'recovery-sync'
+            ? result.synced
+              ? 'recovery-sync'
+              : 'recovery-pending'
             : 'delete',
       taskId,
       storage: result.kind,
@@ -73,6 +84,7 @@ export async function deleteTaskData(taskId: string): Promise<void> {
       elapsedMs: result.elapsedMs,
     }),
   )
+  return result
 }
 
 /**
@@ -97,13 +109,24 @@ export async function runOnce(now: number): Promise<void> {
     const db = getDatabase()
     const cutoff = now - ttl
     const expired = listExpiredClosedTasks(db, cutoff)
+    const btrfsEnabled = isTaskBtrfsSubvolumesEnabled()
+    const deletedSubvolumeIds: number[] = []
+    let recoverySyncRequired = false
     for (const task of expired) {
       try {
-        await deleteTaskData(task.id)
+        const result = await deleteTaskData(task.id, {
+          deferSubvolumeSync: btrfsEnabled,
+        })
+        if (result?.kind === 'subvolume') deletedSubvolumeIds.push(result.subvolumeId)
+        if (result?.kind === 'missing') recoverySyncRequired = true
         console.log(`[task-data-cleaner] Deleted data for closed task ${task.id}`)
       } catch (e) {
         console.error(`[task-data-cleaner] delete ${task.id} failed:`, e)
       }
+    }
+    if (btrfsEnabled && (recoverySyncRequired || deletedSubvolumeIds.length > 0)) {
+      if (recoverySyncRequired) await syncTaskStorageDeletions()
+      else await syncTaskStorageDeletions(deletedSubvolumeIds)
     }
   } finally {
     tickRunning = false

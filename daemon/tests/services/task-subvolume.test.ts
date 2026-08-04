@@ -106,6 +106,40 @@ describe('task subvolume storage', () => {
     expect(run).toHaveBeenCalledWith(['-n', '/usr/bin/btrfs', 'subvolume', 'sync', '/data/tasks'])
   })
 
+  it('can defer sync and batch targeted deletion ids once', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce({ stdout: 'Subvolume ID:\t4321\n', stderr: '' })
+      .mockResolvedValueOnce({ stdout: 'Delete subvolume done\n', stderr: '' })
+      .mockResolvedValueOnce({ stdout: '', stderr: '' })
+    const service = createTaskSubvolumeService({
+      enabled: true,
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn().mockResolvedValue({ isDirectory: () => true, isSymbolicLink: () => false }),
+    })
+
+    await expect(service.delete('task_1', { sync: false })).resolves.toMatchObject({
+      kind: 'subvolume',
+      subvolumeId: 4321,
+      committed: true,
+      synced: false,
+    })
+    expect(run).toHaveBeenCalledTimes(2)
+
+    await service.sync([4321, 8765])
+    expect(run).toHaveBeenLastCalledWith([
+      '-n',
+      '/usr/bin/btrfs',
+      'subvolume',
+      'sync',
+      '/data/tasks',
+      '4321',
+      '8765',
+    ])
+  })
+
   it('surfaces ownership handoff failure after creating a subvolume', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi
