@@ -158,6 +158,7 @@ export async function createCodexWorkerSession(
           threadId: workerConfig.runtimeSessionId,
           workdir: workerConfig.workdir,
           model: config.model,
+          developerInstructions: workerConfig.systemPrompt,
         }),
       )
       threadId = workerConfig.runtimeSessionId
