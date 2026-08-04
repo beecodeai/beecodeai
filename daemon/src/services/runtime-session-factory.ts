@@ -14,8 +14,9 @@ import { updateRuntimeSessionId } from '../db/sessions'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { ScopedRuntimeSession } from '../resources/scoped-session'
 import type { IRuntimeSession, RuntimeSessionHandle } from '../runtime/interface'
+import { isManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
-import { createRuntimeWorkerSession } from '../runtime/worker/pi-worker-runtime'
+import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { consumeEvents, type EventBatch } from './event-consumer'
@@ -62,17 +63,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
 
   const resourceGuard = getResourceGuard()
 
-  if (
-    runtimeType === 'pi' ||
-    runtimeType === 'kimicode' ||
-    runtimeType === 'opencode' ||
-    runtimeType === 'mimocode' ||
-    runtimeType === 'goose' ||
-    runtimeType === 'qwencode' ||
-    runtimeType === 'codebuddy' ||
-    runtimeType === 'claude' ||
-    runtimeType === 'codex'
-  ) {
+  if (isManagedRuntimeType(runtimeType)) {
     const resourceScope = await resourceGuard.createScope(sessionId)
     let worker: Awaited<ReturnType<typeof createRuntimeWorkerSession>> | undefined
     try {
@@ -274,18 +265,7 @@ export async function computeSdkResume(
   taskId?: string,
 ): Promise<boolean> {
   if (!runtimeSessionId) return false
-  if (
-    runtimeType === 'pi' ||
-    runtimeType === 'kimicode' ||
-    runtimeType === 'opencode' ||
-    runtimeType === 'mimocode' ||
-    runtimeType === 'goose' ||
-    runtimeType === 'qwencode' ||
-    runtimeType === 'codebuddy' ||
-    runtimeType === 'claude' ||
-    runtimeType === 'codex'
-  )
-    return true
+  if (isManagedRuntimeType(runtimeType)) return true
   const runtime = getRuntimeManager().getRuntime(runtimeType)
   return runtime?.canResume ? runtime.canResume(runtimeSessionId, workdir, taskId) : false
 }

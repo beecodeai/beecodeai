@@ -1,4 +1,4 @@
-import type { RuntimeWorkerSupervisor } from './pi-worker-supervisor'
+import type { RuntimeWorkerSupervisor } from './runtime-worker-supervisor'
 
 type CallbackTarget = Pick<RuntimeWorkerSupervisor, 'reportReady' | 'reportCommitted'>
 

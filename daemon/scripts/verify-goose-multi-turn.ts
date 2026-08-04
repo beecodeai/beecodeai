@@ -35,7 +35,7 @@ const [
   { createServer },
 ] = await Promise.all([
   import('../src/resources/resource-guard'),
-  import('../src/runtime/worker/pi-worker-runtime'),
+  import('../src/runtime/worker/runtime-worker-factory'),
   import('../src/session/message-store/sqlite-store'),
   import('../src/session/registry'),
   import('node:http'),

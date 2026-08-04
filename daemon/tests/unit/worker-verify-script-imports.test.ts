@@ -1,28 +1,51 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { MANAGED_RUNTIME_TYPES } from '../../src/runtime/managed-runtime-manifest'
 
 const daemonRoot = fileURLToPath(new URL('../..', import.meta.url))
 const verifyScripts = [
   'scripts/verify-pi-worker-resume.ts',
-  'scripts/verify-pi-worker-runtime.ts',
-  'scripts/verify-pi-worker-sigkill.ts',
+  'scripts/verify-runtime-worker.ts',
+  'scripts/verify-runtime-worker-sigkill.ts',
   'scripts/verify-pi-e2e.ts',
 ]
 
 const runtimeParameterizedScripts = [
-  'scripts/verify-pi-worker-runtime.ts',
-  'scripts/verify-pi-worker-sigkill.ts',
+  'scripts/verify-runtime-worker.ts',
+  'scripts/verify-runtime-worker-sigkill.ts',
 ]
 
-describe('Pi Worker verification scripts', () => {
-  it('use the managed runtime factory rather than the removed Pi-only compatibility export', () => {
+describe('Runtime Worker verification scripts', () => {
+  it('keeps generic runtime verifier commands aligned with the managed manifest', () => {
+    const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const coveredRuntimes = Object.entries(pkg.scripts)
+      .filter(
+        ([name, command]) =>
+          name.endsWith('-worker-runtime') && command.includes('verify-runtime-worker.ts'),
+      )
+      .map(
+        ([name, command]) =>
+          command.match(/RUNTIME_WORKER_VERIFY_RUNTIME=([^ ]+)/)?.[1] ??
+          (name === 'verify:pi-worker-runtime' ? 'pi' : undefined),
+      )
+      .filter((runtimeType): runtimeType is string => runtimeType !== undefined)
+
+    expect(new Set(coveredRuntimes)).toEqual(new Set(MANAGED_RUNTIME_TYPES))
+  })
+
+  it('use the managed runtime factory rather than a runtime-specific compatibility export', () => {
     for (const script of verifyScripts) {
       const source = readFileSync(`${daemonRoot}/${script}`, 'utf8')
 
       expect(source, script).toContain('createRuntimeWorkerSession')
       expect(source, script).not.toContain('createPiWorkerRuntimeSession')
     }
+
+    const piResume = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-resume.ts`, 'utf8')
+    expect(piResume).toContain("runtimeType: 'pi'")
   })
 
   it('allow the real cgroup and SIGKILL verifiers to exercise CodeBuddy and the other managed runtimes', () => {
@@ -30,10 +53,8 @@ describe('Pi Worker verification scripts', () => {
       const source = readFileSync(`${daemonRoot}/${script}`, 'utf8')
 
       expect(source, script).toContain('RUNTIME_WORKER_VERIFY_RUNTIME')
-      expect(source, script).toContain("runtimeType === 'mimocode'")
-      expect(source, script).toContain("runtimeType === 'qwencode'")
-      expect(source, script).toContain("runtimeType === 'codebuddy'")
-      expect(source, script).toContain("runtimeType === 'claude'")
+      expect(source, script).toContain("from '../src/runtime/managed-runtime-manifest'")
+      expect(source, script).toContain('assertManagedRuntimeType(runtimeType)')
     }
   })
 
@@ -46,7 +67,7 @@ describe('Pi Worker verification scripts', () => {
   })
 
   it("uses each runtime's actual idle process count before asserting tool descendants", () => {
-    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+    const source = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker.ts`, 'utf8')
 
     expect(source).toMatch(/runtimeType === 'mimocode'\s*\?\s*3/)
     expect(source).toContain("runtimeType === 'mimocode' ? 4 : 3")
@@ -56,7 +77,7 @@ describe('Pi Worker verification scripts', () => {
   })
 
   it('aborts a started Worker when verifier assertions release its registry entry', () => {
-    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+    const source = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker.ts`, 'utf8')
     const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
       scripts: Record<string, string>
     }
@@ -70,7 +91,7 @@ describe('Pi Worker verification scripts', () => {
   })
 
   it('covers MiMo mid-turn input, subsequent turns, raw durability, and projector status', () => {
-    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+    const source = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker.ts`, 'utf8')
 
     expect(source).toContain('MiMo mid-turn input')
     expect(source).toContain('countTurnEndedFacts')
@@ -82,7 +103,7 @@ describe('Pi Worker verification scripts', () => {
     const source = readFileSync(`${daemonRoot}/scripts/verify-opencode.ts`, 'utf8')
 
     expect(source).toContain("RUNTIME_WORKER_VERIFY_RUNTIME = 'opencode'")
-    expect(source).toContain("import('./verify-pi-worker-runtime')")
+    expect(source).toContain("import('./verify-runtime-worker')")
     expect(source).not.toContain('OpenCodeRuntime')
   })
 
@@ -90,7 +111,7 @@ describe('Pi Worker verification scripts', () => {
     const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
       scripts: Record<string, string>
     }
-    const sigkill = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-sigkill.ts`, 'utf8')
+    const sigkill = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker-sigkill.ts`, 'utf8')
 
     expect(pkg.scripts['verify:mimo-worker-runtime']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=mimocode',
@@ -123,7 +144,8 @@ describe('Pi Worker verification scripts', () => {
     const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
       scripts: Record<string, string>
     }
-    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-sigkill.ts`, 'utf8')
+    const runtime = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker.ts`, 'utf8')
+    const source = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker-sigkill.ts`, 'utf8')
 
     expect(pkg.scripts['verify:qwencode-worker-runtime']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=qwencode',
@@ -131,6 +153,7 @@ describe('Pi Worker verification scripts', () => {
     expect(pkg.scripts['verify:qwencode-worker-sigkill']).toContain(
       'RUNTIME_WORKER_VERIFY_RUNTIME=qwencode',
     )
+    expect(runtime).toContain("runtimeType === 'qwencode' || runtimeType === 'claude'")
     expect(source).toContain("runtimeType === 'qwencode' || runtimeType === 'claude'")
     expect(source).toContain('? randomUUID()')
     expect(source).toContain('if (hasManagedServe) assert(terminal')
@@ -166,7 +189,7 @@ describe('Pi Worker verification scripts', () => {
   })
 
   it('keeps Claude multi-turn steering and context usage in the real runtime verifier', () => {
-    const source = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
+    const source = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker.ts`, 'utf8')
 
     expect(source).toContain("runtimeType === 'claude'")
     expect(source).toContain('CLAUDE_MIDTURN_OK')
@@ -179,8 +202,8 @@ describe('Pi Worker verification scripts', () => {
     const pkg = JSON.parse(readFileSync(`${daemonRoot}/package.json`, 'utf8')) as {
       scripts: Record<string, string>
     }
-    const runtime = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-runtime.ts`, 'utf8')
-    const sigkill = readFileSync(`${daemonRoot}/scripts/verify-pi-worker-sigkill.ts`, 'utf8')
+    const runtime = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker.ts`, 'utf8')
+    const sigkill = readFileSync(`${daemonRoot}/scripts/verify-runtime-worker-sigkill.ts`, 'utf8')
     const resume = readFileSync(`${daemonRoot}/scripts/verify-codex-worker-resume.ts`, 'utf8')
 
     expect(pkg.scripts['verify:codex-worker-runtime']).toContain(

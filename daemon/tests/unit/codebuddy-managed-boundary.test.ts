@@ -4,9 +4,14 @@ import { describe, expect, it } from 'vitest'
 describe('CodeBuddy managed Worker production boundary', () => {
   it('registers only managed metadata and never imports the SDK-backed runtime in daemon server', () => {
     const server = readFileSync(new URL('../../src/server.ts', import.meta.url), 'utf8')
+    const registration = readFileSync(
+      new URL('../../src/runtime/managed-runtime-registration.ts', import.meta.url),
+      'utf8',
+    )
 
     expect(server).not.toContain("from './runtime/codebuddy/CodeBuddyRuntime'")
-    expect(server).toContain("registerManaged('codebuddy', getCodeBuddyVersion)")
+    expect(server).toContain('registerManagedRuntimeMetadata(getRuntimeManager())')
+    expect(registration).toContain('codebuddy: getCodeBuddyVersion')
   })
 
   it('keeps SDK loading behind the dynamically imported Worker adapter', () => {

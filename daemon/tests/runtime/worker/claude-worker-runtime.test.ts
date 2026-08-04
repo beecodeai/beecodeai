@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('../../../src/runtime/worker/worker-http-client.js', () => ({
     request = mocks.request
   },
 }))
-vi.mock('../../../src/runtime/worker/pi-worker-supervisor.js', () => ({
+vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
   RuntimeWorkerSupervisor: class {
     readonly controlSignal = new AbortController().signal
     constructor(options: unknown) {
@@ -46,13 +47,88 @@ vi.mock('../../../src/runtime/worker/pi-worker-supervisor.js', () => ({
 import {
   createRuntimeWorkerSession,
   setRuntimeWorkerDaemonBaseUrl,
-} from '../../../src/runtime/worker/pi-worker-runtime'
+} from '../../../src/runtime/worker/runtime-worker-factory'
 
 describe('createRuntimeWorkerSession Claude configuration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.supervisorOptions = undefined
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
     mocks.request.mockResolvedValue({ status: 'started', runtimeSessionId: 'claude-native' })
+  })
+
+  it('fails closed for an unknown runtime before creating a supervisor', async () => {
+    await expect(
+      createRuntimeWorkerSession({
+        registry: {} as never,
+        scope: { sessionId: 'daemon-session' } as never,
+        sessionId: 'daemon-session',
+        taskId: 'task-a',
+        agentId: 'agent-a',
+        workdir: '/workspace/a',
+        context: undefined,
+        providerEnv: {},
+        runtimeSessionId: undefined,
+        runtimeType: 'future-runtime',
+      } as never),
+    ).rejects.toThrow(/future-runtime/)
+
+    expect(mocks.supervisorOptions).toBeUndefined()
+    expect(mocks.request).not.toHaveBeenCalled()
+  })
+
+  it('requires callers to provide a runtime type instead of defaulting to Pi', async () => {
+    await expect(
+      createRuntimeWorkerSession({
+        registry: {} as never,
+        scope: { sessionId: 'daemon-session' } as never,
+        sessionId: 'daemon-session',
+        taskId: 'task-a',
+        agentId: 'agent-a',
+        workdir: '/workspace/a',
+        context: undefined,
+        providerEnv: {},
+        runtimeSessionId: undefined,
+      } as never),
+    ).rejects.toThrow(/runtimeType/)
+
+    expect(mocks.supervisorOptions).toBeUndefined()
+    expect(mocks.request).not.toHaveBeenCalled()
+  })
+
+  it.each(
+    MANAGED_RUNTIME_TYPES,
+  )('builds an explicit %s start config from the exhaustive definition map', async (runtimeType) => {
+    await createRuntimeWorkerSession({
+      registry: {
+        failWorkerSession: vi.fn(),
+        projectWorkerMessages: vi.fn(),
+      } as never,
+      scope: {
+        sessionId: 'daemon-session',
+        attachPid: vi.fn(),
+        waitUntilEmpty: vi.fn(),
+        kill: vi.fn(),
+        close: vi.fn(),
+      },
+      sessionId: 'daemon-session',
+      taskId: 'task-a',
+      agentId: 'agent-a',
+      workdir: '/workspace/a',
+      context: undefined,
+      providerEnv: {
+        ANTHROPIC_AUTH_TOKEN: 'anthropic-key',
+        ANTHROPIC_BASE_URL: 'https://anthropic.test',
+        ANTHROPIC_MODEL: 'claude-test',
+        OPENAI_API_KEY: 'openai-key',
+        OPENAI_BASE_URL: 'https://openai.test',
+        OPENAI_MODEL: 'openai-test',
+      },
+      runtimeSessionId: undefined,
+      runtimeType,
+    })
+
+    expect(mocks.request.mock.calls[0][1]).toEqual(expect.objectContaining({ runtimeType }))
   })
 
   it('routes Claude through a session-private Worker start payload and environment', async () => {

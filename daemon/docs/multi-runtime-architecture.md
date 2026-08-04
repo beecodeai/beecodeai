@@ -67,7 +67,24 @@
 | 4 | **CodeBuddyRuntime** | `@tencent-ai/agent-sdk` | CodeBuddy Code | P3 |
 | 5 | **AcpRuntime** | `@agentclientprotocol/sdk` | Gemini CLI / Kimi / Qwen / Trae / Copilot / Goose / Devin / Mistral / Droid / Cline / GLM Agent / Auggie... (13+) | P3 |
 
-### 2.3 Runtime Session 边界
+### 2.3 Managed Runtime 与 Worker 边界
+
+当前九个 Runtime 都在受管 Worker 中执行。`src/runtime/managed-runtime-manifest.ts` 是
+Runtime 类型和静态展示元数据的唯一真源；它保持纯数据，不导入 SDK、Worker adapter
+或进程内 handler。Daemon 注册、session factory、resume 判定、Worker 协议 schema、
+acceptance 覆盖均从该 manifest 派生。
+
+Daemon 和 Worker 各自保留进程内的穷尽定义表：Daemon 的版本探测与 Worker start-config、
+进程环境、artifact cleanup，以及 Worker 的 lazy adapter loader 都以
+`Record<ManagedRuntimeType, ...>` 校验完整性。SDK 和 adapter 只在选定 Runtime 的 Worker
+内动态加载；未知或缺失的 runtimeType 在 schema、factory 和 adapter 边界明确拒绝，
+不会回退为 Pi 或 OpenCode。
+
+通用基础设施使用 `runtime-worker-factory.ts`、`runtime-worker-supervisor.ts` 和
+`verify-runtime-worker*.ts` 命名。`runtime/<name>/worker-adapter.ts` 仍是 Runtime 专有层，
+负责 SDK 构造、resume 分类和该 Runtime 的清理语义。
+
+### 2.4 Runtime Session 边界
 
 ```typescript
 // daemon/src/runtime/interface.ts
@@ -111,7 +128,7 @@ interface RuntimeSessionHandle {
 - Handle 不承载 `messages()`、runId、mode、status、done、start、PID、port、ResourceScope、Task、DB 或 cursor。
 - `runtimeSessionId` 在 `IRuntime.createSession()` 成功后同步存在，factory 在注册 Handle 前持久化到 `sessions.runtime_session_id`。
 
-### 2.4 消息持久化策略
+### 2.5 消息持久化策略
 
 当前的 per-session Messages SQLite 是 daemon history/realtime 的唯一事实源：raw 行完整保存 Runtime fact event，normalized 行是对外 wire 投影；`MessageProjector` 只读已提交 seq 区间并驱动实时效果。详细契约见 [message-store.md](message-store.md)。本节以下的 Runtime 原生历史方案是早期设计资料，不描述现行 `session/getMessages` 路径。
 
@@ -129,7 +146,7 @@ interface RuntimeSessionHandle {
 - **历史查询**（getMessages，给用户看）→ 各 Runtime 原生 API，统一适配为 SDKMessage 格式
 - **模型上下文恢复**（让 agent 继续工作）→ 各 Runtime 原生 resume/load 机制
 
-### 2.5 RuntimeMessage 内部类型（非 Claude Runtime 使用）
+### 2.6 RuntimeMessage 内部类型（非 Claude Runtime 使用）
 
 ```
 ClaudeRuntime:  SDK query ──直通──► SDKMessage

@@ -43,7 +43,7 @@ const [
   import('../src/runtime/claude/options'),
   import('../src/runtime/claude/shared'),
   import('../src/runtime/shared/input-inbox'),
-  import('../src/runtime/worker/pi-worker-runtime'),
+  import('../src/runtime/worker/runtime-worker-factory'),
   import('../src/runtime/worker/runtime-worker-registry'),
   import('../src/session/message-store/sqlite-store'),
   import('../src/session/registry'),

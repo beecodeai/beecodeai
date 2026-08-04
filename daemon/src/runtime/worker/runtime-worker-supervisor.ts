@@ -23,7 +23,7 @@ export interface RuntimeWorkerSupervisorOptions {
 /**
  * Owns the bootstrap process boundary for one managed runtime Worker.
  *
- * A worker may not execute Pi code until this class has attached its root PID to
+ * A worker may not execute Runtime code until this class has attached its root PID to
  * the session scope. Any failure before that boundary is fail-closed.
  */
 export class RuntimeWorkerSupervisor {
@@ -297,7 +297,7 @@ export class RuntimeWorkerSupervisor {
     }
     if (errors.length > 0) {
       console.error(
-        `[pi-worker-supervisor] unexpected exit cleanup failed for ${this.options.scope.sessionId}`,
+        `[runtime-worker-supervisor] unexpected exit cleanup failed for ${this.options.scope.sessionId}`,
         new AggregateError(errors),
       )
     }
@@ -358,10 +358,4 @@ export class RuntimeWorkerSupervisor {
       if (timer) clearTimeout(timer)
     }
   }
-}
-
-/** Compatibility exports for the already-shipped Pi path and its focused tests. */
-export {
-  RuntimeWorkerSupervisor as PiWorkerSupervisor,
-  type RuntimeWorkerSupervisorOptions as PiWorkerSupervisorOptions,
 }

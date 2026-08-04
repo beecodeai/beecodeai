@@ -87,7 +87,7 @@ vi.mock('../../src/services/session-status', () => ({
   toSessionRowOut: (_registry: unknown, row: unknown) => row,
 }))
 
-import { RuntimeWorkerResumeInvalidError } from '../../src/runtime/worker/pi-worker-runtime'
+import { RuntimeWorkerResumeInvalidError } from '../../src/runtime/worker/runtime-worker-factory'
 import { openSessionRuntime } from '../../src/services/session-lifecycle'
 import { SessionRegistry } from '../../src/session/registry'
 

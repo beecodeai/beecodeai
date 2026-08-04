@@ -7,18 +7,19 @@ import type {
   RuntimeOutput,
   RuntimeSessionCloseContext,
 } from '../interface'
+import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 
 export interface WorkerSessionOptions {
   session: IRuntimeSession
-  runtimeType?: string
+  runtimeType: ManagedRuntimeType
   writer: Pick<SessionMessageWriter, 'append' | 'close'>
   notifyCommitted(committedThrough: number): Promise<void>
 }
 
-/** Worker-owned input boundary: durable user input always precedes Pi acceptance. */
+/** Worker-owned input boundary: durable user input always precedes Runtime acceptance. */
 export class WorkerSession {
   private readonly session: IRuntimeSession
-  private readonly runtimeType: string
+  private readonly runtimeType: ManagedRuntimeType
   private readonly writer: Pick<SessionMessageWriter, 'append' | 'close'>
   private readonly notifyCommitted: (committedThrough: number) => Promise<void>
   private consumerDone: Promise<void> | undefined
@@ -32,7 +33,10 @@ export class WorkerSession {
 
   constructor(options: WorkerSessionOptions) {
     this.session = options.session
-    this.runtimeType = options.runtimeType ?? 'pi'
+    const runtimeType: string | undefined = options.runtimeType
+    if (!runtimeType) throw new Error('runtimeType is required for a managed Worker session')
+    assertManagedRuntimeType(runtimeType)
+    this.runtimeType = runtimeType
     this.writer = options.writer
     this.notifyCommitted = options.notifyCommitted
   }

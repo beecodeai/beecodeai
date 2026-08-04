@@ -7,6 +7,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MANAGED_RUNTIME_TYPES } from '../../src/runtime/managed-runtime-manifest'
 
 // ─── mock RuntimeManager ───────────────────────────────────────────────
 
@@ -90,6 +91,17 @@ describe('computeSdkResume', () => {
   it('Qwen trusts the persisted ID and defers real --resume validation to its Worker', async () => {
     await expect(
       computeSdkResume('11111111-1111-4111-8111-111111111111', '/work', 'qwencode', 'task-1'),
+    ).resolves.toBe(true)
+
+    expect(mockGetRuntime).not.toHaveBeenCalled()
+    expect(mockCanResume).not.toHaveBeenCalled()
+  })
+
+  it.each(
+    MANAGED_RUNTIME_TYPES,
+  )('%s uses the managed resume path without loading a daemon-local Runtime', async (runtimeType) => {
+    await expect(
+      computeSdkResume(`${runtimeType}-existing`, '/work', runtimeType, 'task-1'),
     ).resolves.toBe(true)
 
     expect(mockGetRuntime).not.toHaveBeenCalled()

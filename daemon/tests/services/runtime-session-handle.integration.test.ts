@@ -33,7 +33,7 @@ vi.mock('../../src/resources/resource-guard-singleton', () => ({
     unregisterScope: mocks.unregisterScope,
   }),
 }))
-vi.mock('../../src/runtime/worker/pi-worker-runtime', () => ({
+vi.mock('../../src/runtime/worker/runtime-worker-factory', () => ({
   createRuntimeWorkerSession: (...args: unknown[]) => mocks.createRuntimeWorkerSession(...args),
 }))
 vi.mock('../../src/services/task-paths', () => ({ taskSessionsDir: () => '/sessions' }))

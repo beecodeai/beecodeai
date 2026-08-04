@@ -9,7 +9,9 @@
 |---|---|
 | `verify-codex.ts` | Codex runtime 三场景（normal/badkey/badmodel）错误格式验证 |
 | `verify-opencode.ts` | OpenCode V2 受管 Worker/cgroup/SQLite/projector 真实验证 |
-| `verify-pi-worker-sigkill.ts` | Pi、Kimi 或 OpenCode Worker 的 start/running/closing SIGKILL 清理验证 |
+| `verify-runtime-worker.ts` | 九类受管 Runtime 的 Worker/cgroup/SQLite/close 通用验证主体 |
+| `verify-runtime-worker-sigkill.ts` | 九类受管 Runtime Worker 的 start/running/closing SIGKILL 清理验证 |
+| `verify-runtime-worker-bootstrap.ts` | 通用 Worker bootstrap 与 cgroup attach 边界验证 |
 | `verify-codex-history.ts` | Codex history 能否读到失败 turn 错误（已知限制验证）|
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 

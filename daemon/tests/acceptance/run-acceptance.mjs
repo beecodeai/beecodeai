@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { MANAGED_RUNTIME_TYPES } from '../../src/runtime/managed-runtime-manifest.ts'
 import {
   hasFailedRuntime,
   parseAcceptanceArgs,
@@ -80,17 +81,10 @@ function captureTmuxPane(name, lines = 100) {
 
 // ─── 配置 ──────────────────────────────────────────────────
 
-const RUNTIME_AGENTS = [
-  { runtime: 'codebuddy', agentId: 'rt-codebuddy' },
-  { runtime: 'codex', agentId: 'rt-codex' },
-  { runtime: 'claude', agentId: 'rt-claude' },
-  { runtime: 'opencode', agentId: 'rt-opencode' },
-  { runtime: 'goose', agentId: 'rt-goose' },
-  { runtime: 'kimicode', agentId: 'rt-kimicode' },
-  { runtime: 'mimocode', agentId: 'rt-mimocode' },
-  { runtime: 'qwencode', agentId: 'rt-qwencode' },
-  { runtime: 'pi', agentId: 'rt-pi' },
-]
+const RUNTIME_AGENTS = MANAGED_RUNTIME_TYPES.map((runtime) => ({
+  runtime,
+  agentId: `rt-${runtime}`,
+}))
 
 // ─── 参数解析 ──────────────────────────────────────────────
 

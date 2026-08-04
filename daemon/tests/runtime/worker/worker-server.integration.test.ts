@@ -54,7 +54,7 @@ function makeSession(): IRuntimeSession {
   }
 }
 
-describe('managed Pi Worker HTTP server', () => {
+describe('managed Runtime Worker HTTP server', () => {
   it('signals the process boundary after fatal output cleanup closes the control server', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'worker-server-fatal-close-'))
     dirs.push(dir)
@@ -132,6 +132,7 @@ describe('managed Pi Worker HTTP server', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        runtimeType: 'pi',
         sessionId: 's1',
         taskId: 't1',
         agentId: 'a1',
@@ -236,6 +237,7 @@ describe('managed Pi Worker HTTP server', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        runtimeType: 'pi',
         sessionId: 's1',
         taskId: 't1',
         agentId: 'a1',
@@ -367,6 +369,7 @@ describe('managed Pi Worker HTTP server', () => {
     const port = await worker.listen()
     const client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
     const start = (await client.request('/start', {
+      runtimeType: 'pi',
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',

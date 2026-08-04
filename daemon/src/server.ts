@@ -49,17 +49,9 @@ import { StallDetector } from './resources/stall-detector'
 import type { Router } from './router'
 import { createRouter } from './router-setup'
 import { makeHandlerCtx } from './rpc'
-import { getClaudeVersion } from './runtime/claude/version'
-import { getCodeBuddyVersion } from './runtime/codebuddy/version'
-import { getCodexVersion } from './runtime/codex/version'
-import { getGooseVersion } from './runtime/goose/config'
-import { getKimiVersion } from './runtime/kimicode/version'
+import { registerManagedRuntimeMetadata } from './runtime/managed-runtime-registration'
 import { getRuntimeManager } from './runtime/manager'
-import { getMimoVersion } from './runtime/mimo/version'
-import { getOpenCodeVersion } from './runtime/opencode/version'
-import { getPiVersion } from './runtime/pi/config'
-import { getQwenVersion } from './runtime/qwencode/version'
-import { setRuntimeWorkerDaemonBaseUrl } from './runtime/worker/pi-worker-runtime'
+import { setRuntimeWorkerDaemonBaseUrl } from './runtime/worker/runtime-worker-factory'
 import { renderGuardWrappers, WRAPPERS_DIR } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { toSessionRowOut } from './services/session-status'
@@ -156,61 +148,7 @@ export class AgentServer {
     this.registry = initRegistry(registryOpts)
     this.router = createRouter()
 
-    // 注册 Runtime 元数据或 daemon-local Runtime 单例到 RuntimeManager。
-    try {
-      getRuntimeManager().registerManaged('claude', getClaudeVersion)
-      console.log('[server] Registered managed Claude runtime metadata')
-    } catch (e) {
-      console.warn('[server] Failed to register managed Claude runtime metadata:', e)
-    }
-    try {
-      getRuntimeManager().registerManaged('codex', getCodexVersion)
-      console.log('[server] Registered managed Codex runtime metadata')
-    } catch (e) {
-      console.warn('[server] Failed to register managed Codex runtime metadata:', e)
-    }
-    try {
-      getRuntimeManager().registerManaged('opencode', getOpenCodeVersion)
-      console.log('[server] Registered managed OpenCode runtime metadata')
-    } catch (e) {
-      console.warn('[server] Failed to register managed OpenCode runtime metadata:', e)
-    }
-    try {
-      getRuntimeManager().registerManaged('codebuddy', getCodeBuddyVersion)
-      console.log('[server] Registered managed CodeBuddy runtime metadata')
-    } catch (e) {
-      console.warn('[server] Failed to register managed CodeBuddy runtime metadata:', e)
-    }
-    try {
-      getRuntimeManager().registerManaged('goose', getGooseVersion)
-      console.log('[server] Registered managed goose runtime')
-    } catch (e) {
-      console.warn('[server] Failed to register managed goose runtime:', e)
-    }
-    try {
-      getRuntimeManager().registerManaged('mimocode', getMimoVersion)
-      console.log('[server] Registered managed MiMo Code runtime metadata')
-    } catch (e) {
-      console.warn('[server] Failed to register managed MiMo Code runtime metadata:', e)
-    }
-    try {
-      getRuntimeManager().registerManaged('qwencode', getQwenVersion)
-      console.log('[server] Registered managed Qwen Code runtime metadata')
-    } catch (e) {
-      console.warn('[server] Failed to register managed Qwen Code runtime metadata:', e)
-    }
-    try {
-      getRuntimeManager().registerManaged('kimicode', getKimiVersion)
-      console.log('[server] Registered managed Kimi Code runtime metadata')
-    } catch (e) {
-      console.warn('[server] Failed to register managed Kimi Code runtime metadata:', e)
-    }
-    try {
-      getRuntimeManager().registerManaged('pi', getPiVersion)
-      console.log('[server] Registered managed Pi runtime metadata')
-    } catch (e) {
-      console.warn('[server] Failed to register managed Pi runtime metadata:', e)
-    }
+    registerManagedRuntimeMetadata(getRuntimeManager())
     const app = buildApp({
       registry: this.registry,
       router: this.router,

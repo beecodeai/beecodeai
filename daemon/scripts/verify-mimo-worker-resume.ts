@@ -32,7 +32,7 @@ const [
   { createOpencodeClient },
 ] = await Promise.all([
   import('../src/resources/resource-guard'),
-  import('../src/runtime/worker/pi-worker-runtime'),
+  import('../src/runtime/worker/runtime-worker-factory'),
   import('../src/runtime/worker/runtime-worker-registry'),
   import('../src/session/registry'),
   import('../src/services/opencode-server'),

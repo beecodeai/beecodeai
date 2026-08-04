@@ -9,7 +9,7 @@ const workerMocks = vi.hoisted(() => ({
   createRuntimeWorkerSession: vi.fn(),
 }))
 
-vi.mock('../../src/runtime/worker/pi-worker-runtime', () => ({
+vi.mock('../../src/runtime/worker/runtime-worker-factory', () => ({
   RuntimeWorkerResumeInvalidError: class RuntimeWorkerResumeInvalidError extends Error {
     constructor(
       readonly reason: 'not_found' | 'corrupt' | 'incompatible',

@@ -19,6 +19,10 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
+import {
+  MANAGED_RUNTIME_TYPES,
+  type ManagedRuntimeType,
+} from '../../src/runtime/managed-runtime-manifest'
 
 export const UI_TASK_FIXTURE = {
   id: 'acc-ui-task',
@@ -100,72 +104,68 @@ interface AgentDef {
   description: string
 }
 
+export const ACCEPTANCE_AGENT_DEFINITIONS = {
+  claude: {
+    id: 'rt-claude',
+    displayName: 'Claude (acceptance)',
+    providerId: 'acc-anthropic',
+    description: 'Acceptance test agent for Claude runtime',
+  },
+  codex: {
+    id: 'rt-codex',
+    displayName: 'Codex (acceptance)',
+    providerId: 'acc-response',
+    description: 'Acceptance test agent for Codex runtime',
+  },
+  opencode: {
+    id: 'rt-opencode',
+    displayName: 'OpenCode (acceptance)',
+    providerId: 'acc-openai',
+    description: 'Acceptance test agent for OpenCode runtime',
+  },
+  codebuddy: {
+    id: 'rt-codebuddy',
+    displayName: 'CodeBuddy (acceptance)',
+    providerId: 'acc-openai',
+    description: 'Acceptance test agent for CodeBuddy runtime',
+  },
+  goose: {
+    id: 'rt-goose',
+    displayName: 'Goose (acceptance)',
+    providerId: 'acc-anthropic',
+    description: 'Acceptance test agent for Goose runtime',
+  },
+  mimocode: {
+    id: 'rt-mimocode',
+    displayName: 'MiMoCode (acceptance)',
+    providerId: 'acc-openai',
+    description: 'Acceptance test agent for MiMoCode runtime',
+  },
+  qwencode: {
+    id: 'rt-qwencode',
+    displayName: 'QwenCode (acceptance)',
+    providerId: 'acc-anthropic',
+    description: 'Acceptance test agent for QwenCode runtime',
+  },
+  kimicode: {
+    id: 'rt-kimicode',
+    displayName: 'KimiCode (acceptance)',
+    providerId: 'acc-anthropic',
+    description: 'Acceptance test agent for KimiCode runtime',
+  },
+  pi: {
+    id: 'rt-pi',
+    displayName: 'Pi (acceptance)',
+    providerId: 'acc-openai',
+    description: 'Acceptance test agent for Pi runtime',
+  },
+} satisfies Record<ManagedRuntimeType, Omit<AgentDef, 'runtimeType'>>
+
 function getAgents(): AgentDef[] {
-  return [
-    {
-      id: 'rt-claude',
-      displayName: 'Claude (acceptance)',
-      runtimeType: 'claude',
-      providerId: 'acc-anthropic',
-      description: 'Acceptance test agent for Claude runtime',
-    },
-    {
-      id: 'rt-codebuddy',
-      displayName: 'CodeBuddy (acceptance)',
-      runtimeType: 'codebuddy',
-      providerId: 'acc-openai',
-      description: 'Acceptance test agent for CodeBuddy runtime',
-    },
-    {
-      id: 'rt-codex',
-      displayName: 'Codex (acceptance)',
-      runtimeType: 'codex',
-      providerId: 'acc-response',
-      description: 'Acceptance test agent for Codex runtime',
-    },
-    {
-      id: 'rt-opencode',
-      displayName: 'OpenCode (acceptance)',
-      runtimeType: 'opencode',
-      providerId: 'acc-openai',
-      description: 'Acceptance test agent for OpenCode runtime',
-    },
-    {
-      id: 'rt-goose',
-      displayName: 'Goose (acceptance)',
-      runtimeType: 'goose',
-      providerId: 'acc-anthropic',
-      description: 'Acceptance test agent for Goose runtime',
-    },
-    {
-      id: 'rt-kimicode',
-      displayName: 'KimiCode (acceptance)',
-      runtimeType: 'kimicode',
-      providerId: 'acc-anthropic',
-      description: 'Acceptance test agent for KimiCode runtime',
-    },
-    {
-      id: 'rt-mimocode',
-      displayName: 'MiMoCode (acceptance)',
-      runtimeType: 'mimocode',
-      providerId: 'acc-openai',
-      description: 'Acceptance test agent for MiMoCode runtime',
-    },
-    {
-      id: 'rt-qwencode',
-      displayName: 'QwenCode (acceptance)',
-      runtimeType: 'qwencode',
-      providerId: 'acc-anthropic',
-      description: 'Acceptance test agent for QwenCode runtime',
-    },
-    {
-      id: 'rt-pi',
-      displayName: 'Pi (acceptance)',
-      runtimeType: 'pi',
-      providerId: 'acc-openai',
-      description: 'Acceptance test agent for Pi runtime',
-    },
-  ]
+  return MANAGED_RUNTIME_TYPES.map((runtimeType) => ({
+    runtimeType,
+    ...ACCEPTANCE_AGENT_DEFINITIONS[runtimeType],
+  }))
 }
 
 // ─── Stage 配置 ──────────────────────────────────────────────

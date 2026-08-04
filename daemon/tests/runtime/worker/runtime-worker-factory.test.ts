@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanStaleLease } from '../../../src/runtime/worker/pi-worker-runtime'
+import { cleanStaleLease } from '../../../src/runtime/worker/runtime-worker-factory'
 
 const dirs: string[] = []
 

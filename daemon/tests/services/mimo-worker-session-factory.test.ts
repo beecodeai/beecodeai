@@ -14,7 +14,7 @@ vi.mock('../../src/resources/resource-guard-singleton.js', () => ({
     unregisterScope: mocks.unregisterScope,
   }),
 }))
-vi.mock('../../src/runtime/worker/pi-worker-runtime.js', () => ({
+vi.mock('../../src/runtime/worker/runtime-worker-factory.js', () => ({
   createRuntimeWorkerSession: (...args: unknown[]) => mocks.createWorker(...args),
 }))
 vi.mock('../../src/db/sessions.js', () => ({
