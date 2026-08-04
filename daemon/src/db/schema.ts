@@ -151,6 +151,30 @@ export const taskEvents = sqliteTable(
   ],
 )
 
+/** External PR/MR metadata from the most recent successful platform view. */
+export const pullRequests = sqliteTable(
+  'pull_requests',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    canonicalUrl: text('canonical_url').notNull(),
+    platform: text('platform').notNull(),
+    host: text('host').notNull(),
+    repositoryPath: text('repository_path').notNull(),
+    number: integer('number').notNull(),
+    title: text('title').notNull(),
+    state: text('state').notNull(),
+    author: text('author'),
+    isDraft: integer('is_draft', { mode: 'boolean' }).notNull(),
+    headLabel: text('head_label').notNull(),
+    baseLabel: text('base_label').notNull(),
+    mergeState: text('merge_state').notNull(),
+    platformUpdatedAt: integer('platform_updated_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+    lastRefreshedAt: integer('last_refreshed_at').notNull(),
+  },
+  (table) => [uniqueIndex('idx_pull_requests_canonical_url').on(table.canonicalUrl)],
+)
+
 export const collections = sqliteTable('collections', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   name: text('name').notNull(),

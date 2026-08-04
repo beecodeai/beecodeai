@@ -24,6 +24,7 @@ export interface PullRequestSnapshot {
   mergeable: boolean
   merge_state: PullRequestMergeState
   merge_conditions: PullRequestMergeCondition[]
+  last_refreshed_at: number
 }
 
 export interface PullRequestMergeResult {

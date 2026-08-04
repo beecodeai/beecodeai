@@ -304,6 +304,7 @@ describe('CommentRowSchema', () => {
       pull_request_links: [
         {
           href: 'https://github.com/acme/app/pull/12',
+          canonical_url: 'https://github.com/acme/app/pull/12',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -315,12 +316,76 @@ describe('CommentRowSchema', () => {
     expect(result.data?.pull_request_links).toEqual([
       {
         href: 'https://github.com/acme/app/pull/12',
+        canonical_url: 'https://github.com/acme/app/pull/12',
         platform: 'github',
         host: 'github.com',
         repository_path: 'acme/app',
         number: 12,
       },
     ])
+  })
+
+  it('returns a recorded PR state and refresh time together', () => {
+    const result = CommentRowSchema.safeParse({
+      id: 100004,
+      repo_id: 'repo1',
+      task_id: 'repo1_1',
+      author_id: 'agent1',
+      author_type: 'agent',
+      content: '[PR](https://github.com/acme/app/pull/12)',
+      created_at: 1700000000000,
+      pull_request_links: [
+        {
+          href: 'https://github.com/acme/app/pull/12',
+          canonical_url: 'https://github.com/acme/app/pull/12',
+          platform: 'github',
+          host: 'github.com',
+          repository_path: 'acme/app',
+          number: 12,
+          state: 'merged',
+          last_refreshed_at: 1700000000100,
+        },
+      ],
+    })
+
+    expect(result.success).toBe(true)
+    expect(result.data?.pull_request_links[0]).toMatchObject({
+      state: 'merged',
+      last_refreshed_at: 1700000000100,
+    })
+  })
+
+  it('rejects a PR cache projection with only one recorded field', () => {
+    const base = {
+      id: 100005,
+      repo_id: 'repo1',
+      task_id: 'repo1_1',
+      author_id: 'agent1',
+      author_type: 'agent',
+      content: '[PR](https://github.com/acme/app/pull/12)',
+      created_at: 1700000000000,
+    }
+    const link = {
+      href: 'https://github.com/acme/app/pull/12',
+      canonical_url: 'https://github.com/acme/app/pull/12',
+      platform: 'github',
+      host: 'github.com',
+      repository_path: 'acme/app',
+      number: 12,
+    }
+
+    expect(
+      CommentRowSchema.safeParse({
+        ...base,
+        pull_request_links: [{ ...link, state: 'open' }],
+      }).success,
+    ).toBe(false)
+    expect(
+      CommentRowSchema.safeParse({
+        ...base,
+        pull_request_links: [{ ...link, last_refreshed_at: 1700000000100 }],
+      }).success,
+    ).toBe(false)
   })
 
   it('rejects invalid author_type', () => {

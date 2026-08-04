@@ -111,6 +111,7 @@ export function extractPullRequestLinks(content: string): ExtractedPullRequestLi
     if (resolved) {
       links.push({
         href: token.href,
+        canonical_url: resolved.canonical_url,
         platform: resolved.platform,
         host: resolved.host,
         repository_path: resolved.repository_path,

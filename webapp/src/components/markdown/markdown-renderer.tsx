@@ -1,7 +1,11 @@
 /** Stateful Markdown host used by task comments, task descriptions and chat. */
 
-import { memo, useCallback, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
+import {
+  type PullRequestProjectionState,
+  projectPullRequestLinks,
+} from '@/services/pull-request-projection'
 import { openAttachment, openLink } from '@/utils/open-link'
 import { AttachmentViewer } from '../chat/attachment-viewer'
 import { ImagePreviewModal } from '../chat/image-preview-modal'
@@ -17,6 +21,7 @@ interface MarkdownRendererProps {
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
   pullRequestLinks?: PullRequestLink[]
+  pullRequestStates?: PullRequestProjectionState
   onPullRequestClick?: (link: PullRequestLink) => void
 }
 
@@ -28,12 +33,20 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   enableImagePreview = false,
   onMentionClick,
   pullRequestLinks,
+  pullRequestStates,
   onPullRequestClick,
 }: MarkdownRendererProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const [attachmentView, setAttachmentView] = useState<MarkdownAttachmentInfo | null>(null)
   const handleClosePreview = useCallback(() => setPreviewImage(null), [])
   const handleCloseAttachmentView = useCallback(() => setAttachmentView(null), [])
+  const projectedPullRequestLinks = useMemo(
+    () =>
+      pullRequestStates
+        ? projectPullRequestLinks(pullRequestLinks, pullRequestStates)
+        : pullRequestLinks,
+    [pullRequestLinks, pullRequestStates],
+  )
 
   return (
     <>
@@ -48,7 +61,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         onTextAttachmentClick={setAttachmentView}
         onAttachmentClick={openAttachment}
         onLinkClick={openLink}
-        pullRequestLinks={pullRequestLinks}
+        pullRequestLinks={projectedPullRequestLinks}
         onPullRequestClick={onPullRequestClick}
       />
 

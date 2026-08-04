@@ -3,8 +3,9 @@
  *
  * 从 task-store.ts 拆分，保持主文件低于 300 行。
  */
-import type { TaskConfig, TaskEvent, TaskRole } from '@/lib/schemas/task-events.js'
+import type { PullRequestLink, TaskConfig, TaskEvent, TaskRole } from '@/lib/schemas/task-events.js'
 import type { TaskResponse } from '@/lib/schemas/tasks-rest.js'
+import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
 import { resolveTaskAgentRoles } from '@/services/task-agent-roles.js'
 
 // ---------------------------------------------------------------------------
@@ -31,6 +32,8 @@ export interface GroupedTasks {
 export interface TaskState {
   tasks: Record<string, TaskConfig>
   eventLogs: Record<string, TaskEvent[]>
+  /** Mutable PR cache projection, kept separate from immutable task events. */
+  pullRequestStates: PullRequestProjectionState
   lastReadEventId: Record<string, number>
   loading: boolean
   error: string | null
@@ -58,6 +61,12 @@ export interface TaskActions {
   addTaskFromApi: (task: TaskResponse) => void
   /** 设置某个 task 的完整事件日志（启动 / 历史重放） */
   setEventLogs: (taskId: string, events: TaskEvent[]) => void
+  /** Record one successful live PR view without modifying eventLogs. */
+  recordPullRequestState: (
+    identity: PullRequestLink,
+    state: NonNullable<PullRequestLink['state']>,
+    lastRefreshedAt: number,
+  ) => void
   /**
    * 发送评论（乐观更新）：
    * 1. 立即插入 pending 乐观事件

@@ -1,5 +1,6 @@
 import { parseInbound } from '../api-helpers'
 import { getDatabase } from '../db/database'
+import { upsertPullRequestSnapshot } from '../db/pull-requests'
 import { getTask } from '../db/tasks'
 import { ErrorCode, RpcError, type RpcHandler } from '../rpc'
 import {
@@ -7,7 +8,9 @@ import {
   PullRequestViewParamsSchema,
 } from '../schemas/wire-inbound/pull-request'
 import {
+  PullRequestMergeResponseSchema,
   PullRequestMergeResultSchema,
+  PullRequestSnapshotResponseSchema,
   PullRequestSnapshotSchema,
 } from '../schemas/wire-outbound/pull-request'
 import { isMainBranchRefspec } from '../services/command-guard-git'
@@ -58,7 +61,12 @@ export const handlePullRequestView: RpcHandler = async (_ctx, rawParams) => {
     throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
   }
   try {
-    return PullRequestSnapshotSchema.parse(await pullRequestViewService.view(params.url))
+    const snapshot = PullRequestSnapshotSchema.parse(await pullRequestViewService.view(params.url))
+    const record = upsertPullRequestSnapshot(getDatabase(), ref, snapshot, Date.now())
+    return PullRequestSnapshotResponseSchema.parse({
+      ...snapshot,
+      last_refreshed_at: record.last_refreshed_at,
+    })
   } catch (error) {
     if (error instanceof UnsupportedPullRequestUrlError) {
       throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
@@ -88,7 +96,8 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('pull-request/merge', PullRequestMergeParamsSchema, rawParams)
   const task = getTask(getDatabase(), params.task_id)
   if (!task) throw new RpcError(ErrorCode.TaskNotFound, '任务不存在')
-  if (!resolvePullRequestUrl(params.url)) {
+  const ref = resolvePullRequestUrl(params.url)
+  if (!ref) {
     throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
   }
 
@@ -122,7 +131,12 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
     const result = authorize
       ? await pullRequestMergeService.merge(params.task_id, params.url, authorize)
       : await pullRequestMergeService.merge(params.task_id, params.url)
-    return PullRequestMergeResultSchema.parse(result)
+    const parsed = PullRequestMergeResultSchema.parse(result)
+    const record = upsertPullRequestSnapshot(getDatabase(), ref, parsed.snapshot, Date.now())
+    return PullRequestMergeResponseSchema.parse({
+      ...parsed,
+      snapshot: { ...parsed.snapshot, last_refreshed_at: record.last_refreshed_at },
+    })
   } catch (error) {
     if (error instanceof RpcError) throw error
     if (error instanceof UnsupportedPullRequestMergeUrlError) {

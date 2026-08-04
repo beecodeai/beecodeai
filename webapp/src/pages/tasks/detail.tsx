@@ -44,7 +44,15 @@ export function TaskDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
-  const { tasks, eventLogs, sending, loadTask, markAsRead } = useTaskStore()
+  const {
+    tasks,
+    eventLogs,
+    pullRequestStates,
+    sending,
+    loadTask,
+    markAsRead,
+    recordPullRequestState,
+  } = useTaskStore()
   const { fetchSessions, sessions: sessionsMap } = useSessionStore()
   const { agents, fetchAgents } = useAgentStore()
   const { stages, fetchStages } = useStageStore()
@@ -261,6 +269,7 @@ export function TaskDetail() {
                     onToggleExpand={() => handleToggleCommentExpand(item.id)}
                     currentTaskId={id}
                     onPullRequestClick={setPullRequestLink}
+                    pullRequestStates={pullRequestStates}
                   />
                 </div>
               )
@@ -272,6 +281,7 @@ export function TaskDetail() {
                   getAgentName={getAgentName}
                   currentTaskId={id}
                   onPullRequestClick={setPullRequestLink}
+                  pullRequestStates={pullRequestStates}
                 />
               </div>
             )
@@ -314,6 +324,9 @@ export function TaskDetail() {
           link={pullRequestLink}
           open={pullRequestLink !== null}
           onAgentAction={handleSendAndScroll}
+          onSnapshotLoaded={(link, snapshot) =>
+            recordPullRequestState(link, snapshot.state, snapshot.last_refreshed_at)
+          }
           onOpenChange={(open) => {
             if (!open) setPullRequestLink(null)
           }}

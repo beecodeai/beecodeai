@@ -179,6 +179,7 @@ export const MarkdownContent = memo(function MarkdownContent({
             <GitPullRequest className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <span className="shrink-0 font-semibold">{pullRequest.number}</span>
+              {pullRequest.state && <PullRequestState state={pullRequest.state} />}
               <span aria-hidden="true">·</span>
               <span className="min-w-0 break-all" title={pullRequest.repository_path}>
                 {pullRequest.repository_path}
@@ -285,3 +286,13 @@ export const MarkdownContent = memo(function MarkdownContent({
     </div>
   )
 })
+
+function PullRequestState({ state }: { state: NonNullable<PullRequestLink['state']> }) {
+  if (state === 'merged') {
+    return <span className="shrink-0 text-xs font-medium text-violet-600">已合并</span>
+  }
+  if (state === 'closed') {
+    return <span className="shrink-0 text-xs font-medium text-muted-foreground">已关闭</span>
+  }
+  return <span className="shrink-0 text-xs font-medium text-emerald-600">Open</span>
+}

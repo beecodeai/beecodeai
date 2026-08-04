@@ -15,6 +15,10 @@ import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
 import type { CreateTaskParams, TaskResponse } from '@/lib/schemas/tasks-rest.js'
 import { getClient } from '@/services/agent-client.js'
 import { subscribeAndLoadEvents, unsubscribeAndCleanupTask } from '@/services/app-init.js'
+import {
+  collectPullRequestProjections,
+  pullRequestProjectionKey,
+} from '@/services/pull-request-projection.js'
 import { loadLastRead } from '@/services/task-last-read.js'
 import { applyEvent } from '@/services/task-state-machine.js'
 import { createOptimisticActions } from '@/services/task-store-optimistic.js'
@@ -82,6 +86,7 @@ function enqueueTaskMutation<T>(taskId: string, operation: () => Promise<T>): Pr
 export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   tasks: {},
   eventLogs: {},
+  pullRequestStates: {},
   lastReadEventId: loadLastRead(),
   loading: false,
   error: null,
@@ -130,12 +135,14 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         const currentEventId = state.tasks[taskId]?.lastEventId ?? -1
         const responseEventId = config.lastEventId ?? -1
         if (currentEventId > responseEventId) return state
+        const mergedEvents = mergeTaskEvents(state.eventLogs[taskId] ?? [], events)
         return {
           tasks: { ...state.tasks, [taskId]: config },
           eventLogs: {
             ...state.eventLogs,
-            [taskId]: mergeTaskEvents(state.eventLogs[taskId] ?? [], events),
+            [taskId]: mergedEvents,
           },
+          pullRequestStates: collectPullRequestProjections(mergedEvents, state.pullRequestStates),
         }
       })
     } catch (e: unknown) {
@@ -180,6 +187,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       return {
         tasks: { ...state.tasks, [taskId]: updatedTask },
         eventLogs: { ...state.eventLogs, [taskId]: eventLog },
+        pullRequestStates: collectPullRequestProjections([event], state.pullRequestStates),
       }
     })
   },
@@ -218,7 +226,21 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   setEventLogs: (taskId, events) => {
     set((state) => ({
       eventLogs: { ...state.eventLogs, [taskId]: events },
+      pullRequestStates: collectPullRequestProjections(events, state.pullRequestStates),
     }))
+  },
+
+  recordPullRequestState: (identity, state, lastRefreshedAt) => {
+    set((current) => {
+      const key = pullRequestProjectionKey(identity)
+      if (current.pullRequestStates[key]?.last_refreshed_at > lastRefreshedAt) return current
+      return {
+        pullRequestStates: {
+          ...current.pullRequestStates,
+          [key]: { state, last_refreshed_at: lastRefreshedAt },
+        },
+      }
+    })
   },
 
   updateTask: async (id, updates) => {

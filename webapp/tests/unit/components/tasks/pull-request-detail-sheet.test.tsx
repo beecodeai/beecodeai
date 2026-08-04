@@ -25,6 +25,7 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/a-very-long-repository-name/pull/42?tab=checks',
+          canonical_url: 'https://github.com/acme/a-very-long-repository-name/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/a-very-long-repository-name',
@@ -65,6 +66,7 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet({
       href: 'https://gitee.com/acme/app/pulls/42',
+      canonical_url: 'https://gitee.com/acme/app/pulls/42',
       platform: 'gitee',
       host: 'gitee.com',
       repository_path: 'acme/app',
@@ -126,6 +128,7 @@ describe('PullRequestDetailSheet', () => {
         'update',
         {
           href: 'https://github.com/acme/app/pull/42?tab=checks',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -149,6 +152,7 @@ describe('PullRequestDetailSheet', () => {
         'fix_ci',
         {
           href: 'https://github.com/acme/app/pull/42',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -194,6 +198,69 @@ describe('PullRequestDetailSheet', () => {
     expect(screen.getByLabelText('分支信息')).toHaveTextContent(
       'develop←feature/a-very-long-source-branch·774fdce',
     )
+  })
+
+  it('publishes every successful live snapshot for the comment status projection', async () => {
+    const current = {
+      ...snapshot({ state: 'closed', mergeable: false, merge_state: 'terminal' }),
+      last_refreshed_at: 2_345,
+    }
+    const onSnapshotLoaded = vi.fn()
+    client.current = {
+      pullRequest: { view: vi.fn().mockResolvedValue(current), merge: vi.fn() },
+    }
+
+    render(
+      <PullRequestDetailSheet
+        taskId="repo_1"
+        executorAgentId="example"
+        onAgentAction={vi.fn()}
+        onSnapshotLoaded={onSnapshotLoaded}
+        link={{
+          href: 'https://github.com/acme/app/pull/42',
+          canonical_url: 'https://github.com/acme/app/pull/42',
+          platform: 'github',
+          host: 'github.com',
+          repository_path: 'acme/app',
+          number: 42,
+        }}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    )
+
+    await waitFor(() =>
+      expect(onSnapshotLoaded).toHaveBeenCalledWith(
+        expect.objectContaining({ number: 42, repository_path: 'acme/app' }),
+        current,
+      ),
+    )
+  })
+
+  it('does not reload the platform only because the snapshot listener identity changed', async () => {
+    const view = vi.fn().mockResolvedValue(snapshot())
+    client.current = { pullRequest: { view, merge: vi.fn() } }
+    const props = {
+      taskId: 'repo_1',
+      executorAgentId: 'example',
+      onAgentAction: vi.fn(),
+      link: {
+        href: 'https://github.com/acme/app/pull/42',
+        canonical_url: 'https://github.com/acme/app/pull/42',
+        platform: 'github',
+        host: 'github.com',
+        repository_path: 'acme/app',
+        number: 42,
+      },
+      open: true,
+      onOpenChange: vi.fn(),
+    } as const
+    const rendered = render(<PullRequestDetailSheet {...props} onSnapshotLoaded={vi.fn()} />)
+    await waitFor(() => expect(view).toHaveBeenCalledTimes(1))
+
+    rendered.rerender(<PullRequestDetailSheet {...props} onSnapshotLoaded={vi.fn()} />)
+
+    await waitFor(() => expect(view).toHaveBeenCalledTimes(1))
   })
 
   it('uses an amber warning merge action without changing the merge label', async () => {
@@ -296,6 +363,7 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/app/pull/42',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -441,6 +509,7 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={onAgentAction}
         link={{
           href: 'https://github.com/acme/app/pull/42?tab=checks',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -477,6 +546,7 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/app/pull/42',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -495,6 +565,7 @@ describe('PullRequestDetailSheet', () => {
 function renderSheet(
   link = {
     href: 'https://github.com/acme/app/pull/42',
+    canonical_url: 'https://github.com/acme/app/pull/42',
     platform: 'github',
     host: 'github.com',
     repository_path: 'acme/app',
@@ -525,6 +596,7 @@ function snapshot(overrides: Partial<PullRequestSnapshot> = {}): PullRequestSnap
     mergeable: true,
     merge_state: 'mergeable',
     merge_conditions: [{ level: 'success', text: '审查已通过' }],
+    last_refreshed_at: 1_000,
     ...overrides,
   }
 }

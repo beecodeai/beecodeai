@@ -58,6 +58,7 @@ https://github.com/acme/mobile/pull/129
     ).toEqual([
       {
         href: 'https://github.com/acme/mobile/pull/128?tab=checks',
+        canonical_url: 'https://github.com/acme/mobile/pull/128',
         platform: 'github',
         host: 'github.com',
         repository_path: 'acme/mobile',
@@ -65,6 +66,7 @@ https://github.com/acme/mobile/pull/129
       },
       {
         href: 'https://gitlab.example.test/group/api/-/merge_requests/42',
+        canonical_url: 'https://gitlab.example.test/group/api/-/merge_requests/42',
         platform: 'gitlab',
         host: 'gitlab.example.test',
         repository_path: 'group/api',
@@ -72,6 +74,7 @@ https://github.com/acme/mobile/pull/129
       },
       {
         href: 'https://gitee.com/beecodeai/example-web/pulls/17',
+        canonical_url: 'https://gitee.com/beecodeai/example-web/pulls/17',
         platform: 'gitee',
         host: 'gitee.com',
         repository_path: 'beecodeai/example-web',

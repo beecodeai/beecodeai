@@ -267,6 +267,13 @@
       "when": 1785674383617,
       "tag": "0037_vengeful_silver_fox",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1785817592958,
+      "tag": "0038_supreme_invaders",
+      "breakpoints": true
     }
   ]
 }
