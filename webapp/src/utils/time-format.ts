@@ -12,6 +12,11 @@ export function formatTime(ms: number): string {
   const diffMs = now.getTime() - date.getTime()
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
 
+  // daemon 与手机时钟不一致时，保留事件记录的具体时分，不能显示负的“天前”。
+  if (diffMs < 0) {
+    return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  }
+
   // 今天
   if (diffDays === 0) {
     return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
