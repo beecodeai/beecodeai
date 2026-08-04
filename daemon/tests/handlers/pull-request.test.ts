@@ -60,6 +60,7 @@ beforeEach(() => {
   view.mockReset()
   merge.mockReset()
   upsertPullRequestSnapshot.mockReset()
+  upsertPullRequestSnapshot.mockReturnValue({ last_refreshed_at: 1_234 })
   vi.mocked(getTask).mockReset()
 })
 
@@ -81,7 +82,12 @@ describe('pull-request/view', () => {
 
     await expect(
       handlePullRequestView(ctx, { url: 'https://github.com/acme/app/pull/12?tab=checks' }),
-    ).resolves.toMatchObject({ title: 'PR cards', state: 'open', mergeable: true })
+    ).resolves.toMatchObject({
+      title: 'PR cards',
+      state: 'open',
+      mergeable: true,
+      last_refreshed_at: 1_234,
+    })
     expect(view).toHaveBeenCalledWith('https://github.com/acme/app/pull/12?tab=checks')
     expect(upsertPullRequestSnapshot).toHaveBeenCalledWith(
       expect.anything(),
@@ -175,7 +181,11 @@ describe('pull-request/merge', () => {
         url: 'https://github.com/acme/app/pull/12?tab=checks',
         author_type: 'human',
       }),
-    ).resolves.toMatchObject({ outcome: 'merged', cli_succeeded: true })
+    ).resolves.toMatchObject({
+      outcome: 'merged',
+      cli_succeeded: true,
+      snapshot: { state: 'merged', last_refreshed_at: 1_234 },
+    })
     expect(merge).toHaveBeenCalledWith('repo_1', 'https://github.com/acme/app/pull/12?tab=checks')
     expect(upsertPullRequestSnapshot).toHaveBeenCalledWith(
       expect.anything(),
@@ -278,7 +288,10 @@ describe('pull-request/merge', () => {
       return result
     })
 
-    await expect(handlePullRequestMerge(ctx, agentParams)).resolves.toEqual(result)
+    await expect(handlePullRequestMerge(ctx, agentParams)).resolves.toEqual({
+      ...result,
+      snapshot: { ...result.snapshot, last_refreshed_at: 1_234 },
+    })
   })
 
   it('allows the executor to merge a non-protected target branch in any stage', async () => {
@@ -306,7 +319,10 @@ describe('pull-request/merge', () => {
       return result
     })
 
-    await expect(handlePullRequestMerge(ctx, agentParams)).resolves.toEqual(result)
+    await expect(handlePullRequestMerge(ctx, agentParams)).resolves.toEqual({
+      ...result,
+      snapshot: { ...result.snapshot, last_refreshed_at: 1_234 },
+    })
   })
 
   it('reports an unconfirmed platform state with both command and refresh facts', async () => {

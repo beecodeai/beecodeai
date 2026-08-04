@@ -46,11 +46,7 @@ interface PullRequestDetailSheetProps {
   taskId: string
   executorAgentId: string | null
   onAgentAction: (content: string) => Promise<boolean>
-  onSnapshotLoaded?: (
-    link: PullRequestLink,
-    snapshot: PullRequestSnapshot,
-    refreshedAt: number,
-  ) => void
+  onSnapshotLoaded?: (link: PullRequestLink, snapshot: PullRequestSnapshot) => void
   link: PullRequestLink | null
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -96,10 +92,9 @@ export function PullRequestDetailSheet({
     setError(null)
     try {
       const next = await client.pullRequest.view({ url: link.href })
-      const refreshedAt = Date.now()
       hasSnapshotRef.current = true
       setSnapshot(next)
-      onSnapshotLoadedRef.current?.(link, next, refreshedAt)
+      onSnapshotLoadedRef.current?.(link, next)
       setStale(false)
       setPendingConfirmation(false)
     } catch (caught) {
@@ -150,7 +145,7 @@ export function PullRequestDetailSheet({
         author_type: 'human',
       })
       setSnapshot(result.snapshot)
-      onSnapshotLoadedRef.current?.(link, result.snapshot, Date.now())
+      onSnapshotLoadedRef.current?.(link, result.snapshot)
       hasSnapshotRef.current = true
       setStale(false)
       setMergeResult(result)

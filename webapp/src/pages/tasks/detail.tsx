@@ -324,8 +324,8 @@ export function TaskDetail() {
           link={pullRequestLink}
           open={pullRequestLink !== null}
           onAgentAction={handleSendAndScroll}
-          onSnapshotLoaded={(link, snapshot, refreshedAt) =>
-            recordPullRequestState(link, snapshot.state, refreshedAt)
+          onSnapshotLoaded={(link, snapshot) =>
+            recordPullRequestState(link, snapshot.state, snapshot.last_refreshed_at)
           }
           onOpenChange={(open) => {
             if (!open) setPullRequestLink(null)

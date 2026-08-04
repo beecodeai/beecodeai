@@ -7,20 +7,21 @@ const MergeConditionSchema = z.object({
   action: z.enum(['update', 'fix_ci', 'resolve_conflict', 'handle']).optional(),
 })
 
-export const PullRequestSnapshotSchema = z
-  .object({
-    title: z.string().min(1),
-    state: z.enum(['open', 'closed', 'merged']),
-    author: z.string().nullable(),
-    is_draft: z.boolean(),
-    head: z.object({ label: z.string().min(1), sha: z.string().min(1) }),
-    base: z.object({ label: z.string().min(1) }),
-    updated_at: z.number().int(),
-    mergeable: z.boolean(),
-    merge_state: z.enum(['mergeable', 'checking', 'blocked', 'conflict', 'unknown', 'terminal']),
-    merge_conditions: z.array(MergeConditionSchema),
-  })
-  .superRefine((snapshot, ctx) => {
+const PullRequestSnapshotBaseSchema = z.object({
+  title: z.string().min(1),
+  state: z.enum(['open', 'closed', 'merged']),
+  author: z.string().nullable(),
+  is_draft: z.boolean(),
+  head: z.object({ label: z.string().min(1), sha: z.string().min(1) }),
+  base: z.object({ label: z.string().min(1) }),
+  updated_at: z.number().int(),
+  mergeable: z.boolean(),
+  merge_state: z.enum(['mergeable', 'checking', 'blocked', 'conflict', 'unknown', 'terminal']),
+  merge_conditions: z.array(MergeConditionSchema),
+})
+
+const validatePullRequestSnapshot: Parameters<typeof PullRequestSnapshotBaseSchema.superRefine>[0] =
+  (snapshot, ctx) => {
     const mergeAllowed = snapshot.state === 'open' && snapshot.merge_state === 'mergeable'
     if (snapshot.mergeable !== mergeAllowed) {
       ctx.addIssue({ code: 'custom', path: ['mergeable'], message: '与 state/merge_state 不一致' })
@@ -48,16 +49,33 @@ export const PullRequestSnapshotSchema = z
     if (snapshot.merge_state === 'terminal' && snapshot.merge_conditions.length > 0) {
       ctx.addIssue({ code: 'custom', path: ['merge_conditions'], message: '终态不能包含合并条件' })
     }
-  })
+  }
 
-export const PullRequestMergeResultSchema = z.object({
+export const PullRequestSnapshotSchema = PullRequestSnapshotBaseSchema.superRefine(
+  validatePullRequestSnapshot,
+)
+
+export const PullRequestSnapshotResponseSchema = PullRequestSnapshotBaseSchema.extend({
+  last_refreshed_at: z.number().int(),
+}).superRefine(validatePullRequestSnapshot)
+
+const PullRequestMergeResultFields = {
   outcome: z.enum(['merged', 'not_merged']),
   cli_succeeded: z.boolean(),
   cli_failure_reason: z
     .enum(['unauthenticated', 'timeout', 'unavailable', 'rejected', 'invalid_output', 'unknown'])
     .nullable(),
-  snapshot: PullRequestSnapshotSchema,
   diagnostic: z.string().nullable(),
+}
+
+export const PullRequestMergeResultSchema = z.object({
+  ...PullRequestMergeResultFields,
+  snapshot: PullRequestSnapshotSchema,
+})
+
+export const PullRequestMergeResponseSchema = z.object({
+  ...PullRequestMergeResultFields,
+  snapshot: PullRequestSnapshotResponseSchema,
 })
 
 export type PullRequestSnapshotOut = z.infer<typeof PullRequestSnapshotSchema>

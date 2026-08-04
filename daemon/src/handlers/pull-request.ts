@@ -8,7 +8,9 @@ import {
   PullRequestViewParamsSchema,
 } from '../schemas/wire-inbound/pull-request'
 import {
+  PullRequestMergeResponseSchema,
   PullRequestMergeResultSchema,
+  PullRequestSnapshotResponseSchema,
   PullRequestSnapshotSchema,
 } from '../schemas/wire-outbound/pull-request'
 import { isMainBranchRefspec } from '../services/command-guard-git'
@@ -60,8 +62,11 @@ export const handlePullRequestView: RpcHandler = async (_ctx, rawParams) => {
   }
   try {
     const snapshot = PullRequestSnapshotSchema.parse(await pullRequestViewService.view(params.url))
-    upsertPullRequestSnapshot(getDatabase(), ref, snapshot, Date.now())
-    return snapshot
+    const record = upsertPullRequestSnapshot(getDatabase(), ref, snapshot, Date.now())
+    return PullRequestSnapshotResponseSchema.parse({
+      ...snapshot,
+      last_refreshed_at: record.last_refreshed_at,
+    })
   } catch (error) {
     if (error instanceof UnsupportedPullRequestUrlError) {
       throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
@@ -127,8 +132,11 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
       ? await pullRequestMergeService.merge(params.task_id, params.url, authorize)
       : await pullRequestMergeService.merge(params.task_id, params.url)
     const parsed = PullRequestMergeResultSchema.parse(result)
-    upsertPullRequestSnapshot(getDatabase(), ref, parsed.snapshot, Date.now())
-    return parsed
+    const record = upsertPullRequestSnapshot(getDatabase(), ref, parsed.snapshot, Date.now())
+    return PullRequestMergeResponseSchema.parse({
+      ...parsed,
+      snapshot: { ...parsed.snapshot, last_refreshed_at: record.last_refreshed_at },
+    })
   } catch (error) {
     if (error instanceof RpcError) throw error
     if (error instanceof UnsupportedPullRequestMergeUrlError) {

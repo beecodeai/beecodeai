@@ -149,4 +149,32 @@ describe('task store pull request projection', () => {
       last_refreshed_at: 1_600_000_000_000,
     })
   })
+
+  it('lets a later daemon refresh replace an older live projection without client clock input', () => {
+    useTaskStore.getState().recordPullRequestState(selectedLink, 'open', 1_000)
+    const events: TaskEvent[] = [
+      {
+        id: 2,
+        task_id: 'task-1',
+        type: 'comment',
+        author_id: 'agent',
+        author_type: 'agent',
+        created_at: 2,
+        content: 'later daemon state',
+        pull_request_links: [
+          {
+            ...selectedLink,
+            state: 'merged',
+            last_refreshed_at: 2_000,
+          },
+        ],
+      },
+    ]
+
+    useTaskStore.getState().setEventLogs('task-1', events)
+
+    expect(
+      useTaskStore.getState().pullRequestStates[pullRequestProjectionKey(selectedLink)],
+    ).toEqual({ state: 'merged', last_refreshed_at: 2_000 })
+  })
 })

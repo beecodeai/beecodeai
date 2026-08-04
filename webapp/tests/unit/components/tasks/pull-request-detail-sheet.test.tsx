@@ -201,7 +201,10 @@ describe('PullRequestDetailSheet', () => {
   })
 
   it('publishes every successful live snapshot for the comment status projection', async () => {
-    const current = snapshot({ state: 'closed', mergeable: false, merge_state: 'terminal' })
+    const current = {
+      ...snapshot({ state: 'closed', mergeable: false, merge_state: 'terminal' }),
+      last_refreshed_at: 2_345,
+    }
     const onSnapshotLoaded = vi.fn()
     client.current = {
       pullRequest: { view: vi.fn().mockResolvedValue(current), merge: vi.fn() },
@@ -230,7 +233,6 @@ describe('PullRequestDetailSheet', () => {
       expect(onSnapshotLoaded).toHaveBeenCalledWith(
         expect.objectContaining({ number: 42, repository_path: 'acme/app' }),
         current,
-        expect.any(Number),
       ),
     )
   })
@@ -594,6 +596,7 @@ function snapshot(overrides: Partial<PullRequestSnapshot> = {}): PullRequestSnap
     mergeable: true,
     merge_state: 'mergeable',
     merge_conditions: [{ level: 'success', text: '审查已通过' }],
+    last_refreshed_at: 1_000,
     ...overrides,
   }
 }
