@@ -30,5 +30,33 @@ export function shouldCleanWebappE2eArtifacts(options) {
 }
 
 export function hasFailedRuntime(results) {
-  return results.some((result) => !result.ok)
+  return results.some(
+    (result) =>
+      !result.ok ||
+      result.comment_received !== true ||
+      result.clean_completion !== true ||
+      result.turn_result !== 'success' ||
+      !Number.isSafeInteger(result.turn_terminal_seq),
+  )
+}
+
+/** Normalize one self-test response without discarding failure/evidence fields. */
+export function buildRuntimeAcceptanceResult({ runtime, agentId, result, durationMs }) {
+  return {
+    runtime,
+    agent_id: agentId,
+    ok: result.ok === true,
+    error: result.error || '',
+    failure_reason: result.failure_reason || '',
+    agent_comment: result.agent_comment || '',
+    comment_received: result.comment_received === true,
+    clean_completion: result.clean_completion === true,
+    turn_result: result.turn_result || 'none',
+    turn_terminal_seq: Number.isSafeInteger(result.turn_terminal_seq)
+      ? result.turn_terminal_seq
+      : null,
+    duration_ms: durationMs,
+    task_id: result.task_id || '',
+    session_id: result.session_id || '',
+  }
 }

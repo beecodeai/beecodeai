@@ -18,7 +18,7 @@ import { normalizedSessionMessageToSequencedEvent } from './normalized-message-e
 import { LongLivedSession } from './sdk-adapter'
 import type { TurnSink } from './turn-executor'
 import { makeSinkEvents } from './turn-executor'
-import type { SessionEntry } from './types'
+import type { ProjectedSessionLifecycleEvent, SessionEntry } from './types'
 
 /** createLongLivedSession 的参数 */
 interface SessionCreationArgs {
@@ -53,6 +53,7 @@ export interface BufferSinkCleanup {
   onTurnError?: (sessionId: string, error: { code: string; message: string }) => void
   onStatusChange?: (sessionId: string, newStatus: SessionEntry['status']) => void
   scheduleIdleTimer?: (sessionId: string) => void
+  onProjectedLifecycle?: (event: ProjectedSessionLifecycleEvent) => void
 }
 
 function rawValue(value: unknown): unknown {
@@ -126,14 +127,44 @@ function createProjectionEffects(
   cleanup: BufferSinkCleanup,
 ): ProjectionEffects {
   return {
-    broadcast: (message) =>
-      entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message)),
+    broadcast: (message) => {
+      entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
+      if (
+        message.contentType === 'sdk_message' &&
+        message.content !== null &&
+        typeof message.content === 'object' &&
+        !Array.isArray(message.content) &&
+        (message.content as { type?: unknown }).type === 'result'
+      ) {
+        cleanup.onProjectedLifecycle?.({
+          type: 'result',
+          sessionId: entry.sessionId,
+          taskId: entry.taskId,
+          agentId: entry.agentId,
+          seq: message.seq,
+          data: message.content,
+        })
+      }
+    },
     onRawActivity: () => {
       entry.lastRuntimeOutputAt = Date.now()
       entry.runtimeOutputCount++
     },
     onTurnEnded: (fact) => applyTurnEnded(entry, cleanup, fact),
     onTerminal: (fact) => applyTerminal(entry, cleanup, fact),
+    onControlFact: (fact, seq) => {
+      const identity = {
+        sessionId: entry.sessionId,
+        taskId: entry.taskId,
+        agentId: entry.agentId,
+        seq,
+      }
+      cleanup.onProjectedLifecycle?.(
+        fact.type === 'turn-ended'
+          ? { type: 'turn-ended', ...identity, fact }
+          : { type: 'session-terminal', ...identity, fact },
+      )
+    },
   }
 }
 

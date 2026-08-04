@@ -40,6 +40,80 @@ function setup(handle = makeHandle(), registry = new SessionRegistry({ idleTimeo
 }
 
 describe('Pi Worker committed message projection', () => {
+  it('publishes committed result and turn terminal facts to lifecycle observers', () => {
+    const { registry, writer } = setup()
+    const subscribe = (
+      registry as unknown as {
+        subscribeProjectedLifecycle?: (listener: (event: unknown) => void) => () => void
+      }
+    ).subscribeProjectedLifecycle
+    expect(subscribe).toBeTypeOf('function')
+    if (!subscribe) return
+
+    const events: unknown[] = []
+    const unsubscribe = subscribe.call(registry, (event) => events.push(event))
+    const result = writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: JSON.stringify({ type: 'result', status: 'success' }),
+      },
+      [
+        {
+          runtimeType: 'pi',
+          kind: 'normalized',
+          contentType: 'sdk_message',
+          refSeq: null,
+          content: JSON.stringify({
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            result: 'done',
+          }),
+        },
+      ],
+    )
+    const terminal = writer.append(
+      {
+        runtimeType: 'pi',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
+      },
+      [],
+    )
+
+    registry.projectWorkerMessages('s1', result.committedThrough)
+    registry.projectWorkerMessages('s1', terminal.committedThrough)
+    registry.projectWorkerMessages('s1', terminal.committedThrough)
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: 'result',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: result.committedThrough,
+        data: expect.objectContaining({ type: 'result', subtype: 'success' }),
+      }),
+      {
+        type: 'turn-ended',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: terminal.committedThrough,
+        fact: { type: 'turn-ended', outcome: 'completed' },
+      },
+    ])
+
+    unsubscribe()
+    registry.failMessageStore('s1', new Error('test cleanup'))
+    writer.close()
+  })
+
   it('opens only a readonly reader and projects each committed sequence once', () => {
     const { registry, entry, writer } = setup()
     const events: unknown[] = []

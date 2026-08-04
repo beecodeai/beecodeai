@@ -37,7 +37,7 @@ import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
 import { runMessageDeliveryScript } from '../services/message-delivery'
 import { sessionFailedEmitter } from '../services/session-failure'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
-import type { SequencedEvent } from '../session/buffer'
+import type { ProjectedSessionLifecycleEvent } from '../session/registry'
 import { handleCommentCreate } from './comment'
 import { registerTaskEventListener, unregisterTaskEventListener } from './ws-stream'
 
@@ -216,8 +216,8 @@ interface SessionFailedEvent {
 /** 系统自检用 Repo ID */
 const SELF_TEST_REPO_ID = '__system_test__'
 
-/** 自检超时时间（ms），略小于前端 HTTP 超时 60s，预留 5s 余量让错误响应送达 */
-const SELF_TEST_TIMEOUT_MS = 55_000
+/** 自检超时时间（ms），小于前端 HTTP 超时 60s，为后端 Session/Task 清理留出时间 */
+const SELF_TEST_TIMEOUT_MS = 45_000
 
 /** 并发保护：同一 Agent 同时只能有一个自检 */
 const selfTestInFlight = new Set<string>()
@@ -248,10 +248,10 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
   // 外层作用域声明，确保 finally 可访问做 best-effort 清理
   let task: ReturnType<typeof createTask> | undefined
   let sessionId: string | undefined
-  let bufferListener: ((event: SequencedEvent) => void) | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let taskListener: ((event: TaskEvent) => void) | undefined
   let emitterListener: ((e: SessionFailedEvent) => void) | undefined
+  let unsubscribeProjectedLifecycle: (() => void) | undefined
 
   try {
     // 2. 确保 test repo 存在（幂等，处理并发竞态）
@@ -281,28 +281,66 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
 
     const startedAt = Date.now()
     let settled = false
+    let agentComment: string | undefined
+    let cleanResult = false
+    let cleanTerminalSeq: number | undefined
     let finish:
-      | ((result: { ok: boolean; agent_comment?: string; error?: string }) => void)
+      | ((result: {
+          ok: boolean
+          agent_comment?: string
+          error?: string
+          failure_reason?: string
+          comment_received: boolean
+          clean_completion: boolean
+          turn_result: 'none' | 'success' | 'error' | 'aborted'
+          turn_terminal_seq?: number
+        }) => void)
       | undefined
+    let turnResult: 'none' | 'success' | 'error' | 'aborted' = 'none'
 
-    /** 统一 settle：清理 timer + taskListener + bufferListener + emitter + resolve */
-    function settle(result: { ok: boolean; agent_comment?: string; error?: string }): void {
+    type SelfTestResult = Parameters<NonNullable<typeof finish>>[0]
+
+    function settle(
+      result: Omit<SelfTestResult, 'comment_received' | 'clean_completion' | 'turn_result'>,
+    ): void {
       if (settled) return
       settled = true
       if (timer) clearTimeout(timer)
-      if (taskListener) unregisterTaskEventListener(task!.id, taskListener)
-      if (bufferListener && sessionId) {
-        const entry = ctx.registry.get(sessionId)
-        entry?.buffer.removeListener(bufferListener)
+      finish?.({
+        ...result,
+        comment_received: agentComment !== undefined,
+        clean_completion: cleanResult && cleanTerminalSeq !== undefined,
+        turn_result: turnResult,
+        ...(cleanTerminalSeq === undefined ? {} : { turn_terminal_seq: cleanTerminalSeq }),
+      })
+    }
+
+    function trySettleSuccess(): void {
+      if (agentComment === undefined || !cleanResult || cleanTerminalSeq === undefined) return
+      settle({ ok: true, agent_comment: agentComment })
+    }
+
+    function resultError(data: Record<string, unknown>): string {
+      if (Array.isArray(data.errors)) {
+        const errors = data.errors.filter(
+          (item): item is string => typeof item === 'string' && item.length > 0,
+        )
+        if (errors.length > 0) return errors.join('; ')
       }
-      if (emitterListener) sessionFailedEmitter.off('failed', emitterListener)
-      finish?.(result)
+      return typeof data.result === 'string' && data.result.length > 0
+        ? data.result
+        : 'Agent 执行出错'
     }
 
     // 4. 预订阅 sessionFailedEmitter（在 handleCommentCreate 之前，捕获同步启动失败）
     emitterListener = (e: SessionFailedEvent) => {
       if (e.taskId !== task!.id) return
-      settle({ ok: false, error: `Agent session 启动失败：${e.errorMessage}` })
+      sessionId ??= e.sessionId
+      settle({
+        ok: false,
+        failure_reason: 'startup_failed',
+        error: `Agent session 启动失败：${e.errorMessage}`,
+      })
     }
     sessionFailedEmitter.on('failed', emitterListener!)
 
@@ -311,13 +349,26 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
       ok: boolean
       agent_comment?: string
       error?: string
+      failure_reason?: string
+      comment_received: boolean
+      clean_completion: boolean
+      turn_result: 'none' | 'success' | 'error' | 'aborted'
+      turn_terminal_seq?: number
     }>((resolve) => {
       finish = resolve
       timer = setTimeout(() => {
         const sessionState = sessionId ? ctx.registry.get(sessionId)?.status : 'unknown'
+        const hasCleanCompletion = cleanResult && cleanTerminalSeq !== undefined
+        const failureReason =
+          agentComment === undefined && !hasCleanCompletion
+            ? 'timeout_missing_comment_and_completion'
+            : agentComment === undefined
+              ? 'timeout_missing_comment'
+              : 'timeout_missing_clean_completion'
         settle({
           ok: false,
-          error: `超时：Agent 在 ${SELF_TEST_TIMEOUT_MS / 1000} 秒内未回复 (session: ${sessionState})`,
+          failure_reason: failureReason,
+          error: `超时：Agent 在 ${SELF_TEST_TIMEOUT_MS / 1000} 秒内未同时完成目标评论与 clean turn completion (session: ${sessionState})`,
         })
       }, SELF_TEST_TIMEOUT_MS)
 
@@ -327,13 +378,98 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
           event.author_type === 'agent' &&
           event.author_id === agent.id
         ) {
-          settle({ ok: true, agent_comment: event.content || '' })
+          agentComment ??= event.content || ''
+          trySettleSuccess()
         }
         // system comment 不再在此判断失败——启动失败由 sessionFailedEmitter 处理，
         // writeSystemComment 的非致命警告不会触发 markSessionFailed → 不会误判
       }
-      registerTaskEventListener(task!.id, taskListener)
     })
+
+    try {
+      registerTaskEventListener(task!.id, taskListener!)
+      unsubscribeProjectedLifecycle = ctx.registry.subscribeProjectedLifecycle(
+        (event: ProjectedSessionLifecycleEvent) => {
+          if (event.taskId !== task!.id || event.agentId !== agent.id) return
+          sessionId ??= event.sessionId
+          if (sessionId !== event.sessionId) return
+
+          if (event.type === 'session-terminal') {
+            if (event.fact.reason === 'dead') {
+              turnResult = 'error'
+              settle({
+                ok: false,
+                failure_reason: 'session_dead',
+                error: event.fact.message || 'Session 进程异常终止',
+              })
+            }
+            return
+          }
+
+          if (event.type === 'result') {
+            const data =
+              event.data !== null && typeof event.data === 'object' && !Array.isArray(event.data)
+                ? (event.data as Record<string, unknown>)
+                : {}
+            const terminalReason = data.terminal_reason
+            if (terminalReason === 'aborted_streaming' || terminalReason === 'aborted_tools') {
+              turnResult = 'aborted'
+              settle({
+                ok: false,
+                failure_reason: 'turn_aborted',
+                error: `Agent 回合被中断：${terminalReason}`,
+              })
+              return
+            }
+            if (data.is_error === true || data.subtype !== 'success') {
+              turnResult = 'error'
+              settle({
+                ok: false,
+                failure_reason: 'turn_error',
+                error: resultError(data),
+              })
+              return
+            }
+            if (terminalReason !== undefined && terminalReason !== 'completed') {
+              turnResult = 'error'
+              settle({
+                ok: false,
+                failure_reason: 'unclean_turn_completion',
+                error: `Agent 回合未 clean completion：${String(terminalReason)}`,
+              })
+              return
+            }
+            turnResult = 'success'
+            cleanResult = true
+            trySettleSuccess()
+            return
+          }
+
+          if (event.fact.outcome === 'turn-error') {
+            turnResult = 'error'
+            settle({
+              ok: false,
+              failure_reason: 'turn_error',
+              error: event.fact.errorMessage || 'Agent 执行出错',
+            })
+            return
+          }
+          cleanTerminalSeq ??= event.seq
+          trySettleSuccess()
+        },
+      )
+    } catch (error) {
+      settle({
+        ok: false,
+        failure_reason: 'listener_registration_failed',
+        error: `自检监听注册失败: ${error instanceof Error ? error.message : String(error)}`,
+      })
+    }
+
+    if (settled) {
+      const result = await resultPromise
+      return { ...result, duration_ms: Date.now() - startedAt, task_id: task.id }
+    }
 
     // 6. 触发：@Agent + 发评论，再显式等待自检所需的 Session 就绪
     try {
@@ -346,47 +482,18 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
     } catch (e) {
       settle({
         ok: false,
+        failure_reason: 'startup_failed',
         error: `自检启动失败: ${e instanceof Error ? e.message : String(e)}`,
       })
-      return {
-        ok: false,
-        error: `自检启动失败: ${e instanceof Error ? e.message : String(e)}`,
-        duration_ms: Date.now() - startedAt,
-      }
     }
 
-    // 7. 找到 session entry，注册 buffer 监听
+    // 7. 找到 session，供结果证据和 finally 清理使用。投影监听已在触发前注册。
     const sessions = listSessions(db, { taskId: task!.id, agentId: agent.id })
     const session = sessions.find((s) => s.ended_at === null)
-    if (session) {
-      sessionId = session.id
-      const entry = ctx.registry.get(sessionId)
-      if (entry) {
-        bufferListener = (seqEvent: SequencedEvent) => {
-          if (seqEvent.event.kind === 'terminal' && seqEvent.event.reason === 'dead') {
-            settle({
-              ok: false,
-              error: seqEvent.event.error?.message || 'Session 进程异常终止',
-            })
-          }
-          if (seqEvent.event.kind === 'sdk' && seqEvent.event.data.type === 'result') {
-            const data = seqEvent.event.data as { is_error?: boolean; result?: string }
-            if (data.is_error) {
-              settle({
-                ok: false,
-                error: data.result || 'Agent 执行出错',
-              })
-            }
-          }
-        }
-        entry.buffer.addListener(bufferListener)
-      }
-    }
+    if (session) sessionId ??= session.id
 
     // 8. 等待结果
     const result = await resultPromise
-    // settle() 已清理 timer + taskListener + bufferListener + emitter
-
     return {
       ...result,
       duration_ms: Date.now() - startedAt,
@@ -411,9 +518,7 @@ export const handleAgentSelfTest: RpcHandler = async (ctx, rawParams) => {
       /* best-effort */
     }
     try {
-      if (bufferListener && sessionId) {
-        ctx.registry.get(sessionId)?.buffer.removeListener(bufferListener)
-      }
+      unsubscribeProjectedLifecycle?.()
     } catch {
       /* best-effort */
     }

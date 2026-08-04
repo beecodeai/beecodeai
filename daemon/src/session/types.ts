@@ -9,7 +9,12 @@ import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { TaskEvent } from '../schemas/task-events'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import type { SessionStreamBuffer } from './buffer'
-import type { MessageProjector, SessionMessageReconciler } from './message-projector'
+import type {
+  MessageProjector,
+  SessionMessageReconciler,
+  SessionTerminalFact,
+  TurnEndedFact,
+} from './message-projector'
 import type { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
 import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 
@@ -37,6 +42,32 @@ export type SessionEntryStatus =
   | 'turn-running'
   | 'turn-error'
   | 'closing'
+
+export type ProjectedSessionLifecycleEvent =
+  | {
+      type: 'result'
+      sessionId: string
+      taskId: string
+      agentId: string
+      seq: number
+      data: unknown
+    }
+  | {
+      type: 'turn-ended'
+      sessionId: string
+      taskId: string
+      agentId: string
+      seq: number
+      fact: TurnEndedFact
+    }
+  | {
+      type: 'session-terminal'
+      sessionId: string
+      taskId: string
+      agentId: string
+      seq: number
+      fact: SessionTerminalFact
+    }
 
 export interface SessionEntry {
   sessionId: string

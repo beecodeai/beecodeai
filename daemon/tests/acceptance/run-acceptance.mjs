@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MANAGED_RUNTIME_TYPES } from '../../src/runtime/managed-runtime-manifest.ts'
 import {
+  buildRuntimeAcceptanceResult,
   hasFailedRuntime,
   parseAcceptanceArgs,
   shouldCleanWebappE2eArtifacts,
@@ -135,15 +136,30 @@ async function selfTest(port, agentId, timeoutMs) {
     clearTimeout(timer)
     if (!res.ok) {
       const body = await res.text()
-      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 300)}`, duration_ms: 0 }
+      return {
+        ok: false,
+        failure_reason: 'http_error',
+        error: `HTTP ${res.status}: ${body.slice(0, 300)}`,
+        duration_ms: 0,
+      }
     }
     return res.json()
   } catch (e) {
     clearTimeout(timer)
     if (e.name === 'AbortError') {
-      return { ok: false, error: `Client timeout (${timeoutMs}ms)`, duration_ms: timeoutMs }
+      return {
+        ok: false,
+        failure_reason: 'client_timeout',
+        error: `Client timeout (${timeoutMs}ms)`,
+        duration_ms: timeoutMs,
+      }
     }
-    return { ok: false, error: String(e.message || e), duration_ms: 0 }
+    return {
+      ok: false,
+      failure_reason: 'client_error',
+      error: String(e.message || e),
+      duration_ms: 0,
+    }
   }
 }
 
@@ -337,19 +353,21 @@ async function main() {
         const duration = result.duration_ms || Date.now() - start
 
         console.log(`   ok=${result.ok} duration=${(duration / 1000).toFixed(1)}s`)
+        console.log(
+          `   evidence: comment=${result.comment_received === true} clean_completion=${result.clean_completion === true} turn_result=${result.turn_result || 'none'} terminal_seq=${result.turn_terminal_seq ?? 'none'}`,
+        )
+        if (result.failure_reason) console.log(`   failure_reason: ${result.failure_reason}`)
         if (result.error) console.log(`   error: ${result.error}`)
         if (result.agent_comment) console.log(`   comment: ${result.agent_comment}`)
 
-        results.push({
-          runtime,
-          agent_id: agentId,
-          ok: result.ok,
-          error: result.error || '',
-          agent_comment: result.agent_comment || '',
-          duration_ms: duration,
-          task_id: result.task_id || '',
-          session_id: result.session_id || '',
-        })
+        results.push(
+          buildRuntimeAcceptanceResult({
+            runtime,
+            agentId,
+            result,
+            durationMs: duration,
+          }),
+        )
 
         // 间隔 10s（最后一个不等）
         const idx = runtimesToTest.findIndex((a) => a.agentId === agentId)
@@ -360,13 +378,17 @@ async function main() {
 
       // 输出报告
       console.log('\n📊 Results:\n')
-      console.log('| Runtime | Agent | Result | Duration | Error |')
-      console.log('|---------|-------|--------|----------|-------|')
+      console.log(
+        '| Runtime | Agent | Result | Comment | Clean | Turn | Terminal seq | Failure reason | Duration | Error |',
+      )
+      console.log(
+        '|---------|-------|--------|---------|-------|------|--------------|----------------|----------|-------|',
+      )
       for (const r of results) {
         const status = r.ok ? '✅' : '❌'
         const dur = `${(r.duration_ms / 1000).toFixed(1)}s`
         console.log(
-          `| ${r.runtime.padEnd(10)} | ${r.agent_id.padEnd(15)} | ${status} | ${dur.padEnd(5)} | ${r.error.slice(0, 50)} |`,
+          `| ${r.runtime.padEnd(10)} | ${r.agent_id.padEnd(15)} | ${status} | ${r.comment_received ? 'yes' : 'no'} | ${r.clean_completion ? 'yes' : 'no'} | ${r.turn_result} | ${r.turn_terminal_seq ?? ''} | ${r.failure_reason} | ${dur.padEnd(5)} | ${r.error.slice(0, 50)} |`,
         )
       }
 
