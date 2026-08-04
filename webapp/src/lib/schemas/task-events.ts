@@ -17,6 +17,7 @@ export type TaskEvent =
 
 export interface PullRequestLink {
   href: string
+  canonical_url: string
   platform: string
   host: string
   repository_path: string

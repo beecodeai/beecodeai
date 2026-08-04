@@ -8,6 +8,7 @@ import { useTaskStore } from '@/services/task-store'
 
 const selectedLink: PullRequestLink = {
   href: 'https://github.com/acme/app/pull/42?tab=checks',
+  canonical_url: 'https://github.com/acme/app/pull/42',
   platform: 'github',
   host: 'github.com',
   repository_path: 'acme/app',
@@ -65,6 +66,7 @@ describe('task store pull request projection', () => {
     const otherLink = {
       ...selectedLink,
       href: 'https://github.com/acme/app/pull/43',
+      canonical_url: 'https://github.com/acme/app/pull/43',
       number: 43,
     }
     const states = {
@@ -90,6 +92,31 @@ describe('task store pull request projection', () => {
       }),
     ])
     expect(projectPullRequestLinks([otherLink], states)?.[0]).not.toHaveProperty('state')
+  })
+
+  it('does not project an HTTP record onto a distinct HTTPS canonical URL', () => {
+    const httpLink: PullRequestLink = {
+      href: 'http://gitlab.example/group/app/-/merge_requests/42',
+      canonical_url: 'http://gitlab.example/group/app/-/merge_requests/42',
+      platform: 'gitlab',
+      host: 'gitlab.example',
+      repository_path: 'group/app',
+      number: 42,
+    }
+    const httpsLink: PullRequestLink = {
+      ...httpLink,
+      href: 'https://gitlab.example/group/app/-/merge_requests/42',
+      canonical_url: 'https://gitlab.example/group/app/-/merge_requests/42',
+    }
+    const states = {
+      [pullRequestProjectionKey(httpLink)]: {
+        state: 'closed' as const,
+        last_refreshed_at: 1_700_000_000_000,
+      },
+    }
+
+    expect(projectPullRequestLinks([httpLink], states)?.[0]).toHaveProperty('state', 'closed')
+    expect(projectPullRequestLinks([httpsLink], states)?.[0]).not.toHaveProperty('state')
   })
 
   it('extracts daemon-cached states when immutable event logs are loaded', () => {

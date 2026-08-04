@@ -33,6 +33,7 @@ describe('pull request link wire enrichment', () => {
           ? [
               {
                 href: 'https://github.com/acme/app/pull/12',
+                canonical_url: 'https://github.com/acme/app/pull/12',
                 platform: 'github',
                 host: 'github.com',
                 repository_path: 'acme/app',
@@ -48,6 +49,7 @@ describe('pull request link wire enrichment', () => {
       pull_request_links: [
         {
           href: 'https://github.com/acme/app/pull/12',
+          canonical_url: 'https://github.com/acme/app/pull/12',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',

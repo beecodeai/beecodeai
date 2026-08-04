@@ -10,6 +10,7 @@ import { z } from 'zod'
 const PullRequestLinkSchema = z
   .object({
     href: z.string(),
+    canonical_url: z.string(),
     platform: z.string(),
     host: z.string(),
     repository_path: z.string(),

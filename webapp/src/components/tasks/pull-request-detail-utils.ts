@@ -9,15 +9,7 @@ export interface PullRequestErrorPresentation {
 }
 
 export function canonicalLinkUrl(link: PullRequestLink): string {
-  try {
-    const url = new URL(link.href)
-    url.search = ''
-    url.hash = ''
-    url.pathname = url.pathname.replace(/\/$/, '')
-    return url.toString()
-  } catch {
-    return link.href
-  }
+  return link.canonical_url
 }
 
 export function extractMergeDiagnostic(data: unknown): string | null {

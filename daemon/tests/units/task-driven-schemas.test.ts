@@ -304,6 +304,7 @@ describe('CommentRowSchema', () => {
       pull_request_links: [
         {
           href: 'https://github.com/acme/app/pull/12',
+          canonical_url: 'https://github.com/acme/app/pull/12',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -315,6 +316,7 @@ describe('CommentRowSchema', () => {
     expect(result.data?.pull_request_links).toEqual([
       {
         href: 'https://github.com/acme/app/pull/12',
+        canonical_url: 'https://github.com/acme/app/pull/12',
         platform: 'github',
         host: 'github.com',
         repository_path: 'acme/app',
@@ -335,6 +337,7 @@ describe('CommentRowSchema', () => {
       pull_request_links: [
         {
           href: 'https://github.com/acme/app/pull/12',
+          canonical_url: 'https://github.com/acme/app/pull/12',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -364,6 +367,7 @@ describe('CommentRowSchema', () => {
     }
     const link = {
       href: 'https://github.com/acme/app/pull/12',
+      canonical_url: 'https://github.com/acme/app/pull/12',
       platform: 'github',
       host: 'github.com',
       repository_path: 'acme/app',

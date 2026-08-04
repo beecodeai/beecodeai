@@ -25,6 +25,7 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/a-very-long-repository-name/pull/42?tab=checks',
+          canonical_url: 'https://github.com/acme/a-very-long-repository-name/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/a-very-long-repository-name',
@@ -65,6 +66,7 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet({
       href: 'https://gitee.com/acme/app/pulls/42',
+      canonical_url: 'https://gitee.com/acme/app/pulls/42',
       platform: 'gitee',
       host: 'gitee.com',
       repository_path: 'acme/app',
@@ -126,6 +128,7 @@ describe('PullRequestDetailSheet', () => {
         'update',
         {
           href: 'https://github.com/acme/app/pull/42?tab=checks',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -149,6 +152,7 @@ describe('PullRequestDetailSheet', () => {
         'fix_ci',
         {
           href: 'https://github.com/acme/app/pull/42',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -211,6 +215,7 @@ describe('PullRequestDetailSheet', () => {
         onSnapshotLoaded={onSnapshotLoaded}
         link={{
           href: 'https://github.com/acme/app/pull/42',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -239,6 +244,7 @@ describe('PullRequestDetailSheet', () => {
       onAgentAction: vi.fn(),
       link: {
         href: 'https://github.com/acme/app/pull/42',
+        canonical_url: 'https://github.com/acme/app/pull/42',
         platform: 'github',
         host: 'github.com',
         repository_path: 'acme/app',
@@ -355,6 +361,7 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/app/pull/42',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -500,6 +507,7 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={onAgentAction}
         link={{
           href: 'https://github.com/acme/app/pull/42?tab=checks',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -536,6 +544,7 @@ describe('PullRequestDetailSheet', () => {
         onAgentAction={vi.fn()}
         link={{
           href: 'https://github.com/acme/app/pull/42',
+          canonical_url: 'https://github.com/acme/app/pull/42',
           platform: 'github',
           host: 'github.com',
           repository_path: 'acme/app',
@@ -554,6 +563,7 @@ describe('PullRequestDetailSheet', () => {
 function renderSheet(
   link = {
     href: 'https://github.com/acme/app/pull/42',
+    canonical_url: 'https://github.com/acme/app/pull/42',
     platform: 'github',
     host: 'github.com',
     repository_path: 'acme/app',

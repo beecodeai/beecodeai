@@ -255,6 +255,7 @@ describe('MarkdownRenderer', () => {
       const href = 'https://github.com/acme/app/pull/42?tab=files'
       const link = {
         href,
+        canonical_url: 'https://github.com/acme/app/pull/42',
         platform: 'github',
         host: 'github.com',
         repository_path: 'acme/app',
@@ -290,6 +291,7 @@ describe('MarkdownRenderer', () => {
           pullRequestLinks={[
             {
               href,
+              canonical_url: href,
               platform: 'gitee',
               host: 'gitee.com',
               repository_path: 'acme/a-very-long-mobile-repository-name',
@@ -322,6 +324,7 @@ describe('MarkdownRenderer', () => {
           pullRequestLinks={[
             {
               href,
+              canonical_url: href,
               platform: 'gitlab',
               host: 'gitlab.com',
               repository_path: 'acme/app',
@@ -351,6 +354,7 @@ describe('MarkdownRenderer', () => {
           pullRequestLinks={[
             {
               href,
+              canonical_url: href,
               platform: 'github',
               host: 'github.com',
               repository_path: 'acme/app',
@@ -374,6 +378,7 @@ describe('MarkdownRenderer', () => {
       const href = 'https://github.com/acme/app/pull/42?tab=checks'
       const link = {
         href,
+        canonical_url: 'https://github.com/acme/app/pull/42',
         platform: 'github',
         host: 'github.com',
         repository_path: 'acme/app',

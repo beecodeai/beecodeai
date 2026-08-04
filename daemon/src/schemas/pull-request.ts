@@ -7,6 +7,8 @@
 export interface PullRequestLink {
   /** Original Markdown anchor href, used to match exactly one rendered link. */
   href: string
+  /** Daemon-normalized identity, including protocol and excluding query/hash. */
+  canonical_url: string
   /** Adapter-controlled platform id; currently github or gitlab. */
   platform: string
   /** Git service instance, including port when present. */

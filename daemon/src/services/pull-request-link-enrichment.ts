@@ -2,7 +2,7 @@ import { getDatabase } from '../db/database'
 import { listPullRequestsByCanonicalUrls } from '../db/pull-requests'
 import type { PullRequestLink } from '../schemas/pull-request'
 import type { TaskEvent } from '../schemas/task-events'
-import { extractAvailablePullRequestLinks, resolvePullRequestUrl } from './pull-request-links'
+import { extractAvailablePullRequestLinks } from './pull-request-links'
 
 export type PullRequestLinkExtractor = (content: string) => Promise<PullRequestLink[]>
 export type PullRequestRecordLookup = (canonicalUrls: string[]) => Array<{
@@ -24,14 +24,7 @@ export async function enrichTaskEventsForWire(
 ): Promise<TaskEvent[]> {
   const extracted = await Promise.all(events.map((event) => extractContentLinks(event, extract)))
   const canonicalUrls = [
-    ...new Set(
-      extracted.flatMap(({ links }) =>
-        links.flatMap((link) => {
-          const ref = resolvePullRequestUrl(link.href)
-          return ref ? [ref.canonical_url] : []
-        }),
-      ),
-    ),
+    ...new Set(extracted.flatMap(({ links }) => links.map((link) => link.canonical_url))),
   ]
   const records = new Map(
     (canonicalUrls.length === 0 ? [] : lookup(canonicalUrls)).map(
@@ -75,8 +68,7 @@ function withContentLinks(
   return {
     ...event,
     pull_request_links: links.map((link) => {
-      const canonicalUrl = resolvePullRequestUrl(link.href)?.canonical_url
-      const record = canonicalUrl ? records.get(canonicalUrl) : undefined
+      const record = records.get(link.canonical_url)
       return record
         ? { ...link, state: record.state, last_refreshed_at: record.last_refreshed_at }
         : link

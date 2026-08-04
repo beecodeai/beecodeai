@@ -8,7 +8,7 @@ export interface PullRequestProjection {
 export type PullRequestProjectionState = Record<string, PullRequestProjection>
 
 export function pullRequestProjectionKey(link: PullRequestLink): string {
-  return `${link.platform}:${link.host.toLowerCase()}/${link.repository_path}#${link.number}`
+  return link.canonical_url
 }
 
 export function collectPullRequestProjections(
