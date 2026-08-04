@@ -24,7 +24,7 @@ vi.mock('../../../src/runtime/worker/worker-http-client.js', () => ({
     request = mocks.request
   },
 }))
-vi.mock('../../../src/runtime/worker/pi-worker-supervisor.js', () => ({
+vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
   RuntimeWorkerSupervisor: class {
     readonly controlSignal = new AbortController().signal
     constructor(options: unknown) {
@@ -46,7 +46,7 @@ vi.mock('../../../src/runtime/worker/pi-worker-supervisor.js', () => ({
 import {
   createRuntimeWorkerSession,
   setRuntimeWorkerDaemonBaseUrl,
-} from '../../../src/runtime/worker/pi-worker-runtime'
+} from '../../../src/runtime/worker/runtime-worker-factory'
 
 const providerKeys = [
   'CODEBUDDY_API_KEY',

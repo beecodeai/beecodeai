@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
-import { PiWorkerSupervisor } from '../../../src/runtime/worker/pi-worker-supervisor'
+import { RuntimeWorkerSupervisor } from '../../../src/runtime/worker/runtime-worker-supervisor'
 
 class FakeChild extends EventEmitter {
   pid = 4312
@@ -10,7 +10,7 @@ class FakeChild extends EventEmitter {
   })
 }
 
-describe('PiWorkerSupervisor', () => {
+describe('RuntimeWorkerSupervisor', () => {
   it('drains an exited worker scope without hard-killing it', async () => {
     const child = new FakeChild()
     const scope = {
@@ -20,7 +20,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({
+    const supervisor = new RuntimeWorkerSupervisor({
       scope,
       spawn: () => child,
       closeGraceMs: 0,
@@ -45,7 +45,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const successful = new PiWorkerSupervisor({
+    const successful = new RuntimeWorkerSupervisor({
       scope: successfulScope,
       spawn: () => new FakeChild(),
       closeGraceMs: 0,
@@ -66,7 +66,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockRejectedValue(new Error('cgroup.kill denied')),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const failed = new PiWorkerSupervisor({
+    const failed = new RuntimeWorkerSupervisor({
       scope: failedScope,
       spawn: () => new FakeChild(),
       closeGraceMs: 0,
@@ -88,7 +88,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({
+    const supervisor = new RuntimeWorkerSupervisor({
       scope,
       spawn: () => {
         throw new Error('ENOENT worker entry')
@@ -108,7 +108,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockRejectedValue(new Error('scope kill failed')),
       close: vi.fn().mockRejectedValue(new Error('scope close failed')),
     }
-    const supervisor = new PiWorkerSupervisor({
+    const supervisor = new RuntimeWorkerSupervisor({
       scope,
       spawn: () => {
         throw new Error('ENOENT worker entry')
@@ -132,7 +132,7 @@ describe('PiWorkerSupervisor', () => {
       close: vi.fn().mockResolvedValue(undefined),
     }
     const spawn = vi.fn(() => child)
-    const supervisor = new PiWorkerSupervisor({ scope, spawn })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn })
 
     await expect(supervisor.spawnBootstrap()).rejects.toThrow('attach worker pid=4312 failed')
     expect(child.kill).toHaveBeenCalledWith('SIGKILL')
@@ -157,7 +157,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => child })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
 
     await expect(supervisor.spawnBootstrap()).rejects.toThrow('attach failed')
     expect(reaped).toBe(true)
@@ -177,7 +177,7 @@ describe('PiWorkerSupervisor', () => {
       close: vi.fn().mockResolvedValue(undefined),
     }
     const onStart = vi.fn().mockResolvedValue('started')
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => child })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
 
     const result = supervisor.startWhenReady(onStart)
     supervisor.reportReady(43123)
@@ -198,7 +198,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => child })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
     const starting = supervisor.startWhenReady(async () => undefined)
 
     supervisor.reportReady(43123)
@@ -216,7 +216,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => child })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
     const starting = supervisor.startWhenReady(
       async () => {
         child.emit('exit', 0, null)
@@ -237,7 +237,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn(),
       close: vi.fn(),
     }
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => new FakeChild() })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => new FakeChild() })
     expect(() => supervisor.reportReady(port)).toThrow(/invalid worker port/)
   })
 
@@ -250,7 +250,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => child })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
     const starting = supervisor.startWhenReady(async () => undefined)
     supervisor.reportReady(43123)
     await starting
@@ -277,7 +277,7 @@ describe('PiWorkerSupervisor', () => {
       close: vi.fn().mockResolvedValue(undefined),
     }
     const onUnexpectedExit = vi.fn()
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => child, onUnexpectedExit })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child, onUnexpectedExit })
     const starting = supervisor.startWhenReady(async () => undefined)
     supervisor.reportReady(43123)
     await starting
@@ -299,7 +299,7 @@ describe('PiWorkerSupervisor', () => {
       close: vi.fn().mockResolvedValue(undefined),
     }
     const onMessageCommitted = vi.fn()
-    const supervisor = new PiWorkerSupervisor({
+    const supervisor = new RuntimeWorkerSupervisor({
       scope,
       spawn: () => child,
       onMessageCommitted,
@@ -332,7 +332,7 @@ describe('PiWorkerSupervisor', () => {
     }
     const onUnexpectedExit = vi.fn().mockResolvedValue(undefined)
     const onScopeCleanup = vi.fn()
-    const supervisor = new PiWorkerSupervisor({
+    const supervisor = new RuntimeWorkerSupervisor({
       scope,
       spawn: () => child,
       onUnexpectedExit,
@@ -362,7 +362,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => child })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
     const opening = supervisor.startWhenReady(async () => undefined)
 
     child.emit('error', new Error('worker bootstrap EACCES'))
@@ -383,7 +383,7 @@ describe('PiWorkerSupervisor', () => {
       close: vi.fn().mockResolvedValue(undefined),
     }
     const onScopeCleanup = vi.fn()
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => child, onScopeCleanup })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child, onScopeCleanup })
     const starting = supervisor.startWhenReady(async () => undefined)
     supervisor.reportReady(43123)
     await starting
@@ -410,7 +410,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({
+    const supervisor = new RuntimeWorkerSupervisor({
       scope,
       spawn: () => child,
       closeGraceMs: 10,
@@ -439,7 +439,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({ scope, spawn: () => child })
+    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
 
     await expect(supervisor.spawnBootstrap()).rejects.toThrow('without a PID')
     expect(scope.attachPid).not.toHaveBeenCalled()
@@ -455,7 +455,7 @@ describe('PiWorkerSupervisor', () => {
       kill: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
     }
-    const supervisor = new PiWorkerSupervisor({
+    const supervisor = new RuntimeWorkerSupervisor({
       scope,
       spawn: () => child,
       readyTimeoutMs: 30,
@@ -465,7 +465,7 @@ describe('PiWorkerSupervisor', () => {
       'worker ready timed out for session s1',
     )
 
-    // ready 超时后 child 已 spawn+attach；调用方（pi-worker-runtime catch）负责 shutdown 清理。
+    // ready 超时后 child 已 spawn+attach；调用方（runtime-worker-factory catch）负责 shutdown 清理。
     await supervisor.shutdown(async () => undefined).catch(() => undefined)
 
     // performShutdown 先发 SIGTERM；FakeChild.kill 立即 emit exit，无需升级到 SIGKILL。

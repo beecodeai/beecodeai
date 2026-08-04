@@ -22,13 +22,14 @@ import {
 import { getTask } from '../db/tasks'
 import { broadcastSessionCreated, broadcastSessionUpdated } from '../handlers/broadcast'
 import { listTaskEvents } from '../handlers/task-event-query'
+import { isManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import {
   BUILTIN_MODEL_RUNTIME_TYPES,
   getRuntimeManager,
   isOpencodeFamily,
   type RuntimeManager,
 } from '../runtime/manager'
-import { RuntimeWorkerResumeInvalidError } from '../runtime/worker/pi-worker-runtime'
+import { RuntimeWorkerResumeInvalidError } from '../runtime/worker/runtime-worker-factory'
 import type { SessionRegistry } from '../session/registry'
 import type { FirstPromptContext } from './event-first-prompt'
 import { toSessionRowOut } from './session-status'
@@ -332,18 +333,7 @@ async function doOpen(
       db,
     })
   } catch (error) {
-    if (
-      !(error instanceof RuntimeWorkerResumeInvalidError) ||
-      (runtimeType !== 'pi' &&
-        runtimeType !== 'kimicode' &&
-        runtimeType !== 'opencode' &&
-        runtimeType !== 'mimocode' &&
-        runtimeType !== 'goose' &&
-        runtimeType !== 'qwencode' &&
-        runtimeType !== 'codebuddy' &&
-        runtimeType !== 'claude' &&
-        runtimeType !== 'codex')
-    ) {
+    if (!(error instanceof RuntimeWorkerResumeInvalidError) || !isManagedRuntimeType(runtimeType)) {
       throw error
     }
     registry.discardOpeningSession(sessionId)

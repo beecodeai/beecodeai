@@ -1,20 +1,9 @@
 import { z } from 'zod'
+import { MANAGED_RUNTIME_TYPES } from '../managed-runtime-manifest'
 
 export const WorkerStartConfigSchema = z
   .object({
-    runtimeType: z
-      .enum([
-        'pi',
-        'kimicode',
-        'opencode',
-        'mimocode',
-        'goose',
-        'qwencode',
-        'codebuddy',
-        'claude',
-        'codex',
-      ])
-      .default('pi'),
+    runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
     sessionId: z.string().min(1),
     taskId: z.string().min(1),
     agentId: z.string().min(1),

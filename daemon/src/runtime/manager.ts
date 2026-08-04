@@ -11,6 +11,11 @@
  */
 
 import type { IRuntime } from './interface'
+import {
+  MANAGED_RUNTIME_MANIFEST,
+  MANAGED_RUNTIME_TYPES,
+  type ManagedRuntimeType,
+} from './managed-runtime-manifest'
 
 // ─── Runtime 元数据（单一真相源）───────────────────────────────────────────
 //
@@ -29,30 +34,13 @@ export interface RuntimeInfo {
 }
 
 /** Runtime 静态元数据（与实例无关，registered 由 RuntimeManager 运行时计算） */
-interface RuntimeMeta {
-  name: string
-  supportsBuiltinModels: boolean
-}
-
-const RUNTIME_METADATA: Record<string, RuntimeMeta> = {
-  claude: { name: 'Claude Code', supportsBuiltinModels: false },
-  codex: { name: 'Codex', supportsBuiltinModels: false },
-  opencode: { name: 'OpenCode', supportsBuiltinModels: false },
-  codebuddy: { name: 'CodeBuddy', supportsBuiltinModels: true },
-  goose: { name: 'Goose', supportsBuiltinModels: false },
-  mimocode: { name: 'MiMo Code', supportsBuiltinModels: false },
-  qwencode: { name: 'Qwen Code', supportsBuiltinModels: false },
-  kimicode: { name: 'Kimi Code', supportsBuiltinModels: false },
-  pi: { name: 'Pi', supportsBuiltinModels: false },
-}
-
-/** 当前已实现的 runtime 类型列表（从 RUNTIME_METADATA 派生） */
-export const RUNTIME_TYPES = Object.keys(RUNTIME_METADATA) as string[]
-export type RuntimeType = (typeof RUNTIME_TYPES)[number]
+/** 当前已实现的 runtime 类型列表（从 managed Runtime manifest 派生） */
+export const RUNTIME_TYPES = MANAGED_RUNTIME_TYPES
+export type RuntimeType = ManagedRuntimeType
 
 /** 支持内置模型（无需外部 Provider）的 runtime type 集合（从 RUNTIME_METADATA 派生） */
 export const BUILTIN_MODEL_RUNTIME_TYPES: ReadonlySet<string> = new Set(
-  Object.entries(RUNTIME_METADATA)
+  Object.entries(MANAGED_RUNTIME_MANIFEST)
     .filter(([, m]) => m.supportsBuiltinModels)
     .map(([t]) => t),
 )
@@ -149,7 +137,7 @@ export class RuntimeManager {
         }),
       ),
     )
-    return Object.entries(RUNTIME_METADATA).map(([type, info]) => ({
+    return Object.entries(MANAGED_RUNTIME_MANIFEST).map(([type, info]) => ({
       type,
       ...info,
       registered: registered.has(type),

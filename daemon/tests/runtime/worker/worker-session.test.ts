@@ -3,7 +3,18 @@ import { toSDKMessage } from '../../../src/runtime/types'
 import { WorkerSession } from '../../../src/runtime/worker/worker-session'
 
 describe('WorkerSession', () => {
-  it('durably writes the user prompt before invoking Pi and returns Pi acceptance unchanged', async () => {
+  it('requires an explicit managed runtime type instead of using a hidden default', () => {
+    expect(
+      () =>
+        new WorkerSession({
+          session: {} as never,
+          writer: {} as never,
+          notifyCommitted: vi.fn(),
+        } as never),
+    ).toThrow(/runtimeType/)
+  })
+
+  it('durably writes the user prompt before invoking the Runtime and returns acceptance unchanged', async () => {
     const order: string[] = []
     const writer = {
       append: vi.fn(() => {
@@ -21,6 +32,7 @@ describe('WorkerSession', () => {
     const notifyCommitted = vi.fn().mockResolvedValue(undefined)
     const worker = new WorkerSession({
       session: session as never,
+      runtimeType: 'pi',
       writer: writer as never,
       notifyCommitted,
     })
@@ -32,10 +44,11 @@ describe('WorkerSession', () => {
     expect(notifyCommitted).toHaveBeenCalledWith(7)
   })
 
-  it('does not call Pi when persisting the user prompt fails', async () => {
+  it('does not call the Runtime when persisting the user prompt fails', async () => {
     const session = { runtimeSessionId: 'pi-1', prompt: vi.fn() }
     const worker = new WorkerSession({
       session: session as never,
+      runtimeType: 'pi',
       writer: {
         append: vi.fn(() => {
           throw new Error('disk full')
@@ -48,7 +61,7 @@ describe('WorkerSession', () => {
     expect(session.prompt).not.toHaveBeenCalled()
   })
 
-  it('consumes Pi output into raw and normalized rows and notifies the committed watermark', async () => {
+  it('consumes Runtime output into raw and normalized rows and notifies the committed watermark', async () => {
     async function* messages() {
       yield {
         raw: { type: 'message_update', delta: 1n },
@@ -67,6 +80,7 @@ describe('WorkerSession', () => {
         messages,
         close: vi.fn(),
       } as never,
+      runtimeType: 'pi',
       writer: writer as never,
       notifyCommitted,
     })
@@ -100,6 +114,7 @@ describe('WorkerSession', () => {
     }
     const worker = new WorkerSession({
       session: { runtimeSessionId: 'pi-1', messages } as never,
+      runtimeType: 'pi',
       writer: writer as never,
       notifyCommitted: vi.fn().mockResolvedValue(undefined),
     })
@@ -137,6 +152,7 @@ describe('WorkerSession', () => {
     const notifyCommitted = vi.fn().mockResolvedValue(undefined)
     const worker = new WorkerSession({
       session: session as never,
+      runtimeType: 'pi',
       writer: writer as never,
       notifyCommitted,
     })
@@ -253,7 +269,7 @@ describe('WorkerSession', () => {
     })
   })
 
-  it('writes a durable turn-ended control fact after a Pi result message', async () => {
+  it('writes a durable turn-ended control fact after a Runtime result message', async () => {
     async function* messages() {
       yield {
         raw: { type: 'turn_end' },
@@ -271,6 +287,7 @@ describe('WorkerSession', () => {
     const notifyCommitted = vi.fn().mockResolvedValue(undefined)
     const worker = new WorkerSession({
       session: { runtimeSessionId: 'pi-1', messages } as never,
+      runtimeType: 'pi',
       writer: writer as never,
       notifyCommitted,
     })
@@ -364,18 +381,19 @@ describe('WorkerSession', () => {
     const notifyCommitted = vi.fn().mockResolvedValue(undefined)
     const worker = new WorkerSession({
       session: { runtimeSessionId: 'pi-1', close: vi.fn() } as never,
+      runtimeType: 'pi',
       writer: writer as never,
       notifyCommitted,
     })
 
-    await expect(worker.fail(new Error('Pi event stream broke'))).resolves.toEqual({
+    await expect(worker.fail(new Error('Runtime event stream broke'))).resolves.toEqual({
       committedThrough: 2,
     })
 
     expect(writer.append).toHaveBeenCalledWith(
       expect.objectContaining({
         contentType: 'control_fact',
-        content: expect.stringContaining('Pi event stream broke'),
+        content: expect.stringContaining('Runtime event stream broke'),
       }),
       [expect.objectContaining({ contentType: 'session_terminated' })],
     )
@@ -389,6 +407,7 @@ describe('WorkerSession', () => {
     }
     const worker = new WorkerSession({
       session: { runtimeSessionId: 'pi-1', close: vi.fn() } as never,
+      runtimeType: 'pi',
       writer: writer as never,
       notifyCommitted: vi.fn().mockResolvedValue(undefined),
     })

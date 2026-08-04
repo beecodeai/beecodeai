@@ -34,7 +34,7 @@ vi.mock('../../src/db/sessions', () => ({
 }))
 
 vi.mock('../../src/db/database', () => ({ getDatabase: vi.fn(() => ({})) }))
-vi.mock('../../src/runtime/worker/pi-worker-runtime', () => ({
+vi.mock('../../src/runtime/worker/runtime-worker-factory', () => ({
   createRuntimeWorkerSession: mockCreateRuntimeWorkerSession,
 }))
 vi.mock('../../src/session/message-store/sqlite-store', () => ({

@@ -11,24 +11,17 @@ import type { SessionRegistry } from '../../session/registry'
 import { stripClaudeProviderEnv } from '../claude/shared'
 import { stripCodeBuddyProviderEnv } from '../codebuddy/shared'
 import { stripCodexProviderEnv } from '../codex/shared'
+import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 import { piSessionDir, resolvePiModel } from '../pi/config'
-import { RuntimeWorkerSupervisor } from './pi-worker-supervisor'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
+import { RuntimeWorkerSupervisor } from './runtime-worker-supervisor'
 import { type WorkerControlPath, WorkerHttpClient } from './worker-http-client'
-import type { WorkerStartConfig } from './worker-protocol'
+import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from './worker-protocol'
 import { WorkerRuntimeSessionHandle } from './worker-runtime-session-handle'
 
 let daemonCallbackBaseUrl: string | undefined
 
-export class RuntimeWorkerResumeInvalidError extends Error {
-  constructor(
-    readonly reason: 'not_found' | 'corrupt' | 'incompatible',
-    message: string,
-  ) {
-    super(message)
-    this.name = 'RuntimeWorkerResumeInvalidError'
-  }
-}
+export { RuntimeWorkerResumeInvalidError } from './worker-protocol'
 
 export function setRuntimeWorkerDaemonBaseUrl(baseUrl: string): void {
   daemonCallbackBaseUrl = baseUrl.replace(/\/$/, '')
@@ -46,17 +39,69 @@ export interface CreateRuntimeWorkerSessionOptions {
   modelProviderId?: string
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
-  runtimeType?:
-    | 'pi'
-    | 'kimicode'
-    | 'opencode'
-    | 'mimocode'
-    | 'goose'
-    | 'qwencode'
-    | 'codebuddy'
-    | 'claude'
-    | 'codex'
+  runtimeType: ManagedRuntimeType
 }
+
+interface RuntimeWorkerDefinition {
+  buildStartConfig(
+    options: CreateRuntimeWorkerSessionOptions,
+    messageStorePath: string,
+  ): WorkerStartConfig
+  injectRuntimeEnvAsProcessEnv: boolean
+  cleanArtifacts(sessionId: string): void
+}
+
+const noArtifactCleanup = () => undefined
+
+const RUNTIME_WORKER_DEFINITIONS = {
+  claude: {
+    buildStartConfig: createClaudeStartConfig,
+    injectRuntimeEnvAsProcessEnv: true,
+    cleanArtifacts: noArtifactCleanup,
+  },
+  codex: {
+    buildStartConfig: createCodexStartConfig,
+    injectRuntimeEnvAsProcessEnv: true,
+    cleanArtifacts: noArtifactCleanup,
+  },
+  opencode: {
+    buildStartConfig: (options, messageStorePath) =>
+      createOpenCodeFamilyStartConfig('opencode', options, messageStorePath),
+    injectRuntimeEnvAsProcessEnv: false,
+    cleanArtifacts: cleanOpenCodeArtifacts,
+  },
+  codebuddy: {
+    buildStartConfig: createCodeBuddyStartConfig,
+    injectRuntimeEnvAsProcessEnv: true,
+    cleanArtifacts: noArtifactCleanup,
+  },
+  goose: {
+    buildStartConfig: createGooseStartConfig,
+    injectRuntimeEnvAsProcessEnv: false,
+    cleanArtifacts: noArtifactCleanup,
+  },
+  mimocode: {
+    buildStartConfig: (options, messageStorePath) =>
+      createOpenCodeFamilyStartConfig('mimocode', options, messageStorePath),
+    injectRuntimeEnvAsProcessEnv: false,
+    cleanArtifacts: noArtifactCleanup,
+  },
+  qwencode: {
+    buildStartConfig: createQwenStartConfig,
+    injectRuntimeEnvAsProcessEnv: false,
+    cleanArtifacts: noArtifactCleanup,
+  },
+  kimicode: {
+    buildStartConfig: createKimiStartConfig,
+    injectRuntimeEnvAsProcessEnv: false,
+    cleanArtifacts: noArtifactCleanup,
+  },
+  pi: {
+    buildStartConfig: createPiStartConfig,
+    injectRuntimeEnvAsProcessEnv: false,
+    cleanArtifacts: noArtifactCleanup,
+  },
+} satisfies Record<ManagedRuntimeType, RuntimeWorkerDefinition>
 
 export async function createRuntimeWorkerSession(
   options: CreateRuntimeWorkerSessionOptions,
@@ -66,30 +111,16 @@ export async function createRuntimeWorkerSession(
   activate(): Promise<void>
   abort(): Promise<void>
 }> {
+  const requestedRuntimeType: string | undefined = options.runtimeType
+  if (!requestedRuntimeType) throw new Error('runtimeType is required for a managed Runtime Worker')
+  assertManagedRuntimeType(requestedRuntimeType)
   if (!daemonCallbackBaseUrl)
     throw new Error('runtime Worker daemon callback URL is not initialized')
-  const runtimeType = options.runtimeType ?? 'pi'
+  const runtimeType = requestedRuntimeType
+  const definition = RUNTIME_WORKER_DEFINITIONS[runtimeType]
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
-  const startConfig: WorkerStartConfig =
-    runtimeType === 'pi'
-      ? createPiStartConfig(options, messageStorePath)
-      : runtimeType === 'kimicode'
-        ? createKimiStartConfig(options, messageStorePath)
-        : runtimeType === 'goose'
-          ? createGooseStartConfig(options, messageStorePath)
-          : runtimeType === 'qwencode'
-            ? createQwenStartConfig(options, messageStorePath)
-            : runtimeType === 'codebuddy'
-              ? createCodeBuddyStartConfig(options, messageStorePath)
-              : runtimeType === 'claude'
-                ? createClaudeStartConfig(options, messageStorePath)
-                : runtimeType === 'codex'
-                  ? createCodexStartConfig(options, messageStorePath)
-                  : createOpenCodeFamilyStartConfig(options, messageStorePath)
-  const workerEnv =
-    runtimeType === 'codebuddy' || runtimeType === 'claude' || runtimeType === 'codex'
-      ? startConfig.runtimeEnv
-      : undefined
+  const startConfig = definition.buildStartConfig(options, messageStorePath)
+  const workerEnv = definition.injectRuntimeEnvAsProcessEnv ? startConfig.runtimeEnv : undefined
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     onScopeCleanup: (sessionId) => {
@@ -100,7 +131,7 @@ export async function createRuntimeWorkerSession(
       cleanStaleLease(messageStorePath, sessionId)
       // Worker 被 SIGKILL 时无法自行删除 session 私有临时文件。Daemon 不创建/读取
       // OpenCode config，但作为受管进程 supervisor 必须回收这个确定性的 scratch path。
-      cleanRuntimeWorkerArtifacts(runtimeType, sessionId)
+      definition.cleanArtifacts(sessionId)
     },
     onUnexpectedExit: (error) => {
       options.registry.failWorkerSession(options.sessionId, error)
@@ -341,11 +372,12 @@ function createCodexStartConfig(
 }
 
 function createOpenCodeFamilyStartConfig(
+  runtimeType: 'opencode' | 'mimocode',
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
 ): WorkerStartConfig {
   return {
-    runtimeType: options.runtimeType === 'mimocode' ? 'mimocode' : 'opencode',
+    runtimeType,
     sessionId: options.sessionId,
     taskId: options.taskId,
     agentId: options.agentId,
@@ -374,10 +406,8 @@ export function cleanStaleLease(messageStorePath: string, sessionId: string): vo
   }
 }
 
-/** 回收 Worker 无法自行清理的 session 私有 scratch artifacts。 */
-function cleanRuntimeWorkerArtifacts(runtimeType: string, sessionId: string): void {
-  if (runtimeType === 'goose') return
-  if (runtimeType !== 'opencode') return
+/** 回收 OpenCode Worker 无法自行清理的 session 私有 scratch artifacts。 */
+function cleanOpenCodeArtifacts(sessionId: string): void {
   rmSync(join(getBeecodeaiDir(), 'opencode-v2-configs', sessionId), {
     recursive: true,
     force: true,

@@ -1,17 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
-const { mockPi, mockKimi, mockOpenCode, mockMimo, mockQwen, mockCodeBuddy, mockClaude, mockCodex } =
-  vi.hoisted(() => ({
-    mockPi: vi.fn(),
-    mockKimi: vi.fn(),
-    mockOpenCode: vi.fn(),
-    mockMimo: vi.fn(),
-    mockQwen: vi.fn(),
-    mockCodeBuddy: vi.fn(),
-    mockClaude: vi.fn(),
-    mockCodex: vi.fn(),
-  }))
+const {
+  mockPi,
+  mockKimi,
+  mockOpenCode,
+  mockMimo,
+  mockGoose,
+  mockQwen,
+  mockCodeBuddy,
+  mockClaude,
+  mockCodex,
+} = vi.hoisted(() => ({
+  mockPi: vi.fn(),
+  mockKimi: vi.fn(),
+  mockOpenCode: vi.fn(),
+  mockMimo: vi.fn(),
+  mockGoose: vi.fn(),
+  mockQwen: vi.fn(),
+  mockCodeBuddy: vi.fn(),
+  mockClaude: vi.fn(),
+  mockCodex: vi.fn(),
+}))
 
 vi.mock('../../../src/runtime/pi/worker-adapter.js', () => ({
   createPiWorkerSession: (...args: unknown[]) => mockPi(...args),
@@ -24,6 +34,9 @@ vi.mock('../../../src/runtime/opencode/worker-adapter.js', () => ({
 }))
 vi.mock('../../../src/runtime/mimo/worker-adapter.js', () => ({
   createMimoWorkerSession: (...args: unknown[]) => mockMimo(...args),
+}))
+vi.mock('../../../src/runtime/goose/worker-adapter.js', () => ({
+  createGooseWorkerSession: (...args: unknown[]) => mockGoose(...args),
 }))
 vi.mock('../../../src/runtime/qwencode/worker-adapter.js', () => ({
   createQwenWorkerSession: (...args: unknown[]) => mockQwen(...args),
@@ -137,5 +150,33 @@ describe('loadWorkerSession', () => {
     expect(mockCodeBuddy).not.toHaveBeenCalled()
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
+  })
+
+  it('routes Goose exclusively to its Worker adapter', async () => {
+    const gooseConfig = { ...config, runtimeType: 'goose' } as WorkerStartConfig
+    const session = { runtimeSessionId: 'goose-session-id' }
+    mockGoose.mockResolvedValue(session)
+
+    await expect(loadWorkerSession(gooseConfig)).resolves.toBe(session)
+    expect(mockGoose).toHaveBeenCalledWith(gooseConfig)
+    expect(mockOpenCode).not.toHaveBeenCalled()
+  })
+
+  it('fails closed for an unknown runtime without invoking any adapter', async () => {
+    const unknownConfig = {
+      ...config,
+      runtimeType: 'future-runtime',
+    } as unknown as WorkerStartConfig
+
+    await expect(loadWorkerSession(unknownConfig)).rejects.toThrow(/future-runtime/)
+    expect(mockPi).not.toHaveBeenCalled()
+    expect(mockKimi).not.toHaveBeenCalled()
+    expect(mockOpenCode).not.toHaveBeenCalled()
+    expect(mockMimo).not.toHaveBeenCalled()
+    expect(mockGoose).not.toHaveBeenCalled()
+    expect(mockQwen).not.toHaveBeenCalled()
+    expect(mockCodeBuddy).not.toHaveBeenCalled()
+    expect(mockClaude).not.toHaveBeenCalled()
+    expect(mockCodex).not.toHaveBeenCalled()
   })
 })

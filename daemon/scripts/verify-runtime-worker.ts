@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertManagedRuntimeType } from '../src/runtime/managed-runtime-manifest'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DAEMON_ROOT = join(__dirname, '..')
@@ -28,18 +29,7 @@ const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
-assert(
-  runtimeType === 'pi' ||
-    runtimeType === 'kimicode' ||
-    runtimeType === 'opencode' ||
-    runtimeType === 'mimocode' ||
-    runtimeType === 'goose' ||
-    runtimeType === 'qwencode' ||
-    runtimeType === 'codebuddy' ||
-    runtimeType === 'claude' ||
-    runtimeType === 'codex',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, claude, or codex',
-)
+assertManagedRuntimeType(runtimeType)
 if (runtimeType === 'codex') {
   if (process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY && !process.env.OPENAI_API_KEY) {
     process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
@@ -96,9 +86,12 @@ assert(
   'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required unless the runtime supports builtin login',
 )
 
-const tempRoot = mkdtempSync(join(tmpdir(), 'pi-worker-runtime-'))
+const tempRoot = mkdtempSync(join(tmpdir(), 'runtime-worker-'))
 process.env.BEECODEAI_DIR = tempRoot
-const sessionId = runtimeType === 'claude' ? randomUUID() : `verify-${randomUUID()}`
+const sessionId =
+  runtimeType === 'qwencode' || runtimeType === 'claude'
+    ? randomUUID()
+    : `verify-${randomUUID()}`
 const taskId = `verify-task-${process.pid}`
 const workdir = join(tempRoot, 'workdir')
 mkdirSync(workdir, { recursive: true })
@@ -125,7 +118,7 @@ const [
   { safeSessionId },
 ] = await Promise.all([
   import('../src/resources/resource-guard'),
-  import('../src/runtime/worker/pi-worker-runtime'),
+  import('../src/runtime/worker/runtime-worker-factory'),
   import('../src/runtime/worker/runtime-worker-registry'),
   import('../src/session/message-store/sqlite-store'),
   import('../src/session/registry'),

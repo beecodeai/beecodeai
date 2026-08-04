@@ -55,7 +55,7 @@ const [
   { getPiCliPath, piSessionDir, resolvePiModel },
 ] = await Promise.all([
   import('../src/resources/resource-guard'),
-  import('../src/runtime/worker/pi-worker-runtime'),
+  import('../src/runtime/worker/runtime-worker-factory'),
   import('../src/runtime/worker/runtime-worker-registry'),
   import('../src/session/message-store/sqlite-store'),
   import('../src/session/registry'),
@@ -138,6 +138,7 @@ try {
     providerEnv,
     runtimeSessionId: sessionId,
     onScopeCleanup: (id) => guard.unregisterScope(id),
+    runtimeType: 'pi',
   })
   messageStorePath = worker.messageStorePath
   assert.equal(

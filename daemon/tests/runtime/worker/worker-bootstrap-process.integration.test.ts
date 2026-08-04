@@ -14,8 +14,8 @@ afterEach(async () => {
   await once(child, 'exit')
 })
 
-describe('managed Pi Worker bootstrap process', () => {
-  it('binds its own loopback port without spawning Pi before /start and is reaped on SIGKILL', async () => {
+describe('managed Runtime Worker bootstrap process', () => {
+  it('binds its own loopback port without loading a Runtime before /start and is reaped on SIGKILL', async () => {
     let resolveReady!: (port: number) => void
     const ready = new Promise<number>((resolve) => {
       resolveReady = resolve

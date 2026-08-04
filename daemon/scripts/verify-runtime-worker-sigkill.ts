@@ -37,6 +37,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertManagedRuntimeType } from '../src/runtime/managed-runtime-manifest'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DAEMON_ROOT = join(__dirname, '..')
@@ -47,18 +48,7 @@ const cgroupRoot = process.env.RUNTIME_WORKER_VERIFY_CGROUP_ROOT
 assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi'
-assert(
-  runtimeType === 'pi' ||
-    runtimeType === 'kimicode' ||
-    runtimeType === 'opencode' ||
-    runtimeType === 'mimocode' ||
-    runtimeType === 'goose' ||
-    runtimeType === 'qwencode' ||
-    runtimeType === 'codebuddy' ||
-    runtimeType === 'claude' ||
-    runtimeType === 'codex',
-  'RUNTIME_WORKER_VERIFY_RUNTIME must be pi, kimicode, opencode, mimocode, goose, qwencode, codebuddy, claude, or codex',
-)
+assertManagedRuntimeType(runtimeType)
 
 // 从 .env.acceptance 加载（如果还没加载）
 const envAcceptancePath = join(DAEMON_ROOT, '.env.acceptance')
@@ -169,7 +159,7 @@ assert(
 
 // ─── 共享 setup ──────────────────────────────────────────────────────────
 
-const tempRoot = mkdtempSync(join(tmpdir(), 'pi-worker-sigkill-'))
+const tempRoot = mkdtempSync(join(tmpdir(), 'runtime-worker-sigkill-'))
 process.env.BEECODEAI_DIR = tempRoot
 
 const [
@@ -181,7 +171,7 @@ const [
   { safeSessionId },
 ] = await Promise.all([
   import('../src/resources/resource-guard'),
-  import('../src/runtime/worker/pi-worker-runtime'),
+  import('../src/runtime/worker/runtime-worker-factory'),
   import('../src/runtime/worker/runtime-worker-registry'),
   import('../src/session/message-store/sqlite-store'),
   import('../src/session/registry'),
@@ -549,7 +539,7 @@ async function scenarioRunningSigkill(): Promise<void> {
     const port = workerPorts.get(sessionId)
     assert(port, 'worker port not reported')
 
-    // prompt 让 Pi 输出并 commit
+    // Prompt the managed Runtime so the Worker emits and commits output.
     const promptResult = await worker.handle.prompt({
       text: 'Reply with the single word OK and nothing else.',
     })
@@ -660,8 +650,8 @@ async function scenarioClosingSigkill(): Promise<void> {
     const port = workerPorts.get(sessionId)
     assert(port, 'worker port not reported')
 
-    // 发一个长 prompt — Pi 会持续生成输出数秒，确保 /close 时 Pi 还在 mid-turn
-    // （否则短 prompt 时 Pi 秒回，/close 毫秒级完成，来不及注入 SIGKILL）
+    // Send a long prompt so the Runtime stays mid-turn while /close is in flight.
+    // A short prompt may finish before SIGKILL can be injected.
     const promptResult = await worker.handle.prompt({
       text: 'Write a detailed essay about the history of computing. At least 300 words. Take your time and be thorough.',
     })
@@ -672,7 +662,7 @@ async function scenarioClosingSigkill(): Promise<void> {
     await waitForCommitted(messageStorePath, 60_000)
     console.log(`  ${runtimeType} committed first message, still generating output...`)
 
-    // 等 Pi 输出累积（确认 mid-turn — committedThrough 在增长）
+    // Wait for committed output to confirm the Runtime is mid-turn.
     await sleep(1_000)
     const beforeReader = new SessionMessageReader(sessionId, messageStorePath)
     const maxSeqBefore = beforeReader.maxSeq()
