@@ -54,6 +54,7 @@ export interface ProjectionEffects {
   onRawActivity(row: SessionMessage): void
   onTurnEnded(fact: TurnEndedFact): void
   onTerminal(fact: SessionTerminalFact): void
+  onControlFact?(fact: TurnEndedFact | SessionTerminalFact, seq: number): void
 }
 
 export interface MessageProjectorOptions {
@@ -132,6 +133,7 @@ export class MessageProjector {
       } else {
         this.effects.onTerminal(fact)
       }
+      this.effects.onControlFact?.(fact, row.seq)
       return
     }
 

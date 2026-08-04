@@ -22,6 +22,7 @@ import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
   OpenSessionArgs,
   OpenWorkerSessionArgs,
+  ProjectedSessionLifecycleEvent,
   SessionCloseCause,
   SessionCloseInfo,
   SessionEntry,
@@ -29,7 +30,12 @@ import type {
   SessionRegistryOptions,
 } from './types'
 
-export type { SessionEntry, SessionEntryStatus, SessionRegistryOptions } from './types'
+export type {
+  ProjectedSessionLifecycleEvent,
+  SessionEntry,
+  SessionEntryStatus,
+  SessionRegistryOptions,
+} from './types'
 
 export class SessionRegistry {
   private readonly entries = new Map<string, SessionEntry>()
@@ -47,6 +53,9 @@ export class SessionRegistry {
   ) => void
   private readonly onSessionClosed?: (sessionId: string, info: SessionCloseInfo) => void
   private readonly onStatusChange?: (sessionId: string, newStatus: SessionEntryStatus) => void
+  private readonly projectedLifecycleListeners = new Set<
+    (event: ProjectedSessionLifecycleEvent) => void
+  >()
 
   constructor(opts: SessionRegistryOptions = {}) {
     this.buffers = new SessionStreamBufferManager()
@@ -64,6 +73,13 @@ export class SessionRegistry {
 
   get(sessionId: string): SessionEntry | undefined {
     return this.entries.get(sessionId)
+  }
+
+  subscribeProjectedLifecycle(
+    listener: (event: ProjectedSessionLifecycleEvent) => void,
+  ): () => void {
+    this.projectedLifecycleListeners.add(listener)
+    return () => this.projectedLifecycleListeners.delete(listener)
   }
 
   /** 列出所有 status === 'turn-running' 的 entry（供 StallDetector 遍历） */
@@ -738,6 +754,15 @@ export class SessionRegistry {
       onTurnError: this.onTurnError,
       onStatusChange: this.onStatusChange,
       scheduleIdleTimer: (sessionId: string) => this.scheduleIdleCheck(sessionId),
+      onProjectedLifecycle: (event: ProjectedSessionLifecycleEvent) => {
+        for (const listener of this.projectedLifecycleListeners) {
+          try {
+            listener(event)
+          } catch (error) {
+            console.error('[session-registry] projected lifecycle listener failed:', error)
+          }
+        }
+      },
     }
   }
 

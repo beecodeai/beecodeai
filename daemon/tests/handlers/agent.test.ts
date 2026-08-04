@@ -84,7 +84,10 @@ import {
   handleAgentUpdate,
 } from '../../src/handlers/agent'
 import { handleCommentCreate } from '../../src/handlers/comment'
-import { registerTaskEventListener } from '../../src/handlers/ws-stream'
+import {
+  registerTaskEventListener,
+  unregisterTaskEventListener,
+} from '../../src/handlers/ws-stream'
 import type { HandlerCtx } from '../../src/rpc'
 import { runMessageDeliveryScript } from '../../src/services/message-delivery'
 import { sessionFailedEmitter } from '../../src/services/session-failure'
@@ -95,9 +98,29 @@ function makeCtx(overrides: Partial<HandlerCtx> = {}): HandlerCtx {
     registry: {
       get: vi.fn(),
       close: vi.fn(),
+      subscribeProjectedLifecycle: vi.fn(() => () => {}),
     } as unknown as SessionRegistry,
     requestId: 'test-request-id',
     ...overrides,
+  }
+}
+
+function makeProjectionCtx() {
+  const listeners = new Set<(event: unknown) => void>()
+  const registry = {
+    get: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined),
+    subscribeProjectedLifecycle: vi.fn((listener: (event: unknown) => void) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    }),
+  } as unknown as SessionRegistry
+  return {
+    ctx: makeCtx({ registry }),
+    registry,
+    emit(event: unknown) {
+      for (const listener of listeners) listener(event)
+    },
   }
 }
 
@@ -492,8 +515,110 @@ describe('handleAgentSelfTest', () => {
   })
 
   describe('success path', () => {
+    it('does not succeed when the target comment arrives before clean turn completion', async () => {
+      let taskListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
+      vi.mocked(listSessions).mockReturnValue([makeSession()])
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        taskListener = listener as (event: unknown) => void
+      })
+
+      const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+      await vi.waitFor(() => expect(taskListener).toBeDefined())
+      taskListener?.({
+        id: 2,
+        type: 'comment',
+        author_type: 'agent',
+        author_id: 'a1',
+        task_id: 't1',
+        content: '收到',
+        created_at: Date.now(),
+      })
+
+      let settled = false
+      void resultPromise.then(() => {
+        settled = true
+      })
+      await Promise.resolve()
+      expect(settled).toBe(false)
+
+      projection.emit({
+        type: 'result',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 4,
+        data: { type: 'result', subtype: 'success', is_error: false, result: 'done' },
+      })
+      projection.emit({
+        type: 'turn-ended',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 5,
+        fact: { type: 'turn-ended', outcome: 'completed' },
+      })
+
+      await expect(resultPromise).resolves.toMatchObject({
+        ok: true,
+        agent_comment: '收到',
+        comment_received: true,
+        clean_completion: true,
+        turn_terminal_seq: 5,
+      })
+    })
+
+    it('joins a clean terminal that arrives before the target comment', async () => {
+      let taskListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
+      vi.mocked(listSessions).mockReturnValue([makeSession()])
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        taskListener = listener as (event: unknown) => void
+      })
+
+      const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+      await vi.waitFor(() =>
+        expect(
+          (
+            projection.registry as unknown as {
+              subscribeProjectedLifecycle: ReturnType<typeof vi.fn>
+            }
+          ).subscribeProjectedLifecycle,
+        ).toHaveBeenCalledOnce(),
+      )
+      projection.emit({
+        type: 'result',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 4,
+        data: { type: 'result', subtype: 'success', is_error: false, result: 'done' },
+      })
+      projection.emit({
+        type: 'turn-ended',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 5,
+        fact: { type: 'turn-ended', outcome: 'completed' },
+      })
+      await Promise.resolve()
+      taskListener?.({
+        id: 2,
+        type: 'comment',
+        author_type: 'agent',
+        author_id: 'a1',
+        task_id: 't1',
+        content: '收到',
+        created_at: Date.now(),
+      })
+
+      await expect(resultPromise).resolves.toMatchObject({ ok: true, clean_completion: true })
+    })
+
     it('waits for the target agent session before looking it up', async () => {
       let capturedListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
       let releaseSessionReady!: () => void
       ensureAgentSessionReady.mockReturnValueOnce(
         new Promise<void>((resolve) => {
@@ -504,7 +629,7 @@ describe('handleAgentSelfTest', () => {
         capturedListener = listener as (event: unknown) => void
       })
 
-      const resultPromise = handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
       await vi.waitFor(() => expect(ensureAgentSessionReady).toHaveBeenCalledWith('t1', 'a1'))
       expect(listSessions).not.toHaveBeenCalled()
 
@@ -519,6 +644,22 @@ describe('handleAgentSelfTest', () => {
           content: '收到',
           created_at: Date.now(),
         })
+        projection.emit({
+          type: 'result',
+          sessionId: 's1',
+          taskId: 't1',
+          agentId: 'a1',
+          seq: 4,
+          data: { type: 'result', subtype: 'success', is_error: false },
+        })
+        projection.emit({
+          type: 'turn-ended',
+          sessionId: 's1',
+          taskId: 't1',
+          agentId: 'a1',
+          seq: 5,
+          fact: { type: 'turn-ended', outcome: 'completed' },
+        })
       }, 0)
 
       await expect(resultPromise).resolves.toMatchObject({ ok: true, agent_comment: '收到' })
@@ -531,6 +672,7 @@ describe('handleAgentSelfTest', () => {
     it('agent comment → ok=true', async () => {
       // 捕获 task listener
       let capturedListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
       vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
         capturedListener = listener as (event: unknown) => void
       })
@@ -548,6 +690,22 @@ describe('handleAgentSelfTest', () => {
             content: '收到',
             created_at: Date.now(),
           })
+          projection.emit({
+            type: 'result',
+            sessionId: 's1',
+            taskId: 't1',
+            agentId: 'a1',
+            seq: 4,
+            data: { type: 'result', subtype: 'success', is_error: false },
+          })
+          projection.emit({
+            type: 'turn-ended',
+            sessionId: 's1',
+            taskId: 't1',
+            agentId: 'a1',
+            seq: 5,
+            fact: { type: 'turn-ended', outcome: 'completed' },
+          })
         }, 0)
         return {
           id: 1,
@@ -560,7 +718,7 @@ describe('handleAgentSelfTest', () => {
         }
       })
 
-      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      const result = await handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
       expect(result).toMatchObject({ ok: true, agent_comment: '收到' })
       expect(result.duration_ms).toBeGreaterThanOrEqual(0)
       expect(result.task_id).toBe('t1')
@@ -568,11 +726,13 @@ describe('handleAgentSelfTest', () => {
 
     it('waits for registry close so the terminal message is durable before returning', async () => {
       let capturedListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
       let releaseClose!: () => void
       const closeCompleted = new Promise<void>((resolve) => {
         releaseClose = resolve
       })
       const close = vi.fn(() => closeCompleted)
+      ;(projection.registry as unknown as { close: ReturnType<typeof vi.fn> }).close = close
       vi.mocked(listSessions).mockReturnValue([makeSession()])
       vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
         capturedListener = listener as (event: unknown) => void
@@ -588,6 +748,22 @@ describe('handleAgentSelfTest', () => {
             content: '收到',
             created_at: Date.now(),
           })
+          projection.emit({
+            type: 'result',
+            sessionId: 's1',
+            taskId: 't1',
+            agentId: 'a1',
+            seq: 4,
+            data: { type: 'result', subtype: 'success', is_error: false },
+          })
+          projection.emit({
+            type: 'turn-ended',
+            sessionId: 's1',
+            taskId: 't1',
+            agentId: 'a1',
+            seq: 5,
+            fact: { type: 'turn-ended', outcome: 'completed' },
+          })
         }, 0)
         return {
           id: 1,
@@ -600,10 +776,7 @@ describe('handleAgentSelfTest', () => {
         }
       })
 
-      const resultPromise = handleAgentSelfTest(
-        makeCtx({ registry: { get: vi.fn(), close } as unknown as SessionRegistry }),
-        { agent_id: 'a1' },
-      )
+      const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
       await vi.waitFor(() => expect(close).toHaveBeenCalledWith('s1'))
       let settled = false
       void resultPromise.then(() => {
@@ -648,6 +821,7 @@ describe('handleAgentSelfTest', () => {
 
     it('emitter for different taskId → ignored (agent comment wins)', async () => {
       let capturedListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
       vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
         capturedListener = listener as (event: unknown) => void
       })
@@ -672,6 +846,22 @@ describe('handleAgentSelfTest', () => {
             content: '收到',
             created_at: Date.now(),
           })
+          projection.emit({
+            type: 'result',
+            sessionId: 's1',
+            taskId: 't1',
+            agentId: 'a1',
+            seq: 4,
+            data: { type: 'result', subtype: 'success', is_error: false },
+          })
+          projection.emit({
+            type: 'turn-ended',
+            sessionId: 's1',
+            taskId: 't1',
+            agentId: 'a1',
+            seq: 5,
+            fact: { type: 'turn-ended', outcome: 'completed' },
+          })
         }, 0)
         return {
           id: 1,
@@ -684,12 +874,13 @@ describe('handleAgentSelfTest', () => {
         }
       })
 
-      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      const result = await handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
       expect(result).toMatchObject({ ok: true, agent_comment: '收到' })
     })
 
     it('non-fatal system comment (⚠️ warning) → ignored, agent reply wins', async () => {
       let capturedListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
       vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
         capturedListener = listener as (event: unknown) => void
       })
@@ -705,6 +896,22 @@ describe('handleAgentSelfTest', () => {
             task_id: 't1',
             content: '⚠️ Agent 准备过程中遇到问题：子目录不存在，已回退。Agent 已启动。',
             created_at: Date.now(),
+          })
+          projection.emit({
+            type: 'result',
+            sessionId: 's1',
+            taskId: 't1',
+            agentId: 'a1',
+            seq: 4,
+            data: { type: 'result', subtype: 'success', is_error: false },
+          })
+          projection.emit({
+            type: 'turn-ended',
+            sessionId: 's1',
+            taskId: 't1',
+            agentId: 'a1',
+            seq: 5,
+            fact: { type: 'turn-ended', outcome: 'completed' },
           })
         }, 0)
         // agent 正常回复
@@ -730,111 +937,370 @@ describe('handleAgentSelfTest', () => {
         }
       })
 
-      const result = await handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      const result = await handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
       expect(result).toMatchObject({ ok: true, agent_comment: '收到' })
     })
   })
 
-  describe('buffer error path', () => {
-    it('buffer terminal dead → ok=false', async () => {
-      // 模拟有 session + entry + buffer
-      const bufferListeners: Array<(event: unknown) => void> = []
-      const mockBuffer = {
-        addListener: vi.fn((fn) => bufferListeners.push(fn as (event: unknown) => void)),
-        removeListener: vi.fn(),
-      }
-
+  describe('projected turn completion failures', () => {
+    it('fails with the Runtime error details even after the target comment arrived', async () => {
+      let taskListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
       vi.mocked(listSessions).mockReturnValue([makeSession()])
-
-      const ctx = makeCtx({
-        registry: {
-          get: vi.fn().mockReturnValue({ buffer: mockBuffer }),
-          close: vi.fn().mockResolvedValue(undefined),
-        } as unknown as SessionRegistry,
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        taskListener = listener as (event: unknown) => void
       })
 
-      vi.mocked(registerTaskEventListener).mockImplementation(() => {})
-
-      vi.mocked(handleCommentCreate).mockImplementation(async () => {
-        // 异步触发 buffer terminal dead
-        setTimeout(() => {
-          for (const fn of bufferListeners) {
-            fn({
-              seq: 1,
-              sessionId: 's1',
-              timestamp: Date.now(),
-              event: {
-                kind: 'terminal',
-                reason: 'dead',
-                sessionId: 's1',
-                error: { code: 'SDK_CRASH', message: 'Process exited with code 1' },
-              },
-            })
-          }
-        }, 0)
-        return {
-          id: 1,
-          repo_id: '__system_test__',
-          task_id: 't1',
-          author_id: null,
-          author_type: 'human',
-          content: 'test',
-          created_at: 0,
-        }
+      const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+      await vi.waitFor(() => expect(taskListener).toBeDefined())
+      taskListener?.({
+        type: 'comment',
+        author_type: 'agent',
+        author_id: 'a1',
+        task_id: 't1',
+        content: '收到',
+      })
+      projection.emit({
+        type: 'result',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 4,
+        data: {
+          type: 'result',
+          subtype: 'error_during_execution',
+          is_error: true,
+          errors: ['API rate limit exceeded'],
+        },
       })
 
-      const result = await handleAgentSelfTest(ctx, { agent_id: 'a1' })
-      expect(result).toMatchObject({ ok: false })
-      expect(result.error).toContain('Process exited')
-      expect(mockBuffer.addListener).toHaveBeenCalled()
+      await expect(resultPromise).resolves.toMatchObject({
+        ok: false,
+        failure_reason: 'turn_error',
+        error: 'API rate limit exceeded',
+        comment_received: true,
+        clean_completion: false,
+        turn_result: 'error',
+      })
     })
 
-    it('buffer result is_error → ok=false', async () => {
-      const bufferListeners: Array<(event: unknown) => void> = []
-      const mockBuffer = {
-        addListener: vi.fn((fn) => bufferListeners.push(fn as (event: unknown) => void)),
-        removeListener: vi.fn(),
-      }
-
+    it('fails when the Session dies after the target comment', async () => {
+      let taskListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
       vi.mocked(listSessions).mockReturnValue([makeSession()])
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        taskListener = listener as (event: unknown) => void
+      })
 
+      const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+      await vi.waitFor(() => expect(taskListener).toBeDefined())
+      taskListener?.({
+        type: 'comment',
+        author_type: 'agent',
+        author_id: 'a1',
+        task_id: 't1',
+        content: '收到',
+      })
+      projection.emit({
+        type: 'session-terminal',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 4,
+        fact: {
+          type: 'session-terminal',
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_EXITED',
+          message: 'worker exited code=9',
+        },
+      })
+
+      await expect(resultPromise).resolves.toMatchObject({
+        ok: false,
+        failure_reason: 'session_dead',
+        error: 'worker exited code=9',
+      })
+    })
+
+    it.each([
+      'aborted_streaming',
+      'aborted_tools',
+    ])('rejects %s even if turn-ended says completed', async (terminalReason) => {
+      let taskListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
+      vi.mocked(listSessions).mockReturnValue([makeSession()])
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        taskListener = listener as (event: unknown) => void
+      })
+
+      const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+      await vi.waitFor(() => expect(taskListener).toBeDefined())
+      taskListener?.({
+        type: 'comment',
+        author_type: 'agent',
+        author_id: 'a1',
+        task_id: 't1',
+        content: '收到',
+      })
+      projection.emit({
+        type: 'result',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 4,
+        data: {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          terminal_reason: terminalReason,
+        },
+      })
+      projection.emit({
+        type: 'turn-ended',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 5,
+        fact: { type: 'turn-ended', outcome: 'completed' },
+      })
+
+      await expect(resultPromise).resolves.toMatchObject({
+        ok: false,
+        failure_reason: 'turn_aborted',
+        turn_result: 'aborted',
+        clean_completion: false,
+      })
+    })
+
+    it('fails when the committed turn terminal reports turn-error', async () => {
+      let taskListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
+      vi.mocked(listSessions).mockReturnValue([makeSession()])
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        taskListener = listener as (event: unknown) => void
+      })
+
+      const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+      await vi.waitFor(() => expect(taskListener).toBeDefined())
+      taskListener?.({
+        type: 'comment',
+        author_type: 'agent',
+        author_id: 'a1',
+        task_id: 't1',
+        content: '收到',
+      })
+      projection.emit({
+        type: 'turn-ended',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 5,
+        fact: { type: 'turn-ended', outcome: 'turn-error', errorMessage: 'tool failed' },
+      })
+
+      await expect(resultPromise).resolves.toMatchObject({
+        ok: false,
+        failure_reason: 'turn_error',
+        error: 'tool failed',
+        comment_received: true,
+        clean_completion: false,
+      })
+    })
+  })
+
+  describe('completion timeout evidence', () => {
+    it('times out with a comment but no clean terminal', async () => {
+      vi.useFakeTimers()
+      try {
+        let taskListener: ((event: unknown) => void) | undefined
+        const projection = makeProjectionCtx()
+        vi.mocked(listSessions).mockReturnValue([makeSession()])
+        vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+          taskListener = listener as (event: unknown) => void
+        })
+
+        const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+        await vi.advanceTimersByTimeAsync(0)
+        taskListener?.({
+          type: 'comment',
+          author_type: 'agent',
+          author_id: 'a1',
+          task_id: 't1',
+          content: '收到',
+        })
+        await vi.advanceTimersByTimeAsync(45_000)
+
+        await expect(resultPromise).resolves.toMatchObject({
+          ok: false,
+          failure_reason: 'timeout_missing_clean_completion',
+          comment_received: true,
+          clean_completion: false,
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('times out with a clean terminal but no target comment', async () => {
+      vi.useFakeTimers()
+      try {
+        const projection = makeProjectionCtx()
+        vi.mocked(listSessions).mockReturnValue([makeSession()])
+        const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+        await vi.advanceTimersByTimeAsync(0)
+        projection.emit({
+          type: 'result',
+          sessionId: 's1',
+          taskId: 't1',
+          agentId: 'a1',
+          seq: 4,
+          data: { type: 'result', subtype: 'success', is_error: false },
+        })
+        projection.emit({
+          type: 'turn-ended',
+          sessionId: 's1',
+          taskId: 't1',
+          agentId: 'a1',
+          seq: 5,
+          fact: { type: 'turn-ended', outcome: 'completed' },
+        })
+        await vi.advanceTimersByTimeAsync(45_000)
+
+        await expect(resultPromise).resolves.toMatchObject({
+          ok: false,
+          failure_reason: 'timeout_missing_comment',
+          comment_received: false,
+          clean_completion: true,
+          turn_terminal_seq: 5,
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  describe('listener and cleanup robustness', () => {
+    it('returns a structured failure when projection listener registration throws', async () => {
       const ctx = makeCtx({
         registry: {
-          get: vi.fn().mockReturnValue({ buffer: mockBuffer }),
-          close: vi.fn().mockResolvedValue(undefined),
+          get: vi.fn(),
+          close: vi.fn(),
+          subscribeProjectedLifecycle: vi.fn(() => {
+            throw new Error('listener unavailable')
+          }),
         } as unknown as SessionRegistry,
       })
 
-      vi.mocked(registerTaskEventListener).mockImplementation(() => {})
+      const result = await handleAgentSelfTest(ctx, { agent_id: 'a1' })
 
-      vi.mocked(handleCommentCreate).mockImplementation(async () => {
-        setTimeout(() => {
-          for (const fn of bufferListeners) {
-            fn({
-              seq: 1,
-              sessionId: 's1',
-              timestamp: Date.now(),
-              event: {
-                kind: 'sdk',
-                data: { type: 'result', is_error: true, result: 'API rate limit exceeded' },
-              },
-            })
-          }
-        }, 0)
-        return {
-          id: 1,
-          repo_id: '__system_test__',
-          task_id: 't1',
-          author_id: null,
-          author_type: 'human',
-          content: 'test',
-          created_at: 0,
-        }
+      expect(result).toMatchObject({
+        ok: false,
+        failure_reason: 'listener_registration_failed',
+        error: expect.stringContaining('listener unavailable'),
+      })
+      expect(handleCommentCreate).not.toHaveBeenCalled()
+      expect(unregisterTaskEventListener).toHaveBeenCalledOnce()
+
+      vi.mocked(handleCommentCreate).mockRejectedValueOnce(new Error('second run reached startup'))
+      await expect(handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })).resolves.toMatchObject({
+        failure_reason: 'startup_failed',
+        error: expect.stringContaining('second run reached startup'),
+      })
+    })
+
+    it('settles once when comments and terminals are duplicated or arrive late', async () => {
+      let taskListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
+      vi.mocked(listSessions).mockReturnValue([makeSession()])
+      vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
+        taskListener = listener as (event: unknown) => void
       })
 
-      const result = await handleAgentSelfTest(ctx, { agent_id: 'a1' })
-      expect(result).toMatchObject({ ok: false })
-      expect(result.error).toContain('rate limit')
+      const resultPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+      await vi.waitFor(() => expect(taskListener).toBeDefined())
+      const comment = {
+        type: 'comment',
+        author_type: 'agent',
+        author_id: 'a1',
+        task_id: 't1',
+        content: '收到',
+      }
+      const result = {
+        type: 'result',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 4,
+        data: { type: 'result', subtype: 'success', is_error: false },
+      }
+      const terminal = {
+        type: 'turn-ended',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 5,
+        fact: { type: 'turn-ended', outcome: 'completed' },
+      }
+      taskListener?.(comment)
+      taskListener?.(comment)
+      projection.emit(result)
+      projection.emit(result)
+      projection.emit(terminal)
+      projection.emit(terminal)
+      projection.emit({
+        type: 'session-terminal',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 6,
+        fact: { type: 'session-terminal', reason: 'dead', message: 'late failure' },
+      })
+
+      await expect(resultPromise).resolves.toMatchObject({ ok: true, turn_terminal_seq: 5 })
+    })
+
+    it('preserves the settled failure and releases the lock when Session close rejects', async () => {
+      const projection = makeProjectionCtx()
+      ;(
+        projection.registry as unknown as { close: ReturnType<typeof vi.fn> }
+      ).close.mockRejectedValue(new Error('close failed'))
+      vi.mocked(listSessions).mockReturnValue([makeSession()])
+      const firstPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
+      await vi.waitFor(() =>
+        expect(
+          (
+            projection.registry as unknown as {
+              subscribeProjectedLifecycle: ReturnType<typeof vi.fn>
+            }
+          ).subscribeProjectedLifecycle,
+        ).toHaveBeenCalledOnce(),
+      )
+      projection.emit({
+        type: 'result',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 4,
+        data: {
+          type: 'result',
+          subtype: 'error_during_execution',
+          is_error: true,
+          errors: ['provider failed'],
+        },
+      })
+
+      await expect(firstPromise).resolves.toMatchObject({
+        ok: false,
+        failure_reason: 'turn_error',
+        error: 'provider failed',
+      })
+
+      vi.mocked(handleCommentCreate).mockRejectedValueOnce(new Error('second run reached startup'))
+      vi.mocked(listSessions).mockReturnValue([])
+      await expect(handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })).resolves.toMatchObject({
+        ok: false,
+        error: expect.stringContaining('second run reached startup'),
+      })
     })
   })
 
@@ -877,6 +1343,7 @@ describe('handleAgentSelfTest', () => {
   describe('concurrency guard', () => {
     it('blocks concurrent self-test for same agent', async () => {
       let capturedListener: ((event: unknown) => void) | undefined
+      const projection = makeProjectionCtx()
       vi.mocked(registerTaskEventListener).mockImplementation((_taskId, listener) => {
         capturedListener = listener as (event: unknown) => void
       })
@@ -891,10 +1358,10 @@ describe('handleAgentSelfTest', () => {
       })
 
       // 第一次自检：不 await，让它卡在 resultPromise
-      const firstPromise = handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })
+      const firstPromise = handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })
 
       // 第二次同 agent 调用：应被并发保护拦截
-      await expect(handleAgentSelfTest(makeCtx(), { agent_id: 'a1' })).rejects.toMatchObject({
+      await expect(handleAgentSelfTest(projection.ctx, { agent_id: 'a1' })).rejects.toMatchObject({
         code: 'InvalidParams',
         message: expect.stringContaining('正在进行自检'),
       })
@@ -908,6 +1375,22 @@ describe('handleAgentSelfTest', () => {
         task_id: 't1',
         content: '收到',
         created_at: Date.now(),
+      })
+      projection.emit({
+        type: 'result',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 4,
+        data: { type: 'result', subtype: 'success', is_error: false },
+      })
+      projection.emit({
+        type: 'turn-ended',
+        sessionId: 's1',
+        taskId: 't1',
+        agentId: 'a1',
+        seq: 5,
+        fact: { type: 'turn-ended', outcome: 'completed' },
       })
       const firstResult = await firstPromise
       expect(firstResult.ok).toBe(true)
