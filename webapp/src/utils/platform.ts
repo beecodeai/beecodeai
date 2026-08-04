@@ -11,5 +11,7 @@
  * @returns true 表示在 Capacitor 原生 APP 中运行，false 表示在纯 Web 浏览器中
  */
 export function isCapacitor(): boolean {
-  return typeof window !== 'undefined' && 'Capacitor' in window
+  if (typeof window === 'undefined') return false
+  const capacitor = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
+  return capacitor?.isNativePlatform?.() === true
 }
