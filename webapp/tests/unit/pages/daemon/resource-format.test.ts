@@ -34,7 +34,7 @@ describe('BTRFS 展示摘要', () => {
           critical_chunks: 4,
         },
       }),
-    ).toBe('7.6 chunks · 当前 5.6 + 可扩 2 · 预警')
+    ).toBe('预警 · 7.6 chunks · 当前 5.6 + 可扩 2')
   })
 
   it('非 BTRFS 和采集失败显示明确的灰态文本', () => {

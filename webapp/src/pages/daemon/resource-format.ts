@@ -86,7 +86,7 @@ export function btrfsHealthSummary(health: BtrfsHealth): string {
   if (health.status === 'unavailable') return `不可读取：${health.error}`
   const status = health.status === 'ok' ? '正常' : health.status === 'warning' ? '预警' : '危险'
   const runway = health.metadata_runway
-  return `${runway.chunks.toFixed(1)} chunks · 当前 ${runway.current_chunks.toFixed(1)} + 可扩 ${runway.expandable_chunks} · ${status}`
+  return `${status} · ${runway.chunks.toFixed(1)} chunks · 当前 ${runway.current_chunks.toFixed(1)} + 可扩 ${runway.expandable_chunks}`
 }
 
 export function btrfsSubvolumeSummary(subvolumes: BtrfsSubvolumes): string {
