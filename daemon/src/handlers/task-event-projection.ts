@@ -37,6 +37,8 @@ function mergeResourceMentions(
 /** 事件投影使用的 task 状态快照类型 */
 export type TaskProjectionState = {
   id: string
+  status?: string | null
+  stage?: string | null
   agentIds: string
   pausedAgentIds?: string | null
   relatedIds?: string | null
@@ -44,6 +46,59 @@ export type TaskProjectionState = {
   referencedRepoIds?: string | null
   executorAgentId?: string | null
   reviewerAgentId?: string | null
+  autoFollowUpEnabled?: number | null
+  autoFollowUpLastActivityAt?: number | null
+}
+
+function isAutoFollowUpObservable(task: {
+  status?: string | null
+  stage?: string | null
+  agentIds: string
+  executorAgentId?: string | null
+}): boolean {
+  if (task.status !== 'open' || task.stage === 'done' || !task.executorAgentId) return false
+  return (JSON.parse(task.agentIds) as string[]).includes(task.executorAgentId)
+}
+
+function autoFollowUpPatchForEvent(
+  event: TaskEvent,
+  task: TaskProjectionState,
+  projected: Record<string, unknown>,
+): Record<string, unknown> {
+  if (task.autoFollowUpEnabled !== 1) return {}
+
+  const after = {
+    status: (projected.status as string | undefined) ?? task.status,
+    stage: (projected.stage as string | null | undefined) ?? task.stage,
+    agentIds: (projected.agentIds as string | undefined) ?? task.agentIds,
+    executorAgentId:
+      (projected.executorAgentId as string | null | undefined) ?? task.executorAgentId,
+  }
+  const observableAfter = isAutoFollowUpObservable(after)
+
+  if (!observableAfter) return { autoFollowUpLastActivityAt: null }
+
+  if (event.type === 'task_reopened') {
+    return { autoFollowUpLastActivityAt: event.created_at }
+  }
+  if (event.type === 'stage_changed') {
+    if (task.stage === 'done' && event.new_stage !== 'done') {
+      return { autoFollowUpLastActivityAt: event.created_at }
+    }
+    if (event.author_type === 'agent' && event.content?.trim()) {
+      return { autoFollowUpLastActivityAt: event.created_at }
+    }
+  }
+  if (event.type === 'comment' && event.author_type === 'agent' && event.content.trim()) {
+    return { autoFollowUpLastActivityAt: event.created_at }
+  }
+  if (event.type === 'agents_updated') {
+    const observableBefore = isAutoFollowUpObservable(task)
+    if (!observableBefore || after.executorAgentId !== task.executorAgentId) {
+      return { autoFollowUpLastActivityAt: event.created_at }
+    }
+  }
+  return {}
 }
 
 /**
@@ -58,18 +113,21 @@ export function applyEventToTask(
     lastEventId: event.id,
   }
 
+  let projected: Record<string, unknown>
   switch (event.type) {
     case 'task_created':
-      return {
+      projected = {
         ...base,
         title: event.title,
         repoId: event.repo_id,
         status: 'open',
       }
+      break
 
     case 'agents_updated': {
       if ('changes' in event) {
-        return applyAgentChanges(event.changes, task, base)
+        projected = applyAgentChanges(event.changes, task, base)
+        break
       }
       const agentIds = JSON.parse(task.agentIds) as string[]
       const pausedIds = JSON.parse(task.pausedAgentIds ?? '[]') as string[]
@@ -121,30 +179,37 @@ export function applyEventToTask(
         }
       }
 
-      return {
+      projected = {
         ...base,
         agentIds: JSON.stringify(agentIds),
         pausedAgentIds: JSON.stringify(pausedIds),
       }
+      break
     }
 
     case 'task_closed':
-      return {
+      projected = {
         ...base,
         status: 'closed',
         closedAt: event.created_at,
       }
+      break
 
     case 'task_reopened':
-      return {
+      projected = {
         ...base,
         status: 'open',
         closedAt: null,
       }
+      break
 
     case 'comment': {
       // 从评论 content 中提取 credential 和 repo mention，去重合并投影到 tasks 表
-      return { ...base, ...mergeResourceMentions((event as { content?: string }).content, task) }
+      projected = {
+        ...base,
+        ...mergeResourceMentions((event as { content?: string }).content, task),
+      }
+      break
     }
 
     case 'tasks_linked': {
@@ -152,10 +217,11 @@ export function applyEventToTask(
       if (!relatedIds.includes(event.related_task_id)) {
         relatedIds.push(event.related_task_id)
       }
-      return {
+      projected = {
         ...base,
         relatedIds: JSON.stringify(relatedIds),
       }
+      break
     }
 
     case 'stage_changed': {
@@ -174,16 +240,20 @@ export function applyEventToTask(
       }
       // stage_changed 可能带评论正文（comment create --stage ...），复用同一投影逻辑
       Object.assign(result, mergeResourceMentions(event.content, task))
-      return result
+      projected = result
+      break
     }
 
     case 'task_triggered':
       // task_triggered 不修改 Task 字段（last_triggered_at 由 triggerRecurringTask 直接更新）
-      return base
+      projected = base
+      break
 
     default:
-      return base
+      projected = base
+      break
   }
+  return { ...projected, ...autoFollowUpPatchForEvent(event, task, projected) }
 }
 
 function applyAgentChanges(

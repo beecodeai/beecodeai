@@ -40,6 +40,7 @@ export const Methods = {
     get: 'task/get',
     create: 'task/create',
     update: 'task/update',
+    updateAutoFollowUp: 'task/updateAutoFollowUp',
     close: 'task/close',
     reopen: 'task/reopen',
     updateAgents: 'task/updateAgents',

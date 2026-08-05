@@ -84,6 +84,7 @@ export function TaskDetail() {
     handleAgentClick,
     handleMentionClick,
     handleTrigger,
+    handleAutoFollowUpChange,
     triggering,
     closing,
     reopening,
@@ -317,6 +318,7 @@ export function TaskDetail() {
           open={detailSheetOpen}
           onClose={() => setDetailSheetOpen(false)}
           onMoveToPending={() => handleMoveToPending(task.agentIds, task.pausedAgentIds)}
+          onAutoFollowUpChange={handleAutoFollowUpChange}
         />
         <PullRequestDetailSheet
           taskId={id!}

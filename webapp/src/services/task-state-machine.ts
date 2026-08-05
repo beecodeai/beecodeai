@@ -79,6 +79,8 @@ export function createInitialTaskConfig(): TaskConfig {
     nextRunAt: null,
     lastTriggeredAt: null,
     recurringAgentIds: [],
+    autoFollowUpEnabled: false,
+    autoFollowUpLastActivityAt: null,
   }
 }
 

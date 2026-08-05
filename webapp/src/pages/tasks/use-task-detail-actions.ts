@@ -25,6 +25,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
     loadTask,
     setStage,
     triggerTask,
+    updateAutoFollowUp,
   } = useTaskStore()
   const { fetchSessions } = useSessionStore()
   const [triggering, setTriggering] = useState(false)
@@ -197,6 +198,18 @@ export function useTaskDetailActions(taskId: string | undefined) {
     }
   }, [taskId, triggerTask])
 
+  const handleAutoFollowUpChange = useCallback(
+    async (enabled: boolean) => {
+      if (!taskId) return
+      try {
+        await updateAutoFollowUp(taskId, enabled)
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : '更新自动跟进失败')
+      }
+    },
+    [taskId, updateAutoFollowUp],
+  )
+
   return {
     handleSend,
     handleRetry,
@@ -210,6 +223,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
     handleAgentClick,
     handleMentionClick,
     handleTrigger,
+    handleAutoFollowUpChange,
     triggering,
     closing,
     reopening,

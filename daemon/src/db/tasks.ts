@@ -4,7 +4,7 @@
  * Task ID 格式: `{repoId}_{num}`，num 在 repo 内自增。
  * agentIds 存储为 JSON 数组字符串，读取时解析。
  */
-import { and, desc, eq, isNotNull, lte, sql } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import type { DrizzleDb } from './database'
 import { tasks } from './schema'
@@ -40,6 +40,8 @@ export interface TaskRow {
   credential_ids: string[]
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
   referenced_repo_ids: string[]
+  auto_follow_up_enabled: boolean
+  auto_follow_up_last_activity_at: number | null
 }
 
 /** drizzle 查询结果行类型 */
@@ -67,6 +69,8 @@ type TaskDbRow = {
   reviewerAgentId: string | null
   credentialIds: string
   referencedRepoIds: string
+  autoFollowUpEnabled: number
+  autoFollowUpLastActivityAt: number | null
 }
 
 /** 将 drizzle 查询结果映射为 TaskRow（snake_case + 解析 JSON） */
@@ -95,6 +99,8 @@ function toTaskRow(row: TaskDbRow): TaskRow {
     reviewer_agent_id: row.reviewerAgentId ?? null,
     credential_ids: parseJsonArray(row.credentialIds),
     referenced_repo_ids: parseJsonArray(row.referencedRepoIds),
+    auto_follow_up_enabled: row.autoFollowUpEnabled === 1,
+    auto_follow_up_last_activity_at: row.autoFollowUpLastActivityAt ?? null,
   }
 }
 
@@ -206,6 +212,8 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
         reviewerAgentId: null,
         credentialIds: JSON.stringify(credentialIds),
         referencedRepoIds: JSON.stringify(referencedRepoIds),
+        autoFollowUpEnabled: 0,
+        autoFollowUpLastActivityAt: null,
       })
       .run()
 
@@ -338,4 +346,56 @@ export function updateTaskNextRunAt(db: DrizzleDb, taskId: string, nextRunAt: nu
     })
     .where(eq(tasks.id, taskId))
     .run()
+}
+
+export function isTaskAutoFollowUpObservable(task: TaskRow): boolean {
+  return (
+    task.status === 'open' &&
+    task.stage !== 'done' &&
+    task.executor_agent_id !== null &&
+    task.agent_ids.includes(task.executor_agent_id)
+  )
+}
+
+/** Update the persisted auto follow-up switch without creating a task event. */
+export function updateTaskAutoFollowUp(
+  db: DrizzleDb,
+  taskId: string,
+  enabled: boolean,
+  now: number,
+): TaskRow | undefined {
+  const task = getTask(db, taskId)
+  if (!task) return undefined
+  db.update(tasks)
+    .set({
+      autoFollowUpEnabled: enabled ? 1 : 0,
+      autoFollowUpLastActivityAt: enabled && isTaskAutoFollowUpObservable(task) ? now : null,
+      updatedAt: now,
+    })
+    .where(eq(tasks.id, taskId))
+    .run()
+  return getTask(db, taskId)
+}
+
+export function updateTaskAutoFollowUpActivityAt(
+  db: DrizzleDb,
+  taskId: string,
+  activityAt: number | null,
+): void {
+  db.update(tasks).set({ autoFollowUpLastActivityAt: activityAt }).where(eq(tasks.id, taskId)).run()
+}
+
+/** Due tasks plus enabled tasks whose timer needs recovery/re-arming. */
+export function listAutoFollowUpCandidates(db: DrizzleDb, cutoff: number): TaskRow[] {
+  const rows = db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.autoFollowUpEnabled, 1),
+        or(isNull(tasks.autoFollowUpLastActivityAt), lte(tasks.autoFollowUpLastActivityAt, cutoff)),
+      ),
+    )
+    .all() as TaskDbRow[]
+  return rows.map(toTaskRow)
 }

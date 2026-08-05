@@ -135,6 +135,17 @@ describe('task CLI author 注入', () => {
     })
   })
 
+  it('task auto-follow-up --disable 以当前 Agent 身份关闭自动跟进', async () => {
+    await runTaskCommand(['auto-follow-up', '--id', 'i1', '--disable'])
+    expect(apiCall).toHaveBeenCalledWith('task/updateAutoFollowUp', {
+      id: 'i1',
+      enabled: false,
+      author_id: 'claude-dev',
+      author_type: 'agent',
+      author_task_id: 'test-task-ctx',
+    })
+  })
+
   it('task update-agents 将组合参数转换为原子 changes 并注入 author', async () => {
     await runTaskCommand([
       'update-agents',

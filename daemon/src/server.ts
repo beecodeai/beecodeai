@@ -18,6 +18,8 @@ import { getAgent } from './db/agents'
 import { closeDatabase, getDatabase } from './db/database'
 import { closeSession, getSession, updateEndedReason } from './db/sessions'
 import {
+  getAutoFollowUpIntervalMs,
+  getAutoFollowUpSchedulerIntervalMs,
   getCpuSustainedWindowMs,
   getDaemonCpuQuotaPercent,
   getRecurringSchedulerIntervalMs,
@@ -52,6 +54,10 @@ import { makeHandlerCtx } from './rpc'
 import { registerManagedRuntimeMetadata } from './runtime/managed-runtime-registration'
 import { getRuntimeManager } from './runtime/manager'
 import { setRuntimeWorkerDaemonBaseUrl } from './runtime/worker/runtime-worker-factory'
+import {
+  startAutoFollowUpScheduler,
+  stopAutoFollowUpScheduler,
+} from './services/auto-follow-up-scheduler'
 import { renderGuardWrappers, WRAPPERS_DIR } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { toSessionRowOut } from './services/session-status'
@@ -230,6 +236,12 @@ export class AgentServer {
     // 按 (agent_id, task_id) 分组，每组只恢复最新的 session
     await this.restoreUnfinishedSessions()
 
+    startAutoFollowUpScheduler(
+      makeHandlerCtx(this.registry, 'auto-follow-up-scheduler'),
+      getAutoFollowUpSchedulerIntervalMs(),
+      getAutoFollowUpIntervalMs(),
+    )
+
     // 启动重复任务调度器（默认关闭，等稳定后再通过环境变量开启）
     if (isRecurringSchedulerEnabled()) {
       const interval = getRecurringSchedulerIntervalMs()
@@ -257,6 +269,7 @@ export class AgentServer {
   /** 停止服务器 */
   async stop(): Promise<void> {
     this.stopKeepalive()
+    stopAutoFollowUpScheduler()
     stopRecurringScheduler()
     stopTaskDataCleaner()
     stopUploadCleaner()

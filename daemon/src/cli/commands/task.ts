@@ -7,6 +7,7 @@
  * beecodeai task update --id <id> [--title <title>]
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
+ * beecodeai task auto-follow-up --id <id> --disable
  * beecodeai task update-agents --id <id> [--pause <a1>] [--resume <a2>]
  *   [--executor <a2>] [--reviewer <a3>] [--remove <a4,a5>]
  * beecodeai task update-stage --id <id> --stage <stage-id>
@@ -57,6 +58,7 @@ const TASK_DETAIL_FIELDS: [string, string][] = [
   ['title', '标题'],
   ['status', '状态'],
   ['stage', '阶段'],
+  ['auto_follow_up_enabled', '自动跟进'],
   ['last_event_id', '最后事件ID'],
   ['created_at', '创建时间'],
   ['updated_at', '更新时间'],
@@ -271,6 +273,25 @@ export function registerTaskCommands(program: Command): void {
     .action(
       withErrorHandling(async (opts: { id: string }) => {
         const result = await apiCall('task/reopen', { id: opts.id, ...author() })
+        output(result, (data) => {
+          formatTaskDetail(data as Record<string, unknown>)
+        })
+      }),
+    )
+
+  // task auto-follow-up
+  task
+    .command('auto-follow-up')
+    .description('以 reviewer 身份关闭任务自动跟进')
+    .requiredOption('--id <id>', '任务 ID')
+    .requiredOption('--disable', '关闭自动跟进')
+    .action(
+      withErrorHandling(async (opts: { id: string; disable: boolean }) => {
+        const result = await apiCall('task/updateAutoFollowUp', {
+          id: opts.id,
+          enabled: false,
+          ...author(),
+        })
         output(result, (data) => {
           formatTaskDetail(data as Record<string, unknown>)
         })

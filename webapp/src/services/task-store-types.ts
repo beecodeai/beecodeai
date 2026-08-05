@@ -94,6 +94,7 @@ export interface TaskActions {
     },
   ) => Promise<void>
   setStage: (id: string, stage: string | null) => Promise<void>
+  updateAutoFollowUp: (id: string, enabled: boolean) => Promise<void>
   triggerTask: (taskId: string) => Promise<TaskConfig>
   copyTask: (id: string, targetRepoId: string) => Promise<TaskConfig>
   closeTask: (id: string, permanent?: boolean) => Promise<void>
@@ -151,5 +152,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     nextRunAt: r.next_run_at ?? null,
     lastTriggeredAt: r.last_triggered_at ?? null,
     recurringAgentIds: r.recurring_agent_ids ?? [],
+    autoFollowUpEnabled: r.auto_follow_up_enabled ?? false,
+    autoFollowUpLastActivityAt: r.auto_follow_up_last_activity_at ?? null,
   }
 }

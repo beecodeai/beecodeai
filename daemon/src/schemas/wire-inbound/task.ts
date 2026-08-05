@@ -218,6 +218,17 @@ export const TaskUpdateParamsSchema = z
   .superRefine(requireAuthorTaskIdForAgent)
 export type TaskUpdateParams = z.infer<typeof TaskUpdateParamsSchema>
 
+export const TaskUpdateAutoFollowUpParamsSchema = z
+  .object({
+    id: z.string().min(1, '缺少 Task ID'),
+    enabled: z.boolean(),
+    author_id: authorIdField,
+    author_type: authorTypeField,
+    author_task_id: authorTaskIdField,
+  })
+  .superRefine(requireAuthorTaskIdForAgent)
+export type TaskUpdateAutoFollowUpParams = z.infer<typeof TaskUpdateAutoFollowUpParamsSchema>
+
 export const TaskCloseParamsSchema = z
   .object({
     id: z.string().min(1, '缺少 Task ID'),

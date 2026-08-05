@@ -41,7 +41,9 @@ function createTestDb(): { db: DrizzleDb; sqlite: Database.Database } {
       executor_agent_id TEXT,
       reviewer_agent_id TEXT,
       credential_ids TEXT NOT NULL DEFAULT '[]',
-      referenced_repo_ids TEXT NOT NULL DEFAULT '[]'
+      referenced_repo_ids TEXT NOT NULL DEFAULT '[]',
+      auto_follow_up_enabled INTEGER NOT NULL DEFAULT 0,
+      auto_follow_up_last_activity_at INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_repo_id_num ON tasks(repo_id, num);
   `)
