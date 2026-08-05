@@ -124,6 +124,15 @@ vi.mock('../../src/services/task-session-coordinator.js', () => ({
   coordinateCommittedTaskEvents: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('../../src/services/recurring-task.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/recurring-task.js')>()
+  return {
+    ...actual,
+    hasRunningSessionsForTask: vi.fn(() => false),
+    triggerRecurringTask: vi.fn(),
+  }
+})
+
 vi.mock('../../src/services/message-delivery.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/services/message-delivery.js')>()
   return {
@@ -159,6 +168,7 @@ import {
   handleTaskGet,
   handleTaskList,
   handleTaskReopen,
+  handleTaskTrigger,
   handleTaskUpdate,
   handleTaskUpdateAgents,
   handleTaskUpdateStage,
@@ -169,6 +179,7 @@ import {
   deliverMessageToExternalAgents,
   runMessageDeliveryScript,
 } from '../../src/services/message-delivery'
+import { hasRunningSessionsForTask, triggerRecurringTask } from '../../src/services/recurring-task'
 import type { SessionRegistry } from '../../src/session/registry'
 
 function makeCtx(): HandlerCtx {
@@ -202,9 +213,12 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     recurring_agent_ids: [],
     next_run_at: null,
     stage: null,
+    workflow_stage: 'discussing',
     paused_agent_ids: [],
     executor_agent_id: null,
     reviewer_agent_id: null,
+    credential_ids: [],
+    referenced_repo_ids: [],
     ...overrides,
   }
 }
@@ -248,6 +262,7 @@ beforeEach(() => {
     updated_at: 0,
   }))
   vi.mocked(runMessageDeliveryScript).mockResolvedValue(undefined)
+  vi.mocked(hasRunningSessionsForTask).mockReturnValue(false)
 })
 
 describe('handleTaskList', () => {
@@ -2440,6 +2455,91 @@ describe('handleTaskClose — 永久关闭重复任务', () => {
     expect(r.is_recurring).toBe(true)
     expect(r.recurrence_rule).toBe('FREQ=WEEKLY')
     expect(r.recurring_agent_ids).toEqual(['agent-1', 'agent-2'])
+  })
+})
+
+describe('handleTaskTrigger — 手动重复触发滚动实例', () => {
+  it('首次触发直接启动当前实例', async () => {
+    const current = makeTask({ is_recurring: true, recurring_agent_ids: ['agent-1'] })
+    vi.mocked(getTask).mockReturnValue(current)
+    vi.mocked(triggerRecurringTask).mockResolvedValue(current)
+
+    const result = await handleTaskTrigger(makeCtx(), {
+      id: current.id,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(triggerRecurringTask).toHaveBeenCalledWith(
+      expect.anything(),
+      current.id,
+      'boss',
+      'human',
+      null,
+    )
+    expect(createTask).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ id: current.id })
+  })
+
+  it('空闲且已经触发过时关闭旧实例并启动新实例', async () => {
+    const current = makeTask({
+      is_recurring: true,
+      agent_ids: ['agent-1'],
+      recurring_agent_ids: ['agent-1'],
+    })
+    const next = makeTask({
+      id: 'repo1_2',
+      num: 2,
+      is_recurring: true,
+      workflow_stage: 'developing',
+      recurring_agent_ids: ['agent-1'],
+    })
+    vi.mocked(getTask).mockImplementation((_db, id) => (id === next.id ? next : current))
+    vi.mocked(createTask).mockReturnValue(next)
+    vi.mocked(triggerRecurringTask).mockResolvedValue(next)
+
+    const result = await handleTaskTrigger(makeCtx(), {
+      id: current.id,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(createTask).toHaveBeenCalled()
+    expect(triggerRecurringTask).toHaveBeenCalledWith(
+      expect.anything(),
+      next.id,
+      'boss',
+      'human',
+      null,
+    )
+    expect(result).toMatchObject({ id: next.id, workflow_stage: 'developing' })
+  })
+
+  it('忙碌实例保持幂等，不滚动到新实例', async () => {
+    const current = makeTask({
+      is_recurring: true,
+      agent_ids: ['agent-1'],
+      recurring_agent_ids: ['agent-1'],
+    })
+    vi.mocked(getTask).mockReturnValue(current)
+    vi.mocked(hasRunningSessionsForTask).mockReturnValue(true)
+    vi.mocked(triggerRecurringTask).mockResolvedValue(current)
+
+    const result = await handleTaskTrigger(makeCtx(), {
+      id: current.id,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(createTask).not.toHaveBeenCalled()
+    expect(triggerRecurringTask).toHaveBeenCalledWith(
+      expect.anything(),
+      current.id,
+      'boss',
+      'human',
+      null,
+    )
+    expect(result).toMatchObject({ id: current.id })
   })
 })
 

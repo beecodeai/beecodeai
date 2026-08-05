@@ -16,8 +16,9 @@ import type { TaskEvent } from '../schemas/task-events'
 import { TaskTriggerParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
 import { calculateNextRunAt } from '../services/recurring-rule'
-import { triggerRecurringTask } from '../services/recurring-task'
+import { hasRunningSessionsForTask, triggerRecurringTask } from '../services/recurring-task'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
+import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import { broadcastTaskCreated, broadcastTaskEvent } from './broadcast'
 import { handleTaskEventSync } from './task-event'
 
@@ -114,10 +115,13 @@ export function createNextRecurringInstance(
  * @param ctx Handler 上下文（需要 registry 关闭 session）
  * @param taskId 要关闭的任务 ID
  */
-export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string): Promise<void> {
+export async function closeAndChainRecurringTask(
+  ctx: HandlerCtx,
+  taskId: string,
+): Promise<ReturnType<typeof getTask>> {
   const db = getDatabase()
   const task = getTask(db, taskId)
-  if (!task?.is_recurring || task.status !== 'open') return
+  if (!task?.is_recurring || task.status !== 'open') return undefined
 
   // 1. 事件写入（task_closed + 链式创建）
   const createdAt = Date.now()
@@ -152,6 +156,7 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
   await sessionSync
 
   // 注：task 数据不在 close/滚动时清理，由 TTL 清理器统一按 closed_at + TTL 删除。
+  return newTask
 }
 
 /**
@@ -166,9 +171,34 @@ export async function closeAndChainRecurringTask(ctx: HandlerCtx, taskId: string
  */
 export const handleTaskTrigger: RpcHandler = async (ctx, rawParams) => {
   const params = parseInbound('task/trigger', TaskTriggerParamsSchema, rawParams)
+  const db = getDatabase()
+  const currentTask = getTask(db, params.id)
+  const isBusy = currentTask ? hasRunningSessionsForTask(ctx.registry, db, currentTask.id) : false
+
+  if (
+    !currentTask?.is_recurring ||
+    currentTask.status !== 'open' ||
+    currentTask.agent_ids.length === 0 ||
+    isBusy
+  ) {
+    const task = await triggerRecurringTask(
+      ctx,
+      params.id,
+      params.author_id,
+      params.author_type,
+      params.author_task_id ?? null,
+    )
+    return TaskRowSchema.parse(task)
+  }
+
+  await assertTaskStorageCanCreate(db, currentTask.id)
+  const nextTask = await closeAndChainRecurringTask(ctx, currentTask.id)
+  if (!nextTask) {
+    throw new Error(`重复任务滚动失败: ${currentTask.id}`)
+  }
   const task = await triggerRecurringTask(
     ctx,
-    params.id,
+    nextTask.id,
     params.author_id,
     params.author_type,
     params.author_task_id ?? null,

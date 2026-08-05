@@ -91,6 +91,10 @@ export function handleTaskEventSync(
       relatedTaskId: 'related_task_id' in event ? event.related_task_id : null,
       oldStage: event.type === 'stage_changed' ? event.old_stage : null,
       newStage: event.type === 'stage_changed' ? event.new_stage : null,
+      workflowAction: event.type === 'workflow_action' ? event.workflow_action : null,
+      ...(event.type === 'workflow_action'
+        ? { oldStage: event.old_stage, newStage: event.new_stage }
+        : {}),
     })
     .returning()
     .all()

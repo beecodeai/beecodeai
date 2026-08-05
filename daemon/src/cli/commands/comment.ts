@@ -11,6 +11,7 @@
 import { readFileSync } from 'node:fs'
 
 import type { Command } from 'commander'
+import { isWorkflowAction } from '../../services/task-workflow'
 import { formatCommentCreateResult, formatTable, formatTimestamp, truncate } from '../formatter'
 import { apiCall, output, requireAgentId, requireTaskId, withErrorHandling } from '../shared'
 
@@ -59,6 +60,10 @@ export function registerCommentCommands(program: Command): void {
     .option('--content <content>', '评论内容（短内容）')
     .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
     .option('--stage <stage>', '同时切换到指定阶段')
+    .option(
+      '--workflow-action <action>',
+      '提交 Workflow 动作（propose/request-revision/approve-proposal/request-review/request-changes/approve-for-acceptance/reject/accept/rediscuss）',
+    )
     .action(
       withErrorHandling(
         async (opts: {
@@ -66,9 +71,16 @@ export function registerCommentCommands(program: Command): void {
           content?: string
           contentFile?: string
           stage?: string
+          workflowAction?: string
         }) => {
           if ((opts.content === undefined) === (opts.contentFile === undefined)) {
             throw new Error('必须且只能指定 --content 或 --content-file')
+          }
+          if (opts.stage && opts.workflowAction) {
+            throw new Error('--stage 与 --workflow-action 不能同时指定')
+          }
+          if (opts.workflowAction && !isWorkflowAction(opts.workflowAction)) {
+            throw new Error(`未知 Workflow 动作: ${opts.workflowAction}`)
           }
           const content =
             opts.contentFile === undefined
@@ -83,6 +95,9 @@ export function registerCommentCommands(program: Command): void {
           }
           if (opts.stage) {
             params.stage = opts.stage
+          }
+          if (opts.workflowAction) {
+            params.workflow_action = opts.workflowAction
           }
 
           const result = await apiCall('comment/create', params)

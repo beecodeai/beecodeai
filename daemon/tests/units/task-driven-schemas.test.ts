@@ -189,6 +189,7 @@ describe('TaskRowSchema', () => {
       recurring_agent_ids: [],
       next_run_at: null,
       stage: null,
+      workflow_stage: 'discussing',
     })
     expect(result.success).toBe(true)
   })
@@ -213,6 +214,7 @@ describe('TaskRowSchema', () => {
       recurring_agent_ids: [],
       next_run_at: null,
       stage: null,
+      workflow_stage: 'discussing',
     })
     expect(result.success).toBe(true)
   })

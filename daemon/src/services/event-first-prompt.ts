@@ -20,6 +20,7 @@ import {
   buildReferencedRepoSectionFromIds,
   type ReferencedRepoContextMap,
 } from './event-referenced-repo-context'
+import { getEffectiveWorkflowStage } from './task-workflow'
 
 export interface FirstPromptContext {
   task: Pick<TaskRow, 'id' | 'title'> &
@@ -27,6 +28,7 @@ export interface FirstPromptContext {
       Pick<
         TaskRow,
         | 'stage'
+        | 'workflow_stage'
         | 'is_recurring'
         | 'recurrence_rule'
         | 'description'
@@ -44,8 +46,7 @@ export interface FirstPromptContext {
   isResume?: boolean
 }
 
-/** Stage slug → 中文标签映射（与 system-prompt.ts 的 5 个 stage 对齐） */
-const STAGE_LABELS: Record<string, string> = {
+const LEGACY_STAGE_LABELS: Record<string, string> = {
   discussing: '讨论',
   developing: '实施',
   reviewing: '代码审查',
@@ -53,16 +54,26 @@ const STAGE_LABELS: Record<string, string> = {
   done: '完成',
 }
 
+const WORKFLOW_STAGE_LABELS: Record<string, string> = {
+  discussing: '讨论',
+  proposed: '提案',
+  developing: '实施',
+  reviewing: '审查',
+  acceptance: '验收',
+  done: '完成',
+}
+
 /** 格式化为 "slug（标签）"；未知 slug 只返回原值 */
-function formatStageLabel(stage: string): string {
-  const label = STAGE_LABELS[stage]
+function formatStageLabel(stage: string, labels: Record<string, string>): string {
+  const label = labels[stage]
   return label ? `${stage}（${label}）` : stage
 }
 
 interface StageHint {
   /** 重复/定时任务显示；普通任务为 null（不输出任务类型行） */
   taskType: string | null
-  currentStageText: string
+  workflowStageText: string
+  legacyStageText: string
   /** discussing/developing 的阶段规则引用行；reviewing/prmerge/done 为 null */
   stageRuleText: string | null
 }
@@ -76,7 +87,10 @@ interface StageHint {
  */
 function resolveStageHint(task: FirstPromptContext['task']): StageHint {
   const isRecurring = task.is_recurring === true
-  const currentStage = task.stage ?? (isRecurring ? 'developing' : 'discussing')
+  const workflowStage = getEffectiveWorkflowStage({
+    workflow_stage: task.workflow_stage ?? null,
+    is_recurring: isRecurring,
+  })
 
   const taskType = !isRecurring
     ? null
@@ -85,15 +99,16 @@ function resolveStageHint(task: FirstPromptContext['task']): StageHint {
       : '重复任务（手动触发）'
 
   const stageRuleText =
-    currentStage === 'discussing'
+    workflowStage === 'discussing'
       ? '按系统提示词的讨论阶段规则执行。'
-      : currentStage === 'developing'
+      : workflowStage === 'developing'
         ? '按系统提示词的实施阶段规则执行。'
         : null
 
   return {
     taskType,
-    currentStageText: formatStageLabel(currentStage),
+    workflowStageText: formatStageLabel(workflowStage, WORKFLOW_STAGE_LABELS),
+    legacyStageText: task.stage ? formatStageLabel(task.stage, LEGACY_STAGE_LABELS) : '(无)',
     stageRuleText,
   }
 }
@@ -124,7 +139,8 @@ export function buildFirstPrompt(
   if (stageHint.taskType) {
     lines.push(`- **任务类型**: ${stageHint.taskType}`)
   }
-  lines.push(`- **当前阶段**: ${stageHint.currentStageText}`)
+  lines.push(`- **流程阶段**: ${stageHint.workflowStageText}`)
+  lines.push(`- **兼容阶段**: ${stageHint.legacyStageText}`)
   if (stageHint.stageRuleText) {
     lines.push(`- **阶段规则**: ${stageHint.stageRuleText}`)
   }

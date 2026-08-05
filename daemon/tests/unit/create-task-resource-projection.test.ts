@@ -37,6 +37,7 @@ function createTestDb(): { db: DrizzleDb; sqlite: Database.Database } {
       recurring_agent_ids TEXT NOT NULL DEFAULT '[]',
       next_run_at INTEGER,
       stage TEXT,
+      workflow_stage TEXT,
       paused_agent_ids TEXT NOT NULL DEFAULT '[]',
       executor_agent_id TEXT,
       reviewer_agent_id TEXT,

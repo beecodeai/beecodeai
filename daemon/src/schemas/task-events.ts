@@ -5,6 +5,7 @@
  * 事件存储在 task_events 表，实时投影到 tasks 表。
  */
 
+import type { WorkflowAction, WorkflowStage } from '../services/task-workflow'
 import type { PullRequestLink } from './pull-request'
 
 export type TaskEvent =
@@ -15,6 +16,7 @@ export type TaskEvent =
   | CommentEvent
   | TasksLinkedEvent
   | StageChangedEvent
+  | WorkflowActionEvent
   | TaskTriggeredEvent
 
 export interface TaskCreatedEvent {
@@ -127,6 +129,22 @@ export interface StageChangedEvent {
   add_agents?: string[]
 }
 
+export interface WorkflowActionEvent {
+  id: number
+  task_id: string
+  type: 'workflow_action'
+  workflow_action: WorkflowAction
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  author_task_id: string | null
+  created_at: number
+  old_stage: WorkflowStage
+  new_stage: WorkflowStage
+  content: string
+  /** Web-only projection from explicit Markdown PR/MR links; never persisted. */
+  pull_request_links?: PullRequestLink[]
+}
+
 export interface TaskTriggeredEvent {
   id: number
   task_id: string
@@ -160,4 +178,6 @@ export interface TaskConfig {
   nextRunAt: number | null
   /** 当前阶段 slug；null 表示未设置阶段 */
   stage: string | null
+  /** 固定六阶段 Workflow 的有效阶段。 */
+  workflow_stage: WorkflowStage
 }

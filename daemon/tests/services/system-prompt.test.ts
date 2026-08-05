@@ -55,6 +55,16 @@ describe('buildSystemPrompt', () => {
     })
   })
 
+  describe('Workflow 流程', () => {
+    it('说明六阶段、角色动作和 comment workflow-action 唯一入口', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('discussing → proposed → developing → reviewing → acceptance → done')
+      expect(result).toContain('--workflow-action request-review')
+      expect(result).toContain('所有 Workflow 动作都必须填写非空 Markdown 评论')
+      expect(result).toContain('Workflow 与兼容 Stage 相互独立')
+    })
+  })
+
   describe('任务隔离与 Agent 分身', () => {
     it('明确当前目录是此任务 Agent 的独立工作区，而非 Git worktree', () => {
       const result = buildSystemPrompt(baseContext)

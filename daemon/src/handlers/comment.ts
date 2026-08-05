@@ -33,6 +33,12 @@ import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
 import { type PlannedAgentUpdate, planAgentChanges } from '../services/task-agent-changes'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
+import {
+  getEffectiveWorkflowStage,
+  planWorkflowAction,
+  TaskWorkflowError,
+  type WorkflowStage,
+} from '../services/task-workflow'
 import type { SessionRegistry } from '../session/registry'
 import { filterExistingAgents } from '../utils/agent-validators'
 import {
@@ -89,6 +95,39 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       ErrorCode.MentionQueryNotSupported,
       `mention:// URL 不支持 query 参数: ${mentionWithQuery.kind}/${mentionWithQuery.id}`,
     )
+  }
+
+  const planCurrentWorkflowAction = (
+    currentTask: typeof task,
+  ): {
+    old_stage: WorkflowStage
+    new_stage: WorkflowStage
+  } => {
+    try {
+      return planWorkflowAction({
+        action: params.workflow_action!,
+        current_stage: getEffectiveWorkflowStage(currentTask),
+        author: {
+          author_type: params.author_type,
+          author_id: params.author_id ?? null,
+        },
+        executor_agent_id: currentTask.executor_agent_id,
+        reviewer_agent_id: currentTask.reviewer_agent_id,
+      })
+    } catch (error) {
+      if (error instanceof TaskWorkflowError) {
+        throw new RpcError(ErrorCode[error.code], error.message)
+      }
+      throw error
+    }
+  }
+
+  let workflowTransition: { old_stage: WorkflowStage; new_stage: WorkflowStage } | undefined
+  if (params.workflow_action) {
+    if (!params.content.trim()) {
+      throw new RpcError(ErrorCode.WorkflowContentRequired, 'Workflow 动作必须填写评论')
+    }
+    workflowTransition = planCurrentWorkflowAction(task)
   }
 
   // ─── Stage 权限前置检查（如果指定了 stage） ───
@@ -179,8 +218,26 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     }
   }
 
-  const mainEvent: TaskEvent =
-    isStageSwitch && stageRow
+  const buildWorkflowEvent = (transition: {
+    old_stage: WorkflowStage
+    new_stage: WorkflowStage
+  }): TaskEvent => ({
+    id: 0,
+    task_id: params.task_id,
+    type: 'workflow_action',
+    workflow_action: params.workflow_action!,
+    author_id: params.author_id ?? null,
+    author_type: params.author_type,
+    author_task_id: params.author_task_id ?? null,
+    created_at: createdAt,
+    old_stage: transition.old_stage,
+    new_stage: transition.new_stage,
+    content: params.content,
+  })
+
+  const mainEvent: TaskEvent = workflowTransition
+    ? buildWorkflowEvent(workflowTransition)
+    : isStageSwitch && stageRow
       ? {
           id: 0,
           task_id: params.task_id,
@@ -211,7 +268,14 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     }
     const eventsToBroadcast = db.transaction((tx) => {
       const txa = tx as unknown as DrizzleDb
-      const committedMain = handleTaskEventSync(mainEvent, txa)
+      const eventToCommit = params.workflow_action
+        ? (() => {
+            const latestTask = getTask(txa, params.task_id)
+            if (!latestTask) throw new RpcError(ErrorCode.TaskNotFound, '任务 不存在')
+            return buildWorkflowEvent(planCurrentWorkflowAction(latestTask))
+          })()
+        : mainEvent
+      const committedMain = handleTaskEventSync(eventToCommit, txa)
       const agentsEvent = handleTaskEventSync(
         {
           id: 0,
@@ -230,7 +294,14 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     committedMainEvent = eventsToBroadcast[0]
     coordinateCommentEvents(ctx.registry, eventsToBroadcast)
   } else {
-    const committedMain = handleTaskEventSync(mainEvent)
+    const committedMain = params.workflow_action
+      ? db.transaction((tx) => {
+          const txa = tx as unknown as DrizzleDb
+          const latestTask = getTask(txa, params.task_id)
+          if (!latestTask) throw new RpcError(ErrorCode.TaskNotFound, '任务 不存在')
+          return handleTaskEventSync(buildWorkflowEvent(planCurrentWorkflowAction(latestTask)), txa)
+        })
+      : handleTaskEventSync(mainEvent)
     committedMainEvent = committedMain
     coordinateCommentEvents(ctx.registry, [committedMain])
   }
@@ -294,6 +365,13 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     content: params.content,
     created_at: createdAt,
     ...(params.stage ? { old_stage: task.stage, new_stage: params.stage } : {}),
+    ...(workflowTransition
+      ? {
+          workflow_action: params.workflow_action,
+          old_stage: workflowTransition.old_stage,
+          new_stage: workflowTransition.new_stage,
+        }
+      : {}),
   }
 }
 

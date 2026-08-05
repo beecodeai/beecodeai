@@ -72,6 +72,10 @@ export const ErrorCode = {
   InvalidRoleAssignment: 'InvalidRoleAssignment',
   AgentPaused: 'AgentPaused',
   MentionQueryNotSupported: 'MentionQueryNotSupported',
+  WorkflowContentRequired: 'WorkflowContentRequired',
+  WorkflowInvalidTransition: 'WorkflowInvalidTransition',
+  WorkflowPermissionDenied: 'WorkflowPermissionDenied',
+  WorkflowRoleMissing: 'WorkflowRoleMissing',
 
   // Pull requests
   UnsupportedPullRequestPlatform: 'UnsupportedPullRequestPlatform',
@@ -139,6 +143,10 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   InvalidRoleAssignment: 400,
   AgentPaused: 409,
   MentionQueryNotSupported: 400,
+  WorkflowContentRequired: 400,
+  WorkflowInvalidTransition: 409,
+  WorkflowPermissionDenied: 403,
+  WorkflowRoleMissing: 409,
   UnsupportedPullRequestPlatform: 400,
   PullRequestViewFailed: 500,
   PullRequestMergeFailed: 500,

@@ -5,6 +5,7 @@
  * agentIds 存储为 JSON 数组字符串，读取时解析。
  */
 import { and, desc, eq, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
+import { getEffectiveWorkflowStage, type WorkflowStage } from '../services/task-workflow'
 import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import type { DrizzleDb } from './database'
 import { tasks } from './schema'
@@ -30,6 +31,8 @@ export interface TaskRow {
   next_run_at: number | null
   /** 当前阶段 slug；null 表示未设置阶段 */
   stage: string | null
+  /** 固定 Workflow 的有效阶段（服务端已解析 null 默认值） */
+  workflow_stage: WorkflowStage
   /** 暂停的 agent ID 列表。与 agent_ids 互斥 */
   paused_agent_ids: string[]
   /** 当前执行职责持有人；null 仅表示 Task 没有成员 */
@@ -64,6 +67,7 @@ type TaskDbRow = {
   recurringAgentIds: string
   nextRunAt: number | null
   stage: string | null
+  workflowStage: string | null
   pausedAgentIds: string
   executorAgentId: string | null
   reviewerAgentId: string | null
@@ -94,6 +98,10 @@ function toTaskRow(row: TaskDbRow): TaskRow {
     recurring_agent_ids: parseJsonArray(row.recurringAgentIds),
     next_run_at: row.nextRunAt ?? null,
     stage: row.stage ?? null,
+    workflow_stage: getEffectiveWorkflowStage({
+      workflow_stage: row.workflowStage ?? null,
+      is_recurring: row.isRecurring === 1,
+    }),
     paused_agent_ids: parseJsonArray(row.pausedAgentIds),
     executor_agent_id: row.executorAgentId ?? null,
     reviewer_agent_id: row.reviewerAgentId ?? null,
@@ -207,6 +215,7 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
         recurringAgentIds: JSON.stringify(data.recurring_agent_ids ?? []),
         nextRunAt: data.next_run_at ?? null,
         stage: null,
+        workflowStage: null,
         pausedAgentIds: '[]',
         executorAgentId: null,
         reviewerAgentId: null,

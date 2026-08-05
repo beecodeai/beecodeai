@@ -101,6 +101,12 @@ export function formatCommentCreateResult(obj: Record<string, unknown>): void {
       `${'阶段'.padEnd(labelWidth + 2)}${String(obj.old_stage ?? '(无)')} → ${String(obj.new_stage ?? '(无)')}`,
     )
   }
+  if (obj.workflow_action !== undefined) {
+    console.log(`${'流程动作'.padEnd(labelWidth + 2)}${String(obj.workflow_action)}`)
+    console.log(
+      `${'流程'.padEnd(labelWidth + 2)}${String(obj.old_stage)} → ${String(obj.new_stage)}`,
+    )
+  }
   console.log(
     '提示：评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。',
   )

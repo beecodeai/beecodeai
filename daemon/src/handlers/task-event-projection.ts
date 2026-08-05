@@ -5,6 +5,7 @@
  */
 import type { TaskEvent } from '../schemas/task-events'
 import type { AppliedTaskAgentChange, TaskRole } from '../services/task-agent-changes'
+import { encodeWorkflowStage } from '../services/task-workflow'
 import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 
 /**
@@ -40,6 +41,9 @@ export type TaskProjectionState = {
   status?: string | null
   stage?: string | null
   agentIds: string
+  stage?: string | null
+  workflowStage?: string | null
+  isRecurring?: number | boolean
   pausedAgentIds?: string | null
   relatedIds?: string | null
   credentialIds?: string | null
@@ -243,6 +247,16 @@ export function applyEventToTask(
       projected = result
       break
     }
+
+    case 'workflow_action':
+      return {
+        ...base,
+        workflowStage: encodeWorkflowStage(
+          event.new_stage,
+          task.isRecurring === 1 || task.isRecurring === true,
+        ),
+        ...mergeResourceMentions(event.content, task),
+      }
 
     case 'task_triggered':
       // task_triggered 不修改 Task 字段（last_triggered_at 由 triggerRecurringTask 直接更新）
