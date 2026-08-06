@@ -1,5 +1,5 @@
 /**
- * Model Provider 模块 — Provider 资源 CRUD + sync
+ * Model Provider 模块 — Provider 资源 CRUD
  *
  * POST /api/model-provider/{action}
  */
@@ -8,7 +8,6 @@ import type {
   CreateProviderParams,
   DeleteProviderParams,
   ProviderResponse,
-  SyncProvidersResult,
   UpdateProviderParams,
 } from '../../schemas/provider-rest.js'
 
@@ -52,10 +51,6 @@ export class ModelProviderModule {
 
   delete(params: DeleteProviderParams): Promise<{ deleted: true }> {
     return this.#http.post('model-provider/delete', { ...params })
-  }
-
-  sync(): Promise<SyncProvidersResult> {
-    return this.#http.post('model-provider/sync')
   }
 
   selfTest(params: { env: Record<string, string> }): Promise<ProviderSelfTestResponse> {

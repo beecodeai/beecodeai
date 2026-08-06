@@ -52,8 +52,6 @@ export const ErrorCode = {
   // Provider
   ProviderNotFound: 'ProviderNotFound',
   ProviderExists: 'ProviderExists',
-  ConfigNotFound: 'ConfigNotFound',
-  ConfigInvalid: 'ConfigInvalid',
 
   // v4.1 长生命周期 Query
   TurnInProgress: 'TurnInProgress',
@@ -151,8 +149,6 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   PullRequestViewFailed: 500,
   PullRequestMergeFailed: 500,
   InvalidFileType: 400,
-  ConfigInvalid: 400,
-  ConfigNotFound: 404,
   SessionDead: 410,
   PayloadTooLarge: 413,
   CallbackTimeout: 504,

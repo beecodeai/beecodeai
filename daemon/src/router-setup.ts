@@ -44,7 +44,6 @@ import {
   handleModelProviderGet,
   handleModelProviderList,
   handleModelProviderSelfTest,
-  handleModelProviderSync,
   handleModelProviderUpdate,
 } from './handlers/model-provider'
 import { handlePullRequestMerge, handlePullRequestView } from './handlers/pull-request'
@@ -100,13 +99,12 @@ export function createRouter(): Router {
   router.register(Methods.pullRequest.view, handlePullRequestView)
   router.register(Methods.pullRequest.merge, handlePullRequestMerge)
 
-  // model-provider CRUD + sync
+  // model-provider CRUD
   router.register(Methods.modelProvider.list, handleModelProviderList)
   router.register(Methods.modelProvider.get, handleModelProviderGet)
   router.register(Methods.modelProvider.create, handleModelProviderCreate)
   router.register(Methods.modelProvider.update, handleModelProviderUpdate)
   router.register(Methods.modelProvider.delete, handleModelProviderDelete)
-  router.register(Methods.modelProvider.sync, handleModelProviderSync)
   router.register(Methods.modelProvider.selfTest, handleModelProviderSelfTest)
 
   // agent CRUD

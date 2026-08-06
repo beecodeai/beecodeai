@@ -2,13 +2,12 @@
  * Model Provider List Page — 模型配置管理
  *
  * 列表风格：白色背景、连续列表项、底部分割线、左侧 Brain 图标。
- * 支持创建、编辑、同步配置。
+ * 支持创建、编辑。
  */
 
-import { Brain, ChevronRight, CloudOff, Loader2, Plus, RefreshCw } from 'lucide-react'
+import { Brain, ChevronRight, CloudOff, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
@@ -21,8 +20,7 @@ import { useProviderStore } from '@/services/provider-store'
 export function Models() {
   const navigate = useNavigate()
   const [connected, setConnected] = useState(false)
-  const { providers, loading, error, fetchProviders, syncProviders } = useProviderStore()
-  const [syncing, setSyncing] = useState(false)
+  const { providers, loading, error, fetchProviders } = useProviderStore()
 
   useEffect(() => {
     const unsub = onStatus((status: ConnectionStatus) => {
@@ -36,18 +34,6 @@ export function Models() {
       fetchProviders()
     }
   }, [connected, fetchProviders])
-
-  async function handleSync() {
-    setSyncing(true)
-    try {
-      const result = await syncProviders()
-      toast.success(`同步完成：新增 ${result.synced}，更新 ${result.updated}`)
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : '同步失败')
-    } finally {
-      setSyncing(false)
-    }
-  }
 
   // Disconnected state
   if (!connected) {
@@ -125,19 +111,9 @@ export function Models() {
               <Brain size={32} className="opacity-40" />
             </div>
             <p className="text-sm">暂无模型配置</p>
-            <div className="flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => navigate('/models/create')}>
-                手动创建
-              </Button>
-              <Button variant="ghost" size="sm" onClick={handleSync} disabled={syncing}>
-                {syncing ? (
-                  <Loader2 size={14} className="animate-spin mr-1" />
-                ) : (
-                  <RefreshCw size={14} className="mr-1" />
-                )}
-                同步配置
-              </Button>
-            </div>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/models/create')}>
+              创建模型配置
+            </Button>
           </div>
         )}
 
@@ -172,27 +148,6 @@ export function Models() {
                   <ChevronRight size={18} className="text-muted-foreground shrink-0" />
                 </button>
               ))}
-            </div>
-
-            {/* Sync button */}
-            <div className="px-4 py-4">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full"
-                onClick={handleSync}
-                disabled={syncing}
-              >
-                {syncing ? (
-                  <Loader2 size={14} className="animate-spin mr-1.5" />
-                ) : (
-                  <RefreshCw size={14} className="mr-1.5" />
-                )}
-                同步配置
-              </Button>
-              <p className="text-xs text-muted-foreground text-center mt-1">
-                从 ccc.json 同步模型配置到数据库
-              </p>
             </div>
           </div>
         )}

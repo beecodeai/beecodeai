@@ -35,7 +35,6 @@ interface ProviderActions {
   }) => Promise<ProviderConfig>
   updateProvider: (id: string, env: Record<string, string>, order?: number | null) => Promise<void>
   removeProvider: (id: string) => Promise<void>
-  syncProviders: () => Promise<{ synced: number; updated: number; total: number }>
   getProvider: (id: string) => ProviderConfig | undefined
   clearError: () => void
 }
@@ -109,16 +108,6 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
     if (!client) throw new Error('未连接 daemon')
     await client.modelProvider.delete({ id })
     set((state) => ({ providers: state.providers.filter((p) => p.id !== id) }))
-  },
-
-  syncProviders: async () => {
-    const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
-    const result = await client.modelProvider.sync()
-    // sync 完成后刷新列表
-    const list = await client.modelProvider.list()
-    set({ providers: list.map((api) => fromApi(api)) })
-    return result
   },
 
   getProvider: (id) => {
