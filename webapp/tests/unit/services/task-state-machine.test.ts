@@ -95,6 +95,39 @@ describe('task-state-machine: task_triggered 事件', () => {
   })
 })
 
+describe('task-state-machine: workflow_action 事件', () => {
+  it('只更新 Workflow 阶段，不改 legacy stage 和 status', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      status: 'closed' as const,
+      stage: 'prmerge',
+      workflowStage: 'acceptance' as const,
+    }
+    const result = applyEvent(
+      {
+        id: 9,
+        task_id: 'task-1',
+        type: 'workflow_action',
+        workflow_action: 'accept',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 2000,
+        old_stage: 'acceptance',
+        new_stage: 'done',
+        content: '验收结论',
+      },
+      task,
+    )
+
+    expect(result).toMatchObject({
+      workflowStage: 'done',
+      stage: 'prmerge',
+      status: 'closed',
+      lastEventId: 9,
+    })
+  })
+})
+
 describe('task-state-machine: buildTaskFromEvents 含 task_triggered', () => {
   const baseEvent = {
     id: 1,

@@ -280,6 +280,7 @@ ${errorDetail || '无详细信息'}`
         if (ev.type === 'stage_changed' && (ev as { content?: string }).content) {
           return (ev as { content: string }).content.slice(0, 80)
         }
+        if (ev.type === 'workflow_action' && ev.content) return ev.content.slice(0, 80)
       }
       return null
     },

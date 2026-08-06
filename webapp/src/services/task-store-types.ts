@@ -140,6 +140,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     pausedAgentIds,
     ...roles,
     stage: r.stage ?? null,
+    workflowStage: r.workflow_stage,
     lastEventId: r.last_event_id ?? null,
     parentId: r.parent_id ?? null,
     relatedIds: r.related_ids ?? [],

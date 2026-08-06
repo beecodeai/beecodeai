@@ -10,6 +10,9 @@ export interface CommentResponse {
   author_type: 'agent' | 'human' | 'system'
   content: string
   created_at: number
+  workflow_action?: import('../task-workflow.js').WorkflowAction
+  old_stage?: import('../task-workflow.js').WorkflowStage | string | null
+  new_stage?: import('../task-workflow.js').WorkflowStage | string | null
 }
 
 export interface CreateCommentParams {
@@ -18,4 +21,5 @@ export interface CreateCommentParams {
   author_type: 'agent' | 'human'
   content: string
   stage?: string
+  workflow_action?: import('../task-workflow.js').WorkflowAction
 }

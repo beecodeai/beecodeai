@@ -87,6 +87,18 @@ describe('task workflow', () => {
     ).toEqual({ old_stage: 'developing', new_stage: 'reviewing' })
   })
 
+  it('allows one Agent holding both roles to submit the proposal', () => {
+    expect(
+      planWorkflowAction({
+        action: 'propose',
+        current_stage: 'discussing',
+        author: { author_type: 'agent', author_id: 'solo' },
+        executor_agent_id: 'solo',
+        reviewer_agent_id: 'solo',
+      }),
+    ).toEqual({ old_stage: 'discussing', new_stage: 'proposed' })
+  })
+
   it.each([
     ['propose', 'exec'],
     ['request-review', 'review'],

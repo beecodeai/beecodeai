@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { SystemEventCard } from '@/components/tasks/system-event-card'
 import type { TaskEvent } from '@/lib/schemas/task-events'
@@ -14,11 +15,13 @@ const baseEvent = {
 
 function renderEvent(event: TaskEvent) {
   return render(
-    <SystemEventCard
-      event={event}
-      getAgentName={(agentId) => agentId}
-      getStageName={(stage) => stage}
-    />,
+    <MemoryRouter>
+      <SystemEventCard
+        event={event}
+        getAgentName={(agentId) => agentId}
+        getStageName={(stage) => stage}
+      />
+    </MemoryRouter>,
   )
 }
 
@@ -43,6 +46,17 @@ describe('SystemEventCard', () => {
       },
       '阶段从「developing」变为「reviewing」',
     ],
+    [
+      {
+        ...baseEvent,
+        type: 'workflow_action' as const,
+        workflow_action: 'approve-proposal' as const,
+        old_stage: 'proposed' as const,
+        new_stage: 'developing' as const,
+        content: '同意实施',
+      },
+      '批准实施：提案 → 实施',
+    ],
     [{ ...baseEvent, type: 'task_closed' as const }, '关闭了任务'],
     [{ ...baseEvent, type: 'task_reopened' as const }, '重新打开了任务'],
     [
@@ -54,7 +68,7 @@ describe('SystemEventCard', () => {
     renderEvent(event)
 
     expect(screen.getByText(text)).toBeInTheDocument()
-    expect(screen.getByText('2026-01-02 03:04:05')).toBeInTheDocument()
+    expect(screen.getAllByText('2026-01-02 03:04:05').length).toBeGreaterThan(0)
   })
 
   it.each([
@@ -64,6 +78,20 @@ describe('SystemEventCard', () => {
     const { container } = renderEvent(event)
 
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('renders workflow comment content without action buttons', () => {
+    renderEvent({
+      ...baseEvent,
+      type: 'workflow_action',
+      workflow_action: 'accept',
+      old_stage: 'acceptance',
+      new_stage: 'done',
+      content: '验收通过，结果符合要求',
+    })
+
+    expect(screen.getByText('验收通过，结果符合要求')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /验收|退回/ })).not.toBeInTheDocument()
   })
 
   it.each([

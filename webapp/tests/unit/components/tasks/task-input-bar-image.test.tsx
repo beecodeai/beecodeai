@@ -131,6 +131,7 @@ const TASK = {
   executorAgentId: 'alpha',
   reviewerAgentId: 'alpha',
   stage: null,
+  workflowStage: 'discussing' as const,
   lastEventId: 1,
   parentId: null,
   relatedIds: [],
@@ -567,6 +568,22 @@ describe('TaskInputBar — 回归测试', () => {
       attachments: [attachment],
     })
     expect(screen.getByRole('button', { name: 'reviewing' })).toBeInTheDocument()
+  })
+
+  it('Workflow 操作复用评论框提交', async () => {
+    const onSend = vi.fn().mockResolvedValue(true)
+    useTaskDraftStore.setState({ drafts: { t1: { text: '同意按方案实施', attachments: [] } } })
+    render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="proposed" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '流程' }))
+    fireEvent.click(screen.getByRole('button', { name: '批准实施' }))
+
+    expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
+    fireEvent.click(screen.getByTitle(SEND_TITLE))
+
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith('同意按方案实施', undefined, 'approve-proposal'),
+    )
   })
 
   // ═══ B2: 上传中 → Send 按钮 disabled + handleSend 防守 ═══

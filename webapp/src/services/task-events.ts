@@ -1,8 +1,8 @@
 /**
  * Task Event 分发器 (v4.3 三类事件模型 — per-task 推送)
  *
- * Daemon 通过 WebSocket task-event 帧推送 8 种 TaskEvent（订阅后才收到）：
- *  - task_created / agents_updated / stage_changed
+ * Daemon 通过 WebSocket task-event 帧推送 9 种 TaskEvent（订阅后才收到）：
+ *  - task_created / agents_updated / stage_changed / workflow_action
  *  - task_closed / task_reopened / comment / tasks_linked / task_triggered
  *
  * 所有事件都直接走 taskStore.applyEvent（状态机投影到 TaskConfig + eventLogs）。

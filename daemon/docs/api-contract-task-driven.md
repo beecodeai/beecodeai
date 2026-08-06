@@ -135,6 +135,8 @@ interface TaskResponse {
   title: string
   status: 'open' | 'closed'
   agent_ids: string[]  // JSON array
+  stage: string | null // legacy Stage，与 Workflow 独立
+  workflow_stage: 'discussing' | 'proposed' | 'developing' | 'reviewing' | 'acceptance' | 'done'
   last_event_id: number | null
   created_at: number
   updated_at: number
@@ -177,6 +179,9 @@ interface CommentResponse {
   author_type: 'agent' | 'human' | 'system' // system 仅 daemon 出站
   content: string
   created_at: number
+  workflow_action?: WorkflowAction
+  old_stage?: WorkflowStage | string | null
+  new_stage?: WorkflowStage | string | null
 }
 
 interface CreateCommentParams {
@@ -184,8 +189,31 @@ interface CreateCommentParams {
   author_id?: string   // agent 时为 slug
   author_type: 'agent' | 'human'
   content: string
+  stage?: string                 // legacy Stage
+  workflow_action?: WorkflowAction
 }
+
+type WorkflowStage =
+  | 'discussing'
+  | 'proposed'
+  | 'developing'
+  | 'reviewing'
+  | 'acceptance'
+  | 'done'
+
+type WorkflowAction =
+  | 'propose'
+  | 'request-revision'
+  | 'approve-proposal'
+  | 'request-review'
+  | 'request-changes'
+  | 'approve-for-acceptance'
+  | 'reject'
+  | 'accept'
+  | 'rediscuss'
 ```
+
+`stage` 与 `workflow_action` 互斥。带 `workflow_action` 时，客户端只提交动作和必填评论，目标 Workflow 阶段由 daemon 状态机决定；成功写入一条 `workflow_action` Task Event 并原子更新 `tasks.workflow_stage`。
 
 ---
 

@@ -62,6 +62,7 @@ export function TaskDetailSheet({
   const commentCount = eventLogs.filter((e) => {
     if (e.type === 'comment') return true
     if (e.type === 'stage_changed' && (e as { content?: string }).content) return true
+    if (e.type === 'workflow_action') return true
     return false
   }).length
   const eventCount = eventLogs.length
