@@ -11,6 +11,11 @@
 import { memo, useMemo } from 'react'
 import { CommentCard } from '@/components/tasks/comment-card.js'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
+import {
+  WORKFLOW_ACTION_LABELS,
+  WORKFLOW_STAGE_LABELS,
+  type WorkflowAction,
+} from '@/lib/task-workflow.js'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
 import { useStageStore } from '@/services/stage-store.js'
 import { formatDateTime } from '@/utils/time-format.js'
@@ -24,6 +29,7 @@ interface SystemEventCardProps {
   currentTaskId?: string
   onPullRequestClick?: (link: PullRequestLink) => void
   pullRequestStates?: PullRequestProjectionState
+  onRetry?: (comment: CommentEvent, workflowAction?: WorkflowAction) => void
 }
 
 /**
@@ -44,6 +50,8 @@ function formatEventText(
       }
       return text
     }
+    case 'workflow_action':
+      return `${WORKFLOW_ACTION_LABELS[event.workflow_action]}：${WORKFLOW_STAGE_LABELS[event.old_stage]} → ${WORKFLOW_STAGE_LABELS[event.new_stage]}`
     case 'agents_updated': {
       const parts: string[] = []
       if ('changes' in event) {
@@ -102,6 +110,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   currentTaskId,
   onPullRequestClick,
   pullRequestStates,
+  onRetry,
 }: SystemEventCardProps) {
   // 订阅 stages 变化，构建 stage 名称解析器
   const stages = useStageStore((s) => s.stages)
@@ -116,7 +125,7 @@ export const SystemEventCard = memo(function SystemEventCard({
 
   // stage_changed 的 content（auto_comment）使用 CommentCard 展示
   const content =
-    event.type === 'stage_changed' ? (event as { content?: string }).content : undefined
+    event.type === 'stage_changed' || event.type === 'workflow_action' ? event.content : undefined
 
   // 构造 CommentEvent 对象用于 CommentCard 展示
   const contentAsComment: CommentEvent | null = content
@@ -129,7 +138,12 @@ export const SystemEventCard = memo(function SystemEventCard({
         author_task_id: (event as { author_task_id?: string | null }).author_task_id,
         created_at: event.created_at,
         content,
-        pull_request_links: event.type === 'stage_changed' ? event.pull_request_links : undefined,
+        pull_request_links:
+          event.type === 'stage_changed' || event.type === 'workflow_action'
+            ? event.pull_request_links
+            : undefined,
+        optimisticStatus: event.type === 'workflow_action' ? event.optimisticStatus : undefined,
+        optimisticKey: event.type === 'workflow_action' ? event.optimisticKey : undefined,
       }
     : null
 
@@ -148,6 +162,12 @@ export const SystemEventCard = memo(function SystemEventCard({
             currentTaskId={currentTaskId}
             onPullRequestClick={onPullRequestClick}
             pullRequestStates={pullRequestStates}
+            onRetry={(comment) =>
+              onRetry?.(
+                comment,
+                event.type === 'workflow_action' ? event.workflow_action : undefined,
+              )
+            }
           />
         </div>
       )}

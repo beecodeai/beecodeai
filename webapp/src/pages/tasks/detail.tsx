@@ -22,6 +22,7 @@ import { TaskInputBar } from '@/components/tasks/task-input-bar'
 import { Button } from '@/components/ui'
 import { PerformanceProfiler } from '@/lib/performance-profiler'
 import type { PullRequestLink, TaskEvent } from '@/lib/schemas/task-events'
+import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useAgentStore } from '@/services/agent-store'
 import { useSessionStore } from '@/services/session-store'
 import { useStageStore } from '@/services/stage-store'
@@ -153,9 +154,9 @@ export function TaskDetail() {
   // 用户自己发送评论：乐观事件插入后只滚动到底一次。
   // 不依赖 followOutput，因此展开评论/新消息到达/图片加载都不会抢滚动位置。
   const handleSendAndScroll = useCallback(
-    async (content: string, stage?: string) => {
+    async (content: string, stage?: string, workflowAction?: WorkflowAction) => {
       scrollAfterLocalSendRef.current = true
-      const sent = await handleSend(content, stage)
+      const sent = await handleSend(content, stage, workflowAction)
       // 发送结束（无论成功失败）清空标记，避免未插入乐观事件时长列表不变导致后续误滚动。
       // 若乐观事件已使长度增加，下方的滚动 effect 已滚动并清过标记，这里再清一次无害。
       scrollAfterLocalSendRef.current = false
@@ -283,6 +284,7 @@ export function TaskDetail() {
                   currentTaskId={id}
                   onPullRequestClick={setPullRequestLink}
                   pullRequestStates={pullRequestStates}
+                  onRetry={handleRetry}
                 />
               </div>
             )
@@ -305,6 +307,7 @@ export function TaskDetail() {
           agents={agents}
           stages={stages}
           currentStage={task?.stage ?? null}
+          currentWorkflowStage={task.workflowStage}
           repoId={task?.repoId}
           task={task}
           onAssignTaskRole={handleAssignTaskRole}

@@ -35,6 +35,7 @@ function task(overrides: Partial<TaskRow> = {}): TaskRow {
     recurring_agent_ids: [],
     next_run_at: null,
     stage: 'developing',
+    workflow_stage: 'developing',
     credential_ids: [],
     referenced_repo_ids: [],
     auto_follow_up_enabled: false,

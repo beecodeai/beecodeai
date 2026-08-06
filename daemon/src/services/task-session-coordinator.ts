@@ -172,6 +172,7 @@ export class TaskSessionCoordinator {
         (event) =>
           event.type === 'comment' ||
           event.type === 'stage_changed' ||
+          event.type === 'workflow_action' ||
           event.type === 'agents_updated' ||
           event.type === 'task_triggered',
       )

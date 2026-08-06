@@ -11,6 +11,7 @@ import { taskEvents, tasks } from '../db/schema'
 import type { PullRequestLink } from '../schemas/pull-request'
 import type { TaskEvent } from '../schemas/task-events'
 import { enrichTaskEventsForWire } from '../services/pull-request-link-enrichment'
+import { isWorkflowAction, isWorkflowStage } from '../services/task-workflow'
 
 /**
  * 获取 Task 的事件列表
@@ -66,12 +67,13 @@ export function listCommentEvents(
   content: string
   created_at: number
 }> {
-  // 包含 comment + 带 content 的 stage_changed（任务描述从 TaskConfig.description 读，不走事件）
+  // 包含普通评论、带 content 的 legacy stage_changed，以及 Workflow 评论。
   const conditions = [
     eq(taskEvents.taskId, taskId),
     or(
       eq(taskEvents.type, 'comment'),
       and(eq(taskEvents.type, 'stage_changed'), isNotNull(taskEvents.content)),
+      eq(taskEvents.type, 'workflow_action'),
     ),
   ]
   if (afterId != null) {
@@ -173,6 +175,7 @@ export interface TaskEventDbRow {
   relatedTaskId: string | null
   oldStage: string | null
   newStage: string | null
+  workflowAction: string | null
 }
 
 /**
@@ -230,6 +233,28 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
       new_stage: row.newStage ?? null,
       ...(row.content ? { content: row.content } : {}),
       ...(row.agentsAdded ? { add_agents: JSON.parse(row.agentsAdded) } : {}),
+    }
+  }
+
+  if (row.type === 'workflow_action') {
+    if (
+      !row.workflowAction ||
+      !isWorkflowAction(row.workflowAction) ||
+      !row.oldStage ||
+      !isWorkflowStage(row.oldStage) ||
+      !row.newStage ||
+      !isWorkflowStage(row.newStage) ||
+      row.content === null
+    ) {
+      throw new Error(`无效的 workflow_action 事件行: ${row.id}`)
+    }
+    return {
+      ...base,
+      type: 'workflow_action',
+      workflow_action: row.workflowAction,
+      old_stage: row.oldStage,
+      new_stage: row.newStage,
+      content: row.content,
     }
   }
 

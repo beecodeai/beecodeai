@@ -753,6 +753,24 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('<![CDATA[进入 QA 阶段]]>')
     })
   })
+
+  describe('workflow_action', () => {
+    it('formats a named workflow action with domain stages and comment content', () => {
+      const event = makeEvent({
+        type: 'workflow_action',
+        workflow_action: 'request-review',
+        author_id: 'agent-a',
+        author_type: 'agent',
+        author_task_id: 'source_1',
+        old_stage: 'developing',
+        new_stage: 'reviewing',
+        content: '成果与证据',
+      })
+      expect(formatTaskEvent(event, 'agent-b')).toBe(
+        `<workflow-action id="1" author="agent-a" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="source_1"><![CDATA[成果与证据]]></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+      )
+    })
+  })
 })
 
 describe('formatBatch', () => {
@@ -871,13 +889,28 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).not.toContain('---')
   })
 
+  it('同时展示 Workflow 阶段与 legacy stage，避免两套状态混淆', () => {
+    const out = buildFirstPrompt([], 'agent-a', {
+      task: {
+        id: 'repo1_1',
+        title: 'T',
+        workflow_stage: 'reviewing',
+        stage: 'prmerge',
+        is_recurring: false,
+      },
+    })
+    expect(out).toContain('**流程阶段**: reviewing（审查）')
+    expect(out).toContain('**兼容阶段**: prmerge（等待合并）')
+  })
+
   // ─── 任务阶段指引（按任务类型推断默认 stage）──────────────
 
   it('Partial 缺字段（task 只有 id/title）→ 退化为普通任务 discussing', () => {
     // ctx 的 task 只有 { id, title }，模拟老调用方/未来调用方忘传 stage 字段
     // 必须始终输出阶段信息，不能静默回退（否则重新引入"agent 不知该讨论还是实施"的问题）
     const out = buildFirstPrompt([], 'agent-a', ctx)
-    expect(out).toContain('**当前阶段**: discussing（讨论）')
+    expect(out).toContain('**流程阶段**: discussing（讨论）')
+    expect(out).toContain('**兼容阶段**: (无)')
     expect(out).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
     // 普通任务（is_recurring 缺省 false）不显示任务类型行
     expect(out).not.toContain('**任务类型**')
@@ -887,7 +920,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const out = buildFirstPrompt([], 'agent-a', {
       task: { id: 'repo1_1', title: 'T', stage: null, is_recurring: false, recurrence_rule: null },
     })
-    expect(out).toContain('**当前阶段**: discussing（讨论）')
+    expect(out).toContain('**流程阶段**: discussing（讨论）')
     expect(out).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
     // 普通任务不显示任务类型行
     expect(out).not.toContain('**任务类型**')
@@ -907,7 +940,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       },
     })
     expect(out).toContain('**任务类型**: 重复任务（定时触发）')
-    expect(out).toContain('**当前阶段**: developing（实施）')
+    expect(out).toContain('**流程阶段**: developing（实施）')
     expect(out).toContain('**阶段规则**: 按系统提示词的实施阶段规则执行。')
     // 不写自定义行为细则
     expect(out).not.toContain('不要停在')
@@ -925,13 +958,11 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       },
     })
     expect(out).toContain('**任务类型**: 重复任务（手动触发）')
-    expect(out).toContain('**当前阶段**: developing（实施）')
+    expect(out).toContain('**流程阶段**: developing（实施）')
     expect(out).toContain('**阶段规则**: 按系统提示词的实施阶段规则执行。')
   })
 
-  it('显式 stage 优先于任务类型默认值', () => {
-    // 重复任务但 Boss 显式切到 discussing → 按 discussing 走（显式最权威）
-    // 任务类型行仍显示（is_recurring=true，与 stage 是否显式无关）
+  it('legacy stage 不覆盖重复任务的默认 Workflow 阶段', () => {
     const out = buildFirstPrompt([], 'agent-a', {
       task: {
         id: 'repo1_4',
@@ -942,15 +973,23 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       },
     })
     expect(out).toContain('**任务类型**: 重复任务（定时触发）')
-    expect(out).toContain('**当前阶段**: discussing（讨论）')
-    expect(out).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
+    expect(out).toContain('**流程阶段**: developing（实施）')
+    expect(out).toContain('**兼容阶段**: discussing（讨论）')
+    expect(out).toContain('**阶段规则**: 按系统提示词的实施阶段规则执行。')
   })
 
-  it('reviewing/prmerge/done 只显示当前阶段，不加任务类型行/阶段规则行', () => {
+  it('reviewing Workflow 不加讨论/实施规则，legacy stage 独立展示', () => {
     const out = buildFirstPrompt([], 'agent-a', {
-      task: { id: 'repo1_5', title: 'Review', stage: 'reviewing', is_recurring: false },
+      task: {
+        id: 'repo1_5',
+        title: 'Review',
+        workflow_stage: 'reviewing',
+        stage: 'prmerge',
+        is_recurring: false,
+      },
     })
-    expect(out).toContain('**当前阶段**: reviewing（代码审查）')
+    expect(out).toContain('**流程阶段**: reviewing（审查）')
+    expect(out).toContain('**兼容阶段**: prmerge（等待合并）')
     // 普通任务无任务类型行
     expect(out).not.toContain('**任务类型**')
     // reviewing 无对应"工作阶段"细则，不加阶段规则行（靠系统提示词"Stage 流程管理"+"分工原则"覆盖）

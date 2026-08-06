@@ -15,6 +15,7 @@ export interface TaskResponse {
   executor_agent_id?: string | null
   reviewer_agent_id?: string | null
   stage: string | null
+  workflow_stage: import('../task-workflow.js').WorkflowStage
   last_event_id: number | null
   parent_id?: string | null
   related_ids?: string[]

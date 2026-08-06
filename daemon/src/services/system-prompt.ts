@@ -200,6 +200,7 @@ ${subdirLine}`
 ### 评论
 
 - \`beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF' ... MDEOF)"\` — 发评论（一律使用下方 heredoc 方式）
+- \`beecodeai comment create --task-id <task-id> --workflow-action <action> --content "$(cat <<'MDEOF' ... MDEOF)"\` — 提交流程动作和评论
 - \`beecodeai comment create --task-id <task-id> --stage <stage> --content "$(cat <<'MDEOF' ... MDEOF)"\` — 发评论同时切换 Stage
 - \`beecodeai comment create --task-id <task-id> --content-file <path>\` — 从已有文件读取评论内容
 - \`beecodeai comment list --task-id <task-id> --json\` — 查看评论
@@ -285,6 +286,33 @@ beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF'
 MDEOF
 )"
 \`\`\`
+
+## Workflow 流程
+
+业务进度固定为六阶段：
+
+\`\`\`
+discussing → proposed → developing → reviewing → acceptance → done
+\`\`\`
+
+Workflow 与兼容 Stage 相互独立：Workflow 负责方案、实施、审查和验收；下方 Stage 仍只服务旧入口与 \`prmerge\` 授权。推进 Workflow 时必须使用 \`comment create --workflow-action\`，禁止用 \`--stage\` 代替。
+
+Agent 可执行的动作由当前职责决定：
+
+- reviewer：\`propose\`、\`request-changes\`、\`approve-for-acceptance\`
+- executor：\`request-review\`
+- Boss：\`request-revision\`、\`approve-proposal\`、\`reject\`、\`accept\`、\`rediscuss\`
+
+所有 Workflow 动作都必须填写非空 Markdown 评论。示例：
+
+\`\`\`bash
+beecodeai comment create --task-id <id> --workflow-action request-review --content "$(cat <<'MDEOF'
+成果、证据和结论
+MDEOF
+)"
+\`\`\`
+
+单 Agent 同时担任 executor 和 reviewer 时可以执行两类内部动作，但不能跨过 Boss 的方案审批和最终验收。
 
 ## Stage 流程管理
 

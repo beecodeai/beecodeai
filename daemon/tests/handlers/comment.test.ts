@@ -936,4 +936,114 @@ describe('handleCommentCreate', () => {
       expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalled()
     })
   })
+
+  describe('workflow_action', () => {
+    it('creates one workflow event and returns the transition', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        status: 'closed',
+        is_recurring: false,
+        workflow_stage: 'developing',
+        stage: 'prmerge',
+        agent_ids: ['exec', 'review'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      } as any)
+
+      const result = await handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_id: 'exec',
+        author_type: 'agent',
+        author_task_id: 'repo1_1',
+        content: '成果与验证',
+        workflow_action: 'request-review',
+      })
+
+      expect(handleTaskEventSync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'workflow_action',
+          workflow_action: 'request-review',
+          old_stage: 'developing',
+          new_stage: 'reviewing',
+          content: '成果与验证',
+        }),
+        expect.anything(),
+      )
+      expect(result).toMatchObject({
+        workflow_action: 'request-review',
+        old_stage: 'developing',
+        new_stage: 'reviewing',
+      })
+    })
+
+    it('rejects empty workflow comments before writing an event', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        is_recurring: false,
+        workflow_stage: 'proposed',
+      } as any)
+
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_type: 'human',
+          content: '   ',
+          workflow_action: 'approve-proposal',
+        }),
+      ).rejects.toMatchObject({ code: 'WorkflowContentRequired' })
+      expect(handleTaskEventSync).not.toHaveBeenCalled()
+    })
+
+    it('revalidates the source stage inside the write transaction', async () => {
+      vi.mocked(getTask)
+        .mockReturnValueOnce({
+          id: 'repo1_1',
+          repo_id: 'repo1',
+          is_recurring: false,
+          workflow_stage: 'developing',
+          agent_ids: ['exec'],
+          paused_agent_ids: [],
+          executor_agent_id: 'exec',
+          reviewer_agent_id: 'exec',
+        } as any)
+        .mockReturnValueOnce({
+          id: 'repo1_1',
+          repo_id: 'repo1',
+          is_recurring: false,
+          workflow_stage: 'reviewing',
+          agent_ids: ['exec'],
+          paused_agent_ids: [],
+          executor_agent_id: 'exec',
+          reviewer_agent_id: 'exec',
+        } as any)
+
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_id: 'exec',
+          author_type: 'agent',
+          author_task_id: 'repo1_1',
+          content: '重复提交成果',
+          workflow_action: 'request-review',
+        }),
+      ).rejects.toMatchObject({ code: 'WorkflowInvalidTransition' })
+      expect(handleTaskEventSync).not.toHaveBeenCalled()
+    })
+
+    it('does not allow legacy stage and workflow action in one comment', async () => {
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_type: 'human',
+          content: '批准',
+          stage: 'developing',
+          workflow_action: 'approve-proposal',
+        }),
+      ).rejects.toMatchObject({ code: 'InvalidParams' })
+      expect(handleTaskEventSync).not.toHaveBeenCalled()
+    })
+  })
 })

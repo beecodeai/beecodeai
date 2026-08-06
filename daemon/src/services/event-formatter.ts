@@ -263,6 +263,20 @@ export function formatTaskEvent(
       return `<stage-changed ${attrs.join(' ')} />`
     }
 
+    case 'workflow_action': {
+      const authorTaskAttr = formatAuthorTaskAttr(event)
+      const attrs = [
+        `id="${id}"`,
+        `author="${author}"`,
+        `action="${escapeAttr(event.workflow_action)}"`,
+        `old="${escapeAttr(event.old_stage)}"`,
+        `new="${escapeAttr(event.new_stage)}"`,
+        `time="${escapeAttr(time)}"`,
+        ...(authorTaskAttr ? [authorTaskAttr] : []),
+      ]
+      return `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
+    }
+
     case 'task_triggered':
       return `<task-triggered id="${id}" author="${author}" time="${escapeAttr(time)}" />`
 

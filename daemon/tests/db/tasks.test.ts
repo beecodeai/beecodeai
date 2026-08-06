@@ -91,6 +91,7 @@ describe('createTask', () => {
     expect(fetched!.status).toBe('open')
     expect(fetched!.auto_follow_up_enabled).toBe(false)
     expect(fetched!.auto_follow_up_last_activity_at).toBeNull()
+    expect(fetched!.workflow_stage).toBe('discussing')
   })
 
   it('自动跟进开关和调度水位在 SQLite 中持久化并可恢复扫描', () => {
@@ -310,6 +311,20 @@ describe('createTask', () => {
       db,
     )
     expect(getTask(db, created.id)?.auto_follow_up_last_activity_at).toBe(7_000)
+  })
+
+  it('重复任务的空 workflow_stage 对外解析为 developing，但数据库不回填', () => {
+    const created = createTask(db, {
+      repo_id: 'repo1',
+      title: 'Recurring',
+      is_recurring: true,
+    })
+
+    expect(created.workflow_stage).toBe('developing')
+    const raw = sqlite.prepare('SELECT workflow_stage FROM tasks WHERE id = ?').get(created.id) as {
+      workflow_stage: string | null
+    }
+    expect(raw.workflow_stage).toBeNull()
   })
 
   it('(repo_id, num) 唯一索引阻止重复插入', () => {

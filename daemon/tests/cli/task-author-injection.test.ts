@@ -314,6 +314,68 @@ describe('comment CLI author 注入', () => {
     })
   })
 
+  it('comment create 传递 --workflow-action 并保留 Agent 身份', async () => {
+    await runCommentCommand([
+      'create',
+      '--task-id',
+      'i1',
+      '--workflow-action',
+      'request-review',
+      '--content',
+      '成果',
+    ])
+    expect(apiCall).toHaveBeenCalledWith('comment/create', {
+      task_id: 'i1',
+      content: '成果',
+      workflow_action: 'request-review',
+      author_id: 'claude-dev',
+      author_type: 'agent',
+      author_task_id: 'test-task-ctx',
+    })
+  })
+
+  it('comment create 拒绝未知 --workflow-action', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit')
+    }) as never)
+
+    await expect(
+      runCommentCommand([
+        'create',
+        '--task-id',
+        'i1',
+        '--workflow-action',
+        'skip-review',
+        '--content',
+        '成果',
+      ]),
+    ).rejects.toThrow('exit')
+    expect(apiCall).not.toHaveBeenCalled()
+    exit.mockRestore()
+  })
+
+  it('comment create 拒绝同时指定 --stage 和 --workflow-action', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit')
+    }) as never)
+
+    await expect(
+      runCommentCommand([
+        'create',
+        '--task-id',
+        'i1',
+        '--stage',
+        'reviewing',
+        '--workflow-action',
+        'request-review',
+        '--content',
+        '成果',
+      ]),
+    ).rejects.toThrow('exit')
+    expect(apiCall).not.toHaveBeenCalled()
+    exit.mockRestore()
+  })
+
   it('comment create 拒绝同时指定内联内容和文件', async () => {
     mkdirSync(resolve('./tmp'), { recursive: true })
     const path = resolve('./tmp/comment-content.md')

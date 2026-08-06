@@ -88,6 +88,8 @@ export const tasks = sqliteTable(
     nextRunAt: integer('next_run_at'),
     /** 当前阶段 slug，引用 stages.id；null 表示未设置阶段 */
     stage: text('stage'),
+    /** 固定六阶段 Workflow 投影；null 由任务类型解析默认阶段。 */
+    workflowStage: text('workflow_stage'),
     /** JSON 数组字符串，暂停的 agent ID 列表。与 agent_ids 互斥，不在 agent_ids 中 */
     pausedAgentIds: text('paused_agent_ids').notNull().default('[]'),
     /** 当前执行职责持有人；null 仅表示 Task 没有成员 */
@@ -114,6 +116,7 @@ export const tasks = sqliteTable(
     index('idx_tasks_next_run_at').on(table.nextRunAt),
     index('idx_tasks_stage').on(table.stage),
     index('idx_tasks_auto_follow_up_last_activity_at').on(table.autoFollowUpLastActivityAt),
+    index('idx_tasks_workflow_stage').on(table.workflowStage),
   ],
 )
 
@@ -146,6 +149,8 @@ export const taskEvents = sqliteTable(
     oldStage: text('old_stage'),
     /** stage_changed — 变更后的阶段 */
     newStage: text('new_stage'),
+    /** workflow_action — 九个固定领域动作之一 */
+    workflowAction: text('workflow_action'),
     /** Agent 产出事件时所在的 Task ID（用于跨 Task 回声过滤 + 审计） */
     authorTaskId: text('author_task_id'),
   },

@@ -90,12 +90,16 @@ export function estimateEventHeights(
   events: { type: string; content?: string; author_type?: string }[],
 ): number[] {
   return events.map((e) => {
-    if (e.type !== 'comment') return 56
+    const hasCommentCard =
+      e.type === 'comment' ||
+      e.type === 'workflow_action' ||
+      (e.type === 'stage_changed' && Boolean(e.content))
+    if (!hasCommentCard) return 56
     const height = estimateCommentHeight(e.content ?? '')
     // Agent 长评论默认折叠，预估高度不超过折叠上限
     if (e.author_type === 'agent' && height > AGENT_COLLAPSED_MAX_HEIGHT) {
       return AGENT_COLLAPSED_MAX_HEIGHT
     }
-    return height
+    return e.type === 'comment' ? height : height + 40
   })
 }

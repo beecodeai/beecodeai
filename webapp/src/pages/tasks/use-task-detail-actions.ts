@@ -7,6 +7,7 @@ import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
+import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
@@ -33,13 +34,14 @@ export function useTaskDetailActions(taskId: string | undefined) {
   const [reopening, setReopening] = useState(false)
 
   const handleSend = useCallback(
-    async (content: string, stage?: string) => {
+    async (content: string, stage?: string, workflowAction?: WorkflowAction) => {
       if (!content || !taskId) return false
       const result = await addComment({
         task_id: taskId,
         content,
         author_type: 'human',
         ...(stage ? { stage } : {}),
+        ...(workflowAction ? { workflow_action: workflowAction } : {}),
       })
       if (!result.ok) toast.error(result.error)
       return result.ok
@@ -48,13 +50,17 @@ export function useTaskDetailActions(taskId: string | undefined) {
   )
 
   const handleRetry = useCallback(
-    async (comment: { content: string; optimisticKey?: string }) => {
+    async (
+      comment: { content: string; optimisticKey?: string },
+      workflowAction?: WorkflowAction,
+    ) => {
       if (!taskId || !comment.optimisticKey) return
       removeOptimisticComment(comment.optimisticKey)
       const result = await addComment({
         task_id: taskId,
         content: comment.content,
         author_type: 'human',
+        ...(workflowAction ? { workflow_action: workflowAction } : {}),
       })
       if (!result.ok) toast.error(result.error)
     },

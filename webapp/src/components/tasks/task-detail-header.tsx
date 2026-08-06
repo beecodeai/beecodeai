@@ -8,7 +8,9 @@
 import { ArrowLeft, RotateCw } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
+import { WorkflowStageIcon } from '@/components/tasks/workflow-stage-icon.js'
 import type { TaskConfig } from '@/lib/schemas/task-events'
+import { WORKFLOW_STAGE_LABELS } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils'
 import { useStageStore } from '@/services/stage-store'
 
@@ -20,13 +22,16 @@ interface TaskDetailHeaderProps {
 export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
-  // 订阅 stages 变化，确保 Stage 更新时组件重渲染
   const stages = useStageStore((s) => s.stages)
   const stageConfig = useMemo(
-    () => (task.stage ? stages.find((s) => s.id === task.stage) : null),
+    () => (task.stage ? stages.find((stage) => stage.id === task.stage) : null),
     [stages, task.stage],
   )
   const isOrphaned = task.stage !== null && stageConfig === undefined
+  const workflowLabel = useMemo(
+    () => WORKFLOW_STAGE_LABELS[task.workflowStage],
+    [task.workflowStage],
+  )
 
   return (
     <div className="shrink-0 bg-white border-b border-slate-100 w-full">
@@ -90,21 +95,25 @@ export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
               {task.isRecurring && <RotateCw size={14} className="text-slate-400 shrink-0" />}
             </div>
 
-            {/* 第二行：repo#num + 阶段 pill */}
+            {/* 第二行：repo#num + legacy Stage + Workflow Badge */}
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
               <span className="text-[12px] text-slate-500 shrink-0">
                 {task.repoId}#{task.num}
               </span>
-              {task.stage && (
-                <span className="px-1.5 py-0.5 rounded text-[11px] shrink-0 bg-slate-100 text-slate-600">
+              {task.stage && !isOrphaned && (
+                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
                   {task.stage}
                 </span>
               )}
               {isOrphaned && (
-                <span className="px-1.5 py-0.5 rounded text-[11px] shrink-0 line-through opacity-60 bg-slate-100 text-slate-400">
+                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-400 line-through opacity-60">
                   {task.stage}(已删除)
                 </span>
               )}
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                <WorkflowStageIcon stage={task.workflowStage} size={11} strokeWidth={2.4} />
+                {workflowLabel}
+              </span>
             </div>
           </div>
 

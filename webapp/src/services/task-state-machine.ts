@@ -13,6 +13,7 @@ import type {
   TaskEvent,
   TasksLinkedEvent,
   TaskTriggeredEvent,
+  WorkflowActionEvent,
 } from '../lib/schemas/task-events'
 import { resolveTaskAgentRoles } from './task-agent-roles.js'
 
@@ -23,6 +24,7 @@ const eventHandlers: Record<string, EventHandler> = {
   task_created: handleTaskCreated,
   agents_updated: handleAgentsUpdated,
   stage_changed: handleStageChanged,
+  workflow_action: handleWorkflowAction,
   task_closed: handleTaskClosed,
   task_reopened: handleTaskReopened,
   comment: handleComment,
@@ -67,6 +69,7 @@ export function createInitialTaskConfig(): TaskConfig {
     executorAgentId: null,
     reviewerAgentId: null,
     stage: null,
+    workflowStage: 'discussing',
     lastEventId: null,
     parentId: null,
     relatedIds: [],
@@ -81,6 +84,16 @@ export function createInitialTaskConfig(): TaskConfig {
     recurringAgentIds: [],
     autoFollowUpEnabled: false,
     autoFollowUpLastActivityAt: null,
+  }
+}
+
+function handleWorkflowAction(event: TaskEvent, task: TaskConfig): TaskConfig {
+  const e = event as WorkflowActionEvent
+  return {
+    ...task,
+    workflowStage: e.new_stage,
+    updatedAt: e.created_at,
+    lastEventId: e.id,
   }
 }
 

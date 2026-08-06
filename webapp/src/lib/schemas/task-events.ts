@@ -9,6 +9,7 @@ export type TaskEvent =
   | TaskCreatedEvent
   | AgentsUpdatedEvent
   | StageChangedEvent
+  | WorkflowActionEvent
   | TaskClosedEvent
   | TaskReopenedEvent
   | CommentEvent
@@ -100,6 +101,26 @@ export interface StageChangedEvent {
   add_agents?: string[]
 }
 
+export type WorkflowStage = import('../task-workflow.js').WorkflowStage
+export type WorkflowAction = import('../task-workflow.js').WorkflowAction
+
+export interface WorkflowActionEvent {
+  id: number
+  task_id: string
+  type: 'workflow_action'
+  workflow_action: WorkflowAction
+  author_id: string | null
+  author_type: 'human' | 'agent' | 'system'
+  author_task_id?: string | null
+  created_at: number
+  old_stage: WorkflowStage
+  new_stage: WorkflowStage
+  content: string
+  pull_request_links?: PullRequestLink[]
+  optimisticStatus?: 'pending' | 'failed'
+  optimisticKey?: string
+}
+
 export interface TaskClosedEvent {
   id: number
   task_id: string
@@ -172,6 +193,7 @@ export interface TaskConfig {
   executorAgentId: string | null
   reviewerAgentId: string | null
   stage: string | null
+  workflowStage: WorkflowStage
   lastEventId: number | null
   parentId: string | null
   relatedIds: string[]

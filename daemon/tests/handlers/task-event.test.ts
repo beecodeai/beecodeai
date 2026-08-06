@@ -117,6 +117,39 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     expect((events[0] as { title: string }).title).toBe('测试标题')
   })
 
+  it('workflow_action 原子持久化动作、评论和 workflow_stage 投影', async () => {
+    const db = dbModule.getDatabase()
+    const task = taskDbModule.createTask(db, { repo_id: 'myrepo', title: 'Workflow' })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'workflow_action',
+      workflow_action: 'propose',
+      author_id: 'reviewer',
+      author_type: 'agent',
+      author_task_id: task.id,
+      created_at: 2000,
+      old_stage: 'discussing',
+      new_stage: 'proposed',
+      content: '最终方案',
+    })
+
+    expect(taskDbModule.getTask(db, task.id)?.workflow_stage).toBe('proposed')
+    expect(taskEventModule.listTaskEvents(task.id)).toContainEqual(
+      expect.objectContaining({
+        type: 'workflow_action',
+        workflow_action: 'propose',
+        old_stage: 'discussing',
+        new_stage: 'proposed',
+        content: '最终方案',
+      }),
+    )
+    expect(taskEventModule.listCommentEvents(db, task.id)).toContainEqual(
+      expect.objectContaining({ content: '最终方案' }),
+    )
+  })
+
   it('applyEventToTask 投影 task_created 时用 title 写 tasks 表', async () => {
     const db = dbModule.getDatabase()
 
