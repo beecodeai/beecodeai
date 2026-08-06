@@ -59,9 +59,41 @@ describe('workflow action projection', () => {
     })
   })
 
-  it('keeps recurring rediscuss explicit so null still means developing', () => {
+  it('treats an Agent workflow comment as auto-follow-up progress', () => {
     const event: TaskEvent = {
       id: 44,
+      task_id: 'repo_1',
+      type: 'workflow_action',
+      workflow_action: 'request-review',
+      author_id: 'exec',
+      author_type: 'agent',
+      author_task_id: 'repo_1',
+      created_at: 2_000,
+      old_stage: 'developing',
+      new_stage: 'reviewing',
+      content: '成果与验证',
+    }
+
+    expect(
+      applyEventToTask(event, {
+        id: 'repo_1',
+        agentIds: '["exec"]',
+        stage: 'developing',
+        workflowStage: 'developing',
+        executorAgentId: 'exec',
+        autoFollowUpEnabled: 1,
+        autoFollowUpLastActivityAt: 1_000,
+        status: 'open',
+      }),
+    ).toMatchObject({
+      workflowStage: 'reviewing',
+      autoFollowUpLastActivityAt: 2_000,
+    })
+  })
+
+  it('keeps recurring rediscuss explicit so null still means developing', () => {
+    const event: TaskEvent = {
+      id: 45,
       task_id: 'repo_1',
       type: 'workflow_action',
       workflow_action: 'rediscuss',

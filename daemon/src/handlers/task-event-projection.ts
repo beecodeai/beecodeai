@@ -41,7 +41,6 @@ export type TaskProjectionState = {
   status?: string | null
   stage?: string | null
   agentIds: string
-  stage?: string | null
   workflowStage?: string | null
   isRecurring?: number | boolean
   pausedAgentIds?: string | null
@@ -93,7 +92,11 @@ function autoFollowUpPatchForEvent(
       return { autoFollowUpLastActivityAt: event.created_at }
     }
   }
-  if (event.type === 'comment' && event.author_type === 'agent' && event.content.trim()) {
+  if (
+    (event.type === 'comment' || event.type === 'workflow_action') &&
+    event.author_type === 'agent' &&
+    event.content.trim()
+  ) {
     return { autoFollowUpLastActivityAt: event.created_at }
   }
   if (event.type === 'agents_updated') {
@@ -249,7 +252,7 @@ export function applyEventToTask(
     }
 
     case 'workflow_action':
-      return {
+      projected = {
         ...base,
         workflowStage: encodeWorkflowStage(
           event.new_stage,
@@ -257,6 +260,7 @@ export function applyEventToTask(
         ),
         ...mergeResourceMentions(event.content, task),
       }
+      break
 
     case 'task_triggered':
       // task_triggered 不修改 Task 字段（last_triggered_at 由 triggerRecurringTask 直接更新）
