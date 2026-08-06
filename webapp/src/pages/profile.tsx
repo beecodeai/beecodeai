@@ -135,7 +135,7 @@ export function Profile() {
           count={collections.length}
           onClick={() => navigate('/collections')}
         />
-        <ListItem icon={Key} label="凭据" onClick={() => navigate('/credentials')} />
+        <ListItem icon={Key} label="凭证" onClick={() => navigate('/credentials')} />
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />
         <ListItem icon={Server} label="系统" onClick={() => navigate('/daemon')} />
         <ListItem icon={BarChart3} label="用量分析" onClick={() => navigate('/usage')} />

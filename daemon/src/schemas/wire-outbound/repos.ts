@@ -21,7 +21,7 @@ export const RepoRowSchema = z.object({
   allow_init_script: z.boolean(),
   init_sh: z.string().nullable(),
   workdir_cache_json: z.string().nullable(),
-  /** 关联的凭据 ID 列表 */
+  /** 关联的凭证 ID 列表 */
   credential_ids: z.array(z.string()),
   created_at: z.number(),
   updated_at: z.number(),

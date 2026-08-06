@@ -10,7 +10,7 @@
  *   2. 从输出日志拿到 threadId（或用任意已知失败 thread 的 id）
  *   3. npx tsx scripts/verify-codex-history.ts <threadId>
  *
- * 无敏感信息：threadId 是 codex 内部 id，非凭据；不读取 provider env。
+ * 无敏感信息：threadId 是 codex 内部 id，非凭证；不读取 provider env。
  */
 import { getCodexHistory } from '../src/runtime/codex/history'
 

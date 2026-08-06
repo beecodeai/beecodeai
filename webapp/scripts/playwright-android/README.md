@@ -12,10 +12,10 @@
 
 ### 1. 配置环境
 
-将凭据提供的 env 文件复制到脚本目录：
+将凭证提供的 env 文件复制到脚本目录：
 
 ```bash
-cp <凭据提供的 env 文件路径> scripts/playwright-android/.env
+cp <凭证提供的 env 文件路径> scripts/playwright-android/.env
 ```
 
 ### 2. 运行测试
@@ -27,7 +27,7 @@ node scripts/playwright-android/test-qa-acceptance.js
 
 ## 环境变量
 
-脚本通过 `config.js` 加载配置。支持的变量见凭据 `beecodeai-dev-devices`。
+脚本通过 `config.js` 加载配置。支持的变量见凭证 `beecodeai-dev-devices`。
 参考 `.env.example` 了解所需变量。
 
 ## 核心 API

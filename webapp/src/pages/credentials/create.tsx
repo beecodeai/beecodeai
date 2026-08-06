@@ -1,5 +1,5 @@
 /**
- * Credential Create/Edit Page — 创建/编辑凭据
+ * Credential Create/Edit Page — 创建/编辑凭证
  *
  * 表单页风格：Header + 表单区域 + 底部保存按钮。
  * 支持 create 和 edit 两种模式；编辑模式 get 返回完整内容（env_text + 文件 content），
@@ -75,14 +75,14 @@ export function CredentialCreate() {
         loadFromDetail(ds)
       })
       .catch((e: Error) => {
-        setError(e.message || '加载凭据失败')
+        setError(e.message || '加载凭证失败')
       })
       .finally(() => {
         setSaving(false)
       })
   }, [isEdit, id, loadFromDetail])
 
-  const slugError = slug && !isEdit ? validateSlug(slug, '凭据 ID') : null
+  const slugError = slug && !isEdit ? validateSlug(slug, '凭证 ID') : null
   const slugDuplicate = !isEdit && existingIds.includes(slug)
 
   async function handleSave() {
@@ -93,13 +93,13 @@ export function CredentialCreate() {
     }
 
     if (!isEdit) {
-      const slugErr = validateSlug(slug, '凭据 ID')
+      const slugErr = validateSlug(slug, '凭证 ID')
       if (slugErr) {
         setError(slugErr)
         return
       }
       if (slugDuplicate) {
-        setError('该凭据 ID 已存在')
+        setError('该凭证 ID 已存在')
         return
       }
     }
@@ -133,10 +133,10 @@ export function CredentialCreate() {
       }
       if (isEdit && id) {
         await client.credential.update({ id, ...base })
-        toast.success('凭据已更新')
+        toast.success('凭证已更新')
       } else {
         await client.credential.create({ id: slug, ...base })
-        toast.success('凭据已创建')
+        toast.success('凭证已创建')
       }
       navigate(-1)
     } catch (e) {
@@ -151,13 +151,13 @@ export function CredentialCreate() {
     const client = getClient()
     if (!client) return
 
-    const confirmed = window.confirm(`确定要删除凭据 "${name || id}" 吗？`)
+    const confirmed = window.confirm(`确定要删除凭证 "${name || id}" 吗？`)
     if (!confirmed) return
 
     setDeleting(true)
     try {
       await client.credential.delete({ id })
-      toast.success('凭据已删除')
+      toast.success('凭证已删除')
       navigate('/credentials', { replace: true })
     } catch (e) {
       setError(e instanceof Error ? e.message : '删除失败')
@@ -166,17 +166,17 @@ export function CredentialCreate() {
   }
 
   const canSave = !isEdit
-    ? slug && !validateSlug(slug, '凭据 ID') && !slugDuplicate && name.trim() && !saving
+    ? slug && !validateSlug(slug, '凭证 ID') && !slugDuplicate && name.trim() && !saving
     : name.trim() && !saving
 
   return (
     <PageLayout>
-      <PageHeader title={isEdit ? `编辑 ${name || id}` : '创建凭据'} backButton />
+      <PageHeader title={isEdit ? `编辑 ${name || id}` : '创建凭证'} backButton />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <p className="px-4 pt-3 text-xs text-muted-foreground">
-          凭据用于 AI 在任务中访问外部系统。
+          凭证用于 AI 在任务中访问外部系统。
         </p>
         <div className="mt-2 divide-y divide-border">
           <FormField label="ID" required={!isEdit}>
@@ -190,10 +190,10 @@ export function CredentialCreate() {
                 placeholder="github-issues"
                 autoComplete="off"
                 disabled={saving}
-                error={slugError || (slugDuplicate && !slugError ? '该凭据 ID 已存在' : undefined)}
+                error={slugError || (slugDuplicate && !slugError ? '该凭证 ID 已存在' : undefined)}
               />
             )}
-            <p className="text-xs text-muted-foreground mt-1">英文标识，作为凭据唯一标识</p>
+            <p className="text-xs text-muted-foreground mt-1">英文标识，作为凭证唯一标识</p>
           </FormField>
 
           <FormField label="名称" required>
@@ -205,7 +205,7 @@ export function CredentialCreate() {
               autoComplete="off"
               disabled={saving}
             />
-            <p className="text-xs text-muted-foreground mt-1">凭据显示名称</p>
+            <p className="text-xs text-muted-foreground mt-1">凭证显示名称</p>
           </FormField>
 
           <FormField label="描述">
@@ -252,7 +252,7 @@ export function CredentialCreate() {
             </p>
           </FormField>
 
-          <FormField label="凭据文件">
+          <FormField label="凭证文件">
             <CredentialFilesEditor files={files} onChange={setFiles} />
             <p className="text-xs text-muted-foreground mt-2">
               单文件最大 100 KiB，最多 32 个文件。文本可直接编辑；Base64 表示二进制文件的原始字节。
@@ -292,7 +292,7 @@ export function CredentialCreate() {
             ) : (
               <Trash2 size={16} className="mr-1.5" />
             )}
-            删除凭据
+            删除凭证
           </Button>
         )}
       </PageFooter>

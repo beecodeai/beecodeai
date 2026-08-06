@@ -20,10 +20,10 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
  *
  * 默认 Mention 只声明 id + label，category 在 ProseMirror 的 JSON ↔ Node
  * 转换中会被丢弃。serializeToMarkdown 依赖它区分 mention://agent vs
- * mention://credential，丢失后 fallback 为 'agent'，导致凭据引用变成
+ * mention://credential，丢失后 fallback 为 'agent'，导致凭证引用变成
  * agent 引用——表现在后端：extractMentionedCredentialIds 永远找不到任何
- * 凭据引用；handleCommentCreate 不调用 materializeCredentials，Agent
- * 上下文里不出现 <credential> 节点，凭据完全不可见。
+ * 凭证引用；handleCommentCreate 不调用 materializeCredentials，Agent
+ * 上下文里不出现 <credential> 节点，凭证完全不可见。
  */
 export const CustomMention = Mention.extend({
   addAttributes() {

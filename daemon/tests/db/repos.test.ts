@@ -1,7 +1,7 @@
 /**
  * repos.ts 单元测试 — credential_ids 字段往返
  *
- * 验证 repo 关联凭据以 JSON 数组存储，并在读取时解析回数组。
+ * 验证 repo 关联凭证以 JSON 数组存储，并在读取时解析回数组。
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

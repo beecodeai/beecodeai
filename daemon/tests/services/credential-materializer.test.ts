@@ -109,7 +109,7 @@ describe('credential-materializer', () => {
     expect(result).toHaveLength(1)
     expect(readFileSync(paths.taskCredentialEnv(taskId, 'env-only'), 'utf8')).toBe('A=B')
     expect(modeOf(paths.taskCredentialsDir(taskId))).toBe(0o700)
-    // 无文件集合时不应创建凭据子目录
+    // 无文件集合时不应创建凭证子目录
     expect(() => lstatSync(paths.taskCredentialDir(taskId, 'env-only'))).toThrow()
   })
 
@@ -147,7 +147,7 @@ describe('credential-materializer', () => {
     expect(() => lstatSync(paths.taskCredentialsDir(taskId))).toThrow()
   })
 
-  it('materializeCredentials 物化多个凭据', async () => {
+  it('materializeCredentials 物化多个凭证', async () => {
     const db = dbModule.getDatabase()
     const taskId = 'task-5'
     dsModule.createCredential(db, { id: 'a', env_text: 'A=1' })

@@ -46,5 +46,5 @@ npx tsx scripts/verify-claude-result.ts badmodel
 ## 安全
 
 - provider env（含 API key）从 daemon DB 只读读取，**不硬编码**
-- badkey 场景用假 key（`sk-invalid-...`），不涉及真实凭据
-- threadId 是 codex 内部 id，非凭据
+- badkey 场景用假 key（`sk-invalid-...`），不涉及真实凭证
+- threadId 是 codex 内部 id，非凭证

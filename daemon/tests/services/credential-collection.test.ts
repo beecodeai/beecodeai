@@ -101,7 +101,7 @@ describe('collectTaskCredentialIds', () => {
     expect(result).toContain('ds1')
   })
 
-  // ── repo 关联凭据合并 ──
+  // ── repo 关联凭证合并 ──
 
   it('repo 关联的 credential 也合入结果', () => {
     mockGetTask.mockReturnValue(makeTask({ credential_ids: ['ds1'] }))

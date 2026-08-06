@@ -1,8 +1,8 @@
 /**
- * 代码库「关联凭据」表单字段 + Picker（create/detail 复用）。
+ * 代码库「关联凭证」表单字段 + Picker（create/detail 复用）。
  *
  * 仅渲染 name/description，不渲染任何密钥（env_text）。
- * 凭据选中状态由 useRepoCredentials 的返回值驱动。
+ * 凭证选中状态由 useRepoCredentials 的返回值驱动。
  */
 
 import { Database, X } from 'lucide-react'
@@ -23,7 +23,7 @@ export function RepoCredentialField({ picker }: { picker: ReturnType<typeof useR
 
   return (
     <>
-      <FormField label="关联凭据">
+      <FormField label="关联凭证">
         <div className="flex flex-col gap-2">
           <button
             type="button"
@@ -31,7 +31,7 @@ export function RepoCredentialField({ picker }: { picker: ReturnType<typeof useR
             className="inline-flex items-center gap-1.5 self-start px-3 py-1.5 rounded-full text-[13px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all"
           >
             <Database size={13} />
-            关联凭据
+            关联凭证
           </button>
 
           {selectedCredentials.length > 0 ? (
@@ -62,7 +62,7 @@ export function RepoCredentialField({ picker }: { picker: ReturnType<typeof useR
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
-              未关联。关联后，该代码库的任务可直接使用这些凭据，无需重复添加。
+              未关联。关联后，该代码库的任务可直接使用这些凭证，无需重复添加。
             </p>
           )}
         </div>
@@ -70,13 +70,13 @@ export function RepoCredentialField({ picker }: { picker: ReturnType<typeof useR
 
       <PickerModal
         visible={pickerOpen}
-        title="关联凭据"
+        title="关联凭证"
         items={pickerItems}
         mode="multi"
         selectedIds={credentialIds}
         onToggle={toggle}
         onClose={() => setPickerOpen(false)}
-        emptyText="暂无凭据"
+        emptyText="暂无凭证"
       />
     </>
   )

@@ -8,7 +8,7 @@
  * - 图片/文件上传按钮 + 隐藏 input
  * - 附件预览区（图片缩略图 + 文件类型图标，可删除）
  * - 拖放上传 / 粘贴图片上传
- * - 凭据 Picker（自包含）
+ * - 凭证 Picker（自包含）
  * - children slot 用于右侧操作按钮（如 Send）
  */
 
@@ -605,7 +605,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               onClick={() => setCredentialPickerOpen(true)}
               disabled={actionDisabled}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-              title="引用凭据"
+              title="引用凭证"
             >
               <KeyRound size={20} />
             </button>
@@ -625,11 +625,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         {/* Credential Picker */}
         <PickerModal
           visible={credentialPickerOpen}
-          title="引用凭据"
+          title="引用凭证"
           items={credentialPickerItems}
           onSelect={handleCredentialPick}
           onClose={() => setCredentialPickerOpen(false)}
-          emptyText="暂无凭据"
+          emptyText="暂无凭证"
         />
 
         {/* Repo Picker */}

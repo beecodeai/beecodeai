@@ -78,7 +78,7 @@ ${BEECODEAI_TASK_DIR}/credentials/{credentialId}/{filename} # 文件集合（目
 ## CLI 与 Web
 
 - CLI：`--env-file <path>` 从文件读 env_text（旧 `--env-text` 兼容保留）；`--file <path>`（可重复）从本地文件加载（utf8 可严格解码→utf8，否则→base64），name 取 basename；`update` 文件操作为增量语义（内部 get 完整快照 → 按 name 合并 → 提交完整快照），合并内容不打印
-- Web：SDK 类型拆分 `CredentialSummary` / `CredentialDetail`；编辑页"凭据文件"区域支持新建文本、上传（自动 utf8/base64 判断、可切换）、内容默认折叠+眼睛显隐、删除标记可撤销、统一保存提交完整快照；前端校验改善体验，后端为最终真值
+- Web：SDK 类型拆分 `CredentialSummary` / `CredentialDetail`；编辑页"凭证文件"区域支持新建文本、上传（自动 utf8/base64 判断、可切换）、内容默认折叠+眼睛显隐、删除标记可撤销、统一保存提交完整快照；前端校验改善体验，后端为最终真值
 
 ## 迁移
 

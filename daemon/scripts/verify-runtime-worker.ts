@@ -11,7 +11,7 @@ import { assertManagedRuntimeType } from '../src/runtime/managed-runtime-manifes
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DAEMON_ROOT = join(__dirname, '..')
 
-// 与 acceptance:test 一致，从本地受忽略的凭据文件加载；显式环境优先。
+// 与 acceptance:test 一致，从本地受忽略的凭证文件加载；显式环境优先。
 const envAcceptancePath = join(DAEMON_ROOT, '.env.acceptance')
 if (existsSync(envAcceptancePath)) {
   for (const line of readFileSync(envAcceptancePath, 'utf-8').split('\n')) {

@@ -13,7 +13,7 @@ interface RepoBase {
   subdirectory: string | null
   local_path: string | null
   allow_init_script: boolean
-  /** 关联的凭据 ID 列表（无需在任务中 @ 即默认可用） */
+  /** 关联的凭证 ID 列表（无需在任务中 @ 即默认可用） */
   credential_ids: string[]
   created_at: number
   updated_at: number
@@ -40,7 +40,7 @@ export interface CreateRepoParams {
   allow_init_script?: boolean
   init_sh?: string | null
   workdir_cache_json?: string | null
-  /** 关联的凭据 ID 列表 */
+  /** 关联的凭证 ID 列表 */
   credential_ids?: string[]
 }
 
@@ -55,6 +55,6 @@ export interface UpdateRepoParams {
   allow_init_script?: boolean
   init_sh?: string | null
   workdir_cache_json?: string | null
-  /** 关联的凭据 ID 列表 */
+  /** 关联的凭证 ID 列表 */
   credential_ids?: string[]
 }

@@ -47,7 +47,7 @@ export const repos = sqliteTable(
     initSh: text('init_sh'),
     /** Repo 配置的 workdir-cache.json 原文；null 表示使用仓库内文件 */
     workdirCacheJson: text('workdir_cache_json'),
-    /** 关联的凭据 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
+    /** 关联的凭证 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
     credentialIds: text('credential_ids').notNull().default('[]'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),

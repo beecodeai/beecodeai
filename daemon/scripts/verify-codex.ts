@@ -5,8 +5,8 @@
  * 对齐 Claude SDK（result-error / subtype=error_during_execution）。
  *
  * 依赖：codex CLI、真实 LLM API（消耗少量 token）。
- * 凭据：ACCEPTANCE_OPENAI_RESPONSE_* 环境变量（.env.acceptance）。
- * 无敏感信息：badkey 场景用假 key 'sk-invalid-...'，不涉及真实凭据。
+ * 凭证：ACCEPTANCE_OPENAI_RESPONSE_* 环境变量（.env.acceptance）。
+ * 无敏感信息：badkey 场景用假 key 'sk-invalid-...'，不涉及真实凭证。
  *
  * 用法：
  *   npx tsx scripts/verify-codex.ts [normal|badkey|badmodel]   # 默认 normal

@@ -1,5 +1,5 @@
 /**
- * Credential List Page — 凭据列表
+ * Credential List Page — 凭证列表
  *
  * 列表风格：白色背景、连续列表项、底部分割线、左侧 Key 图标。
  */
@@ -33,7 +33,7 @@ export function CredentialList() {
       setCredentials(result)
     } catch (e) {
       setError(e instanceof Error ? e.message : '加载失败')
-      toast.error('加载凭据列表失败')
+      toast.error('加载凭证列表失败')
     } finally {
       setLoading(false)
     }
@@ -46,7 +46,7 @@ export function CredentialList() {
   return (
     <PageLayout>
       <PageHeader
-        title="凭据"
+        title="凭证"
         backButton
         rightAction={
           <Button
@@ -86,7 +86,7 @@ export function CredentialList() {
             <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center">
               <Key size={32} />
             </div>
-            <p className="text-sm">还没有凭据</p>
+            <p className="text-sm">还没有凭证</p>
             <p className="text-center text-xs">添加后，AI 可在任务中访问对应系统。</p>
           </div>
         ) : (

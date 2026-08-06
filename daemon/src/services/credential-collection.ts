@@ -5,7 +5,7 @@
  * - 任务 tasks.credential_ids 字段（从 markdown mention 解析投影的结果，优先使用）
  * - 任务描述 + 全历史评论里临时 @ 的 credential（mention://credential/{id}）— fallback
  *   仅当 tasks.credential_ids 为空时扫描，兼做存量数据的隐式回填
- * - 任务所属 repo 关联的凭据（repos.credential_ids，无需在任务中 @ 即默认可用）。
+ * - 任务所属 repo 关联的凭证（repos.credential_ids，无需在任务中 @ 即默认可用）。
  *
  * 返回去重后的 ID 列表；无则空数组。
  */
@@ -60,7 +60,7 @@ export function collectTaskCredentialIds(db: DrizzleDb, taskId: string): string[
     }
   }
 
-  // repo 默认关联的凭据
+  // repo 默认关联的凭证
   const repo = getRepo(db, task.repo_id)
   if (repo) {
     for (const id of repo.credential_ids) {

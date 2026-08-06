@@ -42,7 +42,7 @@ export function RepoDetail() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
 
-  // 关联凭据（加载列表 / 多选 / 移除逻辑在 hook 内复用）
+  // 关联凭证（加载列表 / 多选 / 移除逻辑在 hook 内复用）
   const dsPicker = useRepoCredentials(repo?.credentialIds ?? [])
 
   useEffect(() => {

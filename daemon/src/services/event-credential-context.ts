@@ -1,5 +1,5 @@
 /**
- * Credential 上下文格式化 — event-formatter 的凭据注入扩展
+ * Credential 上下文格式化 — event-formatter 的凭证注入扩展
  *
  * 负责：
  * - 从 credential row 生成 Agent 上下文 XML 节点（formatCredentialContext）
@@ -26,11 +26,11 @@ export interface CredentialContextInput {
   files?: Array<{ name: string }>
 }
 
-/** 预计算的凭据上下文，供 formatBatch/buildFirstPrompt 注入 */
+/** 预计算的凭证上下文，供 formatBatch/buildFirstPrompt 注入 */
 export type CredentialContextMap = Record<string, string>
 
 /**
- * 格式化单个凭据的 Agent 上下文节点。
+ * 格式化单个凭证的 Agent 上下文节点。
  *
  * env 与 files 共存：同一 Credential 同时列出 env 文件与文件集合路径；
  * 有文件时明确提示直接读取文件、不要 source。不含任何内容字节。
@@ -60,7 +60,7 @@ export function formatCredentialContext(ds: CredentialContextInput): string {
     '禁止将密钥写入代码、日志，或提交到代码库。',
   ]
   if (files.length > 0) {
-    hints.push('文件类凭据请让消费程序直接读取上述文件路径，不要 source 或注入环境变量。')
+    hints.push('文件类凭证请让消费程序直接读取上述文件路径，不要 source 或注入环境变量。')
   } else {
     hints.push('如果要让框架自动加载，执行:')
     hints.push(`  cp ${envFile} .env.local （先确认 .env.local 在 .gitignore 中）`)
@@ -79,7 +79,7 @@ export function formatCredentialContext(ds: CredentialContextInput): string {
 
 /**
  * 从事件 content 中提取 credential mention，返回对应 XML 节点字符串。
- * 一个事件可以引用多个凭据，返回多个节点的拼接。
+ * 一个事件可以引用多个凭证，返回多个节点的拼接。
  */
 export function buildCredentialNodes(
   event: TaskEvent,
@@ -106,7 +106,7 @@ export function buildCredentialNodes(
  * - 仅包含仍存在的 credential（被删的 id 通过 getCredential 判空后跳过，无需级联删除）。
  * - 节点内容仍只暴露 instructions / env-file 路径 / env-vars 变量名 / 文件路径，不含内容。
  * - 文件元数据读取失败时降级为无 files 节点，不阻塞提示构建。
- * - 无有效凭据时返回空串。
+ * - 无有效凭证时返回空串。
  *
  * @param ids — credential ID 列表
  * @param taskId — 所属任务 ID
@@ -145,14 +145,14 @@ export function buildCredentialSection(
 }
 
 /**
- * 构建 repo 关联凭据的 XML 上下文区块（与评论里临时 @ 的 credential 节点格式一致）。
+ * 构建 repo 关联凭证的 XML 上下文区块（与评论里临时 @ 的 credential 节点格式一致）。
  *
  * 放在首个提示词的 `## 当前任务` header 之后，包裹在 `<repo-credentials>` 容器内，
- * 让 Agent 清楚这些是「代码库默认可用、无需在任务中 @」的凭据。
+ * 让 Agent 清楚这些是「代码库默认可用、无需在任务中 @」的凭证。
  *
  * - 仅包含仍存在的 credential（被删的 id 通过 getCredential 判空后跳过，无需级联删除）。
  * - 节点内容仍只暴露 instructions / env-file 路径 / env-vars 变量名 / 文件路径，不含内容。
- * - 无有效凭据时返回空串。
+ * - 无有效凭证时返回空串。
  */
 export function buildRepoCredentialSection(ids: string[], taskId: string): string {
   return buildCredentialSection(ids, taskId, 'repo-credentials')
