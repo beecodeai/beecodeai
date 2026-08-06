@@ -7,7 +7,13 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const { getCredential, listCredentialFileMeta } = vi.hoisted(() => ({
+  getCredential: vi.fn(),
+  listCredentialFileMeta: vi.fn(),
+}))
+
 vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
+vi.mock('../../src/db/credentials.js', () => ({ getCredential, listCredentialFileMeta }))
 vi.mock('../../src/db/sessions.js', () => ({
   updateConsumedEventId: vi.fn(),
   getLastConsumedEventId: vi.fn(() => 0),
@@ -25,6 +31,8 @@ import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 
 const SELF = 'self-agent'
 const NOW = 1_700_000_000_000
+// biome-ignore lint/suspicious/noTemplateCurlyInString: 断言 daemon 注入的稳定路径占位符
+const TASK_DIR = '${BEECODEAI_TASK_DIR}'
 
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
   return {
@@ -94,6 +102,95 @@ describe('consumeEvents', () => {
     // 提交水位
     batches[0].commit()
     expect(updateConsumedEventId).toHaveBeenCalledWith(expect.anything(), 's1', 1)
+  })
+
+  it('运行中提及含文件的 credential 时注入文件路径而不泄露内容', async () => {
+    ;(getCredential as ReturnType<typeof vi.fn>).mockReturnValue({
+      id: 'vertex',
+      name: 'Vertex 服务账号',
+      description: '',
+      instructions: '使用服务账号文件',
+      env_text: '',
+      created_at: NOW,
+      updated_at: NOW,
+    })
+    ;(listCredentialFileMeta as ReturnType<typeof vi.fn>).mockReturnValue([
+      {
+        id: 1,
+        credential_id: 'vertex',
+        name: 'service-account.json',
+        content_encoding: 'utf8',
+        size_bytes: 42,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ])
+    tq.push(
+      L(
+        makeEvent({
+          type: 'comment',
+          id: 1,
+          author_id: 'boss',
+          content: '使用 [Vertex](mention://credential/vertex) 验证。',
+        }),
+      ),
+    )
+    tq.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 's1',
+        agentId: SELF,
+        turnQueue: tq,
+        firstPromptContext: makeCtx({ isResume: true }),
+      }),
+      1,
+    )
+
+    expect(batches[0].text).toContain(
+      `<file name="service-account.json" path="${TASK_DIR}/credentials/vertex/service-account.json"/>`,
+    )
+    expect(batches[0].text).toContain('直接读取上述文件路径')
+    expect(batches[0].text).not.toContain('super-secret-file-content')
+  })
+
+  it('文件元数据读取失败时仍投递运行中的 credential mention', async () => {
+    ;(getCredential as ReturnType<typeof vi.fn>).mockReturnValue({
+      id: 'vertex',
+      name: 'Vertex 服务账号',
+      description: '',
+      instructions: '',
+      env_text: '',
+      created_at: NOW,
+      updated_at: NOW,
+    })
+    ;(listCredentialFileMeta as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      throw new Error('database unavailable')
+    })
+    tq.push(
+      L(
+        makeEvent({
+          type: 'comment',
+          id: 1,
+          author_id: 'boss',
+          content: '使用 [Vertex](mention://credential/vertex) 验证。',
+        }),
+      ),
+    )
+    tq.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 's1',
+        agentId: SELF,
+        turnQueue: tq,
+        firstPromptContext: makeCtx({ isResume: true }),
+      }),
+      1,
+    )
+
+    expect(batches[0].text).toContain('<credential id="vertex"')
+    expect(batches[0].text).not.toContain('<files>')
   })
 
   it('isResume=true 跳过 buildFirstPrompt', async () => {
