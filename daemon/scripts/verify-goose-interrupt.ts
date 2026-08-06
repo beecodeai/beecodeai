@@ -124,12 +124,23 @@ const callbackServer = createServer(async (req, res) => {
     for await (const chunk of req) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString()) as {
       sessionId: string
+      pid?: number
       port?: number
       committedThrough?: number
     }
     const { runtimeWorkerRegistry } = await import('../src/runtime/worker/runtime-worker-registry')
-    if (req.url === '/api/runtimeWorker/ready') {
-      runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
+    if (req.url === '/api/runtimeWorker/attach') {
+      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
+    } else if (req.url === '/api/runtimeWorker/bootstrap') {
+      const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.pid!, body.port!)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(config))
+      return
+    } else if (req.url === '/api/runtimeWorker/startupResult') {
+      runtimeWorkerRegistry.reportStartupResult(
+        body.sessionId,
+        body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
+      )
     } else if (req.url === '/api/runtimeWorker/messageCommitted') {
       runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
     }

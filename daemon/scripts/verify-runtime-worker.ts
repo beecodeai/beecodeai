@@ -34,10 +34,8 @@ if (runtimeType === 'codex') {
   if (process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY && !process.env.OPENAI_API_KEY) {
     process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
     process.env.OPENAI_BASE_URL =
-      process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL ||
-      'https://token-plan-cn.xiaomimimo.com/v1'
-    process.env.OPENAI_MODEL =
-      process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
+      process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL || 'https://token-plan-cn.xiaomimimo.com/v1'
+    process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
   }
 } else if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
   process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
@@ -89,9 +87,7 @@ assert(
 const tempRoot = mkdtempSync(join(tmpdir(), 'runtime-worker-'))
 process.env.BEECODEAI_DIR = tempRoot
 const sessionId =
-  runtimeType === 'qwencode' || runtimeType === 'claude'
-    ? randomUUID()
-    : `verify-${randomUUID()}`
+  runtimeType === 'qwencode' || runtimeType === 'claude' ? randomUUID() : `verify-${randomUUID()}`
 const taskId = `verify-task-${process.pid}`
 const workdir = join(tempRoot, 'workdir')
 mkdirSync(workdir, { recursive: true })
@@ -125,13 +121,13 @@ const [
   import('../src/resources/utils'),
 ])
 
-const pauseReadyBeforeStart = (runtimeType === 'goose' && verifyGooseCrash) || verifyReadyFailure
-let releaseReadyGate!: () => void
-let readyGateReleased = false
-const readyGate = new Promise<void>((resolve) => {
-  releaseReadyGate = () => {
-    if (readyGateReleased) return
-    readyGateReleased = true
+const pauseBootstrapConfig = (runtimeType === 'goose' && verifyGooseCrash) || verifyReadyFailure
+let releaseBootstrapGate!: () => void
+let bootstrapGateReleased = false
+const bootstrapGate = new Promise<void>((resolve) => {
+  releaseBootstrapGate = () => {
+    if (bootstrapGateReleased) return
+    bootstrapGateReleased = true
     resolve()
   }
 })
@@ -142,13 +138,24 @@ const callbackServer = createServer(async (request, response) => {
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
       sessionId: string
+      pid?: number
       port?: number
       committedThrough?: number
     }
-    if (request.url === '/api/runtimeWorker/ready') {
+    if (request.url === '/api/runtimeWorker/attach') {
+      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
+    } else if (request.url === '/api/runtimeWorker/bootstrap') {
       workerPort = body.port
-      if (pauseReadyBeforeStart) await readyGate
-      runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
+      if (pauseBootstrapConfig) await bootstrapGate
+      const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.pid!, body.port!)
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(config))
+      return
+    } else if (request.url === '/api/runtimeWorker/startupResult') {
+      runtimeWorkerRegistry.reportStartupResult(
+        body.sessionId,
+        body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
+      )
     } else if (request.url === '/api/runtimeWorker/messageCommitted') {
       runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
     } else {
@@ -196,8 +203,12 @@ try {
     onScopeCleanup: (id) => guard.unregisterScope(id),
     runtimeType,
   })
-  if (pauseReadyBeforeStart) {
-    await waitFor(() => workerPort !== undefined, 10_000, 'Worker ready callback before /start')
+  if (pauseBootstrapConfig) {
+    await waitFor(
+      () => workerPort !== undefined,
+      10_000,
+      'Worker bootstrap callback before config release',
+    )
     preStartTree = (await waitForPids(cgroupPath, 1, 10_000)).map((pid) => ({
       pid,
       cgroup: readCgroup(pid),
@@ -205,18 +216,18 @@ try {
     }))
     assert(
       preStartTree.some(({ command }) => command.includes('worker-entry')),
-      `Worker root missing before /start: ${JSON.stringify(preStartTree)}`,
+      `Worker root missing before bootstrap config release: ${JSON.stringify(preStartTree)}`,
     )
     assert(
       preStartTree.every(({ command }) => !command.includes('goose acp')),
-      `Goose ACP existed before /start: ${JSON.stringify(preStartTree)}`,
+      `Goose ACP existed before bootstrap config release: ${JSON.stringify(preStartTree)}`,
     )
     if (verifyReadyFailure) {
-      // Inject assertion failure: throw after Worker is attached but before /start
-      releaseReadyGate()
+      // Inject assertion failure: throw after Worker is attached but before bootstrap config release
+      releaseBootstrapGate()
       throw new Error('INJECTED_READY_GATE_ASSERTION_FAILURE')
     }
-    releaseReadyGate()
+    releaseBootstrapGate()
   }
   worker = await workerPromise
   workerStarted = true
@@ -613,7 +624,7 @@ try {
   if (!isInjectedFailure) throw err
 } finally {
   // A failed pre-start assertion must not strand the ready HTTP handler.
-  releaseReadyGate()
+  releaseBootstrapGate()
   if (!workerStarted && workerPromise) {
     let factoryError: unknown
     const pendingWorker = await workerPromise.catch((err) => {

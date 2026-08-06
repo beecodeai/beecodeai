@@ -14,7 +14,7 @@ export interface KimiWorkerStartConfig extends WorkerStartConfig {
   providerEnv: Record<string, string>
 }
 
-/** Loaded only after the managed Worker accepts /start. */
+/** Loaded only after the managed Worker receives its bootstrap config. */
 export async function createKimiWorkerSession(
   config: KimiWorkerStartConfig,
 ): Promise<KimiCodeRuntimeSession> {

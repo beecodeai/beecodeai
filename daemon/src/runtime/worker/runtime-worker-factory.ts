@@ -123,6 +123,7 @@ export async function createRuntimeWorkerSession(
   const workerEnv = definition.injectRuntimeEnvAsProcessEnv ? startConfig.runtimeEnv : undefined
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
+    startConfig,
     onScopeCleanup: (sessionId) => {
       runtimeWorkerRegistry.unregister(sessionId)
       options.onScopeCleanup?.(sessionId)
@@ -140,10 +141,19 @@ export async function createRuntimeWorkerSession(
     onMessageCommitted: (committedThrough) =>
       options.registry.projectWorkerMessages(options.sessionId, committedThrough),
     spawn: () => {
+      const gateEntry = workerGateEntryPath()
       const entry = workerEntryPath()
       return spawn(
         process.execPath,
         [
+          ...process.execArgv,
+          gateEntry,
+          '--session-id',
+          options.sessionId,
+          '--daemon-url',
+          daemonCallbackBaseUrl!,
+          '--',
+          process.execPath,
           ...process.execArgv,
           entry,
           '--session-id',
@@ -163,19 +173,7 @@ export async function createRuntimeWorkerSession(
 
   let client: WorkerHttpClient | undefined
   try {
-    const startResult = (await supervisor.startWhenReady(
-      async (port) => {
-        client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
-        return client.request('/start', startConfig, supervisor.controlSignal)
-      },
-      (result) =>
-        typeof result === 'object' &&
-        result !== null &&
-        'status' in result &&
-        result.status === 'resume-invalid',
-    )) as
-      | { status: 'started'; runtimeSessionId: string }
-      | { status: 'resume-invalid'; reason: string; message: string }
+    const { port, result: startResult } = await supervisor.start()
 
     if (startResult.status === 'resume-invalid') {
       throw new RuntimeWorkerResumeInvalidError(
@@ -183,8 +181,11 @@ export async function createRuntimeWorkerSession(
         startResult.message,
       )
     }
+    if (startResult.status === 'failed') {
+      throw new Error(`runtime Worker startup failed: ${startResult.message}`)
+    }
+    client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
     const activeClient = client
-    if (!activeClient) throw new Error('runtime Worker became ready without an HTTP client')
     const request = async (path: WorkerControlPath, body?: unknown): Promise<unknown> => {
       if (path !== '/close') {
         return activeClient.request(path, body, supervisor.controlSignal)
@@ -418,5 +419,15 @@ function workerEntryPath(): string {
   const current = fileURLToPath(import.meta.url)
   return fileURLToPath(
     new URL(current.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url),
+  )
+}
+
+function workerGateEntryPath(): string {
+  const current = fileURLToPath(import.meta.url)
+  return fileURLToPath(
+    new URL(
+      current.endsWith('.ts') ? './worker-gate-entry.ts' : './worker-gate-entry.js',
+      import.meta.url,
+    ),
   )
 }

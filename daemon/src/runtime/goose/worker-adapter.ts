@@ -8,7 +8,7 @@ import { mapGooseProviderEnv } from './config'
 import { GooseRuntimeSession } from './GooseRuntimeSession'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 
-/** Loaded only after the managed Worker accepts /start. */
+/** Loaded only after the managed Worker receives its bootstrap config. */
 export async function createGooseWorkerSession(
   config: WorkerStartConfig,
 ): Promise<GooseRuntimeSession> {

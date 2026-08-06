@@ -8,7 +8,7 @@ import { buildBeecodeaiContextEnv } from '../../services/session-path'
 import { OpenCodeRuntimeSession } from '../opencode/OpenCodeRuntimeSession.bridge'
 import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
 
-/** Loaded only after the managed Worker has joined its session cgroup and accepts /start. */
+/** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createMimoWorkerSession(
   config: WorkerStartConfig,
 ): Promise<OpenCodeRuntimeSession> {

@@ -80,7 +80,9 @@ export const Methods = {
     generate: 'usage/generate',
   },
   runtimeWorker: {
-    ready: 'runtimeWorker/ready',
+    attach: 'runtimeWorker/attach',
+    bootstrap: 'runtimeWorker/bootstrap',
+    startupResult: 'runtimeWorker/startupResult',
     messageCommitted: 'runtimeWorker/messageCommitted',
   },
   credential: {

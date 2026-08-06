@@ -79,7 +79,7 @@ describe('Pi Worker adapter', () => {
     mocks.process = { pid: 12345 }
   })
 
-  it('creates a new Pi session only after Worker /start materializes its full config', async () => {
+  it('creates a new Pi session only after Worker bootstrap materializes its full config', async () => {
     const session = await createPiWorkerSession(config({ systemPrompt: 'system prompt' }))
 
     expect(session.runtimeSessionId).toBe('s1')

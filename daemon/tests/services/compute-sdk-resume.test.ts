@@ -2,7 +2,7 @@
  * computeSdkResume 单元测试
  *
  * 验证 computeSdkResume 委托给 RuntimeManager 中已注册的 runtime.canResume()：
- *  - managed Worker runtimes (including Codex): 信任持久化 ID，在 Worker /start 内严格验证
+ *  - managed Worker runtimes (including Codex): 信任持久化 ID，在 Worker startup 内严格验证
  *  - 未注册或无 canResume 方法: fallback false
  */
 

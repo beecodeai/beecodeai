@@ -24,11 +24,21 @@ vi.mock('../../../src/runtime/worker/worker-http-client.js', () => ({
 vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
   RuntimeWorkerSupervisor: class {
     readonly controlSignal = new AbortController().signal
-    constructor(options: unknown) {
+    private readonly options: { startConfig: { runtimeType: string } }
+    constructor(options: { startConfig: { runtimeType: string } }) {
+      this.options = options
       mocks.supervisorOptions = options
     }
-    async startWhenReady(onStart: (port: number) => Promise<unknown>): Promise<unknown> {
-      return onStart(4321)
+    async start(): Promise<unknown> {
+      return {
+        port: 4321,
+        result: {
+          status: 'started',
+          sessionId: 'daemon-session',
+          runtimeSessionId:
+            this.options.startConfig.runtimeType === 'qwencode' ? 'qwen-native' : 'mimo-native',
+        },
+      }
     }
     async activate(): Promise<void> {}
     async shutdown<T>(close: () => Promise<T>): Promise<T> {
@@ -49,10 +59,10 @@ describe('createRuntimeWorkerSession MiMo routing', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
-    mocks.request.mockResolvedValue({ status: 'started', runtimeSessionId: 'mimo-native' })
+    mocks.request.mockResolvedValue(null)
   })
 
-  it('sends a mimocode /start config and exposes the real Worker session ID', async () => {
+  it('provides a mimocode bootstrap config and exposes the real Worker session ID', async () => {
     const worker = await createRuntimeWorkerSession({
       registry: {
         failWorkerSession: vi.fn(),
@@ -75,21 +85,17 @@ describe('createRuntimeWorkerSession MiMo routing', () => {
       runtimeType: 'mimocode' as never,
     })
 
-    expect(mocks.request).toHaveBeenCalledWith(
-      '/start',
+    expect((mocks.supervisorOptions as { startConfig: unknown }).startConfig).toEqual(
       expect.objectContaining({
         runtimeType: 'mimocode',
         runtimeSessionId: 'mimo-old',
         providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
       }),
-      expect.any(AbortSignal),
     )
     expect(worker.handle.runtimeSessionId).toBe('mimo-native')
   })
 
-  it('sends Qwen provider and resume state through /start', async () => {
-    mocks.request.mockResolvedValueOnce({ status: 'started', runtimeSessionId: 'qwen-native' })
-
+  it('provides Qwen provider and resume state through bootstrap', async () => {
     const worker = await createRuntimeWorkerSession({
       registry: {
         failWorkerSession: vi.fn(),
@@ -116,14 +122,12 @@ describe('createRuntimeWorkerSession MiMo routing', () => {
       runtimeType: 'qwencode' as never,
     })
 
-    expect(mocks.request).toHaveBeenCalledWith(
-      '/start',
+    expect((mocks.supervisorOptions as { startConfig: unknown }).startConfig).toEqual(
       expect.objectContaining({
         runtimeType: 'qwencode',
         runtimeSessionId: 'qwen-old',
         providerEnv: expect.objectContaining({ OPENAI_API_KEY: 'key-a' }),
       }),
-      expect.any(AbortSignal),
     )
     expect(worker.handle.runtimeSessionId).toBe('qwen-native')
   })

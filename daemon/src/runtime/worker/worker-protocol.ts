@@ -45,6 +45,33 @@ export const WorkerCloseSchema = z
 
 export type WorkerStartConfig = z.infer<typeof WorkerStartConfigSchema>
 
+export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
+  z
+    .object({
+      status: z.literal('started'),
+      sessionId: z.string().min(1),
+      runtimeSessionId: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal('resume-invalid'),
+      sessionId: z.string().min(1),
+      reason: z.enum(['not_found', 'corrupt', 'incompatible']),
+      message: z.string(),
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal('failed'),
+      sessionId: z.string().min(1),
+      message: z.string(),
+    })
+    .strict(),
+])
+
+export type WorkerStartupResult = z.infer<typeof WorkerStartupResultSchema>
+
 export type RuntimeWorkerResumeInvalidReason = 'not_found' | 'corrupt' | 'incompatible'
 
 /** Explicit history-invalid result from a Worker adapter; all other startup errors are fatal. */

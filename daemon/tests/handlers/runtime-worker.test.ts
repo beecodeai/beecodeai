@@ -1,59 +1,94 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  handleRuntimeWorkerAttach,
+  handleRuntimeWorkerBootstrap,
   handleRuntimeWorkerMessageCommitted,
-  handleRuntimeWorkerReady,
+  handleRuntimeWorkerStartupResult,
 } from '../../src/handlers/runtime-worker'
 import { runtimeWorkerRegistry } from '../../src/runtime/worker/runtime-worker-registry'
+import type { WorkerStartConfig } from '../../src/runtime/worker/worker-protocol'
 
 const registered: string[] = []
+const startConfig: WorkerStartConfig = {
+  runtimeType: 'pi',
+  sessionId: 's1',
+  taskId: 't1',
+  agentId: 'a1',
+  workdir: '/workdir',
+  messageStorePath: '/sessions/s1.sqlite',
+  runtimeEnv: {},
+}
+
+function registerSupervisor() {
+  const supervisor = {
+    attach: vi.fn().mockResolvedValue(undefined),
+    bootstrap: vi.fn().mockResolvedValue(startConfig),
+    reportStartupResult: vi.fn(),
+    reportCommitted: vi.fn(),
+  }
+  runtimeWorkerRegistry.register('s1', supervisor)
+  registered.push('s1')
+  return supervisor
+}
 
 afterEach(() => {
   for (const sessionId of registered.splice(0)) runtimeWorkerRegistry.unregister(sessionId)
 })
 
 describe('runtimeWorker daemon callbacks', () => {
-  it('routes a validated ready callback to the matching supervisor', async () => {
-    const supervisor = { reportReady: vi.fn(), reportCommitted: vi.fn() }
-    runtimeWorkerRegistry.register('s1', supervisor)
-    registered.push('s1')
-
+  it('attaches the matching gate PID', async () => {
+    const supervisor = registerSupervisor()
     await expect(
-      handleRuntimeWorkerReady(
+      handleRuntimeWorkerAttach(
         { registry: {} as never, requestId: 'r1' },
-        {
-          sessionId: 's1',
-          port: 43123,
-        },
+        { sessionId: 's1', pid: 4312 },
       ),
     ).resolves.toBeNull()
-    expect(supervisor.reportReady).toHaveBeenCalledWith(43123)
+    expect(supervisor.attach).toHaveBeenCalledWith(4312)
   })
 
-  it('rejects unknown sessions and invalid ports explicitly', async () => {
+  it('returns immutable start config from bootstrap', async () => {
+    const supervisor = registerSupervisor()
     await expect(
-      handleRuntimeWorkerReady(
+      handleRuntimeWorkerBootstrap(
         { registry: {} as never, requestId: 'r1' },
-        {
-          sessionId: 'missing',
-          port: 43123,
-        },
+        { sessionId: 's1', pid: 4312, port: 43123 },
+      ),
+    ).resolves.toEqual(startConfig)
+    expect(supervisor.bootstrap).toHaveBeenCalledWith(4312, 43123)
+  })
+
+  it('routes a structured startup result', async () => {
+    const supervisor = registerSupervisor()
+    const result = {
+      status: 'resume-invalid' as const,
+      sessionId: 's1',
+      reason: 'not_found' as const,
+      message: 'missing runtime session',
+    }
+    await expect(
+      handleRuntimeWorkerStartupResult({ registry: {} as never, requestId: 'r1' }, result),
+    ).resolves.toBeNull()
+    expect(supervisor.reportStartupResult).toHaveBeenCalledWith(result)
+  })
+
+  it('rejects unknown sessions and invalid callback values explicitly', async () => {
+    await expect(
+      handleRuntimeWorkerAttach(
+        { registry: {} as never, requestId: 'r1' },
+        { sessionId: 'missing', pid: 4312 },
       ),
     ).rejects.toThrow(/not found/i)
     await expect(
-      handleRuntimeWorkerReady(
+      handleRuntimeWorkerBootstrap(
         { registry: {} as never, requestId: 'r1' },
-        {
-          sessionId: 's1',
-          port: 0,
-        },
+        { sessionId: 's1', pid: 4312, port: 0 },
       ),
-    ).rejects.toThrow(/runtimeWorker\/ready/)
+    ).rejects.toThrow(/runtimeWorker\/bootstrap/)
   })
 
   it('projects a committed watermark through the active daemon registry', async () => {
-    const supervisor = { reportReady: vi.fn(), reportCommitted: vi.fn() }
-    runtimeWorkerRegistry.register('s1', supervisor)
-    registered.push('s1')
+    const supervisor = registerSupervisor()
     await expect(
       handleRuntimeWorkerMessageCommitted(
         { registry: {} as never, requestId: 'r1' },

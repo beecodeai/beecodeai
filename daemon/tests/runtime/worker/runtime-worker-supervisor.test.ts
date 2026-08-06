@@ -1,6 +1,10 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { RuntimeWorkerSupervisor } from '../../../src/runtime/worker/runtime-worker-supervisor'
+import type {
+  WorkerStartConfig,
+  WorkerStartupResult,
+} from '../../../src/runtime/worker/worker-protocol'
 
 class FakeChild extends EventEmitter {
   pid = 4312
@@ -10,139 +14,125 @@ class FakeChild extends EventEmitter {
   })
 }
 
-describe('RuntimeWorkerSupervisor', () => {
-  it('drains an exited worker scope without hard-killing it', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's-drained',
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      waitUntilEmpty: vi.fn().mockResolvedValue(true),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({
+const startConfig: WorkerStartConfig = {
+  runtimeType: 'pi',
+  sessionId: 's1',
+  taskId: 't1',
+  agentId: 'a1',
+  workdir: '/workdir',
+  messageStorePath: '/sessions/s1.sqlite',
+  runtimeEnv: {},
+}
+
+function makeScope(overrides: Record<string, unknown> = {}) {
+  return {
+    sessionId: 's1',
+    attachPid: vi.fn().mockResolvedValue(undefined),
+    waitUntilEmpty: vi.fn().mockResolvedValue(false),
+    kill: vi.fn().mockResolvedValue(undefined),
+    close: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  }
+}
+
+function makeSupervisor(
+  child = new FakeChild(),
+  scope = makeScope(),
+  options: Record<string, unknown> = {},
+) {
+  return {
+    child,
+    scope,
+    supervisor: new RuntimeWorkerSupervisor({
       scope,
+      startConfig,
       spawn: () => child,
-      closeGraceMs: 0,
-      signalGraceMs: 0,
-    })
-    const starting = supervisor.startWhenReady(async () => undefined)
-    supervisor.reportReady(43123)
-    await starting
+      ...options,
+    }),
+  }
+}
 
-    await supervisor.shutdown(async () => undefined)
+async function completeStartup(
+  supervisor: RuntimeWorkerSupervisor,
+  result: WorkerStartupResult = {
+    status: 'started',
+    sessionId: 's1',
+    runtimeSessionId: 'pi-native-1',
+  },
+) {
+  const startup = supervisor.start()
+  await supervisor.attach(4312)
+  await supervisor.bootstrap(4312, 43123)
+  supervisor.reportStartupResult(result)
+  return startup
+}
 
-    expect(scope.waitUntilEmpty).toHaveBeenCalledWith(3_000)
-    expect(scope.kill).not.toHaveBeenCalled()
-    expect(supervisor.getCleanupOutcome()).toBe('drained')
-  })
-
-  it('reports whether a timed-out worker scope hard kill succeeded or failed', async () => {
-    const successfulScope = {
-      sessionId: 's-hard-kill',
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const successful = new RuntimeWorkerSupervisor({
-      scope: successfulScope,
-      spawn: () => new FakeChild(),
-      closeGraceMs: 0,
-      signalGraceMs: 0,
-    })
-    const successfulStart = successful.startWhenReady(async () => undefined)
-    successful.reportReady(43123)
-    await successfulStart
-    await successful.shutdown(async () => undefined)
-
-    expect(successfulScope.kill).toHaveBeenCalledOnce()
-    expect(successful.getCleanupOutcome()).toBe('hard-kill-succeeded')
-
-    const failedScope = {
-      sessionId: 's-hard-kill-failed',
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      kill: vi.fn().mockRejectedValue(new Error('cgroup.kill denied')),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const failed = new RuntimeWorkerSupervisor({
-      scope: failedScope,
-      spawn: () => new FakeChild(),
-      closeGraceMs: 0,
-      signalGraceMs: 0,
-    })
-    const failedStart = failed.startWhenReady(async () => undefined)
-    failed.reportReady(43123)
-    await failedStart
-    await failed.shutdown(async () => undefined)
-
-    expect(failed.getCleanupOutcome()).toBe('hard-kill-failed')
-  })
-
-  it('cleans the already-created scope when bootstrap spawn itself throws', async () => {
-    const scope = {
+describe('RuntimeWorkerSupervisor', () => {
+  it('attaches only when the gate requests it, then returns config from bootstrap', async () => {
+    const { scope, supervisor } = makeSupervisor()
+    const startup = supervisor.start()
+    expect(scope.attachPid).not.toHaveBeenCalled()
+    await supervisor.attach(4312)
+    expect(scope.attachPid).toHaveBeenCalledWith(4312)
+    await expect(supervisor.bootstrap(4312, 43123)).resolves.toEqual(startConfig)
+    supervisor.reportStartupResult({
+      status: 'started',
       sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn(),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({
-      scope,
-      spawn: () => {
-        throw new Error('ENOENT worker entry')
+      runtimeSessionId: 'pi-native-1',
+    })
+    await expect(startup).resolves.toEqual({
+      port: 43123,
+      result: {
+        status: 'started',
+        sessionId: 's1',
+        runtimeSessionId: 'pi-native-1',
       },
     })
-
-    await expect(supervisor.spawnBootstrap()).rejects.toThrow('ENOENT worker entry')
-    expect(scope.kill).toHaveBeenCalledOnce()
-    expect(scope.close).toHaveBeenCalledOnce()
   })
 
-  it('preserves the spawn failure when scope cleanup also fails', async () => {
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn(),
-      kill: vi.fn().mockRejectedValue(new Error('scope kill failed')),
-      close: vi.fn().mockRejectedValue(new Error('scope close failed')),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({
-      scope,
-      spawn: () => {
-        throw new Error('ENOENT worker entry')
-      },
+  it('rejects attach and bootstrap callbacks for a PID other than the spawned child', async () => {
+    const { supervisor } = makeSupervisor()
+    void supervisor.start().catch(() => undefined)
+    await expect(supervisor.attach(9999)).rejects.toThrow(/PID mismatch/)
+    await expect(supervisor.bootstrap(9999, 43123)).rejects.toThrow(/PID mismatch/)
+  })
+
+  it('does not bootstrap before attach has completed', async () => {
+    let finishAttach!: () => void
+    const scope = makeScope({
+      attachPid: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finishAttach = resolve
+          }),
+      ),
     })
-
-    const error = await supervisor.spawnBootstrap().catch((cause: unknown) => cause)
-    expect(error).toBeInstanceOf(AggregateError)
-    expect((error as Error).message).toContain('ENOENT worker entry')
-    expect((error as AggregateError).errors).toHaveLength(3)
-    expect(scope.close).toHaveBeenCalledOnce()
+    const { supervisor } = makeSupervisor(new FakeChild(), scope)
+    void supervisor.start().catch(() => undefined)
+    const attaching = supervisor.attach(4312)
+    await expect(supervisor.bootstrap(4312, 43123)).rejects.toThrow(/not attached/)
+    finishAttach()
+    await attaching
+    await expect(supervisor.bootstrap(4312, 43123)).resolves.toEqual(startConfig)
   })
 
-  it('fails closed before start when attaching the worker root PID fails', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockRejectedValue(new Error('cgroup.procs EACCES')),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const spawn = vi.fn(() => child)
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn })
+  it('rejects startupResult before bootstrap', async () => {
+    const { supervisor } = makeSupervisor()
+    void supervisor.start().catch(() => undefined)
+    await supervisor.attach(4312)
 
-    await expect(supervisor.spawnBootstrap()).rejects.toThrow('attach worker pid=4312 failed')
-    expect(child.kill).toHaveBeenCalledWith('SIGKILL')
-    expect(scope.kill).toHaveBeenCalledOnce()
-    expect(scope.close).toHaveBeenCalledOnce()
+    expect(() =>
+      supervisor.reportStartupResult({
+        status: 'started',
+        sessionId: 's1',
+        runtimeSessionId: 'pi-native-1',
+      }),
+    ).toThrow(/not bootstrapped/)
   })
 
-  it('waits for the bootstrap child to be reaped before attach failure resolves', async () => {
-    const child = new FakeChild()
+  it('fails closed and reaps the gate when attach fails', async () => {
     let reaped = false
+    const child = new FakeChild()
     child.kill.mockImplementation(() => {
       queueMicrotask(() => {
         reaped = true
@@ -150,116 +140,129 @@ describe('RuntimeWorkerSupervisor', () => {
       })
       return true
     })
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockRejectedValue(new Error('attach failed')),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
-
-    await expect(supervisor.spawnBootstrap()).rejects.toThrow('attach failed')
-    expect(reaped).toBe(true)
-  })
-
-  it('does not start until both ready and attach have completed', async () => {
-    const child = new FakeChild()
-    let finishAttach!: () => void
-    const attach = new Promise<void>((resolve) => {
-      finishAttach = resolve
+    const scope = makeScope({
+      attachPid: vi.fn().mockRejectedValue(new Error('cgroup.procs EACCES')),
     })
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn(() => attach),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const onStart = vi.fn().mockResolvedValue('started')
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
+    const { supervisor } = makeSupervisor(child, scope)
+    void supervisor.start().catch(() => undefined)
 
-    const result = supervisor.startWhenReady(onStart)
-    supervisor.reportReady(43123)
-    await Promise.resolve()
-    expect(onStart).not.toHaveBeenCalled()
-
-    finishAttach()
-    await expect(result).resolves.toBe('started')
-    expect(onStart).toHaveBeenCalledWith(43123)
+    await expect(supervisor.attach(4312)).rejects.toThrow('attach worker pid=4312 failed')
+    expect(reaped).toBe(true)
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL')
+    expect(scope.kill).toHaveBeenCalledOnce()
+    expect(scope.close).toHaveBeenCalledOnce()
   })
 
-  it('accepts an idempotent duplicate ready but rejects a conflicting port', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
-    const starting = supervisor.startWhenReady(async () => undefined)
-
-    supervisor.reportReady(43123)
-    expect(() => supervisor.reportReady(43123)).not.toThrow()
-    expect(() => supervisor.reportReady(43124)).toThrow(/conflicting ready port/)
-    await starting
+  it('accepts duplicate attach/bootstrap for the same PID and port but rejects conflicts', async () => {
+    const { scope, supervisor } = makeSupervisor()
+    void supervisor.start().catch(() => undefined)
+    await supervisor.attach(4312)
+    await supervisor.attach(4312)
+    expect(scope.attachPid).toHaveBeenCalledOnce()
+    await supervisor.bootstrap(4312, 43123)
+    await expect(supervisor.bootstrap(4312, 43123)).resolves.toEqual(startConfig)
+    await expect(supervisor.bootstrap(4312, 43124)).rejects.toThrow(/conflicting.*port/)
   })
 
-  it('preserves a resume-invalid start response when the Worker exits after replying', async () => {
-    const child = new FakeChild()
-    const scope = {
+  it.each([0, 65536, 1.5, Number.NaN])('rejects invalid bootstrap port %s', async (port) => {
+    const { supervisor } = makeSupervisor()
+    void supervisor.start().catch(() => undefined)
+    await supervisor.attach(4312)
+    await expect(supervisor.bootstrap(4312, port)).rejects.toThrow(/invalid worker port/)
+  })
+
+  it('preserves resume-invalid when the Worker exits immediately after reporting it', async () => {
+    const { child, supervisor } = makeSupervisor()
+    const startup = supervisor.start()
+    await supervisor.attach(4312)
+    await supervisor.bootstrap(4312, 43123)
+    supervisor.reportStartupResult({
+      status: 'resume-invalid',
       sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
-    const starting = supervisor.startWhenReady(
-      async () => {
-        child.emit('exit', 0, null)
-        return { status: 'resume-invalid' as const, reason: 'not_found' as const }
+      reason: 'not_found',
+      message: 'missing',
+    })
+    child.emit('exit', 0, null)
+    await expect(startup).resolves.toEqual({
+      port: 43123,
+      result: {
+        status: 'resume-invalid',
+        sessionId: 's1',
+        reason: 'not_found',
+        message: 'missing',
       },
-      (result) => result.status === 'resume-invalid',
-    )
-    supervisor.reportReady(43123)
-
-    await expect(starting).resolves.toEqual({ status: 'resume-invalid', reason: 'not_found' })
+    })
   })
 
-  it.each([0, 65536, 1.5, Number.NaN])('rejects invalid ready port %s', (port) => {
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn(),
-      kill: vi.fn(),
-      close: vi.fn(),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => new FakeChild() })
-    expect(() => supervisor.reportReady(port)).toThrow(/invalid worker port/)
+  it('cleans the already-created scope when spawning the gate throws', async () => {
+    const scope = makeScope()
+    const supervisor = new RuntimeWorkerSupervisor({
+      scope,
+      startConfig,
+      spawn: () => {
+        throw new Error('ENOENT worker gate')
+      },
+    })
+    await expect(supervisor.start()).rejects.toThrow('ENOENT worker gate')
+    expect(scope.kill).toHaveBeenCalledOnce()
+    expect(scope.close).toHaveBeenCalledOnce()
   })
 
-  it('aborts pending controls, performs graceful close, reaps the child, and closes the scope', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
-    const starting = supervisor.startWhenReady(async () => undefined)
-    supervisor.reportReady(43123)
-    await starting
+  it('preserves spawn failure when scope cleanup also fails', async () => {
+    const scope = makeScope({
+      kill: vi.fn().mockRejectedValue(new Error('scope kill failed')),
+      close: vi.fn().mockRejectedValue(new Error('scope close failed')),
+    })
+    const supervisor = new RuntimeWorkerSupervisor({
+      scope,
+      startConfig,
+      spawn: () => {
+        throw new Error('ENOENT worker gate')
+      },
+    })
+    const error = await supervisor.start().catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(AggregateError)
+    expect((error as Error).message).toContain('ENOENT worker gate')
+    expect((error as AggregateError).errors).toHaveLength(3)
+  })
+
+  it('drains an exited worker scope without hard-killing it', async () => {
+    const scope = makeScope({ waitUntilEmpty: vi.fn().mockResolvedValue(true) })
+    const { supervisor } = makeSupervisor(new FakeChild(), scope, {
+      closeGraceMs: 0,
+      signalGraceMs: 0,
+    })
+    await completeStartup(supervisor)
+    await supervisor.shutdown(async () => undefined)
+    expect(scope.waitUntilEmpty).toHaveBeenCalledWith(3_000)
+    expect(scope.kill).not.toHaveBeenCalled()
+    expect(supervisor.getCleanupOutcome()).toBe('drained')
+  })
+
+  it('reports whether a timed-out scope hard kill succeeded or failed', async () => {
+    const success = makeSupervisor()
+    await completeStartup(success.supervisor)
+    await success.supervisor.shutdown(async () => undefined)
+    expect(success.scope.kill).toHaveBeenCalledOnce()
+    expect(success.supervisor.getCleanupOutcome()).toBe('hard-kill-succeeded')
+
+    const failedScope = makeScope({
+      kill: vi.fn().mockRejectedValue(new Error('cgroup.kill denied')),
+    })
+    const failed = makeSupervisor(new FakeChild(), failedScope)
+    await completeStartup(failed.supervisor)
+    await failed.supervisor.shutdown(async () => undefined)
+    expect(failed.supervisor.getCleanupOutcome()).toBe('hard-kill-failed')
+  })
+
+  it('aborts controls, gracefully closes, reaps the child, and closes the scope', async () => {
+    const { child, scope, supervisor } = makeSupervisor()
+    await completeStartup(supervisor)
     await supervisor.activate()
     const closeRequest = vi.fn(async () => {
       child.emit('exit', 0, null)
       return { committedThrough: 9 }
     })
-
     await expect(supervisor.shutdown(closeRequest)).resolves.toEqual({ committedThrough: 9 })
     expect(supervisor.controlSignal.aborted).toBe(true)
     expect(child.kill).not.toHaveBeenCalled()
@@ -267,84 +270,43 @@ describe('RuntimeWorkerSupervisor', () => {
     expect(scope.close).toHaveBeenCalledOnce()
   })
 
-  it('detects an exit between /start success and daemon session activation', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
+  it('detects an exit between startupResult success and daemon activation', async () => {
     const onUnexpectedExit = vi.fn()
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child, onUnexpectedExit })
-    const starting = supervisor.startWhenReady(async () => undefined)
-    supervisor.reportReady(43123)
-    await starting
-
+    const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      onUnexpectedExit,
+    })
+    await completeStartup(supervisor)
     child.emit('exit', 9, null)
-
     await expect(supervisor.activate()).rejects.toThrow('code=9')
     expect(onUnexpectedExit).toHaveBeenCalledOnce()
     expect(scope.close).toHaveBeenCalledOnce()
   })
 
   it('holds startup committed watermarks until daemon projection is activated', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
     const onMessageCommitted = vi.fn()
-    const supervisor = new RuntimeWorkerSupervisor({
-      scope,
-      spawn: () => child,
-      onMessageCommitted,
-    })
-    const starting = supervisor.startWhenReady(async () => undefined)
-    supervisor.reportReady(43123)
-    await starting
-
+    const { supervisor } = makeSupervisor(new FakeChild(), makeScope(), { onMessageCommitted })
+    await completeStartup(supervisor)
     supervisor.reportCommitted(3)
     supervisor.reportCommitted(7)
     supervisor.reportCommitted(5)
     expect(onMessageCommitted).not.toHaveBeenCalled()
-
     await supervisor.activate()
     expect(onMessageCommitted).toHaveBeenCalledOnce()
     expect(onMessageCommitted).toHaveBeenCalledWith(7)
-
     supervisor.reportCommitted(9)
     expect(onMessageCommitted).toHaveBeenLastCalledWith(9)
   })
 
-  it('kills the scope and reports a running worker that exits unexpectedly', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
+  it('kills the scope and reports a running Worker that exits unexpectedly', async () => {
     const onUnexpectedExit = vi.fn().mockResolvedValue(undefined)
     const onScopeCleanup = vi.fn()
-    const supervisor = new RuntimeWorkerSupervisor({
-      scope,
-      spawn: () => child,
+    const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
       onUnexpectedExit,
       onScopeCleanup,
     })
-    const starting = supervisor.startWhenReady(async () => undefined)
-    supervisor.reportReady(43123)
-    await starting
+    await completeStartup(supervisor)
     await supervisor.activate()
-
     child.emit('exit', 9, null)
-
     await vi.waitFor(() => expect(scope.close).toHaveBeenCalledOnce())
     expect(scope.kill).toHaveBeenCalledOnce()
     expect(onScopeCleanup).toHaveBeenCalledWith('s1')
@@ -353,122 +315,66 @@ describe('RuntimeWorkerSupervisor', () => {
     )
   })
 
-  it('treats a child process error as an exit and cleans the attached scope', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
-    const opening = supervisor.startWhenReady(async () => undefined)
-
-    child.emit('error', new Error('worker bootstrap EACCES'))
-
-    await expect(opening).rejects.toThrow('worker bootstrap EACCES')
+  it('treats a child process error as an exit and cleans the scope', async () => {
+    const { child, scope, supervisor } = makeSupervisor()
+    const opening = supervisor.start()
+    child.emit('error', new Error('worker gate EACCES'))
+    await expect(opening).rejects.toThrow('worker gate EACCES')
     await supervisor.shutdown(async () => undefined).catch(() => undefined)
     expect(scope.kill).toHaveBeenCalledOnce()
     expect(scope.close).toHaveBeenCalledOnce()
   })
 
-  it('unregisters the scope after a normal shutdown', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const onScopeCleanup = vi.fn()
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child, onScopeCleanup })
-    const starting = supervisor.startWhenReady(async () => undefined)
-    supervisor.reportReady(43123)
-    await starting
-
-    await supervisor.shutdown(async () => {
-      child.emit('exit', 0, null)
-    })
-
-    expect(onScopeCleanup).toHaveBeenCalledOnce()
-    expect(onScopeCleanup).toHaveBeenCalledWith('s1')
-  })
-
-  it('escalates to SIGTERM and SIGKILL when the worker does not exit after close', async () => {
+  it('escalates to SIGTERM and SIGKILL when the Worker does not exit after close', async () => {
     vi.useFakeTimers()
     const child = new FakeChild()
     child.kill.mockImplementation((signal) => {
       if (signal === 'SIGKILL') queueMicrotask(() => child.emit('exit', null, 'SIGKILL'))
       return true
     })
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({
-      scope,
-      spawn: () => child,
+    const { scope, supervisor } = makeSupervisor(child, makeScope(), {
       closeGraceMs: 10,
       signalGraceMs: 10,
     })
-    const starting = supervisor.startWhenReady(async () => undefined)
-    supervisor.reportReady(43123)
-    await starting
-
+    await completeStartup(supervisor)
     const shutdown = supervisor.shutdown(async () => ({ committedThrough: 3 }))
     await vi.advanceTimersByTimeAsync(25)
     await shutdown
-
     expect(child.kill.mock.calls.map(([signal]) => signal)).toEqual(['SIGTERM', 'SIGKILL'])
     expect(scope.close).toHaveBeenCalledOnce()
     vi.useRealTimers()
   })
 
-  it('rejects a bootstrap child without a PID before it can report ready', async () => {
+  it('rejects a gate child without a PID', async () => {
     const child = new FakeChild()
     child.pid = undefined as never
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn(),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({ scope, spawn: () => child })
-
-    await expect(supervisor.spawnBootstrap()).rejects.toThrow('without a PID')
+    const { scope, supervisor } = makeSupervisor(child)
+    await expect(supervisor.start()).rejects.toThrow('without a PID')
     expect(scope.attachPid).not.toHaveBeenCalled()
     expect(child.kill).toHaveBeenCalledWith('SIGKILL')
   })
 
-  it('rejects when the worker never reports ready before readyTimeoutMs', async () => {
-    const child = new FakeChild()
-    const scope = {
-      sessionId: 's1',
-      waitUntilEmpty: vi.fn().mockResolvedValue(false),
-      attachPid: vi.fn().mockResolvedValue(undefined),
-      kill: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    }
-    const supervisor = new RuntimeWorkerSupervisor({
-      scope,
-      spawn: () => child,
-      readyTimeoutMs: 30,
+  it('times out when the Worker never bootstraps and then cleans up on shutdown', async () => {
+    const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      bootstrapTimeoutMs: 30,
     })
-
-    await expect(supervisor.startWhenReady(async () => 'never')).rejects.toThrow(
-      'worker ready timed out for session s1',
-    )
-
-    // ready 超时后 child 已 spawn+attach；调用方（runtime-worker-factory catch）负责 shutdown 清理。
+    await expect(supervisor.start()).rejects.toThrow('worker bootstrap timed out for session s1')
     await supervisor.shutdown(async () => undefined).catch(() => undefined)
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(scope.kill).toHaveBeenCalledOnce()
+    expect(scope.close).toHaveBeenCalledOnce()
+  })
 
-    // performShutdown 先发 SIGTERM；FakeChild.kill 立即 emit exit，无需升级到 SIGKILL。
+  it('times out when a bootstrapped Worker never reports startupResult', async () => {
+    const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      startupTimeoutMs: 30,
+    })
+    const startup = supervisor.start()
+    await supervisor.attach(4312)
+    await supervisor.bootstrap(4312, 43123)
+
+    await expect(startup).rejects.toThrow('worker startup timed out for session s1')
+    await supervisor.shutdown(async () => undefined).catch(() => undefined)
     expect(child.kill).toHaveBeenCalledWith('SIGTERM')
     expect(scope.kill).toHaveBeenCalledOnce()
     expect(scope.close).toHaveBeenCalledOnce()

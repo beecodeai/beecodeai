@@ -20,7 +20,7 @@ interface PiRpcClient {
 export type PiResumeInvalidReason = RuntimeWorkerResumeInvalidReason
 export { RuntimeWorkerResumeInvalidError as PiResumeInvalidError }
 
-/** Loaded only after the managed Worker accepts /start. */
+/** Loaded only after the managed Worker receives its bootstrap config. */
 export async function createPiWorkerSession(config: WorkerStartConfig): Promise<PiRuntimeSession> {
   if (!config.provider || !config.modelId || !config.sessionDir) {
     throw new Error('Pi Worker start config is missing provider, modelId, or sessionDir')

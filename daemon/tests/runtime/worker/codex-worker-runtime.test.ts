@@ -28,8 +28,15 @@ vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
     constructor(options: unknown) {
       mocks.supervisorOptions = options
     }
-    async startWhenReady(onStart: (port: number) => Promise<unknown>): Promise<unknown> {
-      return onStart(4321)
+    async start(): Promise<unknown> {
+      return {
+        port: 4321,
+        result: {
+          status: 'started',
+          sessionId: 'daemon-session',
+          runtimeSessionId: 'codex-thread',
+        },
+      }
     }
     async activate(): Promise<void> {}
     async shutdown<T>(close: () => Promise<T>): Promise<T> {
@@ -50,7 +57,7 @@ describe('createRuntimeWorkerSession Codex environment isolation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
-    mocks.request.mockResolvedValue({ status: 'started', runtimeSessionId: 'codex-thread' })
+    mocks.request.mockResolvedValue(null)
   })
 
   it('passes provider config only in the private start payload and sanitizes the Worker root', async () => {
@@ -90,7 +97,7 @@ describe('createRuntimeWorkerSession Codex environment isolation', () => {
         runtimeType: 'codex',
       })
 
-      const startConfig = mocks.request.mock.calls[0][1] as {
+      const startConfig = (mocks.supervisorOptions as { startConfig: unknown }).startConfig as {
         runtimeType: string
         runtimeSessionId: string
         modelProviderId: string

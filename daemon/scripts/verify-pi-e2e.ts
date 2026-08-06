@@ -13,7 +13,7 @@
  *
  * 链路：HTTP comment/create (@mention) → ensureAgentSessionsStarted → ensureSessionOpen →
  *      doOpen (从 DB 读 provider env) → createRuntimeSession → createRuntimeWorkerSession →
- *      spawn Pi worker 子进程 → worker 回调 daemon /api/runtimeWorker/ready → driver 循环。
+ *      spawn Pi worker 子进程 → worker 依次回调 daemon attach、bootstrap、startupResult → driver 循环。
  * 不直连任何 Worker helper，全程走真实 RPC + 真实 WS。
  *
  * 用法：

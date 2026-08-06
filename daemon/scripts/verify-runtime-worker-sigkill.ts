@@ -3,10 +3,10 @@
  *
  * 三个真实进程注入场景（reviewer 强制要求 start + running + closing 全覆盖）：
  *
- *   1. start 阶段 SIGKILL — /start 进行中杀 Worker 根进程
- *      - Worker 已 ready（回调 /api/runtimeWorker/ready），daemon 正在发 /start
- *      - Worker 在 /start 中创建了 writer-lease、正在初始化 Runtime SDK
- *      - SIGKILL → /start HTTP 失败 → factory catch → supervisor.shutdown → cleanupScope
+ *   1. start 阶段 SIGKILL — Runtime startup 进行中杀 Worker 根进程
+ *      - Worker 已收到 bootstrap 配置，尚未回报 startupResult
+ *      - Worker 在 Runtime startup 中创建了 writer-lease、正在初始化 Runtime SDK
+ *      - SIGKILL → startupResult 未完成 → factory catch → supervisor.shutdown → cleanupScope
  *      - 断言：factory reject、cgroup/port/lease 全清理
  *
  *   2. running 阶段 SIGKILL — commit 后立刻杀（原有场景）
@@ -72,10 +72,8 @@ if (
 ) {
   process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
   process.env.OPENAI_BASE_URL =
-    process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL ||
-    'https://token-plan-cn.xiaomimimo.com/v1'
-  process.env.OPENAI_MODEL =
-    process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
+    process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL || 'https://token-plan-cn.xiaomimimo.com/v1'
+  process.env.OPENAI_MODEL = process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL || 'mimo-v2.5-pro[1m]'
 } else if (process.env.ACCEPTANCE_OPENAI_API_KEY && !process.env.OPENAI_API_KEY) {
   process.env.OPENAI_API_KEY = process.env.ACCEPTANCE_OPENAI_API_KEY
   process.env.OPENAI_BASE_URL =
@@ -191,12 +189,23 @@ const callbackServer = createServer(async (request, response) => {
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
       sessionId: string
+      pid?: number
       port?: number
       committedThrough?: number
     }
-    if (request.url === '/api/runtimeWorker/ready') {
-      runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
+    if (request.url === '/api/runtimeWorker/attach') {
+      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
+    } else if (request.url === '/api/runtimeWorker/bootstrap') {
       workerPorts.set(body.sessionId, body.port!)
+      const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.pid!, body.port!)
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(config))
+      return
+    } else if (request.url === '/api/runtimeWorker/startupResult') {
+      runtimeWorkerRegistry.reportStartupResult(
+        body.sessionId,
+        body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
+      )
     } else if (request.url === '/api/runtimeWorker/messageCommitted') {
       runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
       committedThrough.set(body.sessionId, body.committedThrough!)
@@ -435,7 +444,7 @@ async function scenarioStartSigkill(): Promise<void> {
   const messageStorePath = join(tempRoot, 'tasks', taskId, 'sessions', `${sessionId}.sqlite`)
 
   try {
-    // 不 await factory — 保持 /start 进行中
+    // 不 await factory — 保持 Runtime startup 进行中
     const factoryPromise = createRuntimeWorkerSession({
       registry,
       scope,
@@ -454,17 +463,17 @@ async function scenarioStartSigkill(): Promise<void> {
     // 等 Worker ready（callback server 收到 /ready）
     await waitFor(() => workerPorts.has(sessionId), 30_000, `worker ready for ${sessionId}`)
     const port = workerPorts.get(sessionId)!
-    console.log(`  worker ready on port ${port}, daemon sending /start...`)
+    console.log(`  worker bootstrapped on port ${port}, Runtime starting...`)
 
-    // 硬断言：等 Worker 进入 /start 处理（acquire writer-lease），证明 SIGKILL 打在
-    // /start 进入 Worker 之后（而非 ready 后、/start 前）。拿不到 lease 直接 fail。
+    // 硬断言：等 Worker 进入 Runtime startup（acquire writer-lease），证明 SIGKILL 打在
+    // bootstrap 配置到达 Worker 之后。拿不到 lease 直接 fail。
     const leasePath = `${messageStorePath}.writer-lease`
     await waitFor(
       () => existsSync(leasePath),
       10_000,
-      `worker to acquire writer-lease at ${leasePath} (proving /start entered Worker)`,
+      `worker to acquire writer-lease at ${leasePath} (proving Runtime startup entered Worker)`,
     )
-    console.log(`  writer-lease acquired at ${leasePath} (Worker in /start processing)`)
+    console.log(`  writer-lease acquired at ${leasePath} (Worker in Runtime startup processing)`)
 
     // SIGKILL Worker 根进程
     const workerPid = findWorkerPid(sessionId, cgroupPath)
@@ -472,7 +481,7 @@ async function scenarioStartSigkill(): Promise<void> {
     console.log(`  SIGKILL worker pid=${workerPid}`)
     process.kill(workerPid, 'SIGKILL')
 
-    // factory 应 reject（/start HTTP 失败 → supervisor.shutdown → cleanupScope → throw）
+    // factory 应 reject（startupResult 未完成 → supervisor.shutdown → cleanupScope → throw）
     const factoryOutcome = await Promise.race([
       factoryPromise.then(
         () => 'resolved' as const,
@@ -482,7 +491,7 @@ async function scenarioStartSigkill(): Promise<void> {
     ])
     assert(
       factoryOutcome === 'rejected',
-      `createRuntimeWorkerSession should reject when worker SIGKILLed during /start, got: ${factoryOutcome}`,
+      `createRuntimeWorkerSession should reject when worker SIGKILLed during Runtime startup, got: ${factoryOutcome}`,
     )
     console.log('  ✓ factory rejected as expected')
 

@@ -1,6 +1,10 @@
 import type { RuntimeWorkerSupervisor } from './runtime-worker-supervisor'
+import type { WorkerStartConfig, WorkerStartupResult } from './worker-protocol'
 
-type CallbackTarget = Pick<RuntimeWorkerSupervisor, 'reportReady' | 'reportCommitted'>
+type CallbackTarget = Pick<
+  RuntimeWorkerSupervisor,
+  'attach' | 'bootstrap' | 'reportStartupResult' | 'reportCommitted'
+>
 
 /** In-memory ownership map for callbacks from managed runtime Workers. */
 export class RuntimeWorkerRegistry {
@@ -17,10 +21,22 @@ export class RuntimeWorkerRegistry {
     this.workers.delete(sessionId)
   }
 
-  reportReady(sessionId: string, port: number): void {
+  attach(sessionId: string, pid: number): Promise<void> {
     const supervisor = this.workers.get(sessionId)
     if (!supervisor) throw new Error(`runtime worker not found for session ${sessionId}`)
-    supervisor.reportReady(port)
+    return supervisor.attach(pid)
+  }
+
+  bootstrap(sessionId: string, pid: number, port: number): Promise<WorkerStartConfig> {
+    const supervisor = this.workers.get(sessionId)
+    if (!supervisor) throw new Error(`runtime worker not found for session ${sessionId}`)
+    return supervisor.bootstrap(pid, port)
+  }
+
+  reportStartupResult(sessionId: string, result: WorkerStartupResult): void {
+    const supervisor = this.workers.get(sessionId)
+    if (!supervisor) throw new Error(`runtime worker not found for session ${sessionId}`)
+    supervisor.reportStartupResult(result)
   }
 
   reportCommitted(sessionId: string, committedThrough: number): void {

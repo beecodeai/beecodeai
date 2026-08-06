@@ -32,23 +32,11 @@ const ContextUsageSchema = z.discriminatedUnion('status', [
     .strict(),
 ])
 
-const StartResultSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('started'), runtimeSessionId: z.string().min(1) }).strict(),
-  z
-    .object({
-      status: z.literal('resume-invalid'),
-      reason: z.enum(['not_found', 'corrupt', 'incompatible']),
-      message: z.string(),
-    })
-    .strict(),
-])
-
 const CloseResultSchema = z.object({ committedThrough: z.number().int().nonnegative() }).strict()
 
-export type WorkerControlPath = '/start' | '/input' | '/interrupt' | '/contextUsage' | '/close'
+export type WorkerControlPath = '/input' | '/interrupt' | '/contextUsage' | '/close'
 
 const WORKER_CONTROL_PATHS: ReadonlySet<string> = new Set<WorkerControlPath>([
-  '/start',
   '/input',
   '/interrupt',
   '/contextUsage',
@@ -98,7 +86,6 @@ export class WorkerHttpClient {
       throw new Error(`invalid worker response for ${path}: response is not JSON`)
     }
     try {
-      if (path === '/start') return StartResultSchema.parse(parsed)
       if (path === '/input') return PromptResultSchema.parse(parsed)
       if (path === '/contextUsage') return ContextUsageSchema.parse(parsed)
       if (path === '/interrupt') return z.null().parse(parsed)

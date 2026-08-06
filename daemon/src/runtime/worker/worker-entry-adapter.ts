@@ -80,7 +80,7 @@ const WORKER_ADAPTER_DEFINITIONS: Record<ManagedRuntimeType, WorkerAdapterDefini
   },
 }
 
-/** Dispatches a /start request after the Worker bootstrap has joined its cgroup. */
+/** Dispatches startup after the Worker has received its bootstrap config. */
 export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRuntimeSession> {
   const runtimeType: string = config.runtimeType
   if (!isManagedRuntimeType(runtimeType)) {
