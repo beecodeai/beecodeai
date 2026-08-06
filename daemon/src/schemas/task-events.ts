@@ -176,8 +176,6 @@ export interface TaskConfig {
   lastTriggeredAt: number | null
   recurringAgentIds: string[]
   nextRunAt: number | null
-  /** 当前阶段 slug；null 表示未设置阶段 */
-  stage: string | null
   /** 固定六阶段 Workflow 的有效阶段。 */
   workflow_stage: WorkflowStage
 }

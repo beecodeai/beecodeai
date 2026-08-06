@@ -17,7 +17,8 @@ const task = {
   repo_id: 'repo',
   title: '任务',
   status: 'open',
-  stage: 'developing',
+  workflow_stage: 'developing',
+  privileged_mode: false,
   agent_ids: ['code1', 'example'],
   paused_agent_ids: ['review1'],
   executor_agent_id: 'code1',
@@ -72,7 +73,7 @@ describe('task CLI human output', () => {
 
     const lines = await runTaskCommand(['list'])
 
-    expect(lines).toContain('ID        TITLE  STATUS  STAGE       ACTIVE  PAUSED  UPDATED')
+    expect(lines).toContain('ID        TITLE  STATUS  WORKFLOW    ACTIVE  PAUSED  UPDATED')
     expect(lines.find((line) => line.startsWith('repo_123'))).toMatch(
       /^repo_123\s+任务\s+open\s+developing\s+2\s+1\s+/,
     )

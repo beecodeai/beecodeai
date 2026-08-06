@@ -159,7 +159,7 @@ describe('applyEventToTask — 资源 mention 投影', () => {
     })
     const result = applyEventToTask(event, state)
     expect(result.credentialIds).toBe(JSON.stringify(['ds1']))
-    expect(result.stage).toBe('developing')
+    expect(result).not.toHaveProperty('stage')
   })
 
   it('stage_changed 含 content repo mention → 投影', () => {
@@ -175,7 +175,7 @@ describe('applyEventToTask — 资源 mention 投影', () => {
     expect(result.referencedRepoIds).toBe(JSON.stringify(['repo-a']))
   })
 
-  it('stage_changed 无 content → 仅更新 stage，不修改资源字段', () => {
+  it('stage_changed 无 content → 不修改阶段或资源字段', () => {
     const state = makeState()
     const event = makeStageChangedEvent({
       eventId: 1,
@@ -184,7 +184,7 @@ describe('applyEventToTask — 资源 mention 投影', () => {
       newStage: 'developing',
     })
     const result = applyEventToTask(event, state)
-    expect(result.stage).toBe('developing')
+    expect(result).not.toHaveProperty('stage')
     expect(result.credentialIds).toBeUndefined()
     expect(result.referencedRepoIds).toBeUndefined()
   })

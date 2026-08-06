@@ -140,10 +140,15 @@ export class TaskSessionCoordinator {
     const activeAgentIds = task.status === 'open' ? new Set(task.agent_ids) : new Set<string>()
     const wakeAgentIds = new Set<string>()
     const sessions = listSessions(db, { taskId })
+    const stopsTask = events.some(
+      (event) => event.type === 'task_closed' || event.type === 'task_reopened',
+    )
 
-    // Delivery happens before lifecycle work for sessions that remain eligible after projection.
+    // Lifecycle events must reach the existing session before it is stopped, so privilege-off and
+    // close/reopen state are visible immediately. Other events only go to agents still active.
     for (const session of sessions) {
-      if (session.ended_at !== null || !activeAgentIds.has(session.agent_id)) continue
+      if (session.ended_at !== null || (!stopsTask && !activeAgentIds.has(session.agent_id)))
+        continue
       const entry = this.registry.get(session.id)
       if (entry?.turnQueue) {
         for (const event of events) this.registry.enqueue(session.id, event)
@@ -154,9 +159,6 @@ export class TaskSessionCoordinator {
     }
 
     const hasMembershipChange = events.some((event) => event.type === 'agents_updated')
-    const stopsTask = events.some(
-      (event) => event.type === 'task_closed' || event.type === 'task_reopened',
-    )
     if (hasMembershipChange || stopsTask) {
       await this.stopInactiveSessions(
         db,

@@ -19,6 +19,8 @@ export const WORKFLOW_ACTIONS = [
   'reject',
   'accept',
   'rediscuss',
+  'enter-privileged',
+  'exit-privileged',
 ] as const
 
 export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number]
@@ -42,6 +44,8 @@ export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
   reject: '退回实施',
   accept: '验收完成',
   rediscuss: '重新讨论',
+  'enter-privileged': '开启特权',
+  'exit-privileged': '关闭特权',
 }
 
 const BOSS_ACTIONS: Partial<Record<WorkflowStage, readonly WorkflowAction[]>> = {
@@ -62,12 +66,24 @@ const ACTION_TARGETS: Record<WorkflowAction, WorkflowStage> = {
   reject: 'developing',
   accept: 'done',
   rediscuss: 'discussing',
+  'enter-privileged': 'discussing',
+  'exit-privileged': 'discussing',
 }
 
-export function getBossWorkflowActions(stage: WorkflowStage): readonly WorkflowAction[] {
-  return BOSS_ACTIONS[stage] ?? []
+export function getBossWorkflowActions(
+  stage: WorkflowStage,
+  privilegedMode?: boolean,
+): readonly WorkflowAction[] {
+  const actions = BOSS_ACTIONS[stage] ?? []
+  if (privilegedMode === undefined) return actions
+  if (stage === 'done' && !privilegedMode) return actions
+  return [...actions, privilegedMode ? 'exit-privileged' : 'enter-privileged']
 }
 
-export function getWorkflowActionTarget(action: WorkflowAction): WorkflowStage {
+export function getWorkflowActionTarget(
+  action: WorkflowAction,
+  currentStage: WorkflowStage = 'discussing',
+): WorkflowStage {
+  if (action === 'enter-privileged' || action === 'exit-privileged') return currentStage
   return ACTION_TARGETS[action]
 }

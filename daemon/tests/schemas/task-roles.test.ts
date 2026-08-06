@@ -23,8 +23,8 @@ const task = {
   last_triggered_at: null,
   recurring_agent_ids: [],
   next_run_at: null,
-  stage: null,
   workflow_stage: 'discussing' as const,
+  privileged_mode: false,
   credential_ids: [],
   referenced_repo_ids: [],
 }

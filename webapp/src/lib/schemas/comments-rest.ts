@@ -20,6 +20,5 @@ export interface CreateCommentParams {
   author_id?: string
   author_type: 'agent' | 'human'
   content: string
-  stage?: string
   workflow_action?: import('../task-workflow.js').WorkflowAction
 }

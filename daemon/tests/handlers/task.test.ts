@@ -28,14 +28,6 @@ vi.mock('../../src/db/repos.js', async (importOriginal) => {
   }
 })
 
-vi.mock('../../src/db/stages.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/db/stages.js')>()
-  return {
-    ...actual,
-    getStage: vi.fn(),
-  }
-})
-
 vi.mock('../../src/db/agents.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/db/agents.js')>()
   return {
@@ -153,7 +145,6 @@ vi.mock('../../src/services/recurring-rule.js', () => ({
 import { getAgent } from '../../src/db/agents'
 import { getRepo } from '../../src/db/repos'
 import { closeSessionIfNull, listSessions, listUnfinishedSessions } from '../../src/db/sessions'
-import { getStage } from '../../src/db/stages'
 import { createTask, getTask, listTasks, updateTask } from '../../src/db/tasks'
 import {
   broadcastTaskCreated,
@@ -171,14 +162,10 @@ import {
   handleTaskTrigger,
   handleTaskUpdate,
   handleTaskUpdateAgents,
-  handleTaskUpdateStage,
 } from '../../src/handlers/task'
 import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from '../../src/handlers/task-event'
 import type { HandlerCtx } from '../../src/rpc'
-import {
-  deliverMessageToExternalAgents,
-  runMessageDeliveryScript,
-} from '../../src/services/message-delivery'
+import { runMessageDeliveryScript } from '../../src/services/message-delivery'
 import { hasRunningSessionsForTask, triggerRecurringTask } from '../../src/services/recurring-task'
 import type { SessionRegistry } from '../../src/session/registry'
 
@@ -212,8 +199,8 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     last_triggered_at: null,
     recurring_agent_ids: [],
     next_run_at: null,
-    stage: null,
     workflow_stage: 'discussing',
+    privileged_mode: false,
     paused_agent_ids: [],
     executor_agent_id: null,
     reviewer_agent_id: null,
@@ -1118,14 +1105,86 @@ describe('handleTaskUpdateAgents', () => {
     })
   })
 
+  it('normal executor is denied direct member management', async () => {
+    vi.mocked(getTask).mockReturnValue(
+      makeTask({
+        agent_ids: ['exec'],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'exec',
+        privileged_mode: false,
+      }),
+    )
+
+    await expect(
+      handleTaskUpdateAgents(makeCtx(), {
+        id: 'repo1_1',
+        add: ['a1'],
+        author_id: 'exec',
+        author_task_id: 'repo1_1',
+        author_type: 'agent',
+      }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+  })
+
+  it('privileged active executor can manage members', async () => {
+    const task = makeTask({
+      agent_ids: ['exec'],
+      executor_agent_id: 'exec',
+      reviewer_agent_id: 'exec',
+      privileged_mode: true,
+    })
+    const updated = makeTask({
+      agent_ids: ['exec', 'a1'],
+      executor_agent_id: 'exec',
+      reviewer_agent_id: 'a1',
+      privileged_mode: true,
+    })
+    vi.mocked(getTask).mockReturnValueOnce(task).mockReturnValueOnce(updated)
+
+    await expect(
+      handleTaskUpdateAgents(makeCtx(), {
+        id: 'repo1_1',
+        add: ['a1'],
+        author_id: 'exec',
+        author_task_id: 'repo1_1',
+        author_type: 'agent',
+      }),
+    ).resolves.toMatchObject({ agent_ids: ['exec', 'a1'] })
+  })
+
+  it.each([
+    ['cross-task executor', { author_id: 'exec', author_task_id: 'other-task' }],
+    ['non-executor', { author_id: 'review', author_task_id: 'repo1_1' }],
+    ['paused executor', { author_id: 'exec', author_task_id: 'repo1_1', paused: true }],
+  ])('%s is denied direct member management', async (_name, actor) => {
+    vi.mocked(getTask).mockReturnValue(
+      makeTask({
+        agent_ids: actor.paused ? ['review'] : ['exec', 'review'],
+        paused_agent_ids: actor.paused ? ['exec'] : [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+        privileged_mode: true,
+      }),
+    )
+
+    await expect(
+      handleTaskUpdateAgents(makeCtx(), {
+        id: 'repo1_1',
+        add: ['a1'],
+        author_id: actor.author_id,
+        author_task_id: actor.author_task_id,
+        author_type: 'agent',
+      }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+  })
+
   it('empty add and remove → InvalidParams', async () => {
     vi.mocked(getTask).mockReturnValue(makeTask())
     await expect(
       handleTaskUpdateAgents(makeCtx(), {
         id: 'repo1_1',
-        author_id: 'claude-dev',
-        author_task_id: 'test-task-1',
-        author_type: 'agent',
+        author_id: 'boss',
+        author_type: 'human',
       }),
     ).rejects.toMatchObject({
       code: 'InvalidParams',
@@ -1139,9 +1198,8 @@ describe('handleTaskUpdateAgents', () => {
         id: 'repo1_1',
         add: [],
         remove: [],
-        author_id: 'claude-dev',
-        author_task_id: 'test-task-1',
-        author_type: 'agent',
+        author_id: 'boss',
+        author_type: 'human',
       }),
     ).rejects.toMatchObject({
       code: 'InvalidParams',
@@ -1155,9 +1213,8 @@ describe('handleTaskUpdateAgents', () => {
     const r = (await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
       add: ['a1'],
-      author_id: 'claude-dev',
-      author_task_id: 'test-task-1',
-      author_type: 'agent',
+      author_id: 'boss',
+      author_type: 'human',
     })) as TaskRow
     expect(r.agent_ids).toContain('a1')
     expect(handleTaskEvent).toHaveBeenCalledWith(
@@ -1194,9 +1251,8 @@ describe('handleTaskUpdateAgents', () => {
       handleTaskUpdateAgents(makeCtx(), {
         id: 'repo1_1',
         add: ['external-reviewer'],
-        author_id: 'claude-dev',
-        author_task_id: 'test-task-1',
-        author_type: 'agent',
+        author_id: 'boss',
+        author_type: 'human',
       }),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
@@ -1222,9 +1278,8 @@ describe('handleTaskUpdateAgents', () => {
     const r = (await handleTaskUpdateAgents(ctx, {
       id: 'repo1_1',
       pause: ['a1'],
-      author_id: 'claude-dev',
-      author_task_id: 'test-task-1',
-      author_type: 'agent',
+      author_id: 'boss',
+      author_type: 'human',
     })) as TaskRow
     expect(r.agent_ids).not.toContain('a1')
     expect(r.agent_ids).toContain('a2')
@@ -1263,9 +1318,8 @@ describe('handleTaskUpdateAgents', () => {
       id: 'repo1_1',
       add: ['a2'],
       pause: ['a1'],
-      author_id: 'claude-dev',
-      author_task_id: 'test-task-1',
-      author_type: 'agent',
+      author_id: 'boss',
+      author_type: 'human',
     })) as TaskRow
     expect(r.agent_ids).toContain('a2')
     expect(r.agent_ids).not.toContain('a1')
@@ -1313,9 +1367,8 @@ describe('handleTaskUpdateAgents', () => {
     const r = (await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
       add: ['a2'],
-      author_id: 'claude-dev',
-      author_task_id: 'test-task-1',
-      author_type: 'agent',
+      author_id: 'boss',
+      author_type: 'human',
     })) as TaskRow
 
     expect(r.agent_ids).toContain('a2')
@@ -1362,9 +1415,8 @@ describe('handleTaskUpdateAgents', () => {
     await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
       add: ['a2'],
-      author_id: 'claude-dev',
-      author_task_id: 'test-task-1',
-      author_type: 'agent',
+      author_id: 'boss',
+      author_type: 'human',
     })
 
     expect(handleTaskEvent).toHaveBeenCalledTimes(1)
@@ -1393,9 +1445,8 @@ describe('handleTaskUpdateAgents', () => {
     const r = (await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
       add: ['a2'],
-      author_id: 'claude-dev',
-      author_task_id: 'test-task-1',
-      author_type: 'agent',
+      author_id: 'boss',
+      author_type: 'human',
     })) as TaskRow
 
     // a2 should be in agent_ids and NOT in paused_agent_ids
@@ -1410,9 +1461,8 @@ describe('handleTaskUpdateAgents', () => {
         id: 'repo1_1',
         add: ['a1'],
         pause: ['a1'],
-        author_id: 'claude-dev',
-        author_task_id: 'test-task-1',
-        author_type: 'agent',
+        author_id: 'boss',
+        author_type: 'human',
       }),
     ).rejects.toMatchObject({
       code: 'ConflictingAgentChange',
@@ -1426,9 +1476,8 @@ describe('handleTaskUpdateAgents', () => {
         id: 'repo1_1',
         add: ['a1'],
         remove: ['a1'],
-        author_id: 'claude-dev',
-        author_task_id: 'test-task-1',
-        author_type: 'agent',
+        author_id: 'boss',
+        author_type: 'human',
       }),
     ).rejects.toMatchObject({
       code: 'ConflictingAgentChange',
@@ -1442,9 +1491,8 @@ describe('handleTaskUpdateAgents', () => {
         id: 'repo1_1',
         pause: ['a1'],
         remove: ['a1'],
-        author_id: 'claude-dev',
-        author_task_id: 'test-task-1',
-        author_type: 'agent',
+        author_id: 'boss',
+        author_type: 'human',
       }),
     ).rejects.toMatchObject({
       code: 'ConflictingAgentChange',
@@ -1570,13 +1618,29 @@ describe('task handlers 透传 author', () => {
   })
 
   it('handleTaskUpdateAgents 透传 author', async () => {
-    vi.mocked(getTask).mockReturnValueOnce(makeTask({ agent_ids: [], paused_agent_ids: [] }))
-    vi.mocked(getTask).mockReturnValue(makeTask({ agent_ids: ['a1'], paused_agent_ids: [] }))
+    vi.mocked(getTask).mockReturnValueOnce(
+      makeTask({
+        agent_ids: ['claude-dev'],
+        paused_agent_ids: [],
+        executor_agent_id: 'claude-dev',
+        reviewer_agent_id: 'claude-dev',
+        privileged_mode: true,
+      }),
+    )
+    vi.mocked(getTask).mockReturnValue(
+      makeTask({
+        agent_ids: ['claude-dev', 'a1'],
+        paused_agent_ids: [],
+        executor_agent_id: 'claude-dev',
+        reviewer_agent_id: 'a1',
+        privileged_mode: true,
+      }),
+    )
     await handleTaskUpdateAgents(makeCtx(), {
       id: 'repo1_1',
       add: ['a1'],
       author_id: 'claude-dev',
-      author_task_id: 'test-task-1',
+      author_task_id: 'repo1_1',
       author_type: 'agent',
     })
     expect(handleTaskEvent).toHaveBeenCalledWith(
@@ -1587,428 +1651,6 @@ describe('task handlers 透传 author', () => {
       }),
       expect.objectContaining({ registry: expect.anything() }),
     )
-  })
-})
-
-describe('handleTaskUpdateStage', () => {
-  beforeEach(() => {
-    vi.mocked(handleTaskEvent).mockClear()
-    vi.mocked(handleTaskEvent).mockResolvedValue(undefined)
-    vi.mocked(getTask).mockReset()
-    vi.mocked(getStage).mockReset()
-  })
-
-  it('成功更新 stage（无 auto_comment）', async () => {
-    const taskInitial = makeTask({ stage: null })
-    const taskUpdated = makeTask({ stage: 'in-progress' })
-    let callCount = 0
-    vi.mocked(getTask).mockImplementation(() => {
-      callCount++
-      return callCount === 1 ? taskInitial : taskUpdated
-    })
-    vi.mocked(getStage).mockReturnValue({
-      id: 'in-progress',
-      auto_comment: null,
-      mentioned_agent_ids: [],
-      created_at: 0,
-      updated_at: 0,
-    })
-
-    const r = await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: 'in-progress',
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(r.stage).toBe('in-progress')
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'stage_changed',
-        old_stage: null,
-        new_stage: 'in-progress',
-        author_id: 'boss',
-        author_type: 'human',
-      }),
-      expect.objectContaining({ registry: expect.anything() }),
-    )
-  })
-
-  it('StageNotFound 错误', async () => {
-    vi.mocked(getTask).mockReturnValue(makeTask({ stage: null }))
-    vi.mocked(getStage).mockReturnValue(undefined)
-
-    await expect(
-      handleTaskUpdateStage(makeCtx(), {
-        id: 'repo1_1',
-        stage: 'nonexistent',
-        author_id: 'boss',
-        author_type: 'human',
-      }),
-    ).rejects.toMatchObject({ code: 'StageNotFound' })
-  })
-
-  it('阶段未变更时短路', async () => {
-    vi.mocked(getTask).mockReturnValue(makeTask({ stage: 'in-progress' }))
-    vi.mocked(getStage).mockReturnValue(undefined)
-
-    const r = await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: 'in-progress',
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(r.stage).toBe('in-progress')
-    expect(handleTaskEvent).not.toHaveBeenCalled()
-    expect(getStage).not.toHaveBeenCalled()
-  })
-
-  it('清除阶段（stage=null）', async () => {
-    const taskInitial = makeTask({ stage: 'in-progress' })
-    const taskCleared = makeTask({ stage: null })
-    let callCount = 0
-    vi.mocked(getTask).mockImplementation(() => {
-      callCount++
-      return callCount === 1 ? taskInitial : taskCleared
-    })
-
-    const r = await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: null,
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(r.stage).toBeNull()
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'stage_changed',
-        old_stage: 'in-progress',
-        new_stage: null,
-      }),
-      expect.objectContaining({ registry: expect.anything() }),
-    )
-    // null stage 不需要查询 getStage
-    expect(getStage).not.toHaveBeenCalled()
-  })
-
-  it('auto_comment 嵌入 stage_changed 事件的 content 字段', async () => {
-    const taskInitial = makeTask({ stage: null })
-    const taskUpdated = makeTask({ stage: 'review' })
-    let callCount = 0
-    vi.mocked(getTask).mockImplementation(() => {
-      callCount++
-      return callCount === 1 ? taskInitial : taskUpdated
-    })
-    vi.mocked(getStage).mockReturnValue({
-      id: 'review',
-      auto_comment: '任务已进入 review 阶段',
-      mentioned_agent_ids: [],
-      created_at: 0,
-      updated_at: 0,
-    })
-
-    await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: 'review',
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(handleTaskEvent).toHaveBeenCalledTimes(1)
-    expect(handleTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'stage_changed',
-        new_stage: 'review',
-        content: '任务已进入 review 阶段',
-      }),
-      expect.objectContaining({ registry: expect.anything() }),
-    )
-  })
-
-  it('mentioned_agent_ids 写入独立的 agents_updated 事件', async () => {
-    const taskInitial = makeTask({ stage: null, agent_ids: [] })
-    const taskAfterStage = makeTask({ stage: 'deploy', agent_ids: [] })
-    const taskAfterAgents = makeTask({
-      stage: 'deploy',
-      agent_ids: ['deploy-agent', 'monitor-agent'],
-    })
-    let callCount = 0
-    vi.mocked(getTask).mockImplementation(() => {
-      callCount++
-      if (callCount === 1) return taskInitial
-      if (callCount === 2) return taskAfterStage
-      return taskAfterAgents
-    })
-    vi.mocked(getStage).mockReturnValue({
-      id: 'deploy',
-      auto_comment: null,
-      mentioned_agent_ids: ['deploy-agent', 'monitor-agent'],
-      created_at: 0,
-      updated_at: 0,
-    })
-
-    await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: 'deploy',
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
-    expect(handleTaskEvent).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        type: 'stage_changed',
-      }),
-    )
-    expect(handleTaskEvent).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ type: 'agents_updated' }),
-    )
-    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
-  })
-
-  it('mentioned_agent_ids 跳过已分配的 agent', async () => {
-    const taskWithAgent = makeTask({
-      stage: null,
-      agent_ids: ['deploy-agent'],
-    })
-    const taskAfterStage = makeTask({
-      stage: 'deploy',
-      agent_ids: ['deploy-agent'],
-    })
-    const taskAfterAgents = makeTask({
-      stage: 'deploy',
-      agent_ids: ['deploy-agent', 'monitor-agent'],
-    })
-    let callCount = 0
-    vi.mocked(getTask).mockImplementation(() => {
-      callCount++
-      if (callCount === 1) return taskWithAgent
-      if (callCount === 2) return taskAfterStage
-      return taskAfterAgents
-    })
-    vi.mocked(getStage).mockReturnValue({
-      id: 'deploy',
-      auto_comment: null,
-      mentioned_agent_ids: ['deploy-agent', 'monitor-agent'],
-      created_at: 0,
-      updated_at: 0,
-    })
-
-    await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: 'deploy',
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
-    expect(handleTaskEvent).toHaveBeenLastCalledWith(
-      expect.objectContaining({ type: 'agents_updated' }),
-    )
-  })
-
-  it('auto_comment 与 mentioned_agent_ids 分别写 stage 与成员事件', async () => {
-    const taskInitial = makeTask({ stage: null, agent_ids: [] })
-    const taskAfterStage = makeTask({ stage: 'qa', agent_ids: [] })
-    const taskAfterAgents = makeTask({ stage: 'qa', agent_ids: ['qa-agent'] })
-    let callCount = 0
-    vi.mocked(getTask).mockImplementation(() => {
-      callCount++
-      if (callCount === 1) return taskInitial
-      if (callCount === 2) return taskAfterStage
-      return taskAfterAgents
-    })
-    vi.mocked(getStage).mockReturnValue({
-      id: 'qa',
-      auto_comment: '进入 QA 阶段',
-      mentioned_agent_ids: ['qa-agent'],
-      created_at: 0,
-      updated_at: 0,
-    })
-
-    await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: 'qa',
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
-    expect(handleTaskEvent).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        type: 'stage_changed',
-        content: '进入 QA 阶段',
-      }),
-    )
-  })
-
-  it('delivers a stage message to an external agent without assigning it', async () => {
-    const taskInitial = makeTask({ stage: null, agent_ids: [] })
-    const taskUpdated = makeTask({ stage: 'review', agent_ids: [] })
-    vi.mocked(getTask).mockReturnValue(taskUpdated).mockReturnValueOnce(taskInitial)
-    vi.mocked(getAgent).mockImplementation((_db, id: string) => ({
-      id,
-      display_name: id,
-      provider_id: '',
-      builtin_model: '',
-      description: '',
-      runtime_type: '',
-      message_delivery_mode: 'external',
-      message_delivery_script: 'await fetch("https://example.com")',
-      order: null,
-      created_at: 0,
-      updated_at: 0,
-    }))
-    vi.mocked(handleTaskEvent).mockImplementationOnce(async (event) => ({ ...event, id: 9 }))
-    vi.mocked(getStage).mockReturnValue({
-      id: 'review',
-      auto_comment: '[@external](mention://agent/external-reviewer) review this',
-      mentioned_agent_ids: ['external-reviewer'],
-      created_at: 0,
-      updated_at: 0,
-    })
-
-    await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: 'review',
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(handleTaskEventSync).not.toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'agents_updated' }),
-      expect.anything(),
-    )
-    expect(deliverMessageToExternalAgents).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 9,
-        content: '[@external](mention://agent/external-reviewer) review this',
-        task_id: 'repo1_1',
-      }),
-      expect.objectContaining({ id: 'repo1_1' }),
-      [expect.objectContaining({ id: 'external-reviewer' })],
-      'task-lifecycle',
-    )
-  })
-
-  it('routes an explicit stage comment mention to an external Agent', async () => {
-    const taskInitial = makeTask({ stage: null, agent_ids: [] })
-    const taskUpdated = makeTask({ stage: 'review', agent_ids: [] })
-    vi.mocked(getTask).mockReturnValue(taskUpdated).mockReturnValueOnce(taskInitial)
-    vi.mocked(getAgent).mockImplementation((_db, id: string) => ({
-      id,
-      display_name: id,
-      provider_id: '',
-      builtin_model: '',
-      description: '',
-      runtime_type: '',
-      message_delivery_mode: 'external',
-      message_delivery_script: 'await fetch("https://example.com")',
-      order: null,
-      created_at: 0,
-      updated_at: 0,
-    }))
-    vi.mocked(handleTaskEvent).mockImplementationOnce(async (event) => ({ ...event, id: 10 }))
-    vi.mocked(getStage).mockReturnValue({
-      id: 'review',
-      auto_comment: null,
-      mentioned_agent_ids: [],
-      created_at: 0,
-      updated_at: 0,
-    })
-
-    await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: 'review',
-      comment: '[@external](mention://agent/external-reviewer) review this',
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    expect(deliverMessageToExternalAgents).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 10,
-        content: '[@external](mention://agent/external-reviewer) review this',
-      }),
-      expect.objectContaining({ id: 'repo1_1' }),
-      [expect.objectContaining({ id: 'external-reviewer' })],
-      'task-lifecycle',
-    )
-  })
-
-  it('mentioned_agent_ids 忽略不存在的 agent（日志 + 过滤）', async () => {
-    // Mock getAgent: deploy-agent 存在, ghost-agent 不存在
-    vi.mocked(getAgent).mockImplementation((_db, id: string) => {
-      if (id === 'ghost-agent') return undefined as any
-      return {
-        id,
-        display_name: id,
-        provider_id: '',
-        description: '',
-        runtime_type: 'claude',
-        order: null,
-        created_at: 0,
-        updated_at: 0,
-      }
-    })
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-
-    const taskInitial = makeTask({ stage: null, agent_ids: [] })
-    const taskAfterStage = makeTask({ stage: 'deploy', agent_ids: [] })
-    const taskAfterAgents = makeTask({ stage: 'deploy', agent_ids: ['deploy-agent'] })
-    let callCount = 0
-    vi.mocked(getTask).mockImplementation(() => {
-      callCount++
-      if (callCount === 1) return taskInitial
-      if (callCount === 2) return taskAfterStage
-      return taskAfterAgents
-    })
-    vi.mocked(getStage).mockReturnValue({
-      id: 'deploy',
-      auto_comment: null,
-      mentioned_agent_ids: ['deploy-agent', 'ghost-agent'],
-      created_at: 0,
-      updated_at: 0,
-    })
-
-    await handleTaskUpdateStage(makeCtx(), {
-      id: 'repo1_1',
-      stage: 'deploy',
-      author_id: 'boss',
-      author_type: 'human',
-    })
-
-    // 只分配存在的 agent，ghost-agent 被过滤
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('忽略不存在的 Agent: "ghost-agent"'),
-    )
-    expect(handleTaskEvent).toHaveBeenCalledTimes(2)
-    expect(handleTaskEvent).toHaveBeenLastCalledWith(
-      expect.objectContaining({ type: 'agents_updated' }),
-    )
-    expect(sessionCoordinator.onTaskEventsCommitted).toHaveBeenCalledTimes(1)
-
-    warnSpy.mockRestore()
-  })
-
-  it('TaskNotFound 错误', async () => {
-    vi.mocked(getTask).mockReturnValue(undefined)
-
-    await expect(
-      handleTaskUpdateStage(makeCtx(), {
-        id: 'nonexistent',
-        stage: 'in-progress',
-        author_id: 'boss',
-        author_type: 'human',
-      }),
-    ).rejects.toMatchObject({ code: 'TaskNotFound' })
   })
 })
 

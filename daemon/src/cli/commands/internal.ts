@@ -93,20 +93,20 @@ export function resolvePushTargets(opts: {
   return null
 }
 
-/** 查当前 task/agent 的直接 merge 授权上下文；失败 → null（fail-closed）。 */
-async function fetchMergeAuthorization() {
+/** 查当前 task/agent 的特权授权上下文；失败 → null（fail-closed）。 */
+async function fetchPrivilegeAuthorization() {
   const id = getAuthorTaskId()
   if (!id) return null
   try {
     const task = (await apiCall('task/get', { id })) as {
-      stage?: string | null
       status?: string
+      privileged_mode?: boolean
       agent_ids?: string[]
       executor_agent_id?: string | null
     }
     return {
-      stage: task.stage ?? null,
       taskStatus: task.status ?? 'unknown',
+      privilegedMode: task.privileged_mode === true,
       agentId: getAgentId(),
       activeAgentIds: Array.isArray(task.agent_ids) ? task.agent_ids : [],
       executorAgentId: task.executor_agent_id ?? null,
@@ -131,7 +131,7 @@ export function registerInternalCommands(program: Command): void {
 
       const outcome = await runGuard(tool as GuardTool, argv, {
         resolvePushTargets,
-        getMergeAuthorization: fetchMergeAuthorization,
+        getPrivilegeAuthorization: fetchPrivilegeAuthorization,
         resolveBin: (t) => resolveRealBin(t),
       })
 

@@ -37,7 +37,11 @@ export function listTaskEvents(taskId: string, afterId?: number): TaskEvent[] {
   const repoId = task?.repoId ?? ''
 
   return events
-    .filter((row) => row.type !== 'title_changed') // 历史 title_changed 不再展示
+    .filter(
+      (row) =>
+        row.type !== 'title_changed' &&
+        (row.type !== 'stage_changed' || Boolean(row.content?.trim())),
+    )
     .map((row) => toTaskEventResponse(row, repoId))
 }
 
@@ -228,11 +232,8 @@ export function toTaskEventResponse(row: TaskEventDbRow, taskRepoId: string): Ta
   if (row.type === 'stage_changed') {
     return {
       ...base,
-      type: 'stage_changed',
-      old_stage: row.oldStage ?? null,
-      new_stage: row.newStage ?? null,
-      ...(row.content ? { content: row.content } : {}),
-      ...(row.agentsAdded ? { add_agents: JSON.parse(row.agentsAdded) } : {}),
+      type: 'comment',
+      content: row.content ?? '',
     }
   }
 

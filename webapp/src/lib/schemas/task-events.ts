@@ -192,8 +192,8 @@ export interface TaskConfig {
   pausedAgentIds: string[]
   executorAgentId: string | null
   reviewerAgentId: string | null
-  stage: string | null
   workflowStage: WorkflowStage
+  privilegedMode: boolean
   lastEventId: number | null
   parentId: string | null
   relatedIds: string[]

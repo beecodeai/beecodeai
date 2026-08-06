@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils.js'
 interface WorkflowSheetProps {
   open: boolean
   currentStage: WorkflowStage
+  privilegedMode: boolean
   selectedAction: WorkflowAction | null
   onClose: () => void
   onSelect: (action: WorkflowAction | null) => void
@@ -28,12 +29,13 @@ interface WorkflowSheetProps {
 export function WorkflowSheet({
   open,
   currentStage,
+  privilegedMode,
   selectedAction,
   onClose,
   onSelect,
 }: WorkflowSheetProps) {
   const currentIndex = WORKFLOW_STAGES.indexOf(currentStage)
-  const actions = getBossWorkflowActions(currentStage)
+  const actions = getBossWorkflowActions(currentStage, privilegedMode)
 
   const select = (action: WorkflowAction | null) => {
     onSelect(action)

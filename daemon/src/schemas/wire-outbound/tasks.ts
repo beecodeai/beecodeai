@@ -26,10 +26,10 @@ export const TaskRowSchema = z.object({
   last_triggered_at: z.number().nullable(),
   recurring_agent_ids: z.array(z.string()),
   next_run_at: z.number().nullable(),
-  /** 当前阶段 slug；null 表示未设置阶段 */
-  stage: z.string().nullable(),
   /** 固定六阶段 Workflow 的有效阶段。 */
   workflow_stage: z.enum(WORKFLOW_STAGES),
+  /** Boss 显式开启的 break-glass 特权。 */
+  privileged_mode: z.boolean().optional().default(false),
   /** 暂停的 agent ID 列表，与 agent_ids 互斥 */
   paused_agent_ids: z.array(z.string()).optional().default([]),
   /** 当前执行职责持有人；null 仅表示 Task 没有成员 */

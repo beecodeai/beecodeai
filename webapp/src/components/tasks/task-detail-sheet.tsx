@@ -5,7 +5,7 @@
  * 点击 DrawerHeader 右上角铅笔图标跳转 Task 编辑页。
  */
 import { Check, Copy, Pencil, UserMinus } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
 import {
@@ -20,7 +20,6 @@ import { useClipboard } from '@/hooks/use-clipboard'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
-import { useStageStore } from '@/services/stage-store'
 import { formatDateTime } from '@/utils/time-format'
 
 interface TaskDetailSheetProps {
@@ -44,13 +43,6 @@ export function TaskDetailSheet({
 }: TaskDetailSheetProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
-  // 订阅 stages 变化，确保 Stage 更新时组件重渲染
-  const stages = useStageStore((s) => s.stages)
-  const stageConfig = useMemo(
-    () => (task.stage ? stages.find((s) => s.id === task.stage) : null),
-    [stages, task.stage],
-  )
-  const isOrphaned = task.stage !== null && stageConfig === undefined
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [pendingMoving, setPendingMoving] = useState(false)
   const [pendingAutoFollowUp, setPendingAutoFollowUp] = useState(false)
@@ -58,10 +50,9 @@ export function TaskDetailSheet({
 
   const hasAnyAgent = task.agentIds.length > 0 || task.pausedAgentIds.length > 0
 
-  // 统计：评论数（含 stage_changed 的 auto_comment）、事件数
+  // 统计：评论数（历史 stage_changed 已由 daemon 归一为 comment）、事件数
   const commentCount = eventLogs.filter((e) => {
     if (e.type === 'comment') return true
-    if (e.type === 'stage_changed' && (e as { content?: string }).content) return true
     if (e.type === 'workflow_action') return true
     return false
   }).length
@@ -174,19 +165,6 @@ export function TaskDetailSheet({
             </span>
           </div>
 
-          {/* 阶段（纯展示） */}
-          <div className="flex items-center gap-2">
-            <span className="text-[14px] text-slate-500 shrink-0">阶段：</span>
-            {task.stage ? (
-              <span className={cn('text-[14px]', isOrphaned && 'text-slate-400 line-through')}>
-                {task.stage}
-                {isOrphaned && '(已删除)'}
-              </span>
-            ) : (
-              <span className="text-[14px] text-slate-400">未设置</span>
-            )}
-          </div>
-
           {/* 统计 */}
           <div className="flex items-center gap-3 text-[13px] text-slate-500">
             <span>💬 {commentCount} 条评论</span>
@@ -284,7 +262,7 @@ export function TaskDetailSheet({
 function getAutoFollowUpStatus(task: TaskConfig): string {
   if (!task.autoFollowUpEnabled) return '已关闭'
   if (task.status === 'closed') return '已暂停：任务已关闭'
-  if (task.stage === 'done') return '已暂停：任务已完成'
+  if (task.workflowStage === 'done') return '已暂停：任务已完成'
   if (!task.executorAgentId || !task.agentIds.includes(task.executorAgentId)) {
     return '已暂停：无在岗执行者'
   }

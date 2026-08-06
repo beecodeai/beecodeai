@@ -5,12 +5,10 @@
  * guard，guard 只做 per-tool argv 语义判断，不再解析 Bash 字符串。
  *
  * 覆盖：
- * - git push force / 主分支 refspec / 裸 push 主干直推（见 command-guard-git.ts，
- *   无条件拦截，不查 stage）
- * - gh pr merge / glab mr merge / mcporter merge_pull（需 stage=prmerge 授权，
- *   由 CLI 层查 API 判定；纯函数只标记 needsStageAuth）
+ * - git push force / 主分支 refspec / 裸 push 主干直推（见 command-guard-git.ts）
+ * - gh pr merge / glab mr merge / mcporter merge_pull
  *
- * stage 授权与真实分支解析（I/O）由调用方注入/完成，保证本模块可纯函数单测。
+ * 特权授权与真实分支解析（I/O）由调用方注入/完成，保证本模块可纯函数单测。
  */
 import { checkGitArgv } from './command-guard-git'
 
@@ -22,8 +20,6 @@ export interface DangerResult {
   danger: boolean
   /** 拦截原因（中文） */
   reason?: string
-  /** merge 类命令为 true，调用方需确认 stage=prmerge 才能放行 */
-  needsStageAuth: boolean
 }
 
 /** 裸 push 目标解析模式 */
@@ -54,16 +50,13 @@ export interface CheckDeps {
 
 /** merge 类拦截原因文案 */
 export const GUARD_REASONS = {
-  mergeGh:
-    '非 prmerge 阶段禁止直接通过 gh pr merge 合并 PR；请改用 beecodeai pr merge --url <url>，由系统按目标分支检查权限。',
-  mergeGlab:
-    '非 prmerge 阶段禁止直接通过 glab mr merge 合并 MR；请改用 beecodeai pr merge --url <url>，由系统按目标分支检查权限。',
-  mergeGitee:
-    '非 prmerge 阶段禁止直接通过 gitee merge_pull 合并 PR；请改用 beecodeai pr merge --url <url>，由系统按目标分支检查权限。',
+  mergeGh: '直接通过 gh 合并 PR 属于特权操作。',
+  mergeGlab: '直接通过 glab 合并 MR 属于特权操作。',
+  mergeGitee: '直接通过 gitee 合并 PR 属于特权操作。',
 } as const
 
 function safe(): DangerResult {
-  return { danger: false, needsStageAuth: false }
+  return { danger: false }
 }
 
 // ============================================================================
@@ -115,14 +108,14 @@ export function checkArgv(tool: GuardTool, argv: string[], deps: CheckDeps = {})
 
   if (tool === 'gh') {
     if (isMergeSubcommand(subcommandAfterGroup(argv, 'pr'))) {
-      return { danger: true, needsStageAuth: true, reason: GUARD_REASONS.mergeGh }
+      return { danger: true, reason: GUARD_REASONS.mergeGh }
     }
     return safe()
   }
 
   if (tool === 'glab') {
     if (isMergeSubcommand(subcommandAfterGroup(argv, 'mr'))) {
-      return { danger: true, needsStageAuth: true, reason: GUARD_REASONS.mergeGlab }
+      return { danger: true, reason: GUARD_REASONS.mergeGlab }
     }
     return safe()
   }
@@ -136,7 +129,7 @@ export function checkArgv(tool: GuardTool, argv: string[], deps: CheckDeps = {})
         .slice(callIdx + 1)
         .some((t) => t === 'merge_pull' || t.includes('.merge_pull'))
       if (hit) {
-        return { danger: true, needsStageAuth: true, reason: GUARD_REASONS.mergeGitee }
+        return { danger: true, reason: GUARD_REASONS.mergeGitee }
       }
     }
     return safe()

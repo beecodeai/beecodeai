@@ -13,7 +13,6 @@ import {
   FolderOpen,
   GitBranch,
   Key,
-  Layers,
   RefreshCw,
   Server,
   User,
@@ -28,19 +27,16 @@ import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
-import { useStageStore } from '@/services/stage-store'
 
 export function Profile() {
   const navigate = useNavigate()
   const agents = useAgentStore((s) => s.agents)
   const repos = useRepoStore((s) => s.repos)
   const collections = useCollectionStore((s) => s.collections)
-  const stages = useStageStore((s) => s.stages)
   const providers = useProviderStore((s) => s.providers)
   const fetchAgents = useAgentStore((s) => s.fetchAgents)
   const fetchRepos = useRepoStore((s) => s.fetchRepos)
   const fetchCollections = useCollectionStore((s) => s.fetchCollections)
-  const fetchStages = useStageStore((s) => s.fetchStages)
   const fetchProviders = useProviderStore((s) => s.fetchProviders)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
@@ -58,10 +54,7 @@ export function Profile() {
     fetchCollections().catch((e) => {
       console.warn('[Profile] fetchCollections failed:', e)
     })
-    fetchStages().catch((e) => {
-      console.warn('[Profile] fetchStages failed:', e)
-    })
-  }, [fetchAgents, fetchRepos, fetchCollections, fetchStages])
+  }, [fetchAgents, fetchRepos, fetchCollections])
 
   useEffect(() => {
     const unsub = onStatus((status: ConnectionStatus) => {
@@ -141,12 +134,6 @@ export function Profile() {
           label="清单"
           count={collections.length}
           onClick={() => navigate('/collections')}
-        />
-        <ListItem
-          icon={Layers}
-          label="阶段"
-          count={stages.length}
-          onClick={() => navigate('/stages')}
         />
         <ListItem icon={Key} label="凭据" onClick={() => navigate('/credentials')} />
         <ListItem icon={Cpu} label="模型" count={modelCount} onClick={() => navigate('/models')} />

@@ -200,7 +200,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     expect((created as { content?: string }).content).toBeUndefined()
   })
 
-  it('stage_changed 事件持久化 content 字段（auto_comment 嵌入）', async () => {
+  it('历史 stage_changed 的 content 作为普通 comment 返回', async () => {
     const db = dbModule.getDatabase()
 
     const task = taskDbModule.createTask(db, {
@@ -222,14 +222,15 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
 
     const events = taskEventModule.listTaskEvents(task.id)
     expect(events).toHaveLength(1)
-    const stageEvent = events[0]
-    expect(stageEvent.type).toBe('stage_changed')
-    expect((stageEvent as { content?: string }).content).toBe('任务已进入 review 阶段')
-    expect((stageEvent as { old_stage: string | null }).old_stage).toBeNull()
-    expect((stageEvent as { new_stage: string | null }).new_stage).toBe('review')
+    expect(events[0]).toMatchObject({
+      type: 'comment',
+      content: '任务已进入 review 阶段',
+    })
+    expect(events[0]).not.toHaveProperty('old_stage')
+    expect(events[0]).not.toHaveProperty('new_stage')
   })
 
-  it('stage_changed 事件无 content 时返回 undefined', async () => {
+  it('历史 stage_changed 无 content 时不进入事件列表', async () => {
     const db = dbModule.getDatabase()
 
     const task = taskDbModule.createTask(db, {
@@ -249,13 +250,10 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     })
 
     const events = taskEventModule.listTaskEvents(task.id)
-    expect(events).toHaveLength(1)
-    const stageEvent = events[0]
-    expect(stageEvent.type).toBe('stage_changed')
-    expect((stageEvent as { content?: string }).content).toBeUndefined()
+    expect(events).toHaveLength(0)
   })
 
-  it('stage_changed 事件持久化 add_agents 字段', async () => {
+  it('历史 stage_changed 仅有 add_agents 时不进入事件列表', async () => {
     const db = dbModule.getDatabase()
 
     const task = taskDbModule.createTask(db, {
@@ -276,13 +274,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     })
 
     const events = taskEventModule.listTaskEvents(task.id)
-    expect(events).toHaveLength(1)
-    const stageEvent = events[0]
-    expect(stageEvent.type).toBe('stage_changed')
-    expect((stageEvent as { add_agents?: string[] }).add_agents).toEqual([
-      'deploy-agent',
-      'monitor-agent',
-    ])
+    expect(events).toHaveLength(0)
   })
 
   it('stage_changed 事件 add_agents 投影到 tasks 表', async () => {
@@ -310,7 +302,7 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     expect(updated?.agent_ids).toContain('monitor-agent')
   })
 
-  it('stage_changed 事件 add_agents + content 同时持久化', async () => {
+  it('历史 stage_changed 的 add_agents 继续投影，content 作为普通 comment 返回', async () => {
     const db = dbModule.getDatabase()
 
     const task = taskDbModule.createTask(db, {
@@ -333,10 +325,8 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
 
     const events = taskEventModule.listTaskEvents(task.id)
     expect(events).toHaveLength(1)
-    const stageEvent = events[0]
-    expect(stageEvent.type).toBe('stage_changed')
-    expect((stageEvent as { content?: string }).content).toBe('进入 QA 阶段')
-    expect((stageEvent as { add_agents?: string[] }).add_agents).toEqual(['qa-agent'])
+    expect(events[0]).toMatchObject({ type: 'comment', content: '进入 QA 阶段' })
+    expect(taskDbModule.getTask(db, task.id)?.agent_ids).toContain('qa-agent')
   })
 })
 
@@ -475,7 +465,7 @@ describe('listCommentEvents 查询扩展（集成测试，真实 SQLite）', () 
     expect(taskEventModule.listCommentEvents(db, task.id)).toMatchObject([
       { author_type: 'system', content: 'PR merge audit' },
     ])
-    expect(taskDbModule.getTask(db, task.id)?.stage).toBe('reviewing')
+    expect(taskDbModule.getTask(db, task.id)).not.toHaveProperty('stage')
   })
 
   it('task_created 无 description 不返回', async () => {

@@ -32,21 +32,18 @@ export const GIT_MAIN_BRANCHES: ReadonlySet<string> = new Set([
 
 /** git 相关拦截原因文案 */
 const GIT_REASONS = {
-  mainRefspec: (branch: string) =>
-    `禁止 push 到主分支（${branch}）。主分支只接受 PR/MR 合并，请在特性分支上操作。`,
-  pushAll: '禁止 git push --all/--mirror（会连同主分支一起推送）。请显式 push 特性分支。',
-  bareUnresolved:
-    '禁止该 git push：无法确认目标分支是否为主分支。请显式 push 特性分支，例如 git push origin HEAD:<feature-branch>。',
-  bareMain: (branch: string) =>
-    `禁止 git push：解析到目标为主分支（${branch}）。请在特性分支上操作，主分支只接受 PR/MR 合并。`,
+  mainRefspec: (branch: string) => `push 到主分支（${branch}）属于危险操作。`,
+  pushAll: 'git push --all/--mirror 属于危险操作。',
+  bareUnresolved: '无法确认 git push 的目标分支，按危险操作处理。',
+  bareMain: (branch: string) => `git push 的目标为主分支（${branch}），属于危险操作。`,
 } as const
 
 function deny(reason: string): DangerResult {
-  return { danger: true, needsStageAuth: false, reason }
+  return { danger: true, reason }
 }
 
 function safe(): DangerResult {
-  return { danger: false, needsStageAuth: false }
+  return { danger: false }
 }
 
 /**

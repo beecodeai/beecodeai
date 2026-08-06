@@ -56,7 +56,10 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
             author_type: params.author_type,
             created_at: Date.now(),
             old_stage: task?.workflowStage ?? 'discussing',
-            new_stage: getWorkflowActionTarget(params.workflow_action),
+            new_stage: getWorkflowActionTarget(
+              params.workflow_action,
+              task?.workflowStage ?? 'discussing',
+            ),
             content: params.content,
             optimisticStatus: 'pending',
             optimisticKey: key,

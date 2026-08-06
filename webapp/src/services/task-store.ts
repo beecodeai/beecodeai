@@ -199,7 +199,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       repo_id: data.repoId,
       title: data.title,
       description: data.description,
-      stage: data.stage,
       author_id: 'boss',
       author_type: 'human',
     }
@@ -250,24 +249,10 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       id,
       title: updates.title,
       description: updates.description,
-      stage: updates.stage,
       is_recurring: updates.isRecurring,
       recurrence_rule: updates.recurrenceRule,
       dtstart: updates.dtstart,
       recurring_agent_ids: updates.recurringAgentIds,
-      author_id: 'boss',
-      author_type: 'human',
-    })
-    const config = fromApi(res)
-    set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
-  },
-
-  setStage: async (id, stage) => {
-    const client = getClient()
-    if (!client) throw new Error('未连接 daemon')
-    const res = await client.task.updateStage({
-      id,
-      stage,
       author_id: 'boss',
       author_type: 'human',
     })

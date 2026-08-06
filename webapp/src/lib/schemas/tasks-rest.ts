@@ -14,8 +14,8 @@ export interface TaskResponse {
   paused_agent_ids?: string[]
   executor_agent_id?: string | null
   reviewer_agent_id?: string | null
-  stage: string | null
   workflow_stage: import('../task-workflow.js').WorkflowStage
+  privileged_mode?: boolean
   last_event_id: number | null
   parent_id?: string | null
   related_ids?: string[]
@@ -40,7 +40,6 @@ export interface CreateTaskParams {
   repo_id: string
   title: string
   description?: string
-  stage?: string
   author_id: string
   author_type: 'human' | 'agent'
   is_recurring?: boolean
@@ -53,7 +52,6 @@ export interface UpdateTaskParams {
   id: string
   title?: string
   description?: string
-  stage?: string | null
   author_id: string
   author_type: 'human' | 'agent'
   /** 以下 recurring 字段依赖 daemon 扩展 task/update 接口 */

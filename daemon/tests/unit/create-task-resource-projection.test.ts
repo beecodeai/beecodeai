@@ -38,6 +38,7 @@ function createTestDb(): { db: DrizzleDb; sqlite: Database.Database } {
       next_run_at INTEGER,
       stage TEXT,
       workflow_stage TEXT,
+      privileged_mode INTEGER NOT NULL DEFAULT 0,
       paused_agent_ids TEXT NOT NULL DEFAULT '[]',
       executor_agent_id TEXT,
       reviewer_agent_id TEXT,

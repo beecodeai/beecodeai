@@ -40,7 +40,6 @@ export const handleTaskList: RpcHandler = async (_ctx, rawParams) => {
     repoId: params.repo_id,
     status: params.status,
     isRecurring: params.is_recurring,
-    stage: params.stage,
   })
     .filter((t) => {
       // 过滤自检任务：repo_type='test' 的任务不出现在列表中

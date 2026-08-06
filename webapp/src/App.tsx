@@ -29,9 +29,6 @@ import { RepoCreate } from './pages/repos/create'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
 import { SetupScreen } from './pages/setup'
-import { StageCreate } from './pages/stages/create'
-import { StageEdit } from './pages/stages/edit'
-import { StageList } from './pages/stages/list'
 import { TabsLayout } from './pages/tabs-layout'
 import { TaskCreate } from './pages/tasks/create'
 import { TaskDetail } from './pages/tasks/detail'
@@ -90,9 +87,6 @@ export default function App() {
           <Route path="/collections" element={<CollectionsList />} />
           <Route path="/collections/create" element={<CollectionCreate />} />
           <Route path="/collections/:id" element={<CollectionDetail />} />
-          <Route path="/stages" element={<StageList />} />
-          <Route path="/stages/create" element={<StageCreate />} />
-          <Route path="/stages/:id/edit" element={<StageEdit />} />
           <Route path="/models" element={<Models />} />
           <Route path="/models/create" element={<ProviderCreate />} />
           <Route path="/models/:id/edit" element={<ProviderEdit />} />

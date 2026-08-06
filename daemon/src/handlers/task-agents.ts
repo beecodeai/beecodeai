@@ -24,6 +24,21 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
   if (task.status === 'closed') {
     throw new RpcError(ErrorCode.TaskClosed, '已关闭的任务必须先重新打开才能管理 Agent')
   }
+  if (params.author_type === 'agent') {
+    if (params.author_task_id !== params.id) {
+      throw new RpcError(ErrorCode.PermissionDenied, '只能管理当前 Task 的成员')
+    }
+    if (
+      !params.author_id ||
+      task.executor_agent_id !== params.author_id ||
+      !task.agent_ids.includes(params.author_id)
+    ) {
+      throw new RpcError(ErrorCode.PermissionDenied, '只有当前在岗 executor 可以管理成员')
+    }
+    if (!task.privileged_mode) {
+      throw new RpcError(ErrorCode.PermissionDenied, '当前任务未开启特权，不能管理成员')
+    }
+  }
 
   const usesChanges = params.changes !== undefined
   if (

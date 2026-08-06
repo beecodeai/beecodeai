@@ -29,10 +29,9 @@ export interface TaskRow {
   last_triggered_at: number | null
   recurring_agent_ids: string[]
   next_run_at: number | null
-  /** 当前阶段 slug；null 表示未设置阶段 */
-  stage: string | null
   /** 固定 Workflow 的有效阶段（服务端已解析 null 默认值） */
   workflow_stage: WorkflowStage
+  privileged_mode: boolean
   /** 暂停的 agent ID 列表。与 agent_ids 互斥 */
   paused_agent_ids: string[]
   /** 当前执行职责持有人；null 仅表示 Task 没有成员 */
@@ -68,6 +67,7 @@ type TaskDbRow = {
   nextRunAt: number | null
   stage: string | null
   workflowStage: string | null
+  privilegedMode: boolean
   pausedAgentIds: string
   executorAgentId: string | null
   reviewerAgentId: string | null
@@ -97,11 +97,11 @@ function toTaskRow(row: TaskDbRow): TaskRow {
     last_triggered_at: row.lastTriggeredAt ?? null,
     recurring_agent_ids: parseJsonArray(row.recurringAgentIds),
     next_run_at: row.nextRunAt ?? null,
-    stage: row.stage ?? null,
     workflow_stage: getEffectiveWorkflowStage({
       workflow_stage: row.workflowStage ?? null,
       is_recurring: row.isRecurring === 1,
     }),
+    privileged_mode: row.privilegedMode,
     paused_agent_ids: parseJsonArray(row.pausedAgentIds),
     executor_agent_id: row.executorAgentId ?? null,
     reviewer_agent_id: row.reviewerAgentId ?? null,
@@ -116,7 +116,6 @@ export interface TaskFilters {
   repoId?: string
   status?: string
   isRecurring?: boolean
-  stage?: string
 }
 
 export function listTasks(db: DrizzleDb, filters?: TaskFilters): TaskRow[] {
@@ -129,9 +128,6 @@ export function listTasks(db: DrizzleDb, filters?: TaskFilters): TaskRow[] {
   }
   if (filters?.isRecurring !== undefined) {
     conditions.push(eq(tasks.isRecurring, filters.isRecurring ? 1 : 0))
-  }
-  if (filters?.stage !== undefined) {
-    conditions.push(eq(tasks.stage, filters.stage))
   }
 
   const query =
@@ -214,8 +210,8 @@ export function createTask(db: DrizzleDb, data: CreateTaskData): TaskRow {
         lastTriggeredAt: null,
         recurringAgentIds: JSON.stringify(data.recurring_agent_ids ?? []),
         nextRunAt: data.next_run_at ?? null,
-        stage: null,
         workflowStage: null,
+        privilegedMode: false,
         pausedAgentIds: '[]',
         executorAgentId: null,
         reviewerAgentId: null,
@@ -360,7 +356,7 @@ export function updateTaskNextRunAt(db: DrizzleDb, taskId: string, nextRunAt: nu
 export function isTaskAutoFollowUpObservable(task: TaskRow): boolean {
   return (
     task.status === 'open' &&
-    task.stage !== 'done' &&
+    task.workflow_stage !== 'done' &&
     task.executor_agent_id !== null &&
     task.agent_ids.includes(task.executor_agent_id)
   )

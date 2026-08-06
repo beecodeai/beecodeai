@@ -68,8 +68,8 @@ export function createInitialTaskConfig(): TaskConfig {
     pausedAgentIds: [],
     executorAgentId: null,
     reviewerAgentId: null,
-    stage: null,
     workflowStage: 'discussing',
+    privilegedMode: false,
     lastEventId: null,
     parentId: null,
     relatedIds: [],
@@ -92,6 +92,12 @@ function handleWorkflowAction(event: TaskEvent, task: TaskConfig): TaskConfig {
   return {
     ...task,
     workflowStage: e.new_stage,
+    privilegedMode:
+      e.workflow_action === 'enter-privileged'
+        ? true
+        : e.workflow_action === 'exit-privileged' || e.new_stage === 'done'
+          ? false
+          : task.privilegedMode,
     updatedAt: e.created_at,
     lastEventId: e.id,
   }
@@ -160,7 +166,6 @@ function handleStageChanged(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as StageChangedEvent
   const result: TaskConfig = {
     ...task,
-    stage: e.new_stage,
     updatedAt: e.created_at,
     lastEventId: e.id,
   }
@@ -183,6 +188,7 @@ function handleTaskClosed(event: TaskEvent, task: TaskConfig): TaskConfig {
   return {
     ...task,
     status: 'closed',
+    privilegedMode: false,
     closedAt: event.created_at,
     updatedAt: event.created_at,
     lastEventId: event.id,
@@ -193,6 +199,7 @@ function handleTaskReopened(event: TaskEvent, task: TaskConfig): TaskConfig {
   return {
     ...task,
     status: 'open',
+    privilegedMode: false,
     closedAt: null,
     updatedAt: event.created_at,
     lastEventId: event.id,

@@ -215,10 +215,10 @@ export function formatTaskEvent(
     }
 
     case 'task_closed':
-      return `<task-closed id="${id}" author="${author}" time="${escapeAttr(time)}" />`
+      return `<task-closed id="${id}" author="${author}" time="${escapeAttr(time)}" privileged="off" />`
 
     case 'task_reopened':
-      return `<task-reopened id="${id}" author="${author}" time="${escapeAttr(time)}" />`
+      return `<task-reopened id="${id}" author="${author}" time="${escapeAttr(time)}" privileged="off" />`
 
     case 'comment': {
       const content = event.content || ''

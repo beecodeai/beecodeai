@@ -1,9 +1,8 @@
 /**
  * command-guard-runner — guard 决策编排（allow/deny/error）
  *
- * 把纯函数 checkArgv 与 I/O（当前分支解析、stage 查询、真实二进制查找）组合：
- * - danger 且需 merge 授权 → 惰性查 task/agent，prmerge 的在岗 executor 放行，否则 fail-closed deny
- * - danger 且无条件 → deny
+ * 把纯函数 checkArgv 与 I/O（当前分支解析、特权查询、真实二进制查找）组合：
+ * - danger → 实时查 task/agent，开启特权的在岗 executor 放行，否则 fail-closed deny
  * - 放行 → 查真实二进制，得到路径 exit 0，找不到 exit 127
  *
  * I/O 全部经 GuardIO 注入，保证可单测；CLI 层负责注入真实实现。
@@ -21,15 +20,15 @@ export interface GuardIO {
     remote?: string
     mode: PushResolveMode
   }) => string[] | null
-  /** 查当前 task/agent 的直接 merge 授权上下文（无法确认 → null，fail-closed） */
-  getMergeAuthorization: () => Promise<MergeAuthorizationContext | null>
+  /** 查当前 task/agent 的特权授权上下文（无法确认 → null，fail-closed） */
+  getPrivilegeAuthorization: () => Promise<PrivilegeAuthorizationContext | null>
   /** 查真实二进制路径（排除 wrapper），找不到 → null */
   resolveBin: (tool: GuardTool) => string | null
 }
 
-export interface MergeAuthorizationContext {
-  stage: string | null
+export interface PrivilegeAuthorizationContext {
   taskStatus: string
+  privilegedMode: boolean
   agentId: string | null
   activeAgentIds: string[]
   executorAgentId: string | null
@@ -44,9 +43,6 @@ export interface GuardOutcome {
   /** 拦截原因 / 错误诊断 */
   stderr?: string
 }
-
-/** stage 授权放行值 */
-const AUTHORIZED_STAGE = 'prmerge'
 
 /**
  * 执行 guard 决策。
@@ -63,34 +59,18 @@ export async function runGuard(
   const result = checkArgv(tool, argv, { resolvePushTargets: io.resolvePushTargets })
 
   if (result.danger) {
-    if (result.needsStageAuth) {
-      // 惰性：仅 merge 类命中才查 task/agent 授权上下文
-      const authorization = await io.getMergeAuthorization()
-      if (!authorization) {
-        return {
-          code: 126,
-          stderr: `${result.reason ?? '危险命令被拦截'} （无法确认当前 task/agent，已 fail-closed 拦截）`,
-        }
-      }
-      if (authorization.stage !== AUTHORIZED_STAGE) {
-        const detail =
-          authorization.stage === null
-            ? '（无法确认当前 task/stage，已 fail-closed 拦截）'
-            : `（当前 stage=${authorization.stage}）`
-        return { code: 126, stderr: `${result.reason ?? '危险命令被拦截'} ${detail}` }
-      }
-      if (authorization.taskStatus !== 'open') {
-        return { code: 126, stderr: '任务已关闭，禁止执行 PR/MR 合并。' }
-      }
-      if (!authorization.agentId || !authorization.activeAgentIds.includes(authorization.agentId)) {
-        return { code: 126, stderr: '只有当前在岗 executor 可以执行 PR/MR 合并。' }
-      }
-      if (authorization.executorAgentId !== authorization.agentId) {
-        return { code: 126, stderr: '只有当前 Task 的 executor 可以执行 PR/MR 合并。' }
-      }
-      // stage=prmerge 且当前 Agent 是在岗 executor → 已授权，落到放行分支
-    } else {
-      return { code: 126, stderr: result.reason ?? '危险命令被拦截' }
+    const authorization = await io.getPrivilegeAuthorization().catch(() => null)
+    if (authorization?.taskStatus !== 'open' || !authorization?.agentId) {
+      return { code: 126, stderr: '无法确认当前任务权限，危险操作已拒绝。' }
+    }
+    if (
+      authorization.executorAgentId !== authorization.agentId ||
+      !authorization.activeAgentIds.includes(authorization.agentId)
+    ) {
+      return { code: 126, stderr: '当前Agent不是任务执行者，危险操作已拒绝。' }
+    }
+    if (!authorization.privilegedMode) {
+      return { code: 126, stderr: '当前任务未开启特权，危险操作已拒绝。' }
     }
   }
 

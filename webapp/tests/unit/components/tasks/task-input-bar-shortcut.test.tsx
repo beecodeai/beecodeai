@@ -72,7 +72,7 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
 
     const event = pressCtrlEnter()
 
-    expect(onSend).toHaveBeenCalledWith('hello', undefined)
+    expect(onSend).toHaveBeenCalledWith('hello')
     expect(event.defaultPrevented).toBe(true)
     expect(htmlAtSend).toBe('<p>hello</p>')
   })

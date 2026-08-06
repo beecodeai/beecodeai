@@ -2,16 +2,15 @@
  * TaskInputBar — 底部输入区域（浮动卡片布局，对齐 ChatInputBar）
  *
  * 整体：白色圆角卡片 + 投影，视觉上是一个整体
- * Row 1: 快捷操作药丸（分配 Agent / 关闭任务）+ 内联 Stage 选择器
+ * Row 1: 快捷操作药丸（分配 Agent / 关闭任务）+ Workflow 操作
  * Row 2-3: TaskMessageEditor（共享编辑器 + 附件预览 + 操作按钮）
  *
  * 使用 TaskMessageEditor 共享组件复用详情页输入能力。
  */
 
-import { AtSign, Flag, GitBranch, Loader2, Play, Send, XCircle } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { AtSign, GitBranch, Loader2, Play, Send, XCircle } from 'lucide-react'
+import { useCallback, useRef, useState } from 'react'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
-import { StageSelectorSheet } from '@/components/tasks/stage-selector-sheet.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import {
   TaskMessageEditor,
@@ -27,12 +26,11 @@ import {
 } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
-import type { StageConfig } from '@/services/stage-store.js'
 import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
 
 interface TaskInputBarProps {
   taskId: string
-  onSend: (content: string, stage?: string, workflowAction?: WorkflowAction) => Promise<boolean>
+  onSend: (content: string, workflowAction?: WorkflowAction) => Promise<boolean>
   onCloseTask: () => void
   onReopenTask: () => void
   onTrigger?: () => void
@@ -47,11 +45,8 @@ interface TaskInputBarProps {
   /** 重新打开中（API 调用中） */
   reopening?: boolean
   agents?: AgentConfig[]
-  /** 可选阶段列表（来自 useStageStore） */
-  stages?: StageConfig[]
-  /** 任务当前阶段 */
-  currentStage?: string | null
   currentWorkflowStage?: WorkflowStage
+  privilegedMode?: boolean
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: string
   task?: TaskConfig
@@ -74,9 +69,8 @@ export function TaskInputBar({
   closing = false,
   reopening = false,
   agents = [],
-  stages = [],
-  currentStage = null,
   currentWorkflowStage = 'discussing',
+  privilegedMode = false,
   repoId,
   task,
   onAssignTaskRole,
@@ -85,7 +79,6 @@ export function TaskInputBar({
 }: TaskInputBarProps) {
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
-  const [stageSelectorOpen, setStageSelectorOpen] = useState(false)
   const [workflowSheetOpen, setWorkflowSheetOpen] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
   const isUploadingRef = useRef(false)
@@ -96,8 +89,6 @@ export function TaskInputBar({
     setIsUploading(v)
   }, [])
 
-  // 选中的 Stage（用于本次评论，不立即生效）
-  const [selectedStage, setSelectedStage] = useState<string | null>(null)
   const [selectedWorkflowAction, setSelectedWorkflowAction] = useState<WorkflowAction | null>(null)
 
   // 草稿 store
@@ -148,23 +139,13 @@ export function TaskInputBar({
     const content = [text, attachmentMd].filter(Boolean).join('\n\n')
 
     const sent = selectedWorkflowAction
-      ? await onSend(content, undefined, selectedWorkflowAction)
-      : await onSend(content, selectedStage ?? undefined)
+      ? await onSend(content, selectedWorkflowAction)
+      : await onSend(content)
     if (sent) {
       clearDraft(taskId)
-      setSelectedStage(null)
       setSelectedWorkflowAction(null)
     }
-  }, [
-    taskId,
-    input,
-    attachments,
-    sending,
-    selectedStage,
-    selectedWorkflowAction,
-    onSend,
-    clearDraft,
-  ])
+  }, [taskId, input, attachments, sending, selectedWorkflowAction, onSend, clearDraft])
 
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
   const closeAgentSheet = useCallback(() => setMentionPickerOpen(false), [])
@@ -185,37 +166,9 @@ export function TaskInputBar({
     void handleSend()
   }, [handleSend])
 
-  const handleStageConfirm = useCallback(
-    async (stageId: string | null) => {
-      setSelectedStage(stageId)
-      if (stageId) setSelectedWorkflowAction(null)
-      if (stageId && stageId !== selectedStage) {
-        // 选择新 stage：填充 autoComment
-        const stage = stages.find((s) => s.id === stageId)
-        if (stage?.autoComment) {
-          setDraft(taskId, stage.autoComment, attachmentsRef.current)
-        }
-      } else if (stageId === null) {
-        // 清除 stage：同时清空编辑器中的 autoComment
-        const prevStage = stages.find((s) => s.id === selectedStage)
-        if (prevStage?.autoComment && input === prevStage.autoComment) {
-          clearDraft(taskId)
-        }
-      }
-    },
-    [stages, taskId, setDraft, clearDraft, selectedStage, input],
-  )
-
-  // 当前选中的 Stage 配置
-  const selectedStageConfig = useMemo(
-    () => (selectedStage ? stages.find((s) => s.id === selectedStage) : null),
-    [selectedStage, stages],
-  )
-
-  // Placeholder: 优先用选中 stage 的 autoComment，否则用默认文本
   const placeholder = selectedWorkflowAction
     ? `请填写「${WORKFLOW_ACTION_LABELS[selectedWorkflowAction]}」的评论...`
-    : (selectedStageConfig?.autoComment ?? '输入指令...')
+    : '输入指令...'
 
   const hasAttachments = attachments.length > 0
 
@@ -228,7 +181,7 @@ export function TaskInputBar({
           boxShadow: '0 -2px 12px rgba(0,0,0,0.06)',
         }}
       >
-        {/* Row 1: Quick action pills + 内联 Stage 选择器 */}
+        {/* Row 1: Quick action pills + Workflow 操作 */}
         <div className="flex items-center gap-2 px-4 pt-3 pb-2 overflow-x-auto">
           {/* 重复任务空闲：执行按钮 */}
           {isRecurring && !hasSessions && !isClosed && (
@@ -253,23 +206,6 @@ export function TaskInputBar({
             <AtSign size={13} />
             智能体
           </button>
-
-          {/* 内联 Stage 选择器：显示已选阶段名或默认文字，选中态高亮 */}
-          {(!isRecurring || hasSessions) && (
-            <button
-              type="button"
-              onClick={() => setStageSelectorOpen(true)}
-              className={cn(
-                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium transition-all active:scale-95 shrink-0',
-                selectedStageConfig
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED]',
-              )}
-            >
-              <Flag size={13} />
-              {selectedStageConfig ? selectedStageConfig.id : '阶段'}
-            </button>
-          )}
 
           <button
             type="button"
@@ -361,23 +297,14 @@ export function TaskInputBar({
         />
       )}
 
-      {/* 内联 Stage 选择器 Sheet */}
-      <StageSelectorSheet
-        open={stageSelectorOpen}
-        stages={stages}
-        currentStage={selectedStage ?? currentStage}
-        onClose={() => setStageSelectorOpen(false)}
-        onConfirm={handleStageConfirm}
-      />
-
       <WorkflowSheet
         open={workflowSheetOpen}
         currentStage={currentWorkflowStage}
+        privilegedMode={privilegedMode}
         selectedAction={selectedWorkflowAction}
         onClose={() => setWorkflowSheetOpen(false)}
         onSelect={(action) => {
           setSelectedWorkflowAction(action)
-          if (action) setSelectedStage(null)
         }}
       />
     </div>

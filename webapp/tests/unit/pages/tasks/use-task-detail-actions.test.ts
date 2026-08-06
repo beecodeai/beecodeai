@@ -25,7 +25,6 @@ vi.mock('@/services/task-store', () => ({
     pauseTaskAgent,
     resumeTaskAgent,
     loadTask,
-    setStage: vi.fn(),
     triggerTask: vi.fn(),
     updateAutoFollowUp,
   }),
@@ -75,16 +74,16 @@ describe('useTaskDetailActions comment payloads', () => {
     })
   })
 
-  it('retains stage when sending a stage comment', async () => {
+  it('sends a Workflow action with the comment', async () => {
     const { result } = renderHook(() => useTaskDetailActions('task-1'))
 
-    await act(() => result.current.handleSend(mentionContent, 'reviewing'))
+    await act(() => result.current.handleSend(mentionContent, 'request-review'))
 
     expect(addComment).toHaveBeenCalledWith({
       task_id: 'task-1',
       content: mentionContent,
       author_type: 'human',
-      stage: 'reviewing',
+      workflow_action: 'request-review',
     })
   })
 

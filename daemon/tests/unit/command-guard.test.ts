@@ -5,7 +5,7 @@
  *
  * git push 目标判定：显式 refspec 静态判定；裸 push/HEAD/@ 及只写 remote 时
  * 交给注入的 resolvePushTargets（真实 git @{push}/remote.push）解析目标分支，
- * guard 只判断目标是否主干。stage 授权由 CLI 层完成。
+ * guard 只判断目标是否主干。特权授权由 CLI 层完成。
  */
 import { describe, expect, it, vi } from 'vitest'
 import { checkArgv } from '../../src/services/command-guard'
@@ -14,11 +14,10 @@ import { checkArgv } from '../../src/services/command-guard'
 const targets = (list: string[] | null) => ({ resolvePushTargets: () => list })
 
 describe('checkArgv — git push 静态判定（不触发解析）', () => {
-  it('push origin main 拦截（无条件，不需 stage）', () => {
+  it('push origin main 识别为危险操作', () => {
     const spy = vi.fn(() => ['feature/x'])
     const r = checkArgv('git', ['push', 'origin', 'main'], { resolvePushTargets: spy })
     expect(r.danger).toBe(true)
-    expect(r.needsStageAuth).toBe(false)
     expect(spy).not.toHaveBeenCalled() // 静态命中主干，不查 git
   })
 
@@ -80,7 +79,6 @@ describe('checkArgv — git push 需解析（裸/HEAD/@/只写 remote）', () =>
   it('裸 git push：解析目标为 main → 拦', () => {
     const r = checkArgv('git', ['push'], targets(['main']))
     expect(r.danger).toBe(true)
-    expect(r.needsStageAuth).toBe(false)
   })
 
   it('git push origin（只写 remote）：解析目标判定', () => {
@@ -147,11 +145,10 @@ describe('checkArgv — git push 需解析（裸/HEAD/@/只写 remote）', () =>
 })
 
 describe('checkArgv — gh pr merge', () => {
-  it('gh pr merge 拦截且需 stage 授权', () => {
+  it('gh pr merge 拦截且需特权授权', () => {
     const r = checkArgv('gh', ['pr', 'merge'])
     expect(r.danger).toBe(true)
-    expect(r.needsStageAuth).toBe(true)
-    expect(r.reason).toContain('beecodeai pr merge --url <url>')
+    expect(r.reason).toContain('特权操作')
   })
 
   it('缩写 m/me/mer/merg 全部拦截', () => {
@@ -173,7 +170,7 @@ describe('checkArgv — gh pr merge', () => {
 
 describe('checkArgv — glab mr merge', () => {
   it('glab mr merge / 缩写 / 全局选项 拦截', () => {
-    expect(checkArgv('glab', ['mr', 'merge']).needsStageAuth).toBe(true)
+    expect(checkArgv('glab', ['mr', 'merge']).danger).toBe(true)
     for (const sub of ['m', 'me', 'mer', 'merg', 'merge']) {
       expect(checkArgv('glab', ['mr', sub]).danger).toBe(true)
     }
@@ -186,10 +183,9 @@ describe('checkArgv — glab mr merge', () => {
 })
 
 describe('checkArgv — mcporter merge_pull', () => {
-  it('mcporter call gitee.merge_pull 拦截且需 stage 授权', () => {
+  it('mcporter call gitee.merge_pull 拦截且需特权授权', () => {
     const r = checkArgv('mcporter', ['call', 'gitee.merge_pull', 'owner=x'])
     expect(r.danger).toBe(true)
-    expect(r.needsStageAuth).toBe(true)
   })
 
   it('裸 merge_pull token 拦截；全局选项在 call 前仍拦截', () => {

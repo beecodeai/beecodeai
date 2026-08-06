@@ -45,7 +45,6 @@ export const TaskListParamsSchema = z
     repo_id: z.string().optional(),
     status: z.enum(['open', 'closed']).optional(),
     is_recurring: z.boolean().optional(),
-    stage: z.string().optional(),
   })
   .strict()
 export type TaskListParams = z.infer<typeof TaskListParamsSchema>
@@ -300,20 +299,6 @@ export const TaskLinkParamsSchema = z
   })
   .superRefine(requireAuthorTaskIdForAgent)
 export type TaskLinkParams = z.infer<typeof TaskLinkParamsSchema>
-
-export const TaskUpdateStageParamsSchema = z
-  .object({
-    id: z.string().min(1, '缺少 Task ID'),
-    /** 目标阶段 slug；null 表示清除阶段（设为未设置状态） */
-    stage: z.string().nullable(),
-    /** 自定义评论（覆盖阶段的 auto_comment） */
-    comment: z.string().optional(),
-    author_id: authorIdField,
-    author_type: authorTypeField,
-    author_task_id: authorTaskIdField,
-  })
-  .superRefine(requireAuthorTaskIdForAgent)
-export type TaskUpdateStageParams = z.infer<typeof TaskUpdateStageParamsSchema>
 
 export const TaskTriggerParamsSchema = z
   .object({

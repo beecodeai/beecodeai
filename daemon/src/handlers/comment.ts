@@ -20,7 +20,6 @@ import { listAgentsByIds } from '../db/agents'
 import type { DrizzleDb } from '../db/database'
 import { getDatabase } from '../db/database'
 import { tasks } from '../db/schema'
-import { getStage } from '../db/stages'
 import { getTask } from '../db/tasks'
 import type { RpcHandler } from '../rpc'
 import { ErrorCode, RpcError } from '../rpc'
@@ -113,6 +112,9 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
         },
         executor_agent_id: currentTask.executor_agent_id,
         reviewer_agent_id: currentTask.reviewer_agent_id,
+        privileged_mode: currentTask.privileged_mode,
+        task_status: currentTask.status,
+        active_agent_ids: currentTask.agent_ids,
       })
     } catch (error) {
       if (error instanceof TaskWorkflowError) {
@@ -128,19 +130,6 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
       throw new RpcError(ErrorCode.WorkflowContentRequired, 'Workflow 动作必须填写评论')
     }
     workflowTransition = planCurrentWorkflowAction(task)
-  }
-
-  // ─── Stage 权限前置检查（如果指定了 stage） ───
-  // 权限检查必须在任何事件创建之前，避免权限被拒绝时已经创建了 comment 事件
-  let stageRow: ReturnType<typeof getStage> | undefined
-  if (params.stage) {
-    stageRow = getStage(db, params.stage)
-    if (!stageRow) {
-      throw new RpcError('StageNotFound', `阶段 "${params.stage}" 不存在`)
-    }
-    if (stageRow.boss_only && params.author_type === 'agent') {
-      throw new RpcError('PermissionDenied', `阶段 "${params.stage}" 只能由 Boss 切换`)
-    }
   }
 
   // 从 content 中自动提取 mentions（extractMentionedAgentIds 自动排除 @boss 等不可分配的 agent）
@@ -176,8 +165,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   }
 
   // ─── 先用同一快照规划所有隐式成员变更 ───
-  // 规划必须发生在 comment/stage event 写入前，角色或成员校验失败时不留下半条评论。
-  const isStageSwitch = params.stage && task.stage !== params.stage
+  // 规划必须发生在评论事件写入前，角色或成员校验失败时不留下半条评论。
   const createdAt = Date.now()
   const requested = [] as Parameters<typeof planAgentChanges>[1]
   const addOrResume = (agentId: string, canResume: boolean) => {
@@ -189,21 +177,6 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     }
   }
   if (task.status !== 'closed') {
-    if (isStageSwitch && stageRow) {
-      const existingStageAgentIds = filterExistingAgents(
-        db,
-        stageRow.mentioned_agent_ids,
-        'comment',
-      )
-      const externalStageAgentIds = new Set(
-        listAgentsByIds(db, existingStageAgentIds)
-          .filter((agent) => agent.message_delivery_mode === 'external')
-          .map((agent) => agent.id),
-      )
-      for (const agentId of existingStageAgentIds.filter((id) => !externalStageAgentIds.has(id))) {
-        addOrResume(agentId, true)
-      }
-    }
     for (const agentId of localMentionedAgentIds) {
       addOrResume(agentId, params.author_type === 'human')
     }
@@ -237,29 +210,16 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
 
   const mainEvent: TaskEvent = workflowTransition
     ? buildWorkflowEvent(workflowTransition)
-    : isStageSwitch && stageRow
-      ? {
-          id: 0,
-          task_id: params.task_id,
-          type: 'stage_changed',
-          author_id: params.author_id ?? null,
-          author_type: params.author_type,
-          author_task_id: params.author_task_id ?? null,
-          created_at: createdAt,
-          old_stage: task.stage,
-          new_stage: params.stage ?? null,
-          content: params.content,
-        }
-      : {
-          id: 0,
-          task_id: params.task_id,
-          type: 'comment',
-          author_id: params.author_id ?? null,
-          author_type: params.author_type,
-          author_task_id: params.author_task_id ?? null,
-          created_at: createdAt,
-          content: params.content,
-        }
+    : {
+        id: 0,
+        task_id: params.task_id,
+        type: 'comment',
+        author_id: params.author_id ?? null,
+        author_type: params.author_type,
+        author_task_id: params.author_task_id ?? null,
+        created_at: createdAt,
+        content: params.content,
+      }
 
   let committedMainEvent: TaskEvent
   if (plan && plan.changes.length > 0) {
@@ -364,7 +324,6 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
     author_task_id: params.author_task_id ?? null,
     content: params.content,
     created_at: createdAt,
-    ...(params.stage ? { old_stage: task.stage, new_stage: params.stage } : {}),
     ...(workflowTransition
       ? {
           workflow_action: params.workflow_action,

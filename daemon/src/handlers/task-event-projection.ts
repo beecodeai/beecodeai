@@ -12,7 +12,7 @@ import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils
  * 从事件 content 中提取 credential 和 repo mention，去重合并到现有投影字段。
  *
  * 所有携带评论正文的事件（comment / stage_changed）共用此逻辑，
- * 避免 comment create --stage ... 路径漏掉资源投影。
+ * 避免不同事件写入路径漏掉资源投影。
  */
 function mergeResourceMentions(
   content: string | undefined,
@@ -39,7 +39,6 @@ function mergeResourceMentions(
 export type TaskProjectionState = {
   id: string
   status?: string | null
-  stage?: string | null
   agentIds: string
   workflowStage?: string | null
   isRecurring?: number | boolean
@@ -51,15 +50,16 @@ export type TaskProjectionState = {
   reviewerAgentId?: string | null
   autoFollowUpEnabled?: number | null
   autoFollowUpLastActivityAt?: number | null
+  privilegedMode?: boolean | null
 }
 
 function isAutoFollowUpObservable(task: {
   status?: string | null
-  stage?: string | null
+  workflowStage?: string | null
   agentIds: string
   executorAgentId?: string | null
 }): boolean {
-  if (task.status !== 'open' || task.stage === 'done' || !task.executorAgentId) return false
+  if (task.status !== 'open' || task.workflowStage === 'done' || !task.executorAgentId) return false
   return (JSON.parse(task.agentIds) as string[]).includes(task.executorAgentId)
 }
 
@@ -72,7 +72,9 @@ function autoFollowUpPatchForEvent(
 
   const after = {
     status: (projected.status as string | undefined) ?? task.status,
-    stage: (projected.stage as string | null | undefined) ?? task.stage,
+    workflowStage: Object.hasOwn(projected, 'workflowStage')
+      ? (projected.workflowStage as string | null)
+      : task.workflowStage,
     agentIds: (projected.agentIds as string | undefined) ?? task.agentIds,
     executorAgentId:
       (projected.executorAgentId as string | null | undefined) ?? task.executorAgentId,
@@ -81,27 +83,21 @@ function autoFollowUpPatchForEvent(
 
   if (!observableAfter) return { autoFollowUpLastActivityAt: null }
 
-  if (event.type === 'task_reopened') {
+  const observableBefore = isAutoFollowUpObservable(task)
+  if (!observableBefore) {
     return { autoFollowUpLastActivityAt: event.created_at }
   }
-  if (event.type === 'stage_changed') {
-    if (task.stage === 'done' && event.new_stage !== 'done') {
-      return { autoFollowUpLastActivityAt: event.created_at }
-    }
-    if (event.author_type === 'agent' && event.content?.trim()) {
-      return { autoFollowUpLastActivityAt: event.created_at }
-    }
-  }
   if (
-    (event.type === 'comment' || event.type === 'workflow_action') &&
+    (event.type === 'comment' ||
+      event.type === 'workflow_action' ||
+      (event.type === 'stage_changed' && Boolean(event.content?.trim()))) &&
     event.author_type === 'agent' &&
-    event.content.trim()
+    event.content?.trim()
   ) {
     return { autoFollowUpLastActivityAt: event.created_at }
   }
   if (event.type === 'agents_updated') {
-    const observableBefore = isAutoFollowUpObservable(task)
-    if (!observableBefore || after.executorAgentId !== task.executorAgentId) {
+    if (after.executorAgentId !== task.executorAgentId) {
       return { autoFollowUpLastActivityAt: event.created_at }
     }
   }
@@ -199,6 +195,7 @@ export function applyEventToTask(
         ...base,
         status: 'closed',
         closedAt: event.created_at,
+        privilegedMode: false,
       }
       break
 
@@ -207,6 +204,7 @@ export function applyEventToTask(
         ...base,
         status: 'open',
         closedAt: null,
+        privilegedMode: false,
       }
       break
 
@@ -232,7 +230,7 @@ export function applyEventToTask(
     }
 
     case 'stage_changed': {
-      const result: Record<string, unknown> = { ...base, stage: event.new_stage }
+      const result: Record<string, unknown> = { ...base }
       // add_agents: 自动分配 mentioned agents（与 agents_updated 投影逻辑一致）
       if (event.add_agents && event.add_agents.length > 0) {
         const agentIds = JSON.parse(task.agentIds) as string[]
@@ -245,7 +243,7 @@ export function applyEventToTask(
         // add 时同步从 paused 清理，保证互斥
         result.pausedAgentIds = JSON.stringify(pausedIds.filter((id) => !addSet.has(id)))
       }
-      // stage_changed 可能带评论正文（comment create --stage ...），复用同一投影逻辑
+      // 历史 stage_changed 可能带评论正文，按普通评论复用同一投影逻辑
       Object.assign(result, mergeResourceMentions(event.content, task))
       projected = result
       break
@@ -259,6 +257,11 @@ export function applyEventToTask(
           task.isRecurring === 1 || task.isRecurring === true,
         ),
         ...mergeResourceMentions(event.content, task),
+        ...(event.workflow_action === 'enter-privileged'
+          ? { privilegedMode: true }
+          : event.workflow_action === 'exit-privileged' || event.new_stage === 'done'
+            ? { privilegedMode: false }
+            : {}),
       }
       break
 

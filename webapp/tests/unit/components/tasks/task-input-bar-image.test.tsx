@@ -106,10 +106,6 @@ vi.mock('@/services/agent-client.js', () => ({
     repo: { list: mockRepoList },
   }),
 }))
-vi.mock('@/services/stage-store.js', () => ({
-  useStageStore: () => ({ stages: [], fetchStages: vi.fn() }),
-}))
-
 // ── Constants ──
 const PROPS = {
   taskId: 't1',
@@ -130,8 +126,8 @@ const TASK = {
   pausedAgentIds: [],
   executorAgentId: 'alpha',
   reviewerAgentId: 'alpha',
-  stage: null,
   workflowStage: 'discussing' as const,
+  privilegedMode: false,
   lastEventId: 1,
   parentId: null,
   relatedIds: [],
@@ -525,7 +521,7 @@ describe('TaskInputBar — 回归测试', () => {
     await waitFor(() => expect(editorMethods.focus).toHaveBeenCalledTimes(1))
   })
 
-  it('发送失败时保留文字、附件和阶段选择', async () => {
+  it('发送失败时保留文字和附件', async () => {
     const onSend = vi.fn().mockResolvedValue(false)
     const attachment = {
       path: '20260727/report.pdf',
@@ -536,38 +532,18 @@ describe('TaskInputBar — 回归测试', () => {
     useTaskDraftStore.setState({
       drafts: { t1: { text: '保留草稿', attachments: [attachment] } },
     })
-    render(
-      <TaskInputBar
-        {...PROPS}
-        onSend={onSend}
-        stages={[
-          {
-            id: 'reviewing',
-            autoComment: null,
-            mentionedAgentIds: [],
-            bossOnly: false,
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        ]}
-      />,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: '阶段' }))
-    fireEvent.click(screen.getByRole('button', { name: 'reviewing' }))
+    render(<TaskInputBar {...PROPS} onSend={onSend} />)
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith(
         '保留草稿\n\n[report.pdf](attachment://20260727/report.pdf)',
-        'reviewing',
       ),
     )
     expect(useTaskDraftStore.getState().drafts.t1).toEqual({
       text: '保留草稿',
       attachments: [attachment],
     })
-    expect(screen.getByRole('button', { name: 'reviewing' })).toBeInTheDocument()
   })
 
   it('Workflow 操作复用评论框提交', async () => {
@@ -581,9 +557,7 @@ describe('TaskInputBar — 回归测试', () => {
     expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
-    await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith('同意按方案实施', undefined, 'approve-proposal'),
-    )
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith('同意按方案实施', 'approve-proposal'))
   })
 
   // ═══ B2: 上传中 → Send 按钮 disabled + handleSend 防守 ═══
@@ -694,7 +668,7 @@ describe('TaskInputBar — 回归测试', () => {
         fireEvent(textarea, event)
       })
 
-      expect(onSend).toHaveBeenCalledWith('快捷键消息', undefined)
+      expect(onSend).toHaveBeenCalledWith('快捷键消息')
       expect(event.defaultPrevented).toBe(true)
     })
 
@@ -707,7 +681,7 @@ describe('TaskInputBar — 回归测试', () => {
         fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true })
       })
 
-      expect(onSend).toHaveBeenCalledWith('快捷键消息', undefined)
+      expect(onSend).toHaveBeenCalledWith('快捷键消息')
     })
 
     it('普通 Enter 和 Shift+Enter 不发送', () => {

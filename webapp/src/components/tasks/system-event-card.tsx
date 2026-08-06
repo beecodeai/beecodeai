@@ -8,7 +8,7 @@
  * 注意：task_created 事件不在详情页展示（描述从 TaskConfig.description 直接渲染）。
  */
 
-import { memo, useMemo } from 'react'
+import { memo } from 'react'
 import { CommentCard } from '@/components/tasks/comment-card.js'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
 import {
@@ -17,7 +17,6 @@ import {
   type WorkflowAction,
 } from '@/lib/task-workflow.js'
 import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
-import { useStageStore } from '@/services/stage-store.js'
 import { formatDateTime } from '@/utils/time-format.js'
 
 interface SystemEventCardProps {
@@ -51,6 +50,12 @@ function formatEventText(
       return text
     }
     case 'workflow_action':
+      if (
+        event.workflow_action === 'enter-privileged' ||
+        event.workflow_action === 'exit-privileged'
+      ) {
+        return WORKFLOW_ACTION_LABELS[event.workflow_action]
+      }
       return `${WORKFLOW_ACTION_LABELS[event.workflow_action]}：${WORKFLOW_STAGE_LABELS[event.old_stage]} → ${WORKFLOW_STAGE_LABELS[event.new_stage]}`
     case 'agents_updated': {
       const parts: string[] = []
@@ -112,12 +117,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   pullRequestStates,
   onRetry,
 }: SystemEventCardProps) {
-  // 订阅 stages 变化，构建 stage 名称解析器
-  const stages = useStageStore((s) => s.stages)
-  const defaultGetStageName = useMemo(() => {
-    const stageMap = new Map(stages.map((s) => [s.id, s]))
-    return (id: string) => stageMap.get(id)?.id ?? id
-  }, [stages])
+  const defaultGetStageName = (id: string) => id
   const getStageName = getStageNameProp ?? defaultGetStageName
 
   const text = formatEventText(event, getAgentName, getStageName)

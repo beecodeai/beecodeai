@@ -24,7 +24,6 @@ export function useTaskDetailActions(taskId: string | undefined) {
     pauseTaskAgent,
     resumeTaskAgent,
     loadTask,
-    setStage,
     triggerTask,
     updateAutoFollowUp,
   } = useTaskStore()
@@ -34,13 +33,12 @@ export function useTaskDetailActions(taskId: string | undefined) {
   const [reopening, setReopening] = useState(false)
 
   const handleSend = useCallback(
-    async (content: string, stage?: string, workflowAction?: WorkflowAction) => {
+    async (content: string, workflowAction?: WorkflowAction) => {
       if (!content || !taskId) return false
       const result = await addComment({
         task_id: taskId,
         content,
         author_type: 'human',
-        ...(stage ? { stage } : {}),
         ...(workflowAction ? { workflow_action: workflowAction } : {}),
       })
       if (!result.ok) toast.error(result.error)
@@ -90,19 +88,6 @@ export function useTaskDetailActions(taskId: string | undefined) {
       setReopening(false)
     }
   }, [taskId, reopening, reopenTask])
-
-  const handleStageChange = useCallback(
-    async (stageId: string | null) => {
-      if (!taskId) return
-      try {
-        await setStage(taskId, stageId)
-      } catch (e) {
-        console.error('[TaskDetail] handleStageChange failed:', e)
-        toast.error(e instanceof Error ? e.message : '切换阶段失败')
-      }
-    },
-    [taskId, setStage],
-  )
 
   const handleAssignTaskRole = useCallback(
     async (agentId: string, role: 'executor' | 'reviewer') => {
@@ -221,7 +206,6 @@ export function useTaskDetailActions(taskId: string | undefined) {
     handleRetry,
     handleClose,
     handleReopen,
-    handleStageChange,
     handleMoveToPending,
     handleAssignTaskRole,
     handlePauseTaskAgent,

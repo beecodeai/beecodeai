@@ -19,7 +19,6 @@ import { PullRequestModule } from './modules/pull-request.js'
 import { RepoModule } from './modules/repo.js'
 import { RuntimeModule } from './modules/runtime.js'
 import { SessionModule } from './modules/session.js'
-import { StageModule } from './modules/stage.js'
 import { TaskModule } from './modules/task.js'
 import { UploadModule } from './modules/upload.js'
 import { UsageModule } from './modules/usage.js'
@@ -68,7 +67,6 @@ export class SdkClient {
   readonly task: TaskModule
   readonly comment: CommentModule
   readonly collection: CollectionModule
-  readonly stage: StageModule
   readonly upload: UploadModule
   readonly credential: CredentialModule
   readonly pullRequest: PullRequestModule
@@ -102,7 +100,6 @@ export class SdkClient {
     this.task = new TaskModule(http)
     this.comment = new CommentModule(http)
     this.collection = new CollectionModule(http)
-    this.stage = new StageModule(http)
     this.upload = new UploadModule(http)
     this.credential = new CredentialModule(http)
     this.pullRequest = new PullRequestModule(http)

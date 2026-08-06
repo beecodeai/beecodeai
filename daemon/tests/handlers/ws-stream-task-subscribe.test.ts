@@ -158,7 +158,8 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     last_triggered_at: null,
     recurring_agent_ids: [],
     next_run_at: null,
-    stage: null,
+    workflow_stage: 'discussing',
+    privileged_mode: false,
     ...overrides,
   }
 }
