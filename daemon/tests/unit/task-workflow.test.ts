@@ -135,6 +135,50 @@ describe('task workflow', () => {
   })
 
   it.each([
+    'enter-privileged',
+    'exit-privileged',
+  ] as const)('allows only Boss to perform %s without changing the workflow stage', (action) => {
+    expect(
+      planWorkflowAction({
+        action,
+        current_stage: 'developing',
+        author: { author_type: 'human', author_id: null },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+        privileged_mode: action === 'exit-privileged',
+        task_status: 'open',
+      }),
+    ).toEqual({ old_stage: 'developing', new_stage: 'developing' })
+
+    expect(() =>
+      planWorkflowAction({
+        action,
+        current_stage: 'developing',
+        author: { author_type: 'agent', author_id: 'exec' },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+        privileged_mode: action === 'exit-privileged',
+        task_status: 'open',
+      }),
+    ).toThrow('无权执行 Workflow 动作')
+  })
+
+  it('lets the active privileged executor perform a Boss workflow action', () => {
+    expect(
+      planWorkflowAction({
+        action: 'approve-proposal',
+        current_stage: 'proposed',
+        author: { author_type: 'agent', author_id: 'exec' },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+        privileged_mode: true,
+        task_status: 'open',
+        active_agent_ids: ['exec', 'review'],
+      }),
+    ).toEqual({ old_stage: 'proposed', new_stage: 'developing' })
+  })
+
+  it.each([
     ['propose', 'discussing', null, 'exec'],
     ['request-review', 'developing', 'review', null],
   ] as const)('reports a missing required role for %s', (action, currentStage, reviewerAgentId, executorAgentId) => {

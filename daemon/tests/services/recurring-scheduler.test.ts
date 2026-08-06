@@ -80,7 +80,8 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
     last_triggered_at: null,
     recurring_agent_ids: ['agent-1'],
     next_run_at: 1700000000000,
-    stage: null,
+    workflow_stage: 'developing',
+    privileged_mode: false,
     paused_agent_ids: [],
     ...overrides,
   }

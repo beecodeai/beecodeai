@@ -16,7 +16,8 @@ function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
     pausedAgentIds: [],
     executorAgentId: 'alpha',
     reviewerAgentId: 'alpha',
-    stage: null,
+    workflowStage: 'discussing',
+    privilegedMode: false,
     lastEventId: 1,
     parentId: null,
     relatedIds: [],
@@ -63,7 +64,7 @@ describe('TaskDetailSheet auto follow-up', () => {
   })
 
   it('shows why an enabled follow-up is paused', () => {
-    renderSheet(task({ autoFollowUpEnabled: true, stage: 'done' }))
+    renderSheet(task({ autoFollowUpEnabled: true, workflowStage: 'done' }))
 
     expect(screen.getByText('已暂停：任务已完成')).toBeInTheDocument()
   })

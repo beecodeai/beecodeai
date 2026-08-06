@@ -96,11 +96,10 @@ describe('task-state-machine: task_triggered 事件', () => {
 })
 
 describe('task-state-machine: workflow_action 事件', () => {
-  it('只更新 Workflow 阶段，不改 legacy stage 和 status', () => {
+  it('更新 Workflow 阶段和 done 生命周期状态', () => {
     const task = {
       ...createInitialTaskConfig(),
       status: 'closed' as const,
-      stage: 'prmerge',
       workflowStage: 'acceptance' as const,
     }
     const result = applyEvent(
@@ -121,8 +120,8 @@ describe('task-state-machine: workflow_action 事件', () => {
 
     expect(result).toMatchObject({
       workflowStage: 'done',
-      stage: 'prmerge',
       status: 'closed',
+      privilegedMode: false,
       lastEventId: 9,
     })
   })

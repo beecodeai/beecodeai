@@ -7,7 +7,7 @@
  * 流程：
  *   1. 创建空 SQLite 数据库
  *   2. daemon 启动时会自动运行 drizzle migration 创建完整 schema
- *   3. 本脚本只插入 seed 数据（providers、agents、repo、task、stages）
+ *   3. 本脚本只插入 seed 数据（providers、agents、repo、task）
  *
  * 环境变量（从 .env.acceptance 读取）：
  *   ACCEPTANCE_ANTHROPIC_API_KEY          — Anthropic Messages API 密钥（API Key 必填，其余有默认值）
@@ -168,25 +168,6 @@ function getAgents(): AgentDef[] {
   }))
 }
 
-// ─── Stage 配置 ──────────────────────────────────────────────
-
-interface StageDef {
-  id: string
-  autoComment: string | null
-  mentionedAgentIds: string[]
-  bossOnly: boolean
-}
-
-function getStages(): StageDef[] {
-  return [
-    { id: 'discussing', autoComment: null, mentionedAgentIds: [], bossOnly: false },
-    { id: 'developing', autoComment: null, mentionedAgentIds: [], bossOnly: true },
-    { id: 'reviewing', autoComment: null, mentionedAgentIds: [], bossOnly: false },
-    { id: 'prmerge', autoComment: null, mentionedAgentIds: [], bossOnly: true },
-    { id: 'done', autoComment: null, mentionedAgentIds: [], bossOnly: false },
-  ]
-}
-
 // ─── 生成空 DB ──────────────────────────────────────────────
 
 function createEmptyDb(dbPath: string): void {
@@ -250,28 +231,12 @@ function insertSeedData(dbPath: string): void {
     UI_TASK_FIXTURE.stage,
   )
 
-  // 插入 stages
-  const insertStage = db.prepare(
-    'INSERT OR REPLACE INTO stages (id, auto_comment, mentioned_agent_ids, boss_only, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-  for (const s of getStages()) {
-    insertStage.run(
-      s.id,
-      s.autoComment,
-      JSON.stringify(s.mentionedAgentIds),
-      s.bossOnly ? 1 : 0,
-      now,
-      now,
-    )
-  }
-
   db.close()
   console.log(`Seed data inserted:`)
   console.log(`  Providers: ${getProviders().length}`)
   console.log(`  Agents: ${getAgents().length}`)
   console.log('  Repos: 2 (including non-LLM UI fixture)')
   console.log('  Tasks: 1 (non-LLM UI fixture)')
-  console.log(`  Stages: ${getStages().length}`)
 }
 
 // ─── CLI ─────────────────────────────────────────────────────

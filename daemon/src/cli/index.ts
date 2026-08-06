@@ -25,7 +25,6 @@ import { registerPullRequestCommands } from './commands/pr'
 import { registerRepoCommands } from './commands/repo'
 import { registerRuntimeCommands } from './commands/runtime'
 import { registerSessionCommands } from './commands/session'
-import { registerStageCommands } from './commands/stage'
 import { registerTaskCommands } from './commands/task'
 import { registerUploadCommands } from './commands/upload'
 import { setGlobalOpts } from './shared'
@@ -44,7 +43,6 @@ registerTaskCommands(program)
 registerCommentCommands(program)
 registerPullRequestCommands(program)
 registerAgentCommands(program)
-registerStageCommands(program)
 registerSessionCommands(program)
 registerUploadCommands(program)
 registerConfigCommands(program)

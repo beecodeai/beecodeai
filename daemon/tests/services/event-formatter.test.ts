@@ -221,13 +221,17 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('task_closed 输出自闭合标签 + time 属性', () => {
       const event = makeEvent({ type: 'task_closed', author_id: 'boss' })
       const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toBe(`<task-closed id="1" author="boss" time="${BASE_TIME_STR}" />`)
+      expect(out).toBe(
+        `<task-closed id="1" author="boss" time="${BASE_TIME_STR}" privileged="off" />`,
+      )
     })
 
     it('task_reopened 输出自闭合标签 + time 属性', () => {
       const event = makeEvent({ type: 'task_reopened', author_id: 'boss' })
       const out = formatTaskEvent(event, 'agent-a')
-      expect(out).toBe(`<task-reopened id="1" author="boss" time="${BASE_TIME_STR}" />`)
+      expect(out).toBe(
+        `<task-reopened id="1" author="boss" time="${BASE_TIME_STR}" privileged="off" />`,
+      )
     })
   })
 
@@ -889,36 +893,42 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).not.toContain('---')
   })
 
-  it('同时展示 Workflow 阶段与 legacy stage，避免两套状态混淆', () => {
+  it('展示 Workflow 阶段和特权状态', () => {
     const out = buildFirstPrompt([], 'agent-a', {
       task: {
         id: 'repo1_1',
         title: 'T',
         workflow_stage: 'reviewing',
-        stage: 'prmerge',
+        privileged_mode: true,
         is_recurring: false,
       },
     })
     expect(out).toContain('**流程阶段**: reviewing（审查）')
-    expect(out).toContain('**兼容阶段**: prmerge（等待合并）')
+    expect(out).toContain('**特权模式**: 已开启')
   })
 
   // ─── 任务阶段指引（按任务类型推断默认 stage）──────────────
 
   it('Partial 缺字段（task 只有 id/title）→ 退化为普通任务 discussing', () => {
-    // ctx 的 task 只有 { id, title }，模拟老调用方/未来调用方忘传 stage 字段
+    // ctx 的 task 只有 { id, title }，模拟调用方忘传 Workflow 字段
     // 必须始终输出阶段信息，不能静默回退（否则重新引入"agent 不知该讨论还是实施"的问题）
     const out = buildFirstPrompt([], 'agent-a', ctx)
     expect(out).toContain('**流程阶段**: discussing（讨论）')
-    expect(out).toContain('**兼容阶段**: (无)')
+    expect(out).toContain('**特权模式**: 未开启')
     expect(out).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
     // 普通任务（is_recurring 缺省 false）不显示任务类型行
     expect(out).not.toContain('**任务类型**')
   })
 
-  it('普通任务 stage=null → 当前阶段 discussing + 阶段规则引用行，无自定义行为细节', () => {
+  it('普通任务 workflow_stage=null → 当前阶段 discussing + 阶段规则引用行', () => {
     const out = buildFirstPrompt([], 'agent-a', {
-      task: { id: 'repo1_1', title: 'T', stage: null, is_recurring: false, recurrence_rule: null },
+      task: {
+        id: 'repo1_1',
+        title: 'T',
+        workflow_stage: null,
+        is_recurring: false,
+        recurrence_rule: null,
+      },
     })
     expect(out).toContain('**流程阶段**: discussing（讨论）')
     expect(out).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
@@ -929,12 +939,12 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).not.toContain('⚠️')
   })
 
-  it('重复任务（定时触发）stage=null → 任务类型 + 当前阶段 developing + 阶段规则', () => {
+  it('重复任务（定时触发）Workflow 为空 → 任务类型 + developing + 阶段规则', () => {
     const out = buildFirstPrompt([], 'agent-a', {
       task: {
         id: 'repo1_2',
         title: '每日巡检',
-        stage: null,
+        workflow_stage: null,
         is_recurring: true,
         recurrence_rule: 'FREQ=DAILY',
       },
@@ -947,12 +957,12 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).not.toContain('🚀')
   })
 
-  it('重复任务（手动触发）stage=null → 任务类型 + 当前阶段 developing + 阶段规则', () => {
+  it('重复任务（手动触发）Workflow 为空 → 任务类型 + developing + 阶段规则', () => {
     const out = buildFirstPrompt([], 'agent-a', {
       task: {
         id: 'repo1_3',
         title: '手动巡检',
-        stage: null,
+        workflow_stage: null,
         is_recurring: true,
         recurrence_rule: null,
       },
@@ -962,37 +972,37 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).toContain('**阶段规则**: 按系统提示词的实施阶段规则执行。')
   })
 
-  it('legacy stage 不覆盖重复任务的默认 Workflow 阶段', () => {
+  it('特权状态不覆盖重复任务的默认 Workflow 阶段', () => {
     const out = buildFirstPrompt([], 'agent-a', {
       task: {
         id: 'repo1_4',
         title: '重复任务但先讨论',
-        stage: 'discussing',
+        privileged_mode: true,
         is_recurring: true,
         recurrence_rule: 'FREQ=DAILY',
       },
     })
     expect(out).toContain('**任务类型**: 重复任务（定时触发）')
     expect(out).toContain('**流程阶段**: developing（实施）')
-    expect(out).toContain('**兼容阶段**: discussing（讨论）')
+    expect(out).toContain('**特权模式**: 已开启')
     expect(out).toContain('**阶段规则**: 按系统提示词的实施阶段规则执行。')
   })
 
-  it('reviewing Workflow 不加讨论/实施规则，legacy stage 独立展示', () => {
+  it('reviewing Workflow 不加讨论/实施规则，特权状态独立展示', () => {
     const out = buildFirstPrompt([], 'agent-a', {
       task: {
         id: 'repo1_5',
         title: 'Review',
         workflow_stage: 'reviewing',
-        stage: 'prmerge',
+        privileged_mode: true,
         is_recurring: false,
       },
     })
     expect(out).toContain('**流程阶段**: reviewing（审查）')
-    expect(out).toContain('**兼容阶段**: prmerge（等待合并）')
+    expect(out).toContain('**特权模式**: 已开启')
     // 普通任务无任务类型行
     expect(out).not.toContain('**任务类型**')
-    // reviewing 无对应"工作阶段"细则，不加阶段规则行（靠系统提示词"Stage 流程管理"+"分工原则"覆盖）
+    // reviewing 无对应"工作阶段"细则，不加阶段规则行（靠系统提示词 Workflow 规则覆盖）
     expect(out).not.toContain('**阶段规则**')
     // 不写自定义行为细则
     expect(out).not.toContain('不要改文件')

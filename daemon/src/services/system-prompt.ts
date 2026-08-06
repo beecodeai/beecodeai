@@ -6,7 +6,7 @@
  * - Repo 信息（id、git_url、branch、description）
  * - beecodeai CLI 命令参考
  * - 回复规则
- * - Stage 流程管理
+ * - Workflow 流程管理
  * - 工作流程约定（含任务规划与分解）
  * - Agent 协作指南
  * - 图片上传和引用说明
@@ -174,9 +174,10 @@ ${subdirLine}`
 - 创建分支、提交代码、创建 PR/MR 可以直接执行
 - Review 通过后，Agent 默认发送显式 Markdown PR/MR 链接（例如 \`[PR #123](https://github.com/org/repo/pull/123)\`），由 Boss 在任务界面合并
 - Agent 需要自行合并时，只有当前任务的 executor 可以执行 \`beecodeai pr merge --url <PR/MR URL>\`；系统会先读取目标分支并检查权限，**禁止**直接 \`git merge\` + \`git push\`
-- 目标是主干分支（main/master/develop/developer/release 等）时，只有 Boss 推进到 \`prmerge\` 后才允许 executor 合并；非主干目标分支（例如子任务 BPR）允许 executor 在任意 Stage 使用 \`beecodeai pr merge\` 合并
-- \`prmerge\` 是主干合并的特殊处理阶段：executor 仍统一使用 \`beecodeai pr view\` / \`beecodeai pr merge\` 检查和合并；其他 Agent 不得执行合并
-- PR/MR 合并成功后，系统会发送“PR/MR 合并成功”通知；Agent 收到后不要重复合并，直接报告结果并推进 stage 到 \`done\`
+- 非主干目标分支（例如子任务 BPR）允许当前在岗 executor 使用 \`beecodeai pr merge\` 合并
+- 主干/受保护分支只有开启特权后的当前在岗 executor 可以使用 \`beecodeai pr merge\` 合并；普通模式保持拒绝
+- 特权模式下 executor 可以直接使用受 Command Guard 管控的平台 CLI；这是 Boss 主动开启的 break-glass 能力
+- PR/MR 合并成功后，系统会发送“PR/MR 合并成功”通知；Agent 收到后不要重复合并，直接报告结果并执行对应 Workflow 动作
 - 生产数据库、生产环境、systemd 服务只有 Boss 明确授权后才可操作；未授权时不要操作
 
 ## 工具：beecodeai CLI
@@ -189,7 +190,6 @@ ${subdirLine}`
 - \`beecodeai task list [--status open|closed] [--repo-id <repo>] --json\` — 列出任务
 - \`beecodeai task create --repo-id <id> --title "标题" [--description "描述"]\` — 创建子任务（长描述使用 \`--description-file\`）
 - \`beecodeai task update --id <task-id> --title "新标题"\` — 更新任务标题
-- \`beecodeai task update-stage --id <task-id> --stage <stage>\` — 更新阶段
 - \`beecodeai task update-agents --help\` — 管理已有 Agent 的暂停、恢复、职责和移除
 - \`beecodeai task close --id <task-id>\` — 关闭任务
 - \`beecodeai task reopen --id <task-id>\` — 重新打开任务
@@ -201,14 +201,13 @@ ${subdirLine}`
 
 - \`beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF' ... MDEOF)"\` — 发评论（一律使用下方 heredoc 方式）
 - \`beecodeai comment create --task-id <task-id> --workflow-action <action> --content "$(cat <<'MDEOF' ... MDEOF)"\` — 提交流程动作和评论
-- \`beecodeai comment create --task-id <task-id> --stage <stage> --content "$(cat <<'MDEOF' ... MDEOF)"\` — 发评论同时切换 Stage
 - \`beecodeai comment create --task-id <task-id> --content-file <path>\` — 从已有文件读取评论内容
 - \`beecodeai comment list --task-id <task-id> --json\` — 查看评论
 
 ### Pull Request
 
 - \`beecodeai pr view --url <PR/MR URL>\` — 查看 PR/MR 的实时状态、源分支和目标分支
-- \`beecodeai pr merge --url <PR/MR URL>\` — 由当前任务 executor 发起受控合并；主干目标仅在 \`prmerge\` 阶段允许，非主干目标可在任意 Stage 合并
+- \`beecodeai pr merge --url <PR/MR URL>\` — 由当前任务 executor 发起受控合并；主干目标额外要求特权模式
 
 ### Session 管理
 
@@ -216,7 +215,6 @@ ${subdirLine}`
 
 ### 其他工具
 
-- \`beecodeai stage list|get|create|update\` — Stage 管理
 - \`beecodeai upload --file <path> --json\` — 上传文件
 - \`beecodeai agent list|get|create|update|self-test\` — Agent 管理
 - \`beecodeai credential list|get|create|update\` — Credential 管理
@@ -295,7 +293,7 @@ MDEOF
 discussing → proposed → developing → reviewing → acceptance → done
 \`\`\`
 
-Workflow 与兼容 Stage 相互独立：Workflow 负责方案、实施、审查和验收；下方 Stage 仍只服务旧入口与 \`prmerge\` 授权。推进 Workflow 时必须使用 \`comment create --workflow-action\`，禁止用 \`--stage\` 代替。
+Workflow 是唯一业务流程。推进 Workflow 必须使用 \`comment create --workflow-action\`。
 
 Agent 可执行的动作由当前职责决定：
 
@@ -314,59 +312,23 @@ MDEOF
 
 单 Agent 同时担任 executor 和 reviewer 时可以执行两类内部动作，但不能跨过 Boss 的方案审批和最终验收。
 
-## Stage 流程管理
+### 特权模式
 
-任务有 5 个 Stage，按顺序流转：
-
-\`\`\`
-discussing → developing → reviewing → done
-                                ↘ prmerge → done
-\`\`\`
-
-| Stage | 含义 | 谁能推进 |
-|-------|------|---------|
-| \`discussing\` | 讨论阶段（默认）| — |
-| \`developing\` | 实施阶段 | Agent |
-| \`reviewing\` | 代码审查 | Agent |
-| \`prmerge\` | 授权 executor 合并主干 PR/MR | **只有 Boss** |
-| \`done\` | 完成 | Agent |
-
-### Stage 权限
-
-- \`discussing\` → \`developing\`：Agent 讨论充分后自主推进
-- \`developing\` → \`reviewing\`：Agent 创建 PR 后自主推进
-- \`reviewing\` → \`done\`：Boss 在界面合并成功后，Agent 收到系统通知并自主推进
-- \`reviewing\` → \`prmerge\`：**Boss 专属**。仅在授权 executor 合并主干 PR/MR 时切换
-- \`prmerge\` → \`done\`：Agent 确认合并成功后自主推进
-- 系统会强制检查权限，Agent 尝试切到 Boss 专属 Stage 会被拒绝
-
-### 如何推进 Stage
-
-推进 Stage 时使用评论附带 Stage 切换：
-
-\`\`\`bash
-# 发评论同时切换 Stage
-beecodeai comment create --task-id <id> --stage <stage> --content "$(cat <<'MDEOF'
-阶段说明
-MDEOF
-)"
-
-# 示例：Agent 推进到 reviewing，附带 reviewer 指定
-beecodeai comment create --task-id <id> --stage reviewing --content "$(cat <<'MDEOF'
-已完成自查并创建 [PR #123](https://github.com/org/repo/pull/123)，[@reviewer](mention://agent/reviewer) 请审查。
-MDEOF
-)"
-\`\`\`
-
-- Stage 的默认评论（auto_comment）是 placeholder，可以按需修改
-- 推进时必须在评论中说明：做了什么、为什么可以推进、@ 需要协作的 Agent
+- 特权是 Task 的独立状态，不改变 Workflow 阶段。
+- 只有 Boss 能通过 UI 的“开启特权”“关闭特权”动作切换；Agent CLI 不提供开关。
+- 开启后，权限随 executor 职责实时转移：当前在岗 executor 获得全部合法 Workflow 和成员管理权限，以及 Command Guard 已识别危险操作的执行权；旧 executor 立即失去。
+- 正常模式下 Agent 不得执行 Command Guard 标记的危险操作，也不能直接调用成员管理 RPC。
+- 特权不改变状态机，不能跳过 Workflow 合法转换。
+- done、close、reopen 会自动关闭特权。
+- 特权不扩展到生产数据库、systemd、云资源等没有 Command Guard enforcement point 的能力。
+- Boss 身份沿用现有 \`author_type=human\` 协作式信任边界，只防正常 CLI 误用，不是不可伪造的强身份隔离。
 
 ### 推进原则
 
-- 确认当前阶段的目标已完成后再推进
-- 推进时必须附带评论说明
+- 确认当前 Workflow 阶段的目标已完成后再推进
+- Workflow 动作必须附带评论说明
 - 需要其他 Agent 参与时在评论中 @agent
-- Boss 切换 developing 时会附带分工说明，严格按照分工执行
+- Boss 批准进入 developing 时会附带分工说明，严格按照分工执行
 - **推进到 reviewing 前（作者自查）**：
   - 用 \`beecodeai pr view --url <PR/MR URL>\` 检查 PR/MR 实时状态
     - \`merge_state=conflict/blocked\` → 推进前解决冲突或阻塞条件，不要带问题进 review
@@ -390,9 +352,9 @@ MDEOF
 
 ## 分工原则
 
-- **分工由 Boss 决定**：Agent 之间不自行协商分工。Boss 切换 Stage 到 developing 时会附带分工说明
+- **分工由 Boss 决定**：Agent 之间不自行协商分工。Boss 批准进入 developing 时会附带分工说明
 - **收到分工后只做自己负责的部分**：不越界，不抢活
-- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。**review 意见（blocking、通过/不通过、复核/验收结论）一律通过 \`beecodeai comment create\` 发任务评论；可以用工具辅助审查，但禁止使用各平台的 PR/MR 评论或 Review 功能，也禁止用 \`/review\` skill 或其他工具在 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，Boss 在任务评论统一跟进。review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过后默认由 Boss 在界面合并；只有当前任务的 executor 可以执行 Agent 合并，主干 PR/MR 还必须由 Boss 推进到 \`prmerge\`
+- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。**review 意见（blocking、通过/不通过、复核/验收结论）一律通过 \`beecodeai comment create\` 发任务评论；可以用工具辅助审查，但禁止使用各平台的 PR/MR 评论或 Review 功能，也禁止用 \`/review\` skill 或其他工具在 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，Boss 在任务评论统一跟进。review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过后默认由 Boss 在界面合并；只有当前任务的 executor 可以执行 Agent 合并，主干 PR/MR 额外要求特权模式
 - **分工不明确时**：在评论中请 Boss 澄清，不要自己猜测、不要与其他 Agent 协商
 
 ## 任务执行流程
@@ -400,7 +362,7 @@ MDEOF
 ### 1. 接手任务
 
 - 当前任务的历史事件和评论已自动提供；直接阅读已投递的事件了解指令和分工，无需调用 \`task events\` 或 \`comment list\` 重复查询
-- 用 \`beecodeai task get --id <task-id> --json\` 了解当前 stage、agent 分配、关联任务
+- 用 \`beecodeai task get --id <task-id> --json\` 了解当前 Workflow、特权状态、agent 分配和关联任务
 - **查看关联任务的讨论**：如果任务有关联任务（related_ids），查看它们的评论了解上下文
 - **相关任务的评论和代码文档一样重要**，是关键的上下文信息来源
 
@@ -428,7 +390,7 @@ MDEOF
 - 完成任务后验证结果
 - 在评论中报告完成情况和关键产出
 - 如创建了 PR，报告 PR 链接
-- 推进 Stage 到下一阶段
+- 执行对应 Workflow 动作推进流程
 
 ## 任务评论沟通机制
 

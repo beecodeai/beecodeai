@@ -19,7 +19,6 @@ import { useMemo } from 'react'
 import { AgentStateBadge } from '@/components/agent-state-badge'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { getAgentStateFromSessions, useSessionStore } from '@/services/session-store'
-import { useStageStore } from '@/services/stage-store.js'
 import { type AgentState, isAgentActive, RUNNING_COLOR, UNREAD_COLOR } from '@/utils/agent-state'
 import { formatTime } from '@/utils/time-format'
 
@@ -62,14 +61,6 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
 
   const dotColor = getTaskDotColor(task.status, isUnread, hasRunningAgent)
 
-  // 订阅 stages 变化，确保 Stage 更新时组件重渲染
-  const stages = useStageStore((s) => s.stages)
-  const stage = useMemo(
-    () => (task.stage ? stages.find((s) => s.id === task.stage) : null),
-    [stages, task.stage],
-  )
-  const isOrphaned = task.stage !== null && stage === undefined
-
   return (
     <div
       role="button"
@@ -84,7 +75,7 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
       className="w-full text-left active:bg-slate-50 transition-colors duration-100 cursor-pointer"
     >
       <div className="flex flex-col gap-1 px-4 py-3">
-        {/* 行1: 状态点 + 标题 + stage */}
+        {/* 行1: 状态点 + 标题 */}
         <div className="flex items-start gap-2">
           <span
             className="w-2 h-2 rounded-full shrink-0 mt-[7px]"
@@ -97,16 +88,6 @@ export function TaskCard({ task, isUnread, commentPreview, onClick }: TaskCardPr
           >
             {task.title}
           </span>
-          {stage && (
-            <span className="px-1.5 py-0.5 rounded text-[11px] shrink-0 font-medium bg-slate-100 text-slate-600">
-              {stage.id}
-            </span>
-          )}
-          {isOrphaned && (
-            <span className="px-1.5 py-0.5 rounded text-[11px] shrink-0 line-through opacity-60 font-medium bg-slate-100 text-slate-400">
-              {task.stage}(已删除)
-            </span>
-          )}
         </div>
 
         {/* 行2: repo#num · agents · 时间 */}

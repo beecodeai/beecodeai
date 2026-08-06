@@ -286,12 +286,14 @@ describe('createTask', () => {
       {
         id: 0,
         task_id: created.id,
-        type: 'stage_changed',
+        type: 'workflow_action',
         author_id: 'boss',
         author_type: 'human',
         created_at: 6_000,
-        old_stage: 'developing',
+        workflow_action: 'accept',
+        old_stage: 'acceptance',
         new_stage: 'done',
+        content: '完成任务',
       },
       db,
     )
@@ -301,12 +303,14 @@ describe('createTask', () => {
       {
         id: 0,
         task_id: created.id,
-        type: 'stage_changed',
+        type: 'workflow_action',
         author_id: 'boss',
         author_type: 'human',
         created_at: 7_000,
+        workflow_action: 'rediscuss',
         old_stage: 'done',
-        new_stage: 'developing',
+        new_stage: 'discussing',
+        content: '重新打开',
       },
       db,
     )

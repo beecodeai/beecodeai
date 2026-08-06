@@ -5,6 +5,7 @@ const merge = vi.hoisted(() => vi.fn())
 const upsertPullRequestSnapshot = vi.hoisted(() => vi.fn())
 
 vi.mock('../../src/db/pull-requests.js', () => ({ upsertPullRequestSnapshot }))
+vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
 
 vi.mock('../../src/services/pull-request-view.js', () => ({
   PullRequestViewService: class {
@@ -145,7 +146,8 @@ describe('pull-request/merge', () => {
   const activeTask = {
     id: 'repo_1',
     status: 'open',
-    stage: 'developing',
+    workflow_stage: 'developing',
+    privileged_mode: false,
     agent_ids: ['code1', 'review1'],
     executor_agent_id: 'code1',
   }
@@ -155,7 +157,7 @@ describe('pull-request/merge', () => {
   })
 
   it('returns the structured merge outcome for one explicit task and URL', async () => {
-    vi.mocked(getTask).mockReturnValue({ id: 'repo_1', stage: 'reviewing' } as never)
+    vi.mocked(getTask).mockReturnValue({ id: 'repo_1', workflow_stage: 'reviewing' } as never)
     merge.mockResolvedValue({
       outcome: 'merged',
       cli_succeeded: true,
@@ -252,7 +254,7 @@ describe('pull-request/merge', () => {
     expect(merge).not.toHaveBeenCalled()
   })
 
-  it('requires prmerge for an executor merging into a protected branch', async () => {
+  it('requires privilege for an executor merging into a protected branch', async () => {
     vi.mocked(getTask).mockReturnValue(activeTask as never)
     merge.mockImplementation(async (_taskId, _url, authorize) => {
       await authorize({ base: { label: 'main' } })
@@ -263,8 +265,8 @@ describe('pull-request/merge', () => {
     })
   })
 
-  it('allows the executor to merge a protected branch in prmerge', async () => {
-    vi.mocked(getTask).mockReturnValue({ ...activeTask, stage: 'prmerge' } as never)
+  it('allows the privileged executor to merge a protected branch', async () => {
+    vi.mocked(getTask).mockReturnValue({ ...activeTask, privileged_mode: true } as never)
     const result = {
       outcome: 'merged',
       cli_succeeded: true,
@@ -291,6 +293,24 @@ describe('pull-request/merge', () => {
     await expect(handlePullRequestMerge(ctx, agentParams)).resolves.toEqual({
       ...result,
       snapshot: { ...result.snapshot, last_refreshed_at: 1_234 },
+    })
+  })
+
+  it.each([
+    ['task closed', { status: 'closed' }],
+    ['executor changed', { executor_agent_id: 'review1' }],
+    ['executor paused', { agent_ids: ['review1'] }],
+    ['privilege exited', { privileged_mode: false }],
+  ])('revalidates %s immediately before a protected merge', async (_name, change) => {
+    vi.mocked(getTask)
+      .mockReturnValueOnce({ ...activeTask, privileged_mode: true } as never)
+      .mockReturnValueOnce({ ...activeTask, privileged_mode: true, ...change } as never)
+    merge.mockImplementation(async (_taskId, _url, authorize) => {
+      await authorize({ base: { label: 'main' } })
+    })
+
+    await expect(handlePullRequestMerge(ctx, agentParams)).rejects.toMatchObject({
+      code: 'PermissionDenied',
     })
   })
 

@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../src/db/sessions', () => ({
   getSession: mocks.getSession,
 }))
+vi.mock('../../src/db/database', () => ({
+  getDatabase: vi.fn(() => ({})),
+}))
 
 const WS_OPEN = 1
 

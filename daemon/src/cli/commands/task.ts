@@ -10,7 +10,6 @@
  * beecodeai task auto-follow-up --id <id> --disable
  * beecodeai task update-agents --id <id> [--pause <a1>] [--resume <a2>]
  *   [--executor <a2>] [--reviewer <a3>] [--remove <a4,a5>]
- * beecodeai task update-stage --id <id> --stage <stage-id>
  * beecodeai task link --id <id> --related-id <related>
  * beecodeai task events --id <id> [--after-id <id>]
  * beecodeai task trigger --id <id>
@@ -38,7 +37,7 @@ const TASK_LIST_COLUMNS = [
   { header: 'ID', key: 'id' },
   { header: 'TITLE', key: 'title' },
   { header: 'STATUS', key: 'status' },
-  { header: 'STAGE', key: 'stage' },
+  { header: 'WORKFLOW', key: 'workflow_stage' },
   {
     header: 'ACTIVE',
     key: 'agent_ids',
@@ -57,7 +56,8 @@ const TASK_DETAIL_FIELDS: [string, string][] = [
   ['repo_id', '项目'],
   ['title', '标题'],
   ['status', '状态'],
-  ['stage', '阶段'],
+  ['workflow_stage', '流程阶段'],
+  ['privileged_mode', '特权模式'],
   ['auto_follow_up_enabled', '自动跟进'],
   ['last_event_id', '最后事件ID'],
   ['created_at', '创建时间'],
@@ -390,30 +390,6 @@ export function registerTaskCommands(program: Command): void {
   beecodeai task update-agents --id T --executor code1 --reviewer review1
   beecodeai task update-agents --id T --resume code1 --executor code1 --reviewer code1 --remove old-a,old-b`,
   )
-
-  // task update-stage
-  task
-    .command('update-stage')
-    .description('更新阶段')
-    .requiredOption('--id <id>', '任务 ID')
-    .requiredOption('--stage <stage>', '阶段 slug（传 null 清除阶段）')
-    .option('--comment <text>', '自定义评论（覆盖阶段的 auto_comment）')
-    .action(
-      withErrorHandling(async (opts: { id: string; stage: string; comment?: string }) => {
-        const params: Record<string, unknown> = {
-          id: opts.id,
-          stage: opts.stage === 'null' ? null : opts.stage,
-          ...author(),
-        }
-        if (opts.comment) {
-          params.comment = opts.comment
-        }
-        const result = await apiCall('task/updateStage', params)
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>)
-        })
-      }),
-    )
 
   // task link
   task

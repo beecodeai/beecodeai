@@ -59,10 +59,9 @@ export function registerCommentCommands(program: Command): void {
     .requiredOption('--task-id <id>', 'Task ID')
     .option('--content <content>', '评论内容（短内容）')
     .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
-    .option('--stage <stage>', '同时切换到指定阶段')
     .option(
       '--workflow-action <action>',
-      '提交 Workflow 动作（propose/request-revision/approve-proposal/request-review/request-changes/approve-for-acceptance/reject/accept/rediscuss）',
+      '提交 Workflow 动作（含六阶段动作；特权开关仅 Boss UI 可用）',
     )
     .action(
       withErrorHandling(
@@ -70,17 +69,19 @@ export function registerCommentCommands(program: Command): void {
           taskId: string
           content?: string
           contentFile?: string
-          stage?: string
           workflowAction?: string
         }) => {
           if ((opts.content === undefined) === (opts.contentFile === undefined)) {
             throw new Error('必须且只能指定 --content 或 --content-file')
           }
-          if (opts.stage && opts.workflowAction) {
-            throw new Error('--stage 与 --workflow-action 不能同时指定')
-          }
           if (opts.workflowAction && !isWorkflowAction(opts.workflowAction)) {
             throw new Error(`未知 Workflow 动作: ${opts.workflowAction}`)
+          }
+          if (
+            opts.workflowAction === 'enter-privileged' ||
+            opts.workflowAction === 'exit-privileged'
+          ) {
+            throw new Error('特权模式只能由 Boss 在任务界面操作')
           }
           const content =
             opts.contentFile === undefined
@@ -92,9 +93,6 @@ export function registerCommentCommands(program: Command): void {
             author_id: requireAgentId(),
             author_type: 'agent' as const,
             author_task_id: requireTaskId(),
-          }
-          if (opts.stage) {
-            params.stage = opts.stage
           }
           if (opts.workflowAction) {
             params.workflow_action = opts.workflowAction

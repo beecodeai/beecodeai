@@ -63,9 +63,6 @@ vi.mock('@/services/session-store', () => ({
 vi.mock('@/services/agent-store', () => ({
   useAgentStore: () => ({ agents: [], fetchAgents: vi.fn() }),
 }))
-vi.mock('@/services/stage-store', () => ({
-  useStageStore: () => ({ stages: [], fetchStages: vi.fn() }),
-}))
 
 import { TaskDetail } from '@/pages/tasks/detail'
 
@@ -81,7 +78,8 @@ function createTask(id: string, description = ''): TaskConfig {
     pausedAgentIds: [],
     executorAgentId: null,
     reviewerAgentId: null,
-    stage: null,
+    workflowStage: 'discussing',
+    privilegedMode: false,
     lastEventId: null,
     parentId: null,
     relatedIds: [],

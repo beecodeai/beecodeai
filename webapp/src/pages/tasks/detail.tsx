@@ -25,7 +25,6 @@ import type { PullRequestLink, TaskEvent } from '@/lib/schemas/task-events'
 import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useAgentStore } from '@/services/agent-store'
 import { useSessionStore } from '@/services/session-store'
-import { useStageStore } from '@/services/stage-store'
 import { useTaskStore } from '@/services/task-store'
 import { estimateEventHeights } from '@/utils/comment-height-estimate'
 import { formatDateTime } from '@/utils/time-format'
@@ -56,7 +55,6 @@ export function TaskDetail() {
   } = useTaskStore()
   const { fetchSessions, sessions: sessionsMap } = useSessionStore()
   const { agents, fetchAgents } = useAgentStore()
-  const { stages, fetchStages } = useStageStore()
 
   const [detailSheetOpen, setDetailSheetOpen] = useState(false)
   const [pullRequestLink, setPullRequestLink] = useState<PullRequestLink | null>(null)
@@ -96,10 +94,9 @@ export function TaskDetail() {
     if (!id) return
     loadTask(id)
     fetchAgents()
-    fetchStages()
     fetchSessions(id)
     markAsRead(id)
-  }, [id, loadTask, fetchAgents, fetchStages, fetchSessions, markAsRead])
+  }, [id, loadTask, fetchAgents, fetchSessions, markAsRead])
 
   // 用户在详情页期间，新事件到达时自动标记已读
   useEffect(() => {
@@ -154,9 +151,9 @@ export function TaskDetail() {
   // 用户自己发送评论：乐观事件插入后只滚动到底一次。
   // 不依赖 followOutput，因此展开评论/新消息到达/图片加载都不会抢滚动位置。
   const handleSendAndScroll = useCallback(
-    async (content: string, stage?: string, workflowAction?: WorkflowAction) => {
+    async (content: string, workflowAction?: WorkflowAction) => {
       scrollAfterLocalSendRef.current = true
-      const sent = await handleSend(content, stage, workflowAction)
+      const sent = await handleSend(content, workflowAction)
       // 发送结束（无论成功失败）清空标记，避免未插入乐观事件时长列表不变导致后续误滚动。
       // 若乐观事件已使长度增加，下方的滚动 effect 已滚动并清过标记，这里再清一次无害。
       scrollAfterLocalSendRef.current = false
@@ -305,9 +302,8 @@ export function TaskDetail() {
           closing={closing}
           reopening={reopening}
           agents={agents}
-          stages={stages}
-          currentStage={task?.stage ?? null}
           currentWorkflowStage={task.workflowStage}
+          privilegedMode={task.privilegedMode}
           repoId={task?.repoId}
           task={task}
           onAssignTaskRole={handleAssignTaskRole}

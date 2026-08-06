@@ -91,14 +91,8 @@ vi.mock('../../src/db/sessions.js', async (importOriginal) => {
   }
 })
 
-vi.mock('../../src/db/stages.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/db/stages.js')>()
-  return { ...actual, getStage: vi.fn() }
-})
-
 import { getAgent } from '../../src/db/agents'
 import { listSessions } from '../../src/db/sessions'
-import { getStage } from '../../src/db/stages'
 import { getTask } from '../../src/db/tasks'
 import { broadcastTaskEvent } from '../../src/handlers/broadcast'
 import { handleCommentCreate, handleCommentList } from '../../src/handlers/comment'
@@ -530,33 +524,6 @@ describe('handleCommentCreate', () => {
     expect(handleTaskEventSync).toHaveBeenCalledBefore(vi.mocked(deliverMessageToExternalAgents))
   })
 
-  it('returns stage transition metadata when switching stage', async () => {
-    vi.mocked(getTask).mockReturnValue({
-      id: 'repo1_1',
-      repo_id: 'repo1',
-      stage: 'discussing',
-      agent_ids: [],
-      paused_agent_ids: [],
-    } as any)
-    vi.mocked(getStage).mockReturnValue({
-      id: 'developing',
-      boss_only: false,
-      mentioned_agent_ids: [],
-      auto_comment: null,
-    } as any)
-
-    const result = await handleCommentCreate(makeCtx(), {
-      task_id: 'repo1_1',
-      author_id: 'agent1',
-      author_type: 'agent',
-      author_task_id: 'test-task-1',
-      content: 'Stage update',
-      stage: 'developing',
-    })
-
-    expect(result).toMatchObject({ old_stage: 'discussing', new_stage: 'developing' })
-  })
-
   describe('auto-extracted mentioned_agent_ids', () => {
     it('extracts agent mentions from content', async () => {
       vi.mocked(getTask).mockReturnValue({
@@ -942,10 +909,10 @@ describe('handleCommentCreate', () => {
       vi.mocked(getTask).mockReturnValue({
         id: 'repo1_1',
         repo_id: 'repo1',
-        status: 'closed',
+        status: 'open',
         is_recurring: false,
         workflow_stage: 'developing',
-        stage: 'prmerge',
+        privileged_mode: false,
         agent_ids: ['exec', 'review'],
         paused_agent_ids: [],
         executor_agent_id: 'exec',
@@ -976,6 +943,130 @@ describe('handleCommentCreate', () => {
         old_stage: 'developing',
         new_stage: 'reviewing',
       })
+    })
+
+    it.each([
+      ['enter-privileged', false],
+      ['exit-privileged', true],
+    ] as const)('Boss can run %s without changing Workflow stage', async (action, privileged) => {
+      const task = {
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        status: 'open',
+        is_recurring: false,
+        workflow_stage: 'developing',
+        privileged_mode: privileged,
+        agent_ids: ['exec'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'exec',
+      }
+      vi.mocked(getTask).mockReturnValue(task as any)
+
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_type: 'human',
+          content: action === 'enter-privileged' ? '处理特殊 Git 状态' : '特殊操作已完成',
+          workflow_action: action,
+        }),
+      ).resolves.toMatchObject({
+        workflow_action: action,
+        old_stage: 'developing',
+        new_stage: 'developing',
+      })
+      expect(handleTaskEventSync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'workflow_action',
+          workflow_action: action,
+          old_stage: 'developing',
+          new_stage: 'developing',
+        }),
+        expect.anything(),
+      )
+    })
+
+    it('rejects an Agent attempting to forge enter-privileged', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        status: 'open',
+        is_recurring: false,
+        workflow_stage: 'developing',
+        privileged_mode: false,
+        agent_ids: ['exec'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'exec',
+      } as any)
+
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_id: 'exec',
+          author_type: 'agent',
+          author_task_id: 'repo1_1',
+          content: '尝试开启',
+          workflow_action: 'enter-privileged',
+        }),
+      ).rejects.toMatchObject({ code: 'WorkflowPermissionDenied' })
+      expect(handleTaskEventSync).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['enter-privileged', true],
+      ['exit-privileged', false],
+    ] as const)('rejects redundant %s', async (action, privileged) => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        status: 'open',
+        is_recurring: false,
+        workflow_stage: 'developing',
+        privileged_mode: privileged,
+        agent_ids: ['exec'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'exec',
+      } as any)
+
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_type: 'human',
+          content: '重复操作',
+          workflow_action: action,
+        }),
+      ).rejects.toMatchObject({ code: 'WorkflowInvalidTransition' })
+      expect(handleTaskEventSync).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['completed workflow', { status: 'open', workflow_stage: 'done' }],
+      ['closed task', { status: 'closed', workflow_stage: 'developing' }],
+    ] as const)('rejects enter-privileged for a %s', async (_name, state) => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        status: state.status,
+        is_recurring: false,
+        workflow_stage: state.workflow_stage,
+        privileged_mode: false,
+        agent_ids: ['exec'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'exec',
+      } as any)
+
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_type: 'human',
+          content: '尝试开启',
+          workflow_action: 'enter-privileged',
+        }),
+      ).rejects.toMatchObject({ code: 'WorkflowInvalidTransition' })
+      expect(handleTaskEventSync).not.toHaveBeenCalled()
     })
 
     it('rejects empty workflow comments before writing an event', async () => {
@@ -1030,19 +1121,6 @@ describe('handleCommentCreate', () => {
           workflow_action: 'request-review',
         }),
       ).rejects.toMatchObject({ code: 'WorkflowInvalidTransition' })
-      expect(handleTaskEventSync).not.toHaveBeenCalled()
-    })
-
-    it('does not allow legacy stage and workflow action in one comment', async () => {
-      await expect(
-        handleCommentCreate(makeCtx(), {
-          task_id: 'repo1_1',
-          author_type: 'human',
-          content: '批准',
-          stage: 'developing',
-          workflow_action: 'approve-proposal',
-        }),
-      ).rejects.toMatchObject({ code: 'InvalidParams' })
       expect(handleTaskEventSync).not.toHaveBeenCalled()
     })
   })

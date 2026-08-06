@@ -326,7 +326,8 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
         task: {
           id: task.id,
           title: task.title,
-          stage: null,
+          workflow_stage: 'discussing',
+          privileged_mode: false,
           is_recurring: false,
           recurrence_rule: null,
         },
@@ -401,7 +402,8 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
         task: {
           id: task.id,
           title: task.title,
-          stage: null,
+          workflow_stage: 'discussing',
+          privileged_mode: false,
           is_recurring: false,
           recurrence_rule: null,
         },
@@ -462,7 +464,8 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
         task: {
           id: task.id,
           title: task.title,
-          stage: null,
+          workflow_stage: 'discussing',
+          privileged_mode: false,
           is_recurring: false,
           recurrence_rule: null,
         },
@@ -525,7 +528,8 @@ describe('consumeEvents — synthetic-prompt watermark', () => {
         task: {
           id: task.id,
           title: task.title,
-          stage: null,
+          workflow_stage: 'discussing',
+          privileged_mode: false,
           is_recurring: false,
           recurrence_rule: null,
         },

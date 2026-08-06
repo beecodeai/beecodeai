@@ -95,7 +95,7 @@ describe('wrapper 集成', () => {
   it('拦截 git push origin main → exit 126，stderr 有原因，不 exec 真实 git', () => {
     const r = runWrapped('git', ['push', 'origin', 'main'])
     expect(r.status).toBe(126)
-    expect(r.stderr).toContain('主分支')
+    expect(r.stderr).toContain('未开启特权')
     expect(r.stdout).not.toContain('FAKE_GIT_CALLED')
   })
 

@@ -3,7 +3,7 @@ import { applyEventToTask } from '../../src/handlers/task-event-projection'
 import type { TaskEvent } from '../../src/schemas/task-events'
 
 describe('workflow action projection', () => {
-  it('updates only workflowStage and preserves legacy stage semantics', () => {
+  it('updates the Workflow stage', () => {
     const event: TaskEvent = {
       id: 42,
       task_id: 'repo_1',
@@ -22,7 +22,6 @@ describe('workflow action projection', () => {
       applyEventToTask(event, {
         id: 'repo_1',
         agentIds: '["exec"]',
-        stage: 'prmerge',
         workflowStage: null,
       }),
     ).toMatchObject({
@@ -78,7 +77,6 @@ describe('workflow action projection', () => {
       applyEventToTask(event, {
         id: 'repo_1',
         agentIds: '["exec"]',
-        stage: 'developing',
         workflowStage: 'developing',
         executorAgentId: 'exec',
         autoFollowUpEnabled: 1,
@@ -113,5 +111,55 @@ describe('workflow action projection', () => {
         isRecurring: 1,
       }),
     ).toMatchObject({ workflowStage: 'discussing' })
+  })
+
+  it('toggles privilege without changing the workflow stage', () => {
+    const event: TaskEvent = {
+      id: 46,
+      task_id: 'repo_1',
+      type: 'workflow_action',
+      workflow_action: 'enter-privileged',
+      author_id: null,
+      author_type: 'human',
+      author_task_id: null,
+      created_at: 1237,
+      old_stage: 'developing',
+      new_stage: 'developing',
+      content: '处理特殊 Git 状态',
+    }
+
+    expect(
+      applyEventToTask(event, {
+        id: 'repo_1',
+        agentIds: '["exec"]',
+        workflowStage: 'developing',
+        privilegedMode: false,
+      }),
+    ).toMatchObject({ workflowStage: 'developing', privilegedMode: true })
+  })
+
+  it('automatically clears privilege when the workflow reaches done', () => {
+    const event: TaskEvent = {
+      id: 47,
+      task_id: 'repo_1',
+      type: 'workflow_action',
+      workflow_action: 'accept',
+      author_id: null,
+      author_type: 'human',
+      author_task_id: null,
+      created_at: 1238,
+      old_stage: 'acceptance',
+      new_stage: 'done',
+      content: '验收完成',
+    }
+
+    expect(
+      applyEventToTask(event, {
+        id: 'repo_1',
+        agentIds: '["exec"]',
+        workflowStage: 'acceptance',
+        privilegedMode: true,
+      }),
+    ).toMatchObject({ workflowStage: 'done', privilegedMode: false })
   })
 })

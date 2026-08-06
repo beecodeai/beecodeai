@@ -51,7 +51,6 @@ export interface TaskActions {
     repoId: string
     title: string
     description?: string
-    stage?: string
     isRecurring?: boolean
     recurrenceRule?: string | null
     dtstart?: number | null
@@ -86,14 +85,12 @@ export interface TaskActions {
     updates: {
       title?: string
       description?: string
-      stage?: string | null
       isRecurring?: boolean
       recurrenceRule?: string | null
       dtstart?: number | null
       recurringAgentIds?: string[]
     },
   ) => Promise<void>
-  setStage: (id: string, stage: string | null) => Promise<void>
   updateAutoFollowUp: (id: string, enabled: boolean) => Promise<void>
   triggerTask: (taskId: string) => Promise<TaskConfig>
   copyTask: (id: string, targetRepoId: string) => Promise<TaskConfig>
@@ -139,8 +136,8 @@ export function fromApi(r: TaskResponse): TaskConfig {
     agentIds,
     pausedAgentIds,
     ...roles,
-    stage: r.stage ?? null,
     workflowStage: r.workflow_stage,
+    privilegedMode: r.privileged_mode ?? false,
     lastEventId: r.last_event_id ?? null,
     parentId: r.parent_id ?? null,
     relatedIds: r.related_ids ?? [],

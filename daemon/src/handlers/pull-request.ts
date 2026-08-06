@@ -120,10 +120,17 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
     const authorize =
       params.author_type === 'agent'
         ? (snapshot: { base: { label: string } }) => {
-            if (isMainBranchRefspec(snapshot.base.label) && task.stage !== 'prmerge') {
+            const currentTask = getTask(getDatabase(), params.task_id)
+            if (!isMainBranchRefspec(snapshot.base.label)) return
+            if (
+              currentTask?.status !== 'open' ||
+              currentTask.executor_agent_id !== params.author_id ||
+              !currentTask.agent_ids.includes(params.author_id) ||
+              currentTask.privileged_mode !== true
+            ) {
               throw new RpcError(
                 ErrorCode.PermissionDenied,
-                `目标分支 ${snapshot.base.label} 仅允许在 prmerge 阶段合并`,
+                `目标分支 ${snapshot.base.label} 仅允许开启特权的 executor 合并`,
               )
             }
           }

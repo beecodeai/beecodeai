@@ -71,13 +71,6 @@ import {
   handleSessionList,
 } from './handlers/session'
 import {
-  handleStageCreate,
-  handleStageDelete,
-  handleStageGet,
-  handleStageList,
-  handleStageUpdate,
-} from './handlers/stage'
-import {
   handleTaskClose,
   handleTaskCopy,
   handleTaskCreate,
@@ -90,7 +83,6 @@ import {
   handleTaskUpdate,
   handleTaskUpdateAgents,
   handleTaskUpdateAutoFollowUp,
-  handleTaskUpdateStage,
 } from './handlers/task'
 import { handleUsageGenerate } from './handlers/usage'
 import { Methods } from './protocol'
@@ -142,7 +134,6 @@ export function createRouter(): Router {
   router.register(Methods.task.close, handleTaskClose)
   router.register(Methods.task.reopen, handleTaskReopen)
   router.register(Methods.task.updateAgents, handleTaskUpdateAgents)
-  router.register(Methods.task.updateStage, handleTaskUpdateStage)
   router.register(Methods.task.link, handleTaskLink)
   router.register(Methods.task.copy, handleTaskCopy)
   router.register(Methods.task.getEvents, handleTaskGetEvents)
@@ -178,13 +169,6 @@ export function createRouter(): Router {
   router.register(Methods.collection.create, handleCollectionCreate)
   router.register(Methods.collection.update, handleCollectionUpdate)
   router.register(Methods.collection.delete, handleCollectionDelete)
-
-  // stage CRUD
-  router.register(Methods.stage.list, handleStageList)
-  router.register(Methods.stage.get, handleStageGet)
-  router.register(Methods.stage.create, handleStageCreate)
-  router.register(Methods.stage.update, handleStageUpdate)
-  router.register(Methods.stage.delete, handleStageDelete)
 
   // credential CRUD
   router.register(Methods.credential.list, handleCredentialList)

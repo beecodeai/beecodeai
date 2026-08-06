@@ -61,7 +61,9 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('discussing → proposed → developing → reviewing → acceptance → done')
       expect(result).toContain('--workflow-action request-review')
       expect(result).toContain('所有 Workflow 动作都必须填写非空 Markdown 评论')
-      expect(result).toContain('Workflow 与兼容 Stage 相互独立')
+      expect(result).toContain('Workflow 是唯一业务流程')
+      expect(result).toContain('特权是 Task 的独立状态，不改变 Workflow 阶段')
+      expect(result).toContain('协作式信任边界')
     })
   })
 
@@ -90,12 +92,12 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('由 Boss 在任务界面合并')
     })
 
-    it('Agent 统一用 beecodeai pr merge，主干需 prmerge 且只有 executor 可执行', () => {
+    it('Agent 统一用 beecodeai pr merge，主干需特权 executor', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
       expect(result).toContain('只有当前任务的 executor')
-      expect(result).toContain('目标是主干分支')
-      expect(result).toContain('`prmerge`')
+      expect(result).toContain('主干/受保护分支')
+      expect(result).toContain('开启特权后的当前在岗 executor')
       expect(result).toContain('禁止')
       expect(result).toContain('git merge')
       expect(result).toContain('git push')
@@ -104,7 +106,7 @@ describe('buildSystemPrompt', () => {
     it('非主干 BPR 允许 executor 在任意阶段通过受控命令合并', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('非主干目标分支')
-      expect(result).toContain('任意 Stage')
+      expect(result).toContain('非主干目标分支')
       expect(result).toContain('beecodeai pr merge')
     })
 
@@ -127,7 +129,7 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('PR/MR 合并成功')
       expect(result).toContain('不要重复合并')
-      expect(result).toContain('推进 stage 到 `done`')
+      expect(result).toContain('执行对应 Workflow 动作')
     })
 
     it('生产操作需 Boss 明确授权', () => {
@@ -212,7 +214,7 @@ describe('buildSystemPrompt', () => {
     it('包含任务管理命令', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('beecodeai task get')
-      expect(result).toContain('beecodeai task update-stage')
+      expect(result).not.toContain('beecodeai task update-stage')
       expect(result).toContain('beecodeai task update-agents --help')
       expect(result).not.toContain('beecodeai task update-agents --id <task-id> --add')
       expect(result).toContain('Agent 之间的 @ 不会唤醒待命成员')
@@ -292,12 +294,12 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('不动手改')
     })
 
-    it('B2: review 通过默认由 Boss 合并，prmerge 才授权 Agent', () => {
+    it('B2: review 通过默认由 Boss 合并，特权才授权 Agent 合并主干', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('review 通过')
       expect(result).toContain('默认由 Boss 在界面合并')
       expect(result).toContain('主干 PR/MR')
-      expect(result).toContain('`prmerge`')
+      expect(result).toContain('额外要求特权模式')
     })
 
     it('B2: review 意见走任务评论，禁止在平台 PR/MR 评论区发布', () => {
@@ -353,12 +355,12 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('质量把关')
     })
 
-    it('保留 Stage 顺序标题，并将 prmerge 表达为可选授权路径', () => {
+    it('只保留六阶段 Workflow 和独立特权模式', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('任务有 5 个 Stage，按顺序流转：')
-      expect(result).toContain('discussing → developing → reviewing → done')
-      expect(result).toContain('↘ prmerge → done')
-      expect(result).toContain('仅在授权 executor 合并主干 PR/MR 时切换')
+      expect(result).toContain('业务进度固定为六阶段')
+      expect(result).toContain('discussing → proposed → developing → reviewing → acceptance → done')
+      expect(result).toContain('### 特权模式')
+      expect(result).not.toContain('prmerge')
     })
   })
 

@@ -23,7 +23,6 @@ import { useDaemonStore } from '@/services/daemon-store.js'
 import { useProviderStore } from '@/services/provider-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
-import { useStageStore } from '@/services/stage-store.js'
 import { subscriptionRegistry } from '@/services/subscription-registry.js'
 import { useTaskStore } from '@/services/task-store.js'
 
@@ -110,7 +109,6 @@ export async function initAppData(): Promise<void> {
     useSessionStore.getState().fetchAllSessions(),
     useCollectionStore.getState().fetchCollections(),
     useProviderStore.getState().fetchProviders(),
-    useStageStore.getState().fetchStages(),
     useDaemonStore.getState().fetchDaemonInfo(),
   ])
 

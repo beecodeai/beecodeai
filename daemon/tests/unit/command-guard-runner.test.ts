@@ -3,8 +3,7 @@
  *
  * 被测：src/services/command-guard-runner.ts 的 runGuard(tool, argv, io)
  * io 全部注入，验证：
- * - 无条件危险（git push 主干/force）→ deny 126，不查 stage
- * - merge 类 → 仅此时查 stage：prmerge 放行，否则 fail-closed deny
+ * - 所有危险命令 → 实时读取特权上下文，只有 privileged executor 放行
  * - 放行 → resolveBin 得真实路径 exit 0；找不到 → error 127
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -13,9 +12,9 @@ import { runGuard } from '../../src/services/command-guard-runner'
 function io(overrides: Record<string, unknown> = {}) {
   return {
     resolvePushTargets: () => ['feature/x'],
-    getMergeAuthorization: vi.fn(async () => ({
-      stage: 'prmerge',
+    getPrivilegeAuthorization: vi.fn(async () => ({
       taskStatus: 'open',
+      privilegedMode: true,
       agentId: 'code1',
       activeAgentIds: ['code1', 'review1'],
       executorAgentId: 'code1',
@@ -25,20 +24,66 @@ function io(overrides: Record<string, unknown> = {}) {
   }
 }
 
-describe('runGuard — 无条件拦截（不查 stage）', () => {
-  it('git push origin main → deny 126，getStage 不被调用', async () => {
+describe('runGuard — 危险命令实时检查特权', () => {
+  it('git push origin main → privileged executor 放行', async () => {
     const deps = io()
     const r = await runGuard('git', ['push', 'origin', 'main'], deps)
-    expect(r.code).toBe(126)
-    expect(r.stderr).toBeTruthy()
-    expect(deps.getMergeAuthorization).not.toHaveBeenCalled()
+    expect(r.code).toBe(0)
+    expect(deps.getPrivilegeAuthorization).toHaveBeenCalledOnce()
   })
 
-  it('裸 git push 解析到 main → deny 126，不查 stage', async () => {
-    const deps = io({ resolvePushTargets: () => ['main'] })
+  it('未开启特权时拒绝危险命令', async () => {
+    const deps = io({
+      resolvePushTargets: () => ['main'],
+      getPrivilegeAuthorization: vi.fn(async () => ({
+        taskStatus: 'open',
+        privilegedMode: false,
+        agentId: 'code1',
+        activeAgentIds: ['code1'],
+        executorAgentId: 'code1',
+      })),
+    })
     const r = await runGuard('git', ['push'], deps)
     expect(r.code).toBe(126)
-    expect(deps.getMergeAuthorization).not.toHaveBeenCalled()
+    expect(r.stderr).toContain('未开启特权')
+  })
+
+  it('裸 push 目标解析失败时 privileged executor 仍可放行', async () => {
+    const deps = io({ resolvePushTargets: () => null })
+    const r = await runGuard('git', ['push'], deps)
+    expect(r.code).toBe(0)
+    expect(deps.getPrivilegeAuthorization).toHaveBeenCalledOnce()
+  })
+
+  it('force push 特性分支不要求特权', async () => {
+    const deps = io()
+    const r = await runGuard('git', ['push', '--force', 'origin', 'feat/x'], deps)
+    expect(r.code).toBe(0)
+    expect(deps.getPrivilegeAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('executor 换人后下一条危险命令立即按实时角色转移权限', async () => {
+    const getPrivilegeAuthorization = vi
+      .fn()
+      .mockResolvedValueOnce({
+        taskStatus: 'open',
+        privilegedMode: true,
+        agentId: 'old-executor',
+        activeAgentIds: ['old-executor', 'new-executor'],
+        executorAgentId: 'new-executor',
+      })
+      .mockResolvedValueOnce({
+        taskStatus: 'open',
+        privilegedMode: true,
+        agentId: 'new-executor',
+        activeAgentIds: ['old-executor', 'new-executor'],
+        executorAgentId: 'new-executor',
+      })
+    const deps = io({ getPrivilegeAuthorization })
+
+    expect((await runGuard('git', ['push', 'origin', 'main'], deps)).code).toBe(126)
+    expect((await runGuard('git', ['push', 'origin', 'main'], deps)).code).toBe(0)
+    expect(getPrivilegeAuthorization).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -48,93 +93,57 @@ describe('runGuard — 放行', () => {
     const r = await runGuard('git', ['push', 'origin', 'feature/x'], deps)
     expect(r.code).toBe(0)
     expect(r.stdout).toBe('/usr/bin/git')
-    expect(deps.getMergeAuthorization).not.toHaveBeenCalled()
+    expect(deps.getPrivilegeAuthorization).not.toHaveBeenCalled()
   })
 
   it('非 merge 命令 git status → allow 0，getStage 不被调用', async () => {
     const deps = io()
     const r = await runGuard('git', ['status'], deps)
     expect(r.code).toBe(0)
-    expect(deps.getMergeAuthorization).not.toHaveBeenCalled()
+    expect(deps.getPrivilegeAuthorization).not.toHaveBeenCalled()
   })
 })
 
-describe('runGuard — merge 类惰性查 stage', () => {
-  it('gh pr merge + stage=prmerge → allow 0', async () => {
+describe('runGuard — 平台 merge 使用同一特权授权', () => {
+  it('gh pr merge + privileged executor → allow 0', async () => {
     const deps = io()
     const r = await runGuard('gh', ['pr', 'merge'], deps)
     expect(r.code).toBe(0)
     expect(r.stdout).toBe('/usr/bin/gh')
-    expect(deps.getMergeAuthorization).toHaveBeenCalledOnce()
+    expect(deps.getPrivilegeAuthorization).toHaveBeenCalledOnce()
   })
 
-  it('gh pr merge + stage=reviewing → deny 126', async () => {
+  it('gh pr merge + 非 executor → deny 126', async () => {
     const deps = io({
-      getMergeAuthorization: vi.fn(async () => ({
-        stage: 'reviewing',
+      getPrivilegeAuthorization: vi.fn(async () => ({
         taskStatus: 'open',
-        agentId: 'code1',
-        activeAgentIds: ['code1'],
-        executorAgentId: 'code1',
-      })),
-    })
-    const r = await runGuard('gh', ['pr', 'merge'], deps)
-    expect(r.code).toBe(126)
-    expect(r.stderr).toContain('beecodeai pr merge --url <url>')
-  })
-
-  it('gh pr merge + stage=null（无 task/API 失败）→ fail-closed deny 126', async () => {
-    const deps = io({ getMergeAuthorization: vi.fn(async () => null) })
-    const r = await runGuard('gh', ['pr', 'merge'], deps)
-    expect(r.code).toBe(126)
-  })
-
-  it('glab mr m 缩写 + 非 prmerge → deny 126', async () => {
-    const deps = io({
-      getMergeAuthorization: vi.fn(async () => ({
-        stage: 'developing',
-        taskStatus: 'open',
-        agentId: 'code1',
-        activeAgentIds: ['code1'],
-        executorAgentId: 'code1',
-      })),
-    })
-    const r = await runGuard('glab', ['mr', 'm'], deps)
-    expect(r.code).toBe(126)
-  })
-
-  it('prmerge 中非 executor 仍拒绝直接平台 merge', async () => {
-    const deps = io({
-      getMergeAuthorization: vi.fn(async () => ({
-        stage: 'prmerge',
-        taskStatus: 'open',
+        privilegedMode: true,
         agentId: 'review1',
         activeAgentIds: ['code1', 'review1'],
         executorAgentId: 'code1',
       })),
     })
-
     const r = await runGuard('gh', ['pr', 'merge'], deps)
-
     expect(r.code).toBe(126)
-    expect(r.stderr).toContain('只有当前 Task 的 executor')
+    expect(r.stderr).toContain('不是任务执行者')
   })
 
-  it('prmerge 中暂停或移除的 executor 仍被拒绝', async () => {
-    const deps = io({
-      getMergeAuthorization: vi.fn(async () => ({
-        stage: 'prmerge',
-        taskStatus: 'open',
-        agentId: 'code1',
-        activeAgentIds: ['review1'],
-        executorAgentId: 'code1',
-      })),
-    })
-
+  it('上下文不可用时使用清楚文案 fail-closed', async () => {
+    const deps = io({ getPrivilegeAuthorization: vi.fn(async () => null) })
     const r = await runGuard('gh', ['pr', 'merge'], deps)
-
     expect(r.code).toBe(126)
-    expect(r.stderr).toContain('当前在岗 executor')
+    expect(r.stderr).toContain('无法确认当前任务权限')
+  })
+
+  it('授权查询异常时 fail-closed，不把错误冒泡给 shell', async () => {
+    const deps = io({
+      getPrivilegeAuthorization: vi.fn(async () => {
+        throw new Error('daemon unavailable')
+      }),
+    })
+    const r = await runGuard('gh', ['pr', 'merge'], deps)
+    expect(r.code).toBe(126)
+    expect(r.stderr).toContain('无法确认当前任务权限')
   })
 })
 

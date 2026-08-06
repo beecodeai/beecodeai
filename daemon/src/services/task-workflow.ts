@@ -19,6 +19,8 @@ export const WORKFLOW_ACTIONS = [
   'reject',
   'accept',
   'rediscuss',
+  'enter-privileged',
+  'exit-privileged',
 ] as const
 
 export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number]
@@ -50,7 +52,10 @@ type WorkflowRule = {
   actor: WorkflowActor
 }
 
-const WORKFLOW_RULES: Record<WorkflowAction, WorkflowRule> = {
+const WORKFLOW_RULES: Record<
+  Exclude<WorkflowAction, 'enter-privileged' | 'exit-privileged'>,
+  WorkflowRule
+> = {
   propose: { from: ['discussing'], to: 'proposed', actor: 'reviewer' },
   'request-revision': { from: ['proposed'], to: 'discussing', actor: 'human' },
   'approve-proposal': { from: ['proposed'], to: 'developing', actor: 'human' },
@@ -97,7 +102,31 @@ export function planWorkflowAction(input: {
   author: { author_type: 'human' | 'agent'; author_id: string | null }
   executor_agent_id: string | null
   reviewer_agent_id: string | null
+  privileged_mode?: boolean
+  task_status?: string
+  active_agent_ids?: string[]
 }): { old_stage: WorkflowStage; new_stage: WorkflowStage } {
+  if (input.action === 'enter-privileged' || input.action === 'exit-privileged') {
+    if (input.author.author_type !== 'human') {
+      throw new TaskWorkflowError(
+        'WorkflowPermissionDenied',
+        `无权执行 Workflow 动作: ${input.action}`,
+      )
+    }
+    const entering = input.action === 'enter-privileged'
+    if (
+      input.task_status !== 'open' ||
+      (entering && input.current_stage === 'done') ||
+      input.privileged_mode === entering
+    ) {
+      throw new TaskWorkflowError(
+        'WorkflowInvalidTransition',
+        `当前任务状态不能执行 ${input.action}`,
+      )
+    }
+    return { old_stage: input.current_stage, new_stage: input.current_stage }
+  }
+
   const rule = WORKFLOW_RULES[input.action]
   if (!rule.from.includes(input.current_stage)) {
     throw new TaskWorkflowError(
@@ -117,12 +146,20 @@ export function planWorkflowAction(input: {
     }
   }
 
+  const privilegedExecutor =
+    input.author.author_type === 'agent' &&
+    input.task_status === 'open' &&
+    input.privileged_mode === true &&
+    input.author.author_id !== null &&
+    input.author.author_id === input.executor_agent_id &&
+    (input.active_agent_ids ?? []).includes(input.author.author_id)
   const allowed =
-    rule.actor === 'human'
+    privilegedExecutor ||
+    (rule.actor === 'human'
       ? input.author.author_type === 'human'
       : input.author.author_type === 'agent' &&
         input.author.author_id ===
-          (rule.actor === 'executor' ? input.executor_agent_id : input.reviewer_agent_id)
+          (rule.actor === 'executor' ? input.executor_agent_id : input.reviewer_agent_id))
   if (!allowed) {
     throw new TaskWorkflowError(
       'WorkflowPermissionDenied',

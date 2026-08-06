@@ -12,7 +12,6 @@ import { WorkflowStageIcon } from '@/components/tasks/workflow-stage-icon.js'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { WORKFLOW_STAGE_LABELS } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils'
-import { useStageStore } from '@/services/stage-store'
 
 interface TaskDetailHeaderProps {
   task: TaskConfig
@@ -22,12 +21,6 @@ interface TaskDetailHeaderProps {
 export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
-  const stages = useStageStore((s) => s.stages)
-  const stageConfig = useMemo(
-    () => (task.stage ? stages.find((stage) => stage.id === task.stage) : null),
-    [stages, task.stage],
-  )
-  const isOrphaned = task.stage !== null && stageConfig === undefined
   const workflowLabel = useMemo(
     () => WORKFLOW_STAGE_LABELS[task.workflowStage],
     [task.workflowStage],
@@ -95,25 +88,20 @@ export function TaskDetailHeader({ task, onClick }: TaskDetailHeaderProps) {
               {task.isRecurring && <RotateCw size={14} className="text-slate-400 shrink-0" />}
             </div>
 
-            {/* 第二行：repo#num + legacy Stage + Workflow Badge */}
+            {/* 第二行：repo#num + Workflow Badge + 特权标识 */}
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
               <span className="text-[12px] text-slate-500 shrink-0">
                 {task.repoId}#{task.num}
               </span>
-              {task.stage && !isOrphaned && (
-                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
-                  {task.stage}
-                </span>
-              )}
-              {isOrphaned && (
-                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-400 line-through opacity-60">
-                  {task.stage}(已删除)
-                </span>
-              )}
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
                 <WorkflowStageIcon stage={task.workflowStage} size={11} strokeWidth={2.4} />
                 {workflowLabel}
               </span>
+              {task.privilegedMode && (
+                <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
+                  特权
+                </span>
+              )}
             </div>
           </div>
 

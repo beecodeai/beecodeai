@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { getBossWorkflowActions, WORKFLOW_STAGE_LABELS } from '@/lib/task-workflow.js'
+import {
+  getBossWorkflowActions,
+  getWorkflowActionTarget,
+  WORKFLOW_STAGE_LABELS,
+} from '@/lib/task-workflow.js'
 
 describe('task workflow UI rules', () => {
   it('uses short Chinese stage labels', () => {
@@ -18,5 +22,20 @@ describe('task workflow UI rules', () => {
     expect(getBossWorkflowActions('proposed')).toEqual(['request-revision', 'approve-proposal'])
     expect(getBossWorkflowActions('acceptance')).toEqual(['reject', 'accept', 'rediscuss'])
     expect(getBossWorkflowActions('done')).toEqual(['rediscuss'])
+  })
+
+  it('appends the privilege action without changing workflow stage', () => {
+    expect(getBossWorkflowActions('proposed', false)).toEqual([
+      'request-revision',
+      'approve-proposal',
+      'enter-privileged',
+    ])
+    expect(getBossWorkflowActions('proposed', true)).toEqual([
+      'request-revision',
+      'approve-proposal',
+      'exit-privileged',
+    ])
+    expect(getBossWorkflowActions('done', false)).toEqual(['rediscuss'])
+    expect(getWorkflowActionTarget('enter-privileged', 'reviewing')).toBe('reviewing')
   })
 })

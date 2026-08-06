@@ -379,7 +379,8 @@ describe('applyEventToTask — PBT', () => {
           status: 'open',
           agentIds: [...initialActive],
           pausedAgentIds: [...initialPaused],
-          stage: null,
+          workflowStage: 'discussing',
+          privilegedMode: false,
           lastEventId: null,
           parentId: null,
           relatedIds: [],
@@ -424,21 +425,14 @@ describe('applyEventToTask — PBT', () => {
     )
   })
 
-  // 属性 9: daemon ↔ webapp 交叉验证 — stage_changed（含 add_agents）
-  it('daemon 和 webapp 的 stage_changed 投影结果一致', () => {
+  // 属性 9: daemon ↔ webapp 交叉验证 — 历史 stage_changed 仅保留 add_agents 容错
+  it('daemon 和 webapp 对历史 stage_changed 的成员投影结果一致', () => {
     fc.assert(
       fc.property(
         agentIdsArb,
         agentIdsArb,
         agentIdsArb,
-        fc.oneof(
-          fc.constant('discussing'),
-          fc.constant('developing'),
-          fc.constant('reviewing'),
-          fc.constant('prmerge'),
-          fc.constant('done'),
-        ),
-        (initialActive, initialPaused, addAgents, newStage) => {
+        (initialActive, initialPaused, addAgents) => {
           // 前置条件
           if (new Set(initialActive).size !== initialActive.length) return true
           if (new Set(initialPaused).size !== initialPaused.length) return true
@@ -456,7 +450,7 @@ describe('applyEventToTask — PBT', () => {
             eventId: 1,
             ts: 1000,
             oldStage: 'discussing',
-            newStage,
+            newStage: 'historical-stage',
             addAgents: addAgents.length > 0 ? addAgents : undefined,
           })
           const daemonResult = applyAndMerge(daemonEvent, daemonState)
@@ -470,7 +464,8 @@ describe('applyEventToTask — PBT', () => {
             status: 'open',
             agentIds: [...initialActive],
             pausedAgentIds: [...initialPaused],
-            stage: 'discussing',
+            workflowStage: 'discussing',
+            privilegedMode: false,
             lastEventId: null,
             parentId: null,
             relatedIds: [],
@@ -493,7 +488,7 @@ describe('applyEventToTask — PBT', () => {
             author_task_id: null,
             created_at: 1000,
             old_stage: 'discussing',
-            new_stage: newStage,
+            new_stage: 'historical-stage',
             add_agents: addAgents.length > 0 ? addAgents : undefined,
           }
           const webappResult = webappApplyEvent(webappEvent, webappTask)
@@ -513,9 +508,6 @@ describe('applyEventToTask — PBT', () => {
           for (const id of daemonPaused) {
             if (!webappPaused.has(id)) return false
           }
-
-          // 比较 stage
-          if (webappResult.stage !== newStage) return false
 
           return true
         },
@@ -554,7 +546,8 @@ describe('applyEventToTask — PBT', () => {
             status: 'open',
             agentIds: [],
             pausedAgentIds: [],
-            stage: null,
+            workflowStage: 'discussing',
+            privilegedMode: false,
             lastEventId: null,
             parentId: null,
             relatedIds: [],
@@ -599,7 +592,7 @@ describe('applyEventToTask — PBT', () => {
               const daemonEvent = makeStageChangedEvent({
                 eventId: i + 1,
                 ts: 1000 + i * 100,
-                oldStage: webappTask.stage,
+                oldStage: null,
                 newStage: 'developing',
                 addAgents: e.addAgents.length > 0 ? e.addAgents : undefined,
               })
@@ -613,7 +606,7 @@ describe('applyEventToTask — PBT', () => {
                 author_type: 'system' as const,
                 author_task_id: null,
                 created_at: 1000 + i * 100,
-                old_stage: webappTask.stage,
+                old_stage: null,
                 new_stage: 'developing',
                 add_agents: e.addAgents.length > 0 ? e.addAgents : undefined,
               }
@@ -837,7 +830,8 @@ describe('applyEventToTask — PBT', () => {
           status: 'open',
           agentIds: [...initialActive],
           pausedAgentIds: [...initialPaused],
-          stage: null,
+          workflowStage: 'discussing',
+          privilegedMode: false,
           lastEventId: null,
           parentId: null,
           relatedIds: [],
@@ -946,7 +940,8 @@ describe('applyEventToTask — PBT', () => {
           status: 'closed',
           agentIds: [...initialActive],
           pausedAgentIds: [...initialPaused],
-          stage: null,
+          workflowStage: 'discussing',
+          privilegedMode: false,
           lastEventId: null,
           parentId: null,
           relatedIds: [],

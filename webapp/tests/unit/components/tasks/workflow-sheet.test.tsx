@@ -8,6 +8,7 @@ describe('WorkflowSheet', () => {
       <WorkflowSheet
         open
         currentStage="proposed"
+        privilegedMode={false}
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={vi.fn()}
@@ -19,6 +20,7 @@ describe('WorkflowSheet', () => {
     }
     expect(screen.getByRole('button', { name: '退回讨论' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开启特权' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '验收完成' })).not.toBeInTheDocument()
     expect(screen.queryByText('等待你审批方案')).not.toBeInTheDocument()
   })
@@ -28,6 +30,7 @@ describe('WorkflowSheet', () => {
       <WorkflowSheet
         open
         currentStage="discussing"
+        privilegedMode={false}
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={vi.fn()}
@@ -46,6 +49,7 @@ describe('WorkflowSheet', () => {
       <WorkflowSheet
         open
         currentStage="acceptance"
+        privilegedMode={false}
         selectedAction={null}
         onClose={onClose}
         onSelect={onSelect}
@@ -64,6 +68,7 @@ describe('WorkflowSheet', () => {
       <WorkflowSheet
         open
         currentStage="acceptance"
+        privilegedMode={false}
         selectedAction="reject"
         onClose={vi.fn()}
         onSelect={onSelect}
@@ -72,5 +77,23 @@ describe('WorkflowSheet', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '清除已选操作' }))
     expect(onSelect).toHaveBeenCalledWith(null)
+  })
+
+  it('已开启时只提供关闭特权，且复用相同 action 选择交互', () => {
+    const onSelect = vi.fn()
+    render(
+      <WorkflowSheet
+        open
+        currentStage="developing"
+        privilegedMode
+        selectedAction={null}
+        onClose={vi.fn()}
+        onSelect={onSelect}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: '开启特权' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '关闭特权' }))
+    expect(onSelect).toHaveBeenCalledWith('exit-privileged')
   })
 })

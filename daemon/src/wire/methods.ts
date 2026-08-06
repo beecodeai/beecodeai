@@ -44,7 +44,6 @@ export const Methods = {
     close: 'task/close',
     reopen: 'task/reopen',
     updateAgents: 'task/updateAgents',
-    updateStage: 'task/updateStage',
     link: 'task/link',
     copy: 'task/copy',
     getEvents: 'task/getEvents',
@@ -85,13 +84,6 @@ export const Methods = {
     ready: 'runtimeWorker/ready',
     messageCommitted: 'runtimeWorker/messageCommitted',
   },
-  stage: {
-    list: 'stage/list',
-    get: 'stage/get',
-    create: 'stage/create',
-    update: 'stage/update',
-    delete: 'stage/delete',
-  },
   credential: {
     list: 'credential/list',
     get: 'credential/get',
@@ -115,7 +107,6 @@ export type MethodPath =
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
   | (typeof Methods.usage)[keyof typeof Methods.usage]
   | (typeof Methods.runtimeWorker)[keyof typeof Methods.runtimeWorker]
-  | (typeof Methods.stage)[keyof typeof Methods.stage]
   | (typeof Methods.credential)[keyof typeof Methods.credential]
 
 /** 合法模块名 */

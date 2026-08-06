@@ -3,7 +3,7 @@
  *
  * 负责：
  * - FirstPromptContext 类型定义
- * - Stage 解析（resolveStageHint / formatStageLabel）
+ * - Workflow 阶段解析
  * - buildFirstPrompt：拼接任务 context header + formatBatch
  *
  * 从 event-formatter.ts 中拆出，减少单文件行数。
@@ -27,8 +27,8 @@ export interface FirstPromptContext {
     Partial<
       Pick<
         TaskRow,
-        | 'stage'
         | 'workflow_stage'
+        | 'privileged_mode'
         | 'is_recurring'
         | 'recurrence_rule'
         | 'description'
@@ -44,14 +44,6 @@ export interface FirstPromptContext {
   taskReferencedRepoIds?: string[]
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
-}
-
-const LEGACY_STAGE_LABELS: Record<string, string> = {
-  discussing: '讨论',
-  developing: '实施',
-  reviewing: '代码审查',
-  prmerge: '等待合并',
-  done: '完成',
 }
 
 const WORKFLOW_STAGE_LABELS: Record<string, string> = {
@@ -73,15 +65,14 @@ interface StageHint {
   /** 重复/定时任务显示；普通任务为 null（不输出任务类型行） */
   taskType: string | null
   workflowStageText: string
-  legacyStageText: string
-  /** discussing/developing 的阶段规则引用行；reviewing/prmerge/done 为 null */
+  /** discussing/developing 的阶段规则引用行；其余阶段为 null */
   stageRuleText: string | null
 }
 
 /**
  * 解析任务阶段提示。
  *
- * 有效 stage = task.stage（显式最权威）?? 按任务类型默认（重复/定时 → developing，普通 → discussing）。
+ * Workflow 空值按任务类型解析默认值（重复/定时 → developing，普通 → discussing）。
  * 始终返回有效结果：缺字段（Partial）也退化为"普通任务 + discussing"，避免调用方忘传字段时
  * 静默回到"无阶段信息"状态。
  */
@@ -108,7 +99,6 @@ function resolveStageHint(task: FirstPromptContext['task']): StageHint {
   return {
     taskType,
     workflowStageText: formatStageLabel(workflowStage, WORKFLOW_STAGE_LABELS),
-    legacyStageText: task.stage ? formatStageLabel(task.stage, LEGACY_STAGE_LABELS) : '(无)',
     stageRuleText,
   }
 }
@@ -140,7 +130,7 @@ export function buildFirstPrompt(
     lines.push(`- **任务类型**: ${stageHint.taskType}`)
   }
   lines.push(`- **流程阶段**: ${stageHint.workflowStageText}`)
-  lines.push(`- **兼容阶段**: ${stageHint.legacyStageText}`)
+  lines.push(`- **特权模式**: ${task.privileged_mode ? '已开启' : '未开启'}`)
   if (stageHint.stageRuleText) {
     lines.push(`- **阶段规则**: ${stageHint.stageRuleText}`)
   }
@@ -153,6 +143,9 @@ export function buildFirstPrompt(
       task.reviewer_agent_id === selfAgentId ? '审查者' : null,
     ].filter((role): role is string => role !== null)
     lines.push(`- **你当前担任**：${roles.length > 0 ? roles.join('、') : '无职责'}。`)
+    if (task.privileged_mode && task.executor_agent_id === selfAgentId) {
+      lines.push('- **当前权限**：你因担任 executor 获得特权权限；职责换人后权限立即转移。')
+    }
   }
   const header = lines.join('\n')
 

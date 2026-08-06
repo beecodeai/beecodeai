@@ -354,28 +354,6 @@ describe('comment CLI author 注入', () => {
     exit.mockRestore()
   })
 
-  it('comment create 拒绝同时指定 --stage 和 --workflow-action', async () => {
-    const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
-      throw new Error('exit')
-    }) as never)
-
-    await expect(
-      runCommentCommand([
-        'create',
-        '--task-id',
-        'i1',
-        '--stage',
-        'reviewing',
-        '--workflow-action',
-        'request-review',
-        '--content',
-        '成果',
-      ]),
-    ).rejects.toThrow('exit')
-    expect(apiCall).not.toHaveBeenCalled()
-    exit.mockRestore()
-  })
-
   it('comment create 拒绝同时指定内联内容和文件', async () => {
     mkdirSync(resolve('./tmp'), { recursive: true })
     const path = resolve('./tmp/comment-content.md')

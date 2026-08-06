@@ -9,7 +9,7 @@ function state(overrides: Partial<TaskProjectionState> = {}): TaskProjectionStat
   return {
     id: 'repo_1',
     status: 'open',
-    stage: 'developing',
+    workflowStage: 'developing',
     agentIds: JSON.stringify(['executor', 'reviewer']),
     pausedAgentIds: '[]',
     executorAgentId: 'executor',
@@ -41,10 +41,15 @@ describe('auto follow-up task projection', () => {
     })
   })
 
-  it('re-arms on an Agent-authored stage comment', () => {
+  it('re-arms on an Agent-authored historical stage comment', () => {
     expect(
       applyEventToTask(
-        event({ type: 'stage_changed', old_stage: 'developing', new_stage: 'reviewing' }),
+        event({
+          type: 'stage_changed',
+          old_stage: 'developing',
+          new_stage: 'reviewing',
+          content: '历史阶段评论',
+        }),
         state(),
       ),
     ).toMatchObject({ autoFollowUpLastActivityAt: 200 })
@@ -65,7 +70,12 @@ describe('auto follow-up task projection', () => {
     })
     expect(
       applyEventToTask(
-        event({ type: 'stage_changed', old_stage: 'reviewing', new_stage: 'done' }),
+        event({
+          type: 'workflow_action',
+          workflow_action: 'accept',
+          old_stage: 'acceptance',
+          new_stage: 'done',
+        }),
         state(),
       ),
     ).toMatchObject({ autoFollowUpLastActivityAt: null })
@@ -74,8 +84,13 @@ describe('auto follow-up task projection', () => {
   it('re-arms after leaving done when the executor is active', () => {
     expect(
       applyEventToTask(
-        event({ type: 'stage_changed', old_stage: 'done', new_stage: 'developing' }),
-        state({ stage: 'done', autoFollowUpLastActivityAt: null }),
+        event({
+          type: 'workflow_action',
+          workflow_action: 'rediscuss',
+          old_stage: 'done',
+          new_stage: 'discussing',
+        }),
+        state({ workflowStage: 'done', autoFollowUpLastActivityAt: null }),
       ),
     ).toMatchObject({ autoFollowUpLastActivityAt: 200 })
   })

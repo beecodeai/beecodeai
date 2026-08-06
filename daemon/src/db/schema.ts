@@ -90,6 +90,8 @@ export const tasks = sqliteTable(
     stage: text('stage'),
     /** 固定六阶段 Workflow 投影；null 由任务类型解析默认阶段。 */
     workflowStage: text('workflow_stage'),
+    /** Boss 显式开启的 break-glass 特权；权限随当前 executor 角色转移。 */
+    privilegedMode: integer('privileged_mode', { mode: 'boolean' }).notNull().default(false),
     /** JSON 数组字符串，暂停的 agent ID 列表。与 agent_ids 互斥，不在 agent_ids 中 */
     pausedAgentIds: text('paused_agent_ids').notNull().default('[]'),
     /** 当前执行职责持有人；null 仅表示 Task 没有成员 */

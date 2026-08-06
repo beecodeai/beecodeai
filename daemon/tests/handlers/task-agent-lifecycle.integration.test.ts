@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { runGuard } from '../../src/services/command-guard-runner'
 import { SessionMessageWriter } from '../../src/session/message-store/sqlite-store'
 
 const workerMocks = vi.hoisted(() => ({
@@ -301,6 +302,27 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       author_id: 'boss',
       author_type: 'human',
     })
+    await comments.handleCommentCreate(ctx, {
+      task_id: task.id,
+      author_type: 'human',
+      content: '允许执行者调整角色',
+      workflow_action: 'enter-privileged',
+    })
+    const guardResult = await runGuard('git', ['push', 'origin', 'main'], {
+      resolvePushTargets: () => ['main'],
+      getPrivilegeAuthorization: async () => {
+        const current = taskDb.getTask(db, task.id)!
+        return {
+          taskStatus: current.status,
+          privilegedMode: current.privileged_mode,
+          agentId: 'alpha',
+          activeAgentIds: current.agent_ids,
+          executorAgentId: current.executor_agent_id,
+        }
+      },
+      resolveBin: () => '/usr/bin/git',
+    })
+    expect(guardResult).toMatchObject({ code: 0, stdout: '/usr/bin/git' })
 
     const result = await lifecycle.handleTaskUpdateAgents(ctx, {
       id: task.id,
@@ -917,6 +939,12 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       author_id: 'boss',
       author_type: 'human',
     })
+    await comments.handleCommentCreate(ctx, {
+      task_id: task.id,
+      author_type: 'human',
+      content: '允许执行者完成原子交接',
+      workflow_action: 'enter-privileged',
+    })
     const pausedGammaSession = sessionDb.listSessions(db, {
       taskId: task.id,
       agentId: 'gamma',
@@ -1198,6 +1226,13 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       created_at: Date.now(),
       content: 'history',
     })
+    await comments.handleCommentCreate(ctx, {
+      task_id: task.id,
+      author_type: 'human',
+      content: '处理特殊 Git 状态',
+      workflow_action: 'enter-privileged',
+    })
+    expect(taskDb.getTask(db, task.id)?.privileged_mode).toBe(true)
     await events.handleTaskEvent({
       id: 0,
       task_id: task.id,
@@ -1206,6 +1241,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       author_type: 'human',
       created_at: Date.now(),
     })
+    expect(taskDb.getTask(db, task.id)?.privileged_mode).toBe(false)
     const historyCount = events.listTaskEvents(task.id).length
     await taskLifecycle.handleTaskReopen(ctx, {
       id: task.id,
@@ -1218,6 +1254,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
       paused_agent_ids: ['alpha', 'beta'],
       executor_agent_id: 'alpha',
       reviewer_agent_id: 'beta',
+      privileged_mode: false,
     })
     expect(events.listTaskEvents(task.id)).toHaveLength(historyCount + 2)
     expect(registry.close).toHaveBeenCalledTimes(2)
