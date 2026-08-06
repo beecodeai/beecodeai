@@ -116,6 +116,20 @@ describe('RuntimeWorkerSupervisor', () => {
     await expect(supervisor.bootstrap(4312, 43123)).resolves.toEqual(startConfig)
   })
 
+  it('rejects startupResult before bootstrap', async () => {
+    const { supervisor } = makeSupervisor()
+    void supervisor.start().catch(() => undefined)
+    await supervisor.attach(4312)
+
+    expect(() =>
+      supervisor.reportStartupResult({
+        status: 'started',
+        sessionId: 's1',
+        runtimeSessionId: 'pi-native-1',
+      }),
+    ).toThrow(/not bootstrapped/)
+  })
+
   it('fails closed and reaps the gate when attach fails', async () => {
     let reaped = false
     const child = new FakeChild()
@@ -345,6 +359,21 @@ describe('RuntimeWorkerSupervisor', () => {
       bootstrapTimeoutMs: 30,
     })
     await expect(supervisor.start()).rejects.toThrow('worker bootstrap timed out for session s1')
+    await supervisor.shutdown(async () => undefined).catch(() => undefined)
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(scope.kill).toHaveBeenCalledOnce()
+    expect(scope.close).toHaveBeenCalledOnce()
+  })
+
+  it('times out when a bootstrapped Worker never reports startupResult', async () => {
+    const { child, scope, supervisor } = makeSupervisor(new FakeChild(), makeScope(), {
+      startupTimeoutMs: 30,
+    })
+    const startup = supervisor.start()
+    await supervisor.attach(4312)
+    await supervisor.bootstrap(4312, 43123)
+
+    await expect(startup).rejects.toThrow('worker startup timed out for session s1')
     await supervisor.shutdown(async () => undefined).catch(() => undefined)
     expect(child.kill).toHaveBeenCalledWith('SIGTERM')
     expect(scope.kill).toHaveBeenCalledOnce()

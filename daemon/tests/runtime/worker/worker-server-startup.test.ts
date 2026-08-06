@@ -136,6 +136,35 @@ describe('managed Runtime Worker startup handshake', () => {
     await worker.closed
   })
 
+  it('reports failed when Runtime startup throws an ordinary error', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'worker-server-runtime-failure-'))
+    dirs.push(dir)
+    const startConfig = config(dir)
+    const callbacks: Array<{ path: string; body: unknown }> = []
+    const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname
+      callbacks.push({ path, body: init?.body ? JSON.parse(String(init.body)) : null })
+      if (path.endsWith('/bootstrap')) {
+        return new Response(JSON.stringify(startConfig), { status: 200 })
+      }
+      return new Response('null', { status: 200 })
+    }) as unknown as typeof fetch
+    const loadSession = vi.fn().mockRejectedValue(new Error('boom'))
+    const worker = createWorkerServer({
+      sessionId: 's1',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl,
+      loadSession,
+    })
+
+    await expect(worker.start()).rejects.toThrow('boom')
+    expect(callbacks.at(-1)).toEqual({
+      path: '/api/runtimeWorker/startupResult',
+      body: { status: 'failed', sessionId: 's1', message: 'boom' },
+    })
+    await worker.closed
+  })
+
   it('closes the initialized Runtime when reporting startup success fails', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'worker-server-report-failure-'))
     dirs.push(dir)

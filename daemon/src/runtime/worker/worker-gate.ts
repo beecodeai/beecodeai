@@ -1,3 +1,5 @@
+import { accessSync, constants } from 'node:fs'
+
 export interface WorkerGateArguments {
   sessionId: string
   daemonBaseUrl: string
@@ -54,5 +56,3 @@ function requiredOption(argv: string[], name: string): string {
   if (!value) throw new Error(`missing ${name}`)
   return value
 }
-
-import { accessSync, constants } from 'node:fs'
