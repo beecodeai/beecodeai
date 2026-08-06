@@ -62,8 +62,8 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('--workflow-action request-review')
       expect(result).toContain('所有 Workflow 动作都必须填写非空 Markdown 评论')
       expect(result).toContain('Workflow 是唯一业务流程')
-      expect(result).toContain('特权是 Task 的独立状态，不改变 Workflow 阶段')
-      expect(result).toContain('协作式信任边界')
+      expect(result).toContain('特权由 Boss 在 UI 开关')
+      expect(result).toContain('Task 内与 Boss 同等的权限')
     })
   })
 
@@ -92,21 +92,23 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('由 Boss 在任务界面合并')
     })
 
-    it('Agent 统一用 beecodeai pr merge，主干需特权 executor', () => {
+    it('Agent 仅通过受控命令合并非主干 PR，主干默认由 Boss 在界面合并', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('beecodeai pr merge --url <PR/MR URL>')
       expect(result).toContain('只有当前任务的 executor')
-      expect(result).toContain('主干/受保护分支')
-      expect(result).toContain('开启特权后的当前在岗 executor')
+      expect(result).toContain('合并非主干 PR/MR')
+      expect(result).toContain('主干 PR/MR 默认由 Boss 在任务界面合并')
       expect(result).toContain('禁止')
       expect(result).toContain('git merge')
       expect(result).toContain('git push')
+      expect(result).not.toContain('主干目标额外要求特权模式')
+      expect(result).not.toContain('开启特权后的当前在岗 executor')
     })
 
-    it('非主干 BPR 允许 executor 在任意阶段通过受控命令合并', () => {
+    it('非主干 BPR 允许 executor 通过受控命令合并', () => {
       const result = buildSystemPrompt(baseContext)
-      expect(result).toContain('非主干目标分支')
-      expect(result).toContain('非主干目标分支')
+      expect(result).toContain('合并非主干 PR/MR')
+      expect(result).toContain('例如子任务 BPR')
       expect(result).toContain('beecodeai pr merge')
     })
 
@@ -294,12 +296,12 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('不动手改')
     })
 
-    it('B2: review 通过默认由 Boss 合并，特权才授权 Agent 合并主干', () => {
+    it('B2: review 通过后主干默认由 Boss 在界面合并', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('review 通过')
       expect(result).toContain('默认由 Boss 在界面合并')
       expect(result).toContain('主干 PR/MR')
-      expect(result).toContain('额外要求特权模式')
+      expect(result).not.toContain('主干 PR/MR 额外要求特权模式')
     })
 
     it('B2: review 意见走任务评论，禁止在平台 PR/MR 评论区发布', () => {

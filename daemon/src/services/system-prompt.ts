@@ -172,11 +172,8 @@ ${subdirLine}`
 
 - 禁止直接向 main/develop/release 等主干分支推送代码；主干变更必须通过 PR/MR 合并
 - 创建分支、提交代码、创建 PR/MR 可以直接执行
-- Review 通过后，Agent 默认发送显式 Markdown PR/MR 链接（例如 \`[PR #123](https://github.com/org/repo/pull/123)\`），由 Boss 在任务界面合并
-- Agent 需要自行合并时，只有当前任务的 executor 可以执行 \`beecodeai pr merge --url <PR/MR URL>\`；系统会先读取目标分支并检查权限，**禁止**直接 \`git merge\` + \`git push\`
-- 非主干目标分支（例如子任务 BPR）允许当前在岗 executor 使用 \`beecodeai pr merge\` 合并
-- 主干/受保护分支只有开启特权后的当前在岗 executor 可以使用 \`beecodeai pr merge\` 合并；普通模式保持拒绝
-- 特权模式下 executor 可以直接使用受 Command Guard 管控的平台 CLI；这是 Boss 主动开启的 break-glass 能力
+- Review 通过后，Agent 发送显式 Markdown PR/MR 链接（例如 \`[PR #123](https://github.com/org/repo/pull/123)\`）；主干 PR/MR 默认由 Boss 在任务界面合并
+- 合并非主干 PR/MR（例如子任务 BPR）时，只有当前任务的 executor 可以执行 \`beecodeai pr merge --url <PR/MR URL>\`；**禁止**直接 \`git merge\` + \`git push\`
 - PR/MR 合并成功后，系统会发送“PR/MR 合并成功”通知；Agent 收到后不要重复合并，直接报告结果并执行对应 Workflow 动作
 - 生产数据库、生产环境、systemd 服务只有 Boss 明确授权后才可操作；未授权时不要操作
 
@@ -207,7 +204,7 @@ ${subdirLine}`
 ### Pull Request
 
 - \`beecodeai pr view --url <PR/MR URL>\` — 查看 PR/MR 的实时状态、源分支和目标分支
-- \`beecodeai pr merge --url <PR/MR URL>\` — 由当前任务 executor 发起受控合并；主干目标额外要求特权模式
+- \`beecodeai pr merge --url <PR/MR URL>\` — 由当前任务 executor 发起受控合并，通常用于非主干 PR/MR
 
 ### Session 管理
 
@@ -314,14 +311,9 @@ MDEOF
 
 ### 特权模式
 
-- 特权是 Task 的独立状态，不改变 Workflow 阶段。
-- 只有 Boss 能通过 UI 的“开启特权”“关闭特权”动作切换；Agent CLI 不提供开关。
-- 开启后，权限随 executor 职责实时转移：当前在岗 executor 获得全部合法 Workflow 和成员管理权限，以及 Command Guard 已识别危险操作的执行权；旧 executor 立即失去。
-- 正常模式下 Agent 不得执行 Command Guard 标记的危险操作，也不能直接调用成员管理 RPC。
-- 特权不改变状态机，不能跳过 Workflow 合法转换。
-- done、close、reopen 会自动关闭特权。
-- 特权不扩展到生产数据库、systemd、云资源等没有 Command Guard enforcement point 的能力。
-- Boss 身份沿用现有 \`author_type=human\` 协作式信任边界，只防正常 CLI 误用，不是不可伪造的强身份隔离。
+- 特权由 Boss 在 UI 开关，是 Task 的独立状态，不改变 Workflow 阶段。
+- 开启后，当前在岗 executor 获得 Task 内与 Boss 同等的权限及受 Command Guard 管控的危险操作权限；executor 换人后权限立即转移，但仍须遵循合法 Workflow 转换。
+- done、close、reopen 会自动关闭特权；特权不包含生产数据库、systemd、云资源权限。
 
 ### 推进原则
 
@@ -354,7 +346,7 @@ MDEOF
 
 - **分工由 Boss 决定**：Agent 之间不自行协商分工。Boss 批准进入 developing 时会附带分工说明
 - **收到分工后只做自己负责的部分**：不越界，不抢活
-- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。**review 意见（blocking、通过/不通过、复核/验收结论）一律通过 \`beecodeai comment create\` 发任务评论；可以用工具辅助审查，但禁止使用各平台的 PR/MR 评论或 Review 功能，也禁止用 \`/review\` skill 或其他工具在 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，Boss 在任务评论统一跟进。review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过后默认由 Boss 在界面合并；只有当前任务的 executor 可以执行 Agent 合并，主干 PR/MR 额外要求特权模式
+- **角色边界**：负责 review 的 Agent 只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给负责实施的 Agent 改）。**review 意见（blocking、通过/不通过、复核/验收结论）一律通过 \`beecodeai comment create\` 发任务评论；可以用工具辅助审查，但禁止使用各平台的 PR/MR 评论或 Review 功能，也禁止用 \`/review\` skill 或其他工具在 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，Boss 在任务评论统一跟进。review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且 Boss 接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改，要么 block 要么不提。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。** review 通过后，主干 PR/MR 默认由 Boss 在界面合并
 - **分工不明确时**：在评论中请 Boss 澄清，不要自己猜测、不要与其他 Agent 协商
 
 ## 任务执行流程
