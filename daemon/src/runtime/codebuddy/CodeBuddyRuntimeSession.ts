@@ -45,7 +45,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   get runtimeSessionId(): string {
     return this.codebuddySessionId
   }
-  /** CodeBuddy 服务端 session ID，由 Worker /start 同步交给 Daemon 持久化。 */
+  /** CodeBuddy 服务端 session ID，由 Worker startupResult 同步交给 Daemon 持久化。 */
   codebuddySessionId: string
   private readonly baseOptions: Options
 
@@ -77,7 +77,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
 
     await query.connect()
 
-    // `/start` 已完成 resume preflight；每轮沿同一真实 ID resume。
+    // Worker startup 已完成 resume preflight；每轮沿同一真实 ID resume。
     const activeId = this.currentMode === 'new' ? this.sessionId : this.resumeId
     this.resumeId = activeId
     this.codebuddySessionId = activeId

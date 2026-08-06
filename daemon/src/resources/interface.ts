@@ -1,14 +1,14 @@
 /**
  * ResourceGuard — cgroup 资源管控框架层类型定义
  *
- * Runtime 通过 RuntimeResourceScope 接口将进程挂入 session cgroup，
- * 不感知 cgroup 路径、文件系统操作细节。
+ * daemon 通过 RuntimeResourceScope 将 Worker gate 挂入 session cgroup，
+ * Worker 不感知 cgroup 路径、文件系统操作细节。
  */
 
 /**
  * 会话级资源管控 scope。
  *
- * Runtime 在 spawn 根进程后调用 attachPid() 将进程树挂入 cgroup。
+ * Worker gate 在 exec 正式 Worker 前请求 daemon 调用 attachPid()。
  * daemon 框架层负责 scope 的创建（ResourceGuard）和销毁（ScopedRuntimeSession）。
  */
 export interface RuntimeResourceScope {

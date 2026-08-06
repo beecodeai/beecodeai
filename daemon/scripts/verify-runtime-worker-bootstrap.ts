@@ -6,18 +6,30 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 
-let resolveReady!: (port: number) => void
-const ready = new Promise<number>((resolve) => {
-  resolveReady = resolve
+let resolveBootstrap!: (port: number) => void
+const bootstrap = new Promise<number>((resolve) => {
+  resolveBootstrap = resolve
+})
+const holdBootstrapResponse = new Promise<never>(() => {
+  // Deliberately withhold config to verify no Runtime workload starts early.
 })
 const callbackServer = createServer(async (request, response) => {
   const chunks: Buffer[] = []
   for await (const chunk of request) chunks.push(Buffer.from(chunk))
   const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
     sessionId: string
+    pid: number
     port: number
   }
-  if (request.url === '/api/runtimeWorker/ready') resolveReady(body.port)
+  if (request.url === '/api/runtimeWorker/attach') {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end('null')
+    return
+  }
+  if (request.url === '/api/runtimeWorker/bootstrap') {
+    resolveBootstrap(body.port)
+    await holdBootstrapResponse
+  }
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end('null')
 })
@@ -41,7 +53,7 @@ const worker = spawn(
 
 try {
   const port = await Promise.race([
-    ready,
+    bootstrap,
     new Promise<never>((_resolve, reject) =>
       setTimeout(() => reject(new Error('worker ready timeout')), 5_000),
     ),
@@ -51,10 +63,10 @@ try {
     .trim()
     .split(/\s+/)
     .filter(Boolean)
-  assert.deepEqual(children, [], 'bootstrap spawned a Pi/CLI child before /start')
+  assert.deepEqual(children, [], 'bootstrap spawned a Pi/CLI child before startup')
 
   const response = await fetch(`http://127.0.0.1:${port}/input`, { method: 'POST' })
-  assert.equal(response.status, 409, 'bootstrap accepted input before /start')
+  assert.equal(response.status, 409, 'bootstrap accepted input before startup')
 
   worker.kill('SIGKILL')
   await once(worker, 'exit')

@@ -6,7 +6,7 @@ import { ClaudeRuntimeSession } from './ClaudeRuntimeSession'
 import { buildAgentSdkOptions } from './options'
 import { stripClaudeProviderEnv } from './shared'
 
-/** Loaded only after the managed Worker has joined its session cgroup and accepted `/start`. */
+/** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createClaudeWorkerSession(
   config: WorkerStartConfig,
 ): Promise<ClaudeRuntimeSession> {

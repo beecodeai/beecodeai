@@ -23,5 +23,5 @@ const worker = createWorkerServer({
   },
 })
 
-await worker.listen()
+await worker.start()
 await worker.closed

@@ -30,8 +30,15 @@ vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
     constructor(options: unknown) {
       mocks.supervisorOptions = options
     }
-    async startWhenReady(onStart: (port: number) => Promise<unknown>): Promise<unknown> {
-      return onStart(4321)
+    async start(): Promise<unknown> {
+      return {
+        port: 4321,
+        result: {
+          status: 'started',
+          sessionId: 'daemon-session',
+          runtimeSessionId: 'codebuddy-native',
+        },
+      }
     }
     async activate(): Promise<void> {}
     async shutdown<T>(close: () => Promise<T>): Promise<T> {
@@ -67,7 +74,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
-    mocks.request.mockResolvedValue({ status: 'started', runtimeSessionId: 'codebuddy-native' })
+    mocks.request.mockResolvedValue(null)
   })
 
   it('keeps host provider values out of the CodeBuddy Worker while preserving the private start payload', async () => {
@@ -110,7 +117,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         runtimeType: 'codebuddy',
       })
 
-      const startConfig = mocks.request.mock.calls[0][1] as {
+      const startConfig = (mocks.supervisorOptions as { startConfig: unknown }).startConfig as {
         runtimeEnv: Record<string, string>
         providerEnv: Record<string, string>
       }
@@ -129,6 +136,19 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
 
       const supervisorOptions = mocks.supervisorOptions as { spawn(): unknown }
       supervisorOptions.spawn()
+      const [executable, argv] = mocks.spawn.mock.calls[0] as [string, string[]]
+      const separator = argv.indexOf('--')
+      expect(executable).toBe(process.execPath)
+      expect(argv[process.execArgv.length]).toMatch(/worker-gate-entry\.ts$/)
+      expect(argv.slice(separator + 1)).toEqual([
+        process.execPath,
+        ...process.execArgv,
+        expect.stringMatching(/worker-entry\.ts$/),
+        '--session-id',
+        'daemon-session',
+        '--daemon-url',
+        'http://127.0.0.1:3000',
+      ])
       const workerEnv = mocks.spawn.mock.calls[0][2].env as Record<string, string>
       expect(workerEnv).toMatchObject({
         BEECODEAI_AGENT_ID: 'agent-a',

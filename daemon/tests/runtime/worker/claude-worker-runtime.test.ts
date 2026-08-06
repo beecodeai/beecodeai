@@ -31,8 +31,15 @@ vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
     constructor(options: unknown) {
       mocks.supervisorOptions = options
     }
-    async startWhenReady(onStart: (port: number) => Promise<unknown>): Promise<unknown> {
-      return onStart(4321)
+    async start(): Promise<unknown> {
+      return {
+        port: 4321,
+        result: {
+          status: 'started',
+          sessionId: 'daemon-session',
+          runtimeSessionId: 'claude-native',
+        },
+      }
     }
     async activate(): Promise<void> {}
     async shutdown<T>(close: () => Promise<T>): Promise<T> {
@@ -54,7 +61,7 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
     vi.clearAllMocks()
     mocks.supervisorOptions = undefined
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
-    mocks.request.mockResolvedValue({ status: 'started', runtimeSessionId: 'claude-native' })
+    mocks.request.mockResolvedValue(null)
   })
 
   it('fails closed for an unknown runtime before creating a supervisor', async () => {
@@ -128,7 +135,9 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
       runtimeType,
     })
 
-    expect(mocks.request.mock.calls[0][1]).toEqual(expect.objectContaining({ runtimeType }))
+    expect((mocks.supervisorOptions as { startConfig: unknown }).startConfig).toEqual(
+      expect.objectContaining({ runtimeType }),
+    )
   })
 
   it('routes Claude through a session-private Worker start payload and environment', async () => {
@@ -169,7 +178,7 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
         runtimeType: 'claude',
       })
 
-      const startConfig = mocks.request.mock.calls[0][1] as {
+      const startConfig = (mocks.supervisorOptions as { startConfig: unknown }).startConfig as {
         runtimeType: string
         runtimeSessionId: string
         runtimeEnv: Record<string, string>

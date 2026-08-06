@@ -16,6 +16,7 @@
     "test:watch": "vitest --project=unit",
     "verify:message-store-multiprocess": "tsx scripts/verify-message-store-multiprocess.ts",
     "verify:pi-worker-bootstrap": "tsx scripts/verify-runtime-worker-bootstrap.ts",
+    "verify:worker-gate-concurrency": "tsx scripts/verify-worker-gate-concurrency.ts",
     "verify:pi-worker-runtime": "tsx scripts/verify-runtime-worker.ts",
     "verify:kimicode-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=kimicode tsx scripts/verify-runtime-worker.ts",
     "verify:opencode-worker-runtime": "RUNTIME_WORKER_VERIFY_RUNTIME=opencode tsx scripts/verify-runtime-worker.ts",

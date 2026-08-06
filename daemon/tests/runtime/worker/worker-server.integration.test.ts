@@ -64,33 +64,29 @@ describe('managed Runtime Worker HTTP server', () => {
       yield* [] as RuntimeOutput[]
       throw new Error('runtime event stream failed')
     }
+    const startConfig = {
+      runtimeType: 'mimocode' as const,
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      workdir: dir,
+      messageStorePath: join(dir, 'messages.sqlite'),
+      runtimeEnv: {},
+      providerEnv: { OPENCODE_PROVIDER_ID: 'test-provider' },
+    }
+    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname.endsWith('/bootstrap')
+        ? new Response(JSON.stringify(startConfig), { status: 200 })
+        : new Response('null', { status: 200 }),
+    ) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
-      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      fetchImpl,
       loadSession: vi.fn().mockResolvedValue(session),
       onClosed,
     })
-    const port = await worker.listen()
-
-    const response = await fetch(`http://127.0.0.1:${port}/start`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        runtimeType: 'mimocode',
-        sessionId: 's1',
-        taskId: 't1',
-        agentId: 'a1',
-        workdir: dir,
-        messageStorePath: join(dir, 'messages.sqlite'),
-        sessionDir: join(dir, 'pi'),
-        provider: 'openai',
-        modelId: 'model',
-        runtimeEnv: {},
-        providerEnv: { OPENCODE_PROVIDER_ID: 'test-provider' },
-      }),
-    })
-    expect(response.status).toBe(200)
+    await worker.start()
 
     await worker.closed
     expect(session.close).toHaveBeenCalledOnce()
@@ -98,10 +94,23 @@ describe('managed Runtime Worker HTTP server', () => {
     expect(onClosed).toHaveBeenCalledWith('mimocode')
   })
 
-  it('loads Pi only on start and serves the full control lifecycle on a random loopback port', async () => {
+  it('loads Pi from bootstrap and serves the full control lifecycle on a random loopback port', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pi-worker-server-'))
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
+    const startConfig = {
+      runtimeType: 'pi' as const,
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      workdir: dir,
+      messageStorePath: storePath,
+      sessionDir: join(dir, 'pi'),
+      provider: 'openai',
+      modelId: 'model',
+      runtimeEnv: { OPENAI_API_KEY: 'test', OPENAI_MODEL: 'model' },
+      systemPrompt: 'system',
+    }
     const callbacks: Array<{ path: string; body: unknown }> = []
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
@@ -109,7 +118,12 @@ describe('managed Runtime Worker HTTP server', () => {
         path: url.pathname,
         body: init?.body ? JSON.parse(String(init.body)) : null,
       })
-      return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } })
+      return url.pathname.endsWith('/bootstrap')
+        ? new Response(JSON.stringify(startConfig), { status: 200 })
+        : new Response('null', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
     }) as unknown as typeof fetch
     const loadSession = vi.fn().mockResolvedValue(makeSession())
     const worker = createWorkerServer({
@@ -119,37 +133,15 @@ describe('managed Runtime Worker HTTP server', () => {
       loadSession,
     })
 
-    const port = await worker.listen()
+    const port = await worker.start()
     expect(port).toBeGreaterThan(0)
-    expect(loadSession).not.toHaveBeenCalled()
+    expect(loadSession).toHaveBeenCalledWith(startConfig)
     expect(callbacks[0]).toEqual({
-      path: '/api/runtimeWorker/ready',
-      body: { sessionId: 's1', port },
+      path: '/api/runtimeWorker/bootstrap',
+      body: { sessionId: 's1', pid: process.pid, port },
     })
 
     const baseUrl = `http://127.0.0.1:${port}`
-    const startResponse = await fetch(`${baseUrl}/start`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        runtimeType: 'pi',
-        sessionId: 's1',
-        taskId: 't1',
-        agentId: 'a1',
-        workdir: dir,
-        messageStorePath: storePath,
-        sessionDir: join(dir, 'pi'),
-        provider: 'openai',
-        modelId: 'model',
-        runtimeEnv: { OPENAI_API_KEY: 'test', OPENAI_MODEL: 'model' },
-        systemPrompt: 'system',
-      }),
-    })
-    await expect(startResponse.json()).resolves.toEqual({
-      status: 'started',
-      runtimeSessionId: 'pi-native-1',
-    })
-    expect(loadSession).toHaveBeenCalledOnce()
 
     const inputResponse = await fetch(`${baseUrl}/input`, {
       method: 'POST',
@@ -225,38 +217,28 @@ describe('managed Runtime Worker HTTP server', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pi-worker-resume-invalid-'))
     dirs.push(dir)
     const error = new RuntimeWorkerResumeInvalidError('not_found', 'session was not found')
+    const startConfig = {
+      runtimeType: 'pi' as const,
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      workdir: dir,
+      messageStorePath: join(dir, 'messages.sqlite'),
+      runtimeEnv: {},
+      runtimeSessionId: 'missing',
+    }
+    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname.endsWith('/bootstrap')
+        ? new Response(JSON.stringify(startConfig), { status: 200 })
+        : new Response('null', { status: 200 }),
+    ) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
-      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      fetchImpl,
       loadSession: vi.fn().mockRejectedValue(error),
     })
-    const port = await worker.listen()
-
-    const response = await fetch(`http://127.0.0.1:${port}/start`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        runtimeType: 'pi',
-        sessionId: 's1',
-        taskId: 't1',
-        agentId: 'a1',
-        workdir: dir,
-        messageStorePath: join(dir, 'messages.sqlite'),
-        sessionDir: join(dir, 'pi'),
-        provider: 'openai',
-        modelId: 'model',
-        runtimeEnv: {},
-        runtimeSessionId: 'missing',
-      }),
-    })
-
-    expect(response.status).toBe(200)
-    await expect(response.json()).resolves.toEqual({
-      status: 'resume-invalid',
-      reason: 'not_found',
-      message: 'session was not found',
-    })
+    await expect(worker.start()).rejects.toThrow('session was not found')
     await new Promise<void>((resolve) => worker.closed.then(resolve))
   })
 
@@ -264,29 +246,28 @@ describe('managed Runtime Worker HTTP server', () => {
     const dir = mkdtempSync(join(tmpdir(), 'kimi-worker-server-'))
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
+    const startConfig = {
+      runtimeType: 'kimicode' as const,
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      workdir: dir,
+      messageStorePath: storePath,
+      runtimeEnv: {},
+      providerEnv: { KIMI_API_KEY: 'test' },
+    }
+    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname.endsWith('/bootstrap')
+        ? new Response(JSON.stringify(startConfig), { status: 200 })
+        : new Response('null', { status: 200 }),
+    ) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
-      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      fetchImpl,
       loadSession: vi.fn().mockResolvedValue(makeSession()),
     })
-    const port = await worker.listen()
-
-    const start = await fetch(`http://127.0.0.1:${port}/start`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        runtimeType: 'kimicode',
-        sessionId: 's1',
-        taskId: 't1',
-        agentId: 'a1',
-        workdir: dir,
-        messageStorePath: storePath,
-        runtimeEnv: {},
-        providerEnv: { KIMI_API_KEY: 'test' },
-      }),
-    })
-    expect(start.status).toBe(200)
+    const port = await worker.start()
     const input = await fetch(`http://127.0.0.1:${port}/input`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -305,29 +286,28 @@ describe('managed Runtime Worker HTTP server', () => {
     const dir = mkdtempSync(join(tmpdir(), 'opencode-worker-server-'))
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
+    const startConfig = {
+      runtimeType: 'opencode' as const,
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      workdir: dir,
+      messageStorePath: storePath,
+      runtimeEnv: {},
+      providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
+    }
+    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname.endsWith('/bootstrap')
+        ? new Response(JSON.stringify(startConfig), { status: 200 })
+        : new Response('null', { status: 200 }),
+    ) as unknown as typeof fetch
     const worker = createWorkerServer({
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
-      fetchImpl: vi.fn().mockResolvedValue(new Response('null', { status: 200 })),
+      fetchImpl,
       loadSession: vi.fn().mockResolvedValue(makeSession()),
     })
-    const port = await worker.listen()
-
-    const start = await fetch(`http://127.0.0.1:${port}/start`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        runtimeType: 'opencode',
-        sessionId: 's1',
-        taskId: 't1',
-        agentId: 'a1',
-        workdir: dir,
-        messageStorePath: storePath,
-        runtimeEnv: {},
-        providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
-      }),
-    })
-    expect(start.status).toBe(200)
+    const port = await worker.start()
 
     const input = await fetch(`http://127.0.0.1:${port}/input`, {
       method: 'POST',
@@ -349,8 +329,20 @@ describe('managed Runtime Worker HTTP server', () => {
     const storePath = join(dir, 'messages.sqlite')
     const onSessionClosed = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionClosed })
+    const startConfig = {
+      runtimeType: 'pi' as const,
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      workdir: dir,
+      messageStorePath: storePath,
+      runtimeEnv: {},
+    }
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
+      if (url.pathname.endsWith('/bootstrap')) {
+        return new Response(JSON.stringify(startConfig), { status: 200 })
+      }
       if (url.pathname.endsWith('/messageCommitted')) {
         const body = JSON.parse(String(init?.body)) as {
           sessionId: string
@@ -366,21 +358,9 @@ describe('managed Runtime Worker HTTP server', () => {
       fetchImpl,
       loadSession: vi.fn().mockResolvedValue(makeSession()),
     })
-    const port = await worker.listen()
+    const port = await worker.start()
     const client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
-    const start = (await client.request('/start', {
-      runtimeType: 'pi',
-      sessionId: 's1',
-      taskId: 't1',
-      agentId: 'a1',
-      workdir: dir,
-      messageStorePath: storePath,
-      sessionDir: join(dir, 'pi'),
-      provider: 'openai',
-      modelId: 'model',
-      runtimeEnv: {},
-    })) as { status: 'started'; runtimeSessionId: string }
-    const handle = new WorkerRuntimeSessionHandle(start.runtimeSessionId, async (path, body) => {
+    const handle = new WorkerRuntimeSessionHandle('pi-native-1', async (path, body) => {
       if (path !== '/close') return client.request(path, body)
       const result = (await client.request('/close', body)) as { committedThrough: number }
       expect(registry.get('s1')).toBeDefined()
@@ -416,8 +396,21 @@ describe('managed Runtime Worker HTTP server', () => {
     const onSessionDead = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
     let deliverCommitNotification = true
+    const startConfig = {
+      runtimeType: 'mimocode' as const,
+      sessionId: 's1',
+      taskId: 't1',
+      agentId: 'a1',
+      workdir: dir,
+      messageStorePath: storePath,
+      runtimeEnv: {},
+      providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
+    }
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
+      if (url.pathname.endsWith('/bootstrap')) {
+        return new Response(JSON.stringify(startConfig), { status: 200 })
+      }
       if (url.pathname.endsWith('/messageCommitted')) {
         const body = JSON.parse(String(init?.body)) as {
           sessionId: string
@@ -448,19 +441,9 @@ describe('managed Runtime Worker HTTP server', () => {
       loadSession: vi.fn().mockResolvedValue(runtime),
       onClosed,
     })
-    const port = await worker.listen()
+    const port = await worker.start()
     const client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
-    const start = (await client.request('/start', {
-      runtimeType: 'mimocode',
-      sessionId: 's1',
-      taskId: 't1',
-      agentId: 'a1',
-      workdir: dir,
-      messageStorePath: storePath,
-      runtimeEnv: {},
-      providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
-    })) as { status: 'started'; runtimeSessionId: string }
-    const handle = new WorkerRuntimeSessionHandle(start.runtimeSessionId, (path, body) =>
+    const handle = new WorkerRuntimeSessionHandle(runtime.runtimeSessionId, (path, body) =>
       client.request(path, body),
     )
     registry.registerPlaceholder('s1')

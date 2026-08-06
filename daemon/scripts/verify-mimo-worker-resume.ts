@@ -48,11 +48,22 @@ const callbackServer = createServer(async (request, response) => {
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
       sessionId: string
+      pid?: number
       port?: number
       committedThrough?: number
     }
-    if (request.url === '/api/runtimeWorker/ready') {
-      runtimeWorkerRegistry.reportReady(body.sessionId, body.port!)
+    if (request.url === '/api/runtimeWorker/attach') {
+      await runtimeWorkerRegistry.attach(body.sessionId, body.pid!)
+    } else if (request.url === '/api/runtimeWorker/bootstrap') {
+      const config = await runtimeWorkerRegistry.bootstrap(body.sessionId, body.pid!, body.port!)
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(config))
+      return
+    } else if (request.url === '/api/runtimeWorker/startupResult') {
+      runtimeWorkerRegistry.reportStartupResult(
+        body.sessionId,
+        body as Parameters<typeof runtimeWorkerRegistry.reportStartupResult>[1],
+      )
     } else if (request.url === '/api/runtimeWorker/messageCommitted') {
       runtimeWorkerRegistry.reportCommitted(body.sessionId, body.committedThrough!)
     } else {
@@ -68,9 +79,7 @@ const callbackServer = createServer(async (request, response) => {
   }
 })
 await new Promise<void>((resolve) => callbackServer.listen(0, '127.0.0.1', resolve))
-setRuntimeWorkerDaemonBaseUrl(
-  `http://127.0.0.1:${(callbackServer.address() as AddressInfo).port}`,
-)
+setRuntimeWorkerDaemonBaseUrl(`http://127.0.0.1:${(callbackServer.address() as AddressInfo).port}`)
 
 const guard = new ResourceGuard(cgroupRoot)
 const registry = new SessionRegistry({ idleTimeoutMs: 0 })
@@ -127,7 +136,10 @@ async function openWorker(runtimeSessionId?: string): Promise<{
   const commands = pids.map((pid) =>
     readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim(),
   )
-  assert(commands.some((command) => command.includes('worker-entry')), 'Worker root missing')
+  assert(
+    commands.some((command) => command.includes('worker-entry')),
+    'Worker root missing',
+  )
   assert(
     commands.some((command) => command.includes('mimo') && command.includes('serve')),
     'mimo serve missing from Worker cgroup',
@@ -143,7 +155,9 @@ async function closeWorker(sessionId: string): Promise<void> {
   }
 }
 
-async function withLocalServer<T>(run: (client: ReturnType<typeof createOpencodeClient>) => Promise<T>) {
+async function withLocalServer<T>(
+  run: (client: ReturnType<typeof createOpencodeClient>) => Promise<T>,
+) {
   const server = await createPerSessionServer('mimo', [provider], { cwd: workdir })
   const client = createOpencodeClient({ baseUrl: server.url, directory: workdir })
   try {
@@ -185,7 +199,10 @@ try {
   } catch (error) {
     missingError = error
   }
-  assert(missingError && typeof missingError === 'object', 'missing MiMo resume unexpectedly started')
+  assert(
+    missingError && typeof missingError === 'object',
+    'missing MiMo resume unexpectedly started',
+  )
   assert(
     'reason' in missingError && missingError.reason === 'not_found',
     `real-not-found-classification failed: ${String(missingError)}`,
@@ -199,7 +216,11 @@ try {
       path: { id: workerCreated.runtimeSessionId },
       throwOnError: true,
     })
-    assert.equal(resumed.data?.id, workerCreated.runtimeSessionId, 'worker-to-local resume mismatch')
+    assert.equal(
+      resumed.data?.id,
+      workerCreated.runtimeSessionId,
+      'worker-to-local resume mismatch',
+    )
   })
 
   const localCreated = await withLocalServer(async (client) => {

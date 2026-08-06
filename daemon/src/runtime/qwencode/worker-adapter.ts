@@ -20,7 +20,7 @@ function assertCompleteProtocolConfig(env: Record<string, string>): void {
   }
 }
 
-/** Loaded only after the managed Worker has joined its session cgroup and accepts /start. */
+/** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createQwenWorkerSession(
   config: WorkerStartConfig,
 ): Promise<QwenCodeRuntimeSession> {

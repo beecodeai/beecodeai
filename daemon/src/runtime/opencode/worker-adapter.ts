@@ -10,7 +10,7 @@ import { buildBeecodeaiContextEnv } from '../../services/session-path'
 import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
 
-/** Loaded only after the managed Worker accepts /start. */
+/** Loaded only after the managed Worker receives its bootstrap config. */
 export async function createOpenCodeWorkerSession(
   config: WorkerStartConfig,
 ): Promise<OpenCodeRuntimeSession> {

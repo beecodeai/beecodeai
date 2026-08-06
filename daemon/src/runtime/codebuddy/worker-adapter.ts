@@ -27,7 +27,7 @@ const CODEBUDDY_DISABLED_TOOLS = [
   'Workflow',
 ]
 
-/** Loaded only after the managed Worker has joined its session cgroup and accepted `/start`. */
+/** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createCodeBuddyWorkerSession(
   config: WorkerStartConfig,
 ): Promise<CodeBuddyRuntimeSession> {
@@ -85,7 +85,7 @@ export async function createCodeBuddyWorkerSession(
   })
 }
 
-/** Validates a persisted session before `/start` reports an ID to the Daemon. */
+/** Validates a persisted session before startupResult reports an ID to the Daemon. */
 async function verifyResumableSession(
   runtimeSessionId: string,
   baseOptions: Options,

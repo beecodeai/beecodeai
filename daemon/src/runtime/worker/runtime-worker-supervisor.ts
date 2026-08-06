@@ -1,5 +1,6 @@
 import type { RuntimeResourceScope, ScopeCleanupOutcome } from '../../resources/interface'
 import { drainAndCloseScope } from '../../resources/scope-cleanup'
+import type { WorkerStartConfig, WorkerStartupResult } from './worker-protocol'
 
 export interface WorkerChild {
   pid?: number
@@ -10,30 +11,30 @@ export interface WorkerChild {
 
 export interface RuntimeWorkerSupervisorOptions {
   scope: Pick<RuntimeResourceScope, 'sessionId' | 'attachPid' | 'waitUntilEmpty' | 'kill' | 'close'>
+  startConfig: WorkerStartConfig
   spawn(): WorkerChild
   onUnexpectedExit?(error: Error): void | Promise<void>
   onMessageCommitted?(committedThrough: number): void
   onScopeCleanup?(sessionId: string): void
-  readyTimeoutMs?: number
+  bootstrapTimeoutMs?: number
+  startupTimeoutMs?: number
   reapTimeoutMs?: number
   closeGraceMs?: number
   signalGraceMs?: number
 }
 
 /**
- * Owns the bootstrap process boundary for one managed runtime Worker.
+ * Owns the process boundary and startup handshake for one managed runtime Worker.
  *
  * A worker may not execute Runtime code until this class has attached its root PID to
  * the session scope. Any failure before that boundary is fail-closed.
  */
 export class RuntimeWorkerSupervisor {
   private child: WorkerChild | undefined
-  private readyPort: number | undefined
-  private readonly readyPromise: Promise<number>
-  private resolveReady!: (port: number) => void
-  private rejectReady!: (error: Error) => void
+  private controlPort: number | undefined
   private exitPromise: Promise<void> | undefined
-  private readonly readyTimeoutMs: number
+  private readonly bootstrapTimeoutMs: number
+  private readonly startupTimeoutMs: number
   private readonly reapTimeoutMs: number
   private readonly closeGraceMs: number
   private readonly signalGraceMs: number
@@ -48,20 +49,32 @@ export class RuntimeWorkerSupervisor {
   private exitError: Error | undefined
   private unexpectedExitPromise: Promise<void> | undefined
   private pendingCommittedThrough = 0
+  private attachPromise: Promise<void> | undefined
+  private attached = false
+  private bootstrapped = false
+  private readonly bootstrapPromise: Promise<void>
+  private resolveBootstrap!: () => void
+  private rejectBootstrap!: (error: Error) => void
+  private readonly startupResultPromise: Promise<WorkerStartupResult>
+  private resolveStartupResult!: (result: WorkerStartupResult) => void
+  private rejectStartupResult!: (error: Error) => void
 
   constructor(private readonly options: RuntimeWorkerSupervisorOptions) {
-    this.readyTimeoutMs = options.readyTimeoutMs ?? 10_000
+    this.bootstrapTimeoutMs = options.bootstrapTimeoutMs ?? 10_000
+    this.startupTimeoutMs = options.startupTimeoutMs ?? 10_000
     this.reapTimeoutMs = options.reapTimeoutMs ?? 2_000
     this.closeGraceMs = options.closeGraceMs ?? 2_000
     this.signalGraceMs = options.signalGraceMs ?? 1_000
-    this.readyPromise = new Promise<number>((resolve, reject) => {
-      this.resolveReady = resolve
-      this.rejectReady = reject
+    this.bootstrapPromise = new Promise<void>((resolve, reject) => {
+      this.resolveBootstrap = resolve
+      this.rejectBootstrap = reject
     })
-    // The worker can exit while spawnBootstrap() is still handling attach cleanup,
-    // before startWhenReady() begins awaiting this promise. Mark the rejection as
-    // observed without changing the promise consumed by startWhenReady().
-    void this.readyPromise.catch(() => undefined)
+    this.startupResultPromise = new Promise<WorkerStartupResult>((resolve, reject) => {
+      this.resolveStartupResult = resolve
+      this.rejectStartupResult = reject
+    })
+    void this.bootstrapPromise.catch(() => undefined)
+    void this.startupResultPromise.catch(() => undefined)
   }
 
   get controlSignal(): AbortSignal {
@@ -70,22 +83,6 @@ export class RuntimeWorkerSupervisor {
 
   getCleanupOutcome(): ScopeCleanupOutcome | undefined {
     return this.cleanupOutcome
-  }
-
-  reportReady(port: number): void {
-    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-      throw new Error(`invalid worker port for session ${this.options.scope.sessionId}: ${port}`)
-    }
-    if (this.readyPort !== undefined) {
-      if (this.readyPort !== port) {
-        throw new Error(
-          `conflicting ready port for session ${this.options.scope.sessionId}: ${this.readyPort} != ${port}`,
-        )
-      }
-      return
-    }
-    this.readyPort = port
-    this.resolveReady(port)
   }
 
   /** Queue startup commits until the daemon has installed its readonly projector. */
@@ -100,24 +97,74 @@ export class RuntimeWorkerSupervisor {
     this.options.onMessageCommitted?.(committedThrough)
   }
 
-  async startWhenReady<T>(
-    onStart: (port: number) => Promise<T>,
-    allowExitedResult: (result: T) => boolean = () => false,
-  ): Promise<T> {
-    await this.spawnBootstrap()
-    const port = await this.withTimeout(
-      this.readyPromise,
-      this.readyTimeoutMs,
-      `worker ready timed out for session ${this.options.scope.sessionId}`,
+  async start(): Promise<{ port: number; result: WorkerStartupResult }> {
+    await this.spawnGate()
+    await this.withTimeout(
+      this.bootstrapPromise,
+      this.bootstrapTimeoutMs,
+      `worker bootstrap timed out for session ${this.options.scope.sessionId}`,
     )
-    const result = await onStart(port)
-    if (this.exited && !allowExitedResult(result)) {
+    const result = await this.withTimeout(
+      this.startupResultPromise,
+      this.startupTimeoutMs,
+      `worker startup timed out for session ${this.options.scope.sessionId}`,
+    )
+    if (this.exited && result.status === 'started') {
       throw new Error(
         `runtime Worker exited while starting session ${this.options.scope.sessionId}`,
       )
     }
-    if (!this.exited) this.started = true
-    return result
+    if (!this.exited && result.status === 'started') this.started = true
+    return { port: this.controlPort!, result }
+  }
+
+  async attach(pid: number): Promise<void> {
+    this.assertChildPid(pid)
+    if (!this.attachPromise) {
+      this.attachPromise = this.options.scope
+        .attachPid(pid)
+        .then(() => {
+          this.attached = true
+        })
+        .catch((cause) => {
+          const message = cause instanceof Error ? cause.message : String(cause)
+          return this.fail(new Error(`attach worker pid=${pid} failed: ${message}`, { cause }))
+        })
+    }
+    return this.attachPromise
+  }
+
+  async bootstrap(pid: number, port: number): Promise<WorkerStartConfig> {
+    this.assertChildPid(pid)
+    if (!this.attached) {
+      throw new Error(`runtime Worker is not attached for session ${this.options.scope.sessionId}`)
+    }
+    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+      throw new Error(`invalid worker port for session ${this.options.scope.sessionId}: ${port}`)
+    }
+    if (this.controlPort !== undefined && this.controlPort !== port) {
+      throw new Error(
+        `conflicting worker port for session ${this.options.scope.sessionId}: ${this.controlPort} != ${port}`,
+      )
+    }
+    this.controlPort = port
+    this.bootstrapped = true
+    this.resolveBootstrap()
+    return this.options.startConfig
+  }
+
+  reportStartupResult(result: WorkerStartupResult): void {
+    if (!this.bootstrapped) {
+      throw new Error(
+        `runtime Worker is not bootstrapped for session ${this.options.scope.sessionId}`,
+      )
+    }
+    if (result.sessionId !== this.options.scope.sessionId) {
+      throw new Error(
+        `runtime Worker startup session mismatch: ${result.sessionId} != ${this.options.scope.sessionId}`,
+      )
+    }
+    this.resolveStartupResult(result)
   }
 
   /** Enable running-phase exit handling after the daemon has installed its reader/projector. */
@@ -139,7 +186,7 @@ export class RuntimeWorkerSupervisor {
     }
   }
 
-  async spawnBootstrap(): Promise<WorkerChild> {
+  private async spawnGate(): Promise<WorkerChild> {
     let child: WorkerChild
     try {
       child = this.options.spawn()
@@ -153,7 +200,8 @@ export class RuntimeWorkerSupervisor {
         this.exited = true
         this.exitError = exitError
         this.controlAbort.abort(exitError)
-        this.rejectReady(exitError)
+        this.rejectBootstrap(exitError)
+        this.rejectStartupResult(exitError)
         resolve()
         if (this.active && !this.shutdownStarted) void this.handleUnexpectedExit(exitError)
       }
@@ -183,13 +231,15 @@ export class RuntimeWorkerSupervisor {
       )
     }
 
-    try {
-      await this.options.scope.attachPid(child.pid)
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause)
-      return this.fail(new Error(`attach worker pid=${child.pid} failed: ${message}`, { cause }))
-    }
     return child
+  }
+
+  private assertChildPid(pid: number): void {
+    if (this.child?.pid !== pid) {
+      throw new Error(
+        `runtime Worker PID mismatch for session ${this.options.scope.sessionId}: expected=${this.child?.pid ?? 'none'} actual=${pid}`,
+      )
+    }
   }
 
   async shutdown<T>(closeRequest: () => Promise<T>): Promise<T> {

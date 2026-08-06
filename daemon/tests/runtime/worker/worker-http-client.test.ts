@@ -24,31 +24,30 @@ describe('WorkerHttpClient', () => {
     await expect(client.request('/interrupt')).rejects.toThrow(/HTTP 503/)
   })
 
-  it('strictly validates start and close lifecycle responses', async () => {
+  it('strictly validates close lifecycle responses', async () => {
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ status: 'started', runtimeSessionId: 'pi-native-1' })),
-      )
       .mockResolvedValueOnce(new Response(JSON.stringify({ committedThrough: 17 })))
     const client = new WorkerHttpClient('http://127.0.0.1:12345', { fetchImpl })
 
-    await expect(client.request('/start', {})).resolves.toEqual({
-      status: 'started',
-      runtimeSessionId: 'pi-native-1',
-    })
     await expect(client.request('/close')).resolves.toEqual({ committedThrough: 17 })
   })
 
-  it('rejects malformed start and close lifecycle responses', async () => {
+  it('rejects malformed close lifecycle responses', async () => {
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ runtimeSessionId: '' })))
       .mockResolvedValueOnce(new Response(JSON.stringify({ committedThrough: -1 })))
     const client = new WorkerHttpClient('http://127.0.0.1:12345', { fetchImpl })
 
-    await expect(client.request('/start', {})).rejects.toThrow(/invalid worker response/)
     await expect(client.request('/close')).rejects.toThrow(/invalid worker response/)
+  })
+
+  it('rejects the removed start control path before issuing a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = new WorkerHttpClient('http://127.0.0.1:12345', { fetchImpl })
+
+    await expect(client.request('/start' as never, {})).rejects.toThrow(/unsupported worker path/)
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   it('rejects unknown control paths before issuing a request', async () => {
