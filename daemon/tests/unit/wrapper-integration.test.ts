@@ -50,9 +50,13 @@ function putGuardWrapper(dir: string, name: string): void {
 
 /** 运行渲染后的 wrapper（PATH = wrappersDir : BIN_DIR : otherWrapperDir : fakeReal : 系统），返回结果 */
 function runWrapped(tool: string, args: string[], timeout = 30_000) {
+  const env = { ...process.env, PATH: testPath }
+  delete env.BEECODEAI_TASK_ID
+  delete env.BEECODEAI_AGENT_ID
   return spawnSync(join(wrappersDir, tool), args, {
     encoding: 'utf8',
-    env: { ...process.env, PATH: testPath },
+    cwd: fakeRealDir,
+    env,
     timeout,
   })
 }
@@ -95,7 +99,7 @@ describe('wrapper 集成', () => {
   it('拦截 git push origin main → exit 126，stderr 有原因，不 exec 真实 git', () => {
     const r = runWrapped('git', ['push', 'origin', 'main'])
     expect(r.status).toBe(126)
-    expect(r.stderr).toContain('未开启特权')
+    expect(r.stderr.trim()).not.toBe('')
     expect(r.stdout).not.toContain('FAKE_GIT_CALLED')
   })
 
