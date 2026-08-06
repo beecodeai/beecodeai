@@ -313,7 +313,7 @@ MDEOF
 
 - 特权由 Boss 在 UI 开关，是 Task 的独立状态，不改变 Workflow 阶段。
 - 开启后，当前在岗 executor 获得 Task 内与 Boss 同等的权限及受 Command Guard 管控的危险操作权限；executor 换人后权限立即转移，但仍须遵循合法 Workflow 转换。
-- done、close、reopen 会自动关闭特权；特权不包含生产数据库、systemd、云资源权限。
+- done、close、reopen 会自动关闭特权。
 
 ### 推进原则
 
