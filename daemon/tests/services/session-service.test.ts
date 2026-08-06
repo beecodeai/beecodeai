@@ -345,7 +345,7 @@ describe('prepareWorkdir', () => {
 describe('openSessionRuntime provider resolution', () => {
   // 验证 openSessionRuntime 从 agent.provider_id 解析 provider env/model 的逻辑：
   //  - provider_id 为空时抛错
-  //  - provider 在 ccc.json 不存在时抛错
+  //  - provider 在 SQLite 中不存在时抛错
 
   beforeEach(() => {
     vi.resetModules()
@@ -421,7 +421,7 @@ describe('openSessionRuntime provider resolution', () => {
     )
   })
 
-  it('throws when provider_id not found in ccc.json', async () => {
+  it('throws when provider_id is not found in SQLite', async () => {
     vi.doMock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
     vi.doMock('../../src/db/sessions.js', () => ({
       getSession: vi.fn(() => ({
@@ -442,7 +442,7 @@ describe('openSessionRuntime provider resolution', () => {
       getAgent: vi.fn(() => ({
         id: 'agent-bad-provider',
         display_name: 'Test',
-        provider_id: 'nonexistent-provider', // ← ccc.json 里没有
+        provider_id: 'nonexistent-provider', // ← SQLite 中不存在
         description: '',
         created_at: 0,
         updated_at: 0,

@@ -1,7 +1,7 @@
 /**
  * Model Providers 数据库操作 — CRUD
  *
- * provider 配置从 ccc.json 同步到数据库，作为 session 启动的唯一数据源。
+ * provider 配置存储在数据库，作为 session 启动的唯一数据源。
  * env 存储为 JSON 字符串，读取时解析为对象。
  */
 import { asc, eq, sql } from 'drizzle-orm'
@@ -64,37 +64,6 @@ export function listModelProviders(db: DrizzleDb): ModelProviderRow[] {
 export function getModelProvider(db: DrizzleDb, id: string): ModelProviderRow | undefined {
   const row = db.select().from(modelProviders).where(eq(modelProviders.id, id)).get()
   return row ? toRow(row) : undefined
-}
-
-export function upsertModelProvider(
-  db: DrizzleDb,
-  id: string,
-  env: Record<string, string>,
-  order?: number | null,
-): ModelProviderRow {
-  const now = Date.now()
-  const existing = db.select().from(modelProviders).where(eq(modelProviders.id, id)).get()
-
-  if (existing) {
-    // order 不传则保留已有值
-    const effectiveOrder = order !== undefined ? order : existing.order
-    db.update(modelProviders)
-      .set({ env: JSON.stringify(sanitizeEnv(env)), order: effectiveOrder, updatedAt: now })
-      .where(eq(modelProviders.id, id))
-      .run()
-  } else {
-    db.insert(modelProviders)
-      .values({
-        id,
-        env: JSON.stringify(sanitizeEnv(env)),
-        order: order ?? null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run()
-  }
-
-  return getModelProvider(db, id)!
 }
 
 export function createModelProvider(

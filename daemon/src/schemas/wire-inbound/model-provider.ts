@@ -1,5 +1,5 @@
 /**
- * Wire inbound params schemas — provider CRUD + sync handlers
+ * Wire inbound params schemas — provider CRUD handlers
  */
 import { z } from 'zod'
 
@@ -34,8 +34,6 @@ export const ProviderUpdateParamsSchema = z.object({
 export const ProviderDeleteParamsSchema = z.object({
   id: idSchema,
 })
-
-export const ProviderSyncParamsSchema = z.object({}).strict()
 
 export const ProviderSelfTestParamsSchema = z.object({
   env: envRecord,

@@ -1,7 +1,7 @@
 /**
- * handlers/model-provider.ts 单元测试 — CRUD + sync
+ * handlers/model-provider.ts 单元测试 — CRUD
  *
- * Mock db 模块和 fs 模块以避免依赖真实数据库和文件系统。
+ * Mock db 模块以避免依赖真实数据库。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,7 +14,6 @@ vi.mock('../../src/db/model-providers.js', async (importOriginal) => {
     createModelProvider: vi.fn(),
     updateModelProvider: vi.fn(),
     deleteModelProvider: vi.fn(),
-    upsertModelProvider: vi.fn(),
   }
 })
 
@@ -22,22 +21,12 @@ vi.mock('../../src/db/database.js', () => ({
   getDatabase: vi.fn(() => ({})),
 }))
 
-vi.mock('node:fs/promises', async () => {
-  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-  return {
-    ...actual,
-    readFile: vi.fn(),
-  }
-})
-
-import { readFile } from 'node:fs/promises'
 import {
   createModelProvider,
   deleteModelProvider,
   getModelProvider,
   listModelProviders,
   updateModelProvider,
-  upsertModelProvider,
 } from '../../src/db/model-providers'
 import type { HandlerCtx } from '../../src/rpc'
 import type { SessionRegistry } from '../../src/session/registry'
@@ -249,99 +238,6 @@ describe('handleModelProviderDelete', () => {
     vi.mocked(deleteModelProvider).mockReturnValue(true)
     const r = await handleModelProviderDelete(makeCtx(), { id: 'p1' })
     expect(r).toEqual({ deleted: true })
-  })
-})
-
-// ---------------------------------------------------------------------------
-// sync
-// ---------------------------------------------------------------------------
-describe('handleModelProviderSync', () => {
-  const cccJson = JSON.stringify({
-    providers: {
-      glm5: { env: { ANTHROPIC_BASE_URL: 'https://api.glm.com', ANTHROPIC_MODEL: 'glm-5' } },
-      ds: { env: { ANTHROPIC_BASE_URL: 'https://api.ds.com', ANTHROPIC_MODEL: 'deepseek-v4' } },
-    },
-    current_provider: 'glm5',
-    settings: { env: { DISABLE_TELEMETRY: '1' } },
-  })
-
-  it('syncs providers from ccc.json to db', async () => {
-    const { handleModelProviderSync } = await import('../../src/handlers/model-provider.js')
-    vi.mocked(readFile).mockResolvedValue(cccJson)
-    vi.mocked(upsertModelProvider).mockImplementation((_db, id, env) => {
-      return makeProviderRow({ id, env })
-    })
-
-    const r = (await handleModelProviderSync(makeCtx(), {})) as {
-      synced: number
-      updated: number
-      total: number
-    }
-    expect(r.total).toBe(2)
-    expect(upsertModelProvider).toHaveBeenCalledTimes(2)
-  })
-
-  it('ignores settings.env (does not merge)', async () => {
-    const { handleModelProviderSync } = await import('../../src/handlers/model-provider.js')
-    vi.mocked(readFile).mockResolvedValue(cccJson)
-    vi.mocked(upsertModelProvider).mockImplementation((_db, _id, env) => {
-      return makeProviderRow({ env })
-    })
-
-    await handleModelProviderSync(makeCtx(), {})
-
-    const firstCall = vi.mocked(upsertModelProvider).mock.calls[0]
-    const env = firstCall[2] as Record<string, string>
-    expect(env.DISABLE_TELEMETRY).toBeUndefined()
-  })
-
-  it('ccc.json not found → ConfigNotFound', async () => {
-    const { handleModelProviderSync } = await import('../../src/handlers/model-provider.js')
-    vi.mocked(readFile).mockRejectedValue(new Error('ENOENT'))
-    await expect(handleModelProviderSync(makeCtx(), {})).rejects.toMatchObject({
-      code: 'ConfigNotFound',
-    })
-  })
-
-  it('invalid JSON → ConfigInvalid', async () => {
-    const { handleModelProviderSync } = await import('../../src/handlers/model-provider.js')
-    vi.mocked(readFile).mockResolvedValue('not json {{{')
-    await expect(handleModelProviderSync(makeCtx(), {})).rejects.toMatchObject({
-      code: 'ConfigInvalid',
-    })
-  })
-
-  it('empty providers → total 0', async () => {
-    const { handleModelProviderSync } = await import('../../src/handlers/model-provider.js')
-    vi.mocked(readFile).mockResolvedValue(JSON.stringify({ providers: {} }))
-    vi.mocked(upsertModelProvider).mockImplementation((_db, id, env) => {
-      return makeProviderRow({ id, env })
-    })
-
-    const r = (await handleModelProviderSync(makeCtx(), {})) as { total: number }
-    expect(r.total).toBe(0)
-  })
-
-  it('counts existing providers as updated', async () => {
-    const { handleModelProviderSync } = await import('../../src/handlers/model-provider.js')
-    vi.mocked(readFile).mockResolvedValue(cccJson)
-    vi.mocked(upsertModelProvider).mockImplementation((_db, id, env) => {
-      return makeProviderRow({ id, env })
-    })
-    // glm5 exists, ds does not
-    vi.mocked(getModelProvider).mockImplementation((_db, id) => {
-      if (id === 'glm5') return makeProviderRow({ id: 'glm5' })
-      return undefined
-    })
-
-    const r = (await handleModelProviderSync(makeCtx(), {})) as {
-      synced: number
-      updated: number
-      total: number
-    }
-    expect(r.total).toBe(2)
-    expect(r.updated).toBe(1)
-    expect(r.synced).toBe(1)
   })
 })
 

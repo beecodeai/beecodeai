@@ -25,9 +25,3 @@ export interface UpdateProviderParams {
 export interface DeleteProviderParams {
   id: string
 }
-
-export interface SyncProvidersResult {
-  synced: number
-  updated: number
-  total: number
-}

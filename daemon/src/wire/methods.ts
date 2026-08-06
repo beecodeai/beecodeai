@@ -16,7 +16,6 @@ export const Methods = {
     create: 'model-provider/create',
     update: 'model-provider/update',
     delete: 'model-provider/delete',
-    sync: 'model-provider/sync',
     selfTest: 'model-provider/selfTest',
   },
   agent: {
