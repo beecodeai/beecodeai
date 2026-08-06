@@ -8,6 +8,7 @@ const pauseTaskAgent = vi.fn()
 const resumeTaskAgent = vi.fn()
 const loadTask = vi.fn()
 const fetchSessions = vi.fn()
+const updateAutoFollowUp = vi.fn()
 
 vi.mock('react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -26,6 +27,7 @@ vi.mock('@/services/task-store', () => ({
     loadTask,
     setStage: vi.fn(),
     triggerTask: vi.fn(),
+    updateAutoFollowUp,
   }),
 }))
 
@@ -46,6 +48,7 @@ describe('useTaskDetailActions comment payloads', () => {
     resumeTaskAgent.mockReset()
     loadTask.mockReset().mockResolvedValue(undefined)
     fetchSessions.mockReset().mockResolvedValue(undefined)
+    updateAutoFollowUp.mockReset().mockResolvedValue(undefined)
   })
 
   it('sends mention markdown unchanged without the retired mentioned_agent_ids field', async () => {
@@ -98,6 +101,14 @@ describe('useTaskDetailActions comment payloads', () => {
       content: mentionContent,
       author_type: 'human',
     })
+  })
+
+  it('updates auto follow-up through the Boss task action', async () => {
+    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+
+    await act(() => result.current.handleAutoFollowUpChange(true))
+
+    expect(updateAutoFollowUp).toHaveBeenCalledWith('task-1', true)
   })
 
   it.each([

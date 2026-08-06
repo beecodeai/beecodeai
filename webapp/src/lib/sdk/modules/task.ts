@@ -77,6 +77,15 @@ export class TaskModule {
     return this.#http.post('task/updateStage', { ...params })
   }
 
+  updateAutoFollowUp(params: {
+    id: string
+    enabled: boolean
+    author_id: string
+    author_type: 'human' | 'agent'
+  }): Promise<TaskResponse> {
+    return this.#http.post('task/updateAutoFollowUp', { ...params })
+  }
+
   close(params: {
     id: string
     author_id: string

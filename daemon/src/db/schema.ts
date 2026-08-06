@@ -98,6 +98,10 @@ export const tasks = sqliteTable(
     credentialIds: text('credential_ids').notNull().default('[]'),
     /** JSON 数组字符串，任务引用的 repo ID 列表（从 markdown mention 解析投影，去重）。不做级联删除。 */
     referencedRepoIds: text('referenced_repo_ids').notNull().default('[]'),
+    /** 是否开启 Task 自动跟进。 */
+    autoFollowUpEnabled: integer('auto_follow_up_enabled').notNull().default(0),
+    /** 最近一次重新开始自动跟进观察周期的时间；null 表示当前暂停观察。 */
+    autoFollowUpLastActivityAt: integer('auto_follow_up_last_activity_at'),
   },
   (table) => [
     index('idx_tasks_repo_id').on(table.repoId),
@@ -109,6 +113,7 @@ export const tasks = sqliteTable(
     index('idx_tasks_is_recurring').on(table.isRecurring),
     index('idx_tasks_next_run_at').on(table.nextRunAt),
     index('idx_tasks_stage').on(table.stage),
+    index('idx_tasks_auto_follow_up_last_activity_at').on(table.autoFollowUpLastActivityAt),
   ],
 )
 

@@ -36,6 +36,8 @@ export function isProductionPath(p: string): boolean {
 
 const DEFAULT_IDLE_TIMEOUT_MS = 24 * 60 * 60_000
 const DEFAULT_RECURRING_SCHEDULER_INTERVAL_MS = 30_000
+const DEFAULT_AUTO_FOLLOW_UP_INTERVAL_MS = 15 * 60_000
+const DEFAULT_AUTO_FOLLOW_UP_SCHEDULER_INTERVAL_MS = 30_000
 const DEFAULT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024
 const DEFAULT_UPLOAD_TTL_MS = 24 * 60 * 60_000
 const DEFAULT_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000
@@ -141,6 +143,18 @@ export function getRecurringSchedulerIntervalMs(): number {
   return readInt(
     'BEECODEAI_RECURRING_SCHEDULER_INTERVAL_MS',
     DEFAULT_RECURRING_SCHEDULER_INTERVAL_MS,
+    1,
+  )
+}
+
+export function getAutoFollowUpIntervalMs(): number {
+  return readInt('BEECODEAI_AUTO_FOLLOW_UP_INTERVAL_MS', DEFAULT_AUTO_FOLLOW_UP_INTERVAL_MS, 1)
+}
+
+export function getAutoFollowUpSchedulerIntervalMs(): number {
+  return readInt(
+    'BEECODEAI_AUTO_FOLLOW_UP_SCHEDULER_INTERVAL_MS',
+    DEFAULT_AUTO_FOLLOW_UP_SCHEDULER_INTERVAL_MS,
     1,
   )
 }

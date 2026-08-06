@@ -184,4 +184,6 @@ export interface TaskConfig {
   nextRunAt: number | null
   lastTriggeredAt: number | null
   recurringAgentIds: string[]
+  autoFollowUpEnabled: boolean
+  autoFollowUpLastActivityAt: number | null
 }

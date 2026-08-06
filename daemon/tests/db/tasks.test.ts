@@ -14,7 +14,15 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as schema from '../../src/db/schema'
-import { createTask, getTask, type TaskRow } from '../../src/db/tasks'
+import {
+  createTask,
+  getTask,
+  listAutoFollowUpCandidates,
+  type TaskRow,
+  updateTaskAutoFollowUp,
+  updateTaskAutoFollowUpActivityAt,
+} from '../../src/db/tasks'
+import { handleTaskEventSync } from '../../src/handlers/task-event'
 
 const MIGRATIONS_DIR = join(process.cwd(), 'drizzle')
 
@@ -81,6 +89,227 @@ describe('createTask', () => {
     expect(fetched!.num).toBe(1)
     expect(fetched!.title).toBe('Readable')
     expect(fetched!.status).toBe('open')
+    expect(fetched!.auto_follow_up_enabled).toBe(false)
+    expect(fetched!.auto_follow_up_last_activity_at).toBeNull()
+  })
+
+  it('自动跟进开关和调度水位在 SQLite 中持久化并可恢复扫描', () => {
+    const created = createTask(db, { repo_id: 'repo1', title: 'Follow up' })
+    sqlite
+      .prepare(
+        'UPDATE tasks SET agent_ids = ?, executor_agent_id = ?, reviewer_agent_id = ?, stage = ? WHERE id = ?',
+      )
+      .run('["executor","reviewer"]', 'executor', 'reviewer', 'developing', created.id)
+
+    const enabled = updateTaskAutoFollowUp(db, created.id, true, 1_000)
+    expect(enabled).toMatchObject({
+      auto_follow_up_enabled: true,
+      auto_follow_up_last_activity_at: 1_000,
+    })
+    expect(listAutoFollowUpCandidates(db, 999)).toEqual([])
+    expect(listAutoFollowUpCandidates(db, 1_000).map((task) => task.id)).toEqual([created.id])
+
+    const reopenedDb = drizzle({ client: sqlite, schema })
+    expect(getTask(reopenedDb, created.id)).toMatchObject({
+      auto_follow_up_enabled: true,
+      auto_follow_up_last_activity_at: 1_000,
+    })
+
+    const updatedAt = getTask(db, created.id)?.updated_at
+    updateTaskAutoFollowUpActivityAt(db, created.id, 2_000)
+    expect(getTask(db, created.id)).toMatchObject({
+      auto_follow_up_last_activity_at: 2_000,
+      updated_at: updatedAt,
+    })
+  })
+
+  it('只有 Agent 评论通过真实事件提交重置计时，system 提醒不会冒充进展', () => {
+    const created = createTask(db, { repo_id: 'repo1', title: 'Projection' })
+    sqlite
+      .prepare(
+        'UPDATE tasks SET agent_ids = ?, executor_agent_id = ?, reviewer_agent_id = ?, stage = ? WHERE id = ?',
+      )
+      .run('["executor"]', 'executor', 'executor', 'developing', created.id)
+    updateTaskAutoFollowUp(db, created.id, true, 1_000)
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'comment',
+        author_id: null,
+        author_type: 'system',
+        author_task_id: null,
+        created_at: 2_000,
+        content: 'reminder',
+      },
+      db,
+    )
+    expect(getTask(db, created.id)?.auto_follow_up_last_activity_at).toBe(1_000)
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'comment',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 2_500,
+        content: 'Boss note',
+      },
+      db,
+    )
+    expect(getTask(db, created.id)?.auto_follow_up_last_activity_at).toBe(1_000)
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'comment',
+        author_id: 'other-agent',
+        author_type: 'agent',
+        author_task_id: 'another-task',
+        created_at: 3_000,
+        content: 'progress',
+      },
+      db,
+    )
+    expect(getTask(db, created.id)?.auto_follow_up_last_activity_at).toBe(3_000)
+  })
+
+  it('生命周期暂停保留开关，恢复和执行者换人都从事件时间重新计时', () => {
+    const created = createTask(db, { repo_id: 'repo1', title: 'Lifecycle' })
+    sqlite
+      .prepare(
+        'UPDATE tasks SET agent_ids = ?, executor_agent_id = ?, reviewer_agent_id = ?, stage = ? WHERE id = ?',
+      )
+      .run('["executor","next"]', 'executor', 'next', 'developing', created.id)
+    updateTaskAutoFollowUp(db, created.id, true, 1_000)
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'task_closed',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 2_000,
+      },
+      db,
+    )
+    expect(getTask(db, created.id)).toMatchObject({
+      auto_follow_up_enabled: true,
+      auto_follow_up_last_activity_at: null,
+    })
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'task_reopened',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 3_000,
+      },
+      db,
+    )
+    expect(getTask(db, created.id)?.auto_follow_up_last_activity_at).toBe(3_000)
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'agents_updated',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 4_000,
+        changes: [
+          {
+            action: 'assign_role',
+            role: 'executor',
+            from_agent_id: 'executor',
+            to_agent_id: 'next',
+          },
+        ],
+      },
+      db,
+    )
+    expect(getTask(db, created.id)).toMatchObject({
+      executor_agent_id: 'next',
+      auto_follow_up_last_activity_at: 4_000,
+    })
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'agents_updated',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 4_500,
+        changes: [
+          {
+            action: 'pause_agent',
+            agent_id: 'next',
+            from_status: 'active',
+            to_status: 'paused',
+          },
+        ],
+      },
+      db,
+    )
+    expect(getTask(db, created.id)?.auto_follow_up_last_activity_at).toBeNull()
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'agents_updated',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 5_000,
+        changes: [
+          {
+            action: 'resume_agent',
+            agent_id: 'next',
+            from_status: 'paused',
+            to_status: 'active',
+          },
+        ],
+      },
+      db,
+    )
+    expect(getTask(db, created.id)?.auto_follow_up_last_activity_at).toBe(5_000)
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'stage_changed',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 6_000,
+        old_stage: 'developing',
+        new_stage: 'done',
+      },
+      db,
+    )
+    expect(getTask(db, created.id)?.auto_follow_up_last_activity_at).toBeNull()
+
+    handleTaskEventSync(
+      {
+        id: 0,
+        task_id: created.id,
+        type: 'stage_changed',
+        author_id: 'boss',
+        author_type: 'human',
+        created_at: 7_000,
+        old_stage: 'done',
+        new_stage: 'developing',
+      },
+      db,
+    )
+    expect(getTask(db, created.id)?.auto_follow_up_last_activity_at).toBe(7_000)
   })
 
   it('(repo_id, num) 唯一索引阻止重复插入', () => {

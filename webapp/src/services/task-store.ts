@@ -275,6 +275,19 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     set((s) => ({ tasks: { ...s.tasks, [id]: config } }))
   },
 
+  updateAutoFollowUp: async (id, enabled) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 daemon')
+    const res = await client.task.updateAutoFollowUp({
+      id,
+      enabled,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+    const config = fromApi(res)
+    set((state) => ({ tasks: { ...state.tasks, [id]: config } }))
+  },
+
   triggerTask: async (taskId) => {
     const client = getClient()
     if (!client) throw new Error('未连接 daemon')

@@ -10,6 +10,7 @@
  */
 
 export { handleTaskUpdateAgents } from './task-agents'
+export { handleTaskUpdateAutoFollowUp } from './task-auto-follow-up'
 export { handleTaskCopy } from './task-copy'
 export {
   handleTaskCreate,

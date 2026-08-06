@@ -21,3 +21,24 @@ describe('TaskModule.updateAgents', () => {
     })
   })
 })
+
+describe('TaskModule.updateAutoFollowUp', () => {
+  it('uses the dedicated auto follow-up method', async () => {
+    const post = vi.fn().mockResolvedValue({})
+    const task = new TaskModule({ post } as never)
+
+    await task.updateAutoFollowUp({
+      id: 'repo_1',
+      enabled: true,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+
+    expect(post).toHaveBeenCalledWith('task/updateAutoFollowUp', {
+      id: 'repo_1',
+      enabled: true,
+      author_id: 'boss',
+      author_type: 'human',
+    })
+  })
+})

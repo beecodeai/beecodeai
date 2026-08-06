@@ -37,6 +37,8 @@ export const TaskRowSchema = z.object({
   credential_ids: z.array(z.string()).optional().default([]),
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
   referenced_repo_ids: z.array(z.string()).optional().default([]),
+  auto_follow_up_enabled: z.boolean().optional().default(false),
+  auto_follow_up_last_activity_at: z.number().nullable().optional().default(null),
 })
 
 export type TaskRowOut = z.infer<typeof TaskRowSchema>

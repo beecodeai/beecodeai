@@ -101,6 +101,12 @@ interface UpdateRepoParams {
 请求: `UpdateTaskParams`
 响应: `TaskResponse`
 
+### POST /api/task/updateAutoFollowUp
+请求: `{ id: string, enabled: boolean, author_id: string, author_type: 'human' | 'agent', author_task_id?: string }`
+响应: `TaskResponse`
+
+Boss 可开启或关闭；Agent 不能开启，仅目标 Task 的 reviewer 可关闭。重复提交当前状态是幂等操作。开启后，daemon 在任务可工作且连续 15 分钟无 Agent 评论时向原 Task 写入 system 跟进评论。
+
 ### POST /api/task/close
 请求: `{ id: string, permanent?: boolean }`
 响应: `TaskResponse`
@@ -133,6 +139,8 @@ interface TaskResponse {
   created_at: number
   updated_at: number
   closed_at: number | null
+  auto_follow_up_enabled: boolean
+  auto_follow_up_last_activity_at: number | null
 }
 
 interface CreateTaskParams {

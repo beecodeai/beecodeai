@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   DEPLOY_ENV,
   DEPLOY_PORT,
+  getAutoFollowUpIntervalMs,
+  getAutoFollowUpSchedulerIntervalMs,
   getIdleTimeoutMs,
   getRecurringSchedulerIntervalMs,
   getTaskDataTtlMs,
@@ -37,6 +39,8 @@ afterEach(() => {
   delete process.env.BEECODEAI_IDLE_TIMEOUT_MS
   delete process.env.BEECODEAI_RECURRING_SCHEDULER_ENABLED
   delete process.env.BEECODEAI_RECURRING_SCHEDULER_INTERVAL_MS
+  delete process.env.BEECODEAI_AUTO_FOLLOW_UP_INTERVAL_MS
+  delete process.env.BEECODEAI_AUTO_FOLLOW_UP_SCHEDULER_INTERVAL_MS
   delete process.env.BEECODEAI_TASK_BTRFS_SUBVOLUMES_ENABLED
   delete process.env.BEECODEAI_TASK_DATA_TTL_MS
   delete process.env.BEECODEAI_WORKDIR_CACHE_ENABLED
@@ -161,6 +165,25 @@ describe('getRecurringSchedulerIntervalMs', () => {
   it('小于 1 回退默认', () => {
     withEnv('BEECODEAI_RECURRING_SCHEDULER_INTERVAL_MS', '0', () => {
       expect(getRecurringSchedulerIntervalMs()).toBe(30_000)
+    })
+  })
+})
+
+describe('auto follow-up intervals', () => {
+  it('defaults to 15 minutes with a 30 second scan interval', () => {
+    expect(getAutoFollowUpIntervalMs()).toBe(15 * 60_000)
+    expect(getAutoFollowUpSchedulerIntervalMs()).toBe(30_000)
+  })
+
+  it('uses valid runtime overrides and rejects non-positive values', () => {
+    withEnv('BEECODEAI_AUTO_FOLLOW_UP_INTERVAL_MS', '60000', () => {
+      expect(getAutoFollowUpIntervalMs()).toBe(60_000)
+    })
+    withEnv('BEECODEAI_AUTO_FOLLOW_UP_SCHEDULER_INTERVAL_MS', '5000', () => {
+      expect(getAutoFollowUpSchedulerIntervalMs()).toBe(5_000)
+    })
+    withEnv('BEECODEAI_AUTO_FOLLOW_UP_INTERVAL_MS', '0', () => {
+      expect(getAutoFollowUpIntervalMs()).toBe(15 * 60_000)
     })
   })
 })

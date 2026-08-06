@@ -89,6 +89,7 @@ import {
   handleTaskTrigger,
   handleTaskUpdate,
   handleTaskUpdateAgents,
+  handleTaskUpdateAutoFollowUp,
   handleTaskUpdateStage,
 } from './handlers/task'
 import { handleUsageGenerate } from './handlers/usage'
@@ -137,6 +138,7 @@ export function createRouter(): Router {
   router.register(Methods.task.get, handleTaskGet)
   router.register(Methods.task.create, handleTaskCreate)
   router.register(Methods.task.update, handleTaskUpdate)
+  router.register(Methods.task.updateAutoFollowUp, handleTaskUpdateAutoFollowUp)
   router.register(Methods.task.close, handleTaskClose)
   router.register(Methods.task.reopen, handleTaskReopen)
   router.register(Methods.task.updateAgents, handleTaskUpdateAgents)

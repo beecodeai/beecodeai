@@ -8,7 +8,14 @@ import { Check, Copy, Pencil, UserMinus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { CopyTaskDialog } from '@/components/tasks/copy-task-dialog'
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer'
+import { Switch } from '@/components/ui/switch'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
@@ -24,6 +31,7 @@ interface TaskDetailSheetProps {
   onClose: () => void
   /** 移除所有 Agent，将任务移至待办 */
   onMoveToPending: () => Promise<void>
+  onAutoFollowUpChange: (enabled: boolean) => Promise<void>
 }
 
 export function TaskDetailSheet({
@@ -32,6 +40,7 @@ export function TaskDetailSheet({
   open,
   onClose,
   onMoveToPending,
+  onAutoFollowUpChange,
 }: TaskDetailSheetProps) {
   const navigate = useNavigate()
   const isClosed = task.status === 'closed'
@@ -44,6 +53,7 @@ export function TaskDetailSheet({
   const isOrphaned = task.stage !== null && stageConfig === undefined
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [pendingMoving, setPendingMoving] = useState(false)
+  const [pendingAutoFollowUp, setPendingAutoFollowUp] = useState(false)
   const { copy, copied } = useClipboard()
 
   const hasAnyAgent = task.agentIds.length > 0 || task.pausedAgentIds.length > 0
@@ -75,11 +85,23 @@ export function TaskDetailSheet({
     }
   }
 
+  const handleAutoFollowUpChange = async (enabled: boolean) => {
+    setPendingAutoFollowUp(true)
+    try {
+      await onAutoFollowUpChange(enabled)
+    } finally {
+      setPendingAutoFollowUp(false)
+    }
+  }
+
+  const autoFollowUpStatus = getAutoFollowUpStatus(task)
+
   return (
     <Drawer open={open} onOpenChange={(v) => !v && onClose()}>
       <DrawerContent>
         <DrawerHeader className="pb-2 relative">
           <DrawerTitle className="text-center">任务详情</DrawerTitle>
+          <DrawerDescription className="sr-only">任务状态、自动跟进和其他配置</DrawerDescription>
           <button
             type="button"
             onClick={handleEdit}
@@ -171,6 +193,21 @@ export function TaskDetailSheet({
             <span>📌 {eventCount} 个事件</span>
           </div>
 
+          {/* 自动跟进 */}
+          <div className="border-t border-slate-100 pt-4 space-y-1.5">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-[14px] font-medium text-slate-700">自动跟进</span>
+              <Switch
+                aria-label="自动跟进"
+                checked={task.autoFollowUpEnabled}
+                disabled={pendingAutoFollowUp}
+                onCheckedChange={(enabled) => void handleAutoFollowUpChange(enabled)}
+              />
+            </div>
+            <p className="text-[12px] text-slate-500">开启后：15 分钟无 Agent 回复时自动跟进</p>
+            <p className="text-[12px] text-slate-400">{autoFollowUpStatus}</p>
+          </div>
+
           {/* 时间 */}
           <div className="text-[12px] text-slate-400 space-y-1">
             <p>创建于 {formatDateTime(task.createdAt)}</p>
@@ -241,4 +278,14 @@ export function TaskDetailSheet({
       />
     </Drawer>
   )
+}
+
+function getAutoFollowUpStatus(task: TaskConfig): string {
+  if (!task.autoFollowUpEnabled) return '已关闭'
+  if (task.status === 'closed') return '已暂停：任务已关闭'
+  if (task.stage === 'done') return '已暂停：任务已完成'
+  if (!task.executorAgentId || !task.agentIds.includes(task.executorAgentId)) {
+    return '已暂停：无在岗执行者'
+  }
+  return '运行中'
 }

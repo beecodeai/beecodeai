@@ -79,6 +79,11 @@ vi.mock('../src/services/task-session-coordinator', () => ({
   getTaskSessionCoordinator: vi.fn(() => sessionCoordinator),
 }))
 
+vi.mock('../src/services/auto-follow-up-scheduler', () => ({
+  startAutoFollowUpScheduler: vi.fn(),
+  stopAutoFollowUpScheduler: vi.fn(),
+}))
+
 // Mock router
 vi.mock('../src/router-setup', () => ({
   createRouter: vi.fn(() => ({ register: vi.fn() })),
@@ -99,6 +104,10 @@ import { broadcastSessionUpdated } from '../src/handlers/broadcast'
 import { handleTaskEvent } from '../src/handlers/task-event'
 import { getRuntimeManager, resetRuntimeManager } from '../src/runtime/manager'
 import { AgentServer } from '../src/server'
+import {
+  startAutoFollowUpScheduler,
+  stopAutoFollowUpScheduler,
+} from '../src/services/auto-follow-up-scheduler'
 import { getRegistry, resetRegistry } from '../src/session/registry-instance'
 
 function wrap(msg: unknown): RuntimeOutput {
@@ -141,6 +150,16 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
 
     await server.stop()
+  })
+
+  it('always starts and stops the auto follow-up scheduler', async () => {
+    const server = new AgentServer({ port: 19632 })
+    await server.start()
+
+    expect(startAutoFollowUpScheduler).toHaveBeenCalledOnce()
+
+    await server.stop()
+    expect(stopAutoFollowUpScheduler).toHaveBeenCalledOnce()
   })
 
   it('registers mimocode as managed metadata without a daemon-local runtime implementation', () => {
