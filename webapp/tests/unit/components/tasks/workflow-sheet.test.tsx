@@ -20,6 +20,7 @@ describe('WorkflowSheet', () => {
     expect(screen.getByRole('button', { name: '退回讨论' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '验收完成' })).not.toBeInTheDocument()
+    expect(screen.queryByText('等待你审批方案')).not.toBeInTheDocument()
   })
 
   it('为流程对话框提供无障碍说明', () => {

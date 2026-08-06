@@ -25,15 +25,6 @@ interface WorkflowSheetProps {
   onSelect: (action: WorkflowAction | null) => void
 }
 
-const WAITING_TEXT: Record<WorkflowStage, string> = {
-  discussing: '执行者与审查者正在准备方案',
-  proposed: '等待你审批方案',
-  developing: '执行者正在实施',
-  reviewing: '审查者正在检查成果',
-  acceptance: '等待你最终验收',
-  done: '任务成果已验收',
-}
-
 export function WorkflowSheet({
   open,
   currentStage,
@@ -99,10 +90,6 @@ export function WorkflowSheet({
                 </div>
               )
             })}
-          </div>
-
-          <div className="mt-5 rounded-xl bg-slate-50 px-3.5 py-3 text-center text-[14px] text-slate-600">
-            {WAITING_TEXT[currentStage]}
           </div>
 
           <div className="mt-4 space-y-2">
