@@ -21,7 +21,7 @@
  */
 
 import { existsSync } from 'node:fs'
-import { getCredential } from '../db/credentials'
+import { getCredential, listCredentialFileMeta } from '../db/credentials'
 import { getDatabase } from '../db/database'
 import { getRepo } from '../db/repos'
 import { getLastConsumedEventId, updateConsumedEventId } from '../db/sessions'
@@ -88,12 +88,19 @@ function buildCredentialContextMap(events: TaskEvent[], taskId: string): Credent
   for (const id of dsIds) {
     const ds = getCredential(db, id)
     if (ds) {
+      let files: Array<{ name: string }> = []
+      try {
+        files = listCredentialFileMeta(db, id).map((file) => ({ name: file.name }))
+      } catch (e) {
+        console.error(`[event-consumer] Failed to load files for credential ${id}:`, e)
+      }
       map[id] = formatCredentialContext({
         id: ds.id,
         name: ds.name,
         instructions: ds.instructions,
         env_text: ds.env_text,
         taskId,
+        files,
       })
     }
   }
