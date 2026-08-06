@@ -3,10 +3,10 @@
  *
  * 用临时 fake 真实二进制 + 渲染后 wrapper 测试：
  * - 非危险命令 → 直接 exec bake 的真实二进制（无缓存文件）
- * - 危险命令 → beecodeai internal guard → resolveRealBin → exec
- * - 拦截 → exit 126，stderr 有原因
+ * - 多 wrapper PATH → 仍选择 bake 的真实二进制
+ * - wrapper 缺失 → stub fail-closed
  *
- * 注：push 路径会冷启动 tsx，单条较慢，故放宽超时。
+ * 危险命令只在 command-guard / runner 纯单测中验证，避免集成测试执行 push。
  */
 import { spawnSync } from 'node:child_process'
 import {
@@ -88,25 +88,6 @@ describe('wrapper 集成', () => {
     const r = runWrapped('git', ['status'])
     expect(r.status).toBe(0)
     expect(r.stdout).toContain('FAKE_GIT_CALLED status')
-  })
-
-  it('放行 git push 到特性分支 → exec 真实 git', () => {
-    const r = runWrapped('git', ['push', 'origin', 'feature/x'])
-    expect(r.status).toBe(0)
-    expect(r.stdout).toContain('FAKE_GIT_CALLED push origin feature/x')
-  })
-
-  it('拦截 git push origin main → exit 126，stderr 有原因，不 exec 真实 git', () => {
-    const r = runWrapped('git', ['push', 'origin', 'main'])
-    expect(r.status).toBe(126)
-    expect(r.stderr.trim()).not.toBe('')
-    expect(r.stdout).not.toContain('FAKE_GIT_CALLED')
-  })
-
-  it('拦截 git push --all origin（静态高危）→ exit 126', () => {
-    const r = runWrapped('git', ['push', '--all', 'origin'])
-    expect(r.status).toBe(126)
-    expect(r.stdout).not.toContain('FAKE_GIT_CALLED')
   })
 
   it('非 merge gh 命令走快速路径 exec 到 fakeReal', () => {
