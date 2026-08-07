@@ -1,16 +1,16 @@
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { taskRoot } from '../../services/task-paths'
 import {
+  type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
   type RuntimeWorkerResumeInvalidReason,
-  type WorkerStartConfig,
 } from '../worker/worker-protocol'
 import type { KimiHarness, KimiSession } from './KimiCodeRuntimeSession'
 import { KimiCodeRuntimeSession } from './KimiCodeRuntimeSession'
 
 export { RuntimeWorkerResumeInvalidError as KimiWorkerResumeInvalidError }
 
-export interface KimiWorkerStartConfig extends WorkerStartConfig {
+export interface KimiWorkerStartConfig extends ResolvedWorkerConfig {
   providerEnv: Record<string, string>
 }
 
@@ -94,11 +94,6 @@ function applyKimiWorkerEnv(config: KimiWorkerStartConfig): void {
   if (env.OPENAI_API_KEY && !env.OPENAI_BASE_URL?.trim()) {
     throw new Error('Kimi Code: OPENAI_BASE_URL is required in provider env')
   }
-
-  delete process.env.BEECODEAI_AGENT_ID
-  delete process.env.BEECODEAI_TASK_ID
-  process.env.BEECODEAI_AGENT_ID = config.agentId
-  process.env.BEECODEAI_TASK_ID = config.taskId
 
   if (env.ANTHROPIC_AUTH_TOKEN) {
     process.env.KIMI_MODEL_PROVIDER_TYPE = 'anthropic'

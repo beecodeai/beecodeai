@@ -147,6 +147,7 @@ describe('renderGuardWrappers', () => {
     // git wrapper 内容包含真实路径
     expect(existsSync(join(wrappersDir, 'git'))).toBe(true)
     const gitContent = readFileSync(join(wrappersDir, 'git'), 'utf8')
+    expect(gitContent).toMatch(/^#!\/bin\/bash\n/)
     expect(gitContent).toContain(realGit)
     expect(gitContent).toContain('beecodeai internal guard git')
 

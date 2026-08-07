@@ -1,7 +1,7 @@
 import {
+  type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
   type RuntimeWorkerResumeInvalidReason,
-  type WorkerStartConfig,
 } from '../worker/worker-protocol'
 import { getPiCliPath } from './config'
 import { buildImageReadGuardExtension } from './hooks'
@@ -21,7 +21,9 @@ export type PiResumeInvalidReason = RuntimeWorkerResumeInvalidReason
 export { RuntimeWorkerResumeInvalidError as PiResumeInvalidError }
 
 /** Loaded only after the managed Worker receives its bootstrap config. */
-export async function createPiWorkerSession(config: WorkerStartConfig): Promise<PiRuntimeSession> {
+export async function createPiWorkerSession(
+  config: ResolvedWorkerConfig,
+): Promise<PiRuntimeSession> {
   if (!config.provider || !config.modelId || !config.sessionDir) {
     throw new Error('Pi Worker start config is missing provider, modelId, or sessionDir')
   }

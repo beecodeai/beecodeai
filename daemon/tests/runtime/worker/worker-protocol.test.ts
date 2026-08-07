@@ -8,7 +8,6 @@ const baseConfig = {
   agentId: 'agent-1',
   workdir: '/work',
   messageStorePath: '/work/messages.sqlite',
-  runtimeEnv: {},
 }
 
 describe('WorkerStartConfigSchema runtimeType', () => {

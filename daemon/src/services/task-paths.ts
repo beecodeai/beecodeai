@@ -70,6 +70,12 @@ export function taskSessionsDir(taskId: string): string {
   return join(tasksRoot(), taskId, SESSIONS_DIR)
 }
 
+/** Session 私有 guard wrapper 目录。随 task 数据统一清理。 */
+export function taskSessionWrappersDir(taskId: string, sessionId: string): string {
+  assertSafeId(sessionId, 'sessionId')
+  return join(taskSessionsDir(taskId), sessionId, 'wrappers')
+}
+
 /** task 的凭据目录：{beecodeaiDir}/tasks/{taskId}/credentials */
 export function taskCredentialsDir(taskId: string): string {
   assertSafeId(taskId, 'taskId')

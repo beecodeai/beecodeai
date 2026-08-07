@@ -23,7 +23,6 @@ function config(workdir: string): WorkerStartConfig {
     agentId: 'a1',
     workdir,
     messageStorePath: join(workdir, 'messages.sqlite'),
-    runtimeEnv: {},
   }
 }
 

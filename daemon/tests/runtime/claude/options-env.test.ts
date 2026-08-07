@@ -1,33 +1,36 @@
-/**
- * buildAgentSdkOptions env 相关测试（PATH 注入 + provider env 路由）
- */
+/** buildAgentSdkOptions environment and provider routing tests. */
 
 import { describe, expect, it } from 'vitest'
 
 import { buildAgentSdkOptions } from '../../../src/runtime/claude/options'
 
-// ─── env.PATH 注入 ────────────────────────────────────
+// ─── finalized session environment ────────────────────────────────
 
-describe('buildAgentSdkOptions env.PATH injection', () => {
-  it('injects WRAPPERS_DIR and project bin/ at front of PATH', async () => {
+describe('buildAgentSdkOptions finalized session environment', () => {
+  it('uses the process PATH without adding another owned prefix when no Worker env is supplied', async () => {
     const opts = await buildAgentSdkOptions('/tmp/workdir', false)
-    expect(opts.env).toBeDefined()
-    expect(opts.env!.PATH).toBeTruthy()
-    const segments = opts.env!.PATH.split(':')
-    // WRAPPERS_DIR first (rendered guard wrappers), BIN_DIR second (beecodeai CLI + fallback stubs)
-    expect(segments[0]).toBeTruthy()
-    expect(segments[1].endsWith('/bin')).toBe(true)
+    expect(opts.env!.PATH).toBe(process.env.PATH)
   })
 
-  it('preserves original PATH segments (agent still needs system commands)', async () => {
-    const opts = await buildAgentSdkOptions('/tmp/workdir', false)
-    const originalPath = process.env.PATH ?? ''
-    if (originalPath) {
-      // The injected prefix is "WRAPPERS_DIR:BIN_DIR:" (two segments + colon)
-      const prefixEnd = opts.env!.PATH.indexOf(':', opts.env!.PATH.indexOf(':') + 1) + 1
-      const optsPathTail = opts.env!.PATH.slice(prefixEnd)
-      expect(optsPathTail).toBe(originalPath)
+  it('passes the Worker-finalized environment through without rebuilding PATH or identity', async () => {
+    const baseEnv = {
+      PATH: '/session/wrappers:/daemon/bin:/user/bin',
+      BEECODEAI_AGENT_ID: 'agent-final',
+      BEECODEAI_TASK_ID: 'task-final',
+      CUSTOM_LOGIN_VALUE: 'preserved',
     }
+    const opts = await buildAgentSdkOptions(
+      '/tmp/workdir',
+      false,
+      undefined,
+      undefined,
+      undefined,
+      'ignored-agent',
+      'ignored-task',
+      undefined,
+      baseEnv,
+    )
+    expect(opts.env).toEqual(baseEnv)
   })
 })
 
@@ -73,17 +76,15 @@ describe('buildAgentSdkOptions provider env routing', () => {
     )
   })
 
-  it('options.env still has daemon-injected PATH (process.env for subprocess)', async () => {
+  it('options.env inherits the already-finalized process PATH', async () => {
     const opts = await buildAgentSdkOptions('/tmp/workdir', false, undefined, {
       env: { ANTHROPIC_MODEL: 'glm-5' },
     })
     expect(opts.env!.PATH).toBeTruthy()
-    const segments = opts.env!.PATH.split(':')
-    // WRAPPERS_DIR first, BIN_DIR second
-    expect(segments[1].endsWith('/bin')).toBe(true)
+    expect(opts.env!.PATH).toBe(process.env.PATH)
   })
 
-  it('injects BEECODEAI_AGENT_ID into options.env (not settings.env)', async () => {
+  it('does not patch identity from adapter arguments', async () => {
     const opts = await buildAgentSdkOptions(
       '/tmp/workdir',
       false,
@@ -92,7 +93,7 @@ describe('buildAgentSdkOptions provider env routing', () => {
       undefined,
       'agent-xyz',
     )
-    expect(opts.env!.BEECODEAI_AGENT_ID).toBe('agent-xyz')
+    expect(opts.env!.BEECODEAI_AGENT_ID).toBeUndefined()
   })
 
   it('omits settings when user.env is empty', async () => {

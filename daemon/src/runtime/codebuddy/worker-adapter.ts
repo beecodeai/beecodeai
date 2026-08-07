@@ -5,8 +5,10 @@ import {
   query as sdkQuery,
 } from '@tencent-ai/agent-sdk'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
-import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-path'
-import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
+import {
+  type ResolvedWorkerConfig,
+  RuntimeWorkerResumeInvalidError,
+} from '../worker/worker-protocol'
 import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
 import { resolveCodeBuddyEnv, stripCodeBuddyProviderEnv } from './shared'
 
@@ -29,7 +31,7 @@ const CODEBUDDY_DISABLED_TOOLS = [
 
 /** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createCodeBuddyWorkerSession(
-  config: WorkerStartConfig,
+  config: ResolvedWorkerConfig,
 ): Promise<CodeBuddyRuntimeSession> {
   const providerEnv = config.providerEnv
   if (!providerEnv) throw new Error('CodeBuddy Worker start config is missing providerEnv')
@@ -37,9 +39,6 @@ export async function createCodeBuddyWorkerSession(
   const isBuiltin = !apiKey && !baseUrl
   const runtimeEnv = {
     ...stripCodeBuddyProviderEnv(config.runtimeEnv),
-    PATH: config.runtimeEnv.PATH || prependBinDir(),
-    WORKBUDDY_EXTRA_PATHS: config.runtimeEnv.WORKBUDDY_EXTRA_PATHS || prependBinDir(''),
-    ...buildBeecodeaiContextEnv({ agentId: config.agentId, taskId: config.taskId }),
   }
   const extraArgs: Options['extraArgs'] = isBuiltin
     ? undefined

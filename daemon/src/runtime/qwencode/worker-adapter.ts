@@ -1,8 +1,10 @@
 import type { Query, SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
 import { resolveProviderModelInfo } from '../../services/model-utils'
-import { buildBeecodeaiContextEnv } from '../../services/session-path'
 import { InputInbox } from '../shared/input-inbox'
-import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
+import {
+  type ResolvedWorkerConfig,
+  RuntimeWorkerResumeInvalidError,
+} from '../worker/worker-protocol'
 import { QwenCodeRuntimeSession } from './QwenCodeRuntimeSession'
 
 const STARTUP_CLOSE_TIMEOUT_MS = 500
@@ -22,7 +24,7 @@ function assertCompleteProtocolConfig(env: Record<string, string>): void {
 
 /** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createQwenWorkerSession(
-  config: WorkerStartConfig,
+  config: ResolvedWorkerConfig,
 ): Promise<QwenCodeRuntimeSession> {
   const providerEnv = config.providerEnv
   if (!providerEnv) throw new Error('Qwen Worker start config is missing providerEnv')
@@ -33,7 +35,6 @@ export async function createQwenWorkerSession(
   const env = {
     ...config.runtimeEnv,
     ...providerEnv,
-    ...buildBeecodeaiContextEnv({ agentId: config.agentId, taskId: config.taskId }),
   }
   if (authType === 'anthropic' && env.ANTHROPIC_AUTH_TOKEN && !env.ANTHROPIC_API_KEY) {
     env.ANTHROPIC_API_KEY = env.ANTHROPIC_AUTH_TOKEN

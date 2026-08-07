@@ -33,7 +33,7 @@ export const WRAPPERS_DIR = join(CACHE_DIR, 'wrappers')
 // 每个工具一个独立模板常量，方便修改危险命令 pattern。
 // {{REAL_X}} 占位符在渲染时替换为真实二进制路径。
 
-const GIT_WRAPPER = `#!/usr/bin/env bash
+const GIT_WRAPPER = `#!/bin/bash
 # git guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -50,7 +50,7 @@ done
 exec "{{REAL_GIT}}" "$@"
 `
 
-const GH_WRAPPER = `#!/usr/bin/env bash
+const GH_WRAPPER = `#!/bin/bash
 # gh guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -67,7 +67,7 @@ done
 exec "{{REAL_GH}}" "$@"
 `
 
-const GLAB_WRAPPER = `#!/usr/bin/env bash
+const GLAB_WRAPPER = `#!/bin/bash
 # glab guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -84,7 +84,7 @@ done
 exec "{{REAL_GLAB}}" "$@"
 `
 
-const MCPORTER_WRAPPER = `#!/usr/bin/env bash
+const MCPORTER_WRAPPER = `#!/bin/bash
 # mcporter guard wrapper — rendered by daemon
 set -euo pipefail
 
@@ -228,7 +228,7 @@ export function renderGuardWrappers(opts?: { pathEnv?: string; wrappersDir?: str
   mkdirSync(dir, { recursive: true })
 
   for (const { tool, template, placeholder } of WRAPPERS) {
-    const real = resolveRealBin(tool, { pathEnv: opts?.pathEnv })
+    const real = resolveRealBin(tool, { pathEnv: opts?.pathEnv, wrappersDir: dir })
     if (!real) {
       if (tool === 'git') {
         console.error(`[guard] git not found in PATH — git guard wrapper will not be rendered`)

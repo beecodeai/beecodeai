@@ -86,7 +86,7 @@ export async function runLoginShellCommand(options: {
       env: invocation.env,
       stdio: captureStdout
         ? ['ignore', 'inherit', 'inherit', 'pipe']
-        : ['ignore', 'inherit', 'inherit'],
+        : ['ignore', 'ignore', 'inherit'],
     })
     const chunks: Buffer[] = []
     let outputBytes = 0

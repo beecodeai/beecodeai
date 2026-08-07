@@ -71,7 +71,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: join(dir, 'messages.sqlite'),
-      runtimeEnv: {},
       providerEnv: { OPENCODE_PROVIDER_ID: 'test-provider' },
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request) =>
@@ -108,7 +107,6 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionDir: join(dir, 'pi'),
       provider: 'openai',
       modelId: 'model',
-      runtimeEnv: { OPENAI_API_KEY: 'test', OPENAI_MODEL: 'model' },
       systemPrompt: 'system',
     }
     const callbacks: Array<{ path: string; body: unknown }> = []
@@ -224,7 +222,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: join(dir, 'messages.sqlite'),
-      runtimeEnv: {},
       runtimeSessionId: 'missing',
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request) =>
@@ -253,7 +250,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: storePath,
-      runtimeEnv: {},
       providerEnv: { KIMI_API_KEY: 'test' },
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request) =>
@@ -293,7 +289,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: storePath,
-      runtimeEnv: {},
       providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request) =>
@@ -336,7 +331,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: storePath,
-      runtimeEnv: {},
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
@@ -403,7 +397,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: storePath,
-      runtimeEnv: {},
       providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {

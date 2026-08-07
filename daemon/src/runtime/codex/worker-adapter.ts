@@ -3,7 +3,10 @@ import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { getBeecodeaiDir } from '../../env-config'
 import type { IRuntimeSession } from '../interface'
-import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
+import {
+  type ResolvedWorkerConfig,
+  RuntimeWorkerResumeInvalidError,
+} from '../worker/worker-protocol'
 import { CodexRuntimeSession } from './CodexRuntimeSession'
 import {
   buildCodexArgs,
@@ -25,7 +28,7 @@ const DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW = 256_000
 const DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT = 95
 
 export async function createCodexWorkerSession(
-  workerConfig: WorkerStartConfig,
+  workerConfig: ResolvedWorkerConfig,
 ): Promise<IRuntimeSession> {
   const providerEnv = workerConfig.providerEnv
   if (!providerEnv) throw new Error('Codex Worker start config is missing providerEnv')
