@@ -1,9 +1,8 @@
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { runLoginShellCommand } from './login-shell'
 import type { WorkdirCacheEntry } from './workdir-cache-config'
 import { resolveEntryPath } from './workdir-cache-config'
 
@@ -27,7 +26,6 @@ function frame(hash: ReturnType<typeof createHash>, name: string, value: FrameVa
   hash.update('\0')
 }
 
-const execFileAsync = promisify(execFile)
 const INPUT_COMMAND_TIMEOUT_MS = 30_000
 const INPUT_COMMAND_MAX_BUFFER = 1024 * 1024
 
@@ -36,18 +34,18 @@ async function runInputCommand(
   entry: WorkdirCacheEntry,
   command: string,
 ): Promise<Buffer> {
-  const { stdout } = await execFileAsync(
-    '/usr/bin/bash',
-    ['--noprofile', '--norc', '-euo', 'pipefail', '-c', command, 'beecodeai-workdir-cache-input'],
-    {
-      cwd: join(sourcePath, entry.cwd),
-      env: process.env,
-      encoding: 'buffer',
-      timeout: INPUT_COMMAND_TIMEOUT_MS,
-      maxBuffer: INPUT_COMMAND_MAX_BUFFER,
-    },
-  )
-  return Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout)
+  const stdout = await runLoginShellCommand({
+    cwd: join(sourcePath, entry.cwd),
+    command,
+    timeoutMs: INPUT_COMMAND_TIMEOUT_MS,
+    maxOutputBytes: INPUT_COMMAND_MAX_BUFFER,
+    captureStdout: true,
+    label: 'beecodeai-workdir-cache-input',
+  })
+  if (stdout.toString('utf8').trim().length === 0) {
+    throw new Error(`inputCommand produced empty stdout: ${command}`)
+  }
+  return stdout
 }
 export async function computeWorkdirCacheManifest(
   sourcePath: string,

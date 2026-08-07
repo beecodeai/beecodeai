@@ -1,10 +1,9 @@
-import { execFile } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path'
-import { promisify } from 'node:util'
 import { isDevEnv, isWorkdirCacheEnabled } from '../env-config'
 import { CACHE_DIR, execFileAsync } from './exec-utils'
+import { runLoginShellCommand } from './login-shell'
 import {
   loadWorkdirCacheConfigFromSource,
   resolveEntryPath,
@@ -13,7 +12,6 @@ import {
 } from './workdir-cache-config'
 import { computeWorkdirCacheManifest, type WorkdirCacheManifest } from './workdir-cache-digest'
 
-const execFilePromise = promisify(execFile)
 const WORKDIR_CACHE_TIMEOUT_MS = 180_000
 
 export type PreparedWorkdirCache = {
@@ -112,16 +110,12 @@ async function buildEntry(
 
   try {
     await copyTree(`${sourcePath}/.`, buildWorkdir)
-    await execFilePromise(
-      '/usr/bin/bash',
-      ['--noprofile', '--norc', '-euo', 'pipefail', '-c', entry.command, 'beecodeai-workdir-cache'],
-      {
-        cwd: join(buildWorkdir, entry.cwd),
-        env: process.env,
-        timeout: WORKDIR_CACHE_TIMEOUT_MS,
-        maxBuffer: 50 * 1024 * 1024,
-      },
-    )
+    await runLoginShellCommand({
+      cwd: join(buildWorkdir, entry.cwd),
+      command: entry.command,
+      timeoutMs: WORKDIR_CACHE_TIMEOUT_MS,
+      label: 'beecodeai-workdir-cache',
+    })
     await mkdir(join(stagedEntry, 'outputs'), { recursive: true })
     for (const output of entry.outputs) {
       const src = resolveEntryPath(buildWorkdir, entry, output)
