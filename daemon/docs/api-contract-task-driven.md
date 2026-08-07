@@ -77,9 +77,13 @@ interface UpdateRepoParams {
   init_sh?: string | null
   workdir_cache_json?: string | null
 }
+```
 
 `init_sh` 与 `workdir_cache_json` 是两个独立的可选 Repo 配置来源：`null` 表示使用仓库内同名文件；字符串表示使用 Repo 对象中的原文并覆盖文件。两者不可合并。`allow_init_script=false` 时两类配置均不执行。
-```
+
+`subdirectory` 是 clone/cache hydrate 完成后必须已经存在的仓库内目录。它不能由 `init_sh` 创建；缺失、不是目录或 realpath 越出 clone root 时，session 会写入 warning 并回退仓库根目录。这是破坏性收紧：旧配置若依赖 Init 创建子目录，必须先把目录提交到仓库或由 cache hydrate 产出。
+
+Workdir Cache 命令在 Repo 用户的 login shell 环境中执行。所有会改变 build output 的环境输入必须通过 `inputCommands` 声明（例如 `node --version`）；漏声明导致跨环境复用不匹配输出属于配置错误。`inputCommands` 成功但 stdout 为空或仅空白时，本轮 cache fail-close。
 
 ---
 

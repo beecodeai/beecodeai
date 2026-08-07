@@ -227,12 +227,18 @@ export function RepoDetail() {
               </FormField>
 
               <FormField label="工作子目录">
-                <Input
-                  type="text"
-                  value={subdirectory}
-                  onChange={(e) => setSubdirectory(e.target.value)}
-                  placeholder="留空表示仓库根目录"
-                />
+                <div className="space-y-1">
+                  <Input
+                    type="text"
+                    value={subdirectory}
+                    onChange={(e) => setSubdirectory(e.target.value)}
+                    placeholder="留空表示仓库根目录"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    子目录必须在 clone/cache
+                    完成后已存在；初始化脚本不能创建它。无效时会回退仓库根目录并报告 warning。
+                  </p>
+                </div>
               </FormField>
 
               <FormField label="初始化脚本">

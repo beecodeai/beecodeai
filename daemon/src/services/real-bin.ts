@@ -1,9 +1,9 @@
 /**
  * resolveRealBin — 用 which 查真实二进制路径，排除所有 beecodeai guard wrapper
  *
- * guard wrapper 现在由内联模板渲染到 CACHE_DIR/wrappers/，daemon 启动时生成。
- * resolveRealBin 自动排除 BIN_DIR（stub / beecodeai CLI 所在目录）和 WRAPPERS_DIR
- * （渲染产物目录），确保不会把 wrapper 当真实二进制返回。
+ * guard wrapper 由每个 Worker 渲染到 session 私有目录。
+ * resolveRealBin 自动排除 BIN_DIR（stub / beecodeai CLI 所在目录）和调用方指定的
+ * session wrapper 目录，确保不会把 wrapper 当真实二进制返回。
  *
  * isGuardWrapper 通过读候选文件前 8KB，查找 sentinel "beecodeai internal guard"，
  * 作为第三道保险识别其他 daemon 实例的 wrapper / 意外漏排的 wrapper。
@@ -21,13 +21,9 @@ import {
 } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import which from 'which'
-import { BIN_DIR, CACHE_DIR } from './exec-utils'
+import { BIN_DIR } from './exec-utils'
 
 const SENTINEL = Buffer.from('beecodeai internal guard')
-
-// ── guard wrapper 渲染产物目录 ──
-
-export const WRAPPERS_DIR = join(CACHE_DIR, 'wrappers')
 
 // ── guard wrapper 模板 ──
 // 每个工具一个独立模板常量，方便修改危险命令 pattern。
@@ -150,14 +146,14 @@ function dedupePath(dirs: string[]): string[] {
 /**
  * 查找工具的真实可执行路径（排除所有 beecodeai guard wrapper）。
  *
- * 自动排除 BIN_DIR（stub / beecodeai CLI）和 WRAPPERS_DIR（渲染产物），
+ * 自动排除 BIN_DIR（stub / beecodeai CLI）和指定的 session wrapper 目录，
  * 避免把 wrapper 当真实二进制返回。sentinel 内容匹配作为第三道保险识别
  * 其他 daemon 实例的 wrapper。
  *
  * @param tool - 工具名（git/gh/glab/mcporter…）
  * @param opts.binDir - 额外要排除的 wrapper 目录，默认 BIN_DIR
  * @param opts.pathEnv - 搜索用 PATH，默认 process.env.PATH
- * @param opts.wrappersDir - 要排除的渲染产物目录，默认 WRAPPERS_DIR
+ * @param opts.wrappersDir - 要排除的 session wrapper 目录
  * @returns 真实二进制绝对路径；找不到返回 null
  */
 export function resolveRealBin(
@@ -165,11 +161,11 @@ export function resolveRealBin(
   opts: { binDir?: string; pathEnv?: string; wrappersDir?: string } = {},
 ): string | null {
   const binReal = safeRealpath(opts.binDir ?? BIN_DIR)
-  const wrappersReal = safeRealpath(opts.wrappersDir ?? WRAPPERS_DIR)
+  const wrappersReal = opts.wrappersDir ? safeRealpath(opts.wrappersDir) : undefined
   const pathEnv = opts.pathEnv ?? process.env.PATH ?? ''
   const allDirs = pathEnv.split(delimiter).filter((d) => d.length > 0)
 
-  const excluded = new Set<string>([binReal, wrappersReal])
+  const excluded = new Set<string>([binReal, wrappersReal].filter(Boolean) as string[])
   const dirs = dedupePath(allDirs)
 
   while (true) {
@@ -194,41 +190,43 @@ export function resolveRealBin(
 }
 
 /**
- * daemon 自身调用 git 用的真实路径（缓存）。
- *
- * daemon 主进程 PATH 含 BIN_DIR 和 WRAPPERS_DIR，若直接 execFile('git') 会命中
- * wrapper。这里解析出真实 git 绝对路径，让 daemon 自身的 clone/fetch 等绕开 wrapper。
- * 解析不到时退回 'git'（依赖调用方 PATH，最坏经 wrapper 放行安全操作）。
+ * daemon 基础设施使用的 git 绝对路径。
+ * 缺失时明确终止启动/操作，不能回退到 bare `git` 或 Agent 用户工具链。
  */
-let cachedRealGit: string | undefined
-export function resolveRealGit(): string {
-  if (cachedRealGit === undefined) {
-    cachedRealGit = resolveRealBin('git') ?? 'git'
+export function resolveRealGit(pathEnv = process.env.PATH): string {
+  const git = resolveRealBin('git', { pathEnv })
+  if (!git) {
+    throw new Error(
+      'Required daemon infrastructure executable "git" was not found in the daemon PATH. Install git in the service system PATH before starting BeeCodeAI.',
+    )
   }
-  return cachedRealGit
+  return git
+}
+
+export function assertDaemonInfrastructure(): void {
+  resolveRealGit()
 }
 
 // ── 渲染 guard wrapper ──
 
 /**
- * 渲染 guard wrapper 到 CACHE_DIR/wrappers/。
+ * 渲染 guard wrapper 到调用方提供的 session 私有目录。
  *
  * 从内联模板读取 → 替换 {{REAL_X}} 占位符为真实二进制路径 → 原子写入可执行文件。
- * daemon 启动时调用一次，每次 session 启动前再调用一次（幂等）。
- * 产物目录在 daemon 数据目录下，不受 git clean 影响。
+ * 每次 Worker 启动/reopen 调用一次（幂等）。产物随 task 数据统一清理。
  *
- * git 未找到 → console.error（不抛异常，daemon 不依赖 git 也能运行）
+ * git 未找到 → console.error（Worker 仍启动，daemon/bin stub 对 Agent 命令 fail-close）
  * gh/glab/mcporter 未找到 → console.warn
  *
- * @param opts.pathEnv - 查找真实二进制用的 PATH，默认 process.env.PATH
- * @param opts.wrappersDir - 渲染产物输出目录，默认 WRAPPERS_DIR
+ * @param opts.pathEnv - 查找真实二进制用的 login PATH，默认 process.env.PATH
+ * @param opts.wrappersDir - session 私有渲染产物目录
  */
-export function renderGuardWrappers(opts?: { pathEnv?: string; wrappersDir?: string }): void {
-  const dir = opts?.wrappersDir ?? WRAPPERS_DIR
+export function renderGuardWrappers(opts: { pathEnv?: string; wrappersDir: string }): void {
+  const dir = opts.wrappersDir
   mkdirSync(dir, { recursive: true })
 
   for (const { tool, template, placeholder } of WRAPPERS) {
-    const real = resolveRealBin(tool, { pathEnv: opts?.pathEnv, wrappersDir: dir })
+    const real = resolveRealBin(tool, { pathEnv: opts.pathEnv, wrappersDir: dir })
     if (!real) {
       if (tool === 'git') {
         console.error(`[guard] git not found in PATH — git guard wrapper will not be rendered`)

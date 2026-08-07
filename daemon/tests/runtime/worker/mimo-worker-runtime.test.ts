@@ -10,9 +10,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../../src/services/task-paths.js', () => ({
   taskSessionsDir: () => '/sessions/task-a',
 }))
-vi.mock('../../../src/services/runtime-env.js', () => ({
-  buildRuntimeEnv: () => ({ PATH: '/worker/bin' }),
-}))
 vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
   runtimeWorkerRegistry: { register: mocks.register, unregister: mocks.unregister },
 }))

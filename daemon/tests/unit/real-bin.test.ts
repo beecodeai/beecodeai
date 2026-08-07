@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { renderGuardWrappers, resolveRealBin } from '../../src/services/real-bin'
+import { renderGuardWrappers, resolveRealBin, resolveRealGit } from '../../src/services/real-bin'
 
 let root: string
 let binDir: string
@@ -117,8 +117,8 @@ describe('resolveRealBin', () => {
     expect(resolveRealBin('git', { binDir, pathEnv })).toBeNull()
   })
 
-  it('排除 WRAPPERS_DIR：PATH 含渲染产物时通过常量排除（非 sentinel）', () => {
-    // 模拟 WRAPPERS_DIR 中含不含 sentinel 的普通 git 脚本
+  it('排除调用方指定的 session wrapper 目录（非 sentinel）', () => {
+    // 模拟 session wrapper 目录中不含 sentinel 的普通 git 脚本
     const tempWrappersDir = join(root, 'wrappers')
     mkdirSync(tempWrappersDir)
     putExecutable(tempWrappersDir, 'git') // 不含 sentinel
@@ -130,6 +130,19 @@ describe('resolveRealBin', () => {
     const resolved = resolveRealBin('git', { binDir, pathEnv, wrappersDir: tempWrappersDir })
     // 即使 fakeGit 不含 sentinel，也应被常量排除跳过 → 返回 realGit
     expect(resolved).toBe(realGit)
+  })
+})
+
+describe('resolveRealGit', () => {
+  it('returns an absolute infrastructure git path', () => {
+    const realGit = putExecutable(realDir, 'git')
+    expect(resolveRealGit(realDir)).toBe(realGit)
+  })
+
+  it('fails clearly instead of falling back to a bare git command', () => {
+    expect(() => resolveRealGit(realDir)).toThrow(
+      'Required daemon infrastructure executable "git" was not found',
+    )
   })
 })
 
