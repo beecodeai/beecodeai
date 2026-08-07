@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { MANAGED_RUNTIME_TYPES } from '../../../src/runtime/managed-runtime-manifest'
-import { WorkerStartConfigSchema } from '../../../src/runtime/worker/worker-protocol'
+import {
+  WorkerStartConfigSchema,
+  WorkerStartupResultSchema,
+} from '../../../src/runtime/worker/worker-protocol'
 
 const baseConfig = {
   sessionId: 'session-1',
@@ -8,7 +11,6 @@ const baseConfig = {
   agentId: 'agent-1',
   workdir: '/work',
   messageStorePath: '/work/messages.sqlite',
-  runtimeEnv: {},
 }
 
 describe('WorkerStartConfigSchema runtimeType', () => {
@@ -26,5 +28,43 @@ describe('WorkerStartConfigSchema runtimeType', () => {
     expect(() =>
       WorkerStartConfigSchema.parse({ ...baseConfig, runtimeType: 'future-runtime' }),
     ).toThrow(/runtimeType/)
+  })
+
+  it('accepts first-start initialization facts without adding environment data', () => {
+    const parsed = WorkerStartConfigSchema.parse({
+      ...baseConfig,
+      runtimeType: 'claude',
+      initialization: {
+        cloneRoot: '/work',
+        allowInitScript: true,
+        dbCommand: 'npm install',
+      },
+    })
+    expect(parsed.initialization).toEqual({
+      cloneRoot: '/work',
+      allowInitScript: true,
+      dbCommand: 'npm install',
+    })
+  })
+})
+
+describe('WorkerStartupResultSchema', () => {
+  it('requires explicit startup warnings on a successful start', () => {
+    expect(
+      WorkerStartupResultSchema.parse({
+        status: 'started',
+        sessionId: 'session-1',
+        runtimeSessionId: 'runtime-1',
+        warnings: ['init failed but runtime started'],
+      }),
+    ).toMatchObject({ warnings: ['init failed but runtime started'] })
+
+    expect(() =>
+      WorkerStartupResultSchema.parse({
+        status: 'started',
+        sessionId: 'session-1',
+        runtimeSessionId: 'runtime-1',
+      }),
+    ).toThrow(/warnings/)
   })
 })

@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { type ZodType, z } from 'zod'
 import type { IRuntimeSession } from '../interface'
 import { CommittedWatermarkNotifier } from './committed-watermark-notifier'
+import type { WorkerLoadResult } from './worker-entry-adapter'
 import {
   EmptyWorkerControlSchema,
   RuntimeWorkerResumeInvalidError,
@@ -15,7 +16,7 @@ import {
 export interface WorkerServerOptions {
   sessionId: string
   daemonBaseUrl: string
-  loadSession(config: WorkerStartConfig): Promise<IRuntimeSession>
+  loadSession(config: WorkerStartConfig): Promise<WorkerLoadResult>
   fetchImpl?: typeof fetch
   /** Final process-boundary hook after every control-server shutdown path has completed. */
   onClosed?(runtimeType: WorkerStartConfig['runtimeType'] | undefined): void
@@ -155,8 +156,11 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         const { WorkerSession } = await import('./worker-session')
         const writer = new SessionMessageWriter(config.sessionId, config.messageStorePath)
         let runtime: IRuntimeSession
+        let warnings: string[]
         try {
-          runtime = await options.loadSession(config)
+          const loaded = await options.loadSession(config)
+          runtime = loaded.runtime
+          warnings = loaded.warnings
         } catch (error) {
           writer.close()
           if (isResumeInvalidError(error)) {
@@ -220,6 +224,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
             status: 'started',
             sessionId: options.sessionId,
             runtimeSessionId: runtime.runtimeSessionId,
+            warnings,
           },
           z.null(),
         )

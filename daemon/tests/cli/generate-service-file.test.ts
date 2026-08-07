@@ -3,30 +3,47 @@
  *
  * 验证 daemon install 生成的 systemd unit 文件满足统一部署约定：
  * - ExecStart 必须走 CLI 入口（src/cli/index.ts daemon run），不能直接调 src/index.ts
- * - 必须用项目内 node_modules/.bin/tsx 加载 TypeScript（CWD 无关，
- *   避免 `node --import tsx` 的 bare specifier 解析在非项目目录下失败）
+ * - 必须用绝对宿主 Node + 项目内 tsx CLI 加载 TypeScript
+ * - 禁止把安装命令调用者的 PATH 快照写进 unit
  * - 端口通过 --port 命令行参数传递，不再用 Environment=PORT（冗余且易误解）
  */
-import { cpus } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpus, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { computeDaemonCpuQuotaPercent, generateServiceFile } from '../../src/cli/commands/daemon'
 
 describe('generateServiceFile', () => {
+  it('生成 systemd 能实际解析的 unit', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'beecodeai-service-'))
+    const serviceFile = join(tempDir, 'beecodeai-test.service')
+    writeFileSync(serviceFile, generateServiceFile(9689))
+
+    try {
+      expect(() => execFileSync('systemd-analyze', ['verify', serviceFile])).not.toThrow()
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
+
   it('binds the generated service to the v5 deployment environment', () => {
     const content = generateServiceFile(9689)
 
     expect(content).toMatch(/^Environment=BEECODEAI_ENV=v5$/m)
-    expect(content).toContain('daemon run --port 9689')
+    expect(content).toContain('"daemon" "run" "--port" "9689"')
   })
 
   it('ExecStart 通过 cli daemon run 入口启动', () => {
     const content = generateServiceFile(9689)
-    expect(content).toContain('src/cli/index.ts daemon run --port 9689')
+    expect(content).toMatch(/src\/cli\/index\.ts" "daemon" "run" "--port" "9689"/)
   })
 
-  it('使用项目内 node_modules/.bin/tsx 加载 TypeScript（CWD 无关）', () => {
+  it('使用绝对宿主 Node 和项目内 tsx CLI 启动（不依赖 service PATH）', () => {
     const content = generateServiceFile(9689)
-    expect(content).toMatch(/node_modules\/\.bin\/tsx/)
+    expect(content).toContain(`ExecStart="${process.execPath}"`)
+    expect(content).toMatch(/node_modules\/tsx\/dist\/cli\.mjs/)
+    expect(content).not.toMatch(/node_modules\/\.bin\/tsx/)
     // 不能用 bare specifier `--import tsx`，否则在非项目目录下 Node 解析失败
     expect(content).not.toMatch(/--import\s+tsx/)
     // 不能用 npx（额外解析开销）
@@ -45,9 +62,30 @@ describe('generateServiceFile', () => {
     expect(content).not.toMatch(/^Environment=PORT=/m)
   })
 
+  it('不把安装调用者的 PATH 快照写入 unit', () => {
+    const content = generateServiceFile(9689)
+    expect(content).not.toMatch(/^Environment=PATH=/m)
+    expect(content).not.toContain(process.env.PATH ?? '')
+  })
+
+  it('正确引用并转义包含空格、引号、反斜杠和 systemd specifier 的路径', () => {
+    const content = generateServiceFile(9689, {
+      cwd: '/opt/Bee Code%/daemon',
+      home: '/home/test user%/with"quote\\tail',
+      nodeExecPath: '/opt/Node 24%/bin/node',
+      user: 'test-user',
+    })
+
+    expect(content).toContain('WorkingDirectory=/opt/Bee Code%%/daemon')
+    expect(content).toContain('Environment="HOME=/home/test user%%/with\\"quote\\\\tail"')
+    expect(content).toContain(
+      'ExecStart="/opt/Node 24%%/bin/node" "/opt/Bee Code%%/daemon/node_modules/tsx/dist/cli.mjs" "/opt/Bee Code%%/daemon/src/cli/index.ts" "daemon" "run" "--port" "9689"',
+    )
+  })
+
   it('不同端口被正确写入 ExecStart', () => {
-    expect(generateServiceFile(9628)).toContain('--port 9628')
-    expect(generateServiceFile(9689)).toContain('--port 9689')
+    expect(generateServiceFile(9628)).toContain('"--port" "9628"')
+    expect(generateServiceFile(9689)).toContain('"--port" "9689"')
   })
 
   it('保留关键 systemd 进程管理配置', () => {
@@ -105,7 +143,7 @@ describe('generateServiceFile', () => {
 
   it('WorkingDirectory 来自当前 cwd', () => {
     const content = generateServiceFile(9689)
-    expect(content).toMatch(/^WorkingDirectory=\/\S+/m)
+    expect(content).toContain(`WorkingDirectory=${process.cwd()}`)
   })
 
   it('生成完整的 systemd unit 框架', () => {

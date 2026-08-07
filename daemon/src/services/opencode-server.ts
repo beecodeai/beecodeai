@@ -93,9 +93,9 @@ function getCommandConfig(serveCommand: string): CommandConfig {
 /**
  * 构造 mimo/其他自定义 spawn 的 server 子进程 env。
  *
- * 继承 baseEnv（daemon 的 process.env，其 PATH 已含 BIN_DIR，见 index.ts），
- * 再注入 config。OpenCode/Mimo 无独立 session PATH 注入，全靠这份继承拿到
- * beecodeai CLI 与 command-guard wrapper——故必须完整保留 baseEnv（含 PATH）。
+ * 继承 baseEnv（Worker 已 finalize 的 sessionEnv），再注入 config。
+ * OpenCode/MiMo 的 server 子进程因此与同一 session 的其它 Runtime 子进程共享
+ * cwd、用户登录环境、beecodeai CLI 与 command-guard wrapper。
  *
  * @param baseEnv - 基础环境（通常 process.env）
  * @param configEnvVar - 配置写入的 env 变量名
@@ -164,6 +164,7 @@ export async function createPerSessionServer(
     }
 
     const proc: ChildProcess = spawn('opencode', ['serve', '--hostname=127.0.0.1', '--port=0'], {
+      cwd: options.cwd,
       env: envVars,
       stdio: 'pipe',
     })

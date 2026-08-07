@@ -71,7 +71,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: join(dir, 'messages.sqlite'),
-      runtimeEnv: {},
       providerEnv: { OPENCODE_PROVIDER_ID: 'test-provider' },
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request) =>
@@ -83,7 +82,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(session),
+      loadSession: vi.fn().mockResolvedValue({ runtime: session, warnings: [] }),
       onClosed,
     })
     await worker.start()
@@ -108,7 +107,6 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionDir: join(dir, 'pi'),
       provider: 'openai',
       modelId: 'model',
-      runtimeEnv: { OPENAI_API_KEY: 'test', OPENAI_MODEL: 'model' },
       systemPrompt: 'system',
     }
     const callbacks: Array<{ path: string; body: unknown }> = []
@@ -125,7 +123,7 @@ describe('managed Runtime Worker HTTP server', () => {
             headers: { 'content-type': 'application/json' },
           })
     }) as unknown as typeof fetch
-    const loadSession = vi.fn().mockResolvedValue(makeSession())
+    const loadSession = vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] })
     const worker = createWorkerServer({
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
@@ -224,7 +222,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: join(dir, 'messages.sqlite'),
-      runtimeEnv: {},
       runtimeSessionId: 'missing',
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request) =>
@@ -253,7 +250,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: storePath,
-      runtimeEnv: {},
       providerEnv: { KIMI_API_KEY: 'test' },
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request) =>
@@ -265,7 +261,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(makeSession()),
+      loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
     })
     const port = await worker.start()
     const input = await fetch(`http://127.0.0.1:${port}/input`, {
@@ -293,7 +289,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: storePath,
-      runtimeEnv: {},
       providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request) =>
@@ -305,7 +300,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(makeSession()),
+      loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
     })
     const port = await worker.start()
 
@@ -336,7 +331,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: storePath,
-      runtimeEnv: {},
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
@@ -356,7 +350,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(makeSession()),
+      loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
     })
     const port = await worker.start()
     const client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
@@ -403,7 +397,6 @@ describe('managed Runtime Worker HTTP server', () => {
       agentId: 'a1',
       workdir: dir,
       messageStorePath: storePath,
-      runtimeEnv: {},
       providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
     }
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -438,7 +431,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(runtime),
+      loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),
       onClosed,
     })
     const port = await worker.start()

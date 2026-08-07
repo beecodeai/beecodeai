@@ -23,7 +23,6 @@ function config(workdir: string): WorkerStartConfig {
     agentId: 'a1',
     workdir,
     messageStorePath: join(workdir, 'messages.sqlite'),
-    runtimeEnv: {},
   }
 }
 
@@ -56,7 +55,7 @@ describe('managed Runtime Worker startup handshake', () => {
       }
       return new Response('null', { status: 200 })
     }) as unknown as typeof fetch
-    const loadSession = vi.fn().mockResolvedValue(session())
+    const loadSession = vi.fn().mockResolvedValue({ runtime: session(), warnings: [] })
     const worker = createWorkerServer({
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
@@ -72,7 +71,12 @@ describe('managed Runtime Worker startup handshake', () => {
     })
     expect(callbacks.at(-1)).toEqual({
       path: '/api/runtimeWorker/startupResult',
-      body: { status: 'started', sessionId: 's1', runtimeSessionId: 'pi-native-1' },
+      body: {
+        status: 'started',
+        sessionId: 's1',
+        runtimeSessionId: 'pi-native-1',
+        warnings: [],
+      },
     })
 
     await fetch(`http://127.0.0.1:${port}/close`, { method: 'POST' })
@@ -123,7 +127,7 @@ describe('managed Runtime Worker startup handshake', () => {
     const fetchImpl = vi.fn(
       async () => new Response('{"error":"attach failed"}', { status: 503 }),
     ) as unknown as typeof fetch
-    const loadSession = vi.fn().mockResolvedValue(session())
+    const loadSession = vi.fn().mockResolvedValue({ runtime: session(), warnings: [] })
     const worker = createWorkerServer({
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
@@ -184,7 +188,7 @@ describe('managed Runtime Worker startup handshake', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(runtime),
+      loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),
     })
 
     await expect(worker.start()).rejects.toBeInstanceOf(AggregateError)

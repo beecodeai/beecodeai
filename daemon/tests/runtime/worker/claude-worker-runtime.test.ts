@@ -181,7 +181,7 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
       const startConfig = (mocks.supervisorOptions as { startConfig: unknown }).startConfig as {
         runtimeType: string
         runtimeSessionId: string
-        runtimeEnv: Record<string, string>
+        runtimeEnv?: Record<string, string>
         providerEnv: Record<string, string>
       }
       expect(startConfig).toMatchObject({
@@ -193,19 +193,17 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
           ANTHROPIC_MODEL: 'claude-a',
         },
       })
-      expect(startConfig.runtimeEnv).toMatchObject({
-        BEECODEAI_AGENT_ID: 'agent-a',
-        BEECODEAI_TASK_ID: 'task-a',
-        PATH: expect.any(String),
-      })
-      expect(startConfig.runtimeEnv.ANTHROPIC_AUTH_TOKEN).toBeUndefined()
-      expect(startConfig.runtimeEnv.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined()
-      expect(startConfig.runtimeEnv.MCP_TOOL_SECRET).toBe('tool-secret-a')
+      expect(startConfig.runtimeEnv).toBeUndefined()
 
       const supervisorOptions = mocks.supervisorOptions as { spawn(): unknown }
       supervisorOptions.spawn()
       const workerEnv = mocks.spawn.mock.calls[0][2].env as Record<string, string>
-      expect(workerEnv).toEqual(startConfig.runtimeEnv)
+      expect(workerEnv.PATH).toBe('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_AGENT_ID')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_TASK_ID')
+      expect(workerEnv).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN')
+      expect(workerEnv).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN')
+      expect(workerEnv).not.toHaveProperty('MCP_TOOL_SECRET')
     } finally {
       if (originalAgentId === undefined) delete process.env.BEECODEAI_AGENT_ID
       else process.env.BEECODEAI_AGENT_ID = originalAgentId

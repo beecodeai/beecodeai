@@ -12,11 +12,18 @@ export const WorkerStartConfigSchema = z
     sessionDir: z.string().min(1).optional(),
     provider: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
-    runtimeEnv: z.record(z.string(), z.string()),
     providerEnv: z.record(z.string(), z.string()).optional(),
     modelProviderId: z.string().min(1).optional(),
     systemPrompt: z.string().optional(),
     runtimeSessionId: z.string().min(1).optional(),
+    initialization: z
+      .object({
+        cloneRoot: z.string().min(1),
+        allowInitScript: z.boolean(),
+        dbCommand: z.string().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
 
@@ -44,6 +51,9 @@ export const WorkerCloseSchema = z
   .transform((value) => value ?? {})
 
 export type WorkerStartConfig = z.infer<typeof WorkerStartConfigSchema>
+export type ResolvedWorkerConfig = WorkerStartConfig & {
+  readonly runtimeEnv: Readonly<Record<string, string>>
+}
 
 export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
   z
@@ -51,6 +61,7 @@ export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
       status: z.literal('started'),
       sessionId: z.string().min(1),
       runtimeSessionId: z.string().min(1),
+      warnings: z.array(z.string()),
     })
     .strict(),
   z

@@ -2,7 +2,10 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanStaleLease } from '../../../src/runtime/worker/runtime-worker-factory'
+import {
+  cleanStaleLease,
+  resolveWorkerStartupTimeoutMs,
+} from '../../../src/runtime/worker/runtime-worker-factory'
 
 const dirs: string[] = []
 
@@ -51,5 +54,15 @@ describe('cleanStaleLease', () => {
     } finally {
       chmodSync(dir, 0o700)
     }
+  })
+})
+
+describe('resolveWorkerStartupTimeoutMs', () => {
+  it('allows the generic Runtime startup path to finish a 30s server readiness check', () => {
+    expect(resolveWorkerStartupTimeoutMs(false)).toBe(45_000)
+  })
+
+  it('adds the full repository initialization budget before Runtime startup', () => {
+    expect(resolveWorkerStartupTimeoutMs(true)).toBe(165_000)
   })
 })

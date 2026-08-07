@@ -1,5 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
+import { delimiter } from 'node:path'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type {
+  ResolvedWorkerConfig,
+  WorkerStartConfig,
+} from '../../../src/runtime/worker/worker-protocol'
+import { BIN_DIR } from '../../../src/services/exec-utils'
+import { taskRoot, taskSessionWrappersDir } from '../../../src/services/task-paths'
 
 const {
   mockPi,
@@ -11,6 +17,8 @@ const {
   mockCodeBuddy,
   mockClaude,
   mockCodex,
+  mockRenderGuardWrappers,
+  mockRunWorkerInitialization,
 } = vi.hoisted(() => ({
   mockPi: vi.fn(),
   mockKimi: vi.fn(),
@@ -21,6 +29,16 @@ const {
   mockCodeBuddy: vi.fn(),
   mockClaude: vi.fn(),
   mockCodex: vi.fn(),
+  mockRenderGuardWrappers: vi.fn(),
+  mockRunWorkerInitialization: vi.fn(),
+}))
+
+vi.mock('../../../src/services/real-bin.js', () => ({
+  renderGuardWrappers: (...args: unknown[]) => mockRenderGuardWrappers(...args),
+}))
+
+vi.mock('../../../src/services/worker-initialization.js', () => ({
+  runWorkerInitialization: (...args: unknown[]) => mockRunWorkerInitialization(...args),
 }))
 
 vi.mock('../../../src/runtime/pi/worker-adapter.js', () => ({
@@ -60,19 +78,54 @@ const config: WorkerStartConfig = {
   agentId: 'a1',
   workdir: '/work',
   messageStorePath: '/messages.sqlite',
-  runtimeEnv: {},
   providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
 }
 
+const originalProcessEnv = { ...process.env }
+
+function expectedResolved(input: WorkerStartConfig): ResolvedWorkerConfig {
+  return {
+    ...input,
+    runtimeEnv: {
+      HOME: '/home/tester',
+      PATH: [taskSessionWrappersDir('t1', 's1'), BIN_DIR, '/user/bin', '/usr/bin'].join(delimiter),
+      BEECODEAI_PORT: '9689',
+      CUSTOM_LOGIN: 'yes',
+      BEECODEAI_AGENT_ID: 'a1',
+      BEECODEAI_TASK_ID: 't1',
+      BEECODEAI_TASK_DIR: taskRoot('t1'),
+    },
+  }
+}
+
 describe('loadWorkerSession', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockRunWorkerInitialization.mockResolvedValue(null)
+    for (const key of Object.keys(process.env)) delete process.env[key]
+    Object.assign(process.env, {
+      HOME: '/home/tester',
+      PATH: '/user/bin:/usr/bin',
+      BEECODEAI_PORT: '9689',
+      CUSTOM_LOGIN: 'yes',
+    })
+  })
+
+  afterAll(() => {
+    for (const key of Object.keys(process.env)) delete process.env[key]
+    Object.assign(process.env, originalProcessEnv)
+  })
 
   it('routes OpenCode exclusively to the V2 Worker adapter', async () => {
     const session = { runtimeSessionId: 'ses-opencode' }
     mockOpenCode.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(config)).resolves.toBe(session)
-    expect(mockOpenCode).toHaveBeenCalledWith(config)
+    await expect(loadWorkerSession(config)).resolves.toEqual({ runtime: session, warnings: [] })
+    expect(mockOpenCode).toHaveBeenCalledWith(expectedResolved(config))
+    expect(mockRenderGuardWrappers).toHaveBeenCalledWith({
+      pathEnv: '/user/bin:/usr/bin',
+      wrappersDir: taskSessionWrappersDir('t1', 's1'),
+    })
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()
@@ -83,8 +136,8 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'ses-mimo' }
     mockMimo.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(mimoConfig)).resolves.toBe(session)
-    expect(mockMimo).toHaveBeenCalledWith(mimoConfig)
+    await expect(loadWorkerSession(mimoConfig)).resolves.toEqual({ runtime: session, warnings: [] })
+    expect(mockMimo).toHaveBeenCalledWith(expectedResolved(mimoConfig))
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
@@ -95,8 +148,8 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'ses-qwen' }
     mockQwen.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(qwenConfig)).resolves.toBe(session)
-    expect(mockQwen).toHaveBeenCalledWith(qwenConfig)
+    await expect(loadWorkerSession(qwenConfig)).resolves.toEqual({ runtime: session, warnings: [] })
+    expect(mockQwen).toHaveBeenCalledWith(expectedResolved(qwenConfig))
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()
     expect(mockPi).not.toHaveBeenCalled()
@@ -108,8 +161,11 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'codebuddy-native-id' }
     mockCodeBuddy.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(codebuddyConfig)).resolves.toBe(session)
-    expect(mockCodeBuddy).toHaveBeenCalledWith(codebuddyConfig)
+    await expect(loadWorkerSession(codebuddyConfig)).resolves.toEqual({
+      runtime: session,
+      warnings: [],
+    })
+    expect(mockCodeBuddy).toHaveBeenCalledWith(expectedResolved(codebuddyConfig))
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()
     expect(mockQwen).not.toHaveBeenCalled()
@@ -122,8 +178,11 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'claude-native-id' }
     mockClaude.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(claudeConfig)).resolves.toBe(session)
-    expect(mockClaude).toHaveBeenCalledWith(claudeConfig)
+    await expect(loadWorkerSession(claudeConfig)).resolves.toEqual({
+      runtime: session,
+      warnings: [],
+    })
+    expect(mockClaude).toHaveBeenCalledWith(expectedResolved(claudeConfig))
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()
     expect(mockQwen).not.toHaveBeenCalled()
@@ -141,8 +200,11 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'codex-thread-id' }
     mockCodex.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(codexConfig)).resolves.toBe(session)
-    expect(mockCodex).toHaveBeenCalledWith(codexConfig)
+    await expect(loadWorkerSession(codexConfig)).resolves.toEqual({
+      runtime: session,
+      warnings: [],
+    })
+    expect(mockCodex).toHaveBeenCalledWith(expectedResolved(codexConfig))
     expect(mockClaude).not.toHaveBeenCalled()
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()
@@ -157,9 +219,49 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'goose-session-id' }
     mockGoose.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(gooseConfig)).resolves.toBe(session)
-    expect(mockGoose).toHaveBeenCalledWith(gooseConfig)
+    await expect(loadWorkerSession(gooseConfig)).resolves.toEqual({
+      runtime: session,
+      warnings: [],
+    })
+    expect(mockGoose).toHaveBeenCalledWith(expectedResolved(gooseConfig))
     expect(mockOpenCode).not.toHaveBeenCalled()
+  })
+
+  it('finalizes the Worker environment before loading Kimi', async () => {
+    const kimiConfig = {
+      ...config,
+      runtimeType: 'kimicode',
+      providerEnv: { KIMI_API_KEY: 'kimi-key' },
+    } as WorkerStartConfig
+    const session = { runtimeSessionId: 'kimi-session-id' }
+    mockKimi.mockResolvedValue(session)
+
+    await expect(loadWorkerSession(kimiConfig)).resolves.toEqual({ runtime: session, warnings: [] })
+    expect(mockKimi).toHaveBeenCalledWith(expectedResolved(kimiConfig))
+    expect(process.env.PATH).toBe(expectedResolved(kimiConfig).runtimeEnv.PATH)
+    expect(process.env.CUSTOM_LOGIN).toBe('yes')
+  })
+
+  it('runs first-start initialization before loading the Runtime and returns nonfatal warnings', async () => {
+    const initialization = {
+      cloneRoot: '/clone',
+      allowInitScript: true,
+      dbCommand: 'prepare-project',
+    }
+    const initializedConfig: WorkerStartConfig = { ...config, initialization }
+    const session = { runtimeSessionId: 'ses-opencode' }
+    mockRunWorkerInitialization.mockResolvedValue('init failed but Runtime may continue')
+    mockOpenCode.mockResolvedValue(session)
+
+    await expect(loadWorkerSession(initializedConfig)).resolves.toEqual({
+      runtime: session,
+      warnings: ['init failed but Runtime may continue'],
+    })
+    expect(mockRunWorkerInitialization).toHaveBeenCalledWith(initialization)
+    expect(mockRunWorkerInitialization.mock.invocationCallOrder[0]).toBeLessThan(
+      mockOpenCode.mock.invocationCallOrder[0],
+    )
+    expect(mockOpenCode).toHaveBeenCalledWith(expectedResolved(initializedConfig))
   })
 
   it('fails closed for an unknown runtime without invoking any adapter', async () => {

@@ -58,7 +58,6 @@ import {
   startAutoFollowUpScheduler,
   stopAutoFollowUpScheduler,
 } from './services/auto-follow-up-scheduler'
-import { renderGuardWrappers, WRAPPERS_DIR } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { toSessionRowOut } from './services/session-status'
 import { startTaskDataCleaner, stopTaskDataCleaner } from './services/task-data-cleaner'
@@ -227,11 +226,6 @@ export class AgentServer {
       console.error(`[startup] heavy root init failed: ${err instanceof Error ? err.message : err}`)
     }
 
-    // 渲染 guard wrapper 到 CACHE_DIR/wrappers/，并将该目录前置到 PATH。
-    // 必须在 restoreUnfinishedSessions 之前执行：恢复 session 会 spawn agent 子进程，
-    // agent 的 git/gh/glab/mcporter 调用需命中渲染后的 wrapper。
-    this.renderWrappers()
-
     // 启动恢复：daemon 重启后，DB 中 ended_at IS NULL 的 session 内存已清空
     // 按 (agent_id, task_id) 分组，每组只恢复最新的 session
     await this.restoreUnfinishedSessions()
@@ -305,23 +299,6 @@ export class AgentServer {
     if (this.keepaliveTimer) {
       clearInterval(this.keepaliveTimer)
       this.keepaliveTimer = null
-    }
-  }
-
-  /**
-   * 渲染 guard wrapper 到 CACHE_DIR/wrappers/ 并前置到 PATH。
-   *
-   * 渲染后的 wrapper 内 bake 了真实二进制路径，agent 子进程通过 PATH 命中渲染产物。
-   * 渲染失败时打错误日志，不阻塞 daemon 启动——git 命令会由 BIN_DIR stub 兜底报错。
-   */
-  private renderWrappers(): void {
-    try {
-      renderGuardWrappers()
-      process.env.PATH = `${WRAPPERS_DIR}:${process.env.PATH}`
-    } catch (err) {
-      console.error(
-        `[startup] guard wrapper render failed: ${err instanceof Error ? err.message : err}`,
-      )
     }
   }
 

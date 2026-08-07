@@ -4,13 +4,15 @@ import {
   createPerSessionServer,
   type ServerInstance,
 } from '../../services/opencode-server'
-import { buildBeecodeaiContextEnv } from '../../services/session-path'
 import { OpenCodeRuntimeSession } from '../opencode/OpenCodeRuntimeSession.bridge'
-import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
+import {
+  type ResolvedWorkerConfig,
+  RuntimeWorkerResumeInvalidError,
+} from '../worker/worker-protocol'
 
 /** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createMimoWorkerSession(
-  config: WorkerStartConfig,
+  config: ResolvedWorkerConfig,
 ): Promise<OpenCodeRuntimeSession> {
   const providerEnv = config.providerEnv
   if (!providerEnv) throw new Error('MiMo Worker start config is missing providerEnv')
@@ -24,7 +26,6 @@ export async function createMimoWorkerSession(
   try {
     server = await createPerSessionServer('mimo', [providerConfig], {
       cwd: config.workdir,
-      contextEnv: buildBeecodeaiContextEnv({ agentId: config.agentId, taskId: config.taskId }),
     })
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
     const client = createOpencodeClient({ baseUrl: server.url, directory: config.workdir })

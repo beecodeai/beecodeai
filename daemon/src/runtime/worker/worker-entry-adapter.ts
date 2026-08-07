@@ -1,10 +1,22 @@
+import { renderGuardWrappers } from '../../services/real-bin'
+import {
+  buildSessionEnvironment,
+  installSessionEnvironment,
+} from '../../services/session-environment'
+import { taskSessionWrappersDir } from '../../services/task-paths'
+import { runWorkerInitialization } from '../../services/worker-initialization'
 import type { IRuntimeSession } from '../interface'
 import { isManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
-import type { WorkerStartConfig } from './worker-protocol'
+import type { ResolvedWorkerConfig, WorkerStartConfig } from './worker-protocol'
 
 interface WorkerAdapterDefinition {
   providerEnvLabel?: string
-  load(config: WorkerStartConfig): Promise<IRuntimeSession>
+  load(config: ResolvedWorkerConfig): Promise<IRuntimeSession>
+}
+
+export interface WorkerLoadResult {
+  runtime: IRuntimeSession
+  warnings: string[]
 }
 
 const WORKER_ADAPTER_DEFINITIONS: Record<ManagedRuntimeType, WorkerAdapterDefinition> = {
@@ -81,7 +93,7 @@ const WORKER_ADAPTER_DEFINITIONS: Record<ManagedRuntimeType, WorkerAdapterDefini
 }
 
 /** Dispatches startup after the Worker has received its bootstrap config. */
-export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRuntimeSession> {
+export async function loadWorkerSession(config: WorkerStartConfig): Promise<WorkerLoadResult> {
   const runtimeType: string = config.runtimeType
   if (!isManagedRuntimeType(runtimeType)) {
     throw new Error(`Unsupported managed Worker runtime type: "${runtimeType}"`)
@@ -90,5 +102,22 @@ export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRun
   if (definition.providerEnvLabel && !config.providerEnv) {
     throw new Error(`${definition.providerEnvLabel} Worker start config is missing providerEnv`)
   }
-  return definition.load(config)
+  const port = process.env.BEECODEAI_PORT
+  if (!port) throw new Error('Worker login environment is missing BEECODEAI_PORT')
+  const wrappersDir = taskSessionWrappersDir(config.taskId, config.sessionId)
+  renderGuardWrappers({ pathEnv: process.env.PATH, wrappersDir })
+  const runtimeEnv = buildSessionEnvironment(process.env, {
+    agentId: config.agentId,
+    taskId: config.taskId,
+    sessionId: config.sessionId,
+    port,
+  })
+  installSessionEnvironment(process.env, runtimeEnv)
+  const warnings: string[] = []
+  if (config.initialization) {
+    const warning = await runWorkerInitialization(config.initialization)
+    if (warning) warnings.push(warning)
+  }
+  const runtime = await definition.load({ ...config, runtimeEnv })
+  return { runtime, warnings }
 }

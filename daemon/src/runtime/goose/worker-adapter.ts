@@ -1,7 +1,7 @@
 import {
+  type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
   type RuntimeWorkerResumeInvalidReason,
-  type WorkerStartConfig,
 } from '../worker/worker-protocol'
 import { createGooseConnection, type GooseConnection } from './client-connection'
 import { mapGooseProviderEnv } from './config'
@@ -10,7 +10,7 @@ import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 
 /** Loaded only after the managed Worker receives its bootstrap config. */
 export async function createGooseWorkerSession(
-  config: WorkerStartConfig,
+  config: ResolvedWorkerConfig,
 ): Promise<GooseRuntimeSession> {
   if (!config.providerEnv) throw new Error('Goose Worker start config is missing providerEnv')
   const provider = mapGooseProviderEnv(config.providerEnv)
@@ -62,7 +62,7 @@ export async function createGooseWorkerSession(
 
 async function createOrLoadSession(
   connection: GooseConnection,
-  config: WorkerStartConfig,
+  config: ResolvedWorkerConfig,
 ): Promise<string> {
   if (config.runtimeSessionId) {
     try {

@@ -4,13 +4,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
-import { buildRuntimeEnv } from '../../services/runtime-env'
+import { buildLoginSeed, buildLoginShellInvocation } from '../../services/login-shell'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { taskSessionsDir } from '../../services/task-paths'
+import { WORKER_INITIALIZATION_TIMEOUT_MS } from '../../services/worker-initialization'
 import type { SessionRegistry } from '../../session/registry'
-import { stripClaudeProviderEnv } from '../claude/shared'
-import { stripCodeBuddyProviderEnv } from '../codebuddy/shared'
-import { stripCodexProviderEnv } from '../codex/shared'
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 import { piSessionDir, resolvePiModel } from '../pi/config'
 import { runtimeWorkerRegistry } from './runtime-worker-registry'
@@ -40,6 +38,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
   runtimeType: ManagedRuntimeType
+  initialization?: WorkerStartConfig['initialization']
 }
 
 interface RuntimeWorkerDefinition {
@@ -47,7 +46,6 @@ interface RuntimeWorkerDefinition {
     options: CreateRuntimeWorkerSessionOptions,
     messageStorePath: string,
   ): WorkerStartConfig
-  injectRuntimeEnvAsProcessEnv: boolean
   cleanArtifacts(sessionId: string): void
 }
 
@@ -56,52 +54,52 @@ const noArtifactCleanup = () => undefined
 const RUNTIME_WORKER_DEFINITIONS = {
   claude: {
     buildStartConfig: createClaudeStartConfig,
-    injectRuntimeEnvAsProcessEnv: true,
     cleanArtifacts: noArtifactCleanup,
   },
   codex: {
     buildStartConfig: createCodexStartConfig,
-    injectRuntimeEnvAsProcessEnv: true,
     cleanArtifacts: noArtifactCleanup,
   },
   opencode: {
     buildStartConfig: (options, messageStorePath) =>
       createOpenCodeFamilyStartConfig('opencode', options, messageStorePath),
-    injectRuntimeEnvAsProcessEnv: false,
     cleanArtifacts: cleanOpenCodeArtifacts,
   },
   codebuddy: {
     buildStartConfig: createCodeBuddyStartConfig,
-    injectRuntimeEnvAsProcessEnv: true,
     cleanArtifacts: noArtifactCleanup,
   },
   goose: {
     buildStartConfig: createGooseStartConfig,
-    injectRuntimeEnvAsProcessEnv: false,
     cleanArtifacts: noArtifactCleanup,
   },
   mimocode: {
     buildStartConfig: (options, messageStorePath) =>
       createOpenCodeFamilyStartConfig('mimocode', options, messageStorePath),
-    injectRuntimeEnvAsProcessEnv: false,
     cleanArtifacts: noArtifactCleanup,
   },
   qwencode: {
     buildStartConfig: createQwenStartConfig,
-    injectRuntimeEnvAsProcessEnv: false,
     cleanArtifacts: noArtifactCleanup,
   },
   kimicode: {
     buildStartConfig: createKimiStartConfig,
-    injectRuntimeEnvAsProcessEnv: false,
     cleanArtifacts: noArtifactCleanup,
   },
   pi: {
     buildStartConfig: createPiStartConfig,
-    injectRuntimeEnvAsProcessEnv: false,
     cleanArtifacts: noArtifactCleanup,
   },
 } satisfies Record<ManagedRuntimeType, RuntimeWorkerDefinition>
+
+const WORKER_RUNTIME_STARTUP_TIMEOUT_MS = 45_000
+
+/** Covers Runtime readiness plus the optional first-start repository initialization. */
+export function resolveWorkerStartupTimeoutMs(hasInitialization: boolean): number {
+  return (
+    WORKER_RUNTIME_STARTUP_TIMEOUT_MS + (hasInitialization ? WORKER_INITIALIZATION_TIMEOUT_MS : 0)
+  )
+}
 
 export async function createRuntimeWorkerSession(
   options: CreateRuntimeWorkerSessionOptions,
@@ -110,6 +108,7 @@ export async function createRuntimeWorkerSession(
   messageStorePath: string
   activate(): Promise<void>
   abort(): Promise<void>
+  warnings: string[]
 }> {
   const requestedRuntimeType: string | undefined = options.runtimeType
   if (!requestedRuntimeType) throw new Error('runtimeType is required for a managed Runtime Worker')
@@ -119,11 +118,14 @@ export async function createRuntimeWorkerSession(
   const runtimeType = requestedRuntimeType
   const definition = RUNTIME_WORKER_DEFINITIONS[runtimeType]
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
-  const startConfig = definition.buildStartConfig(options, messageStorePath)
-  const workerEnv = definition.injectRuntimeEnvAsProcessEnv ? startConfig.runtimeEnv : undefined
+  const baseStartConfig = definition.buildStartConfig(options, messageStorePath)
+  const startConfig: WorkerStartConfig = options.initialization
+    ? { ...baseStartConfig, initialization: options.initialization }
+    : baseStartConfig
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     startConfig,
+    startupTimeoutMs: resolveWorkerStartupTimeoutMs(options.initialization !== undefined),
     onScopeCleanup: (sessionId) => {
       runtimeWorkerRegistry.unregister(sessionId)
       options.onScopeCleanup?.(sessionId)
@@ -143,6 +145,21 @@ export async function createRuntimeWorkerSession(
     spawn: () => {
       const gateEntry = workerGateEntryPath()
       const entry = workerEntryPath()
+      const port = process.env.BEECODEAI_PORT ?? process.env.PORT
+      if (!port) throw new Error('runtime Worker login environment requires daemon port')
+      const login = buildLoginShellInvocation({
+        cwd: options.workdir,
+        executable: process.execPath,
+        args: [
+          ...process.execArgv,
+          entry,
+          '--session-id',
+          options.sessionId,
+          '--daemon-url',
+          daemonCallbackBaseUrl!,
+        ],
+        env: buildLoginSeed({ port }),
+      })
       return spawn(
         process.execPath,
         [
@@ -153,18 +170,14 @@ export async function createRuntimeWorkerSession(
           '--daemon-url',
           daemonCallbackBaseUrl!,
           '--',
-          process.execPath,
-          ...process.execArgv,
-          entry,
-          '--session-id',
-          options.sessionId,
-          '--daemon-url',
-          daemonCallbackBaseUrl!,
+          login.executable,
+          ...login.args,
         ],
         {
           stdio: ['ignore', 'inherit', 'inherit'],
           detached: false,
-          ...(workerEnv ? { env: workerEnv } : {}),
+          cwd: login.cwd,
+          env: login.env,
         },
       )
     },
@@ -219,6 +232,7 @@ export async function createRuntimeWorkerSession(
           runtimeWorkerRegistry.unregister(options.sessionId)
         }
       },
+      warnings: startResult.warnings,
     }
   } catch (error) {
     try {
@@ -247,11 +261,7 @@ function createPiStartConfig(
     sessionDir: piSessionDir(options.taskId),
     provider: model.provider,
     modelId: model.modelId,
-    runtimeEnv: buildRuntimeEnv({
-      agentId: options.agentId,
-      taskId: options.taskId,
-      extra: model.extraEnv,
-    }),
+    providerEnv: model.extraEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
   }
@@ -268,7 +278,6 @@ function createKimiStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
-    runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
@@ -286,7 +295,6 @@ function createGooseStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
-    runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
@@ -304,7 +312,6 @@ function createQwenStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
-    runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
@@ -322,9 +329,6 @@ function createCodeBuddyStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
-    runtimeEnv: stripCodeBuddyProviderEnv(
-      buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
-    ),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
@@ -342,9 +346,6 @@ function createClaudeStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
-    runtimeEnv: stripClaudeProviderEnv(
-      buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
-    ),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
@@ -362,9 +363,6 @@ function createCodexStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
-    runtimeEnv: stripCodexProviderEnv(
-      buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
-    ),
     providerEnv: options.providerEnv,
     ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
@@ -384,7 +382,6 @@ function createOpenCodeFamilyStartConfig(
     agentId: options.agentId,
     workdir: options.workdir,
     messageStorePath,
-    runtimeEnv: buildRuntimeEnv({ agentId: options.agentId, taskId: options.taskId }),
     providerEnv: options.providerEnv,
     ...(options.context ? { systemPrompt: buildSystemPrompt(options.context) } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),

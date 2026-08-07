@@ -13,7 +13,7 @@
 
 import { execSync } from 'node:child_process'
 import { cpus } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { Command } from 'commander'
 import {
   DEPLOY_ENV,
@@ -51,20 +51,51 @@ export function computeDaemonCpuQuotaPercent(cpuQuotaPercent: number, cpuCores: 
  * ExecStart 统一走 CLI 入口（src/cli/index.ts daemon run），让前台/后台运行用同一份代码路径。
  * 端口通过 --port 命令行参数下传，不再用 Environment=PORT（冗余，且会让人误以为 systemd 控制端口）。
  *
- * 用项目内 `node_modules/.bin/tsx` 而非 `node --import tsx`：后者用 bare specifier `tsx`，
- * Node.js 从 CWD 向上查找 node_modules，CWD 不在项目目录下时会解析失败。
- * 改用绝对路径调用项目内 tsx CLI，CWD 无关，与 bin/beecodeai 保持一致。
- *
- * PATH 前置 opencode 二进制目录 + daemon bin 目录：
- * - ~/.opencode/bin → opencode 二进制（SDK createOpencodeServer 内部 cross-spawn 需要）
- * - daemon/bin → beecodeai CLI（agent shell 中执行 beecodeai 命令需要）
+ * daemon 自举只依赖绝对宿主 Node 与绝对 tsx/CLI 入口。unit 不保存安装调用者的
+ * PATH；Agent 命令环境由每个 Worker 的 login shell 独立建立。
  */
-export function generateServiceFile(port: number): string {
-  const cwd = process.cwd()
-  const home = process.env.HOME ?? '/root'
-  const opencodeBin = join(home, '.opencode', 'bin')
-  const daemonBin = join(cwd, 'bin')
-  const daemonPath = `${opencodeBin}:${daemonBin}:${process.env.PATH}`
+export interface ServiceFileRuntime {
+  cwd: string
+  home: string
+  nodeExecPath: string
+  user: string
+}
+
+function assertValidSystemdValue(value: string): void {
+  if (value.includes('\n') || value.includes('\r') || value.includes('\0')) {
+    throw new Error('systemd unit values cannot contain NUL or newlines')
+  }
+}
+
+/** Quote one word for directives such as ExecStart= and Environment=. */
+function quoteSystemdWord(value: string): string {
+  assertValidSystemdValue(value)
+  return `"${value.replaceAll('%', '%%').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+}
+
+/** Escape a scalar filesystem path directive without adding literal quote characters. */
+function escapeSystemdPath(value: string): string {
+  assertValidSystemdValue(value)
+  return value.replaceAll('%', '%%').replaceAll('\\', '\\\\')
+}
+
+export function generateServiceFile(port: number, runtime?: Partial<ServiceFileRuntime>): string {
+  const cwd = runtime?.cwd ?? process.cwd()
+  const home = runtime?.home ?? process.env.HOME ?? '/root'
+  const nodeExecPath = runtime?.nodeExecPath ?? process.execPath
+  const user = runtime?.user ?? process.env.USER ?? 'root'
+  if (!isAbsolute(cwd) || !isAbsolute(nodeExecPath)) {
+    throw new Error('daemon service bootstrap requires absolute cwd and Node executable paths')
+  }
+  const execArgs = [
+    nodeExecPath,
+    join(cwd, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+    join(cwd, 'src', 'cli', 'index.ts'),
+    'daemon',
+    'run',
+    '--port',
+    String(port),
+  ]
 
   // 服务级资源限额（百分比配置化，运行时自动适配机器）
   // CPU：配置值是「占全系统总核数的百分比」，但 systemd CPUQuota 相对单核，
@@ -91,17 +122,16 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-User=${process.env.USER ?? 'root'}
-Group=${process.env.USER ?? 'root'}
-WorkingDirectory=${cwd}
-Environment=HOME=${home}
-Environment=PATH=${daemonPath}
+User=${user}
+Group=${user}
+WorkingDirectory=${escapeSystemdPath(cwd)}
+Environment=${quoteSystemdWord(`HOME=${home}`)}
 Environment=HOST=0.0.0.0
 Environment=BEECODEAI_ENV=${DEPLOY_ENV}
 Environment=BEECODEAI_RECURRING_SCHEDULER_ENABLED=1
 Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
 Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000
-ExecStart=${cwd}/node_modules/.bin/tsx ${cwd}/src/cli/index.ts daemon run --port ${port}
+ExecStart=${execArgs.map(quoteSystemdWord).join(' ')}
 KillMode=control-group
 KillSignal=SIGTERM
 	Delegate=cpu io memory pids

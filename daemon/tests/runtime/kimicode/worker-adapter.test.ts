@@ -3,7 +3,7 @@ import {
   createKimiWorkerSession,
   type KimiWorkerResumeInvalidError,
 } from '../../../src/runtime/kimicode/worker-adapter'
-import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
+import type { ResolvedWorkerConfig } from '../../../src/runtime/worker/worker-protocol'
 
 const mockCreateSession = vi.fn()
 const mockResumeSession = vi.fn()
@@ -42,7 +42,7 @@ const config = {
     OPENAI_MODEL: 'model-a[128k]',
   },
   systemPrompt: 'system-a',
-} as unknown as WorkerStartConfig
+} as ResolvedWorkerConfig
 
 function kimiSession(id = 'kimi-native-id') {
   return {
@@ -63,6 +63,9 @@ describe('createKimiWorkerSession', () => {
 
   beforeEach(() => {
     savedEnv = { ...process.env }
+    process.env.PATH = '/session/wrappers:/daemon/bin:/user/bin'
+    process.env.BEECODEAI_AGENT_ID = 'agent-a'
+    process.env.BEECODEAI_TASK_ID = 'task-a'
     vi.clearAllMocks()
     mockGetKaos.mockResolvedValue({ withEnv: vi.fn(() => ({ workerKaos: true })) })
     mockCreateSession.mockResolvedValue(kimiSession())
@@ -89,6 +92,7 @@ describe('createKimiWorkerSession', () => {
     expect(process.env).toMatchObject({
       BEECODEAI_AGENT_ID: 'agent-a',
       BEECODEAI_TASK_ID: 'task-a',
+      PATH: '/session/wrappers:/daemon/bin:/user/bin',
       KIMI_MODEL_PROVIDER_TYPE: 'openai',
       KIMI_MODEL_API_KEY: 'key-a',
       KIMI_MODEL_BASE_URL: 'https://provider-a.example/v1',

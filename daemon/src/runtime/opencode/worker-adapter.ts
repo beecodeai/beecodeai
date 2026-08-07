@@ -6,13 +6,15 @@ import {
   createV2ConfigDir,
   getV2AgentName,
 } from '../../services/opencode-server'
-import { buildBeecodeaiContextEnv } from '../../services/session-path'
-import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
+import {
+  type ResolvedWorkerConfig,
+  RuntimeWorkerResumeInvalidError,
+} from '../worker/worker-protocol'
 import { OpenCodeRuntimeSession } from './OpenCodeRuntimeSession'
 
 /** Loaded only after the managed Worker receives its bootstrap config. */
 export async function createOpenCodeWorkerSession(
-  config: WorkerStartConfig,
+  config: ResolvedWorkerConfig,
 ): Promise<OpenCodeRuntimeSession> {
   const providerEnv = config.providerEnv
   if (!providerEnv) throw new Error('OpenCode Worker start config is missing providerEnv')
@@ -28,7 +30,7 @@ export async function createOpenCodeWorkerSession(
     v2ConfigDir = createV2ConfigDir(config.sessionId, [providerConfig], config.systemPrompt)
     server = await createPerSessionServer('opencode', [providerConfig], {
       v2ConfigDir,
-      contextEnv: buildBeecodeaiContextEnv({ agentId: config.agentId, taskId: config.taskId }),
+      cwd: config.workdir,
     })
     const { createOpencodeClient } = await import('@opencode-ai/sdk/v2/client')
     const client = createOpencodeClient({ baseUrl: server.url, directory: config.workdir })

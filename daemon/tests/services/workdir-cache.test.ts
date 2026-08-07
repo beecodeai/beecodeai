@@ -398,6 +398,70 @@ describe('Workdir Cache integration', () => {
     expect(readFileSync(cachedOutput, 'utf8')).toBe('old-cache\n')
   })
 
+  it('fails cache preparation when an inputCommand produces no meaningful stdout', async () => {
+    writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
+      version: 1,
+      entries: [
+        {
+          id: 'pkg-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p cache-output && echo built > cache-output/generated.txt',
+          inputs: ['package.json'],
+          inputCommands: ['printf "  \\n\\t"'],
+          outputs: ['cache-output'],
+        },
+      ],
+    })
+    git('git add .beecodeai/workdir-cache.json', repoPath)
+    git('git commit -m "add empty input command"', repoPath)
+
+    const warning = await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true)
+
+    expect(warning).toContain('inputCommand produced empty stdout')
+    expect(warning).toContain('source-only')
+    expect(existsSync(join(workdir1, 'pkg', 'cache-output'))).toBe(false)
+  })
+
+  it('runs cache commands in the repository cwd login environment', async () => {
+    const loginHome = join(tempBase, 'login-home')
+    const toolDir = join(repoPath, 'pkg', 'tool-bin')
+    mkdirSync(loginHome, { recursive: true })
+    mkdirSync(toolDir, { recursive: true })
+    writeFileSync(join(loginHome, '.bash_profile'), 'export PATH="$PWD/tool-bin:$PATH"\n')
+    writeFileSync(join(toolDir, 'repo-tool'), '#!/bin/bash\nprintf "repo-login-environment\\n"\n', {
+      mode: 0o755,
+    })
+    writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
+      version: 1,
+      entries: [
+        {
+          id: 'pkg-cache',
+          cwd: 'pkg',
+          command: 'mkdir -p cache-output && repo-tool > cache-output/generated.txt',
+          inputs: ['package.json'],
+          inputCommands: ['repo-tool'],
+          outputs: ['cache-output'],
+        },
+      ],
+    })
+    git('git add .', repoPath)
+    git('git commit -m "add repository login tool"', repoPath)
+    const previousHome = process.env.HOME
+    process.env.HOME = loginHome
+
+    try {
+      const warning = await cloneRepoOptimized(workdir1, repoId, repoPath, 'main', true)
+
+      expect(warning).toBeUndefined()
+      expect(readFileSync(join(workdir1, 'pkg', 'cache-output', 'generated.txt'), 'utf8')).toBe(
+        'repo-login-environment\n',
+      )
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+    }
+  })
+
   it('supports nested output directories declared by the repository', async () => {
     writeJson(join(repoPath, '.beecodeai', 'workdir-cache.json'), {
       version: 1,

@@ -17,6 +17,7 @@ import type { IRuntimeSession, RuntimeSessionHandle } from '../runtime/interface
 import { isManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import { getRuntimeManager, type RuntimeManager } from '../runtime/manager'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
+import type { WorkerStartConfig } from '../runtime/worker/worker-protocol'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { consumeEvents, type EventBatch } from './event-consumer'
@@ -38,12 +39,13 @@ export interface RuntimeSessionCreateOpts {
   isResume: boolean
   runtimeSessionId: string | undefined
   db: DrizzleDb
+  initialization?: WorkerStartConfig['initialization']
 }
 
 /**
  * 创建 Runtime Session 并打开 registry entry，启动 prompt driver 循环。
  */
-export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Promise<void> {
+export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Promise<string[]> {
   const {
     registry,
     sessionId,
@@ -59,6 +61,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     isResume,
     runtimeSessionId,
     db,
+    initialization,
   } = opts
 
   const resourceGuard = getResourceGuard()
@@ -79,6 +82,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
         modelProviderId,
         runtimeSessionId,
         runtimeType,
+        initialization,
         onScopeCleanup: (sid) => resourceGuard.unregisterScope(sid),
       })
       updateRuntimeSessionId(db, sessionId, worker.handle.runtimeSessionId)
@@ -111,7 +115,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
     }
     if (!worker) throw new Error(`runtime Worker setup returned no session for ${sessionId}`)
     startDriver(registry, sessionId, agentId, turnQueue, firstPromptContext, worker.handle, false)
-    return
+    return worker.warnings
   }
 
   const runtimeManager: RuntimeManager = getRuntimeManager()
@@ -165,6 +169,7 @@ export async function createRuntimeSession(opts: RuntimeSessionCreateOpts): Prom
   })
 
   startDriver(registry, sessionId, agentId, turnQueue, firstPromptContext, entry.session, true)
+  return []
 }
 
 function startDriver(

@@ -5,7 +5,7 @@
  * 这里保证 PATH/HOME 等系统变量在用户提供 env 时仍然被保留。
  *
  * 注意：自动排除 BEECODEAI_AGENT_ID 和 BEECODEAI_TASK_ID，避免身份串扰。
- * Runtime 子进程应通过 buildBeecodeaiContextEnv 注入正确的身份信息。
+ * Runtime Worker 的 session environment finalizer 负责注入当前身份。
  */
 
 // 需要排除的环境变量（避免外层 agent 身份串扰到 runtime 子进程）

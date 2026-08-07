@@ -11,7 +11,6 @@ import { join } from 'node:path'
 
 import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../../env-utils'
-import { buildBeecodeaiContextEnv, prependBinDir } from '../../services/session-path'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { findClaudeCodePath } from './path'
 
@@ -97,10 +96,8 @@ export function resolveStaleEnvOverrides(
  *    优先级最高，避免被 ~/.claude/settings.json 覆盖；见 commit 982a57b）
  *  - overrides 中其他字段（model/maxTurns/...）原样保留
  *  - 当提供 context 时，构建 systemPrompt 注入 Agent 身份和 CLI 参考
- *  - 设置 env 确保 PATH 包含 beecodeai 的 bin 目录（process.env 传给子进程）
+ *  - 设置 env 为 Worker 已完成 finalization 的 session 环境
  *  - 设置 stderr 回调把 SDK 子进程 stderr 流到 daemon 日志
- *  - 当提供 agentId 时，注入 BEECODEAI_AGENT_ID 环境变量
- *  - 当提供 taskId 时，注入 BEECODEAI_TASK_ID 环境变量
  *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook（如 image-read-guard）
  *  - isResume（必填）由上层 computeSdkResume() 计算后传入，直接决策 resume/sessionId
  *  - baseEnv（Worker 注入）作为 CLI 环境基底，保证 session 身份/PATH/工具环境隔离
@@ -111,8 +108,8 @@ export async function buildAgentSdkOptions(
   context?: AgentContext,
   overrides?: Record<string, unknown>,
   sessionId?: string,
-  agentId?: string,
-  taskId?: string,
+  _agentId?: string,
+  _taskId?: string,
   hooks?: Partial<Record<string, HookCallbackMatcher[]>>,
   baseEnv?: Record<string, string>,
   systemPromptText?: string,
@@ -154,12 +151,9 @@ export async function buildAgentSdkOptions(
     settings = { ...(settings ?? {}), env: userEnv }
   }
 
-  // options.env 只放 process.env + daemon 注入（PATH/AGENT_ID/TASK_ID/PORT）
-  // 让 Claude CLI 子进程继承 PATH/HOME 等系统变量
-  const ctxEnv = buildBeecodeaiContextEnv({ agentId, taskId })
-  const env = baseEnv
-    ? { ...baseEnv, PATH: prependBinDir(baseEnv.PATH), ...ctxEnv }
-    : mergeEnv({ PATH: prependBinDir(), ...ctxEnv })
+  // Worker 路径直接使用已经 finalization 的 sessionEnv；非 Worker 调用保持 process.env。
+  // 这里不再拼 PATH 或身份，避免 adapter 成为第二个环境真源。
+  const env = baseEnv ? { ...baseEnv } : mergeEnv()
 
   // stderr hook：把 Claude Code 子进程 stderr 流到 daemon 日志
   // 没有这个 hook，SDK 默认 stdio[2]="ignore"，子进程 stderr 在内核就被丢弃，

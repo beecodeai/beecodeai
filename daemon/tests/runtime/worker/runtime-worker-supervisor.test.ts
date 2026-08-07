@@ -21,7 +21,6 @@ const startConfig: WorkerStartConfig = {
   agentId: 'a1',
   workdir: '/workdir',
   messageStorePath: '/sessions/s1.sqlite',
-  runtimeEnv: {},
 }
 
 function makeScope(overrides: Record<string, unknown> = {}) {

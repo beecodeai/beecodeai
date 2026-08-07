@@ -77,7 +77,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
     mocks.request.mockResolvedValue(null)
   })
 
-  it('keeps host provider values out of the CodeBuddy Worker while preserving the private start payload', async () => {
+  it('starts every Worker through the workdir login shell without daemon runtimeEnv', async () => {
     const original = new Map(
       [...providerKeys, ...Object.keys(toolEnv)].map((key) => [key, process.env[key]]),
     )
@@ -118,7 +118,7 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       })
 
       const startConfig = (mocks.supervisorOptions as { startConfig: unknown }).startConfig as {
-        runtimeEnv: Record<string, string>
+        runtimeEnv?: Record<string, string>
         providerEnv: Record<string, string>
       }
       expect(startConfig.providerEnv).toEqual({
@@ -126,21 +126,24 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         CODEBUDDY_BASE_URL: 'https://session-provider.test/v1',
         CODEBUDDY_MODEL: 'session-model',
       })
-      expect(startConfig.runtimeEnv).toMatchObject({
-        BEECODEAI_AGENT_ID: 'agent-a',
-        BEECODEAI_TASK_ID: 'task-a',
-        PATH: expect.any(String),
-        ...toolEnv,
-      })
-      for (const key of providerKeys) expect(startConfig.runtimeEnv).not.toHaveProperty(key)
+      expect(startConfig.runtimeEnv).toBeUndefined()
 
       const supervisorOptions = mocks.supervisorOptions as { spawn(): unknown }
       supervisorOptions.spawn()
-      const [executable, argv] = mocks.spawn.mock.calls[0] as [string, string[]]
+      const [executable, argv, spawnOptions] = mocks.spawn.mock.calls[0] as [
+        string,
+        string[],
+        { cwd: string; env: Record<string, string> },
+      ]
       const separator = argv.indexOf('--')
       expect(executable).toBe(process.execPath)
       expect(argv[process.execArgv.length]).toMatch(/worker-gate-entry\.ts$/)
       expect(argv.slice(separator + 1)).toEqual([
+        '/bin/bash',
+        '-lic',
+        expect.stringContaining('exec "$@"'),
+        'beecodeai-login',
+        '--',
         process.execPath,
         ...process.execArgv,
         expect.stringMatching(/worker-entry\.ts$/),
@@ -149,14 +152,14 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         '--daemon-url',
         'http://127.0.0.1:3000',
       ])
-      const workerEnv = mocks.spawn.mock.calls[0][2].env as Record<string, string>
-      expect(workerEnv).toMatchObject({
-        BEECODEAI_AGENT_ID: 'agent-a',
-        BEECODEAI_TASK_ID: 'task-a',
-        PATH: expect.any(String),
-        ...toolEnv,
-      })
-      for (const key of providerKeys) expect(workerEnv).not.toHaveProperty(key)
+      expect(spawnOptions.cwd).toBe('/workspace/a')
+      expect(spawnOptions.env.PATH).toBe(
+        '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+      )
+      expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_AGENT_ID')
+      expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_TASK_ID')
+      expect(spawnOptions.env).not.toHaveProperty('CODEBUDDY_API_KEY')
+      expect(spawnOptions.env).not.toHaveProperty('MCP_SERVER_API_KEY')
     } finally {
       for (const [key, value] of original) {
         if (value === undefined) delete process.env[key]

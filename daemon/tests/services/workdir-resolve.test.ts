@@ -1,8 +1,8 @@
 /**
- * resolveSubdir / ensureAgentCwd / cloneRepo 单元测试
+ * resolveSubdir / resolveExistingSubdir / cloneRepo 单元测试
  */
 import { execSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +17,7 @@ afterAll(() => {
 })
 
 import { CACHE_DIR } from '../../src/services/exec-utils'
-import { cloneRepo, ensureAgentCwd, resolveSubdir } from '../../src/services/workdir'
+import { cloneRepo, resolveExistingSubdir, resolveSubdir } from '../../src/services/workdir'
 
 describe('resolveSubdir', () => {
   const cloneRoot = '/home/user/.beecodeai/tasks/task1/workdirs/agent1'
@@ -72,41 +72,65 @@ describe('resolveSubdir', () => {
   })
 })
 
-describe('ensureAgentCwd', () => {
+describe('resolveExistingSubdir', () => {
   let tmpDir: string
   let cloneRoot: string
 
   beforeEach(() => {
-    tmpDir = mkdtempSync(join(tmpdir(), 'beecodeai-cwd-'))
+    tmpDir = mkdtempSync(join(tmpdir(), 'beecodeai-effective-cwd-'))
     cloneRoot = join(tmpDir, 'clone')
-    mkdirSync(cloneRoot, { recursive: true })
+    mkdirSync(join(cloneRoot, 'packages', 'core'), { recursive: true })
   })
 
-  afterEach(() => {
-    rmSync(tmpDir, { recursive: true, force: true })
+  afterEach(() => rmSync(tmpDir, { recursive: true, force: true }))
+
+  it('returns an existing directory inside the clone', () => {
+    expect(resolveExistingSubdir(cloneRoot, 'packages/core')).toEqual({
+      cwd: join(cloneRoot, 'packages', 'core'),
+      warning: null,
+    })
   })
 
-  it('返回 agentCwd 当子目录存在', () => {
-    const subDir = join(cloneRoot, 'daemon')
-    mkdirSync(subDir, { recursive: true })
-    const result = ensureAgentCwd(subDir, cloneRoot)
-    expect(result.cwd).toBe(subDir)
-    expect(result.warning).toBeNull()
-  })
-
-  it('返回 cloneRoot 当子目录不存在，附带 warning', () => {
-    const subDir = join(cloneRoot, 'nonexistent')
-    const result = ensureAgentCwd(subDir, cloneRoot)
+  it.each([
+    '/absolute',
+    '.',
+    '..',
+    './child',
+    'child/../escape',
+  ])('fails closed and falls back for unsafe lexical path %s', (subdirectory) => {
+    const result = resolveExistingSubdir(cloneRoot, subdirectory)
     expect(result.cwd).toBe(cloneRoot)
-    expect(result.warning).toBeTruthy()
-    expect(result.warning).toContain('nonexistent')
-    expect(result.warning).toContain('回退到仓库根目录')
+    expect(result.warning).toContain('已回退到仓库根目录')
   })
 
-  it('agentCwd 等于 cloneRoot 时直接返回（无需检查）', () => {
-    const result = ensureAgentCwd(cloneRoot, cloneRoot)
+  it('falls back when the configured path is missing', () => {
+    const result = resolveExistingSubdir(cloneRoot, 'missing')
     expect(result.cwd).toBe(cloneRoot)
-    expect(result.warning).toBeNull()
+    expect(result.warning).toContain('不存在')
+  })
+
+  it('falls back when the configured path is a file', () => {
+    writeFileSync(join(cloneRoot, 'not-a-directory'), 'content')
+    const result = resolveExistingSubdir(cloneRoot, 'not-a-directory')
+    expect(result.cwd).toBe(cloneRoot)
+    expect(result.warning).toContain('不是目录')
+  })
+
+  it('accepts a symlink whose real path remains inside the clone', () => {
+    symlinkSync(join(cloneRoot, 'packages', 'core'), join(cloneRoot, 'linked-core'))
+    expect(resolveExistingSubdir(cloneRoot, 'linked-core')).toEqual({
+      cwd: join(cloneRoot, 'linked-core'),
+      warning: null,
+    })
+  })
+
+  it('falls back when a symlink escapes the clone root', () => {
+    const outside = join(tmpDir, 'outside')
+    mkdirSync(outside)
+    symlinkSync(outside, join(cloneRoot, 'escaped'))
+    const result = resolveExistingSubdir(cloneRoot, 'escaped')
+    expect(result.cwd).toBe(cloneRoot)
+    expect(result.warning).toContain('真实路径超出仓库范围')
   })
 })
 

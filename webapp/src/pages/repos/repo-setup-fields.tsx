@@ -63,7 +63,7 @@ function InitScriptHelp() {
     <details className="rounded border border-border px-3 py-2 text-xs text-muted-foreground">
       <summary className="cursor-pointer text-foreground">如何写 init.sh</summary>
       <div className="mt-2 space-y-2 leading-relaxed">
-        <p>开启「允许执行 Repo setup」后，脚本在 workdir 根目录以 Bash 执行，限时 120 秒。</p>
+        <p>开启「允许执行 Repo setup」后，脚本在仓库 clone 根目录以 Bash 执行，限时 120 秒。</p>
         <p>
           可使用 <code>BEECODEAI_AGENT_ID</code>、<code>BEECODEAI_TASK_ID</code>；建议以{' '}
           <code>set -euo pipefail</code> 开头。
@@ -75,7 +75,7 @@ echo "prepare $BEECODEAI_TASK_ID"`}</code>
         </pre>
         <p>
           Repo 配置保存时只检查非空；Bash 语法和实际命令会在创建新 workdir
-          时才执行并报告结果。使用仓库文件时，该文件还必须可执行。
+          时才执行并报告结果。仓库文件由 Bash 读取，不要求 executable bit。
         </p>
       </div>
     </details>
@@ -107,7 +107,8 @@ function WorkdirCacheHelp() {
         </p>
         <p>
           inputs 文件内容和 inputCommands 的命令原文与 stdout 都决定 cache
-          是否重建；漏写会复用过期输出。
+          是否重建。所有会影响构建输出的登录环境输入都必须显式声明，例如 <code>node --version</code>
+          ；漏写属于配置错误，会复用不匹配的输出。
         </p>
         <p>
           保存时校验 JSON、版本、字段类型、重复

@@ -19,6 +19,7 @@ import {
   updateSessionWorkdir,
 } from '../db/sessions'
 import { getTask } from '../db/tasks'
+import type { WorkerStartConfig } from '../runtime/worker/worker-protocol'
 import type { SessionRegistry } from '../session/registry'
 import { collectTaskCredentialIds } from './credential-collection'
 import { materializeCredentials } from './credential-materializer'
@@ -26,11 +27,10 @@ import { ensureReferencedRepos } from './referenced-repo-cloner'
 import { collectTaskRepoIds } from './repo-collection'
 import { toSessionRowOut } from './session-status'
 import {
-  ensureAgentCwd,
   prepareLocalPath,
   prepareWorkdir,
   prepareWorkdirForAgent,
-  resolveSubdir,
+  resolveExistingSubdir,
 } from './workdir'
 
 export interface AgentSessionResult {
@@ -41,7 +41,14 @@ export interface AgentSessionResult {
 export type PrepareErrorReporter = (taskId: string, errors: string[]) => Promise<void>
 
 /** runtime open 函数签名，由调用方注入以避免本模块对 session-lifecycle 的静态依赖 */
-export type OpenRuntimeFn = (registry: SessionRegistry, sessionId: string) => Promise<void>
+export type OpenRuntimeFn = (
+  registry: SessionRegistry,
+  sessionId: string,
+  options?: {
+    initialization?: WorkerStartConfig['initialization']
+    onWarnings?(warnings: string[]): void
+  },
+) => Promise<void>
 
 import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
 
@@ -54,8 +61,8 @@ export type BroadcastCreatedFn = (sessionRow: SessionRowOut) => void
  * 返回 prepare 阶段的错误列表，调用方决定是否写 system comment。
  *
  * 流程（git 类型）：
- * 1. clone + init.sh
- * 2. 检查 agentCwd 是否存在，不存在则 fallback 到 cloneRoot
+ * 1. clone + cache hydrate
+ * 2. clone 后验证 subdirectory，无效时 fallback 到 cloneRoot
  * 3. 启动 Agent runtime
  *
  * 流程（local_path 类型）：
@@ -66,10 +73,8 @@ export async function prepareAndStartAgent(
   registry: SessionRegistry,
   sessionId: string,
   cloneRoot: string,
-  agentCwd: string,
   repo: RepoRow,
   agentId: string,
-  taskId: string,
   openRuntime: OpenRuntimeFn,
 ): Promise<string[]> {
   const db = getDatabase()
@@ -92,31 +97,37 @@ export async function prepareAndStartAgent(
   } else if (repo.repo_type === 'test') {
     // test 类型（系统自检）：workdir 已由 prepareWorkdir 创建为空目录，跳过 clone/init.sh
   } else {
-    // git 类型（默认）：clone + init.sh
-    const prepareErrors = await prepareWorkdirForAgent(cloneRoot, repo, agentId, taskId)
+    // git 类型（默认）：只 clone/cache hydrate；Init 由登录后的 Worker 执行。
+    const prepareErrors = await prepareWorkdirForAgent(cloneRoot, repo)
     errors.push(...prepareErrors)
 
-    // clone 后检查子目录是否存在，存在则更新 session.workdir
-    if (agentCwd !== cloneRoot) {
-      const result = ensureAgentCwd(agentCwd, cloneRoot)
-      if (result.warning) {
-        errors.push(result.warning)
-      } else {
-        try {
-          updateSessionWorkdir(db, sessionId, agentCwd)
-        } catch (e) {
-          console.error(`[agent-session-starter] Failed to update session workdir:`, e)
-          errors.push(`更新工作目录失败: ${e instanceof Error ? e.message : String(e)}`)
-        }
-      }
+    const effective = resolveExistingSubdir(cloneRoot, repo.subdirectory)
+    if (effective.warning) errors.push(effective.warning)
+    try {
+      updateSessionWorkdir(db, sessionId, effective.cwd)
+    } catch (e) {
+      console.error(`[agent-session-starter] Failed to update session workdir:`, e)
+      errors.push(`更新工作目录失败: ${e instanceof Error ? e.message : String(e)}`)
     }
   }
 
   // A manual/task stop may have ended the DB row while preparation was running.
   if (getSession(db, sessionId)?.ended_at !== null) return errors
 
-  // 启动 Agent（背景异步，不阻塞返回）
-  void openRuntime(registry, sessionId).catch((error) => {
+  const initialization =
+    repo.repo_type === 'git'
+      ? {
+          cloneRoot,
+          allowInitScript: repo.allow_init_script ?? false,
+          ...(repo.init_sh !== null && repo.init_sh !== undefined
+            ? { dbCommand: repo.init_sh }
+            : {}),
+        }
+      : undefined
+  await openRuntime(registry, sessionId, {
+    initialization,
+    onWarnings: (warnings) => errors.push(...warnings),
+  }).catch((error) => {
     const errorMsg = error instanceof Error ? error.message : String(error)
     console.error(`[agent-session-starter] Failed to start agent ${agentId}:`, errorMsg)
   })
@@ -278,10 +289,8 @@ export async function openAgentSessionSlot(
         registry,
         session.id,
         repoData.local_path!,
-        repoData.local_path!,
         repoData,
         agentId,
-        taskId,
         openRuntime,
       )
       errors.push(...more)
@@ -294,25 +303,19 @@ export async function openAgentSessionSlot(
         registry,
         session.id,
         cloneRoot,
-        cloneRoot,
         repoData,
         agentId,
-        taskId,
         openRuntime,
       )
       errors.push(...more)
     } else {
       const cloneRoot = await prepareWorkdir(agentId, taskId)
-      const subdirectory = repo?.subdirectory ?? null
-      const agentCwd = resolveSubdir(cloneRoot, subdirectory)
       const more = await prepareAndStartAgent(
         registry,
         session.id,
         cloneRoot,
-        agentCwd,
         repoData,
         agentId,
-        taskId,
         openRuntime,
       )
       errors.push(...more)

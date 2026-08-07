@@ -113,6 +113,7 @@ describe('Pi Worker resume replacement', () => {
       .mockRejectedValueOnce(new RuntimeWorkerResumeInvalidError('corrupt', 'invalid Pi session'))
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
+        return []
       })
 
     await openSessionRuntime(registry, 'old')
@@ -150,6 +151,7 @@ describe('Pi Worker resume replacement', () => {
       )
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
+        return []
       })
 
     await openSessionRuntime(registry, 'old')
@@ -188,6 +190,7 @@ describe('Pi Worker resume replacement', () => {
       )
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
+        return []
       })
 
     await openSessionRuntime(registry, 'old')
@@ -226,6 +229,7 @@ describe('Pi Worker resume replacement', () => {
       )
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
+        return []
       })
 
     await openSessionRuntime(registry, 'old')
@@ -285,6 +289,7 @@ describe('Pi Worker resume replacement', () => {
       )
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
+        return []
       })
 
     await openSessionRuntime(registry, 'old')
@@ -314,6 +319,7 @@ describe('Pi Worker resume replacement', () => {
       )
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
+        return []
       })
 
     await openSessionRuntime(registry, 'old')
@@ -343,6 +349,7 @@ describe('Pi Worker resume replacement', () => {
       )
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
+        return []
       })
 
     await openSessionRuntime(registry, 'old')
@@ -373,6 +380,7 @@ describe('Pi Worker resume replacement', () => {
       )
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
+        return []
       })
 
     await openSessionRuntime(registry, 'old')
@@ -403,6 +411,7 @@ describe('Pi Worker resume replacement', () => {
       )
       .mockImplementationOnce(async ({ registry: activeRegistry, sessionId }) => {
         activeRegistry.get(sessionId)!.status = 'idle'
+        return []
       })
 
     await openSessionRuntime(registry, 'old')

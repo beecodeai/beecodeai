@@ -1,0 +1,226 @@
+import { execFileSync } from 'node:child_process'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import {
+  BASH_LOGIN_EXEC_SCRIPT,
+  buildLoginSeed,
+  buildLoginShellInvocation,
+  runLoginShellCommand,
+  runLoginShellProcess,
+  SYSTEM_LOGIN_PATH,
+} from '../../src/services/login-shell'
+
+function isolatedLoginEnv(home: string): Record<string, string> {
+  return buildLoginSeed({
+    sourceEnv: {
+      HOME: home,
+      USER: 'tester',
+      LOGNAME: 'tester',
+      LANG: 'C.UTF-8',
+    },
+  })
+}
+
+describe('buildLoginSeed', () => {
+  it('constructs an exact allowlisted environment instead of inheriting daemon state', () => {
+    const seed = buildLoginSeed({
+      sourceEnv: {
+        HOME: '/home/test user',
+        USER: 'tester',
+        LOGNAME: 'tester',
+        SHELL: '/bin/zsh',
+        LANG: 'en_US.UTF-8',
+        LANGUAGE: 'en_US:en',
+        LC_ALL: 'C.UTF-8',
+        BEECODEAI_ENV: 'v5',
+        BEECODEAI_DIR: '/data/beecodeai',
+        PATH: '/project/node/bin:/usr/bin',
+        NODE_OPTIONS: '--require malicious.js',
+        BASH_ENV: '/tmp/bash-env',
+        BEECODEAI_AGENT_ID: 'old-agent',
+        HTTPS_PROXY: 'http://daemon-proxy',
+      },
+      port: '9689',
+    })
+
+    expect(seed).toEqual({
+      HOME: '/home/test user',
+      USER: 'tester',
+      LOGNAME: 'tester',
+      SHELL: '/bin/bash',
+      PATH: SYSTEM_LOGIN_PATH,
+      LANG: 'en_US.UTF-8',
+      LANGUAGE: 'en_US:en',
+      LC_ALL: 'C.UTF-8',
+      BEECODEAI_ENV: 'v5',
+      BEECODEAI_DIR: '/data/beecodeai',
+      BEECODEAI_PORT: '9689',
+    })
+  })
+})
+
+describe('buildLoginShellInvocation', () => {
+  it('uses one fixed bash login exec protocol and preserves argv boundaries', () => {
+    const invocation = buildLoginShellInvocation({
+      cwd: '/tmp/project with spaces/$literal',
+      executable: '/opt/Node Versions/node',
+      args: ['worker entry.js', '--value', '$HOME', 'quote\'and"double'],
+      env: { HOME: '/home/tester' },
+    })
+
+    expect(invocation).toEqual({
+      executable: '/bin/bash',
+      args: [
+        '-lic',
+        BASH_LOGIN_EXEC_SCRIPT,
+        'beecodeai-login',
+        '--',
+        '/opt/Node Versions/node',
+        'worker entry.js',
+        '--value',
+        '$HOME',
+        'quote\'and"double',
+      ],
+      cwd: '/tmp/project with spaces/$literal',
+      env: { HOME: '/home/tester' },
+    })
+  })
+
+  it('uses the same fixed login protocol when command stdout is captured on fd 3', () => {
+    const invocation = buildLoginShellInvocation({
+      cwd: '/tmp/project',
+      executable: '/bin/bash',
+      args: ['-c', 'printf result'],
+      env: { HOME: '/home/tester' },
+      stdoutFd3: true,
+    })
+
+    expect(invocation.args).toEqual([
+      '-lic',
+      BASH_LOGIN_EXEC_SCRIPT,
+      'beecodeai-login',
+      '--stdout-fd3',
+      '/bin/bash',
+      '-c',
+      'printf result',
+    ])
+  })
+})
+
+describe('runLoginShellCommand', () => {
+  it('captures only command stdout and excludes login profile stdout', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), 'printf "PROFILE-NOISE\\n"\n')
+    try {
+      const stdout = await runLoginShellCommand({
+        cwd: home,
+        command: 'printf "COMMAND-OUTPUT\\n"',
+        timeoutMs: 1_000,
+        maxOutputBytes: 1024,
+        captureStdout: true,
+        env: isolatedLoginEnv(home),
+        label: 'capture-test',
+      })
+
+      expect(stdout.toString('utf8')).toBe('COMMAND-OUTPUT\n')
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it('discards command stdout when the caller does not request capture', () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), '')
+    const script = [
+      `import { runLoginShellCommand } from ${JSON.stringify(join(process.cwd(), 'src/services/login-shell.ts'))}`,
+      `void (async () => { await runLoginShellCommand({ cwd: ${JSON.stringify(home)}, command: 'printf BUILD-NOISE', timeoutMs: 1000, env: JSON.parse(process.env.TEST_LOGIN_ENV), label: 'discard-test' }) })()`,
+    ].join(';')
+    try {
+      const stdout = execFileSync(
+        process.execPath,
+        [join(process.cwd(), 'node_modules/tsx/dist/cli.mjs'), '-e', script],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, TEST_LOGIN_ENV: JSON.stringify(isolatedLoginEnv(home)) },
+        },
+      )
+
+      expect(stdout).toBe('')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('fails when the command exceeds its timeout', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), '')
+    try {
+      await expect(
+        runLoginShellCommand({
+          cwd: home,
+          command: 'sleep 1',
+          timeoutMs: 10,
+          env: isolatedLoginEnv(home),
+          label: 'timeout-test',
+        }),
+      ).rejects.toThrow('timed out')
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it('fails when captured stdout exceeds the configured limit', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), '')
+    try {
+      await expect(
+        runLoginShellCommand({
+          cwd: home,
+          command: 'printf 12345',
+          timeoutMs: 1_000,
+          maxOutputBytes: 4,
+          captureStdout: true,
+          env: isolatedLoginEnv(home),
+          label: 'max-output-test',
+        }),
+      ).rejects.toThrow('stdout exceeded 4 bytes')
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('runLoginShellProcess', () => {
+  it('resolves an argv command from login PATH without profile stdout contaminating the result', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    const binDir = join(home, 'bin')
+    mkdirSync(binDir)
+    writeFileSync(
+      join(home, '.bash_profile'),
+      'printf "PROFILE-NOISE\\n"\nexport PATH="$HOME/bin:$PATH"\n',
+    )
+    const executable = join(binDir, 'login-only-tool')
+    writeFileSync(executable, '#!/bin/bash\nprintf "%s\\n" "$@"\n')
+    chmodSync(executable, 0o755)
+
+    try {
+      const stdout = await runLoginShellProcess({
+        cwd: home,
+        executable: 'login-only-tool',
+        args: ['first argument', '$literal'],
+        timeoutMs: 1_000,
+        maxOutputBytes: 1024,
+        captureStdout: true,
+        env: isolatedLoginEnv(home),
+        label: 'argv-test',
+      })
+
+      expect(stdout.toString('utf8')).toBe('first argument\n$literal\n')
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+})

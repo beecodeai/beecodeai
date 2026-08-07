@@ -1,14 +1,17 @@
 import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { buildImageReadGuardHooks } from '../../services/image-read-guard'
 import { InputInbox } from '../shared/input-inbox'
-import { RuntimeWorkerResumeInvalidError, type WorkerStartConfig } from '../worker/worker-protocol'
+import {
+  type ResolvedWorkerConfig,
+  RuntimeWorkerResumeInvalidError,
+} from '../worker/worker-protocol'
 import { ClaudeRuntimeSession } from './ClaudeRuntimeSession'
 import { buildAgentSdkOptions } from './options'
 import { stripClaudeProviderEnv } from './shared'
 
 /** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createClaudeWorkerSession(
-  config: WorkerStartConfig,
+  config: ResolvedWorkerConfig,
 ): Promise<ClaudeRuntimeSession> {
   const providerEnv = config.providerEnv
   if (!providerEnv) throw new Error('Claude Worker start config is missing providerEnv')

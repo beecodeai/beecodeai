@@ -117,8 +117,8 @@ describe('resolveRealBin', () => {
     expect(resolveRealBin('git', { binDir, pathEnv })).toBeNull()
   })
 
-  it('排除 WRAPPERS_DIR：PATH 含渲染产物时通过常量排除（非 sentinel）', () => {
-    // 模拟 WRAPPERS_DIR 中含不含 sentinel 的普通 git 脚本
+  it('排除调用方指定的 session wrapper 目录（非 sentinel）', () => {
+    // 模拟 session wrapper 目录中不含 sentinel 的普通 git 脚本
     const tempWrappersDir = join(root, 'wrappers')
     mkdirSync(tempWrappersDir)
     putExecutable(tempWrappersDir, 'git') // 不含 sentinel
@@ -147,6 +147,7 @@ describe('renderGuardWrappers', () => {
     // git wrapper 内容包含真实路径
     expect(existsSync(join(wrappersDir, 'git'))).toBe(true)
     const gitContent = readFileSync(join(wrappersDir, 'git'), 'utf8')
+    expect(gitContent).toMatch(/^#!\/bin\/bash\n/)
     expect(gitContent).toContain(realGit)
     expect(gitContent).toContain('beecodeai internal guard git')
 

@@ -1,26 +1,21 @@
 /**
  * 工作目录准备
  *
- * 提供工作目录创建、Git clone、init.sh 执行等功能。
+ * 提供工作目录创建和 Git clone 等功能。
  * clone 使用优化的三级降级策略（CoW → 引用 → 完整）。
  * 支持两种 Repo 类型：git（Git 仓库克隆）和 local_path（固定本地路径）。
  */
 
-import { exec, execFile } from 'node:child_process'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, relative, sep } from 'node:path'
-import { promisify } from 'node:util'
 import { getDiskCapacityService } from '../resources/disk-capacity'
 import { cloneRepoOptimized } from './clone-strategy'
-import { BIN_DIR, execFileAsync } from './exec-utils'
-import { resolveRealGit } from './real-bin'
+import { CACHE_CLONE_TIMEOUT_MS } from './exec-utils'
+import { readGitCommand } from './git-command'
 import { taskWorkdir } from './task-paths'
 import { ensureTaskSubvolume } from './task-subvolume'
-
-const execAsync = promisify(exec)
-const runFileAsync = promisify(execFile)
 
 /**
  * 展开路径中的 ~ 符号为用户 home 目录。
@@ -57,8 +52,9 @@ export async function prepareWorkdir(agentId: string, taskId: string): Promise<s
  */
 async function getWorkdirRemoteUrl(workdir: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync(resolveRealGit(), ['remote', 'get-url', 'origin'], {
+    const stdout = await readGitCommand(['remote', 'get-url', 'origin'], {
       cwd: workdir,
+      timeoutMs: CACHE_CLONE_TIMEOUT_MS,
     })
     return stdout.trim()
   } catch {
@@ -131,62 +127,9 @@ export async function cloneRepo(
 }
 
 /**
- * 运行初始化脚本。
- *
- * 检查 .beecodeai/init.sh 是否存在，存在则执行。
- * 需要 repo 配置显式 opt-in（allow_init_script=true），默认关闭。
- * 失败时返回错误信息字符串，不抛出异常。
- *
- * @param allowInitScript - 是否允许执行 init.sh（来自 repo 配置）
- * @returns 成功返回 null，失败返回错误信息
- */
-export async function runInitScript(
-  workdir: string,
-  agentId: string,
-  taskId: string,
-  allowInitScript: boolean,
-  initSh?: string | null,
-): Promise<string | null> {
-  // 安全控制：默认不允许执行 init.sh，需显式 opt-in
-  if (!allowInitScript) {
-    return null
-  }
-
-  const scriptPath = join(workdir, '.beecodeai', 'init.sh')
-  const dbScript = initSh !== null && initSh !== undefined ? initSh : null
-
-  if (dbScript === null && !existsSync(scriptPath)) return null
-
-  try {
-    const env = {
-      ...process.env,
-      BEECODEAI_AGENT_ID: agentId,
-      BEECODEAI_TASK_ID: taskId,
-      PATH: `${BIN_DIR}:${process.env.PATH}`,
-    }
-    if (dbScript !== null) {
-      await runFileAsync('/usr/bin/bash', ['-c', dbScript, './.beecodeai/init.sh'], {
-        cwd: workdir,
-        timeout: 120_000,
-        env,
-      })
-    } else {
-      await execAsync('./.beecodeai/init.sh', { cwd: workdir, timeout: 120_000, env })
-    }
-    return null
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.error(`[workdir] init.sh failed in ${workdir}:`, message)
-    return message
-  }
-}
-
-/**
- * 准备工作目录（clone + init）。
+ * 准备工作目录（clone/cache hydrate）。
  *
  * 独立函数，便于测试。
- * 克隆成功（workdir 有 .git）就跑 init，即使 cache 更新失败（warning）。
- *
  * @returns 错误信息数组（可能为空）
  */
 export async function prepareWorkdirForAgent(
@@ -196,28 +139,13 @@ export async function prepareWorkdirForAgent(
     git_url: string | null
     branch: string
     allow_init_script?: boolean
-    init_sh?: string | null
     workdir_cache_json?: string | null
   },
-  agentId: string,
-  taskId: string,
 ): Promise<string[]> {
   const errors: string[] = []
 
   const cloneError = await cloneRepo(workdir, repo)
   if (cloneError) errors.push(cloneError)
-  // 克隆成功（workdir 有 .git）就跑 init，即使 cache 更新失败（warning）
-  if (existsSync(join(workdir, '.git'))) {
-    const initError = await runInitScript(
-      workdir,
-      agentId,
-      taskId,
-      repo.allow_init_script ?? false,
-      repo.init_sh,
-    )
-    if (initError) errors.push(initError)
-  }
-
   return errors
 }
 
@@ -272,28 +200,63 @@ export function resolveSubdir(cloneRoot: string, subdirectory: string | null): s
 }
 
 /**
- * 检查 Agent cwd 是否存在，不存在则返回 fallback 到 cloneRoot 及错误信息。
- *
- * 应在 clone 完成后调用（clone 前子目录还不存在）。
- *
- * @param agentCwd - resolveSubdir 计算出的目标工作目录
- * @param cloneRoot - clone 根目录（fallback 用）
- * @returns { cwd: string, warning: string | null } — cwd 总是有效路径，warning 非空时表示已 fallback
+ * Resolve a configured repo subdirectory after clone/cache hydration has completed.
+ * Invalid, missing, non-directory, or realpath-escaping values fail closed to cloneRoot.
  */
-export function ensureAgentCwd(
-  agentCwd: string,
+export function resolveExistingSubdir(
   cloneRoot: string,
+  subdirectory: string | null,
 ): { cwd: string; warning: string | null } {
-  if (existsSync(agentCwd)) {
-    return { cwd: agentCwd, warning: null }
+  if (!subdirectory || subdirectory.trim() === '') return { cwd: cloneRoot, warning: null }
+
+  let candidate: string
+  try {
+    candidate = resolveSubdir(cloneRoot, subdirectory)
+  } catch (error) {
+    return fallbackSubdirectory(cloneRoot, subdirectory, errorMessage(error))
   }
 
-  // 子目录不存在 → fallback 到仓库根
-  const relPath = relative(cloneRoot, agentCwd)
+  let stat: ReturnType<typeof statSync>
+  try {
+    stat = statSync(candidate)
+  } catch {
+    return fallbackSubdirectory(cloneRoot, subdirectory, '路径不存在')
+  }
+  if (!stat.isDirectory()) {
+    return fallbackSubdirectory(cloneRoot, subdirectory, '路径存在但不是目录')
+  }
+
+  try {
+    const realCloneRoot = realpathSync(cloneRoot)
+    const realCandidate = realpathSync(candidate)
+    const relativeRealPath = relative(realCloneRoot, realCandidate)
+    if (
+      relativeRealPath === '..' ||
+      relativeRealPath.startsWith(`..${sep}`) ||
+      isAbsolute(relativeRealPath)
+    ) {
+      return fallbackSubdirectory(cloneRoot, subdirectory, '真实路径超出仓库范围')
+    }
+  } catch (error) {
+    return fallbackSubdirectory(cloneRoot, subdirectory, `真实路径校验失败: ${errorMessage(error)}`)
+  }
+
+  return { cwd: candidate, warning: null }
+}
+
+function fallbackSubdirectory(
+  cloneRoot: string,
+  subdirectory: string,
+  reason: string,
+): { cwd: string; warning: string } {
   return {
     cwd: cloneRoot,
-    warning: `配置的工作子目录 \`${relPath}\` 在仓库中不存在，已回退到仓库根目录。请检查 Repo 配置中的子目录路径是否正确。`,
+    warning: `配置的工作子目录 \`${subdirectory}\` 无效（${reason}），已回退到仓库根目录。请修正 Repo 配置；初始化脚本不能再负责创建该目录。`,
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 /**

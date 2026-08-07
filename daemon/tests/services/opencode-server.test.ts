@@ -169,6 +169,20 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
   }
 
   describe('opencode 路径', () => {
+    it('spawns the server in the session workdir', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc } = makeFakeProc(12345)
+      mockSpawn.mockReturnValue(proc)
+
+      void createPerSessionServer('opencode', makeProviders(), { cwd: '/workspace/session-a' })
+
+      expect(mockSpawn).toHaveBeenCalledWith(
+        'opencode',
+        expect.any(Array),
+        expect.objectContaining({ cwd: '/workspace/session-a' }),
+      )
+    })
+
     it('onSpawn 在 spawn 后立即被调用（早于 ready）', async () => {
       const createPerSessionServer = await importCreatePerSessionServer()
       const { proc, stdout } = makeFakeProc(12345)

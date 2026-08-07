@@ -104,7 +104,7 @@ describe('wrapper 集成', () => {
     expect(r.stdout).toContain('FAKE_GIT_CALLED status')
   })
 
-  it('WRAPPERS_DIR wrapper 缺失时 PATH 降级到 BIN_DIR stub → exit 127（fail-closed）', () => {
+  it('session wrapper 缺失时 PATH 降级到 BIN_DIR stub → exit 127（fail-closed）', () => {
     // 删除 git 渲染产物，验证 stub 兜底
     const gitWrapper = join(wrappersDir, 'git')
     const saved = existsSync(gitWrapper) ? readFileSync(gitWrapper, 'utf8') : null

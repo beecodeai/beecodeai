@@ -2,20 +2,12 @@
  * workdir / session-lifecycle 单元测试
  *
  * 验证：
- *  - cloneRepo / runInitScript / prepareWorkdir / prepareWorkdirForAgent（workdir 准备）
+ *  - cloneRepo / prepareWorkdir / prepareWorkdirForAgent（workdir 准备）
  *  - openSessionRuntime provider resolution（session 生命周期）
  */
 
 import { execFileSync } from 'node:child_process'
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 
 /** 使用真实 git（绕过 PATH 中的 git wrapper） */
 const REAL_GIT = '/usr/bin/git'
@@ -67,12 +59,7 @@ vi.mock('../../src/db/sessions', async (importOriginal) => {
 
 // 在 mock 之后 import，确保拿到的是 mock 版本
 import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk'
-import {
-  cloneRepo,
-  prepareWorkdir,
-  prepareWorkdirForAgent,
-  runInitScript,
-} from '../../src/services/workdir'
+import { cloneRepo, prepareWorkdir, prepareWorkdirForAgent } from '../../src/services/workdir'
 
 describe('cloneRepo', () => {
   const tempBase = mkdtempSync(path.join(tmpdir(), 'beecodeai-clone-test-'))
@@ -126,108 +113,6 @@ describe('cloneRepo', () => {
   })
 })
 
-describe('runInitScript', () => {
-  const tempBase = mkdtempSync(path.join(tmpdir(), 'beecodeai-init-test-'))
-
-  afterEach(() => {
-    rmSync(tempBase, { recursive: true, force: true })
-  })
-
-  it('脚本不存在时返回 null', async () => {
-    const workdir = path.join(tempBase, 'test1')
-    mkdirSync(workdir, { recursive: true })
-    const result = await runInitScript(workdir, 'agent-1', 'task-1')
-    expect(result).toBeNull()
-  })
-
-  it('脚本执行成功时返回 null', async () => {
-    const workdir = path.join(tempBase, 'test2')
-    mkdirSync(path.join(workdir, '.beecodeai'), { recursive: true })
-    const scriptPath = path.join(workdir, '.beecodeai', 'init.sh')
-    writeFileSync(scriptPath, '#!/bin/bash\necho "hello"')
-    chmodSync(scriptPath, 0o755)
-    const result = await runInitScript(workdir, 'agent-1', 'task-1', true)
-    expect(result).toBeNull()
-  })
-
-  it('脚本执行失败时返回错误信息', async () => {
-    const workdir = path.join(tempBase, 'test3')
-    mkdirSync(path.join(workdir, '.beecodeai'), { recursive: true })
-    const scriptPath = path.join(workdir, '.beecodeai', 'init.sh')
-    writeFileSync(scriptPath, '#!/bin/bash\nexit 1')
-    chmodSync(scriptPath, 0o755)
-    const result = await runInitScript(workdir, 'agent-1', 'task-1', true)
-    expect(result).not.toBeNull()
-    expect(typeof result).toBe('string')
-  })
-
-  it('allow_init_script=false 时不执行 init.sh', async () => {
-    const workdir = path.join(tempBase, 'test-disabled')
-    mkdirSync(path.join(workdir, '.beecodeai'), { recursive: true })
-    const scriptPath = path.join(workdir, '.beecodeai', 'init.sh')
-    writeFileSync(scriptPath, '#!/bin/bash\ntouch .beecodeai/init-ran')
-    chmodSync(scriptPath, 0o755)
-    const result = await runInitScript(workdir, 'agent-1', 'task-1', false)
-    expect(result).toBeNull()
-    expect(existsSync(path.join(workdir, '.beecodeai', 'init-ran'))).toBe(false)
-  })
-
-  it('executes DB init_sh instead of the repository init.sh file', async () => {
-    const workdir = path.join(tempBase, 'test-db-config')
-    mkdirSync(path.join(workdir, '.beecodeai'), { recursive: true })
-    writeFileSync(path.join(workdir, '.beecodeai', 'init.sh'), 'touch repo-init-ran')
-    chmodSync(path.join(workdir, '.beecodeai', 'init.sh'), 0o755)
-
-    const result = await runInitScript(
-      workdir,
-      'agent-db',
-      'task-db',
-      true,
-      'touch db-init-ran && printf "%s/%s" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" > db-context',
-    )
-
-    expect(result).toBeNull()
-    expect(existsSync(path.join(workdir, 'db-init-ran'))).toBe(true)
-    expect(existsSync(path.join(workdir, 'repo-init-ran'))).toBe(false)
-    expect(readFileSync(path.join(workdir, 'db-context'), 'utf8')).toBe('agent-db/task-db')
-  })
-
-  it('runs DB init_sh with ordinary Bash options', async () => {
-    const workdir = path.join(tempBase, 'test-db-config-bash')
-    mkdirSync(workdir, { recursive: true })
-    const variableName = 'BEECODEAI_TEST_OPTIONAL_DB_VAR'
-    const previous = process.env[variableName]
-    delete process.env[variableName]
-
-    try {
-      const result = await runInitScript(
-        workdir,
-        'agent-db',
-        'task-db',
-        true,
-        `printf '<%s>' "\${${variableName}}" > db-bash-context; false | true; touch db-bash-ran`,
-      )
-
-      expect(result).toBeNull()
-      expect(readFileSync(path.join(workdir, 'db-bash-context'), 'utf8')).toBe('<>')
-      expect(existsSync(path.join(workdir, 'db-bash-ran'))).toBe(true)
-    } finally {
-      if (previous === undefined) delete process.env[variableName]
-      else process.env[variableName] = previous
-    }
-  })
-
-  it('does not execute DB init_sh when setup is disabled', async () => {
-    const workdir = path.join(tempBase, 'test-db-config-disabled')
-    mkdirSync(workdir, { recursive: true })
-
-    const result = await runInitScript(workdir, 'agent-db', 'task-db', false, 'touch db-init-ran')
-
-    expect(result).toBeNull()
-    expect(existsSync(path.join(workdir, 'db-init-ran'))).toBe(false)
-  })
-})
-
 describe('prepareWorkdirForAgent', () => {
   const tempBase = mkdtempSync(path.join(tmpdir(), 'beecodeai-prepare-agent-test-'))
   let testCounter = 0
@@ -240,8 +125,8 @@ describe('prepareWorkdirForAgent', () => {
     testCounter++
   })
 
-  it('cache 更新失败(warning)但克隆成功时仍跑 init.sh（P0 守护）', async () => {
-    // 1. 创建 file:// origin，commit 含 .beecodeai/init.sh（内容：touch .beecodeai/init-ran）
+  it('cache 更新失败(warning)但克隆成功时不在 daemon 执行 init.sh', async () => {
+    // 1. 创建 file:// origin，commit 含 .beecodeai/init.sh
     const originRepo = path.join(tempBase, 'origin.git')
     mkdirSync(originRepo, { recursive: true })
     gitExec(originRepo, 'init', '--bare')
@@ -256,7 +141,6 @@ describe('prepareWorkdirForAgent', () => {
       path.join(workDir, '.beecodeai', 'init.sh'),
       '#!/bin/bash\ntouch .beecodeai/init-ran',
     )
-    chmodSync(path.join(workDir, '.beecodeai', 'init.sh'), 0o755)
     gitExec(workDir, 'add', '.')
     gitExec(workDir, 'commit', '-m', 'initial')
     gitExec(workDir, 'remote', 'add', 'origin', originRepo)
@@ -277,15 +161,15 @@ describe('prepareWorkdirForAgent', () => {
     // 4. 第二次 prepareWorkdirForAgent → cloneRepo 返回 warning + workdir2 有 .git + init.sh
     const workdir2 = path.join(tempBase, 'workdir2')
     mkdirSync(workdir2, { recursive: true })
-    await prepareWorkdirForAgent(
-      workdir2,
-      { id: repoId, git_url: originRepo, branch: 'main', allow_init_script: true },
-      'agent-1',
-      'task-1',
-    )
+    await prepareWorkdirForAgent(workdir2, {
+      id: repoId,
+      git_url: originRepo,
+      branch: 'main',
+      allow_init_script: true,
+    })
 
-    // 5. 断言 init.sh 执行了：workdir2/.beecodeai/init-ran 存在
-    expect(existsSync(path.join(workdir2, '.beecodeai', 'init-ran'))).toBe(true)
+    expect(existsSync(path.join(workdir2, '.beecodeai', 'init.sh'))).toBe(true)
+    expect(existsSync(path.join(workdir2, '.beecodeai', 'init-ran'))).toBe(false)
   })
 
   it('workdir 没有 .git 时不应执行 init.sh', async () => {
@@ -295,17 +179,11 @@ describe('prepareWorkdirForAgent', () => {
 
     // 调用 prepareWorkdirForAgent
     // cloneRepo 会失败（无效的 git_url）
-    // runInitScript 不应执行（因为 workdir 没有 .git）
-    const errors = await prepareWorkdirForAgent(
-      workdir,
-      {
-        id: `test-prepare-${testCounter}`,
-        git_url: 'https://invalid-url-that-does-not-exist.git',
-        branch: 'main',
-      },
-      'agent-1',
-      'task-1',
-    )
+    const errors = await prepareWorkdirForAgent(workdir, {
+      id: `test-prepare-${testCounter}`,
+      git_url: 'https://invalid-url-that-does-not-exist.git',
+      branch: 'main',
+    })
 
     // 应该有错误（clone 失败）
     expect(errors.length).toBeGreaterThan(0)
