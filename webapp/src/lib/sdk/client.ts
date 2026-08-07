@@ -14,6 +14,7 @@ import { CollectionModule } from './modules/collection.js'
 import { CommentModule } from './modules/comment.js'
 import { CredentialModule } from './modules/credential.js'
 import { DaemonModule } from './modules/daemon.js'
+import { MemoryModule } from './modules/memory.js'
 import { ModelProviderModule } from './modules/provider.js'
 import { PullRequestModule } from './modules/pull-request.js'
 import { RepoModule } from './modules/repo.js'
@@ -71,6 +72,7 @@ export class SdkClient {
   readonly credential: CredentialModule
   readonly pullRequest: PullRequestModule
   readonly usage: UsageModule
+  readonly memory: MemoryModule
 
   constructor(config: SdkClientConfig) {
     this.#logger = config.logger ?? new ConsoleLogger()
@@ -104,6 +106,7 @@ export class SdkClient {
     this.credential = new CredentialModule(http)
     this.pullRequest = new PullRequestModule(http)
     this.usage = new UsageModule(http)
+    this.memory = new MemoryModule(http)
   }
 
   // ─── 连接管理 ──────────────────────────────────────────────────────

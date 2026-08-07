@@ -179,6 +179,11 @@ export function listAgentMemoryState(
   return readState(db, agentId, options.includeForgotten)
 }
 
+/** Session 启动时读取 Agent 当前 Memory，并编译为所有 Runtime 共用的最小 XML。 */
+export function getEffectiveAgentMemory(db: DrizzleDb, agentId: string): string {
+  return renderEffectiveAgentMemory(listAgentMemoryState(db, agentId).memories)
+}
+
 export function addAgentMemories(
   db: DrizzleDb,
   input: MutationInput & { contents: string[] },

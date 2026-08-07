@@ -10,6 +10,7 @@ import { useProvisioningLifecycle } from './features/provisioning/lifecycle'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
+import { AgentMemories } from './pages/agents/memories'
 import { CollectionCreate } from './pages/collections/create'
 import { CollectionDetail } from './pages/collections/detail'
 import { CollectionsList } from './pages/collections/list'
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="/agents" element={<AgentsList />} />
           <Route path="/agents/create" element={<AgentCreate />} />
           <Route path="/agents/:id" element={<AgentDetail />} />
+          <Route path="/agents/:id/memories" element={<AgentMemories />} />
           <Route path="/repos" element={<ReposList />} />
           <Route path="/repos/create" element={<RepoCreate />} />
           <Route path="/repos/:id" element={<RepoDetail />} />

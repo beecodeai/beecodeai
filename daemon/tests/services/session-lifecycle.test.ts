@@ -38,6 +38,7 @@ vi.mock('../../src/db/sessions', () => ({
 }))
 
 vi.mock('../../src/db/database', () => ({ getDatabase: vi.fn(() => ({})) }))
+vi.mock('../../src/services/agent-memory', () => ({ getEffectiveAgentMemory: vi.fn(() => '') }))
 
 vi.mock('../../src/db/tasks', () => ({
   getTask: vi.fn(() => undefined),

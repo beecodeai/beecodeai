@@ -32,6 +32,7 @@ import {
 import { RuntimeWorkerResumeInvalidError } from '../runtime/worker/runtime-worker-factory'
 import type { WorkerStartConfig } from '../runtime/worker/worker-protocol'
 import type { SessionRegistry } from '../session/registry'
+import { getEffectiveAgentMemory } from './agent-memory'
 import type { FirstPromptContext } from './event-first-prompt'
 import { toSessionRowOut } from './session-status'
 import type { AgentContext } from './system-prompt'
@@ -265,6 +266,7 @@ async function doOpen(
         local_path: repo.local_path,
       },
       taskId: task.id,
+      agentMemory: getEffectiveAgentMemory(db, agent.id),
     }
   }
 

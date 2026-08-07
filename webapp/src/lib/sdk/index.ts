@@ -14,6 +14,7 @@ export { createClient, SdkClient } from './client.js'
 export type { AgentModule, MessageDeliveryTestResult, SelfTestResult } from './modules/agent.js'
 export type { CommentModule } from './modules/comment.js'
 export type { DaemonModule } from './modules/daemon.js'
+export type { MemoryModule } from './modules/memory.js'
 export type { ModelProviderModule } from './modules/provider.js'
 export type { PullRequestModule } from './modules/pull-request.js'
 export type { RepoModule } from './modules/repo.js'
@@ -125,4 +126,12 @@ export type {
   UpdateRepoParams,
   UpdateTaskParams,
 } from '../schemas/index.js'
+export type {
+  AgentMemoryMaintainer,
+  AgentMemoryMutationState,
+  AgentMemoryResponse,
+  AgentMemoryState,
+  AgentMemoryStatus,
+  AgentMemoryView,
+} from '../schemas/memories-rest.js'
 export type { PullRequestMergeResult, PullRequestSnapshot } from '../schemas/pull-request.js'

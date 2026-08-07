@@ -141,6 +141,9 @@ describe('Agent Memory service', () => {
       maintained_by: 'human',
       created_task_id: null,
     })
+    expect(memoryService.getEffectiveAgentMemory(db, 'agent-a')).toContain(
+      '<memory id="3" maintained_by="human">',
+    )
   })
 
   it('add 批量内容任一为空时整体拒绝且不写入', () => {

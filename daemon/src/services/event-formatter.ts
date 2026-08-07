@@ -274,7 +274,14 @@ export function formatTaskEvent(
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
-      return `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
+      const formatted = `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
+      if (event.new_stage !== 'done') return formatted
+      const maintenance = `任务已进入 done。现在进行一次 Memory 维护和任务复盘：
+1. 运行 beecodeai memory list 查看当前及 overflow Memory。
+2. 只对本任务实际影响过行动且有代码、测试、结果或 Human 反馈支持的已有 Memory 执行 reinforce。
+3. 把值得影响未来行为的新认知 add；已证伪或表达不准的内容立即 edit；不再需要的 Agent-managed 内容 forget。不要复制任务事件、评论、Git 或测试原文。
+4. 完成后在任务评论中简要说明维护结果；无变化也要在任务评论中说明。处理完即可停止。`
+      return `${formatted}\n<memory-maintenance>${cdata(maintenance)}</memory-maintenance>`
     }
 
     case 'task_triggered':

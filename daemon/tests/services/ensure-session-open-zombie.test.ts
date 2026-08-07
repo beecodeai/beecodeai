@@ -34,6 +34,7 @@ vi.mock('../../src/db/sessions', () => ({
 }))
 
 vi.mock('../../src/db/database', () => ({ getDatabase: vi.fn(() => ({})) }))
+vi.mock('../../src/services/agent-memory', () => ({ getEffectiveAgentMemory: vi.fn(() => '') }))
 vi.mock('../../src/runtime/worker/runtime-worker-factory', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/runtime/worker/runtime-worker-factory')>()),
   createRuntimeWorkerSession: mockCreateRuntimeWorkerSession,

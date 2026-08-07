@@ -774,6 +774,35 @@ describe('formatTaskEvent — XML 格式化', () => {
         `<workflow-action id="1" author="agent-a" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="source_1"><![CDATA[成果与证据]]></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
+
+    it('进入 done 时在既有 workflow event 后附加一次 Memory 复盘指令', () => {
+      const event = makeEvent({
+        type: 'workflow_action',
+        workflow_action: 'accept',
+        author_id: 'boss',
+        author_type: 'human',
+        old_stage: 'acceptance',
+        new_stage: 'done',
+        content: '验收通过',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('<workflow-action ')
+      expect(out).toContain('<memory-maintenance>')
+      expect(out).toContain('beecodeai memory list')
+      expect(out).toContain('reinforce')
+      expect(out).toContain('无变化也要在任务评论中说明')
+    })
+
+    it('未进入 done 时不附加 Memory 复盘指令', () => {
+      const event = makeEvent({
+        type: 'workflow_action',
+        workflow_action: 'request-review',
+        old_stage: 'developing',
+        new_stage: 'reviewing',
+        content: '提交审查',
+      })
+      expect(formatTaskEvent(event, 'agent-a')).not.toContain('<memory-maintenance>')
+    })
   })
 })
 

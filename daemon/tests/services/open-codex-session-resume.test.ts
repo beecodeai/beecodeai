@@ -79,6 +79,9 @@ vi.mock('../../src/services/task-subvolume.js', () => ({ ensureTaskSubvolume: vi
 vi.mock('../../src/services/session-status.js', () => ({
   toSessionRowOut: (_registry: unknown, row: unknown) => row,
 }))
+vi.mock('../../src/services/agent-memory.js', () => ({
+  getEffectiveAgentMemory: vi.fn(() => '<agent_memory>codex-memory</agent_memory>'),
+}))
 vi.mock('../../src/handlers/task-event.js', () => ({
   handleTaskEvent: vi.fn(),
   handleTaskEventSync: vi.fn(),
@@ -124,6 +127,9 @@ describe('openCodexSession managed Worker routing', () => {
         runtimeType: 'codex',
         isResume: true,
         runtimeSessionId: 'thread-old',
+        context: expect.objectContaining({
+          agentMemory: '<agent_memory>codex-memory</agent_memory>',
+        }),
       }),
     )
   })
