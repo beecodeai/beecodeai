@@ -7,6 +7,7 @@ import type { RuntimeResourceScope } from '../../resources/interface'
 import { buildLoginSeed, buildLoginShellInvocation } from '../../services/login-shell'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { taskSessionsDir } from '../../services/task-paths'
+import { WORKER_INITIALIZATION_TIMEOUT_MS } from '../../services/worker-initialization'
 import type { SessionRegistry } from '../../session/registry'
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 import { piSessionDir, resolvePiModel } from '../pi/config'
@@ -91,6 +92,15 @@ const RUNTIME_WORKER_DEFINITIONS = {
   },
 } satisfies Record<ManagedRuntimeType, RuntimeWorkerDefinition>
 
+const WORKER_RUNTIME_STARTUP_TIMEOUT_MS = 45_000
+
+/** Covers Runtime readiness plus the optional first-start repository initialization. */
+export function resolveWorkerStartupTimeoutMs(hasInitialization: boolean): number {
+  return (
+    WORKER_RUNTIME_STARTUP_TIMEOUT_MS + (hasInitialization ? WORKER_INITIALIZATION_TIMEOUT_MS : 0)
+  )
+}
+
 export async function createRuntimeWorkerSession(
   options: CreateRuntimeWorkerSessionOptions,
 ): Promise<{
@@ -115,6 +125,7 @@ export async function createRuntimeWorkerSession(
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     startConfig,
+    startupTimeoutMs: resolveWorkerStartupTimeoutMs(options.initialization !== undefined),
     onScopeCleanup: (sessionId) => {
       runtimeWorkerRegistry.unregister(sessionId)
       options.onScopeCleanup?.(sessionId)

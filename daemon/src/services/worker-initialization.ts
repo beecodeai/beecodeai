@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
-const INIT_TIMEOUT_MS = 120_000
+export const WORKER_INITIALIZATION_TIMEOUT_MS = 120_000
 
 export interface WorkerInitialization {
   cloneRoot: string
@@ -31,7 +31,7 @@ export async function runWorkerInitialization(
       {
         cwd: initialization.cloneRoot,
         env: process.env,
-        timeout: INIT_TIMEOUT_MS,
+        timeout: WORKER_INITIALIZATION_TIMEOUT_MS,
       },
     )
     return null
