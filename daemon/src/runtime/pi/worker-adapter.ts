@@ -29,7 +29,7 @@ export async function createPiWorkerSession(
   }
   const runtimeSessionId = config.runtimeSessionId ?? config.sessionId
   const imageGuard = buildImageReadGuardExtension(config.modelId)
-  const runtimeEnv = { ...config.runtimeEnv, ...imageGuard.env }
+  const runtimeEnv = { ...config.runtimeEnv, ...config.providerEnv, ...imageGuard.env }
   const args = config.runtimeSessionId
     ? ['--session', runtimeSessionId, '--session-dir', config.sessionDir]
     : ['--session-id', runtimeSessionId, '--session-dir', config.sessionDir]

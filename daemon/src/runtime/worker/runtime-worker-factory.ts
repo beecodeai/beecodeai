@@ -37,6 +37,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: string): void
   runtimeType: ManagedRuntimeType
+  initialization?: WorkerStartConfig['initialization']
 }
 
 interface RuntimeWorkerDefinition {
@@ -97,6 +98,7 @@ export async function createRuntimeWorkerSession(
   messageStorePath: string
   activate(): Promise<void>
   abort(): Promise<void>
+  warnings: string[]
 }> {
   const requestedRuntimeType: string | undefined = options.runtimeType
   if (!requestedRuntimeType) throw new Error('runtimeType is required for a managed Runtime Worker')
@@ -106,7 +108,10 @@ export async function createRuntimeWorkerSession(
   const runtimeType = requestedRuntimeType
   const definition = RUNTIME_WORKER_DEFINITIONS[runtimeType]
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
-  const startConfig = definition.buildStartConfig(options, messageStorePath)
+  const baseStartConfig = definition.buildStartConfig(options, messageStorePath)
+  const startConfig: WorkerStartConfig = options.initialization
+    ? { ...baseStartConfig, initialization: options.initialization }
+    : baseStartConfig
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     startConfig,
@@ -216,6 +221,7 @@ export async function createRuntimeWorkerSession(
           runtimeWorkerRegistry.unregister(options.sessionId)
         }
       },
+      warnings: startResult.warnings,
     }
   } catch (error) {
     try {

@@ -62,8 +62,7 @@ vi.mock('../../src/services/workdir', () => ({
   prepareWorkdir: vi.fn(() => '/tmp/test-workdir'),
   prepareLocalPath: vi.fn(() => ({ workdir: '/tmp/test-local', error: null })),
   prepareWorkdirForAgent: vi.fn().mockResolvedValue([]),
-  ensureAgentCwd: vi.fn(() => ({ warning: undefined })),
-  resolveSubdir: vi.fn((root) => root),
+  resolveExistingSubdir: vi.fn((root) => ({ cwd: root, warning: null })),
 }))
 
 import {
@@ -177,14 +176,48 @@ describe('openAgentSessionSlot', () => {
       reg,
       'stopped-session',
       '/tmp/test-workdir',
-      '/tmp/test-workdir',
       { ...mockGetRepo(), repo_type: 'test' },
       AGENT_ID,
-      TASK_ID,
       openRuntime,
     )
 
     expect(openRuntime).not.toHaveBeenCalled()
+  })
+
+  it('passes first-start Git initialization to Worker and reports its warnings', async () => {
+    const onWarnings = ['init failed nonfatally']
+    const openRuntime = vi.fn(async (_registry, _sessionId, options) => {
+      options?.onWarnings?.(onWarnings)
+    })
+    const repo = {
+      ...mockGetRepo(),
+      repo_type: 'git',
+      allow_init_script: true,
+      init_sh: 'prepare-project',
+    }
+
+    const errors = await prepareAndStartAgent(
+      reg,
+      'first-session',
+      '/tmp/test-workdir',
+      repo,
+      AGENT_ID,
+      openRuntime,
+    )
+
+    expect(openRuntime).toHaveBeenCalledWith(
+      reg,
+      'first-session',
+      expect.objectContaining({
+        initialization: {
+          cloneRoot: '/tmp/test-workdir',
+          allowInitScript: true,
+          dbCommand: 'prepare-project',
+        },
+        onWarnings: expect.any(Function),
+      }),
+    )
+    expect(errors).toContain('init failed nonfatally')
   })
 
   it('DB active session without registry entry → opens runtime to recover', async () => {

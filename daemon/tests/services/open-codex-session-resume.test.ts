@@ -110,7 +110,7 @@ describe('openCodexSession managed Worker routing', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     registryHolder.current = new SessionRegistry({ idleTimeoutMs: 0 }) as never
-    mocks.createRuntimeSession.mockResolvedValue(undefined)
+    mocks.createRuntimeSession.mockResolvedValue([])
   })
 
   it('passes a persisted thread ID directly to the Worker without a daemon app-server probe', async () => {

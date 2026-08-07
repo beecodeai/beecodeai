@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
+import type { ResolvedWorkerConfig } from '../../../src/runtime/worker/worker-protocol'
 
 const mocks = vi.hoisted(() => ({
   rpcOptions: undefined as Record<string, unknown> | undefined,
@@ -46,7 +46,7 @@ import {
   PiResumeInvalidError,
 } from '../../../src/runtime/pi/worker-adapter'
 
-function config(overrides: Partial<WorkerStartConfig> = {}): WorkerStartConfig {
+function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerConfig {
   return {
     sessionId: 's1',
     taskId: 't1',
@@ -56,9 +56,11 @@ function config(overrides: Partial<WorkerStartConfig> = {}): WorkerStartConfig {
     sessionDir: '/sessions/pi',
     provider: 'deepseek',
     modelId: 'deepseek-v4-pro',
+    providerEnv: {
+      DEEPSEEK_API_KEY: 'secret',
+    },
     runtimeEnv: {
       PATH: '/daemon/bin:/usr/bin',
-      DEEPSEEK_API_KEY: 'secret',
       BEECODEAI_AGENT_ID: 'a1',
       BEECODEAI_TASK_ID: 't1',
     },
@@ -100,9 +102,30 @@ describe('Pi Worker adapter', () => {
       '/tmp/image-guard.ts',
     ])
     expect(mocks.rpcOptions?.env).toMatchObject({
+      PATH: '/daemon/bin:/usr/bin',
       DEEPSEEK_API_KEY: 'secret',
       BEECODEAI_AGENT_ID: 'a1',
       BEECODEAI_TASK_ID: 't1',
+      BEECODEAI_PI_NO_VISION: '1',
+    })
+    await session.close()
+  })
+
+  it('overlays provider credentials onto the finalized session environment', async () => {
+    const session = await createPiWorkerSession(
+      config({
+        providerEnv: {
+          ANTHROPIC_API_KEY: 'provider-secret',
+          ANTHROPIC_BASE_URL: 'https://provider.example',
+        },
+      }),
+    )
+
+    expect(mocks.rpcOptions?.env).toMatchObject({
+      PATH: '/daemon/bin:/usr/bin',
+      BEECODEAI_AGENT_ID: 'a1',
+      ANTHROPIC_API_KEY: 'provider-secret',
+      ANTHROPIC_BASE_URL: 'https://provider.example',
       BEECODEAI_PI_NO_VISION: '1',
     })
     await session.close()

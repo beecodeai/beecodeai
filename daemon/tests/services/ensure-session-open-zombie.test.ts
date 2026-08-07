@@ -34,7 +34,8 @@ vi.mock('../../src/db/sessions', () => ({
 }))
 
 vi.mock('../../src/db/database', () => ({ getDatabase: vi.fn(() => ({})) }))
-vi.mock('../../src/runtime/worker/runtime-worker-factory', () => ({
+vi.mock('../../src/runtime/worker/runtime-worker-factory', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/runtime/worker/runtime-worker-factory')>()),
   createRuntimeWorkerSession: mockCreateRuntimeWorkerSession,
 }))
 vi.mock('../../src/session/message-store/sqlite-store', () => ({
@@ -199,6 +200,7 @@ describe('openSessionRuntime: zombie opening → fall-through → idle（端到�
       messageStorePath: '/tmp/s-zombie.sqlite',
       activate: vi.fn(),
       abort: vi.fn(),
+      warnings: [],
     })
   })
 

@@ -30,6 +30,7 @@ import {
   type RuntimeManager,
 } from '../runtime/manager'
 import { RuntimeWorkerResumeInvalidError } from '../runtime/worker/runtime-worker-factory'
+import type { WorkerStartConfig } from '../runtime/worker/worker-protocol'
 import type { SessionRegistry } from '../session/registry'
 import type { FirstPromptContext } from './event-first-prompt'
 import { toSessionRowOut } from './session-status'
@@ -47,6 +48,11 @@ import { computeSdkResume, createRuntimeSession } from './runtime-session-factor
 import { markSessionFailed } from './session-failure'
 import { ensureTaskSubvolume } from './task-subvolume'
 
+export interface OpenSessionRuntimeOptions {
+  initialization?: WorkerStartConfig['initialization']
+  onWarnings?(warnings: string[]): void
+}
+
 /**
  * 确保 session 的 SDK 进程正在运行（幂等，通过 registry 的 'opening' 状态实现并发控制）。
  *
@@ -56,6 +62,7 @@ import { ensureTaskSubvolume } from './task-subvolume'
 export async function openSessionRuntime(
   registry: SessionRegistry,
   sessionId: string,
+  options?: OpenSessionRuntimeOptions,
 ): Promise<void> {
   // ═══ 第一层：Registry 幂等 ═══
   const existing = registry.get(sessionId)
@@ -163,7 +170,7 @@ export async function openSessionRuntime(
   const entry2 = registry.get(sessionId)
   if (entry2?.status === 'preparing') {
     entry2.status = 'opening'
-    entry2.openingPromise = doOpen(registry, sessionId, session, db)
+    entry2.openingPromise = doOpen(registry, sessionId, session, db, options)
     try {
       await entry2.openingPromise
     } catch (error) {
@@ -225,6 +232,7 @@ async function doOpen(
   sessionId: string,
   session: SessionRow,
   db: ReturnType<typeof getDatabase>,
+  options?: OpenSessionRuntimeOptions,
 ): Promise<void> {
   await ensureTaskSubvolume(session.task_id)
 
@@ -317,7 +325,7 @@ async function doOpen(
   }
 
   try {
-    await createRuntimeSession({
+    const warnings = await createRuntimeSession({
       registry,
       sessionId,
       agentId: session.agent_id,
@@ -332,7 +340,9 @@ async function doOpen(
       isResume,
       runtimeSessionId: isResume ? (runtimeSessionId ?? undefined) : undefined,
       db,
+      initialization: options?.initialization,
     })
+    if (warnings.length > 0) options?.onWarnings?.(warnings)
   } catch (error) {
     if (!(error instanceof RuntimeWorkerResumeInvalidError) || !isManagedRuntimeType(runtimeType)) {
       throw error

@@ -4,6 +4,7 @@ import {
   installSessionEnvironment,
 } from '../../services/session-environment'
 import { taskSessionWrappersDir } from '../../services/task-paths'
+import { runWorkerInitialization } from '../../services/worker-initialization'
 import type { IRuntimeSession } from '../interface'
 import { isManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 import type { ResolvedWorkerConfig, WorkerStartConfig } from './worker-protocol'
@@ -11,6 +12,11 @@ import type { ResolvedWorkerConfig, WorkerStartConfig } from './worker-protocol'
 interface WorkerAdapterDefinition {
   providerEnvLabel?: string
   load(config: ResolvedWorkerConfig): Promise<IRuntimeSession>
+}
+
+export interface WorkerLoadResult {
+  runtime: IRuntimeSession
+  warnings: string[]
 }
 
 const WORKER_ADAPTER_DEFINITIONS: Record<ManagedRuntimeType, WorkerAdapterDefinition> = {
@@ -87,7 +93,7 @@ const WORKER_ADAPTER_DEFINITIONS: Record<ManagedRuntimeType, WorkerAdapterDefini
 }
 
 /** Dispatches startup after the Worker has received its bootstrap config. */
-export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRuntimeSession> {
+export async function loadWorkerSession(config: WorkerStartConfig): Promise<WorkerLoadResult> {
   const runtimeType: string = config.runtimeType
   if (!isManagedRuntimeType(runtimeType)) {
     throw new Error(`Unsupported managed Worker runtime type: "${runtimeType}"`)
@@ -107,5 +113,11 @@ export async function loadWorkerSession(config: WorkerStartConfig): Promise<IRun
     port,
   })
   installSessionEnvironment(process.env, runtimeEnv)
-  return definition.load({ ...config, runtimeEnv })
+  const warnings: string[] = []
+  if (config.initialization) {
+    const warning = await runWorkerInitialization(config.initialization)
+    if (warning) warnings.push(warning)
+  }
+  const runtime = await definition.load({ ...config, runtimeEnv })
+  return { runtime, warnings }
 }

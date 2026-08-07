@@ -164,6 +164,7 @@ export async function createPerSessionServer(
     }
 
     const proc: ChildProcess = spawn('opencode', ['serve', '--hostname=127.0.0.1', '--port=0'], {
+      cwd: options.cwd,
       env: envVars,
       stdio: 'pipe',
     })

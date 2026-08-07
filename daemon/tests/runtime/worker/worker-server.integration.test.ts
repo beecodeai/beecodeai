@@ -82,7 +82,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(session),
+      loadSession: vi.fn().mockResolvedValue({ runtime: session, warnings: [] }),
       onClosed,
     })
     await worker.start()
@@ -123,7 +123,7 @@ describe('managed Runtime Worker HTTP server', () => {
             headers: { 'content-type': 'application/json' },
           })
     }) as unknown as typeof fetch
-    const loadSession = vi.fn().mockResolvedValue(makeSession())
+    const loadSession = vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] })
     const worker = createWorkerServer({
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
@@ -261,7 +261,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(makeSession()),
+      loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
     })
     const port = await worker.start()
     const input = await fetch(`http://127.0.0.1:${port}/input`, {
@@ -300,7 +300,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(makeSession()),
+      loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
     })
     const port = await worker.start()
 
@@ -350,7 +350,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(makeSession()),
+      loadSession: vi.fn().mockResolvedValue({ runtime: makeSession(), warnings: [] }),
     })
     const port = await worker.start()
     const client = new WorkerHttpClient(`http://127.0.0.1:${port}`)
@@ -431,7 +431,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       daemonBaseUrl: 'http://127.0.0.1:9628',
       fetchImpl,
-      loadSession: vi.fn().mockResolvedValue(runtime),
+      loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),
       onClosed,
     })
     const port = await worker.start()

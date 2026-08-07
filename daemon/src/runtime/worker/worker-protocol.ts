@@ -16,6 +16,14 @@ export const WorkerStartConfigSchema = z
     modelProviderId: z.string().min(1).optional(),
     systemPrompt: z.string().optional(),
     runtimeSessionId: z.string().min(1).optional(),
+    initialization: z
+      .object({
+        cloneRoot: z.string().min(1),
+        allowInitScript: z.boolean(),
+        dbCommand: z.string().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
 
@@ -53,6 +61,7 @@ export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
       status: z.literal('started'),
       sessionId: z.string().min(1),
       runtimeSessionId: z.string().min(1),
+      warnings: z.array(z.string()),
     })
     .strict(),
   z

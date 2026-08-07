@@ -718,6 +718,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
           messageStorePath,
           activate: vi.fn().mockResolvedValue(undefined),
           abort: vi.fn().mockResolvedValue(undefined),
+          warnings: [],
         }
       },
     )
@@ -906,6 +907,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
           messageStorePath,
           activate: vi.fn().mockResolvedValue(undefined),
           abort: vi.fn().mockResolvedValue(undefined),
+          warnings: [],
         }
       },
     )
@@ -1180,6 +1182,7 @@ describe('task agent lifecycle (real SQLite integration)', () => {
           messageStorePath,
           activate: vi.fn().mockResolvedValue(undefined),
           abort: vi.fn().mockResolvedValue(undefined),
+          warnings: [],
         }
       },
     )
