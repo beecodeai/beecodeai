@@ -39,6 +39,15 @@ import { handleDaemonInfo } from './handlers/daemon'
 import { handleDaemonResource } from './handlers/daemon-resource'
 import { handlePing } from './handlers/heartbeat'
 import {
+  handleMemoryAdd,
+  handleMemoryEdit,
+  handleMemoryForget,
+  handleMemoryList,
+  handleMemoryPurge,
+  handleMemoryReinforce,
+  handleMemoryRestore,
+} from './handlers/memory'
+import {
   handleModelProviderCreate,
   handleModelProviderDelete,
   handleModelProviderGet,
@@ -117,6 +126,15 @@ export function createRouter(): Router {
   router.register(Methods.agent.delete, handleAgentDelete)
   router.register(Methods.agent.selfTest, handleAgentSelfTest)
   router.register(Methods.agent.testMessageDelivery, handleAgentTestMessageDelivery)
+
+  // Agent Memory
+  router.register(Methods.memory.list, handleMemoryList)
+  router.register(Methods.memory.add, handleMemoryAdd)
+  router.register(Methods.memory.reinforce, handleMemoryReinforce)
+  router.register(Methods.memory.edit, handleMemoryEdit)
+  router.register(Methods.memory.forget, handleMemoryForget)
+  router.register(Methods.memory.restore, handleMemoryRestore)
+  router.register(Methods.memory.purge, handleMemoryPurge)
 
   // repo CRUD
   router.register(Methods.repo.list, handleRepoList)

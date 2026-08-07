@@ -6,7 +6,7 @@
  * JSON 数组字段（agentIds 等）存储为 JSON 字符串，手动 parse/stringify。
  */
 import { sql } from 'drizzle-orm'
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 export const agents = sqliteTable('agents', {
   id: text('id').primaryKey(),
@@ -27,6 +27,31 @@ export const agents = sqliteTable('agents', {
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })
+
+export const agentMemories = sqliteTable(
+  'agent_memories',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    agentId: text('agent_id').notNull(),
+    content: text('content').notNull(),
+    maintainedBy: text('maintained_by').notNull(),
+    createdTaskId: text('created_task_id'),
+    lastUsedTaskId: text('last_used_task_id'),
+    lastActivatedAt: integer('last_activated_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    check('agent_memories_maintained_by_check', sql`${table.maintainedBy} IN ('human', 'agent')`),
+    index('idx_agent_memories_agent_current_activity')
+      .on(table.agentId, table.lastActivatedAt, table.id)
+      .where(sql`${table.deletedAt} IS NULL`),
+    index('idx_agent_memories_agent_forgotten')
+      .on(table.agentId, table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL`),
+  ],
+)
 
 export const repos = sqliteTable(
   'repos',

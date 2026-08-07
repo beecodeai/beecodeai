@@ -13,6 +13,7 @@ describe('agents db', () => {
   let prevEnv: string | undefined
   let dbModule: typeof import('../../src/db/database.js')
   let agentsModule: typeof import('../../src/db/agents.js')
+  let schema: typeof import('../../src/db/schema.js')
 
   beforeEach(async () => {
     vi.resetModules()
@@ -21,6 +22,7 @@ describe('agents db', () => {
     process.env[DB_PATH_ENV] = join(tmpDir, 'test.db')
     dbModule = await import('../../src/db/database.js')
     agentsModule = await import('../../src/db/agents.js')
+    schema = await import('../../src/db/schema.js')
   })
 
   afterEach(() => {
@@ -85,5 +87,45 @@ describe('agents db', () => {
     agentsModule.createAgent(db, { id: 'a1', order: 5 })
     agentsModule.updateAgent(db, 'a1', { order: null })
     expect(agentsModule.getAgent(db, 'a1')?.order).toBeNull()
+  })
+
+  it('deleteAgent 同事务永久删除该 Agent 的全部 Memory', () => {
+    const db = dbModule.getDatabase()
+    agentsModule.createAgent(db, { id: 'a1' })
+    agentsModule.createAgent(db, { id: 'a2' })
+    db.insert(schema.agentMemories)
+      .values([
+        {
+          agentId: 'a1',
+          content: '当前记忆',
+          maintainedBy: 'agent',
+          lastActivatedAt: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          agentId: 'a1',
+          content: '已忘记记忆',
+          maintainedBy: 'human',
+          lastActivatedAt: 2,
+          createdAt: 2,
+          updatedAt: 2,
+          deletedAt: 3,
+        },
+        {
+          agentId: 'a2',
+          content: '其他 Agent 记忆',
+          maintainedBy: 'agent',
+          lastActivatedAt: 4,
+          createdAt: 4,
+          updatedAt: 4,
+        },
+      ])
+      .run()
+
+    expect(agentsModule.deleteAgent(db, 'a1')).toBe(true)
+    expect(db.select().from(schema.agentMemories).all()).toMatchObject([
+      { agentId: 'a2', content: '其他 Agent 记忆' },
+    ])
   })
 })

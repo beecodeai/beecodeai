@@ -77,10 +77,11 @@ describe('database initialization', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('新库：从空文件初始化，建出全部 11 张业务表', () => {
+  it('新库：从空文件初始化，建出全部 12 张业务表', () => {
     const db = databaseModule.getDatabase()
     const sqlite = db.$client as unknown as Database.Database
     expect(readTableNames(sqlite)).toEqual([
+      'agent_memories',
       'agents',
       'collections',
       'credential_files',
@@ -92,6 +93,48 @@ describe('database initialization', () => {
       'stages',
       'task_events',
       'tasks',
+    ])
+  })
+
+  it('agent_memories 使用自增 ID，并保存 Agent 当前记忆所需字段', () => {
+    const db = databaseModule.getDatabase()
+    const sqlite = db.$client as unknown as Database.Database
+    const columns = sqlite.prepare('PRAGMA table_info(agent_memories)').all() as Array<{
+      name: string
+      type: string
+      notnull: number
+      pk: number
+    }>
+
+    expect(columns.map((column) => column.name)).toEqual([
+      'id',
+      'agent_id',
+      'content',
+      'maintained_by',
+      'created_task_id',
+      'last_used_task_id',
+      'last_activated_at',
+      'created_at',
+      'updated_at',
+      'deleted_at',
+    ])
+    expect(columns.find((column) => column.name === 'id')).toMatchObject({
+      type: 'INTEGER',
+      pk: 1,
+    })
+    expect(columns.find((column) => column.name === 'agent_id')?.notnull).toBe(1)
+    expect(columns.find((column) => column.name === 'content')?.notnull).toBe(1)
+    expect(columns.find((column) => column.name === 'maintained_by')?.notnull).toBe(1)
+    expect(columns.find((column) => column.name === 'deleted_at')?.notnull).toBe(0)
+
+    const indexes = sqlite
+      .prepare("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='agent_memories'")
+      .all()
+      .map((row: { name: string }) => row.name)
+      .sort()
+    expect(indexes).toEqual([
+      'idx_agent_memories_agent_current_activity',
+      'idx_agent_memories_agent_forgotten',
     ])
   })
 

@@ -215,6 +215,18 @@ export {
   AckRenamedSchema,
   AckTaggedSchema,
 } from './wire-outbound/flags'
+export type {
+  AgentMemoryMutationStateOut,
+  AgentMemoryOut,
+  AgentMemoryStateOut,
+  AgentMemoryViewOut,
+} from './wire-outbound/memories'
+export {
+  AgentMemoryMutationStateSchema,
+  AgentMemorySchema,
+  AgentMemoryStateSchema,
+  AgentMemoryViewSchema,
+} from './wire-outbound/memories'
 export { SessionMessagesEnvelopeSchema } from './wire-outbound/sessions'
 export type {
   Pong,

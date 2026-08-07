@@ -27,6 +27,15 @@ export const Methods = {
     selfTest: 'agent/selfTest',
     testMessageDelivery: 'agent/testMessageDelivery',
   },
+  memory: {
+    list: 'memory/list',
+    add: 'memory/add',
+    reinforce: 'memory/reinforce',
+    edit: 'memory/edit',
+    forget: 'memory/forget',
+    restore: 'memory/restore',
+    purge: 'memory/purge',
+  },
   repo: {
     list: 'repo/list',
     get: 'repo/get',
@@ -99,6 +108,7 @@ export type MethodPath =
   | (typeof Methods.daemon)[keyof typeof Methods.daemon]
   | (typeof Methods.modelProvider)[keyof typeof Methods.modelProvider]
   | (typeof Methods.agent)[keyof typeof Methods.agent]
+  | (typeof Methods.memory)[keyof typeof Methods.memory]
   | (typeof Methods.repo)[keyof typeof Methods.repo]
   | (typeof Methods.task)[keyof typeof Methods.task]
   | (typeof Methods.comment)[keyof typeof Methods.comment]
