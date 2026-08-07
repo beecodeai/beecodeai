@@ -111,7 +111,7 @@ export function registerCredentialCommands(program: Command): void {
     .option('--instructions <text>', '使用说明（AI 可见）')
     .option('--env-file <path>', '从文件读取环境变量文本（.env 格式，内容不进 argv）')
     .option('--env-text <text>', '[兼容] 环境变量文本（.env 格式）')
-    .option('--file <path>', '凭据文件（可重复，从文件读取，utf8/base64 自动判断）', collect, [])
+    .option('--file <path>', '凭证文件（可重复，从文件读取，utf8/base64 自动判断）', collect, [])
     .action(
       withErrorHandling(
         async (opts: {

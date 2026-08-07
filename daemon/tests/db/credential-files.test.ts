@@ -47,7 +47,7 @@ describe('credential files CRUD', () => {
     const db = dbModule.getDatabase()
     dsModule.createCredential(db, {
       id: 'files-cred',
-      name: '文件凭据',
+      name: '文件凭证',
       env_text: 'API_TOKEN=abc',
       files: [
         { name: 'sa.json', content: '{"a":1}', contentEncoding: 'utf8', sizeBytes: 7 },
@@ -214,7 +214,7 @@ describe('credential files CRUD', () => {
     expect(dsModule.getCredential(db, 'replace')!.env_text).toBe('K=V')
   })
 
-  it('deleteCredentialFiles 清空该凭据文件', () => {
+  it('deleteCredentialFiles 清空该凭证文件', () => {
     const db = dbModule.getDatabase()
     dsModule.createCredential(db, {
       id: 'del-files',
@@ -235,7 +235,7 @@ describe('credential files CRUD', () => {
     expect(dsModule.listCredentialFiles(db, 'cascade')).toEqual([])
   })
 
-  it('同一凭据重复文件名触发唯一约束', () => {
+  it('同一凭证重复文件名触发唯一约束', () => {
     const db = dbModule.getDatabase()
     dsModule.createCredential(db, {
       id: 'dup',
@@ -254,7 +254,7 @@ describe('credential files CRUD', () => {
     ).toThrow()
   })
 
-  it('不同凭据可使用相同文件名', () => {
+  it('不同凭证可使用相同文件名', () => {
     const db = dbModule.getDatabase()
     dsModule.createCredential(db, {
       id: 'c1',

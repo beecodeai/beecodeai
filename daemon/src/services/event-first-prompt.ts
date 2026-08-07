@@ -36,7 +36,7 @@ export interface FirstPromptContext {
         | 'reviewer_agent_id'
       >
     >
-  /** repo 关联的凭据 ID 列表（无需在任务中 @ 即默认可用） */
+  /** repo 关联的凭证 ID 列表（无需在任务中 @ 即默认可用） */
   repoCredentialIds?: string[]
   /** 任务级 credential ID 列表（从 markdown mention 投影到 tasks.credential_ids） */
   taskCredentialIds?: string[]
@@ -149,7 +149,7 @@ export function buildFirstPrompt(
   }
   const header = lines.join('\n')
 
-  // repo 关联凭据：与评论临时 @ 的 credential 节点格式一致，包裹在 <repo-credentials> 容器内
+  // repo 关联凭证：与评论临时 @ 的 credential 节点格式一致，包裹在 <repo-credentials> 容器内
   const repoDsSection = buildRepoCredentialSection(ctx.repoCredentialIds ?? [], task.id)
   // 任务级 credential（从 markdown mention 投影），包裹在 <task-credentials> 内
   const taskDsSection = buildCredentialSection(

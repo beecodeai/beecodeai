@@ -2,8 +2,8 @@
  * QA 测试配置加载器
  *
  * 从 scripts/playwright-android/.env 读取环境变量。
- * 使用前将凭据提供的 env 文件复制为 .env：
- *   cp <凭据 env 文件路径> scripts/playwright-android/.env
+ * 使用前将凭证提供的 env 文件复制为 .env：
+ *   cp <凭证 env 文件路径> scripts/playwright-android/.env
  *
  * 使用方式：
  *   import { loadConfig } from './config.js'

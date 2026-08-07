@@ -56,7 +56,7 @@ Markdown	react-markdown + remark-gfm	latest
 
 ### 一键打包与上传
 
-`build-apk.sh` 只负责构建。上传路径由环境变量提供、不写入仓库；需要打包并上传时，先 source 开发设备凭据提供的 env 文件，再执行：
+`build-apk.sh` 只负责构建。上传路径由环境变量提供、不写入仓库；需要打包并上传时，先 source 开发设备凭证提供的 env 文件，再执行：
 
 ```bash
 source <credential-env-file>
@@ -200,5 +200,5 @@ npm run test:e2e
 
 该命令同样创建隔离 acceptance 环境，执行 Playwright 后自动清理 daemon、webapp、数据库和日志；
 加 `-- --keep-artifacts` 可保留 daemon 日志和数据库排障。UI E2E 不调用 LLM，不需要 API Key；
-运行时 LLM acceptance 的凭据要求和失败诊断见
+运行时 LLM acceptance 的凭证要求和失败诊断见
 [`../daemon/tests/acceptance/README.md`](../daemon/tests/acceptance/README.md)。

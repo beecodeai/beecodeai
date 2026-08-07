@@ -5,7 +5,7 @@
  *   {beecodeaiDir}/tasks/{taskId}/
  *     workdirs/{agentId}/               daemon 管的 git/test clone workdir
  *     sessions/                         session 消息 store（Part 2 实现，本模块仅给路径）
- *     credentials/{credentialId}.env   task 共享凭据 env
+ *     credentials/{credentialId}.env   task 共享凭证 env
  *
  * 设计要点：
  * - 「段位顺序」只活在本文件：正向构造（taskWorkdir 等）与反向解析（parseTaskWorkdirCwd）
@@ -22,7 +22,7 @@ const TASKS_DIR = 'tasks'
 const WORKDIRS_DIR = 'workdirs'
 /** session store 目录名 */
 const SESSIONS_DIR = 'sessions'
-/** 凭据目录名（集合用复数） */
+/** 凭证目录名（集合用复数） */
 const CREDENTIALS_DIR = 'credentials'
 /** 引用代码库目录名 */
 const REFERENCED_REPOS_DIR = 'referenced-repos'
@@ -76,27 +76,27 @@ export function taskSessionWrappersDir(taskId: string, sessionId: string): strin
   return join(taskSessionsDir(taskId), sessionId, 'wrappers')
 }
 
-/** task 的凭据目录：{beecodeaiDir}/tasks/{taskId}/credentials */
+/** task 的凭证目录：{beecodeaiDir}/tasks/{taskId}/credentials */
 export function taskCredentialsDir(taskId: string): string {
   assertSafeId(taskId, 'taskId')
   return join(tasksRoot(), taskId, CREDENTIALS_DIR)
 }
 
-/** 单个凭据 env 文件：{beecodeaiDir}/tasks/{taskId}/credentials/{id}.env */
+/** 单个凭证 env 文件：{beecodeaiDir}/tasks/{taskId}/credentials/{id}.env */
 export function taskCredentialEnv(taskId: string, credentialId: string): string {
   assertSafeId(taskId, 'taskId')
   assertSafeId(credentialId, 'credentialId')
   return join(taskCredentialsDir(taskId), `${credentialId}.env`)
 }
 
-/** 单个凭据文件集合目录：{beecodeaiDir}/tasks/{taskId}/credentials/{id} */
+/** 单个凭证文件集合目录：{beecodeaiDir}/tasks/{taskId}/credentials/{id} */
 export function taskCredentialDir(taskId: string, credentialId: string): string {
   assertSafeId(taskId, 'taskId')
   assertSafeId(credentialId, 'credentialId')
   return join(taskCredentialsDir(taskId), credentialId)
 }
 
-/** 单个凭据文件：{beecodeaiDir}/tasks/{taskId}/credentials/{id}/{filename} */
+/** 单个凭证文件：{beecodeaiDir}/tasks/{taskId}/credentials/{id}/{filename} */
 export function taskCredentialFile(taskId: string, credentialId: string, filename: string): string {
   return join(taskCredentialDir(taskId, credentialId), filename)
 }

@@ -25,7 +25,7 @@ export interface RepoRow {
   init_sh: string | null
   /** Repo 配置的 workdir-cache.json 原文；null 表示使用仓库内文件 */
   workdir_cache_json: string | null
-  /** 关联的凭据 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
+  /** 关联的凭证 ID 列表（JSON 数组），无需在任务中手动 @ 即可默认可用。不做级联删除。 */
   credential_ids: string[]
   created_at: number
   updated_at: number
@@ -92,7 +92,7 @@ interface CreateRepoData {
   allow_init_script?: boolean
   init_sh?: string | null
   workdir_cache_json?: string | null
-  /** 关联的凭据 ID 列表 */
+  /** 关联的凭证 ID 列表 */
   credential_ids?: string[]
 }
 
@@ -106,7 +106,7 @@ interface UpdateRepoData {
   allow_init_script?: boolean
   init_sh?: string | null
   workdir_cache_json?: string | null
-  /** 关联的凭据 ID 列表 */
+  /** 关联的凭证 ID 列表 */
   credential_ids?: string[]
 }
 

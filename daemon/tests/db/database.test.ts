@@ -181,7 +181,7 @@ describe('database initialization', () => {
     sqlite.close()
   })
 
-  it('凭据迁移重命名表和关联列且保留已有值', () => {
+  it('凭证迁移重命名表和关联列且保留已有值', () => {
     const sqlite = new Database(':memory:')
     sqlite.exec(`
       CREATE TABLE data_sources (id text PRIMARY KEY, name text NOT NULL);
@@ -223,7 +223,7 @@ describe('database initialization', () => {
     // 插入带明文的旧 env credential
     sqlite
       .prepare(
-        "INSERT INTO credentials (id, name, description, instructions, env_text, created_at, updated_at) VALUES ('legacy', '旧凭据', '', '', 'SECRET_ENV_VALUE', 1, 1)",
+        "INSERT INTO credentials (id, name, description, instructions, env_text, created_at, updated_at) VALUES ('legacy', '旧凭证', '', '', 'SECRET_ENV_VALUE', 1, 1)",
       )
       .run()
 

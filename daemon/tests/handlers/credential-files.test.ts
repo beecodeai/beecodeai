@@ -1,5 +1,5 @@
 /**
- * handlers/credential.ts 文件型凭据测试
+ * handlers/credential.ts 文件型凭证测试
  *
  * 覆盖：list 摘要、get 完整、create/update 校验（env_text 上限、重复名、base64 非法、
  * 文件数上限）、返回不含 secret 内容、delete 行为。
@@ -55,7 +55,7 @@ function makeCtx(): HandlerCtx {
 function makeCredential(overrides: Partial<CredentialRow> = {}): CredentialRow {
   return {
     id: 'c1',
-    name: '凭据',
+    name: '凭证',
     description: '',
     instructions: '',
     env_text: 'API_TOKEN=abc',
@@ -216,7 +216,7 @@ describe('handleCredentialCreate', () => {
 
     const r = (await handleCredentialCreate(makeCtx(), {
       id: 'new-cred',
-      name: '新凭据',
+      name: '新凭证',
       files: [{ name: 'sa.json', content: '{"a":1}', content_encoding: 'utf8' }],
     })) as Record<string, unknown>
 

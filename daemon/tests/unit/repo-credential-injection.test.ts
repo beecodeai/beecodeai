@@ -1,10 +1,10 @@
 /**
- * 首个提示词 repo 关联凭据注入测试
+ * 首个提示词 repo 关联凭证注入测试
  *
  * 验证：
- * - repo 关联凭据以 `<repo-credentials>` 容器 + `<credential>` 节点形式注入首个提示词
+ * - repo 关联凭证以 `<repo-credentials>` 容器 + `<credential>` 节点形式注入首个提示词
  * - 节点仅含 instructions / env-file 路径 / env-vars 变量名，绝不泄露 env_text 值
- * - 被删凭据（getCredential 返回 undefined）自动跳过
+ * - 被删凭证（getCredential 返回 undefined）自动跳过
  * - repoCredentialIds 为空时不注入容器
  * - env-file 使用 ${BEECODEAI_TASK_DIR} 稳定路径，不含绝对 task 路径
  */
@@ -31,7 +31,7 @@ import type { TaskEvent } from '../../src/schemas/task-events'
 import { formatCredentialContext } from '../../src/services/event-credential-context'
 import { buildFirstPrompt } from '../../src/services/event-first-prompt'
 
-describe('buildFirstPrompt repo 关联凭据注入', () => {
+describe('buildFirstPrompt repo 关联凭证注入', () => {
   it('注入 <repo-credentials> 容器 + <credential> 节点，且不含 env_text 值', () => {
     getCredential.mockImplementation((_db: unknown, id: string): CredentialRow | undefined => {
       if (id === 'ds1') {
@@ -62,7 +62,7 @@ describe('buildFirstPrompt repo 关联凭据注入', () => {
     // 关键：密钥值绝不出现在 prompt
     expect(prompt).not.toContain('topsecret123')
     expect(prompt).not.toContain('abcdef')
-    // 被删凭据被过滤
+    // 被删凭证被过滤
     expect(prompt).not.toContain('<credential id="deleted-ds"')
   })
 
@@ -74,7 +74,7 @@ describe('buildFirstPrompt repo 关联凭据注入', () => {
     expect(prompt).not.toContain('<repo-credentials>')
   })
 
-  it('与任务描述/事件内的临时 @ 凭据格式一致（同用 <credential> 节点）', () => {
+  it('与任务描述/事件内的临时 @ 凭证格式一致（同用 <credential> 节点）', () => {
     getCredential.mockImplementation((_db: unknown, id: string): CredentialRow | undefined => {
       if (id === 'ds_event') {
         return {
@@ -184,7 +184,7 @@ describe('formatCredentialContext — 文件集合路径契约', () => {
       if (id === 'ds-files') {
         return {
           id: 'ds-files',
-          name: '文件凭据',
+          name: '文件凭证',
           description: '',
           instructions: 'i',
           env_text: '',
@@ -222,7 +222,7 @@ describe('formatCredentialContext — 文件集合路径契约', () => {
       if (id === 'ds-err') {
         return {
           id: 'ds-err',
-          name: '错误凭据',
+          name: '错误凭证',
           description: '',
           instructions: 'i',
           env_text: 'A=B',

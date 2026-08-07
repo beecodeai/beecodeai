@@ -8,7 +8,7 @@
  * - files：{beecodeaiDir}/tasks/{taskId}/credentials/{id}/{filename}
  *
  * 安全写入：
- * - credentials 目录与凭据子目录 0700，文件 0600
+ * - credentials 目录与凭证子目录 0700，文件 0600
  * - 同目录临时文件 O_CREAT|O_EXCL|O_NOFOLLOW 创建，写完 fsync、chmod，再原子 rename
  * - 写后 lstat 校验普通文件/owner/mode；失败删除临时文件，不留半写
  * - 拒绝 symlink、越界文件名、与记录不符的文件大小
@@ -143,7 +143,7 @@ function writeFileAtomicSecure(dir: string, filename: string, content: Buffer): 
 }
 
 /**
- * 物化单个凭据到任务资源目录。
+ * 物化单个凭证到任务资源目录。
  *
  * 返回物化的文件路径列表（env 文件 + 文件集合）。credential 不存在返回空数组。
  */
@@ -205,7 +205,7 @@ export async function materializeCredential(
 }
 
 /**
- * 物化多个凭据，返回全部物化文件路径列表。
+ * 物化多个凭证，返回全部物化文件路径列表。
  */
 export async function materializeCredentials(
   db: DrizzleDb,

@@ -39,7 +39,7 @@ describe('CredentialCreate 编辑保存', () => {
   it('清空 description/instructions 后以空字符串提交（而非 undefined）', async () => {
     getMock.mockResolvedValue({
       id: 'c1',
-      name: '凭据',
+      name: '凭证',
       description: '旧描述',
       instructions: '旧说明',
       env_text: 'K=V',
@@ -49,7 +49,7 @@ describe('CredentialCreate 编辑保存', () => {
     })
     updateMock.mockResolvedValue({
       id: 'c1',
-      name: '凭据',
+      name: '凭证',
       description: '',
       instructions: '',
       env_configured: true,
@@ -81,13 +81,13 @@ describe('CredentialCreate 编辑保存', () => {
     const params = updateMock.mock.calls[0][0] as Record<string, unknown>
     expect(params.description).toBe('')
     expect(params.instructions).toBe('')
-    expect(params.name).toBe('凭据')
+    expect(params.name).toBe('凭证')
   })
 
   it('编辑时未修改的字段按加载值原样提交', async () => {
     getMock.mockResolvedValue({
       id: 'c1',
-      name: '凭据',
+      name: '凭证',
       description: '描述',
       instructions: '说明',
       env_text: 'K=V',

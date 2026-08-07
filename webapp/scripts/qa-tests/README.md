@@ -13,8 +13,8 @@ bash scripts/setup-uiautomator2.sh
 ## 运行
 
 ```bash
-# 加载环境变量（source 凭据提供的 env 文件）
-source <凭据提供的 env 文件路径>
+# 加载环境变量（source 凭证提供的 env 文件）
+source <凭证提供的 env 文件路径>
 
 # 运行所有测试
 python -m scripts.qa-tests.runner --device $QA_DEVICE_SERIAL_1

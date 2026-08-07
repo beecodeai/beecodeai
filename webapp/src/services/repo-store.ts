@@ -25,7 +25,7 @@ export interface RepoConfig {
   workdirCacheJson: string | null
   initSource: 'repo_file' | 'database'
   workdirCacheSource: 'repo_file' | 'database'
-  /** 关联的凭据 ID 列表（无需在任务中 @ 即默认可用） */
+  /** 关联的凭证 ID 列表（无需在任务中 @ 即默认可用） */
   credentialIds: string[]
   createdAt: number
   updatedAt: number

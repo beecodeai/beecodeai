@@ -67,7 +67,7 @@ export const RepoCreateParamsSchema = z.object({
   init_sh: z.string().nullable().optional(),
   /** DB override for .beecodeai/workdir-cache.json; null selects repository file */
   workdir_cache_json: z.string().nullable().optional(),
-  /** 关联的凭据 ID 列表 */
+  /** 关联的凭证 ID 列表 */
   credential_ids: z.array(z.string()).optional(),
 })
 export type RepoCreateParams = z.infer<typeof RepoCreateParamsSchema>
@@ -85,7 +85,7 @@ export const RepoUpdateParamsSchema = z.object({
   init_sh: z.string().nullable().optional(),
   /** DB override for .beecodeai/workdir-cache.json; null selects repository file */
   workdir_cache_json: z.string().nullable().optional(),
-  /** 关联的凭据 ID 列表 */
+  /** 关联的凭证 ID 列表 */
   credential_ids: z.array(z.string()).optional(),
 })
 export type RepoUpdateParams = z.infer<typeof RepoUpdateParamsSchema>
