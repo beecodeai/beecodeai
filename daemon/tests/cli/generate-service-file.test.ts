@@ -7,11 +7,26 @@
  * - 禁止把安装命令调用者的 PATH 快照写进 unit
  * - 端口通过 --port 命令行参数传递，不再用 Environment=PORT（冗余且易误解）
  */
-import { cpus } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpus, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { computeDaemonCpuQuotaPercent, generateServiceFile } from '../../src/cli/commands/daemon'
 
 describe('generateServiceFile', () => {
+  it('生成 systemd 能实际解析的 unit', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'beecodeai-service-'))
+    const serviceFile = join(tempDir, 'beecodeai-test.service')
+    writeFileSync(serviceFile, generateServiceFile(9689))
+
+    try {
+      expect(() => execFileSync('systemd-analyze', ['verify', serviceFile])).not.toThrow()
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
+
   it('binds the generated service to the v5 deployment environment', () => {
     const content = generateServiceFile(9689)
 
@@ -61,7 +76,7 @@ describe('generateServiceFile', () => {
       user: 'test-user',
     })
 
-    expect(content).toContain('WorkingDirectory="/opt/Bee Code%%/daemon"')
+    expect(content).toContain('WorkingDirectory=/opt/Bee Code%%/daemon')
     expect(content).toContain('Environment="HOME=/home/test user%%/with\\"quote\\\\tail"')
     expect(content).toContain(
       'ExecStart="/opt/Node 24%%/bin/node" "/opt/Bee Code%%/daemon/node_modules/tsx/dist/cli.mjs" "/opt/Bee Code%%/daemon/src/cli/index.ts" "daemon" "run" "--port" "9689"',
@@ -128,7 +143,7 @@ describe('generateServiceFile', () => {
 
   it('WorkingDirectory 来自当前 cwd', () => {
     const content = generateServiceFile(9689)
-    expect(content).toContain(`WorkingDirectory="${process.cwd()}"`)
+    expect(content).toContain(`WorkingDirectory=${process.cwd()}`)
   })
 
   it('生成完整的 systemd unit 框架', () => {

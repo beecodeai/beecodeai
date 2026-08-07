@@ -61,11 +61,22 @@ export interface ServiceFileRuntime {
   user: string
 }
 
-function quoteSystemdValue(value: string): string {
+function assertValidSystemdValue(value: string): void {
   if (value.includes('\n') || value.includes('\r') || value.includes('\0')) {
     throw new Error('systemd unit values cannot contain NUL or newlines')
   }
+}
+
+/** Quote one word for directives such as ExecStart= and Environment=. */
+function quoteSystemdWord(value: string): string {
+  assertValidSystemdValue(value)
   return `"${value.replaceAll('%', '%%').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+}
+
+/** Escape a scalar filesystem path directive without adding literal quote characters. */
+function escapeSystemdPath(value: string): string {
+  assertValidSystemdValue(value)
+  return value.replaceAll('%', '%%').replaceAll('\\', '\\\\')
 }
 
 export function generateServiceFile(port: number, runtime?: Partial<ServiceFileRuntime>): string {
@@ -113,14 +124,14 @@ StartLimitBurst=5
 Type=simple
 User=${user}
 Group=${user}
-WorkingDirectory=${quoteSystemdValue(cwd)}
-Environment=${quoteSystemdValue(`HOME=${home}`)}
+WorkingDirectory=${escapeSystemdPath(cwd)}
+Environment=${quoteSystemdWord(`HOME=${home}`)}
 Environment=HOST=0.0.0.0
 Environment=BEECODEAI_ENV=${DEPLOY_ENV}
 Environment=BEECODEAI_RECURRING_SCHEDULER_ENABLED=1
 Environment=BEECODEAI_IDLE_TIMEOUT_MS=3600000
 Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=5000
-ExecStart=${execArgs.map(quoteSystemdValue).join(' ')}
+ExecStart=${execArgs.map(quoteSystemdWord).join(' ')}
 KillMode=control-group
 KillSignal=SIGTERM
 	Delegate=cpu io memory pids
