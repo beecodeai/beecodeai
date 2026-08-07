@@ -12,8 +12,8 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { getDiskCapacityService } from '../resources/disk-capacity'
 import { cloneRepoOptimized } from './clone-strategy'
-import { execFileAsync } from './exec-utils'
-import { resolveRealGit } from './real-bin'
+import { CACHE_CLONE_TIMEOUT_MS } from './exec-utils'
+import { readGitCommand } from './git-command'
 import { taskWorkdir } from './task-paths'
 import { ensureTaskSubvolume } from './task-subvolume'
 
@@ -52,8 +52,9 @@ export async function prepareWorkdir(agentId: string, taskId: string): Promise<s
  */
 async function getWorkdirRemoteUrl(workdir: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync(resolveRealGit(), ['remote', 'get-url', 'origin'], {
+    const stdout = await readGitCommand(['remote', 'get-url', 'origin'], {
       cwd: workdir,
+      timeoutMs: CACHE_CLONE_TIMEOUT_MS,
     })
     return stdout.trim()
   } catch {

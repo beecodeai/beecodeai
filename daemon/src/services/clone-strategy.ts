@@ -10,7 +10,7 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CACHE_DIR, execFileAsync, validateGitUrl, WORKDIR_CLONE_TIMEOUT_MS } from './exec-utils'
 import { ensureRepoCached, withRepoLock } from './git-cache'
-import { resolveRealGit } from './real-bin'
+import { runGitCommand } from './git-command'
 import { hydrateWorkdirCache, prepareWorkdirCache } from './workdir-cache'
 
 let cowSupported: boolean | null = null
@@ -59,7 +59,7 @@ async function cleanupDir(dir: string): Promise<void> {
 }
 
 async function gitCloneToDir(args: string[], cwd: string): Promise<void> {
-  await execFileAsync(resolveRealGit(), args, { cwd, timeout: WORKDIR_CLONE_TIMEOUT_MS })
+  await runGitCommand(args, { cwd, timeoutMs: WORKDIR_CLONE_TIMEOUT_MS })
 }
 
 async function cloneWithCoW(cachePath: string, tmpWorkdir: string): Promise<boolean> {

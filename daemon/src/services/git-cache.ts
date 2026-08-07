@@ -7,9 +7,9 @@
 
 import { existsSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { CACHE_CLONE_TIMEOUT_MS, execFileAsync, validateGitUrl } from './exec-utils'
-import { resolveRealGit } from './real-bin'
+import { dirname, join } from 'node:path'
+import { CACHE_CLONE_TIMEOUT_MS, validateGitUrl } from './exec-utils'
+import { readGitCommand, runGitCommand } from './git-command'
 import { getRepoSourceCachePath, removeRepoWorkdirCache } from './workdir-cache'
 
 // 进程内锁，按 repoId 互斥。export 用于测试验证锁清理。
@@ -40,28 +40,29 @@ export async function withRepoLock<T>(repoId: string, fn: () => Promise<T>): Pro
 
 async function gitClone(url: string, target: string, branch: string): Promise<void> {
   // 使用 -- 分隔选项和参数，防止 URL 被解析为命令行选项
-  await execFileAsync(
-    resolveRealGit(),
-    ['clone', '--single-branch', '--branch', branch, '--', url, target],
-    {
-      timeout: CACHE_CLONE_TIMEOUT_MS,
-    },
-  )
+  await runGitCommand(['clone', '--single-branch', '--branch', branch, '--', url, target], {
+    cwd: dirname(target),
+    timeoutMs: CACHE_CLONE_TIMEOUT_MS,
+  })
 }
 
 async function gitFetchAndReset(repoPath: string, branch: string): Promise<void> {
-  await execFileAsync(resolveRealGit(), ['fetch', 'origin', branch], {
+  await runGitCommand(['fetch', 'origin', branch], {
     cwd: repoPath,
-    timeout: CACHE_CLONE_TIMEOUT_MS,
+    timeoutMs: CACHE_CLONE_TIMEOUT_MS,
   })
-  await execFileAsync(resolveRealGit(), ['reset', '--hard', `origin/${branch}`], { cwd: repoPath })
-  await execFileAsync(resolveRealGit(), ['clean', '-fdx'], { cwd: repoPath })
+  await runGitCommand(['reset', '--hard', `origin/${branch}`], {
+    cwd: repoPath,
+    timeoutMs: CACHE_CLONE_TIMEOUT_MS,
+  })
+  await runGitCommand(['clean', '-fdx'], { cwd: repoPath, timeoutMs: CACHE_CLONE_TIMEOUT_MS })
 }
 
 async function getCurrentRemoteUrl(repoPath: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync(resolveRealGit(), ['remote', 'get-url', 'origin'], {
+    const stdout = await readGitCommand(['remote', 'get-url', 'origin'], {
       cwd: repoPath,
+      timeoutMs: CACHE_CLONE_TIMEOUT_MS,
     })
     return stdout.trim()
   } catch {
@@ -70,8 +71,9 @@ async function getCurrentRemoteUrl(repoPath: string): Promise<string | null> {
 }
 
 async function getCurrentBranch(repoPath: string): Promise<string> {
-  const { stdout } = await execFileAsync(resolveRealGit(), ['symbolic-ref', '--short', 'HEAD'], {
+  const stdout = await readGitCommand(['symbolic-ref', '--short', 'HEAD'], {
     cwd: repoPath,
+    timeoutMs: CACHE_CLONE_TIMEOUT_MS,
   })
   return stdout.trim()
 }

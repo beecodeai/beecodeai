@@ -189,24 +189,6 @@ export function resolveRealBin(
   }
 }
 
-/**
- * daemon 基础设施使用的 git 绝对路径。
- * 缺失时明确终止启动/操作，不能回退到 bare `git` 或 Agent 用户工具链。
- */
-export function resolveRealGit(pathEnv = process.env.PATH): string {
-  const git = resolveRealBin('git', { pathEnv })
-  if (!git) {
-    throw new Error(
-      'Required daemon infrastructure executable "git" was not found in the daemon PATH. Install git in the service system PATH before starting BeeCodeAI.',
-    )
-  }
-  return git
-}
-
-export function assertDaemonInfrastructure(): void {
-  resolveRealGit()
-}
-
 // ── 渲染 guard wrapper ──
 
 /**

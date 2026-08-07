@@ -58,7 +58,6 @@ import {
   startAutoFollowUpScheduler,
   stopAutoFollowUpScheduler,
 } from './services/auto-follow-up-scheduler'
-import { assertDaemonInfrastructure } from './services/real-bin'
 import { startRecurringScheduler, stopRecurringScheduler } from './services/recurring-scheduler'
 import { toSessionRowOut } from './services/session-status'
 import { startTaskDataCleaner, stopTaskDataCleaner } from './services/task-data-cleaner'
@@ -177,10 +176,6 @@ export class AgentServer {
 
   /** 启动服务器 */
   async start(): Promise<void> {
-    // daemon 基础设施只使用 service/system PATH；缺失时在创建 DB、监听端口和恢复
-    // session 前明确失败，不借用任何 Agent login 环境。
-    assertDaemonInfrastructure()
-
     // 初始化数据库（同步，在 listen 之前完成）
     getDatabase()
 

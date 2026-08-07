@@ -85,6 +85,8 @@ interface UpdateRepoParams {
 
 Workdir Cache 命令在 Repo 用户的 login shell 环境中执行。所有会改变 build output 的环境输入必须通过 `inputCommands` 声明（例如 `node --version`）；漏声明导致跨环境复用不匹配输出属于配置错误。`inputCommands` 成功但 stdout 为空或仅空白时，本轮 cache fail-close。
 
+daemon 管理 source cache 与 workdir 的 Git clone/fetch/reset/remote 等操作也通过同一 login shell 原语执行。Git executable、proxy、credential helper 等由用户登录环境与 `~/.gitconfig` 决定，不读取或固化 systemd 服务的 PATH；需要 stdout 的查询使用独立 fd 捕获，login profile 输出不会污染解析结果。
+
 ---
 
 ## Task API

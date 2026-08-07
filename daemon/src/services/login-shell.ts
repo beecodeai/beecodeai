@@ -71,11 +71,33 @@ export async function runLoginShellCommand(options: {
   label: string
 }): Promise<Buffer> {
   const commandArgs = ['-euo', 'pipefail', '-c', options.command, options.label]
-  const captureStdout = options.captureStdout ?? false
-  const invocation = buildLoginShellInvocation({
+  return runLoginShellProcess({
     cwd: options.cwd,
     executable: '/bin/bash',
     args: commandArgs,
+    timeoutMs: options.timeoutMs,
+    maxOutputBytes: options.maxOutputBytes,
+    captureStdout: options.captureStdout,
+    env: options.env,
+    label: options.label,
+  })
+}
+
+export async function runLoginShellProcess(options: {
+  cwd: string
+  executable: string
+  args?: string[]
+  timeoutMs: number
+  maxOutputBytes?: number
+  captureStdout?: boolean
+  env?: NodeJS.ProcessEnv
+  label: string
+}): Promise<Buffer> {
+  const captureStdout = options.captureStdout ?? false
+  const invocation = buildLoginShellInvocation({
+    cwd: options.cwd,
+    executable: options.executable,
+    args: options.args,
     env: options.env ?? buildLoginSeed(),
     stdoutFd3: captureStdout,
   })

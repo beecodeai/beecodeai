@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { renderGuardWrappers, resolveRealBin, resolveRealGit } from '../../src/services/real-bin'
+import { renderGuardWrappers, resolveRealBin } from '../../src/services/real-bin'
 
 let root: string
 let binDir: string
@@ -130,19 +130,6 @@ describe('resolveRealBin', () => {
     const resolved = resolveRealBin('git', { binDir, pathEnv, wrappersDir: tempWrappersDir })
     // 即使 fakeGit 不含 sentinel，也应被常量排除跳过 → 返回 realGit
     expect(resolved).toBe(realGit)
-  })
-})
-
-describe('resolveRealGit', () => {
-  it('returns an absolute infrastructure git path', () => {
-    const realGit = putExecutable(realDir, 'git')
-    expect(resolveRealGit(realDir)).toBe(realGit)
-  })
-
-  it('fails clearly instead of falling back to a bare git command', () => {
-    expect(() => resolveRealGit(realDir)).toThrow(
-      'Required daemon infrastructure executable "git" was not found',
-    )
   })
 })
 

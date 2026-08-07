@@ -8,12 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const sessionCoordinator = vi.hoisted(() => ({
   restoreUnfinishedSessions: vi.fn().mockResolvedValue(undefined),
 }))
-const assertDaemonInfrastructure = vi.hoisted(() => vi.fn())
-
-vi.mock('../src/services/real-bin', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/services/real-bin')>()),
-  assertDaemonInfrastructure,
-}))
 
 // Mock http
 vi.mock('node:http', () => ({
@@ -100,7 +94,6 @@ vi.mock('../src/handlers/ws-stream', () => ({
   handleStreamWebSocket: vi.fn(),
 }))
 
-import { getDatabase } from '../src/db/database'
 import {
   closeSession,
   getSession,
@@ -157,19 +150,6 @@ describe('AgentServer startup: restoreUnfinishedSessions', () => {
     expect(sessionCoordinator.restoreUnfinishedSessions).toHaveBeenCalledTimes(1)
 
     await server.stop()
-  })
-
-  it('validates daemon infrastructure before opening the database or listening', async () => {
-    const error = new Error('Required daemon infrastructure executable "git" was not found')
-    assertDaemonInfrastructure.mockImplementationOnce(() => {
-      throw error
-    })
-
-    const server = new AgentServer({ port: 19633 })
-    await expect(server.start()).rejects.toBe(error)
-
-    expect(getDatabase).not.toHaveBeenCalled()
-    expect(sessionCoordinator.restoreUnfinishedSessions).not.toHaveBeenCalled()
   })
 
   it('always starts and stops the auto follow-up scheduler', async () => {

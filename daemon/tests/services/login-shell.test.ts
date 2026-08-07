@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,7 @@ import {
   buildLoginSeed,
   buildLoginShellInvocation,
   runLoginShellCommand,
+  runLoginShellProcess,
   SYSTEM_LOGIN_PATH,
 } from '../../src/services/login-shell'
 
@@ -186,6 +187,38 @@ describe('runLoginShellCommand', () => {
           label: 'max-output-test',
         }),
       ).rejects.toThrow('stdout exceeded 4 bytes')
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('runLoginShellProcess', () => {
+  it('resolves an argv command from login PATH without profile stdout contaminating the result', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    const binDir = join(home, 'bin')
+    mkdirSync(binDir)
+    writeFileSync(
+      join(home, '.bash_profile'),
+      'printf "PROFILE-NOISE\\n"\nexport PATH="$HOME/bin:$PATH"\n',
+    )
+    const executable = join(binDir, 'login-only-tool')
+    writeFileSync(executable, '#!/bin/bash\nprintf "%s\\n" "$@"\n')
+    chmodSync(executable, 0o755)
+
+    try {
+      const stdout = await runLoginShellProcess({
+        cwd: home,
+        executable: 'login-only-tool',
+        args: ['first argument', '$literal'],
+        timeoutMs: 1_000,
+        maxOutputBytes: 1024,
+        captureStdout: true,
+        env: isolatedLoginEnv(home),
+        label: 'argv-test',
+      })
+
+      expect(stdout.toString('utf8')).toBe('first argument\n$literal\n')
     } finally {
       await rm(home, { recursive: true, force: true })
     }
