@@ -20,6 +20,7 @@ import { registerCredentialCommands } from './commands/credential'
 import { registerDaemonCommands } from './commands/daemon'
 import { registerHeavyCommands } from './commands/heavy'
 import { registerInternalCommands } from './commands/internal'
+import { registerMemoryCommands } from './commands/memory'
 import { registerModelProviderCommands } from './commands/model-provider'
 import { registerPullRequestCommands } from './commands/pr'
 import { registerRepoCommands } from './commands/repo'
@@ -49,6 +50,7 @@ registerConfigCommands(program)
 registerCredentialCommands(program)
 registerHeavyCommands(program)
 registerModelProviderCommands(program)
+registerMemoryCommands(program)
 registerCollectionCommands(program)
 registerRuntimeCommands(program)
 registerInternalCommands(program)

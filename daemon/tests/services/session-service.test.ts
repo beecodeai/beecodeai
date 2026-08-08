@@ -232,6 +232,9 @@ describe('openSessionRuntime provider resolution', () => {
 
   it('throws when agent has no provider_id configured', async () => {
     vi.doMock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
+    vi.doMock('../../src/services/agent-memory.js', () => ({
+      getEffectiveAgentMemory: vi.fn(() => ''),
+    }))
     vi.doMock('../../src/db/sessions.js', () => ({
       getSession: vi.fn(() => ({
         id: 's1',
@@ -301,6 +304,9 @@ describe('openSessionRuntime provider resolution', () => {
 
   it('throws when provider_id is not found in SQLite', async () => {
     vi.doMock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
+    vi.doMock('../../src/services/agent-memory.js', () => ({
+      getEffectiveAgentMemory: vi.fn(() => ''),
+    }))
     vi.doMock('../../src/db/sessions.js', () => ({
       getSession: vi.fn(() => ({
         id: 's1',

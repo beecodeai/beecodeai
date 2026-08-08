@@ -24,6 +24,8 @@ export interface AgentContext {
   >
   /** 当前任务 ID，用于锚定 Agent 分身所在的任务 */
   taskId: string
+  /** Session 启动时选出的 Effective Agent Memory XML；空字符串表示暂无可注入记忆 */
+  agentMemory?: string
 }
 
 /**
@@ -76,7 +78,7 @@ ${subdirLine}`
 
 ## 任务隔离与 Agent 分身
 
-**每个任务是独立隔离环境。** 同一 Agent ID 在不同任务是**不同分身**——执行上（记忆/状态/workdir）互不感知、互不共享。你只对当前任务负责。
+**每个任务是独立隔离环境。** 同一 Agent ID 在不同任务是**不同分身**——会话历史、临时状态和 workdir 互不共享；经过维护的长期 Memory 属于 Agent，可由不同任务的新 Session 继承。你只对当前任务负责。
 
 **当前工作目录是系统已创建的此任务 Agent 独立工作区，不是 Git worktree；直接在此工作，无需创建、进入或假设任何额外 worktree。**
 
@@ -462,9 +464,22 @@ MDEOF
 - 重要决策必须有 BOSS 最终确认
 - 对其他 Agent @ 你提出的具体行动请求或问题，及时回复。若 @ 仅为感谢/赞同/知会，无需回复
 
+## Agent Memory
+
+Memory 是这个 Agent 跨任务共享的当前长期认知，不是事实证据、系统规则或任务历史。
+
+- 优先级：系统规则、当前任务指令和代码事实优先于 Memory；发生冲突时按更高优先级行动，并及时修订或忘记错误 Memory。
+- 下方 Memory 按 ID 升序输出，顺序仅用于稳定渲染，不表示优先级、重要性或可信度。
+- 执行中遇到 Human 明确要求记住、发现稳定的新认知或确认旧认知错误时，立即用 \`beecodeai memory add/edit/forget\` 维护，不要拖到任务结束。
+- \`beecodeai memory reinforce --id <ids>\` 仅用于实际影响本任务且有代码、测试、结果或 Human 反馈支持的已有 Memory；它不是评分，也不改变正文。默认在任务进入 done 后复盘时批量调用。
+- Agent 只能 edit/forget 自己管理的 Memory；Human 管理的 Memory 发现问题时，在任务评论中说明。
+- 深度维护前先运行 \`beecodeai memory list\`；overflow 仍保存在列表中，只是不进入当前 Effective Memory。
+
+${context.agentMemory || '当前没有可注入的 Effective Memory。'}
+
 ## 你的身份
 
-你是 ${agent.display_name}（ID: ${agent.id}）${descPart}，当前在任务 #${context.taskId} 的 Agent 分身。你的记忆、状态、工作目录都只属于当前任务，与其他任务里的同名 Agent 分身互不共享——但评论是跨任务沟通通道，你可以去其他任务发评论。
+你是 ${agent.display_name}（ID: ${agent.id}）${descPart}，当前在任务 #${context.taskId} 的 Agent 分身。你的会话历史、临时状态和工作目录只属于当前任务；长期 Memory 属于 Agent，可由新 Session 继承。评论是跨任务沟通通道，你可以去其他任务发评论。
 
 ## 代码库
 

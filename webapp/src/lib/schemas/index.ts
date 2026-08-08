@@ -244,6 +244,14 @@ export type {
   CreateCommentParams,
 } from './comments-rest'
 export type {
+  AgentMemoryMaintainer,
+  AgentMemoryMutationState,
+  AgentMemoryResponse,
+  AgentMemoryState,
+  AgentMemoryStatus,
+  AgentMemoryView,
+} from './memories-rest'
+export type {
   CreateRepoParams,
   RepoListResponse,
   RepoResponse,

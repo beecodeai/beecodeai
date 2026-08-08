@@ -1,3 +1,4 @@
+import { Brain } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -213,6 +214,20 @@ export function AgentDetail() {
       <PageHeader title={agent.id} backButton />
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
+          <div className="flex items-center justify-between gap-4 px-4 py-4">
+            <div>
+              <p className="text-sm font-medium">Memory</p>
+              <p className="mt-1 text-xs text-muted-foreground">查看 Agent 现在记住了什么</p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate(`/agents/${agent.id}/memories`)}
+            >
+              <Brain size={16} className="mr-1" /> 管理
+            </Button>
+          </div>
+
           <FormField label="ID">
             <Input type="text" value={agent.id} readOnly className="bg-muted/30" />
           </FormField>

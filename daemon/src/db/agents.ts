@@ -6,7 +6,7 @@
  */
 import { asc, eq, sql } from 'drizzle-orm'
 import type { DrizzleDb } from './database'
-import { agents } from './schema'
+import { agentMemories, agents } from './schema'
 
 /** slug 正则：字母数字开头结尾，中间可有点/下划线/连字符，1-64 字符 */
 export const SLUG_RE = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
@@ -177,6 +177,10 @@ export function deleteAgent(db: DrizzleDb, id: string): boolean {
   const existing = db.select().from(agents).where(eq(agents.id, id)).get()
   if (!existing) return false
 
-  db.delete(agents).where(eq(agents.id, id)).run()
+  db.transaction((tx) => {
+    const txdb = tx as unknown as DrizzleDb
+    txdb.delete(agentMemories).where(eq(agentMemories.agentId, id)).run()
+    txdb.delete(agents).where(eq(agents.id, id)).run()
+  })
   return true
 }

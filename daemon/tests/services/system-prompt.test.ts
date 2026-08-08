@@ -13,6 +13,26 @@ import { describe, expect, it } from 'vitest'
 import { buildSystemPrompt } from '../../src/services/system-prompt'
 
 describe('buildSystemPrompt', () => {
+  it('注入稳定排序的 Effective Memory，并说明优先级与维护标准', () => {
+    const result = buildSystemPrompt({
+      ...baseContext,
+      agentMemory:
+        '<agent_memory>\n  <memory id="7" maintained_by="agent">\n    先跑测试\n  </memory>\n</agent_memory>',
+    })
+    expect(result).toContain('## Agent Memory')
+    expect(result).toContain('<memory id="7" maintained_by="agent">')
+    expect(result).toContain('顺序仅用于稳定渲染，不表示优先级')
+    expect(result).toContain('系统规则、当前任务指令和代码事实优先于 Memory')
+    expect(result).toContain('beecodeai memory reinforce')
+    expect(result).toContain('实际影响本任务且有代码、测试、结果或 Human 反馈支持')
+  })
+
+  it('没有 Effective Memory 时仍提供维护规则但不输出空 XML 块', () => {
+    const result = buildSystemPrompt(baseContext)
+    expect(result).toContain('## Agent Memory')
+    expect(result).not.toContain('<agent_memory>')
+  })
+
   it('提醒 Agent 跟进仍在运行的长命令', () => {
     const result = buildSystemPrompt(baseContext)
     expect(result).toContain('长命令要跟进')
