@@ -47,15 +47,28 @@ async function gitClone(url: string, target: string, branch: string): Promise<vo
 }
 
 async function gitFetchAndReset(repoPath: string, branch: string): Promise<void> {
+  const headBeforeFetch = await readGitCommand(['rev-parse', '--verify', 'HEAD'], {
+    cwd: repoPath,
+    timeoutMs: CACHE_CLONE_TIMEOUT_MS,
+  })
   await runGitCommand(['fetch', 'origin', branch], {
     cwd: repoPath,
     timeoutMs: CACHE_CLONE_TIMEOUT_MS,
   })
-  await runGitCommand(['reset', '--hard', `origin/${branch}`], {
+  const fetchedCommit = await readGitCommand(
+    ['rev-parse', '--verify', `refs/remotes/origin/${branch}^{commit}`],
+    { cwd: repoPath, timeoutMs: CACHE_CLONE_TIMEOUT_MS },
+  )
+  await runGitCommand(['reset', '--hard', fetchedCommit.trim()], {
     cwd: repoPath,
     timeoutMs: CACHE_CLONE_TIMEOUT_MS,
   })
-  await runGitCommand(['clean', '-fdx'], { cwd: repoPath, timeoutMs: CACHE_CLONE_TIMEOUT_MS })
+  if (fetchedCommit.trim() !== headBeforeFetch.trim()) {
+    await runGitCommand(['clean', '-fdx'], {
+      cwd: repoPath,
+      timeoutMs: CACHE_CLONE_TIMEOUT_MS,
+    })
+  }
 }
 
 async function getCurrentRemoteUrl(repoPath: string): Promise<string | null> {
