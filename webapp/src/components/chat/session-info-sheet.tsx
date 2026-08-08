@@ -50,6 +50,11 @@ export function SessionInfoSheet({
   memoryUsage,
 }: SessionInfoSheetProps) {
   const { copy, copied } = useClipboard()
+  const gitChangesText = gitInfo?.changes
+    .map(
+      (change) => `${change.code} ${change.path}${change.oldPath ? ` -> ${change.oldPath}` : ''}`,
+    )
+    .join('\n')
 
   const handleCopyWorkdir = () => {
     if (!workdir) return
@@ -186,19 +191,9 @@ export function SessionInfoSheet({
                   {getGitBranchLabel(gitInfo.branch)}
                 </span>
               </div>
-              {gitInfo.changes
-                .map(
-                  (change) =>
-                    `${change.code} ${change.path}${change.oldPath ? ` -> ${change.oldPath}` : ''}`,
-                )
-                .join('\n') ? (
+              {gitChangesText ? (
                 <pre className="mt-2 text-xs text-muted-foreground whitespace-pre overflow-x-auto font-mono leading-relaxed">
-                  {gitInfo.changes
-                    .map(
-                      (change) =>
-                        `${change.code} ${change.path}${change.oldPath ? ` -> ${change.oldPath}` : ''}`,
-                    )
-                    .join('\n')}
+                  {gitChangesText}
                 </pre>
               ) : (
                 <p className="text-xs text-muted-foreground">工作目录干净</p>

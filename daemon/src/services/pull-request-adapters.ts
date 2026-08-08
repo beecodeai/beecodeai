@@ -28,10 +28,7 @@ export type {
   PullRequestSnapshot,
   ResolvedPullRequestAdapter,
 } from './pull-request-adapter-types'
-export {
-  PullRequestCliUnavailableError,
-  PullRequestCommandError,
-} from './pull-request-adapter-types'
+export { PullRequestCommandError } from './pull-request-adapter-types'
 
 const CLI_TIMEOUT_MS = 15_000
 const CLI_MAX_OUTPUT_BYTES = 1_000_000
@@ -71,7 +68,7 @@ export async function runPullRequestCommand(
         : failure?.kind === 'output_overflow'
           ? 'output_overflow'
           : failure?.kind === 'nonzero_exit' && failure.exitCode === 127
-            ? 'unknown'
+            ? 'not_installed'
             : classifyFailure(
                 stderr || (error instanceof Error ? error.message : String(error)),
                 false,

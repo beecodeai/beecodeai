@@ -16,7 +16,6 @@ import {
 import { isMainBranchRefspec } from '../services/command-guard-git'
 import {
   createPullRequestAdapterRegistry,
-  PullRequestCliUnavailableError,
   PullRequestCommandError,
   runPullRequestCommand,
 } from '../services/pull-request-adapters'
@@ -68,12 +67,6 @@ export const handlePullRequestView: RpcHandler = async (_ctx, rawParams) => {
   } catch (error) {
     if (error instanceof UnsupportedPullRequestUrlError) {
       throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
-    }
-    if (error instanceof PullRequestCliUnavailableError) {
-      throw new RpcError(ErrorCode.PullRequestViewFailed, '平台工具未安装', {
-        platform: error.platform,
-        reason: 'not_installed',
-      })
     }
     if (error instanceof PullRequestCommandError && error.reason === 'not_installed') {
       throw new RpcError(ErrorCode.PullRequestViewFailed, '平台工具未安装', {
@@ -152,12 +145,6 @@ export const handlePullRequestMerge: RpcHandler = async (_ctx, rawParams) => {
     if (error instanceof RpcError) throw error
     if (error instanceof UnsupportedPullRequestMergeUrlError) {
       throw new RpcError(ErrorCode.UnsupportedPullRequestPlatform, '不支持此 PR/MR URL')
-    }
-    if (error instanceof PullRequestCliUnavailableError) {
-      throw new RpcError(ErrorCode.PullRequestMergeFailed, '平台工具未安装', {
-        platform: error.platform,
-        reason: 'not_installed',
-      })
     }
     if (error instanceof PullRequestPostViewError) {
       throw new RpcError(ErrorCode.PullRequestMergeFailed, error.message, {

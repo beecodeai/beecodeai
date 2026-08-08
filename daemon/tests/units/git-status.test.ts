@@ -34,4 +34,39 @@ describe('parseGitStatus', () => {
       ),
     ).toMatchObject({ changes: [{ code: 'R.', path: 'new name', oldPath: 'old name' }] })
   })
+
+  it('parses a clean branch without fabricating changes', () => {
+    expect(parseGitStatus(Buffer.from('# branch.oid abcdef\0# branch.head main\0'))).toEqual({
+      status: 'git',
+      branch: { kind: 'branch', name: 'main' },
+      isClean: true,
+      changes: [],
+    })
+  })
+
+  it('parses an unmerged record and preserves non-ASCII paths', () => {
+    expect(
+      parseGitStatus(
+        Buffer.from(
+          '# branch.oid abcdef\0# branch.head main\0' +
+            'u UU N... 100644 100644 100644 100644 a b c 含 空格 的文件.txt\0',
+        ),
+      ),
+    ).toMatchObject({
+      isClean: false,
+      changes: [{ code: 'UU', path: '含 空格 的文件.txt' }],
+    })
+  })
+
+  it('rejects an unknown porcelain-v2 record instead of dropping it', () => {
+    expect(() =>
+      parseGitStatus(Buffer.from('# branch.oid abcdef\0# branch.head main\0x unknown\0')),
+    ).toThrow('Unsupported git status record: x unknown')
+  })
+
+  it('rejects a stream without its required NUL record terminator', () => {
+    expect(() => parseGitStatus(Buffer.from('# branch.oid abcdef\0# branch.head main'))).toThrow(
+      'Git status output was not NUL terminated',
+    )
+  })
 })

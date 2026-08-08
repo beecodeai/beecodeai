@@ -287,4 +287,35 @@ describe('runLoginShellProcess structured diagnostic capture', () => {
       await rm(home, { recursive: true, force: true })
     }
   })
+
+  it('preserves exit 127 and command stderr as a structured nonzero failure', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), '')
+    const executable = join(home, 'tool')
+    writeFileSync(executable, '#!/bin/bash\nprintf "COMMAND-NOT-FOUND\n" >&2\nexit 127\n')
+    chmodSync(executable, 0o755)
+
+    try {
+      await expect(
+        runLoginShellProcess({
+          cwd: home,
+          executable,
+          timeoutMs: 1_000,
+          maxOutputBytes: 1024,
+          maxStderrBytes: 1024,
+          captureStdout: true,
+          captureStderr: true,
+          env: isolatedLoginEnv(home),
+          label: 'exit-127-test',
+        }),
+      ).rejects.toMatchObject({
+        name: LoginShellCommandError.name,
+        kind: 'nonzero_exit',
+        exitCode: 127,
+        stderr: Buffer.from('COMMAND-NOT-FOUND\n'),
+      })
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
 })

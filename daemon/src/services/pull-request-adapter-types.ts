@@ -7,7 +7,6 @@ export type PullRequestCheckStatus =
   | 'cancelled'
   | 'skipped'
   | 'unknown'
-  | 'output_overflow'
 
 export type PullRequestMergeState =
   | 'mergeable'
@@ -15,7 +14,6 @@ export type PullRequestMergeState =
   | 'blocked'
   | 'conflict'
   | 'unknown'
-  | 'output_overflow'
   | 'terminal'
 export type PullRequestConditionLevel = 'success' | 'pending' | 'warning' | 'blocking'
 export type PullRequestAgentAction = 'update' | 'fix_ci' | 'resolve_conflict' | 'handle'
@@ -90,11 +88,5 @@ export class PullRequestCommandError extends Error {
     public readonly reason: PullRequestFailureReason,
   ) {
     super(message)
-  }
-}
-
-export class PullRequestCliUnavailableError extends Error {
-  constructor(public readonly platform: ResolvedPullRequestUrl['platform']) {
-    super(`${platform} CLI is unavailable`)
   }
 }

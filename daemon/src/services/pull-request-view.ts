@@ -1,7 +1,6 @@
 import {
   type PullRequestCommand as AdapterCommand,
   createPullRequestAdapterRegistry,
-  PullRequestCliUnavailableError,
   type PullRequestSnapshot,
   runPullRequestCommand,
 } from './pull-request-adapters'
@@ -44,4 +43,3 @@ export class PullRequestViewService {
 }
 
 export class UnsupportedPullRequestUrlError extends Error {}
-export { PullRequestCliUnavailableError }

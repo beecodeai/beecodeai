@@ -25,10 +25,10 @@ export type GitStatus =
     }
 
 export function parseGitStatus(output: Buffer): Extract<GitStatus, { status: 'git' }> {
-  const records = output.toString('utf8').split('\0')
+  const records = splitNullTerminatedRecords(output)
   const headers = new Map<string, string>()
   const changes: GitChange[] = []
-  for (let index = 0; index < records.length - 1; index += 1) {
+  for (let index = 0; index < records.length; index += 1) {
     const record = records[index]!
     if (record.startsWith('# ')) {
       const separator = record.indexOf(' ', 2)
@@ -72,6 +72,21 @@ export function parseGitStatus(output: Buffer): Extract<GitStatus, { status: 'gi
               throw new Error('Git status did not provide a branch header')
             })()
   return { status: 'git', branch, isClean: changes.length === 0, changes }
+}
+
+function splitNullTerminatedRecords(output: Buffer): string[] {
+  const records: string[] = []
+  let start = 0
+  for (
+    let separator = output.indexOf(0, start);
+    separator !== -1;
+    separator = output.indexOf(0, start)
+  ) {
+    records.push(output.subarray(start, separator).toString('utf8'))
+    start = separator + 1
+  }
+  if (start !== output.length) throw new Error('Git status output was not NUL terminated')
+  return records
 }
 
 function pathAfterFields(record: string, fieldCount: number): string | undefined {
