@@ -78,6 +78,7 @@ function renderPage() {
 
 afterEach(() => {
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 describe('AgentMemories', () => {
@@ -98,6 +99,24 @@ describe('AgentMemories', () => {
     expect(screen.getByText('Obsolete preference')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '恢复 Memory 3' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '永久删除 Memory 3' })).toBeInTheDocument()
+  })
+
+  it('shows recent activity and source task on cards and in the edit drawer', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(7_200_090)
+    list.mockResolvedValue(state)
+
+    renderPage()
+
+    const content = await screen.findByText('Old experimental lesson')
+    const card = content.closest('[class*="rounded-lg"]')
+    expect(card).not.toBeNull()
+    expect(within(card as HTMLElement).getByText('最近活跃 2 小时前')).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText('来源 Task #task-1')).toBeInTheDocument()
+
+    fireEvent.click(within(card as HTMLElement).getByRole('button', { name: '编辑' }))
+    const drawer = screen.getByRole('dialog')
+    expect(within(drawer).getByText('最近活跃 2 小时前')).toBeInTheDocument()
+    expect(within(drawer).getByText('来源 Task #task-1')).toBeInTheDocument()
   })
 
   it('replaces the complete view with the mutation response', async () => {

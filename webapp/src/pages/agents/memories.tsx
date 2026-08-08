@@ -384,13 +384,41 @@ function MemoryMeta({ memory }: { memory: AgentMemoryView }) {
   const statusLabel =
     memory.status === 'active' ? '已注入' : memory.status === 'overflow' ? '未注入' : '已忘记'
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      <span className="font-mono">#{memory.id}</span>
-      <Badge variant={memory.status === 'active' ? 'secondary' : 'outline'}>{statusLabel}</Badge>
-      <span>{memory.maintained_by === 'human' ? 'Human 管理' : 'Agent 学习'}</span>
-      {memory.rank !== null && <span>排序 {memory.rank}</span>}
+    <div className="space-y-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono">#{memory.id}</span>
+        <Badge variant={memory.status === 'active' ? 'secondary' : 'outline'}>{statusLabel}</Badge>
+        <span>{memory.maintained_by === 'human' ? 'Human 管理' : 'Agent 学习'}</span>
+        {memory.rank !== null && <span>排序 {memory.rank}</span>}
+      </div>
+      <MemoryActivityMeta memory={memory} />
     </div>
   )
+}
+
+function MemoryActivityMeta({ memory }: { memory: AgentMemoryView }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span>最近活跃 {formatMemoryActivity(memory.last_activated_at)}</span>
+      {memory.created_task_id && <span>来源 Task #{memory.created_task_id}</span>}
+    </div>
+  )
+}
+
+function formatMemoryActivity(timestamp: number): string {
+  const elapsedMs = Math.max(0, Date.now() - timestamp)
+  const minutes = Math.floor(elapsedMs / 60_000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days} 天前`
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(timestamp)
 }
 
 function MemoryEditor({
@@ -418,6 +446,11 @@ function MemoryEditor({
           </DrawerDescription>
         </DrawerHeader>
         <div className="overflow-auto px-4 py-3">
+          {editor?.mode === 'edit' && (
+            <div className="mb-3 text-xs text-muted-foreground">
+              <MemoryActivityMeta memory={editor.memory} />
+            </div>
+          )}
           <Textarea
             value={content}
             onChange={(event) => onContentChange(event.target.value)}

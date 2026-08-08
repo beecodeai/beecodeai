@@ -62,11 +62,13 @@ beecodeai memory list
 beecodeai memory add --content "..." [--content "..."]
 beecodeai memory add --content-file ./memory.txt
 beecodeai memory reinforce --id 12,27
+beecodeai memory reinforce --id 12 --id 27
 beecodeai memory edit --id 12 --content "完整的新正文"
 beecodeai memory forget --id 12,27
+beecodeai memory forget --id 12 --id 27
 ```
 
-多个 ID 使用严格的逗号分隔正整数；重复 ID 和空项会被拒绝。默认输出 XML，`--json` 输出完整 wire 数据。Agent 的 list 不返回已忘记记录。
+`reinforce` 和 `forget` 的多 ID 既可用逗号分隔，也可重复传入 `--id`，两种形式可以混合；所有值 flatten 后统一校验，重复 ID、非正整数和空项会被拒绝。`edit` 仍只接受一个 ID。默认输出 XML，`--json` 输出完整 wire 数据。Agent 的 list 不返回已忘记记录。
 
 ## HTTP RPC
 
@@ -98,7 +100,7 @@ memories[]: 持久字段 + { status, rank, content_chars }
 Agent 详情页的 Memory 入口打开 `/agents/:id/memories`。页面展示：
 
 - 有效上下文字符数、已注入和未注入数量；
-- 当前记录的 rank、`已注入 / 未注入` 状态和 `Human 管理 / Agent 学习` 标记；
+- 当前记录的 rank、`已注入 / 未注入` 状态、`Human 管理 / Agent 学习` 标记、最近活跃时间和来源 Task（若有）；
 - Human 新增、编辑和可恢复的忘记；
 - 同页折叠的“已忘记（可恢复）”，支持恢复和二次确认后的永久删除。
 

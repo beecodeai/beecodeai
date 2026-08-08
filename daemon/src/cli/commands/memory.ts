@@ -16,7 +16,7 @@ interface MemoryListState {
   }>
 }
 
-function collect(value: string, previous: string[]): string[] {
+function collect(value: string, previous: string[] = []): string[] {
   return previous.concat(value)
 }
 
@@ -33,11 +33,12 @@ function escapeXml(value: string): string {
   })
 }
 
-export function parseMemoryIds(value: string): number[] {
-  if (!/^\d+(,\d+)*$/.test(value)) {
+export function parseMemoryIds(value: string | string[]): number[] {
+  const values = Array.isArray(value) ? value : [value]
+  if (values.length === 0 || values.some((item) => !/^\d+(,\d+)*$/.test(item))) {
     throw new Error('Memory ID 必须使用逗号分隔，例如 12,27')
   }
-  const ids = value.split(',').map(Number)
+  const ids = values.flatMap((item) => item.split(',').map(Number))
   if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
     throw new Error('Memory ID 必须是正整数')
   }
@@ -126,9 +127,9 @@ export function registerMemoryCommands(program: Command): void {
   memory
     .command('reinforce')
     .description('标记本任务实际使用并验证过的 Memory，刷新近期活跃度')
-    .requiredOption('--id <ids>', 'Memory ID，多个 ID 用逗号分隔')
+    .requiredOption('--id <ids>', 'Memory ID，可重复或用逗号分隔', collect)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: string[] }) => {
         const result = await apiCall('memory/reinforce', {
           ...agentMutationParams(),
           ids: parseMemoryIds(opts.id),
@@ -158,9 +159,9 @@ export function registerMemoryCommands(program: Command): void {
   memory
     .command('forget')
     .description('把一条或多条由 Agent 管理的 Memory 移入回收区')
-    .requiredOption('--id <ids>', 'Memory ID，多个 ID 用逗号分隔')
+    .requiredOption('--id <ids>', 'Memory ID，可重复或用逗号分隔', collect)
     .action(
-      withErrorHandling(async (opts: { id: string }) => {
+      withErrorHandling(async (opts: { id: string[] }) => {
         const result = await apiCall('memory/forget', {
           ...agentMutationParams(),
           ids: parseMemoryIds(opts.id),

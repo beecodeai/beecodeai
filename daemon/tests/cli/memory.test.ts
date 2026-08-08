@@ -44,10 +44,13 @@ const state = {
 describe('memory CLI', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('ID 参数使用逗号分隔并拒绝重复或非法值', () => {
+  it('ID 参数支持逗号、重复 option 和混合形式，并拒绝重复或非法值', () => {
     expect(parseMemoryIds('12,27')).toEqual([12, 27])
+    expect(parseMemoryIds(['12', '27'])).toEqual([12, 27])
+    expect(parseMemoryIds(['12,27', '31'])).toEqual([12, 27, 31])
     expect(() => parseMemoryIds('12 27')).toThrow(/逗号/)
     expect(() => parseMemoryIds('12,12')).toThrow(/重复/)
+    expect(() => parseMemoryIds(['12', '12'])).toThrow(/重复/)
     expect(() => parseMemoryIds('0')).toThrow(/正整数/)
   })
 
@@ -84,12 +87,12 @@ describe('memory CLI', () => {
     })
   })
 
-  it('reinforce/edit/forget 是独立命令并使用逗号 ID', async () => {
+  it('reinforce/forget 接受重复和逗号混合 ID，edit 保持单 ID', async () => {
     vi.mocked(apiCall).mockResolvedValue(state)
     for (const args of [
-      ['reinforce', '--id', '1,2'],
+      ['reinforce', '--id', '1', '--id', '2,3'],
       ['edit', '--id', '1', '--content', '修正'],
-      ['forget', '--id', '1,2'],
+      ['forget', '--id', '1,2', '--id', '3'],
     ]) {
       const program = new Command().exitOverride()
       registerMemoryCommands(program)
@@ -98,7 +101,7 @@ describe('memory CLI', () => {
     expect(apiCall).toHaveBeenNthCalledWith(
       1,
       'memory/reinforce',
-      expect.objectContaining({ ids: [1, 2] }),
+      expect.objectContaining({ ids: [1, 2, 3] }),
     )
     expect(apiCall).toHaveBeenNthCalledWith(
       2,
@@ -108,7 +111,7 @@ describe('memory CLI', () => {
     expect(apiCall).toHaveBeenNthCalledWith(
       3,
       'memory/forget',
-      expect.objectContaining({ ids: [1, 2] }),
+      expect.objectContaining({ ids: [1, 2, 3] }),
     )
   })
 })
