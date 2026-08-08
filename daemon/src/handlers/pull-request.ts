@@ -75,6 +75,12 @@ export const handlePullRequestView: RpcHandler = async (_ctx, rawParams) => {
         reason: 'not_installed',
       })
     }
+    if (error instanceof PullRequestCommandError && error.reason === 'not_installed') {
+      throw new RpcError(ErrorCode.PullRequestViewFailed, '平台工具未安装', {
+        platform: ref.platform,
+        reason: 'not_installed',
+      })
+    }
     if (error instanceof PullRequestCommandError) {
       throw new RpcError(ErrorCode.PullRequestViewFailed, '读取平台状态失败', {
         platform: ref.platform,

@@ -28,6 +28,7 @@ export interface PullRequestMergeCondition {
 }
 
 export type PullRequestFailureReason =
+  | 'not_installed'
   | 'unauthenticated'
   | 'timeout'
   | 'unavailable'

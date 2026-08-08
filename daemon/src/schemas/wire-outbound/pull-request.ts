@@ -64,6 +64,7 @@ const PullRequestMergeResultFields = {
   cli_succeeded: z.boolean(),
   cli_failure_reason: z
     .enum([
+      'not_installed',
       'unauthenticated',
       'timeout',
       'unavailable',
