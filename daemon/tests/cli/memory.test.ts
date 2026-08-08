@@ -54,7 +54,7 @@ describe('memory CLI', () => {
   it('XML list 完整展示维护信息并转义正文', () => {
     expect(formatMemoryListXml(state)).toBe(
       '<memory_list capacity_chars="8000" used_chars="6" affected_memory_ids="2">\n' +
-        '  <memory id="2" rank="1" status="active" maintained_by="agent" last_activated_at="200">\n' +
+        '  <memory id="2" rank="1" status="active" maintained_by="agent" content_chars="6" last_activated_at="200">\n' +
         '    A &lt; B &amp; C\n' +
         '  </memory>\n' +
         '</memory_list>',

@@ -12,6 +12,7 @@ interface MemoryListState {
     last_activated_at: number
     status: 'active' | 'overflow' | 'forgotten'
     rank: number | null
+    content_chars: number
   }>
 }
 
@@ -54,7 +55,7 @@ export function formatMemoryListXml(rawState: unknown): string {
   for (const memory of state.memories) {
     const rank = memory.rank === null ? '' : ` rank="${memory.rank}"`
     lines.push(
-      `  <memory id="${memory.id}"${rank} status="${memory.status}" maintained_by="${memory.maintained_by}" last_activated_at="${memory.last_activated_at}">`,
+      `  <memory id="${memory.id}"${rank} status="${memory.status}" maintained_by="${memory.maintained_by}" content_chars="${memory.content_chars}" last_activated_at="${memory.last_activated_at}">`,
     )
     for (const contentLine of escapeXml(memory.content).split('\n')) {
       lines.push(`    ${contentLine}`)
