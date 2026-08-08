@@ -151,7 +151,7 @@ describe('ensureRepoCached URL 变更检测', () => {
     expect(readme).toBe('# Repo 1')
   })
 
-  it('URL 未变时复用缓存（不重建）', async () => {
+  it('远端 commit 未变化时跳过 clean', async () => {
     // 首次克隆
     await ensureRepoCached(testRepoId, repo1Path, testBranch)
     const cachePath = join(CACHE_DIR, 'repos', testRepoId, 'source')
@@ -162,8 +162,24 @@ describe('ensureRepoCached URL 变更检测', () => {
     // 再次调用，URL 一致
     await ensureRepoCached(testRepoId, repo1Path, testBranch)
 
-    // 缓存应仍存在，且 fetch+reset 会删除未追踪文件
-    expect(existsSync(cachePath)).toBe(true)
+    // source 是 daemon-owned；无变化 refresh 不能执行 clean。
+    // 此文件作为可观测哨兵，证明 clean 没有被调用。
+    expect(existsSync(join(cachePath, 'EXTRA.md'))).toBe(true)
+  })
+
+  it('远端 commit 变化时 clean source', async () => {
+    await ensureRepoCached(testRepoId, repo1Path, testBranch)
+    const cachePath = join(CACHE_DIR, 'repos', testRepoId, 'source')
+    writeFileSync(join(cachePath, 'EXTRA.md'), '# extra')
+
+    writeFileSync(join(repo1Path, 'README.md'), '# Repo 1 v2')
+    execSync('git add README.md', { cwd: repo1Path })
+    execSync('git commit -m update', { cwd: repo1Path })
+
+    await ensureRepoCached(testRepoId, repo1Path, testBranch)
+
+    expect(existsSync(join(cachePath, 'EXTRA.md'))).toBe(false)
+    expect(execSync('cat README.md', { cwd: cachePath }).toString().trim()).toBe('# Repo 1 v2')
   })
 
   it('URL 变更时重建缓存', async () => {
