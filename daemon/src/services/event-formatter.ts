@@ -274,7 +274,7 @@ export function formatTaskEvent(
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
-const formatted = event.content
+      const formatted = event.content
         ? `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
         : `<workflow-action ${attrs.join(' ')} />`
       if (event.new_stage !== 'done') return formatted
