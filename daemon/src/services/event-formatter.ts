@@ -274,7 +274,9 @@ export function formatTaskEvent(
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
-      const formatted = `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
+      const formatted = event.content
+        ? `<workflow-action ${attrs.join(' ')}>${cdata(event.content)}</workflow-action>${buildAttachmentPathsNode(event.content)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent)}`
+        : `<workflow-action ${attrs.join(' ')} />`
       if (event.new_stage !== 'done') return formatted
       const maintenance = `任务已进入 done。现在进行一次 Memory 维护和任务复盘：
 1. 运行 beecodeai memory list 查看当前及 overflow Memory。

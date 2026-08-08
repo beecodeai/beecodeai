@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   getBossWorkflowActions,
   getWorkflowActionTarget,
+  isHumanWorkflowContentOptional,
   WORKFLOW_STAGE_LABELS,
 } from '@/lib/task-workflow.js'
 
@@ -22,6 +23,14 @@ describe('task workflow UI rules', () => {
     expect(getBossWorkflowActions('proposed')).toEqual(['request-revision', 'approve-proposal'])
     expect(getBossWorkflowActions('acceptance')).toEqual(['reject', 'accept', 'rediscuss'])
     expect(getBossWorkflowActions('done')).toEqual(['rediscuss'])
+  })
+
+  it('only lets Boss confirmation and privilege actions omit comment content', () => {
+    expect(isHumanWorkflowContentOptional('approve-proposal')).toBe(true)
+    expect(isHumanWorkflowContentOptional('accept')).toBe(true)
+    expect(isHumanWorkflowContentOptional('enter-privileged')).toBe(true)
+    expect(isHumanWorkflowContentOptional('request-revision')).toBe(false)
+    expect(isHumanWorkflowContentOptional('reject')).toBe(false)
   })
 
   it('appends the privilege action without changing workflow stage', () => {

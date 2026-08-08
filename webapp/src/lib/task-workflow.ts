@@ -25,6 +25,17 @@ export const WORKFLOW_ACTIONS = [
 
 export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number]
 
+const HUMAN_OPTIONAL_CONTENT_ACTIONS: readonly WorkflowAction[] = [
+  'approve-proposal',
+  'accept',
+  'enter-privileged',
+  'exit-privileged',
+]
+
+export function isHumanWorkflowContentOptional(action: WorkflowAction): boolean {
+  return HUMAN_OPTIONAL_CONTENT_ACTIONS.includes(action)
+}
+
 export const WORKFLOW_STAGE_LABELS: Record<WorkflowStage, string> = {
   discussing: '讨论',
   proposed: '提案',

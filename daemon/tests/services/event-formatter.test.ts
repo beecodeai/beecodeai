@@ -759,6 +759,21 @@ describe('formatTaskEvent — XML 格式化', () => {
   })
 
   describe('workflow_action', () => {
+    it('formats an empty workflow action as a standalone event', () => {
+      const event = makeEvent({
+        type: 'workflow_action',
+        workflow_action: 'approve-proposal',
+        author_id: 'boss',
+        author_type: 'human',
+        old_stage: 'proposed',
+        new_stage: 'developing',
+        content: '',
+      })
+      expect(formatTaskEvent(event, 'agent-b')).toBe(
+        `<workflow-action id="1" author="boss" action="approve-proposal" old="proposed" new="developing" time="${BASE_TIME_STR}" />`,
+      )
+    })
+
     it('formats a named workflow action with domain stages and comment content', () => {
       const event = makeEvent({
         type: 'workflow_action',

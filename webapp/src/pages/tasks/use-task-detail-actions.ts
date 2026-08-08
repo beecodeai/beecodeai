@@ -34,7 +34,7 @@ export function useTaskDetailActions(taskId: string | undefined) {
 
   const handleSend = useCallback(
     async (content: string, workflowAction?: WorkflowAction) => {
-      if (!content || !taskId) return false
+      if ((!content && !workflowAction) || !taskId) return false
       const result = await addComment({
         task_id: taskId,
         content,
