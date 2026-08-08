@@ -10,7 +10,7 @@
  */
 import { ArrowLeft, Clock, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui'
-import type { GitInfo } from '@/lib/schemas/agents-rest'
+import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-rest'
 import type { AgentConfig } from '@/services/agent-store'
 import { ContextRingIndicator } from './context-ring-indicator'
 
@@ -20,7 +20,7 @@ interface ChatHeaderProps {
   sessionId?: string
   customTitle?: string
   contextUsage: { used: number; total: number } | null
-  gitInfo?: GitInfo
+  gitInfo?: Extract<GitStatusResult, { status: 'git' }>
   onBack: () => void
   onOpenSessionInfo: () => void
   onOpenHistory: () => void
@@ -40,7 +40,7 @@ export function ChatHeader({
   const displayName = agentId
 
   const subtitleParts: string[] = []
-  if (gitInfo?.branch) subtitleParts.push(gitInfo.branch)
+  if (gitInfo) subtitleParts.push(getGitBranchLabel(gitInfo.branch))
   if (agent?.providerId) subtitleParts.push(agent.providerId)
   const subtitle = subtitleParts.join(' · ')
 

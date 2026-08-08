@@ -8,7 +8,6 @@ import type {
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
 } from './pull-request-adapter-types'
-import { PullRequestCliUnavailableError } from './pull-request-adapter-types'
 import {
   invalidRequiredField,
   nonNegativeInteger,
@@ -44,7 +43,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
   constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
-    const binary = this.requireBinary('gh')
+    const binary = this.requireBinary()
     const github = parseCommandJson(
       await this.dependencies.command(binary, [
         'pr',
@@ -62,6 +61,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     const base = requiredString(github.baseRefName, 'GitHub baseRefName')
     const updatedAt = requiredTimestamp(github.updatedAt, 'GitHub updatedAt')
     let behind: number | null = null
+    let comparisonAvailable = true
     try {
       const comparison = parseCommandJson(
         await this.dependencies.command(binary, [
@@ -71,7 +71,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
       )
       behind = nonNegativeInteger(comparison.behind_by)
     } catch {
-      // Divergence is optional; the primary PR snapshot remains usable.
+      comparisonAvailable = false
     }
     const decision = githubDecision(github.mergeable, github.mergeStateStatus, state, isDraft)
     return {
@@ -90,6 +90,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
         isDraft,
         base,
         behind,
+        comparisonAvailable,
         mergeable: decision.mergeable,
         mergeState: decision.mergeState,
       }),
@@ -97,7 +98,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
   }
 
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
-    return this.dependencies.command(this.requireBinary('gh'), [
+    return this.dependencies.command(this.requireBinary(), [
       'pr',
       'merge',
       ref.canonical_url,
@@ -105,10 +106,8 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     ])
   }
 
-  private requireBinary(tool: PullRequestCliTool): string {
-    const binary = this.dependencies.resolveBinary(tool)
-    if (!binary) throw new PullRequestCliUnavailableError(this.platform)
-    return binary
+  private requireBinary(): PullRequestCliTool {
+    return 'gh'
   }
 }
 
@@ -140,6 +139,7 @@ function githubMergeConditions(input: {
   isDraft: boolean
   base: string
   behind: number | null
+  comparisonAvailable: boolean
   mergeable: boolean
   mergeState: PullRequestMergeState
 }): PullRequestMergeCondition[] {
@@ -157,7 +157,9 @@ function githubMergeConditions(input: {
     conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
   else if (input.mergeState === 'blocked') addBlockedCondition(conditions, input)
 
-  if (input.behind !== null && input.behind > 0)
+  if (!input.comparisonAvailable)
+    conditions.push({ level: 'warning', text: '无法确认源分支是否落后目标分支' })
+  else if (input.behind !== null && input.behind > 0)
     conditions.push({
       level: input.mergeable ? 'warning' : 'blocking',
       text: `源分支落后 ${input.base} ${input.behind} 个提交`,

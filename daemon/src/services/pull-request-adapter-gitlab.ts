@@ -7,7 +7,6 @@ import type {
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
 } from './pull-request-adapter-types'
-import { PullRequestCliUnavailableError } from './pull-request-adapter-types'
 import {
   mapCheckStatus,
   nonNegativeInteger,
@@ -29,7 +28,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
   constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
-    const binary = this.requireBinary('glab')
+    const binary = this.requireBinary()
     const gitlab = parseCommandJson(
       await this.dependencies.command(
         binary,
@@ -72,7 +71,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
 
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
     return this.dependencies.command(
-      this.requireBinary('glab'),
+      this.requireBinary(),
       [
         'mr',
         'merge',
@@ -86,10 +85,8 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     )
   }
 
-  private requireBinary(tool: PullRequestCliTool): string {
-    const binary = this.dependencies.resolveBinary(tool)
-    if (!binary) throw new PullRequestCliUnavailableError(this.platform)
-    return binary
+  private requireBinary(): PullRequestCliTool {
+    return 'glab'
   }
 }
 

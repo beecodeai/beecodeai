@@ -30,14 +30,12 @@ import {
   PullRequestViewService,
   UnsupportedPullRequestUrlError,
 } from '../services/pull-request-view'
-import { resolveRealBin } from '../services/real-bin'
 import { handleTaskEvent } from './task-event'
 
 const pullRequestViewService = new PullRequestViewService()
 const pullRequestMergeService = new PullRequestMergeService({
   registry: createPullRequestAdapterRegistry({
     command: runPullRequestCommand,
-    resolveBinary: resolveRealBin,
   }),
   writeAudit: async (taskId, content) => {
     await handleTaskEvent({

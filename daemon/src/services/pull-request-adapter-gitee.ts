@@ -1,15 +1,13 @@
 import type {
   PullRequestAdapterDependencies,
+  PullRequestCliTool,
   PullRequestCommandResult,
   PullRequestMergeCondition,
   PullRequestMergeState,
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
 } from './pull-request-adapter-types'
-import {
-  PullRequestCliUnavailableError,
-  PullRequestCommandError,
-} from './pull-request-adapter-types'
+import { PullRequestCommandError } from './pull-request-adapter-types'
 import {
   classifyFailure,
   invalidRequiredField,
@@ -56,7 +54,8 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
     const baseSha = requiredString(baseValue?.sha, 'Gitee base.sha')
     const updatedAt = requiredTimestamp(detail.updated_at, 'Gitee updated_at')
     const conflict = requiredBoolean(detail.is_conflict, 'Gitee is_conflict')
-    const behind = await this.compareBehind(binary, identity, headSha, baseSha)
+    const comparison = await this.compareBehind(binary, identity, headSha, baseSha)
+    const behind = comparison.behind
     const mergeState: PullRequestMergeState =
       state !== 'open' ? 'terminal' : conflict ? 'conflict' : isDraft ? 'blocked' : 'mergeable'
     return {
@@ -75,6 +74,7 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
         conflict,
         targetBranch: baseLabel,
         behind,
+        comparisonAvailable: comparison.available,
       }),
     }
   }
@@ -113,11 +113,11 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
   }
 
   private async compareBehind(
-    binary: string,
+    binary: PullRequestCliTool,
     identity: { owner: string; repo: string },
     headSha: string,
     baseSha: string,
-  ): Promise<number | null> {
+  ): Promise<{ behind: number | null; available: boolean }> {
     try {
       const comparison = parseGiteeCommandJson(
         await this.dependencies.command(
@@ -129,18 +129,20 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
           }),
         ),
       )
-      return comparison.truncated === false && Array.isArray(comparison.commits)
-        ? nonNegativeInteger(comparison.commits.length)
-        : null
+      return {
+        behind:
+          comparison.truncated === false && Array.isArray(comparison.commits)
+            ? nonNegativeInteger(comparison.commits.length)
+            : null,
+        available: comparison.truncated === false,
+      }
     } catch {
-      return null
+      return { behind: null, available: false }
     }
   }
 
-  private requireBinary(): string {
-    const binary = this.dependencies.resolveBinary('mcporter')
-    if (!binary) throw new PullRequestCliUnavailableError(this.platform)
-    return binary
+  private requireBinary(): PullRequestCliTool {
+    return 'mcporter'
   }
 }
 
@@ -167,6 +169,7 @@ function giteeMergeConditions(input: {
   conflict: boolean
   targetBranch: string
   behind: number | null
+  comparisonAvailable: boolean
 }): PullRequestMergeCondition[] {
   if (input.state !== 'open') return []
   const conditions: PullRequestMergeCondition[] = []
@@ -178,7 +181,9 @@ function giteeMergeConditions(input: {
     })
   if (input.isDraft)
     conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
-  if (input.behind !== null && input.behind > 0)
+  if (!input.comparisonAvailable)
+    conditions.push({ level: 'warning', text: '无法确认源分支是否落后目标分支' })
+  else if (input.behind !== null && input.behind > 0)
     conditions.push({
       level: input.conflict || input.isDraft ? 'blocking' : 'warning',
       text: `源分支落后 ${input.targetBranch} ${input.behind} 个提交`,

@@ -9,7 +9,7 @@
 import { Check, Copy, GitBranch } from 'lucide-react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
-import type { GitInfo } from '@/lib/schemas/agents-rest'
+import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-rest'
 import { cn } from '@/lib/utils'
 import type { AgentState } from '@/utils/agent-state'
 
@@ -27,7 +27,8 @@ interface SessionInfoSheetProps {
   workdir?: string
   contextUsage: { used: number; total: number } | null
   contextUsageMessage?: string | null
-  gitInfo?: GitInfo | null
+  gitInfo?: Extract<GitStatusResult, { status: 'git' }> | null
+  gitStatusMessage?: string | null
   memoryUsage?: { rss_bytes: number; process_count: number } | null
 }
 
@@ -45,6 +46,7 @@ export function SessionInfoSheet({
   contextUsage,
   contextUsageMessage,
   gitInfo,
+  gitStatusMessage,
   memoryUsage,
 }: SessionInfoSheetProps) {
   const { copy, copied } = useClipboard()
@@ -166,6 +168,11 @@ export function SessionInfoSheet({
           )}
 
           {/* Git Status */}
+          {gitStatusMessage && (
+            <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
+              <p className="text-xs text-muted-foreground">Git 状态读取失败：{gitStatusMessage}</p>
+            </div>
+          )}
           {gitInfo && (
             <div className="mt-4 px-4 py-3 bg-muted/30 rounded-lg">
               <div className="flex items-center gap-2 mb-1">
@@ -176,12 +183,22 @@ export function SessionInfoSheet({
                     gitInfo.isClean ? 'text-green-600' : 'text-yellow-600',
                   )}
                 >
-                  {gitInfo.branch}
+                  {getGitBranchLabel(gitInfo.branch)}
                 </span>
               </div>
-              {gitInfo.statusText ? (
+              {gitInfo.changes
+                .map(
+                  (change) =>
+                    `${change.code} ${change.path}${change.oldPath ? ` -> ${change.oldPath}` : ''}`,
+                )
+                .join('\n') ? (
                 <pre className="mt-2 text-xs text-muted-foreground whitespace-pre overflow-x-auto font-mono leading-relaxed">
-                  {gitInfo.statusText}
+                  {gitInfo.changes
+                    .map(
+                      (change) =>
+                        `${change.code} ${change.path}${change.oldPath ? ` -> ${change.oldPath}` : ''}`,
+                    )
+                    .join('\n')}
                 </pre>
               ) : (
                 <p className="text-xs text-muted-foreground">工作目录干净</p>

@@ -12,7 +12,7 @@ import { ArrowLeft } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { AgentStateBadge } from '@/components/agent-state-badge'
 import { ContextRingIndicator } from '@/components/chat/context-ring-indicator'
-import type { GitInfo } from '@/lib/schemas/agents-rest'
+import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-rest'
 import { cn } from '@/lib/utils'
 import type { AgentState } from '@/utils/agent-state'
 
@@ -20,7 +20,7 @@ interface SessionDetailHeaderProps {
   agentId: string
   sessionStatus: AgentState
   taskTitle?: string
-  gitInfo?: GitInfo | null
+  gitInfo?: Extract<GitStatusResult, { status: 'git' }> | null
   contextUsage: { used: number; total: number } | null
   onClick?: () => void
 }
@@ -56,14 +56,14 @@ export function SessionDetailHeader({
             {/* 第一行：Agent 状态徽章 + Git 分支 + 上下文环形指示器 */}
             <div className="flex items-center justify-center gap-2 min-w-0">
               <AgentStateBadge state={sessionStatus} name={agentId} size="md" />
-              {gitInfo?.branch && (
+              {gitInfo && (
                 <span
                   className={cn(
                     'text-[13px] font-medium truncate min-w-0',
                     gitInfo.isClean ? 'text-green-600' : 'text-yellow-600',
                   )}
                 >
-                  {gitInfo.branch}
+                  {getGitBranchLabel(gitInfo.branch)}
                 </span>
               )}
               <ContextRingIndicator contextUsage={contextUsage} className="ml-1" size={16} />

@@ -29,13 +29,13 @@ import {
   SessionListParamsSchema,
 } from '../schemas/wire-inbound/session'
 import {
-  SessionGitStatusResponseSchema,
+  GitStatusResponseSchema,
   SessionInterruptResponseSchema,
   SessionMessagesEnvelopeSchema,
 } from '../schemas/wire-outbound/sessions'
 import { deriveSessionStatus, toSessionRowOut } from '../services/session-status'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
-import { getGitInfo } from './git-status'
+import { getGitStatus } from './git-status'
 
 // ============================================================================
 // session/list — 按条件筛选 session
@@ -258,6 +258,6 @@ export const handleSessionGitStatus: RpcHandler = async (_ctx, rawParams) => {
   if (!session) {
     throw new RpcError('SessionNotFound', 'Session 不存在')
   }
-  const gitInfo = getGitInfo(session.workdir) ?? null
-  return SessionGitStatusResponseSchema.parse({ gitInfo })
+  const result = await getGitStatus(session.workdir)
+  return GitStatusResponseSchema.parse(result)
 }

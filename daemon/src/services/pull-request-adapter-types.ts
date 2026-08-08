@@ -7,6 +7,7 @@ export type PullRequestCheckStatus =
   | 'cancelled'
   | 'skipped'
   | 'unknown'
+  | 'output_overflow'
 
 export type PullRequestMergeState =
   | 'mergeable'
@@ -14,6 +15,7 @@ export type PullRequestMergeState =
   | 'blocked'
   | 'conflict'
   | 'unknown'
+  | 'output_overflow'
   | 'terminal'
 export type PullRequestConditionLevel = 'success' | 'pending' | 'warning' | 'blocking'
 export type PullRequestAgentAction = 'update' | 'fix_ci' | 'resolve_conflict' | 'handle'
@@ -32,6 +34,7 @@ export type PullRequestFailureReason =
   | 'rejected'
   | 'invalid_output'
   | 'unknown'
+  | 'output_overflow'
 
 export interface PullRequestSnapshot {
   title: string
@@ -60,7 +63,7 @@ export interface PullRequestCommandResult {
 }
 
 export type PullRequestCommand = (
-  binary: string,
+  tool: PullRequestCliTool,
   args: string[],
   options?: { env?: NodeJS.ProcessEnv },
 ) => Promise<PullRequestCommandResult>
@@ -78,7 +81,6 @@ export interface ResolvedPullRequestAdapter {
 
 export interface PullRequestAdapterDependencies {
   command: PullRequestCommand
-  resolveBinary: (tool: PullRequestCliTool) => string | null
 }
 
 export class PullRequestCommandError extends Error {

@@ -33,7 +33,7 @@ describe('pull request view service', () => {
         }
         return JSON.stringify({ behind_by: 7 })
       },
-      () => 'gh-real',
+      () => 'gh',
     )
 
     await expect(service.view('https://github.com/acme/app/pull/12?tab=checks')).resolves.toEqual({
@@ -58,11 +58,11 @@ describe('pull request view service', () => {
     })
     expect(calls).toEqual([
       {
-        binary: 'gh-real',
+        binary: 'gh',
         args: expect.arrayContaining(['pr', 'view', 'https://github.com/acme/app/pull/12']),
       },
       {
-        binary: 'gh-real',
+        binary: 'gh',
         args: ['api', 'repos/acme/app/compare/main...feature/pr-cards'],
       },
     ])
