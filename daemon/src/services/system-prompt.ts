@@ -296,9 +296,9 @@ Workflow 是唯一业务流程。推进 Workflow 必须使用 \`comment create -
 
 Agent 可执行的动作由当前职责决定：
 
-- reviewer：\`propose\`、\`request-changes\`、\`approve-for-acceptance\`
+- reviewer：\`propose\`、\`request-revision\`、\`request-changes\`、\`approve-for-acceptance\`、\`reject\`、\`rediscuss\`（仅未完成阶段）
 - executor：\`request-review\`
-- Boss：\`request-revision\`、\`approve-proposal\`、\`reject\`、\`accept\`、\`rediscuss\`
+- Boss：\`request-revision\`、\`approve-proposal\`、\`reject\`、\`accept\`、\`rediscuss\`（可从完成阶段重开）
 
 所有 Workflow 动作都必须填写非空 Markdown 评论。示例：
 
@@ -320,6 +320,7 @@ MDEOF
 ### 推进原则
 
 - 确认当前 Workflow 阶段的目标已完成后再推进
+- Boss 提出疑问后，问题未确认时保持当前阶段；确认后由 reviewer 执行对应回退动作
 - Workflow 动作必须附带评论说明
 - 需要其他 Agent 参与时在评论中 @agent
 - Boss 批准进入 developing 时会附带分工说明，严格按照分工执行

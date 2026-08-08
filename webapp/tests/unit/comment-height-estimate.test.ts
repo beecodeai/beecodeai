@@ -105,6 +105,10 @@ describe('estimateEventHeights', () => {
     expect(heights[0]).toBe(56)
   })
 
+  it('空 Workflow 事件只预估系统事件高度', () => {
+    expect(estimateEventHeights([{ type: 'workflow_action', content: '' }])).toEqual([56])
+  })
+
   it('Workflow 评论事件按内容预估并预留流程标题高度', () => {
     const [short, long] = estimateEventHeights([
       { type: 'workflow_action', content: '验收通过' },

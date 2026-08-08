@@ -92,7 +92,7 @@ export function estimateEventHeights(
   return events.map((e) => {
     const hasCommentCard =
       e.type === 'comment' ||
-      e.type === 'workflow_action' ||
+      (e.type === 'workflow_action' && Boolean(e.content)) ||
       (e.type === 'stage_changed' && Boolean(e.content))
     if (!hasCommentCard) return 56
     const height = estimateCommentHeight(e.content ?? '')

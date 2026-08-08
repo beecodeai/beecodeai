@@ -219,7 +219,24 @@ type WorkflowAction =
   | 'rediscuss'
 ```
 
-`stage` 与 `workflow_action` 互斥。带 `workflow_action` 时，客户端只提交动作和必填评论，目标 Workflow 阶段由 daemon 状态机决定；成功写入一条 `workflow_action` Task Event 并原子更新 `tasks.workflow_stage`。
+`stage` 与 `workflow_action` 互斥。带 `workflow_action` 时，客户端提交动作和评论，目标 Workflow 阶段由 daemon 状态机决定；成功写入一条 `workflow_action` Task Event 并原子更新 `tasks.workflow_stage`。Agent 的 Workflow 评论始终必填。Boss 执行 `approve-proposal`、`accept`、`enter-privileged`、`exit-privileged` 时可提交空字符串，daemon 原样保存为空内容的独立 Workflow 事件；其余 Boss 动作仍要求非空评论。
+
+权限与转换：
+
+| 动作 | 转换 | 允许执行者 |
+| --- | --- | --- |
+| `propose` | discussing → proposed | reviewer |
+| `request-revision` | proposed → discussing | Boss、reviewer |
+| `approve-proposal` | proposed → developing | Boss |
+| `request-review` | developing → reviewing | executor |
+| `request-changes` | reviewing → developing | reviewer |
+| `approve-for-acceptance` | reviewing → acceptance | reviewer |
+| `reject` | acceptance → developing | Boss、reviewer |
+| `accept` | acceptance → done | Boss |
+| `rediscuss` | developing/reviewing/acceptance → discussing | Boss、reviewer |
+| `rediscuss` | done → discussing | Boss |
+
+特权模式下，当前 active executor 仍可执行合法来源阶段上的 Boss 动作。
 
 ---
 

@@ -20,6 +20,7 @@ import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import {
+  isHumanWorkflowContentOptional,
   WORKFLOW_ACTION_LABELS,
   type WorkflowAction,
   type WorkflowStage,
@@ -125,7 +126,9 @@ export function TaskInputBar({
 
   const handleSend = useCallback(async () => {
     const text = input.trim()
-    if (!text && attachments.length === 0) return
+    const mayOmitContent =
+      selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
+    if (!text && attachments.length === 0 && !mayOmitContent) return
     if (sending || isUploadingRef.current) return
 
     const attachmentMd = getAttachmentMarkdown(
@@ -166,11 +169,16 @@ export function TaskInputBar({
     void handleSend()
   }, [handleSend])
 
+  const workflowContentOptional =
+    selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
   const placeholder = selectedWorkflowAction
-    ? `请填写「${WORKFLOW_ACTION_LABELS[selectedWorkflowAction]}」的评论...`
+    ? workflowContentOptional
+      ? `可选：补充「${WORKFLOW_ACTION_LABELS[selectedWorkflowAction]}」的说明...`
+      : `请填写「${WORKFLOW_ACTION_LABELS[selectedWorkflowAction]}」的评论...`
     : '输入指令...'
 
   const hasAttachments = attachments.length > 0
+  const canSend = Boolean(input.trim() || hasAttachments || workflowContentOptional)
 
   return (
     <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>
@@ -269,11 +277,11 @@ export function TaskInputBar({
             onSubmitShortcut={handleSubmitShortcut}
           >
             <Button
-              variant={input.trim() || hasAttachments ? 'primary' : 'secondary'}
+              variant={canSend ? 'primary' : 'secondary'}
               size="icon"
               className="shrink-0 rounded-full h-10 w-10"
               onClick={handleSend}
-              disabled={(!input.trim() && !hasAttachments) || sending || isUploading}
+              disabled={!canSend || sending || isUploading}
               title="发送（Ctrl/⌘Enter）"
               aria-label="发送（Ctrl/⌘Enter）"
             >

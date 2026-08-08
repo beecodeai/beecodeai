@@ -84,6 +84,10 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('Workflow 是唯一业务流程')
       expect(result).toContain('特权由 Boss 在 UI 开关')
       expect(result).toContain('Task 内与 Boss 同等的权限')
+      expect(result).toContain(
+        'reviewer：`propose`、`request-revision`、`request-changes`、`approve-for-acceptance`、`reject`、`rediscuss`（仅未完成阶段）',
+      )
+      expect(result).toContain('问题未确认时保持当前阶段；确认后由 reviewer 执行对应回退动作')
     })
   })
 

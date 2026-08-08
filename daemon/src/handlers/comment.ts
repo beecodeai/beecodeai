@@ -34,6 +34,7 @@ import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { assertTaskStorageCanCreate } from '../services/task-storage-capacity'
 import {
   getEffectiveWorkflowStage,
+  isHumanWorkflowContentOptional,
   planWorkflowAction,
   TaskWorkflowError,
   type WorkflowStage,
@@ -126,7 +127,11 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
 
   let workflowTransition: { old_stage: WorkflowStage; new_stage: WorkflowStage } | undefined
   if (params.workflow_action) {
-    if (!params.content.trim()) {
+    const humanMayOmitContent =
+      params.author_type === 'human' &&
+      params.content.length === 0 &&
+      isHumanWorkflowContentOptional(params.workflow_action)
+    if (!params.content.trim() && !humanMayOmitContent) {
       throw new RpcError(ErrorCode.WorkflowContentRequired, 'Workflow 动作必须填写评论')
     }
     workflowTransition = planCurrentWorkflowAction(task)

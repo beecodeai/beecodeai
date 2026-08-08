@@ -1069,20 +1069,63 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEventSync).not.toHaveBeenCalled()
     })
 
-    it('rejects empty workflow comments before writing an event', async () => {
+    it.each([
+      ['approve-proposal', 'proposed', false],
+      ['accept', 'acceptance', false],
+      ['enter-privileged', 'developing', false],
+      ['exit-privileged', 'developing', true],
+    ] as const)('persists an empty Boss %s action without inventing comment text', async (action, stage, privilegedMode) => {
       vi.mocked(getTask).mockReturnValue({
         id: 'repo1_1',
         repo_id: 'repo1',
+        status: 'open',
         is_recurring: false,
-        workflow_stage: 'proposed',
+        workflow_stage: stage,
+        privileged_mode: privilegedMode,
+        agent_ids: ['exec'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'exec',
+      } as any)
+
+      await handleCommentCreate(makeCtx(), {
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '',
+        workflow_action: action,
+      })
+
+      expect(handleTaskEventSync).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'workflow_action', content: '', workflow_action: action }),
+        expect.anything(),
+      )
+    })
+
+    it.each([
+      ['agent confirmation', 'agent', 'approve-proposal', '', 'proposed'],
+      ['Boss rollback', 'human', 'request-revision', '', 'proposed'],
+      ['Boss whitespace confirmation', 'human', 'approve-proposal', '   ', 'proposed'],
+    ] as const)('rejects empty workflow content for %s', async (_name, authorType, action, content, stage) => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        status: 'open',
+        is_recurring: false,
+        workflow_stage: stage,
+        privileged_mode: false,
+        agent_ids: ['exec'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'exec',
       } as any)
 
       await expect(
         handleCommentCreate(makeCtx(), {
           task_id: 'repo1_1',
-          author_type: 'human',
-          content: '   ',
-          workflow_action: 'approve-proposal',
+          author_type: authorType,
+          ...(authorType === 'agent' ? { author_id: 'exec', author_task_id: 'repo1_1' } : {}),
+          content,
+          workflow_action: action,
         }),
       ).rejects.toMatchObject({ code: 'WorkflowContentRequired' })
       expect(handleTaskEventSync).not.toHaveBeenCalled()

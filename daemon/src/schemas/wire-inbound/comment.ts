@@ -20,10 +20,17 @@ export const CommentCreateParamsSchema = z
     author_id: z.string().optional(),
     author_type: z.enum(['agent', 'human']),
     author_task_id: z.string().optional(),
-    content: z.string().min(1, '内容不能为空'),
+    content: z.string(),
     workflow_action: z.enum(WORKFLOW_ACTIONS).optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.content.length === 0 && data.workflow_action === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '内容不能为空',
+        path: ['content'],
+      })
+    }
     if (
       data.author_type === 'agent' &&
       (!data.author_task_id || data.author_task_id.length === 0)

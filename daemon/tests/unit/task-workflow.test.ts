@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   encodeWorkflowStage,
   getEffectiveWorkflowStage,
+  isHumanWorkflowContentOptional,
   planWorkflowAction,
   type WorkflowAction,
 } from '../../src/services/task-workflow'
@@ -21,6 +22,22 @@ describe('task workflow', () => {
     expect(() =>
       getEffectiveWorkflowStage({ workflow_stage: 'mystery', is_recurring: false }),
     ).toThrow('未知 Workflow 阶段')
+  })
+
+  it.each([
+    ['approve-proposal', true],
+    ['accept', true],
+    ['enter-privileged', true],
+    ['exit-privileged', true],
+    ['propose', false],
+    ['request-revision', false],
+    ['request-review', false],
+    ['request-changes', false],
+    ['approve-for-acceptance', false],
+    ['reject', false],
+    ['rediscuss', false],
+  ] as const)('classifies whether Boss may omit content for %s', (action, expected) => {
+    expect(isHumanWorkflowContentOptional(action)).toBe(expected)
   })
 
   it('encodes discussing as the task-type default without breaking recurring rediscuss', () => {
@@ -56,6 +73,86 @@ describe('task workflow', () => {
         reviewer_agent_id: 'review',
       }),
     ).toEqual({ old_stage: currentStage, new_stage: expectedStage })
+  })
+
+  it.each([
+    ['request-revision', 'proposed', 'discussing'],
+    ['reject', 'acceptance', 'developing'],
+    ['rediscuss', 'developing', 'discussing'],
+    ['rediscuss', 'reviewing', 'discussing'],
+    ['rediscuss', 'acceptance', 'discussing'],
+  ] as const)('allows the reviewer to perform rollback action %s from %s', (action, currentStage, expectedStage) => {
+    expect(
+      planWorkflowAction({
+        action,
+        current_stage: currentStage,
+        author: { author_type: 'agent', author_id: 'review' },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      }),
+    ).toEqual({ old_stage: currentStage, new_stage: expectedStage })
+  })
+
+  it.each([
+    ['request-revision', 'proposed'],
+    ['reject', 'acceptance'],
+    ['rediscuss', 'reviewing'],
+  ] as const)('allows the privileged executor to perform rollback action %s', (action, currentStage) => {
+    expect(() =>
+      planWorkflowAction({
+        action,
+        current_stage: currentStage,
+        author: { author_type: 'agent', author_id: 'exec' },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+        privileged_mode: true,
+        task_status: 'open',
+        active_agent_ids: ['exec', 'review'],
+      }),
+    ).not.toThrow()
+  })
+
+  it.each([
+    ['request-revision', 'proposed'],
+    ['reject', 'acceptance'],
+    ['rediscuss', 'reviewing'],
+  ] as const)('rejects rollback action %s from the ordinary executor', (action, currentStage) => {
+    expect(() =>
+      planWorkflowAction({
+        action,
+        current_stage: currentStage,
+        author: { author_type: 'agent', author_id: 'exec' },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      }),
+    ).toThrow('无权执行 Workflow 动作')
+  })
+
+  it('lets the privileged executor rediscuss from done before applying reviewer limits', () => {
+    expect(
+      planWorkflowAction({
+        action: 'rediscuss',
+        current_stage: 'done',
+        author: { author_type: 'agent', author_id: 'exec' },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+        privileged_mode: true,
+        task_status: 'open',
+        active_agent_ids: ['exec', 'review'],
+      }),
+    ).toEqual({ old_stage: 'done', new_stage: 'discussing' })
+  })
+
+  it('keeps rediscussing an accepted task as a Boss-only action', () => {
+    expect(() =>
+      planWorkflowAction({
+        action: 'rediscuss',
+        current_stage: 'done',
+        author: { author_type: 'agent', author_id: 'review' },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      }),
+    ).toThrow('无权执行 Workflow 动作')
   })
 
   it.each([

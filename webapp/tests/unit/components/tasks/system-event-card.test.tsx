@@ -80,6 +80,20 @@ describe('SystemEventCard', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it('renders an empty workflow action without a comment bubble', () => {
+    const { container } = renderEvent({
+      ...baseEvent,
+      type: 'workflow_action',
+      workflow_action: 'approve-proposal',
+      old_stage: 'proposed',
+      new_stage: 'developing',
+      content: '',
+    })
+
+    expect(screen.getByText('批准实施：提案 → 实施')).toBeInTheDocument()
+    expect(container.querySelector('.markdown-body')).not.toBeInTheDocument()
+  })
+
   it('renders workflow comment content without action buttons', () => {
     renderEvent({
       ...baseEvent,

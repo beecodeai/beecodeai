@@ -284,6 +284,24 @@ describe('CommentRowSchema', () => {
     expect(result.success).toBe(true)
   })
 
+  it('allows empty content only when the inbound event is a Workflow action', () => {
+    expect(
+      CommentCreateParamsSchema.safeParse({
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '',
+        workflow_action: 'approve-proposal',
+      }).success,
+    ).toBe(true)
+    expect(
+      CommentCreateParamsSchema.safeParse({
+        task_id: 'repo1_1',
+        author_type: 'human',
+        content: '',
+      }).success,
+    ).toBe(false)
+  })
+
   it('continues to reject forged system comments on inbound create', () => {
     expect(
       CommentCreateParamsSchema.safeParse({

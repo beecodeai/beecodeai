@@ -74,6 +74,19 @@ describe('useTaskDetailActions comment payloads', () => {
     })
   })
 
+  it('sends an empty Boss confirmation Workflow action', async () => {
+    const { result } = renderHook(() => useTaskDetailActions('task-1'))
+
+    await act(() => result.current.handleSend('', 'approve-proposal'))
+
+    expect(addComment).toHaveBeenCalledWith({
+      task_id: 'task-1',
+      content: '',
+      author_type: 'human',
+      workflow_action: 'approve-proposal',
+    })
+  })
+
   it('sends a Workflow action with the comment', async () => {
     const { result } = renderHook(() => useTaskDetailActions('task-1'))
 

@@ -150,6 +150,36 @@ describe('task-event 字段还原（集成测试，真实 SQLite）', () => {
     )
   })
 
+  it('workflow_action 原样持久化并读取空评论内容', async () => {
+    const db = dbModule.getDatabase()
+    const task = taskDbModule.createTask(db, { repo_id: 'myrepo', title: 'Empty workflow' })
+
+    await taskEventModule.handleTaskEvent({
+      id: 0,
+      task_id: task.id,
+      type: 'workflow_action',
+      workflow_action: 'approve-proposal',
+      author_id: null,
+      author_type: 'human',
+      author_task_id: null,
+      created_at: 2100,
+      old_stage: 'proposed',
+      new_stage: 'developing',
+      content: '',
+    })
+
+    expect(taskEventModule.listTaskEvents(task.id)).toContainEqual(
+      expect.objectContaining({
+        type: 'workflow_action',
+        workflow_action: 'approve-proposal',
+        content: '',
+      }),
+    )
+    expect(taskEventModule.listCommentEvents(db, task.id)).toContainEqual(
+      expect.objectContaining({ content: '' }),
+    )
+  })
+
   it('applyEventToTask 投影 task_created 时用 title 写 tasks 表', async () => {
     const db = dbModule.getDatabase()
 
