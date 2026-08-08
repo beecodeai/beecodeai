@@ -230,7 +230,8 @@ export type { ConnectionStatus } from './session-options'
 export type {
   AgentResponse,
   CreateAgentParams,
-  GitInfo,
+  GitBranch,
+  GitChange,
   GitStatusResult,
   UpdateAgentParams,
 } from './agents-rest'

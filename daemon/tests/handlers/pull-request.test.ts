@@ -12,7 +12,6 @@ vi.mock('../../src/services/pull-request-view.js', () => ({
     view = view
   },
   UnsupportedPullRequestUrlError: class UnsupportedPullRequestUrlError extends Error {},
-  PullRequestCliUnavailableError: class PullRequestCliUnavailableError extends Error {},
 }))
 
 vi.mock('../../src/services/pull-request-merge.js', () => ({
@@ -119,11 +118,11 @@ describe('pull-request/view', () => {
     expect(view).not.toHaveBeenCalled()
   })
 
-  it('returns platform and actionable reason when the required binary is unavailable', async () => {
-    const { PullRequestCliUnavailableError } = await import(
-      '../../src/services/pull-request-adapters.js'
+  it('returns platform and actionable reason when the platform tool is unavailable', async () => {
+    const { PullRequestCommandError } = await import('../../src/services/pull-request-adapters.js')
+    view.mockRejectedValue(
+      new PullRequestCommandError('gh failed with exit code 127', 'not_installed'),
     )
-    view.mockRejectedValue(new PullRequestCliUnavailableError('gitee'))
 
     await expect(
       handlePullRequestView(ctx, { url: 'https://gitee.com/acme/app/pulls/12' }),

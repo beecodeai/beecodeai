@@ -14,7 +14,7 @@ import { SessionInfoSheet } from '@/components/chat/session-info-sheet'
 import { PageLayout } from '@/components/page-layout'
 import { SessionDetailHeader } from '@/components/tasks/session-detail-header'
 import { Button } from '@/components/ui'
-import type { GitInfo } from '@/lib/schemas/agents-rest'
+import type { GitStatusResult } from '@/lib/schemas/agents-rest'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { getProviderModel } from '@/services/provider-manager'
@@ -69,7 +69,8 @@ export function SessionDetail() {
   const [showInterruptDialog, setShowInterruptDialog] = useState(false)
   const [showCloseDialog, setShowCloseDialog] = useState(false)
   const [showAbandonDialog, setShowAbandonDialog] = useState(false)
-  const [gitInfo, setGitInfo] = useState<GitInfo | null>(null)
+  const [gitInfo, setGitInfo] = useState<Extract<GitStatusResult, { status: 'git' }> | null>(null)
+  const [gitStatusMessage, setGitStatusMessage] = useState<string | null>(null)
   const [contextUsage, setContextUsage] = useState<{ used: number; total: number } | null>(null)
   const [contextUsageMessage, setContextUsageMessage] = useState<string | null>(null)
   const [sessionMemory, setSessionMemory] = useState<{
@@ -99,7 +100,8 @@ export function SessionDetail() {
     void (async () => {
       try {
         const result = await client.session.gitStatus({ session_id: sessionId })
-        setGitInfo(result.gitInfo)
+        setGitInfo(result.status === 'git' ? result : null)
+        setGitStatusMessage(result.status === 'error' ? result.message : null)
       } catch (err) {
         console.error('[SessionDetail] Failed to load git status:', err)
       }
@@ -323,6 +325,7 @@ export function SessionDetail() {
         contextUsage={contextUsage}
         contextUsageMessage={contextUsageMessage}
         gitInfo={gitInfo}
+        gitStatusMessage={gitStatusMessage}
         memoryUsage={sessionMemory}
       />
     </PageLayout>

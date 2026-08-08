@@ -17,7 +17,7 @@ describe('pull request adapter registry', () => {
   it('keeps GitHub view argv and JSON mapping inside the selected adapter', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/usr/bin/gh',
+      resolveBinary: () => 'gh',
       command: async (binary, args) => {
         calls.push({ binary, args })
         if (args[1] === 'view') {
@@ -63,14 +63,14 @@ describe('pull request adapter registry', () => {
       ],
     })
     expect(calls[0]).toMatchObject({
-      binary: '/usr/bin/gh',
+      binary: 'gh',
       args: ['pr', 'view', 'https://github.com/acme/mobile/pull/42', '--json', expect.any(String)],
     })
   })
 
   it('rejects a successful GitHub command that omits required snapshot fields', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/usr/bin/gh',
+      resolveBinary: () => 'gh',
       command: async (_binary, args) =>
         args[1] === 'view'
           ? { ...success, stdout: JSON.stringify({ state: 'OPEN' }) }
@@ -85,7 +85,7 @@ describe('pull request adapter registry', () => {
 
   it('preserves an unrecognized GitHub merge state in the invalid output diagnostic', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/usr/bin/gh',
+      resolveBinary: () => 'gh',
       command: async (_binary, args) =>
         args[1] === 'view'
           ? {
@@ -117,7 +117,7 @@ describe('pull request adapter registry', () => {
 
   it('keeps GitHub BEHIND actionable when the optional compare request fails', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/usr/bin/gh',
+      resolveBinary: () => 'gh',
       command: async (_binary, args) => {
         if (args[1] !== 'view') {
           return { ...success, succeeded: false, diagnostic: 'compare unavailable' }
@@ -154,7 +154,7 @@ describe('pull request adapter registry', () => {
 
   it('prioritizes an explicit GitHub conflict over a transient unknown flag', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/usr/bin/gh',
+      resolveBinary: () => 'gh',
       command: async (_binary, args) =>
         args[1] === 'view'
           ? {
@@ -187,7 +187,7 @@ describe('pull request adapter registry', () => {
   it('re-resolves the explicit URL and executes the GitHub canonical URL with fixed merge argv', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: (tool) => (tool === 'gh' ? '/usr/bin/gh' : null),
+      resolveBinary: (tool) => (tool === 'gh' ? 'gh' : null),
       command: async (binary, args) => {
         calls.push({ binary, args })
         return success
@@ -200,7 +200,7 @@ describe('pull request adapter registry', () => {
     await expect(resolved?.adapter.merge(resolved.ref)).resolves.toEqual(success)
     expect(calls).toEqual([
       {
-        binary: '/usr/bin/gh',
+        binary: 'gh',
         args: ['pr', 'merge', 'https://github.com/acme/mobile/pull/42', '--merge'],
       },
     ])
@@ -213,7 +213,7 @@ describe('pull request adapter registry', () => {
       options: { env?: NodeJS.ProcessEnv } | undefined
     }> = []
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: (tool) => (tool === 'glab' ? '/usr/bin/glab' : null),
+      resolveBinary: (tool) => (tool === 'glab' ? 'glab' : null),
       command: async (binary, args, options) => {
         calls.push({ binary, args, options })
         return success
@@ -227,7 +227,7 @@ describe('pull request adapter registry', () => {
 
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatchObject({
-      binary: '/usr/bin/glab',
+      binary: 'glab',
       args: ['mr', 'merge', '17', '--repo', 'group/sub/project', '--yes', '--auto-merge=false'],
       options: {
         env: expect.objectContaining({ GITLAB_HOST: 'gitlab.example.test', NO_COLOR: '1' }),
@@ -237,7 +237,7 @@ describe('pull request adapter registry', () => {
 
   it('normalizes a long-lived GitLab approval block into one actionable condition', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/usr/bin/glab',
+      resolveBinary: () => 'glab',
       command: async () => ({
         ...success,
         stdout: JSON.stringify({
@@ -267,7 +267,7 @@ describe('pull request adapter registry', () => {
 
   it('preserves an unrecognized GitLab merge state in the warning condition', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/usr/bin/glab',
+      resolveBinary: () => 'glab',
       command: async () => ({
         ...success,
         stdout: JSON.stringify({
@@ -302,7 +302,7 @@ describe('pull request adapter registry', () => {
 
   it('returns a condition-free terminal snapshot regardless of stale merge fields', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/usr/bin/gh',
+      resolveBinary: () => 'gh',
       command: async (_binary, args) =>
         args[1] === 'view'
           ? {
@@ -337,7 +337,7 @@ describe('pull request adapter registry', () => {
   it('maps Gitee detail and reverse comparison into a platform-neutral snapshot', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: (tool) => (tool === 'mcporter' ? '/opt/bin/mcporter' : null),
+      resolveBinary: (tool) => (tool === 'mcporter' ? 'mcporter' : null),
       command: async (binary, args) => {
         calls.push({ binary, args })
         if (args[1] === 'gitee.get_pull_detail') {
@@ -379,7 +379,7 @@ describe('pull request adapter registry', () => {
     })
     expect(calls).toEqual([
       {
-        binary: '/opt/bin/mcporter',
+        binary: 'mcporter',
         args: [
           'call',
           'gitee.get_pull_detail',
@@ -390,7 +390,7 @@ describe('pull request adapter registry', () => {
         ],
       },
       {
-        binary: '/opt/bin/mcporter',
+        binary: 'mcporter',
         args: [
           'call',
           'gitee.compare_branches_tags',
@@ -405,7 +405,7 @@ describe('pull request adapter registry', () => {
 
   it('maps Gitee conflicts and treats truncated comparison as unknown behind', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/opt/bin/mcporter',
+      resolveBinary: () => 'mcporter',
       command: async (_binary, args) =>
         args[1] === 'gitee.get_pull_detail'
           ? jsonSuccess({
@@ -431,6 +431,7 @@ describe('pull request adapter registry', () => {
           text: '源分支与目标分支存在冲突',
           action: 'resolve_conflict',
         },
+        { level: 'warning', text: '无法确认源分支是否落后目标分支' },
         { level: 'warning', text: '平台未提供审批和 CI 信息' },
       ],
     })
@@ -438,7 +439,7 @@ describe('pull request adapter registry', () => {
 
   it('rejects a Gitee snapshot with missing required core fields', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/opt/bin/mcporter',
+      resolveBinary: () => 'mcporter',
       command: async () =>
         jsonSuccess({
           title: 'Incomplete Gitee PR',
@@ -459,7 +460,7 @@ describe('pull request adapter registry', () => {
   it('uses fixed Gitee merge arguments derived only from the canonical ref', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/opt/bin/mcporter',
+      resolveBinary: () => 'mcporter',
       command: async (binary, args) => {
         calls.push({ binary, args })
         return jsonSuccess({
@@ -472,7 +473,7 @@ describe('pull request adapter registry', () => {
     await expect(resolved?.adapter.merge(resolved.ref)).resolves.toMatchObject({ succeeded: true })
     expect(calls).toEqual([
       {
-        binary: '/opt/bin/mcporter',
+        binary: 'mcporter',
         args: [
           'call',
           'gitee.merge_pull',
@@ -487,7 +488,7 @@ describe('pull request adapter registry', () => {
 
   it('detects a Gitee MCP error envelope even when mcporter exits zero', async () => {
     const registry = createPullRequestAdapterRegistry({
-      resolveBinary: () => '/opt/bin/mcporter',
+      resolveBinary: () => 'mcporter',
       command: async () =>
         jsonSuccess({
           server: 'gitee',

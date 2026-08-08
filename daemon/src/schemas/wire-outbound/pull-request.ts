@@ -63,7 +63,16 @@ const PullRequestMergeResultFields = {
   outcome: z.enum(['merged', 'not_merged']),
   cli_succeeded: z.boolean(),
   cli_failure_reason: z
-    .enum(['unauthenticated', 'timeout', 'unavailable', 'rejected', 'invalid_output', 'unknown'])
+    .enum([
+      'not_installed',
+      'unauthenticated',
+      'timeout',
+      'unavailable',
+      'rejected',
+      'invalid_output',
+      'output_overflow',
+      'unknown',
+    ])
     .nullable(),
   diagnostic: z.string().nullable(),
 }

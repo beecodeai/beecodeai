@@ -38,12 +38,25 @@ export interface UpdateAgentParams {
   order?: number | null
 }
 
-export interface GitInfo {
-  branch: string
-  isClean: boolean
-  statusText: string
+export type GitBranch =
+  | { kind: 'branch'; name: string }
+  | { kind: 'detached'; oid: string }
+  | { kind: 'unborn'; name: string }
+export interface GitChange {
+  code: string
+  path: string
+  oldPath?: string
 }
+export type GitStatusResult =
+  | { status: 'git'; branch: GitBranch; isClean: boolean; changes: GitChange[] }
+  | { status: 'not_git' }
+  | {
+      status: 'error'
+      reason: 'timeout' | 'output_limit' | 'git_not_found' | 'command_failed'
+      message: string
+    }
 
-export interface GitStatusResult {
-  gitInfo: GitInfo | null
+export function getGitBranchLabel(branch: GitBranch): string {
+  if (branch.kind === 'detached') return `HEAD (${branch.oid.slice(0, 7)})`
+  return branch.kind === 'unborn' ? `${branch.name} (initial)` : branch.name
 }

@@ -1,15 +1,15 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { buildLoginSeed, LoginShellCommandError, runLoginShellProcess } from './login-shell'
 import { GiteePullRequestAdapter } from './pull-request-adapter-gitee'
 import { GithubPullRequestAdapter } from './pull-request-adapter-github'
 import { GitlabPullRequestAdapter } from './pull-request-adapter-gitlab'
 import type {
   PullRequestAdapterDependencies,
+  PullRequestCliTool,
   PullRequestCommandResult,
   PullRequestPlatformAdapter,
   ResolvedPullRequestAdapter,
 } from './pull-request-adapter-types'
-import { classifyFailure, normalizeOutput, normalizeRawOutput } from './pull-request-adapter-utils'
+import { classifyFailure, normalizeOutput } from './pull-request-adapter-utils'
 import type { ResolvedPullRequestUrl } from './pull-request-links'
 import { resolvePullRequestUrl } from './pull-request-links'
 
@@ -28,53 +28,59 @@ export type {
   PullRequestSnapshot,
   ResolvedPullRequestAdapter,
 } from './pull-request-adapter-types'
-export {
-  PullRequestCliUnavailableError,
-  PullRequestCommandError,
-} from './pull-request-adapter-types'
+export { PullRequestCommandError } from './pull-request-adapter-types'
 
-const execFileAsync = promisify(execFile)
 const CLI_TIMEOUT_MS = 15_000
+const CLI_MAX_OUTPUT_BYTES = 1_000_000
 
 export async function runPullRequestCommand(
-  binary: string,
+  tool: PullRequestCliTool,
   args: string[],
   options?: { env?: NodeJS.ProcessEnv },
 ): Promise<PullRequestCommandResult> {
   try {
-    const result = await execFileAsync(binary, args, {
-      timeout: CLI_TIMEOUT_MS,
-      windowsHide: true,
-      env: options?.env,
-      maxBuffer: 1_000_000,
+    const result = await runLoginShellProcess({
+      cwd: process.cwd(),
+      executable: tool,
+      args,
+      timeoutMs: CLI_TIMEOUT_MS,
+      maxOutputBytes: CLI_MAX_OUTPUT_BYTES,
+      maxStderrBytes: CLI_MAX_OUTPUT_BYTES,
+      captureStdout: true,
+      captureStderr: true,
+      env: { ...buildLoginSeed(), ...options?.env },
+      label: tool,
     })
     return {
       succeeded: true,
       exit_code: 0,
-      raw_stdout: normalizeRawOutput(result.stdout),
-      stdout: normalizeOutput(result.stdout),
-      stderr: normalizeOutput(result.stderr),
+      raw_stdout: result.stdout.toString('utf8'),
+      stdout: normalizeOutput(result.stdout.toString('utf8')),
+      stderr: normalizeOutput(result.stderr.toString('utf8')),
       diagnostic: null,
     }
   } catch (error) {
-    const failure = error as Error & {
-      code?: string | number
-      stdout?: string
-      stderr?: string
-      killed?: boolean
-    }
-    const stdout = normalizeOutput(failure.stdout)
-    const stderr = normalizeOutput(failure.stderr)
-    const exitCode = typeof failure.code === 'number' ? failure.code : null
-    const diagnostic =
-      stderr || stdout || (failure.killed ? '平台 CLI 执行超时' : normalizeOutput(failure.message))
+    const failure = error instanceof LoginShellCommandError ? error : undefined
+    const stderr = normalizeOutput(failure?.stderr?.toString('utf8'))
+    const failure_reason =
+      failure?.kind === 'timeout'
+        ? 'timeout'
+        : failure?.kind === 'output_overflow'
+          ? 'output_overflow'
+          : failure?.kind === 'nonzero_exit' && failure.exitCode === 127
+            ? 'not_installed'
+            : classifyFailure(
+                stderr || (error instanceof Error ? error.message : String(error)),
+                false,
+              )
+    const diagnostic = stderr || (error instanceof Error ? error.message : String(error))
     return {
       succeeded: false,
-      exit_code: exitCode,
-      stdout,
+      exit_code: failure?.exitCode ?? null,
+      stdout: '',
       stderr,
-      diagnostic: diagnostic || '平台 CLI 执行失败',
-      failure_reason: classifyFailure(diagnostic, failure.killed),
+      diagnostic,
+      failure_reason,
     }
   }
 }

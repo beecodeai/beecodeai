@@ -8,6 +8,7 @@ import {
   BASH_LOGIN_EXEC_SCRIPT,
   buildLoginSeed,
   buildLoginShellInvocation,
+  LoginShellCommandError,
   runLoginShellCommand,
   runLoginShellProcess,
   SYSTEM_LOGIN_PATH,
@@ -219,6 +220,100 @@ describe('runLoginShellProcess', () => {
       })
 
       expect(stdout.toString('utf8')).toBe('first argument\n$literal\n')
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('runLoginShellProcess structured diagnostic capture', () => {
+  it('separates command stderr from login-profile noise', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(
+      join(home, '.bash_profile'),
+      'printf "PROFILE-OUT\n"\nprintf "PROFILE-ERR\n" >&2\n',
+    )
+    const executable = join(home, 'tool')
+    writeFileSync(executable, '#!/bin/bash\nprintf "COMMAND-OUT\n"\nprintf "COMMAND-ERR\n" >&2\n')
+    chmodSync(executable, 0o755)
+
+    try {
+      const result = await runLoginShellProcess({
+        cwd: home,
+        executable,
+        timeoutMs: 1_000,
+        maxOutputBytes: 1024,
+        maxStderrBytes: 1024,
+        captureStdout: true,
+        captureStderr: true,
+        env: isolatedLoginEnv(home),
+        label: 'stderr-capture-test',
+      })
+
+      expect(result.stdout.toString('utf8')).toBe('COMMAND-OUT\n')
+      expect(result.stderr.toString('utf8')).toBe('COMMAND-ERR\n')
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a structured stderr output overflow without returning partial output', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), '')
+    const executable = join(home, 'tool')
+    writeFileSync(executable, '#!/bin/bash\nprintf 12345 >&2\n')
+    chmodSync(executable, 0o755)
+
+    try {
+      await expect(
+        runLoginShellProcess({
+          cwd: home,
+          executable,
+          timeoutMs: 1_000,
+          maxOutputBytes: 1024,
+          maxStderrBytes: 4,
+          captureStdout: true,
+          captureStderr: true,
+          env: isolatedLoginEnv(home),
+          label: 'stderr-overflow-test',
+        }),
+      ).rejects.toMatchObject({
+        name: LoginShellCommandError.name,
+        kind: 'output_overflow',
+        stream: 'stderr',
+        maxBytes: 4,
+      })
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it('preserves exit 127 and command stderr as a structured nonzero failure', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), '')
+    const executable = join(home, 'tool')
+    writeFileSync(executable, '#!/bin/bash\nprintf "COMMAND-NOT-FOUND\n" >&2\nexit 127\n')
+    chmodSync(executable, 0o755)
+
+    try {
+      await expect(
+        runLoginShellProcess({
+          cwd: home,
+          executable,
+          timeoutMs: 1_000,
+          maxOutputBytes: 1024,
+          maxStderrBytes: 1024,
+          captureStdout: true,
+          captureStderr: true,
+          env: isolatedLoginEnv(home),
+          label: 'exit-127-test',
+        }),
+      ).rejects.toMatchObject({
+        name: LoginShellCommandError.name,
+        kind: 'nonzero_exit',
+        exitCode: 127,
+        stderr: Buffer.from('COMMAND-NOT-FOUND\n'),
+      })
     } finally {
       await rm(home, { recursive: true, force: true })
     }

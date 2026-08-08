@@ -1,42 +1,133 @@
-/**
- * Git 状态读取 — 获取工作目录的分支和文件状态
- */
-import { execSync } from 'node:child_process'
+/** Git status read through the user login environment. */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { LoginShellCommandError, runLoginShellProcess } from '../services/login-shell'
 
-export interface GitInfo {
-  branch: string
-  isClean: boolean
-  statusText: string
+const GIT_STATUS_TIMEOUT_MS = 5_000
+const GIT_STATUS_OUTPUT_LIMIT = 1_000_000
+
+export type GitBranch =
+  | { kind: 'branch'; name: string }
+  | { kind: 'detached'; oid: string }
+  | { kind: 'unborn'; name: string }
+export interface GitChange {
+  code: string
+  path: string
+  oldPath?: string
+}
+export type GitStatus =
+  | { status: 'git'; branch: GitBranch; isClean: boolean; changes: GitChange[] }
+  | { status: 'not_git' }
+  | {
+      status: 'error'
+      reason: 'timeout' | 'output_limit' | 'git_not_found' | 'command_failed'
+      message: string
+    }
+
+export function parseGitStatus(output: Buffer): Extract<GitStatus, { status: 'git' }> {
+  const records = splitNullTerminatedRecords(output)
+  const headers = new Map<string, string>()
+  const changes: GitChange[] = []
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index]!
+    if (record.startsWith('# ')) {
+      const separator = record.indexOf(' ', 2)
+      if (separator === -1) throw new Error(`Invalid git status header: ${record}`)
+      headers.set(record.slice(2, separator), record.slice(separator + 1))
+      continue
+    }
+    const type = record[0]
+    if (type === '?') {
+      changes.push({ code: '??', path: record.slice(2) })
+      continue
+    }
+    if (type === '1' || type === 'u') {
+      const fields = record.split(' ')
+      const code = fields[1]
+      const path = pathAfterFields(record, type === '1' ? 8 : 10)
+      if (!path || !code) throw new Error(`Invalid git status record: ${record}`)
+      changes.push({ code, path })
+      continue
+    }
+    if (type === '2') {
+      const code = record.split(' ')[1]
+      const path = pathAfterFields(record, 9)
+      const oldPath = records[++index]
+      if (!path || !oldPath || !code) throw new Error(`Invalid git rename record: ${record}`)
+      changes.push({ code, path, oldPath })
+      continue
+    }
+    if (record) throw new Error(`Unsupported git status record: ${record}`)
+  }
+  const head = headers.get('branch.head')
+  const oid = headers.get('branch.oid')
+  const branch: GitBranch =
+    head === '(detached)' && oid && oid !== '(initial)'
+      ? { kind: 'detached', oid }
+      : oid === '(initial)' && head
+        ? { kind: 'unborn', name: head }
+        : head && !head.startsWith('(')
+          ? { kind: 'branch', name: head }
+          : (() => {
+              throw new Error('Git status did not provide a branch header')
+            })()
+  return { status: 'git', branch, isClean: changes.length === 0, changes }
 }
 
-/**
- * 读取工作目录的 Git 信息。
- * 无 .git 目录或命令失败时返回 undefined。
- */
-export function getGitInfo(workDir: string): GitInfo | undefined {
-  if (!existsSync(join(workDir, '.git'))) return undefined
+function splitNullTerminatedRecords(output: Buffer): string[] {
+  const records: string[] = []
+  let start = 0
+  for (
+    let separator = output.indexOf(0, start);
+    separator !== -1;
+    separator = output.indexOf(0, start)
+  ) {
+    records.push(output.subarray(start, separator).toString('utf8'))
+    start = separator + 1
+  }
+  if (start !== output.length) throw new Error('Git status output was not NUL terminated')
+  return records
+}
 
+function pathAfterFields(record: string, fieldCount: number): string | undefined {
+  let offset = -1
+  for (let index = 0; index < fieldCount; index += 1) {
+    offset = record.indexOf(' ', offset + 1)
+    if (offset === -1) return undefined
+  }
+  return record.slice(offset + 1)
+}
+
+export async function getGitStatus(workDir: string): Promise<GitStatus> {
+  if (!existsSync(join(workDir, '.git'))) return { status: 'not_git' }
   try {
-    const branch = execSync('git rev-parse --abbrev-ref HEAD', {
+    const result = await runLoginShellProcess({
       cwd: workDir,
-      encoding: 'utf-8',
-      timeout: 5000,
-    }).trim()
-
-    const statusText = execSync('git status --short', {
-      cwd: workDir,
-      encoding: 'utf-8',
-      timeout: 5000,
-    }).trim()
-
+      executable: 'git',
+      args: ['status', '--porcelain=v2', '--branch', '-z'],
+      timeoutMs: GIT_STATUS_TIMEOUT_MS,
+      maxOutputBytes: GIT_STATUS_OUTPUT_LIMIT,
+      maxStderrBytes: GIT_STATUS_OUTPUT_LIMIT,
+      captureStdout: true,
+      captureStderr: true,
+      label: 'git status',
+    })
+    return parseGitStatus(result.stdout)
+  } catch (error) {
+    const command = error instanceof LoginShellCommandError ? error : undefined
+    const reason =
+      command?.kind === 'timeout'
+        ? 'timeout'
+        : command?.kind === 'output_overflow'
+          ? 'output_limit'
+          : command?.kind === 'nonzero_exit' && command.exitCode === 127
+            ? 'git_not_found'
+            : 'command_failed'
+    const detail = command?.stderr?.toString('utf8').trim()
     return {
-      branch,
-      isClean: statusText === '',
-      statusText,
+      status: 'error',
+      reason,
+      message: detail || (error instanceof Error ? error.message : String(error)),
     }
-  } catch {
-    return undefined
   }
 }
