@@ -7,6 +7,8 @@
 
 import { FilePen, FilePlus, FileText } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
+import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { cn } from '@/lib/utils'
@@ -17,7 +19,6 @@ import {
   parseReadResult,
   parseWriteInput,
 } from '@/utils/tool-result-parser'
-import { ImagePreviewModal } from './image-preview-modal'
 
 // ---------------------------------------------------------------------------
 // Shared ShikiCodeBlock
@@ -151,8 +152,8 @@ function getMediaTypeFromDataUrl(dataUrl: string): string | null {
 
 export function ReadToolView({ input, result, imageUrls }: ReadToolViewProps) {
   const parsed = parseReadInput(input)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const handleClosePreview = useCallback(() => setPreviewUrl(null), [])
+  const [preview, setPreview] = useState<AttachmentPreviewTarget | null>(null)
+  const handleClosePreview = useCallback(() => setPreview(null), [])
 
   if (!parsed) return null
 
@@ -171,7 +172,7 @@ export function ReadToolView({ input, result, imageUrls }: ReadToolViewProps) {
         <div className="rounded-lg overflow-hidden border border-border">
           <button
             type="button"
-            onClick={() => setPreviewUrl(imageUrl)}
+            onClick={() => setPreview({ kind: 'image', url: imageUrl, alt: parsed.filePath })}
             className="p-0 border-0 bg-transparent w-full"
           >
             <img
@@ -186,7 +187,7 @@ export function ReadToolView({ input, result, imageUrls }: ReadToolViewProps) {
             <span>{mediaType}</span>
           </div>
         </div>
-        <ImagePreviewModal url={previewUrl} onClose={handleClosePreview} />
+        <AttachmentPreviewDialog target={preview} onClose={handleClosePreview} />
       </div>
     )
   }

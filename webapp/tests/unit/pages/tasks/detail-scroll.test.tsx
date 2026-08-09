@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
@@ -10,23 +10,54 @@ const virtuoso = vi.hoisted(() => ({
 
 vi.mock('react-virtuoso', async () => {
   const { forwardRef, useEffect, useImperativeHandle } = await import('react')
-  const MockVirtuoso = forwardRef<unknown, { data?: unknown[] }>(({ data = [] }, ref) => {
+  const MockVirtuoso = forwardRef<
+    unknown,
+    { data?: unknown[]; itemContent?: (index: number, item: unknown) => React.ReactNode }
+  >(({ data = [], itemContent }, ref) => {
     useImperativeHandle(ref, () => ({ scrollToIndex: virtuoso.scrollToIndex }))
     useEffect(() => {
       virtuoso.mountCount += 1
     }, [])
-    return <div data-testid="virtuoso">{data.length}</div>
+    return (
+      <div data-testid="virtuoso">
+        {data.map((item, index) => (
+          <div key={(item as { id: string | number }).id}>{itemContent?.(index, item)}</div>
+        ))}
+      </div>
+    )
   })
   return { Virtuoso: MockVirtuoso }
 })
 
+vi.mock('@/components/markdown/markdown-renderer.js', () => ({
+  MarkdownRenderer: ({
+    onPreviewRequest,
+  }: {
+    onPreviewRequest?: (target: { kind: 'image'; url: string; alt: string }) => void
+  }) => (
+    <button
+      type="button"
+      onClick={() =>
+        onPreviewRequest?.({ kind: 'image', url: 'http://example.com/preview.png', alt: '预览图' })
+      }
+    >
+      打开预览
+    </button>
+  ),
+}))
 vi.mock('@/components/page-layout', () => ({
   PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }))
-vi.mock('@/components/tasks/agent-button-row', () => ({ AgentButtonRow: () => null }))
-vi.mock('@/components/tasks/task-detail-header', () => ({ TaskDetailHeader: () => null }))
+vi.mock('@/components/tasks/agent-button-row', () => ({
+  AgentButtonRow: () => <div data-testid="agent-row">agents</div>,
+}))
+vi.mock('@/components/tasks/task-detail-header', () => ({
+  TaskDetailHeader: () => <div data-testid="task-header">header</div>,
+}))
 vi.mock('@/components/tasks/task-detail-sheet', () => ({ TaskDetailSheet: () => null }))
-vi.mock('@/components/tasks/task-input-bar', () => ({ TaskInputBar: () => null }))
+vi.mock('@/components/tasks/task-input-bar', () => ({
+  TaskInputBar: () => <input data-testid="task-input" aria-label="评论输入" />,
+}))
 vi.mock('@/lib/performance-profiler', () => ({
   PerformanceProfiler: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }))
@@ -193,6 +224,49 @@ describe('TaskDetail initial scroll', () => {
     rerender(<TaskDetailRoute />)
 
     await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
+  })
+
+  it('shows a preview over the task header, agents, and comments while keeping the input mounted', async () => {
+    taskStore.tasks = { a: createTask('a', '![预览图](http://example.com/preview.png)') }
+    taskStore.eventLogs = { a: [] }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
+
+    expect(screen.getByTestId('task-header')).toBeInTheDocument()
+    const input = screen.getByRole('textbox', { name: '评论输入' })
+    input.focus()
+    fireEvent.change(input, { target: { value: '边看边回复' } })
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('边看边回复')
+    expect(screen.getByRole('img', { name: '预览图' })).toHaveAttribute(
+      'src',
+      'http://example.com/preview.png',
+    )
+    const hiddenTaskRegion = screen.getByTestId('task-header').closest('[aria-hidden="true"]')
+    expect(hiddenTaskRegion).not.toBeNull()
+    expect(hiddenTaskRegion).toContainElement(screen.getByTestId('agent-row'))
+    expect(hiddenTaskRegion).not.toContainElement(input)
+  })
+
+  it('discards a preview when navigating to another task and does not restore it on return', async () => {
+    taskStore.tasks = {
+      a: createTask('a', '![预览图](http://example.com/preview.png)'),
+      b: createTask('b'),
+    }
+    taskStore.eventLogs = { a: [], b: [] }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
+    expect(screen.getByRole('img', { name: '预览图' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'B' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('img', { name: '预览图' })).not.toBeInTheDocument(),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'A' }))
+    expect(screen.queryByRole('img', { name: '预览图' })).not.toBeInTheDocument()
   })
 
   it('does not reposition the reader when a later event arrives in the same task', async () => {

@@ -1,12 +1,13 @@
 /**
- * attachment-viewer.test.tsx — AttachmentViewer / MarkdownContent 单元测试
+ * attachment-viewer.test.tsx — shared attachment preview / MarkdownContent tests
  *
  * 验证统一 MarkdownContent 渲染的嵌套附件链接包含 ?name= 参数。
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AttachmentViewer } from '@/components/chat/attachment-viewer'
+import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
+import { enqueueDownload } from '@/plugins/file-download'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 
 // Mock getDaemonUrl
@@ -15,6 +16,8 @@ vi.mock('@/services/agent-client', () => ({
 }))
 
 // Mock open-link
+vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
+
 vi.mock('@/utils/open-link', () => ({
   openAttachment: vi.fn(),
   openLinkInBrowser: vi.fn(),
@@ -27,6 +30,7 @@ vi.mock('@/lib/shiki', () => ({
   resolveLang: (lang: string) => lang,
 }))
 
+const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenAttachment = openAttachment as unknown as ReturnType<typeof vi.fn>
 const mockOpenLinkInBrowser = openLinkInBrowser as unknown as ReturnType<typeof vi.fn>
 const { mockCopy, mockRenderMermaid } = vi.hoisted(() => ({
@@ -94,16 +98,17 @@ describe('MarkdownContent', () => {
   })
 
   it('文本附件预览保留原始 attachment 引用', () => {
-    const onTextAttachmentClick = vi.fn()
+    const onPreviewRequest = vi.fn()
     render(
       <MarkdownContent
         content="[笔记.txt](attachment://20260715/uuid.txt)"
-        onTextAttachmentClick={onTextAttachmentClick}
+        onPreviewRequest={onPreviewRequest}
       />,
     )
 
     fireEvent.click(screen.getByText('笔记.txt'))
-    expect(onTextAttachmentClick).toHaveBeenCalledWith({
+    expect(onPreviewRequest).toHaveBeenCalledWith({
+      kind: 'text',
       url: 'http://localhost:9628/uploads/20260715/uuid.txt?name=%E7%AC%94%E8%AE%B0.txt',
       filename: '笔记.txt',
       typeFilename: 'uuid.txt',
@@ -112,11 +117,13 @@ describe('MarkdownContent', () => {
   })
 })
 
-describe('AttachmentViewer menu buttons', () => {
+describe('TextAttachmentPreviewContent menu buttons', () => {
   const testUrl = 'http://localhost:9628/uploads/20260715/uuid.txt?name=test.txt'
   const testAttachmentSrc = 'attachment://20260715/uuid.txt'
 
   beforeEach(() => {
+    mockEnqueueDownload.mockReset()
+    mockEnqueueDownload.mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockOpenAttachment.mockClear()
     mockOpenLinkInBrowser.mockClear()
     mockCopy.mockClear()
@@ -136,11 +143,16 @@ describe('AttachmentViewer menu buttons', () => {
     attachmentSrc = testAttachmentSrc,
   } = {}) {
     render(
-      <AttachmentViewer
-        url={url}
-        filename={filename}
-        attachmentSrc={attachmentSrc}
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          url,
+          filename,
+          typeFilename: filename,
+          attachmentSrc,
+        }}
         onClose={vi.fn()}
+        onFallback={vi.fn()}
       />,
     )
     await waitFor(() => {
@@ -159,10 +171,13 @@ describe('AttachmentViewer menu buttons', () => {
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(testUrl)
   })
 
-  it('下载文件 → openLinkInBrowser(url + &download=1)', async () => {
+  it('下载文件 → enqueueDownload(url + download=1, filename)', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('下载文件'))
-    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(`${testUrl}&download=1`)
+    expect(mockEnqueueDownload).toHaveBeenCalledWith({
+      url: `${testUrl}&download=1`,
+      filename: 'test.txt',
+    })
   })
 
   it('复制链接 → 剪贴板写入完整 HTTP URL', async () => {
@@ -188,11 +203,16 @@ describe('AttachmentViewer menu buttons', () => {
     })
 
     render(
-      <AttachmentViewer
-        url="http://localhost:9628/uploads/diagram.md"
-        filename="diagram.md"
-        attachmentSrc="attachment://20260715/diagram.md"
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          url: 'http://localhost:9628/uploads/diagram.md',
+          filename: 'diagram.md',
+          typeFilename: 'diagram.md',
+          attachmentSrc: 'attachment://20260715/diagram.md',
+        }}
         onClose={vi.fn()}
+        onFallback={vi.fn()}
       />,
     )
 

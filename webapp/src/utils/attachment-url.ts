@@ -2,7 +2,7 @@
  * Attachment URL 构造 — 统一处理 attachment:// 协议到 HTTP URL 的转换
  *
  * 所有需要把 attachment://path 转成可访问 URL 的地方（Markdown 渲染、
- * AttachmentViewer、图片内联等）都通过此模块生成 URL，保证 ?name= 和
+ * 附件预览、图片内联等）都通过此模块生成 URL，保证 ?name= 和
  * ?download=1 查询参数的一致性。
  */
 
