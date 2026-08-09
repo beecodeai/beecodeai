@@ -19,6 +19,7 @@ export const WORKFLOW_ACTIONS = [
   'reject',
   'accept',
   'rediscuss',
+  'end',
   'enter-privileged',
   'exit-privileged',
 ] as const
@@ -28,6 +29,7 @@ export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number]
 const HUMAN_OPTIONAL_CONTENT_ACTIONS: readonly WorkflowAction[] = [
   'approve-proposal',
   'accept',
+  'end',
   'enter-privileged',
   'exit-privileged',
 ]
@@ -89,6 +91,11 @@ const WORKFLOW_RULES: Record<
     to: 'discussing',
     actors: ['human', 'reviewer'],
     reviewerFrom: ['developing', 'reviewing', 'acceptance'],
+  },
+  end: {
+    from: ['discussing', 'proposed', 'developing', 'reviewing', 'acceptance'],
+    to: 'done',
+    actors: ['human'],
   },
 }
 

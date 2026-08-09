@@ -808,6 +808,21 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('无变化也要在任务评论中说明')
     })
 
+    it('end 进入 done 时即使 Boss 未填写评论也附加复盘指令', () => {
+      const event = makeEvent({
+        type: 'workflow_action',
+        workflow_action: 'end',
+        author_id: null,
+        author_type: 'human',
+        old_stage: 'discussing',
+        new_stage: 'done',
+        content: '',
+      })
+      const out = formatTaskEvent(event, 'agent-a')
+      expect(out).toContain('action="end"')
+      expect(out).toContain('<memory-maintenance>')
+    })
+
     it('未进入 done 时不附加 Memory 复盘指令', () => {
       const event = makeEvent({
         type: 'workflow_action',

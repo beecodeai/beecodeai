@@ -298,7 +298,7 @@ Agent 可执行的动作由当前职责决定：
 
 - reviewer：\`propose\`、\`request-revision\`、\`request-changes\`、\`approve-for-acceptance\`、\`reject\`、\`rediscuss\`（仅未完成阶段）
 - executor：\`request-review\`
-- Boss：\`request-revision\`、\`approve-proposal\`、\`reject\`、\`accept\`、\`rediscuss\`（可从完成阶段重开）
+- Boss：\`request-revision\`、\`approve-proposal\`、\`reject\`、\`accept\`、\`rediscuss\`、\`end\`（\`rediscuss\` 可从完成阶段重开；\`end\` 将任一未完成阶段直接推进到 \`done\`）
 
 所有 Workflow 动作都必须填写非空 Markdown 评论。示例：
 

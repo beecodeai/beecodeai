@@ -217,9 +217,10 @@ type WorkflowAction =
   | 'reject'
   | 'accept'
   | 'rediscuss'
+  | 'end'
 ```
 
-`stage` 与 `workflow_action` 互斥。带 `workflow_action` 时，客户端提交动作和评论，目标 Workflow 阶段由 daemon 状态机决定；成功写入一条 `workflow_action` Task Event 并原子更新 `tasks.workflow_stage`。Agent 的 Workflow 评论始终必填。Boss 执行 `approve-proposal`、`accept`、`enter-privileged`、`exit-privileged` 时可提交空字符串，daemon 原样保存为空内容的独立 Workflow 事件；其余 Boss 动作仍要求非空评论。
+`stage` 与 `workflow_action` 互斥。带 `workflow_action` 时，客户端提交动作和评论，目标 Workflow 阶段由 daemon 状态机决定；成功写入一条 `workflow_action` Task Event 并原子更新 `tasks.workflow_stage`。Agent 的 Workflow 评论始终必填。Boss 执行 `approve-proposal`、`accept`、`end`、`enter-privileged`、`exit-privileged` 时可提交空字符串，daemon 原样保存为空内容的独立 Workflow 事件；其余 Boss 动作仍要求非空评论。
 
 权限与转换：
 
@@ -233,6 +234,7 @@ type WorkflowAction =
 | `approve-for-acceptance` | reviewing → acceptance | reviewer |
 | `reject` | acceptance → developing | Boss、reviewer |
 | `accept` | acceptance → done | Boss |
+| `end` | discussing/proposed/developing/reviewing/acceptance → done | Boss |
 | `rediscuss` | developing/reviewing/acceptance → discussing | Boss、reviewer |
 | `rediscuss` | done → discussing | Boss |
 

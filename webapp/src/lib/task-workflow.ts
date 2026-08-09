@@ -19,6 +19,7 @@ export const WORKFLOW_ACTIONS = [
   'reject',
   'accept',
   'rediscuss',
+  'end',
   'enter-privileged',
   'exit-privileged',
 ] as const
@@ -28,6 +29,7 @@ export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number]
 const HUMAN_OPTIONAL_CONTENT_ACTIONS: readonly WorkflowAction[] = [
   'approve-proposal',
   'accept',
+  'end',
   'enter-privileged',
   'exit-privileged',
 ]
@@ -55,15 +57,17 @@ export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
   reject: '退回实施',
   accept: '验收完成',
   rediscuss: '重新讨论',
+  end: '结束任务',
   'enter-privileged': '开启特权',
   'exit-privileged': '关闭特权',
 }
 
 const BOSS_ACTIONS: Partial<Record<WorkflowStage, readonly WorkflowAction[]>> = {
-  proposed: ['request-revision', 'approve-proposal'],
-  developing: ['rediscuss'],
-  reviewing: ['rediscuss'],
-  acceptance: ['reject', 'accept', 'rediscuss'],
+  discussing: ['end'],
+  proposed: ['request-revision', 'approve-proposal', 'end'],
+  developing: ['rediscuss', 'end'],
+  reviewing: ['rediscuss', 'end'],
+  acceptance: ['reject', 'accept', 'rediscuss', 'end'],
   done: ['rediscuss'],
 }
 
@@ -77,6 +81,7 @@ const ACTION_TARGETS: Record<WorkflowAction, WorkflowStage> = {
   reject: 'developing',
   accept: 'done',
   rediscuss: 'discussing',
+  end: 'done',
   'enter-privileged': 'discussing',
   'exit-privileged': 'discussing',
 }

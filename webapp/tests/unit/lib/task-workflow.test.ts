@@ -19,15 +19,22 @@ describe('task workflow UI rules', () => {
   })
 
   it('only exposes Boss actions for the current stage', () => {
-    expect(getBossWorkflowActions('discussing')).toEqual([])
-    expect(getBossWorkflowActions('proposed')).toEqual(['request-revision', 'approve-proposal'])
-    expect(getBossWorkflowActions('acceptance')).toEqual(['reject', 'accept', 'rediscuss'])
+    expect(getBossWorkflowActions('discussing')).toEqual(['end'])
+    expect(getBossWorkflowActions('proposed')).toEqual([
+      'request-revision',
+      'approve-proposal',
+      'end',
+    ])
+    expect(getBossWorkflowActions('developing')).toEqual(['rediscuss', 'end'])
+    expect(getBossWorkflowActions('reviewing')).toEqual(['rediscuss', 'end'])
+    expect(getBossWorkflowActions('acceptance')).toEqual(['reject', 'accept', 'rediscuss', 'end'])
     expect(getBossWorkflowActions('done')).toEqual(['rediscuss'])
   })
 
   it('only lets Boss confirmation and privilege actions omit comment content', () => {
     expect(isHumanWorkflowContentOptional('approve-proposal')).toBe(true)
     expect(isHumanWorkflowContentOptional('accept')).toBe(true)
+    expect(isHumanWorkflowContentOptional('end')).toBe(true)
     expect(isHumanWorkflowContentOptional('enter-privileged')).toBe(true)
     expect(isHumanWorkflowContentOptional('request-revision')).toBe(false)
     expect(isHumanWorkflowContentOptional('reject')).toBe(false)
@@ -37,14 +44,17 @@ describe('task workflow UI rules', () => {
     expect(getBossWorkflowActions('proposed', false)).toEqual([
       'request-revision',
       'approve-proposal',
+      'end',
       'enter-privileged',
     ])
     expect(getBossWorkflowActions('proposed', true)).toEqual([
       'request-revision',
       'approve-proposal',
+      'end',
       'exit-privileged',
     ])
     expect(getBossWorkflowActions('done', false)).toEqual(['rediscuss'])
     expect(getWorkflowActionTarget('enter-privileged', 'reviewing')).toBe('reviewing')
+    expect(getWorkflowActionTarget('end', 'reviewing')).toBe('done')
   })
 })

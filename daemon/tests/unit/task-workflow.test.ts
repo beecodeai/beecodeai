@@ -29,6 +29,7 @@ describe('task workflow', () => {
     ['accept', true],
     ['enter-privileged', true],
     ['exit-privileged', true],
+    ['end', true],
     ['propose', false],
     ['request-revision', false],
     ['request-review', false],
@@ -38,6 +39,63 @@ describe('task workflow', () => {
     ['rediscuss', false],
   ] as const)('classifies whether Boss may omit content for %s', (action, expected) => {
     expect(isHumanWorkflowContentOptional(action)).toBe(expected)
+  })
+
+  it.each([
+    'discussing',
+    'proposed',
+    'developing',
+    'reviewing',
+    'acceptance',
+  ] as const)('allows Boss to end a task from %s', (currentStage) => {
+    expect(
+      planWorkflowAction({
+        action: 'end',
+        current_stage: currentStage,
+        author: { author_type: 'human', author_id: null },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      }),
+    ).toEqual({ old_stage: currentStage, new_stage: 'done' })
+  })
+
+  it('allows the active privileged executor to end a task', () => {
+    expect(
+      planWorkflowAction({
+        action: 'end',
+        current_stage: 'reviewing',
+        author: { author_type: 'agent', author_id: 'exec' },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+        privileged_mode: true,
+        task_status: 'open',
+        active_agent_ids: ['exec', 'review'],
+      }),
+    ).toEqual({ old_stage: 'reviewing', new_stage: 'done' })
+  })
+
+  it.each(['exec', 'review'] as const)('rejects end from ordinary Agent %s', (authorId) => {
+    expect(() =>
+      planWorkflowAction({
+        action: 'end',
+        current_stage: 'discussing',
+        author: { author_type: 'agent', author_id: authorId },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      }),
+    ).toThrow('无权执行 Workflow 动作')
+  })
+
+  it('rejects end from done', () => {
+    expect(() =>
+      planWorkflowAction({
+        action: 'end',
+        current_stage: 'done',
+        author: { author_type: 'human', author_id: null },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      }),
+    ).toThrow('当前 Workflow 阶段不能执行')
   })
 
   it('encodes discussing as the task-type default without breaking recurring rediscuss', () => {
