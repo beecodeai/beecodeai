@@ -239,13 +239,13 @@ export function TaskDetail() {
   return (
     <PerformanceProfiler id="TaskDetail">
       <PageLayout className="bg-muted/30">
-        <TaskDetailHeader task={task} onClick={() => setDetailSheetOpen(true)} />
         <div className="relative isolate flex min-h-0 flex-1 flex-col">
           <div
             className="flex min-h-0 flex-1 flex-col"
             aria-hidden={activePreview ? true : undefined}
             inert={activePreview ? true : undefined}
           >
+            <TaskDetailHeader task={task} onClick={() => setDetailSheetOpen(true)} />
             <AgentButtonRow taskId={id ?? ''} onAgentClick={handleAgentClick} />
 
             <Virtuoso

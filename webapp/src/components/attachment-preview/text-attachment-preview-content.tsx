@@ -1,11 +1,13 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import { ArrowLeft, Check, Copy, Download, ExternalLink, MoreHorizontal } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { getPreviewType } from '@/utils/file-type'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
+import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
+import { downloadPreviewFile } from './download-preview-file'
 import type { AttachmentPreviewTarget } from './types'
 import { useTextAttachment } from './use-text-attachment'
 
@@ -14,6 +16,8 @@ interface TextAttachmentPreviewContentProps {
   onClose: () => void
   onFallback: () => void
 }
+
+type PreviewMode = 'reading' | 'raw'
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
@@ -62,12 +66,30 @@ function HighlightedCode({ code, lang }: { code: string; lang: string }) {
   )
 }
 
+function MenuButton({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+  return (
+    <PopoverPrimitive.Close asChild>
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98]"
+      >
+        {children}
+      </button>
+    </PopoverPrimitive.Close>
+  )
+}
+
 function PreviewActions({
   target,
   onClose,
+  mode,
+  onModeChange,
 }: {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
+  mode: PreviewMode | null
+  onModeChange: (mode: PreviewMode) => void
 }) {
   const { copy: copyLink, copied: copiedLink } = useClipboard()
   const { copy: copyReference, copied: copiedReference } = useClipboard()
@@ -77,7 +99,7 @@ function PreviewActions({
       <PopoverPrimitive.Trigger asChild>
         <button
           type="button"
-          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-100 transition-all hover:bg-slate-200 active:scale-95"
+          className="flex size-9 items-center justify-center rounded-full bg-slate-100 transition-all hover:bg-slate-200 active:scale-95"
           aria-label="更多操作"
         >
           <MoreHorizontal size={18} className="text-slate-700" />
@@ -88,46 +110,44 @@ function PreviewActions({
         sideOffset={8}
         className="z-[60] w-44 rounded-lg bg-white p-1.5 shadow-lg ring-1 ring-black/5"
       >
-        <button
-          type="button"
+        {mode && (
+          <>
+            <MenuButton onClick={() => onModeChange('reading')}>
+              <Check size={16} className={mode === 'reading' ? 'opacity-100' : 'opacity-0'} />
+              <span>阅读模式</span>
+            </MenuButton>
+            <MenuButton onClick={() => onModeChange('raw')}>
+              <Check size={16} className={mode === 'raw' ? 'opacity-100' : 'opacity-0'} />
+              <span>原文模式</span>
+            </MenuButton>
+            <div className="my-1 border-t border-slate-100" />
+          </>
+        )}
+        <MenuButton
           onClick={() => {
             onClose()
             void openLinkInBrowser(target.url)
           }}
-          className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98]"
         >
           <ExternalLink size={16} className="shrink-0 text-slate-400" />
           <span>用浏览器打开</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            const separator = target.url.includes('?') ? '&' : '?'
-            void openLinkInBrowser(`${target.url}${separator}download=1`)
-          }}
-          className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98]"
-        >
+        </MenuButton>
+        <MenuButton onClick={() => void downloadPreviewFile(target.url, target.filename)}>
           <Download size={16} className="shrink-0 text-slate-400" />
           <span>下载文件</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => copyLink(target.url)}
-          className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98]"
-        >
+        </MenuButton>
+        <MenuButton onClick={() => copyLink(target.url)}>
           {copiedLink ? <Check size={16} /> : <Copy size={16} />}
           <span>{copiedLink ? '已复制' : '复制链接'}</span>
-        </button>
-        <button
-          type="button"
+        </MenuButton>
+        <MenuButton
           onClick={() =>
             copyReference(`[${escapeMarkdownLinkText(target.filename)}](${target.attachmentSrc})`)
           }
-          className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98]"
         >
           {copiedReference ? <Check size={16} /> : <Copy size={16} />}
           <span>{copiedReference ? '已复制' : '复制引用'}</span>
-        </button>
+        </MenuButton>
       </PopoverPrimitive.Content>
     </PopoverPrimitive.Root>
   )
@@ -139,8 +159,9 @@ export function TextAttachmentPreviewContent({
   onFallback,
 }: TextAttachmentPreviewContentProps) {
   const { loading, content, fileSize } = useTextAttachment(target.url, onFallback)
-  const [viewRaw, setViewRaw] = useState(false)
+  const [mode, setMode] = useState<PreviewMode>('reading')
   const previewType = getPreviewType(target.typeFilename)
+  const supportsModeSwitch = previewType === 'md' || previewType === 'code'
 
   let body: React.ReactNode = null
   if (loading) {
@@ -150,7 +171,7 @@ export function TextAttachmentPreviewContent({
       </div>
     )
   } else if (content !== null) {
-    if (previewType === 'text' || viewRaw) {
+    if (previewType === 'text' || mode === 'raw') {
       body = (
         <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">
           {content}
@@ -173,54 +194,22 @@ export function TextAttachmentPreviewContent({
     }
   }
 
+  const title = `${target.filename}${fileSize > 0 ? ` ${formatSize(fileSize)}` : ''}`
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div
-        className="flex shrink-0 items-center gap-2 border-b border-border bg-background px-3 pb-2"
-        style={{ paddingTop: 'calc(8px + var(--preview-safe-top, 0px))' }}
-      >
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-100 transition-all hover:bg-slate-200 active:scale-95"
-          aria-label="关闭预览"
-        >
-          <ArrowLeft size={18} className="text-slate-700" />
-        </button>
-        <span className="min-w-0 flex-1 truncate text-center text-sm font-medium">
-          {target.filename}
-          {fileSize > 0 && (
-            <span className="ml-1.5 font-normal text-muted-foreground">{formatSize(fileSize)}</span>
-          )}
-        </span>
-        <PreviewActions target={target} onClose={onClose} />
-      </div>
-      {(previewType === 'md' || previewType === 'code') && !loading && (
-        <div className="flex shrink-0 border-b border-border bg-background">
-          <button
-            type="button"
-            onClick={() => setViewRaw(false)}
-            className={`flex-1 py-2.5 text-sm font-medium transition-all ${
-              !viewRaw
-                ? 'border-b-2 border-amber-500 bg-amber-50 text-slate-900'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            阅读
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewRaw(true)}
-            className={`flex-1 py-2.5 text-sm font-medium transition-all ${
-              viewRaw
-                ? 'border-b-2 border-amber-500 bg-amber-50 text-slate-900'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            原文
-          </button>
-        </div>
-      )}
+      <AttachmentPreviewToolbar
+        title={title}
+        onClose={onClose}
+        actions={
+          <PreviewActions
+            target={target}
+            onClose={onClose}
+            mode={!loading && supportsModeSwitch ? mode : null}
+            onModeChange={setMode}
+          />
+        }
+      />
       {body}
     </div>
   )

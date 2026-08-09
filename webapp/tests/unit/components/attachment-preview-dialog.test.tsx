@@ -59,11 +59,11 @@ describe('AttachmentPreviewDialog history', () => {
     expect(window.history.back).toHaveBeenCalledOnce()
   })
 
-  it('keeps the full-screen image close control inside the right safe area', () => {
+  it('keeps the full-screen image toolbar below the top safe area', () => {
     render(<DialogHarness onClosed={vi.fn()} />)
 
-    expect(screen.getByRole('button', { name: '关闭预览' })).toHaveStyle({
-      right: 'calc(16px + var(--preview-safe-right, 0px))',
+    expect(screen.getByRole('button', { name: '关闭预览' }).parentElement).toHaveStyle({
+      paddingTop: 'calc(8px + var(--preview-safe-top, 0px))',
     })
   })
 

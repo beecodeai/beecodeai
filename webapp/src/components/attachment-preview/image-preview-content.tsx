@@ -1,5 +1,8 @@
-import { X } from 'lucide-react'
+import * as PopoverPrimitive from '@radix-ui/react-popover'
+import { Download, MoreHorizontal } from 'lucide-react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
+import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
+import { canDownloadPreviewUrl, downloadPreviewFile } from './download-preview-file'
 
 interface ImagePreviewContentProps {
   url: string
@@ -7,60 +10,92 @@ interface ImagePreviewContentProps {
   onClose: () => void
 }
 
-export function ImagePreviewContent({ url, alt = '预览', onClose }: ImagePreviewContentProps) {
+function ImagePreviewActions({ url, title }: { url: string; title: string }) {
+  if (!canDownloadPreviewUrl(url)) return null
+
   return (
-    <div className="relative flex h-full min-h-0 w-full items-center justify-center bg-black/95">
-      <button
-        type="button"
-        onClick={onClose}
-        className="absolute z-10 flex size-10 items-center justify-center rounded-full bg-black/70 text-white shadow-lg ring-1 ring-white/10 transition-all hover:bg-black/85 active:scale-95"
-        aria-label="关闭预览"
-        style={{
-          top: 'calc(16px + var(--preview-safe-top, 0px))',
-          right: 'calc(16px + var(--preview-safe-right, 0px))',
-        }}
+    <PopoverPrimitive.Root>
+      <PopoverPrimitive.Trigger asChild>
+        <button
+          type="button"
+          className="flex size-9 items-center justify-center rounded-full bg-white/10 transition-all hover:bg-white/20 active:scale-95"
+          aria-label="更多操作"
+        >
+          <MoreHorizontal size={18} className="text-white" />
+        </button>
+      </PopoverPrimitive.Trigger>
+      <PopoverPrimitive.Content
+        align="end"
+        sideOffset={8}
+        className="z-[60] w-44 rounded-lg bg-white p-1.5 shadow-lg ring-1 ring-black/5"
       >
-        <X size={20} />
-      </button>
-      <TransformWrapper
-        key={url}
-        initialScale={1}
-        minScale={0.5}
-        maxScale={4}
-        doubleClick={{ mode: 'toggle' }}
-        pinch={{ step: 5 }}
-        wheel={{ step: 0.1 }}
-      >
-        {({ resetTransform }) => (
-          <div
-            className="flex h-full w-full items-center justify-center"
-            onClick={(event) => {
-              if (event.target === event.currentTarget) {
-                resetTransform()
-                onClose()
-              }
-            }}
+        <PopoverPrimitive.Close asChild>
+          <button
+            type="button"
+            onClick={() => void downloadPreviewFile(url, title)}
+            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98]"
           >
-            <TransformComponent
-              wrapperStyle={{ width: '100%', height: '100%' }}
-              contentStyle={{
-                width: '100%',
-                height: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
+            <Download size={16} className="shrink-0 text-slate-400" />
+            <span>下载图片</span>
+          </button>
+        </PopoverPrimitive.Close>
+      </PopoverPrimitive.Content>
+    </PopoverPrimitive.Root>
+  )
+}
+
+export function ImagePreviewContent({ url, alt, onClose }: ImagePreviewContentProps) {
+  const title = alt?.trim() || '图片预览'
+
+  return (
+    <div className="flex h-full min-h-0 w-full flex-col bg-black/95">
+      <AttachmentPreviewToolbar
+        title={title}
+        onClose={onClose}
+        tone="dark"
+        actions={<ImagePreviewActions url={url} title={title} />}
+      />
+      <div className="relative flex min-h-0 flex-1 items-center justify-center">
+        <TransformWrapper
+          key={url}
+          initialScale={1}
+          minScale={0.5}
+          maxScale={4}
+          doubleClick={{ mode: 'toggle' }}
+          pinch={{ step: 5 }}
+          wheel={{ step: 0.1 }}
+        >
+          {({ resetTransform }) => (
+            <div
+              className="flex h-full w-full items-center justify-center"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) {
+                  resetTransform()
+                  onClose()
+                }
               }}
             >
-              <img
-                src={url}
-                alt={alt}
-                className="max-h-full max-w-full select-none object-contain"
-                draggable={false}
-              />
-            </TransformComponent>
-          </div>
-        )}
-      </TransformWrapper>
+              <TransformComponent
+                wrapperStyle={{ width: '100%', height: '100%' }}
+                contentStyle={{
+                  width: '100%',
+                  height: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <img
+                  src={url}
+                  alt={alt ?? '预览'}
+                  className="max-h-full max-w-full select-none object-contain"
+                  draggable={false}
+                />
+              </TransformComponent>
+            </div>
+          )}
+        </TransformWrapper>
+      </div>
     </div>
   )
 }

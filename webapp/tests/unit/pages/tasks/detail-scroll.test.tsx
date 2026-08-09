@@ -226,7 +226,7 @@ describe('TaskDetail initial scroll', () => {
     await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
   })
 
-  it('shows an inline preview over agents and comments while keeping header and input mounted', async () => {
+  it('shows a preview over the task header, agents, and comments while keeping the input mounted', async () => {
     taskStore.tasks = { a: createTask('a', '![预览图](http://example.com/preview.png)') }
     taskStore.eventLogs = { a: [] }
 
@@ -243,7 +243,10 @@ describe('TaskDetail initial scroll', () => {
       'src',
       'http://example.com/preview.png',
     )
-    expect(screen.getByTestId('agent-row').closest('[aria-hidden="true"]')).not.toBeNull()
+    const hiddenTaskRegion = screen.getByTestId('task-header').closest('[aria-hidden="true"]')
+    expect(hiddenTaskRegion).not.toBeNull()
+    expect(hiddenTaskRegion).toContainElement(screen.getByTestId('agent-row'))
+    expect(hiddenTaskRegion).not.toContainElement(input)
   })
 
   it('discards a preview when navigating to another task and does not restore it on return', async () => {

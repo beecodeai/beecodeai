@@ -1,24 +1,28 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
-import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
+import { enqueueDownload } from '@/plugins/file-download'
+import { openAttachment } from '@/utils/open-link'
 
 vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
 }))
+vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
 vi.mock('@/utils/open-link', () => ({
   openAttachment: vi.fn(),
   openLinkInBrowser: vi.fn(),
 }))
+const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenAttachment = vi.mocked(openAttachment)
-const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => ({ copy: vi.fn(), copied: false }),
 }))
 
 describe('TaskAttachmentPreview', () => {
   beforeEach(() => {
+    mockEnqueueDownload.mockReset()
+    mockEnqueueDownload.mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -72,9 +76,14 @@ describe('TaskAttachmentPreview', () => {
     )
 
     expect(await screen.findByRole('heading', { name: 'Preview title' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '原文' }))
+    expect(screen.queryByRole('button', { name: '原文' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByRole('button', { name: '原文模式' }))
     expect(screen.getByText('# Preview title')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '阅读' }))
+
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByRole('button', { name: '阅读模式' }))
     expect(screen.getByRole('heading', { name: 'Preview title' })).toBeInTheDocument()
   })
 
@@ -96,9 +105,46 @@ describe('TaskAttachmentPreview', () => {
     fireEvent.click(screen.getByLabelText('更多操作'))
     fireEvent.click(await screen.findByText('下载文件'))
 
-    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
-      'http://localhost/uploads/note.txt?name=note.txt&download=1',
+    expect(mockEnqueueDownload).toHaveBeenCalledWith({
+      url: 'http://localhost/uploads/note.txt?name=note.txt&download=1',
+      filename: 'note.txt',
+    })
+  })
+
+  it('uses the shared X toolbar and downloads HTTP images from the actions menu', async () => {
+    const onClose = vi.fn()
+    render(
+      <TaskAttachmentPreview
+        target={{
+          kind: 'image',
+          url: 'http://localhost/uploads/photo.png',
+          alt: 'photo.png',
+        }}
+        onClose={onClose}
+      />,
     )
+
+    expect(screen.getByText('photo.png')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '关闭预览' }))
+    expect(onClose).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByRole('button', { name: '下载图片' }))
+    expect(mockEnqueueDownload).toHaveBeenCalledWith({
+      url: 'http://localhost/uploads/photo.png?download=1',
+      filename: 'photo.png',
+    })
+  })
+
+  it('does not offer a native download action for data URL images', () => {
+    render(
+      <TaskAttachmentPreview
+        target={{ kind: 'image', url: 'data:image/png;base64,AAAA', alt: 'preview.png' }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(screen.queryByLabelText('更多操作')).not.toBeInTheDocument()
   })
 
   it('closes the inline preview and preserves the existing WebView fallback for oversized files', async () => {

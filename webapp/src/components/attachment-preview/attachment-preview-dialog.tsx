@@ -24,7 +24,6 @@ export function AttachmentPreviewDialog({ target, onClose }: AttachmentPreviewDi
           style={
             {
               '--preview-safe-top': 'var(--safe-area-top)',
-              '--preview-safe-right': 'var(--safe-area-right)',
             } as React.CSSProperties
           }
         >

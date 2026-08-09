@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
+import { enqueueDownload } from '@/plugins/file-download'
 import { openAttachment, openLinkInBrowser } from '@/utils/open-link'
 
 // Mock getDaemonUrl
@@ -15,6 +16,8 @@ vi.mock('@/services/agent-client', () => ({
 }))
 
 // Mock open-link
+vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
+
 vi.mock('@/utils/open-link', () => ({
   openAttachment: vi.fn(),
   openLinkInBrowser: vi.fn(),
@@ -27,6 +30,7 @@ vi.mock('@/lib/shiki', () => ({
   resolveLang: (lang: string) => lang,
 }))
 
+const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenAttachment = openAttachment as unknown as ReturnType<typeof vi.fn>
 const mockOpenLinkInBrowser = openLinkInBrowser as unknown as ReturnType<typeof vi.fn>
 const { mockCopy, mockRenderMermaid } = vi.hoisted(() => ({
@@ -118,6 +122,8 @@ describe('TextAttachmentPreviewContent menu buttons', () => {
   const testAttachmentSrc = 'attachment://20260715/uuid.txt'
 
   beforeEach(() => {
+    mockEnqueueDownload.mockReset()
+    mockEnqueueDownload.mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockOpenAttachment.mockClear()
     mockOpenLinkInBrowser.mockClear()
     mockCopy.mockClear()
@@ -165,10 +171,13 @@ describe('TextAttachmentPreviewContent menu buttons', () => {
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(testUrl)
   })
 
-  it('下载文件 → openLinkInBrowser(url + &download=1)', async () => {
+  it('下载文件 → enqueueDownload(url + download=1, filename)', async () => {
     await renderAndLoad()
     fireEvent.click(screen.getByText('下载文件'))
-    expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(`${testUrl}&download=1`)
+    expect(mockEnqueueDownload).toHaveBeenCalledWith({
+      url: `${testUrl}&download=1`,
+      filename: 'test.txt',
+    })
   })
 
   it('复制链接 → 剪贴板写入完整 HTTP URL', async () => {
