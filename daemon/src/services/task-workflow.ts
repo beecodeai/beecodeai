@@ -74,7 +74,7 @@ const WORKFLOW_RULES: Record<
   'request-review': { from: ['developing'], to: 'reviewing', actors: ['executor'] },
   'request-changes': { from: ['reviewing'], to: 'developing', actors: ['reviewer'] },
   'approve-for-acceptance': {
-    from: ['reviewing'],
+    from: ['reviewing', 'acceptance'],
     to: 'acceptance',
     actors: ['reviewer'],
   },

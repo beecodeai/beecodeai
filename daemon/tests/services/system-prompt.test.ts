@@ -117,6 +117,16 @@ describe('buildSystemPrompt', () => {
     })
   })
 
+  describe('验收阶段', () => {
+    it('要求处理 Boss 普通评论后重新提交验收材料', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('验收阶段收到 Boss 的普通评论后')
+      expect(result).toContain('必须再次执行 `approve-for-acceptance`')
+      expect(result).toContain('本轮结论和验证')
+      expect(result).toContain('再次附当前 PR/MR 链接')
+    })
+  })
+
   describe('任务隔离与 Agent 分身', () => {
     it('明确当前目录是此任务 Agent 的独立工作区，而非 Git worktree', () => {
       const result = buildSystemPrompt(baseContext)
