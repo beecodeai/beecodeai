@@ -13,6 +13,7 @@
  */
 
 import { existsSync } from 'node:fs'
+import { isAbsolute, relative, sep } from 'node:path'
 import { parseInbound } from '../api-helpers'
 import { getDatabase } from '../db/database'
 import { getSession, listSessions } from '../db/sessions'
@@ -34,6 +35,7 @@ import {
   SessionMessagesEnvelopeSchema,
 } from '../schemas/wire-outbound/sessions'
 import { deriveSessionStatus, toSessionRowOut } from '../services/session-status'
+import { taskWorkdir } from '../services/task-paths'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import { getGitStatus } from './git-status'
 
@@ -258,6 +260,16 @@ export const handleSessionGitStatus: RpcHandler = async (_ctx, rawParams) => {
   if (!session) {
     throw new RpcError('SessionNotFound', 'Session 不存在')
   }
-  const result = await getGitStatus(session.workdir)
+  const managedRoot = taskWorkdir(session.task_id, session.agent_id)
+  const markerDir = isSameOrDescendant(session.workdir, managedRoot) ? managedRoot : session.workdir
+  const result = await getGitStatus(session.workdir, markerDir)
   return GitStatusResponseSchema.parse(result)
+}
+
+function isSameOrDescendant(path: string, root: string): boolean {
+  const relativePath = relative(root, path)
+  return (
+    relativePath === '' ||
+    (relativePath !== '..' && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath))
+  )
 }

@@ -98,8 +98,11 @@ function pathAfterFields(record: string, fieldCount: number): string | undefined
   return record.slice(offset + 1)
 }
 
-export async function getGitStatus(workDir: string): Promise<GitStatus> {
-  if (!existsSync(join(workDir, '.git'))) return { status: 'not_git' }
+export async function getGitStatus(
+  workDir: string,
+  markerDir: string = workDir,
+): Promise<GitStatus> {
+  if (!existsSync(join(markerDir, '.git'))) return { status: 'not_git' }
   try {
     const result = await runLoginShellProcess({
       cwd: workDir,
