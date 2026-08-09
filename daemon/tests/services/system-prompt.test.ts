@@ -91,7 +91,9 @@ describe('buildSystemPrompt', () => {
         'Boss：`request-revision`、`approve-proposal`、`reject`、`accept`、`rediscuss`、`end`',
       )
       expect(result).toContain('`end` 将任一未完成阶段直接推进到 `done`')
-      expect(result).toContain('Boss 执行 `end` 时评论可选')
+      expect(result).toContain(
+        'Boss 执行 `approve-proposal`、`accept`、`end`、`enter-privileged`、`exit-privileged` 时评论可选',
+      )
       expect(result).toContain('问题未确认时保持当前阶段；确认后由 reviewer 执行对应回退动作')
     })
   })
