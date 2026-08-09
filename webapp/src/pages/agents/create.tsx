@@ -117,8 +117,7 @@ export function AgentCreate() {
           agentKind === 'local' && modelValue.type === 'provider' ? modelValue.providerId : '',
         builtinModel:
           agentKind === 'local' && modelValue.type === 'builtin' ? modelValue.builtinModel : '',
-        runtimeType: agentKind === 'local' ? runtimeType : undefined,
-        messageDeliveryMode: agentKind === 'external' ? 'external' : null,
+        runtimeType: agentKind === 'external' ? 'external' : runtimeType,
         messageDeliveryScript: agentKind === 'external' ? messageDeliveryScript : null,
       })
       toast.success('Agent 已创建')

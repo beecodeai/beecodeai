@@ -13,7 +13,7 @@ import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { RuntimeListModelsResponse } from '@/lib/schemas/runtime-rest'
 import type { MessageDeliveryTestResult, SelfTestResult } from '@/lib/sdk/index.js'
 import { getClient } from '@/services/agent-client'
-import { useAgentStore } from '@/services/agent-store'
+import { isExternalAgent, useAgentStore } from '@/services/agent-store'
 import { useDaemonStore } from '@/services/daemon-store'
 import { useProviderStore } from '@/services/provider-store'
 
@@ -32,7 +32,7 @@ export function AgentDetail() {
   )
 
   const agent = agents.find((a) => a.id === id)
-  const external = agent?.messageDeliveryMode === 'external'
+  const external = isExternalAgent(agent)
 
   const [description, setDescription] = useState(() => agent?.description ?? '')
   const [providerId, setProviderId] = useState(() => agent?.providerId ?? '')

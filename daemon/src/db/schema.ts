@@ -14,12 +14,10 @@ export const agents = sqliteTable('agents', {
   providerId: text('provider_id').notNull().default(''),
   /** Agent 描述，注入系统提示作为身份信息 */
   description: text('description').notNull().default(''),
-  /** Runtime 类型: 'claude' | 'codex' | 'opencode' | 'codebuddy' | 'acp' */
+  /** Agent Runtime 类型；external 不创建 Session */
   runtimeType: text('runtime_type').notNull().default('claude'),
   /** Runtime 内置模型名称，空字符串表示使用默认模型或不使用内置模型 */
   builtinModel: text('builtin_model').notNull().default(''),
-  /** NULL 表示本地 Runtime 投递；'external' 表示执行外部消息投递脚本 */
-  messageDeliveryMode: text('message_delivery_mode'),
   /** 外部 Agent 的受信任 JavaScript 消息投递脚本 */
   messageDeliveryScript: text('message_delivery_script'),
   /** 排序序号，null 排最后。值越小越靠前 */

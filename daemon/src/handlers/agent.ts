@@ -34,7 +34,12 @@ import {
   AgentUpdateParamsSchema,
 } from '../schemas/wire-inbound/agent'
 import { AckDeletedSchema } from '../schemas/wire-outbound/flags'
-import { runMessageDeliveryScript } from '../services/message-delivery'
+import {
+  EXTERNAL_RUNTIME_TYPE,
+  isExternalAgent,
+  validateExternalAgentUpdate,
+} from '../services/external-agent'
+import { runMessageDeliveryScript } from '../services/external-agent-delivery'
 import { sessionFailedEmitter } from '../services/session-failure'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
 import type { ProjectedSessionLifecycleEvent } from '../session/registry'
@@ -64,7 +69,6 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
     builtin_model,
     description,
     runtime_type,
-    message_delivery_mode,
     message_delivery_script,
     order,
   } = params
@@ -74,7 +78,7 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
     throw new RpcError('InvalidParams', slugErr)
   }
 
-  const isExternal = message_delivery_mode === 'external'
+  const isExternal = isExternalAgent(params)
 
   // provider_id 和 builtin_model 互斥校验
   if (!isExternal && provider_id && builtin_model) {
@@ -91,8 +95,7 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
       provider_id: isExternal ? '' : provider_id,
       builtin_model: isExternal ? '' : builtin_model,
       description,
-      runtime_type: isExternal ? '' : runtime_type,
-      message_delivery_mode: message_delivery_mode ?? null,
+      runtime_type: isExternal ? EXTERNAL_RUNTIME_TYPE : runtime_type,
       message_delivery_script: isExternal ? message_delivery_script?.trim() : null,
       order,
     })
@@ -113,25 +116,24 @@ export const handleAgentCreate: RpcHandler = async (_ctx, rawParams) => {
 export const handleAgentUpdate: RpcHandler = async (_ctx, rawParams) => {
   const params = parseInbound('agent/update', AgentUpdateParamsSchema, rawParams)
 
-  if (params.message_delivery_script !== undefined) {
-    const existing = getAgent(getDatabase(), params.id)
-    if (!existing) throw new RpcError('AgentNotFound', 'Agent 不存在')
-    if (existing.message_delivery_mode !== 'external') {
-      throw new RpcError('InvalidParams', '只有外部 Agent 可以配置消息投递脚本')
-    }
-    if (!params.message_delivery_script.trim()) {
-      throw new RpcError('InvalidParams', '外部 Agent 必须填写消息投递脚本')
-    }
+  const updatesExternalConfig =
+    params.message_delivery_script !== undefined ||
+    params.provider_id !== undefined ||
+    params.builtin_model !== undefined
+  const existing = updatesExternalConfig ? getAgent(getDatabase(), params.id) : undefined
+  if (updatesExternalConfig && !existing) throw new RpcError('AgentNotFound', 'Agent 不存在')
+  if (existing) {
+    const issue = validateExternalAgentUpdate(existing, params)
+    if (issue) throw new RpcError('InvalidParams', issue)
   }
 
   // provider_id 和 builtin_model 互斥校验（合并当前值后检查）
   if (params.provider_id !== undefined || params.builtin_model !== undefined) {
-    const existing = getAgent(getDatabase(), params.id)
-    if (!existing) throw new RpcError('AgentNotFound', 'Agent 不存在')
+    const current = existing!
     const finalProviderId =
-      params.provider_id !== undefined ? params.provider_id : existing.provider_id
+      params.provider_id !== undefined ? params.provider_id : current.provider_id
     const finalBuiltinModel =
-      params.builtin_model !== undefined ? params.builtin_model : existing.builtin_model
+      params.builtin_model !== undefined ? params.builtin_model : current.builtin_model
     if (finalProviderId && finalBuiltinModel) {
       throw new RpcError('InvalidParams', 'provider_id 和 builtin_model 不能同时设置')
     }

@@ -76,7 +76,7 @@ describe('TaskSessionCoordinator', () => {
     } as any)
     vi.mocked(getAgent).mockReturnValue({
       id: 'external-reviewer',
-      message_delivery_mode: 'external',
+      runtime_type: 'external',
     } as any)
     const coordinator = new TaskSessionCoordinator({} as SessionRegistry)
 

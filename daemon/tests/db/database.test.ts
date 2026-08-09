@@ -46,6 +46,19 @@ function readMigrationSql(tag: string): string {
   return readFileSync(join(MIGRATIONS_DIR, `${tag}.sql`), 'utf-8')
 }
 
+function prepareDatabaseBeforeMigration(path: string, migrationTag: string): Database.Database {
+  const sqlite = new Database(path)
+  const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8')) as {
+    entries: Array<{ tag: string }>
+  }
+  const migrationIndex = journal.entries.findIndex((entry) => entry.tag === migrationTag)
+  expect(migrationIndex).toBeGreaterThan(0)
+  for (const entry of journal.entries.slice(0, migrationIndex)) {
+    sqlite.exec(readMigrationSql(entry.tag))
+  }
+  return sqlite
+}
+
 function readTableNames(sqlite: Database.Database): string[] {
   return sqlite
     .prepare(
@@ -394,5 +407,54 @@ describe('database initialization', () => {
     expect(oldRow.c).toBe(1)
 
     // agents 表的旧数据保留（baseline 没重建）
+  })
+
+  it('迁移 external Agent 到 runtime_type 并原样保留脚本，不创建 Session', () => {
+    const sqlite = prepareDatabaseBeforeMigration(tmpDbPath, '0043_rare_jetstream')
+    const script = 'await fetch("https://example.com/路径", { body: "\u0000" })'
+    sqlite
+      .prepare(
+        `INSERT INTO agents (id, display_name, provider_id, builtin_model, description, runtime_type, message_delivery_mode, message_delivery_script, created_at, updated_at)
+         VALUES (?, '', '', '', '', '', 'external', ?, 1, 1), (?, '', 'provider', '', '', 'claude', NULL, NULL, 1, 1)`,
+      )
+      .run('external', script, 'local')
+    sqlite.exec(readMigrationSql('0043_rare_jetstream'))
+
+    const columns = sqlite.prepare('PRAGMA table_info(agents)').all() as Array<{ name: string }>
+    expect(columns.map((column) => column.name)).not.toContain('message_delivery_mode')
+    expect(
+      sqlite
+        .prepare(
+          'SELECT runtime_type, hex(message_delivery_script) AS script_hex FROM agents WHERE id = ?',
+        )
+        .get('external'),
+    ).toEqual({
+      runtime_type: 'external',
+      script_hex: Buffer.from(script).toString('hex').toUpperCase(),
+    })
+    expect(
+      sqlite.prepare('SELECT runtime_type, provider_id FROM agents WHERE id = ?').get('local'),
+    ).toEqual({ runtime_type: 'claude', provider_id: 'provider' })
+    expect(
+      sqlite.prepare('SELECT COUNT(*) AS count FROM sessions WHERE agent_id = ?').get('external'),
+    ).toEqual({ count: 0 })
+    sqlite.close()
+  })
+
+  it('拒绝迁移未知的历史 message_delivery_mode', () => {
+    const sqlite = prepareDatabaseBeforeMigration(tmpDbPath, '0043_rare_jetstream')
+    sqlite
+      .prepare(
+        `INSERT INTO agents (id, display_name, provider_id, builtin_model, description, runtime_type, message_delivery_mode, created_at, updated_at)
+         VALUES ('mystery', '', '', '', '', '', 'mystery', 1, 1)`,
+      )
+      .run()
+    expect(() => sqlite.exec(readMigrationSql('0043_rare_jetstream'))).toThrow(
+      /known_message_delivery_mode/,
+    )
+    expect(sqlite.prepare('SELECT runtime_type FROM agents WHERE id = ?').get('mystery')).toEqual({
+      runtime_type: '',
+    })
+    sqlite.close()
   })
 })

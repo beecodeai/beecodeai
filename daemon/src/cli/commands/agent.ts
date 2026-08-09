@@ -3,8 +3,8 @@
  *
  * beecodeai agent list
  * beecodeai agent get --id <slug>
- * beecodeai agent create --id <slug> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--runtime-type <type>] [--order <n>]
- * beecodeai agent update --id <slug> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--order <n>]
+ * beecodeai agent create --id <slug> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--runtime-type <type>] [--message-delivery-script <script>] [--order <n>]
+ * beecodeai agent update --id <slug> [--display-name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--message-delivery-script <script>] [--order <n>]
  * beecodeai agent self-test --agent-id <slug>
  *
  * Agent 真实返回字段（来自 AgentWithPathsSchema + DB description 列）：
@@ -26,6 +26,7 @@ export const AGENT_DETAIL_FIELDS: [string, string][] = [
   ['id', 'ID'],
   ['display_name', '名称'],
   ['provider_id', 'Provider'],
+  ['runtime_type', 'Runtime'],
   ['description', '描述'],
   ['created_at', '创建时间'],
   ['updated_at', '更新时间'],
@@ -70,7 +71,8 @@ export function registerAgentCommands(program: Command): void {
     .option('--provider-id <id>', '模型供应商 ID')
     .option('--builtin-model <model>', 'Runtime 内置模型名称')
     .option('--description <desc>', '描述')
-    .option('--runtime-type <type>', 'Runtime 类型（claude | codebuddy | kimicode | opencode）')
+    .option('--runtime-type <type>', 'Runtime 类型（含 external）')
+    .option('--message-delivery-script <script>', 'External Agent 消息投递脚本')
     .option('--order <n>', '排序序号')
     .action(
       withErrorHandling(
@@ -81,6 +83,7 @@ export function registerAgentCommands(program: Command): void {
           builtinModel?: string
           description?: string
           runtimeType?: string
+          messageDeliveryScript?: string
           order?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
@@ -89,6 +92,9 @@ export function registerAgentCommands(program: Command): void {
           if (opts.builtinModel !== undefined) params.builtin_model = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description
           if (opts.runtimeType !== undefined) params.runtime_type = opts.runtimeType
+          if (opts.messageDeliveryScript !== undefined) {
+            params.message_delivery_script = opts.messageDeliveryScript
+          }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await apiCall('agent/create', params)
           output(result, (data) => {
@@ -107,6 +113,7 @@ export function registerAgentCommands(program: Command): void {
     .option('--provider-id <id>', '模型供应商 ID')
     .option('--builtin-model <model>', 'Runtime 内置模型名称')
     .option('--description <desc>', '描述')
+    .option('--message-delivery-script <script>', 'External Agent 消息投递脚本')
     .option('--order <n>', '排序序号')
     .action(
       withErrorHandling(
@@ -116,6 +123,7 @@ export function registerAgentCommands(program: Command): void {
           providerId?: string
           builtinModel?: string
           description?: string
+          messageDeliveryScript?: string
           order?: string
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
@@ -123,6 +131,9 @@ export function registerAgentCommands(program: Command): void {
           if (opts.providerId !== undefined) params.provider_id = opts.providerId
           if (opts.builtinModel !== undefined) params.builtin_model = opts.builtinModel
           if (opts.description !== undefined) params.description = opts.description
+          if (opts.messageDeliveryScript !== undefined) {
+            params.message_delivery_script = opts.messageDeliveryScript
+          }
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await apiCall('agent/update', params)
           output(result, (data) => {

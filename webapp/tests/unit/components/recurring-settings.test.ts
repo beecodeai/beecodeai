@@ -99,12 +99,11 @@ describe('getExecutableAgents', () => {
       updatedAt: 0,
     }
     const agents: AgentConfig[] = [
-      { ...base, id: 'local', messageDeliveryMode: null },
+      { ...base, id: 'local' },
       {
         ...base,
         id: 'external',
-        runtimeType: '',
-        messageDeliveryMode: 'external',
+        runtimeType: 'external',
         messageDeliveryScript: 'await fetch("https://example.com")',
       },
     ]

@@ -27,7 +27,8 @@ import type { TaskEvent } from '../schemas/task-events'
 import { CommentCreateParamsSchema, CommentListParamsSchema } from '../schemas/wire-inbound/comment'
 import { CommentRowSchema } from '../schemas/wire-outbound/comments'
 import { materializeCredentials } from '../services/credential-materializer'
-import { deliverMessageToExternalAgents } from '../services/message-delivery'
+import { isExternalAgent } from '../services/external-agent'
+import { deliverMessageToExternalAgents } from '../services/external-agent-delivery'
 import { ensureReferencedRepos } from '../services/referenced-repo-cloner'
 import { type PlannedAgentUpdate, planAgentChanges } from '../services/task-agent-changes'
 import { getTaskSessionCoordinator } from '../services/task-session-coordinator'
@@ -141,9 +142,7 @@ export const handleCommentCreate: RpcHandler = async (ctx, rawParams) => {
   const rawMentionedAgentIds = extractMentionedAgentIds(params.content)
   const mentionedAgentIds = filterExistingAgents(db, rawMentionedAgentIds, 'comment')
   const mentionedAgents = listAgentsByIds(db, mentionedAgentIds)
-  const externalMentionedAgents = mentionedAgents.filter(
-    (agent) => agent.message_delivery_mode === 'external',
-  )
+  const externalMentionedAgents = mentionedAgents.filter((agent) => isExternalAgent(agent))
   const externalAgents = externalMentionedAgents.filter((agent) =>
     Boolean(agent.message_delivery_script),
   )

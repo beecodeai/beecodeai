@@ -45,8 +45,9 @@ vi.mock('../../src/services/system-comment.js', () => ({
   writeSystemComment: vi.fn().mockResolvedValue(undefined),
 }))
 
-vi.mock('../../src/services/message-delivery.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/services/message-delivery.js')>()
+vi.mock('../../src/services/external-agent-delivery.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../src/services/external-agent-delivery.js')>()
   return {
     ...actual,
     deliverMessageToExternalAgents: vi.fn(),
@@ -105,7 +106,7 @@ import type { HandlerCtx } from '../../src/rpc'
 import {
   deliverMessageToExternalAgents,
   runMessageDeliveryScript,
-} from '../../src/services/message-delivery'
+} from '../../src/services/external-agent-delivery'
 import { writeSystemComment } from '../../src/services/system-comment'
 import type { SessionRegistry } from '../../src/session/registry'
 
@@ -141,7 +142,6 @@ beforeEach(() => {
     builtin_model: '',
     description: '',
     runtime_type: 'claude',
-    message_delivery_mode: null,
     message_delivery_script: null,
     order: null,
     created_at: 0,
@@ -417,8 +417,7 @@ describe('handleCommentCreate', () => {
       provider_id: '',
       builtin_model: '',
       description: '',
-      runtime_type: '',
-      message_delivery_mode: id === 'external-reviewer' ? 'external' : null,
+      runtime_type: id === 'external-reviewer' ? 'external' : 'claude',
       message_delivery_script:
         id === 'external-reviewer' ? 'await fetch("https://example.com")' : null,
       order: null,
@@ -464,8 +463,7 @@ describe('handleCommentCreate', () => {
       provider_id: '',
       builtin_model: '',
       description: '',
-      runtime_type: '',
-      message_delivery_mode: 'external',
+      runtime_type: 'external',
       message_delivery_script: null,
       order: null,
       created_at: 0,
@@ -497,8 +495,7 @@ describe('handleCommentCreate', () => {
       provider_id: '',
       builtin_model: '',
       description: '',
-      runtime_type: '',
-      message_delivery_mode: 'external',
+      runtime_type: 'external',
       message_delivery_script: `throw new Error('failed')`,
       order: null,
       created_at: 0,

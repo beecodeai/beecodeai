@@ -8,6 +8,7 @@ import { ErrorCode, RpcError } from '../rpc'
 import type { TaskEvent } from '../schemas/task-events'
 import { TaskUpdateAgentsParamsSchema } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
+import { isExternalAgent } from '../services/external-agent'
 import {
   type PlannedAgentUpdate,
   planAgentChanges,
@@ -62,7 +63,7 @@ export const handleTaskUpdateAgents: RpcHandler = async (ctx, rawParams) => {
       change.action === 'assign_agent' ||
       change.action === 'resume_agent' ||
       change.action === 'assign_role'
-    if (makesExecutableMember && agent.message_delivery_mode === 'external') {
+    if (makesExecutableMember && isExternalAgent(agent)) {
       throw new RpcError('InvalidParams', `外部 Agent "${agentId}" 不能成为任务执行成员`)
     }
   }

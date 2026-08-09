@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/handlers/task-event.js', () => ({
@@ -9,7 +10,7 @@ import {
   buildMessageDeliveryInput,
   deliverMessageToExternalAgents,
   runMessageDeliveryScript,
-} from '../../src/services/message-delivery'
+} from '../../src/services/external-agent-delivery'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -69,6 +70,41 @@ describe('runMessageDeliveryScript', () => {
         message,
       ),
     ).resolves.toBeUndefined()
+  })
+
+  it('posts the committed message to a fake webhook exactly once', async () => {
+    const requests: unknown[] = []
+    const server = createServer((request, response) => {
+      let body = ''
+      request.setEncoding('utf8')
+      request.on('data', (chunk) => {
+        body += chunk
+      })
+      request.on('end', () => {
+        requests.push(JSON.parse(body))
+        response.writeHead(204).end()
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('fake webhook did not listen')
+
+    try {
+      await runMessageDeliveryScript(
+        `await fetch('http://127.0.0.1:${address.port}', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(message),
+        })`,
+        message,
+      )
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      )
+    }
+
+    expect(requests).toEqual([message])
   })
 
   it('rejects with the script error', async () => {

@@ -23,7 +23,6 @@ vi.mock('../../src/db/agents.js', async (importOriginal) => {
       builtin_model: '',
       description: '',
       runtime_type: 'claude',
-      message_delivery_mode: null,
       message_delivery_script: null,
       order: null,
       created_at: 0,

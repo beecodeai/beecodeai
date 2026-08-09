@@ -18,6 +18,7 @@ import {
   TaskUpdateParamsSchema,
 } from '../schemas/wire-inbound/task'
 import { TaskRowSchema } from '../schemas/wire-outbound/tasks'
+import { isExternalAgent } from '../services/external-agent'
 import { calculateNextRunAt } from '../services/recurring-rule'
 import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { broadcastTaskCreated, broadcastTaskEvent, broadcastTaskUpdated } from './broadcast'
@@ -27,7 +28,7 @@ import { computeInitialNextRunAt } from './task-recurring'
 function assertRecurringAgentsAreExecutable(db: DrizzleDb, agentIds: string[]): void {
   for (const agentId of agentIds) {
     const agent = getAgent(db, agentId)
-    if (agent?.message_delivery_mode === 'external') {
+    if (isExternalAgent(agent)) {
       throw new RpcError('InvalidParams', `外部 Agent "${agentId}" 不能执行重复任务`)
     }
   }

@@ -125,8 +125,9 @@ vi.mock('../../src/services/recurring-task.js', async (importOriginal) => {
   }
 })
 
-vi.mock('../../src/services/message-delivery.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/services/message-delivery.js')>()
+vi.mock('../../src/services/external-agent-delivery.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../src/services/external-agent-delivery.js')>()
   return {
     ...actual,
     deliverMessageToExternalAgents: vi.fn(),
@@ -165,7 +166,7 @@ import {
 } from '../../src/handlers/task'
 import { handleTaskEvent, handleTaskEventSync, listTaskEvents } from '../../src/handlers/task-event'
 import type { HandlerCtx } from '../../src/rpc'
-import { runMessageDeliveryScript } from '../../src/services/message-delivery'
+import { runMessageDeliveryScript } from '../../src/services/external-agent-delivery'
 import { hasRunningSessionsForTask, triggerRecurringTask } from '../../src/services/recurring-task'
 import type { SessionRegistry } from '../../src/session/registry'
 
@@ -242,7 +243,6 @@ beforeEach(() => {
     builtin_model: '',
     description: '',
     runtime_type: 'claude',
-    message_delivery_mode: null,
     message_delivery_script: null,
     order: null,
     created_at: 0,
@@ -440,8 +440,7 @@ describe('handleTaskCreate', () => {
       provider_id: '',
       builtin_model: '',
       description: '',
-      runtime_type: '',
-      message_delivery_mode: 'external',
+      runtime_type: 'external',
       message_delivery_script: 'await fetch("https://example.com")',
       order: null,
       created_at: 0,
@@ -727,8 +726,7 @@ describe('handleTaskUpdate — recurring 字段', () => {
       provider_id: '',
       builtin_model: '',
       description: '',
-      runtime_type: '',
-      message_delivery_mode: 'external',
+      runtime_type: 'external',
       message_delivery_script: 'await fetch("https://example.com")',
       order: null,
       created_at: 0,
@@ -1239,8 +1237,7 @@ describe('handleTaskUpdateAgents', () => {
       provider_id: '',
       builtin_model: '',
       description: '',
-      runtime_type: '',
-      message_delivery_mode: 'external',
+      runtime_type: 'external',
       message_delivery_script: 'await fetch("https://example.com")',
       order: null,
       created_at: 0,

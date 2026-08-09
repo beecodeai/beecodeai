@@ -18,9 +18,8 @@ export interface AgentRow {
   /** Runtime 内置模型名称，空字符串表示未选择 */
   builtin_model: string
   description: string
-  /** Runtime 类型: 'claude' | 'codex' | 'opencode' | 'codebuddy' | 'acp' */
+  /** Agent Runtime 类型；external 不创建 Session */
   runtime_type: string
-  message_delivery_mode: 'external' | null
   message_delivery_script: string | null
   order: number | null
   created_at: number
@@ -35,7 +34,6 @@ function toAgentRow(row: {
   builtinModel: string
   description: string
   runtimeType: string
-  messageDeliveryMode: string | null
   messageDeliveryScript: string | null
   order: number | null
   createdAt: number
@@ -48,7 +46,6 @@ function toAgentRow(row: {
     builtin_model: row.builtinModel,
     description: row.description,
     runtime_type: row.runtimeType,
-    message_delivery_mode: row.messageDeliveryMode === 'external' ? 'external' : null,
     message_delivery_script: row.messageDeliveryScript,
     order: row.order,
     created_at: row.createdAt,
@@ -114,7 +111,6 @@ interface CreateAgentData {
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtime_type?: string
-  message_delivery_mode?: 'external' | null
   message_delivery_script?: string | null
   order?: number | null
 }
@@ -129,7 +125,6 @@ export function createAgent(db: DrizzleDb, data: CreateAgentData): AgentRow {
       builtinModel: data.builtin_model ?? '',
       description: data.description ?? '',
       runtimeType: data.runtime_type ?? 'claude',
-      messageDeliveryMode: data.message_delivery_mode ?? null,
       messageDeliveryScript: data.message_delivery_script ?? null,
       order: data.order ?? null,
       createdAt: now,
