@@ -8,7 +8,7 @@
  * - deny  → stderr 输出拦截原因，exit 126
  * - guard 自身错误 → stderr 输出诊断，exit 127
  *
- * merge 授权查询走 daemon API（apiCall），task/agent id 用 env→CWD 兜底。
+ * merge 授权查询走 daemon API（apiCall），task/agent id 来自 session context。
  * 当前分支解析用真实 git 绝对路径（resolveRealBin），避免命中 wrapper 递归。
  */
 

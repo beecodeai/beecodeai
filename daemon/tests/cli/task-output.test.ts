@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearTestSessionContext, setTestSessionContext } from '../helpers/session-context'
 
 const { mockApiCall } = vi.hoisted(() => ({
   mockApiCall: vi.fn(),
@@ -37,8 +38,7 @@ describe('task CLI human output', () => {
   })
 
   afterEach(() => {
-    delete process.env.BEECODEAI_AGENT_ID
-    delete process.env.BEECODEAI_TASK_ID
+    clearTestSessionContext()
     vi.restoreAllMocks()
   })
 
@@ -60,8 +60,7 @@ describe('task CLI human output', () => {
   })
 
   it('task update-agents 复用同一份 Agent 列表输出', async () => {
-    process.env.BEECODEAI_AGENT_ID = 'example'
-    process.env.BEECODEAI_TASK_ID = 'repo_current'
+    setTestSessionContext({ agentId: 'example', taskId: 'repo_current' })
     const lines = await runTaskCommand(['update-agents', '--id', task.id, '--pause', 'example'])
 
     expect(lines).toContain('AgentID  状态  角色')

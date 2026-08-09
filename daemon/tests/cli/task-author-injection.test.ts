@@ -1,7 +1,7 @@
 /**
  * CLI task/comment 命令的 author 注入测试
  *
- * 验证所有写命令调用 apiCall 时自动注入 author_id（来自 BEECODEAI_AGENT_ID）
+ * 验证所有写命令调用 apiCall 时自动注入 session context 的 author_id
  * 和 author_type='agent'。
  *
  * 用 vi.mock 替换 apiCall，运行命令后检查 apiCall 收到的参数。
@@ -10,6 +10,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearTestSessionContext, setTestSessionContext } from '../helpers/session-context'
 
 vi.mock('../../src/cli/shared.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/cli/shared.js')>()
@@ -28,13 +29,11 @@ describe('task CLI author 注入', () => {
   beforeEach(() => {
     vi.mocked(apiCall).mockReset()
     vi.mocked(apiCall).mockResolvedValue([])
-    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
-    process.env.BEECODEAI_TASK_ID = 'test-task-ctx'
+    setTestSessionContext({ agentId: 'claude-dev', taskId: 'test-task-ctx' })
   })
 
   afterEach(() => {
-    delete process.env.BEECODEAI_AGENT_ID
-    delete process.env.BEECODEAI_TASK_ID
+    clearTestSessionContext()
   })
 
   async function runTaskCommand(args: string[]): Promise<void> {
@@ -255,8 +254,8 @@ describe('task CLI author 注入', () => {
     expect(apiCall).toHaveBeenCalledWith('task/get', { id: 'i1' })
   })
 
-  it('BEECODEAI_AGENT_ID 改变时 author_id 跟着变', async () => {
-    process.env.BEECODEAI_AGENT_ID = 'another-agent'
+  it('session context agentId 改变时 author_id 跟着变', async () => {
+    setTestSessionContext({ agentId: 'another-agent', taskId: 'test-task-ctx' })
     await runTaskCommand(['reopen', '--id', 'i1'])
     expect(apiCall).toHaveBeenCalledWith('task/reopen', {
       id: 'i1',
@@ -271,13 +270,11 @@ describe('comment CLI author 注入', () => {
   beforeEach(() => {
     vi.mocked(apiCall).mockReset()
     vi.mocked(apiCall).mockResolvedValue([])
-    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
-    process.env.BEECODEAI_TASK_ID = 'test-task-ctx'
+    setTestSessionContext({ agentId: 'claude-dev', taskId: 'test-task-ctx' })
   })
 
   afterEach(() => {
-    delete process.env.BEECODEAI_AGENT_ID
-    delete process.env.BEECODEAI_TASK_ID
+    clearTestSessionContext()
   })
 
   async function runCommentCommand(args: string[]): Promise<void> {

@@ -189,6 +189,14 @@ npx tsx src/cli/index.ts daemon logs -n 50             # 必看：检查启动�
 daemon 启动时检测到旧版数据库（有 `agents` 表）会自动把当前 baseline 标记为已应用，跳过建表，避免冲突。新库则会完整执行 baseline。
 
 
+
+## Worker 登录环境与 Session CLI Context
+
+- daemon 启动 Worker 的 login shell 时只传递登录必需白名单：`HOME`、`USER`、`LOGNAME`、`SHELL`、系统基础 `PATH`、`LANG` / `LANGUAGE` / `LC_*`。daemon 的部署配置和 session 身份不会进入 seed。
+- login profile 加载完成后环境被视为用户可信配置；Worker 只前置 session wrappers 和 daemon `bin` 到 `PATH`，不再清除 `BEECODEAI_*`、`HOST` 或 `PORT`。因此 profile 主动设置 `BEECODEAI_ENV/DIR` 时，Worker 会使用对应数据目录；这是明确接受的信任边界。
+- session 私有 `beecodeai` wrapper 通过隐藏的单个 `--session-context <base64url-json>` 参数传递当前 daemon loopback URL、agent ID 和 task ID。CLI 只在进程内保存 context，不写入环境变量，所以 `beecodeai heavy` 启动的业务进程不会继承 wrapper 控制面 context。
+- 普通终端没有 session context：daemon 路由继续按 `BEECODEAI_PORT` → systemd → dev 默认端口发现；需要 agent/task 身份的写命令直接报错。`session list` 必须显式传 `--task-id`，或在 session wrapper 下使用 context task ID。
+
 ## Task 数据目录与 TTL 清理
 
 每个 task 的运行数据集中在 task 数据根下，`{beecodeaiDir}` 由 `DEPLOY_ENV` 决定（见上表）：
@@ -202,7 +210,7 @@ daemon 启动时检测到旧版数据库（有 `agents` 表）会自动把当前
     {filename}                      # 每个凭证文件（0600，原子写入）
 ```
 
-- 路径由 `src/services/task-paths.ts` 统一构造（正向 `taskWorkdir` 等 + 反向 `parseTaskWorkdirCwd`），CLI 身份解析与写入端共用同一段位顺序。
+- 路径由 `src/services/task-paths.ts` 的 `taskWorkdir` 等函数统一正向构造；CLI 不从目录结构反推 task/agent 身份。
 - `local_path` 类型 repo 的 workdir 是用户目录，不在 `tasks/` 下，daemon 不移动、不删除。
 - **close/reopen 不清理任何数据**；清理只由 TTL 清理器负责（`src/services/task-data-cleaner.ts`）：定期扫描 `closed_at + TTL < now` 的任务，删除整个 `tasks/{taskId}`。
 

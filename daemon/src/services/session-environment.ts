@@ -9,7 +9,9 @@ export function buildSessionEnvironment(
   loginEnv: NodeJS.ProcessEnv,
   context: SessionEnvironmentContext,
 ): Record<string, string> {
-  const env = sanitizeWorkerEnvironment(loginEnv)
+  const env = Object.fromEntries(
+    Object.entries(loginEnv).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  )
 
   const wrappersDir = context.wrappersDir
   const loginPath = [...new Set((loginEnv.PATH ?? '').split(delimiter))].filter(
@@ -25,16 +27,4 @@ export function installSessionEnvironment(
 ): void {
   for (const key of Object.keys(target)) delete target[key]
   Object.assign(target, sessionEnv)
-}
-
-export function isWorkerControlEnvironmentKey(key: string): boolean {
-  return key.startsWith('BEECODEAI_') || key === 'HOST' || key === 'PORT'
-}
-
-export function sanitizeWorkerEnvironment(source: NodeJS.ProcessEnv): Record<string, string> {
-  const env: Record<string, string> = {}
-  for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined && !isWorkerControlEnvironmentKey(key)) env[key] = value
-  }
-  return env
 }

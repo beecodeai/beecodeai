@@ -16,7 +16,7 @@
 
 import type { Command } from 'commander'
 import { formatDetail, formatTable, formatTimestamp } from '../formatter'
-import { apiCall, output, resolveTaskIdFromCwd, withErrorHandling } from '../shared'
+import { apiCall, getAuthorTaskId, output, withErrorHandling } from '../shared'
 
 // ============================================================================
 // 列/字段定义
@@ -61,7 +61,7 @@ export function registerSessionCommands(program: Command): void {
   session
     .command('list')
     .description('列出 Session')
-    .option('--task-id <id>', '按任务 ID 筛选（不传则自动从 CWD 推断当前 task）')
+    .option('--task-id <id>', '按任务 ID 筛选（session 内默认使用当前 task）')
     .option('--agent-id <id>', '按 Agent ID 筛选')
     .option(
       '--status <status>',
@@ -69,9 +69,9 @@ export function registerSessionCommands(program: Command): void {
     )
     .action(
       withErrorHandling(async (opts: { taskId?: string; agentId?: string; status?: string }) => {
-        const params: Record<string, unknown> = {}
-        const taskId = opts.taskId ?? resolveTaskIdFromCwd()
-        if (taskId) params.task_id = taskId
+        const taskId = opts.taskId ?? getAuthorTaskId()
+        if (!taskId) throw new Error('session list 必须提供 --task-id 或 session context')
+        const params: Record<string, unknown> = { task_id: taskId }
         if (opts.agentId) params.agent_id = opts.agentId
         if (opts.status) params.status = opts.status
         const result = await apiCall('session/list', params)

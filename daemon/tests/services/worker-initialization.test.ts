@@ -32,7 +32,7 @@ describe('runWorkerInitialization', () => {
 
     await expect(runWorkerInitialization({ cloneRoot, allowInitScript: true })).resolves.toBeNull()
     expect(readFileSync(join(cloneRoot, 'init-result'), 'utf8')).toBe(
-      `${cloneRoot}|unset|unset|login-value`,
+      `${cloneRoot}|agent-init|task-init|login-value`,
     )
   })
 

@@ -8,12 +8,11 @@
  *     credentials/{credentialId}.env   task 共享凭证 env
  *
  * 设计要点：
- * - 「段位顺序」只活在本文件：正向构造（taskWorkdir 等）与反向解析（parseTaskWorkdirCwd）
- *   共用同一套常量，杜绝写入端 / CLI 读取端漂移。
+ * - 路径段位顺序只活在本文件的正向构造函数中，避免调用方自行拼接。
  * - 安全闸门：所有 id 经 assertSafeId 校验（非空、无路径分隔符、无 . / .. 段），
  *   拒绝任何可能逃逸出 tasks 根的输入。这是 TTL rm -rf 的第一道防线。
  */
-import { join, sep } from 'node:path'
+import { join } from 'node:path'
 import { getBeecodeaiDir } from '../env-config'
 
 /** tasks 根目录名（集合用复数） */
@@ -112,27 +111,4 @@ export function taskReferencedRepoDir(taskId: string, repoId: string): string {
   assertSafeId(taskId, 'taskId')
   assertSafeId(repoId, 'repoId')
   return join(taskReferencedReposDir(taskId), repoId)
-}
-
-/**
- * 从 CWD 反向解析 task/agent 身份。
- *
- * 只认完整的 workdir 形态 `{beecodeaiDir}/tasks/{taskId}/workdirs/{agentId}[/...]`；
- * credentials / sessions 等其他子路径返回 null，不会被误判为 agent workdir。
- *
- * @param cwd 待解析的绝对路径
- * @returns {taskId, agentId}，不匹配时返回 null
- */
-export function parseTaskWorkdirCwd(cwd: string): { taskId: string; agentId: string } | null {
-  const root = tasksRoot()
-  if (!cwd.startsWith(root + sep)) return null
-
-  const parts = cwd.slice(root.length + 1).split(sep)
-  // 期望：[taskId, 'workdirs', agentId, ...]
-  if (parts.length < 3) return null
-  const [taskId, workdirsSeg, agentId] = parts
-  if (workdirsSeg !== WORKDIRS_DIR) return null
-  if (!taskId || !agentId) return null
-
-  return { taskId, agentId }
 }

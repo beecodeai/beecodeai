@@ -3,7 +3,6 @@
  *
  * 覆盖：
  * - 正向路径构造（taskRoot / taskWorkdir / taskSessionsDir / taskCredentialsDir / taskCredentialEnv）
- * - 反向 CWD 解析（parseTaskWorkdirCwd，只认完整 workdir 形态）
  * - 安全闸门（非法 id 拒绝：空、含分隔符、含 . / .. 段）
  *
  * 所有路径基于 getBeecodeaiDir()；测试固定 BEECODEAI_ENV=v5 以获得稳定的 beecodeaiDir。
@@ -122,41 +121,5 @@ describe('task-paths 安全闸门（非法 id 抛错）', () => {
   it('合法 id 不抛错', async () => {
     const { paths } = await load()
     expect(() => paths.taskWorkdir('beecodeai-daemon_206', 'dsv4pro')).not.toThrow()
-  })
-})
-
-describe('parseTaskWorkdirCwd 反向解析（只认完整 workdir 形态）', () => {
-  it('从 tasks/{taskId}/workdirs/{agentId}/... 解出 taskId 与 agentId', async () => {
-    const { paths, dir } = await load()
-    expect(paths.parseTaskWorkdirCwd(`${dir}/tasks/task-123/workdirs/test-agent`)).toEqual({
-      taskId: 'task-123',
-      agentId: 'test-agent',
-    })
-    expect(
-      paths.parseTaskWorkdirCwd(`${dir}/tasks/task-123/workdirs/test-agent/daemon/src`),
-    ).toEqual({ taskId: 'task-123', agentId: 'test-agent' })
-  })
-
-  it('不在 tasks 根下返回 null', async () => {
-    const { paths } = await load()
-    expect(paths.parseTaskWorkdirCwd('/tmp/some-random-path')).toBeNull()
-    expect(paths.parseTaskWorkdirCwd('/')).toBeNull()
-  })
-
-  it('credentials / sessions 子路径不被误判为 agent workdir', async () => {
-    const { paths, dir } = await load()
-    expect(paths.parseTaskWorkdirCwd(`${dir}/tasks/task-123/credentials`)).toBeNull()
-    expect(paths.parseTaskWorkdirCwd(`${dir}/tasks/task-123/sessions`)).toBeNull()
-  })
-
-  it('缺少 agentId 段（停在 workdirs）返回 null', async () => {
-    const { paths, dir } = await load()
-    expect(paths.parseTaskWorkdirCwd(`${dir}/tasks/task-123/workdirs`)).toBeNull()
-  })
-
-  it('taskWorkdir 与 parseTaskWorkdirCwd 互为逆（round-trip）', async () => {
-    const { paths } = await load()
-    const wd = paths.taskWorkdir('t1', 'a1')
-    expect(paths.parseTaskWorkdirCwd(wd)).toEqual({ taskId: 't1', agentId: 'a1' })
   })
 })

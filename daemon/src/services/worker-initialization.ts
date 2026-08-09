@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { sanitizeWorkerEnvironment } from './session-environment'
 
 const execFileAsync = promisify(execFile)
 export const WORKER_INITIALIZATION_TIMEOUT_MS = 120_000
@@ -31,7 +30,7 @@ export async function runWorkerInitialization(
         : ['-euo', 'pipefail', '-c', command, 'beecodeai-repository-init'],
       {
         cwd: initialization.cloneRoot,
-        env: sanitizeWorkerEnvironment(process.env),
+        env: process.env,
         timeout: WORKER_INITIALIZATION_TIMEOUT_MS,
       },
     )

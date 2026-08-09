@@ -7,8 +7,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { mockResolveTaskIdFromCwd } = vi.hoisted(() => ({
-  mockResolveTaskIdFromCwd: vi.fn(() => null),
+const { mockGetAuthorTaskId } = vi.hoisted(() => ({
+  mockGetAuthorTaskId: vi.fn<() => string | null>(() => null),
 }))
 
 vi.mock('../../src/cli/shared.js', async (importOriginal) => {
@@ -16,7 +16,7 @@ vi.mock('../../src/cli/shared.js', async (importOriginal) => {
   return {
     ...actual,
     apiCall: vi.fn().mockResolvedValue({}),
-    resolveTaskIdFromCwd: mockResolveTaskIdFromCwd,
+    getAuthorTaskId: mockGetAuthorTaskId,
   }
 })
 
@@ -59,14 +59,25 @@ describe('session CLI 参数映射', () => {
   beforeEach(() => {
     vi.mocked(apiCall).mockReset()
     vi.mocked(apiCall).mockResolvedValue([])
-    mockResolveTaskIdFromCwd.mockReturnValue('task-ctx')
+    mockGetAuthorTaskId.mockReturnValue('task-ctx')
   })
 
   // ─── list ───────────────────────────────────────────────────────
 
-  it('session list 不传参时从 BEECODEAI_TASK_ID 推断 task_id', async () => {
+  it('session list 不传参时使用 session context task_id', async () => {
     await runSessionCommand(['list'])
     expect(apiCall).toHaveBeenCalledWith('session/list', { task_id: 'task-ctx' })
+  })
+
+  it('session list 缺少显式和 session context task id 时 fail-fast', async () => {
+    mockGetAuthorTaskId.mockReturnValue(null)
+    const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`exit:${code}`)
+    }) as never)
+
+    await expect(runSessionCommand(['list'])).rejects.toThrow('exit:1')
+    expect(exit).toHaveBeenCalledWith(1)
+    expect(apiCall).not.toHaveBeenCalled()
   })
 
   it('session list 传 --task-id 手动指定', async () => {

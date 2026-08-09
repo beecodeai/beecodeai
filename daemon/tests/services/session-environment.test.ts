@@ -8,7 +8,7 @@ import {
 import { taskSessionWrappersDir } from '../../src/services/task-paths'
 
 describe('buildSessionEnvironment', () => {
-  it('preserves login env while scrubbing daemon and session control-plane variables', () => {
+  it('preserves the trusted login environment while only reordering PATH', () => {
     const wrappersDir = taskSessionWrappersDir('task-1', 'session-1')
     const loginEnv = {
       HOME: '/home/user',
@@ -29,9 +29,8 @@ describe('buildSessionEnvironment', () => {
     const result = buildSessionEnvironment(loginEnv, { wrappersDir })
 
     expect(result).toEqual({
-      HOME: '/home/user',
+      ...loginEnv,
       PATH: [wrappersDir, BIN_DIR, '/custom/bin', '/usr/bin'].join(delimiter),
-      CUSTOM_VALUE: 'literal value',
     })
   })
 })
