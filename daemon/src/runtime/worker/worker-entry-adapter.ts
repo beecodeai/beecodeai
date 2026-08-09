@@ -1,9 +1,9 @@
+import { BIN_DIR } from '../../services/exec-utils'
 import { renderGuardWrappers } from '../../services/real-bin'
 import {
   buildSessionEnvironment,
   installSessionEnvironment,
 } from '../../services/session-environment'
-import { taskSessionWrappersDir } from '../../services/task-paths'
 import { runWorkerInitialization } from '../../services/worker-initialization'
 import type { IRuntimeSession } from '../interface'
 import { isManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
@@ -93,7 +93,10 @@ const WORKER_ADAPTER_DEFINITIONS: Record<ManagedRuntimeType, WorkerAdapterDefini
 }
 
 /** Dispatches startup after the Worker has received its bootstrap config. */
-export async function loadWorkerSession(config: WorkerStartConfig): Promise<WorkerLoadResult> {
+export async function loadWorkerSession(
+  config: WorkerStartConfig,
+  context: { daemonBaseUrl: string },
+): Promise<WorkerLoadResult> {
   const runtimeType: string = config.runtimeType
   if (!isManagedRuntimeType(runtimeType)) {
     throw new Error(`Unsupported managed Worker runtime type: "${runtimeType}"`)
@@ -102,16 +105,22 @@ export async function loadWorkerSession(config: WorkerStartConfig): Promise<Work
   if (definition.providerEnvLabel && !config.providerEnv) {
     throw new Error(`${definition.providerEnvLabel} Worker start config is missing providerEnv`)
   }
-  const port = process.env.BEECODEAI_PORT
-  if (!port) throw new Error('Worker login environment is missing BEECODEAI_PORT')
-  const wrappersDir = taskSessionWrappersDir(config.taskId, config.sessionId)
-  renderGuardWrappers({ pathEnv: process.env.PATH, wrappersDir })
-  const runtimeEnv = buildSessionEnvironment(process.env, {
-    agentId: config.agentId,
-    taskId: config.taskId,
-    sessionId: config.sessionId,
-    port,
+  for (const key of Object.keys(config.providerEnv ?? {})) {
+    if (key.startsWith('BEECODEAI_')) {
+      throw new Error(`providerEnv contains reserved Worker environment key: ${key}`)
+    }
+  }
+  renderGuardWrappers({
+    pathEnv: process.env.PATH,
+    wrappersDir: config.wrappersDir,
+    cliContext: {
+      executable: `${BIN_DIR}/beecodeai`,
+      daemonBaseUrl: context.daemonBaseUrl,
+      agentId: config.agentId,
+      taskId: config.taskId,
+    },
   })
+  const runtimeEnv = buildSessionEnvironment(process.env, { wrappersDir: config.wrappersDir })
   installSessionEnvironment(process.env, runtimeEnv)
   const warnings: string[] = []
   if (config.initialization) {

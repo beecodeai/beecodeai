@@ -127,3 +127,96 @@ describe('wrapper 集成', () => {
     }
   })
 })
+
+describe('session beecodeai wrapper', () => {
+  it('injects control context only into the CLI process and preserves argv', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beecodeai-session-wrapper-'))
+    const realCli = join(dir, 'real beecodeai')
+    const renderedDir = join(dir, 'wrappers')
+    writeFileSync(
+      realCli,
+      '#!/bin/bash\nprintf "%s\\n" "$BEECODEAI_DAEMON_URL|$BEECODEAI_AGENT_ID|$BEECODEAI_TASK_ID|$*"\n',
+      { mode: 0o755 },
+    )
+    try {
+      renderGuardWrappers({
+        wrappersDir: renderedDir,
+        pathEnv: process.env.PATH,
+        cliContext: {
+          executable: realCli,
+          daemonBaseUrl: 'http://127.0.0.1:9689',
+          agentId: "agent'quoted",
+          taskId: 'task with spaces',
+        },
+      })
+      const env = { ...process.env }
+      delete env.BEECODEAI_DAEMON_URL
+      delete env.BEECODEAI_AGENT_ID
+      delete env.BEECODEAI_TASK_ID
+      const result = spawnSync(join(renderedDir, 'beecodeai'), ['comment', 'list', '--json'], {
+        encoding: 'utf8',
+        env,
+      })
+
+      expect(result.status).toBe(0)
+      expect(result.stdout.trim()).toBe(
+        "http://127.0.0.1:9689|agent'quoted|task with spaces|comment list --json",
+      )
+      expect(env).not.toHaveProperty('BEECODEAI_DAEMON_URL')
+      expect(env).not.toHaveProperty('BEECODEAI_AGENT_ID')
+      expect(env).not.toHaveProperty('BEECODEAI_TASK_ID')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('lets guard resolve through the session CLI wrapper without leaking identity to the real tool', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beecodeai-guard-wrapper-'))
+    const realCli = join(dir, 'real-beecodeai')
+    const realGit = join(dir, 'git')
+    const renderedDir = join(dir, 'wrappers')
+    const trace = join(dir, 'guard-trace')
+    writeFileSync(
+      realCli,
+      `#!/bin/bash
+printf '%s|%s|%s|%s\n' "$BEECODEAI_DAEMON_URL" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" "$*" > ${JSON.stringify(trace)}
+printf '%s\n' ${JSON.stringify(realGit)}
+`,
+      { mode: 0o755 },
+    )
+    writeFileSync(
+      realGit,
+      '#!/bin/bash\nprintf "%s|%s|%s|%s\n" "$BEECODEAI_DAEMON_URL" "$BEECODEAI_AGENT_ID" "$BEECODEAI_TASK_ID" "$*"\n',
+      { mode: 0o755 },
+    )
+
+    try {
+      renderGuardWrappers({
+        wrappersDir: renderedDir,
+        pathEnv: [dir, process.env.PATH ?? ''].join(delimiter),
+        cliContext: {
+          executable: realCli,
+          daemonBaseUrl: 'http://127.0.0.1:9689',
+          agentId: 'agent-a',
+          taskId: 'task-a',
+        },
+      })
+      const env = { ...process.env, PATH: [renderedDir, process.env.PATH ?? ''].join(delimiter) }
+      delete env.BEECODEAI_DAEMON_URL
+      delete env.BEECODEAI_AGENT_ID
+      delete env.BEECODEAI_TASK_ID
+      const result = spawnSync(join(renderedDir, 'git'), ['push', 'origin', 'main'], {
+        encoding: 'utf8',
+        env,
+      })
+
+      expect(result.status).toBe(0)
+      expect(readFileSync(trace, 'utf8').trim()).toBe(
+        'http://127.0.0.1:9689|agent-a|task-a|internal guard git -- push origin main',
+      )
+      expect(result.stdout.trim()).toBe('|||push origin main')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

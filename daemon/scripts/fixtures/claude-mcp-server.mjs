@@ -58,8 +58,9 @@ async function handleLine(line) {
           {
             type: 'text',
             text: JSON.stringify({
-              agentId: process.env.BEECODEAI_AGENT_ID,
-              taskId: process.env.BEECODEAI_TASK_ID,
+              beecodeaiEnvKeys: Object.keys(process.env)
+                .filter((key) => key.startsWith('BEECODEAI_'))
+                .sort(),
               path: process.env.PATH,
               marker: process.env.CLAUDE_SESSION_MARKER,
               workdir: process.cwd(),

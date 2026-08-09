@@ -20,7 +20,7 @@ const config = {
   agentId: 'agent-a',
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
-  runtimeEnv: { BEECODEAI_AGENT_ID: 'agent-a', BEECODEAI_TASK_ID: 'task-a' },
+  runtimeEnv: { PATH: '/session/bin:/usr/bin' },
   providerEnv: {
     OPENAI_API_KEY: 'key-a',
     OPENAI_BASE_URL: 'https://provider-a.example/v1',
@@ -74,8 +74,6 @@ describe('createGooseWorkerSession', () => {
         env: expect.objectContaining({
           OPENAI_API_KEY: 'key-a',
           OPENAI_HOST: 'https://provider-a.example/v1',
-          BEECODEAI_AGENT_ID: 'agent-a',
-          BEECODEAI_TASK_ID: 'task-a',
         }),
       }),
       '/workspace/a',

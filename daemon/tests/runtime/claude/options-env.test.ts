@@ -12,11 +12,9 @@ describe('buildAgentSdkOptions finalized session environment', () => {
     expect(opts.env!.PATH).toBe(process.env.PATH)
   })
 
-  it('passes the Worker-finalized environment through without rebuilding PATH or identity', async () => {
+  it('passes the Worker-finalized environment through without rebuilding PATH', async () => {
     const baseEnv = {
       PATH: '/session/wrappers:/daemon/bin:/user/bin',
-      BEECODEAI_AGENT_ID: 'agent-final',
-      BEECODEAI_TASK_ID: 'task-final',
       CUSTOM_LOGIN_VALUE: 'preserved',
     }
     const opts = await buildAgentSdkOptions(
@@ -92,6 +90,9 @@ describe('buildAgentSdkOptions provider env routing', () => {
       { env: { ANTHROPIC_MODEL: 'glm-5' } },
       undefined,
       'agent-xyz',
+      undefined,
+      undefined,
+      { PATH: '/user/bin' },
     )
     expect(opts.env!.BEECODEAI_AGENT_ID).toBeUndefined()
   })

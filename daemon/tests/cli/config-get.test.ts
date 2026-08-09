@@ -46,7 +46,7 @@ describe('config get', () => {
     expect(data.agentId).toBe('claude-dev')
   })
 
-  it('未设置 env 时从新结构 CWD 解析 agent id', async () => {
+  it('未设置 env 时不从 CWD 推断 agent id', async () => {
     delete process.env.BEECODEAI_AGENT_ID
     process.env.BEECODEAI_ENV = 'v4'
     const { getConfigData } = await import('../../src/cli/commands/config.js')
@@ -55,7 +55,7 @@ describe('config get', () => {
       `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
     )
     const data = getConfigData()
-    expect(data.agentId).toBe('test-agent')
+    expect(data.agentId).toBe('未设置')
   })
 
   it('包含必要的路径字段', async () => {

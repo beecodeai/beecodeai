@@ -420,7 +420,11 @@ describe('createV2ConfigDir', () => {
       },
     ]
 
-    const configDir = createV2ConfigDir(sessionId, providers, 'test system prompt')
+    const configDir = createV2ConfigDir(
+      join(v2ConfigBeecodeaiDir, 'opencode-v2-configs', sessionId),
+      providers,
+      'test system prompt',
+    )
     const configPath = join(configDir, 'opencode.json')
     const config = JSON.parse(readFileSync(configPath, 'utf-8'))
 
@@ -446,7 +450,11 @@ describe('createV2ConfigDir', () => {
     ]
 
     const prompt = 'test system prompt content'
-    const configDir = createV2ConfigDir(`${sessionId}-2`, providers, prompt)
+    const configDir = createV2ConfigDir(
+      join(v2ConfigBeecodeaiDir, 'opencode-v2-configs', `${sessionId}-2`),
+      providers,
+      prompt,
+    )
     const configPath = join(configDir, 'opencode.json')
     const config = JSON.parse(readFileSync(configPath, 'utf-8'))
 
@@ -467,7 +475,11 @@ describe('createV2ConfigDir', () => {
       },
     ]
 
-    const configDir = createV2ConfigDir(`${sessionId}-3`, providers, undefined)
+    const configDir = createV2ConfigDir(
+      join(v2ConfigBeecodeaiDir, 'opencode-v2-configs', `${sessionId}-3`),
+      providers,
+      undefined,
+    )
     const configPath = join(configDir, 'opencode.json')
     const config = JSON.parse(readFileSync(configPath, 'utf-8'))
 

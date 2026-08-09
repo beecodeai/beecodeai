@@ -15,6 +15,7 @@ import { getDatabase } from '../db/database'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractMentionedCredentialIds } from '../utils/markdown-mentions'
 import { cdata, escapeAttr } from './event-formatter'
+import { taskCredentialEnv, taskCredentialFile } from './task-paths'
 
 export interface CredentialContextInput {
   id: string
@@ -36,7 +37,7 @@ export type CredentialContextMap = Record<string, string>
  * 有文件时明确提示直接读取文件、不要 source。不含任何内容字节。
  */
 export function formatCredentialContext(ds: CredentialContextInput): string {
-  const envFile = `\${BEECODEAI_TASK_DIR}/credentials/${ds.id}.env`
+  const envFile = taskCredentialEnv(ds.taskId, ds.id)
   const envVars = ds.env_text
     .split('\n')
     .map((line) => line.trim())
@@ -49,16 +50,13 @@ export function formatCredentialContext(ds: CredentialContextInput): string {
     .map(
       (f) =>
         `<file name="${escapeAttr(f.name)}" path="${escapeAttr(
-          `\${BEECODEAI_TASK_DIR}/credentials/${ds.id}/${f.name}`,
+          taskCredentialFile(ds.taskId, ds.id, f.name),
         )}"/>`,
     )
     .join('\n')
   const filesBlock = files.length > 0 ? `<files>\n${fileNodes}\n</files>` : ''
 
-  const hints = [
-    'BEECODEAI_TASK_DIR 为 daemon 自动注入的环境变量，指向当前任务数据目录。',
-    '禁止将密钥写入代码、日志，或提交到代码库。',
-  ]
+  const hints = ['禁止将密钥写入代码、日志，或提交到代码库。']
   if (files.length > 0) {
     hints.push('文件类凭证请让消费程序直接读取上述文件路径，不要 source 或注入环境变量。')
   } else {

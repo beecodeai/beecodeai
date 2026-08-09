@@ -30,7 +30,6 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
 vi.mock('../../../src/runtime/pi/hooks', () => ({
   buildImageReadGuardExtension: vi.fn(() => ({
     args: ['--extension', '/tmp/image-guard.ts'],
-    env: { BEECODEAI_PI_NO_VISION: '1' },
   })),
   cleanupImageGuardExtension: vi.fn(),
 }))
@@ -61,8 +60,6 @@ function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerCo
     },
     runtimeEnv: {
       PATH: '/daemon/bin:/usr/bin',
-      BEECODEAI_AGENT_ID: 'a1',
-      BEECODEAI_TASK_ID: 't1',
     },
     ...overrides,
   }
@@ -104,9 +101,6 @@ describe('Pi Worker adapter', () => {
     expect(mocks.rpcOptions?.env).toMatchObject({
       PATH: '/daemon/bin:/usr/bin',
       DEEPSEEK_API_KEY: 'secret',
-      BEECODEAI_AGENT_ID: 'a1',
-      BEECODEAI_TASK_ID: 't1',
-      BEECODEAI_PI_NO_VISION: '1',
     })
     await session.close()
   })
@@ -123,10 +117,8 @@ describe('Pi Worker adapter', () => {
 
     expect(mocks.rpcOptions?.env).toMatchObject({
       PATH: '/daemon/bin:/usr/bin',
-      BEECODEAI_AGENT_ID: 'a1',
       ANTHROPIC_API_KEY: 'provider-secret',
       ANTHROPIC_BASE_URL: 'https://provider.example',
-      BEECODEAI_PI_NO_VISION: '1',
     })
     await session.close()
   })

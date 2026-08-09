@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IRuntimeSession } from '../../../src/runtime/interface'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
@@ -27,12 +29,20 @@ vi.mock('../../../src/runtime/codex/model-catalog.js', () => ({
 
 import { createCodexWorkerSession } from '../../../src/runtime/codex/worker-adapter'
 
+const codexCatalogDir = mkdtempSync(join(tmpdir(), 'codex-worker-catalogs-'))
+
+afterAll(() => {
+  rmSync(codexCatalogDir, { recursive: true, force: true })
+})
+
 function config(overrides: Partial<WorkerStartConfig> = {}): WorkerStartConfig {
   return {
     runtimeType: 'codex',
     sessionId: 'daemon-session',
     taskId: 'task-a',
     agentId: 'agent-a',
+    wrappersDir: '/sessions/task-a/wrappers',
+    codexCatalogDir,
     workdir: '/workspace/a',
     messageStorePath: '/messages.sqlite',
     runtimeEnv: {
@@ -42,8 +52,6 @@ function config(overrides: Partial<WorkerStartConfig> = {}): WorkerStartConfig {
       OPENAI_BASE_URL: 'https://outer-session.test/v1',
       OPENAI_MODEL: 'outer-session-model',
       ANTHROPIC_AUTH_TOKEN: 'outer-anthropic-key',
-      BEECODEAI_AGENT_ID: 'agent-a',
-      BEECODEAI_TASK_ID: 'task-a',
     },
     providerEnv: {
       OPENAI_API_KEY: 'provider-key',
@@ -133,8 +141,6 @@ describe('createCodexWorkerSession', () => {
           HOME: '/home/session-a',
           PATH: '/session/bin:/usr/bin',
           CODEX_API_KEY: 'provider-key',
-          BEECODEAI_AGENT_ID: 'agent-a',
-          BEECODEAI_TASK_ID: 'task-a',
         }),
       }),
     )
@@ -164,6 +170,7 @@ describe('createCodexWorkerSession', () => {
     expect(secondCatalogArg).toContain('provider-cHJvdmlkZXItYg.json')
     expect(firstCatalogArg).not.toBe(secondCatalogArg)
     const catalogPath = JSON.parse(firstCatalogArg!.slice('model_catalog_json='.length))
+    expect(catalogPath).toMatch(new RegExp(`^${codexCatalogDir}/`))
     expect(JSON.parse(readFileSync(catalogPath, 'utf8')).models[0]).toMatchObject({
       slug: 'external-model',
       context_window: 128000,

@@ -11,22 +11,28 @@ describe('runWorkerInitialization', () => {
     cloneRoot = mkdtempSync(join(tmpdir(), 'worker-init-'))
   })
 
-  afterEach(() => rmSync(cloneRoot, { recursive: true, force: true }))
+  afterEach(() => {
+    delete process.env.BEECODEAI_AGENT_ID
+    delete process.env.BEECODEAI_TASK_ID
+    rmSync(cloneRoot, { recursive: true, force: true })
+  })
 
   it('runs a repository init file through absolute bash without requiring executable mode', async () => {
     const initDir = join(cloneRoot, '.beecodeai')
     mkdirSync(initDir)
     writeFileSync(
       join(initDir, 'init.sh'),
-      'printf "%s|%s|%s" "$PWD" "$BEECODEAI_AGENT_ID" "$CUSTOM_LOGIN" > init-result',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion is intentional.
+      'printf "%s|%s|%s|%s" "$PWD" "${BEECODEAI_AGENT_ID-unset}" "${BEECODEAI_TASK_ID-unset}" "$CUSTOM_LOGIN" > init-result',
       { mode: 0o644 },
     )
     process.env.BEECODEAI_AGENT_ID = 'agent-init'
+    process.env.BEECODEAI_TASK_ID = 'task-init'
     process.env.CUSTOM_LOGIN = 'login-value'
 
     await expect(runWorkerInitialization({ cloneRoot, allowInitScript: true })).resolves.toBeNull()
     expect(readFileSync(join(cloneRoot, 'init-result'), 'utf8')).toBe(
-      `${cloneRoot}|agent-init|login-value`,
+      `${cloneRoot}|unset|unset|login-value`,
     )
   })
 

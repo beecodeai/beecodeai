@@ -15,6 +15,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
   taskSessionsDir: () => '/sessions/task-a',
+  taskSessionWrappersDir: () => '/sessions/task-a/wrappers',
 }))
 vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
   runtimeWorkerRegistry: { register: mocks.register, unregister: mocks.unregister },
@@ -158,6 +159,12 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       )
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_AGENT_ID')
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_TASK_ID')
+      expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_ENV')
+      expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_DIR')
+      expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_DB_PATH')
+      expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_PORT')
+      expect(spawnOptions.env).not.toHaveProperty('PORT')
+      expect(spawnOptions.env).not.toHaveProperty('HOST')
       expect(spawnOptions.env).not.toHaveProperty('CODEBUDDY_API_KEY')
       expect(spawnOptions.env).not.toHaveProperty('MCP_SERVER_API_KEY')
     } finally {

@@ -1,7 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
-import { getBeecodeaiDir } from '../../env-config'
 import type { IRuntimeSession } from '../interface'
 import {
   type ResolvedWorkerConfig,
@@ -32,6 +31,8 @@ export async function createCodexWorkerSession(
 ): Promise<IRuntimeSession> {
   const providerEnv = workerConfig.providerEnv
   if (!providerEnv) throw new Error('Codex Worker start config is missing providerEnv')
+  const catalogDir = workerConfig.codexCatalogDir
+  if (!catalogDir) throw new Error('Codex Worker start config is missing codexCatalogDir')
   const config = parseCodexConfig(providerEnv)
   const env = { ...stripCodexProviderEnv(workerConfig.runtimeEnv), CODEX_API_KEY: config.apiKey }
 
@@ -59,6 +60,7 @@ export async function createCodexWorkerSession(
   if (config.model && config.catalogWindow) {
     if (!bundledModel) {
       catalogPath = generateModelCatalog(
+        catalogDir,
         workerConfig.modelProviderId,
         config.model,
         config.catalogWindow,
@@ -74,6 +76,7 @@ export async function createCodexWorkerSession(
         modelContextWindow = config.catalogWindow
       } else {
         catalogPath = generateModelCatalog(
+          catalogDir,
           workerConfig.modelProviderId,
           config.model,
           config.catalogWindow,
@@ -83,6 +86,7 @@ export async function createCodexWorkerSession(
     }
   } else if (config.model && bundledCatalogLoaded && !bundledModel) {
     catalogPath = generateModelCatalog(
+      catalogDir,
       workerConfig.modelProviderId,
       config.model,
       DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW,
@@ -269,6 +273,7 @@ function resolveAutoCompactTokenLimit({
 }
 
 function generateModelCatalog(
+  dir: string,
   modelProviderId: string | undefined,
   model: string,
   contextWindow: number,
@@ -277,7 +282,6 @@ function generateModelCatalog(
   if (!modelProviderId) {
     throw new Error('CodexRuntime: modelProviderId is required when configuring a model catalog')
   }
-  const dir = join(getBeecodeaiDir(), 'codex-catalogs')
   mkdirSync(dir, { recursive: true })
   const catalog = {
     models: bundledModel

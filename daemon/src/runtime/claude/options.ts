@@ -100,7 +100,7 @@ export function resolveStaleEnvOverrides(
  *  - 设置 stderr 回调把 SDK 子进程 stderr 流到 daemon 日志
  *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook（如 image-read-guard）
  *  - isResume（必填）由上层 computeSdkResume() 计算后传入，直接决策 resume/sessionId
- *  - baseEnv（Worker 注入）作为 CLI 环境基底，保证 session 身份/PATH/工具环境隔离
+ *  - baseEnv（Worker 注入）作为 CLI 环境基底，保证 session PATH/工具环境隔离
  */
 export async function buildAgentSdkOptions(
   workdir: string,

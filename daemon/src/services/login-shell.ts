@@ -6,7 +6,6 @@ export const BASH_LOGIN_EXEC_SCRIPT =
 
 interface BuildLoginSeedOptions {
   sourceEnv?: NodeJS.ProcessEnv
-  port?: string
 }
 
 export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<string, string> {
@@ -15,7 +14,7 @@ export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<stri
     HOME: required(source, 'HOME'),
     USER: required(source, 'USER'),
     LOGNAME: required(source, 'LOGNAME'),
-    SHELL: '/bin/bash',
+    SHELL: source.SHELL || '/bin/bash',
     PATH: SYSTEM_LOGIN_PATH,
   }
 
@@ -26,9 +25,6 @@ export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<stri
     .sort()) {
     copyIfPresent(source, seed, key)
   }
-  copyIfPresent(source, seed, 'BEECODEAI_ENV')
-  copyIfPresent(source, seed, 'BEECODEAI_DIR')
-  if (options.port) seed.BEECODEAI_PORT = options.port
   return seed
 }
 

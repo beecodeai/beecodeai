@@ -65,13 +65,13 @@ function InitScriptHelp() {
       <div className="mt-2 space-y-2 leading-relaxed">
         <p>开启「允许执行 Repo setup」后，脚本在仓库 clone 根目录以 Bash 执行，限时 120 秒。</p>
         <p>
-          可使用 <code>BEECODEAI_AGENT_ID</code>、<code>BEECODEAI_TASK_ID</code>；建议以{' '}
+          脚本继承 Worker 的用户登录环境，但不注入 daemon 部署配置或任务身份；建议以{' '}
           <code>set -euo pipefail</code> 开头。
         </p>
         <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px] text-foreground">
           <code>{`#!/usr/bin/env bash
 set -euo pipefail
-echo "prepare $BEECODEAI_TASK_ID"`}</code>
+npm ci`}</code>
         </pre>
         <p>
           Repo 配置保存时只检查非空；Bash 语法和实际命令会在创建新 workdir

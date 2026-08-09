@@ -34,8 +34,6 @@ function config(overrides: Partial<WorkerStartConfig> = {}): WorkerStartConfig {
       MCP_TOOL_SECRET: 'tool-secret-a',
       ANTHROPIC_AUTH_TOKEN: 'ambient-provider-token',
       CLAUDE_CODE_OAUTH_TOKEN: 'ambient-oauth-token',
-      BEECODEAI_AGENT_ID: 'agent-a',
-      BEECODEAI_TASK_ID: 'task-a',
     },
     providerEnv: {
       ANTHROPIC_BASE_URL: 'https://provider-a.test',
@@ -105,8 +103,6 @@ describe('createClaudeWorkerSession', () => {
     expect(mocks.capturedOptions?.env).toMatchObject({
       HOME: '/home/session-a',
       MCP_TOOL_SECRET: 'tool-secret-a',
-      BEECODEAI_AGENT_ID: 'agent-a',
-      BEECODEAI_TASK_ID: 'task-a',
     })
     expect(mocks.capturedOptions?.env?.PATH).toContain('/session/bin:/usr/bin')
     expect(mocks.capturedOptions?.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN')

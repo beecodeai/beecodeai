@@ -152,12 +152,10 @@ export async function createGooseConnection(
 ): Promise<GooseConnection> {
   // 1. spawn goose acp 子进程
   // --with-builtin developer 确保 Goose 有文件读写、shell 执行等基础工具
-  // 排除外层 agent 的身份环境变量，避免身份串扰
-  const { BEECODEAI_AGENT_ID: _, BEECODEAI_TASK_ID: __, ...envWithoutIdentity } = process.env
   const proc = spawn('goose', ['acp', '--with-builtin', 'developer'], {
     stdio: ['pipe', 'pipe', 'inherit'],
     env: {
-      ...envWithoutIdentity,
+      ...process.env,
       GOOSE_PROVIDER: config.provider,
       GOOSE_MODEL: config.model,
       GOOSE_MODE: 'auto',

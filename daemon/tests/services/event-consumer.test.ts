@@ -27,12 +27,12 @@ import { getTask } from '../../src/db/tasks'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { consumeEvents, type EventBatch } from '../../src/services/event-consumer'
 import type { FirstPromptContext } from '../../src/services/event-first-prompt'
+import { taskRoot } from '../../src/services/task-paths'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 
 const SELF = 'self-agent'
 const NOW = 1_700_000_000_000
-// biome-ignore lint/suspicious/noTemplateCurlyInString: 断言 daemon 注入的稳定路径占位符
-const TASK_DIR = '${BEECODEAI_TASK_DIR}'
+const TASK_DIR = taskRoot('repo1_1')
 
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
   return {

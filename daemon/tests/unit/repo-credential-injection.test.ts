@@ -6,7 +6,7 @@
  * - 节点仅含 instructions / env-file 路径 / env-vars 变量名，绝不泄露 env_text 值
  * - 被删凭证（getCredential 返回 undefined）自动跳过
  * - repoCredentialIds 为空时不注入容器
- * - env-file 使用 ${BEECODEAI_TASK_DIR} 稳定路径，不含绝对 task 路径
+ * - env-file 与文件集合使用 daemon 计算的精确绝对路径，不依赖 Worker 环境变量
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { CredentialRow } from '../../src/db/credentials'
@@ -30,6 +30,7 @@ vi.mock('../../src/db/credentials.js', async (importOriginal) => {
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { formatCredentialContext } from '../../src/services/event-credential-context'
 import { buildFirstPrompt } from '../../src/services/event-first-prompt'
+import { taskCredentialEnv, taskCredentialFile } from '../../src/services/task-paths'
 
 describe('buildFirstPrompt repo 关联凭证注入', () => {
   it('注入 <repo-credentials> 容器 + <credential> 节点，且不含 env_text 值', () => {
@@ -102,13 +103,7 @@ describe('buildFirstPrompt repo 关联凭证注入', () => {
 })
 
 describe('formatCredentialContext — env-file 路径契约', () => {
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
-  const expectedEnvFileTag = '<env-file>${BEECODEAI_TASK_DIR}/credentials/my-db.env</env-file>'
-
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
-  const expectedCpLine = 'cp ${BEECODEAI_TASK_DIR}/credentials/my-db.env .env.local'
-
-  it('env-file 和 cp 示例均使用稳定路径，无绝对路径', () => {
+  it('env-file 和 cp 示例均使用 daemon 计算的精确绝对路径', () => {
     const output = formatCredentialContext({
       id: 'my-db',
       name: '测试库',
@@ -116,20 +111,14 @@ describe('formatCredentialContext — env-file 路径契约', () => {
       env_text: 'DB_HOST=localhost\nDB_PASS=secret',
       taskId: 'task-abc',
     })
+    const envFile = taskCredentialEnv('task-abc', 'my-db')
 
-    // <env-file> 标签用 ${BEECODEAI_TASK_DIR} 稳定路径
-    expect(output).toContain(expectedEnvFileTag)
-    // cp 示例也用 ${BEECODEAI_TASK_DIR} 稳定路径
-    expect(output).toContain(expectedCpLine)
-    // 不含绝对 task 路径
-    expect(output).not.toContain('/tasks/task-abc/')
-    // 不含密钥值
+    expect(output).toContain(`<env-file>${envFile}</env-file>`)
+    expect(output).toContain(`cp ${envFile} .env.local`)
+    expect(output).not.toContain('BEECODEAI_TASK_DIR')
     expect(output).not.toContain('secret')
-    // 包含变量名
     expect(output).toContain('DB_HOST')
     expect(output).toContain('DB_PASS')
-    // CDATA 中包含 BEECODEAI_TASK_DIR 说明
-    expect(output).toContain('BEECODEAI_TASK_DIR')
   })
 
   it('使用精简的密钥安全提示，不限制受控文件写入或环境排查', () => {
@@ -150,10 +139,6 @@ describe('formatCredentialContext — env-file 路径契约', () => {
 })
 
 describe('formatCredentialContext — 文件集合路径契约', () => {
-  // 稳定路径占位符：避免在字符串字面量中裸写 ${} 触发 lint，用变量拼接
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
-  const taskDir = '${BEECODEAI_TASK_DIR}'
-
   it('env 与 files 同时列出，files 路径用稳定相对路径且不含内容', () => {
     const output = formatCredentialContext({
       id: 'vertex',
@@ -164,19 +149,20 @@ describe('formatCredentialContext — 文件集合路径契约', () => {
       files: [{ name: 'service-account.json' }, { name: 'ca.pem' }],
     })
 
-    const expectedEnvFile = `<env-file>${taskDir}/credentials/vertex.env</env-file>`
-    const expectedSaFile = `<file name="service-account.json" path="${taskDir}/credentials/vertex/service-account.json"/>`
-    const expectedCaFile = `<file name="ca.pem" path="${taskDir}/credentials/vertex/ca.pem"/>`
+    const envFile = taskCredentialEnv('task-abc', 'vertex')
+    const expectedEnvFile = `<env-file>${envFile}</env-file>`
+    const expectedSaFile = `<file name="service-account.json" path="${taskCredentialFile('task-abc', 'vertex', 'service-account.json')}"/>`
+    const expectedCaFile = `<file name="ca.pem" path="${taskCredentialFile('task-abc', 'vertex', 'ca.pem')}"/>`
     expect(output).toContain(expectedEnvFile)
     expect(output).toContain(expectedSaFile)
     expect(output).toContain(expectedCaFile)
-    // 不含绝对 task 路径、不含文件内容
-    expect(output).not.toContain('/tasks/task-abc/')
+    // 不含已删除的 Worker 环境变量契约，也不含文件内容
+    expect(output).not.toContain('BEECODEAI_TASK_DIR')
     expect(output).not.toContain('service-account内容')
     // 明确提示直接读文件不要 source
     expect(output).toContain('直接读取上述文件路径')
     // 有文件时不再建议 cp .env.local
-    expect(output).not.toContain(`cp ${taskDir}/credentials/vertex.env .env.local`)
+    expect(output).not.toContain(`cp ${envFile} .env.local`)
   })
 
   it('buildFirstPrompt 注入带 files 的 credential 节点', () => {
@@ -212,7 +198,7 @@ describe('formatCredentialContext — 文件集合路径契约', () => {
     })
 
     expect(prompt).toContain('<task-credentials>')
-    const expectedDsFile = `<file name="sa.json" path="${taskDir}/credentials/ds-files/sa.json"/>`
+    const expectedDsFile = `<file name="sa.json" path="${taskCredentialFile('task1', 'ds-files', 'sa.json')}"/>`
     expect(prompt).toContain(expectedDsFile)
     expect(prompt).not.toContain('文件内容泄露')
   })

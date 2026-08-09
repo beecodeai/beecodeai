@@ -104,8 +104,9 @@ export class TerminalManager {
         : DEFAULT_OUTPUT_BYTE_LIMIT
 
     const env = toEnvObject(params.env)
-    // This is an internal test-only gate control. Never inherit it from the Worker or ACP env.
-    const { BEECODEAI_INTERNAL_GATE_ACK_DELAY_MS: _externalGateAckDelay, ...gateEnv } = env
+    const gateEnv = Object.fromEntries(
+      Object.entries(env).filter(([key]) => !key.startsWith('BEECODEAI_')),
+    )
     const cwd = params.cwd ?? process.cwd()
     const terminalId = randomUUID()
 

@@ -12,7 +12,6 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { getBeecodeaiDir } from '../env-config'
 import {
   type ProviderFormat,
   type ResolvedModelInfo,
@@ -133,7 +132,7 @@ export interface CreatePerSessionServerOptions {
   /** V2 config 目录路径（opencode.json 所在目录）。
    *  如果提供，设置 OPENCODE_CONFIG_DIR env，V2 runtime 从此目录读 provider/agent 配置。 */
   v2ConfigDir?: string
-  /** 额外注入到 server 进程的环境变量（如 BEECODEAI_TASK_DIR 等 task context env）。 */
+  /** 额外注入到 server 进程的 Runtime 专用环境变量。 */
   contextEnv?: Record<string, string>
   /** V1 server 的访问根目录；MiMo 会拒绝根目录之外的 session directory。 */
   cwd?: string
@@ -674,11 +673,6 @@ function buildV2Config(
   return config
 }
 
-/** V2 config 目录基础路径 */
-function getV2ConfigDir(sessionId: string): string {
-  return join(getBeecodeaiDir(), 'opencode-v2-configs', sessionId)
-}
-
 /** 返回当前 session 的 V2 agent 名称（供 v2.session.create 使用） */
 export function getV2AgentName(providerId: string): string {
   return `${V2_AGENT_PREFIX}-${providerId}`
@@ -690,18 +684,17 @@ export function getV2AgentName(providerId: string): string {
  * @returns config 目录绝对路径（OPENCODE_CONFIG_DIR 的值）
  */
 export function createV2ConfigDir(
-  sessionId: string,
+  configDir: string,
   providers: OpencodeProviderConfig[],
   systemPrompt?: string,
 ): string {
-  const dir = getV2ConfigDir(sessionId)
-  mkdirSync(dir, { recursive: true })
+  mkdirSync(configDir, { recursive: true })
 
   const config = buildV2Config(providers, systemPrompt)
   const content = JSON.stringify(config, null, 2)
-  writeFileSync(join(dir, 'opencode.json'), content, 'utf-8')
+  writeFileSync(join(configDir, 'opencode.json'), content, 'utf-8')
 
-  return dir
+  return configDir
 }
 
 /**
@@ -709,7 +702,6 @@ export function createV2ConfigDir(
  *
  * session close 时调用，删除 opencode.json + config 子目录。
  */
-export function cleanupV2ConfigDir(sessionId: string): void {
-  const dir = getV2ConfigDir(sessionId)
-  rmSync(dir, { recursive: true, force: true })
+export function cleanupV2ConfigDir(configDir: string): void {
+  rmSync(configDir, { recursive: true, force: true })
 }
