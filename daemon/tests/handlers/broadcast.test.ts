@@ -12,6 +12,8 @@ vi.mock('../../src/handlers/ws-stream.js', () => ({
 
 vi.mock('../../src/services/pull-request-link-enrichment.js', () => ({
   enrichTaskEventForWire: vi.fn(async (event) => ({ ...event, pull_request_links: [] })),
+  hasCommentContent: (event: TaskEvent) =>
+    'content' in event && typeof event.content === 'string' && event.content.trim().length > 0,
 }))
 
 import {
@@ -94,6 +96,31 @@ describe('broadcast — per-task 推送', () => {
     broadcastTaskEvent(event)
     await vi.waitFor(() => expect(broadcastToTaskSubscribers).toHaveBeenCalledTimes(1))
     expect(enrichTaskEventForWire).toHaveBeenCalledWith(event)
+    expect(broadcastToTaskSubscribers).toHaveBeenCalledWith('repo1_1', {
+      ...event,
+      pull_request_links: [],
+    })
+  })
+
+  it('preserves a workflow action comment as an empty PR projection when enrichment fails', async () => {
+    vi.mocked(enrichTaskEventForWire).mockRejectedValueOnce(new Error('enrichment failed'))
+    const event: TaskEvent = {
+      id: 43,
+      task_id: 'repo1_1',
+      type: 'workflow_action',
+      workflow_action: 'request-review',
+      author_id: 'agent',
+      author_type: 'agent',
+      author_task_id: 'repo1_1',
+      created_at: 0,
+      old_stage: 'developing',
+      new_stage: 'reviewing',
+      content: '[PR](https://github.com/acme/app/pull/12)',
+    }
+
+    broadcastTaskEvent(event)
+
+    await vi.waitFor(() => expect(broadcastToTaskSubscribers).toHaveBeenCalledTimes(1))
     expect(broadcastToTaskSubscribers).toHaveBeenCalledWith('repo1_1', {
       ...event,
       pull_request_links: [],

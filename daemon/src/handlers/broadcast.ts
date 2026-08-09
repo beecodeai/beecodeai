@@ -13,7 +13,7 @@
 import type { TaskEvent } from '../schemas/task-events'
 import type { SessionRowOut } from '../schemas/wire-outbound/sessions'
 import type { TaskRowOut } from '../schemas/wire-outbound/tasks'
-import { enrichTaskEventForWire } from '../services/pull-request-link-enrichment'
+import { enrichTaskEventForWire, hasCommentContent } from '../services/pull-request-link-enrichment'
 import { broadcastToAll, broadcastToTaskSubscribers } from './ws-stream'
 
 // ─── 全局通知（无需订阅） ────────────────────────────────────────────
@@ -73,8 +73,5 @@ export function broadcastTaskEvent(event: TaskEvent): void {
 }
 
 function contentEventWithoutLinks(event: TaskEvent): TaskEvent {
-  if (event.type === 'comment' || (event.type === 'stage_changed' && event.content !== undefined)) {
-    return { ...event, pull_request_links: [] }
-  }
-  return event
+  return hasCommentContent(event) ? ({ ...event, pull_request_links: [] } as TaskEvent) : event
 }

@@ -18,11 +18,24 @@ describe('pull request link wire enrichment', () => {
       {
         id: 2,
         task_id: 'repo_1',
+        type: 'workflow_action',
+        workflow_action: 'request-review',
+        author_id: 'agent',
+        author_type: 'agent',
+        author_task_id: 'repo_1',
+        created_at: 2,
+        old_stage: 'developing',
+        new_stage: 'reviewing',
+        content: '[PR](https://github.com/acme/app/pull/12)',
+      },
+      {
+        id: 3,
+        task_id: 'repo_1',
         type: 'task_closed',
         author_id: null,
         author_type: 'human',
         author_task_id: null,
-        created_at: 2,
+        created_at: 3,
       },
     ]
 
@@ -44,7 +57,7 @@ describe('pull request link wire enrichment', () => {
       () => [],
     )
 
-    expect(result.map((event) => event.id)).toEqual([1, 2])
+    expect(result.map((event) => event.id)).toEqual([1, 2, 3])
     expect(result[0]).toMatchObject({
       pull_request_links: [
         {
@@ -57,7 +70,19 @@ describe('pull request link wire enrichment', () => {
         },
       ],
     })
-    expect(result[1]).not.toHaveProperty('pull_request_links')
+    expect(result[1]).toMatchObject({
+      pull_request_links: [
+        {
+          href: 'https://github.com/acme/app/pull/12',
+          canonical_url: 'https://github.com/acme/app/pull/12',
+          platform: 'github',
+          host: 'github.com',
+          repository_path: 'acme/app',
+          number: 12,
+        },
+      ],
+    })
+    expect(result[2]).not.toHaveProperty('pull_request_links')
   })
 
   it('adds an empty link list to content stage events', async () => {
@@ -81,6 +106,25 @@ describe('pull request link wire enrichment', () => {
     )
 
     expect(result).toMatchObject({ pull_request_links: [] })
+  })
+
+  it.each(['', '   \n\t  '])('does not extract from blank comment content %j', async (content) => {
+    const extract = vi.fn(async () => [])
+    const event: TaskEvent = {
+      id: 4,
+      task_id: 'repo_1',
+      type: 'comment',
+      author_id: 'agent',
+      author_type: 'agent',
+      author_task_id: 'repo_1',
+      created_at: 4,
+      content,
+    }
+
+    const [result] = await enrichTaskEventsForWire([event], extract, () => [])
+
+    expect(extract).not.toHaveBeenCalled()
+    expect(result).not.toHaveProperty('pull_request_links')
   })
 
   it('adds stored state and refresh time by canonical URL without contacting a platform', async () => {

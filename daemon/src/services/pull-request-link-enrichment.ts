@@ -43,15 +43,17 @@ export async function enrichTaskEventForWire(
   return result
 }
 
+export function hasCommentContent(
+  event: TaskEvent,
+): event is TaskEvent & { content: string; pull_request_links?: PullRequestLink[] } {
+  return 'content' in event && typeof event.content === 'string' && event.content.trim().length > 0
+}
+
 async function extractContentLinks(
   event: TaskEvent,
   extract: PullRequestLinkExtractor,
 ): Promise<{ event: TaskEvent; links: PullRequestLink[] }> {
-  if (event.type === 'comment') return { event, links: await extract(event.content) }
-  if (event.type === 'stage_changed' && event.content !== undefined) {
-    return { event, links: await extract(event.content) }
-  }
-  return { event, links: [] }
+  return { event, links: hasCommentContent(event) ? await extract(event.content) : [] }
 }
 
 function withContentLinks(
@@ -59,12 +61,7 @@ function withContentLinks(
   links: PullRequestLink[],
   records: Map<string, ReturnType<PullRequestRecordLookup>[number]>,
 ): TaskEvent {
-  if (
-    event.type !== 'comment' &&
-    !(event.type === 'stage_changed' && event.content !== undefined)
-  ) {
-    return event
-  }
+  if (!hasCommentContent(event)) return event
   return {
     ...event,
     pull_request_links: links.map((link) => {
@@ -73,7 +70,7 @@ function withContentLinks(
         ? { ...link, state: record.state, last_refreshed_at: record.last_refreshed_at }
         : link
     }),
-  }
+  } as TaskEvent
 }
 
 function defaultLookup(canonicalUrls: string[]) {
