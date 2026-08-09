@@ -1131,6 +1131,102 @@ describe('handleCommentCreate', () => {
       expect(handleTaskEventSync).not.toHaveBeenCalled()
     })
 
+    it('allows Boss to end without comment content', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        status: 'open',
+        is_recurring: false,
+        workflow_stage: null,
+        privileged_mode: false,
+        agent_ids: ['exec', 'review'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      } as any)
+
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_type: 'human',
+          content: '',
+          workflow_action: 'end',
+        }),
+      ).resolves.toMatchObject({
+        workflow_action: 'end',
+        old_stage: 'discussing',
+        new_stage: 'done',
+      })
+      expect(handleTaskEventSync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'workflow_action',
+          workflow_action: 'end',
+          content: '',
+          old_stage: 'discussing',
+          new_stage: 'done',
+        }),
+        expect.anything(),
+      )
+    })
+
+    it('allows the privileged executor to end with a comment', async () => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        status: 'open',
+        is_recurring: false,
+        workflow_stage: 'reviewing',
+        privileged_mode: true,
+        agent_ids: ['exec', 'review'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      } as any)
+
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_id: 'exec',
+          author_type: 'agent',
+          author_task_id: 'repo1_1',
+          content: '需求已不再需要，结束任务',
+          workflow_action: 'end',
+        }),
+      ).resolves.toMatchObject({ old_stage: 'reviewing', new_stage: 'done' })
+    })
+
+    it.each([
+      ['ordinary executor', false, '需求已不再需要'],
+      ['privileged executor without comment', true, ''],
+    ] as const)('rejects end from %s', async (_name, privilegedMode, content) => {
+      vi.mocked(getTask).mockReturnValue({
+        id: 'repo1_1',
+        repo_id: 'repo1',
+        status: 'open',
+        is_recurring: false,
+        workflow_stage: 'developing',
+        privileged_mode: privilegedMode,
+        agent_ids: ['exec', 'review'],
+        paused_agent_ids: [],
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      } as any)
+
+      await expect(
+        handleCommentCreate(makeCtx(), {
+          task_id: 'repo1_1',
+          author_id: 'exec',
+          author_type: 'agent',
+          author_task_id: 'repo1_1',
+          content,
+          workflow_action: 'end',
+        }),
+      ).rejects.toMatchObject({
+        code: privilegedMode ? 'WorkflowContentRequired' : 'WorkflowPermissionDenied',
+      })
+      expect(handleTaskEventSync).not.toHaveBeenCalled()
+    })
+
     it('revalidates the source stage inside the write transaction', async () => {
       vi.mocked(getTask)
         .mockReturnValueOnce({

@@ -314,20 +314,23 @@ describe('comment CLI author 注入', () => {
     })
   })
 
-  it('comment create 传递 --workflow-action 并保留 Agent 身份', async () => {
+  it.each([
+    'request-review',
+    'end',
+  ])('comment create 传递 --workflow-action %s 并保留 Agent 身份', async (workflowAction) => {
     await runCommentCommand([
       'create',
       '--task-id',
       'i1',
       '--workflow-action',
-      'request-review',
+      workflowAction,
       '--content',
       '成果',
     ])
     expect(apiCall).toHaveBeenCalledWith('comment/create', {
       task_id: 'i1',
       content: '成果',
-      workflow_action: 'request-review',
+      workflow_action: workflowAction,
       author_id: 'claude-dev',
       author_type: 'agent',
       author_task_id: 'test-task-ctx',
