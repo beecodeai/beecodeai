@@ -115,6 +115,7 @@ describe('task workflow', () => {
     ['request-review', 'developing', 'reviewing', 'executor'],
     ['request-changes', 'reviewing', 'developing', 'reviewer'],
     ['approve-for-acceptance', 'reviewing', 'acceptance', 'reviewer'],
+    ['approve-for-acceptance', 'acceptance', 'acceptance', 'reviewer'],
     ['reject', 'acceptance', 'developing', 'human'],
     ['accept', 'acceptance', 'done', 'human'],
   ] as const)('%s moves %s to %s for the required actor', (action, currentStage, expectedStage, actor) => {
@@ -245,6 +246,30 @@ describe('task workflow', () => {
         reviewer_agent_id: 'review',
       }),
     ).toEqual({ old_stage: 'developing', new_stage: 'reviewing' })
+  })
+
+  it('allows one Agent holding both roles to resubmit acceptance', () => {
+    expect(
+      planWorkflowAction({
+        action: 'approve-for-acceptance',
+        current_stage: 'acceptance',
+        author: { author_type: 'agent', author_id: 'solo' },
+        executor_agent_id: 'solo',
+        reviewer_agent_id: 'solo',
+      }),
+    ).toEqual({ old_stage: 'acceptance', new_stage: 'acceptance' })
+  })
+
+  it('rejects acceptance resubmission from an executor who is not the reviewer', () => {
+    expect(() =>
+      planWorkflowAction({
+        action: 'approve-for-acceptance',
+        current_stage: 'acceptance',
+        author: { author_type: 'agent', author_id: 'exec' },
+        executor_agent_id: 'exec',
+        reviewer_agent_id: 'review',
+      }),
+    ).toThrow('无权执行 Workflow 动作')
   })
 
   it('allows one Agent holding both roles to submit the proposal', () => {
