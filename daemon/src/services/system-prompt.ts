@@ -300,7 +300,7 @@ Agent 可执行的动作由当前职责决定：
 - executor：\`request-review\`
 - Boss：\`request-revision\`、\`approve-proposal\`、\`reject\`、\`accept\`、\`rediscuss\`、\`end\`（\`rediscuss\` 可从完成阶段重开；\`end\` 将任一未完成阶段直接推进到 \`done\`）
 
-Agent 执行所有 Workflow 动作都必须填写非空 Markdown 评论。Boss 执行 \`approve-proposal\`、\`accept\`、\`end\`、\`enter-privileged\`、\`exit-privileged\` 时评论可选。示例：
+所有 Workflow 动作都必须填写非空 Markdown 评论。示例：
 
 \`\`\`bash
 beecodeai comment create --task-id <id> --workflow-action request-review --content "$(cat <<'MDEOF'

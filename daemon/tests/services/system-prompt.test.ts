@@ -80,7 +80,7 @@ describe('buildSystemPrompt', () => {
       const result = buildSystemPrompt(baseContext)
       expect(result).toContain('discussing → proposed → developing → reviewing → acceptance → done')
       expect(result).toContain('--workflow-action request-review')
-      expect(result).toContain('Agent 执行所有 Workflow 动作都必须填写非空 Markdown 评论')
+      expect(result).toContain('\n所有 Workflow 动作都必须填写非空 Markdown 评论。示例：')
       expect(result).toContain('Workflow 是唯一业务流程')
       expect(result).toContain('特权由 Boss 在 UI 开关')
       expect(result).toContain('Task 内与 Boss 同等的权限')
@@ -91,9 +91,7 @@ describe('buildSystemPrompt', () => {
         'Boss：`request-revision`、`approve-proposal`、`reject`、`accept`、`rediscuss`、`end`',
       )
       expect(result).toContain('`end` 将任一未完成阶段直接推进到 `done`')
-      expect(result).toContain(
-        'Boss 执行 `approve-proposal`、`accept`、`end`、`enter-privileged`、`exit-privileged` 时评论可选',
-      )
+      expect(result).not.toContain('Boss 执行 `approve-proposal`')
       expect(result).toContain('问题未确认时保持当前阶段；确认后由 reviewer 执行对应回退动作')
     })
   })
