@@ -8,9 +8,10 @@
  */
 import { Loader2 } from 'lucide-react'
 import { useCallback, useState } from 'react'
+import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
+import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { BashToolView } from '@/components/chat/bash-tool-view'
 import { EditToolView, ReadToolView, WriteToolView } from '@/components/chat/file-tool-views'
-import { ImagePreviewModal } from '@/components/chat/image-preview-modal'
 import { cn } from '@/lib/utils'
 import type { ToolUseBlock } from '@/types/chat'
 import { getToolSummary } from '@/utils/tool-summary'
@@ -26,8 +27,8 @@ interface ToolUseBlockViewProps {
 export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockViewProps) {
   const summary = getToolSummary(block.toolName, block.input)
   const isError = block.isError === true
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const handleClosePreview = useCallback(() => setPreviewUrl(null), [])
+  const [preview, setPreview] = useState<AttachmentPreviewTarget | null>(null)
+  const handleClosePreview = useCallback(() => setPreview(null), [])
   const hasImages = block.imageUrls && block.imageUrls.length > 0
 
   const renderExpandedContent = () => {
@@ -57,7 +58,7 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
           type="button"
           onClick={(e) => {
             e.stopPropagation()
-            setPreviewUrl(block.imageUrls![0])
+            setPreview({ kind: 'image', url: block.imageUrls![0], alt: '预览' })
           }}
           className="p-0 border-0 bg-transparent"
         >
@@ -105,7 +106,7 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
       >
         {renderExpandedContent()}
       </CollapsibleCard>
-      <ImagePreviewModal url={previewUrl} onClose={handleClosePreview} />
+      <AttachmentPreviewDialog target={preview} onClose={handleClosePreview} />
     </>
   )
 }

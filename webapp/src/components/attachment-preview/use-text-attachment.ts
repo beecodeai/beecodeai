@@ -1,28 +1,33 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export const MAX_TEXT_PREVIEW_SIZE = 100 * 1024
 const FETCH_TIMEOUT_MS = 5_000
 
 interface TextAttachmentState {
+  url: string
   loading: boolean
   content: string | null
   fileSize: number
 }
 
 export function useTextAttachment(url: string, onFallback: () => void): TextAttachmentState {
+  const fallbackRef = useRef(onFallback)
+  fallbackRef.current = onFallback
   const [state, setState] = useState<TextAttachmentState>({
+    url,
     loading: true,
     content: null,
     fileSize: 0,
   })
 
   useEffect(() => {
+    setState({ url, loading: true, content: null, fileSize: 0 })
     const controller = new AbortController()
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     let cancelled = false
 
     const fallback = () => {
-      if (!cancelled) onFallback()
+      if (!cancelled) fallbackRef.current()
     }
 
     async function load() {
@@ -51,7 +56,7 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
             fallback()
             return
           }
-          setState({ loading: false, content, fileSize })
+          setState({ url, loading: false, content, fileSize })
           return
         }
 
@@ -71,7 +76,7 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
           chunks.push(decoder.decode(value, { stream: true }))
         }
         chunks.push(decoder.decode())
-        setState({ loading: false, content: chunks.join(''), fileSize })
+        setState({ url, loading: false, content: chunks.join(''), fileSize })
       } catch {
         window.clearTimeout(timeoutId)
         fallback()
@@ -84,7 +89,7 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
       window.clearTimeout(timeoutId)
       controller.abort()
     }
-  }, [url, onFallback])
+  }, [url])
 
-  return state
+  return state.url === url ? state : { url, loading: true, content: null, fileSize: 0 }
 }

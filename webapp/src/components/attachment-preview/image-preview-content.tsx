@@ -13,12 +13,17 @@ export function ImagePreviewContent({ url, alt = '预览', onClose }: ImagePrevi
       <button
         type="button"
         onClick={onClose}
-        className="absolute right-4 top-4 z-10 flex size-10 items-center justify-center rounded-full bg-black/70 text-white shadow-lg ring-1 ring-white/10 transition-all hover:bg-black/85 active:scale-95"
+        className="absolute z-10 flex size-10 items-center justify-center rounded-full bg-black/70 text-white shadow-lg ring-1 ring-white/10 transition-all hover:bg-black/85 active:scale-95"
         aria-label="关闭预览"
+        style={{
+          top: 'calc(16px + var(--preview-safe-top, 0px))',
+          right: 'calc(16px + var(--preview-safe-right, 0px))',
+        }}
       >
         <X size={20} />
       </button>
       <TransformWrapper
+        key={url}
         initialScale={1}
         minScale={0.5}
         maxScale={4}

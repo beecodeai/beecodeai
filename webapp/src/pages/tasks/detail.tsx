@@ -12,6 +12,7 @@ import type { VirtuosoHandle } from 'react-virtuoso'
 import { Virtuoso } from 'react-virtuoso'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
+import { usePreviewHistory } from '@/components/attachment-preview/use-preview-history'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
@@ -75,6 +76,16 @@ export function TaskDetail() {
   const currentScrollVisitTaskIdRef = useRef(id)
 
   const task = tasks[id ?? '']
+  const activePreview = preview && preview.taskId === id ? preview.target : null
+  const closePreview = useCallback(() => setPreview(null), [])
+  const handlePreviewRequest = useCallback(
+    (target: AttachmentPreviewTarget) => {
+      if (!id) return
+      setPreview({ taskId: id, target })
+    },
+    [id],
+  )
+  const dismissPreview = usePreviewHistory(activePreview !== null, closePreview)
 
   // 回调 handlers 提取到 hook
   const {
@@ -103,6 +114,10 @@ export function TaskDetail() {
     fetchSessions(id)
     markAsRead(id)
   }, [id, loadTask, fetchAgents, fetchSessions, markAsRead])
+
+  useEffect(() => {
+    setPreview((current) => (current && current.taskId !== id ? null : current))
+  }, [id])
 
   // 用户在详情页期间，新事件到达时自动标记已读
   useEffect(() => {
@@ -220,11 +235,6 @@ export function TaskDetail() {
   }
 
   const isClosed = task?.status === 'closed'
-  const activePreview = preview && preview.taskId === id ? preview.target : null
-  const handlePreviewRequest = (target: AttachmentPreviewTarget) => {
-    if (!id) return
-    setPreview({ taskId: id, target })
-  }
 
   return (
     <PerformanceProfiler id="TaskDetail">
@@ -308,7 +318,7 @@ export function TaskDetail() {
             />
           </div>
           {activePreview && (
-            <TaskAttachmentPreview target={activePreview} onClose={() => setPreview(null)} />
+            <TaskAttachmentPreview target={activePreview} onClose={dismissPreview} />
           )}
         </div>
 

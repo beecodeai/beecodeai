@@ -1,7 +1,7 @@
 /**
  * SvgPreviewModal — SVG 全屏预览
  *
- * 复用 ImagePreviewModal 的模式（Radix Dialog + react-zoom-pan-pinch）
+ * 使用统一的全屏图片预览交互模式（Radix Dialog + react-zoom-pan-pinch）
  * 支持双指缩放、双击切换、拖拽平移
  *
  * Android 返回按钮支持：

@@ -166,6 +166,20 @@ describe('MarkdownRenderer', () => {
     })
   })
 
+  describe('默认全屏预览宿主', () => {
+    it('为图片预览提供可访问的全屏对话框并可关闭', () => {
+      render(
+        <MarkdownRenderer content="![图片](http://example.com/image.png)" enableImagePreview />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: '图片' }))
+      expect(screen.getByRole('dialog', { name: '图片' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: '关闭预览' }))
+      expect(screen.queryByRole('dialog', { name: '图片' })).not.toBeInTheDocument()
+    })
+  })
+
   describe('统一附件预览请求', () => {
     it('将图片点击委托为 image target，而不是在 MarkdownRenderer 内打开弹窗', () => {
       const onPreviewRequest = vi.fn()

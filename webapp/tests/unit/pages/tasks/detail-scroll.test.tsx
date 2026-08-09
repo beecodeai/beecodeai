@@ -56,7 +56,7 @@ vi.mock('@/components/tasks/task-detail-header', () => ({
 }))
 vi.mock('@/components/tasks/task-detail-sheet', () => ({ TaskDetailSheet: () => null }))
 vi.mock('@/components/tasks/task-input-bar', () => ({
-  TaskInputBar: () => <div data-testid="task-input">input</div>,
+  TaskInputBar: () => <input data-testid="task-input" aria-label="评论输入" />,
 }))
 vi.mock('@/lib/performance-profiler', () => ({
   PerformanceProfiler: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -234,12 +234,36 @@ describe('TaskDetail initial scroll', () => {
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
 
     expect(screen.getByTestId('task-header')).toBeInTheDocument()
-    expect(screen.getByTestId('task-input')).toBeInTheDocument()
+    const input = screen.getByRole('textbox', { name: '评论输入' })
+    input.focus()
+    fireEvent.change(input, { target: { value: '边看边回复' } })
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('边看边回复')
     expect(screen.getByRole('img', { name: '预览图' })).toHaveAttribute(
       'src',
       'http://example.com/preview.png',
     )
     expect(screen.getByTestId('agent-row').closest('[aria-hidden="true"]')).not.toBeNull()
+  })
+
+  it('discards a preview when navigating to another task and does not restore it on return', async () => {
+    taskStore.tasks = {
+      a: createTask('a', '![预览图](http://example.com/preview.png)'),
+      b: createTask('b'),
+    }
+    taskStore.eventLogs = { a: [], b: [] }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
+    expect(screen.getByRole('img', { name: '预览图' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'B' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('img', { name: '预览图' })).not.toBeInTheDocument(),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'A' }))
+    expect(screen.queryByRole('img', { name: '预览图' })).not.toBeInTheDocument()
   })
 
   it('does not reposition the reader when a later event arrives in the same task', async () => {

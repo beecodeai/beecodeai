@@ -1,16 +1,18 @@
 /** Stateful Markdown host used by task comments, task descriptions and chat. */
 
 import { memo, useCallback, useMemo, useState } from 'react'
-import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
+import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
+import type {
+  AttachmentPreviewRequestHandler,
+  AttachmentPreviewTarget,
+} from '@/components/attachment-preview/types'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import {
   type PullRequestProjectionState,
   projectPullRequestLinks,
 } from '@/services/pull-request-projection'
 import { openAttachment, openLink } from '@/utils/open-link'
-import { AttachmentViewer } from '../chat/attachment-viewer'
-import { ImagePreviewModal } from '../chat/image-preview-modal'
-import { type MarkdownAttachmentInfo, MarkdownContent, type MentionInfo } from './markdown-content'
+import { MarkdownContent, type MentionInfo } from './markdown-content'
 
 export type { MentionInfo } from './markdown-content'
 
@@ -39,30 +41,18 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   pullRequestStates,
   onPullRequestClick,
 }: MarkdownRendererProps) {
-  const [previewImage, setPreviewImage] = useState<string | null>(null)
-  const [attachmentView, setAttachmentView] = useState<MarkdownAttachmentInfo | null>(null)
-  const handleClosePreview = useCallback(() => setPreviewImage(null), [])
-  const handleImagePreview = useCallback(
-    (url: string, alt?: string) => {
+  const [localPreview, setLocalPreview] = useState<AttachmentPreviewTarget | null>(null)
+  const handleClosePreview = useCallback(() => setLocalPreview(null), [])
+  const handlePreviewRequest = useCallback(
+    (target: AttachmentPreviewTarget) => {
       if (onPreviewRequest) {
-        onPreviewRequest({ kind: 'image', url, alt })
+        onPreviewRequest(target)
         return
       }
-      setPreviewImage(url)
+      setLocalPreview(target)
     },
     [onPreviewRequest],
   )
-  const handleTextAttachmentPreview = useCallback(
-    (attachment: MarkdownAttachmentInfo) => {
-      if (onPreviewRequest) {
-        onPreviewRequest({ kind: 'text', ...attachment })
-        return
-      }
-      setAttachmentView(attachment)
-    },
-    [onPreviewRequest],
-  )
-  const handleCloseAttachmentView = useCallback(() => setAttachmentView(null), [])
   const projectedPullRequestLinks = useMemo(
     () =>
       pullRequestStates
@@ -80,26 +70,15 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         enableMermaid={enableMermaid}
         enableImagePreview={enableImagePreview}
         onMentionClick={onMentionClick}
-        onImagePreview={handleImagePreview}
-        onTextAttachmentClick={handleTextAttachmentPreview}
+        onPreviewRequest={handlePreviewRequest}
         onAttachmentClick={openAttachment}
         onLinkClick={openLink}
         pullRequestLinks={projectedPullRequestLinks}
         onPullRequestClick={onPullRequestClick}
       />
 
-      {enableImagePreview && !onPreviewRequest && (
-        <ImagePreviewModal url={previewImage} onClose={handleClosePreview} />
-      )}
-
-      {!onPreviewRequest && attachmentView && (
-        <AttachmentViewer
-          url={attachmentView.url}
-          filename={attachmentView.filename}
-          typeFilename={attachmentView.typeFilename}
-          attachmentSrc={attachmentView.attachmentSrc}
-          onClose={handleCloseAttachmentView}
-        />
+      {!onPreviewRequest && (
+        <AttachmentPreviewDialog target={localPreview} onClose={handleClosePreview} />
       )}
     </>
   )

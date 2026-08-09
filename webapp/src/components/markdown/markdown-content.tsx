@@ -9,6 +9,10 @@ import { GitPullRequest } from 'lucide-react'
 import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
+import type {
+  AttachmentPreviewRequestHandler,
+  TextAttachmentInfo,
+} from '@/components/attachment-preview/types'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
 import {
@@ -29,12 +33,7 @@ export interface MentionInfo {
   id: string
 }
 
-export interface MarkdownAttachmentInfo {
-  attachmentSrc: string
-  url: string
-  filename: string
-  typeFilename: string
-}
+export type MarkdownAttachmentInfo = TextAttachmentInfo
 
 interface MarkdownContentProps {
   content: string
@@ -44,8 +43,7 @@ interface MarkdownContentProps {
   enableMermaid?: boolean
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
-  onImagePreview?: (url: string, alt?: string) => void
-  onTextAttachmentClick?: (attachment: MarkdownAttachmentInfo) => void
+  onPreviewRequest?: AttachmentPreviewRequestHandler
   onAttachmentClick?: (url: string) => void
   onLinkClick?: (url: string) => void
   pullRequestLinks?: PullRequestLink[]
@@ -73,8 +71,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   enableMermaid = true,
   enableImagePreview = false,
   onMentionClick,
-  onImagePreview,
-  onTextAttachmentClick,
+  onPreviewRequest,
   onAttachmentClick,
   onLinkClick,
   pullRequestLinks = [],
@@ -141,8 +138,14 @@ export const MarkdownContent = memo(function MarkdownContent({
         const url = buildAttachmentUrl(href, filename)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
-          if (isTextPreviewable(typeFilename) && onTextAttachmentClick) {
-            onTextAttachmentClick({ attachmentSrc: href, url, filename, typeFilename })
+          if (isTextPreviewable(typeFilename) && onPreviewRequest) {
+            onPreviewRequest({
+              kind: 'text',
+              attachmentSrc: href,
+              url,
+              filename,
+              typeFilename,
+            })
             return
           }
           onAttachmentClick?.(url)
@@ -246,19 +249,21 @@ export const MarkdownContent = memo(function MarkdownContent({
           className={cn(
             'max-w-full h-auto rounded',
             enableImagePreview &&
-              onImagePreview &&
+              onPreviewRequest &&
               'cursor-pointer hover:opacity-80 transition-opacity',
           )}
           style={{ maxHeight: '200px' }}
         />
       )
 
-      if (!enableImagePreview || !onImagePreview || !previewSrc) return image
+      if (!enableImagePreview || !onPreviewRequest || !previewSrc) return image
       return (
         <button
           type="button"
           className="not-prose p-0 border-0 bg-transparent"
-          onClick={() => onImagePreview(previewSrc, props.alt ?? undefined)}
+          onClick={() =>
+            onPreviewRequest({ kind: 'image', url: previewSrc, alt: props.alt ?? undefined })
+          }
         >
           {image}
         </button>
