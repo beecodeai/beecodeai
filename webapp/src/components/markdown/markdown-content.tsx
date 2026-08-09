@@ -44,7 +44,7 @@ interface MarkdownContentProps {
   enableMermaid?: boolean
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
-  onImagePreview?: (url: string) => void
+  onImagePreview?: (url: string, alt?: string) => void
   onTextAttachmentClick?: (attachment: MarkdownAttachmentInfo) => void
   onAttachmentClick?: (url: string) => void
   onLinkClick?: (url: string) => void
@@ -258,7 +258,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         <button
           type="button"
           className="not-prose p-0 border-0 bg-transparent"
-          onClick={() => onImagePreview(previewSrc)}
+          onClick={() => onImagePreview(previewSrc, props.alt ?? undefined)}
         >
           {image}
         </button>

@@ -17,6 +17,7 @@
 import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, Loader2 } from 'lucide-react'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { CommentEvent, PullRequestLink } from '@/lib/schemas/task-events.js'
@@ -41,6 +42,7 @@ interface CommentCardProps {
   currentTaskId?: string
   onPullRequestClick?: (link: PullRequestLink) => void
   pullRequestStates?: PullRequestProjectionState
+  onPreviewRequest?: AttachmentPreviewRequestHandler
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -53,6 +55,7 @@ export const CommentCard = memo(function CommentCard({
   currentTaskId,
   onPullRequestClick,
   pullRequestStates,
+  onPreviewRequest,
 }: CommentCardProps) {
   const navigate = useNavigate()
   const isHuman = comment.author_type === 'human'
@@ -169,6 +172,7 @@ export const CommentCard = memo(function CommentCard({
                 className="text-[16px] leading-relaxed"
                 enableImagePreview={true}
                 onMentionClick={onMentionClick}
+                onPreviewRequest={onPreviewRequest}
                 pullRequestLinks={comment.pull_request_links}
                 pullRequestStates={pullRequestStates}
                 onPullRequestClick={onPullRequestClick}

@@ -10,6 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import type { VirtuosoHandle } from 'react-virtuoso'
 import { Virtuoso } from 'react-virtuoso'
+import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
+import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
@@ -59,6 +61,10 @@ export function TaskDetail() {
   const [detailSheetOpen, setDetailSheetOpen] = useState(false)
   const [pullRequestLink, setPullRequestLink] = useState<PullRequestLink | null>(null)
   const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
+  const [preview, setPreview] = useState<{
+    taskId: string
+    target: AttachmentPreviewTarget
+  } | null>(null)
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   // 仅当用户自己发送评论时，才在乐观事件插入后滚动到底部一次。
   // 用于替代 followOutput：避免展开最后一条评论 / Agent 回复 / 图片加载触发自动贴底。
@@ -214,79 +220,97 @@ export function TaskDetail() {
   }
 
   const isClosed = task?.status === 'closed'
+  const activePreview = preview && preview.taskId === id ? preview.target : null
+  const handlePreviewRequest = (target: AttachmentPreviewTarget) => {
+    if (!id) return
+    setPreview({ taskId: id, target })
+  }
 
   return (
     <PerformanceProfiler id="TaskDetail">
       <PageLayout className="bg-muted/30">
         <TaskDetailHeader task={task} onClick={() => setDetailSheetOpen(true)} />
-        <AgentButtonRow taskId={id ?? ''} onAgentClick={handleAgentClick} />
+        <div className="relative isolate flex min-h-0 flex-1 flex-col">
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            aria-hidden={activePreview ? true : undefined}
+            inert={activePreview ? true : undefined}
+          >
+            <AgentButtonRow taskId={id ?? ''} onAgentClick={handleAgentClick} />
 
-        <Virtuoso
-          ref={virtuosoRef}
-          className="flex-1 bg-muted/30"
-          data={displayItems}
-          heightEstimates={heightEstimates}
-          defaultItemHeight={120}
-          increaseViewportBy={{ top: 800, bottom: 800 }}
-          minOverscanItemCount={4}
-          skipAnimationFrameInResizeObserver
-          computeItemKey={(_index, item) => {
-            if (item.type === 'task_description') return item.id
-            if (item.type === 'comment') return item.optimisticKey ?? item.id
-            return item.id
-          }}
-          itemContent={(_index, item) => {
-            if (item.type === 'task_description') {
-              return (
-                <div className="px-3 py-2 flex flex-col items-end">
-                  <div className="flex items-center gap-2 mb-1 flex-row-reverse">
-                    <span className="text-[16px] font-medium text-slate-600">Boss</span>
-                    <span className="text-[12px] text-slate-400">
-                      {formatDateTime(item.createdAt)}
-                    </span>
-                  </div>
-                  <div className="w-full rounded-2xl bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5 break-words">
-                    <MarkdownRenderer
-                      content={item.description}
-                      className="text-[16px] leading-relaxed"
-                      enableImagePreview
-                      onMentionClick={handleMentionClick}
+            <Virtuoso
+              ref={virtuosoRef}
+              className="flex-1 bg-muted/30"
+              data={displayItems}
+              heightEstimates={heightEstimates}
+              defaultItemHeight={120}
+              increaseViewportBy={{ top: 800, bottom: 800 }}
+              minOverscanItemCount={4}
+              skipAnimationFrameInResizeObserver
+              computeItemKey={(_index, item) => {
+                if (item.type === 'task_description') return item.id
+                if (item.type === 'comment') return item.optimisticKey ?? item.id
+                return item.id
+              }}
+              itemContent={(_index, item) => {
+                if (item.type === 'task_description') {
+                  return (
+                    <div className="px-3 py-2 flex flex-col items-end">
+                      <div className="flex items-center gap-2 mb-1 flex-row-reverse">
+                        <span className="text-[16px] font-medium text-slate-600">Boss</span>
+                        <span className="text-[12px] text-slate-400">
+                          {formatDateTime(item.createdAt)}
+                        </span>
+                      </div>
+                      <div className="w-full rounded-2xl bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5 break-words">
+                        <MarkdownRenderer
+                          content={item.description}
+                          className="text-[16px] leading-relaxed"
+                          enableImagePreview
+                          onMentionClick={handleMentionClick}
+                          onPreviewRequest={handlePreviewRequest}
+                        />
+                      </div>
+                    </div>
+                  )
+                }
+                if (item.type === 'comment') {
+                  return (
+                    <div className="px-3 py-2 comment-card-container">
+                      <CommentCard
+                        comment={item}
+                        agentDisplayName={item.author_id ?? undefined}
+                        onMentionClick={handleMentionClick}
+                        onRetry={handleRetry}
+                        expanded={expandedComments.has(item.id)}
+                        onToggleExpand={() => handleToggleCommentExpand(item.id)}
+                        currentTaskId={id}
+                        onPullRequestClick={setPullRequestLink}
+                        pullRequestStates={pullRequestStates}
+                        onPreviewRequest={handlePreviewRequest}
+                      />
+                    </div>
+                  )
+                }
+                return (
+                  <div className="px-3 py-2">
+                    <SystemEventCard
+                      event={item}
+                      getAgentName={getAgentName}
+                      currentTaskId={id}
+                      onPullRequestClick={setPullRequestLink}
+                      pullRequestStates={pullRequestStates}
+                      onRetry={handleRetry}
                     />
                   </div>
-                </div>
-              )
-            }
-            if (item.type === 'comment') {
-              return (
-                <div className="px-3 py-2 comment-card-container">
-                  <CommentCard
-                    comment={item}
-                    agentDisplayName={item.author_id ?? undefined}
-                    onMentionClick={handleMentionClick}
-                    onRetry={handleRetry}
-                    expanded={expandedComments.has(item.id)}
-                    onToggleExpand={() => handleToggleCommentExpand(item.id)}
-                    currentTaskId={id}
-                    onPullRequestClick={setPullRequestLink}
-                    pullRequestStates={pullRequestStates}
-                  />
-                </div>
-              )
-            }
-            return (
-              <div className="px-3 py-2">
-                <SystemEventCard
-                  event={item}
-                  getAgentName={getAgentName}
-                  currentTaskId={id}
-                  onPullRequestClick={setPullRequestLink}
-                  pullRequestStates={pullRequestStates}
-                  onRetry={handleRetry}
-                />
-              </div>
-            )
-          }}
-        />
+                )
+              }}
+            />
+          </div>
+          {activePreview && (
+            <TaskAttachmentPreview target={activePreview} onClose={() => setPreview(null)} />
+          )}
+        </div>
 
         <TaskInputBar
           taskId={id!}

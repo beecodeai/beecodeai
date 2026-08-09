@@ -166,12 +166,46 @@ describe('MarkdownRenderer', () => {
     })
   })
 
-  describe('图片预览', () => {
-    it('启用图片预览时点击图片打开模态框', () => {
-      const content = '![图片](http://example.com/image.png)'
-      render(<MarkdownRenderer content={content} enableImagePreview={true} />)
-      const img = screen.getByRole('img', { name: '图片' })
-      expect(img).toHaveClass('cursor-pointer')
+  describe('统一附件预览请求', () => {
+    it('将图片点击委托为 image target，而不是在 MarkdownRenderer 内打开弹窗', () => {
+      const onPreviewRequest = vi.fn()
+      render(
+        <MarkdownRenderer
+          content="![图片](http://example.com/image.png)"
+          enableImagePreview
+          onPreviewRequest={onPreviewRequest}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: '图片' }))
+
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'image',
+        url: 'http://example.com/image.png',
+        alt: '图片',
+      })
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('将可预览文本附件委托为 text target', () => {
+      const onPreviewRequest = vi.fn()
+      render(
+        <MarkdownRenderer
+          content="[笔记](attachment://uploads/note.md)"
+          onPreviewRequest={onPreviewRequest}
+        />,
+      )
+
+      fireEvent.click(screen.getByText('笔记'))
+
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'text',
+        attachmentSrc: 'attachment://uploads/note.md',
+        url: 'http://localhost:9628/uploads/uploads/note.md?name=%E7%AC%94%E8%AE%B0.md',
+        filename: '笔记.md',
+        typeFilename: 'note.md',
+      })
+      expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
   })
 
