@@ -18,7 +18,7 @@ describe('WorkflowSheet', () => {
     for (const label of ['讨论', '提案', '实施', '审查', '验收', '完成']) {
       expect(screen.getByText(label)).toBeInTheDocument()
     }
-    expect(screen.getByRole('button', { name: '退回讨论' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '回到讨论' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '结束任务' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '开启特权' })).toBeInTheDocument()

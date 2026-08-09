@@ -1100,7 +1100,6 @@ describe('handleCommentCreate', () => {
 
     it.each([
       ['agent confirmation', 'agent', 'approve-proposal', '', 'proposed'],
-      ['Boss rollback', 'human', 'request-revision', '', 'proposed'],
       ['Boss whitespace confirmation', 'human', 'approve-proposal', '   ', 'proposed'],
     ] as const)('rejects empty workflow content for %s', async (_name, authorType, action, content, stage) => {
       vi.mocked(getTask).mockReturnValue({

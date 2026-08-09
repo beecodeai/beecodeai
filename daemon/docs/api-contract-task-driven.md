@@ -209,7 +209,6 @@ type WorkflowStage =
 
 type WorkflowAction =
   | 'propose'
-  | 'request-revision'
   | 'approve-proposal'
   | 'request-review'
   | 'request-changes'
@@ -226,8 +225,7 @@ type WorkflowAction =
 
 | 动作 | 转换 | 允许执行者 |
 | --- | --- | --- |
-| `propose` | discussing → proposed | reviewer |
-| `request-revision` | proposed → discussing | Boss、reviewer |
+| `propose` | discussing/proposed → proposed | reviewer |
 | `approve-proposal` | proposed → developing | Boss |
 | `request-review` | developing → reviewing | executor |
 | `request-changes` | reviewing → developing | reviewer |
@@ -235,7 +233,7 @@ type WorkflowAction =
 | `reject` | acceptance → developing | Boss、reviewer |
 | `accept` | acceptance → done | Boss |
 | `end` | discussing/proposed/developing/reviewing/acceptance → done | Boss |
-| `rediscuss` | developing/reviewing/acceptance → discussing | Boss、reviewer |
+| `rediscuss` | proposed/developing/reviewing/acceptance → discussing | Boss、reviewer |
 | `rediscuss` | done → discussing | Boss |
 
 特权模式下，当前 active executor 仍可执行合法来源阶段上的 Boss 动作。

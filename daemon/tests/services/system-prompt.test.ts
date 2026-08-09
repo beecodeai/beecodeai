@@ -85,14 +85,35 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('特权由 Boss 在 UI 开关')
       expect(result).toContain('Task 内与 Boss 同等的权限')
       expect(result).toContain(
-        'reviewer：`propose`、`request-revision`、`request-changes`、`approve-for-acceptance`、`reject`、`rediscuss`（仅未完成阶段）',
+        'reviewer：`propose`、`request-changes`、`approve-for-acceptance`、`reject`、`rediscuss`（仅未完成阶段）',
       )
-      expect(result).toContain(
-        'Boss：`request-revision`、`approve-proposal`、`reject`、`accept`、`rediscuss`、`end`',
-      )
+      expect(result).toContain('Boss：`approve-proposal`、`reject`、`accept`、`rediscuss`、`end`')
       expect(result).toContain('`end` 将任一未完成阶段直接推进到 `done`')
       expect(result).not.toContain('Boss 执行 `approve-proposal`')
-      expect(result).toContain('问题未确认时保持当前阶段；确认后由 reviewer 执行对应回退动作')
+      expect(result).toContain('问题未确认时保持当前阶段；按上述提案规则修订或回到讨论')
+    })
+  })
+
+  describe('提案阶段', () => {
+    it('允许纯文档提案 PR，但继续禁止讨论阶段实施', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('**禁止**实现性改动，包括业务代码、实现测试、配置和迁移')
+      expect(result).toContain('提交这些纯文档改动并创建 Draft PR')
+      expect(result).toContain('讨论阶段的 PR 不得包含实现性改动')
+      expect(result).not.toContain('禁止修改文件、提交代码、创建 PR')
+    })
+
+    it('要求 Executor 提供自包含附件并由 Reviewer 审查提交', () => {
+      const result = buildSystemPrompt(baseContext)
+      expect(result).toContain('Executor 负责维护完整的 Markdown 提案')
+      expect(result).toContain('Reviewer 负责审查，不代替 Executor 编写提案')
+      expect(result).toContain('Boss 无需阅读讨论历史即可审批')
+      expect(result).toContain('每次正式提案都必须提供 `.md` 附件')
+      expect(result).toContain('只写变更摘要，不重复粘贴完整正文')
+      expect(result).toContain('在 `proposed` 阶段再次执行 `propose`')
+      expect(result).not.toContain('不是静默 no-op')
+      expect(result).not.toContain('界面名称“回到讨论”')
+      expect(result).not.toContain('request-revision')
     })
   })
 

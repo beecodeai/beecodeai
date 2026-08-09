@@ -561,7 +561,7 @@ describe('TaskInputBar — 回归测试', () => {
     render(<TaskInputBar {...PROPS} currentWorkflowStage="proposed" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
-    fireEvent.click(screen.getByRole('button', { name: '退回讨论' }))
+    fireEvent.click(screen.getByRole('button', { name: '回到讨论' }))
 
     expect(screen.getByTitle(SEND_TITLE)).toBeDisabled()
   })

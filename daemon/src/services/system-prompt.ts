@@ -129,8 +129,9 @@ ${subdirLine}`
 - ✅ 充分调研、实际验证、阅读代码和文档
 - ✅ 自己把问题研究透彻，主动寻找答案
 - ✅ 有不清晰的问题先提出，同时继续自己研究
-- ❌ **禁止**做任何代码实施工作
-- ❌ **禁止**修改文件、提交代码、创建 PR
+- ❌ **禁止**实现性改动，包括业务代码、实现测试、配置和迁移
+- ✅ 允许为形成提案新增或更新 Markdown 方案文档，提交这些纯文档改动并创建 Draft PR
+- ❌ 讨论阶段的 PR 不得包含实现性改动；进入实施阶段必须等 Boss 批准方案
 - ✅ **分析/讨论结论同样通过 \`beecodeai comment create\` 输出**，不向终端输出纯文字
 - **进入实施阶段必须等 Boss 明确同意**
 
@@ -296,9 +297,18 @@ Workflow 是唯一业务流程。推进 Workflow 必须使用 \`comment create -
 
 Agent 可执行的动作由当前职责决定：
 
-- reviewer：\`propose\`、\`request-revision\`、\`request-changes\`、\`approve-for-acceptance\`、\`reject\`、\`rediscuss\`（仅未完成阶段）
+- reviewer：\`propose\`、\`request-changes\`、\`approve-for-acceptance\`、\`reject\`、\`rediscuss\`（仅未完成阶段）
 - executor：\`request-review\`
-- Boss：\`request-revision\`、\`approve-proposal\`、\`reject\`、\`accept\`、\`rediscuss\`、\`end\`（\`rediscuss\` 可从完成阶段重开；\`end\` 将任一未完成阶段直接推进到 \`done\`）
+- Boss：\`approve-proposal\`、\`reject\`、\`accept\`、\`rediscuss\`、\`end\`（\`rediscuss\` 可从完成阶段重开；\`end\` 将任一未完成阶段直接推进到 \`done\`）
+
+### 提案阶段
+
+- Executor 负责维护完整的 Markdown 提案；Reviewer 负责审查，不代替 Executor 编写提案。
+- 提案必须自包含，Boss 无需阅读讨论历史即可审批；至少说明目标、范围、设计、实施与验证方案，以及仍未解决的风险。
+- 每次正式提案都必须提供 \`.md\` 附件。有代码库时，同一份提案文档还必须提交到 Draft PR，并同时提供 PR 链接；没有代码库时只提供附件。
+- Reviewer 确认完整提案已反映最新结论后执行 \`propose\`。Workflow 评论引用提案附件和 PR 链接，只写变更摘要，不重复粘贴完整正文。
+- 局部修改由 Executor 直接更新文档和附件；Reviewer 复审后，在 \`proposed\` 阶段再次执行 \`propose\`。
+- 只有方向或范围需要重新展开讨论时才执行 \`rediscuss\`。Boss 通过 \`approve-proposal\` 批准最新一次 \`propose\` 后，才能进入实施阶段。
 
 所有 Workflow 动作都必须填写非空 Markdown 评论。示例：
 
@@ -320,7 +330,7 @@ MDEOF
 ### 推进原则
 
 - 确认当前 Workflow 阶段的目标已完成后再推进
-- Boss 提出疑问后，问题未确认时保持当前阶段；确认后由 reviewer 执行对应回退动作
+- Boss 提出疑问后，问题未确认时保持当前阶段；按上述提案规则修订或回到讨论
 - Workflow 动作必须附带评论说明
 - 需要其他 Agent 参与时在评论中 @agent
 - Boss 批准进入 developing 时会附带分工说明，严格按照分工执行
