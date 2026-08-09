@@ -316,27 +316,29 @@ describe('database initialization', () => {
     sqlite.close()
   })
 
-  it('最新迁移将历史 request-revision workflow action 一次性改为 rediscuss', () => {
+  it('0044 migration 将历史 request-revision workflow action 一次性改为 rediscuss', () => {
     const sqlite = new Database(':memory:')
     const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8'))
     const tags = journal.entries.map((entry: { tag: string }) => entry.tag)
-    const latestTag = tags.at(-1)
-    expect(latestTag).toBeDefined()
+    const migrationTag = '0044_replace_request_revision'
+    const migrationIndex = tags.indexOf(migrationTag)
+    expect(migrationIndex).toBeGreaterThan(0)
 
-    for (const tag of tags.slice(0, -1)) sqlite.exec(readMigrationSql(tag))
+    for (const tag of tags.slice(0, migrationIndex)) sqlite.exec(readMigrationSql(tag))
     sqlite
       .prepare(
         'INSERT INTO task_events (task_id, type, author_type, created_at, workflow_action) VALUES (?, ?, ?, ?, ?)',
       )
       .run('repo_1', 'workflow_action', 'human', 1, 'request-revision')
 
-    sqlite.exec(readMigrationSql(latestTag))
+    const migrationSql = readMigrationSql(migrationTag)
+    sqlite.exec(migrationSql)
 
     expect(
       sqlite.prepare('SELECT workflow_action FROM task_events WHERE task_id = ?').get('repo_1'),
     ).toEqual({ workflow_action: 'rediscuss' })
-    expect(readMigrationSql(latestTag)).toContain("SET `workflow_action` = 'rediscuss'")
-    expect(readMigrationSql(latestTag)).toContain("WHERE `workflow_action` = 'request-revision'")
+    expect(migrationSql).toContain("SET `workflow_action` = 'rediscuss'")
+    expect(migrationSql).toContain("WHERE `workflow_action` = 'request-revision'")
     sqlite.close()
   })
 
