@@ -9,6 +9,7 @@
  */
 
 import { memo } from 'react'
+import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { CommentCard } from '@/components/tasks/comment-card.js'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
 import {
@@ -29,6 +30,7 @@ interface SystemEventCardProps {
   onPullRequestClick?: (link: PullRequestLink) => void
   pullRequestStates?: PullRequestProjectionState
   onRetry?: (comment: CommentEvent, workflowAction?: WorkflowAction) => void
+  onPreviewRequest?: AttachmentPreviewRequestHandler
 }
 
 /**
@@ -116,6 +118,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   onPullRequestClick,
   pullRequestStates,
   onRetry,
+  onPreviewRequest,
 }: SystemEventCardProps) {
   const defaultGetStageName = (id: string) => id
   const getStageName = getStageNameProp ?? defaultGetStageName
@@ -162,6 +165,7 @@ export const SystemEventCard = memo(function SystemEventCard({
             currentTaskId={currentTaskId}
             onPullRequestClick={onPullRequestClick}
             pullRequestStates={pullRequestStates}
+            onPreviewRequest={onPreviewRequest}
             onRetry={(comment) =>
               onRetry?.(
                 comment,
