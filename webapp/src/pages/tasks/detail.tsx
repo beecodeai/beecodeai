@@ -311,6 +311,7 @@ export function TaskDetail() {
                       onPullRequestClick={setPullRequestLink}
                       pullRequestStates={pullRequestStates}
                       onRetry={handleRetry}
+                      onPreviewRequest={handlePreviewRequest}
                     />
                   </div>
                 )

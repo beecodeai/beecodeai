@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { SystemEventCard } from '@/components/tasks/system-event-card'
 import type { TaskEvent } from '@/lib/schemas/task-events'
 
@@ -13,13 +14,14 @@ const baseEvent = {
   created_at: timestamp,
 }
 
-function renderEvent(event: TaskEvent) {
+function renderEvent(event: TaskEvent, onPreviewRequest?: AttachmentPreviewRequestHandler) {
   return render(
     <MemoryRouter>
       <SystemEventCard
         event={event}
         getAgentName={(agentId) => agentId}
         getStageName={(stage) => stage}
+        onPreviewRequest={onPreviewRequest}
       />
     </MemoryRouter>,
   )
@@ -78,6 +80,42 @@ describe('SystemEventCard', () => {
     const { container } = renderEvent(event)
 
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it.each([
+    [
+      'workflow action',
+      {
+        ...baseEvent,
+        type: 'workflow_action' as const,
+        workflow_action: 'request-review' as const,
+        old_stage: 'developing' as const,
+        new_stage: 'reviewing' as const,
+        content: '![成果截图](http://example.com/result.png)',
+      },
+    ],
+    [
+      'stage change',
+      {
+        ...baseEvent,
+        type: 'stage_changed' as const,
+        old_stage: 'developing',
+        new_stage: 'reviewing',
+        content: '![阶段截图](http://example.com/stage.png)',
+      },
+    ],
+  ])('delegates image previews from %s content to the task host', (_label, event) => {
+    const onPreviewRequest = vi.fn()
+    renderEvent(event, onPreviewRequest)
+
+    fireEvent.click(screen.getByRole('button', { name: /截图/ }))
+
+    expect(onPreviewRequest).toHaveBeenCalledWith({
+      kind: 'image',
+      url: expect.stringMatching(/^http:\/\/example\.com\/(result|stage)\.png$/),
+      alt: expect.stringMatching(/截图$/),
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('renders an empty workflow action without a comment bubble', () => {

@@ -138,6 +138,21 @@ function createComment(taskId: string, id: number): TaskEvent {
   }
 }
 
+function createWorkflowActionWithImage(taskId: string, id: number): TaskEvent {
+  return {
+    id,
+    task_id: taskId,
+    type: 'workflow_action',
+    workflow_action: 'request-review',
+    old_stage: 'developing',
+    new_stage: 'reviewing',
+    author_id: 'example',
+    author_type: 'agent',
+    created_at: id,
+    content: '![成果截图](http://example.com/preview.png)',
+  }
+}
+
 function TaskNavigation() {
   const navigate = useNavigate()
   return (
@@ -247,6 +262,22 @@ describe('TaskDetail initial scroll', () => {
     expect(hiddenTaskRegion).not.toBeNull()
     expect(hiddenTaskRegion).toContainElement(screen.getByTestId('agent-row'))
     expect(hiddenTaskRegion).not.toContainElement(input)
+  })
+
+  it('keeps workflow action image previews inline and the task input interactive', async () => {
+    taskStore.tasks = { a: createTask('a') }
+    taskStore.eventLogs = { a: [createWorkflowActionWithImage('a', 1)] }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
+
+    expect(screen.getByLabelText('附件预览')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const input = screen.getByRole('textbox', { name: '评论输入' })
+    input.focus()
+    fireEvent.change(input, { target: { value: '边看成果边回复' } })
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('边看成果边回复')
   })
 
   it('discards a preview when navigating to another task and does not restore it on return', async () => {
