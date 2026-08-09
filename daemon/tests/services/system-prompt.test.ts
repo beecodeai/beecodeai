@@ -278,8 +278,23 @@ describe('buildSystemPrompt', () => {
       expect(result).toContain('beecodeai task get')
       expect(result).not.toContain('beecodeai task update-stage')
       expect(result).toContain('beecodeai task update-agents --help')
+      expect(result).toContain('beecodeai task auto-follow-up --id <task-id> --disable')
+      expect(result).toContain('beecodeai task copy --id <task-id> --target-repo-id <repo>')
       expect(result).not.toContain('beecodeai task update-agents --id <task-id> --add')
       expect(result).toContain('Agent 之间的 @ 不会唤醒待命成员')
+    })
+
+    it('包含 Agent 工作流所需的其他 CLI 命令', () => {
+      const result = buildSystemPrompt(baseContext)
+      for (const command of [
+        'beecodeai repo create|list|get|update',
+        'beecodeai memory list|add|reinforce|edit|forget',
+        'beecodeai daemon status|resource [--json]',
+      ]) {
+        expect(result).toContain(command)
+      }
+      expect(result).not.toContain('beecodeai config get')
+      expect(result).not.toContain('beecodeai daemon run|install')
     })
 
     it('包含评论命令', () => {

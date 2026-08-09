@@ -12,7 +12,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import { getTaskSessionCoordinator } from './task-session-coordinator'
 
 export const AUTO_FOLLOW_UP_PROMPT =
-  '[@{executor}](mention://agent/{executor}) 请回顾任务目标、最近进展和未完成事项，继续推进任务，及时评论汇报进度。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。不要只汇报现状后结束，有阻塞请处理或明确上报。若已无任何 Agent 可执行的事项，只剩 Boss 处理，请说明工作已完成，并由 reviewer 核验后关闭自动跟进。'
+  '[@{executor}](mention://agent/{executor}) 请回顾任务目标、最近进展和未完成事项，继续推进任务，及时评论汇报进度。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。不要只汇报现状后结束，有阻塞请处理或明确上报。若已无任何 Agent 可执行的事项，只剩 Boss 处理，请说明工作已完成；reviewer 可以在核验后执行关闭自动跟进。'
 
 let timer: ReturnType<typeof setInterval> | null = null
 let tickRunning = false

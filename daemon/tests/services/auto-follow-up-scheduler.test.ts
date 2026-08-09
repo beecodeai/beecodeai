@@ -79,6 +79,10 @@ beforeEach(() => {
 })
 
 describe('auto follow-up scheduler', () => {
+  it('states that the reviewer may close auto follow-up after verification', () => {
+    expect(AUTO_FOLLOW_UP_PROMPT).toContain('reviewer 可以在核验后执行关闭自动跟进')
+  })
+
   it('starts and stops idempotently', () => {
     vi.useFakeTimers()
     startAutoFollowUpScheduler(ctx, 100, 500)

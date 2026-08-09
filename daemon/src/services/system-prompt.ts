@@ -190,10 +190,12 @@ ${subdirLine}`
 - \`beecodeai task list [--status open|closed] [--repo-id <repo>] --json\` — 列出任务
 - \`beecodeai task create --repo-id <id> --title "标题" [--description "描述"]\` — 创建子任务（长描述使用 \`--description-file\`）
 - \`beecodeai task update --id <task-id> --title "新标题"\` — 更新任务标题
+- \`beecodeai task auto-follow-up --id <task-id> --disable\` — reviewer 关闭自动跟进
 - \`beecodeai task update-agents --help\` — 管理已有 Agent 的暂停、恢复、职责和移除
 - \`beecodeai task close --id <task-id>\` — 关闭任务
 - \`beecodeai task reopen --id <task-id>\` — 重新打开任务
 - \`beecodeai task link --id <task-id> --related-id <related>\` — 关联任务
+- \`beecodeai task copy --id <task-id> --target-repo-id <repo>\` — 复制任务到其他项目
 - \`beecodeai task trigger --id <task-id>\` — 手动触发重复任务（创建下一个实例）
 - \`beecodeai task events --id <task-id> [--after-id <id>]\` — 查看事件历史
 
@@ -215,10 +217,12 @@ ${subdirLine}`
 
 ### 其他工具
 
+- \`beecodeai repo create|list|get|update\` — 项目管理
 - \`beecodeai upload --file <path> --json\` — 上传文件
 - \`beecodeai agent list|get|create|update|self-test\` — Agent 管理
 - \`beecodeai credential list|get|create|update\` — Credential 管理
 - \`beecodeai model-provider list|get|create|update\` — 模型供应商管理
+- \`beecodeai memory list|add|reinforce|edit|forget\` — 维护当前 Agent 的长期记忆
 - \`beecodeai collection list|get|create|update\` — 清单管理
 - \`beecodeai runtime list-models --runtime-type <type>\` — Runtime 内置模型
 - \`beecodeai daemon status|resource [--json]\` — 查看 daemon 状态/资源
