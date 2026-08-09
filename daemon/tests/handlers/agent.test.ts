@@ -57,7 +57,7 @@ vi.mock('../../src/services/task-session-coordinator.js', () => ({
   })),
 }))
 
-vi.mock('../../src/services/message-delivery.js', () => ({
+vi.mock('../../src/services/external-agent-delivery.js', () => ({
   runMessageDeliveryScript: vi.fn().mockResolvedValue(undefined),
 }))
 
@@ -89,7 +89,7 @@ import {
   unregisterTaskEventListener,
 } from '../../src/handlers/ws-stream'
 import type { HandlerCtx } from '../../src/rpc'
-import { runMessageDeliveryScript } from '../../src/services/message-delivery'
+import { runMessageDeliveryScript } from '../../src/services/external-agent-delivery'
 import { sessionFailedEmitter } from '../../src/services/session-failure'
 import type { SessionRegistry } from '../../src/session/registry'
 
@@ -132,7 +132,6 @@ function makeAgent(overrides: Partial<AgentRow> = {}): AgentRow {
     builtin_model: '',
     description: '',
     runtime_type: 'claude',
-    message_delivery_mode: null,
     message_delivery_script: null,
     order: null,
     created_at: 0,
@@ -211,15 +210,14 @@ describe('handleAgentCreate', () => {
       makeAgent({
         id: 'external-reviewer',
         provider_id: '',
-        runtime_type: '',
-        message_delivery_mode: 'external',
+        runtime_type: 'external',
         message_delivery_script: 'await fetch("https://example.com")',
       }),
     )
 
     await handleAgentCreate(makeCtx(), {
       id: 'external-reviewer',
-      message_delivery_mode: 'external',
+      runtime_type: 'external',
       message_delivery_script: 'await fetch("https://example.com")',
     })
 
@@ -229,8 +227,7 @@ describe('handleAgentCreate', () => {
         id: 'external-reviewer',
         provider_id: '',
         builtin_model: '',
-        runtime_type: '',
-        message_delivery_mode: 'external',
+        runtime_type: 'external',
         message_delivery_script: 'await fetch("https://example.com")',
       }),
     )
@@ -241,7 +238,7 @@ describe('handleAgentCreate', () => {
     await expect(
       handleAgentCreate(makeCtx(), {
         id: 'external-reviewer',
-        message_delivery_mode: 'external',
+        runtime_type: 'external',
       }),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
@@ -290,14 +287,14 @@ describe('handleAgentUpdate', () => {
     vi.mocked(getAgent).mockReturnValue(
       makeAgent({
         id: 'external-reviewer',
-        message_delivery_mode: 'external',
+        runtime_type: 'external',
         message_delivery_script: 'old script',
       }),
     )
     vi.mocked(updateAgent).mockReturnValue(
       makeAgent({
         id: 'external-reviewer',
-        message_delivery_mode: 'external',
+        runtime_type: 'external',
         message_delivery_script: 'new script',
       }),
     )
@@ -312,6 +309,19 @@ describe('handleAgentUpdate', () => {
       'external-reviewer',
       expect.objectContaining({ message_delivery_script: 'new script' }),
     )
+  })
+
+  it('rejects provider or builtin model updates for an external agent', async () => {
+    vi.mocked(getAgent).mockReturnValue(
+      makeAgent({ id: 'external-reviewer', runtime_type: 'external', provider_id: '' }),
+    )
+
+    await expect(
+      handleAgentUpdate(makeCtx(), { id: 'external-reviewer', provider_id: 'provider' }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+    await expect(
+      handleAgentUpdate(makeCtx(), { id: 'external-reviewer', builtin_model: 'model' }),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
 
   it('rejects delivery script updates for a local agent', async () => {

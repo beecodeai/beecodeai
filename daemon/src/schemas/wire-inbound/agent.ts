@@ -4,7 +4,7 @@
 
 import { z } from 'zod'
 import { SlugSchema } from '../../api-helpers'
-import { RUNTIME_TYPES } from '../../runtime/manager'
+import { AGENT_RUNTIME_TYPES, validateExternalAgentConfig } from '../../services/external-agent'
 
 export const AgentListParamsSchema = z.object({}).strict()
 export type AgentListParams = z.infer<typeof AgentListParamsSchema>
@@ -23,25 +23,17 @@ export const AgentCreateParamsSchema = z
     builtin_model: z.string().optional(),
     description: z.string().optional(),
     /** Runtime 类型，默认 'claude'。创建后不可修改 */
-    runtime_type: z.enum(RUNTIME_TYPES).optional(),
-    message_delivery_mode: z.literal('external').nullable().optional(),
+    runtime_type: z.enum(AGENT_RUNTIME_TYPES).optional(),
     message_delivery_script: z.string().nullable().optional(),
     order: z.number().int().nullable().optional(),
   })
   .superRefine((data, ctx) => {
-    const script = data.message_delivery_script?.trim() ?? ''
-    if (data.message_delivery_mode === 'external' && !script) {
+    const issue = validateExternalAgentConfig(data)
+    if (issue) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['message_delivery_script'],
-        message: '外部 Agent 必须填写消息投递脚本',
-      })
-    }
-    if (data.message_delivery_mode !== 'external' && script) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['message_delivery_script'],
-        message: '只有外部 Agent 可以配置消息投递脚本',
+        path: [issue.path],
+        message: issue.message,
       })
     }
   })

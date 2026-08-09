@@ -160,7 +160,7 @@ describe('TaskAgentSheet', () => {
             {
               ...agents[0],
               id: 'external',
-              messageDeliveryMode: 'external',
+              runtimeType: 'external',
               messageDeliveryScript: 'await fetch("https://example.com")',
             },
           ] as any

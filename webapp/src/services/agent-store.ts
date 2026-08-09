@@ -21,7 +21,6 @@ export interface AgentConfig {
   builtinModel: string
   description: string
   runtimeType: string
-  messageDeliveryMode: 'external' | null
   messageDeliveryScript: string | null
   order: number | null
   createdAt: number
@@ -42,7 +41,6 @@ interface AgentActions {
     builtinModel?: string
     description?: string
     runtimeType?: string
-    messageDeliveryMode?: 'external' | null
     messageDeliveryScript?: string | null
     order?: number | null
   }) => Promise<AgentConfig>
@@ -75,7 +73,6 @@ export function fromApi(api: AgentResponse): AgentConfig {
     builtinModel: api.builtin_model,
     description: api.description,
     runtimeType: api.runtime_type,
-    messageDeliveryMode: api.message_delivery_mode,
     messageDeliveryScript: api.message_delivery_script,
     order: api.order,
     createdAt: api.created_at,
@@ -116,7 +113,6 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       builtin_model: data.builtinModel,
       description: data.description,
       runtime_type: data.runtimeType,
-      message_delivery_mode: data.messageDeliveryMode,
       message_delivery_script: data.messageDeliveryScript,
       order: data.order,
     })
@@ -180,6 +176,8 @@ export function getAgentStatus(
   return model ? '可用' : '模型不可用'
 }
 
-export function isExternalAgent(agent: Pick<AgentConfig, 'messageDeliveryMode'>): boolean {
-  return agent.messageDeliveryMode === 'external'
+export function isExternalAgent(
+  agent: Pick<AgentConfig, 'runtimeType'> | null | undefined,
+): boolean {
+  return agent?.runtimeType === 'external'
 }

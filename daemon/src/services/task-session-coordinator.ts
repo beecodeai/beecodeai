@@ -18,6 +18,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import type { SessionRegistry } from '../session/registry'
 import { getRegistry } from '../session/registry-instance'
 import { openAgentSessionSlot } from './agent-session-starter'
+import { isExternalAgent } from './external-agent'
 import { openSessionRuntime } from './session-lifecycle'
 import { toSessionRowOut } from './session-status'
 import { writeSystemComment } from './system-comment'
@@ -201,7 +202,7 @@ export class TaskSessionCoordinator {
     const db = getDatabase()
     const task = getTask(db, taskId)
     if (task?.status !== 'open' || !task.agent_ids.includes(agentId)) return
-    if (getAgent(db, agentId)?.message_delivery_mode === 'external') return
+    if (isExternalAgent(getAgent(db, agentId))) return
 
     await openAgentSessionSlot(
       this.registry,
