@@ -92,6 +92,11 @@ function expectedResolved(input: WorkerStartConfig): ResolvedWorkerConfig {
     runtimeEnv: {
       HOME: '/home/tester',
       PATH: [input.wrappersDir, BIN_DIR, '/user/bin', '/usr/bin'].join(delimiter),
+      BEECODEAI_PORT: '9689',
+      BEECODEAI_ENV: 'v5',
+      BEECODEAI_AGENT_ID: 'outer-agent',
+      HOST: '0.0.0.0',
+      PORT: '9689',
       CUSTOM_LOGIN: 'yes',
     },
   }
@@ -263,7 +268,7 @@ describe('loadWorkerSession', () => {
     expect(mockOpenCode).not.toHaveBeenCalled()
   })
 
-  it('finalizes the Worker environment before loading Kimi', async () => {
+  it('preserves the finalized login environment before loading Kimi', async () => {
     const kimiConfig = {
       ...config,
       runtimeType: 'kimicode',
@@ -278,6 +283,9 @@ describe('loadWorkerSession', () => {
     expect(mockKimi).toHaveBeenCalledWith(expectedResolved(kimiConfig))
     expect(process.env.PATH).toBe(expectedResolved(kimiConfig).runtimeEnv.PATH)
     expect(process.env.CUSTOM_LOGIN).toBe('yes')
+    expect(process.env.BEECODEAI_ENV).toBe('v5')
+    expect(process.env.HOST).toBe('0.0.0.0')
+    expect(process.env.PORT).toBe('9689')
   })
 
   it('runs first-start initialization before loading the Runtime and returns nonfatal warnings', async () => {

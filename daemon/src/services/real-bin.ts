@@ -21,6 +21,7 @@ import {
 } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import which from 'which'
+import { encodeSessionContext } from '../session-context'
 import { BIN_DIR } from './exec-utils'
 
 const SENTINEL = Buffer.from('beecodeai internal guard')
@@ -241,13 +242,14 @@ export function renderGuardWrappers(opts: {
 }
 
 function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
+  const encoded = encodeSessionContext({
+    daemonUrl: context.daemonBaseUrl,
+    agentId: context.agentId,
+    taskId: context.taskId,
+  })
   const rendered = `#!/bin/bash
 set -euo pipefail
-exec /usr/bin/env \
-  BEECODEAI_DAEMON_URL=${shellQuote(context.daemonBaseUrl)} \
-  BEECODEAI_AGENT_ID=${shellQuote(context.agentId)} \
-  BEECODEAI_TASK_ID=${shellQuote(context.taskId)} \
-  ${shellQuote(context.executable)} "$@"
+exec ${shellQuote(context.executable)} --session-context '${encoded}' "$@"
 `
   const outPath = join(dir, 'beecodeai')
   const tmp = join(dir, `.beecodeai.${randomUUID()}.tmp`)

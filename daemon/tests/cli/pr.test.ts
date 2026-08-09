@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearTestSessionContext, setTestSessionContext } from '../helpers/session-context'
 
 const { apiCall, output } = vi.hoisted(() => ({
   apiCall: vi.fn(),
@@ -17,14 +18,12 @@ describe('pr CLI', () => {
   beforeEach(() => {
     apiCall.mockReset()
     output.mockReset()
-    process.env.BEECODEAI_AGENT_ID = 'example'
-    process.env.BEECODEAI_TASK_ID = 'repo_390'
+    setTestSessionContext({ agentId: 'example', taskId: 'repo_390' })
     process.exitCode = undefined
   })
 
   afterEach(() => {
-    delete process.env.BEECODEAI_AGENT_ID
-    delete process.env.BEECODEAI_TASK_ID
+    clearTestSessionContext()
     process.exitCode = undefined
   })
 
@@ -35,8 +34,7 @@ describe('pr CLI', () => {
   }
 
   it('views one explicit PR URL without requiring author identity', async () => {
-    delete process.env.BEECODEAI_AGENT_ID
-    delete process.env.BEECODEAI_TASK_ID
+    clearTestSessionContext()
     apiCall.mockResolvedValue({ title: 'PR' })
 
     await run(['view', '--url', 'https://github.com/acme/app/pull/12'])

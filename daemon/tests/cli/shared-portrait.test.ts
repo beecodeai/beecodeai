@@ -1,7 +1,5 @@
 /**
- * shared.ts 端口解析 + agent id / task id 解析测试
- *
- * 覆盖 resolveDaemonPort 的三级 fallback、getAgentId/requireAgentId、requireTaskId。
+ * CLI daemon routing and session identity tests.
  */
 
 import { execSync } from 'node:child_process'
@@ -11,7 +9,21 @@ vi.mock('node:child_process', () => ({
   execSync: vi.fn(),
 }))
 
-describe('resolveDaemonPort', () => {
+async function installContext(
+  overrides: Partial<{ daemonUrl: string; agentId: string; taskId: string }> = {},
+) {
+  const sessionContext = await import('../../src/session-context.js')
+  sessionContext.initializeSessionContext(
+    sessionContext.encodeSessionContext({
+      daemonUrl: 'http://127.0.0.1:9876/control/',
+      agentId: 'agent-context',
+      taskId: 'task-context',
+      ...overrides,
+    }),
+  )
+}
+
+describe('daemon routing', () => {
   beforeEach(() => {
     vi.mocked(execSync).mockReset()
     delete process.env.BEECODEAI_PORT
@@ -24,26 +36,18 @@ describe('resolveDaemonPort', () => {
     delete process.env.BEECODEAI_DAEMON_URL
   })
 
-  it('BEECODEAI_DAEMON_URL provides the complete session-local API base URL', async () => {
-    process.env.BEECODEAI_DAEMON_URL = 'http://127.0.0.1:9876/control/'
+  it('session context provides the complete session-local API base URL', async () => {
+    await installContext()
     const { resolveDaemonBaseUrl } = await import('../../src/cli/shared.js')
     expect(resolveDaemonBaseUrl()).toBe('http://127.0.0.1:9876/control')
     expect(execSync).not.toHaveBeenCalled()
   })
 
-  it('BEECODEAI_DAEMON_URL 非法时 fail-fast，不回退到端口发现', async () => {
-    process.env.BEECODEAI_DAEMON_URL = 'not-a-url'
+  it('does not read BEECODEAI_DAEMON_URL without session context', async () => {
+    process.env.BEECODEAI_DAEMON_URL = 'http://127.0.0.1:7777/control'
+    process.env.BEECODEAI_PORT = '9999'
     const { resolveDaemonBaseUrl } = await import('../../src/cli/shared.js')
-    expect(() => resolveDaemonBaseUrl()).toThrow(/有效的 HTTP\(S\) URL/)
-    expect(execSync).not.toHaveBeenCalled()
-  })
-
-  it('BEECODEAI_DAEMON_URL 拒绝非 HTTP 协议和 query/hash', async () => {
-    const { resolveDaemonBaseUrl } = await import('../../src/cli/shared.js')
-    process.env.BEECODEAI_DAEMON_URL = 'file:///tmp/socket'
-    expect(() => resolveDaemonBaseUrl()).toThrow(/无 query\/hash 的 HTTP\(S\) URL/)
-    process.env.BEECODEAI_DAEMON_URL = 'http://127.0.0.1:9876?target=prod'
-    expect(() => resolveDaemonBaseUrl()).toThrow(/无 query\/hash 的 HTTP\(S\) URL/)
+    expect(resolveDaemonBaseUrl()).toBe('http://localhost:9999')
   })
 
   it('优先使用 BEECODEAI_PORT 环境变量', async () => {
@@ -79,143 +83,42 @@ describe('resolveDaemonPort', () => {
     const { resolveDaemonPort } = await import('../../src/cli/shared.js')
     expect(resolveDaemonPort()).toBe(9628)
   })
-
-  it('所有 fallback 都失败时返回默认 9628', async () => {
-    vi.mocked(execSync).mockImplementation(() => {
-      throw new Error('systemctl not found')
-    })
-    const { resolveDaemonPort } = await import('../../src/cli/shared.js')
-    expect(resolveDaemonPort()).toBe(9628)
-  })
 })
 
-describe('getAgentId', () => {
+describe('session identity', () => {
   beforeEach(() => {
     delete process.env.BEECODEAI_AGENT_ID
+    delete process.env.BEECODEAI_TASK_ID
     vi.resetModules()
   })
 
   afterEach(() => {
     delete process.env.BEECODEAI_AGENT_ID
-    vi.restoreAllMocks()
+    delete process.env.BEECODEAI_TASK_ID
   })
 
-  it('返回 BEECODEAI_AGENT_ID 环境变量值', async () => {
-    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
-    const { getAgentId } = await import('../../src/cli/shared.js')
-    expect(getAgentId()).toBe('claude-dev')
+  it('reads agent and task identity from session context', async () => {
+    await installContext({ agentId: 'agent-a', taskId: 'task-a' })
+    const { getAgentId, getAuthorTaskId } = await import('../../src/cli/shared.js')
+    expect(getAgentId()).toBe('agent-a')
+    expect(getAuthorTaskId()).toBe('task-a')
   })
 
-  it('env 为空时不从 CWD 推断 agent id', async () => {
-    delete process.env.BEECODEAI_AGENT_ID
-    process.env.BEECODEAI_ENV = 'v4'
-    const { getAgentId } = await import('../../src/cli/shared.js')
-    const { getBeecodeaiDir } = await import('../../src/env-config.js')
-    vi.spyOn(process, 'cwd').mockReturnValue(
-      `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
-    )
+  it('does not read identity environment variables without session context', async () => {
+    process.env.BEECODEAI_AGENT_ID = 'env-agent'
+    process.env.BEECODEAI_TASK_ID = 'env-task'
+    const { getAgentId, getAuthorTaskId } = await import('../../src/cli/shared.js')
     expect(getAgentId()).toBeNull()
+    expect(getAuthorTaskId()).toBeNull()
   })
 
-  it('env 为空字符串时视为未设置且不从 CWD 推断', async () => {
-    process.env.BEECODEAI_AGENT_ID = ''
-    process.env.BEECODEAI_ENV = 'v4'
-    const { getAgentId } = await import('../../src/cli/shared.js')
-    const { getBeecodeaiDir } = await import('../../src/env-config.js')
-    vi.spyOn(process, 'cwd').mockReturnValue(
-      `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
-    )
-    expect(getAgentId()).toBeNull()
-  })
-
-  it('resolveAgentIdFromCwd 不在 workdir 下返回 null', async () => {
-    const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
-    expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
-    expect(resolveAgentIdFromCwd('/')).toBeNull()
-    // 前缀相似但不匹配 beecodeai 根
-    expect(resolveAgentIdFromCwd('/home/user/some-other/tasks/t/workdirs/foo/bar')).toBeNull()
-  })
-
-  it('从新结构 workdir 路径解析 agent id（tasks/{taskId}/workdirs/{agentId}）', async () => {
-    process.env.BEECODEAI_ENV = 'v4'
-    const { resolveAgentIdFromCwd } = await import('../../src/cli/shared.js')
-    const { getBeecodeaiDir } = await import('../../src/env-config.js')
-    const workdir = `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`
-    expect(resolveAgentIdFromCwd(workdir)).toBe('test-agent')
-    expect(resolveAgentIdFromCwd('/tmp/some-random-path')).toBeNull()
-    // credentials 子路径不被误判为 agent workdir
-    expect(resolveAgentIdFromCwd(`${getBeecodeaiDir()}/tasks/task-123/credentials`)).toBeNull()
-  })
-})
-
-describe('requireAgentId', () => {
-  beforeEach(() => {
-    delete process.env.BEECODEAI_AGENT_ID
-    vi.resetModules()
-  })
-
-  afterEach(() => {
-    delete process.env.BEECODEAI_AGENT_ID
-    vi.restoreAllMocks()
-  })
-
-  it('env 有效时返回 agent id', async () => {
-    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
+  it('requireAgentId fails without session context', async () => {
     const { requireAgentId } = await import('../../src/cli/shared.js')
-    expect(requireAgentId()).toBe('claude-dev')
+    expect(() => requireAgentId()).toThrow(/session context/)
   })
 
-  it('env 为空时即使 CWD 在 workdir 下也拒绝推断身份', async () => {
-    delete process.env.BEECODEAI_AGENT_ID
-    process.env.BEECODEAI_ENV = 'v4'
-    const { requireAgentId } = await import('../../src/cli/shared.js')
-    const { getBeecodeaiDir } = await import('../../src/env-config.js')
-    vi.spyOn(process, 'cwd').mockReturnValue(
-      `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
-    )
-    expect(() => requireAgentId()).toThrow(/无法确定 Agent 身份/)
-  })
-
-  it('env 无且 CWD 不在 workdir 下时抛异常', async () => {
-    delete process.env.BEECODEAI_AGENT_ID
-    vi.spyOn(process, 'cwd').mockReturnValue('/tmp/non-workdir')
-    const { requireAgentId } = await import('../../src/cli/shared.js')
-    expect(() => requireAgentId()).toThrow(/无法确定 Agent 身份/)
-  })
-})
-
-describe('requireTaskId', () => {
-  beforeEach(() => {
-    delete process.env.BEECODEAI_TASK_ID
-    vi.resetModules()
-  })
-
-  afterEach(() => {
-    delete process.env.BEECODEAI_TASK_ID
-    vi.restoreAllMocks()
-  })
-
-  it('env 有效时返回 task id', async () => {
-    process.env.BEECODEAI_TASK_ID = 'task-456'
+  it('requireTaskId fails without session context', async () => {
     const { requireTaskId } = await import('../../src/cli/shared.js')
-    expect(requireTaskId()).toBe('task-456')
-  })
-
-  it('env 为空时即使 CWD 在 workdir 下也拒绝推断任务', async () => {
-    delete process.env.BEECODEAI_TASK_ID
-    process.env.BEECODEAI_ENV = 'v4'
-    const { requireTaskId } = await import('../../src/cli/shared.js')
-    const { getBeecodeaiDir } = await import('../../src/env-config.js')
-    vi.spyOn(process, 'cwd').mockReturnValue(
-      `${getBeecodeaiDir()}/tasks/task-123/workdirs/test-agent/daemon`,
-    )
-    expect(() => requireTaskId()).toThrow(/无法确定 Task 上下文/)
-  })
-
-  it('env 无且 CWD 不在 workdir 下时抛异常', async () => {
-    delete process.env.BEECODEAI_TASK_ID
-    vi.spyOn(process, 'cwd').mockReturnValue('/tmp/non-workdir')
-    const { requireTaskId } = await import('../../src/cli/shared.js')
-    expect(() => requireTaskId()).toThrow(/无法确定 Task 上下文/)
+    expect(() => requireTaskId()).toThrow(/session context/)
   })
 })

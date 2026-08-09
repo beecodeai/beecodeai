@@ -2,7 +2,7 @@
  * config get 命令测试
  *
  * 验证 config get 显示正确的端口（来自 resolveDaemonPort，不读 process.env.PORT）
- * 和当前 agent id（来自 BEECODEAI_AGENT_ID）。
+ * 和当前 agent id（来自 session context）。
  */
 
 import { execSync } from 'node:child_process'
@@ -16,14 +16,12 @@ describe('config get', () => {
   beforeEach(() => {
     vi.mocked(execSync).mockReset()
     delete process.env.BEECODEAI_PORT
-    delete process.env.BEECODEAI_AGENT_ID
     delete process.env.PORT
     vi.resetModules()
   })
 
   afterEach(() => {
     delete process.env.BEECODEAI_PORT
-    delete process.env.BEECODEAI_AGENT_ID
     delete process.env.PORT
     vi.restoreAllMocks()
   })
@@ -31,7 +29,6 @@ describe('config get', () => {
   it('端口来自 resolveDaemonPort（不读 process.env.PORT）', async () => {
     process.env.PORT = '5555' // 应该被忽略
     vi.mocked(execSync).mockReturnValue('argv[]=/usr/bin/node daemon run --port 9688')
-    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
 
     const { getConfigData } = await import('../../src/cli/commands/config.js')
     const data = getConfigData()
@@ -40,14 +37,20 @@ describe('config get', () => {
   })
 
   it('显示当前 agent id', async () => {
-    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
+    const sessionContext = await import('../../src/session-context.js')
+    sessionContext.initializeSessionContext(
+      sessionContext.encodeSessionContext({
+        daemonUrl: 'http://127.0.0.1:9689',
+        agentId: 'claude-dev',
+        taskId: 'task-a',
+      }),
+    )
     const { getConfigData } = await import('../../src/cli/commands/config.js')
     const data = getConfigData()
     expect(data.agentId).toBe('claude-dev')
   })
 
-  it('未设置 env 时不从 CWD 推断 agent id', async () => {
-    delete process.env.BEECODEAI_AGENT_ID
+  it('未设置 session context 时不从 CWD 推断 agent id', async () => {
     process.env.BEECODEAI_ENV = 'v4'
     const { getConfigData } = await import('../../src/cli/commands/config.js')
     const { getBeecodeaiDir } = await import('../../src/env-config.js')
@@ -59,7 +62,6 @@ describe('config get', () => {
   })
 
   it('包含必要的路径字段', async () => {
-    process.env.BEECODEAI_AGENT_ID = 'claude-dev'
     const { getConfigData } = await import('../../src/cli/commands/config.js')
     const data = getConfigData()
     expect(data).toHaveProperty('dataDir')

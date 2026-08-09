@@ -5,7 +5,7 @@
 import { execSync } from 'node:child_process'
 
 import { DEPLOY_ENV, DEV_PORT, getEnvSuffixFor } from '../env-config'
-import { parseTaskWorkdirCwd } from '../services/task-paths'
+import { getSessionContext } from '../session-context'
 
 const SERVICE_NAME = `beecodeai-daemon${getEnvSuffixFor(DEPLOY_ENV)}`
 const DEFAULT_PORT = DEV_PORT
@@ -60,41 +60,12 @@ export function resolveDaemonPort(): number {
 
 /** Resolve the API base URL for this CLI invocation. */
 export function resolveDaemonBaseUrl(): string {
-  const explicit = process.env.BEECODEAI_DAEMON_URL?.trim()
-  if (!explicit) return `http://localhost:${resolveDaemonPort()}`
-
-  let parsed: URL
-  try {
-    parsed = new URL(explicit)
-  } catch {
-    throw new Error('BEECODEAI_DAEMON_URL 必须是有效的 HTTP(S) URL')
-  }
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash) {
-    throw new Error('BEECODEAI_DAEMON_URL 必须是无 query/hash 的 HTTP(S) URL')
-  }
-  return explicit.replace(/\/+$/, '')
+  return getSessionContext()?.daemonUrl ?? `http://localhost:${resolveDaemonPort()}`
 }
 
-/**
- * 从 CWD 路径解析 agent id。
- *
- * workdir 路径格式：<beecodeaiDir>/tasks/<taskId>/workdirs/<agentId>/...
- * 复用 task-paths 的 parseTaskWorkdirCwd，确保段位顺序与 prepareWorkdir 写入端一致。
- *
- * @param _cwd 可注入 CWD（测试用），默认 process.cwd()
- */
-export function resolveAgentIdFromCwd(_cwd?: string): string | null {
-  return parseTaskWorkdirCwd(_cwd ?? process.cwd())?.agentId ?? null
-}
-
-/**
- * 读取当前调用者的 agent id（尽力获取，不抛异常）
- *
- * Identity is supplied only by the session-local beecodeai wrapper.
- * CWD is intentionally not an author credential.
- */
+/** Read the current session agent identity, when available. */
 export function getAgentId(): string | null {
-  return process.env.BEECODEAI_AGENT_ID || null
+  return getSessionContext()?.agentId ?? null
 }
 
 /**
@@ -106,30 +77,14 @@ export function getAgentId(): string | null {
 export function requireAgentId(): string {
   const id = getAgentId()
   if (!id) {
-    throw new Error('无法确定 Agent 身份：BEECODEAI_AGENT_ID 未设置')
+    throw new Error('无法确定 Agent 身份：缺少 session context')
   }
   return id
 }
 
-/**
- * 从 CWD 路径解析 task id。
- *
- * workdir 路径格式：<beecodeaiDir>/tasks/<taskId>/workdirs/<agentId>/...
- * 复用 task-paths 的 parseTaskWorkdirCwd，确保段位顺序与 prepareWorkdir 写入端一致。
- */
-export function resolveTaskIdFromCwd(_cwd?: string): string | null {
-  return parseTaskWorkdirCwd(_cwd ?? process.cwd())?.taskId ?? null
-}
-
-/**
- * 读取当前调用者的 task id
- *
- * Author context is supplied only by the session-local beecodeai wrapper.
- * CWD remains available for read-only conveniences such as session list, but
- * is intentionally not accepted as write authority.
- */
+/** Read the current author task context, when available. */
 export function getAuthorTaskId(): string | null {
-  return process.env.BEECODEAI_TASK_ID || null
+  return getSessionContext()?.taskId ?? null
 }
 
 /**
@@ -141,7 +96,7 @@ export function getAuthorTaskId(): string | null {
 export function requireTaskId(): string {
   const id = getAuthorTaskId()
   if (!id) {
-    throw new Error('无法确定 Task 上下文：BEECODEAI_TASK_ID 未设置')
+    throw new Error('无法确定 Task 上下文：缺少 session context')
   }
   return id
 }

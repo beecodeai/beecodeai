@@ -1,0 +1,133 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import {
+  encodeSessionContext,
+  getSessionContext,
+  initializeSessionContext,
+  parseSessionContext,
+  type SessionContext,
+} from '../../src/session-context'
+
+const daemonRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const cli = join(daemonRoot, 'bin', 'beecodeai')
+
+const context: SessionContext = {
+  daemonUrl: 'http://127.0.0.1:9689/control/',
+  agentId: 'agent-a',
+  taskId: 'task-a',
+}
+
+describe('session context codec', () => {
+  it('round-trips the complete context through base64url', () => {
+    const encoded = encodeSessionContext(context)
+    expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/)
+    expect(parseSessionContext(encoded)).toEqual({
+      ...context,
+      daemonUrl: context.daemonUrl.slice(0, -1),
+    })
+  })
+
+  it('clears a previous context before rejecting an invalid replacement', () => {
+    initializeSessionContext(encodeSessionContext(context))
+    expect(() => initializeSessionContext('invalid+context')).toThrow(/base64url/)
+    expect(getSessionContext()).toBeNull()
+  })
+
+  it.each([
+    ['', /base64url/],
+    ['not+base64url', /base64url/],
+    [Buffer.from('not json').toString('base64url'), /有效的 JSON/],
+    [
+      Buffer.from(JSON.stringify({ daemonUrl: context.daemonUrl, agentId: 'agent-a' })).toString(
+        'base64url',
+      ),
+      /taskId/,
+    ],
+    [
+      Buffer.from(JSON.stringify({ ...context, daemonUrl: 'file:///tmp/socket' })).toString(
+        'base64url',
+      ),
+      /HTTP\(S\)/,
+    ],
+    [
+      Buffer.from(JSON.stringify({ ...context, daemonUrl: 'http://127.0.0.1:9689?a=b' })).toString(
+        'base64url',
+      ),
+      /无 query\/hash/,
+    ],
+  ])('rejects malformed context %#', (encoded, message) => {
+    expect(() => parseSessionContext(encoded)).toThrow(message)
+  })
+})
+
+describe('CLI session context option', () => {
+  it('initializes identity from the hidden global option and ignores legacy identity env', () => {
+    const result = execFileSync(
+      cli,
+      ['--session-context', encodeSessionContext(context), 'config', 'get', '--json'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          BEECODEAI_ENV: 'dev',
+          BEECODEAI_AGENT_ID: 'legacy-env-agent',
+          BEECODEAI_TASK_ID: 'legacy-env-task',
+        },
+      },
+    )
+    expect(JSON.parse(result)).toMatchObject({ agentId: 'agent-a' })
+  })
+
+  it('rejects write commands without context even when legacy identity env is set', () => {
+    const result = spawnSync(cli, ['task', 'create', '--repo-id', 'repo', '--title', 'title'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        BEECODEAI_ENV: 'dev',
+        BEECODEAI_AGENT_ID: 'legacy-env-agent',
+        BEECODEAI_TASK_ID: 'legacy-env-task',
+        BEECODEAI_PORT: '1',
+      },
+    })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('无法确定 Agent 身份：缺少 session context')
+    expect(result.stderr).not.toContain('fetch failed')
+  })
+
+  it('rejects session list without explicit or session task id before calling the daemon', () => {
+    const result = spawnSync(cli, ['session', 'list'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        BEECODEAI_ENV: 'dev',
+        BEECODEAI_AGENT_ID: 'legacy-env-agent',
+        BEECODEAI_TASK_ID: 'legacy-env-task',
+        BEECODEAI_PORT: '1',
+      },
+    })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('session list 必须提供 --task-id 或 session context')
+    expect(result.stderr).not.toContain('fetch failed')
+  })
+
+  it('rejects malformed global context without falling back to legacy env', () => {
+    const result = spawnSync(cli, ['--session-context', 'invalid+context', 'config', 'get'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        BEECODEAI_ENV: 'dev',
+        BEECODEAI_AGENT_ID: 'legacy-env-agent',
+        BEECODEAI_TASK_ID: 'legacy-env-task',
+      },
+    })
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('--session-context 必须是有效的 base64url')
+  })
+
+  it('does not expose the internal option in help', () => {
+    const help = execFileSync(cli, ['--help'], { encoding: 'utf8', env: process.env })
+    expect(help).not.toContain('--session-context')
+  })
+})

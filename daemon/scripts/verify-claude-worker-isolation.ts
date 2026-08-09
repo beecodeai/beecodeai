@@ -48,6 +48,11 @@ const providerBase = Object.fromEntries(
 const tempRoot = mkdtempSync(join(tmpdir(), 'claude-worker-isolation-'))
 process.env.BEECODEAI_DIR = join(tempRoot, 'beecodeai')
 const originalPath = process.env.PATH ?? ''
+const originalSeedCanary = process.env.BEECODEAI_WORKER_SEED_CANARY
+const daemonSeedCanary = randomUUID()
+const daemonPathCanary = join(tempRoot, 'daemon-path-canary')
+process.env.BEECODEAI_WORKER_SEED_CANARY = daemonSeedCanary
+process.env.PATH = `${daemonPathCanary}:${originalPath}`
 
 const [
   { ResourceGuard },
@@ -114,7 +119,6 @@ interface OpenWorkerResult {
   marker: string
   agentId: string
   taskId: string
-  pathPrefix: string
   workdir: string
   activeCloseBoundary?: number
 }
@@ -124,9 +128,7 @@ async function openWorker(label: 'A' | 'B'): Promise<OpenWorkerResult> {
   const agentId = `claude-isolation-agent-${label}`
   const taskId = `claude-isolation-task-${label}`
   const marker = `CLAUDE-SETTINGS-${label}-${randomUUID()}`
-  const pathPrefix = join(tempRoot, `path-${label}`)
   const workdir = join(tempRoot, `workdir-${label}`)
-  mkdirSync(pathPrefix, { recursive: true })
   mkdirSync(workdir, { recursive: true })
   mkdirSync(join(workdir, '.claude'), { recursive: true })
   writeFileSync(
@@ -145,7 +147,6 @@ async function openWorker(label: 'A' | 'B'): Promise<OpenWorkerResult> {
     }),
   )
 
-  process.env.PATH = `${pathPrefix}:${originalPath}`
   registry.registerPlaceholder(sessionId)
   registry.attachTurnQueue(sessionId, [])
   const scope = await guard.createScope(sessionId)
@@ -179,7 +180,6 @@ async function openWorker(label: 'A' | 'B'): Promise<OpenWorkerResult> {
     marker,
     agentId,
     taskId,
-    pathPrefix,
     workdir,
   }
 }
@@ -244,7 +244,8 @@ try {
     ok: true,
     scenarios: [
       'concurrent-provider-settings-isolation',
-      'identity-path-workdir-isolation',
+      'daemon-seed-login-profile-isolation',
+      'identity-workdir-isolation',
       'mcp-process-isolation',
       'separate-cgroups',
       'concurrent-active-close',
@@ -255,6 +256,8 @@ try {
   }
 } finally {
   process.env.PATH = originalPath
+  if (originalSeedCanary === undefined) delete process.env.BEECODEAI_WORKER_SEED_CANARY
+  else process.env.BEECODEAI_WORKER_SEED_CANARY = originalSeedCanary
   for (const sessionId of [...activeWorkerSessionIds])
     await closeWorker(sessionId).catch(() => undefined)
   await new Promise<void>((resolve) => callbackServer.close(() => resolve()))
@@ -272,8 +275,6 @@ async function waitForProbe(worker: OpenWorkerResult, forbiddenMarker: string): 
       }
       return (
         text.includes(worker.marker) &&
-        text.includes('"beecodeaiEnvKeys":[]') &&
-        text.includes(worker.pathPrefix) &&
         text.includes(worker.workdir) &&
         !text.includes(forbiddenMarker)
       )
@@ -305,9 +306,12 @@ function assertWorkerRootEnvironmentIsolated(cgroupPath: string): void {
   )
   assert(workerPid, `Worker root missing from ${cgroupPath}`)
   const environment = readFileSync(`/proc/${workerPid}/environ`, 'utf8').split('\0')
-  assert(!environment.some((entry) => entry.startsWith('BEECODEAI_')))
-  assert(!environment.some((entry) => entry.startsWith('HOST=')))
-  assert(!environment.some((entry) => entry.startsWith('PORT=')))
+  assert(!environment.includes(`BEECODEAI_WORKER_SEED_CANARY=${daemonSeedCanary}`))
+  assert(
+    !environment.some((entry) => entry.startsWith('PATH=') && entry.includes(daemonPathCanary)),
+  )
+  assert(!environment.some((entry) => entry.startsWith('ACCEPTANCE_')))
+  assert(!environment.some((entry) => entry.startsWith('DEEPSEEK_')))
   assert(!environment.some((entry) => entry.startsWith('ANTHROPIC_AUTH_TOKEN=')))
   assert(!environment.some((entry) => entry.startsWith('ANTHROPIC_API_KEY=')))
   assert(!environment.some((entry) => entry.startsWith('OPENAI_API_KEY=')))

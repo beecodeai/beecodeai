@@ -7,11 +7,12 @@
  * - 其他子命令 → 通过 HTTP API 与本地 daemon 通信
  *
  * CLI 定位为 Agent 专用工具：写命令（task create/close/update...、comment create）
- * 调用时通过 requireAgentId/requireTaskId 按需获取身份（env → CWD 两级 fallback）。
+ * 调用时通过 requireAgentId/requireTaskId 按需读取 session context 身份。
  * 读命令不要求 agent 身份。
  */
 
-import { Command } from 'commander'
+import { Command, Option } from 'commander'
+import { initializeSessionContext } from '../session-context'
 import { registerAgentCommands } from './commands/agent'
 import { registerCollectionCommands } from './commands/collection'
 import { registerCommentCommands } from './commands/comment'
@@ -36,6 +37,7 @@ program.name('beecodeai').description('Beecodeai - AI 编程助手 CLI 工具').
 
 // 全局选项
 program.option('--json', '输出 JSON 格式（便于脚本解析）')
+program.addOption(new Option('--session-context <value>').hideHelp())
 
 // 注册子命令组
 registerDaemonCommands(program)
@@ -62,8 +64,9 @@ program.action(() => {
 
 // 解析前设置全局选项
 program.hook('preAction', (thisCommand) => {
-  const root = thisCommand.parent ?? thisCommand
-  setGlobalOpts(root.opts())
+  const opts = thisCommand.optsWithGlobals()
+  initializeSessionContext(opts.sessionContext as string | undefined)
+  setGlobalOpts(opts)
 })
 
 program.parse()
