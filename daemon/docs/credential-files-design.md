@@ -54,11 +54,11 @@ BeeCodeAI Credential 原本只有 SQLite `env_text`（`.env` 文本）。example
 
 触发点沿用现有机制（session start、comment mention 物化），清理沿用现有 TTL 兜底；**不新增**更新后跨任务失效、活动任务重建、启动扫描或即时解绑清理。
 
-物化路径：
+物化路径由 daemon 的 `taskCredentialEnv` / `taskCredentialFile` 计算，并以精确绝对路径写入 Agent 凭证上下文；Worker 不通过环境变量重建路径。
 
 ```
-${BEECODEAI_TASK_DIR}/credentials/{credentialId}.env       # env（0600）
-${BEECODEAI_TASK_DIR}/credentials/{credentialId}/{filename} # 文件集合（目录 0700、文件 0600）
+{daemon 数据目录}/tasks/{taskId}/credentials/{credentialId}.env        # env（0600）
+{daemon 数据目录}/tasks/{taskId}/credentials/{credentialId}/{filename} # 文件集合（目录 0700、文件 0600）
 ```
 
 安全写入：

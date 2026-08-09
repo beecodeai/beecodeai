@@ -24,10 +24,11 @@ export async function createOpenCodeWorkerSession(
   const providerConfig = buildOpencodeProviderFromEnv(providerID, providerEnv)
   if (!providerConfig) throw new Error(`Failed to build provider config for "${providerID}"`)
 
-  let v2ConfigDir: string | undefined
+  const v2ConfigDir = config.opencodeConfigDir
+  if (!v2ConfigDir) throw new Error('OpenCode Worker start config is missing opencodeConfigDir')
   let server: { url: string; close(): void } | undefined
   try {
-    v2ConfigDir = createV2ConfigDir(config.sessionId, [providerConfig], config.systemPrompt)
+    createV2ConfigDir(v2ConfigDir, [providerConfig], config.systemPrompt)
     server = await createPerSessionServer('opencode', [providerConfig], {
       v2ConfigDir,
       cwd: config.workdir,
@@ -88,7 +89,7 @@ export async function createOpenCodeWorkerSession(
       errors.push(cleanupError)
     }
     try {
-      cleanupV2ConfigDir(config.sessionId)
+      cleanupV2ConfigDir(v2ConfigDir)
     } catch (cleanupError) {
       errors.push(cleanupError)
     }

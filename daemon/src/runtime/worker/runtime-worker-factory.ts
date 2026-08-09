@@ -6,7 +6,7 @@ import { getBeecodeaiDir } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
 import { buildLoginSeed, buildLoginShellInvocation } from '../../services/login-shell'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
-import { taskSessionsDir } from '../../services/task-paths'
+import { taskSessionsDir, taskSessionWrappersDir } from '../../services/task-paths'
 import { WORKER_INITIALIZATION_TIMEOUT_MS } from '../../services/worker-initialization'
 import type { SessionRegistry } from '../../session/registry'
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
@@ -41,15 +41,17 @@ export interface CreateRuntimeWorkerSessionOptions {
   initialization?: WorkerStartConfig['initialization']
 }
 
+type WorkerAdapterStartConfig = Omit<WorkerStartConfig, 'wrappersDir'>
+
 interface RuntimeWorkerDefinition {
   buildStartConfig(
     options: CreateRuntimeWorkerSessionOptions,
     messageStorePath: string,
-  ): WorkerStartConfig
-  cleanArtifacts(sessionId: string): void
+  ): WorkerAdapterStartConfig
+  cleanArtifacts(config: WorkerStartConfig): void
 }
 
-const noArtifactCleanup = () => undefined
+const noArtifactCleanup = (_config: WorkerStartConfig) => undefined
 
 const RUNTIME_WORKER_DEFINITIONS = {
   claude: {
@@ -119,9 +121,17 @@ export async function createRuntimeWorkerSession(
   const definition = RUNTIME_WORKER_DEFINITIONS[runtimeType]
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
   const baseStartConfig = definition.buildStartConfig(options, messageStorePath)
+  const daemonDataDir = getBeecodeaiDir()
+  const controlContext = {
+    wrappersDir: taskSessionWrappersDir(options.taskId, options.sessionId),
+    ...(runtimeType === 'opencode'
+      ? { opencodeConfigDir: join(daemonDataDir, 'opencode-v2-configs', options.sessionId) }
+      : {}),
+    ...(runtimeType === 'codex' ? { codexCatalogDir: join(daemonDataDir, 'codex-catalogs') } : {}),
+  }
   const startConfig: WorkerStartConfig = options.initialization
-    ? { ...baseStartConfig, initialization: options.initialization }
-    : baseStartConfig
+    ? { ...baseStartConfig, ...controlContext, initialization: options.initialization }
+    : { ...baseStartConfig, ...controlContext }
   const supervisor = new RuntimeWorkerSupervisor({
     scope: options.scope,
     startConfig,
@@ -134,7 +144,7 @@ export async function createRuntimeWorkerSession(
       cleanStaleLease(messageStorePath, sessionId)
       // Worker 被 SIGKILL 时无法自行删除 session 私有临时文件。Daemon 不创建/读取
       // OpenCode config，但作为受管进程 supervisor 必须回收这个确定性的 scratch path。
-      definition.cleanArtifacts(sessionId)
+      definition.cleanArtifacts(startConfig)
     },
     onUnexpectedExit: (error) => {
       options.registry.failWorkerSession(options.sessionId, error)
@@ -145,8 +155,6 @@ export async function createRuntimeWorkerSession(
     spawn: () => {
       const gateEntry = workerGateEntryPath()
       const entry = workerEntryPath()
-      const port = process.env.BEECODEAI_PORT ?? process.env.PORT
-      if (!port) throw new Error('runtime Worker login environment requires daemon port')
       const login = buildLoginShellInvocation({
         cwd: options.workdir,
         executable: process.execPath,
@@ -158,7 +166,7 @@ export async function createRuntimeWorkerSession(
           '--daemon-url',
           daemonCallbackBaseUrl!,
         ],
-        env: buildLoginSeed({ port }),
+        env: buildLoginSeed(),
       })
       return spawn(
         process.execPath,
@@ -249,7 +257,7 @@ export async function createRuntimeWorkerSession(
 function createPiStartConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
-): WorkerStartConfig {
+): WorkerAdapterStartConfig {
   const model = resolvePiModel(options.providerEnv)
   return {
     runtimeType: 'pi',
@@ -270,7 +278,7 @@ function createPiStartConfig(
 function createKimiStartConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
-): WorkerStartConfig {
+): WorkerAdapterStartConfig {
   return {
     runtimeType: 'kimicode',
     sessionId: options.sessionId,
@@ -287,7 +295,7 @@ function createKimiStartConfig(
 function createGooseStartConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
-): WorkerStartConfig {
+): WorkerAdapterStartConfig {
   return {
     runtimeType: 'goose',
     sessionId: options.sessionId,
@@ -304,7 +312,7 @@ function createGooseStartConfig(
 function createQwenStartConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
-): WorkerStartConfig {
+): WorkerAdapterStartConfig {
   return {
     runtimeType: 'qwencode',
     sessionId: options.sessionId,
@@ -321,7 +329,7 @@ function createQwenStartConfig(
 function createCodeBuddyStartConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
-): WorkerStartConfig {
+): WorkerAdapterStartConfig {
   return {
     runtimeType: 'codebuddy',
     sessionId: options.sessionId,
@@ -338,7 +346,7 @@ function createCodeBuddyStartConfig(
 function createClaudeStartConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
-): WorkerStartConfig {
+): WorkerAdapterStartConfig {
   return {
     runtimeType: 'claude',
     sessionId: options.sessionId,
@@ -355,7 +363,7 @@ function createClaudeStartConfig(
 function createCodexStartConfig(
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
-): WorkerStartConfig {
+): WorkerAdapterStartConfig {
   return {
     runtimeType: 'codex',
     sessionId: options.sessionId,
@@ -374,7 +382,7 @@ function createOpenCodeFamilyStartConfig(
   runtimeType: 'opencode' | 'mimocode',
   options: CreateRuntimeWorkerSessionOptions,
   messageStorePath: string,
-): WorkerStartConfig {
+): WorkerAdapterStartConfig {
   return {
     runtimeType,
     sessionId: options.sessionId,
@@ -405,8 +413,9 @@ export function cleanStaleLease(messageStorePath: string, sessionId: string): vo
 }
 
 /** 回收 OpenCode Worker 无法自行清理的 session 私有 scratch artifacts。 */
-function cleanOpenCodeArtifacts(sessionId: string): void {
-  rmSync(join(getBeecodeaiDir(), 'opencode-v2-configs', sessionId), {
+function cleanOpenCodeArtifacts(config: WorkerStartConfig): void {
+  if (!config.opencodeConfigDir) return
+  rmSync(config.opencodeConfigDir, {
     recursive: true,
     force: true,
   })

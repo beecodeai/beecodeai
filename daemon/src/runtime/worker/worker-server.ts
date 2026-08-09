@@ -16,7 +16,10 @@ import {
 export interface WorkerServerOptions {
   sessionId: string
   daemonBaseUrl: string
-  loadSession(config: WorkerStartConfig): Promise<WorkerLoadResult>
+  loadSession(
+    config: WorkerStartConfig,
+    context: { daemonBaseUrl: string },
+  ): Promise<WorkerLoadResult>
   fetchImpl?: typeof fetch
   /** Final process-boundary hook after every control-server shutdown path has completed. */
   onClosed?(runtimeType: WorkerStartConfig['runtimeType'] | undefined): void
@@ -158,7 +161,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         let runtime: IRuntimeSession
         let warnings: string[]
         try {
-          const loaded = await options.loadSession(config)
+          const loaded = await options.loadSession(config, { daemonBaseUrl: options.daemonBaseUrl })
           runtime = loaded.runtime
           warnings = loaded.warnings
         } catch (error) {

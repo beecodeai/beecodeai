@@ -433,7 +433,7 @@ interface CredentialFileWrite {
 - env_text 与单文件均 ≤ 100 KiB（100\*1024 bytes），单个 Credential ≤ 32 文件
 - Base64：客户端提交前全局去除空白；服务端 `Buffer.from(content,'base64')` 重编码相等校验，通过则原样存储
 - 文件名：1-128 ASCII，`[A-Za-z0-9][A-Za-z0-9._-]*`，拒绝路径分隔符、`.`/`..`、控制字符与重复名
-- 任务内物化路径：`${BEECODEAI_TASK_DIR}/credentials/{credentialId}.env` 与 `${BEECODEAI_TASK_DIR}/credentials/{credentialId}/{filename}`（0700 目录、0600 文件、原子写入）
+- 任务内物化路径：daemon 通过 `taskCredentialEnv` / `taskCredentialFile` 计算绝对路径，并原样写入 Agent 凭证上下文；Worker 不依赖部署或任务目录环境变量（0700 目录、0600 文件、原子写入）
 - 错误只返回字段/类别，不含内容片段
 
 ---

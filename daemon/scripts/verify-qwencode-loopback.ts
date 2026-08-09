@@ -245,8 +245,10 @@ async function openWorker(options: {
   const cgroupPath = join(cgroupRoot, 'sessions', sessionId)
   const cliPid = await waitForQwenCliPid(cgroupPath)
   const cliEnv = readProcessEnv(cliPid)
-  assert.equal(cliEnv.BEECODEAI_AGENT_ID, agentId)
-  assert.equal(cliEnv.BEECODEAI_TASK_ID, taskId)
+  assert.deepEqual(
+    Object.keys(cliEnv).filter((key) => key.startsWith('BEECODEAI_')),
+    [],
+  )
   assert.equal(cliEnv.OPENAI_BASE_URL, `http://127.0.0.1:${options.port}/v1`)
   assert.equal(cliEnv.OPENAI_API_KEY, `${options.label}-key`)
   assert.equal(cliEnv.OPENAI_MODEL, `${options.label}-model[128k]`)

@@ -52,6 +52,8 @@ const config: WorkerStartConfig = {
   agentId: 'agent-a',
   workdir: '/workspace/a',
   messageStorePath: '/messages/a.sqlite',
+  wrappersDir: '/session/wrappers',
+  opencodeConfigDir: '/configs/daemon-session',
   runtimeEnv: {},
   providerEnv: {
     OPENCODE_PROVIDER_ID: 'provider-a',
@@ -89,7 +91,7 @@ describe('createOpenCodeWorkerSession', () => {
     const session = await createOpenCodeWorkerSession(config)
 
     expect(mockCreateConfig).toHaveBeenCalledWith(
-      'daemon-session',
+      '/configs/daemon-session',
       [expect.objectContaining({ providerId: 'provider-a' })],
       'system-a',
     )
@@ -136,7 +138,7 @@ describe('createOpenCodeWorkerSession', () => {
     })
     expect(mockCreateSession).not.toHaveBeenCalled()
     expect(closeServer).toHaveBeenCalledOnce()
-    expect(mockCleanupConfig).toHaveBeenCalledWith('daemon-session')
+    expect(mockCleanupConfig).toHaveBeenCalledWith('/configs/daemon-session')
   })
 
   it('propagates authentication and unknown resume failures without creating a replacement', async () => {
@@ -159,7 +161,7 @@ describe('createOpenCodeWorkerSession', () => {
 
     await expect(createOpenCodeWorkerSession(config)).rejects.toBe(fatal)
     expect(closeServer).toHaveBeenCalledOnce()
-    expect(mockCleanupConfig).toHaveBeenCalledWith('daemon-session')
+    expect(mockCleanupConfig).toHaveBeenCalledWith('/configs/daemon-session')
   })
 
   it('does not treat a non-session 404 body as an abandoned OpenCode history', async () => {
@@ -205,6 +207,6 @@ describe('createOpenCodeWorkerSession', () => {
 
     await expect(createOpenCodeWorkerSession(config)).rejects.toBe(fatal)
     expect(mockCreateServer).not.toHaveBeenCalled()
-    expect(mockCleanupConfig).toHaveBeenCalledWith('daemon-session')
+    expect(mockCleanupConfig).toHaveBeenCalledWith('/configs/daemon-session')
   })
 })

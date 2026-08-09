@@ -1,5 +1,4 @@
 import { parseModelWithContextWindow } from '../../services/model-utils'
-import { taskRoot } from '../../services/task-paths'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -34,7 +33,7 @@ export async function createKimiWorkerSession(
       core: { getKaos(): Promise<{ withEnv(env: Record<string, string>): unknown }> }
     }
     const baseKaos = await rawRpc.core.getKaos()
-    const sessionKaos = baseKaos.withEnv({ BEECODEAI_TASK_DIR: taskRoot(config.taskId) })
+    const sessionKaos = baseKaos
     const runtimeSessionId = config.runtimeSessionId ?? config.sessionId
     let session: KimiSession
     if (config.runtimeSessionId) {

@@ -10,9 +10,14 @@ vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
   spawn: mocks.spawn,
 }))
+vi.mock('../../../src/env-config.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/env-config.js')>()),
+  getBeecodeaiDir: () => '/daemon-data',
+}))
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
   taskSessionsDir: () => '/sessions/task-a',
+  taskSessionWrappersDir: () => '/sessions/task-a/wrappers',
 }))
 vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
   runtimeWorkerRegistry: { register: vi.fn(), unregister: vi.fn() },
@@ -101,6 +106,7 @@ describe('createRuntimeWorkerSession Codex environment isolation', () => {
         runtimeType: string
         runtimeSessionId: string
         modelProviderId: string
+        codexCatalogDir: string
         runtimeEnv?: Record<string, string>
         providerEnv: Record<string, string>
       }
@@ -108,6 +114,7 @@ describe('createRuntimeWorkerSession Codex environment isolation', () => {
         runtimeType: 'codex',
         runtimeSessionId: 'thread-old',
         modelProviderId: 'provider-a',
+        codexCatalogDir: '/daemon-data/codex-catalogs',
         providerEnv: {
           OPENAI_API_KEY: 'session-provider-key',
           OPENAI_BASE_URL: 'https://session-provider.test/v1',
@@ -122,6 +129,12 @@ describe('createRuntimeWorkerSession Codex environment isolation', () => {
       expect(workerEnv.PATH).toBe('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
       expect(workerEnv).not.toHaveProperty('BEECODEAI_AGENT_ID')
       expect(workerEnv).not.toHaveProperty('BEECODEAI_TASK_ID')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_ENV')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_DIR')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_DB_PATH')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_PORT')
+      expect(workerEnv).not.toHaveProperty('PORT')
+      expect(workerEnv).not.toHaveProperty('HOST')
       expect(workerEnv).not.toHaveProperty('MCP_TOOL_SECRET')
       expect(workerEnv).not.toHaveProperty('OPENAI_API_KEY')
       expect(workerEnv).not.toHaveProperty('OPENAI_BASE_URL')

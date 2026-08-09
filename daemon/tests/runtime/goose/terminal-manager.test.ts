@@ -162,7 +162,7 @@ describe('TerminalManager', () => {
       })
       const callEnv = spawnCalls[0].options.env as Record<string, string>
       expect(callEnv.MY_VAR).toBe('hello')
-      expect(callEnv.BEECODEAI_TASK_ID).toBe('task-1')
+      expect(callEnv.BEECODEAI_TASK_ID).toBeUndefined()
       expect(callEnv.PATH).toBeDefined()
     })
   })

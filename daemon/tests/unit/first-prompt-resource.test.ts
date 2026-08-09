@@ -37,6 +37,13 @@ vi.mock('../../src/services/task-paths.js', () => ({
   taskReferencedRepoDir: vi.fn(
     (_taskId: string, repoId: string) => `/tasks/t1/ref-repos/${repoId}`,
   ),
+  taskCredentialEnv: vi.fn(
+    (taskId: string, credentialId: string) => `/tasks/${taskId}/credentials/${credentialId}.env`,
+  ),
+  taskCredentialFile: vi.fn(
+    (taskId: string, credentialId: string, filename: string) =>
+      `/tasks/${taskId}/credentials/${credentialId}/${filename}`,
+  ),
 }))
 
 import { buildCredentialSection } from '../../src/services/event-credential-context'

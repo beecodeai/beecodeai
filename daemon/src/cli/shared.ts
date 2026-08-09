@@ -58,6 +58,23 @@ export function resolveDaemonPort(): number {
   return resolveServicePort() ?? DEFAULT_PORT
 }
 
+/** Resolve the API base URL for this CLI invocation. */
+export function resolveDaemonBaseUrl(): string {
+  const explicit = process.env.BEECODEAI_DAEMON_URL?.trim()
+  if (!explicit) return `http://localhost:${resolveDaemonPort()}`
+
+  let parsed: URL
+  try {
+    parsed = new URL(explicit)
+  } catch {
+    throw new Error('BEECODEAI_DAEMON_URL 必须是有效的 HTTP(S) URL')
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash) {
+    throw new Error('BEECODEAI_DAEMON_URL 必须是无 query/hash 的 HTTP(S) URL')
+  }
+  return explicit.replace(/\/+$/, '')
+}
+
 /**
  * 从 CWD 路径解析 agent id。
  *
@@ -73,17 +90,11 @@ export function resolveAgentIdFromCwd(_cwd?: string): string | null {
 /**
  * 读取当前调用者的 agent id（尽力获取，不抛异常）
  *
- * 优先级：
- * 1. BEECODEAI_AGENT_ID 环境变量（Claude SDK / Codex app-server env 注入）
- * 2. CWD 路径解析（所有 runtime 通用兜底，OpenCode 等无法注入 env 的场景）
- *
- * @returns agent id，无法确定时返回 null
+ * Identity is supplied only by the session-local beecodeai wrapper.
+ * CWD is intentionally not an author credential.
  */
 export function getAgentId(): string | null {
-  const id = process.env.BEECODEAI_AGENT_ID
-  if (id) return id
-
-  return resolveAgentIdFromCwd()
+  return process.env.BEECODEAI_AGENT_ID || null
 }
 
 /**
@@ -113,20 +124,12 @@ export function resolveTaskIdFromCwd(_cwd?: string): string | null {
 /**
  * 读取当前调用者的 task id
  *
- * 优先级：
- * 1. BEECODEAI_TASK_ID 环境变量（Claude/Codex daemon env 注入）
- * 2. CWD 路径解析（OpenCode 等无法注入 env 的 runtime 兜底）
- *
- * 返回 null 表示无法确定 task 上下文（CLI 调用方应 fail-fast）。
+ * Author context is supplied only by the session-local beecodeai wrapper.
+ * CWD remains available for read-only conveniences such as session list, but
+ * is intentionally not accepted as write authority.
  */
 export function getAuthorTaskId(): string | null {
-  const id = process.env.BEECODEAI_TASK_ID
-  if (id) return id
-
-  const fromCwd = resolveTaskIdFromCwd()
-  if (fromCwd) return fromCwd
-
-  return null
+  return process.env.BEECODEAI_TASK_ID || null
 }
 
 /**
@@ -152,8 +155,7 @@ export async function apiCall(
   method: string,
   params: Record<string, unknown> = {},
 ): Promise<unknown> {
-  const port = resolveDaemonPort()
-  const response = await fetch(`http://localhost:${port}/api/${method}`, {
+  const response = await fetch(`${resolveDaemonBaseUrl()}/api/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),

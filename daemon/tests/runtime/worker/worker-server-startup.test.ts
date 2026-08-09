@@ -21,6 +21,7 @@ function config(workdir: string): WorkerStartConfig {
     sessionId: 's1',
     taskId: 't1',
     agentId: 'a1',
+    wrappersDir: '/task/session/wrappers',
     workdir,
     messageStorePath: join(workdir, 'messages.sqlite'),
   }
@@ -64,7 +65,9 @@ describe('managed Runtime Worker startup handshake', () => {
     })
 
     const port = await worker.start()
-    expect(loadSession).toHaveBeenCalledWith(startConfig)
+    expect(loadSession).toHaveBeenCalledWith(startConfig, {
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+    })
     expect(callbacks[0]).toEqual({
       path: '/api/runtimeWorker/bootstrap',
       body: expect.objectContaining({ sessionId: 's1', pid: process.pid }),

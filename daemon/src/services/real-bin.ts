@@ -203,9 +203,22 @@ export function resolveRealBin(
  * @param opts.pathEnv - 查找真实二进制用的 login PATH，默认 process.env.PATH
  * @param opts.wrappersDir - session 私有渲染产物目录
  */
-export function renderGuardWrappers(opts: { pathEnv?: string; wrappersDir: string }): void {
+export interface SessionCliContext {
+  executable: string
+  daemonBaseUrl: string
+  agentId: string
+  taskId: string
+}
+
+export function renderGuardWrappers(opts: {
+  pathEnv?: string
+  wrappersDir: string
+  cliContext?: SessionCliContext
+}): void {
   const dir = opts.wrappersDir
   mkdirSync(dir, { recursive: true })
+
+  if (opts.cliContext) renderBeecodeaiWrapper(dir, opts.cliContext)
 
   for (const { tool, template, placeholder } of WRAPPERS) {
     const real = resolveRealBin(tool, { pathEnv: opts.pathEnv, wrappersDir: dir })
@@ -225,4 +238,23 @@ export function renderGuardWrappers(opts: { pathEnv?: string; wrappersDir: strin
     writeFileSync(tmp, rendered, { mode: 0o755 })
     renameSync(tmp, outPath)
   }
+}
+
+function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
+  const rendered = `#!/bin/bash
+set -euo pipefail
+exec /usr/bin/env \
+  BEECODEAI_DAEMON_URL=${shellQuote(context.daemonBaseUrl)} \
+  BEECODEAI_AGENT_ID=${shellQuote(context.agentId)} \
+  BEECODEAI_TASK_ID=${shellQuote(context.taskId)} \
+  ${shellQuote(context.executable)} "$@"
+`
+  const outPath = join(dir, 'beecodeai')
+  const tmp = join(dir, `.beecodeai.${randomUUID()}.tmp`)
+  writeFileSync(tmp, rendered, { mode: 0o755 })
+  renameSync(tmp, outPath)
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`
 }

@@ -1,10 +1,53 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const workerMocks = vi.hoisted(() => ({
+  supervisorOptions: undefined as unknown,
+  register: vi.fn(),
+  unregister: vi.fn(),
+}))
+
+vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
+  runtimeWorkerRegistry: {
+    register: workerMocks.register,
+    unregister: workerMocks.unregister,
+  },
+}))
+
+vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
+  RuntimeWorkerSupervisor: class {
+    readonly controlSignal = new AbortController().signal
+    constructor(options: unknown) {
+      workerMocks.supervisorOptions = options
+    }
+    async start(): Promise<unknown> {
+      return {
+        port: 4321,
+        result: {
+          status: 'started',
+          sessionId: 's-opencode',
+          runtimeSessionId: 'runtime-opencode',
+          warnings: [],
+        },
+      }
+    }
+    async activate(): Promise<void> {}
+    async shutdown<T>(close: () => Promise<T>): Promise<T> {
+      return close()
+    }
+    getCleanupOutcome(): undefined {
+      return undefined
+    }
+  },
+}))
+
 import {
   cleanStaleLease,
+  createRuntimeWorkerSession,
   resolveWorkerStartupTimeoutMs,
+  setRuntimeWorkerDaemonBaseUrl,
 } from '../../../src/runtime/worker/runtime-worker-factory'
 
 const dirs: string[] = []
@@ -64,5 +107,55 @@ describe('resolveWorkerStartupTimeoutMs', () => {
 
   it('adds the full repository initialization budget before Runtime startup', () => {
     expect(resolveWorkerStartupTimeoutMs(true)).toBe(165_000)
+  })
+})
+
+describe('OpenCode daemon-owned artifact path', () => {
+  it('passes one daemon-computed absolute config path to the Worker and cleans that same path', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'opencode-worker-data-'))
+    dirs.push(dataDir)
+    const previousDir = process.env.BEECODEAI_DIR
+    process.env.BEECODEAI_DIR = dataDir
+    setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
+
+    try {
+      await createRuntimeWorkerSession({
+        registry: {
+          failWorkerSession: vi.fn(),
+          projectWorkerMessages: vi.fn(),
+        } as never,
+        scope: {
+          sessionId: 's-opencode',
+          attachPid: vi.fn(),
+          waitUntilEmpty: vi.fn(),
+          kill: vi.fn(),
+          close: vi.fn(),
+        },
+        sessionId: 's-opencode',
+        taskId: 'task-a',
+        agentId: 'agent-a',
+        workdir: dataDir,
+        context: undefined,
+        providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
+        runtimeSessionId: undefined,
+        runtimeType: 'opencode',
+      })
+
+      const options = workerMocks.supervisorOptions as {
+        startConfig: { opencodeConfigDir?: string }
+        onScopeCleanup(sessionId: string): void
+      }
+      const expectedConfigDir = join(dataDir, 'opencode-v2-configs', 's-opencode')
+      expect(options.startConfig.opencodeConfigDir).toBe(expectedConfigDir)
+
+      mkdirSync(expectedConfigDir, { recursive: true })
+      writeFileSync(join(expectedConfigDir, 'opencode.json'), '{}')
+      options.onScopeCleanup('s-opencode')
+
+      expect(existsSync(expectedConfigDir)).toBe(false)
+    } finally {
+      if (previousDir === undefined) delete process.env.BEECODEAI_DIR
+      else process.env.BEECODEAI_DIR = previousDir
+    }
   })
 })

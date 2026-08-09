@@ -9,6 +9,7 @@ const baseConfig = {
   sessionId: 'session-1',
   taskId: 'task-1',
   agentId: 'agent-1',
+  wrappersDir: '/task/session/wrappers',
   workdir: '/work',
   messageStorePath: '/work/messages.sqlite',
 }

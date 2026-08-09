@@ -16,8 +16,6 @@ const config = {
   messageStorePath: '/messages/a.sqlite',
   runtimeEnv: {
     PATH: '/managed/bin',
-    BEECODEAI_AGENT_ID: 'agent-a',
-    BEECODEAI_TASK_ID: 'task-a',
   },
   providerEnv: {
     ANTHROPIC_AUTH_TOKEN: 'token-a',
@@ -65,8 +63,6 @@ describe('createQwenWorkerSession', () => {
           ANTHROPIC_AUTH_TOKEN: 'token-a',
           ANTHROPIC_API_KEY: 'token-a',
           PATH: '/managed/bin',
-          BEECODEAI_AGENT_ID: 'agent-a',
-          BEECODEAI_TASK_ID: 'task-a',
         }),
       }),
     })

@@ -20,6 +20,8 @@ function isolatedLoginEnv(home: string): Record<string, string> {
       HOME: home,
       USER: 'tester',
       LOGNAME: 'tester',
+      SHELL: '/bin/bash',
+      PATH: '/usr/local/bin:/usr/bin:/bin',
       LANG: 'C.UTF-8',
     },
   })
@@ -38,27 +40,27 @@ describe('buildLoginSeed', () => {
         LC_ALL: 'C.UTF-8',
         BEECODEAI_ENV: 'v5',
         BEECODEAI_DIR: '/data/beecodeai',
+        BEECODEAI_DB_PATH: '/data/beecodeai.db',
+        BEECODEAI_PORT: '9689',
+        PORT: '9689',
+        HOST: '0.0.0.0',
         PATH: '/project/node/bin:/usr/bin',
         NODE_OPTIONS: '--require malicious.js',
         BASH_ENV: '/tmp/bash-env',
         BEECODEAI_AGENT_ID: 'old-agent',
         HTTPS_PROXY: 'http://daemon-proxy',
       },
-      port: '9689',
     })
 
     expect(seed).toEqual({
       HOME: '/home/test user',
       USER: 'tester',
       LOGNAME: 'tester',
-      SHELL: '/bin/bash',
+      SHELL: '/bin/zsh',
       PATH: SYSTEM_LOGIN_PATH,
       LANG: 'en_US.UTF-8',
       LANGUAGE: 'en_US:en',
       LC_ALL: 'C.UTF-8',
-      BEECODEAI_ENV: 'v5',
-      BEECODEAI_DIR: '/data/beecodeai',
-      BEECODEAI_PORT: '9689',
     })
   })
 })

@@ -10,6 +10,8 @@ const mockResumeSession = vi.fn()
 const mockHarnessClose = vi.fn()
 const mockGetKaos = vi.fn()
 const mockCreateKimiHarness = vi.fn()
+const mockWithEnv = vi.fn(() => ({ leakedTaskContext: true }))
+const mockBaseKaos = { workerKaos: true, withEnv: mockWithEnv }
 
 vi.mock('@botiverse/kimi-code-sdk', () => ({
   ErrorCodes: {
@@ -64,10 +66,10 @@ describe('createKimiWorkerSession', () => {
   beforeEach(() => {
     savedEnv = { ...process.env }
     process.env.PATH = '/session/wrappers:/daemon/bin:/user/bin'
-    process.env.BEECODEAI_AGENT_ID = 'agent-a'
-    process.env.BEECODEAI_TASK_ID = 'task-a'
+    delete process.env.BEECODEAI_AGENT_ID
+    delete process.env.BEECODEAI_TASK_ID
     vi.clearAllMocks()
-    mockGetKaos.mockResolvedValue({ withEnv: vi.fn(() => ({ workerKaos: true })) })
+    mockGetKaos.mockResolvedValue(mockBaseKaos)
     mockCreateSession.mockResolvedValue(kimiSession())
     mockResumeSession.mockResolvedValue(kimiSession('resumed-native-id'))
     mockCreateKimiHarness.mockReturnValue({
@@ -90,20 +92,21 @@ describe('createKimiWorkerSession', () => {
 
     expect(mockCreateKimiHarness).toHaveBeenCalledWith({})
     expect(process.env).toMatchObject({
-      BEECODEAI_AGENT_ID: 'agent-a',
-      BEECODEAI_TASK_ID: 'task-a',
       PATH: '/session/wrappers:/daemon/bin:/user/bin',
       KIMI_MODEL_PROVIDER_TYPE: 'openai',
       KIMI_MODEL_API_KEY: 'key-a',
       KIMI_MODEL_BASE_URL: 'https://provider-a.example/v1',
       KIMI_MODEL_NAME: 'model-a',
     })
+    expect(process.env.BEECODEAI_AGENT_ID).toBeUndefined()
+    expect(process.env.BEECODEAI_TASK_ID).toBeUndefined()
     expect(mockCreateSession).toHaveBeenCalledWith({
       id: 'daemon-session',
       workDir: '/workspace/a',
       permission: 'yolo',
-      kaos: { workerKaos: true },
+      kaos: mockBaseKaos,
     })
+    expect(mockWithEnv).not.toHaveBeenCalled()
     expect(session.runtimeSessionId).toBe('kimi-native-id')
   })
 

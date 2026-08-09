@@ -5,10 +5,10 @@ import {
   buildSessionEnvironment,
   installSessionEnvironment,
 } from '../../src/services/session-environment'
-import { taskRoot, taskSessionWrappersDir } from '../../src/services/task-paths'
+import { taskSessionWrappersDir } from '../../src/services/task-paths'
 
 describe('buildSessionEnvironment', () => {
-  it('preserves login env and only replaces BeeCodeAI identity plus owned PATH prefixes', () => {
+  it('preserves login env while scrubbing daemon and session control-plane variables', () => {
     const wrappersDir = taskSessionWrappersDir('task-1', 'session-1')
     const loginEnv = {
       HOME: '/home/user',
@@ -18,23 +18,20 @@ describe('buildSessionEnvironment', () => {
       BEECODEAI_TASK_ID: 'old-task',
       BEECODEAI_TASK_DIR: '/old/task',
       BEECODEAI_PORT: 'old-port',
+      BEECODEAI_ENV: 'v5',
+      BEECODEAI_DIR: '/production/data',
+      BEECODEAI_DB_PATH: '/production/db.sqlite',
+      BEECODEAI_DAEMON_URL: 'http://127.0.0.1:9689',
+      HOST: '0.0.0.0',
+      PORT: '9689',
     }
 
-    const result = buildSessionEnvironment(loginEnv, {
-      agentId: 'agent-1',
-      taskId: 'task-1',
-      sessionId: 'session-1',
-      port: '9689',
-    })
+    const result = buildSessionEnvironment(loginEnv, { wrappersDir })
 
     expect(result).toEqual({
       HOME: '/home/user',
-      PATH: [wrappersDir, BIN_DIR, '/custom/bin', '/usr/bin', '/custom/bin'].join(delimiter),
+      PATH: [wrappersDir, BIN_DIR, '/custom/bin', '/usr/bin'].join(delimiter),
       CUSTOM_VALUE: 'literal value',
-      BEECODEAI_AGENT_ID: 'agent-1',
-      BEECODEAI_TASK_ID: 'task-1',
-      BEECODEAI_TASK_DIR: taskRoot('task-1'),
-      BEECODEAI_PORT: '9689',
     })
   })
 })

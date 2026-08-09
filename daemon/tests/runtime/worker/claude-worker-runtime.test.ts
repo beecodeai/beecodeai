@@ -16,6 +16,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
   taskSessionsDir: () => '/sessions/task-a',
+  taskSessionWrappersDir: () => '/sessions/task-a/wrappers',
 }))
 vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({
   runtimeWorkerRegistry: { register: mocks.register, unregister: mocks.unregister },
@@ -201,6 +202,12 @@ describe('createRuntimeWorkerSession Claude configuration', () => {
       expect(workerEnv.PATH).toBe('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
       expect(workerEnv).not.toHaveProperty('BEECODEAI_AGENT_ID')
       expect(workerEnv).not.toHaveProperty('BEECODEAI_TASK_ID')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_ENV')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_DIR')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_DB_PATH')
+      expect(workerEnv).not.toHaveProperty('BEECODEAI_PORT')
+      expect(workerEnv).not.toHaveProperty('PORT')
+      expect(workerEnv).not.toHaveProperty('HOST')
       expect(workerEnv).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN')
       expect(workerEnv).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN')
       expect(workerEnv).not.toHaveProperty('MCP_TOOL_SECRET')

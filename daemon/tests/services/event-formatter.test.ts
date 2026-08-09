@@ -1069,8 +1069,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
 })
 
 describe('formatBatch with CredentialContextMap', () => {
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: 测试断言需要字面量 ${BEECODEAI_TASK_DIR}
-  const dsEnvFileTag = '<env-file>${BEECODEAI_TASK_DIR}/credentials/prod-db.env</env-file>'
+  const dsEnvFileTag = '<env-file>/daemon/tasks/t1/credentials/prod-db.env</env-file>'
   const dsContexts = {
     'prod-db': `<credential id="prod-db" name="生产数据库">\n<instructions>只读</instructions>\n${dsEnvFileTag}\n<env-vars>PGHOST, PGPASSWORD</env-vars>\n</credential>`,
   }

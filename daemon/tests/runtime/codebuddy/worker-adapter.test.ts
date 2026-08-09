@@ -19,8 +19,6 @@ const config: WorkerStartConfig = {
   messageStorePath: '/messages/a.sqlite',
   runtimeEnv: {
     PATH: '/managed/bin',
-    BEECODEAI_AGENT_ID: 'agent-a',
-    BEECODEAI_TASK_ID: 'task-a',
   },
   providerEnv: {
     CODEBUDDY_API_KEY: 'key-a',
@@ -45,7 +43,7 @@ function queryStub() {
 describe('createCodeBuddyWorkerSession', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('keeps self-configured provider credentials and session identity inside the Worker Query options', async () => {
+  it('keeps self-configured provider credentials inside the Worker Query options', async () => {
     mockQuery.mockReturnValue(queryStub())
 
     const session = await createCodeBuddyWorkerSession(config)
@@ -62,8 +60,6 @@ describe('createCodeBuddyWorkerSession', () => {
         systemPrompt: { append: 'system-a' },
         env: expect.objectContaining({
           PATH: '/managed/bin',
-          BEECODEAI_AGENT_ID: 'agent-a',
-          BEECODEAI_TASK_ID: 'task-a',
         }),
         extraArgs: expect.objectContaining({
           settings: expect.stringContaining('CODEBUDDY_API_KEY'),
@@ -78,8 +74,6 @@ describe('createCodeBuddyWorkerSession', () => {
       CODEBUDDY_API_KEY: 'key-a',
       CODEBUDDY_BASE_URL: 'https://provider-a.test/v1',
       PATH: '/managed/bin',
-      BEECODEAI_AGENT_ID: 'agent-a',
-      BEECODEAI_TASK_ID: 'task-a',
     })
     await session.close()
   })
@@ -130,7 +124,7 @@ describe('createCodeBuddyWorkerSession', () => {
     await session.close()
   })
 
-  it('does not leak PATH, identity, or provider settings between Worker sessions', async () => {
+  it('does not leak PATH or provider settings between Worker sessions', async () => {
     mockQuery.mockReturnValue(queryStub())
     const sessionA = await createCodeBuddyWorkerSession(config)
     await sessionA.prompt({ text: 'a' })
@@ -141,8 +135,6 @@ describe('createCodeBuddyWorkerSession', () => {
       agentId: 'agent-b',
       runtimeEnv: {
         PATH: '/managed/bin-b',
-        BEECODEAI_AGENT_ID: 'agent-b',
-        BEECODEAI_TASK_ID: 'task-b',
         OPENAI_API_KEY: 'daemon-openai-key',
         OPENAI_BASE_URL: 'https://daemon-openai.test/v1',
       },
@@ -163,13 +155,13 @@ describe('createCodeBuddyWorkerSession', () => {
       extraArgs: { settings: string }
     }
     expect(optionsA.env.PATH).toBe('/managed/bin')
-    expect(optionsA.env.BEECODEAI_AGENT_ID).toBe('agent-a')
+    expect(optionsA.env.BEECODEAI_AGENT_ID).toBeUndefined()
     expect(JSON.parse(optionsA.extraArgs.settings).env).toMatchObject({
       CODEBUDDY_API_KEY: 'key-a',
       CODEBUDDY_BASE_URL: 'https://provider-a.test/v1',
     })
     expect(optionsB.env.PATH).toBe('/managed/bin-b')
-    expect(optionsB.env.BEECODEAI_AGENT_ID).toBe('agent-b')
+    expect(optionsB.env.BEECODEAI_AGENT_ID).toBeUndefined()
     expect(JSON.parse(optionsB.extraArgs.settings).env).toMatchObject({
       CODEBUDDY_API_KEY: 'key-b',
       CODEBUDDY_BASE_URL: 'https://provider-b.test/v1',

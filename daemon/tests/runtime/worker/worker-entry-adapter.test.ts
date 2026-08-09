@@ -5,7 +5,7 @@ import type {
   WorkerStartConfig,
 } from '../../../src/runtime/worker/worker-protocol'
 import { BIN_DIR } from '../../../src/services/exec-utils'
-import { taskRoot, taskSessionWrappersDir } from '../../../src/services/task-paths'
+import { taskSessionWrappersDir } from '../../../src/services/task-paths'
 
 const {
   mockPi,
@@ -71,6 +71,8 @@ vi.mock('../../../src/runtime/codex/worker-adapter.js', () => ({
 
 import { loadWorkerSession } from '../../../src/runtime/worker/worker-entry-adapter'
 
+const wrappersDir = taskSessionWrappersDir('t1', 's1')
+
 const config: WorkerStartConfig = {
   runtimeType: 'opencode',
   sessionId: 's1',
@@ -79,6 +81,7 @@ const config: WorkerStartConfig = {
   workdir: '/work',
   messageStorePath: '/messages.sqlite',
   providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
+  wrappersDir,
 }
 
 const originalProcessEnv = { ...process.env }
@@ -88,12 +91,8 @@ function expectedResolved(input: WorkerStartConfig): ResolvedWorkerConfig {
     ...input,
     runtimeEnv: {
       HOME: '/home/tester',
-      PATH: [taskSessionWrappersDir('t1', 's1'), BIN_DIR, '/user/bin', '/usr/bin'].join(delimiter),
-      BEECODEAI_PORT: '9689',
+      PATH: [input.wrappersDir, BIN_DIR, '/user/bin', '/usr/bin'].join(delimiter),
       CUSTOM_LOGIN: 'yes',
-      BEECODEAI_AGENT_ID: 'a1',
-      BEECODEAI_TASK_ID: 't1',
-      BEECODEAI_TASK_DIR: taskRoot('t1'),
     },
   }
 }
@@ -107,6 +106,10 @@ describe('loadWorkerSession', () => {
       HOME: '/home/tester',
       PATH: '/user/bin:/usr/bin',
       BEECODEAI_PORT: '9689',
+      BEECODEAI_ENV: 'v5',
+      BEECODEAI_AGENT_ID: 'outer-agent',
+      HOST: '0.0.0.0',
+      PORT: '9689',
       CUSTOM_LOGIN: 'yes',
     })
   })
@@ -116,15 +119,36 @@ describe('loadWorkerSession', () => {
     Object.assign(process.env, originalProcessEnv)
   })
 
+  it('rejects provider env that attempts to restore Worker control-plane variables', async () => {
+    await expect(
+      loadWorkerSession(
+        {
+          ...config,
+          providerEnv: { ...config.providerEnv, BEECODEAI_ENV: 'v5' },
+        },
+        { daemonBaseUrl: 'http://127.0.0.1:9689' },
+      ),
+    ).rejects.toThrow('providerEnv contains reserved Worker environment key: BEECODEAI_ENV')
+    expect(mockOpenCode).not.toHaveBeenCalled()
+  })
+
   it('routes OpenCode exclusively to the V2 Worker adapter', async () => {
     const session = { runtimeSessionId: 'ses-opencode' }
     mockOpenCode.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(config)).resolves.toEqual({ runtime: session, warnings: [] })
+    await expect(
+      loadWorkerSession(config, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({ runtime: session, warnings: [] })
     expect(mockOpenCode).toHaveBeenCalledWith(expectedResolved(config))
     expect(mockRenderGuardWrappers).toHaveBeenCalledWith({
       pathEnv: '/user/bin:/usr/bin',
-      wrappersDir: taskSessionWrappersDir('t1', 's1'),
+      wrappersDir,
+      cliContext: {
+        executable: `${BIN_DIR}/beecodeai`,
+        daemonBaseUrl: 'http://127.0.0.1:9689',
+        agentId: 'a1',
+        taskId: 't1',
+      },
     })
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
@@ -136,7 +160,9 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'ses-mimo' }
     mockMimo.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(mimoConfig)).resolves.toEqual({ runtime: session, warnings: [] })
+    await expect(
+      loadWorkerSession(mimoConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({ runtime: session, warnings: [] })
     expect(mockMimo).toHaveBeenCalledWith(expectedResolved(mimoConfig))
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockPi).not.toHaveBeenCalled()
@@ -148,7 +174,9 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'ses-qwen' }
     mockQwen.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(qwenConfig)).resolves.toEqual({ runtime: session, warnings: [] })
+    await expect(
+      loadWorkerSession(qwenConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({ runtime: session, warnings: [] })
     expect(mockQwen).toHaveBeenCalledWith(expectedResolved(qwenConfig))
     expect(mockOpenCode).not.toHaveBeenCalled()
     expect(mockMimo).not.toHaveBeenCalled()
@@ -161,7 +189,9 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'codebuddy-native-id' }
     mockCodeBuddy.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(codebuddyConfig)).resolves.toEqual({
+    await expect(
+      loadWorkerSession(codebuddyConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({
       runtime: session,
       warnings: [],
     })
@@ -178,7 +208,9 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'claude-native-id' }
     mockClaude.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(claudeConfig)).resolves.toEqual({
+    await expect(
+      loadWorkerSession(claudeConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({
       runtime: session,
       warnings: [],
     })
@@ -200,7 +232,9 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'codex-thread-id' }
     mockCodex.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(codexConfig)).resolves.toEqual({
+    await expect(
+      loadWorkerSession(codexConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({
       runtime: session,
       warnings: [],
     })
@@ -219,7 +253,9 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'goose-session-id' }
     mockGoose.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(gooseConfig)).resolves.toEqual({
+    await expect(
+      loadWorkerSession(gooseConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({
       runtime: session,
       warnings: [],
     })
@@ -236,7 +272,9 @@ describe('loadWorkerSession', () => {
     const session = { runtimeSessionId: 'kimi-session-id' }
     mockKimi.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(kimiConfig)).resolves.toEqual({ runtime: session, warnings: [] })
+    await expect(
+      loadWorkerSession(kimiConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({ runtime: session, warnings: [] })
     expect(mockKimi).toHaveBeenCalledWith(expectedResolved(kimiConfig))
     expect(process.env.PATH).toBe(expectedResolved(kimiConfig).runtimeEnv.PATH)
     expect(process.env.CUSTOM_LOGIN).toBe('yes')
@@ -253,7 +291,9 @@ describe('loadWorkerSession', () => {
     mockRunWorkerInitialization.mockResolvedValue('init failed but Runtime may continue')
     mockOpenCode.mockResolvedValue(session)
 
-    await expect(loadWorkerSession(initializedConfig)).resolves.toEqual({
+    await expect(
+      loadWorkerSession(initializedConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).resolves.toEqual({
       runtime: session,
       warnings: ['init failed but Runtime may continue'],
     })
@@ -270,7 +310,9 @@ describe('loadWorkerSession', () => {
       runtimeType: 'future-runtime',
     } as unknown as WorkerStartConfig
 
-    await expect(loadWorkerSession(unknownConfig)).rejects.toThrow(/future-runtime/)
+    await expect(
+      loadWorkerSession(unknownConfig, { daemonBaseUrl: 'http://127.0.0.1:9689' }),
+    ).rejects.toThrow(/future-runtime/)
     expect(mockPi).not.toHaveBeenCalled()
     expect(mockKimi).not.toHaveBeenCalled()
     expect(mockOpenCode).not.toHaveBeenCalled()

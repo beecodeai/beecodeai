@@ -84,6 +84,21 @@ Daemon 和 Worker 各自保留进程内的穷尽定义表：Daemon 的版本探�
 `verify-runtime-worker*.ts` 命名。`runtime/<name>/worker-adapter.ts` 仍是 Runtime 专有层，
 负责 SDK 构造、resume 分类和该 Runtime 的清理语义。
 
+Worker 环境分为两个边界：
+
+1. daemon 用 `HOME/USER/LOGNAME/SHELL/locale` 和固定系统 `PATH` 启动 `/bin/bash -lic`；固定
+   `PATH` 只作为无污染的 login seed，最终 Runtime PATH 取用户 login profile 的输出，再前置
+   session wrappers 与当前 daemon `bin`。
+2. login profile 执行后统一删除全部 `BEECODEAI_*` 以及 daemon 监听用的 `HOST/PORT`；
+   Provider env 也禁止使用 `BEECODEAI_*` 保留键。普通 Worker、Runtime、终端和 repo
+   initialization 因而不持有部署选择器或任务身份。
+
+需要访问控制面的 `beecodeai` 命令由 session 私有 wrapper 提供。wrapper 仅对该 CLI 进程注入
+`BEECODEAI_DAEMON_URL`、`BEECODEAI_AGENT_ID`、`BEECODEAI_TASK_ID`，并通过绝对路径执行当前
+daemon 的真实 CLI；变量不会扩散回父 shell 或后续真实 `git/gh` 进程。daemon-owned artifact
+路径（如 wrappers、OpenCode config、Codex model catalog）由 daemon 计算后通过 Worker bootstrap 显式传递，Worker
+不根据部署环境变量重建路径。
+
 ### 2.4 Runtime Session 边界
 
 ```typescript

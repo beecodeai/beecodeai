@@ -218,8 +218,8 @@ try {
   assert(existsSync(cgroupA), `session A cgroup missing: ${cgroupA}`)
   assert(existsSync(cgroupB), `session B cgroup missing: ${cgroupB}`)
   assert.notEqual(cgroupA, cgroupB)
-  assertWorkerRootHasNoProviderCredentials(cgroupA)
-  assertWorkerRootHasNoProviderCredentials(cgroupB)
+  assertWorkerRootEnvironmentIsolated(cgroupA)
+  assertWorkerRootEnvironmentIsolated(cgroupB)
   workerA.activeCloseBoundary = readMaxSeq(workerA)
   workerB.activeCloseBoundary = readMaxSeq(workerB)
 
@@ -272,8 +272,7 @@ async function waitForProbe(worker: OpenWorkerResult, forbiddenMarker: string): 
       }
       return (
         text.includes(worker.marker) &&
-        text.includes(worker.agentId) &&
-        text.includes(worker.taskId) &&
+        text.includes('"beecodeaiEnvKeys":[]') &&
         text.includes(worker.pathPrefix) &&
         text.includes(worker.workdir) &&
         !text.includes(forbiddenMarker)
@@ -295,7 +294,7 @@ function readStoredMessages(worker: OpenWorkerResult): string {
   }
 }
 
-function assertWorkerRootHasNoProviderCredentials(cgroupPath: string): void {
+function assertWorkerRootEnvironmentIsolated(cgroupPath: string): void {
   const pids = readFileSync(join(cgroupPath, 'cgroup.procs'), 'utf8')
     .trim()
     .split('\n')
@@ -306,6 +305,9 @@ function assertWorkerRootHasNoProviderCredentials(cgroupPath: string): void {
   )
   assert(workerPid, `Worker root missing from ${cgroupPath}`)
   const environment = readFileSync(`/proc/${workerPid}/environ`, 'utf8').split('\0')
+  assert(!environment.some((entry) => entry.startsWith('BEECODEAI_')))
+  assert(!environment.some((entry) => entry.startsWith('HOST=')))
+  assert(!environment.some((entry) => entry.startsWith('PORT=')))
   assert(!environment.some((entry) => entry.startsWith('ANTHROPIC_AUTH_TOKEN=')))
   assert(!environment.some((entry) => entry.startsWith('ANTHROPIC_API_KEY=')))
   assert(!environment.some((entry) => entry.startsWith('OPENAI_API_KEY=')))

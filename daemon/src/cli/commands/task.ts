@@ -15,7 +15,7 @@
  * beecodeai task trigger --id <id>
  *
  * 所有写命令通过 requireAgentId/requireTaskId 注入 author_id + author_type='agent'
- * （优先 BEECODEAI_AGENT_ID/BEECODEAI_TASK_ID 环境变量，未设置时从 CWD workdir 路径推断）。
+ * 作者身份由 session 私有 beecodeai wrapper 注入；缺失时写操作 fail-fast。
  */
 
 import { readFileSync } from 'node:fs'

@@ -19,7 +19,7 @@ Repo setup（init.sh / Workdir Cache）：
   必须同时设置 --allow-init-script，才会执行 init.sh 和 Cache command。
 
 init.sh：
-  Repo 配置内容以 Bash 在 workdir 根目录执行，环境中有 BEECODEAI_AGENT_ID、BEECODEAI_TASK_ID；限时 120 秒。
+  Repo 配置内容以 Bash 在 workdir 根目录执行，继承 Worker 用户登录环境但不注入 daemon 部署配置或任务身份；限时 120 秒。
   建议以 set -euo pipefail 开头。保存时仅拒绝空白内容；语法与实际执行会在创建新 workdir 时验证。
 
 Workdir Cache JSON（v1）：

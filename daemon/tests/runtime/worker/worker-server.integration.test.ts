@@ -69,6 +69,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',
+      wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: join(dir, 'messages.sqlite'),
       providerEnv: { OPENCODE_PROVIDER_ID: 'test-provider' },
@@ -102,6 +103,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',
+      wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
       sessionDir: join(dir, 'pi'),
@@ -133,7 +135,9 @@ describe('managed Runtime Worker HTTP server', () => {
 
     const port = await worker.start()
     expect(port).toBeGreaterThan(0)
-    expect(loadSession).toHaveBeenCalledWith(startConfig)
+    expect(loadSession).toHaveBeenCalledWith(startConfig, {
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+    })
     expect(callbacks[0]).toEqual({
       path: '/api/runtimeWorker/bootstrap',
       body: { sessionId: 's1', pid: process.pid, port },
@@ -220,6 +224,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',
+      wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: join(dir, 'messages.sqlite'),
       runtimeSessionId: 'missing',
@@ -248,6 +253,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',
+      wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
       providerEnv: { KIMI_API_KEY: 'test' },
@@ -287,6 +293,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',
+      wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
       providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
@@ -329,6 +336,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',
+      wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
     }
@@ -367,6 +375,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',
+      wrappersDir: '/task/session/wrappers',
       runtimeType: 'pi',
       runtimeSession: handle,
       messageStorePath: storePath,
@@ -395,6 +404,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',
+      wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
       providerEnv: { OPENCODE_PROVIDER_ID: 'provider-a' },
@@ -445,6 +455,7 @@ describe('managed Runtime Worker HTTP server', () => {
       sessionId: 's1',
       taskId: 't1',
       agentId: 'a1',
+      wrappersDir: '/task/session/wrappers',
       runtimeType: 'mimocode',
       runtimeSession: handle,
       messageStorePath: storePath,

@@ -206,7 +206,7 @@ export interface RuntimeSessionOptions {
   workdir: string
   /** Agent ID */
   agentId: string
-  /** Task ID（当前 session 所属 Task，用于注入 BEECODEAI_TASK_ID env） */
+  /** 当前 session 所属 Task ID（通过 Worker bootstrap config 传递） */
   taskId: string
   /** Agent 上下文（身份 + Repo 信息），用于构建系统提示词 */
   agentContext?: AgentContext

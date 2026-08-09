@@ -17,7 +17,8 @@ describe('RepoSetupField', () => {
     )
 
     expect(screen.getByText('如何写 init.sh')).toBeInTheDocument()
-    expect(screen.getByText(/BEECODEAI_AGENT_ID/)).toBeInTheDocument()
+    expect(screen.queryByText(/BEECODEAI_AGENT_ID/)).not.toBeInTheDocument()
+    expect(screen.getByText(/不注入 daemon 部署配置或任务身份/)).toBeInTheDocument()
     expect(screen.getAllByText(/set -euo pipefail/)).not.toHaveLength(0)
     expect(screen.getByText(/保存时只检查非空/)).toBeInTheDocument()
   })
