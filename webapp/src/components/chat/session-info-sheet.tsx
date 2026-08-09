@@ -52,7 +52,7 @@ export function SessionInfoSheet({
   const { copy, copied } = useClipboard()
   const gitChangesText = gitInfo?.changes
     .map(
-      (change) => `${change.code} ${change.path}${change.oldPath ? ` -> ${change.oldPath}` : ''}`,
+      (change) => `${change.code} ${change.oldPath ? `${change.oldPath} -> ` : ''}${change.path}`,
     )
     .join('\n')
 
