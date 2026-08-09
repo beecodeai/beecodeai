@@ -316,6 +316,30 @@ describe('database initialization', () => {
     sqlite.close()
   })
 
+  it('最新迁移将历史 request-revision workflow action 一次性改为 rediscuss', () => {
+    const sqlite = new Database(':memory:')
+    const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf-8'))
+    const tags = journal.entries.map((entry: { tag: string }) => entry.tag)
+    const latestTag = tags.at(-1)
+    expect(latestTag).toBeDefined()
+
+    for (const tag of tags.slice(0, -1)) sqlite.exec(readMigrationSql(tag))
+    sqlite
+      .prepare(
+        'INSERT INTO task_events (task_id, type, author_type, created_at, workflow_action) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run('repo_1', 'workflow_action', 'human', 1, 'request-revision')
+
+    sqlite.exec(readMigrationSql(latestTag))
+
+    expect(
+      sqlite.prepare('SELECT workflow_action FROM task_events WHERE task_id = ?').get('repo_1'),
+    ).toEqual({ workflow_action: 'rediscuss' })
+    expect(readMigrationSql(latestTag)).toContain("SET `workflow_action` = 'rediscuss'")
+    expect(readMigrationSql(latestTag)).toContain("WHERE `workflow_action` = 'request-revision'")
+    sqlite.close()
+  })
+
   it('旧库：检测到 agents 表则跳过 baseline，保留已有数据', () => {
     // 用 baseline migration 创建旧库（表结构与 baseline 完全一致）
     const sqlite = new Database(tmpDbPath)

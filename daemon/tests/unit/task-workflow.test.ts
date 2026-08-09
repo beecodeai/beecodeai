@@ -5,10 +5,15 @@ import {
   getEffectiveWorkflowStage,
   isHumanWorkflowContentOptional,
   planWorkflowAction,
+  WORKFLOW_ACTIONS,
   type WorkflowAction,
 } from '../../src/services/task-workflow'
 
 describe('task workflow', () => {
+  it('removes the superseded request-revision action', () => {
+    expect(WORKFLOW_ACTIONS).not.toContain('request-revision')
+  })
+
   it('defaults ordinary tasks to discussing and recurring tasks to developing', () => {
     expect(getEffectiveWorkflowStage({ workflow_stage: null, is_recurring: false })).toBe(
       'discussing',
@@ -31,7 +36,6 @@ describe('task workflow', () => {
     ['exit-privileged', true],
     ['end', true],
     ['propose', false],
-    ['request-revision', false],
     ['request-review', false],
     ['request-changes', false],
     ['approve-for-acceptance', false],
@@ -106,7 +110,7 @@ describe('task workflow', () => {
 
   it.each([
     ['propose', 'discussing', 'proposed', 'reviewer'],
-    ['request-revision', 'proposed', 'discussing', 'human'],
+    ['propose', 'proposed', 'proposed', 'reviewer'],
     ['approve-proposal', 'proposed', 'developing', 'human'],
     ['request-review', 'developing', 'reviewing', 'executor'],
     ['request-changes', 'reviewing', 'developing', 'reviewer'],
@@ -134,7 +138,7 @@ describe('task workflow', () => {
   })
 
   it.each([
-    ['request-revision', 'proposed', 'discussing'],
+    ['rediscuss', 'proposed', 'discussing'],
     ['reject', 'acceptance', 'developing'],
     ['rediscuss', 'developing', 'discussing'],
     ['rediscuss', 'reviewing', 'discussing'],
@@ -152,7 +156,7 @@ describe('task workflow', () => {
   })
 
   it.each([
-    ['request-revision', 'proposed'],
+    ['rediscuss', 'proposed'],
     ['reject', 'acceptance'],
     ['rediscuss', 'reviewing'],
   ] as const)('allows the privileged executor to perform rollback action %s', (action, currentStage) => {
@@ -171,7 +175,7 @@ describe('task workflow', () => {
   })
 
   it.each([
-    ['request-revision', 'proposed'],
+    ['rediscuss', 'proposed'],
     ['reject', 'acceptance'],
     ['rediscuss', 'reviewing'],
   ] as const)('rejects rollback action %s from the ordinary executor', (action, currentStage) => {
@@ -214,6 +218,7 @@ describe('task workflow', () => {
   })
 
   it.each([
+    'proposed',
     'developing',
     'reviewing',
     'acceptance',

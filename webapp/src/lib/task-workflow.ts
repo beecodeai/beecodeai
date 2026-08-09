@@ -11,7 +11,6 @@ export type WorkflowStage = (typeof WORKFLOW_STAGES)[number]
 
 export const WORKFLOW_ACTIONS = [
   'propose',
-  'request-revision',
   'approve-proposal',
   'request-review',
   'request-changes',
@@ -49,14 +48,13 @@ export const WORKFLOW_STAGE_LABELS: Record<WorkflowStage, string> = {
 
 export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
   propose: '提交方案',
-  'request-revision': '退回讨论',
   'approve-proposal': '批准实施',
   'request-review': '提交成果',
   'request-changes': '要求修改',
   'approve-for-acceptance': '提交验收',
   reject: '退回实施',
   accept: '验收完成',
-  rediscuss: '重新讨论',
+  rediscuss: '回到讨论',
   end: '结束任务',
   'enter-privileged': '开启特权',
   'exit-privileged': '关闭特权',
@@ -64,7 +62,7 @@ export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
 
 const BOSS_ACTIONS: Partial<Record<WorkflowStage, readonly WorkflowAction[]>> = {
   discussing: ['end'],
-  proposed: ['request-revision', 'approve-proposal', 'end'],
+  proposed: ['rediscuss', 'approve-proposal', 'end'],
   developing: ['rediscuss', 'end'],
   reviewing: ['rediscuss', 'end'],
   acceptance: ['reject', 'accept', 'rediscuss', 'end'],
@@ -73,7 +71,6 @@ const BOSS_ACTIONS: Partial<Record<WorkflowStage, readonly WorkflowAction[]>> = 
 
 const ACTION_TARGETS: Record<WorkflowAction, WorkflowStage> = {
   propose: 'proposed',
-  'request-revision': 'discussing',
   'approve-proposal': 'developing',
   'request-review': 'reviewing',
   'request-changes': 'developing',

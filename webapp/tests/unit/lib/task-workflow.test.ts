@@ -3,6 +3,8 @@ import {
   getBossWorkflowActions,
   getWorkflowActionTarget,
   isHumanWorkflowContentOptional,
+  WORKFLOW_ACTION_LABELS,
+  WORKFLOW_ACTIONS,
   WORKFLOW_STAGE_LABELS,
 } from '@/lib/task-workflow.js'
 
@@ -18,13 +20,14 @@ describe('task workflow UI rules', () => {
     ])
   })
 
+  it('uses one consistent action for returning to discussion', () => {
+    expect(WORKFLOW_ACTIONS).not.toContain('request-revision')
+    expect(WORKFLOW_ACTION_LABELS.rediscuss).toBe('回到讨论')
+  })
+
   it('only exposes Boss actions for the current stage', () => {
     expect(getBossWorkflowActions('discussing')).toEqual(['end'])
-    expect(getBossWorkflowActions('proposed')).toEqual([
-      'request-revision',
-      'approve-proposal',
-      'end',
-    ])
+    expect(getBossWorkflowActions('proposed')).toEqual(['rediscuss', 'approve-proposal', 'end'])
     expect(getBossWorkflowActions('developing')).toEqual(['rediscuss', 'end'])
     expect(getBossWorkflowActions('reviewing')).toEqual(['rediscuss', 'end'])
     expect(getBossWorkflowActions('acceptance')).toEqual(['reject', 'accept', 'rediscuss', 'end'])
@@ -36,19 +39,18 @@ describe('task workflow UI rules', () => {
     expect(isHumanWorkflowContentOptional('accept')).toBe(true)
     expect(isHumanWorkflowContentOptional('end')).toBe(true)
     expect(isHumanWorkflowContentOptional('enter-privileged')).toBe(true)
-    expect(isHumanWorkflowContentOptional('request-revision')).toBe(false)
     expect(isHumanWorkflowContentOptional('reject')).toBe(false)
   })
 
   it('appends the privilege action without changing workflow stage', () => {
     expect(getBossWorkflowActions('proposed', false)).toEqual([
-      'request-revision',
+      'rediscuss',
       'approve-proposal',
       'end',
       'enter-privileged',
     ])
     expect(getBossWorkflowActions('proposed', true)).toEqual([
-      'request-revision',
+      'rediscuss',
       'approve-proposal',
       'end',
       'exit-privileged',

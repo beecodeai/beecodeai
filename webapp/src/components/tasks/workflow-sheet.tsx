@@ -96,9 +96,7 @@ export function WorkflowSheet({
 
           <div className="mt-4 space-y-2">
             {actions.map((action) => {
-              const destructive = ['request-revision', 'reject', 'rediscuss', 'end'].includes(
-                action,
-              )
+              const destructive = ['reject', 'rediscuss', 'end'].includes(action)
               const active = selectedAction === action
               return (
                 <button
