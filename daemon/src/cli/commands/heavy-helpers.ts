@@ -18,8 +18,8 @@ export const POPULATED_TIMEOUT_MS = 30_000
 /**
  * 从 /proc/self/cgroup 解析 daemon delegated root 路径。
  *
- * cgroup 行格式: 0::/system.slice/beecodeai-daemon-v5.service/sessions/<id>
- * 返回: /sys/fs/cgroup/system.slice/beecodeai-daemon-v5.service
+ * cgroup 行格式: 0::/system.slice/beecodeai-daemon-v6.service/sessions/<id>
+ * 返回: /sys/fs/cgroup/system.slice/beecodeai-daemon-v6.service
  */
 export function resolveDelegatedRoot(): string {
   const cgroupLine = readFileSync('/proc/self/cgroup', 'utf-8').trim()

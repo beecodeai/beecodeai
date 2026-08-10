@@ -124,14 +124,15 @@ Repo / Task / Comment 相关 API 契约见 [docs/api-contract-task-driven.md](do
 
 | `DEPLOY_ENV` | 数据目录 | 服务名 | DB 文件 | 端口 |
 |-------------|----------|--------|---------|------|
-| `v5`（当前） | `~/.beecodeai-v5` | `beecodeai-daemon-v5` | `beecodeai-v5.db` | 9689 |
+| `v6`（当前） | `~/.beecodeai-v6` | `beecodeai-daemon-v6` | `beecodeai-v6.db` | 9690 |
+| `v5`（旧版） | `~/.beecodeai-v5` | `beecodeai-daemon-v5` | `beecodeai-v5.db` | 9689 |
 | `v4`（旧版） | `~/.beecodeai-v4` | `beecodeai-daemon-v4` | `beecodeai-v4.db` | 9688 |
 | `prod` | `~/.beecodeai` | `beecodeai-daemon` | `beecodeai.db` | 9688 |
 | `dev`（默认） | `data/`（项目本地） | N/A | `beecodeai-dev.db` | 9628 |
 
 - `prod` 无后缀（干净命名），`dev` 用项目本地路径（Secure by Default）
-- **当前 v5**：`DEPLOY_ENV='v5'`、`DEPLOY_PORT=9689`，`daemon install` 生成 v5 独立服务；v4 保持运行且数据互不干扰
-- `daemon run` 默认端口 `DEV_PORT`（9628），`daemon install` 默认 `DEPLOY_PORT`（9689）
+- **当前 v6**：`DEPLOY_ENV='v6'`、`DEPLOY_PORT=9690`，`daemon install` 生成 v6 独立服务；v5 保持运行且数据互不干扰
+- `daemon run` 默认端口 `DEV_PORT`（9628），`daemon install` 默认 `DEPLOY_PORT`（9690）
 
 ## 部署
 
@@ -140,7 +141,7 @@ Repo / Task / Comment 相关 API 契约见 [docs/api-contract-task-driven.md](do
 生产环境使用 systemd，通过 CLI 一键安装：
 
 ```bash
-# 安装并启动 systemd 服务（端口默认 DEPLOY_PORT=9689）
+# 安装并启动 systemd 服务（端口默认 DEPLOY_PORT=9690）
 npx tsx src/cli/index.ts daemon install
 
 # 常用操作
@@ -153,7 +154,8 @@ npx tsx src/cli/index.ts daemon uninstall
 | 端口 | 用途 |
 |------|------|
 | **9628** | 开发/测试（`daemon run` 默认，`DEV_PORT`） |
-| **9689** | 生产 v5（`daemon install` 默认，`DEPLOY_PORT`） |
+| **9690** | 生产 v6（`daemon install` 默认，`DEPLOY_PORT`） |
+| **9689** | 生产 v5（旧版独立部署） |
 | **9688** | 生产 v4（旧版独立部署） |
 
 进程管理使用 `KillMode=control-group`，停止时自动清理所有子进程。
@@ -176,7 +178,7 @@ npx tsx src/cli/index.ts daemon logs -n 50             # 必看：检查启动�
 
 ### 数据库与迁移
 
-- **环境隔离（Secure by Default）**：`BEECODEAI_ENV` 不设时默认 `dev`（项目本地 `data/`），生产环境由 systemd 显式设为 `v4`/`v5`/`prod`
+- **环境隔离（Secure by Default）**：`BEECODEAI_ENV` 不设时默认 `dev`（项目本地 `data/`），生产环境由 systemd 显式设为 `v4`/`v5`/`v6`/`prod`
   - **开发库**：`data/beecodeai-dev.db`（项目内 workdir-local，跨 worktree 隔离）
   - **生产库**：路径由 `DEPLOY_ENV` 决定（见上表），`BEECODEAI_ENV` 和 `DEPLOY_ENV` 保持一致
   - `BEECODEAI_DB_PATH` 可覆盖路径（测试用），dev 环境不允许指向任何 `~/.beecodeai*` 路径，会拒绝启动

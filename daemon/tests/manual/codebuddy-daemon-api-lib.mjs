@@ -3,8 +3,8 @@ import { resolve } from 'node:path'
 
 const DEFAULT_DAEMON_URL = 'http://127.0.0.1:9628'
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1'])
-const PROD_PORTS = new Set(['9688', '9689'])
-const PROD_ENV_NAMES = new Set(['prod', 'v4', 'v5'])
+const PROD_PORTS = new Set(['9688', '9689', '9690'])
+const PROD_ENV_NAMES = new Set(['prod', 'v4', 'v5', 'v6'])
 
 export function buildConfig(env = process.env) {
   const daemonUrl = normalizeDaemonUrl(env.DAEMON_URL || DEFAULT_DAEMON_URL)

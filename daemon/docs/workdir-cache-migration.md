@@ -2,7 +2,7 @@
 
 配置字段的写法、校验与运行期边界直接显示在 Repo 的 CLI `--help` 和创建/编辑界面中。
 
-Workdir Cache 默认启用，不会自动迁移生产 `~/.beecodeai*` 的既有 Git cache；可通过 `BEECODEAI_WORKDIR_CACHE_ENABLED=0` 显式关闭。正式上线到 v4/v5/prod 前，按下面流程单独执行。
+Workdir Cache 默认启用，不会自动迁移生产 `~/.beecodeai*` 的既有 Git cache；可通过 `BEECODEAI_WORKDIR_CACHE_ENABLED=0` 显式关闭。正式上线到 v4/v5/v6/prod 前，按下面流程单独执行。
 
 ## 目标结构
 

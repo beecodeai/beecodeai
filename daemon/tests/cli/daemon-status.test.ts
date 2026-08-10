@@ -16,7 +16,7 @@ describe('daemon status', () => {
     vi.mocked(execSync).mockImplementation((command: string) => {
       if (command.startsWith('systemctl is-active')) return 'active\n' as never
       if (command.startsWith('systemctl show -p ExecStart')) {
-        return 'argv[]=/usr/bin/node daemon run --port 9689' as never
+        return 'argv[]=/usr/bin/node daemon run --port 9690' as never
       }
       throw new Error(`unexpected command: ${command}`)
     })
@@ -41,10 +41,10 @@ describe('daemon status', () => {
     await program.parseAsync(['node', 'test', 'daemon', 'status'])
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:9689/api/status',
+      'http://localhost:9690/api/status',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
-    expect(console.log).toHaveBeenCalledWith('端口: 9689')
+    expect(console.log).toHaveBeenCalledWith('端口: 9690')
   })
 
   it('reports an unparsable active service instead of querying the inherited client port', async () => {

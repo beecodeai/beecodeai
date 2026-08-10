@@ -13,6 +13,7 @@ import { cpus, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { computeDaemonCpuQuotaPercent, generateServiceFile } from '../../src/cli/commands/daemon'
+import { DEPLOY_PORT } from '../../src/env-config'
 
 describe('generateServiceFile', () => {
   it('生成 systemd 能实际解析的 unit', () => {
@@ -27,11 +28,11 @@ describe('generateServiceFile', () => {
     }
   })
 
-  it('binds the generated service to the v5 deployment environment', () => {
-    const content = generateServiceFile(9689)
+  it('binds the generated service to the v6 deployment environment', () => {
+    const content = generateServiceFile(DEPLOY_PORT)
 
-    expect(content).toMatch(/^Environment=BEECODEAI_ENV=v5$/m)
-    expect(content).toContain('"daemon" "run" "--port" "9689"')
+    expect(content).toMatch(/^Environment=BEECODEAI_ENV=v6$/m)
+    expect(content).toContain('"daemon" "run" "--port" "9690"')
   })
 
   it('ExecStart 通过 cli daemon run 入口启动', () => {

@@ -111,21 +111,21 @@ describe('resolveDelegatedRoot', () => {
   const CGROUP_PATTERN = /^0::(.+)\/sessions\/[^/]+$/
 
   it('解析标准 cgroup v2 行', () => {
-    const line = '0::/system.slice/beecodeai-daemon-v5.service/sessions/abc123'
+    const line = '0::/system.slice/beecodeai-daemon-v6.service/sessions/abc123'
     const match = line.match(CGROUP_PATTERN)
     expect(match).not.toBeNull()
-    expect(match![1]).toBe('/system.slice/beecodeai-daemon-v5.service')
+    expect(match![1]).toBe('/system.slice/beecodeai-daemon-v6.service')
   })
 
   it('解析带多个 session 的路径', () => {
     const line =
-      '0::/system.slice/beecodeai-daemon-v5.service/sessions/658f3e40-7489-4c66-9cbc-e599fbb79aa6'
+      '0::/system.slice/beecodeai-daemon-v6.service/sessions/658f3e40-7489-4c66-9cbc-e599fbb79aa6'
     const match = line.match(CGROUP_PATTERN)
     expect(match).not.toBeNull()
   })
 
   it('拒绝不含 session 的路径', () => {
-    expect('0::/system.slice/beecodeai-daemon-v5.service'.match(CGROUP_PATTERN)).toBeNull()
+    expect('0::/system.slice/beecodeai-daemon-v6.service'.match(CGROUP_PATTERN)).toBeNull()
     expect('0::/init.scope'.match(CGROUP_PATTERN)).toBeNull()
     expect(''.match(CGROUP_PATTERN)).toBeNull()
   })
