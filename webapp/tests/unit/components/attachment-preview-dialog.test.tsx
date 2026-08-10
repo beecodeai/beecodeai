@@ -31,6 +31,7 @@ function DialogHarness({ onClosed }: { onClosed: () => void }) {
 describe('AttachmentPreviewDialog history', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    vi.mocked(openAttachment).mockClear()
     vi.spyOn(window.history, 'pushState').mockImplementation(() => undefined)
     vi.spyOn(window.history, 'back').mockImplementation(() => undefined)
   })
@@ -101,6 +102,28 @@ describe('AttachmentPreviewDialog history', () => {
     expect(vi.mocked(window.history.back).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(openAttachment).mock.invocationCallOrder[0],
     )
+  })
+
+  it('keeps an oversized text attachment in the full-screen host without fallback', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'Content-Length': String(2 * 1024 * 1024 + 1) }),
+    })
+    const onClosed = vi.fn()
+    const target: AttachmentPreviewTarget = {
+      kind: 'text',
+      attachmentSrc: 'attachment://20260809/large.md',
+      url: 'http://example.com/large.md',
+      filename: 'large.md',
+      typeFilename: 'large.md',
+    }
+
+    render(<AttachmentPreviewDialog target={target} onClose={onClosed} />)
+
+    expect(await screen.findByText('文件过大，无法在应用内预览')).toBeInTheDocument()
+    expect(onClosed).not.toHaveBeenCalled()
+    expect(openAttachment).not.toHaveBeenCalled()
   })
 
   it('consumes a popstate by closing without navigating back again', () => {

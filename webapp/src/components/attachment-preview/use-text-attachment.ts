@@ -1,33 +1,48 @@
 import { useEffect, useRef, useState } from 'react'
 
-export const MAX_TEXT_PREVIEW_SIZE = 100 * 1024
+export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 5_000
 
-interface TextAttachmentState {
-  url: string
-  loading: boolean
-  content: string | null
-  fileSize: number
+export type TextAttachmentState =
+  | {
+      url: string
+      status: 'loading'
+      content: null
+      fileSize: 0
+    }
+  | {
+      url: string
+      status: 'ready'
+      content: string
+      fileSize: number
+    }
+  | {
+      url: string
+      status: 'too-large'
+      content: null
+      fileSize: number
+    }
+
+function loadingState(url: string): TextAttachmentState {
+  return { url, status: 'loading', content: null, fileSize: 0 }
 }
 
 export function useTextAttachment(url: string, onFallback: () => void): TextAttachmentState {
   const fallbackRef = useRef(onFallback)
   fallbackRef.current = onFallback
-  const [state, setState] = useState<TextAttachmentState>({
-    url,
-    loading: true,
-    content: null,
-    fileSize: 0,
-  })
+  const [state, setState] = useState<TextAttachmentState>(() => loadingState(url))
 
   useEffect(() => {
-    setState({ url, loading: true, content: null, fileSize: 0 })
+    setState(loadingState(url))
     const controller = new AbortController()
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     let cancelled = false
 
     const fallback = () => {
       if (!cancelled) fallbackRef.current()
+    }
+    const reportTooLarge = (fileSize: number) => {
+      if (!cancelled) setState({ url, status: 'too-large', content: null, fileSize })
     }
 
     async function load() {
@@ -43,7 +58,7 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
         const contentLength = Number.parseInt(response.headers.get('Content-Length') || '0', 10)
         if (contentLength > MAX_TEXT_PREVIEW_SIZE) {
           controller.abort()
-          fallback()
+          reportTooLarge(contentLength)
           return
         }
 
@@ -53,10 +68,10 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
           if (cancelled) return
           const fileSize = new Blob([content]).size
           if (fileSize > MAX_TEXT_PREVIEW_SIZE) {
-            fallback()
+            reportTooLarge(fileSize)
             return
           }
-          setState({ url, loading: false, content, fileSize })
+          setState({ url, status: 'ready', content, fileSize })
           return
         }
 
@@ -70,13 +85,13 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
           fileSize += value.length
           if (fileSize > MAX_TEXT_PREVIEW_SIZE) {
             await reader.cancel()
-            fallback()
+            reportTooLarge(fileSize)
             return
           }
           chunks.push(decoder.decode(value, { stream: true }))
         }
         chunks.push(decoder.decode())
-        setState({ url, loading: false, content: chunks.join(''), fileSize })
+        setState({ url, status: 'ready', content: chunks.join(''), fileSize })
       } catch {
         window.clearTimeout(timeoutId)
         fallback()
@@ -91,5 +106,5 @@ export function useTextAttachment(url: string, onFallback: () => void): TextAtta
     }
   }, [url])
 
-  return state.url === url ? state : { url, loading: true, content: null, fileSize: 0 }
+  return state.url === url ? state : loadingState(url)
 }
